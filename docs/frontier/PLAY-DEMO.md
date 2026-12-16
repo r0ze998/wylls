@@ -27,8 +27,9 @@ answers to offers (**Accept** / **Decline**); the War's own diplomacy card works
 the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
 same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
 nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
-turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons); an order that passes is still judged by the creator's
-world at the turn step (room-order-checks). The page's own doors that would change only this browser's world (a march from the map, say) answer
+turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons). Your orders already sent this turn count, as on a solo
+page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). An order that
+passes is still judged by the creator's world at the turn step (room-order-checks). The page's own doors that would change only this browser's world (a march from the map, say) answer
 "In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
 built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
 still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are

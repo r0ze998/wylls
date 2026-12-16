@@ -60,6 +60,10 @@ const COPY = {
     march: 'March on their castle', accept: 'Accept', decline: 'Decline',
     loose: 'Loose', steady: 'Steady', close: 'Close',
     offer: n => `Offer from ${n}`, onlineOnly: 'In an online match this order goes through "Your orders".',
+    // (verify-pr776, D-verify-pr774-3) the room's own answers that the page's refusal words (fi18n failureText) do not know
+    // (room-inflight, D-verify-pr776-2) one of your queued orders the turn step refused (its words after the colon)
+    stepNo: why => `An order of yours was refused when the turn came: ${why}`,
+    said: { NoReply: 'No answer from the match yet. Send it again.', NotYours: 'That order is not yours to give.', Full: 'This match takes no more orders.', NotStarted: 'The match has not started, or it is over.' },
   },
   ja: {
     open: 'いっしょに戦う', quick: '空いている戦いに入る', fresh: '新しい戦い', join: '入る', alone: 'ひとりで戦う',
@@ -73,6 +77,8 @@ const COPY = {
     march: 'その旗城へ進む', accept: '受ける', decline: '断る',
     loose: 'ゆるく', steady: 'ふつう', close: '固く',
     offer: n => `${n}からの申し出`, onlineOnly: 'みんなの戦いでは、この命令は「あなたの命令」から出します。',
+    stepNo: why => `ターンが来たとき、あなたの命令が断られました：${why}`,
+    said: { NoReply: '戦いから返事がまだありません。もう一度送ってください。', NotYours: 'その命令は、あなたからは出せません。', Full: 'この戦いには、もう命令を入れられません。', NotStarted: '戦いはまだ始まっていないか、もう終わっています。' },
   },
 };
 

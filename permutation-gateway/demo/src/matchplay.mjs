@@ -13,7 +13,7 @@
 // the page is a fixed text or a nation's own name (textContent, or escaped).
 import { NATION_NAMES } from './seatview.mjs';
 import { roomCode, peerCode, validCode, validPeer, assignSeats, lobbyView, onlineCopy, SEATS } from './matchroom.mjs';
-import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf } from './matchsync.mjs';
+import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf, inflightOrders, precheckOrder, askOrder, clockCheck } from './matchsync.mjs';
 import { openTransport } from './matchnet.mjs';
 import { GO_KEY } from './onlinebtn.mjs';
 // (B-1, verify-online-match: the page's own Build / Train / Harvest / Form a host sign with the page's in-game key — FS.session.
@@ -109,7 +109,7 @@ function quickJoin(seed, { ms = 3_000 } = {}) {
 
 // ------------------------------------------------------------------ the room
 /** The room of this page (?room=). `host`: this tab pressed New match for it. */
-export function startRoom(doc = globalThis.document, { lang = () => 'en', name = null, room, host = false, waitS = null } = {}) {
+export function startRoom(doc = globalThis.document, { lang = () => 'en', name = null, failText = null, toast = null, room, host = false, waitS = null } = {}) {
   const demo = globalThis.__wyllsDemo, O = demo?.online;
   if (!O || !doc?.body || !validCode(room)) return null;
   const L = () => onlineCopy(lang());
@@ -175,12 +175,55 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     paintOrders();
   }
   let picked = null;
-  /** (room-order-checks, D-online-followups-2) The last refusal of this panel's own order, `{en, ja}` words or a code; null once answered ok. */
+  /**
+   * (room-order-checks, D-online-followups-2) The last refusal of this panel's own order, `{en, ja}` words or a code; null once answered ok.
+   * (room-queue-sum, D-verify-pr774-1) and the war's turn it was said in (`turn`): a new turn takes it away, as the toast goes
+   */
   let refused = null;
+  /** The war's turn as this page sees it (the goal record's war.T), or null. */
+  const turnNow = g => (int(g?.war?.T, 0, 1e6) ? g.war.T : null);
+  const goalNow = () => { try { return readGoal ? presentGoal(readGoal(), myNation) : null; } catch { return null; } };
+  /**
+   * A refusal's words for the panel: its own `{en, ja}`, else the page's own words for the code — the toast's (fi18n
+   * failureText, handed in by the page) — and the bare code only when the page gave none (room-queue-sum, D-verify-pr774-3).
+   * (verify-pr776) The room's own answers (NoReply, NotYours, Full, NotStarted) are not in the page's words: the room's copy says them.
+   */
+  function saidText(x) {
+    if (!x.code) return lang() === 'ja' ? x.ja : x.en;
+    if (Object.hasOwn(L().said, x.code)) return L().said[x.code];
+    try { const s = typeof failText === 'function' ? failText({ code: x.code }) : null; if (typeof s === 'string' && s) return s; } catch { /* the code */ }
+    return x.code;
+  }
+  /**
+   * (room-inflight, D-verify-pr776-2) This person's queued orders the turn step refused — the step runs the same on every
+   * browser, so this page knows them itself —: each is said once, under "Your orders" and in a toast, in the solo words.
+   * `told`: the queue place of the last one said. Not while this page replays the match (a reload's catch-up); at the
+   * first look after it, only a refusal of the turn just stepped (or the one before) is news — the older ones were said
+   * before the reload. From then on every new one is said, however many turns this page's clock passed at once (a tab
+   * that lagged, a phone that slept).
+   */
+  let told = -1, lookedOnce = false;
+  function tellStepRefusals(live) {
+    if (myNation === null || catching || waiting.length) return;
+    let list;
+    try { list = live.orderRefusals?.(myNation) ?? []; } catch (e) { problems.push(`refusals: ${e?.message ?? e}`); return; }
+    const T = turnNow(goalNow()), first = !lookedOnce;
+    lookedOnce = true;
+    for (const x of list) {
+      if (x.i <= told) continue;
+      told = x.i;
+      if (first && T !== null && T - x.turn > 1) continue;
+      const said = { ...(x.why ? { en: x.why.en, ja: x.why.ja } : { code: x.code }), turn: T };
+      refused = said;
+      // (the page's notice, in every language: `toast(id, words)` calls `words` once per language)
+      try { if (typeof toast === 'function') toast(`room-step:${room}:${x.i}`, () => L().stepNo(saidText(said))); } catch (e) { problems.push(`toast: ${e?.message ?? e}`); }
+    }
+    paintOrders();
+  }
   /** The panel's order: asked, and a refusal said under the buttons in the solo words (an accepted order says nothing new). */
   async function panelAsk(cmd) {
     const r = await ask(cmd);
-    refused = r && !r.ok ? (r.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r.code ?? '') }) : null;
+    refused = r && !r.ok ? { ...(r.why && typeof r.why === 'object' ? { en: String(r.why.en ?? ''), ja: String(r.why.ja ?? r.why.en ?? '') } : { code: String(r.code ?? '') }), turn: turnNow(goalNow()) } : null;
     paintOrders();
     return r;
   }
@@ -188,8 +231,8 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     const hold = box.querySelector('[data-online="orders"]');
     if (!hold || myNation === null) return;
     const t = L();
-    let g = null;
-    try { g = readGoal ? presentGoal(readGoal(), myNation) : null; } catch { g = null; }
+    const g = goalNow();
+    if (refused && refused.turn !== turnNow(g)) refused = null;
     const offers = (g?.pact?.offers ?? []).filter(o => o.to === myNation && int(o.id, 0, 1e9) && int(o.from, 0, 5));
     const key = JSON.stringify([picked, offers.map(o => o.id), lang(), refused]);
     if (hold.dataset.key === key) return;
@@ -201,7 +244,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       + offers.map(o => `<p class="on-offer">${esc(t.offer(nm(o.from)))} <button type="button" data-online-answer="accept" data-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-online-answer="decline" data-offer="${o.id}">${esc(t.decline)}</button></p>`).join('')
       + (refused ? '<p class="on-said" role="status" data-online="said"></p>' : '');
     hold.querySelector('.on-h').textContent = t.orders;
-    if (refused) hold.querySelector('[data-online="said"]').textContent = refused.code ?? (lang() === 'ja' ? refused.ja : refused.en);
+    if (refused) hold.querySelector('[data-online="said"]').textContent = saidText(refused);
   }
 
   box.addEventListener('click', async ev => {
@@ -240,10 +283,12 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
    * before anything is sent, read-only, as the solo door judges the same click: the solo refusal (its `why` / code), or
    * null. An order that passes goes through the clock as before; the clock's own check (and its nack) stays the authority.
    */
+  // (room-inflight, D-verify-pr776-2) with this person's own orders still on their way to the clock (matchsync inflightOrders):
+  // the ones the world has not seen yet are judged first, so orders pressed at once are judged as one click after another
   async function precheck(cmd) {
-    if (!cmd || (cmd.op !== 'live' && cmd.op !== 'for')) return null;
-    try { return (await demo.world()).orderCheck?.(cmd) ?? null; } catch (e) { problems.push(`precheck: ${e?.message ?? e}`); return null; }
+    try { return precheckOrder(await demo.world(), cmd, inflight); } catch (e) { problems.push(`precheck: ${e?.message ?? e}`); return null; }
   }
+  const inflight = inflightOrders();
   /** A refusal with its words where this world has them (OrderCap's, Q-OF-1 a); anything else as it is. */
   async function explain(r) {
     if (!r || r.ok) return r;
@@ -252,30 +297,34 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   /** This person's order: the creator puts it in the list; a guest asks the creator and waits for it to come back. */
   async function ask(cmd) {
     if (!started || closed || over) return { ok: false, code: 'NotStarted' };
-    const no = await precheck(cmd);
-    if (no) return no;
-    return explain(await send(cmd));
+    return explain(await askOrder(cmd, { world: () => demo.world(), inflight, send, onError: e => problems.push(`precheck: ${e?.message ?? e}`) }));
   }
-  function send(cmd) {
+  /** `answered`: called the moment the answer is on this world (see inflight). */
+  function send(cmd, answered = () => {}) {
     if (hostId === peer) {
       const c = orderAllowed(cmd, { peer, nationOf, humans, heldBy });
-      return c ? commit(c, peer) : Promise.resolve({ ok: false, code: 'NotYours' });
+      return c ? commit(c, peer, null, answered) : Promise.resolve({ ok: false, code: 'NotYours' });
     }
     const id = `${peer}:${++rid}`;
     return new Promise(res => {
-      const timer = setTimeout(() => { asks.delete(id); res({ ok: false, code: 'NoReply' }); }, 6_000);
-      asks.set(id, r => { clearTimeout(timer); asks.delete(id); res(r); });
+      const timer = setTimeout(() => { asks.delete(id); answered(); res({ ok: false, code: 'NoReply' }); }, 6_000);
+      asks.set(id, r => { clearTimeout(timer); asks.delete(id); answered(); res(r); });
       net.send({ t: 'intent', peer, rid: id, cmd });
     });
   }
   let gate = Promise.resolve();
   /** (the creator) Put order `c` in the list: applied here at this clock reading, then sent with it. One at a time. */
-  function commit(c, by, askId = null) {
+  // (room-inflight, D-verify-pr776-2; owner Q-OM-6 a: the clock decides) a person's own order is judged by the same read-only
+  // check before it is listed (matchsync clockCheck): one the turn step would refuse for its budget is not listed, and the
+  // asker hears the solo refusal at once (the nack's code), not silence at the step. `answered`: see matchsync inflightOrders.
+  function commit(c, by, askId = null, answered = () => {}) {
     const run = gate.then(async () => {
       if (commits.length >= MAX_COMMITS) return { ok: false, code: 'Full' };
       const live = await demo.world(), w = O.hold();
       let r;
-      try { r = await applyOrder(live, c); } finally { O.thaw(); }
+      try {
+        r = clockCheck(live, c) ?? await applyOrder(live, c);
+      } finally { O.thaw(); answered(); }
       // a refused order changed nothing (personaworld queue / hold / release refuse before they write): it is not listed,
       // so a peer that sends refused orders cannot fill the list
       if (!r?.ok) return r ?? { ok: false, code: 'BadData' };
@@ -540,7 +589,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
         else gone.delete(old);
       } else if (next) { hostId = next; lastHost = Date.now(); }
     }
-    if (phase === 'play') paintOrders();
+    if (phase === 'play') { tellStepRefusals(live); paintOrders(); }
   }
   let startedAt = null;
   const lastStart = () => startedAt ?? Date.now();
