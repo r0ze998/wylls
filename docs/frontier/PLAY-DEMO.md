@@ -1,7 +1,8 @@
 # How to play the demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Nothing
-you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls page.
+The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Played
+alone, nothing you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls
+page. The one exception is **Play online** (below), and only after you press it.
 
 **Which game the address opens** (solo MVP PR 6, #720; `permutation-gateway/demo/src/warmode.mjs`). The plain address
 now opens the **War**: a 75-turn match against five AI rulers, with the five win paths compressed and no bandit camps,
@@ -9,34 +10,77 @@ no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **
 which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
 page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
 opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
-**The War's pot** (Pot PR 1; `permutation-gateway/screens/demopot.mjs` `DEMO_POT`): each of the six seats puts in 10
-Demo USDC and the table adds a bonus of 40, so the pot is 100 Demo USDC and the winner takes all; a shared first place
-(the same turn, or a tie at time-up) splits it equally. The goal card says "Pot 100 Demo USDC · your entry 10 · winner
-takes all" from the start and the payout after the result; the result screen has a "Pot settlement" line. Demo USDC
-is practice money with no value: nothing to pay, and nothing leaves the browser. The classic demo has no pot.
+**The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
+puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
+at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and
+no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" from the start
+and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
+is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
+**Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
+first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
+press **New match**, **Quick join** or **Join** (with a match code); a shared link (`?room=CODE`) first shows "Online
+match CODE" and asks **Join this match** / **Play alone** ("Nothing is sent until you join."). In the lobby each person may pick the nation they would like; the room creator can **Start
+now**, otherwise the war starts after the wait (45 s), with the built-in rulers in every empty seat. Each person then
+plays their own nation — their village, top bar, guide, builds and marches — and the small **Your orders** panel offers
+alliances (**Ally · Loose** / **Ally · Steady** / **Ally · Close**: the 20/35/50 % shares), truces, betrayal, **March on their castle** (not offered for the opposite nation: out of reach) and the
+answers to offers (**Accept** / **Decline**); the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
+the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
+same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
+nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
+turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons). Your orders already sent this turn count, as on a solo
+page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). Orders still on
+their way to the creator count too: pressed at once, they are judged one after another, as on a solo page (eight Trains
+with stores for one: one is sent, seven are refused at once; room-inflight). The creator's browser checks each person's
+order the same way before it puts it in the list, and a refusal there comes back at once in the same solo words. A listed
+order is still judged by the creator's world at the turn step (room-order-checks); if the step still refuses an order of
+yours, your page says it once: a notice "An order of yours was refused when the turn came: …" (the solo words after the
+colon) and the same words under **Your orders**. If the creator's browser does not answer within 6 seconds, the page says
+"No answer from the match yet. The order may still arrive: Your orders will say when it does." — on a slow link the order
+can still be listed or refused after that, and the page then says "An order of yours that had no answer has arrived. It
+waits for the turn." or "An order of yours that had no answer was refused: …" (room-polish). Your orders go only to the
+browser that keeps the clock (the creator's; after a hand-over, the next person's); the other computers get them in its list.
+Other tabs of the same browser on your computer also hear them on that browser's own channel (BroadcastChannel) and ignore them. The page's own doors that would change only this browser's world (a march from the map, say) answer
+"In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
+built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
+still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. A browser whose world steps differently from the clock's three readings running reloads once on its own to fetch the whole
+match again; if it is still out of step after that reload, the page stops applying the match's orders, leaves the match (your
+nation goes on under a built-in ruler, as for a closed tab) and says "This match fell out of step on this device." with
+**Play alone**, which starts a new war alone (room-outofstep). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
+to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
+Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
+its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
+strict networks may not find each other; the war then starts with the built-in rulers in their place. Limits, plainly:
+the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is
+open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which waits about 3 s and enters the fullest open
+match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
+place is held by their one live connection — a second connection claiming it is refused, but if theirs goes silent for
+10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet. The menu and the Join
+screen say: "Finds players through public servers; players in your match can see your IP address."
 **Alliance shares** (Pot PR 2; `screens/demopact.mjs`): pressing Ally in a nation's pact card turns the button row into
 three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
-pot, the winner gives the other that share of its payout (a winner whose shares add up to more than 100% pays each
-of them scaled down). An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
+prize, the winner shares the Wylls prize with its ally as promised: it gives the other that share of its part of the
+prize (a winner whose shares add up to more than 100% passes each of them on scaled down). A share only divides the
+prize; nobody pays anything of their own. An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
 and its share. An offer you receive shows its share; how often the offering nation kept its past alliances stands
 under its flag in the row above ("85%" over "24 matches"). The map shows each alliance's share beside its link.
 The AI nations choose and weigh shares by character (Pot PR 3; `screens/demopersona.mjs` shareOffer): a share is
 worth something only if the war is decided before the turn-60 bell while the alliance stands, so each AI compares it
-with going alone for the whole pot, reads the other nation's record (the same rate you see), and leans by persona —
+with going alone for the whole prize, reads the other nation's record (the same rate you see), and leans by persona —
 one lures with half, another pays what it promises and offers the standard share. Breaking an alliance voids both
 shares and lowers the breaker's record, which the AIs also weigh.
 
-**Pot box, share lines and the pot's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the pot line the goal card says who
-is on course to take the pot if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
+**Prize box, share lines and the prize's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the prize line the goal card says
+who is on course to receive the prize if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
 and the alliances standing now). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
-betrayed the share tag snaps off with the broken line. On the result screen, "Where the pot went" shows the pot going to
-the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
+betrayed the share tag snaps off with the broken line. On the result screen, "Where the prize went" shows the prize going
+to the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
 **On a phone the War's goal card starts as one row** (phone-goalcard-village, owner Q-VBOT-2 (a); `demo/src/goalhud.mjs`
-`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the pot line,
+`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the prize line,
 the race strip and the five masked seats (everything above); "Fold" makes it one row again. Folded, a line that needs
 an answer now stays in sight under the title: an offer to you (Accept / Decline), an alliance near its end (Extend), the
 exile vote in its last 5 turns before you vote, and the pact news of the last turns. Wider windows are as before.
-**Filming mode**: add `film=1` to the address (`?war=1&film=1`) to show "POT 100" with no currency word anywhere;
+**Filming mode**: add `film=1` to the address (`?war=1&film=1`) to show "PRIZE 100" with no currency word anywhere;
 everything else is the same.
 **Masked rulers and the Mask-Off** (Pot PR 5; `demo/src/warmask.mjs`, `screens/demopersona.mjs` `maskedRep`): during the
 War every other nation's flag wears an ivory half-mask, and its card shows only its alliance record — the share of
@@ -44,23 +88,23 @@ alliances it kept and its matches played ("92% · 24 matches"; a seat with no ma
 The record is a seeded past (the same war, the same numbers) plus this war's alliances as they end, so a betrayal
 lowers the betrayer's rate at once; your own seat stays at 0 matches until the war is over. At the end the masks come
 off: the nations you pinned turn first and your ally last, then "Alliance record, turn by turn" shows each seat's rate
-before and after (one match more), and the timeline tells the pot's story — each alliance's share, the shares void at a
-betrayal (with the betrayer's rate), and who took the pot and the shares it paid.
-**Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the pot's flow a "Your result" box
-gives your pot row (your entry → payout and net, and one line per alliance share you received or paid), your alliance
-record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match") and the line "At a real table, this
-would be real USDC". The result card's text and its 1200×630 picture carry the same lines — every share line, however
-many. Amounts are shown to the cent, rounded down, and the net is the shown payout minus your entry (a payout under one
-cent shows "0 (−10)"). The challenge link is
-unchanged (`?war=1&seed=N`) and the War # does not include the pot. In filming mode (`film=1`) the pot row says "POT"
-with no currency word and the real-table line is left out. A "Reserve a seat at a real table" button appears only when
-`SEAT_URL` in `sharecard.mjs` is set (empty for now); it opens that page and the game sends nothing.
+before and after (one match more), and the timeline tells the prize's story — each alliance's share, the shares void at
+a betrayal (with the betrayer's rate), and who won the prize from Wylls and the shares passed on.
+**Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the prize's flow a "Your result" box
+gives your prize row (who received the prize and what you received, and one line per alliance share you received or
+passed on) and your alliance record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
+is no entry, no net and no "you paid" figure. The result card's text and its 1200×630 picture carry the same lines —
+every share line, however many. Amounts are shown to the cent, rounded down. The challenge link is unchanged
+(`?war=1&seed=N`) and the War # does not include the prize. In filming mode (`film=1`) the prize row says "PRIZE" with
+no currency word. (The Pot PR 6 line "At a real table, this would be real USDC" is gone: it implied a pooled real-money
+table.) A "Reserve a seat in the full game" button appears only when `SEAT_URL` in `sharecard.mjs` is set (empty for
+now); it opens that page and the game sends nothing.
 
 **Last polish before "demo done"** (demo-polish, owner's "go with the recommendations"): a first place at time-up is a
 win, and the result headline says "Victory (time's up)" (any other rank at time-up still reads "Time's up"). When a
-winner's alliance promises came to more than 100 %, the pot settlement adds "Your promises came to 105%, so they were
-scaled." (another winner's by its name) — the rule itself is unchanged: the promises are paid scaled, and such a
-winner may take 0. The diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and
+winner's alliance promises came to more than 100 %, the prize line adds "Your promises came to 105%, so they were
+scaled." (another winner's by its name) — the rule itself is unchanged: the promises are passed on scaled, and such a
+winner may keep 0 of the prize. The diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and
 on a phone held sideways (667x375) it is wider, so an alliance can be offered there too. The War tag's tooltip reads
 "A free practice war that runs in your browser." On a phone the next-step button shows its whole label on two lines
 with the count as "+4", and when a world council decides the match its banner stands at the bottom edge, off the
@@ -376,6 +420,22 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
+  - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
+    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
+    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
+    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
+    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
+    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
+    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
+    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
+    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
+    over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
+    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
+    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
+    nothing changes;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".

@@ -203,7 +203,7 @@ test('battle titles: the viewer\'s own words, a nation\'s name for a spectator, 
     // (the viewer's word for a camp cleared is the report's stamp: 勝利; a spectator's title names the camp)
     assert.equal(t('camp', 0).title, lang === 'ja' ? '勝利' : 'Victory');
     assert.equal(t('camp', null).title, lang === 'ja' ? '野営地を制圧' : 'Camp cleared');
-    assert.equal(t('others', null).title, lang === 'ja' ? 'ダンマールの勝利' : 'Dunmar wins');
+    assert.equal(t('others', null).title, lang === 'ja' ? 'ダンマールが制す' : 'Dunmar takes the field'); // (Q-LPT-5 (a))
     assert.equal(t('win', 0).tone, 'win'); assert.equal(t('win', 2).tone, 'loss'); assert.equal(t('others', 0).tone, 'brass');
     // (the nations' colours are the leaders' clothes now: palette.mjs; Aster's red)
     assert.equal(t('win', 0).color, '#cc303b', 'in the colour of the nation that holds the tile');

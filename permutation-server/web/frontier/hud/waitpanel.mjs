@@ -18,6 +18,7 @@ import { musterBellOf } from './firststeps.mjs';
 import { dueHtml } from '../screens/shell.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
+import { NO_ROUTE } from '../screens/march.mjs';
 import { provinceName } from './place.mjs';
 import { queueSlots } from './rulebook.mjs';
 import { FLAG, demoEnded } from '../onboarding.mjs';
@@ -35,6 +36,8 @@ export const WAIT_SUGGESTIONS = 3;
 export const waitOpen = FS => FS?.ui?.waitPanel !== 'closed';
 
 const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
+/** (Q-VLN-3 (a)) An order is open (FS.compose with a host) and its route search answered "no route" (screens/march.mjs NO_ROUTE). */
+export const noRoadOpen = FS => !!FS?.compose?.host && !FS.compose.route && NO_ROUTE.includes(FS.compose.routeError);
 const at = (FS, bell) => (FS?.clock && Number.isInteger(bell) ? bellStart(Number(FS.clock.genesisTs), bell) : null);
 
 /**
@@ -69,7 +72,10 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   //  and no new-turn banner comes) once the game has a result the panel offers nothing more to do — no timers, no outlook,
   //  no "Things you can do" — only that the game is over and the demo's Play again (renderWaitPanel). Orders still go
   if (ended) return { timers: [], suggestions: [], soonest: null, outlook: [], ended: demoEnded(FS) };
-  if (!due && ready && !ended) {
+  // (vln-followups, owner r0ze 2026-12-16 10:42 Q-VLN-3 (a): while the open order has no road — the route search answered
+  //  NO_ROUTE, the march card says "No path there was found" and shows no arrival (Q-LPT-1) — "seal and depart this turn
+  //  and the report comes at the earliest …" is not said here either: that order cannot be sealed)
+  if (!due && ready && !ended && !noRoadOpen(FS)) {
     const t = earliestReportAt(FS.clock, FS.nowBell, FS.season);
     if (t !== null) timers.push({ id: 'next-report', kind: 'nextReport', at: t });
   }

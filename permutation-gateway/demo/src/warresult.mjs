@@ -12,10 +12,11 @@
 import { pinOf, score, allyOf, optionWord, schemeOf } from './guesspin.mjs';
 import { PERSONA_IDS } from '../../screens/demopersona.mjs';
 // (Pot PR 5: the Mask-Off — the masked fronts (warmask.mjs), the alliance-rate changes (demopersona.mjs repHistory, passed in
-//  as `hist`), the pot's story on the timeline: shares made / void / ended, the pot taken and the shares paid (potbox.mjs))
+//  as `hist`), the prize's story on the timeline: shares made / void / ended, the prize from Wylls received and the shares
+//  paid (potbox.mjs))
 import { maskSvg, repLong } from './warmask.mjs';
 import { movesOf } from './potbox.mjs';
-import { splitPot } from '../../screens/demopot.mjs';
+import { splitPrize } from '../../screens/demopot.mjs';
 import { usdc } from './pothud.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,6 +32,12 @@ export const RESULT_TEXT = {
   en: {
     reveal: 'Mask-Off: who ruled the other nations?',
     honest: 'A practice war: all 5 other nations were AI.',
+    // (online-match) an online war: some seats were people — the solo line would be untrue
+    honestOnline: 'An online war: people and built-in rulers.',
+    // (seat-carve, from #745) a seat a ruler was brought into through the local bridge; the built-in rulers keep their card
+    agentCard: n => `${n} — Outside AI`,
+    // (online-match, from #761) a seat a person played in an online match (a person who left too)
+    humanCard: n => `${n} — Human`,
     // (Pot PR 5) the masked front, the rate change on the back, the rate part
     masked: 'Masked', rates: 'Alliance record, turn by turn', ratesNote: 'Each seat\'s rate of alliances kept: its past matches plus this war\'s alliances as they ended.',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `kept ${a.rate}% → ${b.rate}% · ${a.matches} → ${b.matches} matches`
@@ -39,7 +46,7 @@ export const RESULT_TEXT = {
     guess: o => `Your guess: ${o}`, noGuess: 'No guess', right: 'right', wrong: 'wrong', none: 'no guess',
     ally: 'your ally', missing: p => `Not in this war: ${p}`,
     score: (s) => `Read the rulers: ${s.correct}/${s.of}${s.allyHit ? ' · your ally guessed right +1' : ''} — ${s.points} point${s.points === 1 ? '' : 's'}`,
-    skip: 'Skip', timeline: 'The pot\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
+    skip: 'Skip', timeline: 'The prize\'s story: pacts, shares and betrayals', lapse: 'Territory, turn by turn', turn: (k, of) => `Turn ${k} / ${of}`, replay: 'Replay',
     events: k => `All events (${k})`, hide: 'Hide events', noEvents: 'No pact, betrayal or castle change in this war.',
     sameWar: 'Same war again', newWar: 'New war', tiles: k => `${k} tile${k === 1 ? '' : 's'}`,
     ev: {
@@ -56,6 +63,9 @@ export const RESULT_TEXT = {
   ja: {
     reveal: '仮面が外れる：他の国を治めていたのは？',
     honest: '練習戦：他の5カ国はすべてAIでした。',
+    honestOnline: 'みんなの戦い：人と組み込みの君主が戦いました。',
+    agentCard: n => `${n} — 外部のAI`,
+    humanCard: n => `${n} — 人間`,
     masked: '仮面', rates: '履行率の変化', ratesNote: '各席の同盟履行率：これまでの試合に、この戦争で終わった同盟を足したもの。',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `履行率${a.rate}% → ${b.rate}%・${a.matches} → ${b.matches}戦`
       : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches}戦・履行率${b.rate}%` : `${a.matches} → ${b.matches}戦・同盟なし`),
@@ -63,7 +73,7 @@ export const RESULT_TEXT = {
     guess: o => `あなたの推理：${o}`, noGuess: '推理なし', right: '的中', wrong: 'はずれ', none: '推理なし',
     ally: '同盟相手', missing: p => `この戦争にいなかった性格：${p}`,
     score: (s) => `見破り：${s.of}カ国中${s.correct}カ国${s.allyHit ? '・同盟相手を的中 +1' : ''}（${s.points}点）`,
-    skip: 'スキップ', timeline: 'ポットの流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
+    skip: 'スキップ', timeline: '賞金の流れの年表：同盟・取り分・裏切り', lapse: '領土の移り変わり', turn: (k, of) => `${k} / ${of}ターン`, replay: 'もう一度',
     events: k => `すべての出来事（${k}）`, hide: '閉じる', noEvents: 'この戦争では同盟・裏切り・旗城の移り変わりはありませんでした。',
     sameWar: '同じ条件で再戦', newWar: '新しい戦争', tiles: k => `${k}タイル`,
     ev: {
@@ -83,12 +93,12 @@ const rateWord = r => (Number.isInteger(r?.rate) ? `${r.rate}%` : '—');
 /** (verify-pot-stack-4-6) A betrayal's rate words are said only when the betrayer HAS a rate on one side at least: the player's
  *  own seat has none during the war (0 matches, Q-POT5-5 a), and "Cinder: — → —" says nothing. */
 const rated = e => !!e?.rate && (Number.isInteger(e.rate.from?.rate) || Number.isInteger(e.rate.to?.rate));
-/** The result's pot words: " — took the pot (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
+/** The result's prize words: " — won the prize from Wylls (100); shares paid: A → B 35% (35)" — bare numbers, no currency word (filming mode too). */
 function potWords(p, l) {
   if (!p || !p.winners?.length) return '';
   const nm = p.name ?? (n => String(n)), who = p.winners.map(nm).join(l === 'en' ? ' and ' : '・');
   const paid = p.moves.map(x => `${nm(x.from)} → ${nm(x.to)} ${x.pct}% (${usdc(x.amt)})`).join(l === 'en' ? ', ' : '、');
-  return l === 'en' ? ` — ${who} took the pot (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がポット（${usdc(p.total)}）を総取り${paid ? `。取り分の支払い：${paid}` : ''}`;
+  return l === 'en' ? ` — ${who} won the prize from Wylls (${usdc(p.total)})${paid ? `; shares paid: ${paid}` : ''}` : `。${who}がWyllsの賞金（${usdc(p.total)}）を獲得${paid ? `。取り分の支払い：${paid}` : ''}`;
 }
 /** Each event kind's mark: a SHAPE of its own (never colour alone). */
 export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '↻', 'joint-came': '◎', 'joint-missed': '✕', betray: '†', expire: '⌛', exiled: '⛓', 'last-bell': '🔔', near: '▲', check: '‼', castle: '⚑', retake: '⚑', result: '★' });
@@ -98,16 +108,21 @@ export const EVENT_MARKS = Object.freeze({ pact: '∞', truce: '∥', extend: '�
  * truth, the player's pin and whether it hit; the persona no nation was dealt; the score. `personas[n]`: the world's
  * persona(n) for n = 0..5 (null for the player's nation). `guess`: the pin state (guesspin.mjs). `log`: the full pact log.
  */
-export function revealModel({ me, personas, guess, log = [], hist = null }) {
+export function revealModel({ me, personas, rulers = null, guess, log = [], hist = null }) {
+  // (seat-carve) `rulers`: the record's pact.rulers — present only when a seat was held ('agent'); absent: all built-in
+  //  (online-match) and in an online match every person's seat is 'human'
+  const brought = n => Array.isArray(rulers) && rulers[n] === 'agent';
+  const person = n => Array.isArray(rulers) && rulers[n] === 'human';
   const truth = {};
-  for (let n = 0; n < NATIONS; n++) if (n !== me && personas?.[n]) truth[n] = personas[n];
+  // a brought-in seat or a person's has no persona to score: its card names it on its own, and a personality pin cannot match it
+  for (let n = 0; n < NATIONS; n++) if (n !== me && !brought(n) && !person(n) && personas?.[n]) truth[n] = personas[n];
   const ally = allyOf(log, me);
   const scheme = schemeOf(guess);
   const cards = [];
   for (let n = 0; n < NATIONS; n++) {
     if (n === me) continue;
-    const pin = pinOf(guess, n), real = truth[n] ?? null;
-    cards.push({ nation: n, persona: real, pin, hit: pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
+    const pin = pinOf(guess, n), real = truth[n] ?? null, agent = brought(n), human = person(n);
+    cards.push({ nation: n, persona: real, ...(agent ? { kind: 'agent' } : human ? { kind: 'human' } : {}), pin, hit: agent || human || pin === '?' || real === null ? null : pin === real, ally: n === ally, ...(hist?.[n] ? { rep: { from: hist[n].from, to: hist[n].to } } : {}) });
   }
   // (Pot PR 5, spec ch.3: 「推理ピンを置いた国から札がめくれる」 — the nations the player pinned turn first, then the rest; the
   //  ally stays the LAST card (spec ch.3 ⑤ 「同盟相手は最後にめくる」), pinned or not — Q-POT5-3 ★)
@@ -153,8 +168,8 @@ export function timelineModel({ me, log = [], frames = null, castles = [], resul
   });
   if (result) {
     const win = result.paths?.[0];
-    // (Pot PR 5: the result says who took the pot and the shares it paid — the record's pot, potbox.mjs movesOf)
-    const pm = pot && pot.state === 'paid' && pot.winners?.length ? { winners: [...pot.winners], total: pot.total, moves: movesOf(splitPot(pot.total, pot.winners, pot.paid.length), pot.shares ?? []) } : null;
+    // (Pot PR 5: the result says who received the prize and the shares it paid — the record's prize, potbox.mjs movesOf)
+    const pm = pot && pot.state === 'paid' && pot.winners?.length ? { winners: [...pot.winners], total: pot.total, moves: movesOf(splitPrize(pot.total, pot.winners, pot.paid.length), pot.shares ?? []) } : null;
     push(T(result.bell), 'result', (win?.nations ?? result.nations ?? [])[0] ?? null, null, result.timeout ? null : win?.path ?? null, pm ? { pot: pm } : null);
   }
   // (stable by turn: within a turn the log's own order, then the frames')
@@ -183,9 +198,60 @@ export function countsOf(land) {
   for (const o of land.values()) if (o >= 0 && o < NATIONS) c[o]++;
   return c;
 }
+/**
+ * (timelapse-full G1) Where the screen's "Skip" stands: the first of the animated parts — the reveal, the timeline, the
+ * timelapse, in their playing order — that has not ended (`done[part]` false), or null once all three have (no Skip then).
+ * The button follows the part that plays, so on a phone, scrolled down to the timelapse, it is in sight; one press still
+ * ends every part at once.
+ */
+export const SKIP_PARTS = Object.freeze(['reveal', 'timeline', 'lapse']);
+export const skipHost = done => SKIP_PARTS.find(p => !done?.[p]) ?? null;
 /** The frames' last turn. */
 export const endTurn = fr => (fr?.frames?.length ? fr.frames[fr.frames.length - 1].T : 0);
 
+// (timelapse-full, owner r0ze 2026-12-15 19:34 Q-TL-1 (a) / Q-TL-2 (a)) The timelapse's marks, at the turn the timeline says:
+//   pulse   a flag castle changing hands ("took" / "took back"): a ring in the TAKER's colour grows from the castle and
+//           fades, ~0.6 s;
+//   betray  a betrayal: the timeline's own † mark (EVENT_MARKS.betray, the same red square) over the betrayer's land for
+//           ~1 s, and the betrayed nation's land flashes red once.
+// No words. Reduced motion, Skip, the scrub slider and the last frame: no marks (they move; a still picture has none).
+/** How long each mark stands (ms, the page's clock — a turn of the 10 s run is ~130 ms, so a mark outlives its turn). */
+export const MARK_MS = Object.freeze({ pulse: 600, betray: 1000 });
+/**
+ * The marks of a timeline (timelineModel's events) on the timelapse: `[{kind: 'pulse', T, nation, q, r}]` at the castle's
+ * hex, `[{kind: 'betray', T, a, b, q, r}]` at the betrayer's land at that turn (the own tile nearest its land's centre; no
+ * land: its castle). `geo.tileHex` (fgeo.mjs) maps a tile to its hex. In the events' order.
+ */
+export function lapseMarks(events, { fr, castles = [], tileHex }) {
+  const out = [], hexOf = k => { const [p, q, t] = k.split(',').map(Number); return tileHex(p, q, t); };
+  for (const e of events ?? []) {
+    if (e.kind === 'castle' || e.kind === 'retake') {
+      const c = castles.find(x => x.nation === e.b), hx = c ? tileHex(c.p, c.q, c.tile) : null;
+      if (hx && e.a !== null) out.push({ kind: 'pulse', T: e.T, nation: e.a, q: hx.q, r: hx.r });
+    } else if (e.kind === 'betray' && e.a !== null) {
+      const own = [...landAt(fr, e.T)].filter(([, o]) => o === e.a).map(([k]) => hexOf(k)).filter(Boolean);
+      let at = null;
+      if (own.length) {
+        const pts = own.map(h => ({ h, ...hexXY(h.q, h.r, 1) })), cx = pts.reduce((a, x) => a + x.x, 0) / pts.length, cy = pts.reduce((a, x) => a + x.y, 0) / pts.length;
+        at = pts.reduce((b, x) => ((x.x - cx) ** 2 + (x.y - cy) ** 2 < (b.x - cx) ** 2 + (b.y - cy) ** 2 ? x : b)).h;
+      } else { const c = castles.find(x => x.nation === e.a); at = c ? tileHex(c.p, c.q, c.tile) : null; }
+      if (at) out.push({ kind: 'betray', T: e.T, a: e.a, b: e.b, q: at.q, r: at.r });
+    }
+  }
+  return out;
+}
+/**
+ * A mark's look `age` ms after its turn first showed, or null once it is over: a pulse `{alpha, grow}` (grow 0 → 1: the ring's
+ * size), a betrayal `{alpha, flash}` (alpha: the † — whole, then out in its last fifth; flash: the red on the betrayed land,
+ * up and down ONCE in its first half second).
+ */
+export function markLook(m, age) {
+  const d = MARK_MS[m?.kind];
+  if (!d || !(age >= 0) || age >= d) return null;
+  const k = age / d;
+  if (m.kind === 'pulse') return { alpha: 1 - k, grow: k };
+  return { alpha: k < 0.8 ? 1 : (1 - k) / 0.2, flash: age < 500 ? Math.sin(Math.PI * (age / 500)) : 0 };
+}
 /** A tile's centre in px (pointy-top axial hexes of `size`). */
 export function hexXY(q, r, size) { return { x: size * Math.sqrt(3) * (q + r / 2), y: size * 1.5 * r }; }
 /**
@@ -226,10 +292,10 @@ export function revealHtml(m, l = 'en', { name = n => String(n), flag = () => ''
     // (Pot PR 5: the front is the MASKED seat — the ivory half-mask, the rate and matches it carried into this war — and the
     //  pin the player put on it; the back, the persona, the pin's answer and the rate's change)
     const front = `<div class="dw-face dw-front" aria-hidden="true"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(name(c.nation))}</b><span class="dw-mask">${maskSvg(34)}</span><small class="dw-mrep">${esc(c.rep ? repLong(c.rep.from, l) : t.masked)}</small>${c.pin !== '?' ? `<small class="dw-mpin">${esc(t.guess(w(c.pin)))}</small>` : ''}</div>`;
-    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
-    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}" data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
+    const back = `<div class="dw-face dw-back"><span class="dw-flag">${flag(c.nation)}</span><b>${esc(c.kind === 'agent' ? t.agentCard(name(c.nation)) : c.kind === 'human' ? t.humanCard(name(c.nation)) : t.card(name(c.nation), c.persona ? w(c.persona) : '?'))}</b>${c.ally ? `<small class="dw-ally">∞ ${esc(t.ally)}</small>` : ''}<small class="dw-pin" data-dw-hit="${c.hit === null ? 'none' : c.hit}">${mark} ${esc(c.pin === '?' ? t.noGuess : t.guess(w(c.pin)))} <span class="dw-sr">(${esc(verdict)})</span></small>${chg}</div>`;
+    return `<li class="dw-card" style="--i:${i}" data-dw-nation="${c.nation}"${c.kind === 'agent' || c.kind === 'human' ? ` data-dw-kind="${c.kind}"` : ''} data-dw-persona="${esc(c.persona ?? '')}"${c.ally ? ' data-dw-ally="1"' : ''}${c.pin !== '?' ? ' data-dw-pinned="1"' : ''}>${front}${back}</li>`;
   };
-  return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(t.honest)}</p>
+  return `<section class="dw-part dw-reveal" data-dw-part="reveal" aria-labelledby="dw-reveal-h"><h3 id="dw-reveal-h">${esc(t.reveal)}</h3><p class="dw-honest">${esc(m.cards.some(c => c.kind === 'human') ? t.honestOnline : t.honest)}</p>
 <ol class="dw-cards">${m.cards.map(card).join('')}</ol>${m.missing.length ? `<p class="dw-missing" data-dw-missing="${esc(m.missing.join(','))}">${esc(t.missing(m.missing.map(w).join(', ')))}</p>` : ''}
 <p class="dw-score" data-dw-score="${m.score.correct}/${m.score.of}" data-dw-points="${m.score.points}"${m.score.allyHit ? ' data-dw-allyhit="1"' : ''}>${esc(t.score(m.score))}</p></section>`;
 }
@@ -249,10 +315,10 @@ export function timelineHtml(events, l = 'en', { name = n => String(n), matchBel
   return `<section class="dw-part dw-timeline" data-dw-part="timeline" aria-labelledby="dw-tl-h"><h3 id="dw-tl-h">${esc(t.timeline)}</h3>${events.length ? `<div class="dw-line" data-dw-count="${events.length}"><span class="dw-axis" aria-hidden="true"></span><span class="dw-cursor" aria-hidden="true"></span>${marks}<span class="dw-t0" aria-hidden="true">0</span><span class="dw-t1" aria-hidden="true">${matchBells}</span></div>
 <p class="dw-caption" aria-live="off"></p><button type="button" class="dw-more" data-dw="events" aria-expanded="false">${esc(t.events(events.length))}</button><ol class="dw-list" hidden>${list}</ol>` : `<p class="dw-caption">${esc(t.noEvents)}</p>`}</section>`;
 }
-/** Part (4): the timelapse's frame (a canvas the page paints), its turn and its legend. */
+/** Part (4): the timelapse's frame (a canvas the page paints), its turn, the turn slider (Q-TL-4: shown once it has played) and its legend. */
 export function lapseHtml(l = 'en', { matchBells = 75 } = {}) {
   const t = RESULT_TEXT[l] ?? RESULT_TEXT.en;
-  return `<section class="dw-part dw-lapse" data-dw-part="lapse" aria-labelledby="dw-lp-h"><h3 id="dw-lp-h">${esc(t.lapse)} <span class="dw-turn" data-dw-turn="0">${esc(t.turn(0, matchBells))}</span></h3><canvas class="dw-canvas" width="560" height="300" role="img" aria-label="${esc(t.lapse)}"></canvas><ol class="dw-legend"></ol><button type="button" class="dw-replay" data-dw="replay">▶ ${esc(t.replay)}</button></section>`;
+  return `<section class="dw-part dw-lapse" data-dw-part="lapse" aria-labelledby="dw-lp-h"><h3 id="dw-lp-h">${esc(t.lapse)} <span class="dw-turn" data-dw-turn="0">${esc(t.turn(0, matchBells))}</span></h3><canvas class="dw-canvas" width="560" height="300" role="img" aria-label="${esc(t.lapse)}"></canvas><input type="range" class="dw-scrub" min="0" max="${matchBells}" step="1" value="0" aria-label="${esc(t.lapse)}" hidden><ol class="dw-legend"></ol><button type="button" class="dw-replay" data-dw="replay">▶ ${esc(t.replay)}</button></section>`;
 }
 
 /**

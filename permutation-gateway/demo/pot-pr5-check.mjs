@@ -211,7 +211,7 @@ check(items.filter(x => x.k === 'betray').length === log.filter(x => x.kind === 
 if (allyBet.length) check(items.filter(x => x.k === 'betray').some(x => (JA ? /取り分\d+%は無効・.+：\d+% → \d+%/ : /the \d+% share is void · .+: \d+% → \d+%/).test(x.t)), `a betrayal voids its share and shows the betrayer's rate: "${items.find(x => x.k === 'betray')?.t}"`);
 check(items.filter(x => x.k === 'pact').every(x => (JA ? /取り分(20|35|50)%/ : /\((20|35|50)% share\)/).test(x.t)), `every alliance names its share (${items.filter(x => x.k === 'pact').length})`);
 const res = items.find(x => x.k === 'result');
-check(!!res && (JA ? /がポット（100）を総取り/ : /took the pot \(100\)/).test(res.t), `the result line says who took the pot: "${res?.t}"`);
+check(!!res && (JA ? /がWyllsの賞金（100）を獲得/ : /won the prize from Wylls \(100\)/).test(res.t), `the result line says who won the prize: "${res?.t}"`);
 await page.locator('#demo-result .dw-timeline').scrollIntoViewIfNeeded().catch(() => {});
 await elShot('#demo-result .dw-timeline', '6-pot-story-timeline');
 const flow = page.locator('#demo-result .pf[data-pot="flow"]');

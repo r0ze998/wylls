@@ -9,12 +9,14 @@
 // The world is saved in this browser and made again at the next load (save.mjs: its inputs are replayed); without a
 // save, or with an old or damaged one, it is a new world (the same seed) and the demo's page storage is cleared at
 // load, keeping only the language. "Start over" (the demo tag) clears both. (demo-polish-2: Q-WD-6, Q-WD-8)
+// (online-match) FIRST: a room's page gets its own storage in memory before any module reads localStorage (onlinestore.mjs)
+import { ONLINE_ROOM } from './onlinestore.mjs';
 import * as W from '../../screens/world.mjs';
 import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
 import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
-import { pageMode, parseSeed } from './warmode.mjs';
+import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
 
 // the world's clock is the save's (save.mjs): held while a POST is taken, set by the replay
@@ -131,9 +133,25 @@ try {
   }
 } catch (e) { log.errors.push(`storage: ${e?.message ?? e}`); }
 const SAVER = createRecorder({ storage: LS, worldId: SAVE_WORLD, clock: CLOCK, from: FOUND.status === 'resume' ? FOUND.save : null, key: KEY });
+// (online-match) A room's page (?room=, the War): no save of its own (the room creator's list of orders is the match; a
+// reload asks the room for it again), and its clock stands pinned at 0 until the match starts — then the room creator's
+// clock runs it (matchplay.mjs). Its storage is a memory copy (onlinestore.mjs): the solo war's save is never touched.
+const ONLINE = ONLINE_ROOM && WAR ? ONLINE_ROOM : null;
+let ONLINE_GATE = null;
+if (ONLINE) { SAVER.disable('online'); CLOCK.pin(0); }
 
+/** The data-demo-reset control whose press is being answered (the click handler below), or null (a start-over of the page's own). */
+let resetBy = null;
 /** Start over: the save and the demo's page storage go, then the page loads a new world (`note`: said at that load). */
 function startOver(note = null) {
+  // (live-playtest-1215, owner Q-LPT-6 (a), r0ze 2026-12-15 19:34: in a war, a pressed "Play again" / "Start over" plays a NEW
+  //  war — a new seed into the address (warmode.mjs newSeed / rematchUrl) once the start-over is confirmed. The bare address
+  //  and a challenge link keep their seed (1 by default; with it every war ended the same way); "Same war again" / "New war"
+  //  on the result screen set their own seed first (warresult-hud.mjs); a start-over of the page's own (a save that cannot
+  //  be replayed) keeps the war's seed.)
+  if (WAR && resetBy && !resetBy.dataset?.warNew && !resetBy.dataset?.warSame) {
+    try { globalThis.history.replaceState(globalThis.history.state, '', rematchUrl(globalThis.location.href, newSeed(), { defaultMode: DEMO.defaultMode ?? 'war' })); } catch { /* the same war, then */ }
+  }
   SAVER.clear();
   try {
     for (const k of Object.keys(LS ?? {})) if (pageKey(k)) LS.removeItem(k);
@@ -146,7 +164,9 @@ globalThis.document?.addEventListener('click', e => {
   if (!b) return;
   e.preventDefault();
   // ("Play again" on the goal's result screen: data-demo-reset="now", the game is over — nothing to ask)
+  resetBy = b;
   if (b.getAttribute('data-demo-reset') === 'now' || globalThis.confirm(b.getAttribute('data-confirm') || 'Start over?')) startOver();
+  resetBy = null;
 });
 globalThis.addEventListener?.('pagehide', () => SAVER.write());
 globalThis.document?.addEventListener('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') SAVER.write(); });
@@ -215,7 +235,7 @@ const ready = () => (readyP ??= CRYPTO.then(c => {
   if (NO_KEYS) SAVER.disable(c);
   return world();
 }).then(async x => {
-  if (FOUND.status !== 'resume' || NO_KEYS) return x;
+  if (FOUND.status !== 'resume' || NO_KEYS || ONLINE) return x;
   try { await replay(x.live, FOUND.save, CLOCK); } catch (e) {
     log.errors.push(`save: ${e?.message ?? e}`);
     startOver('failed');
@@ -266,7 +286,9 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
     let text = typeof init.body === 'string' ? init.body : null;
     if (text === null && req && method === 'POST') text = await req.text();
     try {
-      const r = await route(method, url, text);
+      // (online-match) in a room every POST goes through the room (matchplay.mjs gate: the creator's list of orders) — it is
+      // never applied to this browser's world alone; before the match starts there is nothing to post
+      const r = ONLINE && method === 'POST' ? await (ONLINE_GATE ? ONLINE_GATE(url.pathname, text) : json(409, { ok: false, code: 'NotStarted' })) : await route(method, url, text);
       log.requests.push({ method, path: url.pathname, status: r.status });
       return toResponse(r);
     } catch (e) {
@@ -285,7 +307,10 @@ globalThis.fetch = async function demoFetch(input, init = {}) {
 // (modules: the page bundle's own module instances, filled by src/page-app.mjs for tests; see there)
 // (skip: tests fast-forward the world's clock — the save's own clock, so a reload replays it; nothing else calls it)
 // (sections: the page's own parts of the save that are no world input — the travelers' talk (src/travelhud.mjs); save.mjs)
-globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms), save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
+// (online: a room's page only — the lockstep clock and the POST gate for matchplay.mjs; null on every solo page)
+globalThis.__wyllsDemo = Object.freeze({ log, world: () => ready().then(x => x.live), config: DEMO, modules: {}, skip: ms => CLOCK.skip(ms),
+  online: ONLINE ? Object.freeze({ room: ONLINE, wall: () => CLOCK.wall(), pin: w => CLOCK.pin(w), unpin: () => CLOCK.unpin(), pinned: () => CLOCK.pinned,
+    hold: () => CLOCK.freeze(), thaw: () => CLOCK.thaw(), gate: fn => { if (typeof fn === 'function' && !ONLINE_GATE) ONLINE_GATE = fn; }, json }) : null, save: () => ({ ...SAVER.state(), restore: RESTORE, ...SWAP, key: KEY, world: SAVE_WORLD }),
   section: Object.freeze({ get: name => SAVER.section(name), set: (name, value) => SAVER.setSection(name, value) }), war: WAR,
   // (solo-war-p6: the war's seed and where it came from — warmode.mjs —, the build's default mode, and the save's inputs as
   //  saved — every event, a copy — for the result's number, warhash.mjs; nothing is sent anywhere)

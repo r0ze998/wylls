@@ -51,14 +51,16 @@ export const PERSONA_IDS = Object.freeze(['oathkeeper', 'opportunist', 'backstab
  *   followStrongest (the Opportunist) offers to and favours the strongest nation; betrayWindow (the Backstabber)
  *   [T from, T to]; grudge (the Avenger) keeps −100 for a betrayer; quietUntil (the Expander) no pacts before this T;
  *   offersTruce (the Mediator) offers truces to nations at war with it.
+ *   earlyFrom      (judge-lines, owner Q-JL-2 (b) 2026-12-15 19:34; the Opportunist and the Backstabber) the T from which it
+ *                  may betray while some other nation is near a win ('near' / 'check') — before its own window opens.
  * The war's own (not in the handoff; the moves the castle waves made before — liveworld goalWave, off in war):
  *   captureFrom    the T from which it marches on castles it does not hold (null: never — it only retakes its own).
  *   marchEvery     turns between two of its military looks.
  */
 export const PERSONA = Object.freeze({
   oathkeeper: Object.freeze({ acceptAlly: 10, offerAlly: 0.30, betrayBias: -999, punishTraitor: 60, stopLeader: 0.6, extend: 0.9, captureFrom: null, marchEvery: 5 }),
-  opportunist: Object.freeze({ acceptAlly: 0, offerAlly: 0.25, betrayBias: 35, punishTraitor: 10, stopLeader: 0.8, extend: 0.5, followStrongest: true, captureFrom: 45, marchEvery: 5 }),
-  backstabber: Object.freeze({ acceptAlly: -10, offerAlly: 0.45, betrayBias: 45, punishTraitor: 0, stopLeader: 0.4, extend: 0.8, betrayWindow: Object.freeze([41, 59]), captureFrom: 41, marchEvery: 4 }),
+  opportunist: Object.freeze({ acceptAlly: 0, offerAlly: 0.25, betrayBias: 35, punishTraitor: 10, stopLeader: 0.8, extend: 0.5, followStrongest: true, earlyFrom: 30, captureFrom: 45, marchEvery: 5 }),
+  backstabber: Object.freeze({ acceptAlly: -10, offerAlly: 0.45, betrayBias: 45, punishTraitor: 0, stopLeader: 0.4, extend: 0.8, betrayWindow: Object.freeze([41, 59]), earlyFrom: 30, captureFrom: 41, marchEvery: 4 }),
   avenger: Object.freeze({ acceptAlly: 5, offerAlly: 0.20, betrayBias: 10, punishTraitor: 40, stopLeader: 0.5, extend: 0.7, grudge: true, captureFrom: null, marchEvery: 4 }),
   expander: Object.freeze({ acceptAlly: 30, offerAlly: 0.05, betrayBias: 15, punishTraitor: 10, stopLeader: 0.3, extend: 0.4, quietUntil: 30, captureFrom: 30, marchEvery: 4 }),
   mediator: Object.freeze({ acceptAlly: 0, offerAlly: 0.30, betrayBias: -20, punishTraitor: 30, stopLeader: 1.0, extend: 0.8, offersTruce: true, captureFrom: null, marchEvery: 6 }),
@@ -92,7 +94,7 @@ export const PERSONA = Object.freeze({
  *          potX × value(pct) + noise × (roll − 50) / 50; the highest wins (ties: the lower share).
  *   ACCEPT (acceptScore, kind 'ally' with a share) adds shareX × SHARE_PULL[pct] × keep(proposer) / keep(unknown) (the
  *          share as a signal, discounted by the proposer's record), rateX × (its rate − unknownRate) (the record itself)
- *          and potX × value(pct) (the pot against going alone for winner-takes-all).
+ *          and potX × value(pct) (the share against going alone for the whole prize).
  *   BREAK  (breakPot → betrayalU's `pot`) breaking voids my promise (saved = pct × pay × P(I win)) and the partner's to me
  *          (lost = pct × pay × P(partner wins) × keep(partner)), and costs my shown rate (rep = the points one more broken
  *          alliance takes off maskedRep × the turns left to T60 / repTurns — fewer offers will come): pot = breakX ×
@@ -481,11 +483,16 @@ export function strongestOf(threats, among) {
 /** The betrayal utility (handoff PR 3): gain × 30 + thinness × 20 − opinion × 0.5 + betrayBias (+ Pot PR 3's `pot`: breakPot). gain, thin ∈ [0, 1]. */
 export const betrayalU = ({ gain = 0, thin = 0, opinion = 0, bias = 0, pot = 0 }) => gain * BETRAY.gainX + thin * BETRAY.thinX - opinion * BETRAY.opinionX + bias + pot;
 
-/** Whether persona `id` betrays at match turn T with utility U: U > 50 inside its window (else T ≥ 41), never from `lastBell` on. */
-export function wantsBetray(id, { T, U, lastBell = 60 }) {
+/**
+ * Whether persona `id` betrays at match turn T with utility U: U > 50 inside its window (else T ≥ 41), never from `lastBell`
+ * on. `near` (judge-lines, owner Q-JL-2 (b)): another nation is near a win — a persona with `earlyFrom` may then betray from
+ * that T (a match an early path decides before T41 had no betrayal at all).
+ */
+export function wantsBetray(id, { T, U, lastBell = 60, near = false }) {
   const p = PERSONA[id];
   if (!p || p.betrayBias <= -999 || !Number.isInteger(T) || T >= lastBell) return false;
-  const [lo, hi] = p.betrayWindow ?? [BETRAY.from, lastBell - 1];
+  const [lo0, hi] = p.betrayWindow ?? [BETRAY.from, lastBell - 1];
+  const lo = near && Number.isInteger(p.earlyFrom) ? Math.min(lo0, p.earlyFrom) : lo0;
   return T >= lo && T <= hi && U > BETRAY.over;
 }
 

@@ -23,7 +23,7 @@
 // with ?debug=track, no request) is called from here: war_start, war_end, war_abandon, betrayal, win_threat, rematch, share
 // — each once per match (the save's `track` section remembers what was counted, so a reload counts nothing twice).
 import { GUESS_SCHEMES, createGuess, fromSection, cyclePin, setPin, lockGuess, shouldLock, pinChipHtml, pinMenuHtml, PIN_TEXT } from './guesspin.mjs';
-import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml } from './warresult.mjs';
+import { RESULT_TEXT, revealModel, timelineModel, eventText, landAt, countsOf, endTurn, lapseView, hexXY, revealHtml, timelineHtml, lapseHtml, ratesHtml, skipHost, lapseMarks, markLook, EVENT_MARKS } from './warresult.mjs';
 import { optionWord } from './guesspin.mjs';
 import { newSeed as drawSeed, rematchUrl, warUrl } from './warmode.mjs';
 import { warRecord, warHash, warNumber } from './warhash.mjs';
@@ -33,7 +33,7 @@ import { tally } from '../../screens/demopact.mjs';
 import { threatsOf, repHistory } from '../../screens/demopersona.mjs';
 // (Pot PR 5: the masks — the strip / pact card's masked seats are warpact-hud.mjs's; the Mask-Off's fronts use the same drawing)
 import { MASK_CSS } from './warmask.mjs';
-// (Pot PR 4: the winner-takes-all flow in the pot row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
+// (Pot PR 4: the prize's flow in the prize row — potbox.mjs, pure; its runner and style potbox-hud.mjs)
 import { flowModel, flowHtml } from './potbox.mjs';
 import { flowRun, potCss } from './potbox-hud.mjs';
 import { filmOn } from './pothud.mjs';
@@ -43,6 +43,8 @@ import { filmOn } from './pothud.mjs';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** The reveal's pace (one card every REVEAL_STEP ms after the player's own), the timeline's and the timelapse's run. */
 export const PACE = Object.freeze({ revealStep: 1_300, timeline: 8_000, lapse: 10_000 });
+/** (verify-pr752) How long the result card takes no pointer press after "Skip" (ms): a double tap's second press lands on nothing. */
+export const SKIP_HOLD_MS = 500;
 /** A press held this long opens the pin's list (a touch screen's "right-click"). */
 export const LONG_PRESS_MS = 500;
 
@@ -70,6 +72,10 @@ const CSS = `
 #demo-result .dw-part h3{margin:0 0 4px;font-size:var(--t2);color:#1f4d44}
 #demo-result .dw-honest{margin:0 0 6px;font-size:13px;opacity:.85}
 #demo-result .dw-skip{position:absolute;right:0;top:6px;padding:4px 10px;min-height:28px;font-size:12px}
+#demo-result .dw-part.dw-skipping>h3{padding-right:84px}
+#demo-result.dw-hold .dr-card *{pointer-events:none}
+#demo-result .dw-scrub{display:block;width:100%;margin:6px 0 2px;min-height:28px;accent-color:#1f4d44}
+#demo-result .dw-scrub[hidden]{display:none}
 #demo-result .dw-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 @media (max-width:520px){#demo-result .dw-cards{grid-template-columns:repeat(2,1fr)}}
 #demo-result .dw-card{position:relative;min-height:150px;perspective:600px}
@@ -128,6 +134,7 @@ const CSS = `
 #demo-result .dw-legend{list-style:none;margin:4px 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px}
 #demo-result .dw-legend li{display:flex;align-items:center;gap:4px}
 #demo-result .dw-legend i{width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.4);display:inline-block}
+#demo-result.dw-vm{opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){#demo-result .dw-face,#demo-result .dw-ev{transition:none}}
 #demo-result.dw-still .dw-face,#demo-result.dw-still .dw-ev{transition:none}
 `;
@@ -214,6 +221,8 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     if (g.result) return;
     let th = null;
     try { th = threatsOf(g, g.turn); } catch { th = null; }
+    if ((th ?? []).some(t => (t.paths ?? []).some(x => x.level === 'check'))) loadMoment();   // (victory-moments: ready before the win)
+    else if (Number.isInteger(g.war?.left) && g.war.left <= 3) loadMoment();   // (judge-lines-d: …and before a time-up's ranking)
     for (const t of th ?? []) for (const x of t.paths ?? []) for (const lv of ['near', 'check']) {
       if (x.level === lv || (lv === 'near' && x.level === 'check')) once(`threat:${t.nation}:${x.path}:${lv}`, 'win_threat', { path: x.path, level: lv, turn: g.war?.T ?? null, is_player: t.nation === g.player });
     }
@@ -335,11 +344,11 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     box.dataset.dwTaken = '1'; delete box.dataset.dwWait;
     // (a match decided before turn 65 locks the pins at its end; the lock is saved with them)
     if (guess.lockedAt === null) change(lockGuess(guess, g.result.bell));
-    const l = L(), t = RESULT_TEXT[l], me = g.player, matchBells = g.war?.rules?.matchBells ?? 75;
+    const l = L(), t = RESULT_TEXT[l], me = Number.isInteger(globalThis.__wyllsOnlineSeat) ? globalThis.__wyllsOnlineSeat : g.player, matchBells = g.war?.rules?.matchBells ?? 75;
     // (Pot PR 5) every seat's alliance record through the war: the record's simulated past + this war's ended alliances
     const hist = g.pact?.rep ? repHistory(g.pact.rep, f.log, { posted: g.posted, end: g.result.bell }) : null;
-    const rm = revealModel({ me, personas: f.personas, guess, log: f.log, hist });
-    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.pot });
+    const rm = revealModel({ me, personas: f.personas, rulers: g.pact?.rulers ?? null, guess, log: f.log, hist });
+    const events = timelineModel({ me, log: f.log, frames: f.frames, castles: g.castles, result: g.result, posted: g.posted, hist, pot: g.prize });
     box.classList.add('dr-war');
     box.dataset.dwScore = `${rm.score.correct}/${rm.score.of}`;
     const card = box.querySelector('.dr-card'), h2 = card?.querySelector('#demo-result-title'), note = card?.querySelector('.dr-note'), acts = card?.querySelector('.dr-acts');
@@ -353,25 +362,41 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const stand = grid.querySelector('.dw-standing');
     for (const el of part2) stand.appendChild(el);
     // (Pot PR 4) the pot row's flow: the pot → its winners → each share → its ally → the final amounts (from the record)
-    const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.pot);
+    const potRow = stand.querySelector('.dr-pot'), fm = flowModel(g.prize);
     if (potRow && fm) { potCss(doc); potRow.insertAdjacentHTML('afterend', flowHtml(fm, { l, name, me, film: filmOn(win.location?.search ?? ''), fill: deps.fill ?? [] })); }
     h2.after(grid);
-    grid.querySelector('.dw-reveal')?.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`);
+    // (timelapse-full G1) "Skip" stands in the part that plays (warresult.mjs skipHost): the reveal, then the timeline, then
+    // the timelapse — it was removed with the reveal's end, and the timeline + timelapse (~18 s) could not be skipped
+    const partEl = { reveal: grid.querySelector('.dw-reveal'), timeline: grid.querySelector('.dw-timeline'), lapse: grid.querySelector('.dw-lapse') };
+    const ended = { reveal: false, timeline: false, lapse: false };
+    const placeSkip = () => {
+      const at = skipHost(ended), sec = at ? partEl[at] : null;
+      let b = grid.querySelector('.dw-skip');
+      for (const el of Object.values(partEl)) el?.classList.toggle('dw-skipping', !!sec && el === sec);
+      if (!sec) { if (b) { const had = doc.activeElement === b; b.remove(); if (had) doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true }); } return; }
+      if (b?.parentElement === sec) return;
+      const had = !!b && doc.activeElement === b;
+      if (!b) { sec.insertAdjacentHTML('afterbegin', `<button type="button" class="dw-skip" data-dw="skip">${esc(t.skip)}</button>`); b = sec.querySelector('.dw-skip'); }
+      else sec.insertAdjacentElement('afterbegin', b);
+      if (had) b.focus({ preventScroll: true });
+    };
+    const partEnded = (part, yes = true) => { ended[part] = yes; placeSkip(); };
+    placeSkip();
     // the buttons: "Same war again" (goalhud's data-demo-reset="now" — the same URL, the same seed), "New war", "Keep looking"
     const again = acts?.querySelector('[data-demo-reset="now"]');
     if (again) { again.textContent = t.sameWar; again.dataset.warSame = '1'; again.insertAdjacentHTML('afterend', `<button type="button" data-demo-reset="now" data-war-new="1">${esc(t.newWar)}</button>`); }
     // the parts' animations, one after the other
     const still = !fullMotion();
     box.classList.toggle('dw-still', still);
-    const reveal = revealRun(grid.querySelector('.dw-reveal'), still);
-    const line = timelineRun(grid.querySelector('.dw-timeline'), events, { l, name, still });
-    const lapse = lapseRun(grid.querySelector('.dw-lapse'), f.frames, { castles: g.castles, l, matchBells, still });
+    const reveal = revealRun(partEl.reveal, still, () => partEnded('reveal'));
+    const line = timelineRun(partEl.timeline, events, { l, name, still, onEnd: () => partEnded('timeline') });
+    const lapse = lapseRun(partEl.lapse, f.frames, { castles: g.castles, events, result: g.result, player: g.player, l, matchBells, still, onEnd: () => partEnded('lapse'), onPlay: () => partEnded('lapse', false) });
     const flow = flowRun(stand.querySelector('.pf'), { still });
     runs = [reveal, line, lapse, flow];
-    reveal.start(() => line.start(() => lapse.start()));
-    flow.start();
-    // (Pot PR 6) "Your result": the pot row (payout, shares paid / received), the record before → after, the real-table
-    // line and the seat button — under the pot's flow (or the standings' head when there is no flow)
+    // (victory-moments) the winning path's moment first (victorymoment.mjs, fetched now), then the parts as before
+    moment(box, () => { reveal.start(() => line.start(() => lapse.start())); flow.start(); });
+    // (Pot PR 6) "Your result": the prize row (what you received, shares passed / received), the record before → after
+    // and the seat button — under the prize's flow (or the standings' head when there is no flow)
     const film = filmOn(win.location?.search ?? ''), mine = mineParts(f, hist, film, l);
     const mineAt = stand.querySelector('.pf') ?? potRow;
     if (mineAt) mineAt.insertAdjacentHTML('afterend', mineHtml(mine));
@@ -380,6 +405,49 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     shareParts(box, { rm, events, f, l, matchBells, mine });
     return true;
   }
+  // ------------------------------------------------------------------ (victory-moments) the path's moment before the screen
+  // ~3 s over the page between the win and this screen (victorymoment.mjs: one look per path in the winner's colour and
+  // crest, the path's name its only words). A lazy chunk of its own, fetched when a nation is first one step from a win
+  // (check) or at the result. Once per result: the save's `vm` section keeps the result's key, so a reload at the result
+  // shows the screen at once. Effects off: none; reduced motion: the end frame, held. A tap, a click or any key ends it
+  // (the key does nothing else: the screen's focused button stays as it was) — not in the moment's first 0.3 s, nor while
+  // its chunk is still coming (vm-veil-skip, Q-V751-2 a: swallowed, not a skip). Not fetched in time (1.5 s): no moment.
+  let vmMod = null, vmEnd = null, vmSkip = null;
+  const loadMoment = () => (vmMod ??= import('./victorymoment.mjs').catch(() => { vmMod = null; return null; }));
+  const motionLevel = () => { try { return deps.motion?.() ?? 'full'; } catch { return 'full'; } };
+  function moment(box, begin) {
+    let started = false;
+    const go = () => { if (started) return; started = true; vmEnd = vmSkip = null; box.classList.remove('dw-vm'); begin(); };
+    const lvl = motionLevel(), seen = demo()?.section?.get('vm');
+    // (the plan is pure and tiny: decided here, so a moment that would not play never fetches the chunk)
+    // (judge-lines-d, owner Q-JL-9 a) a time-up plays the ranking's moment when the ranking has a first place (its win by rule)
+    const r = g.result, paths = (r?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
+    const ranked = !!r?.timeout && (r.ranks ?? []).some(x => x?.rank === 1);
+    const key = `${g.posted}:${r?.bell}`;
+    if (!r || (r.timeout ? !ranked : !paths.length) || lvl === 'off' || (seen && seen.v === 1 && seen.key === key)) return go();
+    try { demo()?.section?.set('vm', { v: 1, key }); } catch { /* played once on this page only */ }
+    box.classList.add('dw-vm');
+    let play = null;
+    vmEnd = () => { play?.stop(); go(); };
+    vmSkip = (how, at) => { if (play?.skip?.(how, at) ?? false) go(); };
+    const late = setTimeout(() => { if (!play) vmEnd?.(); }, 1_500);
+    loadMoment().then(M => {
+      clearTimeout(late);
+      if (started) return;
+      const plan = M?.momentPlan(r, g.player);
+      if (!plan) return go();
+      box.dataset.dwMoment = plan.segs.map(x => x.path).join('+');
+      play = M.playMoment(doc, plan, { still: lvl !== 'full', lang: L(), onEnd: go });
+    });
+  }
+  // (a key or a press while the moment stands ends it — and only that: before the overlay is in, the screen under it is hidden)
+  // (verify-pr751) not the browser's own keys: a chord with Ctrl / ⌘ / Alt (reload, find, the address bar…) and F1–F12 pass
+  // through untouched; a key HELD since before the win (auto-repeat) is swallowed but does not skip — only a fresh press does
+  win.addEventListener('keydown', e => { if (!vmEnd || e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(e.key) || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) vmSkip('key', e.timeStamp); }, true);
+  win.addEventListener('click', e => { if (!vmEnd) return; e.preventDefault(); e.stopPropagation(); vmSkip('click', e.timeStamp); }, true);
+  // (verify-pr752) …and no click on the result screen while it holds after "Skip" (SKIP_HOLD_MS): Enter pressed twice on
+  // Skip pressed "Keep looking" — where the focus goes — and closed the screen (the CSS rule holds the pointer, the slider's drag)
+  win.addEventListener('click', e => { if (!e.target?.closest?.('#demo-result.dw-hold')) return; e.preventDefault(); e.stopPropagation(); }, true);
   /** (solo-war-p6) The result's number (the save's section keeps how many inputs it read, so a reload reads the same). */
   async function resultNumber() {
     const D = demo(), all = D?.inputs?.() ?? [], kept = D?.section?.get('warno');
@@ -391,7 +459,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
   }
   /** (Pot PR 6) The card's pot and record facts for the player (`{pot, rep, film, names, l}` — a partial cardModel). */
   function mineParts(f, hist, film, l) {
-    const me = g.player, pot = potCard(g.pot, me);
+    const me = g.player, pot = potCard(g.prize, me);
     let row = null;
     try { row = tally(f.log, { over: true })[me] ?? null; } catch { row = null; }
     const rep = repCard(row, hist?.[me] ?? null), names = [0, 1, 2, 3, 4, 5].map(n => name(n));
@@ -494,10 +562,10 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     }
   }
   /** (1) the cards turn one by one (the player's own at once), then the missing persona and the score. */
-  function revealRun(sec, still) {
+  function revealRun(sec, still, onEnd) {
     const cards = [...(sec?.querySelectorAll('.dw-card:not(.dw-you)') ?? [])];
     let timers = [], done = false, next = null;
-    const finish = () => { if (done) return; done = true; for (const x of timers) clearTimeout(x); for (const c of cards) c.classList.add('dw-on'); sec?.classList.add('dw-done'); sec?.querySelector('.dw-skip')?.remove(); const n = next; next = null; n?.(); };
+    const finish = () => { if (done) return; done = true; for (const x of timers) clearTimeout(x); for (const c of cards) c.classList.add('dw-on'); sec?.classList.add('dw-done'); onEnd?.(); const n = next; next = null; n?.(); };
     return {
       start(then) {
         next = then;
@@ -509,7 +577,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (3) the cursor sweeps the match's turns; each mark lights as it passes, the caption says the newest. */
-  function timelineRun(sec, events, { l, name, still }) {
+  function timelineRun(sec, events, { l, name, still, onEnd }) {
     const line = sec?.querySelector('.dw-line'), cap = sec?.querySelector('.dw-caption'), marks = [...(line?.querySelectorAll('.dw-ev') ?? [])];
     let raf = null, done = false, next = null;
     const show = frac => {
@@ -519,7 +587,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
       for (const m of marks) { const on = parseFloat(m.style.left) <= frac * 100 + 0.01; m.classList.toggle('dw-seen', on); if (on) last = m; }
       if (cap && last) { const e = events[Number(last.style.getPropertyValue('--i'))]; if (e) cap.textContent = `${e.T}: ${eventText(e, l, name)}`; }
     };
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); line?.classList.add('dw-all'); show(1); if (cap && events.length) cap.textContent = `${events[events.length - 1].T}: ${eventText(events[events.length - 1], l, name)}`; const n = next; next = null; n?.(); };
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); line?.classList.add('dw-all'); show(1); if (cap && events.length) cap.textContent = `${events[events.length - 1].T}: ${eventText(events[events.length - 1], l, name)}`; onEnd?.(); const n = next; next = null; n?.(); };
     return {
       start(then) {
         next = then;
@@ -533,12 +601,19 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     };
   }
   /** (4) the land turn by turn on a canvas (every nation's colour; the castles ringed; no fog), then its last turn. */
-  function lapseRun(sec, fr, { castles, l, matchBells, still }) {
+  function lapseRun(sec, fr, { castles, events = [], result = null, player = null, l, matchBells, still, onEnd, onPlay }) {
     const cv = sec?.querySelector('.dw-canvas'), turnEl = sec?.querySelector('.dw-turn'), legend = sec?.querySelector('.dw-legend'), t = RESULT_TEXT[l];
+    const scrub = sec?.querySelector('.dw-scrub');
     const end = endTurn(fr), fill = deps.fill ?? [];
     let raf = null, done = false, view = null;
     const ctx = cv?.getContext?.('2d');
-    const draw = T => {
+    // (Q-TL-1 / Q-TL-2) the castle pulses and the betrayals' † marks, each started the first time its turn is drawn
+    let marks = [];
+    try { marks = fr ? lapseMarks(events, { fr, castles, tileHex: deps.geo.tileHex }) : []; } catch { marks = []; }
+    const started = new Map(), seen = { pulse: 0, betray: 0 };
+    const live = now => marks.filter(m => started.has(m) && markLook(m, now - started.get(m)));
+    /** The turn `T`; `now` (the run's clock) draws the marks — null (the last frame, the slider, reduced motion): none. */
+    const draw = (T, now = null) => {
       if (!ctx) return;
       const w = cv.width, h = cv.height;
       view ??= lapseView(fr, castles, w, h, deps.geo);
@@ -552,24 +627,78 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
         ctx.fill();
         if (o !== undefined) { ctx.lineWidth = Math.max(0.6, s * 0.18); ctx.strokeStyle = 'rgba(29,42,38,.55)'; ctx.stroke(); }
       }
-      for (const c of castles ?? []) {
+      const drawCastles = () => { for (const c of castles ?? []) {
         const hx = deps.geo.tileHex(c.p, c.q, c.tile); if (!hx) continue;
         const p = hexXY(hx.q, hx.r, s), o = land.get(`${c.p},${c.q},${c.tile}`);
         ctx.beginPath(); ctx.arc(view.ox + p.x, view.oy + p.y, Math.max(3, s * 1.1), 0, Math.PI * 2);
         ctx.lineWidth = 2; ctx.strokeStyle = '#1d2a26'; ctx.stroke();
         ctx.beginPath(); ctx.arc(view.ox + p.x, view.oy + p.y, Math.max(1.5, s * 0.55), 0, Math.PI * 2);
         ctx.fillStyle = o === undefined ? '#fff' : fill[o] ?? '#888'; ctx.fill();
-      }
+      } };
+      if (now !== null) {
+        for (const m of marks) if (m.T <= T && !started.has(m)) { started.set(m, now); seen[m.kind]++; }
+        const on = live(now), at = m => { const p = hexXY(m.q, m.r, s); return { x: view.ox + p.x, y: view.oy + p.y }; };
+        // the betrayed land flashes red once (under the castles and the marks)
+        for (const m of on) {
+          const k = m.kind === 'betray' ? markLook(m, now - started.get(m)).flash : 0;
+          if (!(k > 0)) continue;
+          ctx.fillStyle = `rgba(214,30,40,${(0.7 * k).toFixed(3)})`;
+          for (const x of view.tiles) if (land.get(x.key) === m.b) { hex(view.ox + x.x * s, view.oy + x.y * s, s * 0.98); ctx.fill(); }
+        }
+        drawCastles();
+        for (const m of on) {
+          const lk = markLook(m, now - started.get(m)), p = at(m);
+          ctx.save(); ctx.globalAlpha = lk.alpha;
+          if (m.kind === 'pulse') {
+            const r0 = Math.max(3, s * 1.1);
+            ctx.beginPath(); ctx.arc(p.x, p.y, r0 + lk.grow * Math.max(10, s * 3.2), 0, Math.PI * 2);
+            ctx.lineWidth = 4; ctx.strokeStyle = '#1d2a26'; ctx.stroke();
+            ctx.lineWidth = 2.5; ctx.strokeStyle = fill[m.nation] ?? '#888'; ctx.stroke();
+          } else {
+            // the timeline's own betrayal mark: a red square with the white † (EVENT_MARKS.betray)
+            const z = Math.max(14, s * 3.2);
+            ctx.fillStyle = '#9b1f2a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+            ctx.fillRect(p.x - z / 2, p.y - z / 2, z, z); ctx.strokeRect(p.x - z / 2, p.y - z / 2, z, z);
+            ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(z * 0.72)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(EVENT_MARKS.betray, p.x, p.y + z * 0.04);
+          }
+          ctx.restore();
+        }
+        if (cv) { cv.dataset.dwPulses = String(seen.pulse); cv.dataset.dwBetrays = String(seen.betray); cv.dataset.dwLive = String(on.length); cv.dataset.dwLiveKinds = [...new Set(on.map(m => m.kind))].join(','); }
+      } else { drawCastles(); if (cv) { cv.dataset.dwLive = '0'; cv.dataset.dwLiveKinds = ''; } }
       if (turnEl) { turnEl.textContent = t.turn(T, matchBells); turnEl.dataset.dwTurn = String(T); }
       if (legend) {
         const c = countsOf(land);
         legend.innerHTML = c.map((k, n) => `<li data-dw-tiles="${n}:${k}"><i style="background:${fill[n] ?? '#888'}"></i>${esc(name(n))} ${esc(t.tiles(k))}</li>`).join('');
       }
     };
-    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); sec?.classList.add('dw-done'); };
+    // (Q-TL-4) the turn slider under the map, once it has played: ←/→ (the range input's own keys), a drag, a tap — no marks
+    const showScrub = on => { if (!scrub) return; scrub.hidden = !on; if (on) { scrub.max = String(end); scrub.value = String(end); scrub.setAttribute('aria-valuetext', t.turn(end, matchBells)); } };
+    scrub?.addEventListener('input', () => { if (!done) return; const T = Math.max(0, Math.min(end, Number(scrub.value) || 0)); draw(T); if (T === end) finalFrame(); else if (cv) delete cv.dataset.dwFinal; scrub.setAttribute('aria-valuetext', t.turn(T, matchBells)); });
+    // (timelapse-full G2, item A #751) the timelapse ENDS on the winner's final frame: victorymoment.mjs drawVictoryFrame at
+    // t = 1 with no veil, over the last turn's map — the lead path of momentPlan (the player's own path first, else the
+    // record's order), in the winner's colour and crest, the path's name its only words. A still picture: drawn whenever the
+    // last turn is (the run's end, Skip, reduced motion, Replay's end, a reload, the slider back at the end). None on a time-up
+    // (Q-VM-3: the `result.timeout` guard below — since judge-lines-d a time-up's momentPlan is the ranking's, played before the
+    // screen, not here; Q-JLD-1) or with Effects off (as the moment itself); the chunk is the moment's own lazy one.
+    const finalFrame = () => {
+      if (cv) delete cv.dataset.dwFinal;
+      const paths = (result?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
+      if (!ctx || !result || result.timeout || !paths.length || motionLevel() === 'off') return;
+      loadMoment().then(M => {
+        if (!done || Number(turnEl?.dataset.dwTurn ?? end) !== end) return;   // (the slider moved away meanwhile)
+        const plan = M?.momentPlan(result, player), seg = plan?.segs?.[0];
+        if (!seg || cv.dataset.dwFinal) return;
+        if (M.drawVictoryFrame(ctx, seg.path, seg.nations, { w: cv.width, h: cv.height }, { t: 1, lang: l, veil: false })) cv.dataset.dwFinal = seg.path;
+      });
+    };
+    const finish = () => { if (done) return; done = true; if (raf) (win.cancelAnimationFrame ?? clearTimeout)(raf); draw(end); finalFrame(); sec?.classList.add('dw-done'); showScrub(!!fr); onEnd?.(); };
     const play = () => {
       done = false;
-      const t0 = performance.now(), tick = () => { if (done) return; const k = Math.min(1, (performance.now() - t0) / PACE.lapse); draw(Math.round(k * end)); if (k >= 1) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
+      onPlay?.();   // (timelapse-full G1: "Replay" plays it again — "Skip" stands in it again until it ends)
+      showScrub(false); started.clear(); seen.pulse = 0; seen.betray = 0; if (cv) delete cv.dataset.dwFinal;
+      // (a mark still showing at the last turn — a castle taken on the winning turn — plays out, ≤ 1 s more, before the end)
+      const t0 = performance.now(), tick = () => { if (done) return; const now = performance.now(), k = Math.min(1, (now - t0) / PACE.lapse); draw(Math.round(k * end), now); if (k >= 1 && !live(now).length) finish(); else raf = (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(tick); };
       tick();
     };
     draw(0);
@@ -586,14 +715,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const io = new win.IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); fn(); } }, { threshold: 0.25 });
     io.observe(el);
   }
-  // (solo-war-p6) any other "Play again" / "Start over" of the page's (data-demo-reset: the goal card, the top bar, the demo
-  //  tag) in a war whose seed came from the save: the seed into the address first, so the page boot.mjs loads again plays
-  //  this war again — not the default seed. (A seed already in the address stays; Same war / New war below set their own.)
-  win.addEventListener('click', e => {
-    const b = e.target?.closest?.('[data-demo-reset]');
-    if (!b || b.dataset.warNew || b.dataset.warSame || mode().seedFrom !== 'save' || !Number.isInteger(mode().seed)) return;
-    try { win.history.replaceState(win.history.state, '', rematchUrl(win.location.href, mode().seed, { defaultMode: mode().defaultMode ?? 'war' })); } catch { /* the default seed, then */ }
-  }, true);
+  // (solo-war-p6 put the saved war's seed into the address on any other "Play again" / "Start over", so the page replayed
+  //  the same war. live-playtest-1215, owner Q-LPT-6 (a): those now draw a NEW seed — boot.mjs's start-over handler, after
+  //  its confirm. Same war / New war below still set their own.)
   // the screen's own buttons (skip, events, the result card, and Same war / New war: ?seed= before boot.mjs starts over)
   win.addEventListener('click', e => {
     const b = e.target?.closest?.('#demo-result [data-dw], #demo-result [data-war-new], #demo-result [data-war-same]');
@@ -609,7 +733,17 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     }
     if (b.dataset.dw === 'card') { e.preventDefault(); openCard(b.closest('#demo-result'), b); return; }
     if (['copy', 'png', 'share', 'link'].includes(b.dataset.dw)) { e.preventDefault(); shareAct(b.closest('#demo-result'), b.dataset.dw); return; }
-    if (b.dataset.dw === 'skip') { e.preventDefault(); for (const r of [...runs]) r.stop(); b.remove(); doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true }); }
+    if (b.dataset.dw === 'skip') {
+      e.preventDefault();
+      // (verify-pr752) the focus going to "Keep looking" scrolls the card (goalhud.mjs revealInCard), so on a phone another
+      // control comes under the finger — the turn slider, after a Skip in the timelapse at 390x844: the second tap of a
+      // double tap moved the map off its last turn. The card takes no press for SKIP_HOLD_MS after a Skip (nor a click by
+      // key: the capture listener beside the moment's).
+      const held = b.closest('#demo-result');
+      held?.classList.add('dw-hold');
+      setTimeout(() => held?.classList.remove('dw-hold'), SKIP_HOLD_MS);
+      for (const r of [...runs]) r.stop(); b.remove(); doc.querySelector('#demo-result [data-dr="look"]')?.focus?.({ preventScroll: true });
+    }
     if (b.dataset.dw === 'events') {
       const list = b.nextElementSibling, open = list?.hidden === true;
       if (list) list.hidden = !open;
@@ -642,6 +776,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     /** (solo-war-p6, tests) the result card's text and number once made, or null. */
     card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link, pot: card.m.pot, rep: card.m.rep, film: card.m.film, names: card.m.names } : null),
     cardPng,
+    /** (victory-moments, checks and stills) play a path's moment now — `nations` its winners, the lead first — over the page.
+     *  (judge-lines-d) path 'ranking': the time-up ranking's — `nations` in rank order (1st, 2nd, 3rd…). */
+    previewMoment: async (path, nations, { still = false, lang = L() } = {}) => { const M = await loadMoment(); const plan = M?.momentPlan(path === 'ranking' ? { bell: 0, state: 'won', timeout: true, ranks: nations.map((nation, i) => ({ nation, rank: i + 1 })) } : { bell: 0, state: 'won', paths: [{ path, nations }] }, g?.player ?? null); return plan ? (M.playMoment(doc, plan, { still, lang }), plan) : null; },
     schemes: GUESS_SCHEMES,
     poll,
   };

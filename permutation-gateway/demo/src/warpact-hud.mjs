@@ -21,6 +21,8 @@ import { PHRASES, EMOJI, phraseText } from '../../screens/demopersona.mjs';
 // (solo-war-p4: the war's 1-second visuals and the living world — warvisuals-hud.mjs, started here: still this lazy chunk;
 //  the traitor's dagger and the exile's chain are map/relation.mjs's STATUS_MARKS, one drawing on the map and on the strip)
 import { startWarVisuals } from './warvisuals-hud.mjs';
+// (ai-stamp-words, Q-LCW-2 (a): "Stop the leader" while no leader can win this war — warvisuals.mjs stopLate; same chunk)
+import { stopLate } from './warvisuals.mjs';
 import { statusSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 // (Pot PR 5: the masked rulers — every other seat's card shows only its alliance rate and matches until the Mask-Off;
 //  warmask.mjs, pure, the one rule screens/demopersona.mjs maskedRep)
@@ -49,7 +51,7 @@ export const TEXT = {
     // (Pot PR 2) the proposer's alliance record: its fulfilment rate and matches played ("0 matches" and no rate without any)
     // (Pot PR 2, spec ch.3 1×3: the Ally button's row becomes the three shares — the press sends the offer)
     share: {
-      pick: 'Pick the share — if either of you wins the pot, the winner gives the other this much',
+      pick: 'Pick the share — if either of you wins the prize from Wylls, the winner gives the other this much of it',
       back: 'Back',
       what: { 20: 'Cheap: buys them cheaply', 35: 'Standard', 50: 'Real split: half and half' },
       label: p => `${p}%`,
@@ -74,6 +76,9 @@ export const TEXT = {
     },
     // (solo-war-p3) set phrases, speech bubbles, the exile vote
     say: 'Say', sayTo: n => `Say to ${n}`, said: (n, w) => `You said to ${n}: “${w}”`, says: (n, w) => `${n}: “${w}”`,
+    // (ai-stamp-words, owner Q-LCW-2 (a)) another nation's "Stop the leader" (phrase 11) while every nation about to win
+    // cannot win before the war ends (warvisuals.mjs stopLate — the strip's "cannot win this war"): the stamp's words only
+    stopLate: 'The leader is out of time',
     exiled: left => `Exiled — ${left} turn${left === 1 ? '' : 's'} left`,
     vote: {
       line: (at, k, mine) => `Exile vote at turn ${at}${k > 0 ? ` (in ${k} turn${k === 1 ? '' : 's'})` : ''}${mine ? ` — your vote: ${mine}` : ''}`,
@@ -99,7 +104,7 @@ export const TEXT = {
     yourMark: left => `あなたには裏切り者の印があと${left}ターン`,
     offerIn: (n, k, share) => `${n}が${k === 'ally' ? '同盟' : k === 'truce' ? '停戦' : '共同攻撃'}を申し込んでいます${k === 'ally' && share ? ` — 取り分${share}%` : ''}`,
     share: {
-      pick: '取り分を選ぶ — どちらかがポットを取ったら、勝った側がこの割合を相手に渡します',
+      pick: '取り分を選ぶ — どちらかがWyllsの賞金を取ったら、勝った側がその賞金のこの割合を相手に渡します',
       back: '戻る',
       what: { 20: '安く買う', 35: '標準', 50: '本気の折半' },
       label: p => `${p}%`,
@@ -123,6 +128,7 @@ export const TEXT = {
       expire: n => `${n}との協定が切れました`, extend: (n, x) => `${n}との同盟を延長${x?.share ? `（取り分は${x.share}%のまま）` : ''}`,
     },
     say: '話す', sayTo: n => `${n}に話す`, said: (n, w) => `${n}に「${w}」`, says: (n, w) => `${n}：「${w}」`,
+    stopLate: '首位はもう間に合わない',
     exiled: left => `追放中 — あと${left}ターン`,
     vote: {
       line: (at, k, mine) => `${at}ターン目に追放投票${k > 0 ? `（あと${k}ターン）` : ''}${mine ? ` — あなたの票：${mine}` : ''}`,
@@ -132,6 +138,19 @@ export const TEXT = {
     },
   },
 };
+
+/** The phrase 'Stop the leader' (screens/demopersona.mjs P.stop). */
+const STOP_PHRASE = 11;
+/**
+ * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) The words of a phrase another nation said (`say`: the record's
+ * `says` entry, `a` its speaker), read against goal record `g`: "Stop the leader" while no nation about to win can win
+ * before the war ends (stopLate) says `stopLate` instead — the same moment the strip says "cannot win this war". Display
+ * only: the say, the AI's choice to say it and every answer to it are unchanged. Every other phrase as phraseText.
+ */
+export function sayWords(g, say, l = 'en') {
+  if (!say) return '';
+  return say.phrase === STOP_PHRASE && stopLate(g, say.a) ? (TEXT[l] ?? TEXT.en).stopLate : phraseText(say.phrase, l);
+}
 
 /** (solo-war-p3) The newest phrase nation n said to the player or to everyone within the last `turns` turns (the record's `says`), or null. */
 export function lastSay(rec, n, me, bell, turns = 2) {
@@ -188,12 +207,13 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en', choosing
     { op: 'betray', key: 'betray', ...o.betray, body: { op: 'betray', to, ...(p ? { pact: p.id } : {}) } },
   ].map(b => ({ ...b, why: why(b) }));
   const ex = PA.exileLeft(st, to, bell);
+  const heard = lastSay(rec, to, me, bell, 3);
   // (Pot PR 2, spec ch.3 1×3, owner Q-1 (a): Ally pressed → the same row is the shares 20 / 35 / 50, each saying what it means;
   //  a press sends `{op: 'offer', kind: 'ally', share_pct}` — the card's second press. Only while Ally can be pressed)
   const shares = choosing && o.ally.ok ? PA.SHARE_PCTS.map(pct => ({ op: 'offer', key: 'share', pct, ok: true, why: '', body: { op: 'offer', to, kind: 'ally', share_pct: pct }, what: t.share.what[pct] })) : null;
   return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell, p.share) : t.status.none, kind: p?.kind ?? null, share: p?.share ?? null, shares, seat: seatRep(g, to),
     mark: [theirs ? t.theirMark(theirs) : '', ex ? t.exiled(ex) : ''].filter(Boolean).join(' · '), mine: mine ? t.yourMark(mine) : '', buttons,
-    over: !!g.result, heard: lastSay(rec, to, me, bell, 3) };
+    over: !!g.result, heard, heardWords: heard ? sayWords(g, heard, l) : null };
 }
 
 /** The card's HTML (pure). */
@@ -203,7 +223,7 @@ export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
   const btn = b => `<button type="button" class="wp-b wp-${b.key}" data-wp="${b.key}" data-wp-nation="${m.nation}"${b.ok ? '' : ` aria-disabled="true" title="${esc(b.why)}"`}><b>${esc(t[b.key])}</b>${b.ok ? (b.what ? `<small>${esc(b.what)}</small>` : '') : `<small class="wp-why">${esc(b.why)}</small>`}</button>`;
   return `<header>${flag(m.nation)}<span>${esc(t.title(m.name))}</span><button type="button" class="wp-x" data-wp="close">${esc(t.close)}</button></header>
 ${m.seat && !m.over ? seatCardHtml(m.nation, m.seat, l) : ''}<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
-${m.shares ? `<p class="wp-share-pick">${esc(t.share.pick)}</p><div class="wp-buttons wp-shares" data-wp-shares="${m.nation}">${m.shares.map(b => `<button type="button" class="wp-b wp-share" data-wp="share" data-wp-share="${b.pct}" data-wp-nation="${m.nation}"><b>${esc(t.share.label(b.pct))}</b><small>${esc(b.what)}</small></button>`).join('')}<button type="button" class="wp-b wp-back" data-wp="share-back"><b>${esc(t.share.back)}</b></button></div>` : `<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>`}${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
+${m.shares ? `<p class="wp-share-pick">${esc(t.share.pick)}</p><div class="wp-buttons wp-shares" data-wp-shares="${m.nation}">${m.shares.map(b => `<button type="button" class="wp-b wp-share" data-wp="share" data-wp-share="${b.pct}" data-wp-nation="${m.nation}"><b>${esc(t.share.label(b.pct))}</b><small>${esc(b.what)}</small></button>`).join('')}<button type="button" class="wp-b wp-back" data-wp="share-back"><b>${esc(t.share.back)}</b></button></div>` : `<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>`}${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, m.heardWords ?? phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
 }
 
 /** (phone-goalcard-village) The exile vote's line counts as needing an answer — in sight in a phone's folded war card
@@ -229,7 +249,7 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
     const r = seatRep(g, n), rl = r ? repLong(r, l) : '';
     const flag = `<button type="button" class="wp-flag" data-pact-nation="${n}"${p ? ` data-wp-pact="${p.kind}"` : ''}${mark ? ' data-wp-traitor="1"' : ''}${exiled ? ' data-wp-exiled="1"' : ''} title="${esc(`${name(n)} — ${rl ? `${rl} — ` : ''}${p ? t.status[p.kind](p.end - bell, p.share) : t.status.none}${exiled ? ` · ${t.exiled(rec.exiled.until - bell)}` : ''}`)}" aria-label="${esc(`${t.act}: ${name(n)}${rl ? ` (${rl})` : ''}`)}" style="background:${fill[n] ?? '#888'}">${sigil(n)}<i class="wp-mask" aria-hidden="true">${maskSvg(15)}</i>${p ? `<i class="wp-tie" aria-hidden="true">${p.kind === 'ally' ? '∞' : '∥'}</i>` : ''}${mark ? `<i class="wp-dagger" aria-hidden="true">${statusSvg('traitor', 15, rec.traitor[n] - bell)}</i>` : ''}${exiled ? `<i class="wp-chain" aria-hidden="true">${statusSvg('exiled', 15, rec.exiled.until - bell)}</i>` : ''}</button>`;
     // (solo-war-p3: a speech bubble over the flag — the nation's newest phrase to the player or to all, 2 turns)
-    const head = say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(phraseText(say.phrase, l))}</span></span>` : flag;
+    const head = say ? `<span class="wp-fw">${flag}<span class="wp-bubble" role="status" data-wp-bubble="${n}">${esc(sayWords(g, say, l))}</span></span>` : flag;
     return `<span class="wp-seat">${head}${seatMiniHtml(n, r, l)}</span>`;
   }).join('');
   const lines = [];

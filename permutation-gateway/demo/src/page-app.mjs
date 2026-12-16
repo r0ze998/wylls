@@ -176,10 +176,20 @@ import { tileHex as warTileHex, locate as warLocate, ringOf as warRingOf } from 
 // clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
 // the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only in the war
 import { setDepartStamina } from '../../../permutation-server/web/frontier/fmarch.mjs';
-import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
+import { factionName, failureText } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
 import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
 if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});
 // war-next-button (owner r0ze 2026-12-13 08:01, §4.2): the war's bottom-right "next step" button — a chunk of its own, war only (nextbtn.mjs)
 if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
+// (seat-carve, from #745) "Open a seat" for a ruler someone brought (seatbridge.mjs, its own chunk, war only). Nothing is sent until it is pressed.
+if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
+// (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
+// the online stack itself is another chunk the button loads at that press.
+// (room-inflight, D-verify-pr776-2) `toast`: a queued order of this person's that the turn step refused, said as one of the
+// page's notices (the map's stack and the list), in every language (words.mjs said)
+const roomNotice = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', ...saidWords(words) }]); fstate.invalidate('panel'); };
+if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText, toast: roomNotice }))).catch(() => {});
+import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
+import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

@@ -258,7 +258,9 @@ test('realtime with orders (the scripted agent, a call set every turn) ends as l
 test('the turn limit: a lockstep seat that only commits reaches ended:true with `timeout`, the very result realtime gives; then MatchEnded and nothing moves; a turn above 77 is BadRequest (F1, Q-VMRE-1 (a))', async () => {
   assert.equal(TURN_MAX, MATCH_TURNS + 2);
   for (const tool of ['submit_orders', 'send_diplomacy', 'place_deduction_pin']) assert.equal(TOOL[tool].inputSchema.properties.turn.maximum, 77, `${tool}: turn goes up to 77`);
-  for (const seed of [1, 5]) {
+  // (judge-lines-d: seeds 2 and 7 — under #762's war numbers (castles 24, science 54, marker 40) an idle nation 2 runs to
+  //  the time-up there; seeds 1 and 5 now end by a path win at T65 / T73)
+  for (const seed of [2, 7]) {
     const name = `seed ${seed}, nation 2`;
     const L = await createHeadlessMatch({ seed, nation: 2 }), R = ids();
     assert.equal(L.live.goal().war.rules.matchBells, MATCH_TURNS, 'the schema\'s match length is the war\'s');
@@ -418,18 +420,18 @@ test('an alliance offer needs share_pct 20 | 35 | 50 — missing or any other va
   assert.equal(yes.ok, true);
   s = m.port.state();
   assert.deepEqual(s.diplomacy.offersFromYou.map(o => [o.to, o.kind, o.sharePct]), [[1, 'ally', 20]]);
-  // the AI answers within 1–2 turns; an accepted alliance shows its share on the pact and in the pot's promises
+  // the AI answers within 1–2 turns; an accepted alliance shows its share on the pact and in the prize's promises
   for (let k = 0; k < 3 && !s.diplomacy.pacts.some(p => p.a === 0 && p.b === 1); k++) { await m.port.submit({ requestId: R(), turn: s.match.turn, orders: [], commit: true }); s = m.port.state(); }
   const pact = s.diplomacy.pacts.find(p => p.a === 0 && p.b === 1);
   if (pact) {
     assert.equal(pact.sharePct, 20);
-    assert.deepEqual(s.pot.shares.filter(x => x.from === 0 || x.to === 0).map(x => x.sharePct), [20, 20]);
+    assert.deepEqual(s.prize.shares.filter(x => x.from === 0 || x.to === 0).map(x => x.sharePct), [20, 20]);
   } else {
     assert.ok((await m.port.events({ since: 0 })).events.some(e => e.kind === 'offer-declined' || e.kind === 'pact-expired') || s.diplomacy.offersFromYou.length === 0);
   }
 });
 
-test('the masked state: fulfillment_rate (0..100 int, null at 0 matches) + matches_played per seat, the pot; never a persona or a kind', async () => {
+test('the masked state: fulfillment_rate (0..100 int, null at 0 matches) + matches_played per seat, the prize from Wylls (no entry, no net); never a persona or a kind', async () => {
   const m = await createHeadlessMatch({ seed: 11, nation: 4 });
   const secret = new Set([...PERSONA_IDS, 'human', 'ai', 'agent', AGENT_LABEL]);
   const leaks = [];
@@ -451,9 +453,12 @@ test('the masked state: fulfillment_rate (0..100 int, null at 0 matches) + match
   assert.equal(first.nations[4].matches_played, 0, 'the agent seat: 0 matches while the match runs');
   assert.equal(first.nations[4].fulfillment_rate, null);
   assert.ok(first.nations.filter(n => n.nation !== 4).every(n => n.matches_played >= 8 && Number.isInteger(n.fulfillment_rate)));
-  assert.equal(first.pot.currency, 'Demo USDC');
-  assert.equal(first.pot.total, 100 * first.pot.unit);
-  assert.equal(first.pot.state, 'open');
+  assert.equal(first.prize.currency, 'Demo USDC');
+  assert.equal(first.prize.from, 'wylls');
+  assert.equal(first.prize.total, 100 * first.prize.unit);
+  assert.equal(first.prize.state, 'open');
+  for (const k of ['entry', 'bonus', 'net', 'stakes']) assert.equal(k in first.prize, false, `no ${k}`);
+  assert.equal(first.pot, undefined);
   // the pin options list the schemes' choices, but the seat's pins are its own and the state carries no truth
   assert.deepEqual(m.port.state('full').pin.options, ['?', ...PERSONA_IDS]);
   // the reveal: the seat is the "MCP agent", the AIs by persona; the reputation after this match
@@ -462,7 +467,8 @@ test('the masked state: fulfillment_rate (0..100 int, null at 0 matches) + match
   assert.ok(result.identities.filter(x => x.nation !== 4).every(x => x.kind === 'ai' && PERSONA_IDS.includes(x.persona)));
   assert.equal(result.reputation[4].matches_played, 1);
   assert.ok(result.reputation.filter(x => x.nation !== 4).every((x, i) => x.matches_played === first.nations.filter(n => n.nation !== 4)[i].matches_played + 1));
-  assert.equal(result.pot.paid.reduce((a, b) => a + b, 0), result.pot.total);
+  assert.equal(result.prize.paid.reduce((a, b) => a + b, 0), result.prize.total);
+  assert.ok(result.prize.paid.every(a => a >= 0) && !('net' in result.prize), 'nobody debited');
 });
 
 test('every string of every output is whitelisted (recursive scan): states, answers, refusals, events, the result', async () => {

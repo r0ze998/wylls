@@ -182,6 +182,8 @@ if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
   const report = {};
   const [out, ...args] = process.argv.slice(process.argv.indexOf('--closure-report') + 1);
+  // (nits-1216, D-verify-pr753-750-7) the FIRST argument is the output: a test path given first was overwritten with {}
+  if (!/\.json$/.test(out ?? '')) fail(2, `--closure-report <out.json> <test>...: the first argument is the output file and must end in .json (got ${JSON.stringify(out ?? null)}); nothing was written`);
   for (const arg of args) {
     const [rel, ts] = arg.split('=');
     const all = new Set();

@@ -146,6 +146,16 @@ if (opt.only !== 'phone') {
     if (T === 22) {
       await sleep(2500);
       await fly(page, 1.7, [1440 * 0.56, 900 * 0.55]); await sleep(1800); await mouseAway(page);
+      // (readme-shots-1216) the village's tile captions ("Food +5", fx/stage.mjs playPlotYields) stand 1.2 s after a toll; the
+      // turns skipped here come faster than that, so the last turn's captions faded under the new ones (the label drawn
+      // twice) or the "Turn N" banner stood over the village. Wait (≤ 15 s, the page's own clock) for a toll whose
+      // captions stand alone: the banner gone and each caption once, then let them finish rising.
+      const alone = await page.waitForFunction(() => {
+        const tags = [...document.querySelectorAll('.fx-tag .fx-tag-text')].map(e => e.textContent).filter(t => /\+\d/.test(t));
+        return tags.length > 0 && new Set(tags).size === tags.length && !document.querySelector('#bell-toll')?.children.length;
+      }, null, { timeout: 15_000, polling: 50 }).then(() => true, () => false);
+      if (alone) await sleep(550);
+      say('village captions alone', alone);
       await page.screenshot({ path: `${opt.shots}/desk-village.png` });
       await fly(page, 1, [1440 * 0.56, 900 * 0.55]); await sleep(1200);
       // the diplomacy card of an allied nation (a flag of the war strip's nations row)

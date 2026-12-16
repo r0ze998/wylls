@@ -180,9 +180,12 @@ function leftDisc(ctx, x, y, left, px, rim) {
 }
 
 /**
- * The threat marks at the path objects: `objs` = [{x, y, level, left, prog, path, nation, stage}] (warvisuals threat ×
+ * The threat marks at the path objects: `objs` = [{x, y, level, left, late, prog, path, nation, stage}] (warvisuals threat ×
  * anchors). rising: one thin amber ring; near: a double ring with four ticks + the progress words; check: a toothed thick
  * ring + the turns left (or "!") big, a light column for science / the marker; victory: a ring of twelve rays.
+ * (leader-countdown-words, Q-V775-1 (a)) A check that cannot win this war (`late`): the toothed ring stays (the strip still
+ * says ‼), the turns-left disc is not drawn — a number longer than the war would contradict the card, and "!" means "one
+ * step from a win".
  */
 export function paintThreats(ctx, objs, s) {
   const px = s?.px ?? 1;
@@ -208,9 +211,11 @@ export function paintThreats(ctx, objs, s) {
         const a = (i / 8) * TAU + Math.PI / 8, c = Math.cos(a), sn = Math.sin(a) * FLATTEN, t = Math.max(R * 0.22, 7 * px);
         ctx.beginPath(); ctx.moveTo(o.x + c * (r - 1 * px) - sn * t * 0.5, o.y + sn * (r - 1 * px) + c * t * 0.5 * FLATTEN); ctx.lineTo(o.x + c * (r + t), o.y + sn * (r + t)); ctx.lineTo(o.x + c * (r - 1 * px) + sn * t * 0.5, o.y + sn * (r - 1 * px) - c * t * 0.5 * FLATTEN); ctx.closePath(); ctx.fill();
       }
-      const size = Math.max(R * 0.85, MIN_PX.big * px), y = o.y - r * FLATTEN - size * 0.85;
-      disc(ctx, o.x, y, size * 0.72, WAR_TONE.emberLo, WAR_TONE.ivory, 2 * px);
-      text(ctx, Number.isInteger(o.left) ? String(o.left) : '!', o.x, y + 1 * px, size, { fill: '#fff' });
+      if (!o.late) {
+        const size = Math.max(R * 0.85, MIN_PX.big * px), y = o.y - r * FLATTEN - size * 0.85;
+        disc(ctx, o.x, y, size * 0.72, WAR_TONE.emberLo, WAR_TONE.ivory, 2 * px);
+        text(ctx, Number.isInteger(o.left) ? String(o.left) : '!', o.x, y + 1 * px, size, { fill: '#fff' });
+      }
     } else if (o.level === 'near') {
       ctx.strokeStyle = WAR_TONE.ink; ctx.lineWidth = 6 * px; ground(ctx, o.x, o.y, r); ctx.stroke();
       ctx.strokeStyle = WAR_TONE.amber; ctx.lineWidth = 3 * px; ground(ctx, o.x, o.y, r); ctx.stroke();
@@ -245,7 +250,7 @@ export function threatObjects(g, st, th, l = 'en') {
     if (axis === 'science') { const lib = libraryOf(n) ?? seats[n]; if (lib) at = [lib]; }
     else if (axis === 'diplomacy') { if (seats[n]) at = [seats[n]]; }
     else at = anchorsOf(g, n, axis, stage).map(pt);
-    for (const p of at) out.push({ x: p.x, y: p.y, level, stage, left: st.left[axis][n], prog, path: axis, nation: n });
+    for (const p of at) out.push({ x: p.x, y: p.y, level, stage, left: st.left[axis][n], late: st.late?.[axis]?.[n] === true, prog, path: axis, nation: n });
   }
   return out;
 }
@@ -283,6 +288,7 @@ export const CSS = `
 #demo-goal .dg-war .wf-lv[data-wf="rising"]{background:#fff3d6;color:#7a4b00;border:1px solid #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="near"]{background:#ffe2a8;color:#5a3500;border:2px double #c07a12}
 #demo-goal .dg-war .wf-lv[data-wf="check"]{background:#81242c;color:#fff;border:2px solid #2a0b0d}
+#demo-goal .dg-war .wf-lv[data-wf-late="1"]{background:#5b5550;border-color:#2b2824}
 #demo-goal .dg-war li[data-wf-level="rising"]{box-shadow:inset 3px 0 0 #f0a830}
 #demo-goal .dg-war li[data-wf-level="near"]{box-shadow:inset 5px 0 0 #f0a830;background:rgba(240,168,48,.12)}
 #demo-goal .dg-war li[data-wf-level="check"]{box-shadow:inset 6px 0 0 #e2553d;background:rgba(226,85,61,.16)}
@@ -302,13 +308,21 @@ export function toneMark(tone, statusSvg) {
   return '';
 }
 
-/** The strip's badge (pure): a shape for the level (▲ rising, ◆ near, ‼ check), the nation, the turns left. */
+/**
+ * The strip's badge (pure): a shape for the level (▲ rising, ◆ near, ‼ check), the nation, the turns left.
+ * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) A check whose turns left are longer than the war's
+ * (`r.late`, warvisuals.mjs lateToWin) says its progress and words, not "about to win · N turns left": "‼ Dunmar 3/3 ·
+ * cannot win this war" / 「‼ ダンマール 3/3 · この戦争のあいだには勝てません」 (a dimmed badge).
+ */
 export function stripBadge(r, { name = n => String(n), l = 'en' } = {}) {
   const t = WAR_TEXT[l] ?? WAR_TEXT.en;
   const shape = r.level === 'check' ? '‼' : r.level === 'near' ? '◆' : '▲';
   const who = r.you ? t.you : name(r.nation);
-  const tail = r.level === 'check' && Number.isInteger(r.left) ? ` · ${t.left(r.left)}` : '';
-  return `<span class="wf-lv" data-wf="${r.level}" title="${esc(`${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(`${who} ${t.level[r.level]}${tail}`)}</span>`;
+  const late = r.level === 'check' && r.late === true;
+  const what = late ? t.prog(r.prog) : t.level[r.level];
+  const tail = late ? ` · ${t.late}` : r.level === 'check' && Number.isInteger(r.left) ? ` · ${t.left(r.left)}` : '';
+  const words = `${who}${what ? ` ${what}` : ''}${tail}`;
+  return `<span class="wf-lv" data-wf="${r.level}"${late ? ' data-wf-late="1"' : ''} title="${esc(late ? words : `${who}: ${t.level[r.level]}${tail}`)}"><b aria-hidden="true">${shape}</b>${esc(words)}</span>`;
 }
 
 // ------------------------------------------------------------------ the start
@@ -350,7 +364,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
     news.style.top = r && r.height && r.top < 160 ? `${Math.round(r.bottom + 8)}px` : '';
   }
   function showNews(e) {
-    const rank = ['check', 'betray', 'exiled', 'last-bell'].indexOf(e.kind), r = rank < 0 ? 9 : rank;
+    const rank = ['check', 'betray', 'exiled', 'last-bell'].indexOf(e.kind === 'check' && e.late ? 'near' : e.kind), r = rank < 0 ? 9 : rank;   // (a late check ranks as a near: warvisuals.mjs bannerRank)
     if (!news.hidden && r > newsRank) return false;
     const w = bannerWords(e, { name: n => (n === g?.player ? (WAR_TEXT[L()].you) : name(n)), l: L(), matchT: Number.isInteger(g?.war?.T) ? g.war.T : null });
     if (!w) return false;
@@ -497,7 +511,7 @@ export function startWarVisuals(doc = globalThis.document, deps = {}) {
       prev = g;
       ensurePulse();
       if (!news.hidden) placeNews();
-      const key = JSON.stringify([links.key, objs.map(o => [Math.round(o.x), Math.round(o.y), o.level, o.stage, o.left, o.prog]), status]);
+      const key = JSON.stringify([links.key, objs.map(o => [Math.round(o.x), Math.round(o.y), o.level, o.stage, o.left, o.late, o.prog]), status]);
       if (marksChanged || sightChanged || key !== drawn) { drawn = key; invalidate(); }
     } catch (err) { globalThis.console?.debug?.('war fx:', err); } finally { busy = false; }
   }

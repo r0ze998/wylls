@@ -36,8 +36,8 @@
 //                `giftEvery` turns a giver.
 //   say          a set phrase (PR 3's twelve) or an emoji to a nation, only logged.
 //   share        (Pot PR 2, spec ch.3 「1×3設計」, r0ze 2026-12-13) an ALLIANCE offer carries its share `share` ∈ SHARE_PCTS
-//                (20 / 35 / 50 — demopot.mjs; the old fixed 25 % is gone): if either ally wins the pot, the winner passes that
-//                share of its own payout to the other. The pact keeps it: an extension does not change it (re-offer after the
+//                (20 / 35 / 50 — demopot.mjs; the old fixed 25 % is gone): if either ally wins the prize (from Wylls), the winner
+//                passes that share of its part of the prize to the other. The pact keeps it: an extension does not change it (re-offer after the
 //                end to change it); a betrayal voids it; the last bell ends it with every pact. A truce / joint attack has none.
 //   fulfilment   (Pot PR 2, spec ch.3 「履行の数え方」) when an alliance ends — betrayal, the last bell, its end, the match's
 //                end — each member that did not betray it FULFILLED it; rate = fulfilled ÷ alliances formed (tally()).
@@ -151,6 +151,8 @@ export const WHY = {
     Over: () => 'The match is over',
     BadShare: () => 'Pick a share: 20%, 35% or 50%',
     VoteClosed: () => 'The exile vote is over',
+    // (room-order-checks, owner Q-OF-1 a) a person's order in an online room past this turn's order cap (personaworld ORDER_CAP)
+    OrderCap: a => `This turn's orders are full (${a.cap}). Send it next turn.`,
   },
   ja: {
     BadData: () => 'ここでは選べません',
@@ -181,6 +183,7 @@ export const WHY = {
     Over: () => '試合は終わりました',
     BadShare: () => '取り分を20%・35%・50%から選んでください',
     VoteClosed: () => '追放投票は終わりました',
+    OrderCap: a => `このターンの命令は上限（${a.cap}）です。次のターンに送ってください。`,
   },
 };
 /** A refusal `{ok: false, code, why: {en, ja}, ...args}`. */

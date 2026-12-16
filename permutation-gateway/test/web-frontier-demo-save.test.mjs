@@ -175,7 +175,10 @@ test('the demo boot: reads answered only after the replay; every POST through th
   // (demo-solo-goal: the result screen's "Play again" — data-demo-reset="now" — starts over without the question; the tag's
   //  Start over still asks)
   assert.match(boot, /if \(b\.getAttribute\('data-demo-reset'\) === 'now' \|\| globalThis\.confirm\(b\.getAttribute\('data-confirm'\) \|\| 'Start over\?'\)\) startOver\(\);/);
-  assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS\) return x;/);
+  // (online-match: a room's page — ?room= — resumes nothing: its storage is a memory copy, its POSTs go through the room)
+  assert.match(boot, /if \(FOUND\.status !== 'resume' \|\| NO_KEYS \|\| ONLINE\) return x;/);
+  assert.match(boot, /const r = ONLINE && method === 'POST' \? await \(ONLINE_GATE \? ONLINE_GATE\(url\.pathname, text\) : json\(409, \{ ok: false, code: 'NotStarted' \}\)\) : await route\(method, url, text\);/);
+  assert.match(boot, /^import \{ ONLINE_ROOM \} from '\.\/onlinestore\.mjs';$/m);
   assert.match(boot, /try \{ await replay\(x\.live, FOUND\.save, CLOCK\); \} catch \(e\) \{\n\s+log\.errors\.push\(`save: \$\{e\?\.message \?\? e\}`\);\n\s+startOver\('failed'\);/);
   assert.match(boot, /const v = await W\.viewer\(\{ keyless: NO_KEYS \}\);/);
   // the page storage is cleared only for a fresh world
@@ -301,4 +304,18 @@ test('war-save-split: openSlot — the live page keys go to their slot\'s stash 
   assert.equal(adoptLegacy(g, 'war', 'id'), 'classic', 'with the slot noted, nothing is sorted again');
   assert.equal(worldOf(g), 'id:war:s1');
   assert.equal(adoptLegacy(null, 'war', 'id'), null);
+});
+
+// (live-playtest-1215, owner Q-LPT-6 (a)) In a war a PRESSED "Play again" / "Start over" plays a new war: boot.mjs puts a new
+// seed (warmode.mjs newSeed → rematchUrl ?seed=N) in the address only after the confirm, and only for a pressed control that is
+// not the result screen's "Same war again" / "New war" (they set their own seed); a start-over of the page's own (a save that
+// cannot be replayed: startOver(note)) keeps the seed; the result HUD no longer pins the saved seed on those presses.
+test('Q-LPT-6: Play again / Start over in a war draws a new seed after the confirm; Same war / New war and the page\'s own start-over do not', () => {
+  const boot = src('../demo/src/boot.mjs'), hud = src('../demo/src/warresult-hud.mjs');
+  assert.match(boot, /import \{ pageMode, parseSeed, newSeed, rematchUrl \} from '\.\/warmode\.mjs';/);
+  const so = boot.slice(boot.indexOf('function startOver(note = null) {'));
+  assert.match(so, /^function startOver\(note = null\) \{\n(?:  \/\/[^\n]*\n)+  if \(WAR && resetBy && !resetBy\.dataset\?\.warNew && !resetBy\.dataset\?\.warSame\) \{\n    try \{ globalThis\.history\.replaceState\(globalThis\.history\.state, '', rematchUrl\(globalThis\.location\.href, newSeed\(\), \{ defaultMode: DEMO\.defaultMode \?\? 'war' \}\)\); \}/);
+  // resetBy is set around the confirm only: a cancelled "Start over" changes nothing
+  assert.match(boot, /  resetBy = b;\n  if \(b\.getAttribute\('data-demo-reset'\) === 'now' \|\| globalThis\.confirm\(b\.getAttribute\('data-confirm'\) \|\| 'Start over\?'\)\) startOver\(\);\n  resetBy = null;\n/);
+  assert.doesNotMatch(hud, /mode\(\)\.seedFrom !== 'save'/);
 });

@@ -11,6 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
+import { pastWarTurns } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -29,7 +30,9 @@ import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
 //  Q-MQ66-6 (b): it and pathexplore.mjs come in the path effects' chunk, pathfx-lazy.mjs, loaded when the card starts — see pathFxReady)
 import { pathFxChunk, pathFxFirst } from './pathfx-load.mjs';
-import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
+import { troopsOf, planRoute } from '../../../permutation-server/web/frontier/fmarch.mjs';
+import { palisadeHexesOf } from '../../../permutation-server/web/frontier/s1walk.mjs';
+import { closedPlaceOf } from '../../../permutation-server/web/frontier/map/world.mjs';
 import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
@@ -107,6 +110,8 @@ export const TEXT = {
     //  page's thousands separator — "2,308", as every other number of the page)
     // (Q-LP38-3 (a): at 0 turns left the rival's castles are all held long and its win is being judged — never "wins in 0 turns")
     rival: (n, k, need, left) => (left === 0 ? TEXT.en.rivalConfirming(n, need) : `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${turnsEn(left)} if nothing changes` : ''}`),
+    // (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a): a countdown longer than the war has left — words)
+    rivalLate: (n, k, need) => `Rival ${n}: ${k}/${need} — cannot win this way before the war ends`,
     others: 'Other nations',
     // (㉔-2 存在, owner r0ze 2026-11-30 Q-UX-2: opponents are never called "AI" during play — only the pre-join explainer
     //  may say who rules the villages; the wave is the rival nations', as the card's "Rival …" and "Other nations" lines)
@@ -145,8 +150,10 @@ export const TEXT = {
     //  the other nations are AI; Q-UX-2 "don't say AI" holds outside the war only)
     war: {
       top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
+      // (online-match) in an online war the other nations are people and built-in rulers: the line says no more than that
+      topOnline: left => `Online war · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
       row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
-      leads: n => `${n} leads`, nobody: 'nobody yet', you: 'you',
+      leads: n => `${n} leads`, youLead: 'you lead', nobody: 'nobody yet', you: 'you',
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
       guardsGone: 'The castle guards have left: every flag castle is open',
       title: 'Win race', strip: 'Win race: your progress on each path, and who leads it',
@@ -292,6 +299,11 @@ export const TEXT = {
     lostExp: (who, hold) => `${who} held the unexplored marker for ${hold} turns before you did.`,
     warnExpPlanted: (n, hold) => `Warning: ${n} planted a claim on the unexplored marker. Held ${hold} turns, it wins. Take it from them.`,
     warnExpHalf: (n, left) => `Warning: ${n} has held the unexplored marker long: it wins in ${turnsEn(left)}.`,
+    // (goal-countdown-words, Q-V773-1 (a): the rival's win countdown is longer than the war has left — words, and no
+    //  "take it from them" / "unless you take one back": it cannot win this way in this war, clock.mjs pastWarTurns)
+    warnFullLate: (n, need) => `Warning: ${n} holds ${need} of ${need} flag castles, but it cannot win this way before the war ends.`,
+    warnExpPlantedLate: n => `Warning: ${n} planted a claim on the unexplored marker, but it cannot win this way before the war ends.`,
+    warnExpHalfLate: n => `Warning: ${n} has held the unexplored marker long, but it cannot win this way before the war ends.`,
     warnExpLost: (n, turn) => `Your host lost the unexplored marker to ${n} (turn ${turnNo(turn)}). Its count starts again.`,
     warnExpLeft: turn => `No host of yours holds the unexplored marker any more (turn ${turnNo(turn)}). Its count starts again.`,
     expPlantedOwn: (turn, hold) => `Your host planted your claim on the unexplored marker (turn ${turnNo(turn)}). Hold it ${hold} turns.`,
@@ -349,7 +361,7 @@ export const TEXT = {
     //  {short: name} the tie-break's nation lacked `needVotes` real votes; null: no top tie (the votes needed)
     dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false, nobody = null) => {
       const parts = [...(buy ? [`+${buy} bought`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `−${v} against by ${n}`)];
-      return `${turn === null ? 'Council' : `Turn ${turnNo(turn)} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${nobody?.aid ? 'tie: equal aid' : nobody?.short ? `tie: ${nobody.short === 'you' ? 'your nation' : nobody.short} lacked ${needVotes} nations` : `${needVotes} nations needed`})` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}${chosen !== null && tie ? ' (tie: most aid delivered)' : ''}`;
+      return `${turn === null ? 'Council' : `Turn ${turnNo(turn)} council`}: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v, b]) => `${n} ${v}${b ? ` (${b} bought)` : ''}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${nobody?.aid ? 'tie: equal aid' : nobody?.short ? `tie: ${nobody.short === 'you' ? 'your nation' : nobody.short} lacked ${needVotes} nations` : `${needVotes} nations needed`})` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}${chosen !== null && tie ? ' (tie: most aid delivered)' : ''}`;
     },
     dipStreakEnded: (need) => `Your council streak ended (0/${need}).`,
     dipNote: 'In this demo the council only counts toward the win. Aid really leaves your village.',
@@ -486,6 +498,7 @@ export const TEXT = {
     reinforce: n => `ここへ進軍：${n}の守りを増やす`,
     howto: '攻めるには：軍勢 → 進軍を開き、城の「ここへ進軍」を押します。',
     rival: (n, k, need, left) => (left === 0 ? TEXT.ja.rivalConfirming(n, need) : `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`),
+    rivalLate: (n, k, need) => `ライバル ${n}：${k}/${need}（この戦争のあいだには、これでは勝てません）`,
     others: 'ほかの国',
     wave: (t, troops, lead = null) => { const size = Number.isFinite(lead) && lead !== troops ? `ほかの国の軍勢 約${num(troops)}兵・ライバル 約${num(lead)}兵` : `1軍勢 約${num(troops)}兵`; return t === 0 ? `ほかの国の次の攻撃の波：このターン（${size}）` : `ほかの国の次の攻撃の波まで ${t} ターン（${size}）`; },
     late: every => `ほかの国の波は ${every} ターンごとになり、毎回より大きくなります。`,
@@ -511,8 +524,9 @@ export const TEXT = {
     realGo: '本物の世界に参加する',
     war: {
       top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
+      topOnline: left => `みんなの戦い · 残り${left}ターン`,
       row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
-      leads: n => `首位 ${n}`, nobody: 'まだ誰も', you: 'あなた',
+      leads: n => `首位 ${n}`, youLead: '首位 あなた', nobody: 'まだ誰も', you: 'あなた',
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
       guardsGone: '旗城の守備隊が退いた：どの旗城も手薄です',
       title: '勝利レース', strip: '勝利レース：勝ち筋ごとのあなたの進み具合と首位の国',
@@ -633,6 +647,9 @@ export const TEXT = {
     lostExp: (who, hold) => `${who}が先に、未踏の印を${hold}ターン守り切りました。`,
     warnExpPlanted: (n, hold) => `警告：${n}が未踏の印に旗を立てました。${hold}ターン守ると${n}の勝ちです。奪いに行きましょう。`,
     warnExpHalf: (n, left) => `警告：${n}が未踏の印を長く守っています。あと${left}ターンで${n}の勝ちです。`,
+    warnFullLate: (n, need) => `警告：${n}が旗の城を${need}つすべて持っています。ただ、この戦争のあいだには、これでは勝てません。`,
+    warnExpPlantedLate: n => `警告：${n}が未踏の印に旗を立てました。ただ、この戦争のあいだには、これでは勝てません。`,
+    warnExpHalfLate: n => `警告：${n}が未踏の印を長く守っています。ただ、この戦争のあいだには、これでは勝てません。`,
     warnExpLost: (n, turn) => `あなたの軍勢が未踏の印を${n}に奪われました（ターン ${turnNo(turn)}）。数え直しです。`,
     warnExpLeft: turn => `未踏の印を守るあなたの軍勢がいなくなりました（ターン ${turnNo(turn)}）。数え直しです。`,
     expPlantedOwn: (turn, hold) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turnNo(turn)}）。${hold}ターン守りましょう。`,
@@ -683,7 +700,7 @@ export const TEXT = {
     dipSessionLine: (n, turn) => (n === null ? `ターン ${turnNo(turn)}：会議はだれも選びませんでした。` : `ターン ${turnNo(turn)}：会議は${n}を選びました。`),
     dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes, tie = false, nobody = null) => {
       const parts = [...(buy ? [`買った票 +${buy}`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `${n}の反対票 −${v}`)];
-      return `${turn === null ? '会議' : `ターン ${turnNo(turn)} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${nobody?.aid ? '同票：援助も同じ' : nobody?.short ? `同票：${nobody.short === 'you' ? 'あなたの国' : nobody.short}は${needVotes}国の票に届かず` : `${needVotes}国の票が必要`}）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}${chosen !== null && tie ? '（同票：援助がいちばん多い）' : ''}`;
+      return `${turn === null ? '会議' : `ターン ${turnNo(turn)} の会議`}：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v, b]) => `${n} ${v}票${b ? `（買った票 ${b}）` : ''}`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${nobody?.aid ? '同票：援助も同じ' : nobody?.short ? `同票：${nobody.short === 'you' ? 'あなたの国' : nobody.short}は${needVotes}国の票に届かず` : `${needVotes}国の票が必要`}）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}${chosen !== null && tie ? '（同票：援助がいちばん多い）' : ''}`;
     },
     dipStreakEnded: (need) => `世界会議に続けて選ばれていたのが途切れました（0/${need}）。`,
     dipNote: 'この体験版では、世界会議は勝ちに数えるだけです。届けた荷は本当にあなたの村から出ていきます。',
@@ -811,7 +828,7 @@ export function cardModel(g) {
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     confirmIn: !g.result && posted && (me?.capturedLong ?? 0) >= g.need ? confirmIn(g, me?.reachAt) : null,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
-    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g), pot: g.war && g.pot ? g.pot : null };
+    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g), pot: g.war && g.prize ? g.prize : null };
 }
 
 /**
@@ -913,8 +930,31 @@ export function explorationRows(xm, t = T(), { composing = false } = {}) {
   return `<p class="${xm.holder !== null && !xm.mine && !over ? 'dg-rival' : over ? 'dg-muted' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${expInboundRow(xm, t)}${far}${go}${recent}`;
 }
 
+/**
+ * (live-playtest-1215, owner Q-LPT-1 (a)) Whether the host of the march under composition (FS.compose) can reach a tile —
+ * the march card's own planner (fmarch.mjs planRoute, the same seeds, palisades and closed places as controller.mjs), one
+ * answer kept per host, place and turn. → `dest => true | false`, or null when it cannot be told (no draft, no rules module
+ * yet): the goal card then offers its buttons as before.
+ */
+const raidAnswers = new Map();
+export function raidReachOf(FS, plan = planRoute) {
+  const c = FS?.compose;
+  if (!c?.host || !c.origin || !FS.kernel) return null;
+  const from = { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, unit = c.host.unit;
+  return to => {
+    const key = `${FS.nowBell ?? ''}|${from.p},${from.q},${from.tile},${unit}>${to.p},${to.q},${to.tile}`;
+    if (!raidAnswers.has(key)) {
+      let ok;
+      try { ok = plan(FS.kernel, { from, to, unit, seeds: (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked: palisadeHexesOf(FS), closed: closedPlaceOf(FS) })?.ok === true; } catch { ok = true; }
+      if (raidAnswers.size > 64) raidAnswers.clear();
+      raidAnswers.set(key, ok);
+    }
+    return raidAnswers.get(key);
+  };
+}
+
 /** The great work's rows (HTML): the materials with their bars, the caravan button, the road, the rivals and the player's last caravans. Pure. */
-export function economyRows(em, t = T(), { busy = false, composing = false, over = false } = {}) {
+export function economyRows(em, t = T(), { busy = false, composing = false, over = false, canRaid = null } = {}) {
   const mats = em.cost.map((c, i) => `<li data-dg-mat="${i}"><span class="dg-name">${esc(t.matName[i])}<span class="dg-sub">${esc(`${num(em.delivered[i])} / ${num(c)}`)}</span><span class="dg-bar"><i style="width:${Math.round((100 * Math.min(em.delivered[i], c)) / c)}%"></i></span></span></li>`).join('');
   const block = em.blocked.length ? [...em.blocked].sort((a, b) => b.troops - a.troops)[0] : null;
   // (fix-loop41, loop-play41 nit-2/nit-3: no "Send caravan" once the game has a result — as the march advice (Q-LP38-1 (a);
@@ -928,7 +968,9 @@ export function economyRows(em, t = T(), { busy = false, composing = false, over
   //  work that grew since is on the card's "Since then" line)
   const rivals = (over ? [] : em.rivals).slice(0, 3).map(r => {
     const rd = em.rivalRoads.find(x => x.nation === r.nation);
-    const go = composing && rd && !em.frozen ? `<button type="button" data-act="dest-quick" data-p="${rd.mid.p}" data-q="${rd.mid.q}" data-tile="${rd.mid.tile}" data-dg-raid="${r.nation}">${esc(t.ecoRaid(nationName(r.nation)))}</button>` : '';
+    // (live-playtest-1215, owner Q-LPT-1 (a): only a road the composing host can reach — `canRaid`, raidReachOf: the march
+    //  card's own planner. It opened an order "No path there was found" that could not be sealed)
+    const go = composing && rd && !em.frozen && (!canRaid || canRaid(rd.mid) !== false) ? `<button type="button" data-act="dest-quick" data-p="${rd.mid.p}" data-q="${rd.mid.q}" data-tile="${rd.mid.tile}" data-dg-raid="${r.nation}">${esc(t.ecoRaid(nationName(r.nation)))}</button>` : '';
     return `<li class="dg-rivalbar" data-dg-rivalwork="${r.nation}"><span class="dg-flag" style="background:${NATION_FILL[r.nation]}"></span><span class="dg-name">${esc(t.ecoRival(nationName(r.nation), r.pct))}<span class="dg-bar"><i style="width:${r.pct}%"></i></span></span>${go}</li>`;
   }).join('');
   const recent = em.recent.slice(-3).map(x => {
@@ -1013,7 +1055,9 @@ export function councilCountLine(x, me, rules, t = T(), { stamped = false } = {}
   const buy = Number.isInteger(me) ? sp[me]?.buy ?? 0 : 0;
   const against = Object.entries(sp).flatMap(([n, s]) => (Number(n) !== me && (s.counter?.[me] ?? 0) > 0 ? [[Number(n), s.counter[me]]] : []));
   const others = total.map((v, n) => [n, v]).filter(([n]) => n !== me), top = others.length ? Math.max(...others.map(([, v]) => v)) : 0;
-  const tops = top > 0 ? others.filter(([, v]) => v === top).map(([n, v]) => [nationName(n), v]) : [];
+  // (live-playtest-1215, owner Q-LPT-2 (a): a rival's total says the favour votes it bought — "Aster 3 (1 bought)" — as the
+  //  player's own does; "Aster 3 → nobody chosen (3 nations needed)" read as a contradiction with 2 nations + 1 bought)
+  const tops = top > 0 ? others.filter(([, v]) => v === top).map(([n, v]) => [nationName(n), v, sp[n]?.buy ?? 0]) : [];
   const chosen = x.chosen === null || x.chosen === undefined ? null : x.chosen === me ? 'you' : nationName(x.chosen);
   return t.dipCountLine(stamped ? null : x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3, councilTie(x), nobodyWhy(x, me, rules));
 }
@@ -1659,7 +1703,7 @@ export function goalAlerts(prev, g, attacked = []) {
     if (x.captured > before && x.captured >= need - 1) {
       const full = x.captured >= need;
       out.push({ key: `${full ? 'full' : 'near'}:${x.nation}:${g.turn}`, kind: full ? 'full' : 'near', nation: x.nation, k: Math.min(x.captured, need), need,
-        left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, bell: g.turn,
+        left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, warLeft: warLeftOf(g), bell: g.turn,
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });
     }
   }
@@ -1693,7 +1737,7 @@ export function goalAlerts(prev, g, attacked = []) {
     const x = g.exploration, w = prev.exploration, hold = x.rules.holdBells;
     if (x.holder !== null && x.holder !== undefined && x.holder !== w.holder) {
       const bell = Number.isInteger(x.since) ? x.since : g.turn;
-      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, castle: null });
+      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, left: Math.max(0, hold - (x.held ?? 0)), warLeft: warLeftOf(g), castle: null });
     }
     // (Q-LP64-1 (a), owner r0ze 2026-12-06 00:01: the notice names the turn the RECORD says the hold ended — its own
     //  `lost` entry for the player — not the turn the page noticed it (the judge runs ~2 turns behind), so it reads, and
@@ -1703,7 +1747,7 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = rec ? rec.bell : g.turn;
       out.push({ key: `expL:${bell}`, kind: 'expLost', nation: x.holder, bell, castle: null });
     }
-    if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), bell: g.turn, castle: null });
+    if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), warLeft: warLeftOf(g), bell: g.turn, castle: null });
   }
   // (recs-lp41-43, owner Q-LP43-2 (a): a rival host sets out for the marker the player holds — once a host, as the
   //  castles' "under attack" — with its troops, its arrival turn when its march ends there, and the player's troops on it)
@@ -1981,6 +2025,14 @@ export function sinceLines(ended, g, t = T()) {
 export const ASKS = new Set(['near', 'full', 'ecoNear', 'expRival', 'ecoTaken']);
 /** The rival-race warnings that get the player's "what you can do now" line. */
 export const RACES = new Set([...ASKS, 'expHalf']);
+/**
+ * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) Whether a rival's win warning counts down longer than
+ * the war has left (clock.mjs pastWarTurns: = turns left stays a number, +1 is words) — said "cannot win this way before
+ * the war ends", without the push to take it back and without the "what you can do now" tail. Never outside the War.
+ */
+export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
+/** The turns the war has left as goal record `g` says them (screens/demowar.mjs turnsLeft, same turn as its countdowns); null outside the War. */
+export const warLeftOf = g => (Number.isInteger(g?.war?.left) ? g.war.left : null);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
@@ -2027,9 +2079,9 @@ export function retellFeed(feed, n) {
  * the player can answer with now (Q-LP44-3 (a), playerCan); `tail` false leaves out its line (alertsNotice adds it once).
  */
 export function alertNotice(a, can = null, { tail = true } = {}) {
-  const fact = ASKS.has(a.kind) && unanswerable(can);
+  const fact = ASKS.has(a.kind) && unanswerable(can), late = lateWin(a);
   const words = inEachLang(() => {
-    const w = alertWords(a, fact), more = tail && RACES.has(a.kind) ? canWords(can) : '';
+    const w = alertWords(a, fact), more = tail && RACES.has(a.kind) && !late ? canWords(can) : '';
     return more ? `${w}${lang() === 'ja' ? '' : ' '}${more}` : w;
   });
   const at = a.castle ? { p: a.castle.p, q: a.castle.q, tile: a.castle.tile } : {};
@@ -2041,6 +2093,7 @@ export function alertNotice(a, can = null, { tail = true } = {}) {
 /** A warning's own sentence in the current language; `fact`: the no-ask form (Q-LP44-3 (a)). */
 function alertWords(a, fact = false) {
   const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
+  if (lateWin(a)) return a.kind === 'full' ? t.warnFullLate(nationName(a.nation), a.need) : a.kind === 'expHalf' ? t.warnExpHalfLate(nationName(a.nation)) : t.warnExpPlantedLate(nationName(a.nation));
   if (fact) {
     if (a.kind === 'near' || (a.kind === 'full' && a.left === null)) return t.warnNearFact(nationName(a.nation), a.k, a.need);
     if (a.kind === 'full') return t.warnFullFact(nationName(a.nation), a.need, a.left);
@@ -2098,15 +2151,19 @@ const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFul
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
  */
 export function alertsNotice(list, can = null) {
-  const as = [...list].sort((a, b) => (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
+  // (goal-countdown-words, Q-V773-1 (a): a rival that cannot win before the war ends comes after every other warning)
+  const as = [...list].sort((a, b) => (Number(lateWin(a)) - Number(lateWin(b))) || (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
   if (as.length === 1) return alertNotice(as[0], can);
   // (loop-play35 nit-1: two attacks of one look are one sentence, not the lead twice)
   const att = as.filter(a => a.kind === 'attacked'), many = att.length > 1;
   const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null, x.by?.length ? x.by.map(nationName).join(' + ') : null])); });
   // (Q-LP44-3 (a): the player's "what you can do now" once, after all of them)
-  const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
-  const more = as.some(a => RACES.has(a.kind)) ? inEachLang(() => canWords(can)) : null;
-  for (const l of Object.keys(ns[0].words)) words[l] = [...ns.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : [])].join(l === 'ja' ? '' : ' ');
+  const kept = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]);
+  const ns = kept.map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
+  const more = as.some(a => RACES.has(a.kind) && !lateWin(a)) ? inEachLang(() => canWords(can)) : null;
+  // (goal-countdown-words: the tail answers the warnings that can still come true — it stands before those that cannot)
+  const cut = kept.findIndex(lateWin), live = cut < 0 ? ns : ns.slice(0, cut), late = cut < 0 ? [] : ns.slice(cut);
+  for (const l of Object.keys(ns[0].words)) words[l] = [...live.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : []), ...late.map(n => n.words[l])].join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
 
@@ -2470,11 +2527,11 @@ const warRowWords = (row, t) => (row.path === 'economy' ? t.war.row.economy(row.
 /** The war strip (HTML) of model `w` (warStripModel), or '' without one. Pure. */
 export function warStripHtml(w, t = T(), result = null) {
   if (!w) return '';
-  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(t.war.top(w.left))}</p>`;
+  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(Number.isInteger(globalThis.__wyllsOnlineSeat) ? t.war.topOnline(w.left) : t.war.top(w.left))}</p>`;
   if (!w.posted) return top;
   // (solo-war-p4: who is rising / near / in check on the path — the war's lazy visuals chunk, warvisuals-hud.mjs; none without it)
   const wf = result ? null : globalThis.__wyllsWarFx?.badge, bad = r => wf?.(r.path) ?? null;
-  const rows = w.rows.map(r => { const b = bad(r); return `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}${b ? ` data-wf-level="${b.level}"` : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? t.war.you : nationName(r.lead)))}</span></span>${b ? b.html : ''}</li>`; }).join('');
+  const rows = w.rows.map(r => { const b = bad(r); return `<li data-dg-war-path="${r.path}"${r.you ? ' data-dg-war-you="1"' : ''}${b ? ` data-wf-level="${b.level}"` : ''}><span class="dg-war-v">${esc(warRowWords(r, t))}</span><span class="dg-war-lead" title="${esc(r.lead === null ? t.war.nobody : t.war.leads(r.you ? `${nationName(r.lead)} (${t.war.you})` : nationName(r.lead)))}">${r.lead === null ? '<span class="dg-war-none">—</span>' : `<span class="dg-flag" aria-hidden="true" style="background:${NATION_FILL[r.lead]}">${rowSigil(r.lead)}</span>`}<span class="dg-war-ln">${esc(r.lead === null ? t.war.nobody : r.you ? t.war.youLead : t.war.leads(nationName(r.lead)))}</span></span>${b ? b.html : ''}</li>`; }).join('');
   const guards = result ? '' : `<p class="dg-war-guards" data-dg-war-guards="${w.guardsLeft ? 'gone' : w.guardsIn ?? ''}">${esc(w.guardsLeft ? t.war.guardsGone : t.war.guardsIn(w.guardsIn ?? 0))}</p>`;
   return `${top}<ol class="dg-war" aria-label="${esc(t.war.strip)}">${rows}</ol>${guards}`;
 }
@@ -2486,7 +2543,7 @@ export function warFirstWords(r, player, t = T()) {
   const what = !b ? '' : b.path === 'economy' ? t.war.row.economy(b.pct ?? Math.floor(b.frac * 100)) : b.path === 'exploration' ? t.war.row.exploration(b.held, b.hold) : t.war.row[b.path](Math.min(b.k ?? 0, b.need ?? 0), b.need);
   return { names, what: first.length === 1 || first.every(x => x.path === first[0].path) ? what : '' };
 }
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false, canRaid = null } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
@@ -2494,7 +2551,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
-    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
+    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left, m.war?.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}"${m.result.timeout ? ' data-dg-ended-timeout="1"' : ''}>${esc(m.result.timeout ? t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1) : t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
@@ -2509,7 +2566,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>${Number.isInteger(em.escort) ? `<p class="dg-rule" data-dg-escort="${em.escort}">${esc(t.ecoEscortRule(em.escort))}</p>` : ''}
-      ${em.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-eco-frozen="${m.frozenAt}">${esc(t.ecoYoursAt(em.pct, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.ecoYours(em.pct))}</p>`}${startRow('economy', em, t, !!m.result)}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
+      ${em.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-eco-frozen="${m.frozenAt}">${esc(t.ecoYoursAt(em.pct, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.ecoYours(em.pct))}</p>`}${startRow('economy', em, t, !!m.result)}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result, canRaid })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
     // (item ㉑ exploration: the unexplored marker under the great work; owner r0ze 2026-12-02 Q-V389B-1 yes: after the result
     //  the part stands as judged — markerAt (fix-loop46) freezes the claim line and explorationRows says "At the end, …
     //  held the marker"; what changed since is on the castles' "Since then" line, sinceMarker)
@@ -2531,9 +2588,9 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   //  line is, counted by every layout that keeps the race line in sight, and there in the folded card too)
   const again = m.posted && m.result && reopen ? `<p class="dg-reopen"><button type="button" data-dg="result">${esc(t.reopen)}</button></p>` : '';
   // (solo-war-p2: the war's nations row — its flags open the pact buttons; HTML of the war's lazy chunk, warpact-hud.mjs)
-  // (Pot PR 1: the war's Demo USDC pot right under the card's header, above the strip — the first line a phone's short card
-  //  window shows: pothud.mjs; '' in the classic card, which has no pot)
-  // (Pot PR 4: `m.potCourse`, set by render — the pot box's second line, who is on course to take the pot: potbox-hud.mjs, the
+  // (the war's prize from Wylls right under the card's header, above the strip — the first line a phone's short card
+  //  window shows: pothud.mjs; '' in the classic card, which has no prize. `m.pot` is the record's `prize`)
+  // (Pot PR 4: `m.potCourse`, set by render — the prize box's second line, who is on course to receive it: potbox-hud.mjs, the
   //  war's lazy chunk, `__wyllsPotBox.courseHtml`)
   const pot = m.pot ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName, course: m.potCourse ?? '' }) : '';
   return `${head}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
@@ -3470,7 +3527,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     m.pactRow = m.war && !m.result ? globalThis.__wyllsPact?.stripRow?.() : '';
     m.potCourse = potCourseOf(t);
-    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
+    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, canRaid: composing ? raidReachOf(FS) : null, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }

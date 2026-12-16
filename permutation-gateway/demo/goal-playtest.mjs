@@ -45,7 +45,7 @@
 import { parseArgs } from 'node:util';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { splitPot } from '../screens/demopot.mjs';
+import { splitPrize } from '../screens/demopot.mjs';
 import { TILE_OFFSETS, tileHex, hexDistance, ringProvinces, wedgeOf } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { villageFish, WATER_RULES } from '../../permutation-server/web/frontier/fplots.mjs';
 
@@ -424,7 +424,7 @@ export function personaStats(live, g) {
  * (Pot PR 2) A finished war match's shares and alliance fulfilment: the alliance offers by share (offered / accepted), the
  * alliances' ends (betrayed / ran out / last bell / standing at the result), the world's own tally (g.pact.fulfil) and an
  * independent recount from the full log (`check`: the two agree, and fulfilled + broke = formed for every nation), the
- * seats' simulated past (g.pact.rep) and the pot's share promises paid (g.pot.shares, moved units).
+ * seats' simulated past (g.pact.rep) and the prize's share promises paid (g.prize.shares, moved units).
  */
 export function shareStats(log, g) {
   const offers = log.filter(x => x.kind === 'offer' && x.what === 'ally'), byId = new Map(offers.map(x => [x.offer, x]));
@@ -445,12 +445,12 @@ export function shareStats(log, g) {
   const accIds = new Set(log.filter(x => x.kind === 'accept' && x.what === 'ally').map(x => x.offer));
   const list = offers.map(x => [x.a, x.b, x.share, accIds.has(x.offer) ? 1 : 0]), broken = log.filter(x => x.kind === 'betray' && x.what === 'ally').map(x => [x.a, x.share ?? null]);
   return { by: { 20: per(20), 35: per(35), 50: per(50) }, noShare: per(20).noShare, ends, fulfil: f.map(r => ({ ...r })), check, list, broken,
-    rep: g.pact?.rep ?? null, paidShares: g.pot?.shares ?? [], moved: (g.pot?.shares ?? []).length ? (s => g.pot.paid.map((x, n) => x - s[n]))(splitPot(g.pot.total, g.pot.winners, g.pot.seats)) : null };
+    rep: g.pact?.rep ?? null, paidShares: g.prize?.shares ?? [], moved: (g.prize?.shares ?? []).length ? (s => g.prize.paid.map((x, n) => x - s[n]))(splitPrize(g.prize.total, g.prize.winners, g.prize.seats)) : null };
 }
 
 /**
  * (Pot PR 2) The shares and fulfilment over the war matches: offers / acceptance by share, how alliances ended, the tally's
- * recount check, each persona's fulfilment this match vs its simulated past, and the matches whose pot moved a share.
+ * recount check, each persona's fulfilment this match vs its simulated past, and the matches whose prize moved a share.
  */
 export function shareSummary(out) {
   const rows = out.filter(r => r.personaStats?.share), n = rows.length;
@@ -483,7 +483,7 @@ export function shareSummary(out) {
     L.push(`| ${id ?? 'the player (scripted)'} | ${[20, 35, 50].map(k => `${off[k]} (${to ? Math.round(100 * off[k] / to) : 0} %)`).join(' / ')} | ${[20, 35, 50].map(k => `${acc[k]}/${rec[k]} = ${rec[k] ? Math.round(100 * acc[k] / rec[k]) : '-'} %`).join(' / ')} | ${br[20]} / ${br[35]} / ${br[50]} |`);
   }
   // (Pot PR 3) how often the pot and the shown rate TURNED a decision (the same decision without them)
-  L.push('\n| persona | alliance answers | turned by the pot + record: to yes / to no | breaks the pot term caused / prevented |\n|---|---|---|---|');
+  L.push('\n| persona | alliance answers | turned by the prize share + record: to yes / to no | breaks the prize-share term caused / prevented |\n|---|---|---|---|');
   for (const id of IDS.filter(Boolean)) {
     let ans = 0, toYes = 0, toNo = 0, br = 0, kept = 0;
     for (const r of rows) for (const x of r.personaStats.weigh ?? []) {
@@ -493,16 +493,26 @@ export function shareSummary(out) {
     L.push(`| ${id} | ${ans} | ${toYes} / ${toNo} | ${br} / ${kept} |`);
   }
   const standing = rows.filter(r => S(r).paidShares.length), paid = standing.filter(r => (S(r).moved ?? []).some(x => x !== 0));
-  L.push(`\n- decided before the last bell (T < 60): ${rows.filter(r => r.personaStats.T < 60).length}/${n}; with alliances (shares) standing at the result: ${standing.length}/${n}; of them a WINNER's share moved Demo USDC to its ally: ${paid.length}/${n}`);
+  L.push(`\n- decided before the last bell (T < 60): ${rows.filter(r => r.personaStats.T < 60).length}/${n}; with alliances (shares) standing at the result: ${standing.length}/${n}; of them a WINNER's share passed part of the prize to its ally: ${paid.length}/${n}`);
   for (const r of paid.slice(0, 8)) L.push(`  - w${r.worldSeed ?? '-'} ${r.nation} T${r.personaStats.T}: winners ${r.personaStats.winners.map(x => NAMES[x]).join('+')}; promises ${S(r).paidShares.map(x => `${NAMES[x.from]}→${NAMES[x.to]} ${x.pct}%`).join(', ')}; moved ${S(r).moved.map(x => (x / 1e6).toFixed(2)).join(' / ')}`);
   return L.join('\n');
 }
 
 /**
  * (solo-war-p3) The handoff PR 3 acceptance over the war matches: betrayal in ≥ 80 % of matches; each nation's win rate
- * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches; plus time-ups and shared wins (T65) — Q-SW1-6/7.
+ * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches (judged on the human-style batch since owner Q-JL-8 b,
+ * below); plus time-ups and shared wins (T65) — Q-SW1-6/7.
  * A nation's win rate = the matches it is among the winners of (a shared win counts for each) / all matches; a
  * persona's = the matches the nation it was dealt to won / the matches it was dealt in. → markdown text.
+ * (judge-lines, owner Q-JL-3 D3 2026-12-15 23:34) THE NATION LINE'S DEFINITION: this run's 10–25 % (the scripted `normal`
+ * player, 40 world seeds × 6 nations) AND, in a batch of a newcomer-paced player (wylls-grok-state evidence/judge-lines
+ * jl-batch.mjs `newcomer` — first look T≈6, then every 3–6 turns, accepts half the offers, never betrays), every AI-held
+ * seat wins ≥ 5 % of the matches it plays — a nation that can never win against an ordinary player fails the line.
+ * (judge-lines-d, owner Q-JL-8 (b) 2026-12-16 10:42) THE PATH LINE'S DEFINITION: "each path decides ≥ 5 % of matches" is
+ * judged on the HUMAN-STYLE batch (wylls-grok-state evidence/judge-lines jl-batch.mjs builder / scientist / explorer /
+ * aggressor / betrayer / newcomer, jl-analyze.mjs row ALL-human), not here: this run's player is one fixed script, so its
+ * path shares measure that script (its castle wins were its own). This run judges the nations (10–25 %), betrayal (≥ 80 %)
+ * and the personas (≤ 40 %); its path table is printed for reference only, with no ✗.
  */
 /**
  * (solo-war-p4, handoff PR 4 "完了条件（Living World）") How many games showed each axis at each stage (any nation, any
@@ -542,8 +552,9 @@ export function personaSummary(out) {
   }
   const pw = rows.filter(r => r.personaStats.winners.includes(NAMES.indexOf(r.nation))).length;
   L.push(`\n- the scripted player (as each nation) won ${pw}/${n} = ${pct(pw)}`);
-  L.push('\n| path (decided matches; a time-up counts its 1st place\'s best path) | matches (want ≥ 5 %) |\n|---|---|');
-  for (const p of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) { const k = rows.filter(r => (r.pathWins ?? []).some(x => x.path === p) || (r.ranks && String(r.paths).split('+').includes(p))).length; L.push(`| ${p} | ${k} = ${pct(k)}${k / n < 0.05 ? ' ✗' : ''} |`); }
+  // (judge-lines-d, owner Q-JL-8 (b)) reference only: the ≥ 5 % path line is judged on the human-style batch (see above)
+  L.push('\n| path (decided matches; a time-up counts its 1st place\'s best path) | matches (reference only — the ≥ 5 % line is judged on the human-style batch, owner Q-JL-8 b) |\n|---|---|');
+  for (const p of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) { const k = rows.filter(r => (r.pathWins ?? []).some(x => x.path === p) || (r.ranks && String(r.paths).split('+').includes(p))).length; L.push(`| ${p} | ${k} = ${pct(k)} |`); }
   return L.join('\n');
 }
 

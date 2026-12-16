@@ -84,7 +84,8 @@ test('share: the player\'s cargo counts bps/10,000 toward its work, loads only w
 test('liveworld: the player\'s nation gets the levers at the start; escort clears the player\'s blockade and risk only', () => {
   const lw = src('../screens/liveworld.mjs');
   assert.match(lw, /if \(ECO\.levers\) ECO\.levers\.player = GOAL\.player;/);
-  assert.match(lw, /!\(H === ME && E\.escorted\(ECO, H\.faction, h\.troops\)\)/);
+  // (online-match: in an online match every person's caravans get the levers — demoeconomy.mjs leverFor `people`; solo: the player's)
+  assert.match(lw, /!\(\(H === ME \|\| humans\.has\(H\.faction\)\) && E\.escorted\(ECO, H\.faction, h\.troops\)\)/);
   assert.match(lw, /turns: E\.walkTurns\(E\.rulesFor\(ECO, H\.faction\), r\.length\)/);
 });
 

@@ -32,6 +32,7 @@ import { threatsOf, LEVELS } from '../../screens/demopersona.mjs';
 import { pathFracs } from '../../screens/demowar.mjs';
 import { DIRECTIONS, locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { pastWarTurns } from '../../../permutation-server/web/frontier/clock.mjs';
 
 const NATIONS = 6;
 const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
@@ -111,9 +112,42 @@ export function turnsToWin(g, n, path) {
 }
 
 /**
+ * (leader-countdown-words, owner r0ze 2026-12-16 18:31 Q-V775-1 (a)) Whether `left` turns to a win (turnsToWin) is longer
+ * than the war has left: the leader "cannot win this war" this way. The rule is #773's (clock.mjs pastWarTurns: = turns
+ * left → false, +1 → true; false outside the War), compared with the war's left of the SAME goal record (#775's source,
+ * goalhud.mjs warLeftOf: the page's own clock runs behind the record while turns pass fast). The strip's badge, the top
+ * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
+ */
+export const lateToWin = (g, left) => pastWarTurns(left, Number.isInteger(g?.war?.left) ? g.war.left : null);
+
+/**
+ * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation
+ * `speaker`, has no leader left that can win this war — DISPLAY ONLY, the AI said it as before. The stamp names no nation;
+ * "the leader" is the top of the threat levels (screens/demopersona.mjs leaderOf: 'check' above 'near'), so the stamp is
+ * late when at least one other nation is in 'check' on a path the war plays and EVERY such check cannot win before the
+ * war ends (lateToWin, the strip's own "‼ … · cannot win this war"). One check that fits, or a check with no count
+ * (science, the great work: never late), keeps "Stop the leader". 'near' rows have no count and never decide it. false
+ * while nobody is in check (as it was) and outside the War. Pure.
+ */
+export function stopLate(g, speaker, threats = null) {
+  if (!g?.war || !Number.isInteger(g.war.left)) return false;
+  const keys = (Array.isArray(g.paths) && g.paths.length ? g.paths : ['territory']).filter(p => AXES.includes(p));
+  let late = false;
+  for (const t of threats ?? threatsNow(g)) {
+    if (t.nation === speaker) continue;
+    for (const x of t.paths ?? []) {
+      if (!keys.includes(x.path) || x.level !== 'check') continue;
+      if (!lateToWin(g, turnsToWin(g, t.nation, x.path))) return false;
+      late = true;
+    }
+  }
+  return late;
+}
+
+/**
  * The war strip's level of each path (pure): the nation highest on it — the higher level, then the larger frac, then the
  * lower nation — with its level, its progress words' numbers and the turns left. → `[{path, nation, level, frac, left,
- * you}]` (nation null while nobody is rising).
+ * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin).
  */
 export function threatRows(g, threats = threatsNow(g)) {
   if (!g?.war) return [];
@@ -125,8 +159,9 @@ export function threatRows(g, threats = threatsNow(g)) {
       if (!x || rankOf(x.level) < 1) continue;
       if (!top || rankOf(x.level) > rankOf(top.level) || (rankOf(x.level) === rankOf(top.level) && x.frac > top.frac)) top = { nation: t.nation, level: x.level, frac: x.frac };
     }
-    if (!top) return { path, nation: null, level: null, frac: 0, left: null, you: false };
-    return { ...top, path, left: top.level === 'check' ? turnsToWin(g, top.nation, path) : null, you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
+    if (!top) return { path, nation: null, level: null, frac: 0, left: null, late: false, you: false };
+    const left = top.level === 'check' ? turnsToWin(g, top.nation, path) : null;
+    return { ...top, path, left, late: lateToWin(g, left), you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
   });
 }
 
@@ -161,7 +196,8 @@ export function midOf(g, n, axis) {
 const CAN_FALL = new Set(['territory', 'exploration', 'diplomacy']);
 
 /**
- * The living world's stages of record `g` (pure): `{turn, axes, stage: {axis: [6]}, level: {axis: [6]}, left: {axis: [6]}}`
+ * The living world's stages of record `g` (pure): `{turn, axes, stage: {axis: [6]}, level: {axis: [6]}, left: {axis: [6]},
+ * late: {axis: [6]}}` (`late`: lateToWin of `left`)
  * — every nation × axis the match plays. `prev` (the last answer, or null — a page's first look, a reload): a stage once
  * reached stays reached; near / check fall back only on the axes the rules can take back (CAN_FALL), never below 'mid'
  * once it was reached. null before the match began (no war, nothing posted).
@@ -172,9 +208,9 @@ export function livingStages(g, prev = null, threats = null) {
   const th = threats ?? threatsNow(g);
   const won = g.result && !g.result.timeout ? g.result.paths ?? [] : [];
   const same = prev && prev.posted === g.posted && prev.player === g.player;
-  const out = { v: 1, turn: g.turn, posted: g.posted, player: g.player, axes, stage: {}, level: {}, left: {} };
+  const out = { v: 1, turn: g.turn, posted: g.posted, player: g.player, axes, stage: {}, level: {}, left: {}, late: {} };
   for (const axis of axes) {
-    out.stage[axis] = []; out.level[axis] = []; out.left[axis] = [];
+    out.stage[axis] = []; out.level[axis] = []; out.left[axis] = []; out.late[axis] = [];
     for (let n = 0; n < NATIONS; n++) {
       const lv = th[n]?.paths?.find(p => p.path === axis)?.level ?? null;
       let s = won.some(w => w.path === axis && (w.nations ?? []).includes(n)) ? 'victory'
@@ -183,7 +219,9 @@ export function livingStages(g, prev = null, threats = null) {
       if (stageRank(was) > stageRank(s)) s = CAN_FALL.has(axis) ? (stageRank(was) >= 1 && stageRank(s) < 1 ? 'mid' : s) : was;
       out.stage[axis].push(s);
       out.level[axis].push(lv);
-      out.left[axis].push(s === 'check' ? turnsToWin(g, n, axis) : null);
+      const left = s === 'check' ? turnsToWin(g, n, axis) : null;
+      out.left[axis].push(left);
+      out.late[axis].push(lateToWin(g, left));
     }
   }
   return out;
@@ -382,7 +420,7 @@ export const BANNER_ORDER = Object.freeze(['check', 'betray', 'exiled', 'last-be
  * level). From the pact log: a betrayal (every one), an alliance (the player's own; another pair only as a map mark),
  * the exile, the last bell, a joint attack judged. `prev` null (the page's first look): nothing is told — the page found
  * it so (fx/README: "nothing for what a page finds when it opens").
- * → `[{key, kind, bell, a?, b?, nation?, path?, left?, prog?, own}]`, oldest first.
+ * → `[{key, kind, bell, a?, b?, nation?, path?, left?, late?, prog?, own}]`, oldest first.
  */
 export function warEvents(prev, g, prevStages = null, stages = null) {
   const out = [];
@@ -402,7 +440,7 @@ export function warEvents(prev, g, prevStages = null, stages = null) {
     for (const axis of stages.axes) for (let n = 0; n < NATIONS; n++) {
       const was = prevStages.level?.[axis]?.[n] ?? null, now = stages.level[axis][n];
       if (g.result || rankOf(now) <= rankOf(was) || rankOf(now) < rankOf('near')) continue;
-      out.push({ key: `${now}:${axis}:${n}:${g.turn}`, tell: `${now}:${axis}:${n}`, kind: now, bell: g.turn, nation: n, path: axis, left: stages.left[axis][n], prog: progressOf(g, n, axis), own: n === me });
+      out.push({ key: `${now}:${axis}:${n}:${g.turn}`, tell: `${now}:${axis}:${n}`, kind: now, bell: g.turn, nation: n, path: axis, left: stages.left[axis][n], late: stages.late?.[axis]?.[n] === true, prog: progressOf(g, n, axis), own: n === me });
     }
   }
   return out.sort((a, b) => a.bell - b.bell);
@@ -410,11 +448,16 @@ export function warEvents(prev, g, prevStages = null, stages = null) {
 /** A pact log entry's key (stable across looks). */
 export const logKey = x => `${x.kind}|${x.bell}|${x.a ?? ''}|${x.b ?? ''}|${x.offer ?? x.pact ?? x.joint ?? ''}`;
 
+/**
+ * A moment's place in the banners' order: a check that cannot win this war (`late`, lateToWin) stands as a 'near' — it is
+ * news, not the alarm that outranks a betrayal (leader-countdown-words, Q-V775-1 (a)).
+ */
+export const bannerRank = e => BANNER_ORDER.indexOf(e?.kind === 'check' && e.late ? 'near' : e?.kind);
 /** The one banner of a look's events: the highest in BANNER_ORDER, the player's own first on a tie, then the newest. Pure. */
 export function pickBanner(events) {
   const ok = (events ?? []).filter(e => BANNER_ORDER.includes(e.kind) && (e.kind !== 'pact' || e.own) && !(e.kind.startsWith('joint') && !e.own));
   if (!ok.length) return null;
-  return [...ok].sort((a, b) => BANNER_ORDER.indexOf(a.kind) - BANNER_ORDER.indexOf(b.kind) || (b.own ? 1 : 0) - (a.own ? 1 : 0) || b.bell - a.bell)[0];
+  return [...ok].sort((a, b) => bannerRank(a) - bannerRank(b) || (b.own ? 1 : 0) - (a.own ? 1 : 0) || b.bell - a.bell)[0];
 }
 
 /** The words (EN / JA): path names, progress, banners, chronicle lines. */
@@ -429,6 +472,10 @@ export const WAR_TEXT = {
     nearYou: (path, prog) => `You are closing in on a win by ${path}${prog ? ` (${prog})` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `You win by ${path} in ${left} turn${left === 1 ? '' : 's'}` : `You are one step from a win by ${path}`),
     stop: 'Stop the leader — every nation can see it',
+    // (leader-countdown-words, Q-V775-1 (a): its turns to a win are longer than the war has left — words, no "Stop the leader")
+    checkLate: (n, path) => `${n} cannot win by ${path} before the war ends`,
+    checkLateYou: path => `You cannot win by ${path} before the war ends`,
+    late: 'cannot win this war',
     betray: (a, b) => `${a} betrayed ${b}!`,
     betraySub: m => `The pact is broken — the traitor's mark for ${m} turns`,
     betrayFree: 'The pact is broken — no mark: the betrayed nation is in exile',
@@ -455,6 +502,9 @@ export const WAR_TEXT = {
     nearYou: (path, prog) => `あなたが${path}で勝利に近づいています${prog ? `（${prog}）` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `あなたの${path}での勝利まであと${left}ターン` : `あなたの${path}での勝利まであと一歩`),
     stop: '首位を止めよう — どの国にも見えています',
+    checkLate: (n, path) => `${n}は${path}では、この戦争のあいだには勝てません`,
+    checkLateYou: path => `あなたは${path}では、この戦争のあいだには勝てません`,
+    late: 'この戦争のあいだには勝てません',
     betray: (a, b) => `${a}が${b}を裏切った！`,
     betraySub: m => `協定は破られた — 裏切り者の印が${m}ターン`,
     betrayFree: '協定は破られた — 相手が追放中のため印はつきません',
@@ -481,7 +531,11 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
   const t = WAR_TEXT[l] ?? WAR_TEXT.en;
   const who = n => name(n);
   switch (e?.kind) {
-    case 'check': return { title: e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
+    // (leader-countdown-words, Q-V775-1 (a): a check whose turns to a win are longer than the war — `late` — says so in words,
+    //  with its progress instead of "Stop the leader", in the near banner's dress: nothing to stop this war)
+    case 'check': return e.late
+      ? { title: e.own ? t.checkLateYou(t.path[e.path]) : t.checkLate(who(e.nation), t.path[e.path]), sub: t.prog(e.prog), tone: 'near', nation: e.nation }
+      : { title: e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
     case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
     case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };

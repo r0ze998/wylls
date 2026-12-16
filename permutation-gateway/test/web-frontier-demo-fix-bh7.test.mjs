@@ -305,3 +305,16 @@ test('Q-BH7-10 (a): a camp\'s home tile stays blocked for buildings after the ca
   const ctx = { village: { ...live.plots().village, tier: 3 }, own: [], plots: [], info: (a, b, c) => live.testPlay.plotInfo(a, b, c) };
   assert.equal(PL.plotJudge(0, { p, q, tile: camp.tile }, ctx).code, 'PlotBlocked');
 });
+
+// (live-playtest-1215, owner Q-LPT-2 (a)) The live war's turn-25 council (seed 1, the record read in that playtest): Aster had
+// 2 nations' votes and bought 1 favour vote — total 3, base 2 → nobody chosen. The line said "Aster 3 → nobody chosen (3
+// nations needed)"; it now says what the 3 is made of, as the player's own votes already did.
+test('Q-LPT-2: a top rival\'s bought favour votes are said next to its total ("Aster 3 (1 bought)")', () => {
+  const x = { bell: 69, no: 1, base: [2, 0, 0, 0, 0, 0], total: [3, 0, 0, 0, 0, 0], chosen: null, streak: 0, spend: { 0: { buy: 1, counter: {} } } };
+  const rules = { needVotes: 3, needStreak: 2, tieBreak: 'aid' };
+  assert.match(EN(t => H.councilCountLine(x, 3, rules, t, { stamped: true })), /^Council: you 0 votes · Aster 3 \(1 bought\) → nobody chosen \(3 nations needed\)$/);
+  assert.match(JA(t => H.councilCountLine(x, 3, rules, t, { stamped: true })), /^会議：あなた 0票・アステル 3票（買った票 1） → だれも選ばれず（3国の票が必要）$/);
+  // a rival that bought nothing reads as before
+  const y = { ...x, base: [3, 0, 0, 0, 0, 0], total: [3, 0, 0, 0, 0, 0], spend: {} };
+  assert.match(EN(t => H.councilCountLine(y, 3, rules, t, { stamped: true })), /· Aster 3 → /);
+});

@@ -50,17 +50,18 @@ test('DEMO_WAR: the handoff\'s times, the five path overrides, waves off; warRul
   assert.equal(DW.DEMO_WAR.matchBells, 75);
   assert.deepEqual([DW.DEMO_WAR.allyFrom, DW.DEMO_WAR.guardsLeaveAt, DW.DEMO_WAR.exileAt, DW.DEMO_WAR.lastBell, DW.DEMO_WAR.pinLock], [10, 40, 45, 60, 65]);
   assert.equal(DW.DEMO_WAR.waves, false);
-  assert.equal(DW.DEMO_WAR.goal.holdBells, 10);
-  assert.equal(DW.DEMO_WAR.science.cost, 38);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs)
+  assert.equal(DW.DEMO_WAR.goal.holdBells, 24);   // (judge-lines, owner Q-JL-1 (b) / Q-JL-5 (b): 10 → 24)
+  assert.equal(DW.DEMO_WAR.science.cost, 54);   // (solo-war-p3, Q-SW3-2 ★: 36 → 38 with the persona AIs; judge-lines Q-JL-5 (b): 38 → 54)
+  assert.equal(DW.DEMO_WAR.science.aiSciencePerHour, 3);   // (judge-lines Q-JL-5 (b): the AI science nations' own pace)
   assert.equal(DW.DEMO_WAR.diplomacy.firstSession, 25);
   assert.equal(DW.DEMO_WAR.diplomacy.sessionEvery, 20);
   assert.equal(DW.DEMO_WAR.diplomacy.needStreak, 2);
-  assert.equal(DW.DEMO_WAR.exploration.holdBells, 20);
+  assert.equal(DW.DEMO_WAR.exploration.holdBells, 40);   // (judge-lines Q-JL-6 (c): 20 → 40)
   assert.ok(Object.isFrozen(DW.DEMO_WAR) && Object.isFrozen(DW.DEMO_WAR.economy));
   const r = DW.warRules({ science: { cost: 30 }, matchBells: 60 });
   assert.equal(r.science.cost, 30);
   assert.equal(r.matchBells, 60);
-  assert.equal(r.goal.holdBells, 10, 'the other paths keep their war numbers');
+  assert.equal(r.goal.holdBells, 24, 'the other paths keep their war numbers');
   assert.deepEqual(DW.warRules(true), DW.warRules({}));
   // the classic numbers are untouched (the war's are override objects)
   assert.deepEqual([DEMO_GOAL.holdBells, DEMO_SCIENCE.cost, DEMO_ECONOMY.cost, DEMO_EXPLORATION.holdBells, DEMO_DIPLOMACY.firstSession], [20, 60, [700, 525, 175], 65, 50]);
@@ -123,10 +124,10 @@ test('compression applies ONLY with war: the classic world plays DEMO_* as they 
   assert.equal(cg.war, undefined);
   assert.ok(c.live.camps && c.live.travelers, 'the classic page world keeps its camps and travelers');
   const w = await world({ war: true }), wg = w.live.goal();
-  assert.equal(wg.rules.holdBells, 10);
-  assert.equal(wg.science.rules.cost, 38);
+  assert.equal(wg.rules.holdBells, 24);
+  assert.equal(wg.science.rules.cost, 54);
   assert.deepEqual(wg.economy.rules.cost, [...DW.DEMO_WAR.economy.cost]);
-  assert.equal(wg.exploration.rules.holdBells, 20);
+  assert.equal(wg.exploration.rules.holdBells, 40);
   assert.equal(wg.exploration.rules.aiFromBells, DW.DEMO_WAR.exploration.aiFromBells);
   assert.deepEqual([wg.diplomacy.rules.firstSession, wg.diplomacy.rules.sessionEvery, wg.diplomacy.rules.needStreak], [25, 20, 2]);
   assert.deepEqual([wg.war.rules.matchBells, wg.war.T, wg.war.left, wg.war.guardsLeft], [75, wg.turn - wg.posted, 75 - (wg.turn - wg.posted), null]);
@@ -223,9 +224,31 @@ test('the win race strip: top line, one row a path with its leader, the guards l
     // no crypto words on the war's surfaces
     assert.doesNotMatch(html, /wallet|token|crypto|blockchain|NFT|Solana|USDC|ウォレット|トークン|暗号/i);
   }
-  assert.match(warStripHtml(m, TEXT.en), /Castles 0\/3.*Science 0\/3.*Great Work 0%.*Marker 0\/20.*Council 0\/2/s);
+  assert.match(warStripHtml(m, TEXT.en), /Castles 0\/3.*Science 0\/3.*Great Work 0%.*Marker 0\/40.*Council 0\/2/s);
   assert.equal(warStripModel({ ...g, war: undefined }), null);
   assert.equal(warStripHtml(null), '');
+});
+
+test('the win race strip says "you lead" (not "you leads") on a path the player leads; a rival reads "<Nation> leads"', async () => {
+  const w = await world({ war: true, nation: 4 });
+  w.turns(5);
+  const m = warStripModel(w.live.goal());
+  m.rows[0] = { ...m.rows[0], lead: 4, you: true };   // the player (Ember) leads the castles
+  m.rows[1] = { ...m.rows[1], lead: 1, you: false };  // Borealis leads science
+  m.rows[2] = { ...m.rows[2], lead: null, you: false };
+  const en = warStripHtml(m, TEXT.en), ja = warStripHtml(m, TEXT.ja);
+  const lines = html => [...html.matchAll(/<span class="dg-war-ln">([^<]*)<\/span>/g)].map(x => x[1]);
+  // (nation names follow the page's language, not the table: only the words around them are checked here)
+  const [a, b, c] = lines(en);
+  assert.equal(a, 'you lead');
+  assert.match(b, /^\S+ leads$/);
+  assert.equal(c, 'nobody yet');
+  assert.doesNotMatch(en, /you leads/);
+  assert.match(en, /title="\S+ \(you\) leads"/);
+  const [ja0, ja1, ja2] = lines(ja);
+  assert.equal(ja0, '首位 あなた');
+  assert.match(ja1, /^首位 \S+$/);
+  assert.equal(ja2, 'まだ誰も');
 });
 
 test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanese', () => {
@@ -273,4 +296,45 @@ test('Q-VSW6D-1: the link preview and the entry page\'s description describe the
   }
   // (one text for the three tags: name=description, og:description, twitter:description)
   for (const tag of ["['name', 'description', OG.description]", "['property', 'og:description', OG.description]", "['name', 'twitter:description', OG.description]"]) assert.ok(build.includes(tag), tag);
+});
+
+// (live-playtest-1215, owner Q-LPT-7 (a), slice 1) In the War the numbers a player decides by are said in turns: build times,
+// the strip's spans, the march card's waits, the "while you wait" due times and the shield; the game clock stays on the dial.
+// Off by default (every other world, every other test): clock.mjs setTurnTerms; app.mjs turns it on for FS.sample.demo.war.
+test('Q-LPT-7: turn terms — the War says build times, waits, due times and the shield in turns; off elsewhere', async () => {
+  const C = await import('../../permutation-server/web/frontier/clock.mjs');
+  const { took } = await import('../../permutation-server/web/frontier/hud/orderparts.mjs');
+  const { span } = await import('../../permutation-server/web/frontier/hud/hud.mjs');
+  const { waitWords } = await import('../../permutation-server/web/frontier/screens/march.mjs');
+  const { dueText } = await import('../../permutation-server/web/frontier/screens/shell.mjs');
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  try {
+    assert.equal(C.turnTermsOn(), false, 'off by default');
+    assert.equal(took(3600), '1時間');
+    C.setTurnTerms(() => true);
+    assert.equal(C.turnsFor(600), 1); assert.equal(C.turnsFor(601), 2); assert.equal(C.turnsFor(0), 1);
+    assert.equal(took(3600), '6 ターン');
+    assert.equal(span(1200), '2 ターン');
+    assert.equal(waitWords({}, 1800), '3 ターン後');
+    // (verify-lp1215-nits) with the page's clock a wait is counted as the dial counts turns: on turn 7 (10 game seconds
+    // in) an arrival at the start of turn 11 is "in 4 turns", and a result drawn 60 s into turn 13 is "in 6 turns" — its
+    // length alone (3,650 s) rounded up to 7, beside "Result around turn 13"
+    const G = 1_000_000, at7 = { chain: { now: () => G + 7 * 600 + 10 }, clock: { genesisTs: G } };
+    assert.equal(waitWords(at7, 11 * 600 - (7 * 600 + 10)), '4 ターン後');
+    assert.equal(waitWords(at7, 13 * 600 + 60 - (7 * 600 + 10)), '6 ターン後');
+    assert.equal(C.turnsFor(13 * 600 + 60 - (7 * 600 + 10)), 7, 'the length alone');
+    assert.equal(waitWords({ chain: { now: () => G + 7 * 600 + 599.5 }, clock: { genesisTs: G } }, 0.5), '1 ターン後', 'the next turn\'s start');
+    assert.equal(waitWords(at7, 30), '1 ターン後', 'never "in 0 turns"');
+    assert.equal(dueText(10_000 + 1300, 10_000), '3 ターン後');
+    setLang('en');
+    assert.equal(took(60), '1 turn');
+    assert.equal(took(3600), '6 turns');
+    assert.equal(waitWords({}, 1200), 'in 2 turns');
+    assert.equal(C.countdown(3725), '1:02:05', 'the dial keeps the clock');
+    C.setTurnTerms(() => { throw new Error('no page'); });
+    assert.equal(C.turnTermsOn(), false, 'a provider that throws is off');
+  } finally { C.setTurnTerms(false); setLang('ja'); }
+  assert.equal(took(3600), '1時間');
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /\n  setTurnTerms\(\(\) => FS\.sample\?\.demo\?\.war === true\);\n  setTermsPace\(/);
 });
