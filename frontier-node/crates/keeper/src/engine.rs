@@ -2608,7 +2608,16 @@ mod tests {
         crate::testkit::fake_payers(&c, &Budgets::canonical())
     }
 
+    /// keeper-flake-fix: the instruction data carries the key, so two
+    /// writes never sign the same message. The payer draw is random (32
+    /// delay payers) and `Script` serves one blockhash: with data
+    /// `[version]` alone, two writes of one tag that drew the same payer
+    /// had the same signature, the journal refused the second attempt
+    /// (`attempts.sig` is its primary key) and that write sent nothing
+    /// (≈ 6 % of `a_landing_the_feed_saw_ends_the_write_without_a_status_read`
+    /// runs, D-merge-train-7). Real writes build different instructions.
     fn spec(key: &str, class: Class, tag: u8) -> WriteSpec {
+        let key_bytes = key.as_bytes().to_vec();
         WriteSpec {
             key: key.into(),
             kind: "test",
@@ -2616,11 +2625,13 @@ mod tests {
             class,
             bell: Some(3),
             region: Some(4),
-            build: Arc::new(|c: &BuildCtx| {
+            build: Arc::new(move |c: &BuildCtx| {
+                let mut data = vec![c.version as u8];
+                data.extend_from_slice(&key_bytes);
                 vec![Instruction {
                     program_id: Address::new_from_array([7; 32]),
                     accounts: vec![solana_instruction::AccountMeta::new(c.payer, true)],
-                    data: vec![c.version as u8],
+                    data,
                 }]
             }),
             deadline_slot: None,
