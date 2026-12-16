@@ -148,7 +148,10 @@ if (opt.result) {
     const b = await snap();
     // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card no longer says "The game is over: … the rival nations
     //  have stopped … Orders still go through …"; the frozen rows and flags below are what show the stop)
-    check(b.ended === '', `3 the card has no ended line: "${b.ended}"`);
+    // (verify-pr786: a war that ends on time keeps its "The match is over on time: …" line — Q-GOT-1, kept as built — so
+    //  the check is that none of the removed sentence's words are left, not that the line is empty)
+    check(!(JA ? /ゲームは終わりました：|命令はまだ通ります|結果は変わりません|ライバルの国々は止まり/ : /The game is over:|Orders still go through|no longer change the result|rival nations have stopped/).test(b.ended)
+      && (b.ended === '' || (JA ? /^試合は時間切れで終わりました：/ : /^The match is over on time: /).test(b.ended)), `3 the card has no "game is over" line (a time-up keeps its own): "${b.ended}"`);
     check(a.subs === b.subs && a.flags === b.flags, `3 six turns after Keep looking: the card's rows and the map's flag labels stand (flags "${b.flags}")`);
     check(!b.race, '3 no race line after the result');
     await page.evaluate(() => { const c = document.getElementById('demo-goal'); if (c?.classList.contains('folded')) c.querySelector('[data-dg="fold"]')?.click(); });
