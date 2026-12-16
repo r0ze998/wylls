@@ -279,15 +279,36 @@ export function pipeline(clock, b, { now, anchor = null, archive = null, seed = 
 
 /**
  * (live-playtest-1215, owner Q-LPT-7 (a), r0ze 2026-12-15 19:34) TURN TERMS: in the walletless demo's War the numbers a
- * player decides by are said in turns (a build "3 turns", a wait "in 2 turns", the shield "40 turns"); the game's clock
+ * player decides by are said in turns (a build "3 turns", a wait "in 2 turns", the shield "Shielded for this war"); the game's clock
  * stays on the turn dial only (`countdown`, unchanged). Off everywhere else — app.mjs asks the page's world: the War of the
  * walletless demo (FS.sample.demo.war).
  */
 let turnTerms = () => false;
+let warLeft = () => null;
 export function setTurnTerms(on) { turnTerms = typeof on === 'function' ? on : () => !!on; }
+/**
+ * (vln-followups, owner Q-VLN-4 (a)) `left`: a function → the turns the war has left (a whole number ≥ 0), or null when
+ * not known; app.mjs reads the page's match (matchturn.mjs warTurnsLeftOf). Anything else: not known.
+ */
+export function setWarLeft(left) { warLeft = typeof left === 'function' ? left : () => null; }
 export const turnTermsOn = () => { try { return turnTerms() === true; } catch { return false; } };
 /** Whole turns a length of game time takes (at least 1): what a turn-terms line says. */
 export const turnsFor = secs => Math.max(1, Math.ceil(Math.max(0, Number(secs) || 0) / BELL_SECS));
+/** The turns the war has left (turn terms on and the page knows its match), else null. */
+export function warTurnsLeft() {
+  if (!turnTermsOn()) return null;
+  try { const n = warLeft(); return Number.isInteger(n) && n >= 0 ? n : null; } catch { return null; }
+}
+/**
+ * (vln-followups, owner r0ze 2026-12-16 10:42 Q-VLN-4 (a)) Whether a length of game time, said in turns, is longer than the
+ * war has left — "Shielded for 288 turns", "Full in 273 turns" in a 75-turn war. Such a label says words instead of the
+ * number ("Shielded for this war", 「この戦争では満杯になりません」); a number that fits inside the war stays a number.
+ * False outside turn terms and while the war's length is not known.
+ */
+export function pastWar(secs) {
+  const left = warTurnsLeft();
+  return left !== null && turnsFor(secs) > left;
+}
 
 /** mm:ss (or h:mm:ss) for a countdown; '0:00' when past. */
 export function countdown(secs) {

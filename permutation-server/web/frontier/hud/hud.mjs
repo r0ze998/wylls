@@ -21,7 +21,7 @@ import { RESOURCES, RESOURCE_ORDER, TIERS, factionName, failureText } from '../f
 import { storesAt, holdingFacts, SETTLER, ticketTimes } from '../fland.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
-import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor } from '../clock.mjs';
+import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
 import { ownTag, ownIdentity, holdingName } from '../people/ui.mjs';
 import { leaderSvg } from '../people/leaders.mjs';
 import { playerFace } from '../people/faces.mjs';
@@ -83,6 +83,11 @@ export function resourceModel(holding, now, { land = 0 } = {}) {
     });
 }
 
+/** (vln-followups, Q-VLN-4 (a)) 「満杯まで 3 ターン」, or 「この戦争では満杯になりません」 past the war's last turn (clock.mjs pastWar). */
+export const fullWords = secs => (pastWar(secs) ? L`この戦争では満杯になりません` : L`満杯まで ${span(secs)}`);
+/** (Q-VLN-4 (a)) 「空になるまで 3 ターン」, or 「この戦争では空になりません」. */
+export const emptyWords = secs => (pastWar(secs) ? L`この戦争では空になりません` : L`空になるまで ${span(secs)}`);
+
 /** A span for the strip: "12:30" under an hour, "3時間20分" under a day, else "5日". */
 export function span(secs) {
   const s = Math.max(0, Math.ceil(secs));
@@ -98,7 +103,8 @@ export const signedResourceRate = n => `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs
 
 export function resourceTitle(r) {
   // (fix-loop18, LP18-7: 「空になるまで …」 on a falling store, where a rising one says 「満杯まで …」)
-  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : '') : L`満杯まで ${span(r.fullIn)}`;
+  // (vln-followups, owner Q-VLN-4 (a): longer than the war has left — clock.mjs pastWar — words, not the number)
+  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? emptyWords(r.emptyIn) : '') : fullWords(r.fullIn);
   // (food-net-caravan: the first village's food — the net rate, then what the village makes and what the land takes)
   if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${L`毎時 ${signedNet(r.perHour)}`}${landSplit(r)}`, full].filter(Boolean).join(' · ');
   return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, L`毎時 ${signedResourceRate(r.perHour)}`, full].filter(Boolean).join(' · ');
@@ -150,7 +156,7 @@ export function attentionItems(FS) {
     if (facts.final && !facts.queue.some(q => q.doneIn > 0)) out.push({ kind: 'build', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`建設の列が空`, text: L`${holdingName(h)}の建設の列が空いています` });
     const musterable = facts.reserve.filter(r => r.unit !== SETTLER).reduce((a, r) => a + r.troops, 0);
     if (facts.final && musterable >= 100) out.push({ kind: 'muster', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`編成できる兵 ${fmtNum(musterable)}`, text: L`控えの兵 ${fmtNum(musterable)} を軍勢に編成できます` });
-    if (facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS) out.push({ kind: 'dormant', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`休眠まで ${span(facts.dormantIn)}`, text: L`${holdingName(h)}はあと ${span(facts.dormantIn)} で休眠します。何か操作しましょう。` });
+    if (facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS && !pastWar(facts.dormantIn)) out.push({ kind: 'dormant', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`休眠まで ${span(facts.dormantIn)}`, text: L`${holdingName(h)}はあと ${span(facts.dormantIn)} で休眠します。何か操作しましょう。` });
     if (full.length) out.push({ kind: 'full', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`満杯 ${fmtNum(full.length)}`, text: L`${full.map(r => r.name).join(' / ')}が満杯です。これ以上は増えません。使いましょう。` });
   }
   return out;
@@ -190,7 +196,7 @@ export function renderStrip(tokens, open = null, max = tokens.length) {
     ${icon(RESOURCE_ICON[r.resource] ?? 'crate', `res-ic res-c-${r.resource}`)}
     <span class="res-val">${fmtNum(r.value)}</span><span class="res-short" aria-hidden="true">${shortNum(r.value)}</span>
     ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${L`${signedNet(r.perHour)}/時`}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
-    ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
+    ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' && !pastWar(r.fullIn) ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
     ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-w">${L`ほか ${fmtNum(more)}`}</span><span class="res-more-s">${icon('list', 'res-more-ic')}${fmtNum(more)}</span></span>` : ''}
   </button>`);
 }
@@ -247,7 +253,7 @@ export function renderBreakdown(b) {
     <ul class="list res-rows">${b.rows.map(r => html`<li class="res-${r.state}"><button type="button" class="res-row" data-act="goto" data-p="${r.holding.p}" data-q="${r.holding.q}">
       <span class="res-row-name">${holdingName(r.holding)}</span>
       <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${L`毎時 ${signedNet(r.perHour)}`}${landPart(r)}` : L`毎時 ${signedResourceRate(r.perHour)}`}</span>
-      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? L`満杯まで ${span(r.fullIn)}` : r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : ''}</span></button></li>`)}</ul>
+      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? fullWords(r.fullIn) : r.emptyIn > 0 ? emptyWords(r.emptyIn) : ''}</span></button></li>`)}</ul>
     ${b.landPerHour > 0 ? html`<p class="muted res-land-note">${L`「土地」は、あなたの土地の維持費です。最初の村の食料から、ターンごとに払われます。`}</p>` : ''}
     ${b.horizonLine ? html`<p class="muted res-land-horizon">${b.horizonLine}</p>` : ''}
     <p class="muted">${L`増える量は、建物と村のまわりの土地で決まります。満杯になると増えません。村の画面で収穫や建設ができます。`}</p>`;
@@ -262,10 +268,11 @@ export function holdingCountdowns(FS, h) {
   const out = [];
   const facts = FS.season ? holdingFacts(h, FS.season, now) : null;
   const next = facts?.queue.filter(q => q.doneIn > 0).sort((a, b) => a.doneIn - b.doneIn)[0];
-  if (next) out.push(L`建設 あと ${span(next.doneIn)}`);
+  // (vln-followups, owner Q-VLN-4 (a): longer than the war has left — clock.mjs pastWar — words, not the number)
+  if (next) out.push(pastWar(next.doneIn) ? L`建設 この戦争では終わりません` : L`建設 あと ${span(next.doneIn)}`);
   const full = resourceModel(h, now).filter(r => r.fullIn > 0).sort((a, b) => a.fullIn - b.fullIn)[0];
-  if (full && full.fullIn < 24 * 3600) out.push(L`${full.name} 満杯まで ${span(full.fullIn)}`);
-  if (facts && facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS) out.push(L`休眠まで ${span(facts.dormantIn)}`);
+  if (full && full.fullIn < 24 * 3600 && !pastWar(full.fullIn)) out.push(L`${full.name} 満杯まで ${span(full.fullIn)}`);
+  if (facts && facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS && !pastWar(facts.dormantIn)) out.push(L`休眠まで ${span(facts.dormantIn)}`);
   return out;
 }
 

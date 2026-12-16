@@ -13,7 +13,7 @@ import { STANCES } from '../seal.mjs';
 import { RETREAT_CHOICES, tipOptions, arrivalWindow, earliestBell, DEPART_MARGIN_SECS } from '../fmarch.mjs';
 import { minLeadOf } from '../fpacing.mjs';
 import { UNIT_ORDER, holdingByRef, ticketTimes } from '../fland.mjs';
-import { bellStart, bellAt, turnTermsOn, turnsFor } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, turnsFor, warTurnsLeft } from '../clock.mjs';
 import { icon } from '../hud/icons.mjs';
 import { PLACE, placeNow } from '../map/world.mjs';
 
@@ -139,7 +139,10 @@ export function waitWords(FS, gameSecs) {
   if (turnTermsOn()) {
     const now = FS?.chain?.now?.(), g = FS?.clock?.genesisTs;
     const to = Number.isFinite(now) && Number.isFinite(g) ? bellAt(g, now + gameSecs + 1e-6) : null, from = to === null ? null : bellAt(g, now);
-    return L`${fmtNum(Number.isInteger(to) && Number.isInteger(from) ? Math.max(1, to - from) : turnsFor(gameSecs))} ターン後`;
+    const n = Number.isInteger(to) && Number.isInteger(from) ? Math.max(1, to - from) : turnsFor(gameSecs);
+    // (vln-followups, owner Q-VLN-4 (a): a wait longer than the war has left says so in words, not the number)
+    const left = warTurnsLeft();
+    return left !== null && n > left ? L`この戦争のあと` : L`${fmtNum(n)} ターン後`;
   }
   // (fix-loop22: and a --wide TEST world's stated clock — `FS.localPlay.wideLand.scale`, what app.mjs setTermsPace reads —:
   //  its order card said "in about 15 min" for 15 real seconds at ×60)
