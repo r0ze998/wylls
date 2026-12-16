@@ -132,9 +132,13 @@ test('the checks change nothing that follows: a room world checked many times pl
 
 test('wiring: the page checks a person\'s order on its own world before it sends anything (ask, and the relay before its signature)', async () => {
   const play = await readFile(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8');
-  const ask = play.slice(play.indexOf('  async function ask(cmd)'), play.indexOf('  function send(cmd)'));
-  assert.match(ask, /const no = await precheck\(cmd\);\s+if \(no\) return no;\s+return explain\(await send\(cmd\)\);/);
-  assert.match(play, /\(await demo\.world\(\)\)\.orderCheck\?\.\(cmd\)/);
+  // (room-inflight: the ask goes through matchsync askOrder — the pre-check, with this page's orders in flight, before send)
+  const ask = play.slice(play.indexOf('  async function ask(cmd)'), play.indexOf('  function send(cmd, answered'));
+  assert.match(ask, /return explain\(await askOrder\(cmd, \{ world: \(\) => demo\.world\(\), inflight, send,/);
+  assert.match(play, /return precheckOrder\(await demo\.world\(\), cmd, inflight\);/);
+  const sync = await readFile(new URL('../demo/src/matchsync.mjs', import.meta.url), 'utf8');
+  assert.match(sync, /try \{ no = precheckOrder\(await world\(\), cmd, inflight\); \} catch \(e\) \{ onError\(e\); no = null; \}\n\s+if \(no\) return no;\n\s+const answered = inflight\.add\(cmd\);\n\s+try \{ return await send\(cmd, answered\); \}/);
+  assert.match(sync, /return live\?\.orderCheck\?\.\(cmd, inflight \? inflight\.list\(\) : \[\]\) \?\? null;/);
   const relay = play.slice(play.indexOf("if (/\\/gw\\/f\\/relay$/.test(path))"), play.indexOf("return J(200, { ok: false, code: 'OnlineOnly', error: onlineCopy('en').onlineOnly });\n  }"));
   assert.ok(relay.indexOf('await precheck(cmd)') > 0 && relay.indexOf('await precheck(cmd)') < relay.indexOf('await live.testPlay.relayAck'), 'checked before the relay signs');
   // the room's own "Your orders" panel says a refusal in the solo words (D-online-followups-2: it dropped every answer)

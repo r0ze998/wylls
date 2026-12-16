@@ -24,6 +24,61 @@ export async function applyOrder(live, cmd) {
   return r?.body ?? r;
 }
 
+/** (room-inflight) A person's own order (`live` / `for`): the ones the pre-check and the clock's check judge. */
+const ownOrder = cmd => cmd?.op === 'live' || cmd?.op === 'for';
+/**
+ * (room-inflight, D-verify-pr776-2) A page's own orders sent to the room's clock and not yet answered, oldest first.
+ * `add(cmd)` → `answered()`: call it the moment the answer is on this browser's world (the clock: after its list took the
+ * order or refused it; a guest: when the clock's commit is applied here, or the nack / NoReply came). Never counted twice,
+ * never missed: an order is in the queue of this world or in here, not both, and not neither.
+ */
+export function inflightOrders() {
+  const set = new Set();
+  return {
+    list: () => [...set].map(x => x.cmd),
+    size: () => set.size,
+    add(cmd) {
+      if (!ownOrder(cmd)) return () => {};
+      const x = { cmd };
+      set.add(x);
+      return () => { set.delete(x); };
+    },
+  };
+}
+/**
+ * (room-order-checks, owner Q-OF-2 a; room-inflight) A person's own order checked on THIS browser's world before anything
+ * is sent, read-only, as the solo door judges the same click — after this turn's queued orders (room-queue-sum) and this
+ * page's own orders still in flight (`inflight.list()`, read at the moment of the check): the solo refusal, or null.
+ */
+export function precheckOrder(live, cmd, inflight = null) {
+  if (!ownOrder(cmd)) return null;
+  return live?.orderCheck?.(cmd, inflight ? inflight.list() : []) ?? null;
+}
+/**
+ * (room-inflight) This person's order through the room: the pre-check with the orders in flight, then — only if it passes,
+ * and in the same turn of the event loop — it joins `inflight` and `send(cmd, answered)` takes it to the clock. Orders
+ * pressed at once are judged as one click after another (8 Trains with stores for 1: 1 sent, 7 refused here, nothing sent
+ * for them). `world()`: this browser's world (async); `onError(e)`: a check that threw (the order then goes as before).
+ */
+export async function askOrder(cmd, { world, inflight, send, onError = () => {} }) {
+  let no = null;
+  try { no = precheckOrder(await world(), cmd, inflight); } catch (e) { onError(e); no = null; }
+  if (no) return no;
+  const answered = inflight.add(cmd);
+  try { return await send(cmd, answered); } finally { answered(); }
+}
+/**
+ * (room-inflight, D-verify-pr776-2; owner Q-OM-6 a / Q-VOM-1 a: the clock decides) The room clock's own check of a person's
+ * order before it lists it: the same read-only check (pactworld check — the queue's checks, then the solo judge on what
+ * this turn's LISTED orders of that nation already spend) at the clock's reading. A refusal → the order is not listed and
+ * the asker hears it (the nack's code, matchsync refusalOf → the page's words), never a silent refusal at the turn step.
+ * Only the clock runs it; the list every browser applies is unchanged (a refused order was never in it).
+ */
+export function clockCheck(live, cmd) {
+  if (!ownOrder(cmd)) return null;
+  return live?.orderCheck?.(cmd, []) ?? null;
+}
+
 /**
  * An order rebuilt from whitelisted fields only (numbers, a closed `do` / `kind`, `best` true): anything else in a peer's
  * message is dropped. → the clean order or null. The world cleans it again (personaworld seatOrder).

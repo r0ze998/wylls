@@ -486,14 +486,16 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
    * (seat-carve) The queue's own checks of one order, READ-ONLY: who may order nation n, the order's shape, this turn's
    * ORDER_CAP and a held seat's march pace. → `{ok: true, o (the cleaned order), turn}` or the refusal.
    */
-  function queueCheck(n, body, bell, person = false) {
+  // (room-inflight, D-verify-pr776-2) `more`: the asker's own orders still on their way to the room's clock (sent, not yet
+  // answered), counted with the queue against ORDER_CAP — the pre-check only (pactworld check); the queue itself passes 0
+  function queueCheck(n, body, bell, person = false, more = 0) {
     // (online-match) `person`: a person's own order in an online match (op live / for) — their nation must be a person's
     if (!(held.has(n) || (person && seatSet().size > 0 && isHumanNation(n)))) return { ok: false, code: 'BadData' };
     const o = seatOrder(body);
     if (!o) return { ok: false, code: 'BadData' };
     const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
     // (room-order-checks, owner Q-OF-1 a: the refusal carries the cap and its words, EN + JA)
-    if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length >= ORDER_CAP) return { ok: false, code: 'OrderCap', cap: ORDER_CAP, why: { en: PA.WHY.en.OrderCap({ cap: ORDER_CAP }), ja: PA.WHY.ja.OrderCap({ cap: ORDER_CAP }) } };
+    if (box.filter(x => x.nation === n && x.turn === turn && !x.done).length + more >= ORDER_CAP) return { ok: false, code: 'OrderCap', cap: ORDER_CAP, why: { en: PA.WHY.en.OrderCap({ cap: ORDER_CAP }), ja: PA.WHY.ja.OrderCap({ cap: ORDER_CAP }) } };
     // (seat-pace) the built-in rulers' march pace: TooEarly before turn 8, Cooldown inside the 4 turns after a march
     // (online-match merge: for a seat a ruler was brought into only — a person's own march in an online match is a
     //  player's march, unpaced, as in the solo war)
@@ -645,6 +647,20 @@ export function attachPersonas(ctx, PACT, { jointMarch, actAs = null }) {
     queued(n, bell) {
       const turn = GOAL.posted === null ? 0 : bell - GOAL.posted;
       return box.filter(x => x.nation === n && x.turn === turn && !x.done).map(x => ({ ...x.body }));
+    },
+    /**
+     * (room-inflight, D-verify-pr776-2) Nation n's queued orders the turn step refused (`x.result` not ok), oldest first:
+     * `{i (its place in the queue — the same on every browser), turn, do, code, why?}`. Read-only: the room's page says
+     * each to the person once (a refusal at the step is never silent). A march has no result here (it is sent, not judged).
+     */
+    refusals(n) {
+      const out = [];
+      box.forEach((x, i) => {
+        if (x.nation !== n || !x.done || !x.result || x.result.ok) return;
+        const w = x.result.why && typeof x.result.why === 'object' ? { why: { en: String(x.result.why.en ?? ''), ja: String(x.result.why.ja ?? x.result.why.en ?? '') } } : {};
+        out.push({ i, turn: x.turn, do: x.body.do, code: typeof x.result.code === 'string' ? x.result.code : 'BadData', ...w });
+      });
+      return out;
     },
     /** (room-order-checks) The exile vote's checks, read-only: the refusal, or `{ok: true, dry: true}`. */
     voteCheck: (me, to, b) => castVote(me, to, b, true),
