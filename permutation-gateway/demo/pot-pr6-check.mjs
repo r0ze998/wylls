@@ -149,7 +149,11 @@ const card = await page.evaluate(() => globalThis.__wyllsWarResult.card());
 const lines = card.text.split('\n');
 const wantM = SC.cardModel({ l: L, no: 0, turns: 0, nation: '', rank: 1, stats: { pacts: 0, kept: 0, betrayed: 0 }, score: { correct: 0, of: 5 }, link: '', pot: card.pot, rep: card.rep, film: opt.film, names: [] });
 check(JSON.stringify(card.pot) === JSON.stringify(wantPot) && JSON.stringify(card.rep) === JSON.stringify(wantRep) && card.film === opt.film, 'the card carries the same pot, record and filming flag');
-const rl = SC.repLine(wantM);
+// (main-fixes-1216, D-online-match-18) a record over 60 characters is two card lines (sharecard repLines): both are checked
+// here, then the second is taken out of `lines`, so the record is line 4 and the pot row line 5 below as before
+const rls = SC.repLines(wantM), rl = rls[0];
+check(rls.length >= 1 && rls.every((x, i) => lines[3 + i] === x && [...x].length <= SC.CARD_LINE_MAX) && rls.join('').replace(/[ ·・]/g, '') === SC.repLine(wantM).replace(/[ ·・]/g, ''), `the record on ${rls.length} card line(s), each ≤ ${SC.CARD_LINE_MAX} characters, the same words as the result box: "${rls.join(' / ')}"`);
+lines.splice(4, rls.length - 1);
 check(lines[3] === rl, `card line 4 = the record: "${lines[3]}"`);
 const potHead = lines[4] ?? '';
 check(opt.film ? /^POT 100[ ・]/.test(potHead) : (JA ? /^ポット 100 Demo USDC・/ : /^Pot 100 Demo USDC · /).test(potHead), `card line 5 = the pot row: "${potHead}"`);
