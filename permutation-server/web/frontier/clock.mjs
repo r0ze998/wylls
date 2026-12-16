@@ -304,16 +304,19 @@ export function warTurnsLeft() {
  * war has left — "Shielded for 288 turns", "Full in 273 turns" in a 75-turn war. Such a label says words instead of the
  * number ("Shielded for this war", 「この戦争では満杯になりません」); a number that fits inside the war stays a number.
  * False outside turn terms and while the war's length is not known.
+ * (goal-countdown-words) `left`: the turns left as a record of the same moment says them (default: the page's own).
  */
-export function pastWar(secs) {
-  const left = warTurnsLeft();
+export function pastWar(secs, left = warTurnsLeft()) {
   return left !== null && turnsFor(secs) > left;
 }
 /**
  * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) pastWar for a count already in whole turns — a rival's
- * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). False for 0, a non-whole number or null.
+ * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). `left`: the war's turns left from the same record as
+ * the count (the goal record's `war.left`: the page's own clock can run a turn or more behind the record while turns
+ * pass fast); without one, the page's. False outside turn terms (the War), for 0, a non-whole number or null.
  */
-export const pastWarTurns = n => Number.isInteger(n) && n > 0 && pastWar(n * BELL_SECS);
+export const pastWarTurns = (n, left = null) => turnTermsOn() && Number.isInteger(n) && n > 0
+  && pastWar(n * BELL_SECS, Number.isInteger(left) && left >= 0 ? left : warTurnsLeft());
 
 /** mm:ss (or h:mm:ss) for a countdown; '0:00' when past. */
 export function countdown(secs) {

@@ -1703,7 +1703,7 @@ export function goalAlerts(prev, g, attacked = []) {
     if (x.captured > before && x.captured >= need - 1) {
       const full = x.captured >= need;
       out.push({ key: `${full ? 'full' : 'near'}:${x.nation}:${g.turn}`, kind: full ? 'full' : 'near', nation: x.nation, k: Math.min(x.captured, need), need,
-        left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, bell: g.turn,
+        left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, warLeft: warLeftOf(g), bell: g.turn,
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });
     }
   }
@@ -1737,7 +1737,7 @@ export function goalAlerts(prev, g, attacked = []) {
     const x = g.exploration, w = prev.exploration, hold = x.rules.holdBells;
     if (x.holder !== null && x.holder !== undefined && x.holder !== w.holder) {
       const bell = Number.isInteger(x.since) ? x.since : g.turn;
-      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, left: Math.max(0, hold - (x.held ?? 0)), castle: null });
+      out.push(x.holder === g.player ? { key: `expP:${bell}`, kind: 'expPlanted', bell, hold, castle: null } : { key: `expR:${x.holder}:${bell}`, kind: 'expRival', nation: x.holder, bell, hold, left: Math.max(0, hold - (x.held ?? 0)), warLeft: warLeftOf(g), castle: null });
     }
     // (Q-LP64-1 (a), owner r0ze 2026-12-06 00:01: the notice names the turn the RECORD says the hold ended — its own
     //  `lost` entry for the player — not the turn the page noticed it (the judge runs ~2 turns behind), so it reads, and
@@ -1747,7 +1747,7 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = rec ? rec.bell : g.turn;
       out.push({ key: `expL:${bell}`, kind: 'expLost', nation: x.holder, bell, castle: null });
     }
-    if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), bell: g.turn, castle: null });
+    if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), warLeft: warLeftOf(g), bell: g.turn, castle: null });
   }
   // (recs-lp41-43, owner Q-LP43-2 (a): a rival host sets out for the marker the player holds — once a host, as the
   //  castles' "under attack" — with its troops, its arrival turn when its march ends there, and the player's troops on it)
@@ -2030,7 +2030,9 @@ export const RACES = new Set([...ASKS, 'expHalf']);
  * the war has left (clock.mjs pastWarTurns: = turns left stays a number, +1 is words) — said "cannot win this way before
  * the war ends", without the push to take it back and without the "what you can do now" tail. Never outside the War.
  */
-export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left);
+export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
+/** The turns the war has left as goal record `g` says them (screens/demowar.mjs turnsLeft, same turn as its countdowns); null outside the War. */
+export const warLeftOf = g => (Number.isInteger(g?.war?.left) ? g.war.left : null);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
@@ -2149,15 +2151,19 @@ const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFul
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
  */
 export function alertsNotice(list, can = null) {
-  const as = [...list].sort((a, b) => (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
+  // (goal-countdown-words, Q-V773-1 (a): a rival that cannot win before the war ends comes after every other warning)
+  const as = [...list].sort((a, b) => (Number(lateWin(a)) - Number(lateWin(b))) || (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
   if (as.length === 1) return alertNotice(as[0], can);
   // (loop-play35 nit-1: two attacks of one look are one sentence, not the lead twice)
   const att = as.filter(a => a.kind === 'attacked'), many = att.length > 1;
   const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null, x.by?.length ? x.by.map(nationName).join(' + ') : null])); });
   // (Q-LP44-3 (a): the player's "what you can do now" once, after all of them)
-  const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
+  const kept = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]);
+  const ns = kept.map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
   const more = as.some(a => RACES.has(a.kind) && !lateWin(a)) ? inEachLang(() => canWords(can)) : null;
-  for (const l of Object.keys(ns[0].words)) words[l] = [...ns.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : [])].join(l === 'ja' ? '' : ' ');
+  // (goal-countdown-words: the tail answers the warnings that can still come true — it stands before those that cannot)
+  const cut = kept.findIndex(lateWin), live = cut < 0 ? ns : ns.slice(0, cut), late = cut < 0 ? [] : ns.slice(cut);
+  for (const l of Object.keys(ns[0].words)) words[l] = [...live.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : []), ...late.map(n => n.words[l])].join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
 
@@ -2545,7 +2551,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
-    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
+    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left, m.war?.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}"${m.result.timeout ? ' data-dg-ended-timeout="1"' : ''}>${esc(m.result.timeout ? t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1) : t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")

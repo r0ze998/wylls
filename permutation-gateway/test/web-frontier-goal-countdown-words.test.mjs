@@ -122,6 +122,16 @@ test('one notice for several warnings: the tail is said only when a race warning
   // a warning that still asks (2 of 3 castles) keeps the tail once
   const mixed = alertsNotice([FULL(9), near], CAN);
   assert.equal((mixed.words.en.match(/You have 300 troops in reserve/g) ?? []).length, 1, mixed.words.en);
+  // …and stands after the warning it answers, before the one that cannot come true (the browser run's T60 notice); the
+  // late warning comes last whatever its urgency
+  assert.equal(mixed.words.en, 'Warning: Ember now holds 2 of the 3 flag castles it needs. Take one back or it will soon race to win. You have 300 troops in reserve: form a host to answer. Your own race goes on: science 2/3 techs. ' + `Warning: Dunmar holds 3 of 3 flag castles, but it ${EN_LATE}.`);
+  assert.equal(mixed.words.ja, '警告：エンバーが、勝利に必要な旗の城3つのうち2つを持っています。取り返さないと、まもなく勝利へ向かいます。控えに兵300がいます。軍勢にすれば応えられます。あなたの道は続いています：科学 技術2/3。' + `警告：ダンマールが旗の城を3つすべて持っています。ただ、${JA_LATE}。`);
+  assert.equal(mixed.id, 'dg:near:4:119+full:3:119:9');
+  // nothing late: the order and the tail as before (URGENT: 'full' before 'near', the tail last)
+  war(9);
+  const before = alertsNotice([near, FULL(9)], CAN);
+  assert.equal(before.id, 'dg:full:3:119:9+near:4:119');
+  assert.ok(before.words.en.endsWith('You have 300 troops in reserve: form a host to answer. Your own race goes on: science 2/3 techs.'), before.words.en);
 });
 
 // the card's rival line (the endgame-notices fixture: Dunmar 3/3, 2 held long, reach at 130, turn 120 → 10 turns)
@@ -162,6 +172,34 @@ test('the card\'s rival line: "wins in 10 turns if nothing changes" with 10 left
   assert.match(cardHtml(cardModel(judged), TEXT.ja), /data-dg-rival-confirming="1"/);
 });
 
+test('the war\'s left is read from the same goal record as the countdown (the page clock may lag while turns pass fast)', () => {
+  // the browser run's T60 case: a plant told with 15 left in the record while the page's own clock still said 20
+  war(20);
+  const [a] = goalAlerts(xrec(null, 0, null, 59), { ...xrec(1, 0, 60, 60), war: { left: 15 } });
+  assert.equal(a.warLeft, 15);
+  assert.ok(alertNotice(a, CAN).words.en.includes(EN_LATE), 'the record says 15 left: 20 is longer');
+  // = the record's left: the number
+  const [b] = goalAlerts(xrec(null, 0, null, 54), { ...xrec(1, 0, 55, 55), war: { left: 20 } });
+  war(15);
+  assert.match(alertNotice(b, CAN).words.en, /Held 20 turns, it wins\. Take it from them\./);
+  // the flag-castle and half-hold alerts carry it too; a record without a war (classic): null, the page's own
+  for (const x of [FULL(9), HALF(9)]) assert.equal(lateWin({ ...x, warLeft: 8 }), true);
+  for (const x of [FULL(9), HALF(9)]) assert.equal(lateWin({ ...x, warLeft: 9 }), false);
+  assert.equal(goalAlerts(xrec(null, 0, null, 59), xrec(1, 0, 60, 60))[0].warLeft, null);
+  // the card: its own strip's left (the record's), not the page's
+  war(30);
+  setLang('en');
+  const g = { ...rec(), war: { left: 9, T: 66, rules: { matchBells: 75 } } };
+  const m = cardModel(g);
+  assert.equal(m.war.left, 9);
+  assert.ok(cardHtml(m, TEXT.en).includes(`Rival Dunmar: 3/3 — ${EN_LATE}`), 'the record says 9 left: 10 is longer');
+  assert.ok(cardHtml(cardModel({ ...g, war: { ...g.war, left: 10 } }), TEXT.en).includes('Rival Dunmar: 3/3 — wins in 10 turns if nothing changes'), '= the record\'s left: the number');
+  // outside turn terms a record's left changes nothing
+  C.setTurnTerms(false);
+  assert.equal(lateWin({ ...FULL(9), warLeft: 1 }), false);
+  assert.equal(C.pastWarTurns(9, 1), false);
+});
+
 test('outside the War (turn terms off) every countdown stays a number, however long', () => {
   C.setWarLeft(() => 1);
   for (const a of [FULL(500), HALF(500)]) {
@@ -174,7 +212,8 @@ test('the rule is #773\'s helper, not a copy: goalhud reads clock.mjs pastWarTur
   assert.match(SRC, /import \{ pastWarTurns \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/clock\.mjs';/);
   assert.doesNotMatch(SRC, /warTurnsLeft\(|setWarLeft/, 'goalhud does not read the war length itself');
   const clock = readFileSync(new URL('../../permutation-server/web/frontier/clock.mjs', import.meta.url), 'utf8');
-  assert.match(clock, /export const pastWarTurns = n => Number\.isInteger\(n\) && n > 0 && pastWar\(n \* BELL_SECS\);/);
+  assert.match(clock, /export const pastWarTurns = \(n, left = null\) => turnTermsOn\(\) && Number\.isInteger\(n\) && n > 0\n  && pastWar\(n \* BELL_SECS, Number\.isInteger\(left\) && left >= 0 \? left : warTurnsLeft\(\)\);/);
+  assert.match(clock, /export function pastWar\(secs, left = warTurnsLeft\(\)\) \{\n  return left !== null && turnsFor\(secs\) > left;\n\}/, '#773\'s rule, one place');
   for (const l of ['en', 'ja']) {
     const t = TEXT[l];
     const lines = [t.warnFullLate('X', 3), t.warnExpHalfLate('X'), t.warnExpPlantedLate('X'), t.rivalLate('X', 3, 3)].join(' ');
