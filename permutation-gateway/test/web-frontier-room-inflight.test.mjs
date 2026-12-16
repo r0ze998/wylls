@@ -175,8 +175,9 @@ test('room-inflight: the check with orders in flight writes nothing (twin worlds
 test('room-inflight wiring: the page asks through askOrder, the clock lists through clockCheck, a step refusal is said once in words', async () => {
   const play = await readFile(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8');
   assert.match(play, /return explain\(await askOrder\(cmd, \{ world: \(\) => demo\.world\(\), inflight, send,/);
-  assert.match(play, /r = clockCheck\(live, c\) \?\? await applyOrder\(live, c\);\n\s+\} finally \{ O\.thaw\(\); answered\(\); \}/);
-  assert.match(play, /asks\.set\(id, r => \{ clearTimeout\(timer\); asks\.delete\(id\); answered\(\); res\(r\); \}\);/);
+  // (room-polish, verify-pr780 N-1) clockCheck then the queue, `answered` at the queue write (matchsync clockApply)
+  assert.match(play, /r = await clockApply\(live, c, answered\);\n\s+\} finally \{ O\.thaw\(\); answered\(\); \}/);
+  assert.match(play, /const answer = asks\.open\(id, answered\);/);
   assert.match(play, /if \(phase === 'play'\) \{ tellStepRefusals\(live\); paintOrders\(\); \}/);
   assert.match(play, /toast\(`room-step:\$\{room\}:\$\{x\.i\}`, \(\) => L\(\)\.stepNo\(saidText\(said\)\)\)/);
   const btn = await readFile(new URL('../demo/src/onlinebtn.mjs', import.meta.url), 'utf8');

@@ -572,6 +572,9 @@ const CLIENT_TEXT = {
   WorkerPost: () => L`封の処理を始められませんでした。もう一度試してください。`,
   // (room-order-checks, owner Q-OF-1 a) an online room's order past this turn's cap; `cap` comes with the refusal (the world's ORDER_CAP)
   OrderCap: r => L`このターンの命令は上限（${r?.cap ?? '?'}）です。次のターンに送ってください。`,
+  // (room-polish, D-verify-pr780-2) an online room's order with no answer from the match within the wait (the room's own
+  // words, demo/src/matchroom.mjs said.NoReply): it may still land, so this does not ask for it again
+  NoReply: () => L`戦いから返事がまだありません。命令はあとで届くかもしれません。届いたら「あなたの命令」でお知らせします。`,
 };
 /** A client-side refusal's text (falls back to the program table, then the code). */
 export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : errorText(code));

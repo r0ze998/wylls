@@ -63,7 +63,11 @@ const COPY = {
     // (verify-pr776, D-verify-pr774-3) the room's own answers that the page's refusal words (fi18n failureText) do not know
     // (room-inflight, D-verify-pr776-2) one of your queued orders the turn step refused (its words after the colon)
     stepNo: why => `An order of yours was refused when the turn came: ${why}`,
-    said: { NoReply: 'No answer from the match yet. Send it again.', NotYours: 'That order is not yours to give.', Full: 'This match takes no more orders.', NotStarted: 'The match has not started, or it is over.' },
+    // (room-polish, D-verify-pr780-2) no answer within the wait: the order may still land, so the words do not ask for it again;
+    // its late answer is said with lateOk / lateNo
+    lateOk: 'An order of yours that had no answer has arrived. It waits for the turn.',
+    lateNo: why => `An order of yours that had no answer was refused: ${why}`,
+    said: { NoReply: 'No answer from the match yet. The order may still arrive: Your orders will say when it does.', NotYours: 'That order is not yours to give.', Full: 'This match takes no more orders.', NotStarted: 'The match has not started, or it is over.' },
   },
   ja: {
     open: 'いっしょに戦う', quick: '空いている戦いに入る', fresh: '新しい戦い', join: '入る', alone: 'ひとりで戦う',
@@ -78,7 +82,9 @@ const COPY = {
     loose: 'ゆるく', steady: 'ふつう', close: '固く',
     offer: n => `${n}からの申し出`, onlineOnly: 'みんなの戦いでは、この命令は「あなたの命令」から出します。',
     stepNo: why => `ターンが来たとき、あなたの命令が断られました：${why}`,
-    said: { NoReply: '戦いから返事がまだありません。もう一度送ってください。', NotYours: 'その命令は、あなたからは出せません。', Full: 'この戦いには、もう命令を入れられません。', NotStarted: '戦いはまだ始まっていないか、もう終わっています。' },
+    lateOk: '返事のなかったあなたの命令が届きました。ターンを待っています。',
+    lateNo: why => `返事のなかったあなたの命令は断られました：${why}`,
+    said: { NoReply: '戦いから返事がまだありません。命令はあとで届くかもしれません。届いたら「あなたの命令」でお知らせします。', NotYours: 'その命令は、あなたからは出せません。', Full: 'この戦いには、もう命令を入れられません。', NotStarted: '戦いはまだ始まっていないか、もう終わっています。' },
   },
 };
 

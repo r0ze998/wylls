@@ -18,9 +18,16 @@ export async function beginMatch(live, { view, humans = [], session = null } = {
   return opened ?? { ok: false, code: 'Join' };
 }
 
-/** One order from the list (already cleaned). `cmd` is a pact post (`live`, `for`, `seat`, `hold`, `release`). */
-export async function applyOrder(live, cmd) {
-  const r = await live.relay('POST', '/gw/f/sample/pact', cmd);
+/**
+ * One order from the list (already cleaned). `cmd` is a pact post (`live`, `for`, `seat`, `hold`, `release`).
+ * (room-polish, verify-pr780 N-1) `onQueued()`: called the moment the world has queued (or refused) the order — the
+ * world's pact door writes its queue before its first wait (liveworld relay → PACT.post) — so an order of this page is
+ * taken off its in-flight list in the same step it joins the queue: never in both, not even for a microtask.
+ */
+export async function applyOrder(live, cmd, { onQueued = null } = {}) {
+  const p = live.relay('POST', '/gw/f/sample/pact', cmd);
+  try { onQueued?.(); } catch { /* the order is applied either way */ }
+  const r = await p;
   return r?.body ?? r;
 }
 
@@ -28,9 +35,10 @@ export async function applyOrder(live, cmd) {
 const ownOrder = cmd => cmd?.op === 'live' || cmd?.op === 'for';
 /**
  * (room-inflight, D-verify-pr776-2) A page's own orders sent to the room's clock and not yet answered, oldest first.
- * `add(cmd)` → `answered()`: call it the moment the answer is on this browser's world (the clock: after its list took the
- * order or refused it; a guest: when the clock's commit is applied here, or the nack / NoReply came). Never counted twice,
- * never missed: an order is in the queue of this world or in here, not both, and not neither.
+ * `add(cmd)` → `answered()`: call it the moment the answer is on this browser's world (the clock: when its world queued the
+ * order or refused it; a guest: when the clock's commit is queued here — applyOrder `onQueued` —, or the nack / NoReply
+ * came). Never counted twice: an order is in the queue of this world or in here, not both. (After a NoReply it is in
+ * neither until its late answer comes — matchplay keeps that answer and tells it; the clock's own check still judges it.)
  */
 export function inflightOrders() {
   const set = new Set();
@@ -68,6 +76,46 @@ export async function askOrder(cmd, { world, inflight, send, onError = () => {} 
   try { return await send(cmd, answered); } finally { answered(); }
 }
 /**
+ * (room-polish, D-verify-pr780-2) A guest's asks to the room's clock, by id. `open(id, answered)` → a promise of the answer:
+ * the clock's (`answer(id, r)`), or `{ok: false, code: 'NoReply'}` after `wait` ms. An ask that timed out is kept (the newest
+ * `keep`): on a slow link the order may still reach the clock and land, or be refused, after NoReply. Its late answer —
+ * `answer(id, r)`: the clock's commit applied on this world, or its nack — goes to `onLate(id, r)` (the page says it then),
+ * never dropped and never said twice. `queued(id)`: the order joined this world's queue (drain → applyOrder onQueued), so it
+ * leaves the in-flight count at once. `answered` is called exactly once per ask, at the first of queued / answer / NoReply.
+ */
+export function roomAsks({ wait = 6_000, keep = 64, onLate = () => {}, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const open = new Map(), late = new Set();
+  return {
+    open(id, answered = () => {}) {
+      let once = false;
+      const done = () => { if (!once) { once = true; answered(); } };
+      return new Promise(res => {
+        const timer = setTimer(() => {
+          if (!open.has(id)) return;
+          open.delete(id); done();
+          late.add(id);
+          if (late.size > keep) late.delete(late.values().next().value);
+          res({ ok: false, code: 'NoReply' });
+        }, wait);
+        open.set(id, { queued: done, settle: r => { clearTimer(timer); open.delete(id); done(); res(r); } });
+      });
+    },
+    /** Whether `id` is this page's ask, still waiting or timed out. */
+    mine: id => open.has(id) || late.has(id),
+    queued(id) { open.get(id)?.queued(); },
+    /** The clock's answer to `id`: 'open' (the ask's promise has it), 'late' (onLate has it), or null (not this page's). */
+    answer(id, r) {
+      const x = open.get(id);
+      if (x) { x.settle(r); return 'open'; }
+      if (!late.has(id)) return null;
+      late.delete(id);
+      try { onLate(id, r); } catch { /* the page's words */ }
+      return 'late';
+    },
+    size: () => ({ open: open.size, late: late.size }),
+  };
+}
+/**
  * (room-inflight, D-verify-pr776-2; owner Q-OM-6 a / Q-VOM-1 a: the clock decides) The room clock's own check of a person's
  * order before it lists it: the same read-only check (pactworld check — the queue's checks, then the solo judge on what
  * this turn's LISTED orders of that nation already spend) at the clock's reading. A refusal → the order is not listed and
@@ -77,6 +125,16 @@ export async function askOrder(cmd, { world, inflight, send, onError = () => {} 
 export function clockCheck(live, cmd) {
   if (!ownOrder(cmd)) return null;
   return live?.orderCheck?.(cmd, []) ?? null;
+}
+/**
+ * (room-polish, verify-pr780 N-1) The clock putting order `c` on its own world: its check (clockCheck), then the world's
+ * queue, with `answered` (the clock's own in-flight entry, or a no-op) called at the moment the queue took it — not after
+ * the answer travelled back through the relay's promise. → the world's answer, or the check's refusal.
+ */
+export async function clockApply(live, c, answered = () => {}) {
+  const no = clockCheck(live, c);
+  if (no) { answered(); return no; }
+  return applyOrder(live, c, { onQueued: answered });
 }
 
 /**
