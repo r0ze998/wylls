@@ -37,7 +37,7 @@ test('the tight card is the room-bounded scrolling card: fit() still sets dg-tig
   assert.match(SRC, /#demo-goal\.dg-short:not\(\.dg-forced\) \.dg-body\{display:none\}/);
 });
 
-test('the judged card HTML holds the ended line and "at the end" lines while drafted (what the tight rule may no longer hide)', () => {
+test('the judged card HTML holds its claim line while drafted (what the tight rule may no longer hide); no ended line since game-over-trim', () => {
   const g = {
     v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn: 120, turnSecs: 12, posted: 43, player: 3,
     castles: [{ nation: 0, p: 2, q: -2, tile: 0, holder: 3, since: 60 }, { nation: 1, p: 0, q: 2, tile: 0, holder: 3, since: 70 }, { nation: 3, p: -2, q: 0, tile: 0, holder: 3, since: 43 }],
@@ -47,7 +47,9 @@ test('the judged card HTML holds the ended line and "at the end" lines while dra
   for (const l of ['en', 'ja']) {
     setLang(l);
     const html = H.cardHtml(H.cardModel(g), H.TEXT[l], { composing: true });
-    assert.match(html, /class="dg-ended" role="status" data-dg-ended="won"/, `${l}: the ended line`);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: …" line on a won card)
+    assert.doesNotMatch(html, /data-dg-ended=/, `${l}: no ended line`);
+    assert.match(html, /class="dg-me" data-dg-me=/, `${l}: the claim line stands`);
   }
 });
 

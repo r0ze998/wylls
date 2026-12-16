@@ -312,9 +312,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     writes no new "Turn N / A new turn" banner (the world ticks on behind it; fix-rwp, owner Q-RWP-6 (a)); one that was
     already up as the screen came is seen fading out for under a second.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
-    under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
-    was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
-    (a)). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
+    every count stands as it was at the result (recs-lp45-46, owner Q-LP46-3 (a)). The card has no "The game is over …"
+    line under the rule (game-over-trim, owner r0ze 2026-12-17 Q-V785-1 ★: the result dialog, this button and the prize
+    boxes say the result; a war that ends on time keeps its "The match is over on time: …" line). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
     above that button and "Fold" / "Show": beside them it had under 120 px and broke into four rows (polish-vtp7,
     owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header). The same holds before the result, where the
     counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
@@ -371,9 +371,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     rival-race warning ("… wins in N turns unless you take one back", "…'s great work is 83% built", "the world council
     chose …") is told any more. Attacks on your own castles still are (fix-loop47).
   - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
-    Since fix-lp84 (Q-LP83-6 ★a) the whole panel says only "Victory: the game is over" (or "Defeat: …"), that orders
-    still go through but change nothing, and a "Play again" button: no timers and no "Things you can do" (Build, Train,
-    Verify a real battle). On a phone it is in the sheet at rest (no drawer open).
+    Since fix-lp84 (Q-LP83-6 ★a) the whole panel says only "Victory: the game is over" (or "Defeat: …") and a "Play
+    again" button: no timers and no "Things you can do" (Build, Train, Verify a real battle). No explanation line under
+    the heading (game-over-trim, Q-V785-1 ★); orders still go through but change nothing. On a phone it is in the sheet at rest (no drawer open).
   - The council part stands as judged too (§2e, "After the result").
   - The rival nations stop: no more castle waves, contributions, caravans, expeditions, requests, aid or councils.
   - Orders are not refused: a march you seal is still sent.

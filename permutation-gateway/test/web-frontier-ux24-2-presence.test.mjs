@@ -86,7 +86,8 @@ test('the card and the result in every state carry no "AI" (waves, late waves, a
       for (const composing of [false, true]) assert.doesNotMatch(cardHtml(m, TEXT[l], { composing }), AI_WORD_ANY_CASE, `${l} card ${JSON.stringify(g.result)}`);
       if (m.result) {
         const who = m.result.nations.filter(n => n !== m.player).join(' + ');
-        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].ended(m.result.state, who) + TEXT[l].result(m.result.state), AI_WORD_ANY_CASE);
+        // (game-over-trim, Q-V785-1 ★: TEXT.ended is gone — the card has no "The game is over: …" line)
+        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].result(m.result.state), AI_WORD_ANY_CASE);
       }
     }
   }

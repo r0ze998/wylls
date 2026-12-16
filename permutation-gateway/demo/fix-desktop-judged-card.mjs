@@ -160,7 +160,8 @@ const box = p => p.evaluate(() => {
 
 function judged(c, tag, t) {
   const state = G.after[0].result.nations.includes(P) ? 'won' : 'lost';
-  check(c.ended === 1 && c.endedShown === 1 && c.endedText.includes(t.ended(state, '\u0001').split('\u0001')[0].slice(0, 12)), `${tag}: the ended line is shown (${c.endedShown}/${c.ended}: ${c.endedText.slice(0, 70)}; ${c.cls})`);
+  // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: a won or lost card has no "The game is over: …" line any more)
+  check(c.ended === 0, `${tag}: no ended line on a ${state} card (${c.ended}: ${c.endedText.slice(0, 70)}; ${c.cls})`);
   check(c.frozen === 4 && c.frozenShown === c.frozen, `${tag}: every "at the end (turn ${bell})" row is shown (${c.frozenShown}/${c.frozen}; ${c.cls}; body ${c.bodyShown})`);
   check(c.frozenText.length === 3 && c.frozenText.every(s => s.includes(bell)), `${tag}: … each naming turn ${bell}`);
   check(c.meShown === c.me && c.ruleShown === c.rule, `${tag}: no claim or rule line hidden (${c.meShown}/${c.me}, ${c.ruleShown}/${c.rule})`);
@@ -171,7 +172,7 @@ async function fits(p, tag, rows) {
   const b = await box(p);
   if (!rows) { check(b.railTop === null, `${tag}: no rail item`); return b; }
   check(b.bottom <= b.railTop, `${tag}: the card ends above the rail's top item (card ${b.top}–${b.bottom}, rail ${b.railTop})`);
-  check(b.overflow === 'auto' && b.ended === true && b.lastFrozen === true, `${tag}: the ended line and the last "at the end" row can be reached inside the card (overflow ${b.overflow}, scrolls ${b.scrolls}, ended ${b.ended}, last row ${b.lastFrozen})`);
+  check(b.overflow === 'auto' && b.ended === null && b.lastFrozen === true, `${tag}: the last "at the end" row can be reached inside the card, no ended line (overflow ${b.overflow}, scrolls ${b.scrolls}, ended ${b.ended}, last row ${b.lastFrozen})`);
   return b;
 }
 

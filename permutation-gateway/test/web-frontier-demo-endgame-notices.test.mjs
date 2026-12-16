@@ -61,8 +61,10 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
       const html = cardHtml(cardModel(g), t);
       assert.match(html, /<button type="button" class="dg-pill dg-again" data-demo-reset="now">/, `${l} ${result.state}: the pill is the Play again button`);
       assert.ok(html.includes(t.result(result.state)), `${l} ${result.state}: "${t.result(result.state)}"`);
-      assert.match(html, new RegExp(`data-dg-ended="${result.state}"`));
-      assert.ok(html.includes(t.ended(result.state, result.state === 'won' ? '' : (l === 'en' ? 'Dunmar' : 'ダンマール'))), `${l} ${result.state}: the result line`);
+      // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: … Orders still go through …" line on
+      //  the card — the pill above and the result dialog say the result)
+      assert.doesNotMatch(html, /data-dg-ended=/, `${l} ${result.state}: no ended line`);
+      assert.doesNotMatch(html, l === 'en' ? /The game is over:|Orders still go through|no longer change the result|rival nations have stopped/ : /ゲームは終わりました：|命令はまだ通ります|結果は変わりません|ライバルの国々は止まり/, `${l} ${result.state}: none of its words`);
       assert.doesNotMatch(html, /class="dg-rival"/, `${l}: no rival line ("wins in 0 turns")`);
       assert.doesNotMatch(html, l === 'en' ? /To attack:/ : /攻めるには/, `${l}: no march advice`);
       assert.doesNotMatch(html, l === 'en' ? /wins in/ : /後に勝利/);
@@ -70,8 +72,8 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
     }
   }
   setLang('en');
-  // (recs-lp45-46, owner Q-LP46-3 (a): the rival nations' stop is said too)
-  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
+  // (game-over-trim, Q-V785-1 ★: the card's ended line and its "the rival nations have stopped" part are gone from both tables)
+  for (const l of ['en', 'ja']) assert.equal(TEXT[l].ended, undefined, `${l}: no ended line`), assert.equal(TEXT[l].stopped, undefined, `${l}: no stopped line`);
   assert.equal(TEXT.en.result('lost'), 'You lost — Play again');
 });
 
@@ -146,11 +148,13 @@ test('Q-LP38-1 (a) the page: a finished game\'s guide says so and offers Play ag
     const o = objectiveModel(fs);
     assert.equal(o.id, 'castle');
     assert.equal(o.title, state === 'won' ? 'Victory: the game is over' : 'Defeat: the game is over');
-    assert.match(o.text, /Orders still go through, but they no longer change the result/);
+    // (game-over-trim, Q-V785-1 ★: the heading and Play again only — no "This world's game is over. Orders still go through …")
+    assert.equal(o.text, '', 'no explanation under the heading');
     assert.deepEqual({ act: o.go.act, data: o.go.data, label: o.go.label }, { act: 'demo-again', data: {}, label: 'Play again' });
     const panel = String(render(fs));
     assert.match(panel, /data-act="demo-again"/);
     assert.doesNotMatch(panel, /Choose land to march to|Check your host's readiness|March a host/);
+    assert.doesNotMatch(panel, /Orders still go through|no longer change the result|<p>\s*<\/p>/, 'no explanation, no empty paragraph');
     const wm = waitModel(fs);
     assert.ok(!wm || !wm.suggestions.some(s => s.id === 'march'), 'no march suggestion');
     assert.ok(!wm || !wm.timers.some(t => t.kind === 'hostReady' || t.kind === 'nextReport'), 'no "can march now", no "seal and depart this turn"');
@@ -161,13 +165,15 @@ test('Q-LP38-1 (a) the page: a finished game\'s guide says so and offers Play ag
   done.sample.goal.castles = PCASTLES.map(c => (c.nation === 2 ? { ...c, holder: 0 } : c));
   assert.equal(onboardingState(factsOf(done)).complete, true);
   assert.match(String(render(done)), /data-demo-ended="lost"[^]*Defeat: the game is over[^]*data-act="demo-again"/);
+  assert.match(String(render(done)), /<h3>Defeat: the game is over<\/h3>\s*<div class="actions">/, 'the heading, then Play again: no paragraph between');
   // the chip of the top strip writes a press's data into `dataset`: every key of the go's data must be a valid name
   assert.deepEqual(Object.keys(objectiveModel(world({ entries: [ready(h)], ended: 'lost' })).go.data), []);
   // the demo turns that press into its own Play again (data-demo-reset="now", demo/src/boot.mjs)
   assert.match(read('../demo/src/goalhud.mjs'), /closest\?\.\('\[data-act="demo-again"\]'\)[^]*setAttribute\('data-demo-reset', 'now'\)/);
   setLang('ja');
   assert.equal(objectiveModel(world({ entries: [ready(h)], ended: 'lost' })).title, '敗北：ゲームは終わりました');
-  for (const ja of ['勝利：ゲームは終わりました', '敗北：ゲームは終わりました', 'もう一度遊ぶ', 'この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。']) assert.ok(EN[ja], ja);
+  for (const ja of ['勝利：ゲームは終わりました', '敗北：ゲームは終わりました', 'もう一度遊ぶ']) assert.ok(EN[ja], ja);
+  assert.equal(EN['この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。'], undefined, 'game-over-trim: the removed line has no English left');
   // outside the demo FS.demoEnded is nothing (only the demo's goal card sets it)
   assert.equal(demoEnded({ demoEnded: { state: 'lost' }, sample: {} }), null);
   // the card sets it from the goal record and redraws the page once; nothing refuses an order

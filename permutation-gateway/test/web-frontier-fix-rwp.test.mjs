@@ -75,7 +75,9 @@ test('Q-RWP-1 (a) after "Keep looking" the card offers "Show the result" (EN + J
     // (fix-lp77, LP77-1: the line under the header — the race line's place, which every layout keeps in sight; its own class .dg-reopen —,
     //  not in the body under the "game is over" line: on EN 667x375 that was below the card's window, under the bottom sheet)
     assert.ok(closed.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p><div class="dg-body">`), closed);
-    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('data-dg-ended='), 'above the body: before the "game is over" line');
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the body has no "game is over" line any more)
+    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('<div class="dg-body">'), 'above the body');
+    assert.doesNotMatch(closed, /data-dg-ended=/, 'no ended line');
     assert.equal(closed.split('data-dg="result"').length - 1, 1, 'once');
     const foldedCard = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true, folded: true });
     assert.ok(foldedCard.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), 'in the folded card too (its body is hidden, this line is not)');

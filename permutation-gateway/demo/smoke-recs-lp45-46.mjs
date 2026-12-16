@@ -10,8 +10,8 @@
 //   2  "While you wait" → Looking ahead: an idle food line names no Farm; its buttons are page orders (Build / Train) that
 //      the world takes when pressed (the order log), and a phone's guide row stuck on "Open the build list" carries one
 //   3  --result: on to the result (a rival's win): the result screen's "Final standings" (6 rows, the winner first) and
-//      the Keep-looking note; after Keep looking and 6 more turns the card says the rival nations have stopped and its
-//      castle timers and map flag labels have not moved
+//      the Keep-looking note; after Keep looking and 6 more turns the card's castle timers and map flag labels have not
+//      moved (no ended line on the card since game-over-trim, Q-V785-1 ★)
 // Always: no 'AI' / 'season' in what the page says, no page / console / HTTP error, no request leaving the host.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -146,7 +146,9 @@ if (opt.result) {
     const a = await snap();
     await skip(6);
     const b = await snap();
-    check(JA ? /ライバルの国々は止まり/.test(b.ended) : /The rival nations have stopped/.test(b.ended), `3 the card says the rival nations stopped: "${b.ended}"`);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card no longer says "The game is over: … the rival nations
+    //  have stopped … Orders still go through …"; the frozen rows and flags below are what show the stop)
+    check(b.ended === '', `3 the card has no ended line: "${b.ended}"`);
     check(a.subs === b.subs && a.flags === b.flags, `3 six turns after Keep looking: the card's rows and the map's flag labels stand (flags "${b.flags}")`);
     check(!b.race, '3 no race line after the result');
     await page.evaluate(() => { const c = document.getElementById('demo-goal'); if (c?.classList.contains('folded')) c.querySelector('[data-dg="fold"]')?.click(); });

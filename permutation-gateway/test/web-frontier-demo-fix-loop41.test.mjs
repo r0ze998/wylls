@@ -51,18 +51,24 @@ test('BREAK-1: before Join the sheet line is the card\'s own two lines, the same
   assert.doesNotMatch(s, /T\(\)\.pick\(g\.need/);
 });
 
-test('nit-1: after a science or economy result the "game is over" line stands above the paths, not under "Flag castles"', () => {
+// (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: a won or lost card has no "The game is over: …" line any more;
+//  the war's time-up line — the one ended line left — keeps the place nit-1 gave it)
+const timeUp = r => ({ ...r, timeout: true, rank: 1, ranks: [{ nation: r.nations[0], rank: 1, best: null }] });
+test('nit-1: after a science or economy result no "game is over" line; a time-up line stands above the paths, not under "Flag castles"', () => {
   for (const l of ['en', 'ja']) {
     const t = TEXT[l];
     for (const result of [won, lost]) {
       const html = cardHtml(cardModel(record({ result })), t);
-      const ended = html.indexOf('data-dg-ended='), head = html.indexOf(`<h3 class="dg-path">${t.pathName.territory}</h3>`);
-      assert.ok(ended > 0 && head > 0 && ended < head, `${l} ${result.state}: ended ${ended} before the Flag castles heading ${head}`);
-      assert.ok(html.indexOf('dg-any') < ended, 'under the one-path rule');
-      assert.equal(html.split('data-dg-ended=').length, 2, 'once');
+      assert.equal(html.indexOf('data-dg-ended='), -1, `${l} ${result.state}: no ended line`);
+      const up = cardHtml(cardModel(record({ result: timeUp(result) })), t);
+      const ended = up.indexOf('data-dg-ended='), head = up.indexOf(`<h3 class="dg-path">${t.pathName.territory}</h3>`);
+      assert.ok(ended > 0 && head > 0 && ended < head, `${l} ${result.state} time-up: ended ${ended} before the Flag castles heading ${head}`);
+      assert.ok(up.indexOf('dg-any') < ended, 'under the one-path rule');
+      assert.equal(up.split('data-dg-ended=').length, 2, 'once');
     }
     // the castle-only card keeps it under its rule
-    const only = cardHtml(cardModel(record({ result: { ...won, paths: undefined }, science: false, economy: false })), t);
+    assert.equal(cardHtml(cardModel(record({ result: { ...won, paths: undefined }, science: false, economy: false })), t).indexOf('data-dg-ended='), -1);
+    const only = cardHtml(cardModel(record({ result: timeUp({ ...won, paths: undefined }), science: false, economy: false })), t);
     assert.ok(only.indexOf('dg-rule') < only.indexOf('data-dg-ended=') && only.indexOf('data-dg-ended=') < only.indexOf('data-dg-me='));
   }
 });
