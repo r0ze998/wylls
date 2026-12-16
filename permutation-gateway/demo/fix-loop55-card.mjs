@@ -139,9 +139,10 @@ const shot = async (p, name) => { if (opt.shots) await p.screenshot({ path: join
 
 function judged(c, tag, t, phone, autoFold = false) {
   // (the drawer open and no draft: the card keeps to its header by design — demo-goal-polish-1 — so only that is read)
-  if (autoFold) { check(phone && c.cls.includes('dg-auto-fold') && c.ended === 1 && c.frozen === 4, `${tag}: drawer open, no draft — the card folded to its header as before (${c.cls})`); return; }
+  if (autoFold) { check(phone && c.cls.includes('dg-auto-fold') && c.ended === 0 && c.frozen === 4, `${tag}: drawer open, no draft — the card folded to its header as before (${c.cls})`); return; }
   const state = G.after[0].result.nations.includes(P) ? 'won' : 'lost';
-  check(c.ended === 1 && c.endedShown === 1 && c.endedText.includes(t.ended(state, '\u0001').split('\u0001')[0].slice(0, 12)), `${tag}: the ended line is shown (${c.endedShown}/${c.ended}: ${c.endedText.slice(0, 70)})`);
+  // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: a won or lost card has no "The game is over: …" line any more)
+  check(c.ended === 0, `${tag}: no ended line on a ${state} card (${c.ended}: ${c.endedText.slice(0, 70)})`);
   check(c.frozen === 4 && c.frozenShown === c.frozen, `${tag}: every "at the end (turn ${bell})" row is shown (${c.frozenShown}/${c.frozen}; ${c.cls}; body ${c.bodyShown})`);
   check(c.frozenText.length === 3 && c.frozenText.every(s => s.includes(bell)), `${tag}: … each naming turn ${bell} (${c.frozenText.filter(s => !s.includes(bell)).join(' | ').slice(0, 160)})`);
   check(c.meShown === c.me && c.ruleShown === c.rule, `${tag}: no claim or rule line hidden (${c.meShown}/${c.me}, ${c.ruleShown}/${c.rule})`);

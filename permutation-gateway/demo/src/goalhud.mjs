@@ -121,11 +121,9 @@ export const TEXT = {
     pill: (long, need) => `Held long ${long}/${need}`,
     result: s => (s === 'won' ? 'You won — Play again' : 'You lost — Play again'),
     // (owner r0ze 2026-11-30 Q-LP38-1 (a): after "Keep looking" the card keeps the result; orders are not refused)
-    // (recs-lp45-46, owner Q-LP46-3 (a): after the result the rival nations stop — no waves, no castle changes — and nothing
-    //  said so; every count of the card now stands as it was at the result's turn)
-    ended: (s, who) => (s === 'won' ? `The game is over: you won. ${TEXT.en.stopped} Orders still go through, but they no longer change the result.`
-      : `The game is over: ${who} won. ${TEXT.en.stopped} Orders still go through, but they no longer change the result.`),
-    stopped: 'The rival nations have stopped, and every count stands as it was at the result.',
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card's "The game is over: … Orders still go through, but
+    //  they no longer change the result." line is gone — the result dialog, the header's Victory/Defeat pill and the
+    //  chronicle's end line say the result; recs-lp45-46's frozen counts stay as they were)
     // (fix-rwp, owner Q-RWP-1 (a): the result screen closed — "Keep looking", or an Escape meant for something else — opens again from the card)
     reopen: 'Show the result',
     // (item 25-2: the bridge into the real world — plain words only: frontier/realworld.mjs)
@@ -489,9 +487,6 @@ export const TEXT = {
     mins: (m, s) => `${m}分${String(s).padStart(2, '0')}秒`, hours: (h, m) => (h ? `${h}時間${m}分` : `${m}分`),
     pill: (long, need) => `守り切った ${long}/${need}`,
     result: s => (s === 'won' ? '勝利 — もう一度遊ぶ' : '敗北 — もう一度遊ぶ'),
-    ended: (s, who) => (s === 'won' ? `ゲームは終わりました：あなたの勝ちです。${TEXT.ja.stopped}命令はまだ通りますが、結果は変わりません。`
-      : `ゲームは終わりました：${who}の勝ちです。${TEXT.ja.stopped}命令はまだ通りますが、結果は変わりません。`),
-    stopped: 'ライバルの国々は止まり、数はすべて結果が出たときのままです。',
     reopen: '結果の画面を見る',
     realLine: '同じ六つの国を、ほかの領主たちと分け合う、終わらない世界があります。',
     realGo: '本物の世界に参加する',
@@ -2515,7 +2510,8 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
     const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left, m.war?.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
-    const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}"${m.result.timeout ? ' data-dg-ended-timeout="1"' : ''}>${esc(m.result.timeout ? t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1) : t.ended(m.result.state, t.raceWith(m.result.nations.filter(n => n !== m.player).map(nationName))))}</p>` : '';
+    // (game-over-trim, Q-V785-1 ★: only the war's time-up line stands here — a win or a loss has no ended line, no empty box)
+    const ended = m.result?.timeout ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}" data-dg-ended-timeout="1">${esc(t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1))}</p>` : '';
     // (fix-loop41, loop-play41 nit-1: with more than one path the result line stands above them all, not under "Flag castles")
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${any ? '' : ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}"${m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-frozen="${m.frozenAt}"` : ''}>${esc(m.frozenAt !== null && m.frozenAt !== undefined ? t.yoursAt(m.capturedLong, m.need, m.captured, m.frozenAt) : t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need, m.confirmIn))}</p>` : ''}<ul>${items}</ul>${m.since?.length ? `<p class="dg-muted dg-since" data-dg-since="${m.since.length}">${esc(t.since(m.since))}</p>` : ''}${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops, m.waveLeaderTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}`;

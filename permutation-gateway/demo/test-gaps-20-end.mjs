@@ -7,8 +7,8 @@
 //
 //   K  Q-LP38-1 (a) "Keep looking": a real press on the result screen's "Keep looking" removes it, and it stays away on
 //      every later poll of the same result; the card then keeps the result — its pill is "You lost/won — Play again"
-//      (a data-demo-reset="now" button, on screen and on top), the result line (.dg-ended, the same words as before the
-//      press), no rival line, no "how to" line
+//      (a data-demo-reset="now" button, on screen and on top), no ended line (.dg-ended: none since game-over-trim,
+//      Q-V785-1 ★), no rival line, no "how to" line
 //   A  "Play again" from each of its three doors reaches the demo's reset (a data-demo-reset="now" click): the result
 //      screen's button, the card's pill, and the page guide's data-act="demo-again" (goalhud makes the reset press); the
 //      guide's door does nothing before a result
@@ -156,8 +156,8 @@ async function run({ nation, P, lang, w, h, touch }) {
     // #587: the economy completion banner holds the result screen (bell wait ≤ 3 s + 2.6 s moment) — poll up to 10 s.
     for (let i = 0; c.result?.state !== state && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await readCard(x.p); }
     check(c.result?.state === state && c.result?.h2 === (state === 'won' ? t.won : t.lost), `${tag} K the result screen ${JSON.stringify(c.result)}`);
-    const endedBefore = c.ended;
-    check(endedBefore?.state === state && endedBefore.text.length > 20 && !SEASON.test(endedBefore.text), `${tag} K the result line under the result screen ${JSON.stringify(endedBefore)}`);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: …" line under the result screen)
+    check(c.ended === null, `${tag} K no ended line under the result screen ${JSON.stringify(c.ended)}`);
     await press(x, '#demo-result [data-dr="look"]');
     await x.p.waitForFunction(() => !document.getElementById('demo-result'), null, { timeout: 5000 }).catch(() => {});
     for (let k = 0; k < 4; k++) await show(x.p, k % 2 ? recs[iRes + 1] ?? res : res);
@@ -165,7 +165,7 @@ async function run({ nation, P, lang, w, h, touch }) {
     check(c.result === null, `${tag} K after "Keep looking" the result screen stays away over ${4 * 2}+ polls (${JSON.stringify(c.result)})`);
     check(!c.hidden && c.pill === t.result(state) && c.pillTag === 'BUTTON' && c.pillReset === 'now', `${tag} K the card's pill "${c.pill}" = "${t.result(state)}", the Play again button`);
     check(c.pillOnTop, `${tag} K the pill is on screen and on top`);
-    check(c.ended && c.ended.state === state && c.ended.text === endedBefore.text, `${tag} K the result line kept: "${c.ended?.text}"`);
+    check(c.ended === null, `${tag} K still no ended line: ${JSON.stringify(c.ended)}`);
     check(c.rivals === 0, `${tag} K no rival line after the result (${c.rivals})`);
     check(!c.muted.includes(t.howto), `${tag} K no "how to" line after the result`);
     check(!SEASON.test(c.text), `${tag} K no "season"`);
@@ -173,7 +173,7 @@ async function run({ nation, P, lang, w, h, touch }) {
     check((await readCard(x.p)).resets === 1, `${tag} A the card's pill presses the demo's reset once`);
     await press(x, '#tg20-again');
     check((await readCard(x.p)).resets === 2, `${tag} A the guide's "Play again" presses the demo's reset once after the result`);
-    say(`${tag} K/A Keep looking → the card keeps "${c.pill}" and "${c.ended?.text.slice(0, 40)}…"; pill + guide reach the reset`);
+    say(`${tag} K/A Keep looking → the card keeps "${c.pill}", no ended line; pill + guide reach the reset`);
     await finish(x, `${tag} K`);
     // the result screen's own Play again
     const y = await open(view);

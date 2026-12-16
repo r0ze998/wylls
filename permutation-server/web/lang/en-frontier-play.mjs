@@ -87,7 +87,6 @@ export default {
   "城へ向かう新しい軍勢を編成する": "Form the new host for the castle",
   "勝利：ゲームは終わりました": "Victory: the game is over",
   "敗北：ゲームは終わりました": "Defeat: the game is over",
-  "この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。": "This world's game is over. Orders still go through, but they no longer change the result. \"Play again\" starts a new game.",
   "もう一度遊ぶ": "Play again",
   "最初の進軍を準備する": "Prepare your first march",
   "食料と鉱石を兵の訓練に配分し、軍勢に編成しましょう。軍勢を選ぶと、移動できる土地が地図に表示されます。": "Allocate food and ore to training, then muster a host. Select it to see where it can move.",

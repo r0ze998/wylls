@@ -260,7 +260,7 @@ test('Q-LP46-2 (a) Final standings: every nation\'s best path at the result, win
 });
 
 // ================================================================== Q-LP46-3 (a)
-test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s turn, and it says the rival nations have stopped (EN + JA)', () => {
+test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s turn; no "the game is over … the rival nations have stopped" line since game-over-trim (EN + JA)', () => {
   const result = { state: 'won', bell: 130, nations: [0] };
   const progress = [{ nation: 0, captured: 2, capturedLong: 2, reachAt: null, castles: [{ p: 0, q: 1, tile: 30, since: 100, from: 100, longAt: 120 }, { p: -1, q: 1, tile: 30, since: 115, from: 115, longAt: 135 }] }];
   const castles = PCASTLES.map(c => ({ ...c, since: c.nation === 0 ? 0 : 100, holder: c.nation === 0 ? 0 : 0 }));
@@ -276,11 +276,12 @@ test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s tu
   for (const l of ['en', 'ja']) {
     setLang(l);
     const t = TEXT[l], html = cardHtml(m, t);
-    assert.ok(html.includes(t.stopped), `${l}: "${t.stopped}"`);
-    assert.doesNotMatch(t.ended('lost', 'X'), BANNED);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card's "The game is over: … The rival nations have
+    //  stopped … Orders still go through, but they no longer change the result." line is gone; the counts above still stand)
+    assert.doesNotMatch(html, /data-dg-ended=/, `${l}: no ended line`);
+    assert.doesNotMatch(html, l === 'en' ? /rival nations have stopped|Orders still go through/ : /ライバルの国々は止まり|命令はまだ通ります/, `${l}: none of its words`);
+    assert.equal(t.ended, undefined); assert.equal(t.stopped, undefined);
   }
-  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
-  assert.equal(TEXT.ja.ended('won'), 'ゲームは終わりました：あなたの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、結果は変わりません。');
 });
 
 // ================================================================== Q-FL46-1 (b)
