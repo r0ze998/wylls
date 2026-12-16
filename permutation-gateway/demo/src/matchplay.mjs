@@ -186,9 +186,11 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   /**
    * A refusal's words for the panel: its own `{en, ja}`, else the page's own words for the code — the toast's (fi18n
    * failureText, handed in by the page) — and the bare code only when the page gave none (room-queue-sum, D-verify-pr774-3).
+   * (verify-pr776) The room's own answers (NoReply, NotYours, Full, NotStarted) are not in the page's words: the room's copy says them.
    */
   function saidText(x) {
     if (!x.code) return lang() === 'ja' ? x.ja : x.en;
+    if (Object.hasOwn(L().said, x.code)) return L().said[x.code];
     try { const s = typeof failText === 'function' ? failText({ code: x.code }) : null; if (typeof s === 'string' && s) return s; } catch { /* the code */ }
     return x.code;
   }

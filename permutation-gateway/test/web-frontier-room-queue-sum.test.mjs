@@ -12,6 +12,8 @@ import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import { ORDER_CAP } from '../screens/personaworld.mjs';
 import { beginMatch, applyOrder } from '../demo/src/matchsync.mjs';
+import { onlineCopy } from '../demo/src/matchroom.mjs';
+import * as FI from '../../permutation-server/web/frontier/fi18n.mjs';
 
 const TURN = 12;
 async function make({ seed = 5, bells = 75 } = {}) {
@@ -188,4 +190,53 @@ test('wiring: the panel\'s refusal goes at the next turn, and a bare code is sai
   // the queue's order is replayed before the order itself, on one scratch copy
   const pw = await readFile(new URL('../screens/pactworld.mjs', import.meta.url), 'utf8');
   assert.match(pw, /const sh = \{\};\n\s+for \(const x of PS\.queued\(n, b\)\) \{/);
+});
+
+// (verify-pr776) D-verify-pr774-3 named NoReply / NotYours / Full / NotStarted; the page's words (fi18n failureText) know none of
+// them ("Unknown error (NoReply)"), so the room's copy says them, EN + JA, with no wallet / connect / sign-up word.
+test('verify-pr776: the room\'s own answers are said in words under the panel, not as "Unknown error (code)"', async () => {
+  const play = await readFile(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8');
+  assert.match(play, /if \(!x\.code\) return lang\(\) === 'ja' \? x\.ja : x\.en;\n\s+if \(Object\.hasOwn\(L\(\)\.said, x\.code\)\) return L\(\)\.said\[x\.code\];/);
+  for (const code of ['NoReply', 'NotYours', 'Full', 'NotStarted']) {
+    assert.match(FI.failureText({ code }), /Unknown error|不明なエラー/, `${code}: still unknown to the page's words (else drop it from the room's copy)`);
+    for (const l of ['en', 'ja']) {
+      const s = onlineCopy(l).said[code];
+      assert.ok(typeof s === 'string' && s.length > 8 && !s.includes(code), `${l} ${code}`);
+      assert.doesNotMatch(s, /wallet|connect|sign.?up|log.?in|account|ウォレット|接続|登録|ログイン/i);
+    }
+  }
+  assert.deepEqual(Object.keys(onlineCopy('en').said), Object.keys(onlineCopy('ja').said));
+});
+
+// (verify-pr776) The read-only guard again, from the clock's side: seed 29, the viewer is the creator (Aster, 0), a seeded mix of
+// every order kind queued for both persons each turn; world A is pre-checked 40 times a turn (half inside it), B never. Also: a
+// pre-check draws nothing from Math.random.
+test('verify-pr776: pre-checks with queued orders write nothing and draw no randomness (twin worlds, the creator\'s view)', async () => {
+  async function room0() { const w = await make({ seed: 29, bells: 70 }); assert.equal((await beginMatch(w.live, { view: 0, humans: [0, 2] })).ok, true); return w; }
+  const a = await room0(), b = await room0();
+  let seed = 0x776;
+  const rnd = k => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 16) % k; };
+  function anyOrder(n) {
+    const me = a.live.testPlay.seats().find(x => x.nation === n), tile = a.live.summary().me?.tile ?? 0, other = [0, 1, 2, 3, 4, 5].filter(x => x !== n)[rnd(5)];
+    const L = (d, x = {}) => ({ op: 'live', nation: n, do: d, ...x }), F = (d, x = {}) => ({ op: 'for', nation: n, do: d, ...x });
+    const all = [L('train', { unit: rnd(3), n: 5 + rnd(60) }), L('build', { item: rnd(2) }), L('harvest'), L('muster', { unit: 0, troops: 100 + rnd(20), tile }), L('plot', { item: rnd(6), best: true }),
+      F('gift', { to: other, goods: 1 + rnd(80) }), F('gift', { to: other, troops: 1 + rnd(40) }), F('offer', { to: other, kind: 'truce' }), F('offer', { to: other, kind: 'ally', share_pct: 20 }),
+      F('extend', { to: other }), F('betray', { to: other }), F('say', { to: other, phrase: 1 + rnd(3) }), F('vote', { to: other }), F('march', { p: me.village[0] + 1, q: me.village[1], tile: rnd(30) })];
+    return all[rnd(all.length)];
+  }
+  const rand = Math.random, seen = new Set();
+  let draws = 0;
+  for (let turn = 0; turn < 120 && !a.live.goal().result; turn++) {
+    for (let k = 0; k < 6; k++) { const o = anyOrder(rnd(2) ? 0 : 2); assert.deepEqual(await applyOrder(a.live, o), await applyOrder(b.live, o)); }
+    for (const ms of [4_000, TURN * 1000 - 4_000]) {
+      Math.random = () => { draws++; return rand(); };
+      try { for (let k = 0; k < 20; k++) { const o = anyOrder(rnd(2) ? 0 : 2), r = a.live.orderCheck(o); seen.add(`${o.do}:${r ? r.code : 'pass'}`); } } finally { Math.random = rand; }
+      assert.equal(fullPrint(a.live), fullPrint(b.live), `turn ${turn}`);
+      a.step(ms); b.step(ms);
+    }
+  }
+  assert.equal(draws, 0, 'no Math.random draw inside a pre-check');
+  assert.ok(a.live.goal().result, 'the war ended');
+  for (const k of ['train:pass', 'train:Insufficient', 'build:pass', 'build:Insufficient', 'plot:pass', 'gift:pass', 'gift:GiftWait', 'offer:pass', 'offer:Pending', 'say:pass', 'vote:pass'])
+    assert.ok(seen.has(k), `reached ${k}: ${[...seen].sort().join(' ')}`);
 });
