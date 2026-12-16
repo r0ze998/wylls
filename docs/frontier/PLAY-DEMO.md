@@ -38,7 +38,7 @@ Cloudflare), and the game's orders to the other players directly (WebRTC) — wh
 its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
 strict networks may not find each other; the war then starts with the built-in rulers in their place. Limits, plainly:
 the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is
-open its creator's browser announces the code to every **Quick join** (which waits about 3 s and enters the fullest open
+open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which waits about 3 s and enters the fullest open
 match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
 place is held by their one live connection — a second connection claiming it is refused, but if theirs goes silent for
 10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet. The menu and the Join
