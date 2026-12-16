@@ -13,7 +13,7 @@
 // the page is a fixed text or a nation's own name (textContent, or escaped).
 import { NATION_NAMES } from './seatview.mjs';
 import { roomCode, peerCode, validCode, validPeer, assignSeats, lobbyView, onlineCopy, SEATS } from './matchroom.mjs';
-import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf, inflightOrders, precheckOrder, askOrder, clockApply, roomAsks } from './matchsync.mjs';
+import { beginMatch, applyOrder, presentGoal, asOrder, orderAllowed, cleanOrder, snapshot, worldDigest, refusalOf, inflightOrders, precheckOrder, askOrder, clockApply, roomAsks, stepCheck } from './matchsync.mjs';
 import { openTransport } from './matchnet.mjs';
 import { GO_KEY } from './onlinebtn.mjs';
 // (B-1, verify-online-match: the page's own Build / Train / Harvest / Form a host sign with the page's in-game key — FS.session.
@@ -124,6 +124,8 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
 
   let hostId = host ? peer : null;            // the room's clock: the creator, until it is gone
   let phase = 'lobby', started = false, closed = false, over = false;
+  /** (room-outofstep, owner Q-RGD-1 a) this browser's world still stepped differently after its one reload: it left the room. */
+  let adrift = false;
   let pref = null, seats = [], humans = [], myNation = null, startW = START_W;
   const arrived = Date.now();
   const peers = new Map([[peer, { at: arrived, pref: null, seen: arrived }]]);
@@ -137,6 +139,14 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   // ---------------------------------------------------------------- the page
   function paint() {
     const t = L();
+    if (adrift) {
+      box.className = 'lobby';
+      box.innerHTML = `${style()}<section data-online-phase="outofstep" role="alertdialog" aria-modal="true"><h2></h2><p></p><button type="button" data-online="alone"></button></section>`;
+      box.querySelector('h2').textContent = t.title;
+      box.querySelector('p').textContent = t.outOfStep;
+      box.querySelector('[data-online="alone"]').textContent = t.alone;
+      return;
+    }
     if (closed) {
       box.className = 'lobby';
       box.innerHTML = `${style()}<section data-online-phase="closed"><h2></h2><p></p><button type="button" data-online="alone"></button></section>`;
@@ -357,7 +367,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
   /** (a guest) Apply the waiting orders in order, then let the clock go as far as the creator said. */
   let draining = false;
   async function drain() {
-    if (!started || draining) return;
+    if (!started || draining || adrift) return;
     draining = true;
     try {
       const live = await demo.world();
@@ -383,19 +393,42 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
         live.clock();
         if (typeof wl.h === 'string') {
           const mine = worldDigest(readGoal?.() ?? live.goal(), live.testPlay.seats?.() ?? null);
-          if (mine !== wl.h) desync++; else desync = 0;
-          if (desync >= 3) rejoin();
+          const step = stepCheck(desync, mine === wl.h && !offStepTest(), { rejoined: rejoined() });
+          desync = step.desync;
+          if (step.act === 'rejoin') rejoin();
+          else if (step.act === 'outofstep') { outOfStep(); return; }
         }
       }
     } catch (e) { problems.push(`drain: ${e?.message ?? e}`); } finally { draining = false; }
     if (waiting.length && waiting[0].seq === applied + 1) drain();
   }
   /** A browser that stepped differently three times running asks the room for the whole match again (once a page). */
+  const REJOIN_KEY = `wylls-online-rejoin-${room}`;
   function rejoin() {
-    const k = `wylls-online-rejoin-${room}`, s = session();
-    try { if (s?.getItem(k)) return; s?.setItem(k, '1'); } catch { return; }
+    const s = session();
+    try { if (s?.getItem(REJOIN_KEY)) return; s?.setItem(REJOIN_KEY, '1'); } catch { return; }
     globalThis.location.reload();
   }
+  /** This tab already made its one reload for this room (or cannot remember one: then it never reloads in a loop). */
+  function rejoined() {
+    try { const s = session(); return !s || !!s.getItem(REJOIN_KEY); } catch { return true; }
+  }
+  /**
+   * (room-outofstep, owner Q-RGD-1 a; D-room-guest-drop-3) Out of step again after the one reload: this page stops applying
+   * the room's orders and leaves the room — no more hellos, its links closed — so the clock gives its seat to the built-in
+   * ruler, exactly as when a person leaves (GONE_MS). The person is told so, with Play alone. The clock and the list are
+   * the room's as before; nothing is sent.
+   */
+  function outOfStep() {
+    if (adrift) return;
+    adrift = true; closed = true;
+    waiting.length = 0; pendingWall = null;
+    try { clearInterval(timer); } catch { /* not started */ }
+    net.close(); ads?.close();
+    paint();
+  }
+  /** (test hook, room-outofstep) a test forces this page out of step: `globalThis.__wyllsMatchTest = { offStep: true }`. */
+  function offStepTest() { try { return globalThis.__wyllsMatchTest?.offStep === true; } catch { return false; } }
 
   // ---------------------------------------------------------------- the match starts
   async function go(m) {
@@ -484,6 +517,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     && new Set(list.map(s => s.id)).size === list.length && new Set(list.map(s => s.nation)).size === list.length;
   const validCommit = c => c && c.t === 'commit' && int(c.seq, 1, MAX_COMMITS) && fin(c.w) && validPeer(c.by) && cleanOrder(c.cmd) !== null;
   async function onMsg(m, from) {
+    if (adrift) return;
     const sender = typeof m.peer === 'string' && validPeer(m.peer) ? m.peer : null;
     if (m.t === 'hello' && sender) {
       if (from !== sender && from !== `bc:${sender}`) return;
@@ -559,6 +593,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
 
   let ticks = 0;
   async function tick() {
+    if (adrift) return;
     ticks++;
     const me = peers.get(peer); me.seen = Date.now(); me.pref = pref;
     if (!over && (!started || ticks % 2 === 0)) hello();
@@ -579,6 +614,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
       return;
     }
     const live = await demo.world();
+    if (adrift) return;
     // (after the result: the clock still sends its last readings so every page reaches the end; nobody is released and the
     //  clock is not handed on; the links close after a minute)
     if (!over && readGoal?.()?.result) { over = true; setTimeout(() => { clearInterval(timer); net.close(); }, 60_000); }
@@ -619,7 +655,7 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
 
   // (tests and the curious: this page's seat, phase and the shared facts — nothing that names a person)
   globalThis.__wyllsMatch = Object.freeze({
-    seat: () => myNation, phase: () => (closed ? 'closed' : phase), clock: () => started && hostId === peer, code: () => room, desync: () => desync, net: () => net.stats(), problems: () => problems.slice(-20),
+    seat: () => myNation, phase: () => (adrift ? 'outofstep' : closed ? 'closed' : phase), clock: () => started && hostId === peer, code: () => room, desync: () => desync, net: () => net.stats(), problems: () => problems.slice(-20),
     debug: () => ({ applied, seq, waiting: waiting.length, next: waiting[0]?.seq ?? null, pendingWall: pendingWall ? { w: pendingWall.w, seq: pendingWall.seq } : null, draining, catching, hostId, me: peer, lastHostAgo: Date.now() - lastHost, gone: [...gone], net: net.stats() }),
     act: cmd => ask(cleanOrder({ ...cmd, nation: myNation, op: cmd.op ?? (['build', 'train', 'harvest', 'muster', 'plot'].includes(cmd.do) ? 'live' : 'for') }) ?? {}),
     snapshot: async () => {

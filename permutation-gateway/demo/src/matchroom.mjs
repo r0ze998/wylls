@@ -54,6 +54,8 @@ const COPY = {
     // (owner r0ze 2026-12-16 00:53, Q-OM-5 (a): the one privacy line, in the menu and on the Join gate)
     privacy: 'Finds players through public servers; players in your match can see your IP address.',
     seats: (n, of) => `${n} / ${of} seated`, soon: s => `Starts in ${s}s`, you: n => `You are ${n}`,
+    // (room-outofstep, owner Q-RGD-1 a) this browser's world still stepped differently after its one reload
+    outOfStep: 'This match fell out of step on this device.',
     closed: 'This match has already started.', badCode: 'A match code is 4–12 letters and digits.',
     hint: 'Empty seats are filled when the match starts. Who is who stays hidden until the end.',
     pick: 'Choose a nation', orders: 'Your orders', ally: 'Ally', truce: 'Truce', betray: 'Betray',
@@ -75,6 +77,7 @@ const COPY = {
     title: 'みんなの戦い', code: '合い言葉', copy: 'リンクを写す', start: '今すぐ始める', copied: '写しました', looking: '戦いを探しています…',
     privacy: '公開のサーバーで相手を探します。同じ戦いの人にはあなたの IP アドレスが見えます。',
     seats: (n, of) => `${n} / ${of} 席`, soon: s => `あと ${s} 秒で始まります`, you: n => `あなたは${n}`,
+    outOfStep: 'この端末では、この戦いがずれてしまいました。',
     closed: 'この戦いはすでに始まっています。', badCode: '合い言葉は 4〜12 文字の英字と数字です。',
     hint: '空いた席は開戦のときに埋まります。誰が誰かは、最後まで分かりません。',
     pick: '国を選ぶ', orders: 'あなたの命令', ally: '同盟', truce: '停戦', betray: '裏切り',
