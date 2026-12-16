@@ -172,13 +172,16 @@ test('the turn slider: under the map, hidden until the run ends, labelled with t
   assert.match(hud, /draw\(Math\.round\(k \* end\), now\); if \(k >= 1 && !live\(now\)\.length\) finish\(\)/, 'marks only while it plays; one still showing at the end plays out');
 });
 
-test('final frame: seeds 1–3 — time up → none; a win → the lead path\'s frame, drawn on the timelapse canvas without a veil', async () => {
-  const want = { 1: null, 2: null, 3: 'diplomacy' };   // (judge-lines Round 3: seed 2 now runs to the time-up — no frame)
+test('final frame: seeds 1–3 — time up → none on the timelapse (the ranking moment plays before the screen); a win → the lead path\'s frame, drawn on the timelapse canvas without a veil', async () => {
+  // (judge-lines Round 3: seed 2 now runs to the time-up. judge-lines-d, owner Q-JL-9 a: a time-up's plan is the ranking's
+  //  moment — played over the page before the result screen — but the timelapse still ends with no frame on a time-up: the
+  //  hud's finalFrame returns on result.timeout, pinned in the wiring test below; Q-JLD-1)
+  const want = { 1: 'ranking', 2: 'ranking', 3: 'diplomacy' };
   for (const seed of [1, 2, 3]) {
     const { g } = await ended({ seed });
     const plan = VM.momentPlan(g.result, g.player), seg = plan?.segs?.[0] ?? null;
     assert.equal(seg?.path ?? null, want[seed], `seed ${seed}: ${g.result.timeout ? 'time up' : (g.result.paths ?? []).map(p => p.path).join('+')}`);
-    if (!seg) continue;
+    if (!seg || g.result.timeout) continue;
     const calls = [], ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? x => ({ width: String(x).length * 7 }) : (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => ({ addColorStop() {} }) : (...a) => calls.push([k, ...a])), set: (t, k, v) => { t[k] = v; return true; } });
     assert.equal(VM.drawVictoryFrame(ctx, seg.path, seg.nations, { w: 560, h: 300 }, { t: 1, lang: 'en', veil: false }), true);
     assert.ok(!calls.some(c => c[0] === 'clearRect'), 'over the map: nothing cleared');

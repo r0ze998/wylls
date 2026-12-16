@@ -222,6 +222,7 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     let th = null;
     try { th = threatsOf(g, g.turn); } catch { th = null; }
     if ((th ?? []).some(t => (t.paths ?? []).some(x => x.level === 'check'))) loadMoment();   // (victory-moments: ready before the win)
+    else if (Number.isInteger(g.war?.left) && g.war.left <= 3) loadMoment();   // (judge-lines-d: …and before a time-up's ranking)
     for (const t of th ?? []) for (const x of t.paths ?? []) for (const lv of ['near', 'check']) {
       if (x.level === lv || (lv === 'near' && x.level === 'check')) once(`threat:${t.nation}:${x.path}:${lv}`, 'win_threat', { path: x.path, level: lv, turn: g.war?.T ?? null, is_player: t.nation === g.player });
     }
@@ -419,9 +420,11 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     const go = () => { if (started) return; started = true; vmEnd = vmSkip = null; box.classList.remove('dw-vm'); begin(); };
     const lvl = motionLevel(), seen = demo()?.section?.get('vm');
     // (the plan is pure and tiny: decided here, so a moment that would not play never fetches the chunk)
+    // (judge-lines-d, owner Q-JL-9 a) a time-up plays the ranking's moment when the ranking has a first place (its win by rule)
     const r = g.result, paths = (r?.paths ?? []).filter(p => ['territory', 'science', 'economy', 'exploration', 'diplomacy'].includes(p?.path));
+    const ranked = !!r?.timeout && (r.ranks ?? []).some(x => x?.rank === 1);
     const key = `${g.posted}:${r?.bell}`;
-    if (!r || r.timeout || !paths.length || lvl === 'off' || (seen && seen.v === 1 && seen.key === key)) return go();
+    if (!r || (r.timeout ? !ranked : !paths.length) || lvl === 'off' || (seen && seen.v === 1 && seen.key === key)) return go();
     try { demo()?.section?.set('vm', { v: 1, key }); } catch { /* played once on this page only */ }
     box.classList.add('dw-vm');
     let play = null;
@@ -772,8 +775,9 @@ export function startWarResult(doc = globalThis.document, deps = {}) {
     /** (solo-war-p6, tests) the result card's text and number once made, or null. */
     card: () => (card ? { text: card.text, no: card.m.no, link: card.m.link, pot: card.m.pot, rep: card.m.rep, film: card.m.film, names: card.m.names } : null),
     cardPng,
-    /** (victory-moments, checks and stills) play a path's moment now — `nations` its winners, the lead first — over the page. */
-    previewMoment: async (path, nations, { still = false, lang = L() } = {}) => { const M = await loadMoment(); const plan = M?.momentPlan({ bell: 0, state: 'won', paths: [{ path, nations }] }, g?.player ?? null); return plan ? (M.playMoment(doc, plan, { still, lang }), plan) : null; },
+    /** (victory-moments, checks and stills) play a path's moment now — `nations` its winners, the lead first — over the page.
+     *  (judge-lines-d) path 'ranking': the time-up ranking's — `nations` in rank order (1st, 2nd, 3rd…). */
+    previewMoment: async (path, nations, { still = false, lang = L() } = {}) => { const M = await loadMoment(); const plan = M?.momentPlan(path === 'ranking' ? { bell: 0, state: 'won', timeout: true, ranks: nations.map((nation, i) => ({ nation, rank: i + 1 })) } : { bell: 0, state: 'won', paths: [{ path, nations }] }, g?.player ?? null); return plan ? (M.playMoment(doc, plan, { still, lang }), plan) : null; },
     schemes: GUESS_SCHEMES,
     poll,
   };

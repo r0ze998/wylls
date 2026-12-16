@@ -500,13 +500,19 @@ export function shareSummary(out) {
 
 /**
  * (solo-war-p3) The handoff PR 3 acceptance over the war matches: betrayal in ≥ 80 % of matches; each nation's win rate
- * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches; plus time-ups and shared wins (T65) — Q-SW1-6/7.
+ * 10–25 %; no persona over 40 %; each path deciding ≥ 5 % of matches (judged on the human-style batch since owner Q-JL-8 b,
+ * below); plus time-ups and shared wins (T65) — Q-SW1-6/7.
  * A nation's win rate = the matches it is among the winners of (a shared win counts for each) / all matches; a
  * persona's = the matches the nation it was dealt to won / the matches it was dealt in. → markdown text.
  * (judge-lines, owner Q-JL-3 D3 2026-12-15 23:34) THE NATION LINE'S DEFINITION: this run's 10–25 % (the scripted `normal`
  * player, 40 world seeds × 6 nations) AND, in a batch of a newcomer-paced player (wylls-grok-state evidence/judge-lines
  * jl-batch.mjs `newcomer` — first look T≈6, then every 3–6 turns, accepts half the offers, never betrays), every AI-held
  * seat wins ≥ 5 % of the matches it plays — a nation that can never win against an ordinary player fails the line.
+ * (judge-lines-d, owner Q-JL-8 (b) 2026-12-16 10:42) THE PATH LINE'S DEFINITION: "each path decides ≥ 5 % of matches" is
+ * judged on the HUMAN-STYLE batch (wylls-grok-state evidence/judge-lines jl-batch.mjs builder / scientist / explorer /
+ * aggressor / betrayer / newcomer, jl-analyze.mjs row ALL-human), not here: this run's player is one fixed script, so its
+ * path shares measure that script (its castle wins were its own). This run judges the nations (10–25 %), betrayal (≥ 80 %)
+ * and the personas (≤ 40 %); its path table is printed for reference only, with no ✗.
  */
 /**
  * (solo-war-p4, handoff PR 4 "完了条件（Living World）") How many games showed each axis at each stage (any nation, any
@@ -546,8 +552,9 @@ export function personaSummary(out) {
   }
   const pw = rows.filter(r => r.personaStats.winners.includes(NAMES.indexOf(r.nation))).length;
   L.push(`\n- the scripted player (as each nation) won ${pw}/${n} = ${pct(pw)}`);
-  L.push('\n| path (decided matches; a time-up counts its 1st place\'s best path) | matches (want ≥ 5 %) |\n|---|---|');
-  for (const p of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) { const k = rows.filter(r => (r.pathWins ?? []).some(x => x.path === p) || (r.ranks && String(r.paths).split('+').includes(p))).length; L.push(`| ${p} | ${k} = ${pct(k)}${k / n < 0.05 ? ' ✗' : ''} |`); }
+  // (judge-lines-d, owner Q-JL-8 (b)) reference only: the ≥ 5 % path line is judged on the human-style batch (see above)
+  L.push('\n| path (decided matches; a time-up counts its 1st place\'s best path) | matches (reference only — the ≥ 5 % line is judged on the human-style batch, owner Q-JL-8 b) |\n|---|---|');
+  for (const p of ['territory', 'science', 'economy', 'exploration', 'diplomacy']) { const k = rows.filter(r => (r.pathWins ?? []).some(x => x.path === p) || (r.ranks && String(r.paths).split('+').includes(p))).length; L.push(`| ${p} | ${k} = ${pct(k)} |`); }
   return L.join('\n');
 }
 
