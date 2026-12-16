@@ -198,7 +198,9 @@ test('verify-pr776: the room\'s own answers are said in words under the panel, n
   const play = await readFile(new URL('../demo/src/matchplay.mjs', import.meta.url), 'utf8');
   assert.match(play, /if \(!x\.code\) return lang\(\) === 'ja' \? x\.ja : x\.en;\n\s+if \(Object\.hasOwn\(L\(\)\.said, x\.code\)\) return L\(\)\.said\[x\.code\];/);
   for (const code of ['NoReply', 'NotYours', 'Full', 'NotStarted']) {
-    assert.match(FI.failureText({ code }), /Unknown error|不明なエラー/, `${code}: still unknown to the page's words (else drop it from the room's copy)`);
+    // (room-polish, D-verify-pr780-2) NoReply is now in the page's words too (a hand-bar order hears it), the same as the room's
+    if (code === 'NoReply') assert.equal(FI.failureText({ code }), onlineCopy('ja').said.NoReply);
+    else assert.match(FI.failureText({ code }), /Unknown error|不明なエラー/, `${code}: still unknown to the page's words (else drop it from the room's copy)`);
     for (const l of ['en', 'ja']) {
       const s = onlineCopy(l).said[code];
       assert.ok(typeof s === 'string' && s.length > 8 && !s.includes(code), `${l} ${code}`);
