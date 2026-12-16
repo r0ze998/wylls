@@ -325,9 +325,13 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
     const title = model.ended === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`;
     return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p class="muted">${L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`}</p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
   }
+  // (ui-trim-1217, owner r0ze 2026-12-17: never 「いま待っているものはありません。」 — and no panel at all while that line and
+  //  the guide's step, which the top strip and the next-step button already show, were all it had; "Looking ahead" and
+  //  "Things you can do" — costs and missing resources — still stand without a timer)
+  if (!model.timers.length && !model.outlook?.length && !model.suggestions?.length) return '';
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
-  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
+  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : '';
   // (fix-lp85-advice: the guide's current step — its count, words and its one press, the same as the top strip's)
   const g = model.guide;
   const guide = g ? html`<h3 class="waitp-sub" id="waitp-guide">${L`ガイド ${g.n}/${g.total}：${g.title}`}</h3><p class="waitp-guide" data-wait-guide="${g.id}">${g.text}</p>${g.go ? html`<p><button type="button" class="btn small primary" data-act="${g.go.act}" ${dataAttrs(g.go.data)}>${g.go.label}</button></p>` : ''}` : '';
@@ -337,5 +341,5 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
+  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}</div></section>`;
 }

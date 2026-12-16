@@ -113,7 +113,8 @@ export function courseText(c, { l = 'ja', name = n => String(n), me = null } = {
 
 /** The box's second line (HTML; '' without a prize): its own class, data-pot="course" (the checks read the record's facts). */
 export function courseHtml(c, { l = 'ja', name = n => String(n), me = null, film = false } = {}) {
-  if (!c) return '';
+  // (ui-trim-1217, owner r0ze 2026-12-17: no line while nobody is on course — it stood as "On course: nobody yet")
+  if (!c || (!c.paid && !c.leaders.length)) return '';
   return `<p class="dg-pot dg-pot-course" data-pot="course" data-pot-lead="${c.leaders.join(' ')}" data-pot-moves="${c.moves.map(x => `${x.from}>${x.to}:${x.pct}:${x.amt}`).join(' ')}"${film ? ' data-film="1"' : ''}${c.paid ? '' : ` title="${esc(T(l).ifNow)}"`}>${esc(courseText(c, { l, name, me }))}</p>`;
 }
 

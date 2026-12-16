@@ -239,16 +239,19 @@ test('the win race strip says "you lead" (not "you leads") on a path the player 
   const en = warStripHtml(m, TEXT.en), ja = warStripHtml(m, TEXT.ja);
   const lines = html => [...html.matchAll(/<span class="dg-war-ln">([^<]*)<\/span>/g)].map(x => x[1]);
   // (nation names follow the page's language, not the table: only the words around them are checked here)
+  // (ui-trim-1217, owner r0ze 2026-12-17: a path nobody leads shows its dash only — no 「まだ誰も」 / "nobody yet" on each row; the tooltip keeps it)
   const [a, b, c] = lines(en);
   assert.equal(a, 'you lead');
   assert.match(b, /^\S+ leads$/);
-  assert.equal(c, 'nobody yet');
+  assert.equal(c, undefined);
+  assert.doesNotMatch(en.replace(/title="[^"]*"/g, ''), /nobody yet/);
   assert.doesNotMatch(en, /you leads/);
   assert.match(en, /title="\S+ \(you\) leads"/);
   const [ja0, ja1, ja2] = lines(ja);
   assert.equal(ja0, '首位 あなた');
   assert.match(ja1, /^首位 \S+$/);
-  assert.equal(ja2, 'まだ誰も');
+  assert.equal(ja2, undefined);
+  assert.doesNotMatch(ja.replace(/title="[^"]*"/g, ''), /まだ誰も/);
 });
 
 test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanese', () => {
@@ -256,9 +259,10 @@ test('the time-up words: "Time\'s up — 1st Ember (Science 2/3)" and in Japanes
   const en = warFirstWords(r, 0, TEXT.en), ja = warFirstWords(r, 0, TEXT.ja);
   // (the nation's name is the page language's: Node's default page language is Japanese)
   assert.equal(en.what, 'Science 2/3');
-  assert.equal(TEXT.en.war.timeUpLine('Ember', en.what), "Time's up — 1st Ember (Science 2/3)");
-  assert.match(TEXT.en.war.timeUpLine(en.names, en.what), /^Time's up — 1st \S+ \(Science 2\/3\)$/);
-  assert.match(TEXT.ja.war.timeUpLine(ja.names, ja.what), /^時間切れ — 1位 .+（科学 2\/3）$/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the result is said once — the headline above says "Time's up", the line under it only the first place)
+  assert.equal(TEXT.en.war.timeUpLine('Ember', en.what), '1st Ember (Science 2/3)');
+  assert.match(TEXT.en.war.timeUpLine(en.names, en.what), /^1st \S+ \(Science 2\/3\)$/);
+  assert.match(TEXT.ja.war.timeUpLine(ja.names, ja.what), /^1位 .+（科学 2\/3）$/);
   // (demo-polish, Q-VWP-2 (b)) a time-up FIRST place is a win (Q-SW1-3): the result headline says "Victory (time's up)"; any other rank "Time's up"
   assert.equal(TEXT.en.war.timeUpWon, "Victory (time's up)"); assert.equal(TEXT.ja.war.timeUpWon, '勝利（時間切れ）');
   assert.equal(TEXT.en.war.timeUp, "Time's up"); assert.equal(TEXT.ja.war.timeUp, '時間切れ');

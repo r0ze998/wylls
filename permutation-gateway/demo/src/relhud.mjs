@@ -33,12 +33,11 @@ export const TEXT = {
     yours: 'Your villages',
     mates: 'Your nation’s other villages',
     pacts: 'Pacts',
-    noPacts: 'None. No nation has a pact with yours here.',
+    noPacts: 'None.',
     wars: 'At war (no pact)',
     noWars: 'None.',
     fighting: 'fighting you now',
     seen: 'on the map',
-    unseen: 'none of their villages on screen now',
     neutral: 'Neutral',
     camps: n => `Bandit camps: ${n} standing (tents on the map)`,
     travelers: 'Travelers',
@@ -55,12 +54,11 @@ export const TEXT = {
     yours: 'あなたの村',
     mates: 'あなたの国のほかの村',
     pacts: '協定',
-    noPacts: 'ありません。この世界で、あなたの国と協定を結んでいる国はありません。',
+    noPacts: 'ありません。',
     wars: '敵対（協定なし）',
     noWars: 'ありません。',
     fighting: 'いまあなたの国と戦っています',
     seen: '地図に見えている村',
-    unseen: 'いま画面にその国の村はありません',
     neutral: '中立',
     camps: n => `蛮族の野営地：${n}か所（地図のテント）`,
     travelers: '旅人',
@@ -158,9 +156,9 @@ export function relationsHtml(m, l = 'en') {
   // (solo-war-p4, D-verify-solo-war-p2-6: in the demo's war the pact's own kind and turns left — "Truce — 6 turns left" —
   //  from the war's lazy chunk; nothing elsewhere)
   const pw = n => globalThis.__wyllsPact?.pactWord?.(n) ?? '';
-  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b>${pw(p.nation) ? ` <span class="rel-pact">(${esc(pw(p.nation))})</span>` : ''} — ${p.villages.length ? `${esc(t.seen)}: ${names(p.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
+  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b>${pw(p.nation) ? ` <span class="rel-pact">(${esc(pw(p.nation))})</span>` : ''}${p.villages.length ? ` — ${esc(t.seen)}: ${names(p.villages)}` : ''}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
   out.push(`<h4>${esc(t.wars)}</h4>`);
-  out.push(m.wars.length ? m.wars.map(w => `<p class="rel-row" data-rel="war" data-nation="${w.nation}"${w.fighting ? ' data-fighting="1"' : ''}>${tag('hostile')} <b>${esc(factionName(w.nation))}</b>${w.fighting ? ` <span class="rel-now">${esc(t.fighting)}</span>` : ''} — ${w.villages.length ? `${esc(t.seen)}: ${names(w.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted">${esc(t.noWars)}</p>`);
+  out.push(m.wars.length ? m.wars.map(w => `<p class="rel-row" data-rel="war" data-nation="${w.nation}"${w.fighting ? ' data-fighting="1"' : ''}>${tag('hostile')} <b>${esc(factionName(w.nation))}</b>${w.fighting ? ` <span class="rel-now">${esc(t.fighting)}</span>` : ''}${w.villages.length ? ` — ${esc(t.seen)}: ${names(w.villages)}` : ''}</p>`).join('') : `<p class="rel-muted">${esc(t.noWars)}</p>`);
   out.push(`<h4>${esc(t.neutral)}</h4>`);
   out.push(`<p class="rel-row" data-rel="camps">${tag('neutral')} ${esc(t.camps(m.camps))}</p>`);
   out.push(`<p class="rel-row" data-rel="travelers">${tag('neutral')} ${esc(t.travelers)}: ${m.travelers.length ? m.travelers.map(x => `${esc(x.name)}${x.visiting ? ` (${esc(t.visiting)})` : ''}`).join(l === 'en' ? ', ' : '、') : `<i>${esc(t.none)}</i>`}</p>`);

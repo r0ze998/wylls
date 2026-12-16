@@ -337,13 +337,14 @@ test('page: the legend the demo page shows says the free tiles (verify-pr695: th
   const { renderSurveyHelp } = await import('../../permutation-server/web/frontier/map/legend.mjs');
   const sample = { world: 'sample', territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, smallStart: { v: 1, landRadius: 0, sight: [1, 2, 2, 3], ownTileSight: 1, autoPerTurn: 3 } };
   const small = String(renderSurveyHelp({ mode: 'play', sample, holdings: [] }));
-  assert.match(small, /自分の土地の隣の空きマスに建物を建てると、そのマスが自分の土地になります（何マスでも）。建物が1つ完成するごと、進軍が1つ着くごとにも、自分の土地の隣の空きマスが1つ無料で増えます（1ターンに3マスまで）/);
-  assert.match(small, /進軍が目的地に着くと、自分の土地の隣の空きマスが1つ自分の土地になります/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: every legend item is one sentence — how land grows, free tiles included, is no longer the legend's; the land
+  //  line says what the colour is, the same in every world)
+  assert.match(small, /国の色を塗ったマスが、現在その国の領地です。/);
+  assert.doesNotMatch(small, /無料で増えます|何マスでも|進軍が目的地に着くと/);
   assert.doesNotMatch(small, /雲/, 'no cloud in the legend');
-  // a claim world without small start, and a page with no sample world (local play, devnet): what they said before
   const claim = String(renderSurveyHelp({ mode: 'play', sample: { ...sample, smallStart: undefined }, holdings: [] }));
-  assert.match(claim, /軍勢が着いても土地は増えません/);
-  assert.doesNotMatch(claim, /無料で増えます/);
+  assert.doesNotMatch(claim, /軍勢が着いても土地は増えません|無料で増えます/);
+  assert.equal(claim, small, 'small start or not, the legend is the same');
   assert.equal(String(renderSurveyHelp(null)), String(renderSurveyHelp()));
   assert.doesNotMatch(String(renderSurveyHelp()), /無料で増えます|1マス取る/);
 });

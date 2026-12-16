@@ -134,7 +134,7 @@ if (opt.result) {
     const note = await text('#demo-result [data-dr-note]');
     say(`  standings: ${JSON.stringify(rows)}`);
     check(rows.length === 6 && rows[0].won && res.nations.includes(rows[0].n), `3 Final standings: 6 nations, the winner first`);
-    check(JA ? /ライバルの国々は、いまのまま止まっています/.test(note) : /the rival nations stay stopped/.test(note), `3 the Keep-looking note: "${note}"`);
+    check(!note, `3 no Keep-looking note under the standings (ui-trim-1217): "${note}"`);
     const fit = await page.evaluate(() => { const c = document.querySelector('#demo-result .dr-card'), r = c?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, scroll: c.scrollHeight > c.clientHeight } : null; });
     check(!!fit && fit.top >= 0 && fit.bottom <= vh + 1, `3 the result card fits the screen (scrolls inside: ${fit?.scroll}) ${JSON.stringify(fit)}`);
     const dialog = await text('#demo-result');

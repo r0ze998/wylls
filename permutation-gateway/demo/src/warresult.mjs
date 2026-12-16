@@ -39,7 +39,7 @@ export const RESULT_TEXT = {
     // (online-match, from #761) a seat a person played in an online match (a person who left too)
     humanCard: n => `${n} — Human`,
     // (Pot PR 5) the masked front, the rate change on the back, the rate part
-    masked: 'Masked', rates: 'Alliance record, turn by turn', ratesNote: 'Each seat\'s rate of alliances kept: its past matches plus this war\'s alliances as they ended.',
+    masked: 'Masked', rates: 'Alliance record, turn by turn',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `kept ${a.rate}% → ${b.rate}% · ${a.matches} → ${b.matches} matches`
       : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches} match${b.matches === 1 ? '' : 'es'} · kept ${b.rate}%` : `${a.matches} → ${b.matches} match${b.matches === 1 ? '' : 'es'} · no alliance`),
     you: 'You', card: (n, p) => `${n} — AI “${p}”`,
@@ -66,7 +66,7 @@ export const RESULT_TEXT = {
     honestOnline: 'みんなの戦い：人と組み込みの君主が戦いました。',
     agentCard: n => `${n} — 外部のAI`,
     humanCard: n => `${n} — 人間`,
-    masked: '仮面', rates: '履行率の変化', ratesNote: '各席の同盟履行率：これまでの試合に、この戦争で終わった同盟を足したもの。',
+    masked: '仮面', rates: '履行率の変化',
     change: (a, b) => (Number.isInteger(a.rate) && Number.isInteger(b.rate) ? `履行率${a.rate}% → ${b.rate}%・${a.matches} → ${b.matches}戦`
       : Number.isInteger(b.rate) ? `${a.matches} → ${b.matches}戦・履行率${b.rate}%` : `${a.matches} → ${b.matches}戦・同盟なし`),
     you: 'あなた', card: (n, p) => `${n} — AI『${p}』`,
@@ -345,5 +345,5 @@ export function ratesHtml(hist, l = 'en', { name = n => String(n), fill = [], me
     const betrays = h.steps.filter(s => s.why === 'betray').length;
     return `<li data-dw-rates="${h.nation}" data-dw-rate-from="${h.from.rate ?? ''}" data-dw-rate-to="${h.to.rate ?? ''}" data-dw-m-from="${h.from.matches}" data-dw-m-to="${h.to.matches}" data-dw-steps="${h.steps.length}" data-dw-broke="${betrays}"${h.nation === me ? ' class="dw-mine"' : ''}><i class="dw-dot" style="background:${esc(fill[h.nation] ?? '#888')}"></i><b>${esc(h.nation === me ? `${name(h.nation)} (${t.you})` : name(h.nation))}</b>${svg}<span class="dw-rto">${esc(t.change(h.from, h.to))}</span></li>`;
   };
-  return `<section class="dw-part dw-rates" data-dw-part="rates" aria-labelledby="dw-rates-h"><h3 id="dw-rates-h">${esc(t.rates)}</h3><p class="dw-rnote">${esc(t.ratesNote)}</p><ol class="dw-rlist">${hist.map(row).join('')}</ol></section>`;
+  return `<section class="dw-part dw-rates" data-dw-part="rates" aria-labelledby="dw-rates-h"><details class="dw-rdet"><summary><h3 id="dw-rates-h">${esc(t.rates)}</h3></summary><ol class="dw-rlist">${hist.map(row).join('')}</ol></details></section>`;
 }

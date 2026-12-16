@@ -202,11 +202,9 @@ const ALLOWED = [
 /** (solo-war-p6, verify-solo-war-p6 Q-VSW6-1: the handoff §2.3 overrides Q-UX-2 in the WAR — the solo war says honestly that
  *  the other five nations are AI on its entrance too. Shown only when the world says it is the war: join.mjs warNote, under
  *  `FS.sample?.demo?.war === true` (boot.mjs withDemo `war: WAR`); the classic demo (?classic=1) keeps the explainer above) */
-const WAR_ENTRANCE = [
-  { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'join.mjs warNote, the war only' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'これは練習戦です。ほかの5カ国はすべてAIが治めています。', why: 'the war note: its Japanese key in the EN table' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'This is a practice war: the other 5 nations are all ruled by AI.', why: 'the war note, English' },
-];
+// (ui-trim-1217, owner r0ze 2026-12-17: the pick screen's war note 「国を選ぶだけで始められます。これは練習戦です。…」 is gone; the entrance still says it
+//  honestly in the goal card's first line, which stands on the pick screen too — demo/src/goalhud.mjs war.top, checked below)
+const WAR_ENTRANCE = [];
 /** Lines of the shared page the walletless demo never shows, each with the gate that keeps it out of the demo. */
 const NOT_IN_DEMO = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'AIあり', why: 'c.ai: FS.localPlay.aiNations (a local world launcher\'s operator AI residents, Q-LP16-4)' },
@@ -259,9 +257,13 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
   const join = readFileSync(path.join(web, 'frontier/screens/join.mjs'), 'utf8');
   assert.match(join, /const ai = Array\.isArray\(FS\.localPlay\?\.aiNations\) \? FS\.localPlay\.aiNations : \[\];/);
   assert.match(join, /\$\{FS\.localPlay\?\.aiNear \? html`<p class="nc-note nc-ai-near">/);
-  // (solo-war-p6: the war's note first — only when the world says war —, then the classic demo's explainer, unchanged)
-  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo\?\.war === true \? warNote\(FS\) : FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
-  assert.match(join, /export const warNote = FS => \(FS\.sample\?\.demo\?\.save\?\.on\n/);
+  // (solo-war-p6 / ui-trim-1217, owner r0ze 2026-12-17: no note in the war — the goal card's first line says the other five are AI —, then the classic
+  //  demo's explainer, unchanged)
+  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo\?\.war === true \? '' : FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+  assert.doesNotMatch(join, /warNote/);
+  const hud = readFileSync(path.join(web, '../../permutation-gateway/demo/src/goalhud.mjs'), 'utf8');
+  assert.ok(hud.includes('top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`'), 'the war\'s entrance line, JA');
+  assert.ok(hud.includes('top: left => `Practice war: the other 5 nations are all AI · '), 'the war\'s entrance line, EN');
 });
 
 // ---------------------------------------------------------------------------------------------------- the bundle (test-gaps-20)

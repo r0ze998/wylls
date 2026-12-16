@@ -79,8 +79,10 @@ test('M4 a form-up order is not said to be this village\'s', () => {
 });
 
 test('M5 English follows; no banned word', () => {
+  // (ui-trim-1217, owner r0ze 2026-12-17: the troops card's 「編成した軍勢は、記録に出ると…」 note is gone, its English too)
+  assert.ok(!en.includes('編成した軍勢は、記録に出ると'));
   for (const k of ['この村の軍勢：編成の反映待ち {0}、立っている {1}、進軍中 {2}。', '軍勢がどの州にいるかの一覧をまだ読めていないので、この数がすべてとは限りません。', '読めていない州があるので、この数がすべてとは限りません。',
-    'この村の軍勢の一覧を開く', '編成した軍勢は、記録に出ると「編成の反映待ち」に入ります。進軍の計画は、軍勢の一覧から立てます。', '（この州で出した命令です。この村の命令かどうかは、記録からは分かりません。）']) {
+    'この村の軍勢の一覧を開く', '（この州で出した命令です。この村の命令かどうかは、記録からは分かりません。）']) {
     const line = en.split('\n').find(l => l.startsWith(`  '${k}':`));
     assert.ok(line, k);
     assert.doesNotMatch(line.slice(line.indexOf("': ") + 3), /\b(settle[ds]?|settling|keeper|beacon|seed)\b/i);

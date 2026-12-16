@@ -253,9 +253,10 @@ test('Q-LP46-2 (a) Final standings: every nation\'s best path at the result, win
   assert.match(ja, /最終順位/); assert.match(ja, /大建造物：100% 完成 · <b>勝ち<\/b>/); assert.match(ja, /旗の城：2\/3 守り切った/);
   assert.doesNotMatch(en + ja, BANNED);
   assert.deepEqual(standingsModel(goalRec()), [], 'no result: no standings');
-  // the result screen shows them, with the Keep-looking note
+  // the result screen shows them; (ui-trim-1217, owner r0ze 2026-12-17: no Keep-looking note under them — the button says it)
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /\$\{standingsHtml\(standingsModel\(g\), t\)\}<p class="dr-note" data-dr-note="1">\$\{esc\(t\.lookNote\)\}<\/p>/);
+  assert.match(s, /\$\{standingsHtml\(standingsModel\(g\), t\)\}<div class="dr-acts">/);
+  assert.doesNotMatch(s, /data-dr-note|lookNote/);
 });
 
 // ================================================================== Q-LP46-3 (a)
@@ -276,7 +277,7 @@ test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s tu
     setLang(l);
     const t = TEXT[l], html = cardHtml(m, t);
     assert.ok(html.includes(t.stopped), `${l}: "${t.stopped}"`);
-    assert.doesNotMatch(t.ended('lost', 'X') + t.lookNote, BANNED);
+    assert.doesNotMatch(t.ended('lost', 'X'), BANNED);
   }
   assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
   assert.equal(TEXT.ja.ended('won'), 'ゲームは終わりました：あなたの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、結果は変わりません。');

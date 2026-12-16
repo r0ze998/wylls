@@ -49,6 +49,7 @@ import { mountWideLegend } from './map/widelegend.mjs';
 import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey, nationAnchors, nationSources, viewClash, viewTile, wideLandUnitless } from './map/fog.mjs';
 import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
 import { territoryMapReads } from './controller.mjs';
+import { placeHomeNotice } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -343,6 +344,9 @@ export function dialMarkup(chip) {
     const i = text ? rest.indexOf(text) : -1;
     if (i < 0) continue;
     if (i > 0) glue(rest.slice(0, i), cls === 'dial-left');
+    // (ui-trim-1217, owner r0ze 2026-12-17: one time on the face, not two — on a faster clock the face keeps the real
+    //  length, 「残り · 実時間≈3秒」, and the game clock's 「2:27」 stays for a screen reader only)
+    if (cls === 'dial-left' && tail) { out.push(html`<span class="${cls} visually-hidden">${text}</span>`); rest = rest.slice(i + text.length); continue; }
     out.push(html`<span class="${cls}">${text}</span>`);
     rest = rest.slice(i + text.length);
   }
@@ -549,6 +553,9 @@ export function rentNote(r) {
  * live here and nowhere on the play screen (UX design 11.13).
  */
 export function detailsMarkup(FS) {
+  // (ui-trim-1217, owner r0ze 2026-12-17: not on the walletless demo's player screen — the technical details, the turn
+  //  sheet and 「ターンのしくみ」 with its keeper / lamports / frontier.wasm words; the demo's 「最初から」 starts over)
+  if (FS.sample?.demo) return '';
   const s = FS.season;
   const status = s ? seasonStatusText(s, FS.chain?.now() ?? 0) : L`読み込み中…`;
   const tips = s ? marchScreen.composerChoices(FS).tips : [];
@@ -3387,7 +3394,7 @@ function renderHudTick(now) {
       Object.assign(attn.dataset, Object.fromEntries(Object.entries(nx.data).map(([k, v]) => [k, String(v)])), { key, act: nx.act, next: nx.kind });
       attn.setAttribute('aria-label', L`次にやること：${nx.text}`);
       attn.title = nx.hint || nx.text;
-      setHtml(attn, html`${icon(nx.icon, 'next-ic')}${nx.kicker ? html`<span class="next-kicker" aria-hidden="true">${nx.kicker}</span>` : ''}<span class="attn-long" aria-hidden="true"><strong>${nx.short ?? nx.title}</strong>${nx.label && nx.label !== (nx.short ?? nx.title) ? html`<span class="next-do">${nx.label}</span>` : nx.more > 0 ? html`<span class="next-more">${L`ほか ${fmtNum(nx.more)}`}</span>` : ''}</span>${icon('next', 'next-go')}`);
+      setHtml(attn, html`${icon(nx.icon, 'next-ic')}${nx.kicker ? html`<span class="next-kicker" aria-hidden="true">${nx.kicker}</span>` : ''}<span class="attn-long" aria-hidden="true"><strong>${nx.short ?? nx.title}</strong>${nx.label && nx.label !== (nx.short ?? nx.title) ? html`<span class="next-do">${nx.label}</span>` : ''}</span>${icon('next', 'next-go')}`);
     }
   }
 }
@@ -3752,7 +3759,10 @@ function renderFeed() {
   // (a phone shows one notice: a standing threat's comes before the turn's own card, which hid it for as long as that
   // card stood — the threat was then told only by the guide's line; a wide screen shows both, the turn's card first)
   // (2026-11-17, ⑦: the replay asked for outside a report says how its read goes, here — replayNotice)
-  const items = held ? [] : [...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),
+  // (ui-trim-1217, owner r0ze 2026-12-17: the demo's first village is told ONCE — by its own notice, 「…ができました · 見る」 —
+  //  not also by the order's 「確定しています…」 / 「決まりました」 above it; a refusal is still shown)
+  const stOne = st && FS.sample?.demo && ['busy', 'done'].includes(st.state) && placeHomeNotice(FS.notice) ? null : st;
+  const items = held ? [] : [...(stOne ? [{ id: 'tx', markup: status.renderStatus(stOne) }] : []),
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has

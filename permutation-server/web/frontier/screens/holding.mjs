@@ -720,7 +720,7 @@ export function render(FS, { guideStep = null } = {}) {
     ${renderLedger(m.stores)}
     ${upkeep.length ? html`<p>${L`現在の維持費（毎時）`}: ${upkeep.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.perHour)}`).join(' · ')}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="harvest" ${raw(actionBusy || m.blocks.Harvest.length ? 'disabled' : '')}>${icon('grain')}${L`収穫する`}</button>
-      <span class="muted">${full.length ? L`${full.map(s => RESOURCES[s.resource]).join(' / ')}が満杯：これ以上は増えません。使いましょう` : L`資源は画面を閉じても毎時増減します（生産から維持費を引いた量）。収穫は、いまの量を蔵の記録に納めるだけです。`}</span></div>
+${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resource]).join(' / ')}が満杯：これ以上は増えません。使いましょう`}</span>` : ''}</div>
     ${m.stores.some(s => s.landPerHour > 0) ? html`<p class="muted" id="hp-land-food">${L`食料の毎時は、あなたの土地の維持費を引いたあとの量です（「土地」がその分。ターンごとにこの村の食料から払われます）。`}</p>` : ''}
     ${m.stores.some(s => s.landPerHour > 0) && !wideClaimModel(FS, m) && !sampleClaimModel(FS, m) ? ownLandHorizonBlock(m.horizon, { id: 'hp-land-food-horizon', rate: termsRate(), villageCount: m.horizon?.villageCount, otherFoodMilli: m.horizon?.otherFoodMilli, otherProdMilliPerHour: m.horizon?.otherProdMilliPerHour, caravansOff: caravansOff(FS) }) : ''}
     ${blockedLine(m.blocks.Harvest)}</section>`;
@@ -731,7 +731,6 @@ export function render(FS, { guideStep = null } = {}) {
   const now = k => raw(guideCard === k ? ' data-guide-now="1"' : '');
   const build = html`<section class="vcard${guideCard === 'build' ? ' guide-now' : ''}" id="hp-build" aria-labelledby="hp-build-h"${now('build')}>
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
-    ${first ? html`<p>${L`農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。`}</p><p class="muted">${L`最初の生産施設の工事は60秒です。ほかの工事があると順番を待ちます。資源の費用は通常どおりです。`}</p>` : ''}
     ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? (pastWar(q.doneIn) ? L`この戦争では終わりません` : L`あと ${span(q.doneIn)}`) : pastWar(q.doneIn) ? L`順番待ち（この戦争では終わりません）` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
     <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
     ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
@@ -747,7 +746,7 @@ export function render(FS, { guideStep = null } = {}) {
     <p class="training-cost" aria-live="polite">${training.cost ? html`${L`訓練の費用`}: ${costChips(training.cost, m.have)}` : L`1〜30,000人で人数を決めてください。`}</p>
     <p class="muted training-hundred">${L`費用は100人ごとです。100人に満たない分も100人分かかります（10人でも100人分）。`}</p>
     <p class="muted">${L`いま訓練できる人数 ${fmtNum(training.max)}（一隊の上限まで）`}</p>
-    <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Train.length || !training.affordable || trainN > 30000 || trainShort.length ? 'disabled' : '')}>${L`訓練する`}</button><span class="muted">${L`訓練はすぐに終わり、兵は控えに入ります。`}</span></div>
+    <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Train.length || !training.affordable || trainN > 30000 || trainShort.length ? 'disabled' : '')}>${L`訓練する`}</button></div>
     ${trainShort.length ? html`<p class="blocked">${shortWords(trainShort)}</p>` : ''}
     ${blockedLine(m.blocks.Train)}</form>`;
   const ms = musterShown(FS, m.rawHolding, reserve);
@@ -756,7 +755,7 @@ export function render(FS, { guideStep = null } = {}) {
     <div class="count-row"><label class="count-label" for="f-troops">${L`兵数（100〜30,000）`}</label><input id="f-troops" name="troops" type="number" min="100" max="30000" step="1" value="${ms.troops}" inputmode="numeric">${steps('troops', { max: reserve.length === 1 ? Math.min(30000, reserve[0].troops) || null : null })}</div>
     ${ms.missing ? html`<p class="blocked">${L`選んでいた兵種は控えにいません。兵種を選び直してください。`}</p>` : ''}
     ${ms.short !== null ? html`<p class="blocked">${L`控えのこの兵種は ${fmtNum(ms.short)} です。兵数を減らしてください。`}</p>` : ''}
-    <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Muster.length || !reserve.length || ms.missing || ms.short !== null ? 'disabled' : '')}>${icon('banner')}${L`編成する`}</button><span class="muted">${L`編成した軍勢は、このターンが終わり、封が開けられて決着すると行動できます。`}</span></div>
+    <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Muster.length || !reserve.length || ms.missing || ms.short !== null ? 'disabled' : '')}>${icon('banner')}${L`編成する`}</button></div>
     ${!reserve.length ? html`<p class="blocked">${L`控えの兵がいません：先に訓練しましょう`}</p>` : ''}
     ${blockedLine(m.blocks.Muster)}</form>`;
   // the action that makes sense now stands open; the other waits behind a fold
@@ -770,8 +769,7 @@ export function render(FS, { guideStep = null } = {}) {
       <p>${L`この村の軍勢：編成の反映待ち ${fmtNum(vh.forming)}、立っている ${fmtNum(vh.standing)}、進軍中 ${fmtNum(vh.marching)}。`}</p>
       ${vh.partial === 'unknown' ? html`<p class="muted" role="status">${L`軍勢がどの州にいるかの一覧をまだ読めていないので、この数がすべてとは限りません。`}</p>`
         : vh.partial === 'unread' ? html`<p class="muted" role="status">${L`読めていない州があるので、この数がすべてとは限りません。`}</p>` : ''}
-      <div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${icon('sword')}${L`この村の軍勢の一覧を開く`}</button></div>
-      <p class="muted">${L`編成した軍勢は、記録に出ると「編成の反映待ち」に入ります。進軍の計画は、軍勢の一覧から立てます。`}</p></div>` : '';
+      <div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${icon('sword')}${L`この村の軍勢の一覧を開く`}</button></div></div>` : '';
   const troops = html`<section class="vcard${guideCard === 'troops' ? ' guide-now' : ''}" aria-labelledby="hp-troops-h"${now('troops')}>
     ${cardHead({ id: 'hp-troops-h', ic: 'sword', title: L`兵`, side: html`<span class="c-count">${L`控え ${fmtNum(musterable)}`}</span>` })}
     ${label(musterFirst ? L`軍勢を編成する` : L`兵を訓練する`)}

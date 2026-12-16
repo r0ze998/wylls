@@ -88,18 +88,21 @@ test('demo-polish-1: the pre-join screen says "playable demo" in a demo world on
   const join = web('frontier/screens/join.mjs');
   // (solo-war-p6, Q-VSW6-1: the WAR's chip has no wallet word — handoff §1 — and says what it is.
   //  classic-no-wallet, owner Q-VWSS-2 (a): the classic demo's chip and tag, ?classic=1, have no wallet word either)
-  assert.match(join, /\$\{FS\.sample\?\.demo\?\.war === true \? html`<span class="nh-demo" data-demo-label="1" data-demo-war="1">\$\{L`練習戦`\}<\/span>` : FS\.sample\?\.demo \? html`<span class="nh-demo" data-demo-label="1">\$\{L`体験版・無料・登録不要`\}<\/span>` : ''\}/);
-  assert.equal(EN['体験版・無料・登録不要'], 'Playable demo · free, no sign-up');
-  assert.doesNotMatch(EN['体験版・無料・登録不要'], /season/i);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no tag beside 「国を選ぶ」 at all — not the war's 「練習戦」, not the classic demo's 「体験版・無料・登録不要」, whose
+  //  "no sign-up" was a sign-up word; the war's goal card says what it is on the same screen)
+  assert.match(join, /<header class="nations-head"><h3 id="join-faction">\$\{L`国を選ぶ`\}<\/h3><\/header>/);
+  assert.doesNotMatch(join, /nh-demo|L`練習戦`|体験版・無料・登録不要/);
+  assert.equal(EN['体験版・無料・登録不要'], undefined);
   const CRYPTO_WORD = /wallet|ウォレット|token|トークン|USDC|\bSOL\b|\bNFT\b|\bgas\b|ガス|crypto|暗号資産|blockchain|ブロックチェーン|on-?chain|オンチェーン/i;
-  const classicWords = ['体験版', '体験版・無料・登録不要', ...Object.keys(EN).filter(x => x.startsWith('ブラウザの中だけで動く体験版です。') || x.startsWith('国を選ぶだけで始められます。ほかの五つの国'))];
-  assert.equal(classicWords.length, 6, 'the chip, the tag, its two long lines and the two join notes');
+  const classicWords = ['体験版', ...Object.keys(EN).filter(x => x.startsWith('ブラウザの中だけで動く体験版です。') || x.startsWith('国を選ぶだけで始められます。ほかの五つの国'))];
+  assert.equal(classicWords.length, 5, 'the chip, its two long lines and the two join notes');
   for (const k of classicWords) { assert.doesNotMatch(k, CRYPTO_WORD, `no crypto word (JA): ${k}`); assert.doesNotMatch(EN[k], CRYPTO_WORD, `no crypto word (EN): ${EN[k]}`); }
-  assert.doesNotMatch(join.split('\n').find(l => l.includes('data-demo-label="1"')), /ウォレット/, 'the entrance chip line has no wallet word');
+  assert.ok(!join.includes('data-demo-label="1"'), 'no entrance chip in the picker');
   assert.equal((web('frontier/app.mjs').match(/L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。/g) ?? []).length, 2, 'the demo tag\'s two long lines');
   assert.doesNotMatch(web('frontier/app.mjs'), /L`ブラウザの中だけで動く[^`]*ウォレット/, 'the demo tag has no wallet word');
-  assert.equal(EN['練習戦'], 'Practice war');
-  for (const k of ['練習戦', '1 試合は75ターン（約15分）です。', ...Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。') || x.startsWith('ブラウザだけで遊べる無料の練習戦です。'))]) {
+  assert.equal(EN['練習戦'], undefined);
+  assert.equal(Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。')).length, 0, 'the war note is gone (ui-trim-1217, owner r0ze 2026-12-17)');
+  for (const k of ['1 試合は75ターン（約15分）です。', ...Object.keys(EN).filter(x => x.startsWith('ブラウザだけで遊べる無料の練習戦です。'))]) {
     assert.ok(EN[k], `EN for ${k}`);
     assert.doesNotMatch(`${k} ${EN[k]}`, /wallet|ウォレット|token|トークン|USDC|gas|ガス/i, 'no wallet word on the war\'s entrance');
   }
