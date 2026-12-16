@@ -21,14 +21,14 @@ import { L, Lh, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, HOLDING_STATES, errorText, factionName } from '../fi18n.mjs';
 import { storesAt, storeExactAt, holdingFacts, BUILD_ITEMS, buildItemOf, UNIT_ORDER, SETTLER, actionBlocks, ticketTimes, queueBuildingItem, trainingQuote, baseProduction, garrisonRoom } from '../fland.mjs';
 import { settled, buildOffers, promotionOffer, queueNow, queueSlots, trainCost, shortOf, ITEM_TIER_UP } from '../hud/rulebook.mjs';
-import { costChips, costWords, shortWords, took, unitGood, whyText } from '../hud/orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, whyText } from '../hud/orderparts.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
-import { span, NEAR_FULL_SECS } from '../hud/hud.mjs';
+import { span, fullWords, NEAR_FULL_SECS } from '../hud/hud.mjs';
 import { termButton } from '../hud/glossary.mjs';
 import { row, dueHtml } from './shell.mjs';
 import { villageConfirm } from '../hud/provisional.mjs';
-import { countdown, turnTermsOn, turnsFor } from '../clock.mjs';
+import { countdown, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
 import { realTail, termsRate } from '../seasonterms.mjs';
 import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
@@ -481,7 +481,7 @@ function storeRow(s) {
     <th scope="row">${icon(RESOURCE_ICON[s.resource] ?? 'crate', 'ledger-ic')}<span class="ledger-name">${RESOURCES[s.resource]}</span></th>
     <td class="ledger-val">${fmtNum(s.value)}</td>
     <td class="ledger-cap"><span aria-hidden="true">/ </span>${fmtNum(s.cap)}</td>
-    <td class="ledger-rate">${full ? html`${stamp(L`満杯`, 'bad')}${rate ? html` ${rate}` : ''}` : rate ? rate : s.perHour !== 0 ? L`${signedRate(s.perHour)}/時` : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${L`満杯まで ${span(((s.cap - s.value) / s.perHour) * 3600)}`}</span>` : ''}</td></tr>`;
+    <td class="ledger-rate">${full ? html`${stamp(L`満杯`, 'bad')}${rate ? html` ${rate}` : ''}` : rate ? rate : s.perHour !== 0 ? L`${signedRate(s.perHour)}/時` : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${fullWords(((s.cap - s.value) / s.perHour) * 3600)}</span>` : ''}</td></tr>`;
 }
 /** The stores as a ruled ledger: a line per resource. */
 export function renderLedger(stores) {
@@ -499,13 +499,13 @@ function buildRow(c, why, have, FS = null, queue = null) {
   // (bld-impl-3, owner Q-BLD3-1 (a), r0ze 2026-12-06 09:15 — loop-play66 nit-5: the row was disabled with no reason when the
   //  queue was full; the reason stood only under the whole card. `queue`: {freeIn} while every slot is taken)
   const queued = queue && why && (c.blocks ?? []).includes('QueueFull')
-    ? (queue.freeIn > 0 ? L`建設の列がいっぱい（あと ${took(queue.freeIn)} で空きます）` : L`建設の列がいっぱいです`) : null;
+    ? (queue.freeIn > 0 ? (pastWar(queue.freeIn) ? L`建設の列がいっぱい（この戦争のあいだは空きません）` : L`建設の列がいっぱい（あと ${took(queue.freeIn)} で空きます）`) : L`建設の列がいっぱいです`) : null;
   // (fix-lp66b, owner Q-LP66-1 (a): in a world with buildings on tiles the row says where the next copy would stand —
   //  "Best tile: Grassland +15/h" — or that no tile is free for it; the button stays: a press says why, visibly)
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
     <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? L`${RESOURCES[c.resource]} +${c.perHour}/時` : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
-    <span class="br-meta">${icon('hourglass')}${took(c.secs)}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
+    <span class="br-meta">${icon('hourglass')}${tookWords(c.secs)}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${shortWords(c.short)}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
 }
@@ -514,7 +514,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
 function promotionRow(p, why, have) {
   return html`<li class="build-row promo-row${p.short.length ? ' short' : ''}"><span class="res-coin">${icon('tierup')}</span>
     <span class="br-main"><strong>${L`${TIERS[p.to]}への昇格`}</strong><span class="br-yield">${L`産出 +${p.gives.prodPct[1]}% · 蔵 ${fmtNum(p.gives.cap[1])} · 建設 ${p.gives.slots[1]} つ · 村のまわり ${p.gives.radius[1]} マス`}</span></span>
-    <span class="br-meta">${icon('hourglass')}${p.running ? L`あと ${took(p.doneIn)}` : took(p.secs)}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
+    <span class="br-meta">${icon('hourglass')}${p.running ? leftWords(p.doneIn) : tookWords(p.secs)}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
     ${p.short.length && !p.running ? html`<span class="br-short">${shortWords(p.short)}</span>` : ''}
     ${p.running ? stamp(L`昇格中`, 'warn') : html`<button type="button" class="btn small br-go" data-act="build" data-item="${ITEM_TIER_UP}" aria-label="${L`${TIERS[p.to]}への昇格を始める`}" ${raw(why ? 'disabled' : '')}>${L`昇格`}</button>`}</li>`;
 }
@@ -708,7 +708,7 @@ export function render(FS, { guideStep = null } = {}) {
   const head = html`<section class="vcard village-head" aria-labelledby="holding-title">
     ${cardHead({ id: 'holding-title', ic: 'home', pic: villageDrawn(faction, h.tier), title: holdingName(h), sub: [TIERS[h.tier] ?? '', factionName(faction)].filter(Boolean).join(' · '), side: stamp(HOLDING_STATES[f.state], f.state === 'final' ? 'ok' : 'warn') })}
     ${f.shieldLeft > 0 || f.dormantIn <= 0 || f.state === 'provisional' ? html`<ul class="fact-chips">
-      ${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン` : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
+      ${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? (pastWar(f.shieldLeft) ? L`この戦争のあいだ保護` : L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン`) : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
       ${f.dormantIn <= 0 ? html`<li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li>` : ''}
       ${f.state === 'provisional' ? html`<li class="fact-note">${provisionalNote(FS, h)}</li>` : ''}</ul>` : ''}
   </section>`;
@@ -732,7 +732,7 @@ export function render(FS, { guideStep = null } = {}) {
   const build = html`<section class="vcard${guideCard === 'build' ? ' guide-now' : ''}" id="hp-build" aria-labelledby="hp-build-h"${now('build')}>
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
     ${first ? html`<p>${L`農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。`}</p><p class="muted">${L`最初の生産施設の工事は60秒です。ほかの工事があると順番を待ちます。資源の費用は通常どおりです。`}</p>` : ''}
-    ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? L`あと ${span(q.doneIn)}` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
+    ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? (pastWar(q.doneIn) ? L`この戦争では終わりません` : L`あと ${span(q.doneIn)}`) : pastWar(q.doneIn) ? L`順番待ち（この戦争では終わりません）` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
     <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
     ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
     ${m.promotion ? html`<ul class="build-list">${promotionRow(m.promotion, whyOf(m.promotion), m.have)}</ul>` : ''}
@@ -793,8 +793,8 @@ export function render(FS, { guideStep = null } = {}) {
       ${row(L`場所`, provinceCoords(h.p, h.q))}
       ${row(L`段階`, html`${TIERS[h.tier] ?? h.tier} · ${HOLDING_STATES[f.state]}${termButton('tier')}`)}
       ${f.state === 'provisional' ? row(L`確定`, f.finalTs ? Lh`早くて${dueHtml(f.finalTs, FS.chain?.now?.() ?? null)}` : L`同じターンの申し込みがすべて決まってから`) : ''}
-      ${f.shieldLeft > 0 ? row(L`保護`, L`残り ${countdown(f.shieldLeft)}`) : ''}
-      ${row(L`休眠まで`, html`${f.dormantIn > 0 ? L`あと ${span(f.dormantIn)}` : L`休眠中`}${termButton('dormant')}`)}
+      ${f.shieldLeft > 0 ? row(L`保護`, pastWar(f.shieldLeft) ? L`この戦争のあいだずっと` : turnTermsOn() ? L`残り ${fmtNum(turnsFor(f.shieldLeft))} ターン` : L`残り ${countdown(f.shieldLeft)}`) : ''}
+      ${row(L`休眠まで`, html`${f.dormantIn > 0 ? (pastWar(f.dormantIn) ? L`この戦争では休眠しません` : L`あと ${span(f.dormantIn)}`) : L`休眠中`}${termButton('dormant')}`)}
     </dl>`)}
     ${looks}</section>`;
 

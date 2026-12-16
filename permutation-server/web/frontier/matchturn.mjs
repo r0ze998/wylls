@@ -63,3 +63,14 @@ export function chipMatch(chip) {
   const T = m.of === null ? T0 : Math.min(T0, m.of);
   return { state: 'on', T, of: m.of, text: m.of === null ? fmtNum(T) : `${fmtNum(T)}/${fmtNum(m.of)}` };
 }
+
+/**
+ * (vln-followups, Q-VLN-4 (a)) The turns war match `m` (matchState) has left at world turn `bell`: its whole
+ * length before the first village, 0 once it is over; null without a known match, a length or a turn.
+ */
+export function warTurnsLeftOf(m, bell) {
+  if (!m || m.known === false || !Number.isInteger(m.of)) return null;
+  if (!Number.isInteger(m.posted)) return m.of;
+  if (!Number.isInteger(bell)) return null;
+  return Math.max(0, Math.min(m.of, m.posted + m.of - bell));
+}

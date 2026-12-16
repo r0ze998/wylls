@@ -18,7 +18,7 @@
 import { html, raw } from '../../util.mjs';
 import { L, Lh, fmtNum, lang, onLangChange } from '../../lang.mjs';
 import { factionName, failureText } from '../fi18n.mjs';
-import { countdown, turnTermsOn, turnsFor } from '../clock.mjs';
+import { countdown, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
 import { realTail, termsRate, spanWords } from '../seasonterms.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { icon } from '../hud/icons.mjs';
@@ -86,8 +86,9 @@ function dueParts(t, now) {
 export function dueHtml(t, now = null) {
   const d = dueParts(t, now);
   if (!(d.left > 0)) return Number.isFinite(d.left) ? L`まもなく` : L`時刻はまだ分かりません`;
-  // (Q-LPT-7 (a): in the War, in turns — no game minutes, no real seconds, no wall clock: clock.mjs turn terms)
-  if (turnTermsOn()) return L`${fmtNum(turnsFor(d.left))} ターン後`;
+  // (Q-LPT-7 (a): in the War, in turns — no game minutes, no real seconds, no wall clock: clock.mjs turn terms;
+  //  vln-followups Q-VLN-4 (a): longer than the war has left → 「この戦争のあと」, not the number)
+  if (turnTermsOn()) return pastWar(d.left) ? L`この戦争のあと` : L`${fmtNum(turnsFor(d.left))} ターン後`;
   if (d.fast) return d.wall !== null ? Lh`あと${d.about}（実時間で約 ${spanWords(d.left / termsRate())}・${wallHtml(d.wall)} ごろ）` : html`${Lh`あと${d.about}`}${d.real}`;
   return d.wall !== null ? Lh`あと${d.about}（${wallHtml(d.wall)} ごろ）` : Lh`あと${d.about}`;
 }
@@ -98,7 +99,7 @@ export function dueHtml(t, now = null) {
 export function dueText(t, now = null) {
   const d = dueParts(t, now);
   if (!(d.left > 0)) return Number.isFinite(d.left) ? L`まもなく` : L`時刻はまだ分かりません`;
-  if (turnTermsOn()) return L`${fmtNum(turnsFor(d.left))} ターン後`;
+  if (turnTermsOn()) return pastWar(d.left) ? L`この戦争のあと` : L`${fmtNum(turnsFor(d.left))} ターン後`;
   if (d.fast) return d.wall !== null ? L`あと${d.about}（実時間で約 ${spanWords(d.left / termsRate())}・${clockTime(d.wall).local} ごろ）` : `${L`あと${d.about}`}${d.real}`;
   return d.wall !== null ? L`あと${d.about}（${clockTime(d.wall).local} ごろ）` : L`あと${d.about}`;
 }
