@@ -8,7 +8,7 @@ import { html } from '../../util.mjs';
 import { BUILDINGS, RESOURCES } from '../fi18n.mjs';
 import { BUILD_ITEMS, storeExactAt } from '../fland.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
-import { BELL_SECS } from '../clock.mjs';
+import { BELL_SECS, turnTermsOn, rateShown } from '../clock.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { TERRAIN_TEXT } from './place.mjs';
 import { isPlotItem, plotYield, plotBestWhy } from '../fplots.mjs';
@@ -34,6 +34,10 @@ export const plotTerrainName = t => TERRAIN_TEXT[TERRAIN_ID[t]]?.() ?? '';
 export const plotResourceName = r => (r === 1 ? L`小麦` : r === 2 ? L`鉄` : r === 3 ? L`馬` : '');
 /** What one copy on tile `o` produces an hour (the building's own + the tile's bonus). */
 export const plotPerHour = (item, o) => (BUILD_ITEMS[item]?.perHour ?? 0) + (Number(o?.bonus) || 0);
+// (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27: the War says a tile's yield per turn — clock.mjs rateShown,
+//  ÷ 6 to one decimal, Q-PTR-1 ★ — "Best tile: Plains (Wheat) +2.8/turn", the breakdown's parts each so; elsewhere by the hour)
+/** A yield figure as the page says it: "17" by the hour, "2.8" per turn in the War. */
+const rateNum = n => fmtNum(rateShown(n));
 
 const DIRS = Object.freeze([() => L`村の東`, () => L`村の南東`, () => L`村の南`, () => L`村の南西`, () => L`村の西`, () => L`村の北西`, () => L`村の北`, () => L`村の北東`]);
 /** Which way a tile lies from the village, in words ("north-east of the village"; the board's own projection: pointy-top hexes, north up). */
@@ -51,7 +55,7 @@ export function plotDirection(village, o) {
  * units an hour), in words, or ''.
  */
 export function plotLiftWords(o) {
-  const parts = Object.entries(o?.lift ?? {}).filter(([, n]) => n > 0).map(([r, n]) => L`${RESOURCES[r] ?? r} +${fmtNum(n)}/時`);
+  const parts = Object.entries(o?.lift ?? {}).filter(([, n]) => n > 0).map(([r, n]) => (turnTermsOn() ? L`${RESOURCES[r] ?? r} +${rateNum(n)}/ターン` : L`${RESOURCES[r] ?? r} +${fmtNum(n)}/時`));
   return parts.length ? L`（となりの建物に ${parts.join(' · ')}）` : '';
 }
 
@@ -78,11 +82,11 @@ export function plotBreakdown(item, o) {
   const t = Number(b.terrain) || 0, r = Number(b.resource) || 0, a = Number(b.adjacency) || 0, w = Number(b.water) || 0;
   if (!t && !r && !a && !w) return '';
   // (names in lower case: English reads "3 grassland"; Japanese has no case and is left as it is)
-  const bits = [fmtNum(base)];
-  if (t) bits.push(L`＋${plotTerrainName(o.terrain).toLowerCase()}${fmtNum(t)}`);
-  if (r) bits.push(L`＋${plotResourceName(o.resource).toLowerCase()}${fmtNum(r)}`);
-  if (a) bits.push(L`＋となり${fmtNum(a)}`);
-  if (w) bits.push(L`＋湖${fmtNum(w)}`);
+  const bits = [rateNum(base)];
+  if (t) bits.push(L`＋${plotTerrainName(o.terrain).toLowerCase()}${rateNum(t)}`);
+  if (r) bits.push(L`＋${plotResourceName(o.resource).toLowerCase()}${rateNum(r)}`);
+  if (a) bits.push(L`＋となり${rateNum(a)}`);
+  if (w) bits.push(L`＋湖${rateNum(w)}`);
   return bits.join('');
 }
 /** The breakdown in parentheses after a number (" (12 + 3 grassland)" / 「（12＋草原3）」), or ''. */
@@ -98,7 +102,7 @@ export function plotTileWords(FS, item, o) {
   const list = plotOptions(FS, item), i = list.findIndex(x => x.p === o.p && x.q === o.q && x.tile === o.tile);
   const where = plotDirection(FS.plots?.village, o), res = plotResourceName(o.resource);
   const ground = res ? L`${plotTerrainName(o.terrain)}（${res}）` : plotTerrainName(o.terrain);
-  const rate = L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時` + breakdownTail(item, o);
+  const rate = (turnTermsOn() ? L`${RESOURCES[BUILD_ITEMS[item].resource]} +${rateNum(plotPerHour(item, o))}/ターン` : L`${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}/時`) + breakdownTail(item, o);
   const lvl = o.stack ? L`、${fmtNum(o.level)}段目` : '';
   const best = i === 0 ? (plotBestWhy(list) === 'nearest' ? L`。いちばん良いマス：いちばん近い` : L`。いちばん良いマス`) : '';
   const fresh = plotNewLand(o) ? L`。${plotNewLandWords()}` : '';
@@ -112,16 +116,20 @@ export function plotTileWords(FS, item, o) {
 export function plotTileTag(FS, item, o) {
   const list = plotOptions(FS, item), best = list.length && list[0].p === o.p && list[0].q === o.q && list[0].tile === o.tile;
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
-  const rate = `${RESOURCES[BUILD_ITEMS[item].resource]} +${fmtNum(plotPerHour(item, o))}`;
+  const rate = `${RESOURCES[BUILD_ITEMS[item].resource]} +${rateNum(plotPerHour(item, o))}`;
   const tag = best ? L`${ground} · ${rate} · いちばん良い` : `${ground} · ${rate}`;
   return plotNewLand(o) ? `${tag} · ${L`新しい土地`}` : tag;
 }
 /** The words once a copy is ordered on a tile. */
 export const plotPlacedWords = (item, o) => {
   // (bld-impl-3, Q-BLD3-3 (a): with the number's breakdown when the tile adds to it)
-  const sum = plotBreakdown(item, o), res = RESOURCES[BUILD_ITEMS[item].resource], n = fmtNum(plotPerHour(item, o));
+  const sum = plotBreakdown(item, o), res = RESOURCES[BUILD_ITEMS[item].resource], n = rateNum(plotPerHour(item, o));
   // (fix-smallstart-adjacent-build: a building on a free tile next to the land took that tile)
   if (plotNewLand(o)) return `${plotPlacedWords(item, { ...o, land: 'claim' })}${L`。このマスが村の土地になりました`}`;
+  if (turnTermsOn()) {
+    return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン＝${sum}）`
+      : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン）`;
+  }
   return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時＝${sum}）`
     : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時）`;
 };
@@ -133,6 +141,10 @@ export function plotBestLine(FS, item) {
   const list = plotOptions(FS, item), o = list[0];
   if (!o) return L`空いているマスがありません`;
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
+  if (turnTermsOn()) {
+    return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${rateNum(plotPerHour(item, o))}/ターン`
+      : L`いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン`;
+  }
   return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
     : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`;
 }
@@ -145,7 +157,7 @@ export function plotBestShort(FS, item) {
   //  fan's tokens overlapped; the token's spoken label and title carry plotBestLine in full)
   const o = plotOptions(FS, item)[0];
   if (!o) return L`空きマスなし`;
-  return L`最良：${plotTerrainName(o.terrain)} +${fmtNum(plotPerHour(item, o))}`;
+  return L`最良：${plotTerrainName(o.terrain)} +${rateNum(plotPerHour(item, o))}`;
 }
 /** (fix-lp66b, Q-LP66-1 (a)) Whether `item` stands on a tile in this world and none is free for it now. */
 export const plotNoTile = (FS, item) => plotsOn(FS) && isPlotItem(item) && plotOptions(FS, item).length === 0;
@@ -182,7 +194,7 @@ export function plotPickCard(FS) {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
       <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>${plotNewLand(o) ? html`<span class="plot-new">${L`新しい土地`}</span>` : ''}
-      <strong class="plot-rate">${res} +${fmtNum(plotPerHour(item, o))}${plotBreakdown(item, o) ? html`<span class="plot-sum">${breakdownTail(item, o)}</span>` : ''}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
+      <strong class="plot-rate">${res} +${rateNum(plotPerHour(item, o))}${plotBreakdown(item, o) ? html`<span class="plot-sum">${breakdownTail(item, o)}</span>` : ''}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
     <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>

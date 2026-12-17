@@ -24,11 +24,11 @@ import { settled, buildOffers, promotionOffer, queueNow, queueSlots, trainCost, 
 import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, whyText } from '../hud/orderparts.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
-import { span, fullWords, NEAR_FULL_SECS } from '../hud/hud.mjs';
+import { span, fullWords, NEAR_FULL_SECS, perRate } from '../hud/hud.mjs';
 import { termButton } from '../hud/glossary.mjs';
 import { row, dueHtml } from './shell.mjs';
 import { villageConfirm } from '../hud/provisional.mjs';
-import { countdown, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
+import { countdown, turnTermsOn, turnsFor, pastWar, perTurnRate, rateShown } from '../clock.mjs';
 import { realTail, termsRate } from '../seasonterms.mjs';
 import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
@@ -196,6 +196,13 @@ function tilePreviewBlock(pv, busy) {
 }
 /** (territory-card) Upkeep in food per hour from milli-food per hour: up to three decimals (TERRITORY_V1.upkeep is in milli-food). */
 export const upkeepText = milli => fmtNum(milli / 1000, { maximumFractionDigits: 3 });
+/** (war-per-turn-rates, owner Q-LPT-8 (a)) The land upkeep's words: 「土地の維持費: 食料 0.99/時」 — per turn in the War
+ *  (「食料 0.165/ターン」: ÷ 6 to the thousandth, as the hourly figure is said: Q-PTR-2 ★). */
+/** 「食料の増え方はもう 0 以下です（−3/時）…」 — per turn in the War. */
+export const foodStalledWords = perHour => (turnTermsOn()
+  ? L`食料の増え方はもう 0 以下です（${signedNet(rateShown(perHour))}/ターン）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`
+  : L`食料の増え方はもう 0 以下です（${signedNet(perHour)}/時）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`);
+export const landUpkeepWords = milli => (turnTermsOn() ? L`土地の維持費: 食料 ${upkeepText(perTurnRate(milli, 0))}/ターン` : L`土地の維持費: 食料 ${upkeepText(milli)}/時`);
 /**
  * (territory-card, owner Q-PDT-1 (a)) The card's lines about the viewer's own land: tiles owned, the next tile's price
  * (whole ore), upkeep per hour (food from the first village), and while upkeep is unpaid a warning with the turns left
@@ -203,7 +210,7 @@ export const upkeepText = milli => fmtNum(milli / 1000, { maximumFractionDigits:
  */
 export function ownLandBlock(land) {
   if (!land) return '';
-  return html`<p id="hp-own-land"><strong>${L`あなたの土地`}</strong>: ${L`持っているマス ${fmtNum(land.tiles)}`} · ${L`次の1マス: 鉱石 ${fmtNum(land.nextOre)}`} · ${L`土地の維持費: 食料 ${upkeepText(land.upkeepMilliPerHour)}/時`}</p>
+  return html`<p id="hp-own-land"><strong>${L`あなたの土地`}</strong>: ${L`持っているマス ${fmtNum(land.tiles)}`} · ${L`次の1マス: 鉱石 ${fmtNum(land.nextOre)}`} · ${landUpkeepWords(land.upkeepMilliPerHour)}</p>
     ${land.unpaid ? html`<p id="hp-own-land-unpaid" role="status"><span class="blocked">${land.letting
       ? L`土地の維持費（本拠地の食料）が払えていません。遠いマスから1ターンに1つずつ手放されています。本拠地の毎ターンの食料が土地の維持費に足りるようになると止まります。`
       : land.tiles > 0 ? L`土地の維持費（本拠地の食料）が払えていません。新しいマスは取れません。あと ${fmtNum(land.turnsLeft)} ターン払えないままだと、遠いマスから1ターンに1つずつ手放されます。`
@@ -300,7 +307,7 @@ function wideClaimCard(FS, m, busy) {
     ${w.full ? '' : html`<p class="muted">${L`費用（村の蔵から）`}: ${cost}${w.short.length ? html` — <span class="blocked" id="hp-wide-short">${L`足りません`}: ${w.short.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.need - x.have)}`).join(' · ')}</span>` : ''}</p>`}
     ${ownLandBlock(w.land)}
     ${ownLandHorizonBlock(hz, { rate: termsRate(), villageCount: hz?.villageCount, otherFoodMilli: hz?.otherFoodMilli, otherProdMilliPerHour: hz?.otherProdMilliPerHour, caravansOff: caravansOff(FS) })}
-    ${w.foodStalled ? html`<p class="muted" id="hp-own-land-stalled"><span class="blocked">${L`食料の増え方はもう 0 以下です（${signedNet(w.foodStalled.perHour)}/時）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`}</span></p>` : ''}
+    ${w.foodStalled ? html`<p class="muted" id="hp-own-land-stalled"><span class="blocked">${foodStalledWords(w.foodStalled.perHour)}</span></p>` : ''}
     ${w.tilePriceShort ? html`<p class="muted"><span class="blocked" id="hp-tile-why-price">${L`鉱石が次の1マスの値段（${fmtNum(w.tilePrice)}）に足りないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
     ${w.land?.unpaid ? html`<p class="muted"><span class="blocked" id="hp-tile-why-unpaid">${L`土地の維持費が払えていないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
     ${w.territory && w.tileShort ? html`<p class="muted"><span class="blocked" id="hp-tile-why-ore">${L`鉱石が 10 に足りないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
@@ -312,7 +319,9 @@ function wideClaimCard(FS, m, busy) {
       <button type="button" class="btn small" data-act="wide-claim" data-p="${t.p}" data-q="${t.q}" data-site="${t.site}" data-slot="${w.slot}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(w.slot === 3 && w.previous ? ` data-pp="${w.previous.p}" data-pq="${w.previous.q}" data-ps="${w.previous.site}"` : '')}${raw(w.short.length ? ' aria-describedby="hp-wide-short"' : '')} aria-label="${L`ここに村を出す`}: ${L`州 ${t.p},${t.q}`} ${L`村の場所 ${fmtNum(t.site + 1)}`}" ${raw(busy || w.short.length ? 'disabled' : '')}>${L`ここに村を出す`}</button></li>`)}</ul>
       ${w.targets.some(t => t.reach) ? html`<p class="muted">${L`自分の国の村がある州や、国が奪った砦の州から 3 州以内にも村を出せます。国の土地が広がるほど、遠くへ出られます。`}</p>` : ''}`}
     ${tilePreviewBlock(w.preview, busy)}
-    ${w.territory ? html`<p class="muted">${L`自分の土地：「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 10、持っているマス1つごとに +2%、1ターンに1マス）。村は自分のマスの上にだけ建ち、「ここに村を出す」は1回目でその場所のマスを取り、2回目で村を出します。土地の維持費は本拠地の食料から払います（1マス 0.99/時、自分の村から3州より遠いと1州ごとに +0.48/時）。払えないと新しく取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`}</p>` : ''}
+    ${w.territory ? html`<p class="muted">${turnTermsOn()
+      ? L`自分の土地：「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 10、持っているマス1つごとに +2%、1ターンに1マス）。村は自分のマスの上にだけ建ち、「ここに村を出す」は1回目でその場所のマスを取り、2回目で村を出します。土地の維持費は本拠地の食料から払います（1マス 0.165/ターン、自分の村から3州より遠いと1州ごとに +0.08/ターン）。払えないと新しく取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`
+      : L`自分の土地：「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 10、持っているマス1つごとに +2%、1ターンに1マス）。村は自分のマスの上にだけ建ち、「ここに村を出す」は1回目でその場所のマスを取り、2回目で村を出します。土地の維持費は本拠地の食料から払います（1マス 0.99/時、自分の村から3州より遠いと1州ごとに +0.48/時）。払えないと新しく取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`}</p>` : ''}
     <p class="muted">${L`申し込みはターンの終わりに決まります（同じ場所を選んだ人がいれば抽選）。`}</p></section>`;
 }
 
@@ -475,18 +484,19 @@ export const resCoin = resource => html`<span class="res-coin">${icon(RESOURCE_I
 function storeRow(s) {
   const full = s.cap > 0 && s.value >= s.cap;
   // (food-net-caravan, owner Q-LP17-2: the first village's food — `s.perHour` is already the NET rate, the land's part beside it)
-  const rate = s.landPerHour > 0 ? html`<span class="ledger-net${s.perHour < 0 ? ' ledger-net-neg' : ''}">${L`${signedNet(s.perHour)}/時`}<span class="ledger-land">${landPart(s)}</span></span>` : null;
+  // (war-per-turn-rates, owner Q-LPT-8 (a): in the War per turn — hud.mjs perRate, clock.mjs rateShown)
+  const rate = s.landPerHour > 0 ? html`<span class="ledger-net${s.perHour < 0 ? ' ledger-net-neg' : ''}">${perRate(signedNet(rateShown(s.perHour)))}<span class="ledger-land">${landPart(s)}</span></span>` : null;
   const near = !full && s.cap > 0 && s.perHour > 0 && ((s.cap - s.value) / s.perHour) * 3600 <= NEAR_FULL_SECS;
   return html`<tr class="ledger-row${full ? ' ledger-full' : near ? ' ledger-near' : ''}">
     <th scope="row">${icon(RESOURCE_ICON[s.resource] ?? 'crate', 'ledger-ic')}<span class="ledger-name">${RESOURCES[s.resource]}</span></th>
     <td class="ledger-val">${fmtNum(s.value)}</td>
     <td class="ledger-cap"><span aria-hidden="true">/ </span>${fmtNum(s.cap)}</td>
-    <td class="ledger-rate">${full ? html`${stamp(L`満杯`, 'bad')}${rate ? html` ${rate}` : ''}` : rate ? rate : s.perHour !== 0 ? L`${signedRate(s.perHour)}/時` : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${fullWords(((s.cap - s.value) / s.perHour) * 3600)}</span>` : ''}</td></tr>`;
+    <td class="ledger-rate">${full ? html`${stamp(L`満杯`, 'bad')}${rate ? html` ${rate}` : ''}` : rate ? rate : s.perHour !== 0 ? perRate(signedRate(rateShown(s.perHour))) : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${fullWords(((s.cap - s.value) / s.perHour) * 3600)}</span>` : ''}</td></tr>`;
 }
 /** The stores as a ruled ledger: a line per resource. */
 export function renderLedger(stores) {
   return html`<table class="ledger"><caption class="visually-hidden">${L`資源`}</caption>
-    <thead><tr><th scope="col">${L`品目`}</th><th scope="col">${L`在庫`}</th><th scope="col">${L`上限`}</th><th scope="col">${L`毎時`}</th></tr></thead>
+    <thead><tr><th scope="col">${L`品目`}</th><th scope="col">${L`在庫`}</th><th scope="col">${L`上限`}</th><th scope="col">${turnTermsOn() ? L`毎ターン` : L`毎時`}</th></tr></thead>
     <tbody>${stores.map(storeRow)}</tbody></table>`;
 }
 
@@ -504,7 +514,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
   //  "Best tile: Grassland +15/h" — or that no tile is free for it; the button stays: a press says why, visibly)
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
-    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? L`${RESOURCES[c.resource]} +${c.perHour}/時` : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
+    <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
     <span class="br-meta">${icon('hourglass')}${tookWords(c.secs)}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${shortWords(c.short)}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
@@ -718,10 +728,10 @@ export function render(FS, { guideStep = null } = {}) {
   const stores = html`<section class="vcard" id="hp-harvest" aria-labelledby="hp-harvest-h">
     ${cardHead({ id: 'hp-harvest-h', ic: 'crate', title: L`資源`, side: full.length ? html`<span class="c-count c-count-bad">${L`満杯 ${fmtNum(full.length)}`}</span>` : '' })}
     ${renderLedger(m.stores)}
-    ${upkeep.length ? html`<p>${L`現在の維持費（毎時）`}: ${upkeep.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.perHour)}`).join(' · ')}</p>` : ''}
+    ${upkeep.length ? html`<p>${turnTermsOn() ? L`現在の維持費（毎ターン）` : L`現在の維持費（毎時）`}: ${upkeep.map(x => `${RESOURCES[x.resource]} ${fmtNum(rateShown(x.perHour))}`).join(' · ')}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="harvest" ${raw(actionBusy || m.blocks.Harvest.length ? 'disabled' : '')}>${icon('grain')}${L`収穫する`}</button>
 ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resource]).join(' / ')}が満杯：これ以上は増えません。使いましょう`}</span>` : ''}</div>
-    ${m.stores.some(s => s.landPerHour > 0) ? html`<p class="muted" id="hp-land-food">${L`食料の毎時は、あなたの土地の維持費を引いたあとの量です（「土地」がその分。ターンごとにこの村の食料から払われます）。`}</p>` : ''}
+    ${m.stores.some(s => s.landPerHour > 0) ? html`<p class="muted" id="hp-land-food">${turnTermsOn() ? L`食料の毎ターンは、あなたの土地の維持費を引いたあとの量です（「土地」がその分。ターンごとにこの村の食料から払われます）。` : L`食料の毎時は、あなたの土地の維持費を引いたあとの量です（「土地」がその分。ターンごとにこの村の食料から払われます）。`}</p>` : ''}
     ${m.stores.some(s => s.landPerHour > 0) && !wideClaimModel(FS, m) && !sampleClaimModel(FS, m) ? ownLandHorizonBlock(m.horizon, { id: 'hp-land-food-horizon', rate: termsRate(), villageCount: m.horizon?.villageCount, otherFoodMilli: m.horizon?.otherFoodMilli, otherProdMilliPerHour: m.horizon?.otherProdMilliPerHour, caravansOff: caravansOff(FS) }) : ''}
     ${blockedLine(m.blocks.Harvest)}</section>`;
 

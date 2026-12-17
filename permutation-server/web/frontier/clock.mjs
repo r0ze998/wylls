@@ -294,6 +294,18 @@ export function setWarLeft(left) { warLeft = typeof left === 'function' ? left :
 export const turnTermsOn = () => { try { return turnTerms() === true; } catch { return false; } };
 /** Whole turns a length of game time takes (at least 1): what a turn-terms line says. */
 export const turnsFor = secs => Math.max(1, Math.ceil(Math.max(0, Number(secs) || 0) / BELL_SECS));
+/**
+ * (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27 — slice 2 of Q-LPT-7) A rate the game keeps by the hour
+ * (production, upkeep, science), as the War says it: per turn — ÷ 6, a turn being 600 s of the game's clock — to one
+ * decimal (Q-PTR-1 ★, goalhud perTurnOf's rule: "+5 an hour" → "+0.8"), or `digits` decimals for a figure small by nature
+ * (land upkeep: Q-PTR-2 ★, 3 as its hourly words have). Display only: the economy keeps its hourly numbers.
+ */
+export const perTurnRate = (perHour, digits = 1) => {
+  const v = Number(perHour) || 0, k = 10 ** digits, r = Math.round((Math.abs(v) * BELL_SECS / 3600) * k) / k;
+  return v < 0 && r > 0 ? -r : r;
+};
+/** A rate as the page says it: per turn under turn terms (the War, perTurnRate), else the hourly figure as it is. */
+export const rateShown = (perHour, digits = 1) => (turnTermsOn() ? perTurnRate(perHour, digits) : perHour);
 /** The turns the war has left (turn terms on and the page knows its match), else null. */
 export function warTurnsLeft() {
   if (!turnTermsOn()) return null;

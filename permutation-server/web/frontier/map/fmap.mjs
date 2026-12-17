@@ -94,6 +94,7 @@ import { paintGoalMarker, markerTag } from './goalmarker.mjs';
 import { keepRowsNear } from './keepscreen.mjs';
 import { paintS1Marks, caravanTagText } from './s1marks.mjs';
 import { paintOutboundRoute } from './outboundroute.mjs';
+import { turnTermsOn, rateShown } from '../clock.mjs';
 
 /** The zoom below which a lit set is not framed on a narrow screen: neighbouring tiles stand about 44 px apart there (a tile's width is RADIUS × √3 world px, flattened by the tilt). */
 export const TOUCH_TILE_ZOOM = 0.87;
@@ -2141,10 +2142,13 @@ export class FrontierMap {
       const g = cv?.getContext?.('2d');
       if (g) {
         // (the world only: labels are always drawn fresh on top, a still of them would ghost as the zoom goes on)
-        this.paintScene(ctx, src, gv, was, gsize, gr, { now, table, quad: quadOf(v, T), up, still: true });
+        // (a standard on its way to another side is left out of the still when the new level has standards too: it is
+        // painted live over the still as long as it fades, `left`: standard-zoom-snap)
+        const left = lod !== 'world' ? new Set() : null;
+        this.paintScene(ctx, src, gv, was, gsize, gr, { now, table, quad: quadOf(v, T), up, still: true, leave: left });
         g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.drawImage(gcv, 0, 0); g.globalCompositeOperation = 'source-over';
         this.fadeCv = cv;
-        this.fade = { view: { ...gv }, since: now, t0: null };
+        this.fade = { view: { ...gv }, since: now, t0: null, left };
       }
     }
     // at rest (the same picture as the last frame) the still layers are kept and only the animated ones repaint
@@ -2199,7 +2203,8 @@ export class FrontierMap {
         return;
       }
     }
-    const out = this.paintScene(ctx, src, gv, lod, gsize, gr, { now, rest, table, artZoom: Math.max(v.zoom, logical.zoom), quad: quadOf(v, T), up, rush: !!dive });
+    const lifted = this.fade?.left?.size ? { keys: this.fade.left, paint: [] } : null;
+    const out = this.paintScene(ctx, src, gv, lod, gsize, gr, { now, rest, table, artZoom: Math.max(v.zoom, logical.zoom), quad: quadOf(v, T), up, rush: !!dive, lifted });
     this.painted = true;
     if (this.fade) {
       // the old picture stays whole until the new level has its art (a moment at most), then fades; it is a still
@@ -2219,6 +2224,8 @@ export class FrontierMap {
         this.dirty = true;
       }
     }
+    // (the standards left out of the old level's still: over it, where their arc is now)
+    for (const paint of lifted?.paint ?? []) paint();
     // the opening: the land comes out of the picture that was on screen, its labels with it
     let shown = 1;
     if (dive) {
@@ -2474,8 +2481,9 @@ export class FrontierMap {
    * (default: this canvas), and how much art of this picture is still on
    * its way.
    */
-  paintScene(ctx, src, view, lod, size, dpr, { now = clock(), rest = false, artZoom = view.zoom, table = () => {}, quad = null, up = null, still = false, prep = false, rush = prep } = {}) {
+  paintScene(ctx, src, view, lod, size, dpr, { now = clock(), rest = false, artZoom = view.zoom, table = () => {}, quad = null, up = null, still = false, prep = false, rush = prep, leave = null, lifted = null } = {}) {
     // (`still`: one picture for a dissolve, of a level that is being left: nothing is kept for it)
+    // (`leave` / `lifted`: a moving standard through that dissolve, paintStandards)
     // (`prep`: the opening's first picture is made before it is shown: `ctx` paints nothing, and what is kept is
     // the art's own, the ground bitmaps, the relief, the pieces of the sea; no picture of the canvas is kept or
     // copied. `rush`: the opening is on screen: more of what is new is made a frame)
@@ -2617,7 +2625,7 @@ export class FrontierMap {
     if (Number.isInteger(src.rMaxCeiling) && src.rMaxCeiling > src.rMax && edgeNear(src.rMaxCeiling, ringsOpen)) { const segs = edgeSegments(src.rMaxCeiling); plain.push(g => { globalThis.__frontierTrace?.(`scene: ceiling edge ${segs.length} segments at zoom ${z}`); paintEdge(g, segs, z, { faint: true }); }); }
     // what is the viewer's own and what the selection can do (UX brief §5): one bundle for this frame's passes
     const F = this.youFrame(src, survey, lod, z, terrainOf);
-    F.seen = seen; F.up = up; F.dpr = dpr;
+    F.seen = seen; F.up = up; F.dpr = dpr; F.leave = leave; F.lifted = lifted;
     // the keeps of a conquest season (map/keeps.mjs): their records are read once a frame; nothing of them in any other season
     // (the page's part of them is asked for once a frame: map/keepmount.mjs)
     const feed = this.keepFeedNow = this.keepFeed?.() ?? null;
@@ -3485,13 +3493,15 @@ export class FrontierMap {
         // S1: the hills and mountains that give the village its ore, each with what it adds (the rules' own numbers)
         const ore = land && s1On() ? this.art?.oreAround?.(s.p, s.q, s.idx) : null;
         if (ore) {
-          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(o.ore)}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
+          // (war-per-turn-rates, owner Q-LPT-8 (a): the ore is a rate — per turn in the War, clock.mjs rateShown)
+          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(rateShown(o.ore))}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
           const h = tileHex(s.p, s.q, s.idx), v = project(h.q, h.r);
           // (a village with no hill or mountain near it makes only the base ore: said, since that is why it trades for ore)
           // (hills and mountains in sight but across the province's edge do not count: then it says so, in place of the
           // longer sentence, so the land in sight does not seem to contradict it)
           const say = !ore.tiles.length ? (ore.across ? L`地形の鉱石なし（となりの州の丘と山は数えません）` : L`同じ州の 2 マス以内に丘も山もありません（地形の鉱石なし）`)
-            : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
+            : turnTermsOn() ? (ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン`)
+              : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
           paintTag(ctx, v.x, v.y + RADIUS * 0.9, say, { zoom: z, place: 'below', size: 11.5, anchor: v });
         }
       }
@@ -3520,6 +3530,19 @@ export class FrontierMap {
       if (note?.hex) { paintRefusal(ctx, note.hex, { zoom: z, age: note.age, still }); if (!still && note.age < 420) F.shaking = true; else this.invalidateSoon(Math.max(30, Math.min(400, NOTE_MS - note.age + 20))); }
     }
     // the standard on each of the viewer's villages (the world chart has the beacon instead)
+    this.paintStandards(ctx, F);
+  }
+
+  /**
+   * The standard on each of the viewer's villages, at the levels nearer than the world chart. Through a change of
+   * level (the dissolve: the last picture of the old level fades over the new one, LOD_FADE_MS) a standard that is
+   * moving (bot-standard-move) is left out of the old level's still (`F.leave`, a Set its village's key is put in)
+   * and painted live over that fading still in the new level's frame (`F.lifted`: {keys, paint}, the painters are
+   * kept and run after the still is laid over): both levels show one standard at the place of its arc now, and a
+   * still of it does not stay behind (standard-zoom-snap, F-1 of verify-bot-standard-move-delta).
+   */
+  paintStandards(ctx, F) {
+    const { z, fx, still } = F;
     if (F.lod !== 'world' && F.villages.length) {
       const u = standardUnit(z), lands = F.lands();
       for (const v of F.villages) {
@@ -3532,10 +3555,17 @@ export class FrontierMap {
         // over in an arc, at once under reduced motion: map/ownland.mjs STANDARD_SIDES / standardSide / standardMoveAt)
         // (Q-BSM-1 (c): the top spot's pole reaches above the plate, which keeps its place: standardPole)
         const at = this.standardSpot(v, F.survey, fx, still), plateTop = plateRise({ hero: true, tier: v.tier ?? 1 }, z) / z;
+        F.live = true;
+        const key = villageKey(v);
+        if (F.leave && at.from !== at.side) { F.leave.add(key); continue; }
         const pole = standardPole(at.from, plateTop, u) + (standardPole(at.side, plateTop, u) - standardPole(at.from, plateTop, u)) * at.mix;
         const sx = c.x + at.x * (u / STANDARD_UNIT), sy = c.y + at.y * (u / STANDARD_UNIT);
-        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly, pole }));
-        F.live = true;
+        const up = F.up?.(sx, sy) ?? null;
+        const paint = () => standing(ctx, up, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly, pole }));
+        if (F.lifted?.keys.has(key) && typeof ctx.getTransform === 'function') {
+          const m = ctx.getTransform();
+          F.lifted.paint.push(() => { ctx.save(); ctx.setTransform(m); paint(); ctx.restore(); });
+        } else paint();
       }
     }
   }

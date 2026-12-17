@@ -342,3 +342,69 @@ test('Q-LPT-7: turn terms — the War says build times, waits, due times and the
   const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
   assert.match(app, /\n  setTurnTerms\(\(\) => FS\.sample\?\.demo\?\.war === true\);\n  setTermsPace\(/);
 });
+
+// (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27 — slice 2 of Q-LPT-7) In the War every RATE is said per turn:
+// the strip (token, hover text, popovers), the Resources table and its column, the build list, a tile's yield, the land
+// upkeep, the lakes and the goal card's science — the hourly figure ÷ 6, one decimal (Q-PTR-1 ★; the land upkeep to the
+// thousandth, Q-PTR-2 ★). Display only: the records keep their hourly numbers; every other world says the hour as before.
+test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one decimal); off elsewhere', async () => {
+  const C = await import('../../permutation-server/web/frontier/clock.mjs');
+  const H = await import('../../permutation-server/web/frontier/hud/hud.mjs');
+  const { renderLedger, landUpkeepWords, foodStalledWords } = await import('../../permutation-server/web/frontier/screens/holding.mjs');
+  const { landPart, landSplit } = await import('../../permutation-server/web/frontier/landfood.mjs');
+  const { outlookLine } = await import('../../permutation-server/web/frontier/hud/outlook.mjs');
+  const { TEXT } = await import('../demo/src/goalhud.mjs');
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const food = { resource: 'Food', name: '食料', value: 321, cap: 2000, perHour: 40, fullIn: null, state: 'ok' };
+  const b = { resource: 'Food', name: '食料', total: 322, perHour: 40, rows: [{ holding: { p: 0, q: 0, site: 0, tier: 0 }, value: 322, cap: 2000, perHour: 40, fullIn: null, state: 'ok' }] };
+  const stores = [{ resource: 'Food', value: 322, cap: 2000, perHour: 40 }, { resource: 'Science', value: 2, cap: 2000, perHour: 5 }];
+  const landRow = { perHour: 39.01, villagePerHour: 40, landPerHour: 0.99 };
+  const lever = { kind: 'troops', unit: 0, n: 100, parts: [], secs: 7200, turn: 12, lever: { item: 0, resource: 'Food', perHour: 12 }, leverTurn: 9 };
+  try {
+    // the figure: ÷ 6, one decimal (goalhud perTurnOf's rule); a small one to the thousandth when asked
+    assert.deepEqual([40, 30, 20, 15, 12, 17, 5, 3, 6, -3, 0].map(n => C.perTurnRate(n)), [6.7, 5, 3.3, 2.5, 2, 2.8, 0.8, 0.5, 1, -0.5, 0]);
+    assert.equal(C.perTurnRate(0.99, 3), 0.165);
+    assert.equal(C.perTurnRate(990, 0), 165, 'milli-food: whole milli');
+    // off (every world but the War): the hour, as before
+    assert.equal(C.rateShown(40), 40);
+    assert.match(H.resourceTitle(food), /毎時 \+40/);
+    assert.match(String(renderLedger(stores)), /<th scope="col">毎時<\/th>[\s\S]*\+40\/時[\s\S]*\+5\/時/);
+    assert.equal(landUpkeepWords(990), '土地の維持費: 食料 0.99/時');
+    assert.equal(TEXT.ja.sciVillage(3, 5), 'あなたの村の科学：3（毎時 +5。書庫1つで +3）');
+    assert.match(outlookLine(lever), /食料 \+12\/時/);
+    // on (the War): per turn
+    C.setTurnTerms(() => true);
+    assert.equal(C.rateShown(40), 6.7);
+    assert.equal(H.resourceTitle(food), '食料 321 / 2,000 · 毎ターン +6.7');
+    assert.equal(H.rateWords(food), '+6.7');
+    assert.equal(H.perRate('+6.7'), '+6.7/ターン');
+    assert.match(String(H.renderBreakdown(b)), /合計 322 · 毎ターン \+6\.7/);
+    assert.match(String(H.renderAllBreakdowns([b])), /毎ターン \+6\.7/);
+    const ledger = String(renderLedger(stores));
+    assert.match(ledger, /<th scope="col">毎ターン<\/th>/);
+    assert.match(ledger, /\+6\.7\/ターン[\s\S]*\+0\.8\/ターン/);
+    assert.doesNotMatch(ledger, /毎時|\/時/);
+    assert.equal(landUpkeepWords(990), '土地の維持費: 食料 0.165/ターン');
+    assert.equal(foodStalledWords(-3), '食料の増え方はもう 0 以下です（−0.5/ターン）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。');
+    assert.equal(landPart(landRow), '（土地 −0.165）');
+    assert.equal(landSplit(landRow), '（村 +6.7 · 土地 −0.165）');
+    assert.match(outlookLine(lever), /食料 \+2\/ターン/);
+    // the goal card's science: one figure, per turn — "+0.8 a turn" as the outlook's science line says it
+    assert.equal(TEXT.en.sciVillageTurn(3, 5), 'Your village\'s science: 3 (+0.8 a turn; each Library adds 0.5)');
+    assert.equal(TEXT.ja.sciVillageTurn(3, 5), 'あなたの村の科学：3（毎ターン +0.8。書庫1つで +0.5）');
+    assert.equal(TEXT.en.waterRuleTurn({ fishReach: 2, fish: 1, fishMax: 3, farm: 2, mint: 1 }), 'Lakes: each lake tile within 2 of your village gives food +0.2/turn (up to +0.5). A Farm beside a lake +0.3 food, a Mint +0.2 gold.');
+    assert.equal(TEXT.en.waterYoursTurn(3, 3), 'Your village has 3 lake tiles near it: food +0.5/turn.');
+    setLang('en');
+    assert.equal(H.resourceTitle({ ...food, name: 'Food' }), 'Food 321 / 2,000 · +6.7 per turn');
+    assert.equal(H.perRate('+2.5'), '+2.5/turn');
+    assert.match(String(renderLedger(stores)), /<th scope="col">Per turn<\/th>[\s\S]*\+6\.7\/turn/);
+    assert.equal(landUpkeepWords(990), 'land upkeep: 0.165 food per turn');
+    assert.match(outlookLine(lever), /Food \+2 a turn/);
+  } finally { C.setTurnTerms(false); setLang('ja'); }
+  assert.match(H.resourceTitle(food), /毎時 \+40/, 'off again: the hour');
+  // the page's sources: every hourly rate line of the War's screens has its per-turn twin behind turn terms
+  const read = p => readFileSync(new URL(`../../permutation-server/web/frontier/${p}`, import.meta.url), 'utf8');
+  for (const [p, twin] of [['hud/plots.mjs', 'いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン'], ['hud/hand.mjs', '/ターン`'],
+    ['hud/inspect.mjs', '/ターン（最大'], ['map/fmap.mjs', '/ターン（上限）'], ['screens/sampleclaim.mjs', '/ターン、自分の村から'], ['hud/waitpanel.mjs', '毎ターンの産出'],
+    ['hud/firststeps.mjs', '毎ターンの産出'], ['screens/conquestguide.mjs', '毎ターンの産出']]) assert.ok(read(p).includes(twin), `${p}: ${twin}`);
+});

@@ -9,7 +9,7 @@ import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, rateShown } from '../clock.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { icon } from './icons.mjs';
 import { hostWaits, waitOf } from './keephand.mjs';
@@ -267,7 +267,8 @@ export function timerLine(FS, t) {
     case 'hostForms': return html`${L`${who(t)} の軍勢が整列し、ターン ${fmtNum(t.turn)} から進軍できます：`}<strong>${due}</strong>`;
     case 'hostMarch': return html`${t.stamina !== null ? L`${who(t)} は体力を回復中で、ターン ${fmtNum(t.turn)} からまた進軍できます：` : L`${who(t)} は休息中で、ターン ${fmtNum(t.turn)} からまた進軍できます：`}<strong>${due}</strong>`;
     case 'hostReady': return html`${L`${who(t)} の軍勢は、いま進軍できます。`}`;
-    case 'upkeep': return html`${L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
+    // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War, to the thousandth as the land upkeep is said — Q-PTR-2 ★)
+    case 'upkeep': return html`${turnTermsOn() ? L`土地 ${fmtNum(t.tiles)} マスの維持費：毎ターン 食料 ${fmtNum(rateShown(t.perHour, 3))}（払えています）` : L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
     case 'upkeepUnpaid': return html`${L`土地の維持費が払えていません。手放し始めるまで：`}<strong>${due || L`まもなく`}</strong>`;
     case 'upkeepPaidAgain':
       if (!t.sustainable) return html`${t.line}`;
@@ -292,7 +293,7 @@ export function suggestionText(s) {
     case 'confirm': return { label: L`収穫して村を確定する`, note: L`確定できる時刻を過ぎました。収穫で村が確定し、軍勢を編成できるようになります。` };
     case 'muster': return { label: L`控えの兵を軍勢にする`, note: L`控えの兵を一つの軍勢にまとめます。` };
     case 'train': return { label: L`兵を訓練する`, note: L`訓練はすぐに終わり、兵は村の控えに入ります。` };
-    case 'build': return { label: L`建物を建てる`, note: L`建物の空きがあります。建物は毎時の産出を増やします。` };
+    case 'build': return { label: L`建物を建てる`, note: turnTermsOn() ? L`建物の空きがあります。建物は毎ターンの産出を増やします。` : L`建物の空きがあります。建物は毎時の産出を増やします。` };
     default: return { label: '', note: '' };
   }
 }

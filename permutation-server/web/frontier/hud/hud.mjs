@@ -21,7 +21,7 @@ import { RESOURCES, RESOURCE_ORDER, TIERS, factionName, failureText } from '../f
 import { storesAt, holdingFacts, SETTLER, ticketTimes } from '../fland.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
-import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
+import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor, pastWar, rateShown } from '../clock.mjs';
 import { ownTag, ownIdentity, holdingName } from '../people/ui.mjs';
 import { leaderSvg } from '../people/leaders.mjs';
 import { playerFace } from '../people/faces.mjs';
@@ -100,14 +100,22 @@ export function span(secs) {
 
 /** One token's hover text: "食料 1,200 / 5,000 · 毎時 +120 · 満杯まで 31:40". */
 export const signedResourceRate = n => `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs(n))}`;
+// (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27 — slice 2 of Q-LPT-7: the War says its rates per turn —
+//  clock.mjs rateShown, ÷ 6 to one decimal —: "+6.7/turn", "+6.7 per turn", the column 「毎ターン」; every other world by the hour)
+/** A store's rate in words, signed: "+120" by the hour, "+20" per turn in the War (net of the land when it pays it). */
+export const rateWords = r => (r.landPerHour > 0 ? signedNet(rateShown(r.perHour)) : signedResourceRate(rateShown(r.perHour)));
+/** "+120/時" — "+20/ターン" in the War. */
+export const perRate = s => (turnTermsOn() ? L`${s}/ターン` : L`${s}/時`);
+/** 「毎時 +120」 — 「毎ターン +20」 in the War. */
+export const everyRate = s => (turnTermsOn() ? L`毎ターン ${s}` : L`毎時 ${s}`);
 
 export function resourceTitle(r) {
   // (fix-loop18, LP18-7: 「空になるまで …」 on a falling store, where a rising one says 「満杯まで …」)
   // (vln-followups, owner Q-VLN-4 (a): longer than the war has left — clock.mjs pastWar — words, not the number)
   const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? emptyWords(r.emptyIn) : '') : fullWords(r.fullIn);
   // (food-net-caravan: the first village's food — the net rate, then what the village makes and what the land takes)
-  if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${L`毎時 ${signedNet(r.perHour)}`}${landSplit(r)}`, full].filter(Boolean).join(' · ');
-  return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, L`毎時 ${signedResourceRate(r.perHour)}`, full].filter(Boolean).join(' · ');
+  if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${everyRate(rateWords(r))}${landSplit(r)}`, full].filter(Boolean).join(' · ');
+  return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, everyRate(rateWords(r)), full].filter(Boolean).join(' · ');
 }
 
 // ------------------------------------------------------------------ attention
@@ -196,7 +204,7 @@ export function renderStrip(tokens, open = null, max = tokens.length) {
   return shown.map((r, i) => html`<button type="button" class="res res-${r.state}" data-act="res-open" data-r="${all ? '*' : r.resource}" data-res="${r.resource}" aria-expanded="${open === (all ? '*' : r.resource) ? 'true' : 'false'}" aria-haspopup="dialog" title="${resourceTitle(r)}" aria-label="${all ? L`${resourceTitle(r)} · ほか ${fmtNum(tokens.length - max)} 種` : resourceTitle(r)}">
     ${icon(RESOURCE_ICON[r.resource] ?? 'crate', `res-ic res-c-${r.resource}`)}
     <span class="res-val">${fmtNum(r.value)}</span><span class="res-short" aria-hidden="true">${shortNum(r.value)}</span>
-    ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${L`${signedNet(r.perHour)}/時`}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
+    ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${perRate(rateWords(r))}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${perRate(rateWords(r))}</span>` : ''}
     ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' && !pastWar(r.fullIn) ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
     ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-s">${icon('list', 'res-more-ic')}</span></span>` : ''}
   </button>`);
@@ -243,17 +251,20 @@ export function renderAllBreakdowns(list) {
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${list.map(b => html`<li class="${b.rows.some(r => r.state === 'full') ? 'res-full' : ''}"><button type="button" class="res-row" data-act="res-open" data-r="${b.resource}">
       <span class="res-row-name">${icon(RESOURCE_ICON[b.resource] ?? 'crate', `res-ic res-c-${b.resource}`)} ${b.name}</span><span>${fmtNum(b.total)}</span>
-      <span class="muted">${b.landPerHour > 0 ? html`${L`毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`毎時 ${signedResourceRate(b.perHour)}`}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
+      <span class="muted">${b.landPerHour > 0 ? html`${everyRate(rateWords(b))}${landPart(b)}` : everyRate(rateWords(b))}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
 }
+
+/** 「合計 1,200 · 毎時 +120」 — 「合計 1,200 · 毎ターン +20」 in the War. */
+const totalRate = b => (turnTermsOn() ? L`合計 ${fmtNum(b.total)} · 毎ターン ${rateWords(b)}` : L`合計 ${fmtNum(b.total)} · 毎時 ${rateWords(b)}`);
 
 /** The breakdown popover's markup. */
 export function renderBreakdown(b) {
   if (!b) return '';
-  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${b.landPerHour > 0 ? html`${L`合計 ${fmtNum(b.total)} · 毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`合計 ${fmtNum(b.total)} · 毎時 ${signedResourceRate(b.perHour)}`}</span>
+  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${html`${totalRate(b)}${landPart(b)}`}</span>
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${b.rows.map(r => html`<li class="res-${r.state}"><button type="button" class="res-row" data-act="goto" data-p="${r.holding.p}" data-q="${r.holding.q}">
       <span class="res-row-name">${holdingName(r.holding)}</span>
-      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${L`毎時 ${signedNet(r.perHour)}`}${landPart(r)}` : L`毎時 ${signedResourceRate(r.perHour)}`}</span>
+      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${everyRate(rateWords(r))}${landPart(r)}` : everyRate(rateWords(r))}</span>
       <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? fullWords(r.fullIn) : r.emptyIn > 0 ? emptyWords(r.emptyIn) : ''}</span></button></li>`)}</ul>
     ${b.landPerHour > 0 ? html`<p class="muted res-land-note">${L`「土地」は、あなたの土地の維持費です。最初の村の食料から、ターンごとに払われます。`}</p>` : ''}
     ${b.horizonLine ? html`<p class="muted res-land-horizon">${b.horizonLine}</p>` : ''}
