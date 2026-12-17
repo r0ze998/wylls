@@ -881,6 +881,7 @@ export default {
   '休息中（ターン {0} に回復）': 'Resting (ready on turn {0})',
   '保護中（ターン {0} まで攻撃されません）': 'Shielded (cannot be attacked until turn {0})',
   '戦争の終わりまで守られています（攻撃されません）': 'Shielded until the war ends (cannot be attacked)',
+  '守られています（あと {0} ターン攻撃されません）': n => plural(n, 'Shielded (cannot be attacked for {0} more turn)', 'Shielded (cannot be attacked for {0} more turns)'),
   '出陣 · ターン {0} に到着': 'Set out · arrives on turn {0}',
   // ---- the inspector (hud/inspect.mjs)
   '村を置ける場所': 'Room for a village',
