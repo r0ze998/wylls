@@ -242,7 +242,8 @@ export function listHtml(steps, l = 'en') {
 export function placeOf(r, w, h, { gap = 8, avoid = [], size = { w: 220, h: 44 }, top = 56 } = {}) {
   const ok = x => x && x.width > 0 && x.height > 0;
   let right, bottom;
-  // (a phone has its map tools at the top right — the World button under the dial: no edge to stand on)
+  // (a phone has its map tools at the top right, under the dial: no edge to stand on; the demo has no World button there
+  // any more — infinite-zoomout, chart-wording — the local / devnet pages still do)
   if (ok(r.tools) && r.tools.top > h / 2) { right = Math.max(gap, Math.round(w - r.tools.right)); bottom = Math.round(h - r.tools.top + gap); }
   else {
     // (a sheet raised over most of the screen is not an edge to stand on: the tab bar is, and the sheet is then avoided)

@@ -343,7 +343,9 @@ const warIsOver = () => { try { return warOver() === true; } catch { return fals
  * (shield-after-war, owner r0ze 2026-12-17 12:35 Q-DM1217-2 (a)) Whether the War is over — its result (Game Over before
  * the 75th turn) or time-up (0 turns left). The map's tip and the inspector then say a shield's turns left
  * (「守られています（あと N ターン攻撃されません）」, people/activity.mjs) rather than a turn the war never reached.
- * False outside turn terms and while the war's length is not read yet. Display only.
+ * False outside turn terms. While the war's length is not read yet, only a result makes it true (time-up needs the
+ * length; small-fixes-1217, D-verify-pr793-1: this comment said false then, the code has always let a result through).
+ * Display only.
  */
 export const warEnded = () => turnTermsOn() && (warIsOver() || warTurnsLeft() === 0);
 /**
