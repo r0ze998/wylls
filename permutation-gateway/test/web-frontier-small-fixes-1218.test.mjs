@@ -19,8 +19,9 @@ import { setMatch, matchChip, chipMatch } from '../../permutation-server/web/fro
 import { renderDialCard } from '../../permutation-server/web/frontier/hud/dialcard.mjs';
 import * as turnlist from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 import { demoEnded } from '../../permutation-server/web/frontier/onboarding.mjs';
-import { warRecord, endBell, DEMO_WAR } from '../screens/demowar.mjs';
-import { cardModel, cardHtml, cardPastWar, warMatch, warStripModel, warStripHtml, TEXT } from '../demo/src/goalhud.mjs';
+import { warRecord, endBell, DEMO_WAR, worldLeft } from '../screens/demowar.mjs';
+import { lateToWin } from '../demo/src/warvisuals.mjs';
+import { cardModel, cardHtml, cardPastWar, warMatch, warStripModel, warStripHtml, TEXT, warLeftOf } from '../demo/src/goalhud.mjs';
 
 afterEach(() => { C.setTurnTerms(false); C.setWarLeft(null); setMatch(null); setLang('ja'); });
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -171,4 +172,27 @@ test('D-verify-pr795-2 (pinned, unchanged): after a classic result the dial says
   assert.match(ob, /const s = FS\?\.sample\?\.demo \? FS\.demoEnded\?\.state : null;/);
   for (const f of ['../../docs/frontier/PLAY-DEMO.md', '../../docs/frontier/PLAY-DEMO.ja.md']) assert.match(read(f), /\?classic=1/);
   assert.match(read('../../docs/frontier/PLAY-DEMO.md'), /does the same in the classic demo \(`\?classic=1`\) after its own result/);
+});
+
+// ------------------------------------------------------------------ verify-pr796 (D-verify-pr796-1): the other readers of war.left
+// After a result the map's "in check" disc, the strip's rows and the AI's "Stop the leader" words (warvisuals.mjs lateToWin /
+// stopLate) and the race alerts (goalhud.mjs warLeftOf) kept reading g.war.left, which now stands at the end turn: a check
+// with 5 turns to win at world T72 after a T65 loss would have kept its number (10 left) where it said the late words (3
+// left). They read the world's own turns left (demowar.mjs worldLeft), as before small-fixes-1218.
+test('verify-pr796: after a result the threat marks and race alerts keep the world\'s own turns left (as before); before it unchanged', () => {
+  C.setTurnTerms(true);
+  const g = goal(POSTED + 72, POSTED + 65);
+  assert.deepEqual([g.war.T, g.war.left], [65, 10], 'the record stands at the end turn');
+  assert.equal(worldLeft(g), 3);
+  assert.equal(warLeftOf(g), 3);
+  assert.equal(lateToWin(g, 5), true, 'a check 5 turns from winning at world T72: the late words, as before');
+  assert.equal(lateToWin(g, 3), false);
+  for (const [now, end] of [[POSTED + 66, POSTED + 65], [POSTED + 80, POSTED + 65], [POSTED + 85, POSTED + 75], [POSTED + 40, POSTED + 30], [POSTED + 30, null], [POSTED + 74, null]]) {
+    const x = goal(now, end), old = warRecord(DEMO_WAR, now, POSTED).left;
+    assert.equal(worldLeft(x), old, `world T${now - POSTED}, end ${end === null ? '-' : end - POSTED}: the old moving left`);
+    assert.equal(warLeftOf(x), old);
+    for (const n of [1, 3, 5, 9, 10, 11, 20]) assert.equal(lateToWin(x, n), C.pastWarTurns(n, old));
+  }
+  assert.equal(worldLeft({}), null); assert.equal(warLeftOf({}), null);
+  assert.equal(worldLeft({ war: { left: 7 } }), 7, 'no result: the record as it is');
 });

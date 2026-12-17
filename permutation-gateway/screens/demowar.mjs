@@ -183,3 +183,16 @@ export function endBell(bell, posted, result, rules = DEMO_WAR) {
   if (!result || !Number.isInteger(b) || !Number.isInteger(posted) || !Number.isInteger(bell) || b < posted) return bell;
   return Math.min(bell, b, posted + rules.matchBells);
 }
+/**
+ * (verify-pr796, D-verify-pr796-1) The turns the war has left at goal record `g`'s own world turn — what `g.war.left` said
+ * before small-fixes-1218 stood it at the end turn: the same after a result's end turn as before it, and running on to 0
+ * with the world after a result. The displays outside #795's decision (warvisuals.mjs lateToWin / stopLate: the map's
+ * "in check" disc, the strip's rows, the AI's "Stop the leader" words; goalhud.mjs warLeftOf: the race alerts) read this,
+ * so they say what they said before. null outside the War. Display only. (goalhud.mjs warLeftOf is the same rule.)
+ */
+export function worldLeft(g) {
+  const w = g?.war;
+  if (!w || !Number.isInteger(w.left)) return null;
+  if (!g.result || !Number.isInteger(g.turn) || !Number.isInteger(g.posted) || !Number.isInteger(w.rules?.matchBells)) return w.left;
+  return turnsLeft(g.turn, g.posted, w.rules);
+}

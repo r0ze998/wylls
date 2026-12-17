@@ -2020,7 +2020,10 @@ export const RACES = new Set([...ASKS, 'expHalf']);
  */
 export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
 /** The turns the war has left as goal record `g` says them (screens/demowar.mjs turnsLeft, same turn as its countdowns); null outside the War. */
-export const warLeftOf = g => (Number.isInteger(g?.war?.left) ? g.war.left : null);
+// (verify-pr796, D-verify-pr796-1: after a result g.war.left stands at the end turn; the race alerts keep the world's own
+//  turns left, as before — the same rule as screens/demowar.mjs worldLeft, which this file does not import)
+export const warLeftOf = g => (!Number.isInteger(g?.war?.left) ? null
+  : g.result && Number.isInteger(g.turn) && Number.isInteger(g.posted) && Number.isInteger(g.war.rules?.matchBells) ? Math.max(0, g.war.rules.matchBells - (g.turn - g.posted)) : g.war.left);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
