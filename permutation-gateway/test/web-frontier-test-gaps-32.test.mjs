@@ -99,7 +99,7 @@ for (const key of Object.keys(GAMES)) {
         assert.equal(s.section.end, undefined, `${tag} t${s.g.turn}: the save has no end before the result`);
         if (RIVAL.test(s.card)) rivalBefore++;
         if (/data-dg-village=/.test(s.card)) villageBefore++;
-        if (s.card.includes(t.ecoRoads)) roadsBefore++;
+        if (ROADS.test(s.card)) roadsBefore++;
         if (GH.economyModel(s.g).blocked.length) {
           blockedBefore++;
           assert.match(s.card, /data-dg-blocked=/, `${tag} t${s.g.turn}: before the result the blocked-road line stands`);
@@ -123,7 +123,7 @@ for (const key of Object.keys(GAMES)) {
         }
         // the live village lines (its science, its stores, caravans on the road) and the "rival roads" advice are not on the frozen card
         assert.doesNotMatch(s.card, /data-dg-village=/, `${at}: no live village line (science / stores) on the frozen card`);
-        assert.ok(!s.card.includes(t.ecoRoads) && !s.card.includes(t.ecoOnRoad(0, 2).slice(0, 8)), `${at}: no "rival roads" advice, no caravans-on-the-road line`);
+        assert.ok(!ROADS.test(s.card) && !s.card.includes(t.ecoOnRoad(0, 2).slice(0, 8)), `${at}: no "rival roads" advice, no caravans-on-the-road line`);
         if (GH.economyModel(s.g).blocked.length) blockedAfter++;
         views++;
       }
@@ -144,13 +144,16 @@ for (const key of Object.keys(GAMES)) {
     assert.ok(rivalBefore > 0, `${key}: rival lines were on the card before the result (${rivalBefore})`);
     assert.equal(reloads, 36);
     assert.ok(villageBefore > 0, `${key}: the live village lines were on the card before the result (${villageBefore})`);
-    if (key !== 'castles') assert.ok(roadsBefore > 0, `${key}: the "rival roads" advice was on the card before the result (${roadsBefore})`);
+    // (ui-trim-1217, owner r0ze 2026-12-17: the caravan rule is said once — ecoRaidRule —; the "rival roads" advice is not on the card, before the result either)
+    assert.equal(roadsBefore, 0, `${key}: no "rival roads" advice on the card (${roadsBefore})`);
     // the #426 × #389 join (merge-queue-20 D-finish-389b-1): real views whose road is blocked after the result
     if (key !== 'castles') assert.ok(blockedAfter > 100, `${key}: the road was blocked in ${blockedAfter} views after the result`);
     if (key === 'science' || key === 'marker') assert.ok(blockedBefore > 0, `${key}: and in ${blockedBefore} views before it, where the line and its button stood`);
   });
 }
 
+// the old "rival roads" advice (goalhud ecoRoads, gone since ui-trim-1217), in both languages
+const ROADS = /Rival caravans walk fixed roads|ライバルの隊商は決まった道を通ります/;
 test('G3: what happens after the result — a castle taken, a tech learned, a great work grown, the marker taken — is on "Since then" only (EN + JA)', async () => {
   const G = await play('science'), P = 0;
   const at = viewOf(G.after[0], P), base = viewOf(G.after[5], P);

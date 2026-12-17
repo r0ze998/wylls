@@ -175,6 +175,15 @@ async function run(browser, { name, lang, w, h, touch }) {
         mir.forEach((m, k) => { if (m && m.state === 1 && Number.isInteger(m.faction) && m.faction !== mine && Number.isInteger(sites[k])) out.push({ p: pv.p, q: pv.q, tile: sites[k], faction: m.faction, d: Math.abs(pv.p - h.p) + Math.abs(pv.q - h.q) }); }); }
       return out.sort((a, b) => a.d - b.d).slice(0, 12);
     });
+    // (small-start, owner r0ze 2026-12-10 11:15: a Hamlet sees 1 tile, so no rival village is in sight at the start and the
+    //  page draws no rival figure there. A host of the player's own stands beside the nearest rival — it sees 2, as a march
+    //  there would — so that village is in sight; testPlay.standHost, nothing paid or signed)
+    if (rivals[0]) {
+      const stood = await page.evaluate(async v => { const G = globalThis.__wyllsDemo.modules['fgeo.mjs'], FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS, h = G.tileHex(v.p, v.q, v.tile), l = G.locate(h.q + 1, h.r);
+        return (await globalThis.__wyllsDemo.world()).testPlay.standHost({ faction: FS.citizen.faction, unit: 0, troops: 50, p: l.p, q: l.q, tile: l.idx }); }, rivals[0]);
+      say(`a host of the player's beside ${JSON.stringify(rivals[0])}: ${JSON.stringify(stood)}`);
+      await turns(1); await sleep(2500);
+    }
     let done = false;
     for (const v of rivals) {
       await page.keyboard.press('Escape').catch(() => {});

@@ -41,12 +41,64 @@ const WATER = 5;
 const NO_SITES = Object.freeze([]);
 
 /** The shared tileHash contract's salts this file takes (inbox 2026-12-08-1850: tile-art 1..7, tile-props 100..199, tile-edges 200..219, path tiles 300..399, tile-fx 400..499, tile-water 600..699; demo-sea 700..799). */
-export const TILESEA_SALT = Object.freeze({ edge: 700, fx: 701 });
+export const TILESEA_SALT = Object.freeze({ edge: 700, fx: 701, veil: 703, veil2: 704 });
 /** The shared per-tile hash (the contract's formula, a copy of its own: this file imports no tile module). */
 export function tileHash(q, r, salt = 0) {
   let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D);
   h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12; h = Math.imul(h, 0x297A2D39); h ^= h >>> 15;
   return h >>> 0;
+}
+
+/**
+ * infinite-zoomout (owner r0ze 2026-12-13 08:04: "the zoomed-out whole map is not an infinite map yet, it has a weird
+ * shape"): the sea OUT OF SIGHT (the chart's paper with its wave strokes, and the muted sea seen before) does not end in
+ * a line. From the coast outwards its paint thins away into the endless sea (map/surround.mjs) over the band's width —
+ * already part gone on the coast itself (manager 10:20: no darker rim along the core's outline; the chart draws the
+ * coast's ink on the sea's side), none from `to` hex steps on —, and where it thins wanders with the place (two octaves
+ * of seeded value noise, `wander` hex steps either way, features ~5 and ~1.6 tiles across), so its outer edge is no
+ * offset copy of the land's outline and no scallop per hex. `cut`: whatever the wander, nothing is left past `cut[1]`
+ * (the band's ragged last tiles: SEA_BAND.far).
+ *
+ * A function of the world position alone (the hex steps to the open land — public: the chart shows the open rings —
+ * and the seed): STATIC, the same in every bitmap that holds the place (no seam between two provinces' bitmaps), and
+ * the same after every reload. What shows through is the surround, which knows nothing: nothing the fog hides is
+ * revealed. A tile's survey level is read only for "in sight or not" (a sea tile in sight keeps its whole paint).
+ * (Supersedes im-fade #709's one-hex radial wear; its four call sites in map/sprites.mjs are kept.)
+ */
+export const SEA_VEIL = Object.freeze({ from: -0.6, to: 1.3, wander: 0.7, cut: Object.freeze([1.4, 2.4]), cell: 0.34 });
+const vhash = (a, b, c) => tileHash(a, b, c) / 4294967296;
+const vsmooth = t => t * t * (3 - 2 * t);
+const vstep = (a, b, x) => (x <= a ? 0 : x >= b ? 1 : vsmooth((x - a) / (b - a)));
+function vnoise(x, y, salt) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = vsmooth(x - x0), fy = vsmooth(y - y0);
+  const a = vhash(x0, y0, salt), b = vhash(x0 + 1, y0, salt), c = vhash(x0, y0 + 1, salt), d = vhash(x0 + 1, y0 + 1, salt);
+  return (a + (b - a) * fx + (c - a + (d - c - b + a) * fx) * fy) * 2 - 1;
+}
+/** The veil's wander at world px (x, y), about −1..1 (`step` world px between two neighbouring tiles' centres). */
+export function veilWander(x, y, step) {
+  const u = x / step, v = y / step;
+  return vnoise(u / 5.1, v / 4.3, TILESEA_SALT.veil) * 0.68 + vnoise(u / 1.6, v / 1.4, TILESEA_SALT.veil2) * 0.32;
+}
+/** How much of the out-of-sight sea's paint is kept at world px (x, y), 1 … 0: `d` the hex steps from the open land there (cloudsea.mjs seaField depth). */
+export function veilKeep(x, y, d, step) {
+  const t = d + veilWander(x, y, step) * SEA_VEIL.wander;
+  return (1 - vstep(SEA_VEIL.from, SEA_VEIL.to, t)) * (1 - vstep(SEA_VEIL.cut[0], SEA_VEIL.cut[1], d));
+}
+/**
+ * The veil's mask over the world box [x0, x1] × [y0, y1] (world px): a grid of cells `SEA_VEIL.cell` hex steps a side,
+ * ALIGNED TO THE WORLD (vertex (i, j) at (i·cell, j·cell)), so two bitmaps sample the same values where they meet.
+ * → `{ i0, j0, w, h, cell, erase: Float32Array (w·h, 1 − keep) , any }`.
+ */
+export function veilGrid(x0, y0, x1, y1, depth, step) {
+  const cell = SEA_VEIL.cell * step;
+  const i0 = Math.floor(x0 / cell) - 1, j0 = Math.floor(y0 / cell) - 1, w = Math.ceil(x1 / cell) + 2 - i0, h = Math.ceil(y1 / cell) + 2 - j0;
+  const erase = new Float32Array(w * h);
+  let any = false;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = (i0 + i) * cell, y = (j0 + j) * cell, e = 1 - veilKeep(x, y, depth(x, y), step);
+    erase[j * w + i] = e; if (e > 0.002) any = true;
+  }
+  return { i0, j0, w, h, cell, erase, any };
 }
 
 /** Tiles from world tile (q, r) to the nearest tile of an open ring (rings 0 .. ringsOpen − 1): 0 on open land, up to `cap` + 1. */
@@ -127,6 +179,38 @@ export function createTileSea({ rivers = [], band = SEA_BAND } = {}) {
         cache.delete(k); used -= v.px;
       }
       return { ok: used + px <= budget, used };
+    },
+    /**
+     * (infinite-zoomout) Thin the sea out of sight away into the endless sea in a bitmap (SEA_VEIL): `g` a context whose
+     * user space is world px and that holds `tiles` (`[{q, r, x, y, lv}]`, sea tiles) already painted — chart, muted sea,
+     * the survey's edge. Only tiles with `lv` below `sight` (map/survey.mjs L3) are touched, each cut to its own hex
+     * (`hexPoints(x, y, inset)`, `hair` world px wider, as the chart's sheet is cut); a tile in sight keeps its paint.
+     * `depth(x, y)` the hex steps from the open land (cloudsea.mjs seaField), `step` world px between two tiles' centres.
+     * Reads the tiles, writes none. → how many tiles were thinned (0: nothing was drawn, the context is as it was).
+     */
+    veil: (g, tiles, { hexPoints, depth, step, sight = 3, hair = 0 } = {}) => {
+      if (!g?.drawImage || !tiles?.length || typeof depth !== 'function') return 0;
+      const worn = tiles.filter(t => t.lv < sight);
+      if (!worn.length) return 0;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const t of worn) { if (t.x < x0) x0 = t.x; if (t.x > x1) x1 = t.x; if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y; }
+      const m = veilGrid(x0 - step, y0 - step, x1 + step, y1 + step, depth, step);
+      if (!m.any) return 0;
+      const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(m.w, m.h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: m.w, height: m.h }) : null;
+      const sg = cv?.getContext?.('2d');
+      if (!sg?.createImageData) return 0;
+      const img = sg.createImageData(m.w, m.h);
+      for (let k = 0; k < m.erase.length; k++) img.data[k * 4 + 3] = Math.round(m.erase[k] * 255);
+      sg.putImageData(img, 0, 0);
+      g.save();
+      g.beginPath();
+      for (const t of worn) { hexPoints(t.x, t.y, -hair).forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); }
+      g.clip();
+      g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; g.imageSmoothingEnabled = true;
+      // (pixel k's middle on grid vertex i0 + k: the bilinear smoothing between vertices is the same in every bitmap)
+      g.drawImage(cv, 0, 0, m.w, m.h, (m.i0 - 0.5) * m.cell, (m.j0 - 0.5) * m.cell, m.w * m.cell, m.h * m.cell);
+      g.restore();
+      return worn.length;
     },
     entry: (p, q, ringsOpen) => of(ringsOpen).entries.get(`${p},${q}`) ?? null,
   };

@@ -38,16 +38,18 @@ import { createHerald, nextPoll, staleness } from './herald.mjs';
 import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
-import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues } from './clock.mjs';
+import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, setWarOver, pastWar } from './clock.mjs';
 import { effectiveStatus } from './fcodec.mjs';
 import { FrontierMap } from './map/fmap.mjs';
 import { openHint, heroZoom } from './map/opening.mjs';
 import { createSurveyor } from './map/survey.mjs';
+import { setSmallStartLand } from './smallstart.mjs';
 // the local test world's fog of war (map/fog.mjs: LOCAL_FOG is its one switch)
 import { mountWideLegend } from './map/widelegend.mjs';
 import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey, nationAnchors, nationSources, viewClash, viewTile, wideLandUnitless } from './map/fog.mjs';
 import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
 import { territoryMapReads } from './controller.mjs';
+import { placeHomeNotice } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -255,6 +257,7 @@ import { identityOf, displayName, withProfile, tagKey } from './people/identity.
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
 import * as kbfocus from './hud/kbfocus.mjs';
+import { matchChip, chipMatch, matchState, warTurnsLeftOf } from './matchturn.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -284,16 +287,21 @@ export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
   if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  // (war-turn-dial, owner r0ze 2026-12-13 §4.1: in the demo's war the dial says the MATCH turn, "37/75" — matchturn.mjs
+  //  chipMatch — and 「開始前」 / "Before start" until the first village; the world's own turn everywhere else, as before)
+  const mt = chipMatch(chip), turn = mt?.state === 'on' ? mt.text : fmtNum(chip.bell);
+  if (mt?.state === 'unknown') return L`ターン —`;
+  if (mt?.state === 'before') return L`ターン — · 開始前`;
   // (fix-lp75, Q-LP75-4 ★(a): the walletless demo's game has a result — the dial stands at the result's turn: overChip; on
   //  the dial 「終了」 / "Over" is the large word and 「ゲーム」 / "Game" stands small beside it, as 「残り」 / "left" does)
-  if (chip.over) return L`ターン ${fmtNum(chip.bell)} · ゲーム終了`;
+  if (chip.over) return L`ターン ${turn} · ゲーム終了`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
-  if (chip.stopped && chip.paused) return L`ターン ${fmtNum(chip.bell)} · 一時停止`;
-  if (chip.stopped) return L`ターン ${fmtNum(chip.bell)} · 終了済み`;
-  if (chip.ended) return L`ターン ${fmtNum(chip.bell)} · 受付終了`;
-  return `${L`ターン ${fmtNum(chip.bell)} · 残り ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
+  if (chip.stopped && chip.paused) return L`ターン ${turn} · 一時停止`;
+  if (chip.stopped) return L`ターン ${turn} · 終了済み`;
+  if (chip.ended) return L`ターン ${turn} · 受付終了`;
+  return `${L`ターン ${turn} · 残り ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
 }
 
 /** The dial's three places: the small label, the large figure, the line under it. */
@@ -301,8 +309,12 @@ export function dialParts(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return { label: L`ターン`, num: '—', left: '' };
   if (chip.beforeGenesis) return { label: L`開始まで`, num: countdown(chip.secondsLeft), left: '' };
   // (fix-lp75, Q-LP75-4 ★(a): after the demo's result — overChip)
-  if (chip.over) return { label: L`ターン`, num: fmtNum(chip.bell), left: L`終了` };
-  return { label: L`ターン`, num: fmtNum(chip.bell), left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
+  // (war-turn-dial: the match turn in the war — chipText)
+  const mt = chipMatch(chip), turn = mt?.state === 'on' ? mt.text : fmtNum(chip.bell);
+  if (mt?.state === 'unknown') return { label: L`ターン`, num: '—', left: '' };
+  if (mt?.state === 'before') return { label: L`ターン`, num: '—', left: L`開始前` };
+  if (chip.over) return { label: L`ターン`, num: turn, left: L`終了` };
+  return { label: L`ターン`, num: turn, left: chip.stopped ? worldEndedWord({ kept: !!chip.paused }) : chip.ended ? L`受付終了` : countdown(chip.secondsLeft) };
 }
 
 /**
@@ -316,7 +328,7 @@ export function dialMarkup(chip) {
   const out = [];
   // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
   //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
-  const tail = chip && !chip.stopped && !chip.ended && !chip.over ? realTail(chip.secondsLeft) : '';
+  const tail = chip && !chip.stopped && !chip.ended && !chip.over && !['unknown', 'before'].includes(chipMatch(chip)?.state) ? realTail(chip.secondsLeft) : '';
   if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
@@ -332,11 +344,19 @@ export function dialMarkup(chip) {
     const i = text ? rest.indexOf(text) : -1;
     if (i < 0) continue;
     if (i > 0) glue(rest.slice(0, i), cls === 'dial-left');
+    // (ui-trim-1217, owner r0ze 2026-12-17: one time on the face, not two — on a faster clock the face keeps the real
+    //  length, 「残り · 実時間≈3秒」, and the game clock's 「2:27」 stays for a screen reader only)
+    if (cls === 'dial-left' && tail) { out.push(html`<span class="${cls} visually-hidden">${text}</span>`); rest = rest.slice(i + text.length); continue; }
     out.push(html`<span class="${cls}">${text}</span>`);
     rest = rest.slice(i + text.length);
   }
   if (rest) glue(rest, !!parts.left && out.length > 0 && String(out[out.length - 1]).includes('dial-left'));
-  if (tail) out.push(html`<span class="visually-hidden">${tail}</span>`, html`<span class="dial-word dial-real" aria-hidden="true">${realShort(chip.secondsLeft)}</span>`);
+  if (tail) {
+    // (live-playtest-1215, owner Q-LPT-4 (a): on an upright phone 「実時間≈10秒」 was clipped by the 88 px face — the 「実時間」
+    //  word goes in its own span that the phone rule hides (「≈10秒」); the hidden text keeps the whole real length)
+    const short = realShort(chip.secondsLeft), pre = short.match(/^\u5b9f\u6642\u9593\s?/)?.[0] ?? '';   // (「実時間」 — the JA word the phone drops)
+    out.push(html`<span class="visually-hidden">${tail}</span>`, html`<span class="dial-word dial-real" aria-hidden="true">${pre ? html`<span class="dr-pre">${pre}</span>` : ''}${short.slice(pre.length)}</span>`);
+  }
   return out;
 }
 
@@ -355,8 +375,9 @@ function renderChip() {
   const now = FS.chain?.now() ?? null;
   const chip = $('bell-chip');
   // (fix-lp75, Q-LP75-4 ★(a): the demo's game has a result — the dial stands at its turn, overChip)
-  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(bellChip(FS.clock, now), FS.worldEnded), FS.demoEnded) : null;
-  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(bellChip(FS.clock, now), FS.worldEnded) : null));
+  // (war-turn-dial: matchChip — the demo's war says its match turn; any other page's chip is as it was)
+  const over = FS.clock && demoEnded(FS) ? overChip(stoppedChip(matchChip(bellChip(FS.clock, now)), FS.worldEnded), FS.demoEnded) : null;
+  if (chip) setHtmlIfChanged(chip, over ? dialMarkup(over) : dialMarkup(FS.clock ? stoppedChip(matchChip(bellChip(FS.clock, now)), FS.worldEnded) : null));
   renderHudTick(now);
   FS.stale = staleness({ latestUnix: FS.record?.latestUnix, chainNow: now, behind: FS.chain?.behind() ?? null });
   const banner = $('stale-banner');
@@ -409,7 +430,10 @@ function renderSampleTag() {
     // (demo-polish-2, Q-WD-6: the world is saved in this browser; "Start over" — handled by the demo's world script,
     //  which asks first — clears it. Without storage the tag says a reload starts over, as before)
     const saved = !!demo.save?.on;
-    const long = saved ? L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
+    // (demo-polish, Q-FLP-2 (a): the WAR's tag names no sign-up either — not even to deny it)
+    // (solo-war-p6, Q-VSW6-1: the WAR's tag has no wallet word — handoff §1; classic-no-wallet, Q-VWSS-2 (a): nor has the classic demo's, ?classic=1)
+    const long = demo.war === true ? (saved ? L`ブラウザだけで遊べる無料の練習戦です。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザだけで遊べる無料の練習戦です。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`)
+      : saved ? L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
     const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
     setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${demoBridge() ?? live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
     if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
@@ -529,6 +553,9 @@ export function rentNote(r) {
  * live here and nowhere on the play screen (UX design 11.13).
  */
 export function detailsMarkup(FS) {
+  // (ui-trim-1217, owner r0ze 2026-12-17: not on the walletless demo's player screen — the technical details, the turn
+  //  sheet and 「ターンのしくみ」 with its keeper / lamports / frontier.wasm words; the demo's 「最初から」 starts over)
+  if (FS.sample?.demo) return '';
   const s = FS.season;
   const status = s ? seasonStatusText(s, FS.chain?.now() ?? 0) : L`読み込み中…`;
   const tips = s ? marchScreen.composerChoices(FS).tips : [];
@@ -663,7 +690,7 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
  * already carries a section for it (map/legend.mjs, the board track's: the entry is then said once, there).
  */
 function surveyHelpWithProto() {
-  const help = renderSurveyHelp();
+  const help = renderSurveyHelp(FS.sample ? FS : null);   // (verify-pr695: a sample world's page — the walletless demo — gives the legend its state: small start's free tiles, "Claim a tile"; every other page asks as before)
   if (!FS.proto || [help].flat(Infinity).map(String).join('').includes('proto-legend')) return [help];
   return [help, protoHud.legend(FS)];
 }
@@ -1136,19 +1163,23 @@ let surveyDeps = [], revealTold = -Infinity;
 function surveyNow() {
   // asked every frame: the anchors are read again only when something they are read from was replaced
   const deps = [FS.mode, FS.record, FS.wallet, FS.citizen, FS.land, FS.holdings, FS.chronicle, FS.marches, FS.activeHolding, FS.nowBell, viewerKnown, terrainRef?.status?.(), ...FS.provinces.values()];
+  // (small-start: the viewer's own tiles see — a new land summary is a new survey)
+  if (FS.sample?.smallStart) deps.push(FS.ownLand?.player ?? null);
   // (the fog of war: the nation's villages and provinces see too, and the wide land can be seen — read from the overviews
   //  and the wide land, so a new one of either is a new survey)
   const fog = fogActive(FS);
   if (fog) deps.push(wideLandRaw?.land?.() ?? null, FS.conquest?.control ?? null, ...FS.overviews.values());
   // (territory-map, owner 2026-11-25 item 3: a new read of the viewer's own tiles — they see themselves — is a new survey)
   if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);
+  deps.push(FS.allySight ?? null);   // (solo-war-p4: an ally's sight — a new list is a new survey)
   deps.push(tileSea());   // (demo-sea: the walletless demo's sea, once its chunk is here)
   if (FS.survey && deps.length === surveyDeps.length && deps.every((x, i) => x === surveyDeps[i])) return FS.survey;
   surveyDeps = deps;
-  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) };
+  const input = { ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : FS.allySight?.length ? { extraAnchors: allyAnchors() } : {}) };
   // (demo-sea: the sea past the open land — map/tilesea.mjs, visual only — can be seen like land, so the fog covers it too)
   const seaOpen = tileSea()?.provinces(Math.max(1, input.ringsOpen ?? 1)) ?? [];
   if (seaOpen.length) input.seaOpen = seaOpen;
+  setSmallStartLand(!!FS.sample?.smallStart);
   FS.survey = surveyor(input);
   fogUpdate();
   // (territory-map-2: the territory reader keeps only what is in sight — a new sight is read again soon)
@@ -1172,8 +1203,14 @@ function fogSurveyExtras() {
   const src = nationSources({ overviews: FS.overviews, wide, faction: FS.citizen?.faction ?? null, terrainOf: terrainRef, own, control: FS.conquest?.control?.provinces ?? null });
   // (territory-map, owner 2026-11-25 item 3: the viewer's own tiles are always in view — each own tile sees itself)
   const t = territoryRef?.now?.() ?? null;
-  return { extraAnchors: [...nationAnchors(src), ...ownTileAnchors(t?.owners, t?.ownTag)], extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
+  return { extraAnchors: [...nationAnchors(src), ...allyAnchors(wide), ...ownTileAnchors(t?.owners, t?.ownTag)], extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
 }
+/**
+ * (solo-war-p4, r0ze Q-SW2-8 (a)) The walletless demo's war shares an ALLY's sight while the alliance stands — never a
+ * truce's: its villages and held land see for the viewer too (map/fog.mjs nationSources, as a nation-mate's). FS.allySight
+ * ([nations]) is set by the war's lazy chunk from the goal record's pacts; absent on every other page: no anchors.
+ */
+const allyAnchors = (wide = null) => (FS.allySight ?? []).flatMap(f => nationAnchors(nationSources({ overviews: FS.overviews, wide, faction: f, terrainOf: terrainRef, control: FS.conquest?.control?.provinces ?? null })));
 function fogUpdate() {
   const sc = scope() || null, w = FS.wallet?.address ?? null;
   // (territory-video-2: with a village standing, a local world's 「この試験世界について」 folds to one line, once)
@@ -1478,10 +1515,12 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const c = FS.mode === 'play' ? joinScreen.waitClock(FS) : null;
   const items = [...dialcard.nextBellItems(FS, { hostInfo: inspect.hostInfoOf(FS), decides: c?.kind === 'result' ? c : null }), ...protoHud.turnItems(FS)];
   // with a village the card is the list of this turn (hud/turnlist.mjs): what was ordered, what the next toll resolves, what happened
-  const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0 })) : '';
+  // (goal-card-end-turn, Q-GCT-3 (a): after the demo's result the list says nothing from after the end turn — turnModel endBell)
+  const endBell = demoEnded(FS) && Number.isInteger(FS.demoEnded?.bell) ? FS.demoEnded.bell : null;
+  const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0, endBell })) : '';
   // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): after the demo's result the card under the dial says what the dial says — the
   //  result's turn and that the game is over, overChip; it read "Turn 159 · Next turn in 3:20" under a dial at "Turn 151 · Game Over")
-  const chipNow = FS.clock ? bellChip(FS.clock, now) : null;
+  const chipNow = FS.clock ? matchChip(bellChip(FS.clock, now)) : null;
   const card = dialcard.renderDialCard(demoEnded(FS) ? overChip(chipNow, FS.demoEnded) : chipNow, items, list), markup = String(card);
   // (the time left ticks every second: the card is rewritten around the control that has the focus, which keeps it)
   if (lastHtml.get('dial-pop') !== markup) { lastHtml.set('dial-pop', markup); keepState(el, () => setHtml(el, card)); }
@@ -1616,7 +1655,7 @@ function constructionsNow(life = FS.life) {
     seen.add(key);
     const total = Math.max(60, doneAt - startTs);
     const name = BUILDINGS[buildItemOf(item)?.resource] ?? '';
-    out.push({ p, q, site, name, share: Math.max(0, Math.min(1, 1 - (doneAt - now) / total)), label: `${name} ${hud.span(doneAt - now)}`.trim() });
+    out.push({ p, q, site, name, share: Math.max(0, Math.min(1, 1 - (doneAt - now) / total)), label: `${name} ${pastWar(doneAt - now) ? L`この戦争では終わりません` : hud.span(doneAt - now)}`.trim() });
   };
   for (const h of FS.holdings ?? []) for (const q of h.queue ?? []) {
     if (!q) continue;
@@ -3282,9 +3321,15 @@ function renderHudTick(now) {
   if (pill) {
     // (fix-lp75, Q-LP75-4 ★(a): after the demo's result the ring stops draining and never turns urgent — overChip)
     const over = !!demoEnded(FS);
-    if (pill.dataset.urgency !== (over ? 'calm' : m.urgency)) pill.dataset.urgency = over ? 'calm' : m.urgency;
-    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : m.frac.toFixed(3));
+    // (verify-war-turn-dial, Q-WTD-1 ★(a) "no countdown": before the war's first village — and while its record is being
+    //  read — the dial says 「開始前」 / "Before start" and its ring counts nothing down either: it stands empty and calm
+    //  (it drained and turned amber with every turn of the sample world under those words); frontier.css [data-wait])
+    const wait = !over && ['unknown', 'before'].includes(chipMatch(matchChip(m))?.state);
+    const urgency = over || wait ? 'calm' : m.urgency;
+    if (pill.dataset.urgency !== urgency) pill.dataset.urgency = urgency;
+    $('bell-fill')?.style.setProperty('--f', over ? '0.000' : wait ? '1.000' : m.frac.toFixed(3));
     if ((pill.dataset.over ?? '') !== (over ? '1' : '')) pill.dataset.over = over ? '1' : '';
+    if ((pill.dataset.wait ?? '') !== (wait ? '1' : '')) pill.dataset.wait = wait ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
   const body = globalThis.document?.body;
@@ -3351,7 +3396,7 @@ function renderHudTick(now) {
       Object.assign(attn.dataset, Object.fromEntries(Object.entries(nx.data).map(([k, v]) => [k, String(v)])), { key, act: nx.act, next: nx.kind });
       attn.setAttribute('aria-label', L`次にやること：${nx.text}`);
       attn.title = nx.hint || nx.text;
-      setHtml(attn, html`${icon(nx.icon, 'next-ic')}${nx.kicker ? html`<span class="next-kicker" aria-hidden="true">${nx.kicker}</span>` : ''}<span class="attn-long" aria-hidden="true"><strong>${nx.short ?? nx.title}</strong>${nx.label && nx.label !== (nx.short ?? nx.title) ? html`<span class="next-do">${nx.label}</span>` : nx.more > 0 ? html`<span class="next-more">${L`ほか ${fmtNum(nx.more)}`}</span>` : ''}</span>${icon('next', 'next-go')}`);
+      setHtml(attn, html`${icon(nx.icon, 'next-ic')}${nx.kicker ? html`<span class="next-kicker" aria-hidden="true">${nx.kicker}</span>` : ''}<span class="attn-long" aria-hidden="true"><strong>${nx.short ?? nx.title}</strong>${nx.label && nx.label !== (nx.short ?? nx.title) ? html`<span class="next-do">${nx.label}</span>` : ''}</span>${icon('next', 'next-go')}`);
     }
   }
 }
@@ -3716,7 +3761,10 @@ function renderFeed() {
   // (a phone shows one notice: a standing threat's comes before the turn's own card, which hid it for as long as that
   // card stood — the threat was then told only by the guide's line; a wide screen shows both, the turn's card first)
   // (2026-11-17, ⑦: the replay asked for outside a report says how its read goes, here — replayNotice)
-  const items = held ? [] : [...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),
+  // (ui-trim-1217, owner r0ze 2026-12-17: the demo's first village is told ONCE — by its own notice, 「…ができました · 見る」 —
+  //  not also by the order's 「確定しています…」 / 「決まりました」 above it; a refusal is still shown)
+  const stOne = st && FS.sample?.demo && ['busy', 'done'].includes(st.state) && placeHomeNotice(FS.notice) ? null : st;
+  const items = held ? [] : [...(stOne ? [{ id: 'tx', markup: status.renderStatus(stOne) }] : []),
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   // (fix-opening, owner Q-LP86-1 (a): on a phone the notices wait while the first village's sheet is up — the camera has
@@ -5473,7 +5521,9 @@ function mountNationFocus(doc) {
 let nationLook = null;
 function stageFrame() {
   if (FS.mode !== 'play' || drawerOf(FS)?.kind !== 'nation') return null;
-  return Number.isInteger(nationLook) ? { nation: nationLook } : {};
+  // (`wait`, infinite-zoomout: the land candidates of the choice are still loading — the walletless demo's regional camera
+  //  glides to the nation once they are in, map/fmap.mjs open; every other page reads `nation` alone)
+  return Number.isInteger(nationLook) ? { nation: nationLook, ...(FS.homeChoice?.loading ? { wait: true } : {}) } : {};
 }
 function mountNationLook() {
   globalThis.addEventListener?.('wylls:nation-focus', e => {
@@ -5773,6 +5823,13 @@ async function loadSeason(herald) {
   // (fix-loop16, LP16-10: a capture demo's clock is measured at about ×1 until the player has joined — the join card
   //  said "about 5 days left" in a ×60 world that lasts minutes. The launcher states the world's clock (`clockScale`; a
   //  wide world's `wideLand.scale`): while the measured pace is unknown or under half of it, the stated one is used)
+  // (live-playtest-1215, owner Q-LPT-7 (a): the walletless demo's War says the numbers a player decides by in turns)
+  // (vln-followups, owner Q-VLN-4 (a): and how many turns the war has left — the page's match (matchturn.mjs, told by the
+  //  demo's goal card): a turn count longer than that says words, clock.mjs pastWar. Before the first village: the whole war)
+  // (verify-pr788: the War's result before its last turn ends it too — the shield then keeps its count, clock.mjs shieldPastWar)
+  setWarOver(() => !!demoEnded(FS));
+  setWarLeft(() => warTurnsLeftOf(matchState(), FS.nowBell));
+  setTurnTerms(() => FS.sample?.demo?.war === true);
   setTermsPace(() => {
     const stated = Number(FS.localPlay?.clockScale ?? FS.localPlay?.wideLand?.scale ?? 0);
     const r = FS.chain?.accelerated ? (FS.chain.rateKnown === false ? null : FS.chain.rate) : 1;
@@ -6240,7 +6297,8 @@ export async function boot() {
     mini?.addEventListener('pointerup', e => {
       const r = mini.getBoundingClientRect();
       const fr = minimap.frameOf(ringsOpenNow() + 1, r.width);
-      const w = fr.toWorld(e.clientX - r.left, e.clientY - r.top);
+      // (regionPoint: the walletless demo's regional camera stays over the battlefield — map/fmap.mjs; the place as given elsewhere)
+      const w = map.regionPoint(fr.toWorld(e.clientX - r.left, e.clientY - r.top));
       map.flyTo({ x: w.x, y: w.y }, null, { exact: true });
     });
     onLangChange(renderLenses);
@@ -6288,7 +6346,9 @@ export async function boot() {
         // (on its own: a board that cannot be installed does not hold play back; it is tried again at the next good read)
         if (!started.coop) { try { installCoopBoard({ changed: () => invalidate('panel'), ...(coopOptions ?? {}) }); started.coop = true; } catch (e) { console.error('frontier coop board:', e); } }
         // (nation chat, owner Q-PT-11 (a): the herald's /h/chat/* when it has one — hud/nationchat.mjs; nothing drawn when not)
-        if (!nationChatRef) { try { nationChatRef = installNationChat({ base: cfg.herald ?? '', anchor: $('lang-box'), host: document.body, state: nationChatState, onOpen: nationChatOpening, focusDrawer: focusDrawerHead }); } catch (e) { console.error('frontier nation chat:', e); } }
+        // (demo-crypto-leftovers, owner Q-CNW-2 (a): not installed in the demo's world — `sample.demo`, the static bundle —
+        //  which has no herald to answer /h/chat: its never-opened panel is not in that page at all)
+        if (!nationChatRef && !FS.sample?.demo) { try { nationChatRef = installNationChat({ base: cfg.herald ?? '', anchor: $('lang-box'), host: document.body, state: nationChatState, onOpen: nationChatOpening, focusDrawer: focusDrawerHead }); } catch (e) { console.error('frontier nation chat:', e); } }
         // (workstream 15, ruleset B: the titles and chronicle of cooperation 01's board judges — read only, a record that
         //  changes no standing; nothing drawn on a server without them. Installs once — hud/coopoutcomes.mjs)
         //  (B13: in a launcher world they are read under that world's board mount, beside its board — hud/coopboard-local.mjs)

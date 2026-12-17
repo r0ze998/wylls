@@ -155,7 +155,7 @@ retype their names in a dictionary.
 
 | Japanese | English | Notes |
 |---|---|---|
-| 地図 / 全体図 | map / minimap | |
+| 地図 / 全体図 | map / World chart | 全体図 is the World chart (its button: "World"; en-frontier.mjs). Only the classic server page's small canvas map (index.html `#minimap`) says 全体図 for "Minimap". |
 | マス / 土地 | tile | |
 | 地形 | terrain | |
 | 川 | river | |

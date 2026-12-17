@@ -17,6 +17,7 @@
 // context-tolerant.
 import { FLATTEN, RADIUS, hexPoints } from '../../map.mjs';
 import { WORKED_RADIUS } from './survey.mjs';
+import { drawnWorkedRadius } from '../smallstart.mjs';
 
 /** What kind of land each picture wants. */
 const WANTS = Object.freeze({ field: ['plains', 'grassland'], timber: ['grassland', 'plains'], quarry: ['hills'], mine: ['hills', 'mountain'] });
@@ -34,7 +35,7 @@ export function landUse(villages, tileAt) {
   const vs = [...villages].sort((a, b) => a.q - b.q || a.r - b.r);
   for (const v of vs) taken.add(`${v.q},${v.r}`);
   for (const v of vs) {
-    const rad = WORKED_RADIUS[v.tier ?? 0] ?? 1;
+    const rad = drawnWorkedRadius(v.tier ?? 0, WORKED_RADIUS);
     const near = [];
     for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
       if (!dq && !dr) continue;

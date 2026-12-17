@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TEXT, resultWords } from '../demo/src/goalhud.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
-import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID, inCover, topUnderCover } from '../demo/src/loadcover.mjs';
+import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID, inCover, topUnderCover, frameKey, PLACED_IDS } from '../demo/src/loadcover.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const res = (state, paths) => ({ state, bell: 144, nations: [...new Set(paths.flatMap(p => p.nations))].sort((a, b) => a - b), paths });
@@ -163,4 +163,56 @@ test('LPT-10: the entry page hands the address\'s ?… and #… on to the game p
   // no scripts → the refresh still opens the game; and no bare refresh races the script (it dropped the query)
   assert.match(root, /<noscript><meta http-equiv="refresh" content="0; url=frontier\/index\.html"><\/noscript>/);
   assert.doesNotMatch(root.replace(/<noscript>[\s\S]*?<\/noscript>/, ''), /http-equiv="refresh"/);
+});
+
+// fix-trav-label-shift (CI smoke-steady S0 [390x844 en], 4 runs on 2026-12-13: "#demo-trav-list: 8,127,99x31 → 8,88,51x30;
+// #demo-rel-btn moves" right after the cover went): the Travelers / Relations buttons were placed before the last plate
+// stood (a great-work site's pin pushed out from under the goal card into the strip above it, where the buttons stand),
+// nothing woke their placer for it, and the cover — which did not look at them — went; its own removal woke the placer.
+const fakeEl = (rect, { cls = [], style = {} } = {}) => ({
+  getClientRects: () => (rect ? [rect] : []), getBoundingClientRect: () => rect, style,
+  classList: { contains: c => cls.includes(c) },
+});
+const fakeDoc = (els, plates = []) => ({ body: { dataset: {} }, getElementById: id => els[id] ?? null, querySelectorAll: sel => (sel === '#demo-castles > .demo-castle' ? plates : []) });
+const rc = (left, top, width, height) => ({ left, top, width, height });
+
+test('fix-trav-label-shift: the cover\'s frame key holds the Travelers / Relations buttons and the plates they step round', () => {
+  assert.deepEqual([...PLACED_IDS], ['demo-trav-list', 'demo-rel-btn']);
+  const cam = { drawn: { x: 0, y: 794, zoom: 0.0968 } };
+  const base = { panel: fakeEl(rc(0, 227, 390, 559)), 'demo-goal': fakeEl(rc(8, 166, 310, 54)) };
+  const key = (trav, rel, plates) => frameKey(fakeDoc({ ...base, 'demo-trav-list': trav, 'demo-rel-btn': rel }, plates), cam);
+  const pin = fakeEl(null, { style: { left: '177px', top: '185px' } });
+  // (CI's three states: the row above the card, the chip over Relations, the full words over Relations)
+  const row = key(fakeEl(rc(8, 127, 99, 31), { cls: ['placed'] }), fakeEl(rc(115, 126, 122, 32), { cls: ['placed'] }), [pin]);
+  const chip = key(fakeEl(rc(8, 88, 51, 30), { cls: ['placed', 'compact'] }), fakeEl(rc(8, 126, 122, 32), { cls: ['placed'] }), [pin]);
+  const full = key(fakeEl(rc(8, 88, 99, 31), { cls: ['placed'] }), fakeEl(rc(8, 127, 122, 32), { cls: ['placed'] }), [pin]);
+  assert.equal(new Set([row, chip, full]).size, 3, 'each arrangement is another frame: the still count starts again');
+  assert.equal(full, key(fakeEl(rc(8, 88, 99, 31), { cls: ['placed'] }), fakeEl(rc(8, 127, 122, 32), { cls: ['placed'] }), [pin]), 'the same frame, the same key');
+  // a button not placed yet (visibility: hidden until then) or not there is '-': its placing is a change
+  const none = key(fakeEl(rc(8, 88, 99, 31)), null, [pin]);
+  assert.match(none, /\|-\|-\|/);
+  assert.notEqual(none, key(fakeEl(rc(8, 88, 99, 31), { cls: ['placed'] }), null, [pin]));
+  // a plate that comes, goes or moves is a change (its own style: no layout read)
+  assert.notEqual(full, key(fakeEl(rc(8, 88, 99, 31), { cls: ['placed'] }), fakeEl(rc(8, 127, 122, 32), { cls: ['placed'] }), []));
+  assert.notEqual(full, key(fakeEl(rc(8, 88, 99, 31), { cls: ['placed'] }), fakeEl(rc(8, 127, 122, 32), { cls: ['placed'] }), [fakeEl(null, { style: { left: '177px', top: '186px' } })]));
+  // a document with neither (the war page before its overlays, a unit test's stand-in): as before, no throw
+  assert.equal(typeof frameKey({ body: { dataset: {} }, getElementById: () => null }, cam), 'string');
+});
+
+test('fix-trav-label-shift: the page wires it — no 200 ms wait under the cover, the plates\' wake', () => {
+  const trav = src('../demo/src/travelhud.mjs');
+  assert.ok(trav.includes("if (sizes === lastSizes && Date.now() - placedAt < 200) { if (!covered()) { loop.wakeIn(200 - (Date.now() - placedAt)); return; } }"));
+  const rel = src('../demo/src/relhud.mjs');
+  assert.ok(rel.includes("if (!(cover && !cover.hidden) && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }"), 'the Relations button placed alone: the same');
+  // (a first try marked an owed pass and held the cover for it: every gated pass — a traveler's step — held it, to its 8 s)
+  for (const f of ['loadcover', 'travelhud', 'relhud']) assert.doesNotMatch(src(`../demo/src/${f}.mjs`), /_placeDue/);
+  const goal = src('../demo/src/goalhud.mjs');
+  assert.ok(goal.includes("const plates = out.filter(x => x.startsWith('<div class=\"demo-castle')).join('');\n    if (plates !== platesHtml) { platesHtml = plates; loop.wake(1); }"));
+  // the caravans are no plates (on the road all game: no wake for them), the three plates are
+  const made = [...goal.matchAll(/out\.push\(`<div class="(demo-[a-z]+)/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(made)].sort(), ['demo-caravan', 'demo-castle']);
+  // and the check that caught it is unchanged: S0 judges the buttons from the first uncovered frame, 3000 ms
+  const st = src('../demo/smoke-steady.mjs');
+  assert.ok(st.includes("const HUD = ['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp'];"));
+  assert.ok(st.includes('export const REST_MS = 4000, LOAD_MS = 3000,'));
 });

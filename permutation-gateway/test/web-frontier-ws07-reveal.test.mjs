@@ -6,14 +6,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as mb from '../../permutation-server/web/frontier/marchbook.mjs';
-import { TERMS, selfOpenLine } from '../../permutation-server/web/frontier/hud/glossary.mjs';
+import { TERMS, selfOpenLine, sealLine } from '../../permutation-server/web/frontier/hud/glossary.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 test('the help says the rule this page carries — and both rules have their words in both languages', () => {
   setLang('ja');
   const after = typeof mb.REVEAL_PUBLISH_MARGIN === 'number';
-  assert.match(TERMS.seal.text(), after ? /封を開ける鍵が出たあと、あなたの端末が自分の封を開けます/ : /到着のターンが始まると、あなたの端末が先に封を開けることがあります/);
-  assert.equal(TERMS.seal.text().endsWith(selfOpenLine()), true);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the glossary's 「封」 is ONE sentence, the seal's own — sealLine; the device's own-reveal rule is still worded by
+  //  selfOpenLine from the march book's export, both ways in both languages, below)
+  assert.equal(TERMS.seal.text(), sealLine());
+  assert.match(selfOpenLine(), after ? /封を開ける鍵が出たあと、あなたの端末が自分の封を開けます/ : /到着のターンが始まると、あなたの端末が先に封を開けることがあります/);
   const src = readFileSync(new URL('../../permutation-server/web/frontier/hud/glossary.mjs', import.meta.url), 'utf8');
   assert.match(src, /typeof marchbook\.REVEAL_PUBLISH_MARGIN === 'number'/, 'the switch is the march book\'s own export');
   const en = readFileSync(new URL('../../permutation-server/web/lang/en-frontier-play.mjs', import.meta.url), 'utf8');

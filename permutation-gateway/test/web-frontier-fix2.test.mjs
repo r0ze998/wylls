@@ -390,7 +390,8 @@ test('the legend: the reach in its true words, a glyph on every target\'s swatch
   setLang('ja');
   const out = String(legend.renderSurveyHelp());
   assert.match(out, /<section class="survey-help" id="survey-help"/);
-  assert.match(out, /軍勢のまわり 6 マスです。線の外のマスも、道がつながっていれば行き先にできます（32 マスまで）。/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: one sentence a legend item)
+  assert.match(out, /淡い線の内側が軍勢のまわり 6 マスで、道がつながっていれば線の外へも行けます（32 マスまで）。/);
   for (const [id, glyph] of [['attack', 'swords'], ['home', 'home'], ['explore', 'eye']]) assert.match(out, new RegExp(`<span class="survey-key lit-${id}" aria-hidden="true"><svg class="ic"[^>]*><use href="art/ui/icons.svg#${glyph}"/></svg></span>`), id);
   assert.deepEqual(legend.LINE_LEGEND.map(x => x.id), ['own', 'province']);
   assert.match(out, /<span class="survey-key line-own" aria-hidden="true"><\/span>/);
@@ -474,7 +475,10 @@ test('a strip that cannot show every resource says how many more there are on it
   const two = hud.renderStrip(tokens, null, 2).map(String);
   assert.equal(two.length, 2, 'two tokens, no third piece that could be cut at the plaque\'s point');
   assert.doesNotMatch(two[0], /res-more-n/);
-  assert.match(two[1], /class="res-more-n" aria-hidden="true"><span class="res-more-w">ほか 3<\/span><span class="res-more-s"><svg[^]*?<\/svg>3<\/span>/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか 3」 count badge — a list mark only, shown where the strip has no room; the count stays in the name)
+  assert.match(two[1], /class="res-more-n" aria-hidden="true"><span class="res-more-s"><svg[^]*?<\/svg><\/span><\/span>/);
+  assert.doesNotMatch(two[1], /ほか 3<|>3<\/span>/);
+  assert.match(two[1], /aria-label="[^"]*ほか 3 種"/);
   assert.doesNotMatch(two[1], />\+3</, 'never a bare plus beside a stock');
   assert.ok(two.every(x => /data-r="\*"/.test(x)), 'each opens every resource');
   const allOf = hud.renderStrip(tokens, null, 8).map(String);

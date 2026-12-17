@@ -177,6 +177,8 @@ const sideName = side => {
  * under a title that says 勝利.
  */
 export function verdictTitle(scene, viewerFaction = null) {
+  // (live-playtest-1215, owner Q-LPT-5 (a): a clash between two other nations is 「シンダーが制す」 / "Cinder takes the field" —
+  //  "Cinder wins" in the banner's large type read as the war's result; "wins" is kept for the war)
   const v = battleVerdict(scene);
   if (!['taken', 'cleared', 'held', 'ruin'].includes(v.kind)) return null;
   const plan = battlePlan(scene);
@@ -202,7 +204,7 @@ export function verdictTitle(scene, viewerFaction = null) {
   }
   if (v.kind === 'ruin') return { title: VERDICTS.ruin, key: 'ruin', sub, color: TONE.brass, tone: 'loss', won: false, verdict: v };
   const name = v.winner !== null ? factionName(v.winner) : '';
-  return { title: v.kind === 'cleared' ? VERDICTS.cleared : v.kind === 'held' ? L`${name}が守り切った` : L`${name}の勝利`, key: v.kind, sub, color, tone: 'brass', won: null, verdict: v };
+  return { title: v.kind === 'cleared' ? VERDICTS.cleared : v.kind === 'held' ? L`${name}が守り切った` : L`${name}が制す`, key: v.kind, sub, color, tone: 'brass', won: null, verdict: v };
 }
 
 /** The spotlight: everything darkens but a soft disc around (x, y). */

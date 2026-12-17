@@ -139,9 +139,11 @@ test('the notice\'s "check the world" key says the end as the end, not as a fail
 test('the page: the dial, the season poll, the gate and the map are wired to the confirmed end (source)', () => {
   const app = read('app.mjs'), gate = read('flocalplay.mjs');
   // the dial: the last turn and "world ended", through the one-line text a screen reader gets
-  assert.match(app, /if \(chip\.stopped && chip\.paused\) return L`ターン \$\{fmtNum\(chip\.bell\)\} · 一時停止`;\n  if \(chip\.stopped\) return L`ターン \$\{fmtNum\(chip\.bell\)\} · 終了済み`;/);
+  // (war-turn-dial: `turn` = fmtNum(chip.bell) on every page but the demo's war, where it is the match turn)
+  assert.match(app, /if \(chip\.stopped && chip\.paused\) return L`ターン \$\{turn\} · 一時停止`;\n  if \(chip\.stopped\) return L`ターン \$\{turn\} · 終了済み`;/);
+  assert.match(app, /\n  const mt = chipMatch\(chip\), turn = mt\?\.state === 'on' \? mt\.text : fmtNum\(chip\.bell\);\n/);
   assert.match(app, /left: chip\.stopped \? worldEndedWord\(\{ kept: !!chip\.paused \}\) : chip\.ended \?/);
-  assert.match(app, /dialMarkup\(FS\.clock \? stoppedChip\(bellChip\(FS\.clock, now\), FS\.worldEnded\) : null\)/);
+  assert.match(app, /dialMarkup\(FS\.clock \? stoppedChip\(matchChip\(bellChip\(FS\.clock, now\)\), FS\.worldEnded\) : null\)/);   // (war-turn-dial: matchChip — a real world has no match, the chip as it is)
   // the season poll asks only on a network failure, and says no "could not connect" once the end is known
   assert.match(app, /\n  if \(!r\.ok && r\.code === 'network'\) worldWatch\?\.readFailed\(\);\n  if \(!r\.ok && FS\.worldEnded\) \{ clearInspection\(FS\); clearOutbound\(FS\); return false; \}\n  if \(!r\.ok\) \{ clearInspection\(FS\); clearOutbound\(FS\); seasonError\(/);
   // (B21, fix-ui-b17-b21: the same one answer is also handed to launcherWatch — a launcher that gives no answer at all is
