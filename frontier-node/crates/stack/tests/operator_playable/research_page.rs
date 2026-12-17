@@ -267,7 +267,17 @@ pub(super) async fn phase(
     let status = super::territory_page::keeper_status(ri.keeper_api, &ri.token)["duties"]
         ["research"]
         .clone();
+    // (verify-pr799) the verifier over the whole season AGAIN, after research: P18's judge ran at the end of the territory
+    //  phase, before the page's pledge and apply and keeper A's wide-village apply; this one covers them. No FAIL (the
+    //  research ops are outside ABI v2: UNVERIFIABLE, as V0 and V7 rule; the declared science is a declared patch).
+    let (so, so_sha256, _, _) = crate::territory_so().expect("OPERATOR_TERRITORY_SO");
+    let verifier = r.judge_season_so("p18r", so, so_sha256);
+    assert_eq!(
+        verifier["fails"], 0,
+        "the verifier after research: {verifier:#}"
+    );
     json!({
+        "verifier_after_research": verifier,
         "world": {"rule": format!("{:?}", w0.rule), "start_bell": w0.start_bell, "era": w0.era},
         "first_touch": first_touch,
         "declared_science_milli": SCIENCE_MILLI,
