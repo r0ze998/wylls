@@ -4,6 +4,8 @@
 // herald's control snapshot), hosts left out ("a smaller sight, never a larger one"), the page's survey
 // (map/survey.mjs buildSurvey) with the General's own memory of tiles seen before.
 //
+// F-D1 (fix-703-fd): the proxy is DENY-BY-DEFAULT — arena/general-routes.mjs names every route a General may use and
+// its fog rule; this file is the sight those rules ask (`has(p, q)`, `wallet`).
 // What the proxy does with it (province level — the page masks inside a province too; the proxy cannot re-encode a
 // record, so it answers whole or not at all):
 //   - `/h/province/P,Q/*` and `/h/keep/P,Q.json`: passed only for a province IN SIGHT now (survey level 3); otherwise
@@ -57,6 +59,13 @@ export function createGeneralSight({ wallet, herald, now = () => Date.now(), ttl
   }
   return Object.freeze({
     sight,
+    /** The General's own play key (general-routes.mjs 'own-wallet'). */
+    wallet,
+    /** Is province P,Q in sight now? An unreadable sight shows nothing. */
+    async has(p, q) {
+      if (!Number.isSafeInteger(p) || !Number.isSafeInteger(q)) return false;
+      try { return (await sight()).has(`${p},${q}`); } catch { return false; }
+    },
     async allows(path) {
       const pq = provinceOfPath(path);
       if (!pq) return true;

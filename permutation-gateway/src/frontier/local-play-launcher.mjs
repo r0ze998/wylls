@@ -46,6 +46,7 @@ import { OPERATOR_RESIDENTS_MODE, OPERATOR_RESIDENTS_SCHEMA, OPERATOR_RESIDENTS_
 import { OPERATOR_WAR_MODE, OPERATOR_WAR_MAX } from './local-play-operator-war.mjs';
 import { EXTERNAL_RESIDENTS_MODE, EXTERNAL_RESIDENTS_SCHEMA, EXTERNAL_RESIDENTS_MAX, parseExternalResidents, externalPorts, externalSpan } from './local-play-external-residents.mjs';
 import { lineupFromRegisterFile, startArenaWorld } from './arena/arena-world.mjs';
+import { generalRoute, provincesNamedIn } from './arena/general-routes.mjs';
 const PROGRAM = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
 let RULESET = 'e9059c9307189f337b00a4b2166b72a46e1cbbf888068ed1057067546d89de70';
 // (TEST-ONLY `--coexist`: the coexist lane's RULESET_HASH_V4, once this launcher selected it; plain: unchanged)
@@ -950,6 +951,8 @@ export const WORLD_CHAT_POST_ROUTES = Object.freeze(['/h/chat/post', '/h/chat/re
 export const WORLD_CHAT_WS_ROUTE = '/h/chat/ws';
 /** The chat's one public read (whether it is on, the world it signs for, its limits): no message in it. */
 export const WORLD_CHAT_INFO_ROUTE = '/h/chat/info';
+/** (F-D1) The largest relay POST-read answer a General's proxy reads to check its provinces against the sight. */
+export const WORLD_FOG_ANSWER_MAX = 256 * 1024;
 /** The request target as `{path, query}` when it is a plain origin-form path (no dot or empty segment, no escape), else null. */
 export function worldTarget(url) {
   if (typeof url !== 'string' || url.length > 2048) return null;
@@ -960,11 +963,12 @@ export function worldTarget(url) {
 // The existing herald intentionally has no cross-origin write interface. This proxy stands in front of one world's
 // herald and admits only the launcher page: its exact origins, this proxy's own Host, the routes above. It sends no
 // credentials on, takes no destination from the request (always 127.0.0.1:targetPort), and serves no page.
-// (ai-marketplace-p1) `fairPlay`: an arena General's proxy — its gate (arena/fairplay.mjs) is asked before a write is
-// passed on and may answer it itself (408 ArenaActionTimeout, 409 ArenaNoContext, 429 ArenaDailyCap): nothing sent.
-// (ai-marketplace-p1, owner Q-V703-3 (b)) `fog`: an arena General's sight (arena/fog-sight.mjs) — per-province reads
-// outside it are answered 404 FoggedOut and the diff socket is refused; built, not live-verified.
-export function createWorldProxy({ port, targetPort, launcherPort, relayPort = null, fairPlay = null, fog = null }) {
+// (ai-marketplace-p1, owner Q-V703-3 (b)) `fog`: an arena General's sight (arena/fog-sight.mjs). F-D1 (fix-703-fd): a
+// proxy with a fog is DENY-BY-DEFAULT — only arena/general-routes.mjs's routes pass, each by its fog rule; anything else
+// is 404 GeneralRouteDenied and never reaches the herald or the relay; both sockets are refused. Built, not live-verified.
+// (F-D2, fix-703-fd: the proxy's own fair-play gate, unused since the caps moved into the relay (Q-V703-1 (b)) and counting
+// before it knew whose order it was, is gone: the relay's gate is the one count.)
+export function createWorldProxy({ port, targetPort, launcherPort, relayPort = null, fog = null }) {
   const origins = new Set([`http://localhost:${launcherPort}`, `http://127.0.0.1:${launcherPort}`]);
   const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
   const here = req => ['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && hosts.has(req.headers.host);
@@ -979,6 +983,10 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
     // (a chat POST is a write, never a read: `/h/chat/*` is not passed on as a GET — its socket is the upgrade below)
     const read = !write && (!target.path.startsWith('/h/chat/') || target.path === WORLD_CHAT_INFO_ROUTE) && (target.path.startsWith('/h/') || WORLD_GET_ROUTES.includes(target.path));
     if (!read && !write) return answer(res, 404, { error: 'WorldRouteDenied' });
+    // (F-D1: a General's proxy passes only the allow-list — by the method it will be served with; a preflight by the
+    //  method it asks for)
+    const rule = fog ? generalRoute(req.method === 'OPTIONS' ? String(req.headers['access-control-request-method'] ?? '') : req.method, target.path) : null;
+    if (fog && !rule) return answer(res, 404, { error: 'GeneralRouteDenied' });
     if (req.method === 'OPTIONS') {
       // (a preflight exists only for a write: the page's reads are simple requests)
       const asked = (req.headers['access-control-request-headers'] ?? '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
@@ -992,17 +1000,22 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
       if (!known) return answer(res, 403, { error: 'WorldOriginDenied' });
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return answer(res, 415, { error: 'JsonOnly' });
       try { body = await readBody(req, WORLD_BODY_MAX); } catch (e) { return answer(res, e.status ?? 400, { error: e.code ?? 'BadRequest' }); }
-      if (fairPlay) { const stop = fairPlay.before(target.path); if (stop) return answer(res, stop.status, { error: stop.error, detail: stop.detail, ...(stop.retryAt ? { retryAt: stop.retryAt } : {}) }); }
     } else {
       req.resume();
-      if (fog && !(await fog.allows(target.path))) return answer(res, 404, { error: 'FoggedOut' });
+      // (F-D1 rules of a read: 'sight' — the province in sight now; 'own-wallet' — the General's own key only)
+      if (rule?.rule === 'sight' && !(await fog.has(rule.p, rule.q))) return answer(res, 404, { error: 'FoggedOut' });
+      if (rule?.rule === 'own-wallet' && rule.key !== fog.wallet) return answer(res, 404, { error: 'FoggedOut' });
     }
+    // (F-D1 'own-read-in-sight': the relay's POST read is answered by the proxy only after every province its answer
+    //  names is in sight — the whole answer or 404 FoggedOut, never a part)
+    const inSightOnly = rule?.rule === 'own-read-in-sight';
     // (the second player's proxy: its relay routes go to ITS relay, as the herald's own `/gw` strips the prefix; the rest to the herald)
     const toRelay = relayPort !== null && target.path.startsWith('/gw/');
     const upstream = http.request({ hostname: '127.0.0.1', port: toRelay ? relayPort : targetPort, method: req.method, agent: false, path: (toRelay ? target.path.slice(3) : target.path) + (target.query ? `?${target.query}` : ''),
       headers: { ...(post ? { 'content-type': 'application/json', 'content-length': body.length } : {}), ...(req.headers.accept ? { accept: req.headers.accept } : {}) } }, r => {
       for (const [k, v] of Object.entries(SHIELD)) res.setHeader(k, v);
       res.setHeader('content-security-policy', API_CSP);
+      if (inSightOnly) return fogAnswer(r, res);
       for (const h of ['content-type', 'content-length', 'cache-control', 'etag', 'content-encoding']) if (r.headers[h]) res.setHeader(h, r.headers[h]);
       res.writeHead(r.statusCode); r.pipe(res);
     });
@@ -1011,6 +1024,24 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
     // (a page that goes away takes its request with it: the relay cancels a read nobody waits for)
     res.on('close', () => { if (!res.writableEnded) upstream.destroy(); });
     upstream.end(body ?? undefined);
+  };
+  // (F-D1) a relay POST read's answer, buffered (≤ WORLD_FOG_ANSWER_MAX), passed only when every province it names is in
+  // the General's sight; anything unreadable (too long, not JSON, compressed) is FoggedOut too — never passed unread
+  const fogAnswer = (r, res) => {
+    const parts = []; let n = 0, over = false;
+    r.on('data', c => { if (over) return; n += c.length; if (n > WORLD_FOG_ANSWER_MAX) { over = true; r.destroy(); } else parts.push(c); });
+    r.on('error', () => {});
+    r.on('close', async () => {
+      if (res.headersSent) return;
+      try {
+        if (over || r.headers['content-encoding'] || !r.complete) return answer(res, 404, { error: 'FoggedOut' });
+        const raw = Buffer.concat(parts); let named = [];
+        if (raw.length) { const v = JSON.parse(raw.toString('utf8')); named = provincesNamedIn(v); }
+        for (const x of named) if (!(await fog.has(x.p, x.q))) return answer(res, 404, { error: 'FoggedOut' });
+        res.setHeader('content-type', r.headers['content-type'] ?? 'application/json'); res.setHeader('cache-control', 'no-store');
+        res.writeHead(r.statusCode); res.end(raw);
+      } catch { if (!res.headersSent) answer(res, 404, { error: 'FoggedOut' }); }
+    });
   };
   const sockets = new Set();
   server.on('upgrade', (req, socket, head) => {

@@ -55,7 +55,8 @@ test('the proxy with a fog: an out-of-sight province read is 404 FoggedOut (neve
   const up = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"herald":true}'); });
   await new Promise(r => up.listen(41535, '127.0.0.1', r));
   t.after(() => new Promise(r => { up.closeAllConnections(); up.close(r); }));
-  const fog = { allows: async p => !/^\/h\/(province\/9,9|keep\/9,9)/.test(p) };
+  // (F-D1, fix-703-fd: the proxy asks the sight per province — `has(p, q)` — and the General's own key — `wallet`)
+  const fog = { wallet: WALLET, has: async (p, q) => !(p === 9 && q === 9) };
   const x = createWorldProxy({ port: 41534, targetPort: 41535, launcherPort: 41502, fog });
   await new Promise(r => x.listen(41534, '127.0.0.1', r));
   t.after(() => x.closeNow());
