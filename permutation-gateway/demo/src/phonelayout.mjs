@@ -170,7 +170,7 @@ body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
    resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
    keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
-   tag, World) and the sheet: right of the map buttons' column, left of World, its header one compact row, the race line
+   tag) and the sheet: right of the map buttons' column, its header one compact row, the race line
    under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
 }
@@ -236,7 +236,7 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded h
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .dg-race{display:none}
 }
 /* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
-   as sideways (SIDE_TOP, left of World), its pill and the race line under it, a size smaller (whole: one line at 720 px,
+   as sideways (SIDE_TOP), its pill and the race line under it, a size smaller (whole: one line at 720 px,
    two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */
 @media ${SHORT_SHEET}{
 #demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
