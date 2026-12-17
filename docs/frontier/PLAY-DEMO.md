@@ -53,7 +53,13 @@ built-in ruler and nothing is said to the others; if the room creator's clock is
 still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. A browser whose world steps differently from the clock's three readings running reloads once on its own to fetch the whole
 match again; if it is still out of step after that reload, the page stops applying the match's orders, leaves the match (your
 nation goes on under a built-in ruler, as for a closed tab) and says "This match fell out of step on this device." with
-**Play alone**, which starts a new war alone (room-outofstep). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+**Play alone**, which starts a new war alone (room-outofstep). That automatic reload happens at most once per tab per
+room code, for the whole match: a tab that reloaded, came back in step and much later falls out of step three readings
+running again gets the notice at once, with no second reload. A tab that cannot keep session data (its sessionStorage
+cannot be read or written, as in some private modes or when it is full) never reloads: it shows the notice after its first three out-of-step readings
+(room-notice-a11y, D-verify-pr784-1/2). The notice, and the room's "closed" notice, are alert dialogs: a screen reader
+reads their heading as the name, and the keyboard focus goes to **Play alone** and stays there until it is pressed
+(room-notice-a11y). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
 the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
 to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
 Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
@@ -1649,9 +1655,9 @@ Code: `permutation-server/web/frontier/app.mjs:5517`–`5521` (the keys), `hud/m
 `app.mjs:4228` (the number in the tooltip), `app.mjs:5495`–`5516` (Escape), `app.mjs:3448`–`3449` (the speaker's name),
 `app.mjs:4645` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3790`
 (`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:918` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2917`–`2992` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:3037` (`revealInCard`), `goalhud.mjs:3177` (`resultClosedFocus`), `goalhud.mjs:3216` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2913`–`2988` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3033` (`revealInCard`), `goalhud.mjs:3173` (`resultClosedFocus`), `goalhud.mjs:3212` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:306` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).
 

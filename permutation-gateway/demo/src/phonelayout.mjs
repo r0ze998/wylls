@@ -297,11 +297,17 @@ const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="
  * No `inert` here: the page sets and clears `inert` on <main> and the tabs itself (app.mjs, the title), and the notice
  * must not clear the page's own. → `{shown, pull}`, or null without a browser window.
  */
+/**
+ * (room-notice-a11y) A room notice of the online match (matchplay.mjs: out of step, or closed) — an alert dialog over the
+ * whole page (z-index above the load cover) that holds the focus itself. The upright notice and the result screen stand
+ * down while it stands.
+ */
+export const ROOM_NOTICE = '#wylls-online [role="alertdialog"]';
 export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEWAYS } = {}) {
   const win = doc?.defaultView;
   if (!win?.getComputedStyle || !win.MutationObserver || !doc.addEventListener) return null;
   const shown = () => up.isConnected && win.getComputedStyle(up).display !== 'none';
-  const covered = () => !!doc.getElementById(coverId);
+  const covered = () => !!doc.getElementById(coverId) || !!doc.querySelector?.(ROOM_NOTICE);
   const go = () => up.querySelector('[data-du="go"]');
   const pull = () => { if (shown() && !covered() && !up.contains(doc.activeElement)) go()?.focus({ preventScroll: true }); };
   doc.addEventListener('focusin', e => { if (!up.contains(e.target)) pull(); }, true);
