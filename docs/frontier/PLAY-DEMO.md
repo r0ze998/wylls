@@ -10,6 +10,14 @@ no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **
 which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
 page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
 opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
+**The War says its numbers in turns** (live-playtest-1215, owner Q-LPT-7 (a) and Q-LPT-8 (a); `web/frontier/clock.mjs`
+turn terms, on only in the War): build and promotion times, the strip's "full in" spans, march waits and "while you wait"
+due times are counted in turns (#760), and **every rate is per turn** — the hourly figure the classic demo shows ÷ 6, to
+one decimal (a turn is 10 minutes of the game's clock): the build list's "Food +12/h" is "Food +2/turn", the Resources
+table's column is **Per turn** ("+40/h" → "+6.7/turn"), the strip's hover text "+6.7 per turn", a tile "Best tile: Plains
+(Wheat) +2.8/turn", the goal card's science "(+0.8 a turn; each Library adds 0.5)", the lakes "+0.2/turn", and the land
+upkeep to the thousandth ("0.165 food/turn" for the classic demo's 0.99 an hour). Only the words change: the stores grow
+exactly as before. The quotes below are the classic demo's, by the hour.
 **The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
 puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
 at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and

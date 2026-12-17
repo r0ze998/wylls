@@ -94,6 +94,7 @@ import { paintGoalMarker, markerTag } from './goalmarker.mjs';
 import { keepRowsNear } from './keepscreen.mjs';
 import { paintS1Marks, caravanTagText } from './s1marks.mjs';
 import { paintOutboundRoute } from './outboundroute.mjs';
+import { turnTermsOn, rateShown } from '../clock.mjs';
 
 /** The zoom below which a lit set is not framed on a narrow screen: neighbouring tiles stand about 44 px apart there (a tile's width is RADIUS × √3 world px, flattened by the tilt). */
 export const TOUCH_TILE_ZOOM = 0.87;
@@ -3478,13 +3479,15 @@ export class FrontierMap {
         // S1: the hills and mountains that give the village its ore, each with what it adds (the rules' own numbers)
         const ore = land && s1On() ? this.art?.oreAround?.(s.p, s.q, s.idx) : null;
         if (ore) {
-          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(o.ore)}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
+          // (war-per-turn-rates, owner Q-LPT-8 (a): the ore is a rate — per turn in the War, clock.mjs rateShown)
+          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(rateShown(o.ore))}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
           const h = tileHex(s.p, s.q, s.idx), v = project(h.q, h.r);
           // (a village with no hill or mountain near it makes only the base ore: said, since that is why it trades for ore)
           // (hills and mountains in sight but across the province's edge do not count: then it says so, in place of the
           // longer sentence, so the land in sight does not seem to contradict it)
           const say = !ore.tiles.length ? (ore.across ? L`地形の鉱石なし（となりの州の丘と山は数えません）` : L`同じ州の 2 マス以内に丘も山もありません（地形の鉱石なし）`)
-            : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
+            : turnTermsOn() ? (ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン`)
+              : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
           paintTag(ctx, v.x, v.y + RADIUS * 0.9, say, { zoom: z, place: 'below', size: 11.5, anchor: v });
         }
       }

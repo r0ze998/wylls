@@ -209,7 +209,8 @@ test('outside the War (turn terms off) every countdown stays a number, however l
 });
 
 test('the rule is #773\'s helper, not a copy: goalhud reads clock.mjs pastWarTurns; no wallet / connect / sign-up words in the new lines', () => {
-  assert.match(SRC, /import \{ pastWarTurns \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/clock\.mjs';/);
+  // (war-per-turn-rates: the same import also brings turnTermsOn and perTurnRate — the War's per-turn rates)
+  assert.match(SRC, /import \{ pastWarTurns(?:, \w+)* \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/clock\.mjs';/);
   assert.doesNotMatch(SRC, /warTurnsLeft\(|setWarLeft/, 'goalhud does not read the war length itself');
   const clock = readFileSync(new URL('../../permutation-server/web/frontier/clock.mjs', import.meta.url), 'utf8');
   assert.match(clock, /export const pastWarTurns = \(n, left = null\) => turnTermsOn\(\) && Number\.isInteger\(n\) && n > 0\n  && pastWar\(n \* BELL_SECS, Number\.isInteger\(left\) && left >= 0 \? left : warTurnsLeft\(\)\);/);
