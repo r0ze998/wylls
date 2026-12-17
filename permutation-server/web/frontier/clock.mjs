@@ -317,8 +317,16 @@ export function pastWar(secs, left = warTurnsLeft()) {
  * ends" would no longer be true) and while the war's length is not read yet. False outside turn terms.
  */
 export function shieldPastWar(secs, left = warTurnsLeft()) {
-  return turnTermsOn() && Number.isInteger(left) && left > 0 && pastWar(secs, left);
+  return turnTermsOn() && !warIsOver() && Number.isInteger(left) && left > 0 && pastWar(secs, left);
 }
+/**
+ * (verify-pr788, D-verify-pr788-1) Whether the War has its result already — "Game Over" on the dial before the 75th turn
+ * (a nation won, or the player lost): the war has ended, so the shield is not said "until the war ends" either; its count
+ * stays, as after time-up. app.mjs tells it (onboarding.mjs demoEnded); false when not told.
+ */
+let warOver = () => false;
+export function setWarOver(over) { warOver = typeof over === 'function' ? over : () => false; }
+const warIsOver = () => { try { return warOver() === true; } catch { return false; } };
 /**
  * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) pastWar for a count already in whole turns — a rival's
  * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). `left`: the war's turns left from the same record as

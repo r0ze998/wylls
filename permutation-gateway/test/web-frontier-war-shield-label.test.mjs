@@ -18,7 +18,7 @@ const WEB = new URL('../../permutation-server/web/frontier/', import.meta.url);
 const src = f => readFileSync(new URL(f, WEB), 'utf8');
 const T = n => n * C.BELL_SECS;
 const war = left => { C.setTurnTerms(true); C.setWarLeft(() => left); };
-afterEach(() => { C.setTurnTerms(false); C.setWarLeft(null); setLang('ja'); });
+afterEach(() => { C.setTurnTerms(false); C.setWarLeft(null); C.setWarOver(null); setLang('ja'); });
 
 test('Q-LPT-9: shieldPastWar — in the War a shield that outlasts the war; never after time-up, outside the War or unread', () => {
   war(75);
@@ -77,4 +77,23 @@ test('Q-LPT-9: the Village drawer chip and facts row say the words (source) and 
   // the count in the War and the clock elsewhere: unchanged
   assert.equal(L`保護 あと ${12} ターン`, 'Shielded for 12 turns');
   assert.equal(L`保護 あと ${'3:59:59'}`, 'Shielded for 3:59:59');
+});
+
+// (verify-pr788, D-verify-pr788-1) the War's result before its 75th turn ("Turn 65/75 · Game Over": a nation won or the
+// player lost) ends the war too: measured in the browser, the chip, row and map tip said "until the war ends" with 8 match
+// turns still on the clock after Game Over. The count stays then, as after time-up.
+test('Q-LPT-9: after the War has its result (Game Over before turn 75) the shield keeps its count', () => {
+  war(8);
+  assert.equal(C.shieldPastWar(T(222)), true, 'before the result');
+  C.setWarOver(() => true);
+  assert.equal(C.shieldPastWar(T(222)), false, 'Game Over with 8 match turns on the clock');
+  const a = shieldAt(332, 110);
+  setLang('en');
+  assert.equal(activityText(a), 'Shielded (cannot be attacked until turn 332)');
+  C.setWarOver(() => { throw new Error('not read'); });
+  assert.equal(C.shieldPastWar(T(222)), true, 'a hook that throws reads as not over');
+  C.setWarOver(null);
+  assert.equal(C.shieldPastWar(T(222)), true);
+  const app = src('app.mjs');
+  assert.match(app, /\n  setWarOver\(\(\) => !!demoEnded\(FS\)\);\n  setWarLeft\(\(\) => warTurnsLeftOf\(matchState\(\), FS\.nowBell\)\);/);
 });
