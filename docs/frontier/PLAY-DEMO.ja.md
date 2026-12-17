@@ -42,7 +42,10 @@
 まだいる席の人のうち次の人（部屋の中の ID がいちばん小さい人）が時計を持ちます。その 30 秒のうちに再読み込みすれば自分の席に
 戻ります。世界の進み方が時計と 3 回続けて食い違ったブラウザは、戦いを最初から受け取り直すために一度だけ自動で再読み込みします。
 そのあともずれたままなら、ページは戦いの命令を実行するのをやめて戦いから抜け（あなたの国は、タブを閉じたときと同じく組み込みの君主が引き継ぎます）、
-「この端末では、この戦いがずれてしまいました。」と **「ひとりで戦う」** を出します。押すと新しい戦いをひとりで始めます（room-outofstep）。誰が人間だったかは「仮面が外れる」でだけ分かります（「アステル — 人間」）。Wylls が出す賞金と、その行き先はどの画面でも
+「この端末では、この戦いがずれてしまいました。」と **「ひとりで戦う」** を出します。押すと新しい戦いをひとりで始めます（room-outofstep）。
+この自動の再読み込みは、1 つのタブ・1 つのルームコードにつき、戦いのあいだずっと通して最大 1 回です。再読み込みのあと一度は合っても、ずっと後でまた 3 回続けてずれたタブには、2 回目の再読み込みはなく、すぐにお知らせが出ます。
+セッションのデータを保てないタブ（sessionStorage を読めないタブ。一部のプライベートモードなど）は再読み込みをせず、最初に 3 回続けてずれた時点でお知らせを出します（room-notice-a11y、D-verify-pr784-1/2）。
+このお知らせとルームの「閉じた」お知らせは警告ダイアログです。スクリーンリーダーは見出しを名前として読み、キーボードのフォーカスは **「ひとりで戦う」** に移って、押すまでそこにとどまります（room-notice-a11y）。誰が人間だったかは「仮面が外れる」でだけ分かります（「アステル — 人間」）。Wylls が出す賞金と、その行き先はどの画面でも
 同じで、誰も何も払いません。送るもの：合い言葉のハッシュと暗号化した接続の申し出を公開の WebTorrent トラッカー 2 つ（第三者）
 へ、IP アドレスをそれらと公開の STUN サーバー 2 つ（Google・Cloudflare）へ、そしてゲームの命令をほかのプレイヤーへ直接
 （WebRTC）——相手からはあなたの IP アドレスが見えます。部屋のページはメモリの中の自分の保存領域を使うので、ひとりで遊んでいる
@@ -1324,9 +1327,9 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:4228`（吹き出しの番号）、`app.mjs:5495`〜`5516`（Esc）、`app.mjs:3448`〜`3449`（スピーカーの名前）、
 `app.mjs:4645`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3790`
 （`sayFeed`）と `hud/feed.mjs:468`（`said`）、`app.mjs:918`（`syncMotionClass`）と `frontier.css:915`、
-`permutation-gateway/demo/src/goalhud.mjs:2917`〜`2992`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:3037`（`revealInCard`）、`goalhud.mjs:3177`（`resultClosedFocus`）、`goalhud.mjs:3216`（`resultKeys`）、
-`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:300`（`uprightFence`）、
+`permutation-gateway/demo/src/goalhud.mjs:2913`〜`2988`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:3033`（`revealInCard`）、`goalhud.mjs:3173`（`resultClosedFocus`）、`goalhud.mjs:3212`（`resultKeys`）、
+`permutation-gateway/demo/src/skiplinks.mjs`、`permutation-gateway/demo/src/phonelayout.mjs:306`（`uprightFence`）、
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`〜`139`（`landFocus`・`nameRest`）、`app.mjs:1039`〜`1038`
 （それを呼ぶ引き出しの書き込み）。
 

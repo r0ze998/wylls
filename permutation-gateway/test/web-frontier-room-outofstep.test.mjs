@@ -85,7 +85,8 @@ test('wiring: the guest checks each reading with stepCheck; out of step after it
   assert.match(play, /async function tick\(\) \{\n\s+if \(adrift\) return;/);
   assert.match(play, /const live = await demo\.world\(\);\n\s+if \(adrift\) return;\n\s+\/\/ \(after the result: the clock/);
   // the notice: the room's own panel, its words, and the existing Play alone button (alone(): a new war alone)
-  assert.match(play, /<section data-online-phase="outofstep" role="alertdialog" aria-modal="true"><h2><\/h2><p><\/p><button type="button" data-online="alone"><\/button><\/section>/);
+  // (room-notice-a11y: named by its heading, described by its words — the focus hold is web-frontier-room-notice-a11y.test.mjs)
+  assert.match(play, /<section data-online-phase="outofstep" role="alertdialog" aria-modal="true" aria-labelledby="wylls-online-h" aria-describedby="wylls-online-p"><h2 id="wylls-online-h"><\/h2><p id="wylls-online-p"><\/p><button type="button" data-online="alone"><\/button><\/section>/);
   assert.match(play, /box\.querySelector\('p'\)\.textContent = t\.outOfStep;/);
   assert.match(play, /if \(el\.dataset\.online === 'alone'\) \{ alone\(\); return; \}/);
   assert.match(play, /function alone\(\) \{ try \{ session\(\)\?\.removeItem\(GO_KEY\(room\)\); \} catch \{ \/\* fine \*\/ \} globalThis\.location\.assign\(withParams\(\{ room: null, wait: null, net: null \}\)\); \}/);
