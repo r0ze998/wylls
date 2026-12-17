@@ -1314,6 +1314,12 @@ export class FrontierMap {
     box.className = 'map-tools';
     box.setAttribute('role', 'group');
     const act = { in: () => this.zoomBy(1.25), out: () => this.zoomBy(0.8), home: () => this.home(), chart: () => this.worldChart() };
+    // (chart-wording, owner r0ze 2026-12-17 Q-DM1217-1 (a); the words: Q-CW-1) Under the regional camera there is no world
+    // chart: M zooms out as far as the camera goes (worldChart). The map's spoken name — the page's static label, shared
+    // with the herald's pages where M does open 「全体図」 — says so here, in both languages (from now on this code names
+    // it, not the page's data-i18n-attr). The page's label names the H key where H is offered (index.html; JA or already English), and so does this one.
+    const spoken = regionalCamera() ? (/\bH\b/.test(c.getAttribute?.('aria-label') ?? '') ? 'home' : 'plain') : null;
+    if (spoken) c.removeAttribute?.('data-i18n-attr');
     // (the regional camera retires the World button: the bottom-right minimap is the overview — owner r0ze 2026-12-13 10:38)
     const buttons = MAP_TOOLS.filter(t => !(t.id === 'chart' && regionalCamera())).map(t => {
       const b = doc.createElement('button');
@@ -1329,6 +1335,7 @@ export class FrontierMap {
     });
     const label = () => {
       box.setAttribute('aria-label', L`地図の操作`);
+      if (spoken) c.setAttribute('aria-label', spoken === 'home' ? L`辺境の地図：矢印キーで移動、＋と－で拡大縮小、H で自分の村へ、M でいちばん遠くまで引く、Enter で中央の州を選択` : L`辺境の地図：矢印キーで移動、＋と－で拡大縮小、M でいちばん遠くまで引く、Enter で中央の州を選択`);
       for (const [b, t] of buttons) {
         const on = t.id === 'chart' && this.chartOn();
         const x = on ? t.labelOn() : t.label();
