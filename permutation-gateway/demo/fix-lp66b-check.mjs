@@ -47,7 +47,8 @@ const route = async r => {
 const browser = await chromium.launch(muted({ headless: true }));
 const NOPLOT = { en: 'No free tile left for Library', ja: '書庫を建てられる空いたマスがありません' };
 const NOTILE = { en: 'No free tile', ja: '空いているマスがありません' };
-const BEST = { en: /^Best tile( \(nearest\))?: .+ \+\d+\/h$/, ja: /^いちばん良いマス(（いちばん近い）)?：.+ \+\d+\/時$/ };
+// (war-per-turn-rates, owner Q-LPT-8 (a): the War — the bare address — says "+2.8/turn"; the classic demo "+17/h")
+const BEST = { en: /^Best tile( \(nearest\))?: .+ \+\d+(?:\.\d)?\/(?:h|turn)$/, ja: /^いちばん良いマス(（いちばん近い）)?：.+ \+\d+(?:\.\d)?\/(?:時|ターン)$/ };
 
 for (const run of opt.runs.split(',')) {
   const [lang, view, input] = run.split('-');

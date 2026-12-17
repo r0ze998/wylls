@@ -211,13 +211,15 @@ test('the looks card: on the viewer\'s own village screen only, every slot with 
   assert.match(h, /data-slot="village" data-look="lanterns" aria-pressed="true"/);
   assert.match(h, /data-slot="host" data-look="" aria-pressed="true"/);
   assert.match(h, /data-slot="banner" data-look="gilt" aria-pressed="true"/);
-  assert.ok(h.includes('あなたにだけ見えます') && h.includes('ほかのプレイヤーの画面には出ません'));
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card no longer repeats it in a sentence — 「ここで選んだ飾りは…」 is gone; the fold's
+  //  own title, 「飾り（あなたにだけ見えます）」, says it: cosmetics.mjs renderCosmetics, checked below)
+  assert.ok(!h.includes('ほかのプレイヤーの画面には出ません') && !h.includes('ここで選んだ飾りは'));
+  assert.match(read('permutation-server/web/frontier/screens/cosmetics.mjs'), /L`飾り（あなたにだけ見えます）`/);
   assert.ok(!/SOL|USDC|購入|買|円|¥|\$/.test(h.replace(/<[^>]+>/g, ' ')), 'no price, no shop');
   setLang('en');
   const e = String(CARD.render({ v: 1, village: 'garland', host: 'pennon', banner: 'laurel' })).replace(/<[^>]+>/g, ' ');
   assert.ok(!/[぀-ヿ一-鿿]/.test(e), `no Japanese left: ${e}`);
-  assert.match(e, /only you can see/);
-  assert.match(e, /No other player(&#39;|')s screen shows it/);
+  assert.doesNotMatch(e, /No other player(&#39;|')s screen shows it/);
   for (const k of ['飾り（あなたにだけ見えます）', '村の飾り', '軍勢の飾り', '名札の飾り', 'ちょうちん', '旗飾り', '羽飾り', '小旗', '金縁', '月桂']) assert.ok(EN[k], k);
 });
 

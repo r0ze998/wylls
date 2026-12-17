@@ -121,7 +121,7 @@ test('games: the player wins by exploration (Borealis, Dunmar; deterministic); i
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; the alerts; the boot pin', () => {
-  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expHowto', 'expPlantedLine', 'expLostLine', 'expNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
+  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expPlantedLine', 'expLostLine', 'demoNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
   for (const l of ['en', 'ja']) for (const k of keys) {
     const v = TEXT[l][k];
     assert.ok(v !== undefined, `${l}.${k}`);

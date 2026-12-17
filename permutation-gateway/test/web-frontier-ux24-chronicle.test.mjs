@@ -98,12 +98,14 @@ test('a line with a place is the button that goes there, with the tile when the 
 test('English: the filter, the hint and the empty line have their words; no world-reset wording', () => {
   setLang('en');
   const html = String(C.render(FS0()));
-  assert.match(text(html), /The record of what has happened in this world\. Tap a line to go to its place/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no subtitle under 「年代記」)
+  assert.doesNotMatch(text(html), /The record of what has happened in this world/);
   assert.match(html, /aria-label="Filter the chronicle"/);
   assert.match(text(html), /All 8 War 6 Growth 2/);
   assert.match(text(html), /Dunmar took Ember&#39;s castle View/);
   assert.match(text(String(C.render({ chronicle: [LOG[2]], chronicleRead: { ok: true }, chronFilter: 'growth' }))), /Nothing of this kind has been recorded yet/);
-  for (const k of ['この世界で起きたことの記録。行を押すとその場所へ移ります', '年代記の絞り込み', 'この絞り込みに当たる記録はまだありません']) assert.ok(EN[k], k);
+  for (const k of ['年代記の絞り込み', 'この絞り込みに当たる記録はまだありません']) assert.ok(EN[k], k);
+  assert.equal(EN['この世界で起きたことの記録。行を押すとその場所へ移ります'], undefined, 'the subtitle is gone (ui-trim-1217)');
   for (const l of ['en', 'ja']) { setLang(l); assert.doesNotMatch(text(String(C.render(FS0()))), /season|シーズン|reset|リセット/i, l); }
 });
 

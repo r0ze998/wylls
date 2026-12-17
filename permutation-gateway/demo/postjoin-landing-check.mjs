@@ -167,6 +167,14 @@ for (let run = 1; run <= Number(opt.runs); run++) for (const lang of opt.lang.sp
   await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   for (let i = 0; i < 80 && !(await page.evaluate(() => !!globalThis.__wyllsMap?.cam?.view && !!globalThis.__wyllsDemo?.modules?.['fgeo.mjs'])); i++) await sleep(250);
+  // (infinite-zoomout CI round 5: the join waits for the load cover to go, as every press of a player must — the cover takes
+  //  every tap (src/loadcover.mjs) and the other picker checks wait for it the same way (fix-b1-picker, smoke-steady).
+  //  Joined UNDER the cover — the keyless test join needs no press — the landing ran while the cover stood, where the
+  //  nudge is applied in flight or at once (travelhud cardWhen 'aim' / calm), never as the 450 ms flight P2 looks for:
+  //  P3 (no marker under the card) held and P2 failed, 9 of 9 runs at CPU ×4 once the regional camera's first screen
+  //  (a region of the battlefield, not the whole world) took longer to settle than the join. A race of the check's own,
+  //  not a nudge that failed: P1–P5 unchanged)
+  await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 12_000 }).catch(() => {});
   check(await coverGone(page), `[${tag}] the load cover lifted before the join (a player's press cannot come earlier)`);
   await page.evaluate(harness);
   await page.evaluate(() => { globalThis.__pj.joined = true; });

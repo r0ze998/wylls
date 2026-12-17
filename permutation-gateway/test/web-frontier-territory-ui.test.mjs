@@ -114,14 +114,14 @@ test('arrival-control help distinguishes an army marker from lasting land owners
   setLang('ja');
   const FS = state(territory()); FS.sample.world = 'sample';
   const help = String(renderSurveyHelp(FS));
-  assert.match(help, /軍勢が移動しても、獲得した領地は残ります/);
-  assert.match(help, /無主地は軍勢の到着後に獲得/);
-  assert.match(help, /敵の領地は戦いの結果で所有が変わります/);
-  assert.match(help, /いま視界にないマスの所有は表示しません/);
-  assert.match(help, /チェーンには接続していません/);
-  assert.doesNotMatch(help, /いるあいだだけ押さえています|チェーンの記録はすべて公開/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: one sentence a legend item — the flag is where a host stands, the colour is the land; how land is won is no
+  //  longer the legend's; the sample's line says what the map draws, with no chain words)
+  assert.match(help, /小さな旗は、軍勢がいま立っている場所です。/);
+  assert.match(help, /国の色を塗ったマスが、現在その国の領地です。/);
+  assert.match(help, /地図には、村と軍勢の視界と、前に測量した範囲を描いています。/);
+  assert.doesNotMatch(help, /チェーン|いるあいだだけそのマスを押さえます|無主地は軍勢の到着後に獲得/);
   const legacy = String(renderSurveyHelp());
-  assert.match(legacy, /いるあいだだけ押さえています/);
+  assert.match(legacy, /いるあいだだけそのマスを押さえます/);
   assert.match(legacy, /チェーンの記録はすべて公開/);
 });
 

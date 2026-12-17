@@ -427,6 +427,15 @@ const campsNow = () => page.evaluate(async () => (await globalThis.__wyllsDemo.w
 const campsLog = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).campsLog?.() ?? null);
 async function campsOnMap(step) {
   const c = await campsNow();
+  // (solo-war-p6: the war — the bare address of a bundle built with the war as its default, PR 6 — plays WITHOUT bandit
+  //  camps by design (wylls-solo-mvp-handoff.md PR 1 "削るノイズ", liveworld war → camps: false): there the check is that none
+  //  stands and the page has no camps rule; the classic demo, ?classic=1, keeps the 18-camp check below)
+  if (await page.evaluate(() => globalThis.__wyllsDemo.war === true)) {
+    check(!c || (c.camps ?? []).filter(x => x.up).length === 0, `${step}: the war: no bandit camp stands on the map (${c?.camps?.filter(x => x.up).length ?? 'none'})`);
+    const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
+    check(rule === null, `${step}: the war: the page has no camps rule (${JSON.stringify(rule)})`);
+    return c;
+  }
   check(c?.v === 1 && c.camps.length === 18 && c.camps.every(x => x.up), `${step}: 18 bandit camps stand on the map (${c?.camps.filter(x => x.up).length ?? 'none'})`);
   const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
   check(rule?.v === 1 && rule.kind === 'bandit-camps' && rule.lootMilli?.ore > 0, `${step}: the page read the camps rule from the world record (${JSON.stringify(rule)})`);
@@ -553,8 +562,15 @@ await shot(page, '01-picker');
 check(new URL(page.url()).origin === new URL(srv.url).origin && /\/frontier\/index\.html$/.test(new URL(page.url()).pathname), `the game page is open: ${page.url()}`);
 check(await page.evaluate(() => !globalThis.solana && !globalThis.phantom && !globalThis.backpack && !globalThis.solflare), 'a clean browser: no injected wallet provider');
 await noWalletPrompt('the nation picker');
-const pre = (await page.locator('[data-demo-label]').first().innerText().catch(() => '')).trim();
-check(JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed', `the pre-join screen says what it is: "${pre}"`);
+// (solo-war-p6, Q-VSW6-1: the WAR — the bare address of a war-default bundle — says it is a practice war against AI and no
+//  wallet word on its entrance (handoff §1). ui-trim-1217, owner r0ze 2026-12-17: the picker has no tag of its own any more
+//  — the war's goal card says it in its first line, on the same screen; neither demo shows a wallet or sign-up word there)
+const preWar = await page.evaluate(() => globalThis.__wyllsDemo?.war === true);
+const picker = await page.locator('.nations').innerText().catch(() => '');
+const pre = preWar ? (await page.locator('#demo-goal .dg-war-top').first().innerText().catch(() => '')).trim() : '';
+check(!(await page.locator('.nations-head .nh-demo').count()) && !/wallet|ウォレット|sign.?up|登録/i.test(picker)
+  && (!preWar || (JA ? /^練習戦：他の5カ国はすべてAI/.test(pre) : /^Practice war: the other 5 nations are all AI/.test(pre))),
+  `the pre-join screen says what it is: no picker tag, no wallet / sign-up word${preWar ? `; the goal card: "${pre}"` : ''}`);
 const preText = await page.locator('body').innerText();
 check(!/1,008|1008/.test(preText), 'the pre-join screen does not show the test-world end turn (1,008)');
 await relationsButton('pre-join', true);

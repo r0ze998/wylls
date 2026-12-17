@@ -192,6 +192,10 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
    for a screen reader only (at 12.5 px the pair ran under the ring and the bell, browser check) */
 .dial[data-over="1"] .dial-text:has(.dial-word) .dial-left { font-size: 10.5px; } .dial[data-over="1"] .dial-word { font-size: 7.5px; }
 @media (max-width: 759px) { .dial[data-over="1"] .dial-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+/* (verify-war-turn-dial, Q-WTD-1 ★(a)) before the war's first village: "Before start" under the dash, at the page's
+   smallest size (11 px) so the English words stay inside the ring (at 14 px they are 80 px wide on the 96 px face and
+   ran onto the ring's stroke — browser check); the ring itself stands empty then (app.mjs tickTurn) */
+.dial[data-wait="1"] .dial-left { font-size: 11px; letter-spacing: -.01em; }
 /* (owner-answers-ui, Q-EUA2-4) a faster clock's real length, its own short line under the time: 「実時間≈10秒」 / "≈10 s real" */
 .dial-real { flex-basis: 100%; text-align: center; margin-top: 2px; font-size: var(--t0); opacity: .9; }
 /* (lane-d-catchup, owner Q-MT-1 12-09 07:32: on a phone held upright the 88 px face shows this line at 11 px — the one
@@ -665,6 +669,7 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
      lines a little closer) */
   .dial { width: calc(var(--dial) + 16px); height: calc(var(--dial) + 16px); }
   .dial-word { margin-top: 1px; } .dial-real { margin-top: 0; }
+  .dr-pre { display: none; } /* (Q-LPT-4 (a): 「≈10秒」 on the phone's face; the hidden text keeps 「実時間で約 10 秒」) */
   .dial-top .ic { width: 13px; height: 13px; }
   #quota-chip { display: none !important; }
   .strip-r .hud-btn { width: var(--target); height: var(--target); }
@@ -1492,6 +1497,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   /* the confirm line holds to the foot of the sheet: opaque, and the banners end above it */
   .nation-confirm { position: sticky; bottom: 0; z-index: 2; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 12px -10px 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; background: #12241f; box-shadow: 0 -6px 12px rgba(0,0,0,.35), inset 0 1px 0 rgba(240,212,138,.25); }
   .nc-what { min-height: 78px; align-items: start; }
+  /* (ui-trim-1217: before a pick the one line 「旗を一つ選んでください」 stands in the middle of the reserved space — its
+     helper sentence under it is gone) */
+  .nc-what > .nc-item.nc-def:not([data-n]) { align-self: center; }
   .nc-pitch { font-size: var(--t1); line-height: 1.5; }
   /* (fix-lp70b, Q-LP70-3 (a) on an upright phone too: the doctrine's numbers take the flavour line's place for every
      nation, as sideways below. With both lines the looked-at nation's item was 96 px, over the 78 px min-height: the sheet
@@ -2044,8 +2052,8 @@ body[data-title="up"] .dial-pop { display: none; }
 @media (max-width: 759px) { .lens-help { justify-content: flex-start; padding: 0 12px 0 10px; } .lens-q { width: 18px; text-align: center; } }
 
 /* ---- the fix pass on the second review: the phone's strip and the map's own keys ---- */
-.res-more-n { display: inline-block; margin-left: 4px; padding: 1px 5px; border: 1px solid rgba(201,162,74,.6); border-radius: 9px; font-size: var(--t1); font-weight: 700; color: var(--brass-hi); line-height: 1.2; }
-/* (「ほか 3」 where there is room; a list mark and the count where there is not: never a bare 「+3」, which beside a stock read as income) */
+.res-more-n { display: none; margin-left: 4px; padding: 1px 5px; border: 1px solid rgba(201,162,74,.6); border-radius: 9px; font-size: var(--t1); font-weight: 700; color: var(--brass-hi); line-height: 1.2; }
+/* (ui-trim-1217: no 「ほか 3」 count badge — where the strip has room every token is there; where it has not, a list mark says a press opens the rest) */
 .res-more-s { display: none; align-items: center; gap: 1px; }
 .res-more-ic { width: 10px; height: 10px; }
 .map-tools { align-items: flex-end; }
@@ -2057,8 +2065,7 @@ body[data-title="up"] .dial-pop { display: none; }
   .res-strip { overflow: hidden; -webkit-mask-image: none; mask-image: none; }
   .res { padding: 0 3px; gap: 2px; }
   .res:last-child { margin-right: 0; }
-  .res-more-n { margin-left: 1px; padding: 1px 3px; }
-  .res-more-w { display: none; }
+  .res-more-n { display: inline-block; margin-left: 1px; padding: 1px 3px; }
   .res-more-s { display: inline-flex; }
   /* the plate in the sheet has the way home: the map does not carry a second one */
   body:has(.plate-main[data-act="home"]) .map-btn[data-map="home"] { display: none; }

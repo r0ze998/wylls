@@ -23,20 +23,18 @@ test('D-verify-pr414-1: the JA science line names the Library 「書庫」 as th
   const ja = TEXT.ja.sciVillage(12, 8);
   assert.match(ja, /書庫1つで \+3/);
   assert.doesNotMatch(ja, /図書館/);
-  // the same building in the same card's start row
-  assert.match(TEXT.ja.sciStart, /書庫/);
+  // the same building in the same card's start row (ui-trim-1217, owner r0ze 2026-12-17: the button only — 「書庫を建てる」; no 「始め方：…」 sentence)
+  assert.equal(TEXT.ja.sciStart, undefined);
+  assert.match(TEXT.ja.sciStartGo, /書庫/);
   assert.match(TEXT.en.sciVillage(12, 8), /each Library adds 3/);
 });
 
-test('D-verify-tg28-1: "While you wait" gives the per-nation discount with its cap, as the rule line does (EN + JA)', () => {
+test('D-verify-tg28-1: the per-nation discount stays in the rule line (EN + JA); ui-trim-1217, owner r0ze 2026-12-17: the science card\'s "nothing is lost by waiting" sentence is gone', () => {
   const pct = RESEARCH_V1.discountBpsPerNation / 100, max = RESEARCH_V1.discountMaxNations;
   assert.equal(pct, 20);
   assert.equal(max, 3);
-  const en = TEXT.en.sciWait('1.8'), ja = TEXT.ja.sciWait('1.8');
-  assert.match(en, new RegExp(`a tech costs ${pct}% less for each nation that already knows it \\(at most ${max} nations\\)\\.$`));
-  assert.doesNotMatch(en, /learned first costs/);
-  assert.match(ja, new RegExp(`すでに覚えた国が1つあるごとに${pct}%安くなります（${max}か国まで）。$`));
-  // the rule line says the same per-nation rule
+  assert.equal(TEXT.en.sciWait, undefined); assert.equal(TEXT.ja.sciWait, undefined);
+  // the rule line says the per-nation rule
   assert.match(TEXT.en.sciRule(3, 60), /20% less for each nation that already knows it/);
   assert.match(TEXT.ja.sciRule(3, 60), /すでに覚えた国が1つあるごとに20%安くなります/);
 });

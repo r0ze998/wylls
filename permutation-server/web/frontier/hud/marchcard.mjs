@@ -273,8 +273,12 @@ export { waitWords };
 export function render(FS) {
   const c = FS.compose;
   if (!c?.host) return '';
-  const w = composerArrival(FS);
-  const m = composerMarch(FS, w);
+  const w0 = composerArrival(FS);
+  const m = composerMarch(FS, w0);
+  // (live-playtest-1215, owner Q-LPT-1 (a): when the route search answered "no route" — NO_ROUTE — the card says so and no
+  //  arrival turn, readiness or result turn: they were the arrival window's first turn, for a march that cannot be sealed)
+  const noRoute = !c.route && NO_ROUTE.includes(c.routeError);
+  const w = noRoute ? null : w0;
   // how far off the arrival is, in minutes from now: the one other time on the card, and it counts as the dial does
   // (the second review: the arrival turn, a bare clock time and the road's minutes stood beside a dial at 9:12)
   const nowTs = FS.chain?.now?.() ?? null;
@@ -318,7 +322,7 @@ export function render(FS) {
   const takenFoot = taken ? html`<p class="order-taken" role="status">${icon('alert')}<span>${L`ターン ${fmtNum(w.value)} には、あなたの別の軍勢がこの州に着きます。同じターンに着けるのは1軍勢です。`}</span>${freeTurn !== null
     ? html` <button type="button" class="btn small" data-act="mc-bell-to" data-b="${freeTurn}">${icon('bell')}${L`ターン ${fmtNum(freeTurn)} に着く`}</button>`
     : html` <span>${L`選べる到着のターンは、どれもふさがっています。`}</span>`}</p>` : '';
-  const timing = marchTiming(FS, m.arriveBell);
+  const timing = noRoute ? null : marchTiming(FS, m.arriveBell);
   // when the result is known, in turns like the dial and the arrival, and the wait in the arrival line's own clock:
   // 「結果はターン 46 ごろ（約 40 分後）」. It said 「結果の目安まで 40:26（ゲーム内）」: a second kind of time on the card,
   // ticking every second, with a note that only a faster test clock needs (07-HUD-TEXT-FX). ごろ: the result is drawn at

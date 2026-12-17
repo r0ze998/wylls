@@ -34,7 +34,7 @@ import { hostRows } from './host.mjs';
 import { cardHead } from './parts.mjs';
 import { guideKeeps, fogNow } from '../map/fog.mjs';
 import { holdingModel } from './holding.mjs';
-import { worldContinues } from '../clock.mjs';
+import { worldContinues, turnTermsOn } from '../clock.mjs';
 import { turnsLine } from '../seasonterms.mjs';
 import { maxTrain } from '../hud/rulebook.mjs';
 import { marchOpenFor, marchClosedText, formingHosts, stoodHosts, formingLine, whileWaiting, whileWaitingLine } from '../hud/firststeps.mjs';
@@ -501,7 +501,9 @@ export function conquestObjective(FS) {
     const lead = due ? L`最初の進軍が向かっています。報告は${dueText(due.at, now)}に出る見込みです。待つあいだに、` : '';
     // (a march turned back from a keep before anything was built: said here too, as the march step says it)
     const back = x.repelled ? L`前の進軍は${provinceName(FS, x.repelled.p, x.repelled.q, { own: false })}の砦のマスに残れず、村へ押し戻されました。` : '';
-    text = back + (lead ? L`${lead}村を選び、「建てる」から建物を選びます。建物は毎時の産出を増やし、次の軍勢の兵を養います。` : L`村を選び、「建てる」から最初の建物を選びます。建物は毎時の産出を増やします。`);
+    // (war-per-turn-rates, owner Q-LPT-8 (a): the War says the output per turn)
+    text = back + (turnTermsOn() ? (lead ? L`${lead}村を選び、「建てる」から建物を選びます。建物は毎ターンの産出を増やし、次の軍勢の兵を養います。` : L`村を選び、「建てる」から最初の建物を選びます。建物は毎ターンの産出を増やします。`)
+      : lead ? L`${lead}村を選び、「建てる」から建物を選びます。建物は毎時の産出を増やし、次の軍勢の兵を養います。` : L`村を選び、「建てる」から最初の建物を選びます。建物は毎時の産出を増やします。`);
     go = { act: 'cg-go', data: { pop: 'build' }, label: L`建設をひらく` };
   }
   else if (id === 'camp') ({ text, go, wait } = campStep(FS));

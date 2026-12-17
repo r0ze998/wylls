@@ -45,7 +45,7 @@ import { sheetOf } from './table.mjs';
 import { paintSurround } from './surround.mjs';
 import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
-import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion } from './camera.mjs';
+import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreOn, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion, regionZoomMin, regionalCamera } from './camera.mjs';
 import { OPEN_FROM, OPEN_WAIT_MS, heroZoom, lookPoint, openingPlan, placePoint } from './opening.mjs';
 import { nearness, paintDressing } from './dressing.mjs';
 import { PROBE } from './probe.mjs';
@@ -54,7 +54,7 @@ import { edgeNear, edgeSegments, paintEdge } from './world.mjs';
 import { CHART, YOURS, fxNow, paintCandidates, paintWedge } from './chart.mjs';
 import { wedgeBox } from './opening.mjs';
 import { homeLook, placeKey } from './homeland.mjs';
-import { STANDARD_AT, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardUnit, villageKey } from './ownland.mjs';
+import { STANDARD_MOVE_MS, STANDARD_UNIT, landShape, landTiles, landingAt, paintBeacon, paintOwnBreath, paintOwnLand, paintOwnOutline, paintProvisionalTag, paintStandard, standardMoveAt, standardPole, standardSide, standardUnit, villageKey } from './ownland.mjs';
 import { reachSteps } from '../hud/reach.mjs';
 import { NOTE_MS, reachText, reachTop, actionPalette, actorText, arrivalText, blockText, paintActionGround, paintActionPulse, paintActionTop, paintReachDim, paintLandLens, reachBox, rolledOut, paintHoverGround, paintHoverTop, paintRefusal, paintRibbon, paintSelectionGround, paintSelectionTop, paintTag } from './actions.mjs';
 import { edgePointer, mountHomePointer } from './homepointer.mjs';
@@ -94,6 +94,7 @@ import { paintGoalMarker, markerTag } from './goalmarker.mjs';
 import { keepRowsNear } from './keepscreen.mjs';
 import { paintS1Marks, caravanTagText } from './s1marks.mjs';
 import { paintOutboundRoute } from './outboundroute.mjs';
+import { turnTermsOn, rateShown } from '../clock.mjs';
 
 /** The zoom below which a lit set is not framed on a narrow screen: neighbouring tiles stand about 44 px apart there (a tile's width is RADIUS × √3 world px, flattened by the tilt). */
 export const TOUCH_TILE_ZOOM = 0.87;
@@ -104,6 +105,8 @@ export const WATCH_WORDS_MS = 9000;
 export const BUSY_MS = 3500;
 /** The shortest time between two frames drawn for ambient animation alone (FrontierMap.ambient): the people's own step (people/crowds.mjs PEOPLE_FRAME_MS). */
 export const AMBIENT_FRAME_MS = 70;
+/** (infinite-zoomout) The ambient frames' spacing while the nation picker's land candidates load under the regional camera. */
+export const AMBIENT_QUIET_MS = 300;
 /** Where the board says, by the village, that the viewer's lead host is away on a sealed march (world px from the tile's centre): where the character stands. */
 export const AWAY_AT = Object.freeze({ x: RADIUS * 1.78, y: RADIUS * 0.12 });
 /** A pick's lit set takes this much of its colour as a wash (every tile of it may be taken: map/picktile.mjs). */
@@ -128,6 +131,8 @@ export const LOD_EDGES = Object.freeze({ provinceIn: 0.14, provinceOut: 0.12, ti
 /** Legacy helper floor; the live camera's minimum follows the fitted world (zoomMin). */
 export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 2.2;
+/** (infinite-zoomout) Under the regional camera an opening framed again moves the camera only when that moves it by this share of the picture's smaller side or more. */
+export const REGION_REAIM = 0.12;
 /** Below eight CSS pixels across a province, draw the chart as batched cells,
  * not 61 terrain tiles and a bitmap per province. Near-world art is unchanged. */
 export const COARSE_CHART_PX = 8;
@@ -744,8 +749,15 @@ export class FrontierMap {
       if (this.proto.on || this.shakeSet) { this.protoShake(); if (this.shakeSet) this.dirty = true; }
       if (this.reachFly) { const f = this.reachFly; this.reachFly = null; if (f.moves === (this.moves ?? 0)) this.setView(f.to, { auto: true, ms: MOVE_MS.reach, kind: 'fly', ease: EASE.inOutCubic }); }
       if (this.cam.step(now)) this.dirty = true;
-      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < AMBIENT_FRAME_MS)) this.dirty = true;
-      if (this.dirty) { this.ticked = false; this.drawnAt = now; this.draw(now); }
+      // (infinite-zoomout: while the picker's land candidates load under the regional camera, ambient-only frames are
+      //  spaced AMBIENT_QUIET_MS — the tile-detail picture's moving effects held the reading past its loading line on a
+      //  slow machine. A camera move or a change of what is shown still draws at once)
+      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < (this.quietFor ? AMBIENT_QUIET_MS : AMBIENT_FRAME_MS))) this.dirty = true;
+      // (infinite-zoomout: the same while the picker's candidates load — every redraw of the tile-detail picture, the
+      //  nation's wash and each "loading" step of the page, held the reading back on a slow machine: at most one picture
+      //  per AMBIENT_QUIET_MS then, unless the camera moves; the picture is drawn as soon as the reading is in)
+      const hold = this.quietFor && !this.cam.moving && now - (this.drawnAt ?? -Infinity) < AMBIENT_QUIET_MS;
+      if (this.dirty && !hold) { this.ticked = false; this.drawnAt = now; this.draw(now); }
       this.raf = globalThis.requestAnimationFrame?.(this.frame);
     };
     this.raf = globalThis.requestAnimationFrame?.(this.frame);
@@ -1052,9 +1064,19 @@ export class FrontierMap {
   /** The furthest the map zooms out: a little past the far view. */
   zoomMin(size = this.size()) {
     if (!(size.width > 0) || !(size.height > 0)) return ZOOM_MIN;
-    return chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    const chart = chartZoomMin(this.ringsNow(), size, { inset: this.inset(), floor: ZOOM_MIN });
+    // (the regional camera, owner r0ze 2026-12-13 10:38: never farther than a region of the battlefield — the map fills
+    //  the screen; capped below the nearest zoom for a world of one ring: map/camera.mjs REGION)
+    return regionalCamera() ? Math.max(chart, Math.min(ZOOM_MAX * 0.5, regionZoomMin(this.ringsNow(), size))) : chart;
   }
   clampZoom(zoom, size = this.size()) { return Math.min(ZOOM_MAX, Math.max(this.zoomMin(size), zoom)); }
+  /**
+   * The zoom an opening view is aimed at. (verify-infinite-zoomout) Under the regional camera the plan's zoom (the
+   * whole world fitted, far below the regional floor) is held at the floor BEFORE the aim: `aim` moves the centre by
+   * what the sheets cover over the zoom, so an aim at the plan's zoom put the battlefield (and the six castles the
+   * nation picker is about) off the uncovered part of the picture once the zoom was held. Every other page: the plan's.
+   */
+  openZoom(zoom, size = this.size()) { return regionalCamera() ? this.clampZoom(zoom, size) : zoom; }
   /** The camera's limits: the zoom range always; the opened world plus a margin for a pan a person makes (`clamp`). */
   limitView(v, { clamp = false, soft = 0, give = 0 } = {}) {
     const size = this.size();
@@ -1082,6 +1104,18 @@ export class FrontierMap {
     this.cam.set(this.cam.view, { clamp: true, ms, tag: 'settle' });
     this.sync();
     return true;
+  }
+
+  /**
+   * A place named from outside the picture (a press on the minimap), as a centre the regional camera may rest at: held
+   * inside the pan's limit at the zoom the camera is at. (verify-infinite-zoomout: a press on the minimap's sea flew
+   * the camera to a whole screen of uncharted sea, no land in it — a flight itself is not held by the limit, wyl16-panlimit.)
+   * Every other page: the place as given.
+   */
+  regionPoint(pt) {
+    if (!regionalCamera()) return pt;
+    const v = this.limitView({ x: pt.x, y: pt.y, zoom: this.cam.view.zoom }, { clamp: true });
+    return { ...pt, x: v.x, y: v.y };
   }
 
   /** Centre on a province (and zoom to its LOD); with `ms` the picture flies there. */
@@ -1125,7 +1159,7 @@ export class FrontierMap {
     const own = (src.own ?? []).filter(o => Number.isInteger(o.p) && Number.isInteger(o.q));
     if (!own.length) {
       const plan = openingPlan({ ...(src.open ?? {}), ready: true }, src, size, { inset });
-      const to = this.aim(plan.at, plan.view.zoom, size, inset);
+      const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset);
       this.setView(to, { ms: flightMs(this.cam.drawn, to, size), kind: 'fly' });
       return;
     }
@@ -1203,15 +1237,17 @@ export class FrontierMap {
     if (!h) return;
     const own = (src.own ?? []).find(o => villageKey(o) === villageKey(at)) ?? at;
     const maxD = WORKED_RADIUS[Math.max(0, Math.min(WORKED_RADIUS.length - 1, Number(own.tier ?? 0)))] ?? 1, T = LANDING;
-    const c = project(h.q, h.r), u = standardUnit(this.cam.view.zoom) / STANDARD_UNIT;
+    const c = project(h.q, h.r), u = standardUnit(this.cam.view.zoom) / STANDARD_UNIT, sAt = this.standardSpot(at, src.survey, fxNow(), true);
     // (`replay`: the demo switch plays the landing of a village that landed long ago)
     fxEmit('landing', { p: at.p, q: at.q, tile: at.tile, faction: src.viewerFaction ?? null, name: own.name ?? null, maxD, replay: !!this.keepLanding, flood: T.floodAt / 1000,
-      impact: (T.floodAt + maxD * T.ring + T.borderGap + T.standardGap + T.drop * T.impact) / 1000, standard: { x: c.x + STANDARD_AT.x * u, y: c.y + STANDARD_AT.y * u } });
+      impact: (T.floodAt + maxD * T.ring + T.borderGap + T.standardGap + T.drop * T.impact) / 1000, standard: { x: c.x + sAt.x * u, y: c.y + sAt.y * u } });
   }
 
   /** The far view of this canvas: the opened world above the sheet, at world LOD. */
   farView(src = this.source?.(), size = this.size()) {
     // (the recorded wide land, when there is one, is part of the world the far view shows: map/wideland.mjs)
+    // (the regional camera: the farthest it goes — a region of the battlefield about its middle; no whole-world view)
+    if (regionalCamera()) return centreOn({ x: 0, y: 0 }, this.zoomMin(size), size, this.inset());
     return fitView(Math.max(1, src?.ringsOpen ?? 1, src?.wideLand?.reach ?? 0), size, { inset: this.inset(), cap: FAR_ZOOM_CAP });
   }
 
@@ -1227,6 +1263,8 @@ export class FrontierMap {
   /** The world chart (the button, M): fly out to the far view; again, fly back to where the camera was (from a world view reached another way: home). */
   worldChart() {
     const size = this.size();
+    // (the regional camera retires the world chart: M zooms out as far as the camera goes, about where it looks)
+    if (regionalCamera()) { this.back = null; this.setView({ zoom: this.zoomMin(size) }, { clamp: true, ms: MOVE_MS.zoom * 2 }); return; }
     if (this.chartOn()) {
       const b = this.back;
       this.back = null;
@@ -1277,7 +1315,14 @@ export class FrontierMap {
     box.className = 'map-tools';
     box.setAttribute('role', 'group');
     const act = { in: () => this.zoomBy(1.25), out: () => this.zoomBy(0.8), home: () => this.home(), chart: () => this.worldChart() };
-    const buttons = MAP_TOOLS.map(t => {
+    // (chart-wording, owner r0ze 2026-12-17 Q-DM1217-1 (a); the words: Q-CW-1) Under the regional camera there is no world
+    // chart: M zooms out as far as the camera goes (worldChart). The map's spoken name — the page's static label, shared
+    // with the herald's pages where M does open 「全体図」 — says so here, in both languages (from now on this code names
+    // it, not the page's data-i18n-attr). The page's label names the H key where H is offered (index.html; JA or already English), and so does this one.
+    const spoken = regionalCamera() ? (/\bH\b/.test(c.getAttribute?.('aria-label') ?? '') ? 'home' : 'plain') : null;
+    if (spoken) c.removeAttribute?.('data-i18n-attr');
+    // (the regional camera retires the World button: the bottom-right minimap is the overview — owner r0ze 2026-12-13 10:38)
+    const buttons = MAP_TOOLS.filter(t => !(t.id === 'chart' && regionalCamera())).map(t => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.className = 'map-btn';
@@ -1291,6 +1336,7 @@ export class FrontierMap {
     });
     const label = () => {
       box.setAttribute('aria-label', L`地図の操作`);
+      if (spoken) c.setAttribute('aria-label', spoken === 'home' ? L`辺境の地図：矢印キーで移動、＋と－で拡大縮小、H で自分の村へ、M でいちばん遠くまで引く、Enter で中央の州を選択` : L`辺境の地図：矢印キーで移動、＋と－で拡大縮小、M でいちばん遠くまで引く、Enter で中央の州を選択`);
       for (const [b, t] of buttons) {
         const on = t.id === 'chart' && this.chartOn();
         const x = on ? t.labelOn() : t.label();
@@ -1319,14 +1365,28 @@ export class FrontierMap {
   watchSize() {
     const c = this.canvas;
     if (typeof ResizeObserver !== 'undefined' && c?.nodeType === 1) {
-      this.resizer = new ResizeObserver(() => this.invalidate());
+      this.resizer = new ResizeObserver(() => { this.invalidate(); this.holdFloor(); });
       this.resizer.observe(c);
       // the page's sheet too: while nobody has moved the camera, its subject stays in the uncovered part
       const panel = c.ownerDocument?.getElementById?.('panel');
       if (panel) this.resizer.observe(panel);
     }
     const win = c?.ownerDocument?.defaultView;
-    if (win?.addEventListener) { this.onResize = () => this.invalidate(); win.addEventListener('resize', this.onResize); }
+    if (win?.addEventListener) { this.onResize = () => { this.invalidate(); this.holdFloor(); }; win.addEventListener('resize', this.onResize); }
+  }
+
+  /**
+   * (verify-infinite-zoomout) The regional camera's floor rises with the canvas (a window made larger, a phone turned):
+   * a view left below it showed the whole battlefield as an island again until the next zoom. Brought to the floor and
+   * inside the pan's limit at once. Every other page: nothing. True when the camera moved.
+   */
+  holdFloor() {
+    if (!regionalCamera()) return false;
+    const size = this.size();
+    if (!(size.width > 0) || !(size.height > 0) || !(this.cam.view.zoom < this.zoomMin(size) - 1e-9)) return false;
+    this.cam.set(this.cam.view, { clamp: true, tag: 'settle' });
+    this.sync();
+    return true;
   }
 
   bind() {
@@ -1907,9 +1967,17 @@ export class FrontierMap {
    * know who is looking.
    */
   open(src, size, { dpr = this.dpr(), now = clock() } = {}) {
+    // (infinite-zoomout: the picker's land candidates are loading — read on every opening asked, whatever it decides)
+    this.quietFor = regionalCamera() && !!src?.open?.frame?.wait && !(src?.own?.length);
     if (this.cam.userMoved) return true;
     // a lit reach is framed (frameReach): the opening view waits until that host is let go, then frames its subject again
     if (this.reachFit?.held && this.opened) { this.openKey = null; return true; }
+    // (infinite-zoomout, CI round 5: under the regional camera a nation pressed in the picker is glided to once its land
+    //  candidates are in — the glide crosses tile-detail land, and on a slow machine its frames held the candidates' load
+    //  back until the picker showed its "loading" line for a frame: smoke-steady S2, the press's layout in two steps.
+    //  Its layout settles first, the map glides right after. Every other page: as before)
+    // (no frame asked for here: the page draws the map again when the candidates are in — controller refreshHomes)
+    if (this.quietFor && this.opened) return true;
     const inset = this.inset();
     let plan = openingPlan(src?.open, src, size, { inset });
     if (!plan) {
@@ -1928,7 +1996,16 @@ export class FrontierMap {
     this.opened = { kind: plan.kind, rank: plan.rank, width: size.width, height: size.height, title, subject, at: plan.at };
     // (the plan's view is the flat one: the subject goes where it is seen in the middle of the uncovered part)
     const drop = plan.kind === 'home' ? this.seatDrop() : 0;
-    const to = this.aim(plan.at, plan.view.zoom, size, inset, drop);
+    // (verify-infinite-zoomout: the regional camera aims at the zoom it will rest at — aimed at the plan's whole-world
+    //  zoom and then held at the regional floor, the subject stood far off the uncovered part: openZoom)
+    const to = this.aim(plan.at, this.openZoom(plan.view.zoom, size), size, inset, drop);
+    // (infinite-zoomout, CI round 5: under the regional camera the same opening framed again for a sheet that grew a little —
+    //  a nation pressed in the picker, its confirm row 20 px taller — glided the whole tile-detail picture, and the press's
+    //  layout landed over two slow frames (smoke-steady S2, 3 of 3 at CPU ×4; main and the plan's-zoom aim never moved).
+    //  A shift under REGION_REAIM of the picture's smaller side keeps the camera where it stands: the battlefield is already
+    //  on the uncovered part. A new subject, a new size, the title, a flight under way: as before)
+    if (regionalCamera() && prev && prev.subject === subject && prev.width === size.width && prev.height === size.height && !title && !prev.title && !this.cam.moving
+      && Math.hypot(to.x - this.cam.view.x, to.y - this.cam.view.y) * to.zoom < REGION_REAIM * Math.min(size.width, size.height)) return true;
     // the dive is under way and its end moved (the page's sheets settled, the viewer became more, the window changed
     // size): the same flight ends there, with no new start
     if (this.dive && !this.dive.calm && this.cam.moving && prev && !title && !prev.title) { this.cam.retarget(to); this.sync(); return true; }
@@ -2065,10 +2142,13 @@ export class FrontierMap {
       const g = cv?.getContext?.('2d');
       if (g) {
         // (the world only: labels are always drawn fresh on top, a still of them would ghost as the zoom goes on)
-        this.paintScene(ctx, src, gv, was, gsize, gr, { now, table, quad: quadOf(v, T), up, still: true });
+        // (a standard on its way to another side is left out of the still when the new level has standards too: it is
+        // painted live over the still as long as it fades, `left`: standard-zoom-snap)
+        const left = lod !== 'world' ? new Set() : null;
+        this.paintScene(ctx, src, gv, was, gsize, gr, { now, table, quad: quadOf(v, T), up, still: true, leave: left });
         g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.drawImage(gcv, 0, 0); g.globalCompositeOperation = 'source-over';
         this.fadeCv = cv;
-        this.fade = { view: { ...gv }, since: now, t0: null };
+        this.fade = { view: { ...gv }, since: now, t0: null, left };
       }
     }
     // at rest (the same picture as the last frame) the still layers are kept and only the animated ones repaint
@@ -2123,7 +2203,8 @@ export class FrontierMap {
         return;
       }
     }
-    const out = this.paintScene(ctx, src, gv, lod, gsize, gr, { now, rest, table, artZoom: Math.max(v.zoom, logical.zoom), quad: quadOf(v, T), up, rush: !!dive });
+    const lifted = this.fade?.left?.size ? { keys: this.fade.left, paint: [] } : null;
+    const out = this.paintScene(ctx, src, gv, lod, gsize, gr, { now, rest, table, artZoom: Math.max(v.zoom, logical.zoom), quad: quadOf(v, T), up, rush: !!dive, lifted });
     this.painted = true;
     if (this.fade) {
       // the old picture stays whole until the new level has its art (a moment at most), then fades; it is a still
@@ -2143,6 +2224,8 @@ export class FrontierMap {
         this.dirty = true;
       }
     }
+    // (the standards left out of the old level's still: over it, where their arc is now)
+    for (const paint of lifted?.paint ?? []) paint();
     // the opening: the land comes out of the picture that was on screen, its labels with it
     let shown = 1;
     if (dive) {
@@ -2398,8 +2481,9 @@ export class FrontierMap {
    * (default: this canvas), and how much art of this picture is still on
    * its way.
    */
-  paintScene(ctx, src, view, lod, size, dpr, { now = clock(), rest = false, artZoom = view.zoom, table = () => {}, quad = null, up = null, still = false, prep = false, rush = prep } = {}) {
+  paintScene(ctx, src, view, lod, size, dpr, { now = clock(), rest = false, artZoom = view.zoom, table = () => {}, quad = null, up = null, still = false, prep = false, rush = prep, leave = null, lifted = null } = {}) {
     // (`still`: one picture for a dissolve, of a level that is being left: nothing is kept for it)
+    // (`leave` / `lifted`: a moving standard through that dissolve, paintStandards)
     // (`prep`: the opening's first picture is made before it is shown: `ctx` paints nothing, and what is kept is
     // the art's own, the ground bitmaps, the relief, the pieces of the sea; no picture of the canvas is kept or
     // copied. `rush`: the opening is on screen: more of what is new is made a frame)
@@ -2541,7 +2625,7 @@ export class FrontierMap {
     if (Number.isInteger(src.rMaxCeiling) && src.rMaxCeiling > src.rMax && edgeNear(src.rMaxCeiling, ringsOpen)) { const segs = edgeSegments(src.rMaxCeiling); plain.push(g => { globalThis.__frontierTrace?.(`scene: ceiling edge ${segs.length} segments at zoom ${z}`); paintEdge(g, segs, z, { faint: true }); }); }
     // what is the viewer's own and what the selection can do (UX brief §5): one bundle for this frame's passes
     const F = this.youFrame(src, survey, lod, z, terrainOf);
-    F.seen = seen; F.up = up; F.dpr = dpr;
+    F.seen = seen; F.up = up; F.dpr = dpr; F.leave = leave; F.lifted = lifted;
     // the keeps of a conquest season (map/keeps.mjs): their records are read once a frame; nothing of them in any other season
     // (the page's part of them is asked for once a frame: map/keepmount.mjs)
     const feed = this.keepFeedNow = this.keepFeed?.() ?? null;
@@ -3355,6 +3439,33 @@ export class FrontierMap {
     return { hex: tileHex(n.p, n.q, n.tile), text: n.text, age };
   }
 
+  /**
+   * Where the standard of the viewer's village `v` ({p, q, tile}) stands now, from its tile's centre (STANDARD_UNIT
+   * world px): `{x, y, lift, fly, mix}` (map/ownland.mjs standardMoveAt) with `side` (where it goes) and `from` (where it
+   * comes from while it moves, else `side`): right, left, or top (Q-BSM-1 (c)). Its side is read from the board record's own plots
+   * (`survey.board.work`: the tiles the viewer's buildings stand on, finished or going up; bot-standard-move, owner
+   * Q-BOT-4 (a)); a side that changes is crossed over STANDARD_MOVE_MS, at once when `still` (reduced motion) or the
+   * first time the village is seen. Visual only: `this.standardSides` remembers each village's side and move.
+   */
+  standardSpot(v, survey, now, still = false) {
+    const h = v ? tileHex(v.p, v.q, v.tile) : null, w = survey?.board?.work ?? null;
+    let side = 'right';
+    if (h && w && Array.isArray(w.plots) && w.plots.length) {
+      const built = [];
+      for (const x of w.plots) {
+        if (!Array.isArray(x?.copies) || !x.copies.length) continue;   // (a plot over a province's edge counts too: hexes are the world's)
+        const b = tileHex(x.p, x.q, x.tile);
+        if (b) built.push(b);
+      }
+      side = standardSide(h, built);
+    }
+    const sides = (this.standardSides ??= new Map()), key = v ? villageKey(v) : '', was = sides.get(key);
+    if (!was || still) sides.set(key, { side, from: null, at: 0 });
+    else if (was.side !== side) sides.set(key, { side, from: was.side, at: now });
+    const m = sides.get(key), k = m.from ? (now - m.at) / STANDARD_MOVE_MS : 1;
+    return { ...standardMoveAt(m.from, m.side, k), side: m.side, from: k < 1 ? m.from : m.side };
+  }
+
   /** Over what stands on the land: the outlines of the ground marks, the route, the refusal, the standards. */
   topPass(ctx, F) {
     const { z, fx, still, src } = F;
@@ -3382,13 +3493,15 @@ export class FrontierMap {
         // S1: the hills and mountains that give the village its ore, each with what it adds (the rules' own numbers)
         const ore = land && s1On() ? this.art?.oreAround?.(s.p, s.q, s.idx) : null;
         if (ore) {
-          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(o.ore)}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
+          // (war-per-turn-rates, owner Q-LPT-8 (a): the ore is a rate — per turn in the War, clock.mjs rateShown)
+          for (const o of ore.tiles) paintTag(ctx, o.x, o.y, L`鉱石 +${fmtNum(rateShown(o.ore))}`, { zoom: z, place: 'above', gap: 2, size: 11, anchor: o });
           const h = tileHex(s.p, s.q, s.idx), v = project(h.q, h.r);
           // (a village with no hill or mountain near it makes only the base ore: said, since that is why it trades for ore)
           // (hills and mountains in sight but across the province's edge do not count: then it says so, in place of the
           // longer sentence, so the land in sight does not seem to contradict it)
           const say = !ore.tiles.length ? (ore.across ? L`地形の鉱石なし（となりの州の丘と山は数えません）` : L`同じ州の 2 マス以内に丘も山もありません（地形の鉱石なし）`)
-            : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
+            : turnTermsOn() ? (ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(rateShown(ore.total))}/ターン`)
+              : ore.capped ? L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時（上限）` : L`まわりの丘と山から 鉱石 +${fmtNum(ore.total)}/時`;
           paintTag(ctx, v.x, v.y + RADIUS * 0.9, say, { zoom: z, place: 'below', size: 11.5, anchor: v });
         }
       }
@@ -3417,6 +3530,19 @@ export class FrontierMap {
       if (note?.hex) { paintRefusal(ctx, note.hex, { zoom: z, age: note.age, still }); if (!still && note.age < 420) F.shaking = true; else this.invalidateSoon(Math.max(30, Math.min(400, NOTE_MS - note.age + 20))); }
     }
     // the standard on each of the viewer's villages (the world chart has the beacon instead)
+    this.paintStandards(ctx, F);
+  }
+
+  /**
+   * The standard on each of the viewer's villages, at the levels nearer than the world chart. Through a change of
+   * level (the dissolve: the last picture of the old level fades over the new one, LOD_FADE_MS) a standard that is
+   * moving (bot-standard-move) is left out of the old level's still (`F.leave`, a Set its village's key is put in)
+   * and painted live over that fading still in the new level's frame (`F.lifted`: {keys, paint}, the painters are
+   * kept and run after the still is laid over): both levels show one standard at the place of its arc now, and a
+   * still of it does not stay behind (standard-zoom-snap, F-1 of verify-bot-standard-move-delta).
+   */
+  paintStandards(ctx, F) {
+    const { z, fx, still } = F;
     if (F.lod !== 'world' && F.villages.length) {
       const u = standardUnit(z), lands = F.lands();
       for (const v of F.villages) {
@@ -3425,9 +3551,21 @@ export class FrontierMap {
         const c = project(h.q, h.r), land = lands.find(x => x.key === villageKey(v));
         const flood = land ? this.floodOf(land, fx) : null;
         if (flood && !flood.standard.shown) continue;
-        const sx = c.x + STANDARD_AT.x * (u / STANDARD_UNIT), sy = c.y + STANDARD_AT.y * (u / STANDARD_UNIT);
-        standing(ctx, F.up?.(sx, sy) ?? null, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: flood?.standard.lift ?? 0, alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null }));
+        // (bot-standard-move, Q-BOT-4 (a): up-left while one of the viewer's buildings stands on its right-hand tiles; moving
+        // over in an arc, at once under reduced motion: map/ownland.mjs STANDARD_SIDES / standardSide / standardMoveAt)
+        // (Q-BSM-1 (c): the top spot's pole reaches above the plate, which keeps its place: standardPole)
+        const at = this.standardSpot(v, F.survey, fx, still), plateTop = plateRise({ hero: true, tier: v.tier ?? 1 }, z) / z;
         F.live = true;
+        const key = villageKey(v);
+        if (F.leave && at.from !== at.side) { F.leave.add(key); continue; }
+        const pole = standardPole(at.from, plateTop, u) + (standardPole(at.side, plateTop, u) - standardPole(at.from, plateTop, u)) * at.mix;
+        const sx = c.x + at.x * (u / STANDARD_UNIT), sy = c.y + at.y * (u / STANDARD_UNIT);
+        const up = F.up?.(sx, sy) ?? null;
+        const paint = () => standing(ctx, up, sx, sy, () => paintStandard(ctx, sx, sy, { u, zoom: z, faction: F.faction, now: fx, still, lift: Math.max(flood?.standard.lift ?? 0, at.lift), alpha: flood?.standard.alpha ?? 1, dust: flood?.dust ?? null, fly: at.fly, pole }));
+        if (F.lifted?.keys.has(key) && typeof ctx.getTransform === 'function') {
+          const m = ctx.getTransform();
+          F.lifted.paint.push(() => { ctx.save(); ctx.setTransform(m); paint(); ctx.restore(); });
+        } else paint();
       }
     }
   }

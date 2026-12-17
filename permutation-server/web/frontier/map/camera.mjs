@@ -89,6 +89,30 @@ export const SEA_SHARE = 0.6;
  * pixels inland from under the pointer (the last check: 114 to 448 px).
  */
 export const SEA_HOLD = Object.freeze({ from: 0.9, to: 1.5 });
+/**
+ * The REGIONAL camera (owner r0ze 2026-12-13 10:38, Civ 7 style: 「ズームアウト上限を引き上げて常に画面いっぱいにし、パンは6国の
+ * 戦場内でOK」): the farthest zoom out shows a region of the battlefield, never the whole world shrunk to an island,
+ * so the map fills the screen edge to edge; the pan stays over the battlefield (every nation's castle can be looked
+ * at, no pan out into the empty surround). The bottom-right minimap is the overview; the world chart (M, the World
+ * button) is retired. A page opts in (the walletless demo: setRegionalCamera); every other page keeps the camera above.
+ *   fill    the farthest zoom out shows at most this share of the battlefield (map/camera.mjs landBox, the open rings'
+ *           box) along its tighter side of the screen (the whole canvas: the HUD lies over the map, it does not cut it)
+ *   share   of the picture's width or height, how much may lie past the battlefield's edge (SEA_SHARE's regional value)
+ */
+// (fill 0.9 at first; r0ze 2026-12-13 13:05 「このUIUXがいらんよね」「全体のアップ（マップ）が見れる仕様」: even 90 % showed
+//  almost the whole map — never the whole map in one frame, a regional slice only, as in Civ 7: 0.6, Q-IMZ-2 revised)
+export const REGION = Object.freeze({ fill: 0.6, share: 0.2 });
+let REGIONAL = false;
+/** Turn the regional camera on or off for this page (before the map is made). */
+export function setRegionalCamera(on = true) { REGIONAL = !!on; }
+/** Whether this page's camera is the regional one. */
+export const regionalCamera = () => REGIONAL;
+/** The regional camera's nearest-to-farthest zoom: the screen (`size`, CSS px) spans at most REGION.fill of the battlefield both ways. */
+export function regionZoomMin(ringsOpen, size, fill = REGION.fill) {
+  if (!(size?.width > 0) || !(size?.height > 0)) return 0;
+  const b = landBox(ringsOpen);
+  return Math.max(size.width / (2 * b.x * fill), size.height / (2 * b.y * fill));
+}
 /** A zoom may come to rest this far past the pan's limit (of the limit's own radius): the third is a guide, not a wall. */
 export const ZOOM_GIVE = 0.15;
 
@@ -125,6 +149,8 @@ export function centreReach(view, { ringsOpen = 1, size, inset = null } = {}) {
   // stands half · (1 − 2 · SEA_SHARE) inside that edge — past it, for a share over a half. A picture half again as
   // wide as the land keeps the land whole: SEA_HOLD)
   const reach = (land, half) => {
+    // (the regional camera: its own share, and no easing — the picture is never wider than the battlefield)
+    if (REGIONAL) return Math.max(land * 0.02, land - half * (1 - 2 * REGION.share));
     const t = Math.max(0, Math.min(1, (half / land - SEA_HOLD.from) / (SEA_HOLD.to - SEA_HOLD.from))), k = 1 - 2 * SEA_SHARE * (1 - t * t * (3 - 2 * t));
     return Math.max(land * 0.12, land - half * k);
   };
