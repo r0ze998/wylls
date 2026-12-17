@@ -15,6 +15,9 @@
 // and no clause; the next council in 29 turns, this turn, and being counted) alone and after each kind of rival half
 // (castles one more / held, co-winners, science, great work, marker, a rival's council, a rival one council from
 // winning) — the race line's inside is written as the page writes it (goalhud.mjs raceHtml) and measured at once:
+//   S0  (resume-pr707, owner Q-PP-1 (a), r0ze 2026-12-11 03:26) on a phone under the play strip (goalhud.mjs dg-play-fold)
+//       every council line is ONE line, clipped with "…"; S1–S3 then measure it as a tap shows it (the <body> class
+//       dpl-race-full upright / dpl-full-race sideways): whole, so S1's two-line clamp is not asked there
 //   S1  sideways: the short words show (the long ones hidden), the line is still clamped to two lines, and it is WHOLE in
 //       at most two lines (scrollHeight ≤ clientHeight + 1), its last character inside the line's box
 //   S2  sideways: the turns left are visible — the shown text ends with the countdown 「（あとN）」/「（このターン）」 /
@@ -83,10 +86,15 @@ function cases() {
   return out;
 }
 // what is shown of the race line, with each case written in as the page writes it; measured in the same task (no redraw between)
-function measure(htmls) {
+// (resume-pr707, owner Q-PP-1 (a), r0ze 2026-12-11 03:26: "Keep rival line in sight as ONE clipped line ending in "…"; tap
+//  shows it whole" — on a phone, under the play strip (goalhud.mjs dg-play-fold). `whole`: the <body> class a tap sets —
+//  phoneplay.mjs RACE_FULL upright, phonelayout.mjs SIDE_FULL.race sideways —, added for the measure and taken off after)
+function measure([htmls, whole = null]) {
   const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
   const r = document.querySelector('#demo-goal .dg-race');
   if (!r) return null;
+  const strip = !!r.closest('#demo-goal.dg-play-fold.folded');
+  if (whole) document.body.classList.add(whole);
   const keep = r.innerHTML, out = [];
   for (const h of htmls) {
     r.innerHTML = h;
@@ -98,9 +106,10 @@ function measure(htmls) {
     let last = null;
     const node = vis.length === 1 ? [...vis[0].childNodes].filter(n => n.nodeType === 3).at(-1) : null;
     if (node && node.length) { const g = document.createRange(); g.setStart(node, node.length - 1); g.setEnd(node, node.length); const q = g.getBoundingClientRect(); last = { inside: q.width > 0 && q.bottom <= box.bottom - parseFloat(cs.paddingBottom) + 0.5 && q.right <= box.right + 0.5 && q.top >= box.top - 0.5 }; }
-    out.push({ text, which: vis.map(e => e.className || 'dg-race').join('+'), sh: r.scrollHeight, ch: r.clientHeight, lines: Math.round((r.scrollHeight - pad) / lh), clamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'), last });
+    out.push({ text, strip, which: vis.map(e => e.className || 'dg-race').join('+'), sh: r.scrollHeight, ch: r.clientHeight, lines: Math.round((r.scrollHeight - pad) / lh), h: box.height, lh, pad, clamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'), last });
   }
   r.innerHTML = keep;
+  if (whole) document.body.classList.remove(whole);
   return out;
 }
 
@@ -139,15 +148,24 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   await sleep(1500);
   for (let i = 0, calm = 0; i < 12 && calm < 3; i++) { if (await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open')) { calm = 0; await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); } else calm++; await sleep(400); }
   let M = null;
-  for (let k = 0; k < 10 && !M; k++) { M = await page.evaluate(measure, htmls); if (!M) await sleep(500); }
+  for (let k = 0; k < 10 && !M; k++) { M = await page.evaluate(measure, [htmls]); if (!M) await sleep(500); }
   check(!!M, `[${tag}] the race line is on the card`);
+  // S0 (owner Q-PP-1 (a)): under the phone's play strip every council line is ONE line (clipped, "…"); S1–S3 below then
+  // measure it as a tap shows it — whole (Q-LP69-1 (a): the short words sideways, the turns left in sight)
+  const strip = !!M?.[0]?.strip;
+  if (strip) {
+    const many = M.filter(x => Math.round((x.h - x.pad) / x.lh) > 1);
+    check(!many.length, `[${tag}] S0 (Q-PP-1 (a)) under the play strip all ${M.length} council race lines are ONE line (${M.length - many.length} ok${many.length ? `; ${many.length} taller, first "${many[0].text}"` : ''})`);
+    M = await page.evaluate(measure, [htmls, side ? 'dpl-full-race' : 'dpl-race-full']);
+  }
   if (M) {
     let bad = 0, worst = 0;
     for (const [i, x] of M.entries()) {
       const c = all[i], want = side ? shorts[i] : longs[i], ahead = c.you.next >= NOW;
       const whole = x.sh <= x.ch + 1 && (!x.last || x.last.inside);
       worst = Math.max(worst, x.lines);
-      const ok = x.text === want && whole && (side ? String(x.clamp) === '2' && x.lines <= 2 : true);
+      // (under the play strip, tapped: whole, no clamp — Q-PP-1 (a) "tap shows it whole"; else the two-line clamp sideways)
+      const ok = x.text === want && whole && (side && !strip ? String(x.clamp) === '2' && x.lines <= 2 : true);
       const turns = !side || !ahead || (lang === 'ja' ? /（(?:あと\d+|このターン)）$/ : /\((?:in \d+|this turn)\)$/).test(x.text);
       if (!ok || !turns) bad++;
       if (!ok || !turns || i % 9 === 1 || i % 9 === 2) {
@@ -158,11 +176,11 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     if (side) {
       // (a note, not a check: the long words — main's — written plain into the same clamped line, as before this fix)
       const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const B = await page.evaluate(measure, longs.map(esc));
+      const B = await page.evaluate(measure, [longs.map(esc)]);
       const cut = (B ?? []).filter(x => x.sh > x.ch + 1).length;
       console.log(`note [${tag}] main's long words sideways: ${cut} of ${B?.length} council race lines cut by the two-line clamp (most lines ${Math.max(...(B ?? []).map(x => x.lines))})`);
     }
-    check(!bad, `[${tag}] ${side ? 'S1/S2' : 'S3'} all ${M.length} council race lines: ${side ? 'short words, whole in ≤ 2 lines, turns left visible' : 'long words, whole'} (${M.length - bad} ok; most lines ${worst})`);
+    check(!bad, `[${tag}] ${side ? 'S1/S2' : 'S3'} all ${M.length} council race lines${strip ? ' as a tap shows them (Q-PP-1 (a))' : ''}: ${side ? `short words, whole${strip ? '' : ' in ≤ 2 lines'}, turns left visible` : 'long words, whole'} (${M.length - bad} ok; most lines ${worst})`);
   }
   if (opt.shots) {
     // (the shot: the turn banner gone, the drawer closed; the case: Fjordal's counter-votes, co-winners on one more castle)
