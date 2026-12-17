@@ -24,7 +24,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { createLabelPass } from '../../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
-import { SIDEWAYS } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted)
+import { SIDEWAYS, ROOM_NOTICE } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted; room-notice-a11y: resultKeys)
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -3217,6 +3217,7 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
   const above = () => {
     const c = doc.getElementById(coverId);
     if (c && !c.hidden) return true;
+    if (doc.querySelector?.(ROOM_NOTICE)) return true;   // (room-notice-a11y: a room notice holds the focus itself)
     const up = doc.getElementById(uprightId);
     return !!up && !up.hidden && !!win?.getComputedStyle && win.getComputedStyle(up).display !== 'none';
   };

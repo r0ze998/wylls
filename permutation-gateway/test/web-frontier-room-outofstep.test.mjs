@@ -70,7 +70,8 @@ test('wiring: the guest checks each reading with stepCheck; out of step after it
   assert.match(play, /function offStepTest\(\) \{ try \{ return globalThis\.__wyllsMatchTest\?\.offStep === true; \} catch \{ return false; \} \}/);
   // the one reload stays once a tab (the same session key)
   assert.match(play, /const REJOIN_KEY = `wylls-online-rejoin-\$\{room\}`;/);
-  assert.match(play, /try \{ if \(s\?\.getItem\(REJOIN_KEY\)\) return; s\?\.setItem\(REJOIN_KEY, '1'\); \} catch \{ return; \}\n\s+globalThis\.location\.reload\(\);/);
+  // (verify-pr787, D-room-notice-a11y-3: a tab whose session write throws cannot remember the reload — it stops with the notice)
+  assert.match(play, /try \{ if \(s\?\.getItem\(REJOIN_KEY\)\) return; s\?\.setItem\(REJOIN_KEY, '1'\); \} catch \{ outOfStep\(\); return; \}\n\s+globalThis\.location\.reload\(\);/);
   assert.match(play, /function rejoined\(\) \{\n\s+try \{ const s = session\(\); return !s \|\| !!s\.getItem\(REJOIN_KEY\); \} catch \{ return true; \}/);
   // out of step: no more orders applied, no hellos, links closed (the clock releases the seat as for anyone who left)
   const fn = play.slice(play.indexOf('function outOfStep() {'), play.indexOf('function offStepTest()'));
@@ -85,7 +86,8 @@ test('wiring: the guest checks each reading with stepCheck; out of step after it
   assert.match(play, /async function tick\(\) \{\n\s+if \(adrift\) return;/);
   assert.match(play, /const live = await demo\.world\(\);\n\s+if \(adrift\) return;\n\s+\/\/ \(after the result: the clock/);
   // the notice: the room's own panel, its words, and the existing Play alone button (alone(): a new war alone)
-  assert.match(play, /<section data-online-phase="outofstep" role="alertdialog" aria-modal="true"><h2><\/h2><p><\/p><button type="button" data-online="alone"><\/button><\/section>/);
+  // (room-notice-a11y: named by its heading, described by its words — the focus hold is web-frontier-room-notice-a11y.test.mjs)
+  assert.match(play, /<section data-online-phase="outofstep" role="alertdialog" aria-modal="true" aria-labelledby="wylls-online-h" aria-describedby="wylls-online-p"><h2 id="wylls-online-h"><\/h2><p id="wylls-online-p"><\/p><button type="button" data-online="alone"><\/button><\/section>/);
   assert.match(play, /box\.querySelector\('p'\)\.textContent = t\.outOfStep;/);
   assert.match(play, /if \(el\.dataset\.online === 'alone'\) \{ alone\(\); return; \}/);
   assert.match(play, /function alone\(\) \{ try \{ session\(\)\?\.removeItem\(GO_KEY\(room\)\); \} catch \{ \/\* fine \*\/ \} globalThis\.location\.assign\(withParams\(\{ room: null, wait: null, net: null \}\)\); \}/);
