@@ -357,7 +357,9 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
     AI · Game over at turn 65/75" (an online war: "Online war · Game over at turn 65/75"; at time-up 75/75). Before, it
     said "0 turns left" beside the dial's "Turn 65/75 · Game Over". The dial's card lists nothing from after that turn:
     on the end turn itself it keeps that turn's orders and what happened, without the "Next turn" part; once the
-    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)).
+    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)). The dial's card
+    does the same in the classic demo (`?classic=1`) after its own result, whose dial already says "Turn N · Game Over";
+    only the war line is the War's (small-fixes-1218, D-verify-pr795-2).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
   - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over

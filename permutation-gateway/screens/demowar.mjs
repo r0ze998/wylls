@@ -165,8 +165,21 @@ export function timeoutResult(ranks, player, bell) {
 /**
  * The war strip's facts for the page (goalRecord's `war` field): the rules' times, T, turns left, whether the guards have
  * left. Display only.
+ * (small-fixes-1218, D-goal-card-turns-3) `result` (the goal's result, its `bell`): T and turns left stand at the end turn the
+ * dial says (endBell) instead of moving on with the world (T read 85 in a 75-turn war). Before a result: as before.
  */
-export function warRecord(rules, bell, posted, guardsLeft = null) {
+export function warRecord(rules, bell, posted, guardsLeft = null, result = null) {
+  const at = endBell(bell, posted, result, rules);
   return { rules: { matchBells: rules.matchBells, allyFrom: rules.allyFrom, guardsLeaveAt: rules.guardsLeaveAt, exileAt: rules.exileAt, lastBell: rules.lastBell, pinLock: rules.pinLock, waves: !!rules.waves, departStamina: rules.departStamina },
-    T: matchTurn(bell, posted), left: turnsLeft(bell, posted, rules), guardsLeft };
+    T: matchTurn(at, posted), left: turnsLeft(at, posted, rules), guardsLeft };
+}
+/**
+ * (small-fixes-1218, D-goal-card-turns-3; owner Q-GCT-1 (a)) The bell the war record stands at: `bell`; after a result its
+ * end turn as the dial says it — the result's bell, no later than the match's last turn (posted + matchBells: goalhud
+ * warOverAt, matchturn chipMatch over app.mjs overChip) nor than `bell`. Display only.
+ */
+export function endBell(bell, posted, result, rules = DEMO_WAR) {
+  const b = result?.bell;
+  if (!result || !Number.isInteger(b) || !Number.isInteger(posted) || !Number.isInteger(bell) || b < posted) return bell;
+  return Math.min(bell, b, posted + rules.matchBells);
 }
