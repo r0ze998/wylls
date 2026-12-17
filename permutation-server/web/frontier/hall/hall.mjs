@@ -43,6 +43,9 @@ export function dataPath(search) {
 }
 export const langOf = (search, nav = 'ja') => { const l = new URLSearchParams(search).get('lang'); return l === 'en' || l === 'ja' ? l : String(nav).startsWith('ja') ? 'ja' : 'en'; };
 
+/** `{k}` in a word of hall-text.json ← `vars.k`. */
+export const fill = (word, vars) => String(word).replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
+
 function el(doc, tag, cls, text) { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = String(text); return e; }
 
 /** Draw `hall` into `doc` in `lang`; `ids`: card id → recomputed id. */
@@ -101,11 +104,70 @@ export function render(doc, hall, lang, text, ids = new Map()) {
     box.append(el(doc, 'p', `hall-id ${ok === false ? 'is-bad' : ''}`, `${c.id}${ok === null ? '' : ` · ${ok ? T.idOk : T.idBad}`}`));
     cards.append(box);
   }
+  renderWalk(doc, hall, T, label);
   for (const s of ['hall-board-sec', 'hall-gen-sec', 'hall-card-sec']) $(s).hidden = false;
   const other = lang === 'ja' ? 'en' : 'ja', a = el(doc, 'a', null, T.lang);
   // (verify-pr703: the other language of THIS hall file — the link keeps `?data=`)
   const data = new URLSearchParams(doc.location?.search ?? '').get('data');
   a.href = `?lang=${other}${data ? `&data=${encodeURIComponent(data)}` : ''}`; $('hall-lang').replaceChildren(a);
+}
+
+/**
+ * (resume-pr703, r0ze 2026-12-18 item 4 "live-checkable") The steps of an arena walkthrough file
+ * (scripts/ai-general-walkthrough.mjs: the real register / card / check-card / hall code over scripted worlds), when
+ * the hall file carries `walk`; nothing otherwise. The first three matches are listed, the rest folded.
+ */
+export function renderWalk(doc, hall, T, label = id => id) {
+  const sec = doc.getElementById('hall-walk-sec'), W = T.walk;
+  if (!sec) return;
+  const steps = hall.walk?.steps;
+  if (!Array.isArray(steps) || !W) { sec.hidden = true; return; }
+  doc.getElementById('hall-walk-h').textContent = W.title;
+  doc.getElementById('hall-walk-note').textContent = W.note;
+  const ol = doc.getElementById('hall-steps'); ol.replaceChildren();
+  const tier = t => T.tier[t] ?? t;
+  const matches = steps.filter(x => x.step === 'match');
+  const matchItem = m => {
+    const [a, b] = m.cards;
+    const li = el(doc, 'li', null, fill(W.match, { world: m.world, a: label(a?.general), b: label(b?.general) }));
+    const ul = el(doc, 'ul');
+    for (const c of m.cards) {
+      const f = m.fair?.find(x => x.general === c.general) ?? {};
+      ul.append(el(doc, 'li', null, fill(W.side, { name: label(c.general), acts: f.acts ?? 0, late: f.late ?? 0, tier: tier(c.tier), linesOk: c.linesOk, lines: c.lines, keepsHeld: c.keepsHeld, keepsTotal: c.keepsTotal })));
+    }
+    li.append(ul); return li;
+  };
+  for (const x of steps) {
+    if (x.step === 'match') {
+      const i = matches.indexOf(x);
+      if (i < 3) ol.append(matchItem(x));
+      else if (i === 3) {
+        const li = el(doc, 'li'), d = el(doc, 'details'), ul = el(doc, 'ol');
+        d.append(el(doc, 'summary', null, fill(W.moreMatches, { n: matches.length - 3 })));
+        for (const m of matches.slice(3)) ul.append(matchItem(m));
+        d.append(ul); li.append(d); ol.append(li);
+      }
+      continue;
+    }
+    if (!W[x.step]) continue;
+    const li = el(doc, 'li', x.step.startsWith('refused') ? 'is-refused' : null, fill(W[x.step], { ...x, tier: tier(x.tier), name: x.name ?? label(x.general) }));
+    ol.append(li);
+  }
+  doc.getElementById('hall-try').textContent = W.tryEdit;
+  sec.hidden = false;
+}
+
+/** The hall with its first card's action count edited (a copy: the file itself is never changed). */
+export function editedCopy(hall) {
+  const h = structuredClone(hall), c = h.cards?.[0];
+  if (c) c.body.fairPlay = { ...c.body.fairPlay, acts: Number(c.body.fairPlay?.acts ?? 0) + 30 };
+  return h;
+}
+
+async function idsOf(hall) {
+  const ids = new Map();
+  for (const c of hall.cards ?? []) { try { ids.set(c.id, await cardIdOf(c)); } catch { ids.set(c.id, null); } }
+  return ids;
 }
 
 async function start() {
@@ -119,9 +181,18 @@ async function start() {
     if (t.ok) text = await t.json();
     if (!t.ok || !r.ok) throw new Error(String(r.status));
     const hall = await r.json();
-    const ids = new Map();
-    for (const c of hall.cards ?? []) { try { ids.set(c.id, await cardIdOf(c)); } catch { ids.set(c.id, null); } }
-    render(document, hall, lang, text, ids);
+    render(document, hall, lang, text, await idsOf(hall));
+    // (resume-pr703) the walkthrough's "edit one card" button: the page re-computes the edited copy's IDs itself
+    const btn = document.getElementById('hall-try'), said = document.getElementById('hall-try-said');
+    let edited = false;
+    btn?.addEventListener('click', async () => {
+      edited = !edited;
+      const h = edited ? editedCopy(hall) : hall;
+      render(document, h, lang, text, await idsOf(h));
+      btn.textContent = edited ? text[lang].walk.tryEditUndo : text[lang].walk.tryEdit;
+      said.textContent = edited ? text[lang].walk.tryEditDone : '';
+      if (edited) document.querySelector('.hall-card')?.scrollIntoView({ block: 'center' });
+    });
     status.textContent = ''; status.hidden = true;
   } catch { status.textContent = text?.[lang]?.failed ?? '…'; }
   document.getElementById('hall').removeAttribute('aria-busy');

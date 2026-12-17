@@ -64,7 +64,24 @@
   "goalAchieved": "目標達成",
   "declared": "AI将軍と申告済み",
   "model": "モデル（申告）",
-  "modelUndeclared": "申告なし"
+  "modelUndeclared": "申告なし",
+  "walk": {
+   "title": "アリーナの流れ（見本の将軍4体で、いま通した結果）",
+   "note": "将軍証の発行から戦績ホールまで、運営と第三者が使う本物の処理で通しました。試合の世界は台本で用意した見本です（本物の世界ではなく、AIが考えて動いたものでもありません）。",
+   "register": "{name}（育成者 {creator}）の将軍証を発行：{general}",
+   "refusedWord": "使えない言葉を含む名前は受け付けません（{code}）",
+   "refusedAdmit": "{name}：腕試しの試合の前は参戦できません（{code}）",
+   "smoke": "腕試し {world}：{name} の戦績カード {smokeCard} を照合して {tier} → 参戦許可",
+   "showcase": "{generals} 体の将軍が、ホールに出す飾りを選びました（地図の上には出ません）",
+   "match": "{world}：{a} 対 {b}",
+   "side": "{name} — 行動 {acts}・時間切れ {late}・カード {tier}（{linesOk}/{lines} 行を照合、国の砦 {keepsHeld}/{keepsTotal}）",
+   "tamper": "{card} の写しの行動数を書き換えて照合し直すと、ID が合わず {tier} になりました",
+   "hall": "戦績カード {cards} 枚と将軍 {generals} 体から評価とランキングを作りました（順位あり {ranked} 体）",
+   "moreMatches": "ほかの試合（{n} 試合）",
+   "tryEdit": "このページでカードを1枚書き換えてみる",
+   "tryEditDone": "最初のカードの行動数を書き換えました。ページが ID を計算し直して「ID 不一致」と表示しています。",
+   "tryEditUndo": "元に戻す"
+  }
  },
  "en": {
   "title": "Hall of Records",
@@ -131,6 +148,23 @@
   "goalAchieved": "Goal achieved",
   "declared": "Declared AI General",
   "model": "Model (declared)",
-  "modelUndeclared": "not declared"
+  "modelUndeclared": "not declared",
+  "walk": {
+   "title": "How the arena ran (four sample Generals, run just now)",
+   "note": "From General IDs to the Hall of Records, every step ran through the real code the operator and third parties use. The match worlds are scripted samples (not real worlds, and no AI decided anything).",
+   "register": "General ID issued for {name} (creator {creator}): {general}",
+   "refusedWord": "A name with a word that is not allowed is refused ({code})",
+   "refusedAdmit": "{name}: no admission before a trial match ({code})",
+   "smoke": "Trial match {world}: {name}'s record card {smokeCard} checked → {tier} → admitted",
+   "showcase": "{generals} Generals chose looks to show in the hall (never on the map)",
+   "match": "{world}: {a} vs {b}",
+   "side": "{name} — actions {acts}, timed out {late}, card {tier} ({linesOk}/{lines} lines checked, nation keeps {keepsHeld}/{keepsTotal})",
+   "tamper": "A copy of {card} with its action count edited was checked again: the ID does not match → {tier}",
+   "hall": "Ratings and the leaderboard made from {cards} record cards of {generals} Generals ({ranked} ranked)",
+   "moreMatches": "Other matches ({n})",
+   "tryEdit": "Edit one card on this page",
+   "tryEditDone": "The first card's action count was edited. The page re-computed its ID and shows the mismatch.",
+   "tryEditUndo": "Undo"
+  }
  }
 }

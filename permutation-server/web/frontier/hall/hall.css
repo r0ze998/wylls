@@ -32,4 +32,13 @@ h2 { font-size: 1.15rem; margin: 28px 0 8px; border-bottom: 1px solid var(--line
 .hall-lines { margin: 4px 0; padding-left: 18px; font-size: .9rem; }
 .hall-id { margin: 4px 0 0; font: .78rem ui-monospace, monospace; color: var(--mute); word-break: break-all; }
 .hall-id.is-bad { color: var(--bad); }
+.hall-walk { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 8px; margin-top: 12px; }
+.hall-walk h2 { margin-top: 10px; }
+.hall-steps { margin: 6px 0; padding-left: 22px; font-size: .92rem; }
+.hall-steps li { margin: 3px 0; }
+.hall-steps .is-refused { color: var(--bad); }
+.hall-steps ul { margin: 2px 0; padding-left: 16px; color: var(--mute); font-size: .88rem; }
+.hall-steps details { margin: 4px 0; }
+.hall-steps code { font: .82rem ui-monospace, monospace; }
+.hall-try { font: inherit; color: var(--bg); background: var(--a); border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
 @media (max-width: 520px) { .hall { padding: 10px; } .hall-head h1 { font-size: 1.3rem; } }
