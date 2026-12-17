@@ -3,7 +3,7 @@
 //! a keeper.toml lists it: world 3's keeper A (no `research` in its roles) never reads or sends anything here.
 //!
 //! **Why.** In a world whose authority started research (0xDB op 1 WideStartResearch, `frontier-operator`'s research
-//! step; program `proc/wide_research.rs`) the players' pledges (0xDC op 14 WidePledge, wallet-paid from the page) are the
+//! step; program `proc/wide_research.rs`) the players' pledges (0xDA op 8 WidePledge, wallet-paid from the page) are the
 //! only research writes a player must send. Two effects happen only when someone sends the permissionless cranks:
 //!
 //! 1. **settle** — 0xDC op 15 WideResearchSettle: a nation whose pledged total has come to reach a cost another

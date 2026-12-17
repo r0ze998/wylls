@@ -663,7 +663,6 @@ impl WideScope {
         }
     }
 
-    /// The kind of a PSW1 body this reader accounts for, or why it does not.
     #[cfg(feature = "playable-lane")]
     /// world4-research-driver: a research receipt (PSR1) accounted for — its kind's name — or refused: a body that is not
     /// a well-formed `Receipt` of a known kind. A keeper built without `playable-lane` has no scope (refused before).
@@ -682,6 +681,7 @@ impl WideScope {
         })
     }
 
+    /// The kind of a PSW1 body this reader accounts for, or why it does not.
     pub fn account(&self, body: &[u8]) -> Result<&'static str, String> {
         #[cfg(feature = "playable-lane")]
         {
