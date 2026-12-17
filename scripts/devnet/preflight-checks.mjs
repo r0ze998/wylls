@@ -39,8 +39,11 @@ export const RUNBOOK_KEEPER_ROLES = Object.freeze(['beacon', 'archive', 'rings',
 /** devnet-territory-dev: a territory world's keeper A runs the runbook's roles AND `territory` (the upkeep settles, decay
  * and conquest transfer; owner NWP-2: territory must be playable on devnet before world 3). */
 export const TERRITORY_KEEPER_ROLES = Object.freeze([...RUNBOOK_KEEPER_ROLES, 'territory']);
-/** The roles a profile's keeper A must list: the runbook's, plus `territory` for the S1_DEVNET_TERRITORY world. */
-export const keeperRolesFor = profile => (profile?.season?.preset === 'S1_DEVNET_TERRITORY' ? TERRITORY_KEEPER_ROLES : RUNBOOK_KEEPER_ROLES);
+/** The territory worlds' presets: world 3's S1_DEVNET_TERRITORY and world 4's S1_DEVNET_TERRITORY_FAST (#279: the same
+ * territory world with the pacing bytes; world4-build, scripts/devnet/devnet-world4-profile.json). */
+export const TERRITORY_PRESETS = Object.freeze(['S1_DEVNET_TERRITORY', 'S1_DEVNET_TERRITORY_FAST']);
+/** The roles a profile's keeper A must list: the runbook's, plus `territory` for a territory world. */
+export const keeperRolesFor = profile => (TERRITORY_PRESETS.includes(profile?.season?.preset) ? TERRITORY_KEEPER_ROLES : RUNBOOK_KEEPER_ROLES);
 export const RUNBOOK_RINGS_DUTY = Object.freeze({ extend: true, extend_max_ring: 128, lazy_provinces: true, rim_per_wedge: 6, provinces_reach: 3, wide_rings: 3, wide_per_wedge: 6 });
 /** Runbook §8 step 5's keeper.toml value (the herald's and keeper's own default is 150 ms). */
 export const KEEPER_RPC_MIN_GAP_MS = 250;
@@ -174,8 +177,9 @@ export function checkToolchain(io, opts) {
 
 /** The playable lane's presets (frontier-operator `is_wide_preset`): the continuous devnet world
  * (devnet-continuous-1, seasons abolished 2026-11-23), the 7-day preset it was made from, and the new world
- * (devnet-new-world-plan: S1_DEVNET_TERRITORY, defined in frontier-abi by #209; scripts/devnet/devnet-new-world-profile.json). */
-export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY'];
+ * (devnet-new-world-plan: S1_DEVNET_TERRITORY, defined in frontier-abi by #209; scripts/devnet/devnet-new-world-profile.json)
+ * and world 4 (world4-build: S1_DEVNET_TERRITORY_FAST, #279; scripts/devnet/devnet-world4-profile.json). */
+export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY', 'S1_DEVNET_TERRITORY_FAST'];
 /** frontier-operator KEEP_HOLDER_NAMES (wide.keepHolder; absent = MixedInterleaved) and the ones whose wide keeps all open
  * unowned (owner 2026-11-24 12:07: the new world starts with ALL wide land unowned). */
 export const KEEP_HOLDERS = ['MixedInterleaved', 'OrbitBalanced', 'Neutral', 'NeutralTerritoryV1'];
@@ -194,7 +198,7 @@ export function checkProfile(profile, { profilePath } = {}) {
   const kh = profile.wide?.keepHolder;
   if (kh !== undefined && !KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh} (${KEEP_HOLDERS.join(', ')})`);
   if (kh === 'OrbitBalanced') shape.push('wide.keepHolder OrbitBalanced (placement 2 refuses it)');
-  if (profile.season?.preset === 'S1_DEVNET_TERRITORY' && !NEUTRAL_KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh ?? '(absent: MixedInterleaved)'} (S1_DEVNET_TERRITORY needs ${NEUTRAL_KEEP_HOLDERS.join(' or ')}: all wide land unowned)`);
+  if (TERRITORY_PRESETS.includes(profile.season?.preset) && !NEUTRAL_KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh ?? '(absent: MixedInterleaved)'} (${profile.season.preset} needs ${NEUTRAL_KEEP_HOLDERS.join(' or ')}: all wide land unowned)`);
   try {
     const host = new URL(profile.rpcUrl).hostname;
     if (!(profile.allowedRpcHosts ?? []).includes(host)) shape.push(`rpcUrl host ${host} not in allowedRpcHosts`);

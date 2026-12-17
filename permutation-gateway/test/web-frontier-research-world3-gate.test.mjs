@@ -65,7 +65,9 @@ test('the keeper\'s research plan is called only by the local runner (itest), ne
     }
   };
   walk(crates);
-  const outside = hits.filter(p => !p.startsWith('itest/') && p !== 'keeper/src/widelane.rs');
+  // (verify-pr797: stack/tests/operator_playable.rs PW4 sends the authority's research start / V2 switch on a
+  //  loopback chain with the plan's instruction builders — a test, not a keeper binary or devnet role)
+  const outside = hits.filter(p => !p.startsWith('itest/') && p !== 'keeper/src/widelane.rs' && p !== 'stack/tests/operator_playable.rs');
   assert.deepEqual(outside, [], 'no keeper binary or devnet role plans research');
   assert.ok(hits.some(p => p.startsWith('itest/')), 'the local runner does');
 });

@@ -96,6 +96,9 @@ const PLOAD_PORT_BASE: u16 = 41_500;
 const PEND_PORT_BASE: u16 = 41_540;
 /// PGWF's (fix-gw-highs; `OPERATOR_GW_FLOOD_PORT_BASE` moves them): as P8 plus the gateway (+6 operator, +7 public).
 const PGWF_PORT_BASE: u16 = 41_600;
+/// PW4's (world4-build; `OPERATOR_WORLD4_PORT_BASE` moves them): five ports, RPC +0/+1, drand +2, keeper API +3 and
+/// the herald at +4 (not +5), inside the run's brief range 41805–41809.
+const PW4_PORT_BASE: u16 = 41_805;
 
 #[derive(Clone, Copy)]
 struct Ports {
@@ -217,17 +220,31 @@ fn territory_so() -> Option<(Vec<u8>, &'static str, &'static str, &'static str)>
 /// P18 (devnet-territory-dev): the COMMITTED new-world profile (scripts/devnet/devnet-new-world-profile.json: preset
 /// S1_DEVNET_TERRITORY, wide.keepHolder NeutralTerritoryV1) with its program and authority filled, and the operator's
 /// season id 1 of this fresh chain (the harness's Addresses; on devnet it is 3). Nothing else changed.
-fn territory_profile(dir: &Path, program: &str, authority: &str) -> PathBuf {
-    let text =
-        std::fs::read_to_string(repo_root().join("scripts/devnet/devnet-new-world-profile.json"))
-            .unwrap();
+///
+/// PW4 (world4-build): `world4` reads world 4's committed profile instead (scripts/devnet/devnet-world4-profile.json:
+/// preset S1_DEVNET_TERRITORY_FAST, season id 4 on its own new program, the same keep holder).
+fn territory_profile(dir: &Path, program: &str, authority: &str, world4: bool) -> PathBuf {
+    let file = if world4 {
+        "scripts/devnet/devnet-world4-profile.json"
+    } else {
+        "scripts/devnet/devnet-new-world-profile.json"
+    };
+    let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
     let mut v: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(v["season"]["preset"], "S1_DEVNET_TERRITORY");
+    if world4 {
+        assert_eq!(v["season"]["preset"], "S1_DEVNET_TERRITORY_FAST");
+        assert_eq!(
+            v["operator"]["seasonId"], 4,
+            "world 4 is id 4 on its new program"
+        );
+    } else {
+        assert_eq!(v["season"]["preset"], "S1_DEVNET_TERRITORY");
+        assert_eq!(
+            v["operator"]["seasonId"], 3,
+            "the new world is on-chain id 3 (owner NWP-4)"
+        );
+    }
     assert_eq!(v["wide"]["keepHolder"], "NeutralTerritoryV1");
-    assert_eq!(
-        v["operator"]["seasonId"], 3,
-        "the new world is on-chain id 3 (owner NWP-4)"
-    );
     v["programId"] = json!(program);
     v["upgradeAuthority"] = json!(authority);
     v["operator"]["seasonId"] = json!(1);
@@ -688,6 +705,25 @@ async fn p3_operator_starts_a_playable_season_on_the_devnet_so_offline() {
         Mode::Setup,
     )
     .await;
+}
+
+/// PW4 (world4-build, owner 2026-12-18 item 5): P3 on WORLD 4 — the world-4 devnet-playable `.so`
+/// (`OPERATOR_TERRITORY_SO`, the build of the commit under test: Q-BH7-1 (a) F fix, era 2/3 V2, pacing) set up by
+/// the operator in send mode from the COMMITTED world-4 profile (S1_DEVNET_TERRITORY_FAST, params 43239272…; season
+/// id 1 of this fresh chain), keeper A (beacon, rings, fold) seeding it from the committed quicknet rounds,
+/// WideSetRules (NeutralTerritoryV1), a test participant's Join and first village shown by the herald, then the
+/// authority's WideStartResearch and the one-way WideSetResearchRule V2. Ports: five, `OPERATOR_WORLD4_PORT_BASE`
+/// (default 41805): RPC +0/+1, drand +2, keeper API +3, herald +4. `OPERATOR_WORLD4=1` and `OPERATOR_TERRITORY_SO`
+/// only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pw4_the_operator_creates_world_4_on_the_world4_so_offline() {
+    if std::env::var("OPERATOR_WORLD4").ok().as_deref() != Some("1") || territory_so().is_none() {
+        eprintln!("pw4: skipped (set OPERATOR_WORLD4=1 and OPERATOR_TERRITORY_SO=<the world-4 devnet .so>)");
+        return;
+    }
+    let mut pt = ports("OPERATOR_WORLD4_PORT_BASE", PW4_PORT_BASE);
+    pt.herald = pt.rpc + 4;
+    playable_season(pt, Mode::World4).await;
 }
 
 /// PV0 (herald-v0v1-decode): P3 with the test participant's wallet sending VERSIONED transactions, as wallets and
@@ -1155,15 +1191,22 @@ enum Mode {
     /// PGWF (fix-gw-highs): P8 (keeper A on its default 150 ms pacer), the gateway behind the herald's `/gw`,
     /// and a flood of forged reveals and far-future nudges from one and many addresses ([`rim::war::Flood`]).
     Flood,
+    /// PW4 (world4-build): P3 on world 4's `.so` and committed profile, then the authority's research start and the
+    /// one-way V1 → V2 switch through the RPC.
+    World4,
 }
 
 async fn playable_season(pt: Ports, mode: Mode) {
     use fclient::abi::status as st;
-    let rim_run = !matches!(mode, Mode::Setup | Mode::Versioned | Mode::Watch);
+    let rim_run = !matches!(
+        mode,
+        Mode::Setup | Mode::Versioned | Mode::Watch | Mode::World4
+    );
     // (P18 / PWATCH: the new world's profile and the NEW .so)
-    let territory_world = matches!(mode, Mode::PageTerritory | Mode::Watch);
+    let territory_world = matches!(mode, Mode::PageTerritory | Mode::Watch | Mode::World4);
     let tag = match mode {
         Mode::Setup => "p3",
+        Mode::World4 => "pw4",
         Mode::Rim => "p4",
         Mode::KeeperWide => "p5",
         Mode::End => "pend",
@@ -1266,7 +1309,15 @@ async fn playable_season(pt: Ports, mode: Mode) {
     let url = node.url();
     let key = write_key(&dir, "authority.json", &authority);
     let prof = if territory_world {
-        territory_profile(&dir, &program.to_string(), &authority.pubkey().to_string())
+        territory_profile(
+            &dir,
+            &program.to_string(),
+            &authority.pubkey().to_string(),
+            // (world4-build: P18 on world 4's profile with `OPERATOR_TERRITORY_WORLD4=1`, the page on world 4)
+            mode == Mode::World4
+                || (mode == Mode::PageTerritory
+                    && std::env::var("OPERATOR_TERRITORY_WORLD4").ok().as_deref() == Some("1")),
+        )
     } else {
         finite_playable_profile(
             &dir,
@@ -1501,7 +1552,7 @@ async fn playable_season(pt: Ports, mode: Mode) {
         //  the bell's seed, and `rim_per_wedge` opens the rim's provinces)
         // (P5: the profile's keeper A with P6/P7: `wide-tickets`, and the rings duty's wide rings)
         roles = match mode {
-            Mode::Setup | Mode::Versioned => "\"beacon\", \"rings\", \"fold\"",
+            Mode::Setup | Mode::Versioned | Mode::World4 => "\"beacon\", \"rings\", \"fold\"",
             Mode::Rim | Mode::Provinces | Mode::Floor(_) | Mode::PageOutpost => "\"beacon\", \"rings\", \"fold\", \"tickets\"",
             Mode::KeeperWide | Mode::AfterWide | Mode::Page | Mode::PageWideActs => {
                 "\"beacon\", \"rings\", \"fold\", \"tickets\", \"wide-tickets\""
@@ -1533,7 +1584,7 @@ async fn playable_season(pt: Ports, mode: Mode) {
             }
         },
         rim = match mode {
-            Mode::Setup | Mode::Versioned => String::new(),
+            Mode::Setup | Mode::Versioned | Mode::World4 => String::new(),
             Mode::Rim | Mode::War | Mode::PageWar | Mode::PageWarHome | Mode::PageWarFog | Mode::PageOutpost | Mode::Watch => format!("rim_per_wedge = {}\n", rim::PER_WEDGE),
             // (PGWF: P8's keeper A as it is, `feed = "rpc"` with its default 150 ms pacer, the ONE pacer every duty shares;
             //  the runbook's 250 ms is too slow for this test's ×10–×40 clock even without a flood, fix-gw-highs report)
@@ -2063,6 +2114,77 @@ async fn playable_season(pt: Ports, mode: Mode) {
         pair: mode == Mode::PagePair,
         load: mode == Mode::Load,
     });
+    // PW4 (world4-build): the instructions world 4 adds over world 3's program that only the Season authority sends
+    // (the operator has no step for them yet: WORLD4-DEPLOY-RUNBOOK section 7), through this node's RPC as on devnet:
+    // the research start (V1, at the current bell) and the one-way V1 -> V2 switch (eras 2/3). The nation records
+    // carry V2 afterwards; a second switch is refused. Keeper A and the herald keep running.
+    let world4_research = if mode == Mode::World4 {
+        use frontier_abi::world_index::research::{
+            self as wre, NationResearch, ResearchRule, ResearchWorld,
+        };
+        use keeper_core::widelane::research as kr;
+        let ctx = frontier_abi::addr::AddrCtx {
+            season: a.season.to_bytes(),
+            program: program.to_bytes(),
+        };
+        let wk = Address::new_from_array(wre::world_address(&ctx));
+        let sd = lock().account(&a.season).unwrap().data;
+        let g = i64::from_le_bytes(
+            sd[frontier_abi::v2::layout::world::season::GENESIS_TS..][..8]
+                .try_into()
+                .unwrap(),
+        );
+        let bell = ((lock().unix_timestamp() - g).max(0) / 600) as u32;
+        let start = c
+            .send_op_with(
+                &[kr::start(
+                    &a,
+                    authority.pubkey(),
+                    ResearchRule::V1 as u8,
+                    bell + 1,
+                )],
+                &[&authority],
+                Duration::from_secs(60),
+                MAX_LOADED_LIMIT,
+            )
+            .await
+            .expect("WideStartResearch");
+        let start = operator::landed(&c, "WideStartResearch", &start.to_string()).await;
+        let w1 = ResearchWorld::read(&lock().account(&wk).expect("the research world").data)
+            .expect("a research world record");
+        assert_eq!(w1.rule, ResearchRule::V1);
+        let v2 = c
+            .send_op_with(
+                &[kr::set_rule(&a, authority.pubkey(), ResearchRule::V2 as u8)],
+                &[&authority],
+                Duration::from_secs(60),
+                MAX_LOADED_LIMIT,
+            )
+            .await
+            .expect("WideSetResearchRule");
+        let v2 = operator::landed(&c, "WideSetResearchRule", &v2.to_string()).await;
+        let w2 = ResearchWorld::read(&lock().account(&wk).unwrap().data).unwrap();
+        assert_eq!(w2.rule, ResearchRule::V2);
+        for f in 0..wre::NATIONS {
+            let nk = Address::new_from_array(wre::nation_address(&ctx, f));
+            let n = NationResearch::read(&lock().account(&nk).expect("a nation record").data)
+                .expect("a nation research record");
+            assert_eq!(n.rule, ResearchRule::V2, "nation {f}");
+        }
+        let again = c
+            .send_op_with(
+                &[kr::set_rule(&a, authority.pubkey(), ResearchRule::V1 as u8)],
+                &[&authority],
+                Duration::from_secs(20),
+                MAX_LOADED_LIMIT,
+            )
+            .await;
+        assert!(again.is_err(), "the switch is one way");
+        json!({"start_bell": bell + 1, "start": start.json(), "set_rule_v2": v2.json(),
+               "world_rule_after": format!("{:?}", w2.rule), "second_switch_refused": true})
+    } else {
+        Value::Null
+    };
     // P4: the rim first village and the wide claim (keeper and herald still running).
     let rim_summary = if rim_run {
         Some(
@@ -2273,6 +2395,7 @@ async fn playable_season(pt: Ports, mode: Mode) {
         "home": {"p": hp, "q": hq, "site": site, "nation": nation},
         "herald_season": season_view, "herald_me_holdings": me["holdings"].as_array().map(|h| h.len()),
         "rings_opened": rings_opened(), "status": status(), "rim": rim_summary, "watch": watch_summary, "foreign_season": foreign_season,
+        "world4_research": world4_research,
         "program_transactions": all, "failed_transactions": failed.len(),
     });
     if let Ok(d) = std::env::var("OPERATOR_EVIDENCE_DIR") {
