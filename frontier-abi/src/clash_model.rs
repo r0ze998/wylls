@@ -149,7 +149,7 @@ use permutation_rules::frontier::clash::{
     self as kc, ClashInput, ClashOutcome, Fate, Fighter, Garrison, Occupancy, Relations,
     FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
 };
-use permutation_rules::frontier::doctrine::of_faction;
+use permutation_rules::frontier::doctrine::of_faction_v3;
 use permutation_rules::frontier::geometry::{ProvinceCoord, PROVINCE_TILES};
 use permutation_rules::frontier::host::{
     self as kh, settle_merge, GarrisonState, Host, Stamina, MAX_HOST_TROOPS,
@@ -850,7 +850,7 @@ pub fn apply_probed<Pr: Probe>(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> 
                     // The room of I-43 makes this unreachable.
                     return Err(kernel(sub::CLASH_INPUT));
                 }
-                let dealt = of_faction(f.faction)
+                let dealt = of_faction_v3(f.faction)
                     .ok_or(BAD_ACCOUNT)?
                     .dealt_bps(Posture::Stance(Stance::Hold), false);
                 let e = Entry {
