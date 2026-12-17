@@ -48,7 +48,7 @@ nation goes on under a built-in ruler, as for a closed tab) and says "This match
 **Play alone**, which starts a new war alone (room-outofstep). That automatic reload happens at most once per tab per
 room code, for the whole match: a tab that reloaded, came back in step and much later falls out of step three readings
 running again gets the notice at once, with no second reload. A tab that cannot keep session data (its sessionStorage
-cannot be read, as in some private modes) never reloads: it shows the notice after its first three out-of-step readings
+cannot be read or written, as in some private modes or when it is full) never reloads: it shows the notice after its first three out-of-step readings
 (room-notice-a11y, D-verify-pr784-1/2). The notice, and the room's "closed" notice, are alert dialogs: a screen reader
 reads their heading as the name, and the keyboard focus goes to **Play alone** and stays there until it is pressed
 (room-notice-a11y). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are

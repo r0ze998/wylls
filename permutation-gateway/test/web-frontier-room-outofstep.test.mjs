@@ -70,7 +70,8 @@ test('wiring: the guest checks each reading with stepCheck; out of step after it
   assert.match(play, /function offStepTest\(\) \{ try \{ return globalThis\.__wyllsMatchTest\?\.offStep === true; \} catch \{ return false; \} \}/);
   // the one reload stays once a tab (the same session key)
   assert.match(play, /const REJOIN_KEY = `wylls-online-rejoin-\$\{room\}`;/);
-  assert.match(play, /try \{ if \(s\?\.getItem\(REJOIN_KEY\)\) return; s\?\.setItem\(REJOIN_KEY, '1'\); \} catch \{ return; \}\n\s+globalThis\.location\.reload\(\);/);
+  // (verify-pr787, D-room-notice-a11y-3: a tab whose session write throws cannot remember the reload — it stops with the notice)
+  assert.match(play, /try \{ if \(s\?\.getItem\(REJOIN_KEY\)\) return; s\?\.setItem\(REJOIN_KEY, '1'\); \} catch \{ outOfStep\(\); return; \}\n\s+globalThis\.location\.reload\(\);/);
   assert.match(play, /function rejoined\(\) \{\n\s+try \{ const s = session\(\); return !s \|\| !!s\.getItem\(REJOIN_KEY\); \} catch \{ return true; \}/);
   // out of step: no more orders applied, no hellos, links closed (the clock releases the seat as for anyone who left)
   const fn = play.slice(play.indexOf('function outOfStep() {'), play.indexOf('function offStepTest()'));

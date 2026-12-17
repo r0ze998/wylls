@@ -451,11 +451,16 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     } catch (e) { problems.push(`drain: ${e?.message ?? e}`); } finally { draining = false; }
     if (waiting.length && waiting[0].seq === applied + 1) drain();
   }
-  /** A browser that stepped differently three times running asks the room for the whole match again (once a page). */
+  /**
+   * A browser that stepped differently three times running asks the room for the whole match again (once a page).
+   * (verify-pr787, D-room-notice-a11y-3) A tab that cannot write the mark (sessionStorage.setItem throws: full, or a
+   * private mode) cannot remember its one reload, so it does not reload: it stops at once, as a tab that cannot read
+   * session data does (rejoined() → the notice) — before, it stayed in the room out of step and said nothing.
+   */
   const REJOIN_KEY = `wylls-online-rejoin-${room}`;
   function rejoin() {
     const s = session();
-    try { if (s?.getItem(REJOIN_KEY)) return; s?.setItem(REJOIN_KEY, '1'); } catch { return; }
+    try { if (s?.getItem(REJOIN_KEY)) return; s?.setItem(REJOIN_KEY, '1'); } catch { outOfStep(); return; }
     globalThis.location.reload();
   }
   /** This tab already made its one reload for this room (or cannot remember one: then it never reloads in a loop). */
