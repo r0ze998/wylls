@@ -14,7 +14,7 @@
 //          RR_TRACE=1 prints the castles, the player's hosts and stores every turn.
 //   phone  390×844 (touch, DPR 2): join, the goal card's Show, a few turns.
 // The README's images are made from these stills by hand (pngquant / resize); this script only plays and captures.
-//   node readme-shots.mjs --shots DIR [--dir dist] [--nation 1] [--seed 13] [--only desk|phone]
+//   node readme-shots.mjs --shots DIR [--dir dist] [--nation 1] [--seed N] [--only desk|phone]   (no --seed: the plain address, seed 1)
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
