@@ -11,7 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { pastWarTurns } from '../../../permutation-server/web/frontier/clock.mjs';
+import { pastWarTurns, turnTermsOn, perTurnRate } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -201,6 +201,9 @@ export const TEXT = {
     sciTitle: 'Science: be the first to learn 3 techs',
     sciRule: (need, cost) => `Contribute your village's science to your nation's research. The first nation to learn ${need} of these techs wins. A tech costs ${cost} science, 20% less for each nation that already knows it.`,
     sciVillage: (v, h) => `Your village's science: ${num(v)} (+${num(h)} an hour; each Library adds 3)`,
+    // (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27: the War says it per turn — clock.mjs perTurnRate, one
+    //  decimal as perTurnOf: "+5 an hour" → "+0.8 a turn", the Library's 3 → 0.5; the outlook's "+0.8 a turn" the same figure)
+    sciVillageTurn: (v, h) => `Your village's science: ${num(v)} (+${num(perTurnRate(h))} a turn; each Library adds ${num(perTurnRate(3))})`,
     sciYours: (k, need) => `Techs your nation knows: ${k} / ${need}`,
     tech: ['Agriculture', 'Masonry', 'Bronze Working', 'Roads'],
     sciKnown: 'known ✓',
@@ -229,6 +232,9 @@ export const TEXT = {
     // (water-rules, owner Q-TW-1 (b), r0ze 2026-12-09 00:44: the demo's water rules — fplots.mjs WATER_RULES, liveworld `water`)
     waterRule: w => `Lakes: each lake tile within ${num(w.fishReach)} of your village gives food +${num(w.fish)}/h (up to +${num(w.fishMax)}). A Farm beside a lake +${num(w.farm)} food, a Mint +${num(w.mint)} gold.`,
     waterYours: (lakes, food) => (lakes > 0 ? `Your village has ${num(lakes)} lake tile${lakes === 1 ? '' : 's'} near it: food +${num(food)}/h.` : 'No lake near your village.'),
+    // (war-per-turn-rates, owner Q-LPT-8 (a): the War's lake lines per turn — clock.mjs perTurnRate)
+    waterRuleTurn: w => `Lakes: each lake tile within ${num(w.fishReach)} of your village gives food +${num(perTurnRate(w.fish))}/turn (up to +${num(perTurnRate(w.fishMax))}). A Farm beside a lake +${num(perTurnRate(w.farm))} food, a Mint +${num(perTurnRate(w.mint))} gold.`,
+    waterYoursTurn: (lakes, food) => (lakes > 0 ? `Your village has ${num(lakes)} lake tile${lakes === 1 ? '' : 's'} near it: food +${num(perTurnRate(food))}/turn.` : 'No lake near your village.'),
     ecoYours: pct => `Your great work: ${pct}% built`,
     mat: ['wood', 'stone', 'gold'],
     matName: ['Wood', 'Stone', 'Gold'],
@@ -543,6 +549,7 @@ export const TEXT = {
     sciTitle: '科学：技術を3つ、世界で最初に覚える',
     sciRule: (need, cost) => `村の科学を国の研究に差し出します。これらの技術を${need}つ、世界で最初に覚えた国の勝ちです。技術の費用は科学 ${cost}。すでに覚えた国が1つあるごとに20%安くなります。`,
     sciVillage: (v, h) => `あなたの村の科学：${num(v)}（毎時 +${num(h)}。書庫1つで +3）`,
+    sciVillageTurn: (v, h) => `あなたの村の科学：${num(v)}（毎ターン +${num(perTurnRate(h))}。書庫1つで +${num(perTurnRate(3))}）`,
     sciYours: (k, need) => `あなたの国が覚えた技術：${k} / ${need}`,
     tech: ['農耕', '石工', '青銅', '道'],
     sciKnown: '覚えた ✓',
@@ -567,6 +574,8 @@ export const TEXT = {
     ecoEscortRule: n => `隊商は護衛付き：${num(n)}未満の軍は止められない`,
     waterRule: w => `湖：村から ${num(w.fishReach)} マス以内の湖 1 マスごとに食料 +${num(w.fish)}/時（最大 +${num(w.fishMax)}）。湖のとなりの農場は食料 +${num(w.farm)}、造幣所は金 +${num(w.mint)}。`,
     waterYours: (lakes, food) => (lakes > 0 ? `あなたの村の近くに湖が ${num(lakes)} マス：食料 +${num(food)}/時。` : 'あなたの村の近くに湖はありません。'),
+    waterRuleTurn: w => `湖：村から ${num(w.fishReach)} マス以内の湖 1 マスごとに食料 +${num(perTurnRate(w.fish))}/ターン（最大 +${num(perTurnRate(w.fishMax))}）。湖のとなりの農場は食料 +${num(perTurnRate(w.farm))}、造幣所は金 +${num(perTurnRate(w.mint))}。`,
+    waterYoursTurn: (lakes, food) => (lakes > 0 ? `あなたの村の近くに湖が ${num(lakes)} マス：食料 +${num(perTurnRate(food))}/ターン。` : 'あなたの村の近くに湖はありません。'),
     ecoYours: pct => `あなたの国の大建造物：${pct}% 完成`,
     mat: ['木', '石', '金'],
     matName: ['木', '石', '金'],
@@ -802,8 +811,10 @@ export function waterModel(g) {
 export function waterLines(m, t = T()) {
   const w = m?.water;
   if (!w) return '';
-  const own = m.posted && w.own ? `<p class="dg-muted" data-dg-water-own="${w.own.food}">${esc(t.waterYours(w.own.lakes, w.own.food))}</p>` : '';
-  return `<p class="dg-rule dg-water" data-dg-water="1">${esc(t.waterRule(w))}</p>${own}`;
+  // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs turn terms)
+  const turns = turnTermsOn();
+  const own = m.posted && w.own ? `<p class="dg-muted" data-dg-water-own="${w.own.food}">${esc((turns ? t.waterYoursTurn : t.waterYours)(w.own.lakes, w.own.food))}</p>` : '';
+  return `<p class="dg-rule dg-water" data-dg-water="1">${esc((turns ? t.waterRuleTurn : t.waterRule)(w))}</p>${own}`;
 }
 /**
  * The science path's part of the card (item ㉑; null when the world has no science path): the player's techs, its village's
@@ -2520,7 +2531,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc((turnTermsOn() ? t.sciVillageTurn : t.sciVillage)(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}</section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>${Number.isInteger(em.escort) ? `<p class="dg-rule" data-dg-escort="${em.escort}">${esc(t.ecoEscortRule(em.escort))}</p>` : ''}

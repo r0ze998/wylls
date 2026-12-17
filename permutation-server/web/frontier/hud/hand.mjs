@@ -42,7 +42,7 @@ import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from '
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
 import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
-import { pastWar } from '../clock.mjs';
+import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
 import { previewOf } from '../proto/hand-model.mjs';
@@ -156,7 +156,7 @@ function villageModel(FS, sub) {
       why: musterBlock ? (musterBlock === 'NotFinal' ? whyText('NotFinal') : musterBlock === 'NoReserve' && allFormed ? allFormedShort() : whyText(musterBlock)) : null, hint: L`控えの兵を軍勢にして、州のマスに集めます` },
     { id: 'harvest', icon: 'grain', word: L`収穫`, act: 'harvest', data: {},
       // (nothing has grown since the last settling — any order settles the stores —: the figure says what an hour brings, not a dead "+0")
-      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.total > 0 ? L`+${fmtNum(hv.total)}` : hv.perHour > 0 ? L`毎時 +${fmtNum(hv.perHour)}` : L`+${fmtNum(0)}`, tone: hv.full.length ? 'bad' : '',
+      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.total > 0 ? L`+${fmtNum(hv.total)}` : hv.perHour > 0 ? (turnTermsOn() ? L`毎ターン +${fmtNum(rateShown(hv.perHour))}` : L`毎時 +${fmtNum(hv.perHour)}`) : L`+${fmtNum(0)}`, tone: hv.full.length ? 'bad' : '',
       why: m.blocks.Harvest.length ? whyText(m.blocks.Harvest[0]) : null,
       hint: hv.full.length ? L`${hv.full.map(r => RESOURCES[r]).join(' / ')}が満杯：これ以上は増えません。使いましょう` : harvestHint(hv) },
     promo ? { id: 'promote', icon: 'tierup', word: L`昇格`, act: 'hand-pop', data: { pop: 'promote' },
@@ -181,7 +181,8 @@ function villageModel(FS, sub) {
 /** The 収穫 button's words: what has grown, and that the strip already counts it (the instruction settles; it gives nothing more). */
 const harvestHint = hv => (hv.parts.length
   ? L`前の収穫から ${hv.parts.map(x => `${RESOURCES[x.resource]} +${fmtNum(x.n)}`).join(' · ')}（上の数字にもう入っています）。押すと蔵の記録に納めます`
-  : hv.perHour > 0 ? L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 +${fmtNum(hv.perHour)} 増えています` : L`蔵は時間で増えます。押すと蔵の記録に納めます`);
+  // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs rateShown)
+  : hv.perHour > 0 ? (turnTermsOn() ? L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎ターン +${fmtNum(rateShown(hv.perHour))} 増えています` : L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 +${fmtNum(hv.perHour)} 増えています`) : L`蔵は時間で増えます。押すと蔵の記録に納めます`);
 
 const hostChip = (FS, r) => ({ id: r.id, unit: r.unit, text: unitCount(UNIT_ORDER[r.unit], r.troops), state: hostState(r, bellOf(FS)), ready: canAct(FS, r) });
 
@@ -355,7 +356,7 @@ function buildFan(model, FS = null) {
     const why = code ? whyText(code, { tier, freeIn, short: o.short, walls: o.kind === 'walls' }) : null;
     // (the queue is full: one reason for every building, said once under the card's head and not on each of them)
     const own = code === 'QueueFull' ? null : why;
-    const gives = o.kind === 'walls' ? L`守り +100` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
+    const gives = o.kind === 'walls' ? L`守り +100` : turnTermsOn() ? L`${RESOURCES[o.resource]} +${fmtNum(rateShown(o.perHour))}/ターン` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
       aria-label="${L`${name}を建てる：${gives}、${tookWords(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
