@@ -104,7 +104,7 @@ test('Q-AIM-17 smoke match: no admission without a passed smoke match of the CUR
   await code(() => recordSmoke(reg, a.id, checked(b)), 'SmokeNotThisGeneral');
   assert.equal(recordSmoke(reg, a.id, checked(reg.generals[a.id]), { now: T0 + 4 }).smoke.version, 1);
   assert.equal(admitGeneral(reg, a.id, { now: T0 + 5 }).status, 'admitted');
-  assert.deepEqual(arenaLineup(reg, { now: T0 + 6 }).map(x => [x.id, !!x.smoke]), [[a.id, false], [b.id, true]]);
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 6 }).map(x => [x.id, !!x.smoke]), [[b.id, true], [a.id, false]], 'the trial slot first (Q-R703-2 (a))');
   // a new version needs its own smoke match (and its cool-down first)
   const old = checked(reg.generals[a.id]);
   registerGeneral(reg, { creator: 'kai', playKey: reg.generals[a.id].playKey, persona: persona('甲・改'), now: T0 + 10 });
@@ -113,6 +113,28 @@ test('Q-AIM-17 smoke match: no admission without a passed smoke match of the CUR
   assert.equal(arenaLineup(reg, { now: T0 + 11 }).some(x => x.id === a.id), false, 'in cool-down: no smoke slot either');
   assert.equal(SMOKE.minActs, 1);
   assert.deepEqual(pubG(reg.generals[b.id]).badges, ['declared'], 'Q-AIM-21: the declaration badge on the General');
+});
+
+test('Q-R703-2 (a): with two Generals admitted, a General waiting for its trial still gets one of the two slots; none waiting: unchanged', async () => {
+  const reg = emptyRegister();
+  const [a, b, c] = [['kai', '甲'], ['mio', '乙'], ['ren', '丙']].map(([cr, n], i) => registerGeneral(reg, { creator: cr, playKey: key(), persona: persona(n), now: T0 + i }));
+  await admitAfterSmoke(reg, a.id, { now: T0 + 10 }); await admitAfterSmoke(reg, b.id, { now: T0 + 11 });
+  // no General waits for a trial: the two longest-waiting admitted Generals, as before
+  const d = registerGeneral(reg, { creator: 'sora', playKey: key(), persona: persona('丁'), now: T0 + 20 });
+  setGeneralStatus(reg, d.id, 'suspended', { now: T0 + 21 });
+  setGeneralStatus(reg, c.id, 'suspended', { now: T0 + 21 });
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 30 }).map(x => [x.id, !!x.smoke]), [[a.id, false], [b.id, false]], 'nobody waiting: unchanged');
+  // two wait (ren since T0+2, sora since T0+20): the oldest-waiting trial takes one slot, the longest-waiting admitted the other
+  setGeneralStatus(reg, c.id, 'registered', { now: T0 + 40 }); setGeneralStatus(reg, d.id, 'registered', { now: T0 + 40 });
+  const lineup = arenaLineup(reg, { now: T0 + 50 });
+  assert.deepEqual(lineup.map(x => [x.id, !!x.smoke]), [[c.id, true], [a.id, false]]);
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 50 }), lineup, 'deterministic');
+  // ren passes its trial and is admitted: sora's trial is next; ren waits behind kai
+  await admitAfterSmoke(reg, c.id, { now: T0 + 60 });
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 70 }).map(x => [x.id, !!x.smoke]), [[d.id, true], [a.id, false]]);
+  // a trial candidate of the same creator as the oldest admission: the next admitted General of another creator
+  const k2 = registerGeneral(reg, { creator: 'kai', playKey: key(), persona: persona('甲二'), now: T0 + 1 });
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 80 }).map(x => [x.id, !!x.smoke]), [[k2.id, true], [b.id, false]]);
 });
 
 test('fair-play gate: context → submit within the timeout passes; late is 408, no context is 409, past a person\'s daily allowance 429', () => {
