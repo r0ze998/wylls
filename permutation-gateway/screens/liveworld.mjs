@@ -1483,7 +1483,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result || (WAR && !WAR.waves) ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), waveLeaderTroops: Math.min(GOAL.rules.waveCap, Math.round(G.waveTroops(cardWaveNo(b), GOAL.rules) * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
-      ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft) } : {}),
+      ...(WAR ? { war: DW.warRecord(WAR, b, GOAL.posted, WAR_ST.guardsLeft, GOAL.result) } : {}),
       // (the prize from Wylls — and once judged who received what; display only; nobody pays anything in)
       // (Pot PR 2: the alliances still standing when the result is applied pass their shares — an ending in the turn after the winning turn voids, Q-VPOT2-1 (a); pactworld.mjs shares, demopot.mjs applyShares)
       ...(PRIZE ? { prize: DP.prizeRecord(PRIZE, GOAL.result, { shares: PACT?.shares() ?? [] }) } : {}),

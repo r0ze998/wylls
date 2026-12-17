@@ -422,8 +422,14 @@ function tag(a, env) {
       // (nor when a sheet, a drawer or the strip lies over its tile: on a phone with the order card open the refusal's
       // tag stood on the sheet's title, its leader pointing into the sheet; the card says it there)
       const covered = !!s.free.covered || (!!fb && fb.width > 0 && (A.x < fb.left - GRACE || A.x > fb.right + GRACE || A.y < fb.top - GRACE || A.y > fb.bottom + GRACE));
+      // (fix-lp89, loop-play89 LP89-3 — the rule of the milestone line, verify-pr688 LP87-9: while the turn's banner plays over
+      //  the caption it steps back, and its clock stands still meanwhile, so it is read whole once the banner has gone. "Host
+      //  formed" stood on 「Turn 53 · A new turn」 on a phone. The banner takes no taps — elementsFromPoint never saw it)
+      const toll = underToll(el.ownerDocument, at, box);
+      if (toll) { if (Number.isFinite(el.tollAt)) s.hold?.(s.now - el.tollAt); el.tollAt = s.now; } else el.tollAt = undefined;
       const off = covered || !strictAt || A.x < st.left - 24 || A.x > st.left + st.width + 24 || A.y < st.top - 24 || A.y > st.top + st.height + 24;
       // (not on the map on screen: the tag takes no place on the page at all, so its leader never reaches past the screen's edge)
+      if (toll) { if (!el.hidden) el.hidden = true; setVars(el, { '--fx-o': '0.000' }); return; }
       if (el.hidden !== off) el.hidden = off;
       if (off) { setVars(el, { '--fx-o': '0.000' }); return; }
       let o, lead = 1, pop = 1;
@@ -492,6 +498,17 @@ export function strictTagPlace(el, s, A, spots, box, rise = 0, { doc = null, fre
     return spots.indexOf(c);
   }
   return null;
+}
+/**
+ * (fix-lp89, LP89-3) Whether the turn's banner (the bell's toll line, fx/effects.mjs banner `into` #bell-toll) stands now over a
+ * caption's box (`at` its middle, `box` its {w, h}, client px). Pure but for the page's one element it reads.
+ */
+export function underToll(doc, at, box) {
+  const b = doc?.querySelector?.('#bell-toll.fx-banner-host:not([hidden])');
+  if (!b || !at || !box) return false;
+  const r = b.getBoundingClientRect?.();
+  if (!r || !(r.width > 0) || !(r.height > 0)) return false;
+  return at.x - box.w / 2 < r.right && at.x + box.w / 2 > r.left && at.y - box.h / 2 < r.bottom && at.y + box.h / 2 > r.top;
 }
 /** How large a tag lands before it settles (its first 0.12 s, full motion). */
 export const TAG_POP = 1.18;

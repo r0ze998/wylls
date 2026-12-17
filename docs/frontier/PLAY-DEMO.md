@@ -357,7 +357,9 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
     AI · Game over at turn 65/75" (an online war: "Online war · Game over at turn 65/75"; at time-up 75/75). Before, it
     said "0 turns left" beside the dial's "Turn 65/75 · Game Over". The dial's card lists nothing from after that turn:
     on the end turn itself it keeps that turn's orders and what happened, without the "Next turn" part; once the
-    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)).
+    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)). The dial's card
+    does the same in the classic demo (`?classic=1`) after its own result, whose dial already says "Turn N · Game Over";
+    only the war line is the War's (small-fixes-1218, D-verify-pr795-2).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
   - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
@@ -1520,7 +1522,9 @@ march: "Travelers cannot be attacked and never block a march."
   On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
   under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
   check is made once more when the camera has landed on your village — never after you drag or pinch, and not while
-  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). It says "Travelers · 1 visiting" while one
+  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). Once the camera has rested
+  on your village for 2.5 s that landing is over: a traveler who walks under the card later moves nothing (it is still in
+  the Travelers list; fix-lp89, `cardLanded`). It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
