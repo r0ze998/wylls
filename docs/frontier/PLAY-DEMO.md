@@ -260,7 +260,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
-  map's strip under the top row, right of the map buttons and left of World, so its header and race line end above the
+  map's strip under the top row, right of the map buttons (it still ends about 95 px short of the right edge, where the
+  "World" button stood until infinite-zoomout), so its header and race line end above the
   resting sheet; the header is one row and the race line at most two lines there, and the card is lifted only if they
   would still reach the sheet, never over "Start over" or the other top-row buttons (fix-loop48, loop-play48 BREAK-1;
   fix-432b). That is the
@@ -1345,7 +1346,10 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   the whole map in one frame (at most 60 % of the six nations' land along the screen's tighter side: zoom ≈ 0.85 on a
   1440×900 desktop, ≈ 0.6 on a 390×844 phone, ≈ 0.39 on a phone held sideways). You cannot pan out into empty space: at most a fifth of the picture may lie past the battlefield's
   edge. The "World" button is gone; the round minimap at the bottom right is the overview (a press on it moves the map
-  there), and M now zooms out as far as the camera goes. Past the open land the sea goes on without end, drawn as
+  there), and M now zooms out as far as the camera goes. The words follow (chart-wording, owner Q-DM1217-1 (a)): the
+  March card's far way reads "Zoom out to choose" (it zooms out as far as the camera goes; it said "Choose on the world
+  chart"), and the map's spoken name says "M zooms out as far as it goes". The local and devnet pages keep their World
+  button, M and "Choose on the world chart" unchanged. Past the open land the sea goes on without end, drawn as
   uncharted sea in the same paper tone as the land you have not seen, with the chart's waves in brown ink and a faint
   hex grid that carries on from the land's grid, so no edge of the world shows anywhere. The demo's band of sea next
   to the coast fades into it from the coast outwards, by different amounts in different places (the same on every

@@ -303,7 +303,7 @@ the world id is unchanged.
     notices lie over the card, or (c) they go under it and the open card is kept short enough for one notice above the
     plate. Whatever the letter, a notice is never left behind the plate, the village/host card or an open drawer.
   - `march` — the host card's March on a phone: (a) the cards step aside and a strip says "Press the destination
-    tile" (World chart · Back), (b) the March card lists the rival flag castles with "March here", (c) it opens the
+    tile" (Zoom out · Back; the demo has no world chart), (b) the March card lists the rival flag castles with "March here", (c) it opens the
     Hosts → March order sheet; `null` = the page's own March card.
 - `node smoke-hit.mjs --view 844x390,932x430 --pre-join` checks the upright notice (and that no other size shows it).
 

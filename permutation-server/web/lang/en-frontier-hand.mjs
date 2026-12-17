@@ -208,6 +208,8 @@ export default {
   '解散する': 'Dissolve',
   '行き先のマスを押します。線の内側は近くの {0} マス。その先も、道があれば {1} マス・4 州まで選べます。': 'Press the destination tile. Inside the line are the nearest {0} tiles; beyond it you may choose any tile a road reaches within {1} tiles and 4 provinces.',
   '全体図から選ぶ': 'Choose on the world chart',
+  // (chart-wording Q-CW-1: the same way under the demo's regional camera, which has no world chart)
+  '引いて選ぶ': 'Zoom out to choose',
   '探して選ぶ': 'Choose by search',
   'どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。': 'Every march takes {0} stamina wherever it goes (1 returns each turn). It arrives two turns later at the earliest. Mountains and water cannot be crossed.',
 

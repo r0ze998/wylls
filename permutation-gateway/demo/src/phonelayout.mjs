@@ -27,7 +27,8 @@
 //            above the sheet's); and wherever a drawer is open on a phone (fix-lp66, loop-play66 BREAK-3) the drawer's
 //            content moves down under the notice column, so no button of the drawer ("Build" …) is ever under a notice
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
-//                 top ("Press the destination tile" · World chart · Back)
+//                 top ("Press the destination tile" · Zoom out · Back; it said World chart until chart-wording, Q-CW-1:
+//                 the demo's regional camera has no world chart, the button zooms out as far as the camera goes)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
 //                 castle as its destination); pressing a map tile still works
 //            'c'  the host card's March on a phone opens the order sheet (the Hosts → March sheet) at once
@@ -46,7 +47,7 @@ export const TEXT = {
     upText: 'The demo is laid out for a phone held upright. Turn it, and the game goes on right where it is.',
     upGo: 'Continue sideways anyway',
     pick: 'Press the destination tile on the map. The flags are the castles.',
-    chart: 'World chart', back: 'Back',
+    chart: 'Zoom out', back: 'Back',
     castles: 'Or march on a flag castle:',
     // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the castle list folded behind one row, so the map shows)
     castlesFold: n => `March on a flag castle (${n})`,
@@ -65,7 +66,7 @@ export const TEXT = {
     upText: 'この体験版は、縦に持った画面に合わせてあります。縦にすると、そのまま続きから遊べます。',
     upGo: '横のまま続ける',
     pick: '地図で行き先のマスを押してください。旗が城です。',
-    chart: '全体図', back: '戻る',
+    chart: '遠くまで引く', back: '戻る',
     castles: '旗の城へ進軍する：',
     castlesFold: n => `旗の城へ進軍する（${n}）`,
     marker: '未踏の印', markerTake: n => `${n}から印を奪う`, markerReinforce: '印の守りを増やす',

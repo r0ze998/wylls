@@ -38,6 +38,7 @@ import { directionOf } from '../screens/explore.mjs';
 import { ring } from '../screens/parts.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { tileName, provinceName } from './place.mjs';
+import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
@@ -516,12 +517,19 @@ function dissolvePop(FS, model) {
     ${model.dissolve.ok ? '' : html`<p class="pop-line pop-why">${model.dissolve.text}</p>`}`;
 }
 
+/**
+ * The March card's first far way (app.mjs farChoice 'chart'): the world chart where a page has one; under the regional
+ * camera (the walletless demo, infinite-zoomout #719) there is no world chart — the way zooms out as far as the camera
+ * goes — so it does not promise one (chart-wording, owner r0ze 2026-12-17 Q-DM1217-1 (a); the words: Q-CW-1).
+ */
+export const farChartWord = () => (regionalCamera() ? L`引いて選ぶ` : L`全体図から選ぶ`);
+
 /** The march's line while the board is armed: where a destination may be, and the two ways to a far one. */
 function marchPop(FS, model) {
   return html`${popHead(MARCH_WORD(), L`体力 ${fmtNum(model.stamina)}/${fmtNum(RULES.STAMINA_CAP)}`)}
     <p class="pop-line">${L`行き先のマスを押します。線の内側は近くの ${fmtNum(6)} マス。その先も、道があれば ${fmtNum(MAX_PATH_STEPS)} マス・4 州まで選べます。`}</p>
     ${proto.stepLine(FS, 'march')}
-    <div class="pop-foot pop-far"><button type="button" class="btn small" data-act="hand-far" data-how="chart">${icon('chart')}${L`全体図から選ぶ`}</button>
+    <div class="pop-foot pop-far"><button type="button" class="btn small" data-act="hand-far" data-how="chart">${icon('chart')}${farChartWord()}</button>
       <button type="button" class="btn small" data-act="hand-far" data-how="search">${icon('search')}${L`探して選ぶ`}</button></div>
     <p class="pop-line pop-rule">${L`どこへ行っても体力を ${fmtNum(DEPART_STAMINA)} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。`}</p>`;
 }
