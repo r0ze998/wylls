@@ -11,7 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { pastWarTurns, turnTermsOn, perTurnRate } from '../../../permutation-server/web/frontier/clock.mjs';
+import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -819,6 +819,13 @@ export function waterModel(g) {
  * has the page's world and turns turn terms on, and that paint said the lake line per hour for a moment. Display only.
  */
 export const warTerms = m => turnTermsOn() || !!m?.war;
+/**
+ * (small-fixes-1218, D-verify-pr794-2) clock.mjs pastWarTurns for a count on the card (a rival's "wins in N turns"), safe on
+ * the card's first paint as warTerms is: before app.mjs turns turn terms on, the War's record (`m.war.left`) still decides
+ * it by the same rule (pastWar), so the line does not show the number form for a moment. Outside the War: false. Display only.
+ */
+export const cardPastWar = (m, n) => (turnTermsOn() ? pastWarTurns(n, m?.war?.left)
+  : !!m?.war && Number.isInteger(m.war.left) && m.war.left >= 0 && Number.isInteger(n) && n > 0 && pastWar(n * BELL_SECS, m.war.left));
 /** (water-rules) The card's water lines (HTML), or ''. */
 export function waterLines(m, t = T()) {
   const w = m?.water;
@@ -2013,7 +2020,10 @@ export const RACES = new Set([...ASKS, 'expHalf']);
  */
 export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
 /** The turns the war has left as goal record `g` says them (screens/demowar.mjs turnsLeft, same turn as its countdowns); null outside the War. */
-export const warLeftOf = g => (Number.isInteger(g?.war?.left) ? g.war.left : null);
+// (verify-pr796, D-verify-pr796-1: after a result g.war.left stands at the end turn; the race alerts keep the world's own
+//  turns left, as before — the same rule as screens/demowar.mjs worldLeft, which this file does not import)
+export const warLeftOf = g => (!Number.isInteger(g?.war?.left) ? null
+  : g.result && Number.isInteger(g.turn) && Number.isInteger(g.posted) && Number.isInteger(g.war.rules?.matchBells) ? Math.max(0, g.war.rules.matchBells - (g.turn - g.posted)) : g.war.left);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
@@ -2545,7 +2555,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
-    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left, m.war?.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
+    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : cardPastWar(m, r.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
     // (game-over-trim, Q-V785-1 ★: only the war's time-up line stands here — a win or a loss has no ended line, no empty box)
     const ended = m.result?.timeout ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}" data-dg-ended-timeout="1">${esc(t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1))}</p>` : '';
