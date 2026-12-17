@@ -340,6 +340,13 @@ let warOver = () => false;
 export function setWarOver(over) { warOver = typeof over === 'function' ? over : () => false; }
 const warIsOver = () => { try { return warOver() === true; } catch { return false; } };
 /**
+ * (shield-after-war, owner r0ze 2026-12-17 12:35 Q-DM1217-2 (a)) Whether the War is over — its result (Game Over before
+ * the 75th turn) or time-up (0 turns left). The map's tip and the inspector then say a shield's turns left
+ * (「守られています（あと N ターン攻撃されません）」, people/activity.mjs) rather than a turn the war never reached.
+ * False outside turn terms and while the war's length is not read yet. Display only.
+ */
+export const warEnded = () => turnTermsOn() && (warIsOver() || warTurnsLeft() === 0);
+/**
  * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) pastWar for a count already in whole turns — a rival's
  * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). `left`: the war's turns left from the same record as
  * the count (the goal record's `war.left`: the page's own clock can run a turn or more behind the record while turns

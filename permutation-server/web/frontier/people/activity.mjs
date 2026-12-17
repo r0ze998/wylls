@@ -29,7 +29,7 @@ import { L, fmtNum } from '../../lang.mjs';
 import { BUILDINGS, factionName, unitCount } from '../fi18n.mjs';
 import { BUILD_ITEMS, buildItemOf, queueItem } from '../fland.mjs';
 import { RULES, staminaAt, DEPART_STAMINA, troopsOf } from '../fmarch.mjs';
-import { BELL_SECS, shieldPastWar } from '../clock.mjs';
+import { BELL_SECS, shieldPastWar, warEnded } from '../clock.mjs';
 
 export const NO_BELL = 0xffffffff;
 export const ACTIVITY_ORDER = Object.freeze(['battle', 'depart', 'muster', 'walls', 'build', 'recruit', 'explore', 'rest', 'guard', 'garrison', 'shield', 'dormant', 'camp']);
@@ -153,7 +153,11 @@ export function activityText(a, hostInfo = null) {
     // (war-shield-label, owner Q-LPT-9 (a): in the War a shield that outlasts the war says so — clock.mjs shieldPastWar;
     //  in a match "until turn 247" named a turn the 75-turn war never reaches. Everywhere else, and after time-up, the turn)
     case 'shield': return Number.isInteger(a.left) && a.left > 0 && shieldPastWar(a.left * BELL_SECS)
-      ? L`戦争の終わりまで守られています（攻撃されません）` : L`保護中（ターン ${until} まで攻撃されません）`;
+      ? L`戦争の終わりまで守られています（攻撃されません）`
+      // (shield-after-war, owner Q-DM1217-2 (a): after the War's result / time-up, the turns left — like the Village chip's
+      //  「保護 あと N ターン」 — not "until turn 289", a turn the 75-turn war never reached. clock.mjs warEnded)
+      : Number.isInteger(a.left) && a.left > 0 && warEnded() ? L`守られています（あと ${fmtNum(a.left)} ターン攻撃されません）`
+      : L`保護中（ターン ${until} まで攻撃されません）`;
     case 'dormant': return L`休眠中（領主が留守）`;
     case 'camp': return L`蛮族の野営地（${fmtNum(a.n ?? 0)} 兵）`;
     default: return '';

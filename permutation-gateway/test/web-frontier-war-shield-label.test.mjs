@@ -51,9 +51,10 @@ test('Q-LPT-9: the map tooltip / inspector line — "until the war ends" in the 
   // a shield that ends inside the war: its turn, as before
   const short = shieldAt(53, 43);
   assert.equal(activityText(short), 'Shielded (cannot be attacked until turn 53)');
-  // time-up (0 turns left) and the classic demo / a real world: the turn, as before
+  // time-up (0 turns left): the turns left (shield-after-war, Q-DM1217-2 (a), web-frontier-shield-after-war.test.mjs);
+  // the classic demo / a real world: the turn, as before
   war(0);
-  assert.equal(activityText(a), 'Shielded (cannot be attacked until turn 290)');
+  assert.equal(activityText(a), 'Shielded (cannot be attacked for 247 more turns)');
   C.setTurnTerms(false); C.setWarLeft(() => 75);
   assert.equal(activityText(a), 'Shielded (cannot be attacked until turn 290)');
   setLang('ja');
@@ -89,7 +90,7 @@ test('Q-LPT-9: after the War has its result (Game Over before turn 75) the shiel
   assert.equal(C.shieldPastWar(T(222)), false, 'Game Over with 8 match turns on the clock');
   const a = shieldAt(332, 110);
   setLang('en');
-  assert.equal(activityText(a), 'Shielded (cannot be attacked until turn 332)');
+  assert.equal(activityText(a), 'Shielded (cannot be attacked for 222 more turns)', 'shield-after-war: the turns left');
   C.setWarOver(() => { throw new Error('not read'); });
   assert.equal(C.shieldPastWar(T(222)), true, 'a hook that throws reads as not over');
   C.setWarOver(null);
