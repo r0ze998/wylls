@@ -15,7 +15,7 @@
 import { L, fmtNum, lang } from '../../lang.mjs';
 import { RESOURCES, BUILDINGS, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, BUILD_ITEMS } from '../fland.mjs';
-import { BELL_SECS, bellAt } from '../clock.mjs';
+import { BELL_SECS, bellAt, turnTermsOn, rateShown } from '../clock.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { trainCost } from './rulebook.mjs';
@@ -225,7 +225,9 @@ export function outlookLine(x) {
     const who = unitCount(UNIT_ORDER[x.unit], x.n);
     const parts = x.parts.map(p => `${RESOURCES[RESOURCE_ORDER[p.r]]} ${fmtNum(p.have)}/${fmtNum(p.need)}${p.secs === 0 ? ' ✓' : ''}`).join(' · ');
     const when = x.secs === 0 ? L`いま訓練できます` : x.turn === null ? L`今の産出では貯まりません` : L`ターン ${fmtNum(x.turn)} ごろにそろいます`;
-    const lever = x.lever && x.leverTurn !== null ? L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(x.lever.perHour)}/時）。` : '';
+    // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs rateShown)
+    const lever = !(x.lever && x.leverTurn !== null) ? '' : turnTermsOn() ? L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(rateShown(x.lever.perHour))}/ターン）。`
+      : L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(x.lever.perHour)}/時）。`;
     return `${L`次の ${who}：${parts} — ${when}。`}${lever ? `${lang() === 'ja' ? '' : ' '}${lever}` : ''}`;
   }
   if (x.kind === 'idle') {

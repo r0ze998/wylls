@@ -75,7 +75,9 @@ test('Q-RWP-1 (a) after "Keep looking" the card offers "Show the result" (EN + J
     // (fix-lp77, LP77-1: the line under the header — the race line's place, which every layout keeps in sight; its own class .dg-reopen —,
     //  not in the body under the "game is over" line: on EN 667x375 that was below the card's window, under the bottom sheet)
     assert.ok(closed.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p><div class="dg-body">`), closed);
-    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('data-dg-ended='), 'above the body: before the "game is over" line');
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the body has no "game is over" line any more)
+    assert.ok(closed.indexOf('data-dg="result"') < closed.indexOf('<div class="dg-body">'), 'above the body');
+    assert.doesNotMatch(closed, /data-dg-ended=/, 'no ended line');
     assert.equal(closed.split('data-dg="result"').length - 1, 1, 'once');
     const foldedCard = cardHtml(cardModel(record({ turn: 101, result: lost })), t, { reopen: true, folded: true });
     assert.ok(foldedCard.includes(`</header><p class="dg-reopen"><button type="button" data-dg="result">${t.reopen}</button></p>`), 'in the folded card too (its body is hidden, this line is not)');
@@ -120,6 +122,8 @@ test('Q-RWP-3 (a) the council banner\'s words (EN + JA): who was chosen, k/need,
   assert.match(GH, /el\.setAttribute\('role', 'status'\); el\.setAttribute\('aria-live', 'polite'\);/);
   assert.match(GH, /#demo-council\{position:fixed;[^}]*z-index:190;/, 'under the result screen (200)');
   assert.match(GH, /#demo-council\.dcb-over\{z-index:210;top:12px\}/, 'the deciding council with its result in the same look: above the dimmed screen, at the top');
+  // (demo-polish, final-live-pass I-2) on a phone the result's headline is at the top: the banner stands at the bottom edge there
+  assert.match(GH, /@media \(max-width:759px\)\{#demo-council\.dcb-over\{top:auto;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)\}\}/);
   assert.match(GH, /doc\.getElementById\('demo-council'\)\?\.classList\.toggle\('dcb-over', !!doc\.getElementById\('demo-result'\)\);/);
   assert.match(GH, /@media \(prefers-reduced-motion:reduce\)\{#demo-council\{animation:none\}\}/);
 });

@@ -390,6 +390,19 @@ export function tally(st, votes, spend = {}) {
   const chosen = cand.length === 1 && base[cand[0]] >= st.rules.needVotes ? cand[0] : null;
   return { base, total, chosen, tied: at.length > 1 ? at : null, aidGiven };
 }
+/**
+ * (solo-war-p3, wylls-solo-mvp-handoff.md PR 3: the war's T45 EXILE VOTE, held with the second council) The exile count
+ * (pure, the council's own manners: every nation one vote for ANOTHER nation, `need` votes at least): `votes` =
+ * `{voter: nation|null}` → `{counts, top, exiled, tied}` — `exiled`: the lone most-voted nation with ≥ need votes, else
+ * null (a tie at the top exiles nobody); `tied`: the nations of a top tie, else null. A vote for oneself is not counted.
+ * The war's world (screens/personaworld.mjs) holds the vote; demopact.mjs exile() applies it.
+ */
+export function exileTally(votes, { need = 3 } = {}) {
+  const counts = Array(NATIONS).fill(0);
+  for (const [v, c] of Object.entries(votes ?? {})) if (isNation(c) && Number(v) !== c && isNation(Number(v))) counts[c]++;
+  const top = Math.max(...counts), at = counts.map((x, n) => (x === top ? n : -1)).filter(n => n >= 0);
+  return { counts, top, exiled: at.length === 1 && top >= need ? at[0] : null, tied: at.length > 1 && top > 0 ? at : null };
+}
 /** The aid units nation n delivered since the start, to any nation (Q-I21-2 b's tie-break). */
 export const aidGivenOf = (st, n) => st.aid.filter(x => x.from === n).reduce((s, x) => s + x.units, 0);
 /** Of the tied nations `at`, the one(s) with the most aid delivered (`aidGiven` by nation). Pure. */

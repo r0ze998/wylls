@@ -145,7 +145,9 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     // (㉔-4: the castle's own tile, so a tap on "X took Y's castle" lands on the castle, not only its province)
     const tile = Number(e.tile), place = Number.isInteger(e.p) && Number.isInteger(e.q) ? (Number.isInteger(tile) && tile >= 0 && tile < 61 ? { p: e.p, q: e.q, tile } : { p: e.p, q: e.q }) : null;
     // (recs-lp41-43, Q-LP41-4 (a): the demo's science and economy lines (demo pathchron.mjs) come the same way, kind 'growth')
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war' });
+    // (solo-war-p4: the war's pact lines — demo pactchron.mjs, `pact`: pact / truce / betray / joint-came / joint-missed /
+    //  exiled / near / check — come the same way under "war", the line marked with its kind: li[data-pact])
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war', ...(e.pact ? { pact: e.pact } : {}) });
   }
   // (era23-impl: the research judge's lines — world firsts, era openings, the science path — set among them by turn)
   for (const r of research) {
@@ -181,8 +183,9 @@ const lineWords = r => html`${r.text}${r.mine ? html` <span class="mine-mark">${
  */
 function lineItem(r) {
   const mark = r.mine ? 'mine' : '';
-  if (!r.at) return html`<li class="${mark}" data-kind="${r.kind}"><span class="chron-text">${lineWords(r)}</span></li>`;
-  return html`<li class="${mark ? `${mark} chron-has-place` : 'chron-has-place'}" data-kind="${r.kind}"><button type="button" class="chron-line" data-act="chron-go" ${goAttrs(r.at)}><span class="chron-text">${lineWords(r)}</span><span class="chron-go-mark">${icon('pin')}${L`見る`}</span></button>${r.clash
+  const pa = r.pact ? html` data-pact="${r.pact}"` : '';
+  if (!r.at) return html`<li class="${mark}" data-kind="${r.kind}"${pa}><span class="chron-text">${lineWords(r)}</span></li>`;
+  return html`<li class="${mark ? `${mark} chron-has-place` : 'chron-has-place'}" data-kind="${r.kind}"${pa}><button type="button" class="chron-line" data-act="chron-go" ${goAttrs(r.at)}><span class="chron-text">${lineWords(r)}</span><span class="chron-go-mark">${icon('pin')}${L`見る`}</span></button>${r.clash
     ? html`<button type="button" class="btn small quiet chron-go" data-act="report-open" data-p="${r.at.p}" data-q="${r.at.q}" data-bell="${r.bell}">${L`報告`}</button>` : ''}</li>`;
 }
 function turnBlock(bell, rows) {
@@ -228,7 +231,7 @@ export function render(FS) {
   const turns = [];
   for (const r of rows) { const t = turns[turns.length - 1]; if (t && t.bell === r.bell) t.rows.push(r); else turns.push({ bell: r.bell, rows: [r] }); }
   const first = turns.slice(0, TURNS_SHOWN), rest = turns.slice(TURNS_SHOWN);
-  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記`, sub: L`この世界で起きたことの記録。行を押すとその場所へ移ります` })}
+  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}
     ${line}${seg}${rows.length ? html`<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
     ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}`
     : html`<p class="muted">${L`この絞り込みに当たる記録はまだありません`}</p>`}</section>`;

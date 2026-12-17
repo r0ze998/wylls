@@ -175,7 +175,7 @@ if (marks) {
     return [...document.querySelectorAll('#demo-travelers .demo-trav')].every(m => { const r = m.getBoundingClientRect(); return [0.1, 0.25, 0.5, 0.75, 0.9].every(fy => [0.25, 0.5, 0.75].every(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)) || !m.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))) && [0.1, 0.25, 0.5, 0.75, 0.9].some(fy => [0.25, 0.5, 0.75].some(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))); });
   });
   if (underPanel) { say('    (the open Travelers panel covers every marker: closed first, as a player would)'); await click('#demo-trav-panel [data-dt="close"]'); await sleep(200); }
-  const tap = await page.evaluate(() => {
+  const findTap = () => page.evaluate(() => {
     for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
       const r = m.getBoundingClientRect();
       for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) for (const fx of [0.5, 0.25, 0.75]) {
@@ -185,6 +185,36 @@ if (marks) {
     }
     return null;
   });
+  let tap = await findTap();
+  // (verify-infinite-zoomout: the regional camera, owner r0ze 2026-12-13 10:38 / 13:05, shows a region of the battlefield, so
+  //  before joining the one or two markers in it can all lie under the nation picker — the whole-world view always had one
+  //  clear. A player pans the map to bring one out: so does this check, logged — a pan held inside the camera's limit, as a
+  //  drag is. The marker must then be tappable where it shows, as before)
+  for (let i = 0; i < 4 && !tap; i++) {
+    const moved = await page.evaluate(i => {
+      const m = globalThis.__wyllsMap, c = document.getElementById('frontier-map');
+      const marks = [...document.querySelectorAll('#demo-travelers .demo-trav')];
+      if (!m || !c || !marks.length) return null;
+      // the middle of the widest part of the map no HUD piece covers
+      let best = null;
+      for (let gy = 1; gy < 20; gy++) for (let gx = 1; gx < 20; gx++) {
+        const x = innerWidth * gx / 20, y = innerHeight * gy / 20;
+        if (document.elementFromPoint(x, y) !== c) continue;
+        let room = 0;
+        for (const [dx, dy] of [[-70, 0], [70, 0], [0, -60], [0, 60], [-35, 0], [35, 0], [0, -30], [0, 30]]) if (document.elementFromPoint(x + dx, y + dy) === c) room++;
+        if (!best || room > best.room) best = { x, y, room };
+      }
+      if (!best) return null;
+      const r = marks[i % marks.length].getBoundingClientRect(), v = m.cam.view;
+      m.setView({ x: v.x + (r.left + r.width / 2 - best.x) / v.zoom, y: v.y + (r.top + r.height / 2 - best.y) / v.zoom }, { auto: true, clamp: true });
+      m.cam.finish?.();
+      return { id: marks[i % marks.length].dataset.traveler, to: [Math.round(best.x), Math.round(best.y)] };
+    }, i);
+    if (!moved) break;
+    say(`    (no marker clear of the HUD in the regional view: the map is panned to bring ${moved.id} out, as a player would — towards ${moved.to})`);
+    await sleep(700);
+    tap = await findTap();
+  }
   check(!!tap, `a traveler marker has a point a player can tap (${tap ? `${tap.id} at ${Math.round(tap.x)},${Math.round(tap.y)}` : 'every marker is covered by the HUD'})`);
   if (tap) {
     await page.mouse.click(tap.x, tap.y);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--site-url https://r0ze998.github.io/wylls/] [--turn 12] [--delay 3]`.
+// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--site-url https://r0ze998.github.io/wylls/] [--turn 12] [--delay 3] [--default-mode war|classic]`.
 //
 //   dist/                 a copy of permutation-server/web/ (the real page: HTML, JS modules, CSS, art, i18n, wasm)
 //   dist/index.html       the one URL to share: opens frontier/ (the game page) at once
@@ -18,6 +18,8 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
 import { forwardScript } from './src/rootpage.mjs';
+import { SPLIT_GROUPS, splitDictionaries, corpusText } from './src/langsplit.mjs';
+import { EN_GROUPS } from '../../permutation-server/web/lang.mjs';   // (node: the dictionaries as written; the page's language is not read here)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -35,7 +37,12 @@ const { values: opt } = parseArgs({ options: {
   // it there are none. Its path must be --base when both are given.
   'site-url': { type: 'string', default: '' },
   turn: { type: 'string', default: '12' }, delay: { type: 'string', default: '3' }, 'land-ms': { type: 'string', default: '400' },
+  // (solo-war-p6, wylls-solo-mvp-handoff.md PR 6 "War を既定にする（旧デモは ?classic=1 で残す）"): what the bare address plays —
+  //  'war' (the 75-turn war; the old demo at ?classic=1) or 'classic' (the old demo; the war at ?war=1). THE one switch of the
+  //  default (src/warmode.mjs); every other link works under either
+  'default-mode': { type: 'string', default: 'war' },
 } });
+if (!['war', 'classic'].includes(opt['default-mode'])) throw new Error(`--default-mode must be war or classic (got ${opt['default-mode']})`);
 const OUT = opt.out;
 if (opt.base && !/^\/(?:[\w.-]+\/)*$/.test(opt.base)) throw new Error(`--base must start and end with "/" (got ${opt.base})`);
 const SITE = opt['site-url'];
@@ -47,7 +54,7 @@ if (SITE) {
 // (worldId: the save's world version, src/save.mjs — filled in below with a hash of the built world bundle, so a save
 //  is replayed only by the world build that wrote it)
 const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
-const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT };
+const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT, defaultMode: opt['default-mode'] };
 
 // What the page never needs in the demo (server-only pages, the art sources, the docs).
 // (ai-marketplace-p1, owner Q-AIM-15 (c) 2026-12-11: the AI General 戦績ホール — frontier/hall.html and frontier/hall/ —
@@ -98,7 +105,7 @@ const res = await build({
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-world.js'),
   // (path-map-changes: boot.mjs fetches the map changes' world side at run time — on every page but ?mapchanges=0)
-  external: ['./demo-mapchanges.js'],
+  external: ['./demo-mapchanges.js', './demo-pacts.js'],
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
   plugins: [virtual], metafile: true, logLevel: 'warning',
@@ -112,6 +119,13 @@ await build({
   entryPoints: [join(HERE, '..', 'screens', 'demomapchanges-world.mjs')],
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outfile: join(OUT, 'frontier', 'demo-mapchanges.js'), logLevel: 'warning', tsconfigRaw: {},
+});
+// (solo-war-p2) the war's pacts' world side (screens/pactworld.mjs), its own file: boot.mjs imports it only with ?war=1,
+// so it is no part of the classic page's first load
+await build({
+  entryPoints: [join(HERE, '..', 'screens', 'pactworld.mjs')],
+  bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
+  outfile: join(OUT, 'frontier', 'demo-pacts.js'), logLevel: 'warning', tsconfigRaw: {},
 });
 // the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
@@ -149,11 +163,36 @@ const rebase = {
     });
   },
 };
+// (first-load-trim) the old server pages' English dictionaries, split: the keys this bundle could ask for stay in their
+// module, the rest go to the lazy chunk src/lang-rest-table.mjs (src/langsplit.mjs). What the bundle could ask for is read
+// from the bundle itself, built once more here with those dictionaries left empty, plus the world bundle and the pages'
+// static markup.
+const PAGE_ENTRIES = { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') };
+const PAGE_OPTS = { bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8', entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' }, logLevel: 'error', tsconfigRaw: {} };
+const LANG_DIR = join(WEB, 'lang'), REST_TABLE = join(HERE, 'src', 'lang-rest-table.mjs');
+const langFile = g => join(LANG_DIR, `en-${g}.mjs`);
+const langSplit = await (async () => {
+  const blank = { name: 'demo-lang-blank', setup(b) { b.onLoad({ filter: /\/lang\/en-[\w-]+\.mjs$/ }, () => ({ loader: 'js', contents: 'export default {};' })); } };
+  const probe = await build({ ...PAGE_OPTS, entryPoints: PAGE_ENTRIES, outdir: join(OUT, 'frontier'), write: false, plugins: [blank] });
+  const texts = probe.outputFiles.map(f => f.text);
+  // (the world bundle and every world-side file beside it: demo-world.js, demo-mapchanges.js, …)
+  for (const f of await readdir(join(OUT, 'frontier'))) if (/^demo-[\w-]+\.js$/.test(f)) texts.push(await readFile(join(OUT, 'frontier', f), 'utf8'));
+  for (const d of [OUT, join(OUT, 'frontier')]) for (const f of await readdir(d)) if (f.endsWith('.html')) texts.push(await readFile(join(d, f), 'utf8'));
+  const groups = {};
+  for (const g of SPLIT_GROUPS) groups[g] = EN_GROUPS[g];
+  return splitDictionaries(groups, corpusText(texts.join('\n')), join(LANG_DIR, 'helpers.mjs'));
+})();
+const langPlugin = {
+  name: 'demo-lang-split',
+  setup(b) {
+    const files = new Map(SPLIT_GROUPS.map(g => [langFile(g), langSplit.eager[g]]));
+    b.onLoad({ filter: /\/lang\/en-[\w-]+\.mjs$/ }, a => (files.has(a.path) ? { loader: 'js', contents: files.get(a.path), resolveDir: LANG_DIR } : undefined));
+    b.onLoad({ filter: /\/lang-rest-table\.mjs$/ }, a => (a.path === REST_TABLE ? { loader: 'js', contents: langSplit.rest, resolveDir: LANG_DIR } : undefined));
+  },
+};
 const pageRes = await build({
-  entryPoints: { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') },
-  bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
-  outdir: join(OUT, 'frontier'), entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' },
-  plugins: [rebase], metafile: true, logLevel: 'error', tsconfigRaw: {},
+  ...PAGE_OPTS, entryPoints: PAGE_ENTRIES, outdir: join(OUT, 'frontier'),
+  plugins: [langPlugin, rebase], metafile: true,
 });
 // (fix-lp76, Q-LP76-2 (a): the path effects' chunk is asked for once more after a failed fetch, under a URL of its own —
 //  src/pathfx-load.mjs; esbuild named the chunk, so its file name is written into the loader's slot here)
@@ -225,7 +264,7 @@ await writeFile(join(OUT, 'index.html'), `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${forwardScript()}
 <noscript><meta http-equiv="refresh" content="0; url=frontier/index.html"></noscript>
-<meta name="description" content="Wylls — a shared world of six nations. Playable demo in your browser: no wallet, no sign-up.">
+<meta name="description" content="Wylls — a 15-minute war of six nations in your browser. Free, no sign-up.">
 <title>Wylls — playable demo</title>
 <link rel="icon" href="frontier/art/ui/logo.svg" type="image/svg+xml">
 </head>
@@ -257,7 +296,9 @@ const ogPng = await readFile(join(HERE, OG_IMAGE));
 await writeFile(join(OUT, OG_IMAGE), ogPng);
 const OG = Object.freeze({
   title: 'Wylls — a world of six nations, playable in your browser',
-  description: 'Pick one of six nations, grow your villages and take rival flag castles. A free demo that plays in your browser: no wallet, no sign-up.',
+  // (owner Q-VSW6D-1 (b), r0ze 2026-12-13 11:26: the link preview describes the WAR — the bare address's game since
+  //  solo-war-p6 — and has no wallet word: no crypto word on a player-facing surface, link previews included)
+  description: 'A 15-minute war of six nations in your browser: ally, betray and race five paths to victory. Free, no sign-up.',
   imageAlt: 'The Wylls map: hex land with villages, a nation\'s flag and its hero',
   site: '@wyllsOS',
 });
@@ -297,7 +338,9 @@ const world = Object.values(res.metafile.outputs)[0].bytes;
 const pageOut = Object.values(pageRes.metafile.outputs).reduce((n, o) => n + o.bytes, 0), pageIn = Object.keys(pageRes.metafile.inputs).length;
 console.log(`walletless demo → ${relative(process.cwd(), OUT) || '.'}: ${files} files, ${(bytes / 1048576).toFixed(1)} MiB (world bundle ${(world / 1024).toFixed(0)} KiB), ${Date.now() - t0} ms`);
 console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile.outputs).length} files, ${(pageOut / 1024).toFixed(0)} KiB; css ${(cssIn / 1024).toFixed(0)} → ${(cssOut / 1024).toFixed(0)} KiB`);
+{ const c = Object.values(langSplit.counts); console.log(`  english split: ${c.reduce((n, x) => n + x.live, 0)} keys of the server pages' dictionaries in the first load, ${c.reduce((n, x) => n + x.rest, 0)} in the idle chunk (src/langsplit.mjs)`); }
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
+console.log(`  default mode ${DEMO.defaultMode} (the other: ${DEMO.defaultMode === 'war' ? '?classic=1' : '?war=1'})`);
 console.log(`  turn ${DEMO.turnSecs} s, first toll after ${DEMO.delaySecs} s, live world link ${DEMO.liveUrl || '(none: pass --live-url https://… to show one)'}`);

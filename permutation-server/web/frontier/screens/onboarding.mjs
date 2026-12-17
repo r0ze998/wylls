@@ -173,10 +173,14 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
   return { id, n, total: st.steps.length - 1, title, text, go };
 }
 
-/** The guide's words once the walletless demo's game has a result (Q-LP38-1 (a)): `{title, text, go}`. */
+/**
+ * The guide's words once the walletless demo's game has a result (Q-LP38-1 (a)): `{title, text, go}`. `text` is '' since
+ * game-over-trim (owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "This world's game is over. Orders still go through …" line —
+ * the heading and Play again stand alone; every place that shows a step's text leaves out an empty one).
+ */
 export function endedGuide(state) {
   return { title: state === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`,
-    text: L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`,
+    text: '',
     // (the demo's own Play again: demo/src/goalhud.mjs turns a press on `demo-again` into its data-demo-reset="now". No data
     //  here — the top strip's chip writes a press's data into `dataset`, which takes no hyphenated name)
     go: { act: 'demo-again', data: {}, label: L`もう一度遊ぶ` } };
@@ -188,7 +192,7 @@ function renderArrivalGuide(FS, st, open) {
   // (the walletless demo's goal, demo-solo-goal: after the six steps the guide points at the goal itself)
   const goal = demoGoal(FS);
   const ended = !o && goal ? demoEnded(FS) : null;
-  if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3><p>${e.text}</p>
+  if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3>${e.text ? html`<p>${e.text}</p>` : ''}
     <div class="actions">${goButton(e.go, 'primary')}<button type="button" class="btn" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div></section>`; }
   if (!o && goal) return html`<section class="vcard onboarding" data-demo-goal-guide="1"><h3>${L`次は目標：旗の城`}</h3>
     <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。`}</p>
@@ -196,7 +200,7 @@ function renderArrivalGuide(FS, st, open) {
   if (!o) return html`<section class="vcard onboarding"><h3>${factsOf(FS).claimed ? L`最初の領土を確保しました` : TITLE.done()}</h3>
     <p>${L`建設と訓練に資源を配分し、次の土地へ軍勢を送りましょう。斥候の探索や村の昇格も続けられます。`}</p>
     <button type="button" class="btn primary" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></section>`;
-  const body = html`<p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}
+  const body = html`${o.text ? html`<p>${o.text}</p>` : ''}${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}
     <ol class="checklist">${st.steps.map(stepItem)}</ol><div class="actions ck-foot">
       <button type="button" class="btn small quiet" data-act="ob-skip" data-step="${st.current}">${L`この手順を飛ばす`}</button>
       <button type="button" class="btn small quiet" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div>`;
@@ -321,7 +325,7 @@ export function renderObjective(FS) {
   return html`<section class="ob-chip" aria-labelledby="ob-title">
     <button type="button" class="ob-steps" data-act="guide-open" aria-label="${L`ガイドの手順を見る（${o.n}/${o.total}）`}"><span class="ob-ring" aria-hidden="true"></span><span>${L`ガイド ${o.n}/${o.total}`}</span>${icon('chevron')}</button>
     <h3 id="ob-title">${o.title}</h3>
-    <p class="ob-do">${o.text}</p>
+    ${o.text ? html`<p class="ob-do">${o.text}</p>` : ''}
     ${o.go ? html`<p class="ob-acts">${goButton(o.go, 'primary small')}</p>` : ''}
   </section>`;
 }
