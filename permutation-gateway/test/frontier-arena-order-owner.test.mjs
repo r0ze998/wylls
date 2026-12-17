@@ -89,11 +89,15 @@ test('F-D2 gate: a REPLAY of the General\'s own landed order (its bytes are publ
   assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[0])), null, 'passed to the route, which refuses a used message itself');
   gate.before(CTX); now += 25_000;
   assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[0])), null, 'not a timeout of the General');
-  // and a stale own order that timed out is not flagged twice by a replay of it
+  // and a stale own order that timed out is not flagged twice by a replay of it — and never passed on either
+  // (D-verify-pr703b-1: it was never sent, so passing its bytes on landed a stale order past the window, uncounted)
   const late = gate.before(SUB, submitBody(GENERAL_ORDERS[1]));
   assert.equal(late.error, 'ArenaActionTimeout');
-  gate.before(CTX); now += 25_000;
-  assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[1])), null);
+  assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[1]))?.error, 'ArenaActionTimeout', 'the same bytes at once: refused again');
+  gate.before(CTX);
+  assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[1]))?.error, 'ArenaActionTimeout', 'even inside a fresh window: a stale order stays stale');
+  now += 25_000;
+  assert.equal(gate.before(SUB, submitBody(GENERAL_ORDERS[1]))?.error, 'ArenaActionTimeout');
   assert.equal(createActLedger(ledger).used('G-R', DAY), 1);
   const by = readCounts(d, 'G-R').byType;
   assert.deepEqual([by.act, by.timeout], [1, 1]);

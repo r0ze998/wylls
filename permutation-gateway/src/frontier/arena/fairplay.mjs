@@ -77,8 +77,11 @@ export const ORDER_MEMORY = 4096;
  *       - a context (`context` / `prepare` / `capability`): its window opens; null;
  *       - a submit that is NOT the General's own signed order (`order.ok` false or absent): 403 ArenaOrderNotOwn —
  *         no count, no event, no change to the window: another process cannot spend, time out or flag this General;
- *       - an own order already settled here (its digest seen): null — the route answers a replay itself (MessageUsed);
+ *       - an own order already ACTED here (its digest seen): null — the route answers a replay itself (MessageUsed);
  *         it is never counted or flagged twice (a landed transaction's bytes are public on the node);
+ *       - an own order already TIMED OUT here: 408 ArenaActionTimeout again, no count, no event — it was never sent,
+ *         so passing it on would land a stale order uncounted (verify-pr703b D-verify-pr703b-1: the same bytes
+ *         re-submitted after their 408 skipped both the staleness window and the daily allowance);
  *       - an own order without a context: 409 ArenaNoContext (event); older than the window: 408 ArenaActionTimeout
  *         (event `timeout`, its window closed); the day's allowance spent: 429 ArenaDailyCap (event `cap`);
  *       - otherwise one count of the day is RESERVED (so two orders at once cannot both take the 40th) → `{ticket}`.
@@ -92,8 +95,10 @@ export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = (
   if (typeof generalId !== 'string' || !generalId) throw new Error('fair-play gate: generalId');
   const opened = new Map();   // family → ms of its last context
   const counts = { acts: 0, timeouts: 0, noContext: 0, capped: 0, notOwn: 0 };
-  const settled = new Set();  // digests of own orders already acted on or timed out (bounded: ORDER_MEMORY)
-  const remember = d => { settled.add(d); if (settled.size > ORDER_MEMORY) settled.delete(settled.values().next().value); };
+  const settled = new Set();  // digests of own orders already acted on (bounded: ORDER_MEMORY)
+  const staled = new Set();   // digests of own orders refused as stale: never sent, refused again (bounded: ORDER_MEMORY)
+  const remember = (set, d) => { set.add(d); if (set.size > ORDER_MEMORY) set.delete(set.values().next().value); };
+  const stale = () => ({ status: 408, error: 'ArenaActionTimeout', detail: `an action is submitted within ${limits.actionTimeoutMs} ms of its context` });
   const days = new Map();     // (no ledger) UTC day → count
   const spend = d => { if (daily) return daily.spend(d); const n = days.get(d) ?? 0; if (n >= limits.actsPerDay) return false; days.clear(); days.set(d, n + 1); return true; };
   const refund = d => { if (daily) return daily.refund?.(d); const n = days.get(d) ?? 0; if (n > 0) days.set(d, n - 1); };
@@ -110,11 +115,12 @@ export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = (
         return { status: 403, error: 'ArenaOrderNotOwn', detail: 'not an order signed by this relay\'s own wallet: not counted, nothing sent' };
       }
       if (settled.has(order.digest)) return null;
+      if (staled.has(order.digest)) return stale();   // (D-verify-pr703b-1: refused again; not counted or flagged twice)
       const at = opened.get(r.family);
       if (at === undefined) { counts.noContext++; event({ type: 'no-context', family: r.family }); return { status: 409, error: 'ArenaNoContext', detail: 'ask the context of this action first' }; }
       if (t - at > limits.actionTimeoutMs) {
-        counts.timeouts++; opened.delete(r.family); remember(order.digest); event({ type: 'timeout', family: r.family, heldMs: t - at });
-        return { status: 408, error: 'ArenaActionTimeout', detail: `an action is submitted within ${limits.actionTimeoutMs} ms of its context` };
+        counts.timeouts++; opened.delete(r.family); remember(staled, order.digest); event({ type: 'timeout', family: r.family, heldMs: t - at });
+        return stale();
       }
       const d = Math.floor(t / 86_400_000);
       if (!spend(d)) { counts.capped++; event({ type: 'cap', family: r.family }); return { status: 429, error: 'ArenaDailyCap', detail: `${limits.actsPerDay} actions a day (UTC), the same as a person`, retryAt: (d + 1) * 86_400_000 }; }
@@ -123,7 +129,7 @@ export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = (
     settle(ticket, accepted) {
       if (!ticket) return;
       if (!accepted) { refund(ticket.day); return; }
-      counts.acts++; remember(ticket.digest);
+      counts.acts++; remember(settled, ticket.digest);
       if (opened.get(ticket.family) === ticket.at) opened.delete(ticket.family);
       event({ type: 'act', family: ticket.family, heldMs: now() - ticket.at });
     },
