@@ -79,7 +79,7 @@ pub fn replay(
     let out = kc::resolve_clash(&kc::frontier_ruleset(), &built.input(seed))
         .map_err(|x| format!("the kernel refuses the logged inputs: {x:?}"))?;
     let report = cq::report_from_outcome(&built, &out).map_err(e)?;
-    let applied = m::apply_v2(&mut pd, &built, &out).map_err(e)?;
+    let applied = m::apply_v2(&mut pd, &built, &out, m::ArrivalHold::of(&prm.cq)).map_err(e)?;
     let settled = m::settle_bell(&mut pd, b).map_err(e)?;
     let step = cq::step(&mut pd, b, &report, prm).map_err(e)?;
     m::finish_bell(

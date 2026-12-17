@@ -104,7 +104,7 @@ fn resolve_bell(pd: &mut [u8], b: u32) -> StepOut {
     score_fixture_history(pd, b);
     let built = cm::build_v2(pd, None, b).unwrap();
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
-    let ap = cm::apply_v2(pd, &built, &out).unwrap();
+    let ap = cm::apply_v2(pd, &built, &out, cm::ArrivalHold::Deployed).unwrap();
     let rep = qm::report_from_outcome(&built, &out).unwrap();
     let settled = cm::settle_bell(pd, b).unwrap();
     let so = qm::step(pd, b, &rep, &prm()).unwrap();
@@ -596,7 +596,7 @@ fn cq_twelve_sites_and_the_keep_drop_the_camp_and_write_the_keep() {
     let keep = built.keep.unwrap();
     assert_eq!(built.base.garrisons.last().unwrap().id, keep.id);
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
-    let ap = cm::apply_v2(&mut a, &built, &out).unwrap();
+    let ap = cm::apply_v2(&mut a, &built, &out, cm::ArrivalHold::Deployed).unwrap();
     assert!(ap.keep_changed, "the keep fought");
     let k1 = qm::read_keep(&a).unwrap().unwrap();
     assert!(k1.troops < k0.troops, "apply_v2 wrote the keep's losses");

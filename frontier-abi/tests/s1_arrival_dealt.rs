@@ -1,16 +1,18 @@
-//! Q-BH7-1 (a), world 4: the shared clash model (`clash_model::apply`)
-//! stores an arrival that stays with the S1 doctrine table's hold number
+//! Q-BH7-1 (a), world 4: the shared clash model (`clash_model::apply_v2`)
+//! stores an arrival that stays, in a Season whose `pacing` is ≥ 1 (the next
+//! world, `ArrivalHold::S1`), with the S1 doctrine table's hold number
 //! (`of_faction_v3`), as Muster, Depart and Reveal (`proc/host.rs`,
-//! `proc/transit.rs`, `proc/reveal.rs`) store it. F (Iron) is ×1.0 there;
-//! the old table (`of_faction`, ×1.10 = 11,000) was what world 3's program
-//! wrote. The wide path has its own test
-//! (`world_index::resolve::tests::an_iron_arrival_that_stays_is_stored_at_the_s1_hold_number`).
+//! `proc/transit.rs`, `proc/reveal.rs`) store it: F (Iron) ×1.0. A `pacing` 0
+//! Season (world 3, `ArrivalHold::Deployed`) keeps the old table's ×1.10
+//! (11,000), what world 3's program wrote. The wide path has its own test
+//! (`world_index::resolve::tests::an_iron_arrival_that_stays_is_stored_at_its_worlds_hold_number`).
 
-use frontier_abi::clash_model::{self as cm, TERRAINS};
+use frontier_abi::clash_model::{self as cm, ArrivalHold, TERRAINS};
 use frontier_abi::layout::clash::clash_inputs as CI;
 use frontier_abi::layout::province::entry as E;
 use frontier_abi::v2::layout::province::{province as P, site as SM};
 use frontier_abi::v2::layout::{write_header, AccountKind};
+use frontier_abi::v2::presets::{S1_DEVNET_TERRITORY, S1_DEVNET_TERRITORY_FAST};
 use permutation_rules::frontier::clash::{frontier_ruleset, resolve_clash, Fate, Fighter};
 use permutation_rules::frontier::doctrine::{of_faction, of_faction_v3, Doctrine};
 use permutation_rules::frontier::geometry::ProvinceCoord;
@@ -63,8 +65,7 @@ fn hold(d: &Doctrine) -> u32 {
     d.dealt_bps(Posture::Stance(Stance::Hold), false)
 }
 
-#[test]
-fn an_iron_arrival_that_stays_is_stored_at_the_s1_hold_number() {
+fn stored(hold: ArrivalHold) -> u32 {
     let (mut pd, t) = province();
     let tile = (0..61u8)
         .find(|&i| t.passable(i) && !t.is_site(i))
@@ -86,16 +87,27 @@ fn an_iron_arrival_that_stays_is_stored_at_the_s1_hold_number() {
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
     let fr = out.fighters.iter().find(|f| f.id == id).unwrap();
     assert_eq!(fr.fate, Fate::Stays { tile });
-    cm::apply_v2(&mut pd, &built, &out).unwrap();
-    let want = hold(of_faction_v3(IRON).unwrap());
-    assert_eq!(want, 10_000);
-    assert_eq!(hold(of_faction(IRON).unwrap()), 11_000);
+    cm::apply_v2(&mut pd, &built, &out, hold).unwrap();
     let o = P::entry(0);
     let e = &pd[o..o + E::SIZE];
     assert_eq!(e[E::STATE], E::STATE_ROSTER);
     assert_eq!(e[E::FACTION], IRON);
+    u32::from(u16::from_le_bytes([e[E::DEALT_BPS], e[E::DEALT_BPS + 1]]))
+}
+
+#[test]
+fn an_iron_arrival_that_stays_is_stored_at_its_worlds_hold_number() {
+    assert_eq!(hold(of_faction_v3(IRON).unwrap()), 10_000);
+    assert_eq!(hold(of_faction(IRON).unwrap()), 11_000);
+    // world 4's preset (pacing 1) and world 3's (pacing 0)
     assert_eq!(
-        u32::from(u16::from_le_bytes([e[E::DEALT_BPS], e[E::DEALT_BPS + 1]])),
-        want
+        ArrivalHold::of(&S1_DEVNET_TERRITORY_FAST.cq),
+        ArrivalHold::S1
     );
+    assert_eq!(
+        ArrivalHold::of(&S1_DEVNET_TERRITORY.cq),
+        ArrivalHold::Deployed
+    );
+    assert_eq!(stored(ArrivalHold::S1), 10_000);
+    assert_eq!(stored(ArrivalHold::Deployed), 11_000);
 }

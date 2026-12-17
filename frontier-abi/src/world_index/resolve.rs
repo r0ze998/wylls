@@ -62,7 +62,7 @@ use super::rules::wide_daily_camp;
 use crate::bytes::{rd_u16, rd_u32, rd_u64, wr_u16};
 use crate::clash_model::{
     camp_seed, caravan_slots, finish_bell, forts_at, garrison_of, has_holding, put_garrison,
-    settle_bell, sub, terrain_of, Camp, ModelError, CAMP_SITE, DAY_BELLS,
+    settle_bell, sub, terrain_of, ArrivalHold, Camp, ModelError, CAMP_SITE, DAY_BELLS,
 };
 use crate::conquest_model::{
     active_count, apply_capture, read_keep, score_territory, write_keep, write_snapshot, Record,
@@ -77,7 +77,6 @@ use permutation_rules::fixed::{Bps, MilliTroops, BPS_ONE, MILLI};
 use permutation_rules::frontier::clash::{
     self as kc, Fate, Occupancy, Relations, FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
 };
-use permutation_rules::frontier::doctrine::of_faction_v3;
 use permutation_rules::frontier::host::{self as kh, Stamina, MAX_HOST_TROOPS};
 use permutation_rules::frontier::keep::{
     self as kkeep, Keep, KeepError, KeepEvent, KeepReport, MAX_KEEP_TROOPS,
@@ -660,12 +659,16 @@ pub struct WideApplied {
 /// an arrival that stays is claimed, a destroyed resident whose entry is
 /// zeroed is released). On `Err` the bytes may be partly written; the
 /// caller discards them (the host executor's restore).
+///
+/// `hold`: the Season's [`ArrivalHold`] (`ArrivalHold::of(&prm.cq)`; Q-BH7-1
+/// (a): the next world stores an arrival that stays at the S1 hold number).
 pub fn apply(
     pd: &mut [u8],
     roster: &WideRoster,
     rd: &mut [u8],
     b: &WideBuilt,
     out: &WideClashOutcome,
+    hold: ArrivalHold,
 ) -> R<WideApplied> {
     if out.province != b.province || out.bell != b.bell {
         return Err(ResolveError::OutcomeMismatch);
@@ -764,7 +767,8 @@ pub fn apply(
                     f.id.host()
                         .ok_or(ResolveError::Clash(WideClashError::SyntheticFighter(f.id)))?;
                 let alias = roster.claim(rd, free, &host)?;
-                let dealt = of_faction_v3(f.faction)
+                let dealt = hold
+                    .doctrine(f.faction)
                     .ok_or(BAD)?
                     .dealt_bps(Posture::Stance(Stance::Hold), false);
                 let e = Entry {
@@ -1447,7 +1451,14 @@ pub fn resolve_bell_with_conquest(
     let built = build_supported(&scratch, roster, rd, inputs, b)?;
     let mut refs = rd.to_vec();
     let clash = resolve(rules, &built, seed)?;
-    let applied = apply(&mut scratch, roster, &mut refs, &built, &clash)?;
+    let applied = apply(
+        &mut scratch,
+        roster,
+        &mut refs,
+        &built,
+        &clash,
+        ArrivalHold::of(&prm.cq),
+    )?;
     let reports = site_reports(&built, &clash)?;
     let keep = keep_report(&built, &clash)?;
     let settled = settle(&mut scratch, roster, &mut refs, b)?;
@@ -1543,7 +1554,7 @@ pub fn resolve_bell(
     }
     let built = build(pd, roster, rd, inputs, b)?;
     let clash = resolve(rules, &built, seed)?;
-    let applied = apply(pd, roster, rd, &built, &clash)?;
+    let applied = apply(pd, roster, rd, &built, &clash, ArrivalHold::of(&prm.cq))?;
     let report = keep_report(&built, &clash)?;
     let settled = settle(pd, roster, rd, b)?;
     let step = step(pd, roster, rd, b, report, prm)?;
@@ -2305,7 +2316,15 @@ mod tests {
         assert_eq!(built.arrivals.len(), 2);
         assert_eq!(built.arr_pos.len(), 2);
         let out = resolve(&frontier_ruleset(), &built, &sha256(&[b"bell-301"])).unwrap();
-        let ap = apply(&mut pd, &roster, &mut rd, &built, &out).unwrap();
+        let ap = apply(
+            &mut pd,
+            &roster,
+            &mut rd,
+            &built,
+            &out,
+            ArrivalHold::Deployed,
+        )
+        .unwrap();
         let strong_fate = out.fighter(&WideCombatant::Host(strong)).unwrap().fate;
         let weak_fate = out.fighter(&WideCombatant::Host(weak)).unwrap().fate;
         assert_eq!(weak_fate, Fate::Destroyed, "{out:?}");
@@ -2353,40 +2372,54 @@ mod tests {
     }
 
     /// Q-BH7-1 (a), world 4: an arrival that stays is stored with the S1
-    /// doctrine table's hold number (`of_faction_v3`), as Muster, Depart and
-    /// Reveal store it. F (Iron) is ×1.0 there; the old table's ×1.10
-    /// (11,000) was what world 3's program wrote.
+    /// doctrine table's hold number (`of_faction_v3`, F ×1.0), as Muster,
+    /// Depart and Reveal store it, in a Season whose `pacing` is ≥ 1 (the
+    /// next world); a `pacing` 0 Season (world 3) keeps what its program
+    /// stored (F ×1.10 = 11,000), so its archives replay the same.
     #[test]
-    fn an_iron_arrival_that_stays_is_stored_at_the_s1_hold_number() {
+    fn an_iron_arrival_that_stays_is_stored_at_its_worlds_hold_number() {
+        use crate::v2::presets::{S1_DEVNET_TERRITORY, S1_DEVNET_TERRITORY_FAST};
         use permutation_rules::frontier::doctrine::{of_faction, of_faction_v3};
-        let b = 305;
-        let (mut pd, t, keep_tile) = province(b, 72);
-        let (roster, mut rd) = roster();
-        let field = free_tile(&t, Some(keep_tile));
-        let iron = host(9, 1, 1);
-        let ci = inputs_with(
-            b,
-            &[(
-                WCI::position(5, 0),
-                arrival(iron, 5, UnitType::Knight, 2_000_000, field),
-            )],
-        );
-        let built = build(&pd, &roster, &rd, Some(&ci), b).unwrap();
-        let out = resolve(&frontier_ruleset(), &built, &sha256(&[b"bell-305"])).unwrap();
-        apply(&mut pd, &roster, &mut rd, &built, &out).unwrap();
-        assert_eq!(
-            out.fighter(&WideCombatant::Host(iron)).unwrap().fate,
-            Fate::Stays { tile: field }
-        );
         let hold = |d: &permutation_rules::frontier::doctrine::Doctrine| {
             d.dealt_bps(Posture::Stance(Stance::Hold), false)
         };
-        let want = hold(of_faction_v3(5).unwrap());
-        assert_eq!(want, 10_000);
+        assert_eq!(hold(of_faction_v3(5).unwrap()), 10_000);
         assert_eq!(hold(of_faction(5).unwrap()), 11_000);
-        let e = ent(&pd, 0).unwrap();
-        assert_eq!(e[E::FACTION], 5);
-        assert_eq!(u32::from(g16(e, E::DEALT_BPS)), want);
+        assert_eq!(
+            ArrivalHold::of(&S1_DEVNET_TERRITORY.cq),
+            ArrivalHold::Deployed
+        );
+        assert_eq!(
+            ArrivalHold::of(&S1_DEVNET_TERRITORY_FAST.cq),
+            ArrivalHold::S1
+        );
+        for (rule, want) in [
+            (ArrivalHold::S1, 10_000u32),
+            (ArrivalHold::Deployed, 11_000),
+        ] {
+            let b = 305;
+            let (mut pd, t, keep_tile) = province(b, 72);
+            let (roster, mut rd) = roster();
+            let field = free_tile(&t, Some(keep_tile));
+            let iron = host(9, 1, 1);
+            let ci = inputs_with(
+                b,
+                &[(
+                    WCI::position(5, 0),
+                    arrival(iron, 5, UnitType::Knight, 2_000_000, field),
+                )],
+            );
+            let built = build(&pd, &roster, &rd, Some(&ci), b).unwrap();
+            let out = resolve(&frontier_ruleset(), &built, &sha256(&[b"bell-305"])).unwrap();
+            apply(&mut pd, &roster, &mut rd, &built, &out, rule).unwrap();
+            assert_eq!(
+                out.fighter(&WideCombatant::Host(iron)).unwrap().fate,
+                Fate::Stays { tile: field }
+            );
+            let e = ent(&pd, 0).unwrap();
+            assert_eq!(e[E::FACTION], 5);
+            assert_eq!(u32::from(g16(e, E::DEALT_BPS)), want, "{rule:?}");
+        }
     }
 
     /// `settle` releases what `settle_bell` zeroes (a forfeit) and keeps

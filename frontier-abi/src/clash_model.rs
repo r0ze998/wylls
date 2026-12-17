@@ -149,7 +149,7 @@ use permutation_rules::frontier::clash::{
     self as kc, ClashInput, ClashOutcome, Fate, Fighter, Garrison, Occupancy, Relations,
     FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
 };
-use permutation_rules::frontier::doctrine::of_faction_v3;
+use permutation_rules::frontier::doctrine::{of_faction, of_faction_v3, Doctrine};
 use permutation_rules::frontier::geometry::{ProvinceCoord, PROVINCE_TILES};
 use permutation_rules::frontier::host::{
     self as kh, settle_merge, GarrisonState, Host, Stamina, MAX_HOST_TROOPS,
@@ -754,14 +754,58 @@ fn fate_tile(f: &Fate) -> Option<u8> {
     }
 }
 
-/// Writes the outcome back into the Province (module note of
-/// `proc::clash`); the camp's daily check lands first.
-pub fn apply(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> R<Applied> {
-    apply_probed::<NoProbe>(pd, b, out)
+/// The doctrine table that stores an arrival that stays (its entry's
+/// `dealt_bps`, the hold number), per world (Q-BH7-1 (a), world4-build).
+///
+/// Muster, Depart and Reveal store the S1 table's numbers
+/// (`of_faction_v3`: F ×1.0); the clash write-back of the deployed world-3
+/// program stored the old table's (`of_faction`: F ×1.10 = 11,000). The
+/// next world's Season (conquest byte 83 `pacing` ≥ 1, world4-pacing-impl)
+/// takes the S1 table here too; a Season whose `pacing` is 0 (world 3, every
+/// older season) keeps what its program stored, so world 3's archives
+/// replay identically under every build (program, keeper, verifier).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrivalHold {
+    /// `of_faction` (F ×1.10): a `pacing` 0 Season, an M1 Province.
+    Deployed,
+    /// `of_faction_v3` (F ×1.0): the next world (`pacing` ≥ 1).
+    S1,
 }
 
-/// [`apply`] with the caller's checkpoints (the program's heap trace).
-pub fn apply_probed<Pr: Probe>(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> R<Applied> {
+impl ArrivalHold {
+    /// The Season's rule, from its conquest block.
+    pub const fn of(cq: &crate::v2::presets::ConquestParams) -> ArrivalHold {
+        if cq.pacing == crate::v2::presets::PACING_LEGACY {
+            ArrivalHold::Deployed
+        } else {
+            ArrivalHold::S1
+        }
+    }
+
+    /// Faction `f`'s doctrine under this rule.
+    pub const fn doctrine(self, f: u8) -> Option<&'static Doctrine> {
+        match self {
+            ArrivalHold::Deployed => of_faction(f),
+            ArrivalHold::S1 => of_faction_v3(f),
+        }
+    }
+}
+
+/// Writes the outcome back into the Province (module note of
+/// `proc::clash`); the camp's daily check lands first. An M1 Province has
+/// no Season conquest block: [`ArrivalHold::Deployed`].
+pub fn apply(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> R<Applied> {
+    apply_probed::<NoProbe>(pd, b, out, ArrivalHold::Deployed)
+}
+
+/// [`apply`] with the caller's checkpoints (the program's heap trace) and
+/// the Season's [`ArrivalHold`].
+pub fn apply_probed<Pr: Probe>(
+    pd: &mut [u8],
+    b: &Built,
+    out: &ClashOutcome,
+    hold: ArrivalHold,
+) -> R<Applied> {
     let bell = b.bell;
     let mut ap = Applied {
         fates: [0; CI::POSITIONS],
@@ -850,7 +894,8 @@ pub fn apply_probed<Pr: Probe>(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> 
                     // The room of I-43 makes this unreachable.
                     return Err(kernel(sub::CLASH_INPUT));
                 }
-                let dealt = of_faction_v3(f.faction)
+                let dealt = hold
+                    .doctrine(f.faction)
                     .ok_or(BAD_ACCOUNT)?
                     .dealt_bps(Posture::Stance(Stance::Hold), false);
                 let e = Entry {
@@ -1780,18 +1825,24 @@ pub fn build_v2_probed<Pr: Probe>(pd: &[u8], inputs: Option<&[u8]>, b: u32) -> R
 
 /// Writes an MC outcome back: v1's [`apply`] for the entries, the site
 /// garrisons (holdings and Free Cities) and the camp, then the keep's
-/// garrison (whole troops, as the camp's).
-pub fn apply_v2(pd: &mut [u8], b: &BuiltV2, out: &ClashOutcome) -> R<AppliedV2> {
-    apply_v2_probed::<NoProbe>(pd, b, out)
+/// garrison (whole troops, as the camp's). `hold`: the Season's
+/// [`ArrivalHold`] (`ArrivalHold::of(&params.cq)`).
+pub fn apply_v2(pd: &mut [u8], b: &BuiltV2, out: &ClashOutcome, hold: ArrivalHold) -> R<AppliedV2> {
+    apply_v2_probed::<NoProbe>(pd, b, out, hold)
 }
 
 /// [`apply_v2`] with the caller's checkpoints.
-pub fn apply_v2_probed<Pr: Probe>(pd: &mut [u8], b: &BuiltV2, out: &ClashOutcome) -> R<AppliedV2> {
+pub fn apply_v2_probed<Pr: Probe>(
+    pd: &mut [u8],
+    b: &BuiltV2,
+    out: &ClashOutcome,
+    hold: ArrivalHold,
+) -> R<AppliedV2> {
     let keep_n = b.keep.is_some() as usize;
     if b.base.gar_site.len() + b.forts.len() + b.caravans.len() + keep_n != b.base.garrisons.len() {
         return Err(BAD_ACCOUNT);
     }
-    let base = apply_probed::<Pr>(pd, &b.base, out)?;
+    let base = apply_probed::<Pr>(pd, &b.base, out, hold)?;
     // S1: the raids (module note).
     let mut raided = 0u8;
     for c in &b.caravans {
