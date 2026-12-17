@@ -31,7 +31,7 @@ The demo is free and runs entirely in your browser: no sign-up, no wallet, no in
 <img src="docs/img/wylls-phone-goal-card.png" width="260" alt="The War's goal card opened on a phone: the prize, the five win paths and the five masked rulers">
 </p>
 
-*Screenshots of the demo built from `main` (2026-12-15; the village, the result, the result card and the phone's goal card retaken 2026-12-16 with the prize from Wylls; English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*
+*Screenshots of the demo built from `main` (the map, the village, the diplomacy card and both phone shots 2026-12-17; the result and the result card 2026-12-16; English, seed 1, playing Borealis; the win is a scripted player's, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs)). The phone shots are 390×844.*
 
 <a id="status"></a>
 

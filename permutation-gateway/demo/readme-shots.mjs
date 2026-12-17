@@ -196,6 +196,13 @@ if (opt.only !== 'desk') {
   await t.skip(6);
   await sleep(6000);   // (the turn banner gone)
   await page.screenshot({ path: `${opt.shots}/phone-folded.png` });
+  // (readme-refresh-1217) a toll's "Turn N" banner (#bell-toll, shown after a short delay) could stand over the opened card
+  // and hide its prize line: wait (≤ 15 s + 10 s, the page's own clock) for one banner to show and go, so the next toll is a
+  // whole turn away, then open the card.
+  const BANNER = '#bell-toll.fx-banner-host:not([hidden])';
+  const shown = await page.waitForSelector(BANNER, { timeout: 15_000 }).then(() => true, () => false);
+  const gone = shown && await page.waitForSelector(BANNER, { state: 'detached', timeout: 10_000 }).then(() => true, () => false);
+  say('phone banner shown/gone', shown, gone);
   await page.locator('#demo-goal.dg-is-war [data-dg="fold"]').first().click({ timeout: 5_000 }).catch(() => {});
   await sleep(1200);
   await page.screenshot({ path: `${opt.shots}/phone-card.png` });
