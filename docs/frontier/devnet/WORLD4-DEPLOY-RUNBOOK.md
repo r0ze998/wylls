@@ -196,9 +196,17 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
   fold) seeded the season from the committed quicknet rounds; a participant's Join (12,757) and first village
   (PlaceHome 25,767) shown by the herald; WideStartResearch 41,588 and WideSetResearchRule V2 21,235; a second switch
   refused.
-- The page on world 4 (P18 with `OPERATOR_TERRITORY_WORLD4=1 DEVNET_PAGE_DRIVER=1 OPERATOR_TERRITORY_SO=<the .so>`,
-  nine ports from `OPERATOR_PAGE_TERRITORY_PORT_BASE`) was **not run** (the build run had five ports): the verify run
-  should.
+- world4-research-driver, PW4 again (ports 41815–41819): the operator's plan is now **12** transactions — + WideStartResearch
+  (41,588 CU, 17,561,480 lamports: the 7 records' rent + fee, start bell 1) and WideSetResearchRule V2 (21,235 CU) —
+  and the authority spent exactly the plan's **57,157,255,520** lamports; keeper A with `research` applied the
+  participant's first home (WideResearchApply 15,968 CU, keeper A's payer); a second switch refused.
+- world4-research-driver, **P18 on world 4 with research** (`OPERATOR_TERRITORY_WORLD4=1 DEVNET_PAGE_DRIVER=1
+  OPERATOR_TERRITORY_SO=<the .so> OPERATOR_PAGE_TERRITORY_PORT_BASE=41815`, nine ports 41815–41823, muted Chromium and
+  the game's own sound off; PASS, 1,190 s): the page's rim village, its wide village on its own tile, the tiles, keeper
+  A's upkeep / conquest / decay, the verifier over the season (no FAIL) — then research: keeper A's first-touch applies
+  of 4 villages (15,957–16,725 CU), the page's two-press pledge of 300 science to Agriculture (18,684 CU, wallet-paid,
+  one signature; the nation learns it), the card's 「効果を村に届ける」 → the page's ResearchApply (15,800 CU), keeper A
+  delivering the tech to the wide village the next bell (16,568 CU). Evidence: `evidence/world4-research-driver/p18w4/`.
 
 ## 8. Rollback / stop
 
