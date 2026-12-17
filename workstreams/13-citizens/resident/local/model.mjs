@@ -1,7 +1,8 @@
 // ⑬ local resident: a MODEL as the resident's decider (item ㉒ CivBench AI fixes, r0ze 2026-11-30 09:27). LOCAL TEST
 // worlds only. KEY-FREE: the transport is injected — nothing here reads a key or opens a socket, except
 // `anthropicComplete`, which is only built by client.mjs `--provider claude --allow-paid-model` (r0ze's OK first:
-// inbox 2026-11-30-*-item22-measure-OK.md). Tests use a fake transport; `dryComplete` answers like the local rule and
+// inbox 2026-11-30-*-item22-measure-OK.md). The other real transport is claude-code.mjs (`--provider claude-code`:
+// the `claude` CLI on the owner's subscription, no API key; item22-measure 12/18). Tests use a fake transport; `dryComplete` answers like the local rule and
 // only COUNTS the prompt (no network, no charge) — the cost estimate of the measurement is made with it.
 //
 // What the model is told each turn (`buildPrompt`), following the paper's two fixes (CivBench arXiv 2609.02459 §7.2:
@@ -97,18 +98,23 @@ export const estimateTokens = s => Math.ceil(String(s ?? '').length / 4);
  * transport is the dry one. → {name, charges, ask, calls()}.
  */
 export function modelProvider({ complete, name, charges = true, maxCalls = 150 }) {
-  let calls = 0;
+  let calls = 0, limit = null;
   const totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-  return { name, charges, calls: () => ({ calls, ...totals }),
+  return { name, charges, calls: () => ({ calls, ...totals, ...(limit ? { limit } : {}) }), limited: () => limit,
     async ask({ candidates, obs }) {
+      if (limit) return { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] };
       if (calls >= maxCalls) return { choice: 'wait', why: `the model's call cap ${maxCalls} is used`, commit: [], drop: [] };
       calls += 1;
       const p = buildPrompt({ candidates, obs });
       const r = await complete({ ...p, schema: ANSWER_SCHEMA, candidates });
       const u = r?.usage ?? {};
       totals.inputTokens += u.inputTokens ?? 0; totals.outputTokens += u.outputTokens ?? 0; totals.cacheReadTokens += u.cacheReadTokens ?? 0; totals.cacheWriteTokens += u.cacheWriteTokens ?? 0;
-      const a = r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
-      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}) } };
+      // (a transport's usage limit — claude-code.mjs — stops every later call of this process: owner t369u, no retry)
+      if (r?.limit) limit = String(r.limit);
+      const a = r?.limit ? { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] }
+        : r?.error ? { choice: 'wait', why: 'the model call failed', commit: [], drop: [], bad: true }
+          : r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
+      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}), ...(r?.limit ? { limit: String(r.limit) } : {}), ...(r?.error ? { error: String(r.error).slice(0, 300) } : {}) } };
     } };
 }
 

@@ -61,6 +61,7 @@ import { GOALS } from '../goals.mjs';
 import { LOCAL_GOAL_NAMES, goalOf } from './winaware.mjs';
 import { ruleCommitProvider } from './commit.mjs';
 import { modelProvider, dryComplete, anthropicComplete } from './model.mjs';
+import { claudeCodeComplete } from './claude-code.mjs';
 import { goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 import { readGoals } from '../../../../permutation-gateway/src/frontier/local-play-operator-goals.mjs';
 import { createWinPathsEyes } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
@@ -77,7 +78,7 @@ import { randomBytes } from 'node:crypto';
 const loopback = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname); } catch { return false; } };
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log', 'allow-paid-model']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url', 'model', 'effort', 'max-calls'];
+  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log', 'allow-paid-model', 'allow-subscription-model']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url', 'model', 'effort', 'max-calls'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -94,11 +95,15 @@ export function parseArgs(argv) {
   if (o['goals-url'] !== undefined) { let u = null; try { u = new URL(o['goals-url']); } catch { u = null; } if (!u || u.origin !== new URL(o.launcher).origin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) throw new Error('--goals-url: <launcher>/goals-world/<world proxy port>/goals/state'); }
   // (item ㉒: `dry-model` = the model's prompt and answer path with no model (no network, no charge: counts the prompt);
   //  `claude` = a real model, PAID — only with --allow-paid-model, which r0ze's OK covers (never in tests or CI))
-  if (o.provider !== undefined && !['rule-commit', 'dry-model', 'claude'].includes(o.provider)) throw new Error('--provider: rule-commit | dry-model | claude');
+  //  `claude-code` = a real model through the `claude` CLI on the owner's own Claude Code login (no API key: the child's
+  //  ANTHROPIC_API_KEY is removed; Q-I22-3) — only with --allow-subscription-model (r0ze 12/18 item 1))
+  if (o.provider !== undefined && !['rule-commit', 'dry-model', 'claude', 'claude-code'].includes(o.provider)) throw new Error('--provider: rule-commit | dry-model | claude | claude-code');
   if (o.provider === 'rule-commit' && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
   if (o.provider === 'claude' && !o['allow-paid-model']) throw new Error('--provider claude calls a paid API: it needs --allow-paid-model (owner OK first)');
   if (o['allow-paid-model'] && o.provider !== 'claude') throw new Error('--allow-paid-model goes with --provider claude');
-  if ((o.model !== undefined || o.effort !== undefined || o['max-calls'] !== undefined) && !['dry-model', 'claude'].includes(o.provider)) throw new Error('--model / --effort / --max-calls go with --provider dry-model | claude');
+  if (o.provider === 'claude-code' && !o['allow-subscription-model']) throw new Error('--provider claude-code uses the owner\'s Claude Code subscription: it needs --allow-subscription-model (owner OK first)');
+  if (o['allow-subscription-model'] && o.provider !== 'claude-code') throw new Error('--allow-subscription-model goes with --provider claude-code');
+  if ((o.model !== undefined || o.effort !== undefined || o['max-calls'] !== undefined) && !['dry-model', 'claude', 'claude-code'].includes(o.provider)) throw new Error('--model / --effort / --max-calls go with --provider dry-model | claude | claude-code');
   if (o.model !== undefined && !/^claude-[a-z0-9-]+$/.test(o.model)) throw new Error('--model: a Claude model id');
   if (o.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(o.effort)) throw new Error('--effort: low | medium | high | xhigh | max');
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!/^[0-9]+$/.test(o[k]) || n < lo || n > hi) throw new Error(`--${k}`); return n; };
@@ -109,7 +114,7 @@ export function parseArgs(argv) {
     launcher: new URL(o.launcher).origin, key: o.key, newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5), mcp: o.mcp ?? null,
     cadenceMs: num('cadence-ms', 3000, 200, 600000), rounds: num('rounds', 0, 0, 1e9), admitWaitMs: num('admit-wait-ms', 600000, 0, 864e5),
     ...(o.goals ? { goals: true } : {}), ...(o['goals-url'] ? { goalsUrl: new URL(o['goals-url']).href } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}),
-    ...(['dry-model', 'claude'].includes(o.provider) ? { model: o.model ?? 'claude-opus-5-5', effort: o.effort ?? 'low', maxCalls: num('max-calls', 150, 1, 2000) } : {}), ...(o['allow-paid-model'] ? { allowPaidModel: true } : {}) };
+    ...(['dry-model', 'claude', 'claude-code'].includes(o.provider) ? { model: o.model ?? 'claude-opus-5-5', effort: o.effort ?? 'low', maxCalls: num('max-calls', 150, 1, 2000) } : {}), ...(o['allow-paid-model'] ? { allowPaidModel: true } : {}), ...(o['allow-subscription-model'] ? { allowSubscriptionModel: true } : {}) };
 }
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
@@ -227,12 +232,15 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const commits = o.commitLog ? { orders: [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])] } : null;
   const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule })
     : o.provider === 'dry-model' ? modelProvider({ complete: dryComplete(), name: `ws13-dry-model (no model, no charge; prompt for ${o.model})`, charges: false, maxCalls: o.maxCalls })
-      : o.provider === 'claude' && o.allowPaidModel ? modelProvider({ complete: await anthropicComplete({ model: o.model, effort: o.effort }), name: `ws13-model ${o.model} effort ${o.effort}`, charges: true, maxCalls: o.maxCalls }) : null;
+      : o.provider === 'claude' && o.allowPaidModel ? modelProvider({ complete: await anthropicComplete({ model: o.model, effort: o.effort }), name: `ws13-model ${o.model} effort ${o.effort}`, charges: true, maxCalls: o.maxCalls })
+        : o.provider === 'claude-code' && o.allowSubscriptionModel ? modelProvider({ complete: claudeCodeComplete({ model: o.model, effort: o.effort, cwd: o.dir }), name: `ws13-model ${o.model} effort ${o.effort} via claude CLI (subscription, no API key)`, charges: true, maxCalls: o.maxCalls }) : null;
   if (provider?.ask) out('model', { what: 'provider', name: provider.name, charges: provider.charges, maxCalls: o.maxCalls });
   let misses = 0, quietSince = null, round = 0;
   for (; !stop.signal.aborted && (o.rounds === 0 || round < o.rounds); round++) {
     let r;
-    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}), allowModel: o.allowPaidModel === true }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}), allowModel: o.allowPaidModel === true || o.allowSubscriptionModel === true }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    // (a Claude usage limit: say the exact message and stop this resident at once — owner t369u, no retry, no other model)
+    if (provider?.limited?.()) { out('model', { what: 'limit', message: provider.limited() }); out('stop', { why: 'usage-limit' }); break; }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
     // (quiet steps — asleep or blocked — are logged once per turn, not every round)
     if (r.did === 'blocked' || r.did === 'asleep') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
