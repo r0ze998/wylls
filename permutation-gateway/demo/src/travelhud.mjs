@@ -163,6 +163,20 @@ export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, 
  */
 export const uprightPhone = view => view.w < 760 && view.h >= view.w;
 /**
+ * (verify-pr687c D-verify-pr687c-2) A HUD piece's box for the slot finder. The turn dial (`.dial`) swings at each bell
+ * (frontier.css `.dial.toll`: dial-swing, ±9° for 1.5 s, about a point above its centre): while it turns its client box
+ * grows and slides ~14 px left although the dial stays where it is, and at 1024x768 that reached the Relations button's
+ * top-row home — it hopped to the bottom-left corner and back twice at every turn (4 moves in 0.8 s). While it swings the
+ * dial counts by its box as last seen at rest; every other piece (and a dial never seen at rest) by its client box, as before.
+ */
+const restBox = new WeakMap();
+export function hudBox(e) {
+  const r = e.getBoundingClientRect(), b = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+  if (!e.matches?.('.dial')) return b;
+  if (!e.classList.contains('toll')) { restBox.set(e, b); return b; }
+  return restBox.get(e) ?? b;
+}
+/**
  * (fix-687-n4, verify-687-delta N-4) The page's HUD pieces that move with the map's camera: the home pointer (map/homepointer.mjs,
  * at the screen's edge toward your village). Like the map-drawn plates, they are left out of what decides `data-foot-top`.
  */
@@ -398,7 +412,7 @@ export function startTravelHud(doc = globalThis.document) {
 
   // the button's place: only where the map is free (fix-loop33, loop-play33 BREAK-1)
   const HUD = '#hud-tl > *,#hud-tl .search-row > *,#feed > *,#rail > *,#panel,.sheet-handle,.hand,.hand-pop,#tabs,.topbar,.dial,.map-tools > *,#minimap > *,#demo-goal,.nchat-toggle,.home-pointer,.banner,.mile-banner,.toasts > *,.toast';
-  const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const box = hudBox;   // (verify-pr687c: the swinging dial by its layout box)
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const relBtn = () => doc.getElementById('demo-rel-btn'), relPanel = () => doc.getElementById('demo-rel-panel');

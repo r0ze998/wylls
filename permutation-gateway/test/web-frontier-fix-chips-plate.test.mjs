@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate, relDeskSlots } from '../demo/src/travelhud.mjs';
+import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate, relDeskSlots, hudBox } from '../demo/src/travelhud.mjs';
 import { paintPlates } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 
@@ -415,4 +415,22 @@ test('★ Q-FCP2-1: home and corner both covered (the village bar is open) → t
   assert.deepEqual(relDeskSlots(null, { left: 345, top: 66 }, { left: 12, top: 984 }, [], 32, low), [{ left: 345, top: 66 }, { left: 12, top: 984 }, ...low]);
   assert.deepEqual(relDeskSlots('wait', { left: 345, top: 66 }, { left: 12, top: 984 }, [], 32, low), [], 'Travelers first holds there too');
   assert.match(REL, /relDeskSlots\(wait \? 'wait' : tb, home\?\.\[0\] \?\? null, \{ left: edge, top: innerHeight - h - 8 \}, slots, h, slots\.slice\(-9\)\)/);
+});
+
+test('verify-pr687c D-verify-pr687c-2: the swinging turn dial counts by its box at rest (no hop of the top-row home at each bell)', () => {
+  const el = (sel, cls, rect) => ({ matches: s => s === sel, classList: { contains: c => cls.includes(c) }, getBoundingClientRect: () => rect, cls });
+  const rest = { left: 464, top: 3, right: 560, bottom: 99 }, swing = { left: 450, top: -4, right: 559, bottom: 105 };
+  const dial = el('.dial', [], rest);
+  assert.deepEqual(hudBox(dial), { l: 464, t: 3, r: 560, b: 99 });
+  dial.classList.contains = c => c === 'toll'; dial.getBoundingClientRect = () => swing;
+  assert.deepEqual(hudBox(dial), { l: 464, t: 3, r: 560, b: 99 }, 'while it swings: the box last seen at rest');
+  // a dial never seen at rest, and any other piece, by its client box as before
+  const fresh = el('.dial', ['toll'], swing);
+  assert.deepEqual(hudBox(fresh), { l: 450, t: -4, r: 559, b: 105 });
+  const toast = el('.toast', ['toll'], swing);
+  assert.deepEqual(hudBox(toast), { l: 450, t: -4, r: 559, b: 105 });
+  // both slot finders read it (travelhud.mjs and relhud.mjs `box`), and the swing is the stylesheet's
+  assert.match(src('../demo/src/travelhud.mjs'), /const box = hudBox;/);
+  assert.match(src('../demo/src/relhud.mjs'), /const box = hudBox;/);
+  assert.match(src('../../permutation-server/web/frontier/frontier.css'), /\.dial\.toll \{ animation: dial-swing/);
 });

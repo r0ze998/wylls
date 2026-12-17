@@ -19,7 +19,7 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
-import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD } from './travelhud.mjs';
+import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD, hudBox } from './travelhud.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
@@ -245,7 +245,7 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
 
   // the button's place: only on free map, after the travelers' button (travelhud.mjs pickSlot and its slots)
   const HUD = '#hud-tl > *,#hud-tl .search-row > *,#feed > *,#rail > *,#panel,.sheet-handle,.hand,.hand-pop,#tabs,.topbar,.dial,.map-tools > *,#minimap > *,#demo-goal,.nchat-toggle,.home-pointer,.banner,.mile-banner,.toasts > *,.toast,#demo-trav-list.placed,#demo-trav-panel:not([hidden])';
-  const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const box = hudBox;   // (verify-pr687c: the swinging dial by its layout box — travelhud.mjs hudBox)
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel)) return false; } return true; };
