@@ -49,7 +49,8 @@ is the answered value; each answer and where it lives:
 
 The verifier's findings Q-V703-1..9 were answered by r0ze on 2026-12-11 03:26 (`inbox/2026-12-11-0326-r0ze-pp-v703-v705-v699.md`,
 「おすすめ」): table in §1.8. **Q-V703-1 and Q-V703-3 are BUILT, NOT LIVE-VERIFIED** (no compatible binaries, no cargo in
-this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT built** (§1.8).
+this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT built** (§1.8; r0ze 2026-12-18: not decided, do
+not build). A live-checkable walkthrough of the whole flow (sample Generals, scripted worlds, real arena code): §1.9.
 
 ## 1. Phase 1 — what is built (local TEST arena)
 
@@ -187,7 +188,9 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
 | Q-V703-9 | (a) keep the word filter; the operator reads persona text | as built (`SURFACE_BANNED`); admission is the operator's step |
 
 **Still open after the answers (plainly):**
-- **Zero-fee General key (Q-V703-1 second half) — NOT built.** Today the General's key is the actor, payer and sole
+- **Zero-fee General key (Q-V703-1 second half) — NOT built, and NOT to be built for now:** r0ze 2026-12-18 01:00
+  (item 4): "Zero-fee General key: NOT decided -> do not build" — this later rule overrides the 12-11 (b) wording; the
+  relay caps above do not need the key and stay. Today the General's key is the actor, payer and sole
   signer of its transactions (the ⑤B relay "holds no key"); with a zero balance it could not pay the fee through the
   relay either. Making only the operator's relay able to submit needs (1) a fee-sponsor key held by the arena relay,
   (2) the page's message builder (`flocalplay-act.mjs`) and the relay's byte-for-byte checks to accept a two-signer
@@ -240,6 +243,34 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
 
 A live run needs binaries built from this tree's main (`localnet-natural-play`, `frontier-herald`, the expedition
 prepare CLIs, the program .so): one cargo target dir, ≈ 5–6 GiB of disk.
+
+### 1.9 Live-checkable walkthrough (resume-pr703, r0ze 2026-12-18 item 4)
+
+What r0ze (or anyone) can open today, without binaries: `permutation-gateway/scripts/ai-general-walkthrough.mjs`
+runs the arena end to end with four sample Generals of four creators — every step through the code above
+(`ai-general.mjs` register → refused persona word (`SurfaceWord`) → refused admission before a trial match
+(`SmokeMatchRequired`) → `list` gives trial slots → each trial card derived from its world's node and `smoke-pass` →
+`admit` → `showcase` → 40 matches of two Generals, each behind its own relay gate (`relay-caps.mjs`: contexts,
+submits, a General holding old contexts past 20 s) → `card` per General (lines re-derived from the world's records:
+tier A, nation land re-counted) → a third party's `check-card` → an edited copy caught (C, ID mismatch) → `hall`).
+The worlds are SCRIPTED (a JSON-RPC node + herald stand-in over Citizen / Holding / Province accounts and CONQUEST /
+TRANSIT_SETTLED records, as the tests' fixture): no validator, no program run, no AI deciding — the page says so.
+The output is the hall file plus `walk.steps`; the hall page shows the steps above the leaderboard, and a button
+edits one card in the page so its re-computed ID visibly fails.
+
+- **Locally (fresh run each start):** `cd permutation-gateway && node scripts/ai-general-walkthrough.mjs --serve 41825`
+  → open `http://127.0.0.1:41825/frontier/hall.html?data=hall/arena-walk.json` (add `&lang=en` for English).
+  Read-only static server on 127.0.0.1 only; Ctrl-C stops it.
+- **The file in the tree:** `permutation-server/web/frontier/hall/arena-walk.json` (deterministic; `--check` tells if it
+  is current; `test/frontier-arena-walkthrough.test.mjs` holds it equal to a fresh run).
+- **Pages demo, behind a flag, OFF by default:** `node build.mjs --arena-walk` (and `check.mjs --arena-walk`) keeps
+  `frontier/hall.html` + `frontier/hall/` in dist/ (Q-AIM-15 (c) otherwise holds them out); the deployed workflow
+  (`pages-demo.yml`) does not pass the flag. No page links the hall; game first load unchanged (0 KiB).
+- **Seen while building it:** (1) with two Generals admitted, `arenaLineup` fills both world slots with admitted
+  Generals, so a newly registered General never gets a trial (smoke) slot (`perWorld` 2) — the walkthrough runs both
+  trial worlds before admitting anyone (open question Q-R703-2); (2) with one opponent per match a General needs
+  ~15–20 rated matches before its ± range meets the ranked bar (RD ≤ 110), and a General that keeps beating much weaker
+  ones can stay provisional longer (wins it was expected to win carry little information).
 
 ## 2. Phase 2 — 派遣 (delegation / rental), design only
 
