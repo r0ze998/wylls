@@ -2,7 +2,8 @@
 //! research from the start). With `OPERATOR_TERRITORY_WORLD4=1` P18 runs on world 4's committed profile, whose `research`
 //! block makes the OPERATOR send WideStartResearch (V1) and the one-way WideSetResearchRule V2 after WideSetRules; keeper
 //! A runs `research` (keeper/src/research.rs) and the gateway `--devnet-play-research`. After P7's run (the page's rim
-//! village and its wide village on its own tile) and BEFORE the territory phase:
+//! village and its wide village on its own tile) and AFTER the territory phase (so the tech it delivers — agriculture,
+//! +10 % food — cannot touch that phase's declared food shortage and decay):
 //!
 //! 1. REAL, keeper A's `research` role: WideResearchApply of the page's first home AND its wide village (their first
 //!    touch after the start: no tech, the nation, touched), from keeper A's payers.
@@ -140,8 +141,15 @@ pub(super) async fn phase(
     r.run_until(
         2.0,
         240,
-        "keeper A's research role touches both villages",
-        |r| mask_of(r, &home) == touched && mask_of(r, &wide) == touched,
+        "keeper A's research role touches the first home",
+        |r| mask_of(r, &home) == touched,
+    )
+    .await;
+    r.run_until(
+        2.0,
+        240,
+        "keeper A's research role touches the wide village",
+        |r| mask_of(r, &wide) == touched,
     )
     .await;
     let first_touch = research_rows(r, 0);
@@ -190,7 +198,14 @@ pub(super) async fn phase(
     let bell_of_pledge = r.bell();
     run(r);
     let before = nation_of(r, nation);
-    let d = driver_step(sync, alive, "research-pledge", json!({"en": true}), 420).await;
+    let d = driver_step(
+        sync,
+        alive,
+        "research-pledge",
+        json!({"en": true, "minScience": 300}),
+        420,
+    )
+    .await;
     let tech = d["pledge"]["tech"].as_u64().expect("the pledged tech") as u8;
     let amount = d["pledge"]["amount"].as_u64().expect("the pledged amount");
     r.run_until(

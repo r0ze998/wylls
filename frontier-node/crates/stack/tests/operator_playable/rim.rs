@@ -102,7 +102,7 @@ pub struct Page {
     /// P18 (devnet-territory-dev): a territory world — the wide village on the page's own tile, then
     /// [`territory_page`] (tiles, keeper A's settle / conquest / decay).
     pub territory: Option<territory_page::Input>,
-    /// world4-research-driver: P18 on world 4 — before the territory phase, research on the page and keeper A's
+    /// world4-research-driver: P18 on world 4 — after the territory phase, research on the page and keeper A's
     /// `research` role ([`research_page`]).
     pub research: Option<research_page::Input>,
     /// PCAP (devnet-72bell-pair): P9's keep march held through all 72 bells; the capture on chain, in the herald and on
@@ -2520,11 +2520,11 @@ async fn page_flow(
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     assert_eq!(done["wideVillageFinal"], true, "{done}");
-    // world4-research-driver: research on the page (world 4), before the territory phase.
-    let research = if let Some(ri) = &pg.research {
-        research_page::phase(
+    // P18 (devnet-territory-dev): tiles, keeper A's settle, conquest transfer and decay, from the page.
+    let p18 = if let Some(ti) = &pg.territory {
+        territory_page::phase(
             r,
-            ri,
+            ti,
             &sync,
             &mut || alive(&mut driver),
             w,
@@ -2537,11 +2537,12 @@ async fn page_flow(
     } else {
         Value::Null
     };
-    // P18 (devnet-territory-dev): tiles, keeper A's settle, conquest transfer and decay, from the page.
-    let p18 = if let Some(ti) = &pg.territory {
-        territory_page::phase(
+    // world4-research-driver: research on the page (world 4), after the territory phase (its declared food
+    //  shortage and decay are not touched by a tech the research phase delivers, e.g. agriculture +10 % food).
+    let research = if let Some(ri) = &pg.research {
+        research_page::phase(
             r,
-            ti,
+            ri,
             &sync,
             &mut || alive(&mut driver),
             w,

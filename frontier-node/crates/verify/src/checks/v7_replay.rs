@@ -96,6 +96,41 @@ fn vwl_owns(cx: &Ctx, tx: &crate::world::Tx) -> bool {
     super::v0_coverage::playable(pv) && super::v0_coverage::vwl_tx(tx)
 }
 
+/// world4-research-driver: how many research instructions of `tx` (WidePledge 0xDA op 8, WideResearchSettle 0xDC op 15,
+/// WideResearchApply 0xDC op 16; V0 judges them `WideUnmodelled`) write an account the transaction left as a village
+/// (a legacy Holding or a wide one). Each logs one owner-action record (a HARVEST) of that village.
+fn research_holding_writes(tx: &crate::world::Tx) -> usize {
+    #[cfg(feature = "playable-lane")]
+    {
+        use frontier_abi::world_index::wide_ix::WideCommand as C;
+        let village = |k: &crate::world::Key| {
+            tx.post.iter().any(|(pk, a)| {
+                pk == k
+                    && a.as_ref().is_some_and(|a| {
+                        a.data.get(..8).is_some_and(|m| {
+                            m == H::MAGIC
+                                || m == frontier_abi::world_index::holding::wide_holding::MAGIC
+                        })
+                    })
+            })
+        };
+        tx.ixs
+            .iter()
+            .filter(|ix| {
+                matches!(
+                    C::decode(&ix.data),
+                    Ok(C::Pledge(_) | C::ResearchSettle(_) | C::ResearchApply(_))
+                ) && ix.accounts.iter().any(|(k, w)| *w && village(k))
+            })
+            .count()
+    }
+    #[cfg(not(feature = "playable-lane"))]
+    {
+        let _ = tx;
+        0
+    }
+}
+
 /// The instruction of `tx` outside ABI v2 that may write `k` and that V0
 /// judges UNVERIFIABLE (`judge_outside_v2`), if any.
 fn unmodelled_writer(cx: &Ctx, tx: &crate::world::Tx, k: &crate::world::Key) -> Option<String> {
@@ -1410,6 +1445,26 @@ fn owner_actions(cx: &mut Ctx) {
                 first.bell,
                 Some(t),
                 "no post-states: the Holding cannot be replayed",
+            );
+            continue;
+        }
+        // (world4-research-driver: the research ops — WidePledge 0xDA op 8, WideResearchApply 0xDC op 16 — write a legacy
+        //  Holding and log its owner-action record as a HARVEST (`proc/wide_research.rs write_village`); V0 judges them
+        //  outside ABI v2 and UNVERIFIABLE. A record of a Holding such an unmodelled instruction wrote is that
+        //  instruction's, not a forgery: not modelled, as the Holding-write check below rules)
+        let unmodelled: Option<String> =
+            (ixs.len() != recs.len() && recs.len() <= research_holding_writes(tx)).then(|| {
+                "a research instruction (WidePledge / WideResearchSettle / WideResearchApply)"
+                    .to_string()
+            });
+        if let Some(why) = unmodelled {
+            cx.unverifiable(
+                V,
+                UNVERIFIED_INSTRUCTION,
+                what0,
+                first.bell,
+                Some(t),
+                format!("the owner-action record's Holding was written by {why}, which no check of this verifier models"),
             );
             continue;
         }

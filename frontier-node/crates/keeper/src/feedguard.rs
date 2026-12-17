@@ -476,6 +476,8 @@ pub fn bodies_scoped(
                 // P10: the expedition kinds (PS2 146..=149, PSW1 25/26) and PSFF / PSFT, with a scope only;
                 // P14: the Free City conquest kinds (PSW1 18..=24, PS2 145, PSWC, PSWR), with a scope only
                 if let (Some(sc), Some(t), [_, b]) = (scope, tag.as_deref(), parts.as_slice()) {
+                    #[cfg(not(feature = "playable-lane"))]
+                    let _ = sc;
                     // (world4-research-driver: a research receipt — PSR1, `sol_log_data` of WideStartResearch,
                     //  Pledge, ResearchSettle, Pause, SetResearchRule; frontier-abi world_index::research Receipt —
                     //  moves no chain head and names no account this reader indexes: accounted, never applied. Before,

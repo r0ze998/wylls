@@ -26,9 +26,10 @@
 //! **Which villages** (no program-account scan exists on `ChainPort`):
 //! - every legacy village the feed index knows (`LandIndex::holdings`: SETTLE fresh/displace and the Free City
 //!   capture — rim villages, outposts; `LandIndex::homes_placed`: HOME_PLACED, the first homes PlaceHome places);
-//! - every wide village of the wide provinces this keeper knows (`LandIndex::wide_provinces` and, when the
-//!   `wide-resolve` role runs, the provinces of the villages won by a claim): each province's sites whose state is a
-//!   holding, read at the wide holding's canonical address.
+//! - every wide village of the wide provinces this keeper knows (`LandIndex::wide_provinces`, the provinces of every
+//!   landed tile claim `LandIndex::territory_provinces` and, when the `wide-resolve` role runs, its claimed provinces):
+//!   each province's sites whose state is a holding, read at the wide holding's canonical address;
+//! - every wide village won by a claim: the known Citizens' wide ticket records (settled) name its (coord, site).
 //!
 //! Each candidate is read and must be this Season's final village with an owner (the planner's own check).
 //!
@@ -48,6 +49,7 @@ use frontier_abi::world_index::land::{self as wl};
 use frontier_abi::world_index::research::{
     self as wre, NationResearch, ResearchWorld, VillageResearch,
 };
+use frontier_abi::world_index::ticket::{self as wt, TicketStatus, WideTicket};
 use frontier_abi::world_index::wide_ix::WideIx;
 use frontier_abi::world_index::WideCoord;
 use serde_json::{json, Value};
@@ -316,7 +318,11 @@ impl ResearchDuty {
             .chain(index.homes_placed.iter())
             .map(|&(p, q, s)| t.addrs.holding(p as i32, q as i32, s))
             .collect();
-        let coords: Vec<WideCoord> = wide_provinces
+        // (the known wide provinces: the caller's set — the feed's PSW1 provinces and the `wide-resolve` role's — and the
+        //  provinces of every landed tile claim; a territory world's village stands on its owner's tile)
+        let mut provinces = wide_provinces.clone();
+        provinces.extend(index.territory_provinces.iter().copied());
+        let coords: Vec<WideCoord> = provinces
             .iter()
             .filter_map(|&(p, q)| WideCoord::checked(p, q).ok())
             .collect();
@@ -334,6 +340,22 @@ impl ResearchDuty {
                     .into_iter()
                     .map(|s| adr(wh::holding_address(&c, *x, s))),
             );
+        }
+        // (every wide village won by a claim, without the `wide-resolve` role: the known Citizens' wide ticket records,
+        //  settled — the village at the ticket's (coord, site); the read below checks it is a final village of theirs)
+        let citizens: Vec<Address> = index.citizens.keys().copied().collect();
+        let tkeys: Vec<Address> = citizens
+            .iter()
+            .map(|z| adr(wt::ticket_address(&c, &z.to_bytes())))
+            .collect();
+        for (z, acct) in citizens.iter().zip(read_all(port, &tkeys).await?) {
+            if let Some(rec) = acct
+                .filter(|a| a.owner == program)
+                .and_then(|a| WideTicket::read(&a.data).ok())
+                .filter(|r| r.citizen == z.to_bytes() && r.status == TicketStatus::Settled)
+            {
+                keys.push(adr(wh::holding_address(&c, rec.coord, rec.site)));
+            }
         }
         let mut seen = BTreeSet::new();
         keys.retain(|k| seen.insert(*k));

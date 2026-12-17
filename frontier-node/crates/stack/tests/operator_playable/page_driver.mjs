@@ -18,7 +18,7 @@
 // signature in `<sync>/done-tile-<n>.json`; on `<sync>/go-refusal`, the same press while the land is unpaid: refused
 // before anything is signed, JA and EN (`done-refusal.json`); on `<sync>/go-after-decay`, the card and the map once
 // the page's own land read shows 0 tiles (`done-after-decay.json`); `<sync>/go-end` ends.
-// world4-research-driver (`--research`, world 4: research from the start): BEFORE the territory phase, on the test's
+// world4-research-driver (`--research`, world 4: research from the start): AFTER the territory phase, on the test's
 // `<sync>/go-research-pledge` ({en}): the village card's research part (the devnet page reads it from the gateway's
 // research context) — 「差し出す（N）」 on the first open tech (the warning: what is given, that it does not come back;
 // JA and EN), then 「署名して差し出す」 → ONE wallet-signed ResearchPledge (`done-research-pledge.json`); on
@@ -200,8 +200,8 @@ await shot('map-final');
 fs.writeFileSync(path.join(SYNC, 'done.json'), JSON.stringify({ wideVillageFinal: !!s, wideSlots: fin.wideSlots, holdings: fin.holdings, devnetPlay: fin.devnetPlay, stills: shotN }, null, 2));
 log('done');
 if (WIDE_ACTS) await wideActs();
-if (RESEARCH) await research();
 if (TERRITORY) await territory();
+if (RESEARCH) await research();
 await wait(1000);
 await browser.close();
 process.exit(0);
@@ -487,7 +487,10 @@ async function research() {
   while (!exists('go-research-pledge')) await wait(500);
   const go = JSON.parse(fs.readFileSync(path.join(SYNC, 'go-research-pledge'), 'utf8'));
   await clear(); await showHome();
-  let x = await untilR('the research card with an open tech', y => y.card && y.card.rows.some(r => !r.disabled), { secs: 240 });
+  // (the test declared the first home's science on the chain; the herald shows a village again once a transaction
+  //  writes it — one Harvest from the page, then the card reads the science the pledge needs)
+  await act('harvest');
+  let x = await untilR('the research card with an open tech and the declared science', y => y.card && Number(y.card.science) >= Number(go.minScience ?? 1) && y.card.rows.some(r => !r.disabled), { secs: 240 });
   await showHome();
   await shot('research-card-ja');
   const row = x.card.rows.find(r => !r.disabled);
