@@ -17,6 +17,21 @@ const shown = (el, view) => {
   return !s || (s.display !== 'none' && s.visibility !== 'hidden');
 };
 
+/**
+ * (fix-687-n4, verify-687-delta N-4) The box of a demo button (Travelers / Relations) the foot inset reads. The demo
+ * publishes `data-foot-top` (demo/src/travelhud.mjs setFootTops): the top it would stand at with no map-drawn plate taken —
+ * the plates move with the camera, and the camera reads this inset, so the inset must not read a place a plate decided
+ * (that was a loop: 7 round trips in 5 s at 390x844). 'none': no such place, not counted. A button without the attribute
+ * (another page, a test) is read where it stands, shown. Pure but for the element's own box.
+ */
+export function footBox(el, view) {
+  if (!el || el.hidden) return null;
+  const ft = el.dataset?.footTop;
+  if (ft === undefined) { const r = rectOf(el); return r && shown(el, view) ? r : null; }
+  const top = Number(ft), r = ft === 'none' || ft === '' || !Number.isFinite(top) ? null : rectOf(el);
+  return r ? { top, bottom: top + r.height, left: r.left, right: r.right, width: r.width, height: r.height } : null;
+}
+
 /** (fix-opening) Room kept free under the goal card's one-line strip after Join on a phone, for the village's name plate (CSS px). */
 export const JOIN_PLATE_ROOM = 28;
 
@@ -58,9 +73,10 @@ export function hudInsets(doc = globalThis.document) {
     // (and the demo's Travelers / Relations buttons standing on the sheet's edge, below the card: the village's
     //  palisade stood under them on the first village's sheet, 390x844; only where they stand ON that edge — with the sheet
     //  down they may stand under the card, 430x932 JA, and the whole map below them was counted as covered)
+    // (fix-687-n4, verify-687-delta N-4: read where the demo placed them for this — `footBox` — never where a plate moved them)
     for (const el of [doc.getElementById?.('demo-trav-list'), doc.getElementById?.('demo-rel-btn')]) {
-      const r = rectOf(el);
-      if (r && shown(el, view) && r.height > 0 && r.top >= gr.bottom && r.top < c.bottom - out.bottom && r.bottom >= c.bottom - out.bottom - 64) out.bottom = Math.max(out.bottom, Math.min(c.bottom - r.top, c.height - out.top - 96));
+      const r = footBox(el, view);
+      if (r && r.height > 0 && r.top >= gr.bottom && r.top < c.bottom - out.bottom && r.bottom >= c.bottom - out.bottom - 64) out.bottom = Math.max(out.bottom, Math.min(c.bottom - r.top, c.height - out.top - 96));
     }
   }
   // The phone's notices span the board. A boundary editor must frame its
