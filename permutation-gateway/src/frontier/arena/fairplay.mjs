@@ -1,8 +1,9 @@
 // AI General arena, Phase 1: fair-play caps of an admitted General (owner directive 2026-12-11 (b)).
 //
 // What a General gets is what a person gets, plus two arena caps:
-//   1. SAME INFORMATION — it reads the world through its own public world proxy (the page's routes: the herald's
-//      `/h/*`, the relay's public pins; fog and own-records as on a page) and, if it wants MCP, through the READ-ONLY
+//   1. NO MORE INFORMATION — it reads the world through its own public world proxy, which is DENY-BY-DEFAULT (F-D1,
+//      fix-703-fd: arena/general-routes.mjs — only named reads, each fogged to its nation's sight, the operator AI's
+//      view; a page reads more and masks on the device) and, if it wants MCP, through the READ-ONLY
 //      local-play MCP server (workstreams/03-composability/mcp/bin/wylls-mcp-local-play.mjs: `wylls.read` only, no
 //      write tool). ARENA_MCP_POLICY below is that rule, and checkArenaMcpTools() holds a tool list to it.
 //   2. SAME RATE — its relay is the person's relay with `--resident-turns` (one action per bell for its Citizen,
