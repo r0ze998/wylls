@@ -123,6 +123,30 @@ await ev(async seedHex => {
 }, SEED);
 let s = await until('the page reads the devnet season and verifies devnet play', x => x.devnetPlay && x.walletList.some(w => w.name.startsWith('Test Wallet') && !w.why), { secs: 120, note: x => ({ cluster: x.cluster, devnetPlay: x.devnetPlay, wallets: x.walletList }) });
 log('devnet play', s.devnetPlay, 'wide', s.devnetWide, 'cluster', s.cluster);
+// (world4-centre, ⑭ R2: what the page reads of the Season's centre — conquest byte 81 — and the land its own terrain path
+//  draws at (0,0): in a centre-free season (World 4) the S1 module's centre-aware land, never the six-fold Concord; in any
+//  other season the older answer. The harness compares `free` with the Season on chain: rim.rs)
+const centre = await ev(async () => {
+  const { FS } = await import('/frontier/frontier/fstate.mjs');
+  const W = await import('/frontier/frontier/wasm.mjs'), M = await import('/frontier/frontier/map/world.mjs'), T = await import('/frontier/frontier/map/terrain.mjs');
+  const free = M.centreIsLand(FS.season), byte81 = FS.season?.conquestParams?.centre ?? null;
+  let ready; const once = new Promise(r => { ready = r; });
+  const terrainOf = T.createTerrain({ onReady: () => ready() });
+  if (terrainOf(0, 0) === null) await Promise.race([once, new Promise(r => setTimeout(r, 20000))]);
+  const drawn = terrainOf(0, 0);
+  const seed = T.seasonSeed(0);
+  if (!drawn || !seed) return { free, byte81, drawn: !!drawn, seed: !!seed };
+  const { kernelFile } = await import('/frontier/frontier/fconquest.mjs');
+  const raw = await W.kernel({ ruleset: Array.from(FS.season.rulesetHash, b => b.toString(16).padStart(2, '0')).join(''), url: new URL(`/frontier/frontier/wasm/${kernelFile(FS.season)}`, location.href) }).catch(e => ({ err: String(e) }));
+  if (raw.err) return { free, byte81, drawn: true, kernelErr: raw.err };
+  const ring_seed = Uint8Array.from(seed.match(/../g), x => parseInt(x, 16));
+  const older = raw.call('generate_province', { ring_seed, p: 0, q: 0 }).value.terrain.terrain;
+  const landed = raw.centreAware ? raw.call('generate_province_in', { ring_seed, p: 0, q: 0, centre_free: true }).value.terrain.terrain : null;
+  const same = (x, y) => !!x && !!y && x.length === y.length && x.every((v, i) => v === y[i]);
+  return { free, byte81, module: kernelFile(FS.season), centreAware: raw.centreAware, drawnIsCentreFree: same(drawn.terrain, landed), drawnIsOlder: same(drawn.terrain, older), olderDiffers: !same(older, landed) };
+});
+log('centre', centre);
+if (centre.free) { await ev(() => globalThis.__wyllsMap?.flyTo?.({ p: 0, q: 0, tile: 30, zoom: 1 })); await wait(2500); await shot('centre-free-0-0'); await page.keyboard.press('Escape').catch(() => {}); }
 await shot('devnet-season-before-connect');
 await act('connect', { i: String(s.walletList.findIndex(w => w.name.startsWith('Test Wallet'))) });
 s = await until('the wallet is connected', x => !!x.wallet, { secs: 60 });
@@ -197,7 +221,7 @@ const wideBtn = page.locator('[data-act="wide-select"]:visible, [data-act="selec
 if (await wideBtn.count()) { await wideBtn.click({ timeout: 5000 }).catch(() => {}); await wait(2000); await shot('wide-village-screen'); }
 await page.keyboard.press('Escape').catch(() => {});
 await shot('map-final');
-fs.writeFileSync(path.join(SYNC, 'done.json'), JSON.stringify({ wideVillageFinal: !!s, wideSlots: fin.wideSlots, holdings: fin.holdings, devnetPlay: fin.devnetPlay, stills: shotN }, null, 2));
+fs.writeFileSync(path.join(SYNC, 'done.json'), JSON.stringify({ wideVillageFinal: !!s, wideSlots: fin.wideSlots, holdings: fin.holdings, devnetPlay: fin.devnetPlay, stills: shotN, centre }, null, 2));
 log('done');
 if (WIDE_ACTS) await wideActs();
 if (TERRITORY) await territory();

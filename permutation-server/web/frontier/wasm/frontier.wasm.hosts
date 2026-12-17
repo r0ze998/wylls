@@ -4,5 +4,5 @@
 # aarch64-apple-darwin is the host that built the committed module (its hash
 # is the one in frontier.wasm.sha256). x86_64-unknown-linux-gnu is the GitHub
 # runner, measured in CI run 38157524022 for the integrated source.
-aarch64-apple-darwin 0f91fa449b7d8016a49341c2acf838a6979f5b84d531d918e154ce88fb2d6285 206108
-x86_64-unknown-linux-gnu c5a220ee3e57df5c50bb1c22c1a26a385ac5b579f6d0f595c520c25a63b61c08 206062
+# (2026-12-18, world4-centre, ⑭ R2 page flag) moves source lines shared by every module (frontier-wasm path.rs/api.rs; same answers, new bytes); the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin 6e01c00810a4ff5deddb26070494805d725b4348defc28fc1b93a6ee54675c87 206216

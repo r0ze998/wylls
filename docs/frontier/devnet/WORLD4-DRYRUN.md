@@ -169,7 +169,7 @@ FRONTIER_LOCAL_RESEARCH_V2=1 scripts/play-local.sh --wide --pacing fast-v1 --ai 
 | Q-W4B-1 | ★(a) new program id | rent table §2; replay §3.4 shows (b) would change world 3 |
 | Q-W4B-2 | ★(a) everything, checkpoint → (c) | (a) and (c) are **not buildable** today (§1) → Q-W4DR-1 |
 | Q-W4B-3 | n/a under (a) | — |
-| Q-W4B-4 | ★ yes, centre free | play-local already plays centre-free; `S1_DEVNET_TERRITORY_FAST` still has `centre = CENTRE_PLAYABLE = CENTRE_CONCORD` (`presets.rs:817,828`; the page flag has not landed) |
+| Q-W4B-4 | ★ yes, centre free | play-local already plays centre-free; `S1_DEVNET_TERRITORY_FAST` still has `centre = CENTRE_PLAYABLE = CENTRE_CONCORD` (`presets.rs:817,828`; the page flag has not landed). **Done by world4-centre (r0ze 12-18 01:00 item 5, Q-W4B-4 a):** the page flag landed (frontier-v3.wasm `generate_province_in` / `plan_path_in` / `path_cost_in`, `wasm.mjs centreKernel`), world 4's preset is now `S1_DEVNET_WORLD4` = `S1_DEVNET_TERRITORY_FAST` with byte 81 = 1; `CENTRE_PLAYABLE` stays `CENTRE_CONCORD` (world 3 unchanged). See `WORLD4-DEPLOY-RUNBOOK.md` §0 / §9 |
 | Q-W4B-5 | ★ keep both | needs a second service set (ports) for world 4 |
 | Q-W4B-6 | ★(a) every new instruction checkable | ⑪ VE not in `verify()`, ⑨ no check, research not replayed → blocks ⑪/②⑨⑩ |
 | Q-W4B-7 | ★(a) off-chain judges | no program work |

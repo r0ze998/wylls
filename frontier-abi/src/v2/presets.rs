@@ -819,12 +819,14 @@ pub const fn centreless(p: SeasonParamsV2) -> SeasonParamsV2 {
     q
 }
 
-/// The `centre` a new playable/devnet season starts with. ⑭ R2 is
-/// implemented and validated on chain, in the verifier and in the herald,
-/// but stays [`CENTRE_CONCORD`] here until the page's own kernels take the
-/// flag (frontier-wasm `generate_province` / the path planner regenerate
-/// (0,0)'s land from its seed; with [`CENTRE_FREE`] they would draw and
-/// route the old six-fold Concord). Flipping this constant is the switch.
+/// The `centre` the playable/local presets and world 3's
+/// [`S1_DEVNET_TERRITORY`] start with: [`CENTRE_CONCORD`]. ⑭ R2 is
+/// implemented and validated on chain, in the verifier, in the herald and
+/// (world4-centre) in the page's kernels (frontier-v3.wasm
+/// `generate_province_in` / `plan_path_in` / `path_cost_in`). This constant
+/// stays: flipping it would change world 3's params hash and every local
+/// preset. World 4 takes the switch on its own preset, [`S1_DEVNET_WORLD4`]
+/// ([`centre_free`]; owner Q-W4B-4 (a), r0ze 2026-12-18 01:00 item 5).
 pub const CENTRE_PLAYABLE: u8 = CENTRE_CONCORD;
 
 /// `S1_LOCAL_7D`, `S1_LOCAL_14D` and `S1_TEST`: the MC presets of the same
@@ -977,6 +979,22 @@ pub const fn pacing_fast(p: SeasonParamsV2) -> SeasonParamsV2 {
 /// [`pacing_fast`]. Not announced, not created.
 pub const S1_DEVNET_TERRITORY_FAST: SeasonParamsV2 = pacing_fast(S1_DEVNET_TERRITORY);
 
+/// `p` with no centre (⑭ R2, conquest byte 81 = [`CENTRE_FREE`]): rings 0
+/// and 1 are ordinary land (no Concord, no Seats). Needs placement 2 and an
+/// S1 season ([`SeasonParamsV2::validate`]). Every other byte unchanged.
+pub const fn centre_free(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.cq.centre = CENTRE_FREE;
+    q
+}
+
+/// **World 4** (world4-centre; owner Q-W4B-4 (a) "flip the centre after the
+/// page flag", r0ze 2026-12-18 01:00 item 5): [`S1_DEVNET_TERRITORY_FAST`]
+/// with no centre ([`centre_free`], byte 81 = 1). The page draws and routes
+/// (0,0) as land with frontier-v3.wasm's centre-aware exports. World 3's
+/// [`S1_DEVNET_TERRITORY`] keeps the centre. Not announced, not created.
+pub const S1_DEVNET_WORLD4: SeasonParamsV2 = centre_free(S1_DEVNET_TERRITORY_FAST);
+
 /// `outpost_tier_min` of [`S1_DEVNET_WIDE_7D`]: Hamlet (`holding::Tier::Hamlet
 /// as u8`), so a fresh rim first village anchors a wide claim (owner Q-W1, the
 /// local wide world's rule). Every other preset keeps Town (1).
@@ -994,7 +1012,7 @@ pub const fn devnet_wide(p: SeasonParamsV2) -> SeasonParamsV2 {
 }
 
 /// Every S1 preset with its name (vectors).
-pub const PRESETS_S1: [(&str, SeasonParamsV2); 8] = [
+pub const PRESETS_S1: [(&str, SeasonParamsV2); 9] = [
     ("S1_LOCAL_7D", S1_LOCAL_7D),
     ("S1_LOCAL_14D", S1_LOCAL_14D),
     ("S1_TEST", S1_TEST),
@@ -1003,6 +1021,7 @@ pub const PRESETS_S1: [(&str, SeasonParamsV2); 8] = [
     ("S1_DEVNET_WIDE_CONTINUOUS", S1_DEVNET_WIDE_CONTINUOUS),
     ("S1_DEVNET_TERRITORY", S1_DEVNET_TERRITORY),
     ("S1_DEVNET_TERRITORY_FAST", S1_DEVNET_TERRITORY_FAST),
+    ("S1_DEVNET_WORLD4", S1_DEVNET_WORLD4),
 ];
 
 #[cfg(test)]
@@ -1067,6 +1086,10 @@ mod tests {
             }
             if name == "S1_DEVNET_TERRITORY_FAST" {
                 assert_eq!(pacing_fast(S1_DEVNET_TERRITORY), p);
+                continue;
+            }
+            if name == "S1_DEVNET_WORLD4" {
+                assert_eq!(centre_free(pacing_fast(S1_DEVNET_TERRITORY)), p);
                 continue;
             }
             let mc = PRESETS
@@ -1710,5 +1733,56 @@ mod tests {
                 .unwrap();
             assert_eq!(k.required, 36, "wide keep of holder {holder}");
         }
+    }
+
+    /// world4-centre (owner Q-W4B-4 (a)): world 4's preset is world 4's paced preset with conquest byte 81 = 1 and
+    /// nothing else; it validates (placement 2, S1), round-trips, and its params hash is pinned. World 3's preset and
+    /// the paced preset keep the centre, and their hashes are the ones pinned before.
+    #[test]
+    fn world_4_has_no_centre_and_differs_from_the_paced_preset_only_in_byte_81() {
+        let payout = permutation_rules::frontier::payout::PayoutParams::REV3.to_borsh();
+        let w4 = S1_DEVNET_WORLD4;
+        assert_eq!(w4.validate(), Ok(()));
+        assert_eq!(w4.cq.centre, CENTRE_FREE);
+        assert_eq!(w4.cq.placement, PLACEMENT_MIXED);
+        assert_eq!(S1_DEVNET_TERRITORY_FAST.cq.centre, CENTRE_CONCORD);
+        assert_eq!(S1_DEVNET_TERRITORY.cq.centre, CENTRE_CONCORD);
+        assert_eq!(
+            CENTRE_PLAYABLE, CENTRE_CONCORD,
+            "world 3 and the local presets keep the centre"
+        );
+        let (a, b) = (S1_DEVNET_TERRITORY_FAST.to_bytes(), w4.to_bytes());
+        let byte81 = SEASON_PARAMS_LEN + cq_layout::CENTRE;
+        assert_eq!(a.len(), b.len());
+        for i in 0..a.len() {
+            assert_eq!(
+                a[i] == b[i],
+                i != byte81,
+                "byte {i}: only byte 81 of the conquest block differs"
+            );
+        }
+        assert_eq!(b[SEASON_PARAMS_LEN + cq_layout::CENTRE], 1);
+        assert_eq!(SeasonParamsV2::from_bytes(&b), Some(w4));
+        let h3 = params_hash_v2(&S1_DEVNET_TERRITORY.to_bytes(), &payout);
+        assert_eq!(
+            &h3[..4],
+            &[0x38, 0xfe, 0x32, 0x08],
+            "world 3's preset bytes must not change"
+        );
+        let hf = params_hash_v2(&a, &payout);
+        let h4 = params_hash_v2(&b, &payout);
+        assert_ne!(h4, hf);
+        assert_ne!(h4, h3);
+        // (the preset's own bytes, 8c321364…; the season's params hash on chain — the program version applied, OK-4 —
+        //  is the operator's plan, pinned in frontier-node stack tests/operator_playable.rs)
+        assert_eq!(
+            h4,
+            [
+                0x8c, 0x32, 0x13, 0x64, 0x75, 0x40, 0xac, 0x49, 0xb8, 0x30, 0x42, 0x02, 0x4a, 0x09,
+                0x20, 0xa8, 0xd0, 0x90, 0x83, 0xef, 0x40, 0xfb, 0x23, 0xcd, 0xe4, 0x1b, 0xcf, 0x06,
+                0x8b, 0xa6, 0x06, 0xcc
+            ],
+            "world 4's preset hash"
+        );
     }
 }

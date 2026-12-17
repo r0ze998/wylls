@@ -1182,7 +1182,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
           rustup target add wasm32-unknown-unknown --toolchain 1.95.0
       # Host-target format and lints of the kernel crate, each feature set the
-      # three modules are built with (2026-11-21). Compiles, runs nothing.
+      # three modules are built with (2026-11-21); one S1 host test (centre_free).
       - name: Kernel crate format and lints
         if: hashFiles('frontier-wasm/Cargo.toml') != ''
         working-directory: frontier-wasm
@@ -1191,6 +1191,9 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --features cq --all-targets -- -D warnings
           cargo clippy --locked --features s1 --all-targets -- -D warnings
+          # ⑭ R2 (world4-centre): the S1 module's centre-aware exports answer the older exports with the centre and the
+          # kernel's generate_province_in without it (the page draws and routes a centre-free world 4 with them).
+          cargo test --locked --features s1 --test centre_free
       - name: WASM build matches the committed module
         if: hashFiles('scripts/build-wasm.sh') != ''
         run: scripts/build-wasm.sh --check

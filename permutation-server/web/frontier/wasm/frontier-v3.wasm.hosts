@@ -5,5 +5,5 @@
 # 40240862639 (job 121312134735, PR #13 at 239a4e05) for the same source.
 # (2026-11-25, PR #232 research: Holding.research in net_rate) both lines rebuilt; the Linux line from CI run
 # 45521887801 (job 138895538594) for the same source.
-aarch64-apple-darwin 7f8838a777b4a3ddbff60419914200be4d9751edf89ed77d4cecdc7752e95b97 215474
-x86_64-unknown-linux-gnu 11d5f73c0e87d8ad1133e62d1b8c5f82ed84c27ee37cc9a5c9183f9f4fcf8a09 215436
+# (2026-12-18, world4-centre, ⑭ R2 page flag) adds the S1-only centre-aware exports generate_province_in / plan_path_in / path_cost_in; the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin d9a1babf346d8a9ac8f0b8663e456943efe5ea4b38eb9f4dc1e01aa22f6e59e9 218402

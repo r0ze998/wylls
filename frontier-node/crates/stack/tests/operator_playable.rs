@@ -222,7 +222,7 @@ fn territory_so() -> Option<(Vec<u8>, &'static str, &'static str, &'static str)>
 /// season id 1 of this fresh chain (the harness's Addresses; on devnet it is 3). Nothing else changed.
 ///
 /// PW4 (world4-build): `world4` reads world 4's committed profile instead (scripts/devnet/devnet-world4-profile.json:
-/// preset S1_DEVNET_TERRITORY_FAST, season id 4 on its own new program, the same keep holder).
+/// preset S1_DEVNET_WORLD4 = the paced preset with no centre, season id 4 on its own new program, the same keep holder).
 fn territory_profile(dir: &Path, program: &str, authority: &str, world4: bool) -> PathBuf {
     let file = if world4 {
         "scripts/devnet/devnet-world4-profile.json"
@@ -232,7 +232,7 @@ fn territory_profile(dir: &Path, program: &str, authority: &str, world4: bool) -
     let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
     let mut v: Value = serde_json::from_str(&text).unwrap();
     if world4 {
-        assert_eq!(v["season"]["preset"], "S1_DEVNET_TERRITORY_FAST");
+        assert_eq!(v["season"]["preset"], "S1_DEVNET_WORLD4");
         assert_eq!(
             v["operator"]["seasonId"], 4,
             "world 4 is id 4 on its new program"
@@ -709,7 +709,7 @@ async fn p3_operator_starts_a_playable_season_on_the_devnet_so_offline() {
 
 /// PW4 (world4-build, owner 2026-12-18 item 5): P3 on WORLD 4 — the world-4 devnet-playable `.so`
 /// (`OPERATOR_TERRITORY_SO`, the build of the commit under test: Q-BH7-1 (a) F fix, era 2/3 V2, pacing) set up by
-/// the operator in send mode from the COMMITTED world-4 profile (S1_DEVNET_TERRITORY_FAST, params 43239272…; season
+/// the operator in send mode from the COMMITTED world-4 profile (S1_DEVNET_WORLD4: no centre, world4-centre; season
 /// id 1 of this fresh chain), keeper A (beacon, rings, fold) seeding it from the committed quicknet rounds,
 /// WideSetRules (NeutralTerritoryV1), a test participant's Join and first village shown by the herald, then the
 /// authority's WideStartResearch and the one-way WideSetResearchRule V2. Ports: five, `OPERATOR_WORLD4_PORT_BASE`
@@ -1810,6 +1810,13 @@ async fn playable_season(pt: Ports, mode: Mode) {
     // A test participant (its own TEST key) joins and places a first home in an opened heartland province.
     let sd = lock().account(&a.season).unwrap().data;
     let cq = frontier_abi::v2::presets::ConquestParams::of_season(&sd).expect("conquest params");
+    // (world4-centre, owner Q-W4B-4 (a): world 4 is created with no centre — conquest byte 81 = CENTRE_FREE; world 3's
+    //  profile and every other preset keep the centre)
+    assert_eq!(
+        cq.centre == frontier_abi::v2::presets::CENTRE_FREE,
+        world4,
+        "the Season's centre byte (81)"
+    );
     let gseed: [u8; 32] = sd[frontier_abi::v2::layout::world::season::GENESIS_SEED..][..32]
         .try_into()
         .unwrap();

@@ -5,5 +5,5 @@
 # x86_64-unknown-linux-gnu is the GitHub runner, from the log of CI run 44468171843 (PR #84) for the same source.
 # (2026-11-25, PR #232 research: Holding.research in net_rate) both lines rebuilt; the Linux line from CI run
 # 45521887801 (job 138895538594) for the same source.
-aarch64-apple-darwin 1ae96795a313508828d84cf864785a03ef20a0c231333f27b0f6a9d52b65d860 211688
-x86_64-unknown-linux-gnu 86469de818bcd67435c91d001632e967064f654c9a7f4929d6f5f97a47274c1d 211650
+# (2026-12-18, world4-centre, ⑭ R2 page flag) moves source lines shared by every module (frontier-wasm path.rs/api.rs; same answers, new bytes); the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin b8bae1792a7ef7311ecb09dbdc4c1277de2b2b4e2d4ec393393d2f1e72f5bf4e 211796
