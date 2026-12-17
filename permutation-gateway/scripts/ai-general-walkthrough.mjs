@@ -40,6 +40,18 @@ export const WALK_SCHEMA = 'wylls-arena-walk-v1';
 const SEASON_ID = 7n;
 const T0 = Date.UTC(2026, 11, 14, 1), H = 3_600_000, DAY = 86_400_000, S = 1000;
 const seed = s => createHash('sha256').update(`wylls-arena-walk:${s}`).digest();
+// (F-D2, fix-703-fd) The relay gate counts a submit only when it is the General's own signed order. This walkthrough has
+// no keys (scripted worlds), so its orders are SCRIPTED: `{scripted: playKey, n}` and the gate's scriptedOwner accepts
+// exactly those of the relay's own General (a real relay checks the ed25519 signature: arena/order-owner.mjs).
+let orderN = 0;
+const scriptedOwnerOf = playKey => body => (body?.scripted === playKey && Number.isSafeInteger(body.n)
+  ? { ok: true, digest: createHash('sha256').update(`order:${playKey}:${body.n}`).digest('hex') } : { ok: false, why: 'scripted' });
+/** One submit of the General's own (scripted) order through its relay gate; the route accepts it. → the refusal or null. */
+const act = (gate, playKey) => {
+  const r = gate.before('/f/local-play/act/submit', { scripted: playKey, n: orderN++ });
+  if (r?.ticket) { gate.settle(r.ticket, true); return null; }
+  return r;
+};
 
 // ---- a scripted world: the chain records of one match, and a JSON-RPC node + herald over them ----------------------
 const log = body => `Program data: UFMy ${toBase64(body)}`;
@@ -112,6 +124,7 @@ function rng(n) { let s = n >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1
 
 /** Run the whole walkthrough in `dir` (a fresh empty directory) → the hall file with `walk`. */
 export async function runWalkthrough(dir) {
+  orderN = 0;
   const reg = path.join(dir, 'generals.json'), steps = [];
   let now = T0, said = [];
   const run = async (args, fetch) => { said = []; await cli(args, { now, out: s => said.push(JSON.parse(s)), fetch }); return said.at(-1); };
@@ -139,8 +152,8 @@ export async function runWalkthrough(dir) {
     const world = scriptedWorld(name, lineup.map((x, i) => ({ playKey: x.playKey, nation: i, captures: [], reinforce: null })));
     const arena = startArenaWorld({ dir: wdir, lineup, register: reg, now: () => now });
     for (const [i, x] of lineup.entries()) {
-      const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(x.playKey)), { now: () => now });
-      gate.before('/f/local-play/act/context'); gate.before('/f/local-play/act/submit');
+      const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(x.playKey)), { now: () => now, scriptedOwner: scriptedOwnerOf(x.playKey) });
+      gate.before('/f/local-play/act/context'); act(gate, x.playKey);
       const node = ['--rpc', `http://node.${name}.test/`, '--herald', `http://herald.${name}.test/`, '--program', world.program, '--season-id', String(SEASON_ID)];
       const card = path.join(wdir, `card-${x.id}.json`);
       now += 30 * 60 * S;
@@ -176,15 +189,14 @@ export async function runWalkthrough(dir) {
     const fair = [];
     for (const pl of plan) {
       // the General's relay: every action = a context then a submit; 迅雷 holds an old context past 20 s now and then
-      const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(pl.playKey)), { now: () => now });
+      const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(pl.playKey)), { now: () => now, scriptedOwner: scriptedOwnerOf(pl.playKey) });
       const acts = 10 + Math.floor(rand() * 12);
       let late = 0;
       for (let k = 0; k < acts; k++) {
         gate.before('/f/local-play/act/context');
         const slow = pl.gi === 3 && (m === 1 ? k % 3 === 0 : k % 9 === 4); // (match 2: often late → its card is flagged, never rated)
         now += slow ? 25 * S : 4 * S;
-        const r = gate.before('/f/local-play/act/submit');
-        if (r) late++;
+        if (act(gate, pl.playKey)) late++;
         now += 60 * S;
       }
       fair.push({ general: ids[pl.gi], acts, late });

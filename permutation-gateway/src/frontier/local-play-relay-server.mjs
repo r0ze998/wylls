@@ -69,7 +69,8 @@ function readJson(req) {
  * (prepare, submit, status), likewise only when given and closed with the listener.
  */
 // `arena` (ai-marketplace-p1, `--arena-caps`): an AI General arena relay's fair-play gate (arena/relay-caps.mjs
-// createRelayArenaGate) — asked before a route runs; its refusal is answered here and the route never runs.
+// createRelayArenaGate) — asked once the body is read, before a route runs; its refusal is answered here and the route
+// never runs; a passed submit's count is settled by the route's answer (F-D2).
 export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null, resident = null, conquest = null, act = null, march = null, depart = true, arena = null } = {}) {
   if (port !== 0 && (!(port >= 41_000 && port <= 41_999) || port === LOCAL_PLAY_REFUSED_PORT)) throw new Error('listen port must be 41000-41999 and not 41970');
   const handlers = {
@@ -128,14 +129,25 @@ export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null
     const key = `${req.method} ${(req.url ?? '').split('?')[0]}`;
     const handle = handlers[key];
     if (!handle) return json(res, 404, { error: 'not found', code: 'NotFound' });
-    if (arena && req.method === 'POST') { const stop = arena.before((req.url ?? '').split('?')[0]); if (stop) { req.resume(); return json(res, stop.status, { error: stop.detail, code: stop.error, ...(stop.retryAt ? { retryAt: stop.retryAt } : {}) }); } }
+    // (F-D2, fix-703-fd: an arena relay's gate is asked AFTER the body is read — a submit is counted only when it is
+    //  this relay wallet's own signed order — and its count is settled by the route's answer: kept on 2xx, given back
+    //  on any refusal. Before F-D2 the count was taken on arrival, so any local process could spend or flag it.)
+    let ticket = null;
     try {
       const body = req.method === 'POST' ? await readJson(req) : undefined;
+      if (arena && req.method === 'POST') {
+        const stop = arena.before((req.url ?? '').split('?')[0], body);
+        if (stop?.status) return json(res, stop.status, { error: stop.detail, code: stop.error, ...(stop.retryAt ? { retryAt: stop.retryAt } : {}) });
+        ticket = stop?.ticket ?? null;
+      }
       // A client that goes away before the answer: the response closes
       // without having ended. (A request body completing is not a disconnect.)
       const ac = new AbortController(); res.on('close', () => { if (!res.writableEnded) ac.abort(); });
-      json(res, 200, await handle(body, ac.signal));
+      const out = await handle(body, ac.signal);
+      if (ticket) { arena.settle(ticket, true); ticket = null; }
+      json(res, 200, out);
     } catch (e) {
+      if (ticket) { arena.settle(ticket, false); ticket = null; }
       // (the preview's own errors carry their own status and code, and nothing of the binary's path or output)
       if (e instanceof ExpeditionPreviewError || e instanceof ExpeditionPrepareError || e instanceof ConquestPrepareError) return json(res, e.status, { error: e.message, code: e.code });
       // (the economy routes' own refusals: their status and code, and for a send the runner refused, its signature)
@@ -314,7 +326,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const act = actFromArgs({ cfg, economy, runnerInstance, turns, noWideOrders });
     const march = marchFromArgs({ cfg, economy, runnerInstance, marchTrial, turns });
     // (ai-marketplace-p1: an arena relay's caps — read once at start; a malformed file refuses the start)
-    const arena = arenaCaps === null ? null : createRelayArenaGate(readArenaCaps(arenaCaps));
+    const arena = arenaCaps === null ? null : createRelayArenaGate(readArenaCaps(arenaCaps), { wallet: cfg.wallet });
     const s = await serveLocalPlayRelay(relay, port, { reveal, preview, resident, conquest, act, march, depart: !noWideOrders, arena });
     console.log(JSON.stringify({ schema: 'frontier-local-play-relay-v1', listen: `127.0.0.1:${s.port}`, ...relay.info() }));
     const stop = () => s.close().then(() => process.exit(0));

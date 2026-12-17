@@ -14,8 +14,14 @@ import { ARENA_CAPS_SCHEMA, arenaCaps, capsFor, createRelayArenaGate, readArenaC
 import { ARENA_FAIRPLAY, fairPlaySummaryFromCounts } from '../src/frontier/arena/fairplay.mjs';
 import { startArenaWorld } from '../src/frontier/arena/arena-world.mjs';
 import { parseArgs, serveLocalPlayRelay } from '../src/frontier/local-play-relay-server.mjs';
+import { GENERAL, GENERAL_ORDERS, submitBody } from './fixtures/arena-orders.mjs';
 
 const T0 = Date.UTC(2026, 11, 11, 5);
+// (F-D2, fix-703-fd: a submit is counted only as the relay wallet's own signed order — fixed vectors, verified only)
+let nextOrder = 0;
+const own = () => submitBody(GENERAL_ORDERS[nextOrder++ % GENERAL_ORDERS.length]);
+/** One submit of the General's own order; a pass is settled as accepted by the route → the refusal or null. */
+const submit = gate => { const r = gate.before('/f/local-play/act/submit', own()); if (r?.ticket) { gate.settle(r.ticket, true); return null; } return r; };
 const tmpdir = t => { const d = mkdtempSync(path.join(os.tmpdir(), 'wylls-arena-caps-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 test('Q-V703-2 (c): the daily allowance is one count per General across worlds (one ledger beside the register), per UTC day', t => {
@@ -73,13 +79,13 @@ test('F-D3: the relay with a tampered ledger answers 503 ArenaLedgerTampered for
   const capsA = readArenaCaps(arena.capsFileFor('KA')), capsB = readArenaCaps(arena.capsFileFor('KB'));
   assert.match(capsA.ledgerAnchor.tampered, /G-A was changed outside the arena/);
   assert.deepEqual(capsB.ledgerAnchor, { n: 0, h: genesisOf('G-B') });
-  const gA = createRelayArenaGate(capsA, { now: () => T0 }), gB = createRelayArenaGate(capsB, { now: () => T0 });
+  const gA = createRelayArenaGate(capsA, { now: () => T0, wallet: GENERAL }), gB = createRelayArenaGate(capsB, { now: () => T0, wallet: GENERAL });
   gA.before('/f/local-play/act/context');
-  const stop = gA.before('/f/local-play/act/submit');
+  const stop = submit(gA);
   assert.deepEqual([stop.status, stop.error], [503, 'ArenaLedgerTampered']);
   assert.match(stop.detail, /refused until the operator restores the ledger/);
   assert.equal(readCounts(d, 'G-A').byType['ledger-tampered'], 1);
-  gB.before('/f/local-play/act/context'); assert.equal(gB.before('/f/local-play/act/submit'), null, 'the other General plays on');
+  gB.before('/f/local-play/act/context'); assert.equal(submit(gB), null, 'the other General plays on');
   assert.throws(() => arenaCaps({ ...capsB, ledgerAnchor: { n: 1, h: 'x' } }), /ledgerAnchor/);
 });
 
@@ -110,22 +116,22 @@ test('Q-V703-1 (b): the caps file and the relay gate — staleness window, daily
   assert.deepEqual([person.id, person.ledgerKey, person.person, person.limits.actionTimeoutMs], ['person', 'person:PERSONKEY', true, Number.MAX_SAFE_INTEGER]);
   assert.throws(() => arenaCaps({ ...caps, ledger: 'relative.json' }), /absolute/);
   assert.throws(() => arenaCaps({ ...caps, schema: 'x' }), /schema/);
-  const gate = createRelayArenaGate(caps, { now: () => now });
-  assert.equal(gate.before('/f/local-play/act/submit').status, 409, 'relay paths (no /gw) are gated');
+  const gate = createRelayArenaGate(caps, { now: () => now, wallet: GENERAL });
+  assert.equal(submit(gate).status, 409, 'relay paths (no /gw) are gated');
   gate.before('/f/local-play/act/context'); now += ARENA_FAIRPLAY.actionTimeoutMs + 1;
-  assert.equal(gate.before('/f/local-play/act/submit').status, 408);
-  gate.before('/f/local-play/act/context'); assert.equal(gate.before('/f/local-play/act/submit'), null);
+  assert.equal(submit(gate).status, 408);
+  gate.before('/f/local-play/act/context'); assert.equal(submit(gate), null);
   // a second world of the same General the same day shares the count (2 a day here)
   const d2 = tmpdir(t);
   const caps2 = readArenaCaps(startArenaWorld({ dir: d2, lineup: [{ id: 'G-ABC', playKey: 'KEY1', creator: 'kai' }], register: reg, now: () => now, limits: { ...ARENA_FAIRPLAY, actsPerDay: 2 } }).capsFileFor('KEY1'));
-  const gate2 = createRelayArenaGate(caps2, { now: () => now });
-  gate2.before('/f/local-play/act/context'); assert.equal(gate2.before('/f/local-play/act/submit'), null);
-  gate2.before('/f/local-play/act/context'); assert.equal(gate2.before('/f/local-play/act/submit').status, 429, 'the third action of the day, across two worlds');
+  const gate2 = createRelayArenaGate(caps2, { now: () => now, wallet: GENERAL });
+  gate2.before('/f/local-play/act/context'); assert.equal(submit(gate2), null);
+  gate2.before('/f/local-play/act/context'); assert.equal(submit(gate2).status, 429, 'the third action of the day, across two worlds');
   assert.deepEqual(readCounts(d, 'G-ABC').byType, { 'no-context': 1, context: 2, timeout: 1, act: 1 });
   // the person: no window, the same daily allowance
-  const pg = createRelayArenaGate(person, { now: () => now });
+  const pg = createRelayArenaGate(person, { now: () => now, wallet: GENERAL });
   pg.before('/f/local-play/act/context'); now += 3_600_000;
-  assert.equal(pg.before('/f/local-play/act/submit'), null, 'a page may wait for its owner');
+  assert.equal(submit(pg), null, 'a page may wait for its owner');
 });
 
 test('the relay server: --arena-caps parses (absolute only); with a gate, a refused submit never reaches the act route; a passed one does', async t => {
@@ -139,15 +145,15 @@ test('the relay server: --arena-caps parses (absolute only); with a gate, a refu
   const seen = [];
   const act = { context: async () => { seen.push('context'); return { ok: 1 }; }, submit: async () => { seen.push('submit'); return { status: 'submitted' }; }, status: async () => ({}), close() {}, closed: () => false };
   const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
-  const s = await serveLocalPlayRelay(relay, 41530, { act, arena: createRelayArenaGate(readArenaCaps(capsFile)) });
+  const s = await serveLocalPlayRelay(relay, 41530, { act, arena: createRelayArenaGate(readArenaCaps(capsFile), { wallet: GENERAL }) });
   t.after(() => s.close());
-  const post = route => fetch(`http://127.0.0.1:41530${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-  const r1 = await post('/f/local-play/act/submit');
+  const post = (route, body = {}) => fetch(`http://127.0.0.1:41530${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r1 = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r1.status, (await r1.json()).code], [409, 'ArenaNoContext']);
   assert.equal((await post('/f/local-play/act/context')).status, 200);
-  assert.equal((await post('/f/local-play/act/submit')).status, 200);
+  assert.equal((await post('/f/local-play/act/submit', own())).status, 200);
   await post('/f/local-play/act/context');
-  const r4 = await post('/f/local-play/act/submit');
+  const r4 = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r4.status, (await r4.json()).code], [429, 'ArenaDailyCap']);
   assert.deepEqual(seen, ['context', 'submit', 'context'], 'refused submits never reached the act route');
   assert.equal((await fetch('http://127.0.0.1:41530/f/local-play/info')).status, 200, 'reads are not gated');
@@ -156,9 +162,9 @@ test('the relay server: --arena-caps parses (absolute only); with a gate, a refu
 test('verify-703-delta: a ledger that cannot be written refuses the action (503, nothing sent) and the relay keeps serving', async t => {
   const d = tmpdir(t), ledger = path.join(d, 'g.json.acts.d');
   writeFileSync(ledger, 'x');   // (the ledger directory is a file: every write of the count fails — not tampering, a fault)
-  const gate = createRelayArenaGate(capsFor({ id: 'G-F', ledgerKey: 'G-F', ledger, dir: d }));
+  const gate = createRelayArenaGate(capsFor({ id: 'G-F', ledgerKey: 'G-F', ledger, dir: d }), { wallet: GENERAL });
   assert.equal(gate.before('/f/local-play/act/context'), null);
-  const stop = gate.before('/f/local-play/act/submit');
+  const stop = submit(gate);
   assert.deepEqual([stop.status, stop.error], [503, 'ArenaLedgerUnavailable']);
   assert.equal(readCounts(d, 'G-F').byType['ledger-fault'], 1);
   const seen = [];
@@ -166,9 +172,9 @@ test('verify-703-delta: a ledger that cannot be written refuses the action (503,
   const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
   const s = await serveLocalPlayRelay(relay, 41531, { act, arena: gate });
   t.after(() => s.close());
-  const post = route => fetch(`http://127.0.0.1:41531${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: '{}' });
+  const post = (route, body = {}) => fetch(`http://127.0.0.1:41531${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify(body) });
   await post('/f/local-play/act/context');
-  const r = await post('/f/local-play/act/submit');
+  const r = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r.status, (await r.json()).code], [503, 'ArenaLedgerUnavailable']);
   assert.equal((await post('/f/local-play/act/context')).status, 200, 'the relay is still up');
   assert.deepEqual(seen, [], 'the refused submit never reached the act route');

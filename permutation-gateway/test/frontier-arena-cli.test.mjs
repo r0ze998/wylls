@@ -34,7 +34,11 @@ test('ai-general.mjs: register → admit → card → check-card → hall, over 
   assert.deepEqual(said.at(-1).nextWorld.map(g => [g.id, g.smoke]), [[id, true]]);
   const smokeDir = path.join(tmp, 'smoke-1'); mkdirSync(smokeDir);
   const smokeArena = startArenaWorld({ dir: smokeDir, lineup: said.at(-1).nextWorld, register: reg, now: () => T0 });
-  const sg = createRelayArenaGate(readArenaCaps(smokeArena.capsFileFor(w.gen.wallet)), { now: () => T0 }); sg.before('/f/local-play/act/context'); sg.before('/f/local-play/act/submit');
+  // (F-D2: the gate counts only the General's own order — scripted here, no key: the relay itself checks the signature)
+  const own = body => (body?.own === true ? { ok: true, digest: String(body.n).padStart(64, '0') } : { ok: false });
+  let n = 0;
+  const actOnce = g => { g.before('/f/local-play/act/context'); const r = g.before('/f/local-play/act/submit', { own: true, n: n++ }); g.settle(r.ticket, true); };
+  const sg = createRelayArenaGate(readArenaCaps(smokeArena.capsFileFor(w.gen.wallet)), { now: () => T0, scriptedOwner: own }); actOnce(sg);
   const smokeCard = path.join(tmp, 'smoke-card.json');
   await run(['card', '--register', reg, '--id', id, '--world-dir', smokeDir, '--nation', '0', '--out', smokeCard, ...node], T0 + 1800_000);
   assert.equal(JSON.parse(readFileSync(smokeCard, 'utf8')).match.smoke, true, 'a smoke match card is marked (never rated)');
@@ -50,8 +54,10 @@ test('ai-general.mjs: register → admit → card → check-card → hall, over 
   const dir = path.join(tmp, 'world-1'); mkdirSync(dir);
   const arena = startArenaWorld({ dir, lineup: [{ id, playKey: w.gen.wallet, creator: 'kai' }], register: reg, now: () => T0 });
   // (the General's RELAY gate, as `--arena-caps` builds it — Q-V703-1 (b); its counts are what the card reads — Q-V703-6)
-  const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(w.gen.wallet)), { now: () => T0 });
-  for (let i = 0; i < 3; i++) { gate.before('/f/local-play/act/context'); gate.before('/f/local-play/act/submit'); }
+  const gate = createRelayArenaGate(readArenaCaps(arena.capsFileFor(w.gen.wallet)), { now: () => T0, scriptedOwner: own });
+  for (let i = 0; i < 3; i++) actOnce(gate);
+  // (F-D2: another process's posts to the same relay are not this General's: refused, not counted, not on the card)
+  for (let i = 0; i < 5; i++) { gate.before('/f/local-play/act/context'); assert.equal(gate.before('/f/local-play/act/submit', {}).error, 'ArenaOrderNotOwn'); }
   const cardFile = path.join(tmp, 'card.json');
   await assert.rejects(run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'won', ...node]), e => e.code === 'Usage');
   await run(['card', '--register', reg, '--id', id, '--world-dir', dir, '--nation', '0', '--goal', 'achieved', '--out', cardFile, ...node], T0 + 3600_000);

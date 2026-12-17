@@ -20,6 +20,8 @@
 // caps; the daily count is summed per General across all worlds in the register's ledger (Q-V703-2 (c),
 // act-ledger.mjs); the relay also holds one action per bell; the register holds 4; agent-mcp.mjs's optional `fairPlay`
 // serves an MCP-acting agent (Phase 2's 派遣 path). NOT built: the zero-fee General key (see AI-GENERALS-MARKET.md §1.8).
+// F-D2 (fix-703-fd): the relay asks the gate only AFTER it has read the body, and a submit counts only as the relay
+// wallet's own signed order (order-owner.mjs); the day's count is settled by the route's answer (createFairPlayGate).
 // The 20 s is a staleness limit (Q-V703-2 (a)): an order built on an old view is not held back and fired later — it is
 // not a limit on thinking time (asking the context again opens a new window).
 // (quota.mjs is not imported: it pulls the relay's routes and their chain client; the test holds the number equal
@@ -60,37 +62,69 @@ export function routeStep(path) {
 }
 const OPENS = new Set(['context', 'prepare', 'capability']);
 
+/** ★ How many settled orders (by message digest) a gate remembers so a replay of one is never counted or flagged again. */
+export const ORDER_MEMORY = 4096;
+
 /**
- * The action clock and daily counter of one General (pure; time injected). `before(path)` is asked by its world
- * proxy before a write is passed on: → null (pass on) or `{status, error, detail}` (answered, not passed on).
+ * The action clock and daily counter of one General (pure; time injected). Two steps (F-D2, verify-703-delta; r0ze
+ * 2026-12-18 Q-R703-3 (a)): nothing is counted for a submit until it is known to be the General's OWN order, and the
+ * day's allowance is kept only for an order the route accepted.
+ *
+ *   `before(path, order)` — asked by its relay before a route runs; `order` is order-owner.mjs orderOwnerOf(body,
+ *     wallet) for a submit (`{ok, digest}`), ignored otherwise. → null (pass on, nothing to settle), a refusal
+ *     `{status, error, detail, retryAt?}` (answered, not passed on), or `{ticket}` (pass on, then settle it).
+ *       - a context (`context` / `prepare` / `capability`): its window opens; null;
+ *       - a submit that is NOT the General's own signed order (`order.ok` false or absent): 403 ArenaOrderNotOwn —
+ *         no count, no event, no change to the window: another process cannot spend, time out or flag this General;
+ *       - an own order already settled here (its digest seen): null — the route answers a replay itself (MessageUsed);
+ *         it is never counted or flagged twice (a landed transaction's bytes are public on the node);
+ *       - an own order without a context: 409 ArenaNoContext (event); older than the window: 408 ArenaActionTimeout
+ *         (event `timeout`, its window closed); the day's allowance spent: 429 ArenaDailyCap (event `cap`);
+ *       - otherwise one count of the day is RESERVED (so two orders at once cannot both take the 40th) → `{ticket}`.
+ *   `settle(ticket, accepted)` — after the route: `accepted` (it answered 2xx: authenticated by the route and
+ *     forwarded) → event `act`, the window closes; not accepted → the reserved count is given back, nothing logged.
  * `onEvent({type, …})` hears every opened context, action, timeout and cap (the arena's event log).
+ * `daily` (owner Q-V703-2 (c)): `{spend(day) → boolean, refund(day)}` — the cross-world ledger (act-ledger.mjs);
+ * default: this gate's own count.
  */
-// `daily` (owner Q-V703-2 (c)): `{spend(day) → boolean}` — the cross-world ledger (act-ledger.mjs); default: this gate's own count.
 export function createFairPlayGate({ generalId, limits = ARENA_FAIRPLAY, now = () => Date.now(), onEvent = () => {}, daily = null } = {}) {
   if (typeof generalId !== 'string' || !generalId) throw new Error('fair-play gate: generalId');
   const opened = new Map();   // family → ms of its last context
-  const counts = { acts: 0, timeouts: 0, noContext: 0, capped: 0 };
-  let dayOf = null, today = 0;
+  const counts = { acts: 0, timeouts: 0, noContext: 0, capped: 0, notOwn: 0 };
+  const settled = new Set();  // digests of own orders already acted on or timed out (bounded: ORDER_MEMORY)
+  const remember = d => { settled.add(d); if (settled.size > ORDER_MEMORY) settled.delete(settled.values().next().value); };
+  const days = new Map();     // (no ledger) UTC day → count
+  const spend = d => { if (daily) return daily.spend(d); const n = days.get(d) ?? 0; if (n >= limits.actsPerDay) return false; days.clear(); days.set(d, n + 1); return true; };
+  const refund = d => { if (daily) return daily.refund?.(d); const n = days.get(d) ?? 0; if (n > 0) days.set(d, n - 1); };
   const event = e => { try { onEvent({ general: generalId, at: now(), ...e }); } catch { /* a log never refuses */ } };
   return Object.freeze({
-    before(path) {
+    before(path, order = null) {
       const r = routeStep(path);
       if (!r) return null;
       const t = now();
       if (OPENS.has(r.step)) { opened.set(r.family, t); event({ type: 'context', family: r.family }); return null; }
       if (r.step !== 'submit') return null;   // status reads, previews: passed on
+      if (order?.ok !== true || typeof order.digest !== 'string') {
+        counts.notOwn++;
+        return { status: 403, error: 'ArenaOrderNotOwn', detail: 'not an order signed by this relay\'s own wallet: not counted, nothing sent' };
+      }
+      if (settled.has(order.digest)) return null;
       const at = opened.get(r.family);
       if (at === undefined) { counts.noContext++; event({ type: 'no-context', family: r.family }); return { status: 409, error: 'ArenaNoContext', detail: 'ask the context of this action first' }; }
       if (t - at > limits.actionTimeoutMs) {
-        counts.timeouts++; opened.delete(r.family); event({ type: 'timeout', family: r.family, heldMs: t - at });
+        counts.timeouts++; opened.delete(r.family); remember(order.digest); event({ type: 'timeout', family: r.family, heldMs: t - at });
         return { status: 408, error: 'ArenaActionTimeout', detail: `an action is submitted within ${limits.actionTimeoutMs} ms of its context` };
       }
       const d = Math.floor(t / 86_400_000);
-      if (d !== dayOf) { dayOf = d; today = 0; }
-      if (daily ? !daily.spend(d) : today >= limits.actsPerDay) { counts.capped++; event({ type: 'cap', family: r.family }); return { status: 429, error: 'ArenaDailyCap', detail: `${limits.actsPerDay} actions a day (UTC), the same as a person`, retryAt: (d + 1) * 86_400_000 }; }
-      today++; counts.acts++; opened.delete(r.family);
-      event({ type: 'act', family: r.family, heldMs: t - at });
-      return null;
+      if (!spend(d)) { counts.capped++; event({ type: 'cap', family: r.family }); return { status: 429, error: 'ArenaDailyCap', detail: `${limits.actsPerDay} actions a day (UTC), the same as a person`, retryAt: (d + 1) * 86_400_000 }; }
+      return { ticket: Object.freeze({ family: r.family, day: d, at, digest: order.digest }) };
+    },
+    settle(ticket, accepted) {
+      if (!ticket) return;
+      if (!accepted) { refund(ticket.day); return; }
+      counts.acts++; remember(ticket.digest);
+      if (opened.get(ticket.family) === ticket.at) opened.delete(ticket.family);
+      event({ type: 'act', family: ticket.family, heldMs: now() - ticket.at });
     },
     stats: () => ({ ...counts }),
   });

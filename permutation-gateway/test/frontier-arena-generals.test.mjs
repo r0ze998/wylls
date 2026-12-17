@@ -118,25 +118,30 @@ test('Q-AIM-17 smoke match: no admission without a passed smoke match of the CUR
 test('fair-play gate: context → submit within the timeout passes; late is 408, no context is 409, past a person\'s daily allowance 429', () => {
   let t = T0; const events = [];
   const gate = createFairPlayGate({ generalId: 'G-X', now: () => t, onEvent: e => events.push(e) });
+  // (F-D2, fix-703-fd: a submit is counted only as the General's own order — `{ok, digest}` from order-owner.mjs — and
+  //  its count settled by the route's answer; here every own order is accepted)
+  let n = 0;
+  const sub = p => { const r = gate.before(p, { ok: true, digest: String(n++).padStart(64, '0') }); if (r?.ticket) { gate.settle(r.ticket, true); return null; } return r; };
   assert.equal(gate.before('/h/status'), null, 'reads are not the gate\'s');
   assert.equal(gate.before('/gw/f/local-play/act/status'), null);
-  assert.deepEqual(gate.before('/gw/f/local-play/act/submit'), { status: 409, error: 'ArenaNoContext', detail: 'ask the context of this action first' });
+  assert.deepEqual(sub('/gw/f/local-play/act/submit'), { status: 409, error: 'ArenaNoContext', detail: 'ask the context of this action first' });
   assert.equal(gate.before('/gw/f/local-play/act/context'), null);
-  t += ARENA_FAIRPLAY.actionTimeoutMs; assert.equal(gate.before('/gw/f/local-play/act/submit'), null, 'at the limit: passed on');
-  assert.equal(gate.before('/gw/f/local-play/act/submit').error, 'ArenaNoContext', 'one context, one action');
+  t += ARENA_FAIRPLAY.actionTimeoutMs; assert.equal(sub('/gw/f/local-play/act/submit'), null, 'at the limit: passed on');
+  assert.equal(sub('/gw/f/local-play/act/submit').error, 'ArenaNoContext', 'one context, one action');
   gate.before('/gw/f/local-play/march/capability'); t += ARENA_FAIRPLAY.actionTimeoutMs + 1;
-  assert.equal(gate.before('/gw/f/local-play/march/submit').status, 408);
+  assert.equal(sub('/gw/f/local-play/march/submit').status, 408);
   // a family's context does not open another's
   gate.before('/gw/f/local-play/depart/prepare');
-  assert.equal(gate.before('/gw/f/local-play/resident/submit').error, 'ArenaNoContext');
-  assert.equal(gate.before('/gw/f/local-play/depart/submit'), null);
-  for (let i = 2; i < ARENA_FAIRPLAY.actsPerDay; i++) { gate.before('/gw/f/local-play/act/context'); assert.equal(gate.before('/gw/f/local-play/act/submit'), null); }
+  assert.equal(sub('/gw/f/local-play/resident/submit').error, 'ArenaNoContext');
+  assert.equal(sub('/gw/f/local-play/depart/submit'), null);
+  for (let i = 2; i < ARENA_FAIRPLAY.actsPerDay; i++) { gate.before('/gw/f/local-play/act/context'); assert.equal(sub('/gw/f/local-play/act/submit'), null); }
   gate.before('/gw/f/local-play/act/context');
-  const capped = gate.before('/gw/f/local-play/act/submit');
+  const capped = sub('/gw/f/local-play/act/submit');
   assert.deepEqual([capped.status, capped.error, capped.retryAt], [429, 'ArenaDailyCap', (Math.floor(t / 86_400_000) + 1) * 86_400_000]);
   t = (Math.floor(t / 86_400_000) + 1) * 86_400_000; gate.before('/gw/f/local-play/act/context');
-  assert.equal(gate.before('/gw/f/local-play/act/submit'), null, 'a new UTC day');
-  assert.deepEqual(gate.stats(), { acts: 41, timeouts: 1, noContext: 3, capped: 1 });
+  assert.equal(sub('/gw/f/local-play/act/submit'), null, 'a new UTC day');
+  assert.deepEqual(gate.stats(), { acts: 41, timeouts: 1, noContext: 3, capped: 1, notOwn: 0 });
+  assert.equal(gate.before('/gw/f/local-play/act/submit').error, 'ArenaOrderNotOwn', 'no order: refused, not counted');
   const s = fairPlaySummary(events);
   assert.deepEqual([s.acts, s.timeouts, s.noContext, s.capped, s.flagged], [41, 1, 3, 1, false]);
   assert.equal(fairPlaySummary([{ type: 'act' }, { type: 'timeout' }]).flagged, true, '50 % timed out: flagged');
