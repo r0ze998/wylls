@@ -164,6 +164,11 @@ the re-read each turn; fix-flicker).
 You win when your nation reaches **any one** of five goals before any rival nation does (owner r0ze 2026-11-30,
 item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 
+The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
+`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217):
+each flag castle held **24 turns**, a tech costs **54** science, the great work **600 wood, 450 stone, 150 gold**, the marker held
+**40 turns**, and the world council meets at turns **25, 45 and 65** (the first 25 turns after the start, then one every 20).
+
 | path | the goal (the first nation to …) | section |
 |---|---|---|
 | Flag castles | hold **3** flag castles of other nations, each for **20 turns** | §2a |
