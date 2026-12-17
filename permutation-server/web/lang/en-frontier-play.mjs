@@ -871,6 +871,7 @@ export default {
   '守備隊を増員中（ターン {0} から +{1}）': 'Reinforcing the garrison (+{1} from turn {0})',
   '休息中（ターン {0} に回復）': 'Resting (ready on turn {0})',
   '保護中（ターン {0} まで攻撃されません）': 'Shielded (cannot be attacked until turn {0})',
+  '戦争の終わりまで守られています（攻撃されません）': 'Shielded until the war ends (cannot be attacked)',
   '出陣 · ターン {0} に到着': 'Set out · arrives on turn {0}',
   // ---- the inspector (hud/inspect.mjs)
   '村を置ける場所': 'Room for a village',

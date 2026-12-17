@@ -22,13 +22,14 @@
 //   rest       a host recovering stamina (ready at `until`)
 //   guard      a host holding the tile (the stance, when known, as `stance`)
 //   garrison   the holding's garrison stands on the walls (n troops)
-//   shield     the holding is protected (until bell `until`)
+//   shield     the holding is protected (until bell `until`; `left` the turns from the bell it was read at)
 //   dormant    the holding is dormant (its lord has been away)
 //   camp       a barbarian camp
 import { L, fmtNum } from '../../lang.mjs';
 import { BUILDINGS, factionName, unitCount } from '../fi18n.mjs';
 import { BUILD_ITEMS, buildItemOf, queueItem } from '../fland.mjs';
 import { RULES, staminaAt, DEPART_STAMINA, troopsOf } from '../fmarch.mjs';
+import { BELL_SECS, shieldPastWar } from '../clock.mjs';
 
 export const NO_BELL = 0xffffffff;
 export const ACTIVITY_ORDER = Object.freeze(['battle', 'depart', 'muster', 'walls', 'build', 'recruit', 'explore', 'rest', 'guard', 'garrison', 'shield', 'dormant', 'camp']);
@@ -63,7 +64,7 @@ export function tileActivities(e, { bell = 0, departures = [], explores = [], ow
     const pend = [[m.pend0Bell, m.pend0Delta], [m.pend1Bell, m.pend1Delta]].find(([b, d]) => b !== undefined && b !== NO_BELL && b > bell && Number(d) > 0);
     if (pend) add(idx, { kind: 'recruit', faction: f, until: pend[0], n: troopsOf(pend[1]) });
     if (troopsOf(m.garrison) > 0) add(idx, { kind: 'garrison', faction: f, n: troopsOf(m.garrison) });
-    if (m.shieldUntilBell > bell && m.shieldUntilBell !== NO_BELL) add(idx, { kind: 'shield', faction: f, until: m.shieldUntilBell });
+    if (m.shieldUntilBell > bell && m.shieldUntilBell !== NO_BELL) add(idx, { kind: 'shield', faction: f, until: m.shieldUntilBell, left: m.shieldUntilBell - bell });
   });
   if (e.rec?.dormant) for (const [j, idx] of sites.entries()) if (e.rec.sites?.[j] === 1 && e.rec.owners?.[j] < 6) add(idx, { kind: 'dormant', faction: e.rec.owners[j] });
   // hosts: muster, rest, guard; a clash this bell on their tile
@@ -149,7 +150,10 @@ export function activityText(a, hostInfo = null) {
     case 'rest': return L`休息中（ターン ${until} に回復）`;
     case 'guard': return L`駐留中（${fmtNum(a.n ?? 0)} 兵）`;
     case 'garrison': return L`守備隊 ${fmtNum(a.n ?? 0)} 兵`;
-    case 'shield': return L`保護中（ターン ${until} まで攻撃されません）`;
+    // (war-shield-label, owner Q-LPT-9 (a): in the War a shield that outlasts the war says so — clock.mjs shieldPastWar;
+    //  in a match "until turn 247" named a turn the 75-turn war never reaches. Everywhere else, and after time-up, the turn)
+    case 'shield': return Number.isInteger(a.left) && a.left > 0 && shieldPastWar(a.left * BELL_SECS)
+      ? L`戦争の終わりまで守られています（攻撃されません）` : L`保護中（ターン ${until} まで攻撃されません）`;
     case 'dormant': return L`休眠中（領主が留守）`;
     case 'camp': return L`蛮族の野営地（${fmtNum(a.n ?? 0)} 兵）`;
     default: return '';

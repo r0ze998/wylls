@@ -28,7 +28,7 @@ import { span, fullWords, NEAR_FULL_SECS } from '../hud/hud.mjs';
 import { termButton } from '../hud/glossary.mjs';
 import { row, dueHtml } from './shell.mjs';
 import { villageConfirm } from '../hud/provisional.mjs';
-import { countdown, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
+import { countdown, turnTermsOn, turnsFor, pastWar, shieldPastWar } from '../clock.mjs';
 import { realTail, termsRate } from '../seasonterms.mjs';
 import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
@@ -708,7 +708,7 @@ export function render(FS, { guideStep = null } = {}) {
   const head = html`<section class="vcard village-head" aria-labelledby="holding-title">
     ${cardHead({ id: 'holding-title', ic: 'home', pic: villageDrawn(faction, h.tier), title: holdingName(h), sub: [TIERS[h.tier] ?? '', factionName(faction)].filter(Boolean).join(' · '), side: stamp(HOLDING_STATES[f.state], f.state === 'final' ? 'ok' : 'warn') })}
     ${f.shieldLeft > 0 || f.dormantIn <= 0 || f.state === 'provisional' ? html`<ul class="fact-chips">
-      ${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? (pastWar(f.shieldLeft) ? L`この戦争のあいだ保護` : L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン`) : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
+      ${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? (shieldPastWar(f.shieldLeft) ? L`戦争の終わりまで守られています` : L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン`) : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
       ${f.dormantIn <= 0 ? html`<li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li>` : ''}
       ${f.state === 'provisional' ? html`<li class="fact-note">${provisionalNote(FS, h)}</li>` : ''}</ul>` : ''}
   </section>`;
@@ -791,7 +791,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
       ${row(L`場所`, provinceCoords(h.p, h.q))}
       ${row(L`段階`, html`${TIERS[h.tier] ?? h.tier} · ${HOLDING_STATES[f.state]}${termButton('tier')}`)}
       ${f.state === 'provisional' ? row(L`確定`, f.finalTs ? Lh`早くて${dueHtml(f.finalTs, FS.chain?.now?.() ?? null)}` : L`同じターンの申し込みがすべて決まってから`) : ''}
-      ${f.shieldLeft > 0 ? row(L`保護`, pastWar(f.shieldLeft) ? L`この戦争のあいだずっと` : turnTermsOn() ? L`残り ${fmtNum(turnsFor(f.shieldLeft))} ターン` : L`残り ${countdown(f.shieldLeft)}`) : ''}
+      ${f.shieldLeft > 0 ? row(L`保護`, shieldPastWar(f.shieldLeft) ? L`戦争の終わりまで` : turnTermsOn() ? L`残り ${fmtNum(turnsFor(f.shieldLeft))} ターン` : L`残り ${countdown(f.shieldLeft)}`) : ''}
       ${row(L`休眠まで`, html`${f.dormantIn > 0 ? (pastWar(f.dormantIn) ? L`この戦争では休眠しません` : L`あと ${span(f.dormantIn)}`) : L`休眠中`}${termButton('dormant')}`)}
     </dl>`)}
     ${looks}</section>`;
