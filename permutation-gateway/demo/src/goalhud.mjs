@@ -135,6 +135,10 @@ export const TEXT = {
       top: left => `Practice war: the other 5 nations are all AI · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
       // (online-match) in an online war the other nations are people and built-in rulers: the line says no more than that
       topOnline: left => `Online war · ${left} ${left === 1 ? 'turn' : 'turns'} left`,
+      // (goal-card-end-turn, owner r0ze 2026-12-17 20:36 Q-GCT-1 (a) / Q-GCT-2 ★: after the result the line says the turn
+      //  the game ended, in the dial's own words and number — "0 turns left" stood beside a dial at "65/75 · Game Over")
+      topOver: (at, of) => `Practice war: the other 5 nations are all AI · Game over at turn ${at}${of === null ? '' : `/${of}`}`,
+      topOnlineOver: (at, of) => `Online war · Game over at turn ${at}${of === null ? '' : `/${of}`}`,
       row: { territory: (k, need) => `Castles ${k}/${need}`, science: (k, need) => `Science ${k}/${need}`, economy: pct => `Great Work ${pct}%`, exploration: (held, hold) => `Marker ${held}/${hold}`, diplomacy: (k, need) => `Council ${k}/${need}` },
       leads: n => `${n} leads`, youLead: 'you lead', nobody: 'nobody yet', you: 'you',
       guardsIn: n => `Castle guards leave in ${n} ${n === 1 ? 'turn' : 'turns'}`,
@@ -499,6 +503,8 @@ export const TEXT = {
     war: {
       top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`,
       topOnline: left => `みんなの戦い · 残り${left}ターン`,
+      topOver: (at, of) => `練習戦：他の5カ国はすべてAI · ターン ${at}${of === null ? '' : `/${of}`} でゲーム終了`,
+      topOnlineOver: (at, of) => `みんなの戦い · ターン ${at}${of === null ? '' : `/${of}`} でゲーム終了`,
       row: { territory: (k, need) => `旗城 ${k}/${need}`, science: (k, need) => `科学 ${k}/${need}`, economy: pct => `大事業 ${pct}%`, exploration: (held, hold) => `マーカー ${held}/${hold}`, diplomacy: (k, need) => `評議会 ${k}/${need}` },
       leads: n => `首位 ${n}`, youLead: '首位 あなた', nobody: 'まだ誰も', you: 'あなた',
       guardsIn: n => `旗城の守備隊が退くまで${n}ターン`,
@@ -2495,14 +2501,27 @@ export function warStripModel(g) {
     return { path, v, frac: mine?.frac ?? 0, lead: lead?.nation ?? null, you: lead?.nation === g.player };
   });
   const w = g.war, T0 = Number.isInteger(w.T) ? w.T : null;
-  return { left: g.result ? 0 : w.left, T: T0, guardsLeft: w.guardsLeft !== null && w.guardsLeft !== undefined, guardsIn: T0 === null ? null : Math.max(0, w.rules.guardsLeaveAt - T0), rows, posted: g.posted !== null && g.posted !== undefined };
+  return { left: g.result ? 0 : w.left, ...warOverAt(g), T: T0, guardsLeft: w.guardsLeft !== null && w.guardsLeft !== undefined, guardsIn: T0 === null ? null : Math.max(0, w.rules.guardsLeaveAt - T0), rows, posted: g.posted !== null && g.posted !== undefined };
+}
+/**
+ * (goal-card-end-turn, Q-GCT-1 (a)) The match turn the game ended at, as the dial says it: `{overAt, of}` — overAt the
+ * result's turn − posted, standing at the match's length once past it (frontier/matchturn.mjs chipMatch over app.mjs
+ * overChip: the same record, the same clamp); `overAt` null without a result (or a turn to place it). Pure.
+ */
+export function warOverAt(g) {
+  const of = Number.isInteger(g?.war?.rules?.matchBells) && g.war.rules.matchBells > 0 ? g.war.rules.matchBells : null;
+  const b = g?.result?.bell, p = g?.posted;
+  const T0 = g?.result && Number.isInteger(b) && Number.isInteger(p) && b >= p ? b - p : null;
+  return { overAt: T0 === null ? null : of === null ? T0 : Math.min(T0, of), of };
 }
 /** The words of one strip row's progress (`row.v` by its path). */
 const warRowWords = (row, t) => (row.path === 'economy' ? t.war.row.economy(row.v[0]) : t.war.row[row.path](...row.v));
 /** The war strip (HTML) of model `w` (warStripModel), or '' without one. Pure. */
 export function warStripHtml(w, t = T(), result = null) {
   if (!w) return '';
-  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}">${esc(Number.isInteger(globalThis.__wyllsOnlineSeat) ? t.war.topOnline(w.left) : t.war.top(w.left))}</p>`;
+  const online = Number.isInteger(globalThis.__wyllsOnlineSeat), over = Number.isInteger(w.overAt) ? w.overAt : null;
+  const words = over !== null ? (online ? t.war.topOnlineOver(over, w.of ?? null) : t.war.topOver(over, w.of ?? null)) : online ? t.war.topOnline(w.left) : t.war.top(w.left);
+  const top = `<p class="dg-war-top" data-dg-war-left="${w.left}"${over !== null ? ` data-dg-war-over="${over}"` : ''}>${esc(words)}</p>`;
   if (!w.posted) return top;
   // (solo-war-p4: who is rising / near / in check on the path — the war's lazy visuals chunk, warvisuals-hud.mjs; none without it)
   const wf = result ? null : globalThis.__wyllsWarFx?.badge, bad = r => wf?.(r.path) ?? null;

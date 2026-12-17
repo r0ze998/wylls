@@ -63,9 +63,15 @@ const REFUSED_TEXT = { harvest: () => L`収穫`, build: () => L`建設`, walls: 
  * [{id, icon, text, go, battle}]}`. `next` is given (hud/dialcard.mjs nextBellItems, which needs the page's host
  * names); `go` = `{p, q, tile}` where 見る flies.
  */
-export function turnModel(FS, { next = [], now = FS.chain?.now?.() ?? 0 } = {}) {
+// (goal-card-end-turn, owner r0ze 2026-12-17 20:36 Q-GCT-3 (a): `endBell` — the demo's game has a result at that world turn
+//  (FS.demoEnded.bell): the list says nothing from after it. A turn past the end lists no orders and no events (a time-up's
+//  card read 「…（ターン 76）」 under "75/75 · Game Over"), and the end turn itself has no "next turn" part. Display only:
+//  the world goes on and orders still go through (Q-LP38-1 (a)))
+export function turnModel(FS, { next = [], now = FS.chain?.now?.() ?? 0, endBell = null } = {}) {
   const turn = FS.nowBell ?? null;
-  const orders = (FS.orders ?? []).filter(o => o.turn === turn).map(o => {
+  const ended = Number.isInteger(endBell), past = ended && Number.isInteger(turn) && turn > endBell;
+  if (ended) next = [];
+  const orders = past ? [] : (FS.orders ?? []).filter(o => o.turn === turn).map(o => {
     const go = o.kind === 'march' && o.tile ? o.tile : o.tile ?? null;
     if (o.state === 'refused') return { id: o.id, icon: ORDER_ICON[o.kind] ?? 'flag', refused: true, text: L`${REFUSED_TEXT[o.kind]?.() ?? ''}は送られていません`, why: o.why ?? (o.code ? clientText(o.code) : ''), go };
     // (2026-11-17) SENT, OUTCOME NOT KNOWN (controller orderUnconfirmed: local play's, or the ordinary path's unknown):
@@ -78,9 +84,9 @@ export function turnModel(FS, { next = [], now = FS.chain?.now?.() ?? 0 } = {}) 
   }).reverse();
   // (a threat that still stands is said once, among what the next toll holds, with its count as it is now)
   const standing = x => !!x.send && next.some(n => n.send && n.send.p === x.send.p && n.send.q === x.send.q && n.send.tile === x.send.tile);
-  const happened = (FS.feed ?? []).filter(x => x.bell === turn && x.kind !== 'summary' && x.kind !== 'incoming' && !standing(x))
+  const happened = past ? [] : (FS.feed ?? []).filter(x => x.bell === turn && x.kind !== 'summary' && x.kind !== 'incoming' && !standing(x))
     .map(x => ({ id: x.id, icon: KIND_ICON[x.kind] ?? 'flag', text: lineText(x), send: x.send ?? null, go: Number.isInteger(x.p) ? { p: x.p, q: x.q, tile: Number.isInteger(x.tile) ? x.tile : (FS.holdings ?? []).find(h => h.p === x.p && h.q === x.q)?.tile ?? null } : null, battle: x.battle ?? null }));
-  return { turn, orders, next, happened };
+  return { turn, orders, next, happened, ...(ended ? { over: true, past } : {}) };
 }
 
 const see = (go, battle = null) => (battle ? html`<button type="button" class="btn small go" data-act="battle-play" data-p="${battle.p}" data-q="${battle.q}" data-bell="${battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : go && Number.isInteger(go.p) ? html`<button type="button" class="btn small go" data-act="turn-see" data-p="${go.p}" data-q="${go.q}" data-tile="${Number.isInteger(go.tile) ? go.tile : ''}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : '');
@@ -90,13 +96,13 @@ const row = (x, extra = '') => html`<li class="tl-row${x.refused ? ' refused' : 
 
 /** The three parts of the list (a part with nothing to say is said in one quiet line, never left out: the player asked what the turn holds). */
 export function renderTurnList(model) {
-  if (!model || !Number.isInteger(model.turn)) return '';
+  if (!model || !Number.isInteger(model.turn) || model.past) return '';
   const battle = x => (x.battle ? html`<button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>` : '');
   return html`<section class="turn-list" aria-label="${L`このターン`}">
     <h4 class="dial-pop-h">${L`このターンに出した命令`}<span class="tl-n num">${fmtNum(model.orders.length)}</span></h4>
     ${model.orders.length ? html`<ol class="tl">${model.orders.map(x => row(x))}</ol>` : html`<p class="dial-pop-none">${L`このターンは、まだ何も命じていません。`}</p>`}
-    <h4 class="dial-pop-h">${L`次のターンで`}</h4>
-    ${model.next.length ? html`<ul class="tl">${model.next.map(x => row(x))}</ul>` : html`<p class="dial-pop-none">${L`次のターンであなたに届くものは、いまはありません。`}</p>`}
+    ${model.over ? '' : html`<h4 class="dial-pop-h">${L`次のターンで`}</h4>
+    ${model.next.length ? html`<ul class="tl">${model.next.map(x => row(x))}</ul>` : html`<p class="dial-pop-none">${L`次のターンであなたに届くものは、いまはありません。`}</p>`}`}
     ${model.happened.length ? html`<h4 class="dial-pop-h">${L`このターンに起きたこと`}</h4><ul class="tl">${model.happened.map(x => row(x, battle(x)))}</ul>` : ''}
   </section>`;
 }

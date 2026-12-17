@@ -1515,7 +1515,9 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const c = FS.mode === 'play' ? joinScreen.waitClock(FS) : null;
   const items = [...dialcard.nextBellItems(FS, { hostInfo: inspect.hostInfoOf(FS), decides: c?.kind === 'result' ? c : null }), ...protoHud.turnItems(FS)];
   // with a village the card is the list of this turn (hud/turnlist.mjs): what was ordered, what the next toll resolves, what happened
-  const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0 })) : '';
+  // (goal-card-end-turn, Q-GCT-3 (a): after the demo's result the list says nothing from after the end turn — turnModel endBell)
+  const endBell = demoEnded(FS) && Number.isInteger(FS.demoEnded?.bell) ? FS.demoEnded.bell : null;
+  const list = FS.mode === 'play' && holdsLand(FS) ? turnlist.renderTurnList(turnlist.turnModel(FS, { next: items, now: now ?? 0, endBell })) : '';
   // (verify-pr604, fix-lp75 Q-LP75-4 ★(a): after the demo's result the card under the dial says what the dial says — the
   //  result's turn and that the game is over, overChip; it read "Turn 159 · Next turn in 3:20" under a dial at "Turn 151 · Game Over")
   const chipNow = FS.clock ? matchChip(bellChip(FS.clock, now)) : null;
