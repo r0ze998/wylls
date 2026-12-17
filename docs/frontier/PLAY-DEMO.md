@@ -353,6 +353,11 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
     ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)). The ripple still gives the map its own slight shake (about
     3 px; less with "Screen shake" at "Lighter", none at "Off", with "Motion effects" at
     "Reduced" or "Off", or with the system's reduced motion).
+  - The goal card's war line says the same turn in place of "N turns left": "Practice war: the other 5 nations are all
+    AI · Game over at turn 65/75" (an online war: "Online war · Game over at turn 65/75"; at time-up 75/75). Before, it
+    said "0 turns left" beside the dial's "Turn 65/75 · Game Over". The dial's card lists nothing from after that turn:
+    on the end turn itself it keeps that turn's orders and what happened, without the "Next turn" part; once the
+    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
   - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over

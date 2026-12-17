@@ -82,8 +82,10 @@ test('LP75-4 (verify-pr604): the card under the dial says what the dial says aft
     const ja = String(dialcard.renderDialCard(chip, []));
     assert.match(ja, /<strong>ターン 151<\/strong><span class="dial-pop-left">ゲーム終了<\/span>/);
     assert.doesNotMatch(ja, /data-dial-left|次のターンまで|159/);
-    // the list under the head stays (the world goes on, orders still go through)
-    assert.match(ja, /次のターンであなたに届くものは、いまはありません。/);
+    // (goal-card-end-turn 2026-12-17, owner r0ze 20:36 Q-GCT-3 (a): the card lists nothing from after the end turn — the
+    //  "next turn" part is gone after the result; the end turn's own list stays, web-frontier-goal-card-end-turn.test.mjs.
+    //  Was: "the list under the head stays", 次のターンであなたに届くものは、いまはありません。)
+    assert.doesNotMatch(ja, /次のターンで/);
     // no result: the card as it was
     assert.match(String(dialcard.renderDialCard(live, [])), /<strong>ターン 159<\/strong><span class="dial-pop-left">次のターンまで <span class="num" data-dial-left>3:20<\/span><\/span>/);
   } finally { setLang('ja'); }
