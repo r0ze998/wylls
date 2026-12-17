@@ -9,7 +9,7 @@ import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, rateShown } from '../clock.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { icon } from './icons.mjs';
 import { hostWaits, waitOf } from './keephand.mjs';
@@ -18,6 +18,7 @@ import { musterBellOf } from './firststeps.mjs';
 import { dueHtml } from '../screens/shell.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
+import { NO_ROUTE } from '../screens/march.mjs';
 import { provinceName } from './place.mjs';
 import { queueSlots } from './rulebook.mjs';
 import { FLAG, demoEnded } from '../onboarding.mjs';
@@ -35,6 +36,8 @@ export const WAIT_SUGGESTIONS = 3;
 export const waitOpen = FS => FS?.ui?.waitPanel !== 'closed';
 
 const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
+/** (Q-VLN-3 (a)) An order is open (FS.compose with a host) and its route search answered "no route" (screens/march.mjs NO_ROUTE). */
+export const noRoadOpen = FS => !!FS?.compose?.host && !FS.compose.route && NO_ROUTE.includes(FS.compose.routeError);
 const at = (FS, bell) => (FS?.clock && Number.isInteger(bell) ? bellStart(Number(FS.clock.genesisTs), bell) : null);
 
 /**
@@ -69,7 +72,10 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   //  and no new-turn banner comes) once the game has a result the panel offers nothing more to do — no timers, no outlook,
   //  no "Things you can do" — only that the game is over and the demo's Play again (renderWaitPanel). Orders still go
   if (ended) return { timers: [], suggestions: [], soonest: null, outlook: [], ended: demoEnded(FS) };
-  if (!due && ready && !ended) {
+  // (vln-followups, owner r0ze 2026-12-16 10:42 Q-VLN-3 (a): while the open order has no road — the route search answered
+  //  NO_ROUTE, the march card says "No path there was found" and shows no arrival (Q-LPT-1) — "seal and depart this turn
+  //  and the report comes at the earliest …" is not said here either: that order cannot be sealed)
+  if (!due && ready && !ended && !noRoadOpen(FS)) {
     const t = earliestReportAt(FS.clock, FS.nowBell, FS.season);
     if (t !== null) timers.push({ id: 'next-report', kind: 'nextReport', at: t });
   }
@@ -261,7 +267,8 @@ export function timerLine(FS, t) {
     case 'hostForms': return html`${L`${who(t)} の軍勢が整列し、ターン ${fmtNum(t.turn)} から進軍できます：`}<strong>${due}</strong>`;
     case 'hostMarch': return html`${t.stamina !== null ? L`${who(t)} は体力を回復中で、ターン ${fmtNum(t.turn)} からまた進軍できます：` : L`${who(t)} は休息中で、ターン ${fmtNum(t.turn)} からまた進軍できます：`}<strong>${due}</strong>`;
     case 'hostReady': return html`${L`${who(t)} の軍勢は、いま進軍できます。`}`;
-    case 'upkeep': return html`${L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
+    // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War, to the thousandth as the land upkeep is said — Q-PTR-2 ★)
+    case 'upkeep': return html`${turnTermsOn() ? L`土地 ${fmtNum(t.tiles)} マスの維持費：毎ターン 食料 ${fmtNum(rateShown(t.perHour, 3))}（払えています）` : L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
     case 'upkeepUnpaid': return html`${L`土地の維持費が払えていません。手放し始めるまで：`}<strong>${due || L`まもなく`}</strong>`;
     case 'upkeepPaidAgain':
       if (!t.sustainable) return html`${t.line}`;
@@ -286,7 +293,7 @@ export function suggestionText(s) {
     case 'confirm': return { label: L`収穫して村を確定する`, note: L`確定できる時刻を過ぎました。収穫で村が確定し、軍勢を編成できるようになります。` };
     case 'muster': return { label: L`控えの兵を軍勢にする`, note: L`控えの兵を一つの軍勢にまとめます。` };
     case 'train': return { label: L`兵を訓練する`, note: L`訓練はすぐに終わり、兵は村の控えに入ります。` };
-    case 'build': return { label: L`建物を建てる`, note: L`建物の空きがあります。建物は毎時の産出を増やします。` };
+    case 'build': return { label: L`建物を建てる`, note: turnTermsOn() ? L`建物の空きがあります。建物は毎ターンの産出を増やします。` : L`建物の空きがあります。建物は毎時の産出を増やします。` };
     default: return { label: '', note: '' };
   }
 }
@@ -313,15 +320,20 @@ const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${Strin
  */
 export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   if (!model) return '';
-  // (fix-lp84 LP84-3: the finished game — the guide's own words and press, screens/onboarding.mjs endedGuide)
+  // (fix-lp84 LP84-3: the finished game — the guide's own words and press, screens/onboarding.mjs endedGuide; game-over-trim,
+  //  owner Q-V785-1 ★: its heading and Play again only, no "This world's game is over. Orders still go through …" line)
   if (model.ended) {
     const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${icon('chevron', 'waitp-mark')}</button></h2>`;
     const title = model.ended === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`;
-    return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p class="muted">${L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`}</p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
+    return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
   }
+  // (ui-trim-1217, owner r0ze 2026-12-17: never 「いま待っているものはありません。」 — and no panel at all while that line and
+  //  the guide's step, which the top strip and the next-step button already show, were all it had; "Looking ahead" and
+  //  "Things you can do" — costs and missing resources — still stand without a timer)
+  if (!model.timers.length && !model.outlook?.length && !model.suggestions?.length) return '';
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
-  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
+  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : '';
   // (fix-lp85-advice: the guide's current step — its count, words and its one press, the same as the top strip's)
   const g = model.guide;
   const guide = g ? html`<h3 class="waitp-sub" id="waitp-guide">${L`ガイド ${g.n}/${g.total}：${g.title}`}</h3><p class="waitp-guide" data-wait-guide="${g.id}">${g.text}</p>${g.go ? html`<p><button type="button" class="btn small primary" data-act="${g.go.act}" ${dataAttrs(g.go.data)}>${g.go.label}</button></p>` : ''}` : '';
@@ -331,5 +343,5 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
+  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}</div></section>`;
 }

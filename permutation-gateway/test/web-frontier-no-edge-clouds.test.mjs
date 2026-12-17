@@ -57,7 +57,8 @@ test('the legend names the unopened ring without cloud, in Japanese and English'
   assert.deepEqual(SURVEY_LEGEND.map(x => x.id), ['sight', 'surveyed', 'chart', 'cloud']);
   const row = SURVEY_LEGEND.find(x => x.id === 'cloud');
   assert.equal(row.name(), '未開');
-  assert.equal(row.text(), 'まだひらいていない輪です。土地そのものがまだありません。');
+  // (ui-trim-1217, owner r0ze 2026-12-17: one sentence a legend item)
+  assert.equal(row.text(), 'まだひらいていない輪です。');
   const en = (await import('../../permutation-server/web/lang/en-frontier.mjs'));
   const table = Object.values(en).find(v => v && typeof v === 'object' && v['雲海'] === 'Cloud sea');
   assert.ok(table, 'the English table');

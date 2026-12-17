@@ -86,7 +86,8 @@ test('the card and the result in every state carry no "AI" (waves, late waves, a
       for (const composing of [false, true]) assert.doesNotMatch(cardHtml(m, TEXT[l], { composing }), AI_WORD_ANY_CASE, `${l} card ${JSON.stringify(g.result)}`);
       if (m.result) {
         const who = m.result.nations.filter(n => n !== m.player).join(' + ');
-        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].ended(m.result.state, who) + TEXT[l].result(m.result.state), AI_WORD_ANY_CASE);
+        // (game-over-trim, Q-V785-1 ★: TEXT.ended is gone — the card has no "The game is over: …" line)
+        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].result(m.result.state), AI_WORD_ANY_CASE);
       }
     }
   }
@@ -172,8 +173,26 @@ test('the matchers catch the spellings a bare "AI" would miss (verify-pr380), an
 test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI" nowhere a player can read', () => {
   const demo = walk(path.join(ROOT, 'permutation-gateway/demo/src'), p => p.endsWith('.mjs'));
   const world = ['liveworld', 'demogoal', 'travelers', 'territory', 'world', 'claimsworld', 'kernel', 'rules'].map(f => path.join(ROOT, `permutation-gateway/screens/${f}.mjs`));
-  assert.deepEqual(hits([...demo, ...world]), []);
+  assert.deepEqual(hits([...demo, ...world]).filter(h => !WAR_ONLY.some(a => h.file === a.file && h.text.includes(a.has))), []);
 });
+/** (solo-war-p1) The war mode's top line says the other nations are AI: the handoff (wylls-solo-mvp-handoff.md §2.3, owner
+ *  r0ze 2026-12-12) overrides Q-UX-2 in the war only — the line is drawn only when the world record has a `war` field (?war=1). */
+const WAR_ONLY = [
+  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: 'Practice war: the other 5 nations are all AI', why: 'goalhud warStripHtml, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/goalhud.mjs', has: '練習戦：他の5カ国はすべてAI', why: 'goalhud warStripHtml, ?war=1 only' },
+  // (solo-war-p5: the war's result screen reveals each AI's persona — "Dunmar — AI “The Opportunist”" — and says again that the
+  //  other five were AI; the guess pin's Phase 1 scheme names HUMAN / AI. warresult-hud.mjs is fetched only with ?war=1, and
+  //  the identity scheme only with ?guess=identity on top of it)
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: 'A practice war: all 5 other nations were AI.'", why: 'war result screen, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: "honest: '練習戦：他の5カ国はすべてAIでした。'", why: 'war result screen, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI “${p}”`', why: 'war result screen reveal, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'card: (n, p) => `${n} — AI『${p}』`', why: 'war result screen reveal, ?war=1 only' },
+  // (seat-carve #753, verify-pr753: the Mask-Off card of a seat an outside ruler held through the local bridge — "Borealis — Outside AI".
+  //  Drawn only on the war's result screen and only when a seat was held: the record has no `rulers` otherwise)
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'agentCard: n => `${n} — Outside AI`', why: 'war result screen reveal of a held seat, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/warresult.mjs', has: 'agentCard: n => `${n} — 外部のAI`', why: 'war result screen reveal of a held seat, ?war=1 only' },
+  { file: 'permutation-gateway/demo/src/guesspin.mjs', has: "human: 'HUMAN', ai: 'AI' }", why: 'guess pin identity scheme (Phase 1), ?war=1&guess=identity only' },
+];
 
 /** The pre-join explainer (the nation picker's note in the demo): the one place that may say it (Q-UX-2). */
 const ALLOWED = [
@@ -181,6 +200,12 @@ const ALLOWED = [
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ruled by people or by AI, the map will not tell you', why: 'the pre-join explainer, English' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません', why: 'the pre-join explainer: its Japanese key in the EN table' },
 ];
+/** (solo-war-p6, verify-solo-war-p6 Q-VSW6-1: the handoff §2.3 overrides Q-UX-2 in the WAR — the solo war says honestly that
+ *  the other five nations are AI on its entrance too. Shown only when the world says it is the war: join.mjs warNote, under
+ *  `FS.sample?.demo?.war === true` (boot.mjs withDemo `war: WAR`); the classic demo (?classic=1) keeps the explainer above) */
+// (ui-trim-1217, owner r0ze 2026-12-17: the pick screen's war note 「国を選ぶだけで始められます。これは練習戦です。…」 is gone; the entrance still says it
+//  honestly in the goal card's first line, which stands on the pick screen too — demo/src/goalhud.mjs war.top, checked below)
+const WAR_ENTRANCE = [];
 /** Lines of the shared page the walletless demo never shows, each with the gate that keeps it out of the demo. */
 const NOT_IN_DEMO = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'AIあり', why: 'c.ai: FS.localPlay.aiNations (a local world launcher\'s operator AI residents, Q-LP16-4)' },
@@ -221,7 +246,7 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
     ...walk(path.join(web, 'lang'), p => /en-(frontier[\w-]*|core|inspector)\.mjs$/.test(p)),
   ];
   const found = hits(files);
-  const known = [...ALLOWED, ...NOT_IN_DEMO];
+  const known = [...ALLOWED, ...WAR_ENTRANCE, ...NOT_IN_DEMO];
   // (test-gaps-20: an entry clears only its own words, not the whole line — a new "AI" put on the same line as an allowed
   //  one, e.g. inside the OperatorMember string, still fails; verify-pr380's "the allow-list matches by line")
   const rest = h => known.filter(k => k.file === h.file).sort((a, b) => b.has.length - a.has.length).reduce((t, k) => t.split(k.has).join(' '), h.text);
@@ -233,7 +258,13 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
   const join = readFileSync(path.join(web, 'frontier/screens/join.mjs'), 'utf8');
   assert.match(join, /const ai = Array\.isArray\(FS\.localPlay\?\.aiNations\) \? FS\.localPlay\.aiNations : \[\];/);
   assert.match(join, /\$\{FS\.localPlay\?\.aiNear \? html`<p class="nc-note nc-ai-near">/);
-  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+  // (solo-war-p6 / ui-trim-1217, owner r0ze 2026-12-17: no note in the war — the goal card's first line says the other five are AI —, then the classic
+  //  demo's explainer, unchanged)
+  assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo\?\.war === true \? '' : FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+  assert.doesNotMatch(join, /warNote/);
+  const hud = readFileSync(path.join(web, '../../permutation-gateway/demo/src/goalhud.mjs'), 'utf8');
+  assert.ok(hud.includes('top: left => `練習戦：他の5カ国はすべてAI · 残り${left}ターン`'), 'the war\'s entrance line, JA');
+  assert.ok(hud.includes('top: left => `Practice war: the other 5 nations are all AI · '), 'the war\'s entrance line, EN');
 });
 
 // ---------------------------------------------------------------------------------------------------- the bundle (test-gaps-20)

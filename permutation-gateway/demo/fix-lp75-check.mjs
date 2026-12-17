@@ -168,7 +168,11 @@ for (const run of opt.runs.split(',')) {
     const d4 = await dial();
     const want = lang === 'en' ? { left: 'Over', word: 'Game', line: /Game Over$/ } : { left: '終了', word: 'ゲーム', line: /ゲーム終了$/ };
     const bell = await page.evaluate(() => globalThis.__lp75bell);
-    check(d4.left === want.left && d4.words.includes(want.word) && want.line.test(d4.text) && !d4.real && d4.num.replace(/,/g, '') === String(bell), `${TAG} D4: the dial says "${d4.words.join(' ')} ${d4.left}" at turn ${d4.num} (result turn ${bell}; text "${d4.text}")`);
+    // (war-turn-dial: the bare address is the war since solo MVP PR 6, and its dial says the MATCH turn — "T/75", T = the
+    //  result's turn − the turn the match was posted at; the classic demo's dial says the world's own turn, as before)
+    const match = await page.evaluate(async () => { const g = (await globalThis.__wyllsDemo.world()).goal(); return g?.war && Number.isInteger(g.posted) ? { posted: g.posted, of: g.war.rules.matchBells } : null; });
+    const wantNum = match ? `${Math.min(bell - match.posted, match.of)}/${match.of}` : String(bell);
+    check(d4.left === want.left && d4.words.includes(want.word) && want.line.test(d4.text) && !d4.real && d4.num.replace(/,/g, '') === wantNum, `${TAG} D4: the dial says "${d4.words.join(' ')} ${d4.left}" at turn ${d4.num} (result turn ${bell}${match ? `, match turn ${wantNum}` : ''}; text "${d4.text}")`);
     check(d4.urgency === 'calm' && d4.f === '0.000', `${TAG} D4: the ring is calm and full (urgency ${d4.urgency}, --f ${d4.f})`);
     // the shown words stand inside the ring: across, within its inner edge's chord at the words' middle height (the face's
     // radius less the ring's 3 px inset and 5 px stroke); on a phone only the large word is drawn

@@ -6,6 +6,21 @@ sample world that runs inside the browser.
 **How to play it** (the goal, the guide, camps, travelers, saving — for players): [docs/frontier/PLAY-DEMO.md](../../docs/frontier/PLAY-DEMO.md)
 (日本語: [PLAY-DEMO.ja.md](../../docs/frontier/PLAY-DEMO.ja.md)). This file is for building and hosting it.
 
+**Online matches** (online-match, rebuilt from #761 by the Cursor agent): several people in one War, the built-in rulers
+in the empty seats. Nothing to install and no account; nothing to host either — the page stays static. Solo play sends
+nothing; only after a person presses **Play online** (`src/onlinebtn.mjs`, a small lazy chunk that opens nothing) is the
+online chunk (`src/matchplay.mjs`, `matchnet.mjs`, `matchroom.mjs`, `matchsync.mjs`) fetched from this host, and it then
+contacts the public trackers `wss://tracker.openwebtorrent.com` and `wss://tracker.webtorrent.dev` (offers / answers
+AES-GCM-encrypted with a key from the match code, the room as a SHA-256 hash: the trysteroJS "torrent" approach), the
+STUN servers `stun.l.google.com` and `stun.cloudflare.com`, and the other players directly (WebRTC data channels; tabs on
+one computer also hear each other through a BroadcastChannel). Lockstep: the room creator's browser keeps the clock and
+the one numbered list of orders; every browser runs the same seeded world and applies order k at the creator's clock
+reading for k (`src/save.mjs` createClock `pin`). A room's page (`?room=`) keeps its storage in memory
+(`src/onlinestore.mjs`) and has no save. Test switches: `?net=local` (BroadcastChannel only), `?ice=none` (no STUN),
+`?wait=N` (lobby seconds), `?online=0` (no button). Checks: `test/web-frontier-online-match.test.mjs` (the same war from
+every viewer, seeds × seats; orders; the clock; leave; the bridge seat) and `online-match-check.mjs` (2–3 browser contexts,
+muted; `--net relay` answers the tracker addresses inside the script, nothing leaves the computer).
+
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
@@ -50,6 +65,15 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   their own seconds; a failed fetch is retried under `../chunk-….mjs?retry=N`, the slot `build.mjs` fills). `check.mjs`
   fails if `__wyllsAftermath` or the vectors' `body_without_tail` field shows up in a first-load file. The world bundle's
   bytes change with it, so the demo's world id changes once (saved demo worlds start fresh, as with any world-bundle change).
+  The server pages' English (first-load-trim, −69 KiB, no change in play; world bundle and world id unchanged): `lang.mjs`
+  merges every English dictionary, also the lobby / inspector / faction drawers / pages ones
+  (`lang/en-{core,lobby,play,inspector,drawers,pages}.mjs`) of which the game page asks for only a few keys. `build.mjs`
+  splits those six (`src/langsplit.mjs`): a key stays in the first load if every word of it is in the bundle's own code
+  (built once more with the dictionaries empty), a world-side `demo-*.js` or a page's markup; the rest (≈ 630 keys, a
+  70 KiB chunk, `src/lang-rest-table.mjs`) is fetched once the page is idle (`src/lang-rest.mjs`) and merged by
+  `lang.mjs` `addEnglish` — a key asked for before that re-renders the page in English when it comes. `build.mjs`
+  prints the split; `check.mjs` fails if the chunk's mark `__wyllsLangRest` shows up in a first-load file. The
+  unbundled pages (local play, the server pages) keep every dictionary whole: the source table is empty.
   The WYL-16 path effects (economyfx, pathexplore, pathchron, diplomacyfx, pathfx-science, pathtiles-hud) are ONE
   dynamic chunk, `src/pathfx-lazy.mjs`, asked for by the first-load script as it runs (lazy-pathfx, Q-MQ66-6 (b);
   on a normal link it is in within seconds, on Slow 3G ≈ 5 s after the nation buttons): the
@@ -130,8 +154,8 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   host. Before fix-demo-wallet-p0 it did not, and on GitHub Pages the nation picker asked for a wallet ("To begin,
   connect a wallet first."); every earlier smoke ran on 127.0.0.1 and passed. `smoke.mjs --origin` runs on the real
   host name; `build.mjs` fails if the `const dev = LOOPBACK(host);` line it replaces moves.
-- The pre-join screen says "Playable demo · no wallet needed / 体験版・ウォレット不要" next to "Choose a nation".
-  A demo world does not show the test-world end turn (1,008) while it is ahead (join screen, standings card), and
+- The pre-join screen has no tag next to "Choose a nation" (ui-trim-1217: it said "Playable demo · free, no sign-up" /
+  "Practice war"). A demo world does not show the test-world end turn (1,008) while it is ahead (join screen, standings card), and
   hides the map's "Records" button (a demo has no recorded wide world).
 - The season record carries `sample.demo = {live}`: the page's tag says "Playable demo / 体験版" and, only when
   `--live-url https://…` is given, links the live world ("The live world / 本物の世界へ"). There is no default: the
@@ -213,6 +237,14 @@ http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404
   world is deterministic, so it is the same world (every answer is checked against its digest). The page's own
   `ps-*` keys (its guest wallet, in-game key, seal book) stay as they are, as in the real game. It is written after
   every POST, at every turn change and on `pagehide`.
+- **One save per mode** (war-save-split, owner Q-VSW6-3 (b)): the classic demo (`?classic=1`) saves under
+  `wylls-demo-save`, the war under `wylls-demo-save:war`, so opening one mode never takes the other mode's game away.
+  The page's own keys belong to one game: the keys of the mode that is not open wait in `wylls-demo-page:<slot>`
+  and come back when that mode is opened again (`wylls-demo-slot` names the slot whose keys are live; `save.mjs`
+  `openSlot`). The war has ONE save: opening another seed (a challenge link, a typed `?seed=`) over a war in progress
+  replaces it, and the nation picker says so (`restore: 'replaced'`; both seeds on the note's `data-war-*`) — not "an earlier version".
+  A war that was only looked at (no nation joined: no input in its save) is replaced without a word — nothing was lost.
+  A browser from before the slots has its one save sorted once (`adoptLegacy`).
 - **Versions**: `v` (the format) and `world` (sha256 of the built `demo-world.js`, first 16 hex, filled in by
   `build.mjs`). A save of another format or world build, a damaged one, or one whose replay answers differently
   starts a fresh world, and the nation picker says so in one line. So a deploy that changes the world bundle starts
@@ -271,7 +303,7 @@ the world id is unchanged.
     notices lie over the card, or (c) they go under it and the open card is kept short enough for one notice above the
     plate. Whatever the letter, a notice is never left behind the plate, the village/host card or an open drawer.
   - `march` — the host card's March on a phone: (a) the cards step aside and a strip says "Press the destination
-    tile" (World chart · Back), (b) the March card lists the rival flag castles with "March here", (c) it opens the
+    tile" (Zoom out · Back; the demo has no world chart), (b) the March card lists the rival flag castles with "March here", (c) it opens the
     Hosts → March order sheet; `null` = the page's own March card.
 - `node smoke-hit.mjs --view 844x390,932x430 --pre-join` checks the upright notice (and that no other size shows it).
 

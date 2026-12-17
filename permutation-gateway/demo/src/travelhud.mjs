@@ -411,7 +411,10 @@ export function startTravelHud(doc = globalThis.document) {
     // (Q-LP42-2 (b): a new width of either button — "Travelers · 1 visiting", "Relations · 2 fighting you" — is placed at
     //  once, not up to 200 ms later: the browser showed the two buttons overlapping for that frame)
     const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
-    if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    // (fix-trav-label-shift: not under the load cover — there each pass is made in the frame of the change it answers.
+    //  200 ms is longer than the cover's 10 still frames: the cover went between a plate's arrival and the pass that
+    //  answers it, and the buttons moved in the first frames the player saw; loadcover.mjs frameKey now holds them)
+    if (sizes === lastSizes && Date.now() - placedAt < 200) { if (!covered()) { loop.wakeIn(200 - (Date.now() - placedAt)); return; } }
     placedAt = Date.now(); lastSizes = sizes;
     // (fix-503-btn2, Q-503B-1 (a): the full button is always tried first — measured with the chip off — so it comes back as
     //  soon as it has room; the chip is measured only on an upright phone)

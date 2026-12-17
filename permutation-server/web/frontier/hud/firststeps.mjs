@@ -12,7 +12,7 @@
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
-import { pipeline, countdown } from '../clock.mjs';
+import { pipeline, countdown, turnTermsOn } from '../clock.mjs';
 
 /**
  * Can this page send a march? A world on a chain (not local play): yes, as before. Local play: only when the march
@@ -104,7 +104,8 @@ export function whileWaiting({ need = null, troops = 0, reserve = 0, canTrain = 
 export function whileWaitingLine(s, unit = 0) {
   if (!s) return '';
   if (s.kind === 'train') return L`待つあいだに：あと ${unitCount(UNIT_ORDER[unit], s.short)} で、届く砦に勝てる見込みの兵数になります。`;
-  if (s.kind === 'build') return L`待つあいだに：建物の空きが ${fmtNum(s.free)} あります。建物は毎時の産出を増やします。`;
+  // (war-per-turn-rates, owner Q-LPT-8 (a): the War says the output per turn)
+  if (s.kind === 'build') return turnTermsOn() ? L`待つあいだに：建物の空きが ${fmtNum(s.free)} あります。建物は毎ターンの産出を増やします。` : L`待つあいだに：建物の空きが ${fmtNum(s.free)} あります。建物は毎時の産出を増やします。`;
   return '';
 }
 

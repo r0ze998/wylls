@@ -105,16 +105,14 @@ test('Q-LP44-1 (a) the wait panel in the demo: the next 200 troops and the idle 
 });
 
 // ================================================================== Q-LP44-2 (c)
-test('Q-LP44-2 (c) the science card says science grows on its own and nothing is lost by waiting (EN + JA); not before research starts, not after the result', () => {
+test('Q-LP44-2 (c), ui-trim-1217, owner r0ze 2026-12-17: the science card no longer explains in a sentence that science grows on its own (EN + JA) — never, before or after the result', () => {
   assert.equal(perTurnOf(11), '1.8');
   assert.equal(perTurnOf(5), '0.8');
-  for (const [l, t, re] of [['en', TEXT.en, /Your science grows on its own \(\+1\.8 a turn\)\. Nothing is lost by waiting: one press gives all your village holds, and a tech costs 20% less for each nation that already knows it \(at most 3 nations\)\./],
-    ['ja', TEXT.ja, /村の科学はひとりでに増えます（1ターン \+1\.8）。待っても損はしません。1回押すと村にある分をまとめて差し出します。技術は、すでに覚えた国が1つあるごとに20%安くなります（3か国まで）。/]]) {
+  for (const [l, t] of [['en', TEXT.en], ['ja', TEXT.ja]]) {
     setLang(l);
     const html = cardHtml(cardModel(goalRec()), t);
-    assert.match(html, /data-dg-sci-wait="1"/);
-    assert.match(html, re);
-    assert.doesNotMatch(t.sciWait('1.8'), BANNED);
+    assert.doesNotMatch(html, /data-dg-sci-wait|Nothing is lost by waiting|待っても損はしません/);
+    assert.equal(t.sciWait, undefined);
     assert.doesNotMatch(cardHtml(cardModel(goalRec({ science: { ...SCIENCE, start: null } })), t), /data-dg-sci-wait/, `${l}: not before research starts (pre-join: no new line)`);
     assert.doesNotMatch(cardHtml(cardModel(goalRec({ result: { state: 'won', bell: 130, nations: [0] } })), t), /data-dg-sci-wait/, `${l}: not after the result`);
   }
