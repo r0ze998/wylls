@@ -102,6 +102,9 @@ pub struct Page {
     /// P18 (devnet-territory-dev): a territory world — the wide village on the page's own tile, then
     /// [`territory_page`] (tiles, keeper A's settle / conquest / decay).
     pub territory: Option<territory_page::Input>,
+    /// world4-research-driver: P18 on world 4 — before the territory phase, research on the page and keeper A's
+    /// `research` role ([`research_page`]).
+    pub research: Option<research_page::Input>,
     /// PCAP (devnet-72bell-pair): P9's keep march held through all 72 bells; the capture on chain, in the herald and on
     /// the page (`war_page.rs` [`war::PCAP_AFTER_BELLS`]).
     pub capture: bool,
@@ -127,6 +130,9 @@ pub mod outpost_page;
 /// PPROV (devnet-open-province): keeper A's provinces on demand ([`provinces`]).
 #[path = "provinces.rs"]
 pub mod provinces;
+/// world4-research-driver: research on the devnet page (world 4) and keeper A's `research` role.
+#[path = "research_page.rs"]
+pub mod research_page;
 /// P18 (devnet-territory-dev): player territory on the devnet page and keeper A's `territory` role.
 #[path = "territory_page.rs"]
 pub mod territory_page;
@@ -2318,6 +2324,7 @@ async fn page_flow(
             ])
             .args(pg.wide_acts.then_some("--wide-acts"))
             .args(pg.territory.is_some().then_some("--territory"))
+            .args(pg.research.is_some().then_some("--research"))
             .stdout(std::fs::File::create(pg.out.join("driver.out.log")).unwrap())
             .stderr(std::fs::File::create(pg.out.join("driver.err.log")).unwrap())
             .spawn()
@@ -2513,6 +2520,23 @@ async fn page_flow(
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     assert_eq!(done["wideVillageFinal"], true, "{done}");
+    // world4-research-driver: research on the page (world 4), before the territory phase.
+    let research = if let Some(ri) = &pg.research {
+        research_page::phase(
+            r,
+            ri,
+            &sync,
+            &mut || alive(&mut driver),
+            w,
+            holding,
+            joined_nation,
+            rec.coord,
+            rec.site,
+        )
+        .await
+    } else {
+        Value::Null
+    };
     // P18 (devnet-territory-dev): tiles, keeper A's settle, conquest transfer and decay, from the page.
     let p18 = if let Some(ti) = &pg.territory {
         territory_page::phase(
@@ -2568,5 +2592,6 @@ async fn page_flow(
         "page_transactions": page_txs, "driver": done, "declared_patches": r.patches, "setup": extra,
         "p17": p17,
         "p18": p18,
+        "research": research,
     })
 }

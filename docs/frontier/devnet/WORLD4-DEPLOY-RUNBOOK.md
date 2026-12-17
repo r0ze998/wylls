@@ -8,7 +8,10 @@
 > world 3 の 6,783 取引をこの `.so` で再実行しても**違いは 0 件**。**新しい program id**（Q-W4B-1 a）に置き、
 > world 3（`GGFRJr9d…`、keeper A、41130/41133/41140/41150）には触りません（Q-W4B-5 a）。必要な SOL は
 > 5,080 lamports/byte で **deploy 約 22.97 SOL ＋ world 作成 57.14 SOL ＋ keeper A / relay の財布 約 13 SOL**。
-> 研究（時代 2/3 V2）は program に入っていますが、devnet ではまだ誰も送れません（§7、Q-W4BLD-1）。
+> 研究（時代 2/3 V2）は world4-research-driver（Q-W4BLD-1 b）で devnet から動かせるようになりました（§7）：
+> operator が WideSetRules の後に研究開始と V2 切り替えを送り（world 作成費 +0.0176 SOL）、keeper A の `research`
+> 役が毎ターン決着と効果の配達をし、ページ（gateway の `--devnet-play-research`）が科学の差し出しと効果の配達を送ります。
+> world 3 の profile・keeper・gateway は何も変わりません（どれも world 4 の設定でだけ有効）。
 
 Status: **not run.** Every step below needs r0ze's go for that exact step (deploy, announce, create, keeper start,
 public URL). Nothing here was sent to devnet by world4-build. Numbers are measured locally unless marked otherwise.
@@ -84,12 +87,12 @@ the address (the test pins the placeholder on purpose so a filled id is a review
 | what | SOL | who pays | source |
 |---|---|---|---|
 | program deploy (peak) | **22.9742** (kept 22.9317: ProgramData 4,513,837 B + Program 36 B; fees ≈ 0.0425) | deployer | `dry-run.mjs` on the world-4 profile |
-| world 4 setup (Announce → WideSetRules) | **57.139689040** (bond 1, province funds 36, defence pool 20, rent 0.1396, fees) | authority | `frontier-operator --offline`, = the dry run's local create to the lamport |
+| world 4 setup (Announce → WideSetRules → research start + V2) | **57.157255520** (bond 1, province funds 36, defence pool 20, rent 0.1396 + research records 0.0176, fees) | authority | `frontier-operator --offline` (12 tx); without the research block it was 57.139689040 (10 tx, = the dry run's local create to the lamport). The research start creates the world's research record (256 B) and the six nations' (384 B each): 17,556,480 lamports at 5,080 + 2 × 5,000 fees (world4-research-driver; measured on the loopback chain: 17,561,480 from the authority for the start, 5,000 for the switch) |
 | keeper A (world 4) payer pools | ≈ 5.6 (150 reveal payers up to 2 × 0.008, 32 delay payers up to 2 × 0.05) + beneficiary 0.1 | keeper A's funders | profile `season.lamports` (half of the A+B rows) |
 | relay payer pool (gateway) | 7.5 (150 × 0.05) | gateway funder | profile |
 | running fees | ≈ 1 SOL/day AnchorArchives (model) + keeper fees (wide-resolve ≈ 0.065 SOL per known wide province per week) | | profile notes |
 
-Peak to hold before starting: **≈ 93 SOL** (22.97 + 57.14 + ≈ 13). `dry-run.mjs`'s own "TOTAL to hold" for this
+Peak to hold before starting: **≈ 93 SOL** (22.97 + 57.16 + ≈ 13). `dry-run.mjs`'s own "TOTAL to hold" for this
 profile is 121.1890 SOL (it adds keeper B's pools and the archive/anchor floats of a whole season); at 6,960
 lamports/byte the deploy alone is 31.46 SOL. World 3's wallets are separate and must not be drained for world 4.
 
@@ -135,7 +138,15 @@ with `OP=$R/world4/bin/frontier-operator`, `P=` the world-4 profile, `H=` H, `RE
 the keeper check changed to `grep -q '^season = 4$' $R/world4/keeper-a/keeper.toml`, and the keeper start changed to
 `run-keeper-w4.sh` (its `pgrep` pattern to `world4/keeper-a/keeper.toml`). It sends CreateSeason, InitBeaconLogs,
 InitShards × 6 (local: 45,411 / 75,361 / 39,718 CU), starts keeper A (world 4), re-runs until WideSetRules
-(NeutralTerritoryV1) lands.
+(NeutralTerritoryV1) lands — and, from the profile's `research` block (world4-research-driver), the authority's
+**WideStartResearch** (rule V1; start bell = the chain's bell at the send, the next one when < 120 s of it are left;
+local 41,588 CU) and the one-way **WideSetResearchRule V2** (local 21,235 CU) right after it, both only once the season
+is Seeded. The V2 switch is r0ze's separate OK (WORLD4-DRYRUN OK-6). To stage it, give the driver's last operator run
+`--max-txs 2` (WideSetRules + the start) and send the switch with one more run after that OK: the operator re-reads the
+chain and sends only what is missing. A world already on V2 under a V1 profile is refused (the switch is one way).
+One operator run sends all three (it re-reads the chain before each transaction and stops when the plan is empty), so
+the driver's "re-run until done" is unchanged; check its stop condition against the operator's
+`setup      complete: nothing to send` line on the copy.
 
 ## 6. World 4's own services (never touch world 3's)
 
@@ -144,9 +155,9 @@ All under `~/wylls-devnet-run/world4/` (new directory), each a copy of world 3's
 | script (copy) | changes |
 |---|---|
 | `run-keeper-w4.sh` | `cd $R/world4`; `bin/frontier-keeper --config keeper-a/keeper.toml`; log `logs/devnet-keeper-a-w4.log` |
-| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 17 (incl. `territory`), the same rings duty and floors as world 3 |
+| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty and floors as world 3 |
 | `run-herald-w4.sh` | `--data $R/world4/herald-4 --program <new id> --season 4 --listen 127.0.0.1:41240 --relay 127.0.0.1:41233 --public-host $(cat $R/world4/public-host)` |
-| `run-gateway-w4.sh` | `--program <new id> --season 4 --port 41230 --public-port 41233 --herald http://127.0.0.1:41240 --keeper http://127.0.0.1:41250 --keeper-token-file $R/world4/keeper-a/keeper.token`, a fresh `world4/relay/` (master seed, invite secret, state), `--devnet-play-ruleset-hash` = world 4's own (the herald's `/h/season` rulesetHash, read after the create; `world4/ruleset-hash`) |
+| `run-gateway-w4.sh` | `--program <new id> --season 4 --port 41230 --public-port 41233 --herald http://127.0.0.1:41240 --keeper http://127.0.0.1:41250 --keeper-token-file $R/world4/keeper-a/keeper.token`, a fresh `world4/relay/` (master seed, invite secret, state), `--devnet-play-ruleset-hash` = world 4's own (the herald's `/h/season` rulesetHash, read after the create; `world4/ruleset-hash`), and **`--devnet-play-research`** (world4-research-driver: the page's ResearchPledge / ResearchApply acts, wallet-paid, and the research card's read — one getMultipleAccounts of 9 accounts shared for 15 s by every page; world 3's gateway never gets this flag) |
 | `run-tunnel-w4.sh` | a second public URL → 127.0.0.1:41240 (**Q-W4BLD-2**: which public URL world 4 gets) |
 
 Before starting: `lsof -nP -iTCP:41230 -iTCP:41233 -iTCP:41240 -iTCP:41250 -sTCP:LISTEN` must be empty.
@@ -160,22 +171,23 @@ dedicated RPC is r0ze's choice (account/key) — **Q-W4BLD-3**.
 Health / verifier: `scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json` (a second health
 loop, its own state dir), and a second verifier watch only after r0ze's OK (it costs RPC).
 
-## 7. Research (era 2/3 V2) on devnet: in the program, not reachable yet
+## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)
 
 The world-4 `.so` carries the research instructions (StartResearch, SetResearchRule V1 → V2, PauseResearch, Pledge,
 ResearchSettle, ResearchApply; each lands within the requested compute on this `.so`, max 41,288 CU — LiteSVM
-`world4_research.rs`). But on devnet nothing sends them today:
+`world4_research.rs`). Three pieces now send them (none changes the `.so`; each is off unless world 4's configuration
+turns it on, so world 3 is unchanged):
 
-- `frontier-operator` has no StartResearch / SetResearchRule step;
-- keeper A has no `research` role (the crank lives only in play-local's `itest::wide_research`);
-- the devnet page/gateway (`devnet-play-act.mjs`) has no pledge/apply (only the local relay `local-play-act.mjs`).
+| piece | what | turned on by | world 3 |
+|---|---|---|---|
+| `frontier-operator` | WideStartResearch (V1) + WideSetResearchRule V2 after WideSetRules, once Seeded (§5); creates 7 records (17,556,480 lamports at 5,080) | the profile's `research` block (`{"start": "V1", "rule": "V2"}`) | its profile has no block: the plan is exactly as before (unit test) |
+| keeper A `research` role (`keeper/src/research.rs`) | once a bell (and every 150 slots until research started; every 75 while a step is in flight): reads the world + 6 nation records, then every known village (feed: SETTLE, HOME_PLACED, Free City captures; the villages of known wide provinces) and sends WideResearchSettle (a discounted learn) and WideResearchApply (a village whose research bytes are not its nation's knowledge — the first touch after the start, a new tech, a capture), ≤ `research_per_bell` (24) a bell, class D, fees only | `research` in keeper.toml `roles` (needs `--features playable-lane`) | not in its roles: no read, no write, no status field (unit test with world 3's committed roles) |
+| gateway / page | the village card's research part on the devnet page (read: the gateway's research context, one getMultipleAccounts [Season, Clock, world, 6 nations] shared 15 s), the two-press pledge and 「効果を村に届ける」, wallet-paid, one signature | gateway `--devnet-play-research` (the page takes the acts only when the gateway lists both) | its gateway lists neither; the page installs no research read |
 
-Until those exist, world 4 on devnet plays A (pacing) and C (F fix); research stays unstarted (every research op is
-refused without the world record, as on world 3). **Q-W4BLD-1** (★ first in the questions file): ship world 4 without
-research on devnet first (★ a), or build the three pieces before the deploy (b). The authority's one-way V1 → V2
-switch (SetResearchRule 0xDB op 3) is a separate OK in any case (WORLD4-DRYRUN §6, "OK-6").
+RPC cost on the public devnet RPC (Q-W4BLD-3): keeper A + 1–2 getMultipleAccounts a bell when nothing changes (+1 a
+minute before the start); the gateway at most 1 getMultipleAccounts per 15 s while pages are open.
 
-## 7a. Rehearsed locally (world4-build)
+## 7a. Rehearsed locally (world4-build; research: world4-research-driver)
 
 - `cargo test --release -p stack --features playable-lane --test operator_playable -- pw4_` with
   `OPERATOR_WORLD4=1 OPERATOR_TERRITORY_SO=<the .so>` (ports 41805–41809): the operator in send mode from the

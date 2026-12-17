@@ -36,6 +36,7 @@ import { hostsIn } from '../fland.mjs';
 import { villageResearchCard } from '../hud/research.mjs';
 import { holdingTechs } from '../fresearch-effects.mjs';
 import { current as currentGoals } from '../hud/worldgoals.mjs';
+import { withDevnetResearch } from '../fdevnet-research.mjs';
 import { TERRITORY_V1, ownLandView, tileStillMine } from '../flocalplay-territory.mjs';
 import { solText } from '../fdevnet-outpost.mjs';
 import { unreadHostPlaces } from './host.mjs';
@@ -818,7 +819,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
   const claimCard = wideClaimCard(FS, m, actionBusy) || sampleClaimCard(FS, m, actionBusy), outpost = outpostCard(FS, m, actionBusy);
   const wideCard = claimCard && outpost ? html`${claimCard}${outpost}` : claimCard || outpost;
   // (world goal ②, research: the village's science to the nation's research — hud/research.mjs; only with the judge)
-  const researchCard = villageResearchCard(FS, h, { science: m.have[RESOURCE_ORDER.indexOf('Science')] ?? 0, busy: actionBusy, answer: currentGoals(), mask: m.rawHolding?.researchMask ?? null });
+  const researchCard = villageResearchCard(FS, h, { science: m.have[RESOURCE_ORDER.indexOf('Science')] ?? 0, busy: actionBusy, answer: withDevnetResearch(currentGoals()), mask: m.rawHolding?.researchMask ?? null });
   const lead = guideCard === 'build' ? [build] : guideCard === 'troops' ? [troops] : [];
   return [...(wideStatus ? [wideStatus] : []), readNote || orderNote ? html`${head}${readNote}${orderNote}` : head, ...lead, stores, ...(researchCard ? [researchCard] : []), ...(wideCard ? [wideCard] : []), ...(guideCard === 'build' ? [] : [build]), ...(guideCard === 'troops' ? [] : [troops]), ...(s1On() ? [renderS1Village(FS)] : []), others];
 }

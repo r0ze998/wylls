@@ -110,6 +110,8 @@
 
 use base64::Engine as _;
 use fclient::ports::{PortError, PortResult, TxRecord};
+#[cfg(feature = "playable-lane")]
+use frontier_abi::world_index::research as wre;
 use serde_json::{json, Value};
 use solana_address::Address;
 
@@ -473,7 +475,23 @@ pub fn bodies_scoped(
                     .and_then(|p| base64::engine::general_purpose::STANDARD.decode(p).ok());
                 // P10: the expedition kinds (PS2 146..=149, PSW1 25/26) and PSFF / PSFT, with a scope only;
                 // P14: the Free City conquest kinds (PSW1 18..=24, PS2 145, PSWC, PSWR), with a scope only
-                if let (Some(_), Some(t), [_, b]) = (scope, tag.as_deref(), parts.as_slice()) {
+                if let (Some(sc), Some(t), [_, b]) = (scope, tag.as_deref(), parts.as_slice()) {
+                    // (world4-research-driver: a research receipt — PSR1, `sol_log_data` of WideStartResearch,
+                    //  Pledge, ResearchSettle, Pause, SetResearchRule; frontier-abi world_index::research Receipt —
+                    //  moves no chain head and names no account this reader indexes: accounted, never applied. Before,
+                    //  the first one (the authority's research start) latched the guard and stopped every automatic
+                    //  write of keeper A in a research world)
+                    #[cfg(feature = "playable-lane")]
+                    if t == wre::RECEIPT_PREFIX {
+                        let body =
+                            b64(b).ok_or_else(|| "unsupported PSR1 record: base64".to_string())?;
+                        wide.push(
+                            sc.account_research(&body)
+                                .map_err(|e| format!("unsupported PSR1 record: {e}"))?,
+                        );
+                        skip.insert(i);
+                        continue;
+                    }
                     let body = b64(b);
                     let kind = body.as_ref().and_then(|x| x.get(1).copied());
                     let et = match (t, kind) {
@@ -644,6 +662,24 @@ impl WideScope {
     }
 
     /// The kind of a PSW1 body this reader accounts for, or why it does not.
+    #[cfg(feature = "playable-lane")]
+    /// world4-research-driver: a research receipt (PSR1) accounted for — its kind's name — or refused: a body that is not
+    /// a well-formed `Receipt` of a known kind. A keeper built without `playable-lane` has no scope (refused before).
+    pub fn account_research(&self, body: &[u8]) -> Result<&'static str, String> {
+        use wre::receipt_kind as k;
+        let r = wre::Receipt::decode(body).ok_or("not a research receipt")?;
+        Ok(match r.kind {
+            k::PLEDGE => "research-pledge",
+            k::LEARN => "research-learn",
+            k::ERA => "research-era",
+            k::START => "research-start",
+            k::PAUSE => "research-pause",
+            k::PATH => "research-path",
+            k::RULE => "research-rule",
+            x => return Err(format!("research receipt kind {x}")),
+        })
+    }
+
     pub fn account(&self, body: &[u8]) -> Result<&'static str, String> {
         #[cfg(feature = "playable-lane")]
         {

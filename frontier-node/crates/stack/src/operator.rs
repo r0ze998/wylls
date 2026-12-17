@@ -27,6 +27,12 @@
 //!   transaction, WideSetRules (write-once; it needs the season Seeded, so
 //!   it follows keeper A's ConsumeGenesisSeed). Built with the
 //!   `playable-lane` feature (the wide-land ABI tables).
+//! - **Research** (world4-research-driver, Q-W4BLD-1 (b)): a profile with a
+//!   `research` block (world 4's) adds the authority's WideStartResearch
+//!   (0xDB op 1, rule V1: the program takes nothing else) after WideSetRules,
+//!   once the season is Seeded, and with `research.rule` `V2` then the
+//!   one-way WideSetResearchRule V2 (0xDB op 3; eras 2/3). Without the block
+//!   (world 3's profile) the plan is exactly as before.
 //! - **Send gate.** On a public URL, or any URL whose genesis is devnet's
 //!   (a loopback tunnel or proxy to devnet), a send also needs
 //!   `--i-have-r0ze-approval` and `--approved-sha256 HEX`, which must be the
@@ -124,6 +130,67 @@ pub struct Profile {
     /// season ([`KEEP_HOLDER_NAMES`]); `None` (absent): MixedInterleaved,
     /// the rule every playable-lane season used so far.
     pub keep_holder: Option<u8>,
+    /// `research` (world4-research-driver): the research steps of a world that
+    /// plays research from the start (world 4); `None` (absent): none.
+    pub research: Option<ResearchOpts>,
+}
+
+/// A profile's `research` block: `start` `"V1"` (the only rule the program's
+/// WideStartResearch takes) and `rule` `"V1"` or `"V2"` (the one-way switch
+/// after the start, Q-ERA-4 (b)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResearchOpts {
+    /// Switch V1 → V2 after the start (WideSetResearchRule).
+    pub v2: bool,
+}
+
+/// The research rule bytes (`frontier_abi::world_index::research::ResearchRule`).
+pub const RESEARCH_V1: u8 = 1;
+pub const RESEARCH_V2: u8 = 2;
+/// A start bell is the chain's bell at the plan, or the next bell when fewer
+/// than this many seconds of it are left (the program refuses a start bell
+/// before the bell the transaction lands in).
+pub const RESEARCH_START_MARGIN_SECS: i64 = 120;
+
+/// `research` of a profile (`None`: absent). Pure.
+fn parse_research(v: &Value) -> Result<Option<ResearchOpts>, String> {
+    let r = &v["research"];
+    if r.is_null() {
+        return Ok(None);
+    }
+    if !r.is_object() {
+        return Err("profile: research must be an object".into());
+    }
+    if r["start"].as_str() != Some("V1") {
+        return Err(
+            "profile: research.start must be \"V1\" (WideStartResearch takes rule V1 only)".into(),
+        );
+    }
+    let v2 = match r["rule"].as_str() {
+        Some("V1") => false,
+        Some("V2") => true,
+        _ => return Err("profile: research.rule must be \"V1\" or \"V2\"".into()),
+    };
+    Ok(Some(ResearchOpts { v2 }))
+}
+
+/// The research start bell for a chain clock `now` and the Season's
+/// `genesis_ts` (bells of 600 s): the current bell, or the next one when
+/// fewer than [`RESEARCH_START_MARGIN_SECS`] of it are left; bell 0 before
+/// genesis. Pure.
+pub fn research_start_bell(now: i64, genesis_ts: i64) -> u32 {
+    let bell = permutation_rules::frontier::travel::BELL_SECS;
+    if now < genesis_ts {
+        return 0;
+    }
+    let since = now - genesis_ts;
+    let b = since / bell;
+    let left = bell - since % bell;
+    (if left < RESEARCH_START_MARGIN_SECS {
+        b + 1
+    } else {
+        b
+    }) as u32
 }
 
 /// The keep-holder rule names a profile's `wide.keepHolder` may give, with
@@ -320,6 +387,7 @@ pub fn parse_profile(text: &str) -> Result<Profile, String> {
                     })?,
             ),
         },
+        research: parse_research(&v)?,
     })
 }
 
@@ -537,6 +605,64 @@ pub mod wide {
                 extra: 0,
             }],
         }
+    }
+
+    /// world4-research-driver: 0xDB op 1 WideStartResearch (rule V1 at
+    /// `start_bell`): `[authority s,w] [season r] [research_world w]
+    /// [nation_research w] × 6 [system]` — the keeper's builder
+    /// (`keeper_core::widelane::research::start`, the local runner's too);
+    /// creates the world's research record and the six nations'.
+    pub fn start_research_step(a: &Addresses, authority: Address, start_bell: u32) -> Step {
+        use frontier_abi::world_index::research as wre;
+        let c = ctx(a);
+        let mut creates = vec![NewAccount {
+            label: "ResearchWorld".into(),
+            address: Address::new_from_array(wre::world_address(&c)),
+            size: wre::research_world::SIZE,
+            extra: 0,
+        }];
+        creates.extend((0..wre::NATIONS).map(|f| NewAccount {
+            label: format!("NationResearch{f}"),
+            address: Address::new_from_array(wre::nation_address(&c, f)),
+            size: wre::nation_research::SIZE,
+            extra: 0,
+        }));
+        Step {
+            name: "WideStartResearch".into(),
+            ixs: vec![keeper_core::widelane::research::start(
+                a,
+                authority,
+                super::RESEARCH_V1,
+                start_bell,
+            )],
+            creates,
+        }
+    }
+
+    /// world4-research-driver: 0xDB op 3 WideSetResearchRule (the one-way
+    /// V1 → V2 switch): `[authority s] [season r] [research_world w]
+    /// [nation_research w] × 6`. Creates nothing.
+    pub fn set_research_rule_step(a: &Addresses, authority: Address, rule: u8) -> Step {
+        Step {
+            name: "WideSetResearchRule".into(),
+            ixs: vec![keeper_core::widelane::research::set_rule(
+                a, authority, rule,
+            )],
+            creates: vec![],
+        }
+    }
+
+    /// The season's research world record address.
+    pub fn research_world(a: &Addresses) -> Address {
+        Address::new_from_array(frontier_abi::world_index::research::world_address(&ctx(a)))
+    }
+
+    /// The rule byte of a research world record of season `season_id` (`None`: not one).
+    pub fn research_rule_of(d: &[u8], season_id: u64) -> Option<u8> {
+        frontier_abi::world_index::research::ResearchWorld::read(d)
+            .ok()
+            .filter(|w| w.season_id == season_id)
+            .map(|w| w.rule as u8)
     }
 
     /// The rule bytes of a RulesConfig account (`None`: not one).
@@ -777,6 +903,11 @@ pub struct Observed {
     /// The wide RulesConfig's rule bytes (playable lane; `None`: absent or
     /// not read).
     pub rules: Option<[u8; 4]>,
+    /// world4-research-driver: the research world record's rule byte
+    /// (`None`: absent or not read).
+    pub research_rule: Option<u8>,
+    /// The Season's `genesis_ts` (read with the research record; `None`: not read).
+    pub genesis_ts: Option<i64>,
 }
 
 impl Observed {
@@ -789,6 +920,8 @@ impl Observed {
             logs: vec![false; REGIONS as usize],
             shards: vec![vec![false; SHARDS_PER_FACTION as usize]; FACTIONS as usize],
             rules: None,
+            research_rule: None,
+            genesis_ts: None,
         }
     }
 }
@@ -879,6 +1012,76 @@ pub async fn observe(chain: &Chain, a: &Addresses, wide: bool) -> Result<Observe
     Ok(o)
 }
 
+/// [`observe`], and with a research plan (`o.research`) the research world
+/// record and the Season's `genesis_ts` (one more read of two accounts).
+pub async fn observe_for(chain: &Chain, a: &Addresses, o: &PlanOpts) -> Result<Observed, String> {
+    let mut obs = observe(chain, a, o.wide).await?;
+    if o.research.is_some() {
+        let keys = [a.season, research_world_address(a)?];
+        let got = chain.accounts(&keys).await?;
+        obs.genesis_ts = got[0]
+            .as_ref()
+            .filter(|acc| acc.owner == a.program)
+            .and_then(|acc| {
+                use frontier_abi::layout::world::season as s;
+                acc.data
+                    .get(s::GENESIS_TS..s::GENESIS_TS + 8)
+                    .map(|b| i64::from_le_bytes(b.try_into().expect("8 bytes")))
+            });
+        obs.research_rule = match &got[1] {
+            None => None,
+            Some(acc) if acc.owner == a.program => {
+                Some(research_rule_of(&acc.data, a.season_id).ok_or_else(|| {
+                    format!(
+                        "{} is not this season's research world record: refused",
+                        keys[1]
+                    )
+                })?)
+            }
+            Some(acc) => {
+                return Err(format!(
+                    "{} is held by another owner ({}): refused",
+                    keys[1], acc.owner
+                ))
+            }
+        };
+    }
+    Ok(obs)
+}
+
+#[cfg(feature = "playable-lane")]
+fn research_world_address(a: &Addresses) -> Result<Address, String> {
+    Ok(wide::research_world(a))
+}
+#[cfg(not(feature = "playable-lane"))]
+fn research_world_address(_: &Addresses) -> Result<Address, String> {
+    Err("research needs the playable-lane build".into())
+}
+#[cfg(feature = "playable-lane")]
+fn research_rule_of(d: &[u8], season_id: u64) -> Option<u8> {
+    wide::research_rule_of(d, season_id)
+}
+#[cfg(not(feature = "playable-lane"))]
+fn research_rule_of(_: &[u8], _: u64) -> Option<u8> {
+    None
+}
+#[cfg(feature = "playable-lane")]
+fn research_steps(
+    a: &Addresses,
+    authority: Address,
+    start_bell: u32,
+    rule: u8,
+) -> Result<(Step, Step), String> {
+    Ok((
+        wide::start_research_step(a, authority, start_bell),
+        wide::set_research_rule_step(a, authority, rule),
+    ))
+}
+#[cfg(not(feature = "playable-lane"))]
+fn research_steps(_: &Addresses, _: Address, _: u32, _: u8) -> Result<(Step, Step), String> {
+    Err("research needs the playable-lane build".into())
+}
+
 #[cfg(feature = "playable-lane")]
 fn rules_config_address(a: &Addresses) -> Result<Address, String> {
     Ok(wide::rules_config(a))
@@ -934,6 +1137,8 @@ pub struct PlanOpts {
     pub t_create_min: Option<i64>,
     /// The profile's `wide.keepHolder` byte (`None`: MixedInterleaved).
     pub keep_holder: Option<u8>,
+    /// world4-research-driver: the profile's `research` (`None`: no step).
+    pub research: Option<ResearchOpts>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1011,6 +1216,44 @@ pub fn plan_with(
                 not_before: if seeded { None } else { not_before },
                 after_seeded: !seeded,
             })
+        }
+    }
+    // (world4-research-driver: the research start, then the one-way V2 switch — both after Seeded, as WideSetRules)
+    let Some(r) = o.research else {
+        return Ok(p);
+    };
+    let not_before = p.todo.last().and_then(|t| t.not_before);
+    let after = |step| Planned {
+        step,
+        not_before: if seeded { None } else { not_before },
+        after_seeded: !seeded,
+    };
+    let start_bell = match (obs.now, obs.genesis_ts) {
+        (Some(now), Some(g)) if seeded => research_start_bell(now, g),
+        _ => 0,
+    };
+    let (start, switch) = research_steps(a, authority, start_bell, RESEARCH_V2)?;
+    match obs.research_rule {
+        None => {
+            p.todo.push(after(start));
+            if r.v2 {
+                p.todo.push(after(switch));
+            }
+        }
+        Some(rule) => {
+            p.done
+                .push(format!("WideStartResearch (rule on chain V{rule})"));
+            match (r.v2, rule) {
+                (true, RESEARCH_V1) => p.todo.push(after(switch)),
+                (true, RESEARCH_V2) => p.done.push("WideSetResearchRule V2".into()),
+                (false, RESEARCH_V1) => {}
+                (_, x) => {
+                    return Err(format!(
+                        "research: the world's research rule on chain is V{x}, the profile asks for {} (the switch is one way): refused",
+                        if r.v2 { "V2" } else { "V1" }
+                    ))
+                }
+            }
         }
     }
     Ok(p)
@@ -1343,6 +1586,23 @@ pub fn render(h: &Header, a: &Addresses, sb: &SeasonBytes, p: &Plan, rent: &Rent
                     a.season_id,
                     hex::encode(sb.params_hash),
                     grouped(setup::BOND)
+                );
+            } else if t.step.name == "WideStartResearch" && ix.data.len() >= 9 {
+                let b = u32::from_le_bytes(ix.data[5..9].try_into().expect("4 bytes"));
+                let _ = writeln!(
+                    o,
+                    "      data   {} B: tag 0x{:02x}, rule V{}, start bell {b} (the chain's bell at the send; the next one when < {RESEARCH_START_MARGIN_SECS} s of it are left; 0 before genesis)",
+                    ix.data.len(),
+                    ix.data[0],
+                    ix.data[4]
+                );
+            } else if t.step.name == "WideSetResearchRule" && ix.data.len() >= 5 {
+                let _ = writeln!(
+                    o,
+                    "      data   {} B: tag 0x{:02x}, rule V{} (one way: V1 -> V2, eras 2/3)",
+                    ix.data.len(),
+                    ix.data[0],
+                    ix.data[4]
                 );
             } else if t.step.name == "WideSetRules" {
                 let _ = writeln!(
@@ -1696,7 +1956,7 @@ pub async fn execute(
     let started = Instant::now();
     let mut wait_limit: Option<Duration> = None;
     loop {
-        let obs = observe(chain, a, opts.plan.wide).await?;
+        let obs = observe_for(chain, a, &opts.plan).await?;
         let p = plan_with(&obs, a, auth, sb, opts.plan)?;
         let Some(next) = p.todo.first() else {
             return Ok(Outcome::Complete { sent });
@@ -1989,10 +2249,16 @@ async fn run(o: &Opts, out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str)) -> 
     } else {
         crate::chain::MAX_LOADED_LIMIT
     };
+    if profile.research.is_some() && !wide {
+        return Err(refused(
+            "profile: research needs a playable-lane (wide) preset",
+        ));
+    }
     let popts = PlanOpts {
         wide,
         t_create_min: o.t_create_min,
         keep_holder: profile.keep_holder,
+        research: profile.research,
     };
 
     if o.offline {
@@ -2045,7 +2311,7 @@ async fn run(o: &Opts, out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str)) -> 
         }
     }
     let (prog_check, info) = check_program(&chain, &a, authority, &profile).await;
-    let obs = observe(&chain, &a, wide)
+    let obs = observe_for(&chain, &a, &popts)
         .await
         .map_err(|e| (EXIT_FAILED, e))?;
     let p = plan_with(&obs, &a, authority, &sb, popts).map_err(refused)?;
@@ -2602,6 +2868,7 @@ mod tests {
             wide: false,
             t_create_min: Some(t),
             keep_holder: None,
+            research: None,
         };
         let lead = frontier_abi::presets::MIN_ANNOUNCE_LEAD_SECS;
         assert!(plan_with(&o, &a, auth, &sb, opts(1_000 + lead))
@@ -2630,6 +2897,7 @@ mod tests {
             wide: true,
             t_create_min: None,
             keep_holder: None,
+            research: None,
         };
         let mut o = Observed::fresh();
         o.now = Some(500);
@@ -2849,5 +3117,171 @@ mod tests {
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(12), "12");
         assert_eq!(sol(1_500_000_001), "1.500000001");
+    }
+
+    /// world4-research-driver: the committed world-4 profile asks for the research start and the V2 switch; world 3's
+    /// has no research block (its plan is unchanged); a bad block is refused.
+    #[test]
+    fn the_research_block_of_a_profile() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let w4 = std::fs::read_to_string(root.join("scripts/devnet/devnet-world4-profile.json"))
+            .unwrap();
+        let w3 = std::fs::read_to_string(root.join("scripts/devnet/devnet-new-world-profile.json"))
+            .unwrap();
+        assert_eq!(
+            parse_profile(&w4).unwrap().research,
+            Some(ResearchOpts { v2: true })
+        );
+        assert_eq!(parse_profile(&w3).unwrap().research, None);
+        let mut v: Value = serde_json::from_str(&w4).unwrap();
+        v["research"]["rule"] = json!("V1");
+        assert_eq!(
+            parse_profile(&v.to_string()).unwrap().research,
+            Some(ResearchOpts { v2: false })
+        );
+        for (k, bad) in [
+            ("start", json!("V2")),
+            ("rule", json!("V3")),
+            ("rule", json!(2)),
+        ] {
+            let mut x: Value = serde_json::from_str(&w4).unwrap();
+            x["research"][k] = bad;
+            assert!(
+                parse_profile(&x.to_string())
+                    .unwrap_err()
+                    .contains("research"),
+                "{k}"
+            );
+        }
+        let mut x: Value = serde_json::from_str(&w4).unwrap();
+        x["research"] = json!("on");
+        assert!(parse_profile(&x.to_string()).is_err());
+    }
+
+    #[test]
+    fn the_research_start_bell_is_the_chains_bell_with_a_margin() {
+        let g = 1_000_000;
+        assert_eq!(research_start_bell(g - 5, g), 0);
+        assert_eq!(research_start_bell(g, g), 0);
+        assert_eq!(research_start_bell(g + 479, g), 0);
+        assert_eq!(research_start_bell(g + 480, g), 0);
+        assert_eq!(
+            research_start_bell(g + 481, g),
+            1,
+            "less than 120 s left: the next bell"
+        );
+        assert_eq!(research_start_bell(g + 600, g), 1);
+        assert_eq!(research_start_bell(g + 600 * 72 + 30, g), 72);
+    }
+
+    /// world4-research-driver: with `research`, the start then the V2 switch follow WideSetRules after Seeded; they
+    /// create the 7 research records (17,556,480 lamports at 5,080) and resume from what the chain holds; without it
+    /// (world 3) the plan is exactly as before.
+    #[cfg(feature = "playable-lane")]
+    #[test]
+    fn the_research_steps_follow_the_seeded_season() {
+        use fclient::abi::status as st;
+        let p = wide_profile();
+        let sb = season_bytes(&p).unwrap();
+        let a = Addresses::new(Address::new_from_array([7; 32]), 4);
+        let auth = Address::new_from_array([9; 32]);
+        let base = PlanOpts {
+            wide: true,
+            t_create_min: None,
+            keep_holder: Some(4),
+            research: None,
+        };
+        let r = PlanOpts {
+            research: Some(ResearchOpts { v2: true }),
+            ..base
+        };
+        let mut o = Observed::fresh();
+        o.now = Some(500);
+        let plain = plan_with(&o, &a, auth, &sb, base).unwrap();
+        let pl = plan_with(&o, &a, auth, &sb, r).unwrap();
+        assert_eq!(pl.todo.len(), plain.todo.len() + 2);
+        assert_eq!(
+            pl.todo[..plain.todo.len()],
+            plain.todo[..],
+            "the setup itself unchanged"
+        );
+        let names: Vec<_> = pl
+            .todo
+            .iter()
+            .rev()
+            .take(3)
+            .map(|t| t.step.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["WideSetResearchRule", "WideStartResearch", "WideSetRules"]
+        );
+        let start = &pl.todo[pl.todo.len() - 2];
+        let switch = &pl.todo[pl.todo.len() - 1];
+        assert!(start.after_seeded && switch.after_seeded);
+        assert_eq!(
+            (start.step.ixs[0].data[0], start.step.ixs[0].data[3]),
+            (0xDB, 1)
+        );
+        assert_eq!(start.step.ixs[0].data[4], RESEARCH_V1);
+        assert_eq!(
+            (switch.step.ixs[0].data[0], switch.step.ixs[0].data[3]),
+            (0xDB, 3)
+        );
+        assert_eq!(switch.step.ixs[0].data[4], RESEARCH_V2);
+        assert_eq!(
+            start.step.ixs[0].accounts[2].pubkey,
+            wide::research_world(&a)
+        );
+        assert_eq!(start.step.creates.len(), 7);
+        let rent = Rent::Rate(5_080);
+        assert_eq!(step_cost(&start.step, &rent).rent, 17_556_480);
+        assert_eq!(step_cost(&switch.step, &rent).total(), FEE_PER_SIGNATURE);
+        assert_eq!(
+            plan_cost(&pl, &rent).total(),
+            plan_cost(&plain, &rent).total() + 17_556_480 + 2 * FEE_PER_SIGNATURE
+        );
+        // Seeded, set up, WideSetRules done: the start at the chain's bell, now
+        o.season = Some(view(st::SEEDED, &sb, auth));
+        o.logs = vec![true; 16];
+        o.shards = vec![vec![true; 8]; 6];
+        o.rules = Some(wide::ours_for(Some(4)));
+        o.genesis_ts = Some(10_000);
+        o.now = Some(10_000 + 600 * 3 + 10);
+        let pl = plan_with(&o, &a, auth, &sb, r).unwrap();
+        assert_eq!(pl.todo.len(), 2);
+        assert!(pl
+            .todo
+            .iter()
+            .all(|t| !t.after_seeded && t.not_before.is_none()));
+        assert_eq!(&pl.todo[0].step.ixs[0].data[5..9], &3u32.to_le_bytes());
+        assert!(plan_with(&o, &a, auth, &sb, base).unwrap().todo.is_empty());
+        // started (V1): the switch alone; switched (V2): nothing
+        o.research_rule = Some(RESEARCH_V1);
+        let pl = plan_with(&o, &a, auth, &sb, r).unwrap();
+        assert_eq!(pl.todo.len(), 1);
+        assert_eq!(pl.todo[0].step.name, "WideSetResearchRule");
+        assert!(pl.done.iter().any(|d| d.starts_with("WideStartResearch")));
+        let v1only = PlanOpts {
+            research: Some(ResearchOpts { v2: false }),
+            ..base
+        };
+        assert!(plan_with(&o, &a, auth, &sb, v1only)
+            .unwrap()
+            .todo
+            .is_empty());
+        o.research_rule = Some(RESEARCH_V2);
+        let pl = plan_with(&o, &a, auth, &sb, r).unwrap();
+        assert!(pl.todo.is_empty());
+        assert_eq!(pl.done.last().unwrap(), "WideSetResearchRule V2");
+        // the switch is one way: a V2 world under a V1 profile is refused, never "switched back"
+        assert!(plan_with(&o, &a, auth, &sb, v1only)
+            .unwrap_err()
+            .contains("one way"));
+        // V1 only: no switch step at all
+        o.research_rule = None;
+        let pl = plan_with(&o, &a, auth, &sb, v1only).unwrap();
+        assert_eq!(pl.todo.len(), 1);
+        assert_eq!(pl.todo[0].step.name, "WideStartResearch");
     }
 }

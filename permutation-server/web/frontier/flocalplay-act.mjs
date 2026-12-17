@@ -61,7 +61,9 @@ export const DEVNET_ACT_NAMES = Object.freeze(['Join', 'PlaceHome', 'Harvest', '
 // (devnet-p17, devnet gap P17: and a wide village's own Harvest, Build, Train and Muster — flocalplay-wide-host.mjs
 //  WIDE_VILLAGE_ACTS — taken only all four together, when the gateway lists every one of them)
 // (devnet-territory-dev: and the single-tile claim of a territory world)
-export const DEVNET_ACT_OPTIONAL = Object.freeze([OUTPOST_ACT, ...WIDE_VILLAGE_ACTS, TERRITORY_CLAIM]);
+// (world4-research-driver: and world goal ②'s pledge and apply — RESEARCH_ACTS, taken only both together, when the
+//  gateway lists both; their message is built for the lane's Season id like every devnet act's)
+export const DEVNET_ACT_OPTIONAL = Object.freeze([OUTPOST_ACT, ...WIDE_VILLAGE_ACTS, TERRITORY_CLAIM, ...RESEARCH_ACTS]);
 /**
  * WHICH TRANSPORT: local play's (the launcher's loopback relay, season 11, the memory-only wallet) — the default
  * everywhere — or a devnet season's (`devnetLane`). Paths, schemas, the cluster the identity must name, the Season id
@@ -82,7 +84,7 @@ export const localLaneFor = hash => (laneOfRuleset(hash) === COEXIST_LANE ? COEX
 export function devnetLane(seasonId, { extra = [] } = {}) {
   if (typeof seasonId !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seasonId)) throw Object.assign(new Error('DevnetPlaySeason'), { code: 'DevnetPlaySeason' });
   const listed = n => Array.isArray(extra) && extra.includes(n);
-  const more = DEVNET_ACT_OPTIONAL.filter(n => listed(n) && (!WIDE_VILLAGE_ACTS.includes(n) || WIDE_VILLAGE_ACTS.every(listed)));
+  const more = DEVNET_ACT_OPTIONAL.filter(n => listed(n) && (!WIDE_VILLAGE_ACTS.includes(n) || WIDE_VILLAGE_ACTS.every(listed)) && (!RESEARCH_ACTS.includes(n) || RESEARCH_ACTS.every(listed)));
   return Object.freeze({ kind: 'devnet', cluster: 'devnet', seasonId, names: more.length ? Object.freeze([...DEVNET_ACT_NAMES, ...more]) : DEVNET_ACT_NAMES,
     paths: Object.freeze({ context: DEVNET_ACT_CONTEXT_PATH, submit: DEVNET_ACT_SUBMIT_PATH, status: DEVNET_ACT_STATUS_PATH }),
     schemas: Object.freeze({ context: 'frontier-devnet-play-act-context-v1', submit: 'frontier-devnet-play-act-submit-v1', status: 'frontier-devnet-play-act-status-v1' }) });
