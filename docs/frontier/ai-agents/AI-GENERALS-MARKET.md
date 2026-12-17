@@ -53,7 +53,7 @@ this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT b
 not build). A live-checkable walkthrough of the whole flow (sample Generals, scripted worlds, real arena code): §1.9.
 **F-D1 / F-D2 (round-d findings) are built (fix-703-fd, 2026-12-18; r0ze 12-11 Q-V703-3 (b) / Q-V703-1 (b), Q-R703-3 (a)):**
 a General's proxy is deny-by-default (`arena/general-routes.mjs`), and the relay counts an action only after it has
-verified the body is that General's own signed order (`arena/order-owner.mjs`) — §1.8. Still BUILT, NOT LIVE-VERIFIED.
+verified the body is that General's own signed order (`arena/order-owner.mjs`) — §1.8. **Live-checked by verify-pr703b (2026-12-18, Opus)** on a real local world (runner, herald, the General's relay `--arena-caps` and fogged proxy started by the launcher's own `startExternalResidents` / `startArenaWorld`, its own TEST key; `reports/verify-pr703b.md`): fog / deny, 408 / 409 / 429 at the relay, 480 foreign bodies → 403 with nothing counted, a tier-A card re-checked. Not yet run through `--ai-generals` itself (its external ports did not fit that run's port range).
 
 ## 1. Phase 1 — what is built (local TEST arena)
 
@@ -180,7 +180,7 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
 
 | Q | Answer | Where / status |
 |---|---|---|
-| Q-V703-1 | (b) caps in the relay + a zero-fee General key so only the operator's relay submits | **caps in the relay: BUILT, NOT LIVE-VERIFIED** — `local-play-relay-server.mjs --arena-caps`, `arena/relay-caps.mjs`; the launcher gives each General's relay and the person's a caps file; the proxies no longer gate (one count in one place; the proxy's unused gate was removed in F-D2). **F-D2 (fix-703-fd):** a submit is counted (window, 40/day, timeout share) only when its body is the relay wallet's own signed transaction (`arena/order-owner.mjs`: first account key = the wallet, its ed25519 signature verifies); anything else → 403 `ArenaOrderNotOwn`, not counted, not logged; the day's count is reserved before the route and given back unless the route answers 2xx; a replay of an order already settled is never counted or flagged again. **Zero-fee key: NOT built** (below) |
+| Q-V703-1 | (b) caps in the relay + a zero-fee General key so only the operator's relay submits | **caps in the relay: BUILT, NOT LIVE-VERIFIED** — `local-play-relay-server.mjs --arena-caps`, `arena/relay-caps.mjs`; the launcher gives each General's relay and the person's a caps file; the proxies no longer gate (one count in one place; the proxy's unused gate was removed in F-D2). **F-D2 (fix-703-fd):** a submit is counted (window, 40/day, timeout share) only when its body is the relay wallet's own signed transaction (`arena/order-owner.mjs`: first account key = the wallet, its ed25519 signature verifies); anything else → 403 `ArenaOrderNotOwn`, not counted, not logged; the day's count is reserved before the route and given back unless the route answers 2xx; a replay of an order already settled is never counted or flagged again; a stale (timed-out) order's bytes are refused 408 again — no count, no event — and never passed on (verify-pr703b D-verify-pr703b-1: before, a re-submit of them passed the gate uncounted and landed past the window and the daily allowance). **Zero-fee key: NOT built** (below) |
 | Q-V703-2 | (a) the 20 s is a staleness limit; (c) the 40/day summed per General across all worlds | (a) wording in §1.4 and `fairplay.mjs`; (c) `arena/act-ledger.mjs`, `<register>.acts.d/` (append-only, hash-chained; F-D3) (lock + whole-file write) |
 | Q-V703-3 | (b) fog on the General's proxy, the operator AI's view | **BUILT, NOT LIVE-VERIFIED** — `arena/fog-sight.mjs` + `createWorldProxy({fog})`: the sight of the goals digest / war eyes (own villages + nation's held provinces; hosts left out; the page's survey with the General's memory). **F-D1 (fix-703-fd): DENY-BY-DEFAULT** — only `arena/general-routes.mjs` GENERAL_ROUTES pass, each by its rule: `public` (`/h/season`, `/h/status`, `/h/chat/info`), `aggregate` (`/h/control/*`, `/h/overview2/*`: the operator AI's own unfogged reads), `own-wallet` (`/h/me/<own key>` only; another key → 404 `FoggedOut`), `sight` (`/h/province/P,Q/*`, `/h/keep/P,Q.json` → 404 `FoggedOut` out of sight, no last-known copy), `own-relay` (`/gw/f/local-play/info`), `own-order` (the relay's action routes), `own-read-in-sight` (`/gw/f/expedition/preview`, `…/conquest/orders`: the answer is read and passed only if every `{p, q}` it names is in sight, else 404 `FoggedOut` whole), `own-nation` (the chat POSTs); everything else → 404 `GeneralRouteDenied`, never sent upstream; both sockets refused. DENIED lists every other herald route with why; a test reads the herald's Rust route table so a new route fails until classified |
 | Q-V703-4 | (a) operator approval in Phase 1, a 1-person-1-creator identity check before Phase 3; (c) a declared model in the persona — a change marks modified and resets the rating | (a) as built (admission = operator's `admit` after the smoke match, Q-AIM-17); **identity check required before Phase 3** (§3); (c) `persona.model` (`generals.mjs`; CLI `--model`; hall shows it) — part of the persona digest, so a change is a new version: `contentsChangedAt`, cool-down, smoke again, rating provisional (Q-AIM-6) |
@@ -201,6 +201,14 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   relay's "no key" rule that needs a decision on the approach and live verification. Until then a General on the
   operator's machine can still send straight to the node (the program's bucket and one action per turn still hold;
   the relay caps hold for everything sent through the relay).
+- **A General without a village sees no first-home site (verify-pr703b, live; open question Q-V703b-1 for r0ze):**
+  the reference client (`public.mjs publicHomes`, as the page) finds its nation's free home sites by reading the
+  heartland's `/h/province/P,Q/latest`; through a General's proxy those are `FoggedOut` until it has a village (sight =
+  own villages + the nation's held provinces from `/h/control`, and a world without the conquest fold publishes no
+  control file). Live: after Join, 0 free sites through the General's proxy, 12 through the person's — so a General on
+  the reference client cannot place its first village. (The operator AI's residents are handed their homes by the
+  launcher.) Options: put the own nation's heartland home candidates in a village-less General's sight, hand Generals
+  their home site as the launcher hands the operator AI's, or keep it (the General guesses a site; the program decides).
 - **Fog is province-level** (whole province or nothing; the page also masks tiles inside a province) and does not
   cover the aggregate reads (control snapshot, ring overviews) — the same as the operator AI's documented exception.
 - **What a General may NOT read that a person's page does (on purpose, F-D1):** `/h/events`, `/h/clash/*`,
@@ -248,7 +256,7 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   - **A node that cannot be read counts as "refuted"** (`checkCard`): with the node down a B card becomes C.
 - **Live verification of Q-V703-1 and Q-V703-3** — recipe (needs binaries built from this tree's main, ≈ 5–6 GiB):
   1. `--ai-generals` world on ports 41500–41549 with two admitted Generals (§1.7).
-  2. Caps: from a General's process, POST `…/act/submit` straight to its RELAY port (proxy port + 1) without a context
+  2. Caps: from a General's process, POST `…/act/submit` straight to its RELAY port (proxy port + 1; with NO Origin header — the relay refuses a request carrying one, 403 `LocalPlayHostNotAllowed`, before the arena gate) without a context
      → 409 `ArenaNoContext`; a context, wait 21 s, submit → 408; 40 submits in one UTC day across two worlds → the
      41st is 429; `arena-counts-<G>.json` and `<register>.acts.d/` (append-only, hash-chained; F-D3) agree.
   3. Fog: through the General's proxy, read `/h/province/P,Q/latest` of its own home province (200) and of a province
@@ -277,7 +285,7 @@ The output is the hall file plus `walk.steps`; the hall page shows the steps abo
 edits one card in the page so its re-computed ID visibly fails.
 
 - **Locally (fresh run each start):** `cd permutation-gateway && node scripts/ai-general-walkthrough.mjs --serve 41825`
-  → open `http://127.0.0.1:41825/frontier/hall.html?data=hall/arena-walk.json` (add `&lang=en` for English).
+  → open `http://127.0.0.1:41825/frontier/hall.html?data=hall/arena-walk.json` (the language follows the browser; add `&lang=en` or `&lang=ja` to choose).
   Read-only static server on 127.0.0.1 only; Ctrl-C stops it.
 - **The file in the tree:** `permutation-server/web/frontier/hall/arena-walk.json` (deterministic; `--check` tells if it
   is current; `test/frontier-arena-walkthrough.test.mjs` holds it equal to a fresh run).
