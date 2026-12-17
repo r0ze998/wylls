@@ -74,6 +74,9 @@ export default {
   '辺境の地図': 'Map of the Frontier',
   '辺境の地図：矢印キーで移動、＋と－で拡大縮小、M で全体図、Enter で中央の州を選択': 'Map of the Frontier: arrow keys move, + and − zoom, M shows the world chart, Enter selects the province in the centre',
   '辺境の地図：矢印キーで移動、＋と－で拡大縮小、H で自分の村へ、M で全体図、Enter で中央の州を選択': 'Map of the Frontier: arrow keys move, + and − zoom, H goes to your village, M shows the world chart, Enter selects the province in the centre',
+  // (chart-wording Q-CW-1: the map's spoken name under the regional camera, which has no world chart — map/fmap.mjs mountTools)
+  '辺境の地図：矢印キーで移動、＋と－で拡大縮小、M でいちばん遠くまで引く、Enter で中央の州を選択': 'Map of the Frontier: arrow keys move, + and − zoom, M zooms out as far as it goes, Enter selects the province in the centre',
+  '辺境の地図：矢印キーで移動、＋と－で拡大縮小、H で自分の村へ、M でいちばん遠くまで引く、Enter で中央の州を選択': 'Map of the Frontier: arrow keys move, + and − zoom, H goes to your village, M zooms out as far as it goes, Enter selects the province in the centre',
   '画面': 'Screens',
   '地図': 'Map',
   '練習': 'Practice',

@@ -28,6 +28,7 @@ import { termButton } from './glossary.mjs';
 import { placeName, placeWhere } from '../map/names.mjs';
 import { PLACE, placeNow, ringText, wideRingText, ringSeeded } from '../map/world.mjs';
 import { TERRAIN_TEXT, villageDrawn, provinceName, provinceCoords, tileName } from './place.mjs';
+import { turnTermsOn, rateShown } from '../clock.mjs';
 import { unpack } from '../seal.mjs';
 import { materialBytes } from '../marchbook.mjs';
 import { cardHead, chip, fold, label } from '../screens/parts.mjs';
@@ -315,7 +316,10 @@ export function render(FS, terrainOf, activities = null) {
   // (water-rules, owner Q-TW-1 (b): a lake tile in a world that plays the water rules — the sample world's record
   //  `sample.water`, fplots.mjs WATER_RULES — says what it gives: fish to the villages near it, more to a Farm or a Mint beside it)
   const waterRule = t?.terrain === 'Water' && Number.isFinite(FS?.sample?.water?.fish) ? FS.sample.water : null;
-  if (waterRule) chips.push(chip(L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`, 'ok', 'check'));
+  // (war-per-turn-rates, owner Q-LPT-8 (a): every figure of it is a rate — per turn in the War, clock.mjs rateShown)
+  const wr = n => fmtNum(rateShown(n));
+  if (waterRule) chips.push(chip(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
+    : L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`, 'ok', 'check'));
   // every chip explains itself (UX design 12.6; the second check: the viewer's own village carried 「シンダー 敵対」 with
   // nothing to say whose stance toward whom). On another nation's village the chip says how that nation stands toward
   // the viewer's; how the other nations of the province stand is a fact of the province and waits under "details".
