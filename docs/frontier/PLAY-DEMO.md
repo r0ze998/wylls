@@ -1,7 +1,128 @@
-# How to play the walletless demo
+# How to play the demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wallet, no sign-up and no install. Nothing
-is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
+The demo is one web page: **https://r0ze998.github.io/wylls/**. It is free and needs no sign-up and no install. Played
+alone, nothing you do is sent to a server. You play a small sample world that runs in your browser, on the real Wylls
+page. The one exception is **Play online** (below), and only after you press it.
+
+**Which game the address opens** (solo MVP PR 6, #720; `permutation-gateway/demo/src/warmode.mjs`). The plain address
+now opens the **War**: a 75-turn match against five AI rulers, with the five win paths compressed and no bandit camps,
+no travelers and no castle waves (`permutation-gateway/screens/demowar.mjs`). **This guide describes the older demo,
+which is still there at `https://r0ze998.github.io/wylls/?classic=1`** — add `?classic=1` wherever this guide gives the
+page's address or an address switch. The two games keep separate saves. `?seed=N` (the War's "play the same war" link)
+opens the War with that seed, unless the address also has `?classic=1`. The War has no guide of its own here yet.
+**The War says its numbers in turns** (live-playtest-1215, owner Q-LPT-7 (a) and Q-LPT-8 (a); `web/frontier/clock.mjs`
+turn terms, on only in the War): build and promotion times, the strip's "full in" spans, march waits and "while you wait"
+due times are counted in turns (#760), and **every rate is per turn** — the hourly figure the classic demo shows ÷ 6, to
+one decimal (a turn is 10 minutes of the game's clock): the build list's "Food +12/h" is "Food +2/turn", the Resources
+table's column is **Per turn** ("+40/h" → "+6.7/turn"), the strip's hover text "+6.7 per turn", a tile "Best tile: Plains
+(Wheat) +2.8/turn", the goal card's science "(+0.8 a turn; each Library adds 0.5)", the lakes "+0.2/turn", and the land
+upkeep to the thousandth ("0.165 food/turn" for the classic demo's 0.99 an hour). Only the words change: the stores grow
+exactly as before. The quotes below are the classic demo's, by the hour.
+**The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
+puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
+at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and
+no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" from the start
+and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
+is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
+**Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
+first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
+press **New match**, **Quick join** or **Join** (with a match code); a shared link (`?room=CODE`) first shows "Online
+match CODE" and asks **Join this match** / **Play alone** ("Nothing is sent until you join."). In the lobby each person may pick the nation they would like; the room creator can **Start
+now**, otherwise the war starts after the wait (45 s), with the built-in rulers in every empty seat. Each person then
+plays their own nation — their village, top bar, guide, builds and marches — and the small **Your orders** panel offers
+alliances (**Ally · Loose** / **Ally · Steady** / **Ally · Close**: the 20/35/50 % shares), truces, betrayal, **March on their castle** (not offered for the opposite nation: out of reach) and the
+answers to offers (**Accept** / **Decline**); the War's own diplomacy card works too (Ally → share: two presses). Every browser plays the same war:
+the room creator's browser keeps the clock and the one numbered list of orders, and every browser applies them at the
+same moment. An order your own page can already tell is refused — an alliance before turn 10, an offer to your own
+nation, a building the stores cannot pay, a 13th order in one turn ("This turn's orders are full (12). Send it next
+turn.") — is answered at once in the solo words and not sent (in **Your orders** the answer stands under the buttons). Your orders already sent this turn count, as on a solo
+page that pays at the click: with stores for five Trains, the sixth is refused at once (room-queue-sum). Orders still on
+their way to the creator count too: pressed at once, they are judged one after another, as on a solo page (eight Trains
+with stores for one: one is sent, seven are refused at once; room-inflight). The creator's browser checks each person's
+order the same way before it puts it in the list, and a refusal there comes back at once in the same solo words. A listed
+order is still judged by the creator's world at the turn step (room-order-checks); if the step still refuses an order of
+yours, your page says it once: a notice "An order of yours was refused when the turn came: …" (the solo words after the
+colon) and the same words under **Your orders**. If the creator's browser does not answer within 6 seconds, the page says
+"No answer from the match yet. The order may still arrive: Your orders will say when it does." — on a slow link the order
+can still be listed or refused after that, and the page then says "An order of yours that had no answer has arrived. It
+waits for the turn." or "An order of yours that had no answer was refused: …" (room-polish). Your orders go only to the
+browser that keeps the clock (the creator's; after a hand-over, the next person's); the other computers get them in its list.
+Other tabs of the same browser on your computer also hear them on that browser's own channel (BroadcastChannel) and ignore them. The page's own doors that would change only this browser's world (a march from the map, say) answer
+"In an online match this order goes through "Your orders"." If someone closes their tab (unseen for 30 s), their nation goes on under a
+built-in ruler and nothing is said to the others; if the room creator's clock is silent for 20 s, the next seated person
+still there (the lowest in-room id) keeps the clock. A reload within those 30 s puts you back in your seat. A browser whose world steps differently from the clock's three readings running reloads once on its own to fetch the whole
+match again; if it is still out of step after that reload, the page stops applying the match's orders, leaves the match (your
+nation goes on under a built-in ruler, as for a closed tab) and says "This match fell out of step on this device." with
+**Play alone**, which starts a new war alone (room-outofstep). That automatic reload happens at most once per tab per
+room code, for the whole match: a tab that reloaded, came back in step and much later falls out of step three readings
+running again gets the notice at once, with no second reload. A tab that cannot keep session data (its sessionStorage
+cannot be read or written, as in some private modes or when it is full) never reloads: it shows the notice after its first three out-of-step readings
+(room-notice-a11y, D-verify-pr784-1/2). The notice, and the room's "closed" notice, are alert dialogs: a screen reader
+reads their heading as the name, and the keyboard focus goes to **Play alone** and stays there until it is pressed
+(room-notice-a11y). Who was a person shows only at the Mask-Off ("Aster — Human"). The prize from Wylls and its settlement are
+the same on every screen, and nobody pays anything. What it sends: the match code's hash and encrypted connection offers
+to two public WebTorrent trackers (third parties), the IP address to them and to two public STUN servers (Google,
+Cloudflare), and the game's orders to the other players directly (WebRTC) — who see your IP address. A room's page keeps
+its own storage in memory: your solo war's save is never touched. There is no relay server (TURN): two computers on very
+strict networks may not find each other; the war then starts with the built-in rulers in their place. Limits, plainly:
+the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is
+open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which waits about 3 s and enters the fullest open
+match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's
+place is held by their one live connection — a second connection claiming it is refused, but if theirs goes silent for
+10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet. The menu and the Join
+screen say: "Finds players through public servers; players in your match can see your IP address."
+**Alliance shares** (Pot PR 2; `screens/demopact.mjs`): pressing Ally in a nation's pact card turns the button row into
+three shares — 20% (cheap), 35% (standard), 50% (real split) — and pressing one sends the offer. If either ally wins the
+prize, the winner shares the Wylls prize with its ally as promised: it gives the other that share of its part of the
+prize (a winner whose shares add up to more than 100% passes each of them on scaled down). A share only divides the
+prize; nobody pays anything of their own. An extension keeps the share; a betrayal voids it; the last bell at turn 60 ends every alliance
+and its share. An offer you receive shows its share; how often the offering nation kept its past alliances stands
+under its flag in the row above ("85%" over "24 matches"). The map shows each alliance's share beside its link.
+The AI nations choose and weigh shares by character (Pot PR 3; `screens/demopersona.mjs` shareOffer): a share is
+worth something only if the war is decided before the turn-60 bell while the alliance stands, so each AI compares it
+with going alone for the whole prize, reads the other nation's record (the same rate you see), and leans by persona —
+one lures with half, another pays what it promises and offers the standard share. Breaking an alliance voids both
+shares and lowers the breaker's record, which the AIs also weigh.
+
+**Prize box, share lines and the prize's flow** (Pot PR 4; `demo/src/potbox.mjs`): under the prize line the goal card says
+who is on course to receive the prize if the war ended now ("On course: Aster 65 → Borealis 35 (35%)", from the time-up ranking
+and the alliances standing now; no line while nobody is on course, ui-trim-1217). On the map an alliance line is thin at 20%, normal at 35% and thick at 50%; when it is
+betrayed the share tag snaps off with the broken line. On the result screen, "Where the prize went" shows the prize going
+to the winner, then each share going to its ally (Skip shows the end; with reduced motion it shows the end at once).
+**On a phone the War's goal card starts as one row** (phone-goalcard-village, owner Q-VBOT-2 (a); `demo/src/goalhud.mjs`
+`dg-is-war`): its title and "Show", so the village the opening frames below it is in sight. "Show" opens the prize line,
+the race strip and the five masked seats (everything above); "Fold" makes it one row again. Folded, a line that needs
+an answer now stays in sight under the title: an offer to you (Accept / Decline), an alliance near its end (Extend), the
+exile vote in its last 5 turns before you vote, and the pact news of the last turns. Wider windows are as before.
+**Filming mode**: add `film=1` to the address (`?war=1&film=1`) to show "PRIZE 100" with no currency word anywhere;
+everything else is the same.
+**Masked rulers and the Mask-Off** (Pot PR 5; `demo/src/warmask.mjs`, `screens/demopersona.mjs` `maskedRep`): during the
+War every other nation's flag wears an ivory half-mask, and its card shows only its alliance record — the share of
+alliances it kept and its matches played ("92% · 24 matches"; a seat with no matches shows "0 matches" and no rate).
+The record is a seeded past (the same war, the same numbers) plus this war's alliances as they end, so a betrayal
+lowers the betrayer's rate at once; your own seat stays at 0 matches until the war is over. At the end the masks come
+off: the nations you pinned turn first and your ally last, then "Alliance record, turn by turn" (folded: press it to open, ui-trim-1217) shows each seat's rate
+before and after (one match more), and the timeline tells the prize's story — each alliance's share, the shares void at
+a betrayal (with the betrayer's rate), and who won the prize from Wylls and the shares passed on.
+**Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the prize's flow a "Your result" box
+gives your prize row (who received the prize and what you received, and one line per alliance share you received or
+passed on) and your alliance record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
+is no entry, no net and no "you paid" figure. The result card's text and its 1200×630 picture carry the same lines —
+every share line, however many. Amounts are shown to the cent, rounded down. The challenge link is unchanged
+(`?war=1&seed=N`) and the War # does not include the prize. In filming mode (`film=1`) the prize row says "PRIZE" with
+no currency word. (The Pot PR 6 line "At a real table, this would be real USDC" is gone: it implied a pooled real-money
+table.) A "Reserve a seat in the full game" button appears only when `SEAT_URL` in `sharecard.mjs` is set (empty for
+now); it opens that page and the game sends nothing.
+
+**Last polish before "demo done"** (demo-polish, owner's "go with the recommendations"): a first place at time-up is a
+win, and the result headline says "Victory (time's up)" (any other rank at time-up still reads "Time's up"). When a
+winner's alliance promises came to more than 100 %, the prize line adds "Your promises came to 105%, so they were
+scaled." (another winner's by its name) — the rule itself is unchanged: the promises are passed on scaled, and such a
+winner may keep 0 of the prize. The diplomacy card never stands taller than the screen: it scrolls inside with Close in sight, and
+on a phone held sideways (667x375) it is wider, so an alliance can be offered there too. The War tag's tooltip reads
+"A free practice war that runs in your browser." On a phone the next-step button shows its whole label on two lines
+(no count of the other things waiting on any screen since ui-trim-1217: a long press lists them), and when a world council decides the match its banner stands at the bottom edge, off the
+result headline.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
 Matches main as of 2026-12-10 (main 83cc44516, through #692, merge trains 1–19: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
@@ -28,7 +149,7 @@ minutes on the demo's game clock. The first turn begins 3 seconds after the page
 While the page builds its first screen (about 1–2 s), it shows a plain cover — the mark and "Opening the world…" —
 and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
-markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
+markers are already in place under the cover, and the cover waits until the buttons have come to rest too (fix-trav-label-shift). A tap while the cover stands lands on the cover and does nothing (fix-408b).
 The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
 keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
@@ -42,6 +163,11 @@ the re-read each turn; fix-flicker).
 
 You win when your nation reaches **any one** of five goals before any rival nation does (owner r0ze 2026-11-30,
 item ㉑; `screens/demowin.mjs`). All five are on in the demo:
+
+The numbers in this table are the older demo's (`?classic=1`; `screens/demogoal.mjs`, `demoscience.mjs`, `demoeconomy.mjs`,
+`demoexplore.mjs`, `demodiplo.mjs`). The War (the plain address) uses its own (`screens/demowar.mjs` `DEMO_WAR`, readme-refresh-1217):
+each flag castle held **24 turns**, a tech costs **54** science, the great work **600 wood, 450 stone, 150 gold**, the marker held
+**40 turns**, and the world council meets at turns **25, 45 and 65** (the first 25 turns after the start, then one every 20).
 
 | path | the goal (the first nation to …) | section |
 |---|---|---|
@@ -139,7 +265,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
-  map's strip under the top row, right of the map buttons and left of World, so its header and race line end above the
+  map's strip under the top row, right of the map buttons (it still ends about 95 px short of the right edge, where the
+  "World" button stood until infinite-zoomout), so its header and race line end above the
   resting sheet; the header is one row and the race line at most two lines there, and the card is lifted only if they
   would still reach the sheet, never over "Start over" or the other top-row buttons (fix-loop48, loop-play48 BREAK-1;
   fix-432b). That is the
@@ -156,7 +283,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
   The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
   756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
-  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the real world's pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -191,7 +318,6 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     "Dunmar — Flag castles: 2/3 held long (3 captured)", "Aster (you) — Science: 1/3 techs", "Borealis — World council: chosen 1/2 in a row", "Ember — no progress". (The
     other forms: "Exploration: held the marker 34/65 turns". A nation's council standing at the end is its councils in
     a row only; who would vote for whom is not counted after the result.)
-  - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking" (on a
@@ -206,9 +332,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     writes no new "Turn N / A new turn" banner (the world ticks on behind it; fix-rwp, owner Q-RWP-6 (a)); one that was
     already up as the screen came is seen fading out for under a second.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
-    under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
-    was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
-    (a)). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
+    every count stands as it was at the result (recs-lp45-46, owner Q-LP46-3 (a)). The card has no "The game is over …"
+    line under the rule (game-over-trim, owner r0ze 2026-12-17 Q-V785-1 ★: the result dialog, this button and the prize
+    boxes say the result; a war that ends on time keeps its "The match is over on time: …" line). On a PC and an upright phone the card's title ("Goal: win by any one path") then stands on its own line
     above that button and "Fold" / "Show": beside them it had under 120 px and broke into four rows (polish-vtp7,
     owner Q-VTP7-1 (b); a phone held sideways keeps its one-row header). The same holds before the result, where the
     counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
@@ -227,6 +353,13 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     ripple on the map (fix-vpr604, owner Q-VPR604-1 (a)). The ripple still gives the map its own slight shake (about
     3 px; less with "Screen shake" at "Lighter", none at "Off", with "Motion effects" at
     "Reduced" or "Off", or with the system's reduced motion).
+  - The goal card's war line says the same turn in place of "N turns left": "Practice war: the other 5 nations are all
+    AI · Game over at turn 65/75" (an online war: "Online war · Game over at turn 65/75"; at time-up 75/75). Before, it
+    said "0 turns left" beside the dial's "Turn 65/75 · Game Over". The dial's card lists nothing from after that turn:
+    on the end turn itself it keeps that turn's orders and what happened, without the "Next turn" part; once the
+    world has passed it, no list at all (goal-card-end-turn, owner Q-GCT-1 (a) / Q-GCT-2 / Q-GCT-3 (a)). The dial's card
+    does the same in the classic demo (`?classic=1`) after its own result, whose dial already says "Turn N · Game Over";
+    only the war line is the War's (small-fixes-1218, D-verify-pr795-2).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" no longer suggests anything (no march, no Build or Train: see the "Looking ahead" line below, fix-lp84).
   - The one "next thing" prompt (the top strip's pill; on a phone the row under the village plate) reads only "Game Over
@@ -265,9 +398,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     rival-race warning ("… wins in N turns unless you take one back", "…'s great work is 83% built", "the world council
     chose …") is told any more. Attacks on your own castles still are (fix-loop47).
   - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
-    Since fix-lp84 (Q-LP83-6 ★a) the whole panel says only "Victory: the game is over" (or "Defeat: …"), that orders
-    still go through but change nothing, and a "Play again" button: no timers and no "Things you can do" (Build, Train,
-    Verify a real battle). On a phone it is in the sheet at rest (no drawer open).
+    Since fix-lp84 (Q-LP83-6 ★a) the whole panel says only "Victory: the game is over" (or "Defeat: …") and a "Play
+    again" button: no timers and no "Things you can do" (Build, Train, Verify a real battle). No explanation line under
+    the heading (game-over-trim, Q-V785-1 ★); orders still go through but change nothing. On a phone it is in the sheet at rest (no drawer open).
   - The council part stands as judged too (§2e, "After the result").
   - The rival nations stop: no more castle waves, contributions, caravans, expeditions, requests, aid or councils.
   - Orders are not refused: a march you seal is still sent.
@@ -298,9 +431,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   give it up: you keep it until another nation's host is the lone survivor there.
 - **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. On a phone it
   stays that one strip from Join to the result — the progress and "Show", the title dropped, the closest-rival line
-  under it as one clipped line (tap it to read it whole; owner Q-PP-1 (a)) — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a)); "Show" or a tap on the progress opens the card,
-  "Fold" folds it back to the strip, and at the result the title is back. Right after you join the camera keeps your village
-  between it and the sheet, until you press "Show" or touch the map; the notices ("Your village is placed", the turn's
+  under it as one clipped line (tap it to read it whole; owner Q-PP-1 (a)) — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a));
+  "Show" or a tap on the progress opens the card, "Fold" folds it back to the strip, and at the result the title is back
+  (in the War the folded card is its header row with the title, phone-goalcard-village, owner Q-VBOT-2 (a)). Right after
+  you join the camera keeps your village between it and the sheet, until you press "Show" or touch the map; the notices
+  (your village's "… was founded · Show", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). Its first part,
   "Flag castles", shows:
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
@@ -315,6 +450,22 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
     the result comes in 2 turns" ("next turn", "this turn") until the result screen, about 3 turns later (the old "in a
     few turns" only when the world does not say its judgement's turn);
+  - **In the War, a count longer than the war says words** (#773 vln-followups, #775 goal-countdown-words,
+    leader-countdown-words; owner Q-VLN-4 (a), Q-V773-1 (a), Q-V775-1 (a)): when a rival's turns to a win are more than the
+    turns the war has left (read from the same goal record, not the page's turn chip, which can run a few turns behind),
+    the card says "Rival Dunmar: 3/3 — cannot win this way before the war ends" and its warnings drop "take one back".
+    The same rule holds on the rest of the War screen: the card's "Who is close to a win" strip says "‼ Dunmar 3/3 · cannot
+    win this war" (a dimmed badge) instead of "about to win · 21 turns left"; the top banner says "Dunmar cannot win by the
+    flag castles before the war ends" with its progress ("3/3") instead of "wins by the flag castles in 21 turns / Stop the
+    leader", in the amber "near" dress, and a betrayal's banner comes before it; the next-step button does not raise
+    "Dunmar is close to winning"; the map's toothed ring over the rival's castles stays but its turns-left disc is not
+    drawn (no number, no "!"). A count equal to the turns left stays a number and keeps its push ("Stop the leader",
+    the urgent next step). Your own "You win by … in N turns" follows the same rule. An AI's chat stamp "Stop the leader"
+    over its flag (and in its Diplomacy card) reads "The leader is out of time" while every other nation about to win
+    (in check) cannot win before the war ends; one that still can keeps "Stop the leader" (ai-stamp-words, owner
+    Q-LCW-2 (a): only the words — what the AI says and does is unchanged). The chronicle's "Dunmar is one step from a win
+    by the flag castles" becomes "Dunmar cannot win by the flag castles before the war ends (3/3)". Outside the War
+    nothing changes;
   - "Next rival attack wave in N turns (rival hosts about 100; their leader about 120)" ("in 1 turn"; "this turn" when the
     wave is due now): the other nations' hosts of that wave and your rival leader's, which marches 20 % more (owner
     Q-BH7-2 (b), fix-bh7). Once both are at the 30,000 cap it reads "(about 30,000 troops a host)".
@@ -390,7 +541,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   are as described below. On a phone, the guide row under the village plate is unchanged (it can still show a "Looking
   ahead" button such as "Build: Mine (best tile)" while the guide says "Open the build list", owner Q-LP45-1 (a); asked
   again as Q-FLP85A-2).
-- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
+- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel — which is not shown at all while nothing is
+  being waited for, ui-trim-1217). Between orders the panel says what
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now; "— you can train them now." when every store already covers them; "not at your
   village's output now" when a short store does not grow), the
@@ -538,18 +690,18 @@ that favour science. The header shows "Techs k/3".
   each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
-- **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
-  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library (best tile)"**
-  button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)).
+- **Build a Library** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part shows a **"Build a
+  Library (best tile)"** button that builds one on the best tile at once (§5a; owner Q-BI3-1 (a)); since ui-trim-1217
+  it has no "How to start: …" sentence before it.
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
-  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
-  village until the game has a result, the card says so ("Your
-  science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
+  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. The card no longer
+  says so in a sentence (ui-trim-1217); "While you wait" → **Looking ahead** says
   when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
   127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
   output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~91 with 29
   (reports/paths-balance-2 §D, reports/paths-balance-4).
-- **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
+- **In this demo a tech only counts toward the win** (the goal card says this once, at its end, for every path:
+  ui-trim-1217): its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
   never does. The card lists them ("Rival Borealis (science): 2/3 techs") and warns when a rival knows 2 of the 3 techs
@@ -579,9 +731,9 @@ caravans and the rivals' works. The header shows "Work N%".
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
   road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small cart in your
   colour with a ★ and a gold rim). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
-  Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
-  build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
-  Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
+  Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part shows a **"Build a Lumber camp or
+  Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b; no "How to start: …"
+  sentence since ui-trim-1217).
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
@@ -723,8 +875,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   wins by the council: most council-50 ties are 2 real votes against 2, under the 3.) Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
-  - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
-    village, then every 30 turns. …" (fix-council-text, #440). The line under it counts down: "Your favour: 12. Next
+  - The card's own rule is one line since ui-trim-1217: "Chosen by the world council 2 times in a row wins (it needs
+    votes from at least 3 of the other five nations)." The line under it counts down: "Your favour: 12. Next
     council in 37 turns."
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
@@ -781,8 +933,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   council met now — "Cinder: +7 · would vote for you", "Dunmar: -3 · would vote for nobody" — and sums it up: "If the
   council met now, 2 of 5 nations would vote for you (3 needed)."
   **Nations you attack like you less** — −1 for every 25 troops they lose to you and −12 for each flag castle you take
-  from them, counted over the last 60 turns; aid wins them back (owner Q-LP49-3 (a): the card says "Nations you attack
-  like you less: …. Aid wins them back."). An attacked nation still votes for you once it likes you enough again (loop-play49:
+  from them, counted over the last 60 turns; aid wins them back (owner Q-LP49-3 (a); the card no longer explains it in a sentence since ui-trim-1217). An attacked nation still votes for you once it likes you enough again (loop-play49:
   Aster at +20 after you took its castle), so the castles and the council pull against each other.
 - **Chosen once.** "The council chose your nation last time (1/2). Chosen once more, you win." — or, for a rival, "The
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
@@ -871,8 +1022,9 @@ pill in the top bar; on a phone it is the row of the bottom plate. On a phone th
 hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
-1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, a notice says
-   "Your village is placed" (fix-lp83; before, only "Done."). The pick screen says "Pick a
+1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, one notice says
+   so: "… was founded · Show" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
+   longer stand above it in the demo). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
    unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
@@ -923,8 +1075,8 @@ beside the seal button (fix-lp85, #677: for a second or two after each turn the 
 the scrolled list); a mouse press on the seal held across the card's redraw at a turn change is no longer lost. A host's march lights the tiles it can reach, each target
 marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
 bar through it, so it reads without colour. On a wide screen (1,400 px and wider) with a drawer open, the map's tool
-buttons (among them "World") stand above the village or host bar, as they do on narrower screens, so "Promote" no longer
-covers "World" (fix-lp83, `frontier.css` `@media (min-width: 1400px)`).
+buttons stand above the village or host bar, as they do on narrower screens, so "Promote" no longer covers them
+(fix-lp83, `frontier.css` `@media (min-width: 1400px)`; the "World" button it was about is gone since infinite-zoomout).
 
 ## 4. Bandit camps (#319)
 
@@ -963,6 +1115,21 @@ card's land lines and the logistics horizon follow every claim. Only castle tile
 In this demo (buildings on tiles, §5a) the claim in your first village's province takes the free tile **nearest to your
 first village** outside the village's own land (ties: the lowest tile number), so each claim adds building land (owner
 r0ze Q-LP66-2 (a)); the claim's cost preview names the tile.
+
+**Small start** (owner r0ze 2026-12-10 11:15, `web/frontier/smallstart.mjs`). Your village starts with **one tile, its
+own**: it is your only building land, and the village sees **1 tile round it** (7 tiles in all; it saw 4 round it, 61
+tiles, before). The land grows by itself:
+- **every building that is finished** (each copy of a Farm, Lumber camp, Quarry, Mine, Mint or Library, stacked ones
+  too) gives you **one free tile next to your land**, the one nearest your village. Your **first** building gives the
+  free neighbouring tile with the best ground for a Farm (grassland + wheat, then grassland, then plains);
+- **every march that arrives** and stays gives one free tile: its destination when that is free and touches your land,
+  else the tile of its way nearest the destination that does, else the free tile nearest your village;
+- at most **3 free tiles a turn**, buildings and marches together (more that turn give nothing). They cost no ore but
+  count as owned tiles: the food upkeep above and the next claim's ore (+2 % a tile) count them.
+- A free tile is never a village site, a camp's tile, a flag castle, another nation's tile, or beyond the claim's 3
+  provinces. While the upkeep is unpaid no free tile comes. Each tile you own sees 1 tile round it.
+- **"Claim a tile"** is still there to take a tile you choose (10 ore + 2 %, 1 a turn) and is not limited by the 3.
+- The other nations play by the same rule. A save from before this change starts a new game.
 
 ## 5a. Buildings on tiles (bld-impl-1, bld-impl-2, bld-impl-3)
 
@@ -1006,8 +1173,8 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   the nearest. When the best tile makes the same as the next one and won only by being nearer, it says so:
   **"Best: nearest"** ("Best tile (nearest): Grassland +15/h"; owner Q-LP66-3 (a), Q-FLP66B-1 (a)).
 - **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
-  to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
-  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on a tile another nation's territory
+  to the village picture) and your own tiles (§5: claimed or free) within 3 of the village. (Before small start,
+  12-10, the village's worked radius was land too: 1 for a hamlet, 2 for a town and city, 3 for a stronghold.) Not on a tile another nation's territory
   owns (owner Q-BH7-8 (a), fix-bh7). Not on water, another village's site, a camp's tile (even after the camp is
   cleared: it comes back there; owner Q-BH7-10 (a)) or a flag castle; a mountain only for a Mine.
 - **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture
@@ -1021,7 +1188,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   at most +2, for every copy on the tile. A neighbour built later adds its +1 from the turn it is finished. The lens
   shows it ("Mint here: Gold +7/h"), and a tile beside a Mint or a Library says what it would add there
   ("(next door: Gold +1/h)").
-- **Lakes help** (water rules, #630, owner Q-TW-1 (b); the walletless demo only — devnet and local play do not have
+- **Lakes help** (water rules, #630, owner Q-TW-1 (b); this demo only — the real world and local play do not have
   them): each **lake tile within 2 tiles of a village** gives that village **+1 food an hour, at most +3**; a **Farm on a
   tile next to a lake +2 food** an hour and a **Mint next to a lake +1 gold** an hour, for every copy on the tile. The
   Build list shows it in the sum ("Food +17 (12 + 3 grassland + 2 lake)"), a lake tile's card says it ("Lake: villages
@@ -1082,7 +1249,7 @@ Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) 
   same tile art as yours, in their nation's roof colour, without your gold ring and slightly dimmed — only on tiles in
   sight now (the fog is unchanged; a village seen before shows its remembered picture without them). A building on a
   village's own tile is drawn as that village's annex. **Their village's card names them** while it is in sight:
-  "Buildings: Library" / "Buildings: Quarry ×2, Library". Devnet and local play keep today's automatic pictures.
+  "Buildings: Library" / "Buildings: Quarry ×2, Library". The real world and local play keep today's automatic pictures.
 - **Bigger building art** (village-bld-wire, owner r0ze 2026-12-08 20:15): each building is drawn big on its tile
   from the village-bld-art sprites (Blender, `art/buildings2/`), loaded after the page (not in the first-load script).
   Tier 1 → 2 → 3 adds structures and spreads to the hex edge; the village tile grows outskirts behind the village at
@@ -1211,6 +1378,21 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   across Borealis's side of the map (province (0, 2)), from between two hills to the coast, and ends in a delta. The
   river is drawn on land tiles, and they stay land: the same food, march and buildings. `?tilesea=off` takes both
   away. Code: `demo/src/tilesea-start.mjs` (`DEMO_RIVER`), `map/tilesea.mjs`.
+- **The camera stays over the battlefield, and the world has no edge (infinite-zoomout, owner r0ze 2026-12-13,
+  Civ 7 style).** The farthest you can zoom out shows a region of the battlefield that fills the whole screen — never
+  the whole map in one frame (at most 60 % of the six nations' land along the screen's tighter side: zoom ≈ 0.85 on a
+  1440×900 desktop, ≈ 0.6 on a 390×844 phone, ≈ 0.39 on a phone held sideways). You cannot pan out into empty space: at most a fifth of the picture may lie past the battlefield's
+  edge. The "World" button is gone; the round minimap at the bottom right is the overview (a press on it moves the map
+  there), and M now zooms out as far as the camera goes. The words follow (chart-wording, owner Q-DM1217-1 (a)): the
+  March card's far way reads "Zoom out to choose" (it zooms out as far as the camera goes; it said "Choose on the world
+  chart"), and the map's spoken name says "M zooms out as far as it goes". The local and devnet pages keep their World
+  button, M and "Choose on the world chart" unchanged. Past the open land the sea goes on without end, drawn as
+  uncharted sea in the same paper tone as the land you have not seen, with the chart's waves in brown ink and a faint
+  hex grid that carries on from the land's grid, so no edge of the world shows anywhere. The demo's band of sea next
+  to the coast fades into it from the coast outwards, by different amounts in different places (the same on every
+  load). No province border is drawn out at sea. Sea you have seen is still painted blue water. Rules, fog and saves
+  are unchanged; nothing hidden is shown. Code: `map/camera.mjs` (`REGION`), `demo/src/camera-start.mjs`,
+  `map/surround.mjs` (`SURROUND`, `LATTICE`), `map/tilesea.mjs` (`SEA_VEIL`).
 - **Shores are the same on every load** (fix-reeds #652, fix-foam). The reeds and pebbles along a shore and the tint of
   a body of water depend only on where the coast is, so two loads of the page, and two players, see the same shore.
   Code: `map/tileedges.mjs` `paintShoreDress`, `map/groundblend.mjs` `waterBody`.
@@ -1245,10 +1427,33 @@ the world's record is the same with every switch below on or off (`map/tileswitc
 - **Bigger buildings on your tiles** (village-bld, §5a "Bigger building art"): the Farm, Lumber camp, Quarry, Mine,
   Mint and Library drawn large on their tiles, more of each with tier 1 → 2 → 3. `?bld2=off` shows the earlier
   code-drawn pictures.
+- **Your buildings at work** (buildings-on-tiles, owner r0ze 2026-12-14): each of your own buildings shows on its tile
+  that it is working. A Farm's crop rows ripple in the wind and its hands hoe along them (one at tier 1, two at tier 2,
+  three at tier 3); a Lumber camp's woodcutter swings an axe and chips fly (a carrier takes logs off from tier 2); a
+  Quarry's mason strikes with a pick in a puff of dust (a spoil cart from tier 2); a Mine's cart rolls out of the
+  entrance and back (a miner with a pick from tier 2); a Mint's smith hammers at an anvil in the forge's glow, with
+  sparks; a Library's scholars walk with their books by a lamp; a building still going up has its builder hammering. A
+  building on your village's own tile (its annex) has its hands at the village's front-left. When a village stands just
+  below a building's tile (your own village is drawn larger than its tile), the Farm's field spreads over the tile's upper
+  part and the hands work beside the building. Only your own buildings, only at the near view (from about 30 px of
+  hex radius on screen: the normal zoom of a phone and a PC), only on tiles in sight; kept clear of a host's figure and
+  the selected tile. Reduced motion: the hands stand still at their work, no chips, dust or sparks. Effects off: none.
+  A phone gets one hand a building and a slower frame. Visual only (no rule, number or save changes). Loaded after the
+  page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
+- **Your standard makes room** (bot-standard-move, owner r0ze 2026-12-14 Q-BOT-4 (a)): your village's standard stands
+  at its right-hand side. When one of your buildings (finished or going up) stands on the tile up-right of the village
+  (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map Borealis's first
+  Farm goes up-right (other nations' first Farm may take another tile) — the standard moves to the village's other side, up-left, its pennon flying to the left, away from the
+  houses. If both sides hold buildings, it stands on the side whose up tile is free (if only the tiles to the right and
+  left are built, on the right). When both up tiles (up-right and up-left) hold buildings, it stands straight up behind
+  the village, on a taller pole whose pennon flies above the name plate (owner Q-BSM-1 (c)). Your village's name plate
+  and your leader figure keep their places. It is pulled up and carried over the village in an arc
+  (under a second); with reduced motion it simply stands on the new side. The landing of your first village is as before
+  (no building yet: the standard comes down on the right). Visual only. Code: `map/ownland.mjs` `standardSide`.
 - **Where this shows.** Regions, the decoration of §5b, the path buildings, the ambient effects, the sea and the
-  river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the live devnet page only after r0ze has looked again; Q-VB-4 (a)).
+  river, the weather, the big buildings and the bigger buildings are in this demo only (owner Q-TP-2: the real world's page only after r0ze has looked again; Q-VB-4 (a)).
   The edges too: they live in the map's own painter, but it draws them only when the demo's entry asks for them
-  (`enableTileEdges()` in `demo/src/page-app.mjs`; manager 2026-12-08 22:56). Local play and the devnet page draw the
+  (`enableTileEdges()` in `demo/src/page-app.mjs`; manager 2026-12-08 22:56). Local play and the real world's page draw the
   ground exactly as before the tile work.
 - **Switches.** Add one to the page's address (`…/wylls/?tiles=off`; join several with `&`). `off` or `0` switches
   off. Each only removes pictures.
@@ -1262,12 +1467,13 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tilefx=off` | the ambient effects |
   | `?tilefields=off` | the regions' own village fields and yards (every field is the temperate picture again) |
   | `?tilewater=off` | the water's extra pictures, the things floating on it and its fish, glints and lamp (the water as before) |
-  | `?tilesea=off` | the sea and the river past the land (bare paper there, as before) |
+  | `?tilesea=off` | the sea and the river past the land (the uncharted sea there, as on the on-chain page) |
   | `?tileweather=off` | the weather over the land: rain, snow, ash, sand and mist (also off with Effects off) |
   | `?bigbld=off` | the big buildings: a complete great work over 3 hexes, the council's hall and the observatory over 2 (the one-hex pictures instead) |
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
+| `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
 
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
   decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land. One more is off unless asked for:
@@ -1341,7 +1547,9 @@ march: "Travelers cannot be attacked and never block a march."
   On an upright phone the map is also moved down a little while the page loads, so that no traveler's marker starts
   under the goal card; once the loading cover lifts nothing moves by itself before you join, and after you join the
   check is made once more when the camera has landed on your village — never after you drag or pinch, and not while
-  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). It says "Travelers · 1 visiting" while one
+  the card is unfolded (fix-503, owner Q-503T-1 (a), Q-503B3-1 (a); `travelhud.mjs` `cardWhen`). Once the camera has rested
+  on your village for 2.5 s that landing is over: a traveler who walks under the card later moves nothing (it is still in
+  the Travelers list; fix-lp89, `cardLanded`). It says "Travelers · 1 visiting" while one
   is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
@@ -1368,7 +1576,7 @@ no nation's). In this world no nation makes a pact, so every other nation is hos
 The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
 fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
-of theirs the map shows now ("none of their villages on screen now" when it shows none), then the neutral camps and
+of theirs the map shows now (nothing more when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
 the map" at its foot explains the four marks. Tapping another nation's village shows the same mark and word (Hostile /
 Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
@@ -1488,11 +1696,11 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5517`–`5521` (the keys), `hud/minimap.mjs:24`–`25` (the four views),
 `app.mjs:4228` (the number in the tooltip), `app.mjs:5495`–`5516` (Escape), `app.mjs:3448`–`3449` (the speaker's name),
-`app.mjs:4599` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3744`
-(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:891` (`syncMotionClass`) and `frontier.css:915`,
-`permutation-gateway/demo/src/goalhud.mjs:2780`–`2855` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2900` (`revealInCard`), `goalhud.mjs:3040` (`resultClosedFocus`), `goalhud.mjs:3079` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:300` (`uprightFence`),
+`app.mjs:4645` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3790`
+(`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:918` (`syncMotionClass`) and `frontier.css:915`,
+`permutation-gateway/demo/src/goalhud.mjs:2913`–`2988` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3033` (`revealInCard`), `goalhud.mjs:3173` (`resultClosedFocus`), `goalhud.mjs:3212` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:306` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:1039`–`1038` (the drawer
 write that calls them).
 
@@ -1508,6 +1716,11 @@ write that calls them).
 - **A new demo version** starts a new world. If the demo has been updated since you saved, the nation picker says "Your
   saved demo world is from an earlier version of the demo, so it can't be continued. A new world starts here." A damaged
   save gets "Your saved demo world couldn't be loaded, so a new world starts here."
+- **The war and the old demo are saved apart.** Opening `?classic=1` (the old demo) leaves your war where it was, and
+  the plain address brings the war back; the same holds the other way round.
+- **One war at a time.** If you open another war while one is in progress (a challenge link, or an address with another
+  `seed=`), the new war replaces it. The nation picker says "You opened a different war, so the war you were playing
+  was replaced. A new war starts here."
 - **A full store.** If the browser refuses to store more, or the save grows past 2 million characters, the save is
   dropped. The tag then stops offering "Start over" and says that reloading starts over. A short session is a few KB.
 - Every new world is the same map and the same start: the demo's world has a fixed seed.
@@ -1526,8 +1739,8 @@ Nothing is saved or replayed then.
 
 ## 10. What the demo is not
 
-- **Not the devnet world.** Nothing is signed by a real wallet, no SOL is used, and no other player is in your world.
-  The devnet game is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
+- **Not the real world.** Nothing you do leaves your browser, nothing costs anything, and no other player is in your
+  world. The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
 - **Some rules exist only in the demo:**
   - the castles, the waves and the result screen;
   - the five win paths as they are here: science compressed (a tech costs 60, its effect is not applied), the great
@@ -1568,12 +1781,13 @@ Pages build; empty = none of this shows), three places offer to go there (owner 
 
 The press opens the real world in the same tab (the demo's save stays in this browser). It carries two things only: the
 language you played in and the nation you played (address fragment `#wylls-from=demo&nation=N&lang=xx`; a fragment is
-never sent to a server). It carries nothing of the demo's guest key — that key is the page's test Dev Wallet with a fixed
+never sent to a server). It carries nothing of the demo's guest key — that key is the page's built-in test key with a fixed
 seed, the same for every guest, and it never leaves the demo — nor the save, the world or the result.
 
 On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
-Cinder is chosen, as in the demo; press another banner to change it.") and **no wallet**. The join without a wallet is
-paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the line says "Joining
-without any setup is not open yet. Until it opens, you can join with a wallet." The wallets show only after "Join with a
-wallet instead". The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+Cinder is chosen, as in the demo; press another banner to change it.") and **nothing to set up**. That join without any setup is
+paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the real world's page
+says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with a wallet." The
+other way to join shows only after its button "Join with a wallet instead" (both lines are that page's, not the
+demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
 

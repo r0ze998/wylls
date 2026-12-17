@@ -4,12 +4,12 @@
 // waiting picture — the open land on the surround — with "Nothing recorded yet." Muted (--mute-audio + game sound off).
 // Stills at 1440x900 and 390x844 (the camera cannot leave the waiting picture without a world: far / panned are the
 // same picture).
-//   node infinite-map-onchain.mjs <web dir> <out dir> <tag>
+//   node infinite-map-onchain.mjs <web dir> <out dir> <tag> [port, default 41690]
 import { chromium } from 'playwright-core';
 import { serveStatic } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
-const [dir, out, tag] = process.argv.slice(2);
-const srv = await serveStatic({ dir, port: 41690 });
+const [dir, out, tag, port = '41690'] = process.argv.slice(2);
+const srv = await serveStatic({ dir, port: Number(port) });
 console.log('serving', srv.url);
 const browser = await chromium.launch(muted({ headless: true, channel: 'chromium' }));
 try {

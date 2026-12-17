@@ -241,7 +241,7 @@ for (const { view, lang, reduced } of runs) {
       await sleep(400);
       const row = adj ? await page.evaluate(k => document.querySelector(`#hand-pop [data-act="plot-here"][data-plot="${k}"]`)?.getAttribute('aria-label') ?? '', `${adj.p},${adj.q},${adj.tile}`) : '';
       await shot('07-mint-adjacent');
-      check(!!adj && adj.bonus === 1 && (lang === 'en' ? /Gold \+7\/h/.test(row) : /金 \+7\/時/.test(row)), `${TAG} P5: a Mint tile beside the Mine reads +1 gold: "${row}"`);
+      check(!!adj && adj.bonus === 1 && (lang === 'en' ? /Gold \+(?:7\/h|1\.2\/turn)/.test(row) : /金 \+(?:7\/時|1\.2\/ターン)/.test(row)), `${TAG} P5: a Mint tile beside the Mine reads +1 gold: "${row}"`);
       await page.keyboard.press('Escape'); await sleep(500);
     } else check(false, `${TAG} P5: the build card did not open`);
 

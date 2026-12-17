@@ -111,12 +111,13 @@ test('no centre is named: province (0, 0) by its coordinates, the far view names
   assert.deepEqual(said, ['N0']);
   // the glossary's ring and the nation choice say nothing of a centre, in either language
   const glossary = read('hud/glossary.mjs'), join = read('screens/join.mjs');
-  assert.match(glossary, /ring: \{ name: \(\) => L`輪`, text: \(\) => L`ひらいた土地をとりまく州の輪です。/);
-  assert.match(join, /六つの国が、果てのない辺境を分け合っています。/);
+  assert.match(glossary, /ring: \{ name: \(\) => L`輪`, text: \(\) => L`ひらいた土地をとりまく州の輪で、/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the pick screen's top-bar sentence 「六つの国が、果てのない辺境を分け合っています。…」 is gone)
+  assert.doesNotMatch(join, /六つの国が、果てのない辺境/);
   assert.doesNotMatch(glossary + join, /中心|大協約/);
   const en = read('en-frontier-play.mjs', new URL('lang/', ROOT));
-  assert.match(en, /'Six nations share a frontier without end\./);
-  assert.match(en, /'The rings of provinces around the opened land\./);
+  assert.doesNotMatch(en, /'Six nations share a frontier without end\./);
+  assert.match(en, /'A ring of provinces around the opened land;/);
 });
 
 // ------------------------------------------------------------------ (d) the camera before joining

@@ -7,14 +7,24 @@
 import { html } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, TIERS, errorText } from '../fi18n.mjs';
-import { countdown, bellAt } from '../clock.mjs';
+import { countdown, bellAt, turnTermsOn, turnsFor, pastWar } from '../clock.mjs';
 import { ticketTimes } from '../fland.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { UNIT_STATS, QUEUE_SLOTS, TRANSIT_SLOTS, WALLS } from './rulebook.mjs';
 
+/**
+ * (vln-followups, owner r0ze 2026-12-16 Q-VLN-4 (a)) Time left on a build, a promotion or the queue: 「あと 3 ターン」, or
+ * 「この戦争では終わりません」 when it is longer than the war has left (clock.mjs pastWar; turn terms only).
+ */
+export const leftWords = secs => (pastWar(secs) ? L`この戦争では終わりません` : L`あと ${took(secs)}`);
+/** (Q-VLN-4 (a)) A build's or a promotion's length: took, or 「この戦争より長い」 when the war has fewer turns left. */
+export const tookWords = secs => (pastWar(secs) ? L`この戦争より長い` : took(secs));
+
 /** A length of time in words: "12:30" under an hour, "1時間30分" under a day, else days (hud/hud.mjs `span`, kept here so the drawer's cards need not load the HUD). */
 export function took(secs) {
   const s = Math.max(0, Math.ceil(secs));
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms)
+  if (turnTermsOn()) return L`${fmtNum(turnsFor(s))} ターン`;
   if (s < 3600) return countdown(s);
   if (s < 86_400) return s % 3600 < 60 ? L`${Math.floor(s / 3600)}時間` : L`${Math.floor(s / 3600)}時間${Math.floor((s % 3600) / 60)}分`;
   return L`${Math.floor(s / 86_400)}日`;
@@ -83,7 +93,7 @@ export const unitStrength = unit => { const s = UNIT_STATS[unit]?.strength ?? 0;
  */
 export function whyText(code, x = {}) {
   switch (code) {
-    case 'QueueFull': return Number.isInteger(x.tier) ? (x.freeIn > 0 ? L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）。あと ${took(x.freeIn)} で空きます` : L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）`) : errorText(code);
+    case 'QueueFull': return Number.isInteger(x.tier) ? (x.freeIn > 0 ? (pastWar(x.freeIn) ? L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）。この戦争のあいだは空きません` : L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）。あと ${took(x.freeIn)} で空きます`) : L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）`) : errorText(code);
     case 'Promoting': return L`昇格は一度にひとつです`;
     case 'WallsBusy': return L`城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです`;
     case 'TopTier': return L`いちばん上の段階です`;

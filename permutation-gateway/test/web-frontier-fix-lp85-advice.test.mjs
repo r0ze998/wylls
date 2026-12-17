@@ -44,15 +44,16 @@ test('LP85-13 guide 1/6 (nothing built): the rail repeats the guide step only �
   assert.equal(m.guide?.id, 'build');
   assert.deepEqual(m.suggestions, []);
   assert.deepEqual(m.outlook, []);
+  // (ui-trim-1217, owner r0ze 2026-12-17: with nothing to wait for the panel is not drawn at all — the guide's step is the top strip's and the
+  //  next-step button's — so no advice either; with a timer, the guide's step rides the panel as before: 5/6 below)
+  assert.deepEqual(m.timers, []);
   setLang('en');
   const html = String(renderWaitPanel(fs, m, { open: true }));
-  assert.match(html, /data-wait-guide="build"/);
-  assert.match(html, /Guide 1\/6/);
-  assert.match(html, /data-act="ob-go"/, "the guide's own press");
+  assert.equal(html, '');
   for (const re of ADVICE) assert.doesNotMatch(html, re);
   setLang('ja');
   const ja = String(renderWaitPanel(fs, waitModel(fs, { offer: { kind: 'practice' } }), { open: true }));
-  assert.match(ja, /ガイド 1\/6/);
+  assert.equal(ja, '');
   for (const re of ADVICE_JA) assert.doesNotMatch(ja, re);
 });
 

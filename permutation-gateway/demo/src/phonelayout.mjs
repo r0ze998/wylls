@@ -27,7 +27,8 @@
 //            above the sheet's); and wherever a drawer is open on a phone (fix-lp66, loop-play66 BREAK-3) the drawer's
 //            content moves down under the notice column, so no button of the drawer ("Build" …) is ever under a notice
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
-//                 top ("Press the destination tile" · World chart · Back)
+//                 top ("Press the destination tile" · Zoom out · Back; it said World chart until chart-wording, Q-CW-1:
+//                 the demo's regional camera has no world chart, the button zooms out as far as the camera goes)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
 //                 castle as its destination); pressing a map tile still works
 //            'c'  the host card's March on a phone opens the order sheet (the Hosts → March sheet) at once
@@ -46,7 +47,7 @@ export const TEXT = {
     upText: 'The demo is laid out for a phone held upright. Turn it, and the game goes on right where it is.',
     upGo: 'Continue sideways anyway',
     pick: 'Press the destination tile on the map. The flags are the castles.',
-    chart: 'World chart', back: 'Back',
+    chart: 'Zoom out', back: 'Back',
     castles: 'Or march on a flag castle:',
     // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the castle list folded behind one row, so the map shows)
     castlesFold: n => `March on a flag castle (${n})`,
@@ -65,7 +66,7 @@ export const TEXT = {
     upText: 'この体験版は、縦に持った画面に合わせてあります。縦にすると、そのまま続きから遊べます。',
     upGo: '横のまま続ける',
     pick: '地図で行き先のマスを押してください。旗が城です。',
-    chart: '全体図', back: '戻る',
+    chart: '遠くまで引く', back: '戻る',
     castles: '旗の城へ進軍する：',
     castlesFold: n => `旗の城へ進軍する（${n}）`,
     marker: '未踏の印', markerTake: n => `${n}から印を奪う`, markerReinforce: '印の守りを増やす',
@@ -82,7 +83,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // a phone held sideways: touch, landscape, short. A tablet (768+ px high) and a desktop (a fine pointer) never match.
 export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
-/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag, World), and the
+/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag; World stood at its
+ *  right end until infinite-zoomout, the room is kept), and the
  *  highest goalhud.mjs fit() may lift it to so that a long race line ends above the resting sheet (the topbar's foot). */
 export const SIDE_TOP = 98, SIDE_TOP_MIN = 56;
 /** (fix-432b, verify-pr432 HOLD) The same phone with the page's phone layout — the resting sheet at the foot (frontier.css's
@@ -114,7 +116,7 @@ export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and
  *  and 460 px tall or lower — 1440x900 at 200 % = 720x450, 1280x800 at 200 % = 640x400. The card's phone place (150 px)
  *  left 24 px above the open village sheet (180 px): the card was away (dg-off), its race line out of sight. While a
  *  drawer is open there after Join (goalhud.mjs sheetFold(): dg-high) the card stands where a phone held sideways has it — under the top
- *  row (SIDE_TOP), right of the map buttons' column, left of World — its one-line pill (PILL_ONLY) and the race line under
+ *  row (SIDE_TOP), right of the map buttons' column, left of where World stood — its one-line pill (PILL_ONLY) and the race line under
  *  it (Q-LP46-1 (a)), so both end above the sheet. A phone held sideways (pointer: coarse) keeps its own rules (SIDE_SHEET). */
 export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (pointer: fine)';
 /** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
@@ -168,7 +170,7 @@ body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
    resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
    keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
-   tag, World) and the sheet: right of the map buttons' column, left of World, its header one compact row, the race line
+   tag) and the sheet: right of the map buttons' column, its header one compact row, the race line
    under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
 }
@@ -234,7 +236,7 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded h
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .dg-race{display:none}
 }
 /* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
-   as sideways (SIDE_TOP, left of World), its pill and the race line under it, a size smaller (whole: one line at 720 px,
+   as sideways (SIDE_TOP), its pill and the race line under it, a size smaller (whole: one line at 720 px,
    two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */
 @media ${SHORT_SHEET}{
 #demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
@@ -297,11 +299,17 @@ const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="
  * No `inert` here: the page sets and clears `inert` on <main> and the tabs itself (app.mjs, the title), and the notice
  * must not clear the page's own. → `{shown, pull}`, or null without a browser window.
  */
+/**
+ * (room-notice-a11y) A room notice of the online match (matchplay.mjs: out of step, or closed) — an alert dialog over the
+ * whole page (z-index above the load cover) that holds the focus itself. The upright notice and the result screen stand
+ * down while it stands.
+ */
+export const ROOM_NOTICE = '#wylls-online [role="alertdialog"]';
 export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEWAYS } = {}) {
   const win = doc?.defaultView;
   if (!win?.getComputedStyle || !win.MutationObserver || !doc.addEventListener) return null;
   const shown = () => up.isConnected && win.getComputedStyle(up).display !== 'none';
-  const covered = () => !!doc.getElementById(coverId);
+  const covered = () => !!doc.getElementById(coverId) || !!doc.querySelector?.(ROOM_NOTICE);
   const go = () => up.querySelector('[data-du="go"]');
   const pull = () => { if (shown() && !covered() && !up.contains(doc.activeElement)) go()?.focus({ preventScroll: true }); };
   doc.addEventListener('focusin', e => { if (!up.contains(e.target)) pull(); }, true);
@@ -459,8 +467,8 @@ export const rowFloor = (cardL, cardR, boxes) => Math.max(SIDE_TOP_MIN, ...boxes
 /** (fix-432b) A phone held sideways with the wide layout, after "Continue sideways anyway" (SIDE_WIDE). */
 export const sideWide = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_WIDE).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 /**
- * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the World and home buttons,
- * the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
+ * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the map's buttons — zoom and
+ * home; the World button is gone from the demo since infinite-zoomout —, the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
  * its left and right, `boxes` those controls' boxes {l, t, r}. At least 40 px (its header). Pure.
  */
 export const wideRoom = (cardTop, cardL, cardR, boxes, vh) => {

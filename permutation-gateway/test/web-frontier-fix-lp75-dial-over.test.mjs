@@ -46,9 +46,12 @@ test('LP75-4: after the result the dial stands at the result\'s turn and says "G
 
 test('LP75-4: the page applies it from FS.demoEnded only in the demo, and stops the ring', () => {
   assert.match(app, /import \{ FLAG, withFlag, restoreFlags, demoEnded \} from '\.\/onboarding\.mjs';/);
-  assert.match(app, /\n  const over = FS\.clock && demoEnded\(FS\) \? overChip\(stoppedChip\(bellChip\(FS\.clock, now\), FS\.worldEnded\), FS\.demoEnded\) : null;\n  if \(chip\) setHtmlIfChanged\(chip, over \? dialMarkup\(over\) : dialMarkup\(FS\.clock \? stoppedChip\(bellChip\(FS\.clock, now\), FS\.worldEnded\) : null\)\);/);
-  assert.match(app, /\n  if \(chip\.over\) return \{ label: L`ターン`, num: fmtNum\(chip\.bell\), left: L`終了` \};\n  return \{ label: L`ターン`, num: fmtNum\(chip\.bell\), left: chip\.stopped \? worldEndedWord/);
-  assert.match(app, /const over = !!demoEnded\(FS\);\n    if \(pill\.dataset\.urgency !== \(over \? 'calm' : m\.urgency\)\) pill\.dataset\.urgency = over \? 'calm' : m\.urgency;\n    \$\('bell-fill'\)\?\.style\.setProperty\('--f', over \? '0\.000' : m\.frac\.toFixed\(3\)\);/);
+  // (war-turn-dial: the chip passes through matchChip — the demo's war says its match turn, matchturn.mjs; `turn` is the
+  //  world's own fmtNum(chip.bell) on every other page)
+  assert.match(app, /\n  const over = FS\.clock && demoEnded\(FS\) \? overChip\(stoppedChip\(matchChip\(bellChip\(FS\.clock, now\)\), FS\.worldEnded\), FS\.demoEnded\) : null;\n  if \(chip\) setHtmlIfChanged\(chip, over \? dialMarkup\(over\) : dialMarkup\(FS\.clock \? stoppedChip\(matchChip\(bellChip\(FS\.clock, now\)\), FS\.worldEnded\) : null\)\);/);
+  assert.match(app, /\n  const mt = chipMatch\(chip\), turn = mt\?\.state === 'on' \? mt\.text : fmtNum\(chip\.bell\);\n(?:  if \(mt\?\.state[^\n]*\n){2}  if \(chip\.over\) return \{ label: L`ターン`, num: turn, left: L`終了` \};\n  return \{ label: L`ターン`, num: turn, left: chip\.stopped \? worldEndedWord/);
+  // (verify-war-turn-dial: `wait` — before the war's first village the ring stands empty and calm too; web-frontier-war-turn-dial)
+  assert.match(app, /const over = !!demoEnded\(FS\);\n(?:    \/\/[^\n]*\n)*    const wait = [^\n]*\n    const urgency = over \|\| wait \? 'calm' : m\.urgency;\n    if \(pill\.dataset\.urgency !== urgency\) pill\.dataset\.urgency = urgency;\n    \$\('bell-fill'\)\?\.style\.setProperty\('--f', over \? '0\.000' : wait \? '1\.000' : m\.frac\.toFixed\(3\)\);/);
   // the words a size smaller while over (they ran under the ring on the 72 px phone dial — browser check)
   assert.match(app, /if \(\(pill\.dataset\.over \?\? ''\) !== \(over \? '1' : ''\)\) pill\.dataset\.over = over \? '1' : '';/);
   assert.match(readFileSync(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8'), /\n\.dial\[data-over="1"\] \.dial-text:has\(\.dial-word\) \.dial-left \{ font-size: 10\.5px; \} \.dial\[data-over="1"\] \.dial-word \{ font-size: 7\.5px; \}\n/);
@@ -79,8 +82,10 @@ test('LP75-4 (verify-pr604): the card under the dial says what the dial says aft
     const ja = String(dialcard.renderDialCard(chip, []));
     assert.match(ja, /<strong>ターン 151<\/strong><span class="dial-pop-left">ゲーム終了<\/span>/);
     assert.doesNotMatch(ja, /data-dial-left|次のターンまで|159/);
-    // the list under the head stays (the world goes on, orders still go through)
-    assert.match(ja, /次のターンであなたに届くものは、いまはありません。/);
+    // (goal-card-end-turn 2026-12-17, owner r0ze 20:36 Q-GCT-3 (a): the card lists nothing from after the end turn — the
+    //  "next turn" part is gone after the result; the end turn's own list stays, web-frontier-goal-card-end-turn.test.mjs.
+    //  Was: "the list under the head stays", 次のターンであなたに届くものは、いまはありません。)
+    assert.doesNotMatch(ja, /次のターンで/);
     // no result: the card as it was
     assert.match(String(dialcard.renderDialCard(live, [])), /<strong>ターン 159<\/strong><span class="dial-pop-left">次のターンまで <span class="num" data-dial-left>3:20<\/span><\/span>/);
   } finally { setLang('ja'); }
@@ -89,5 +94,5 @@ test('LP75-4 (verify-pr604): the card under the dial says what the dial says aft
   assert.match(doc('PLAY-DEMO.md'), /The card that opens when you press the dial says the same \("Turn N · Game Over"\)\. The world itself goes on: your village still fills its stores\. From the result on a new turn passes quietly: no "A new turn" banner, no turn chime and no tick in its last 30 seconds — only the brass ripple on the map \(fix-vpr604, owner Q-VPR604-1 \(a\)\)\./);
   assert.match(doc('PLAY-DEMO.ja.md').replace(/ (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) /g, ''), /時計を押して開くカードも同じ表示（「ターンN·ゲーム終了」）です。世界そのものは続き、あなたの村の倉庫はたまり続けます。結果が出たあとのターンは静かに進みます：「新しいターン」の帯も、ターンの鐘も、最後の30秒の音も出ず、地図の真鍮色の波紋だけです（fix-vpr604、オーナーQ-VPR604-1 \(a\)）。/);
   // the page gives the card the dial's own chip, in the demo only (demoEnded)
-  assert.match(app, /\n  const chipNow = FS\.clock \? bellChip\(FS\.clock, now\) : null;\n  const card = dialcard\.renderDialCard\(demoEnded\(FS\) \? overChip\(chipNow, FS\.demoEnded\) : chipNow, items, list\), markup = String\(card\);\n/);
+  assert.match(app, /\n  const chipNow = FS\.clock \? matchChip\(bellChip\(FS\.clock, now\)\) : null;\n  const card = dialcard\.renderDialCard\(demoEnded\(FS\) \? overChip\(chipNow, FS\.demoEnded\) : chipNow, items, list\), markup = String\(card\);\n/);
 });

@@ -186,7 +186,8 @@ test('the panel: always there, folded by a real button (aria-expanded / aria-con
   assert.match(en, /While you wait/);
   assert.match(en, /Your battle report \(arrival on turn 13\):/);
   assert.match(en, /Try (&quot;|")Recompute(&quot;|") on a practice battle/);
-  assert.match(en, /Built from your own records only\. Times are estimates\./);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no footer sentence)
+  assert.doesNotMatch(en, /Built from your own records only/);
   // the fold is a stored preference
   assert.equal(fui.DEFAULTS.waitPanel, 'open');
   assert.equal(WP.waitOpen({ ui: { waitPanel: 'closed' } }), false);

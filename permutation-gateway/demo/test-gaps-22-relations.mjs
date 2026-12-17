@@ -100,7 +100,7 @@ function watchPage() {
 }
 
 const PATHS = { en: ['flag castles', 'science', 'great work', 'unexplored marker'], ja: ['旗の城', '科学', '大建造物', '未踏の印'] };
-const W = { en: { over: 'The game is over', flag: 'Flag castles' }, ja: { over: 'ゲームは終わりました', flag: '旗の城' } };
+const W = { en: { over: 'The game is over:', flag: 'Flag castles' }, ja: { over: 'ゲームは終わりました：', flag: '旗の城' } };
 const AI = /\bA\.?I\.?\b|人工知能|\bNPC\b|\bCPU\b|\bbot\b/i;
 
 /** One browser context: its checks are collected and printed together (runs go in parallel). */
@@ -271,8 +271,10 @@ async function run(browser, { name, lang, w, h, touch, joined }) {
       check(!!st && st.sci === 0 && st.eco === 0, `#396 nit-2: after the result no Contribute / Send caravan (${st?.sci} / ${st?.eco})`);
       // (after an economy win its own work is done, so Send caravan is gone either way; Contribute is the half a browser can see)
       check(!!st && st.tech > 0 && st.mats === 3, `#396 nit-2: the tech rows and the 3 material bars stay (${st?.tech} / ${st?.mats})`);
-      check(!!st && st.endedN === 1 && st.ended.includes(W[lang].over) && st.order[0] >= 0 && st.order[0] < st.order[1] && st.order[1] < st.order[2] && st.h3 === W[lang].flag,
-        `#396 nit-1: one game-over line, between the any-path rule and "${W[lang].flag}" (order ${st?.order}, first heading "${st?.h3}")`);
+      // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: …" line in the card; the any-path rule
+      //  still stands above the first path heading)
+      check(!!st && st.endedN === 0 && !st.text.includes(W[lang].over) && st.order[0] >= 0 && st.order[0] < st.order[2] && st.h3 === W[lang].flag,
+        `#396 nit-1: no game-over line; the any-path rule above "${W[lang].flag}" (order ${st?.order}, first heading "${st?.h3}")`);
       check(!!st && names(st.any), `#396: the any-path rule above it names all 4 paths ("${st?.any}")`);
       check(!!st && !AI.test(st.text), '#396: no "AI" in the card after the result');
       await shot('ended');
