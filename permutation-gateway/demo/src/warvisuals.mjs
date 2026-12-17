@@ -29,7 +29,7 @@
 // victory type); freeciv's "spaceship launched" global message (one broadcast with a turn count). Taken: one level per
 // nation × path from shared thresholds, told once as it is crossed, and a countdown only where the rules give one.
 import { threatsOf, LEVELS } from '../../screens/demopersona.mjs';
-import { pathFracs } from '../../screens/demowar.mjs';
+import { pathFracs, worldLeft } from '../../screens/demowar.mjs';
 import { DIRECTIONS, locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { pastWarTurns } from '../../../permutation-server/web/frontier/clock.mjs';
@@ -118,7 +118,7 @@ export function turnsToWin(g, n, path) {
  * goalhud.mjs warLeftOf: the page's own clock runs behind the record while turns pass fast). The strip's badge, the top
  * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
  */
-export const lateToWin = (g, left) => pastWarTurns(left, Number.isInteger(g?.war?.left) ? g.war.left : null);
+export const lateToWin = (g, left) => pastWarTurns(left, worldLeft(g));   // (verify-pr796: the world's turn, demowar.mjs worldLeft)
 
 /**
  * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation

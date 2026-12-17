@@ -11,7 +11,7 @@
 //               the question) and "Keep looking".
 import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { setMatch, turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
-import { pastWarTurns, turnTermsOn, perTurnRate } from '../../../permutation-server/web/frontier/clock.mjs';
+import { pastWarTurns, turnTermsOn, perTurnRate, pastWar, BELL_SECS } from '../../../permutation-server/web/frontier/clock.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -44,6 +44,8 @@ import { bridgeHref } from '../../../permutation-server/web/frontier/realworld.m
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** (fix-lp89, loop-play89 LP89-8) One stat of the card's line, its name and its value kept on one line: 「建造 / 0%」 broke between them in JA. An inline block: the pair goes to the next line whole, and only a pair wider than the line wraps inside (a no-wrap pair scrolled the header sideways: polish-vtp7-check). */
+const pair = s => `<span class="dg-pair">${esc(s)}</span>`;
 
 /** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
@@ -819,6 +821,13 @@ export function waterModel(g) {
  * has the page's world and turns turn terms on, and that paint said the lake line per hour for a moment. Display only.
  */
 export const warTerms = m => turnTermsOn() || !!m?.war;
+/**
+ * (small-fixes-1218, D-verify-pr794-2) clock.mjs pastWarTurns for a count on the card (a rival's "wins in N turns"), safe on
+ * the card's first paint as warTerms is: before app.mjs turns turn terms on, the War's record (`m.war.left`) still decides
+ * it by the same rule (pastWar), so the line does not show the number form for a moment. Outside the War: false. Display only.
+ */
+export const cardPastWar = (m, n) => (turnTermsOn() ? pastWarTurns(n, m?.war?.left)
+  : !!m?.war && Number.isInteger(m.war.left) && m.war.left >= 0 && Number.isInteger(n) && n > 0 && pastWar(n * BELL_SECS, m.war.left));
 /** (water-rules) The card's water lines (HTML), or ''. */
 export function waterLines(m, t = T()) {
   const w = m?.water;
@@ -2013,7 +2022,10 @@ export const RACES = new Set([...ASKS, 'expHalf']);
  */
 export const lateWin = a => !!a && (a.kind === 'full' || a.kind === 'expHalf' || a.kind === 'expRival') && pastWarTurns(a.left, a.warLeft);
 /** The turns the war has left as goal record `g` says them (screens/demowar.mjs turnsLeft, same turn as its countdowns); null outside the War. */
-export const warLeftOf = g => (Number.isInteger(g?.war?.left) ? g.war.left : null);
+// (verify-pr796, D-verify-pr796-1: after a result g.war.left stands at the end turn; the race alerts keep the world's own
+//  turns left, as before — the same rule as screens/demowar.mjs worldLeft, which this file does not import)
+export const warLeftOf = g => (!Number.isInteger(g?.war?.left) ? null
+  : g.result && Number.isInteger(g.turn) && Number.isInteger(g.posted) && Number.isInteger(g.war.rules?.matchBells) ? Math.max(0, g.war.rules.matchBells - (g.turn - g.posted)) : g.war.left);
 /** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
 export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
 /**
@@ -2239,6 +2251,8 @@ const CSS = `
 #demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/var(--lh-text) var(--ui);box-shadow:0 4px 14px rgba(0,0,0,.35)}
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
+#demo-goal .dg-pair{display:inline-block;max-width:100%}
+#demo-goal.folded .dg-pair,#demo-goal.dg-join-fold .dg-pair,body.dpl-sideways-ok #demo-goal .dg-pair{display:inline}
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button,#demo-goal .dg-reopen button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
 /* (typography-2, Q-VTP-2 (b) fixed with Q-TP-4 (a): Show / Fold is one word and never breaks inside it — 「ひら/く」 at 390
@@ -2545,7 +2559,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
-    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : pastWarTurns(r.left, m.war?.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
+    const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need, r.confirmIn ?? null) : cardPastWar(m, r.left) ? t.rivalLate(nationName(r.nation), r.captured, m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     // (fix-rwp, owner Q-RWP-1 (a): once the result screen was closed, the card offers it again — `reopen`, below)
     // (game-over-trim, Q-V785-1 ★: only the war's time-up line stands here — a win or a loss has no ended line, no empty box)
     const ended = m.result?.timeout ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}" data-dg-ended-timeout="1">${esc(t.war.ended(warFirstWords(m.result, m.player, t).names, m.result.rank === 1))}</p>` : '';
@@ -2577,7 +2591,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   // (ui-trim-1217, owner r0ze 2026-12-17: the paths' "in this demo … only counts toward the win" is said once, at the end)
   const demoParts = m.posted ? [['science', sm], ['economy', em], ['exploration', xm], ['diplomacy', dm]].filter(([, x]) => x).map(([k]) => t.demoPart[k]) : [];
   if (demoParts.length) body = `${body}<p class="dg-muted" data-dg-demo-note="1">${esc(t.demoNote(demoParts))}</p>`;
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : m.war ? '' : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${titleMarkup(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : m.war ? '' : `<span class="dg-pill">${m.posted ? `<span class="dg-pair">${esc(m.confirming ? t.pillConfirming(m.need, m.confirmIn) : t.pill(m.capturedLong, m.need))}</span>` + (sm ? ` · ${pair(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${pair(t.pillEco(em.pct))}` : '') + (xm ? ` · ${pair(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${pair(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race && !m.war ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${raceHtml(m.race, t)}</p>` : '';
   // (fix-lp77, LP77-1: "Show the result" stood in the body under the "game is over" line — on a sideways phone in English
