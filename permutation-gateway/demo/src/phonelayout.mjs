@@ -83,7 +83,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // a phone held sideways: touch, landscape, short. A tablet (768+ px high) and a desktop (a fine pointer) never match.
 export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
-/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag, World), and the
+/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag; World stood at its
+ *  right end until infinite-zoomout, the room is kept), and the
  *  highest goalhud.mjs fit() may lift it to so that a long race line ends above the resting sheet (the topbar's foot). */
 export const SIDE_TOP = 98, SIDE_TOP_MIN = 56;
 /** (fix-432b, verify-pr432 HOLD) The same phone with the page's phone layout — the resting sheet at the foot (frontier.css's
@@ -115,7 +116,7 @@ export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and
  *  and 460 px tall or lower — 1440x900 at 200 % = 720x450, 1280x800 at 200 % = 640x400. The card's phone place (150 px)
  *  left 24 px above the open village sheet (180 px): the card was away (dg-off), its race line out of sight. While a
  *  drawer is open there after Join (goalhud.mjs sheetFold(): dg-high) the card stands where a phone held sideways has it — under the top
- *  row (SIDE_TOP), right of the map buttons' column, left of World — its one-line pill (PILL_ONLY) and the race line under
+ *  row (SIDE_TOP), right of the map buttons' column, left of where World stood — its one-line pill (PILL_ONLY) and the race line under
  *  it (Q-LP46-1 (a)), so both end above the sheet. A phone held sideways (pointer: coarse) keeps its own rules (SIDE_SHEET). */
 export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (pointer: fine)';
 /** (fix-360h, owner Q-BHG-1 (a) / Q-VP495-1 (a)) A phone held sideways that is 365 px high or less (740x360, 720x360,
@@ -449,8 +450,8 @@ export const rowFloor = (cardL, cardR, boxes) => Math.max(SIDE_TOP_MIN, ...boxes
 /** (fix-432b) A phone held sideways with the wide layout, after "Continue sideways anyway" (SIDE_WIDE). */
 export const sideWide = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_WIDE).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 /**
- * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the World and home buttons,
- * the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
+ * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the map's buttons — zoom and
+ * home; the World button is gone from the demo since infinite-zoomout —, the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
  * its left and right, `boxes` those controls' boxes {l, t, r}. At least 40 px (its header). Pure.
  */
 export const wideRoom = (cardTop, cardL, cardR, boxes, vh) => {

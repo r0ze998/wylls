@@ -813,12 +813,19 @@ export function waterModel(g) {
   if (!w || !Number.isFinite(Number(w.fish))) return null;
   return { farm: w.farm, mint: w.mint, fish: w.fish, fishMax: w.fishMax, fishReach: w.fishReach, own: w.own ?? null };
 }
+/**
+ * (small-fixes-1217, D-verify-pr789-1) Whether the card says its rates per turn: under the page's turn terms (clock.mjs, the
+ * War), or when the card's own record is the War's (`m.war`, warStripModel): the card's first paint can come before app.mjs
+ * has the page's world and turns turn terms on, and that paint said the lake line per hour for a moment. Display only.
+ */
+export const warTerms = m => turnTermsOn() || !!m?.war;
 /** (water-rules) The card's water lines (HTML), or ''. */
 export function waterLines(m, t = T()) {
   const w = m?.water;
   if (!w) return '';
-  // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs turn terms)
-  const turns = turnTermsOn();
+  // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs turn terms; warTerms: also the card's first
+  // paint, before the page has turned turn terms on)
+  const turns = warTerms(m);
   const own = m.posted && w.own ? `<p class="dg-muted" data-dg-water-own="${w.own.food}">${esc((turns ? t.waterYoursTurn : t.waterYours)(w.own.lakes, w.own.food))}</p>` : '';
   return `<p class="dg-rule dg-water" data-dg-water="1">${esc((turns ? t.waterRuleTurn : t.waterRule)(w))}</p>${own}`;
 }
@@ -2550,7 +2557,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc((turnTermsOn() ? t.sciVillageTurn : t.sciVillage)(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc((warTerms(m) ? t.sciVillageTurn : t.sciVillage)(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}</section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>${Number.isInteger(em.escort) ? `<p class="dg-rule" data-dg-escort="${em.escort}">${esc(t.ecoEscortRule(em.escort))}</p>` : ''}
