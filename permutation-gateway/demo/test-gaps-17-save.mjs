@@ -168,6 +168,9 @@ try {
     check(!/season|シーズン/i.test(text), 'no "season" in the note');
     // on screen and not covered: scrolled to, its centre's topmost element is the note (or inside it)
     if (n) {
+      // (small-fixes-1217, D-verify-pr789-6: CI once read a 0×0 box here, the note not laid out yet after the cover went;
+      // its box is waited for first, up to 10 s, and a note that never gets one still fails the check below)
+      await page.waitForFunction(sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; }, `[data-demo-restore="${c.want}"]`, { timeout: 10_000 }).catch(() => {});
       await note.first().scrollIntoViewIfNeeded().catch(() => {});
       const hit = await note.first().evaluate(el => {
         const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 12);
