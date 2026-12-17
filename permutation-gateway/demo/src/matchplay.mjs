@@ -107,6 +107,47 @@ function quickJoin(seed, { ms = 3_000 } = {}) {
   }, ms);
 }
 
+/**
+ * (room-notice-a11y, verify-pr784 N-1) The two room notices — out of step (outOfStep) and closed — are alert dialogs
+ * (role="alertdialog" aria-modal="true", named by their heading: aria-labelledby, described by their words:
+ * aria-describedby). They end the room on this page: nothing closes them but their one button, Play alone (it opens
+ * another page). So, as the WAI-ARIA APG alert dialog pattern asks (https://www.w3.org/WAI/ARIA/apg/patterns/alertdialog/),
+ * and as a11y-dialog / Radix AlertDialog / focus-trap do: the focus goes into the dialog — to its button — when it shows;
+ * Tab and Shift+Tab go round the dialog's own buttons; a focus() of anything behind it comes back. There is no "return the
+ * focus on close" step: the notice never closes on this page. Not while the load cover stands (loadcover.mjs coverFence
+ * holds the keyboard itself; two fences pulling against each other recurse — fix-458): the button takes the focus when the
+ * cover goes. The result screen and the upright notice stand down while a room notice stands (goalhud.mjs resultKeys,
+ * phonelayout.mjs uprightFence: ROOM_NOTICE) for the same reason. `notice()`: the standing notice's element, or null.
+ * → `{pull}`, or null without a document.
+ */
+export function roomNoticeFence(doc, notice, { coverId = 'demo-cover' } = {}) {
+  if (!doc?.addEventListener || typeof notice !== 'function') return null;
+  const coverUp = () => { const c = doc.getElementById?.(coverId); return !!c && c.isConnected !== false && !c.hidden; };
+  const buttons = n => [...n.querySelectorAll('button')].filter(b => !b.disabled);
+  let pulling = false;
+  const pull = () => {
+    const n = notice();
+    if (!n || pulling || coverUp() || n.contains(doc.activeElement)) return;
+    pulling = true;
+    try { buttons(n)[0]?.focus({ preventScroll: true }); } finally { pulling = false; }
+  };
+  doc.addEventListener('focusin', e => { const n = notice(); if (n && !n.contains(e.target)) pull(); }, true);
+  doc.addEventListener('keydown', e => {
+    const n = notice();
+    if (e.key !== 'Tab' || !n || coverUp()) return;
+    const all = buttons(n);
+    if (!all.length) return;
+    e.preventDefault();
+    const i = all.indexOf(doc.activeElement);
+    all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true });
+  }, true);
+  // (the cover going is a change of <body>'s children)
+  const win = doc.defaultView;
+  if (win?.MutationObserver && doc.body) new win.MutationObserver(pull).observe(doc.body, { childList: true });
+  pull();
+  return { pull };
+}
+
 // ------------------------------------------------------------------ the room
 /** The room of this page (?room=). `host`: this tab pressed New match for it. */
 export function startRoom(doc = globalThis.document, { lang = () => 'en', name = null, failText = null, toast = null, room, host = false, waitS = null } = {}) {
@@ -141,18 +182,20 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     const t = L();
     if (adrift) {
       box.className = 'lobby';
-      box.innerHTML = `${style()}<section data-online-phase="outofstep" role="alertdialog" aria-modal="true"><h2></h2><p></p><button type="button" data-online="alone"></button></section>`;
+      if (!box.querySelector('[data-online-phase="outofstep"]')) box.innerHTML = `${style()}<section data-online-phase="outofstep" role="alertdialog" aria-modal="true" aria-labelledby="wylls-online-h" aria-describedby="wylls-online-p"><h2 id="wylls-online-h"></h2><p id="wylls-online-p"></p><button type="button" data-online="alone"></button></section>`;
       box.querySelector('h2').textContent = t.title;
       box.querySelector('p').textContent = t.outOfStep;
       box.querySelector('[data-online="alone"]').textContent = t.alone;
+      noticeFence();
       return;
     }
     if (closed) {
       box.className = 'lobby';
-      box.innerHTML = `${style()}<section data-online-phase="closed"><h2></h2><p></p><button type="button" data-online="alone"></button></section>`;
+      if (!box.querySelector('[data-online-phase="closed"]')) box.innerHTML = `${style()}<section data-online-phase="closed" role="alertdialog" aria-modal="true" aria-labelledby="wylls-online-h" aria-describedby="wylls-online-p"><h2 id="wylls-online-h"></h2><p id="wylls-online-p"></p><button type="button" data-online="alone"></button></section>`;
       box.querySelector('h2').textContent = t.title;
       box.querySelector('p').textContent = t.closed;
       box.querySelector('[data-online="alone"]').textContent = t.alone;
+      noticeFence();
       return;
     }
     if (phase !== 'play') {
@@ -183,6 +226,12 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     }
     box.querySelector('.on-you').textContent = t.you(nm(myNation));
     paintOrders();
+  }
+  /** (room-notice-a11y) the focus hold of the two room notices (roomNoticeFence), from the first notice on */
+  let fence = null;
+  function noticeFence() {
+    fence ??= roomNoticeFence(doc, () => (box.isConnected && (adrift || closed) ? box.querySelector('section[role="alertdialog"]') : null));
+    fence?.pull();
   }
   let picked = null;
   /**
@@ -402,11 +451,16 @@ export function startRoom(doc = globalThis.document, { lang = () => 'en', name =
     } catch (e) { problems.push(`drain: ${e?.message ?? e}`); } finally { draining = false; }
     if (waiting.length && waiting[0].seq === applied + 1) drain();
   }
-  /** A browser that stepped differently three times running asks the room for the whole match again (once a page). */
+  /**
+   * A browser that stepped differently three times running asks the room for the whole match again (once a page).
+   * (verify-pr787, D-room-notice-a11y-3) A tab that cannot write the mark (sessionStorage.setItem throws: full, or a
+   * private mode) cannot remember its one reload, so it does not reload: it stops at once, as a tab that cannot read
+   * session data does (rejoined() → the notice) — before, it stayed in the room out of step and said nothing.
+   */
   const REJOIN_KEY = `wylls-online-rejoin-${room}`;
   function rejoin() {
     const s = session();
-    try { if (s?.getItem(REJOIN_KEY)) return; s?.setItem(REJOIN_KEY, '1'); } catch { return; }
+    try { if (s?.getItem(REJOIN_KEY)) return; s?.setItem(REJOIN_KEY, '1'); } catch { outOfStep(); return; }
     globalThis.location.reload();
   }
   /** This tab already made its one reload for this room (or cannot remember one: then it never reloads in a loop). */
