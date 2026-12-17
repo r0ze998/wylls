@@ -7,9 +7,14 @@
 //          player of goal-playtest.mjs: farm + mine, Spearmen, hosts, the nearest rival flag castle it outnumbers) plays
 //          through the page's own world until the result. Stills: the map, the village's tiles, the
 //          diplomacy card, the result screen and the result card's 1200×630 picture.
+//          (readme-shots-win, Q-RR-1 (b)) Since the castle hold is 24 turns (#762), once the player holds the need of rival
+//          flag castles it sends every ready host to the weakest of them. With that it wins by flag castles at --seed 13
+//          (T65–66) and --seed 22 (T67); seeds 1–12, 14–21, 23, 24 still lose (2026-12-17 main 5dd07f35f). The
+//          README's result and result-card stills are a `--seed 13` run; its other stills the plain address (seed 1).
+//          RR_TRACE=1 prints the castles, the player's hosts and stores every turn.
 //   phone  390×844 (touch, DPR 2): join, the goal card's Show, a few turns.
 // The README's images are made from these stills by hand (pngquant / resize); this script only plays and captures.
-//   node readme-shots.mjs --shots DIR [--dir dist] [--nation 1] [--seed 1] [--only desk|phone]
+//   node readme-shots.mjs --shots DIR [--dir dist] [--nation 1] [--seed 13] [--only desk|phone]
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -89,7 +94,7 @@ const mouseAway = page => page.mouse.move(2, 2).catch(() => {});
 
 // One turn of goal-playtest.mjs's "active" scripted player (play(), strategy 'active'), run in the page against the page's
 // own world: build, train, muster, then march every ready host on the nearest rival castle it outnumbers.
-const playTurn = page => page.evaluate(async () => {
+const playTurn = (page, traceOn = false) => page.evaluate(async traceOn => {
   const D = globalThis.__wyllsDemo, G = D.modules['fgeo.mjs'], live = await D.world();
   const st = (globalThis.__rrPlay ??= { built: new Set(), dest: new Map(), far: new Set() });
   const s = live.summary(), m = s.me, g = s.goal, b = s.turn;
@@ -112,6 +117,16 @@ const playTurn = page => page.evaluate(async () => {
   const coming = c => m.marches.filter(x => st.dest.get(x.host) === key(c)).length;
   const send = (h, c) => { const r = live.testPlay.march(h.id, { p: c.p, q: c.q, tile: c.tile }); if (r?.ok) { st.dest.set(h.id, key(c)); out.push('March'); } else if (r?.code === 'Path') st.far.add(`${c.p},${c.q}`); return !!r?.ok; };
   const pool = [...ready];
+  // (readme-shots-win) the hold: with the need of rival flag castles in hand, every ready host goes to the weakest of them
+  // (its standing troops plus the hosts on their way), so an AI march does not break a hold before its 24 turns are up
+  const held = g.castles.filter(c => c.holder === mine && c.nation !== mine);
+  if (held.length >= (g.need ?? 3)) {
+    const strength = new Map(held.map(c => [key(c), ours(c) + m.marches.filter(x => st.dest.get(x.host) === key(c)).reduce((a, x) => a + (m.hosts.find(h => h.id === x.host)?.troops ?? 0), 0)]));
+    while (pool.length) {
+      const c = held.reduce((a, x) => (strength.get(key(x)) < strength.get(key(a)) ? x : a)), h = pool.shift();
+      if (send(h, c)) strength.set(key(c), strength.get(key(c)) + h.troops);
+    }
+  }
   for (const c of g.castles.filter(c => c.holder === mine && c.nation !== mine && ours(c) < 150 && !coming(c))) { const h = pool.shift(); if (!h) break; send(h, c); }
   for (const c of g.castles.filter(c => c.nation !== mine && c.holder !== mine && !coming(c) && !st.far.has(`${c.p},${c.q}`)).sort((x, y) => d(x) - d(y))) {
     const want = foes(c) * 1.3 + 50, total = pool.reduce((a, h) => a + h.troops, 0);
@@ -120,8 +135,9 @@ const playTurn = page => page.evaluate(async () => {
     while (sent < want && pool.length) { const h = pool.shift(); if (send(h, c)) sent += h.troops; }
     break;
   }
-  return { done: false, T: g.war?.T ?? null, out };
-});
+  const trace = traceOn ? { cs: g.castles.map(c => `${c.nation}:${c.holder}@${c.since ?? '-'}/${foes(c)}+${ours(c)}`).join(' '), hosts: m.hosts.map(h => `${h.troops}${onCastle(h) ? 'c' : ''}${h.state}s${h.stamina}`).join(','), res: `${m.reserve[0]} stores ${JSON.stringify(m.stores)}`, prog: JSON.stringify(g.progress?.find(x => x.nation === mine)) } : null;
+  return { done: false, T: g.war?.T ?? null, out, trace };
+}, traceOn);
 
 // ================================================================== desktop
 if (opt.only !== 'phone') {
@@ -132,9 +148,10 @@ if (opt.only !== 'phone') {
   for (const item of [0, 1, 2, 3]) say('build', item, JSON.stringify(await page.evaluate(async item => { const live = await globalThis.__wyllsDemo.world(); try { const x = await live.order('Build', { item }, null); return x?.error ?? 'ok'; } catch (e) { return String(e?.message ?? e).slice(0, 60); } }, item)));
   let T = 0, allied = false;
   for (let i = 0; i < 120; i++) {
-    const r = await playTurn(page);
+    const r = await playTurn(page, !!process.env.RR_TRACE);
     if (r.done) break;
     T = r.T ?? T;
+    if (r.trace) say(`T${T}`, r.out.join(','), '|', r.trace.cs, '| hosts', r.trace.hosts, 'res', r.trace.res, r.trace.prog);
     if (!allied && T >= 11) {
       allied = true;
       for (const n of [0, 1, 2, 3, 4, 5].filter(x => x !== ME)) {
