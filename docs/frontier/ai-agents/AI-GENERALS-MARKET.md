@@ -208,6 +208,10 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   `/h/holding/*`, `/h/conquest/*`, `/h/standings/*`, the S1 feeds (`caravans` / `structures` / `nations.json`), `/h/grants`,
   the wide index — a page reads those whole and masks them on the device; a proxy cannot, so the General's view is
   smaller there (`DENIED` in `arena/general-routes.mjs` gives each reason). Opening one needs a fog rule for it.
+  The read-only local-play MCP (`wylls-mcp-local-play.mjs`) reads through the same proxy, so for a General its reads
+  of `/h/events` (caravan records) and `/h/world/wide/route`, `/h/world/wide/territory/player/<own Citizen>` (own
+  territory) are refused too: those tools answer "not known" / fall back to the relay's own read (fix-703-fd
+  Q-FD-1 asks whether to open the own-Citizen territory read with an own-key rule).
 - **Found by the delta verification (verify-703-delta, 2026-12-11; `reports/verify-703-delta.md`) — open, not fixed:**
   - ~~**The fog covers two route shapes only.**~~ **Closed by F-D1 (fix-703-fd): deny-by-default, above.** (As found:) `/h/province/P,Q/<file>` and `/h/keep/P,Q.json` are fogged; every other
     herald read passes a General's proxy unfogged, among them reads that are NOT aggregates: `/h/events` (every
