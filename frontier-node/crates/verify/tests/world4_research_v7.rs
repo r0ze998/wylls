@@ -37,7 +37,9 @@ fn keeper_a_research_applies_are_unmodelled_never_a_v7_fail() {
     // the four first-touch applies of the run (the test participant's first home, the page's rim home and wide village, a captor's home)
     assert_eq!(unmodelled.len(), 4, "{unmodelled:#?}");
     assert!(
-        unmodelled.iter().all(|f| f.detail.contains("a research instruction")),
+        unmodelled
+            .iter()
+            .all(|f| f.detail.contains("a research instruction")),
         "{unmodelled:#?}"
     );
 }
