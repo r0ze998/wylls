@@ -642,8 +642,9 @@ export default {
   '{0} ターン後': n => plural(n, 'in {0} turn', 'in {0} turns'),
   // (vln-followups, owner Q-VLN-4 (a): a turn count longer than the war has left is said in words — clock.mjs pastWar)
   'この戦争のあと': 'after this war',
-  'この戦争のあいだ保護': 'Shielded for this war',
-  'この戦争のあいだずっと': 'For this whole war',
+  // (war-shield-label, owner Q-LPT-9 (a): the War's shield says how long in words — clock.mjs shieldPastWar)
+  '戦争の終わりまで守られています': 'Shielded until the war ends',
+  '戦争の終わりまで': 'Until the war ends',
   'この戦争では満杯になりません': 'Not full this war',
   'この戦争では空になりません': 'Not empty this war',
   'この戦争では終わりません': 'Not done this war',

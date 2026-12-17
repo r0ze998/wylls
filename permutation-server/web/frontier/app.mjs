@@ -38,7 +38,7 @@ import { createHerald, nextPoll, staleness } from './herald.mjs';
 import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
-import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, pastWar } from './clock.mjs';
+import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues, setTurnTerms, setWarLeft, setWarOver, pastWar } from './clock.mjs';
 import { effectiveStatus } from './fcodec.mjs';
 import { FrontierMap } from './map/fmap.mjs';
 import { openHint, heroZoom } from './map/opening.mjs';
@@ -5824,6 +5824,8 @@ async function loadSeason(herald) {
   // (live-playtest-1215, owner Q-LPT-7 (a): the walletless demo's War says the numbers a player decides by in turns)
   // (vln-followups, owner Q-VLN-4 (a): and how many turns the war has left — the page's match (matchturn.mjs, told by the
   //  demo's goal card): a turn count longer than that says words, clock.mjs pastWar. Before the first village: the whole war)
+  // (verify-pr788: the War's result before its last turn ends it too — the shield then keeps its count, clock.mjs shieldPastWar)
+  setWarOver(() => !!demoEnded(FS));
   setWarLeft(() => warTurnsLeftOf(matchState(), FS.nowBell));
   setTurnTerms(() => FS.sample?.demo?.war === true);
   setTermsPace(() => {

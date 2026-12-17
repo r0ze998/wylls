@@ -4,8 +4,9 @@
 //    was found" and no arrival, #759), the "While you wait" panel no longer says "Seal and depart this turn and the battle
 //    report comes at the earliest in …".
 //  - Q-VLN-4 (a) (the next Q-LPT-7 slice; settles Q-LPT-9's shield label): in the War a turn count longer than the turns
-//    the war has left is said in words — "Shielded for this war", "Not full this war", "after this war" — and a count that
-//    fits inside the war stays a number.
+//    the war has left is said in words — "Not full this war", "after this war" — and a count that fits inside the war
+//    stays a number. (war-shield-label, Q-LPT-9 (a): the shield's words are "Shielded until the war ends", pinned in
+//    web-frontier-war-shield-label.test.mjs; this file pins the shield's source lines as they are now.)
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -138,10 +139,10 @@ test('Q-VLN-4: every turn-count formatter says words past the war, numbers insid
   assert.equal(fullWords(T(3)), 'Full in 3 turns');
   assert.equal(leftWords(T(1)), 'in 1 turn');
   // the labels the page builds itself (holding.mjs, hand.mjs, hud.mjs, app.mjs): their EN entries, no CJK
-  const keys = ['この戦争のあいだ保護', 'この戦争のあいだずっと', 'この戦争では休眠しません', '建設 この戦争では終わりません', '順番待ち（この戦争では終わりません）',
+  const keys = ['戦争の終わりまで守られています', '戦争の終わりまで', 'この戦争では休眠しません', '建設 この戦争では終わりません', '順番待ち（この戦争では終わりません）',
     '待ち（この戦争では終わりません）', '昇格中 · この戦争では終わりません', '建設の列がいっぱい（この戦争のあいだは空きません）'];
   const out = keys.map(k => L([k]));
-  assert.deepEqual(out, ['Shielded for this war', 'For this whole war', 'Not this war', 'Building not done this war', 'Waiting its turn (not done this war)',
+  assert.deepEqual(out, ['Shielded until the war ends', 'Until the war ends', 'Not this war', 'Building not done this war', 'Waiting its turn (not done this war)',
     'Waiting (not done this war)', 'Promotion under way · not done this war', 'Queue full (no slot frees this war)']);
   assert.equal(L`残り ${12} ターン`, '12 turns left');
   assert.equal(L`残り ${1} ターン`, '1 turn left');
@@ -163,8 +164,8 @@ test('Q-VLN-4: the page wiring and the labels it builds (source)', () => {
   assert.match(app, /label: `\$\{name\} \$\{pastWar\(doneAt - now\) \? L`この戦争では終わりません` : hud\.span\(doneAt - now\)\}`\.trim\(\)/);
   const h = src('screens/holding.mjs');
   // the shield chip (Q-LPT-9's label) and the village card's shield row
-  assert.match(h, /chip\(turnTermsOn\(\) \? \(pastWar\(f\.shieldLeft\) \? L`この戦争のあいだ保護` : L`保護 あと \$\{fmtNum\(turnsFor\(f\.shieldLeft\)\)\} ターン`\) :/);
-  assert.match(h, /row\(L`保護`, pastWar\(f\.shieldLeft\) \? L`この戦争のあいだずっと` : turnTermsOn\(\) \? L`残り \$\{fmtNum\(turnsFor\(f\.shieldLeft\)\)\} ターン` : L`残り \$\{countdown\(f\.shieldLeft\)\}`\)/);
+  assert.match(h, /chip\(turnTermsOn\(\) \? \(shieldPastWar\(f\.shieldLeft\) \? L`戦争の終わりまで守られています` : L`保護 あと \$\{fmtNum\(turnsFor\(f\.shieldLeft\)\)\} ターン`\) :/);
+  assert.match(h, /row\(L`保護`, shieldPastWar\(f\.shieldLeft\) \? L`戦争の終わりまで` : turnTermsOn\(\) \? L`残り \$\{fmtNum\(turnsFor\(f\.shieldLeft\)\)\} ターン` : L`残り \$\{countdown\(f\.shieldLeft\)\}`\)/);
   assert.match(h, /pastWar\(f\.dormantIn\) \? L`この戦争では休眠しません`/);
   assert.match(h, /<span class="ledger-fullin">\$\{fullWords\(/);
   assert.match(h, /\$\{icon\('hourglass'\)\}\$\{tookWords\(c\.secs\)\}/);

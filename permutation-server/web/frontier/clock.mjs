@@ -279,7 +279,7 @@ export function pipeline(clock, b, { now, anchor = null, archive = null, seed = 
 
 /**
  * (live-playtest-1215, owner Q-LPT-7 (a), r0ze 2026-12-15 19:34) TURN TERMS: in the walletless demo's War the numbers a
- * player decides by are said in turns (a build "3 turns", a wait "in 2 turns", the shield "Shielded for this war"); the game's clock
+ * player decides by are said in turns (a build "3 turns", a wait "in 2 turns", the shield "Shielded until the war ends"); the game's clock
  * stays on the turn dial only (`countdown`, unchanged). Off everywhere else — app.mjs asks the page's world: the War of the
  * walletless demo (FS.sample.demo.war).
  */
@@ -314,13 +314,31 @@ export function warTurnsLeft() {
 /**
  * (vln-followups, owner r0ze 2026-12-16 10:42 Q-VLN-4 (a)) Whether a length of game time, said in turns, is longer than the
  * war has left — "Shielded for 288 turns", "Full in 273 turns" in a 75-turn war. Such a label says words instead of the
- * number ("Shielded for this war", 「この戦争では満杯になりません」); a number that fits inside the war stays a number.
+ * number (「この戦争では満杯になりません」; the shield: shieldPastWar below); a number that fits inside the war stays a number.
  * False outside turn terms and while the war's length is not known.
  * (goal-countdown-words) `left`: the turns left as a record of the same moment says them (default: the page's own).
  */
 export function pastWar(secs, left = warTurnsLeft()) {
   return left !== null && turnsFor(secs) > left;
 }
+/**
+ * (war-shield-label, owner r0ze 2026-12-17 09:27 Q-LPT-9 (a)) Whether a village's shield, `secs` of game time left, is
+ * said "Shielded until the war ends" / 「戦争の終わりまで守られています」: in the War, while the war still has turns left and
+ * the shield outlasts them (the founding shield is 288 turns, the war 75 — RULE UNCHANGED, words only). A shield that ends
+ * inside the war keeps its count; so does every shield once the war is over (time-up: 0 turns left — "until the war
+ * ends" would no longer be true) and while the war's length is not read yet. False outside turn terms.
+ */
+export function shieldPastWar(secs, left = warTurnsLeft()) {
+  return turnTermsOn() && !warIsOver() && Number.isInteger(left) && left > 0 && pastWar(secs, left);
+}
+/**
+ * (verify-pr788, D-verify-pr788-1) Whether the War has its result already — "Game Over" on the dial before the 75th turn
+ * (a nation won, or the player lost): the war has ended, so the shield is not said "until the war ends" either; its count
+ * stays, as after time-up. app.mjs tells it (onboarding.mjs demoEnded); false when not told.
+ */
+let warOver = () => false;
+export function setWarOver(over) { warOver = typeof over === 'function' ? over : () => false; }
+const warIsOver = () => { try { return warOver() === true; } catch { return false; } };
 /**
  * (goal-countdown-words, owner r0ze 2026-12-16 12:40 Q-V773-1 (a)) pastWar for a count already in whole turns — a rival's
  * "wins in 9 turns" on the War's goal card (demo/src/goalhud.mjs). `left`: the war's turns left from the same record as
