@@ -107,8 +107,15 @@ test('Q-AIM-15 (c): the hall is not published on Pages until real records exist 
   const build = readFileSync(new URL('../demo/build.mjs', import.meta.url), 'utf8');
   const m = /^const SKIP = (\[.*\]);$/m.exec(build);
   assert.ok(m, 'build.mjs SKIP list');
-  const SKIP = eval(m[1]);
-  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/hall-sample.json']) assert.ok(SKIP.some(re => re.test(f)), f);
+  // (resume-pr703: the build's `--arena-walk` flag, OFF by default, keeps the hall in — r0ze's live-checkable walkthrough)
+  const skipWith = flag => { const opt = { 'arena-walk': flag }; return eval(m[1]); }; // eslint-disable-line no-unused-vars
+  const SKIP = skipWith(false);
+  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/hall-sample.json', '/x/web/frontier/hall/arena-walk.json']) assert.ok(SKIP.some(re => re.test(f)), f);
   for (const f of ['/x/web/frontier/index.html', '/x/web/frontier/hallway.png', '/x/web/frontier/halls/x.mjs', '/x/web/frontier/app.mjs']) assert.ok(!SKIP.some(re => re.test(f)), f);
-  assert.match(readFileSync(new URL('../demo/check.mjs', import.meta.url), 'utf8'), /is not in dist\/ \(Q-AIM-15\)/);
+  const ON = skipWith(true);
+  for (const f of ['/x/web/frontier/hall.html', '/x/web/frontier/hall/hall.mjs', '/x/web/frontier/hall/arena-walk.json']) assert.ok(!ON.some(re => re.test(f)), `--arena-walk keeps ${f}`);
+  assert.match(build, /'arena-walk': \{ type: 'boolean', default: false \}/, 'the flag is off unless given');
+  const check = readFileSync(new URL('../demo/check.mjs', import.meta.url), 'utf8');
+  assert.match(check, /is not in dist\/ \(Q-AIM-15\)/);
+  assert.match(check, /if \(opt\['arena-walk'\]\) check\(/);
 });
