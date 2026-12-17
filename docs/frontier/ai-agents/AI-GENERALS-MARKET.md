@@ -51,6 +51,9 @@ The verifier's findings Q-V703-1..9 were answered by r0ze on 2026-12-11 03:26 (`
 「おすすめ」): table in §1.8. **Q-V703-1 and Q-V703-3 are BUILT, NOT LIVE-VERIFIED** (no compatible binaries, no cargo in
 this run; live recipe in §1.8); the zero-fee General key of Q-V703-1 is **NOT built** (§1.8; r0ze 2026-12-18: not decided, do
 not build). A live-checkable walkthrough of the whole flow (sample Generals, scripted worlds, real arena code): §1.9.
+**F-D1 / F-D2 (round-d findings) are built (fix-703-fd, 2026-12-18; r0ze 12-11 Q-V703-3 (b) / Q-V703-1 (b), Q-R703-3 (a)):**
+a General's proxy is deny-by-default (`arena/general-routes.mjs`), and the relay counts an action only after it has
+verified the body is that General's own signed order (`arena/order-owner.mjs`) — §1.8. Still BUILT, NOT LIVE-VERIFIED.
 
 ## 1. Phase 1 — what is built (local TEST arena)
 
@@ -177,9 +180,9 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
 
 | Q | Answer | Where / status |
 |---|---|---|
-| Q-V703-1 | (b) caps in the relay + a zero-fee General key so only the operator's relay submits | **caps in the relay: BUILT, NOT LIVE-VERIFIED** — `local-play-relay-server.mjs --arena-caps`, `arena/relay-caps.mjs`; the launcher gives each General's relay and the person's a caps file; the proxies no longer gate (one count in one place). **Zero-fee key: NOT built** (below) |
+| Q-V703-1 | (b) caps in the relay + a zero-fee General key so only the operator's relay submits | **caps in the relay: BUILT, NOT LIVE-VERIFIED** — `local-play-relay-server.mjs --arena-caps`, `arena/relay-caps.mjs`; the launcher gives each General's relay and the person's a caps file; the proxies no longer gate (one count in one place; the proxy's unused gate was removed in F-D2). **F-D2 (fix-703-fd):** a submit is counted (window, 40/day, timeout share) only when its body is the relay wallet's own signed transaction (`arena/order-owner.mjs`: first account key = the wallet, its ed25519 signature verifies); anything else → 403 `ArenaOrderNotOwn`, not counted, not logged; the day's count is reserved before the route and given back unless the route answers 2xx; a replay of an order already settled is never counted or flagged again. **Zero-fee key: NOT built** (below) |
 | Q-V703-2 | (a) the 20 s is a staleness limit; (c) the 40/day summed per General across all worlds | (a) wording in §1.4 and `fairplay.mjs`; (c) `arena/act-ledger.mjs`, `<register>.acts.d/` (append-only, hash-chained; F-D3) (lock + whole-file write) |
-| Q-V703-3 | (b) fog on the General's proxy, the operator AI's view | **BUILT, NOT LIVE-VERIFIED** — `arena/fog-sight.mjs` + `createWorldProxy({fog})`: the sight of the goals digest / war eyes (own villages + nation's held provinces; hosts left out; the page's survey with the General's memory); per province: out-of-sight `/h/province/P,Q/*` and `/h/keep/P,Q.json` → 404 `FoggedOut` (no last-known copy), the diff socket refused; aggregates (season, status, control, overview2) pass as for the operator AI's target finder |
+| Q-V703-3 | (b) fog on the General's proxy, the operator AI's view | **BUILT, NOT LIVE-VERIFIED** — `arena/fog-sight.mjs` + `createWorldProxy({fog})`: the sight of the goals digest / war eyes (own villages + nation's held provinces; hosts left out; the page's survey with the General's memory). **F-D1 (fix-703-fd): DENY-BY-DEFAULT** — only `arena/general-routes.mjs` GENERAL_ROUTES pass, each by its rule: `public` (`/h/season`, `/h/status`, `/h/chat/info`), `aggregate` (`/h/control/*`, `/h/overview2/*`: the operator AI's own unfogged reads), `own-wallet` (`/h/me/<own key>` only; another key → 404 `FoggedOut`), `sight` (`/h/province/P,Q/*`, `/h/keep/P,Q.json` → 404 `FoggedOut` out of sight, no last-known copy), `own-relay` (`/gw/f/local-play/info`), `own-order` (the relay's action routes), `own-read-in-sight` (`/gw/f/expedition/preview`, `…/conquest/orders`: the answer is read and passed only if every `{p, q}` it names is in sight, else 404 `FoggedOut` whole), `own-nation` (the chat POSTs); everything else → 404 `GeneralRouteDenied`, never sent upstream; both sockets refused. DENIED lists every other herald route with why; a test reads the herald's Rust route table so a new route fails until classified |
 | Q-V703-4 | (a) operator approval in Phase 1, a 1-person-1-creator identity check before Phase 3; (c) a declared model in the persona — a change marks modified and resets the rating | (a) as built (admission = operator's `admit` after the smoke match, Q-AIM-17); **identity check required before Phase 3** (§3); (c) `persona.model` (`generals.mjs`; CLI `--model`; hall shows it) — part of the persona digest, so a change is a new version: `contentsChangedAt`, cool-down, smoke again, rating provisional (Q-AIM-6) |
 | Q-V703-5 | (a) B display-only (only A rated), a refuted line → C; the verifier report sha256 in the public file | `rating.mjs` (A only), `record.mjs` (`refuted` → C), `hall.mjs` (`rated`, `verifierReport {sha256, season}`) |
 | Q-V703-6 | (a) per-type counts + ≤ 10,000 lines per General | `arena/event-log.mjs`; the CLI card reads the counts |
@@ -200,8 +203,13 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   the relay caps hold for everything sent through the relay).
 - **Fog is province-level** (whole province or nothing; the page also masks tiles inside a province) and does not
   cover the aggregate reads (control snapshot, ring overviews) — the same as the operator AI's documented exception.
+- **What a General may NOT read that a person's page does (on purpose, F-D1):** `/h/events`, `/h/clash/*`,
+  `/h/world*` (layout, wide pages, territory), `/h/roster/*`, `/h/overview/*` (v1), `/h/sieges/*`, `/h/siege/*`,
+  `/h/holding/*`, `/h/conquest/*`, `/h/standings/*`, the S1 feeds (`caravans` / `structures` / `nations.json`), `/h/grants`,
+  the wide index — a page reads those whole and masks them on the device; a proxy cannot, so the General's view is
+  smaller there (`DENIED` in `arena/general-routes.mjs` gives each reason). Opening one needs a fog rule for it.
 - **Found by the delta verification (verify-703-delta, 2026-12-11; `reports/verify-703-delta.md`) — open, not fixed:**
-  - **The fog covers two route shapes only.** `/h/province/P,Q/<file>` and `/h/keep/P,Q.json` are fogged; every other
+  - ~~**The fog covers two route shapes only.**~~ **Closed by F-D1 (fix-703-fd): deny-by-default, above.** (As found:) `/h/province/P,Q/<file>` and `/h/keep/P,Q.json` are fogged; every other
     herald read passes a General's proxy unfogged, among them reads that are NOT aggregates: `/h/events` (every
     record of every province, decoded), `/h/clash/P,Q/<bell>` (a battle's inputs and fighters), `/h/bell/<b>/region/<r>`,
     `/h/me/<any other player's key>` (their villages and hosts), `/h/world/wide/page|route|territory`,
@@ -214,7 +222,9 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
     on the operator's machine reads the whole world there — the same limit as the caps below.
   - **The sight is smaller than the operator AI's**: marching hosts are left out of the anchors (the operator AI's
     `residentSeenKeeps` counts them), and a General's proxy refuses the nation chat socket too.
-  - **The relay counts requests before it knows whose they are.** A count (the day's allowance, an "act", a
+  - ~~**The relay counts requests before it knows whose they are.**~~ **Closed by F-D2 (fix-703-fd): counted only
+    after the body is verified as the relay wallet's own signed order and accepted by the route (Q-V703-1 row).**
+    (As found:) A count (the day's allowance, an "act", a
     "timeout") is taken when a POST arrives, before the route checks the body. Any process on the machine can spend
     another General's — or the person's — 40 a day with 40 unsigned posts to that relay's port, or make its card
     "flagged for timeouts" (6 stale posts beside 20 honest actions → 23 % → not rated); and `SMOKE.minActs` 1 is met
@@ -239,7 +249,11 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
      41st is 429; `arena-counts-<G>.json` and `<register>.acts.d/` (append-only, hash-chained; F-D3) agree.
   3. Fog: through the General's proxy, read `/h/province/P,Q/latest` of its own home province (200) and of a province
      far from its nation (404 `FoggedOut`); open `/h/ws` (403); compare with the operator AI's goals digest sight of
-     the same nation at the same turn.
+     the same nation at the same turn. F-D1: `/h/events`, `/h/me/<the person's key>`, `/h/clash/<own province>/latest`
+     → 404 `GeneralRouteDenied` / `FoggedOut`; a preview toward a far province → 404 `FoggedOut`.
+  4. F-D2: from ANOTHER process, POST 40 bodies (`{}`, garbage, the person's own signed order) to the General's relay
+     `…/act/submit` → each 403 `ArenaOrderNotOwn`; the General's `<register>.acts.d/<id>.log` and its
+     `arena-events.jsonl` lines are unchanged; then the General's own action still passes and counts one.
 
 A live run needs binaries built from this tree's main (`localnet-natural-play`, `frontier-herald`, the expedition
 prepare CLIs, the program .so): one cargo target dir, ≈ 5–6 GiB of disk.
