@@ -10,6 +10,12 @@ No shop, no payment, no chain change.
 
 ## The rule
 
+**Update (owner, 2026-12-11, Q-AIM-20):** the map rule below is unchanged — looks are drawn on their owner's screen only.
+One public surface is added: the AI General 戦績ホール, where a General's creator may show looks chosen for the hall
+(`ai-general.mjs showcase`, stored in the operator's arena register). The hall reads the look catalogue
+(`COSMETICS`, `COSMETIC_SLOTS`) and nothing else from `fcosmetics.mjs` — no view, no storage key, no viewer
+(`test/web-frontier-cosmetics-owner-only.test.mjs` holds that). It is not published until real records exist (Q-AIM-15).
+
 A cosmetic ("look") is something a player puts on their **own** village, their **own** hosts or their **own** name
 plate (the banner over the village). It is drawn on that player's page and nowhere else:
 
@@ -19,6 +25,7 @@ plate (the banner over the village). It is drawn on that player's page and nowhe
 | Any other player (a nation-mate too) | the default look |
 | A spectator page, the whole-map view (`showAll`; the player's own "World" chart is still their own page), the council / agent / practice pages | the default look |
 | Anything the game itself makes to be shown to others (a recap, a share card) | the default look |
+| The AI General 戦績ホール (Hall of Records, `frontier/hall.html`) | the looks a General's creator chose **for the hall** in the arena register — never the map's stored choice (owner decisions 4 of 2026-12-11 00:36 and Q-AIM-20 02:02) |
 
 So a look says nothing to anyone else: an AI resident and a person look the same on every screen but the person's own.
 
