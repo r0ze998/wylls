@@ -86,12 +86,19 @@ const fail = (code, message, extra = {}) => { const e = { ok: false, error: { co
  * @param {string} o.capability  the agent's capability token (kept here; never returned, never logged)
  * @param {string} [o.herald]    the herald's base URL for world_read
  * @param {Function} [o.fetch]
+ * @param {object} [o.fairPlay]  (ai-marketplace-p1, optional; off by default) the arena's caps for an agent that plays as an
+ *   AI General: `{actionTimeoutMs, actsPerDay, now?}` — agent_act must come within actionTimeoutMs of the last agent_view
+ *   (the observation the decision was made on: Halite-style per-action timeout), and at most actsPerDay agent_act
+ *   requests reach the relay per UTC day (a person's allowance). Refused here before the relay is asked; nothing sent.
  */
-export function createAgentMcp({ relay, agentId, capability, herald = null, fetch: f = globalThis.fetch, log = () => {}, source = 'mcp' }) {
+export function createAgentMcp({ relay, agentId, capability, herald = null, fetch: f = globalThis.fetch, log = () => {}, source = 'mcp', fairPlay = null }) {
   if (!relay || !agentId || !capability) throw new Error('relay, agentId and capability are required');
   // Who acts through this server, as the relay records it: 'mcp' (a person's MCP client, the default) or 'ai' (an
   // operator-run autopilot). Two clients on one agent stay apart in its history and their idempotency keys never meet.
   if (source !== 'mcp' && source !== 'ai') throw new Error('source must be mcp or ai');
+  if (fairPlay !== null && !(Number.isInteger(fairPlay?.actionTimeoutMs) && fairPlay.actionTimeoutMs > 0 && Number.isInteger(fairPlay.actsPerDay) && fairPlay.actsPerDay >= 0)) throw new Error('fairPlay: actionTimeoutMs and actsPerDay');
+  const clock = fairPlay?.now ?? Date.now;
+  let viewedAt = null, actDay = null, actsToday = 0;
   const base = String(relay).replace(/\/+$/, '');
   const scrub = s => String(s ?? '').split(capability).join('[capability]');
 
@@ -112,6 +119,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (r.transport) return fail(r.error.code, r.error.message, { retrySameRequestId: true });
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    viewedAt = clock();
     return ok(r.json);
   }
 
@@ -121,6 +129,14 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     if (!Number.isInteger(args.policyVersion) || args.policyVersion < 1) return fail('BadRequest', 'policyVersion (from agent_view) is required');
     if (!Number.isInteger(args.modeEpoch) || args.modeEpoch < 0) return fail('BadRequest', 'modeEpoch (from agent_view) is required');
     if (!args.action || typeof args.action.name !== 'string') return fail('BadRequest', 'action.name is required');
+    if (fairPlay) {
+      const t = clock(), d = Math.floor(t / 86_400_000);
+      if (viewedAt === null) return fail('ArenaViewFirst', 'read agent_view first: an action is decided on a fresh view');
+      if (t - viewedAt > fairPlay.actionTimeoutMs) { viewedAt = null; return fail('ArenaActionTimeout', `an action is asked within ${fairPlay.actionTimeoutMs} ms of agent_view; read it again`); }
+      if (d !== actDay) { actDay = d; actsToday = 0; }
+      if (actsToday >= fairPlay.actsPerDay) return fail('ArenaDailyCap', `${fairPlay.actsPerDay} actions a day (UTC), the same as a person`, { retryAt: (d + 1) * 86_400_000 });
+      actsToday++; viewedAt = null;
+    }
     // The village is the agent's (the gateway refuses any other); read it rather than trust the caller with it.
     const v = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (v.transport) return fail(v.error.code, v.error.message, { retrySameRequestId: true });
