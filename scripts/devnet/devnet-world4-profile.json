@@ -39,8 +39,8 @@
     "requiredMarkers": [
       "PSF_DEVNET_PLAYABLE_BUILD"
     ],
-    "expectedSha256": "5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18",
-    "expectedProgramHash": "7e5895550c312a04abc3341a0e93756b42026f38fd6d82a546f8d6ea9edefc65",
+    "expectedSha256": "665524ae6e1d638a19a5af1356d1e7f590328f29693417b3b0d3d6c171af635d",
+    "expectedProgramHash": "b006da61faadd702268bf359b2d8b7c115389120745be66c72587221ca3bc25b",
     "expectedSoLen": 3620856,
     "expectedWhy": "The world-4 devnet-playable build (world4-centre + R5a, 2026-12-18): scripts/build-frontier-devnet-playable-sbf.sh --twice on the world4-build branch gives these bytes twice (cargo-build-sbf 3.1.9). It is main + the F fix (Q-BH7-1 a) gated per world (clash_model::ArrivalHold: a Season with pacing >= 1 stores an arrival that stays at the S1 hold number; world 3's pacing-0 Season keeps what its program stored), so world 3's archives replay identically on it (world3_replay_identical: 0 differing). Re-check on the merged commit before the deploy: a later merge that touches the program moves these bytes, and then the new numbers need a fresh verify."
   },

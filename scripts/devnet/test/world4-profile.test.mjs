@@ -38,8 +38,8 @@ test('world-4 profile: season 4, S1_DEVNET_WORLD4, its own program id and upgrad
 test('world-4 profile: pins the world-4 devnet-playable build (F fix, era V2, pacing), not world 3\'s', () => {
   const p = read(W4);
   const w3 = read(W3);
-  assert.equal(p.program.expectedSha256, '5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18');
-  assert.equal(p.program.expectedProgramHash, '7e5895550c312a04abc3341a0e93756b42026f38fd6d82a546f8d6ea9edefc65');
+  assert.equal(p.program.expectedSha256, '665524ae6e1d638a19a5af1356d1e7f590328f29693417b3b0d3d6c171af635d');
+  assert.equal(p.program.expectedProgramHash, 'b006da61faadd702268bf359b2d8b7c115389120745be66c72587221ca3bc25b');
   assert.equal(p.program.expectedSoLen, 3620856);
   assert.notEqual(p.program.expectedSha256, w3.program.expectedSha256);
   assert.deepEqual(p.program.requiredMarkers, ['PSF_DEVNET_PLAYABLE_BUILD']);

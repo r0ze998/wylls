@@ -4,7 +4,7 @@
 >
 > world 4 を devnet に出す次の作業の手順書です。このページの作業（world4-build, 2026-12-18）では devnet に一度も
 > つないでいません。中身は main ＋ F 倍率の直し（Q-BH7-1 a。Season の pacing バイトで world ごとに切り替え、
-> world 4 だけ ×1.0）で、devnet 用 `.so` は **3,620,856 B**、sha256 `5ced36e5…9f18`（2 回 build して同じ）。
+> world 4 だけ ×1.0）で、devnet 用 `.so` は **3,620,856 B**、sha256 `665524ae…635d`（2 回 build して同じ）。
 > world 3 の 6,783 取引をこの `.so` で再実行しても**違いは 0 件**。**新しい program id**（Q-W4B-1 a）に置き、
 > world 3（`GGFRJr9d…`、keeper A、41130/41133/41140/41150）には触りません（Q-W4B-5 a）。必要な SOL は
 > 5,080 lamports/byte で **deploy 約 22.97 SOL ＋ world 作成 57.14 SOL ＋ keeper A / relay の財布 約 13 SOL**。
@@ -31,7 +31,7 @@ Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WOR
 |---|---|---|
 | program | `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr` | a **new** id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` (`program-world4.json`, §2) |
 | keys (`~/wylls-devnet-keys/`) | world 3's own (never used here) | **world 4's own only** (Q-W4BLD-6 a): `deployer-world4.json` `uDrM8vhJJPtqVpAyoFNbf5UN6Mb8AqtTD7MKmghTyDv` (fee payer, funded 100 devnet SOL by r0ze 12-18 06:51), `authority-world4.json` `8e987ysUMuaq8d72C3Sxm7VNRDjcQEqiuGJAjPM8JAje` (upgrade + Season authority), `program-world4.json` (the id above), `buffer-world4.json` `9ciFP6unyAYgQdS8YfAV7Ex1kwGBqtWja9MkRg5dg2uz` |
-| `.so` | 245ce1ab… (main 169dd9f2a) | **5ced36e5…9f18**, 3,620,856 B, program_hash 7e589555…fc65, max_len 4,526,080 |
+| `.so` | 245ce1ab… (main 169dd9f2a) | **665524ae…635d**, 3,620,856 B, program_hash b006da61…c25b, max_len 4,526,080 |
 | season id / preset | 3 / `S1_DEVNET_TERRITORY` (params 50edfaaa…), with the centre | 4 / `S1_DEVNET_WORLD4` = `S1_DEVNET_TERRITORY_FAST` with **no centre** (conquest byte 81 = 1; world4-centre, Q-W4B-4 a) and **R5a beacon tie-order** (conquest byte 87 = 1; Q-W4C-1 ★(a)), params **8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7** (was 43239272…092d with the centre) |
 | rules added | — | A pacing (#279), B research + eras 2/3 V2 switch (#375, #507–#535), C F ×1.0 on arrivals that stay (Q-BH7-1 a; `clash_model::ArrivalHold`: only in a Season whose `pacing` byte is ≥ 1), D ⑭ no centre (the Season's byte 81; the program's R2 code since #69, the page's centre-aware kernels since world4-centre), E R5a beacon tie-order (the Season's byte 87; Q-W4C-1 ★(a)) |
 | not yet in it | — | — (E ⑭ R5a included in World 4: params byte 87 = 1, Q-W4C-1 ★(a) approved 2026-12-18 09:42 JST) |
@@ -50,7 +50,7 @@ keeps world 3's program bytes untouched and its research instructions out of wor
 2. On a clean checkout of M (`git worktree add <dir> M`), rebuild and compare:
    ```sh
    scripts/build-frontier-devnet-playable-sbf.sh --twice
-   #   expect file_sha256 5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18, so_len 3620856
+   #   expect file_sha256 665524ae6e1d638a19a5af1356d1e7f590328f29693417b3b0d3d6c171af635d, so_len 3620856
    ```
    If main moved and the bytes differ, the new sha needs its own verify (world-3 replay, LiteSVM, PW4) and the
    profile's `program.expectedSha256 / expectedProgramHash / expectedSoLen` updated in a PR. **H** = the sha you got.
@@ -235,7 +235,7 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 
 | OK | what | value to confirm |
 |---|---|---|
-| OK-1 | deploy the world-4 program | sha256 **H** = `5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18` (rebuilt by world4-centre R5a, Q-W4C-1 ★(a); no preset is compiled in), so_len 3,620,856, program id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, upgrade authority `8e987ys…` |
+| OK-1 | deploy the world-4 program | sha256 **H** = `665524ae6e1d638a19a5af1356d1e7f590328f29693417b3b0d3d6c171af635d` (rebuilt by world4-centre R5a, Q-W4C-1 ★(a); no preset is compiled in), so_len 3,620,856, program id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, upgrade authority `8e987ys…` |
 | OK-2 | SOL moves from `deployer-world4` (`uDrM8vh…`): → `authority-world4` for the setup, → keeper A (world 4) funders, → the relay pool | the amounts of §3 |
 | OK-3 | world 4's own service set (§6) | binaries' sha, ports 41230/41233/41240/41250, the public URL (Q-W4BLD-2) |
 | **OK-4** | AnnounceSeason 4 (1 SOL bond + rent; the id is irreversible) | params hash **P = 8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7** — preset `S1_DEVNET_WORLD4` (= `S1_DEVNET_TERRITORY_FAST` + **no centre**, byte 81 = 1; + **R5a beacon tie-order**, byte 87 = 1, Q-W4C-1 ★(a)), program version 0x4804, payout REV3; H as OK-1. |
