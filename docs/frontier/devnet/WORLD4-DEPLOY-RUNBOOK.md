@@ -4,7 +4,7 @@
 >
 > world 4 を devnet に出す次の作業の手順書です。このページの作業（world4-build, 2026-12-18）では devnet に一度も
 > つないでいません。中身は main ＋ F 倍率の直し（Q-BH7-1 a。Season の pacing バイトで world ごとに切り替え、
-> world 4 だけ ×1.0）で、devnet 用 `.so` は **3,610,880 B**、sha256 `316a560d…b1ce`（2 回 build して同じ）。
+> world 4 だけ ×1.0）で、devnet 用 `.so` は **3,620,856 B**、sha256 `5ced36e5…9f18`（2 回 build して同じ）。
 > world 3 の 6,783 取引をこの `.so` で再実行しても**違いは 0 件**。**新しい program id**（Q-W4B-1 a）に置き、
 > world 3（`GGFRJr9d…`、keeper A、41130/41133/41140/41150）には触りません（Q-W4B-5 a）。必要な SOL は
 > 5,080 lamports/byte で **deploy 約 22.97 SOL ＋ world 作成 57.14 SOL ＋ keeper A / relay の財布 約 13 SOL**。
@@ -13,7 +13,7 @@
 > 役が毎ターン決着と効果の配達をし、ページ（gateway の `--devnet-play-research`）が科学の差し出しと効果の配達を送ります。
 > world 3 の profile・keeper・gateway は何も変わりません（どれも world 4 の設定でだけ有効）。
 > **中央なし（world4-centre）**：world 4 は中央（Concord と 6 つの Seat）のない世界です（Q-W4B-4 a）。preset は
-> `S1_DEVNET_WORLD4`（＝ `S1_DEVNET_TERRITORY_FAST` の conquest バイト 81 だけ 1）、params hash は **36e0908b360e3ef45c5a31bd2b3fef619f05fe21ca4abf3fbd8930a99184e3ff**。
+> `S1_DEVNET_WORLD4`（＝ `S1_DEVNET_TERRITORY_FAST` の conquest バイト 81 だけ 1）、params hash は **8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7**。
 > `.so` は変わりません（preset は program に入っていない）。ページは frontier-v3.wasm の新しい 3 つの関数で (0,0) を
 > 普通の土地として描き、道を引きます。world 3 は中央ありのまま。
 > **鍵（Q-W4BLD-6 a）**：world 4 専用の鍵だけを使います。deployer-world4（`uDrM8vh…`、r0ze さんが 100 devnet SOL 入金済み）、
@@ -31,10 +31,10 @@ Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WOR
 |---|---|---|
 | program | `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr` | a **new** id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` (`program-world4.json`, §2) |
 | keys (`~/wylls-devnet-keys/`) | world 3's own (never used here) | **world 4's own only** (Q-W4BLD-6 a): `deployer-world4.json` `uDrM8vhJJPtqVpAyoFNbf5UN6Mb8AqtTD7MKmghTyDv` (fee payer, funded 100 devnet SOL by r0ze 12-18 06:51), `authority-world4.json` `8e987ysUMuaq8d72C3Sxm7VNRDjcQEqiuGJAjPM8JAje` (upgrade + Season authority), `program-world4.json` (the id above), `buffer-world4.json` `9ciFP6unyAYgQdS8YfAV7Ex1kwGBqtWja9MkRg5dg2uz` |
-| `.so` | 245ce1ab… (main 169dd9f2a) | **316a560d…b1ce**, 3,610,880 B, program_hash 9a56020d…14ae, max_len 4,513,792 |
-| season id / preset | 3 / `S1_DEVNET_TERRITORY` (params 50edfaaa…), with the centre | 4 / `S1_DEVNET_WORLD4` = `S1_DEVNET_TERRITORY_FAST` with **no centre** (conquest byte 81 = 1; world4-centre, Q-W4B-4 a), params **36e0908b360e3ef45c5a31bd2b3fef619f05fe21ca4abf3fbd8930a99184e3ff** (was 43239272…092d with the centre) |
+| `.so` | 245ce1ab… (main 169dd9f2a) | **5ced36e5…9f18**, 3,620,856 B, program_hash 7e589555…fc65, max_len 4,526,080 |
+| season id / preset | 3 / `S1_DEVNET_TERRITORY` (params 50edfaaa…), with the centre | 4 / `S1_DEVNET_WORLD4` = `S1_DEVNET_TERRITORY_FAST` with **no centre** (conquest byte 81 = 1; world4-centre, Q-W4B-4 a), params **8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7** (was 43239272…092d with the centre) |
 | rules added | — | A pacing (#279), B research + eras 2/3 V2 switch (#375, #507–#535), C F ×1.0 on arrivals that stay (Q-BH7-1 a; `clash_model::ArrivalHold`: only in a Season whose `pacing` byte is ≥ 1), D ⑭ no centre (the Season's byte 81; the program's R2 code since #69, the page's centre-aware kernels since world4-centre) |
-| not yet in it | — | E ⑭ R5a (beacon tie order, params byte 87): **blocked on r0ze's R5-Q1** (`inbox/2026-12-18-*-world4-centre-questions.md` Q-W4C-1); if answered yes it changes the params hash again |
+| not yet in it | — | — (E ⑭ R5a included in World 4: params byte 87 = 1, Q-W4C-1 ★(a) approved 2026-12-18 09:42 JST) |
 | not in it | — | ⑪ ext lane (#560), ⑥, ②⑨⑩ coexist (lib.rs refuses them in devnet-playable; a later world, Q-W4DR-1 b); the prize program (Q-W4B-8 b) |
 | profile | `scripts/devnet/devnet-new-world-profile.json` | `scripts/devnet/devnet-world4-profile.json` |
 | services (loopback) | herald 41140, gateway 41130 / 41133, keeper A 41150 | **proposed** herald 41240, gateway 41230 / 41233, keeper A 41250 |
@@ -50,7 +50,7 @@ keeps world 3's program bytes untouched and its research instructions out of wor
 2. On a clean checkout of M (`git worktree add <dir> M`), rebuild and compare:
    ```sh
    scripts/build-frontier-devnet-playable-sbf.sh --twice
-   #   expect file_sha256 316a560d4efab1070883ef0d23600cfaba425b49db0431a51a759a551161b1ce, so_len 3610880
+   #   expect file_sha256 5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18, so_len 3620856
    ```
    If main moved and the bytes differ, the new sha needs its own verify (world-3 replay, LiteSVM, PW4) and the
    profile's `program.expectedSha256 / expectedProgramHash / expectedSoLen` updated in a PR. **H** = the sha you got.
@@ -68,7 +68,7 @@ keeps world 3's program bytes untouched and its research instructions out of wor
    B=~/wylls-devnet-run/world4/bin/frontier-operator
    # (world4-centre: the profile now carries world 4's own program id and upgrade authority — addresses only)
    $B --profile scripts/devnet/devnet-world4-profile.json --offline
-                                   # params hash 36e0908b360e3ef45c5a31bd2b3fef619f05fe21ca4abf3fbd8930a99184e3ff (world4-centre: no centre)
+                                   # params hash 8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7 (world4-centre: no centre)
                                    # total 12 tx, 57,157,255,520 lamports (57.157255520 SOL) at 5,080
    node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-world4-profile.json   # SEND GATE: CLOSED
    ```
@@ -142,7 +142,7 @@ Timing as world 3 (avoid 01:30–03:30 JST for the announce and the whole create
 ```sh
 B=~/wylls-devnet-run/world4/bin/frontier-operator; P=<M>/scripts/devnet/devnet-world4-profile.json; K=~/wylls-devnet-keys/authority-world4.json
 node scripts/devnet/preflight.mjs --profile $P           # MUST checks; profile.shape PASS (S1_DEVNET_WORLD4 known since world4-centre)
-$B --profile $P --authority $K                            # dry run: params 36e0908b…, balance, gate
+$B --profile $P --authority $K                            # dry run: params 8fbf206a…, balance, gate
 $B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha256 H --max-txs 1 \
    --record ~/wylls-devnet-run/world4/season-4.jsonl      # AnnounceSeason (local: 11,279 CU)
 ```
@@ -235,10 +235,10 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 
 | OK | what | value to confirm |
 |---|---|---|
-| OK-1 | deploy the world-4 program | sha256 **H** = `316a560d4efab1070883ef0d23600cfaba425b49db0431a51a759a551161b1ce` (unchanged by world4-centre: no preset is compiled in), so_len 3,610,880, program id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, upgrade authority `8e987ys…` |
+| OK-1 | deploy the world-4 program | sha256 **H** = `5ced36e5f6b89d82d46086dcde3533e1bf47f8c17021d3365eef16d0b0d79f18` (unchanged by world4-centre: no preset is compiled in), so_len 3,620,856, program id `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, upgrade authority `8e987ys…` |
 | OK-2 | SOL moves from `deployer-world4` (`uDrM8vh…`): → `authority-world4` for the setup, → keeper A (world 4) funders, → the relay pool | the amounts of §3 |
 | OK-3 | world 4's own service set (§6) | binaries' sha, ports 41230/41233/41240/41250, the public URL (Q-W4BLD-2) |
-| **OK-4** | AnnounceSeason 4 (1 SOL bond + rent; the id is irreversible) | params hash **P = 36e0908b360e3ef45c5a31bd2b3fef619f05fe21ca4abf3fbd8930a99184e3ff** — preset `S1_DEVNET_WORLD4` (= `S1_DEVNET_TERRITORY_FAST` + **no centre**, byte 81 = 1; **no R5a byte**: R5-Q1 unanswered, Q-W4C-1), program version 0x4804, payout REV3; H as OK-1. If R5a is added later, P changes and this line must be re-confirmed |
+| **OK-4** | AnnounceSeason 4 (1 SOL bond + rent; the id is irreversible) | params hash **P = 8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7** — preset `S1_DEVNET_WORLD4` (= `S1_DEVNET_TERRITORY_FAST` + **no centre**, byte 81 = 1; + **R5a beacon tie-order**, byte 87 = 1, Q-W4C-1 ★(a)), program version 0x4804, payout REV3; H as OK-1. If R5a is added later, P changes and this line must be re-confirmed |
 | OK-5 | CreateSeason (re-confirm right before) | live status + the local PW4 / P18 evidence |
 | OK-6 | research V1 → V2 switch (one-way) | the day (ERA-4 b) |
 

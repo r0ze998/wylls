@@ -63,7 +63,8 @@ pub mod cq_layout {
         PACING @ 83 : "u8" = 1;
         DEPART_STAMINA @ 84 : "u8" = 1;
         STARTER_HOST @ 85 : "u16" = 2;
-        RSV @ 87 : "rsv" = 41;
+        TIE_ORDER @ 87 : "u8" = 1;
+        RSV @ 88 : "rsv" = 40;
     );
 }
 
@@ -229,6 +230,8 @@ pub struct ConquestParams {
     /// bell). 0 (every world before the byte): none. Otherwise within the
     /// kernel's host bounds (100..=30,000). Needs `pacing` ≥ 1.
     pub starter_host: u16,
+    /// Equal-troops keep donor tie-breaker (R5a, byte 87): 0 = lowest host id, 1 = beacon-masked.
+    pub tie_order: u8,
 }
 
 /// `pacing` 0: the legacy pacing (every world before byte 83, world 3).
@@ -286,6 +289,11 @@ pub fn spawn_allows(
 pub const CENTRE_CONCORD: u8 = 0;
 /// `centre` 1 (⑭ R2): no centre; rings 0 and 1 are ordinary land.
 pub const CENTRE_FREE: u8 = 1;
+
+/// tie_order 0: lowest host id wins equal-troops keep donor ties (legacy, World 3, MC/TEST).
+pub const TIE_ORDER_LOWEST_ID: u8 = 0;
+/// tie_order 1 (R5a): beacon-masked host id (id ^ m_b, first 8 bytes of bell clash seed).
+pub const TIE_ORDER_BEACON: u8 = 1;
 
 /// `placement` 0: the wedge rule (every season before the field existed).
 pub const PLACEMENT_WEDGE: u8 = permutation_rules::frontier::geometry::PLACEMENT_WEDGE;
@@ -359,7 +367,8 @@ impl ConquestParams {
             & wr_u8(&mut d, L::SPAWN_REACH, self.spawn_reach)
             & wr_u8(&mut d, L::PACING, self.pacing)
             & wr_u8(&mut d, L::DEPART_STAMINA, self.depart_stamina)
-            & wr_u16(&mut d, L::STARTER_HOST, self.starter_host);
+            & wr_u16(&mut d, L::STARTER_HOST, self.starter_host)
+            & wr_u8(&mut d, L::TIE_ORDER, self.tie_order);
         d
     }
 
@@ -372,6 +381,7 @@ impl ConquestParams {
             || d[L::CENTRE] > CENTRE_FREE
             || d[L::SPAWN_REACH] > SPAWN_REACH_MAX
             || d[L::PACING] > PACING_FAST_V1
+            || d[L::TIE_ORDER] > TIE_ORDER_BEACON
             || d[L::RSV..CONQUEST_PARAMS_LEN].iter().any(|b| *b != 0)
         {
             return None;
@@ -416,6 +426,7 @@ impl ConquestParams {
             pacing: rd_u8(d, L::PACING)?,
             depart_stamina: rd_u8(d, L::DEPART_STAMINA)?,
             starter_host: rd_u16(d, L::STARTER_HOST)?,
+            tie_order: rd_u8(d, L::TIE_ORDER)?,
         })
     }
 
@@ -600,6 +611,13 @@ impl SeasonParamsV2 {
         {
             return Err("spawn");
         }
+        // R5a: beacon-masked keep-donor tie order is an S1 rule (byte 87 = 1).
+        if self.cq.tie_order > TIE_ORDER_BEACON
+            || (self.cq.tie_order != TIE_ORDER_LOWEST_ID
+                && self.base.program_version < PROGRAM_VERSION_S1)
+        {
+            return Err("tie_order");
+        }
         if self.base.dormant_after_secs != self.cq.dormant_after_secs
             || self.base.release_after_secs != self.cq.release_after_secs
         {
@@ -683,6 +701,7 @@ pub const FRONTIER_7: ConquestParams = ConquestParams {
     pacing: PACING_LEGACY,
     depart_stamina: 0,
     starter_host: 0,
+    tie_order: TIE_ORDER_LOWEST_ID,
 };
 
 /// Frontier-28's conquest block (§3.12).
@@ -993,7 +1012,14 @@ pub const fn centre_free(p: SeasonParamsV2) -> SeasonParamsV2 {
 /// with no centre ([`centre_free`], byte 81 = 1). The page draws and routes
 /// (0,0) as land with frontier-v3.wasm's centre-aware exports. World 3's
 /// [`S1_DEVNET_TERRITORY`] keeps the centre. Not announced, not created.
-pub const S1_DEVNET_WORLD4: SeasonParamsV2 = centre_free(S1_DEVNET_TERRITORY_FAST);
+/// p with R5a beacon-masked keep-donor tie order (byte 87 = TIE_ORDER_BEACON).
+pub const fn beacon_ties(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.cq.tie_order = TIE_ORDER_BEACON;
+    q
+}
+
+pub const S1_DEVNET_WORLD4: SeasonParamsV2 = beacon_ties(centre_free(S1_DEVNET_TERRITORY_FAST));
 
 /// `outpost_tier_min` of [`S1_DEVNET_WIDE_7D`]: Hamlet (`holding::Tier::Hamlet
 /// as u8`), so a fresh rim first village anchors a wide claim (owner Q-W1, the
@@ -1089,7 +1115,7 @@ mod tests {
                 continue;
             }
             if name == "S1_DEVNET_WORLD4" {
-                assert_eq!(centre_free(pacing_fast(S1_DEVNET_TERRITORY)), p);
+                assert_eq!(beacon_ties(centre_free(pacing_fast(S1_DEVNET_TERRITORY))), p);
                 continue;
             }
             let mc = PRESETS
@@ -1177,7 +1203,8 @@ mod tests {
         assert!(mc.validate().is_err());
         // world4-pacing-impl: 83..87 are the pacing bytes, reserved from 87
         assert_eq!(cq_layout::PACING, 83);
-        assert_eq!(cq_layout::RSV, 87);
+        assert_eq!(cq_layout::TIE_ORDER, 87);
+        assert_eq!(cq_layout::RSV, 88);
     }
 
     /// ⑭ R3's rule table: the ring rule is today's PlaceHome exactly; the
@@ -1540,7 +1567,10 @@ mod tests {
         bad[83] = 2;
         assert!(ConquestParams::from_bytes(&bad).is_none());
         bad = raw;
-        bad[87] = 1;
+        bad[87] = 2;
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+        bad = raw;
+        bad[88] = 1;
         assert!(ConquestParams::from_bytes(&bad).is_none());
     }
 
@@ -1753,15 +1783,23 @@ mod tests {
         );
         let (a, b) = (S1_DEVNET_TERRITORY_FAST.to_bytes(), w4.to_bytes());
         let byte81 = SEASON_PARAMS_LEN + cq_layout::CENTRE;
+        let byte87 = SEASON_PARAMS_LEN + cq_layout::TIE_ORDER;
         assert_eq!(a.len(), b.len());
         for i in 0..a.len() {
             assert_eq!(
                 a[i] == b[i],
-                i != byte81,
-                "byte {i}: only byte 81 of the conquest block differs"
+                i != byte81 && i != byte87,
+                "byte {i}: only bytes 81 (centre) and 87 (tie_order) of the conquest block differ"
             );
         }
-        assert_eq!(b[SEASON_PARAMS_LEN + cq_layout::CENTRE], 1);
+        assert_eq!(b[byte81], 1);
+        assert_eq!(b[byte87], 1);
+        assert_eq!(w4.cq.tie_order, TIE_ORDER_BEACON);
+        assert_eq!(S1_DEVNET_TERRITORY_FAST.cq.tie_order, TIE_ORDER_LOWEST_ID);
+        assert_eq!(S1_DEVNET_TERRITORY.cq.tie_order, TIE_ORDER_LOWEST_ID);
+        let mut bad_mc = MC_LOCAL_7D;
+        bad_mc.cq.tie_order = TIE_ORDER_BEACON;
+        assert_eq!(bad_mc.validate(), Err("tie_order"));
         assert_eq!(SeasonParamsV2::from_bytes(&b), Some(w4));
         let h3 = params_hash_v2(&S1_DEVNET_TERRITORY.to_bytes(), &payout);
         assert_eq!(
@@ -1778,9 +1816,9 @@ mod tests {
         assert_eq!(
             h4,
             [
-                0x8c, 0x32, 0x13, 0x64, 0x75, 0x40, 0xac, 0x49, 0xb8, 0x30, 0x42, 0x02, 0x4a, 0x09,
-                0x20, 0xa8, 0xd0, 0x90, 0x83, 0xef, 0x40, 0xfb, 0x23, 0xcd, 0xe4, 0x1b, 0xcf, 0x06,
-                0x8b, 0xa6, 0x06, 0xcc
+                0x67, 0xab, 0x4b, 0x3c, 0x8a, 0x87, 0x4a, 0x22, 0x32, 0x5d, 0xe4, 0x3f, 0x01, 0x5a,
+                0x45, 0xa1, 0xf0, 0xf4, 0xac, 0x0e, 0x24, 0x7f, 0x9f, 0x7c, 0x44, 0x83, 0x70, 0x07,
+                0x4e, 0x45, 0x0f, 0xd5
             ],
             "world 4's preset hash"
         );

@@ -353,6 +353,27 @@ pub fn lead_host_with<I: Ord>(cands: &[(u8, I, u32)]) -> Option<u8> {
     lead_pos(cands).map(|i| cands[i].0)
 }
 
+/// R5a: lead_host with equal-troops ties broken by lowest (id ^ mask).
+/// mask is the first 8 bytes of the bell clash seed (m_b). mask == 0 equals lead_host.
+pub fn lead_host_masked(cands: &[(u8, u64, u32)], mask: u64) -> Option<u8> {
+    lead_pos_masked(cands, mask).map(|i| cands[i].0)
+}
+
+/// Whether two or more candidates share the maximum troop count.
+pub fn has_donor_tie<I>(cands: &[(u8, I, u32)]) -> bool {
+    let mut max_t: u32 = 0;
+    let mut count: u32 = 0;
+    for c in cands {
+        if count == 0 || c.2 > max_t {
+            max_t = c.2;
+            count = 1;
+        } else if c.2 == max_t {
+            count += 1;
+        }
+    }
+    count >= 2
+}
+
 fn lead_pos<I: Ord>(cands: &[(u8, I, u32)]) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (i, c) in cands.iter().enumerate() {
@@ -361,6 +382,22 @@ fn lead_pos<I: Ord>(cands: &[(u8, I, u32)]) -> Option<usize> {
             Some(b) => {
                 let x = &cands[b];
                 if c.2 > x.2 || (c.2 == x.2 && c.1 < x.1) {
+                    best = Some(i);
+                }
+            }
+        }
+    }
+    best
+}
+
+fn lead_pos_masked(cands: &[(u8, u64, u32)], mask: u64) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for (i, c) in cands.iter().enumerate() {
+        match best {
+            None => best = Some(i),
+            Some(b) => {
+                let x = &cands[b];
+                if c.2 > x.2 || (c.2 == x.2 && (c.1 ^ mask) < (x.1 ^ mask)) {
                     best = Some(i);
                 }
             }
@@ -389,6 +426,18 @@ pub fn advance(
 /// then the lowest identity under `I`'s order). [`advance`] is this at
 /// `I = u64`; a wide caller passes its full host reference so the
 /// equal-troops tiebreak never reads a local index or a roster alias.
+/// R5a: advance with equal-troops donor ties broken by lead_host_masked under mask (m_b).
+pub fn advance_masked(
+    k: &mut Keep,
+    b: u32,
+    r: KeepReport,
+    prm: &KeepParams,
+    capturers: &mut [(u8, u64, u32)],
+    mask: u64,
+) -> Result<KeepEvent, KeepError> {
+    advance_by(k, b, r, prm, capturers, |c| lead_pos_masked(c, mask))
+}
+
 pub fn advance_with<I: Ord>(
     k: &mut Keep,
     b: u32,
@@ -396,6 +445,20 @@ pub fn advance_with<I: Ord>(
     prm: &KeepParams,
     capturers: &mut [(u8, I, u32)],
 ) -> Result<KeepEvent, KeepError> {
+    advance_by(k, b, r, prm, capturers, lead_pos)
+}
+
+fn advance_by<I, F>(
+    k: &mut Keep,
+    b: u32,
+    r: KeepReport,
+    prm: &KeepParams,
+    capturers: &mut [(u8, I, u32)],
+    pick: F,
+) -> Result<KeepEvent, KeepError>
+where
+    F: FnOnce(&[(u8, I, u32)]) -> Option<usize>,
+{
     if k.troops > MAX_KEEP_TROOPS {
         return Err(KeepError::TroopsAboveCap);
     }
@@ -436,7 +499,7 @@ pub fn advance_with<I: Ord>(
     }
     // 5. Taken.
     if k.progress >= k.required {
-        return take(k, b, f, prm, capturers);
+        return take_by(k, b, f, prm, capturers, pick);
     }
     Ok(ev)
 }
@@ -455,18 +518,22 @@ fn clear(k: &mut Keep) {
     k.paused = false;
 }
 
-fn take<I: Ord>(
+fn take_by<I, F>(
     k: &mut Keep,
     b: u32,
     f: u8,
     prm: &KeepParams,
     capturers: &mut [(u8, I, u32)],
-) -> Result<KeepEvent, KeepError> {
+    pick: F,
+) -> Result<KeepEvent, KeepError>
+where
+    F: FnOnce(&[(u8, I, u32)]) -> Option<usize>,
+{
     if capturers.iter().any(|c| c.2 > MAX_HOST_TROOPS) {
         return Err(KeepError::TroopsAboveCap);
     }
     let bps = (prm.garrison_bps as u64).min(BPS);
-    let (garrison, donor, donor_removed) = match lead_pos(capturers) {
+    let (garrison, donor, donor_removed) = match pick(capturers) {
         None => (0u32, 0xFFu8, false),
         Some(i) => {
             let t = capturers[i].2 as u64;
@@ -688,5 +755,63 @@ mod tests {
         // The `u64` instantiation is `lead_host`.
         let c = [(3u8, 9u64, 5u32), (1, 7, 5), (2, 8, 4)];
         assert_eq!(lead_host_with(&c), lead_host(&c));
+    }
+
+    #[test]
+    fn r5a_lead_host_masked_zero_equals_lead_host_and_is_permutation_invariant() {
+        let base = [
+            (0u8, 0x0001_0000_0000_0001u64, 500_000u32),
+            (1, 0x0002_0000_0000_0002, 500_000),
+            (2, 0x0003_0000_0000_0003, 500_000),
+            (3, 0x0004_0000_0000_0004, 400_000),
+        ];
+        assert!(has_donor_tie(&base));
+        assert!(!has_donor_tie(&[(0, 1u64, 500_000), (1, 2, 400_000)]));
+        assert_eq!(lead_host_masked(&base, 0), lead_host(&base));
+        for mask in [0u64, 1, 0x0001_0000_0000_0000, 0x0003_0000_0000_0000, u64::MAX, 0xdead_beef_cafe_babe] {
+            let w0 = lead_host_masked(&base, mask).unwrap();
+            let rev = [base[3], base[2], base[1], base[0]];
+            let rot = [base[2], base[0], base[3], base[1]];
+            assert_eq!(lead_host_masked(&rev, mask), Some(w0));
+            assert_eq!(lead_host_masked(&rot, mask), Some(w0));
+        }
+    }
+
+    #[test]
+    fn r5a_lead_host_masked_removes_centre_bias_50_50() {
+        use crate::frontier::clash::clash_seed;
+        use crate::frontier::geometry::ProvinceCoord;
+        use crate::hash::sha256;
+        let id_ring2 = 0x0000_0000_0000_1234u64;
+        let id_ring20 = 0x0000_0000_0090_5678u64;
+        let cands = [(0u8, id_ring2, 500_000u32), (1u8, id_ring20, 500_000u32)];
+        assert_eq!(lead_host(&cands), Some(0));
+        let mut ring2_wins = 0u32;
+        let total = 10_000u32;
+        let p = ProvinceCoord::new(5, -3);
+        for b in 0..total {
+            let seed = sha256(&[b"R5A-TEST-BELL", &b.to_le_bytes()]);
+            let cs = clash_seed(&seed, p, b);
+            let m_b = u64::from_le_bytes(cs[..8].try_into().unwrap());
+            if lead_host_masked(&cands, m_b) == Some(0) {
+                ring2_wins += 1;
+            }
+        }
+        assert!((4800..=5200).contains(&ring2_wins), "got {ring2_wins}");
+    }
+
+    #[test]
+    fn r5a_advance_masked_picks_masked_donor() {
+        let prm = KeepParams { bells: 6, garrison_bps: 2_500, consolidate_bells: 6, home_guard: 0 };
+        let mut k = Keep {
+            tile: 10, holder: 1, troops: 0, contender: 2, progress: 5, required: 6,
+            changes: 0, since_bell: 0, last_taken_from: NO_FACTION, contest_from_bell: 10, consolidated_until_bell: 0, heartland_safe: false, paused: false, gen: 1,
+        };
+        let r = KeepReport { holders: 1 << 2, defender_present: false };
+        let mut caps = [(0u8, 10u64, 400_000u32), (1u8, 20u64, 400_000u32)];
+        let ev = advance_masked(&mut k, 15, r, &prm, &mut caps, 20).unwrap();
+        assert_eq!(ev, KeepEvent::Taken { from: 1, to: 2, garrison: 100, donor: 1, donor_removed: false });
+        assert_eq!(caps[0].2, 400_000);
+        assert_eq!(caps[1].2, 300_000);
     }
 }

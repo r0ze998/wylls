@@ -983,7 +983,54 @@ pub fn step(
 ) -> R<WideStepOut> {
     refuse_unported(pd, b)?;
     score_territory(pd, b, prm.end_bell)?;
-    step_keep_snapshot(pd, roster, rd, b, report, prm)
+    step_keep_snapshot(pd, roster, rd, b, report, prm, None)
+}
+
+/// [`step`] with the bell Resolve seed for R5a beacon-masked keep donor ties.
+pub fn step_with_seed(
+    pd: &mut [u8],
+    roster: &WideRoster,
+    rd: &mut [u8],
+    b: u32,
+    report: Option<KeepReport>,
+    prm: &StepParams,
+    seed: Option<&Seed>,
+) -> R<WideStepOut> {
+    refuse_unported(pd, b)?;
+    score_territory(pd, b, prm.end_bell)?;
+    step_keep_snapshot(pd, roster, rd, b, report, prm, seed)
+}
+
+/// R5a masked order over a WideCombatant: XORs the bell wide_clash_seed
+/// into the 23 varying bytes (sort_key || site || gen || seq) of its bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MaskedWideCombatant {
+    key: [u8; super::march::COMBATANT_LEN],
+    inner: WideCombatant,
+}
+
+impl MaskedWideCombatant {
+    fn new(inner: WideCombatant, cs: &Seed) -> Self {
+        let mut key = inner.to_bytes();
+        // Bytes 0..34 are tag + version + world (identical across all hosts in a world);
+        // bytes 34..57 (23 B) are sort_key (17 B) || site (1 B) || gen (1 B) || seq (4 B).
+        for i in 0..23 {
+            key[34 + i] ^= cs[i];
+        }
+        Self { key, inner }
+    }
+}
+
+impl PartialOrd for MaskedWideCombatant {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for MaskedWideCombatant {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.key.cmp(&other.key)
+    }
 }
 
 // The conquest adapter has already scored starting ownership and advanced sites.
@@ -994,6 +1041,7 @@ fn step_keep_snapshot(
     b: u32,
     report: Option<KeepReport>,
     prm: &StepParams,
+    seed: Option<&Seed>,
 ) -> R<WideStepOut> {
     let mut out = WideStepOut::default();
     if let Some(before) = read_keep(pd)? {
@@ -1006,8 +1054,41 @@ fn step_keep_snapshot(
         };
         // fortification (Q-ERA-E2-1 (a)): the fortified bells while the
         // registered village stands; the stored `required` stays the base
-        k.required = crate::conquest_model::keep_take_bells(pd, &before)?;
-        let ev = kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut caps)?;
+        let required = crate::conquest_model::keep_take_bells(pd, &before)?;
+        k.required = required;
+        let own = if before.holder < 8 { 1u8 << before.holder } else { 0 };
+        let hostile = kr.holders & 0x3F & !own;
+        let would_take = !before.heartland_safe
+            && b >= before.consolidated_until_bell
+            && !kr.defender_present
+            && hostile.count_ones() == 1
+            && {
+                let f = hostile.trailing_zeros() as u8;
+                let next_prog = if before.contender == f { before.progress.saturating_add(1) } else { 1 };
+                next_prog >= required
+            };
+        let ev = if prm.cq.tie_order == crate::v2::presets::TIE_ORDER_BEACON
+            && would_take
+            && kkeep::has_donor_tie(&caps)
+        {
+            let Some(s) = seed else {
+                return Err(ResolveError::Model(ModelError::Kernel(
+                    crate::conquest_model::sub::TIE_NEEDS_SEED,
+                )));
+            };
+            let cs = super::march::wide_clash_seed(s, roster.province, b);
+            let mut masked: Vec<(u8, MaskedWideCombatant, u32)> = caps
+                .iter()
+                .map(|&(idx, c, t)| (idx, MaskedWideCombatant::new(c, &cs), t))
+                .collect();
+            let ev = kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut masked)?;
+            for (dst, src) in caps.iter_mut().zip(masked.iter()) {
+                dst.2 = src.2;
+            }
+            ev
+        } else {
+            kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut caps)?
+        };
         k.required = before.required;
         match ev {
             KeepEvent::None | KeepEvent::Paused => {}
@@ -1498,7 +1579,7 @@ pub fn resolve_bell_with_conquest(
             conquest = plan.conquest;
         }
     }
-    let step = step_keep_snapshot(&mut scratch, roster, &mut refs, b, keep, prm)?;
+    let step = step_keep_snapshot(&mut scratch, roster, &mut refs, b, keep, prm, Some(seed))?;
     finish_bell(
         &mut scratch,
         b,
@@ -1557,7 +1638,7 @@ pub fn resolve_bell(
     let applied = apply(pd, roster, rd, &built, &clash, ArrivalHold::of(&prm.cq))?;
     let report = keep_report(&built, &clash)?;
     let settled = settle(pd, roster, rd, b)?;
-    let step = step(pd, roster, rd, b, report, prm)?;
+    let step = step_with_seed(pd, roster, rd, b, report, prm, Some(seed))?;
     finish_bell(
         pd,
         b,
@@ -2635,5 +2716,27 @@ mod tests {
         assert!(!out2.applied.changed);
         assert_eq!(out2.step.snapshot, None);
         assert_eq!(rd_u32(&pd, P::RESOLVED_NEXT), Some(b + 2));
+    }
+
+    #[test]
+    fn r5a_masked_wide_combatant_breaks_ties_50_50_without_centre_bias() {
+        let w = world();
+        let k_near = ProvinceKey::new(w, WideCoord::checked(2, 0).unwrap());
+        let k_far = ProvinceKey::new(w, WideCoord::checked(200, 0).unwrap());
+        let h_near = WideCombatant::Host(WideHostRef::new(k_near, 0, 1, 1).unwrap());
+        let h_far = WideCombatant::Host(WideHostRef::new(k_far, 0, 1, 1).unwrap());
+        assert!(h_near < h_far, "unmasked order favours nearer (0,0)");
+        let p = ProvinceKey::new(w, WideCoord::checked(150, -40).unwrap());
+        let mut near_wins = 0u32;
+        for b in 0..4000u32 {
+            let seed = sha256(&[b"R5A-WIDE-TEST", &b.to_le_bytes()]);
+            let cs = super::super::march::wide_clash_seed(&seed, p, b);
+            let a = MaskedWideCombatant::new(h_near, &cs);
+            let b_c = MaskedWideCombatant::new(h_far, &cs);
+            if a < b_c {
+                near_wins += 1;
+            }
+        }
+        assert!((1880..=2120).contains(&near_wins), "expected ~2000 near wins, got {near_wins}");
     }
 }

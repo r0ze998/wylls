@@ -12,7 +12,7 @@
 use frontier_abi::layout::province::province as PV;
 use frontier_abi::v2::budgets::cu_limit_for;
 use frontier_abi::v2::presets::{
-    SeasonParamsV2, CENTRE_CONCORD, CENTRE_FREE, S1_DEVNET_TERRITORY, S1_DEVNET_WORLD4,
+    SeasonParamsV2, CENTRE_CONCORD, CENTRE_FREE, S1_DEVNET_TERRITORY, S1_DEVNET_WORLD4, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID,
 };
 use frontier_abi::v2::tags::Ix;
 use permutation_frontier_svm_tests::chain::{expect_lands, program_id, repo_root, Build, Chain};
@@ -71,6 +71,7 @@ fn world4_opens_rings_0_and_1_as_land_within_the_openprovince_limit() {
     let sd = c.data(&w.a.season);
     let cq = frontier_abi::v2::presets::ConquestParams::of_season(&sd).expect("conquest params");
     assert_eq!(cq.centre, CENTRE_FREE, "World 4's Season stores byte 81 = 1");
+    assert_eq!(cq.tie_order, TIE_ORDER_BEACON, "World 4's Season stores byte 87 = 1 (R5a)");
     let limit = u64::from(cu_limit_for(LANE_VERSION, Ix::OpenProvince));
     let mut max = 0;
     for (p, q) in RINGS_0_1 {
@@ -104,6 +105,7 @@ fn world3_preset_keeps_the_centre_and_its_older_land_at_0_0() {
     let sd = c.data(&w.a.season);
     let cq = frontier_abi::v2::presets::ConquestParams::of_season(&sd).expect("conquest params");
     assert_eq!(cq.centre, CENTRE_CONCORD, "world 3's preset keeps the centre");
+    assert_eq!(cq.tie_order, TIE_ORDER_LOWEST_ID, "world 3's preset keeps byte 87 = 0");
     expect_lands(w.open_province(&mut c, 0, 0), "OpenProvince (0,0), with the centre");
     let seed0 = w.ring_seed_of(&c, 0);
     assert_eq!(

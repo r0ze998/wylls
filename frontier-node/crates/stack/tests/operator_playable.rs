@@ -1817,6 +1817,11 @@ async fn playable_season(pt: Ports, mode: Mode) {
         world4,
         "the Season's centre byte (81)"
     );
+    assert_eq!(
+        cq.tie_order == frontier_abi::v2::presets::TIE_ORDER_BEACON,
+        world4,
+        "the Season's R5a tie_order byte (87)"
+    );
     let gseed: [u8; 32] = sd[frontier_abi::v2::layout::world::season::GENESIS_SEED..][..32]
         .try_into()
         .unwrap();

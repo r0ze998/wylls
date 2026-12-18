@@ -81,7 +81,7 @@ pub fn replay(
     let report = cq::report_from_outcome(&built, &out).map_err(e)?;
     let applied = m::apply_v2(&mut pd, &built, &out, m::ArrivalHold::of(&prm.cq)).map_err(e)?;
     let settled = m::settle_bell(&mut pd, b).map_err(e)?;
-    let step = cq::step(&mut pd, b, &report, prm).map_err(e)?;
+    let step = cq::step_with_seed(&mut pd, b, &report, prm, Some(seed)).map_err(e)?;
     m::finish_bell(
         &mut pd,
         b,
