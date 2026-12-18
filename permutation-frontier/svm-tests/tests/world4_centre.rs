@@ -12,7 +12,8 @@
 use frontier_abi::layout::province::province as PV;
 use frontier_abi::v2::budgets::cu_limit_for;
 use frontier_abi::v2::presets::{
-    SeasonParamsV2, CENTRE_CONCORD, CENTRE_FREE, S1_DEVNET_TERRITORY, S1_DEVNET_WORLD4, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID,
+    SeasonParamsV2, CENTRE_CONCORD, CENTRE_FREE, S1_DEVNET_TERRITORY, S1_DEVNET_WORLD4,
+    TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID,
 };
 use frontier_abi::v2::tags::Ix;
 use permutation_frontier_svm_tests::chain::{expect_lands, program_id, repo_root, Build, Chain};
@@ -70,13 +71,23 @@ fn world4_opens_rings_0_and_1_as_land_within_the_openprovince_limit() {
     let w = season(&mut c, 4, S1_DEVNET_WORLD4);
     let sd = c.data(&w.a.season);
     let cq = frontier_abi::v2::presets::ConquestParams::of_season(&sd).expect("conquest params");
-    assert_eq!(cq.centre, CENTRE_FREE, "World 4's Season stores byte 81 = 1");
-    assert_eq!(cq.tie_order, TIE_ORDER_BEACON, "World 4's Season stores byte 87 = 1 (R5a)");
+    assert_eq!(
+        cq.centre, CENTRE_FREE,
+        "World 4's Season stores byte 81 = 1"
+    );
+    assert_eq!(
+        cq.tie_order, TIE_ORDER_BEACON,
+        "World 4's Season stores byte 87 = 1 (R5a)"
+    );
     let limit = u64::from(cu_limit_for(LANE_VERSION, Ix::OpenProvince));
     let mut max = 0;
     for (p, q) in RINGS_0_1 {
         let l = expect_lands(w.open_province(&mut c, p, q), "OpenProvince (centre-free)");
-        assert!(l.cu < limit, "OpenProvince ({p},{q}): {} CU of {limit}", l.cu);
+        assert!(
+            l.cu < limit,
+            "OpenProvince ({p},{q}): {} CU of {limit}",
+            l.cu
+        );
         eprintln!("world4-centre CU OpenProvince ({p},{q}): {}", l.cu);
         max = max.max(l.cu);
     }
@@ -85,8 +96,16 @@ fn world4_opens_rings_0_and_1_as_land_within_the_openprovince_limit() {
     let origin = ProvinceCoord::new(0, 0);
     let free = terrain::generate_province_in(&seed0, origin, true);
     let older = terrain::generate_province(&seed0, origin);
-    assert_ne!(bytes_of(&free), bytes_of(&older), "the centre-free (0,0) is not the Concord's land");
-    assert_eq!(stored(&c, &w, 0, 0), bytes_of(&free), "(0,0) holds the page kernel's centre-free land");
+    assert_ne!(
+        bytes_of(&free),
+        bytes_of(&older),
+        "the centre-free (0,0) is not the Concord's land"
+    );
+    assert_eq!(
+        stored(&c, &w, 0, 0),
+        bytes_of(&free),
+        "(0,0) holds the page kernel's centre-free land"
+    );
     let seed1 = w.ring_seed_of(&c, 1);
     for (p, q) in &RINGS_0_1[1..] {
         let pc = ProvinceCoord::new(i32::from(*p), i32::from(*q));
@@ -104,13 +123,25 @@ fn world3_preset_keeps_the_centre_and_its_older_land_at_0_0() {
     let w = season(&mut c, 3, S1_DEVNET_TERRITORY);
     let sd = c.data(&w.a.season);
     let cq = frontier_abi::v2::presets::ConquestParams::of_season(&sd).expect("conquest params");
-    assert_eq!(cq.centre, CENTRE_CONCORD, "world 3's preset keeps the centre");
-    assert_eq!(cq.tie_order, TIE_ORDER_LOWEST_ID, "world 3's preset keeps byte 87 = 0");
-    expect_lands(w.open_province(&mut c, 0, 0), "OpenProvince (0,0), with the centre");
+    assert_eq!(
+        cq.centre, CENTRE_CONCORD,
+        "world 3's preset keeps the centre"
+    );
+    assert_eq!(
+        cq.tie_order, TIE_ORDER_LOWEST_ID,
+        "world 3's preset keeps byte 87 = 0"
+    );
+    expect_lands(
+        w.open_province(&mut c, 0, 0),
+        "OpenProvince (0,0), with the centre",
+    );
     let seed0 = w.ring_seed_of(&c, 0);
     assert_eq!(
         stored(&c, &w, 0, 0),
-        bytes_of(&terrain::generate_province(&seed0, ProvinceCoord::new(0, 0))),
+        bytes_of(&terrain::generate_province(
+            &seed0,
+            ProvinceCoord::new(0, 0)
+        )),
         "(0,0) holds the older land in a season with the centre"
     );
 }
