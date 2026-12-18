@@ -146,6 +146,7 @@ fn reserve_credit(hd: &mut [u8], unit: u8, troops: u32) -> R<u32> {
 /// recipient, optionally the mandatory captured PREV_HOME holding.
 /// No caller-supplied outcome, survivor count, owner or seal verdict is accepted.
 /// Non-member routing/bad-seal forfeiture require separate proof-bound staging.
+#[inline(never)]
 pub(super) fn stage_resolved_return(
     p: &Pubkey,
     a: &[AccountInfo],

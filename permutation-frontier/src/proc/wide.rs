@@ -4732,6 +4732,7 @@ fn host_entry(
 /// Existing bad-seal forfeiture rule, staged without writes. Full roster
 /// pairing is required before following an alias. Missing/already-busy hosts
 /// preserve the existing no-op behavior; no caller-selected host is inferred.
+#[inline(never)]
 fn stage_roster_forfeit(
     p: &Pubkey,
     ctx: &AddrCtx,
@@ -5904,6 +5905,7 @@ fn owe_wide(holding: &AccountInfo, recipient: &[u8], amount: u64, reason: u8, be
 /// taken when the home province has no roster yet). Returns the entry
 /// index, or `None` for the reserve.
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 fn stage_return_home(
     pd: &mut [u8],
     roster: Option<(&WideRoster, &mut [u8])>,
@@ -6250,7 +6252,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
     expect_key(settle_ben, &x.beneficiary)?;
     expect_key(rent_payer, &holding_rent_payer)?;
     expect_key(inputs, &wa::clash_inputs_address(&ctx, dkey, arrive))?;
-    let (set, resolver_key, camp_mask): (Option<[Option<WideArrival>; 4]>, [u8; 32], u32) =
+    let (set, resolver_key, camp_mask): (Option<Box<[Option<WideArrival>; 4]>>, [u8; 32], u32) =
         if !init::is_absent(inputs) {
             if inputs.owner != p {
                 return Err(BAD_ACCOUNT);
@@ -6262,7 +6264,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             }
             if ih.flags & wa::wide_clash_inputs::FLAG_RESOLVED != 0 {
                 let base = wa::wide_clash_inputs::position(t.faction, 0);
-                let mut s: [Option<WideArrival>; 4] = [None; 4];
+                let mut s: Box<[Option<WideArrival>; 4]> = Box::new([None; 4]);
                 for (i, slot_rec) in s.iter_mut().enumerate() {
                     *slot_rec = WideArrival::read_at(&cd, base + i).map_err(|_| BAD_ACCOUNT)?;
                 }
@@ -6282,7 +6284,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         slot,
         &wa::arrival_slot_address(&ctx, dkey, arrive, t.faction, slot_i),
     )?;
-    let own_slot: Option<WideArrivalSlot> = if !init::is_absent(slot) {
+    let own_slot: Option<Box<WideArrivalSlot>> = if !init::is_absent(slot) {
         if slot.owner != p {
             return Err(BAD_ACCOUNT);
         }
@@ -6296,7 +6298,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         {
             return Err(BAD_ACCOUNT);
         }
-        (s.host == t.host).then_some(s)
+        (s.host == t.host).then(|| Box::new(s))
     } else {
         None
     };
@@ -6315,7 +6317,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
                 citizen: h.owner_citizen,
                 troops: t.dep_mass,
             },
-            set.as_ref(),
+            set.as_deref(),
         )
     };
     if let WideOutcome::Fate(f) = outcome {
@@ -6365,7 +6367,10 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         }
         match to {
             PayTo::SlotBeneficiary => {
-                let ben = own_slot.map(|s| s.beneficiary).ok_or(BAD_ACCOUNT)?;
+                let ben = own_slot
+                    .as_deref()
+                    .map(|s| s.beneficiary)
+                    .ok_or(BAD_ACCOUNT)?;
                 expect_key(slot_ben, &ben)?;
             }
             PayTo::Resolver => expect_key(resolver, &resolver_key)?,
@@ -6394,7 +6399,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         Option<u8>,
         u32,
     );
-    let mut home_stage: Option<HomeStage> = None;
+    let mut home_stage: Option<Box<HomeStage>> = None;
     if plan.forfeit {
         dest_stage = stage_roster_forfeit(
             p,
@@ -6461,7 +6466,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             (troops / MILLI as u32).saturating_mul(MILLI as u32)
         };
         reserve[unit_i] = reserve_unit;
-        home_stage = Some((pd_s, roster_s, reserve, entry, credited));
+        home_stage = Some(Box::new((pd_s, roster_s, reserve, entry, credited)));
     }
     // The slot: retained for a claim, else closed to a listed rent recipient.
     // Every retained slot is flagged settled, as in the deployed handler.
@@ -6470,7 +6475,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         None => false,
     };
     let slot_close: Option<&AccountInfo> = match own_slot {
-        Some(s) if !keep => [
+        Some(ref s) if !keep => [
             payer,
             slot_ben,
             resolver,
@@ -6514,7 +6519,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         let mut pd = dest_ai.try_borrow_mut_data()?;
         pd.copy_from_slice(pd_s);
     }
-    if let Some((pd_s, roster_s, reserve, _, _)) = &home_stage {
+    if let Some((pd_s, roster_s, reserve, _, _)) = home_stage.as_deref() {
         {
             let mut pd = home_ai.try_borrow_mut_data()?;
             pd.copy_from_slice(pd_s);
@@ -6542,7 +6547,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             }
             (true, _) | (false, None) => {
                 let mut sd = slot.try_borrow_mut_data()?;
-                let s2 = retained_slot_after_settle(s);
+                let s2 = retained_slot_after_settle(*s);
                 s2.write(&mut sd).map_err(|_| BAD_ACCOUNT)?;
             }
         }
@@ -6599,7 +6604,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             ],
         )?;
     }
-    if let Some((_, _, _, entry, credited)) = home_stage {
+    if let Some((_, _, _, entry, credited)) = home_stage.map(|hs| *hs) {
         let mut pd = home_ai.try_borrow_mut_data()?;
         let mut hd = holding.try_borrow_mut_data()?;
         emit_wide(
