@@ -97,3 +97,9 @@ export const devnetWideVillageOn = dp => ['WideHarvest', 'WideBuild', 'WideTrain
  * TerritoryClaim: its world runs the program of #206/#209 — tiles, villages on own tiles, the nation-land reach witness).
  */
 export const devnetTerritoryOn = dp => !!dp?.lane?.names?.includes?.('TerritoryClaim');
+/**
+ * (world4-research-driver) Whether this devnet play carries world goal ②'s pledge and apply — ResearchPledge and
+ * ResearchApply, both (the gateway listed them; flocalplay-act.mjs devnetLane takes them only together). The research
+ * card itself shows only once the gateway's research context reads a started world (fdevnet-research.mjs).
+ */
+export const devnetResearchOn = dp => ['ResearchPledge', 'ResearchApply'].every(n => !!dp?.lane?.names?.includes?.(n));

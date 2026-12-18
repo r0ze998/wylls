@@ -23,6 +23,7 @@ import { WIDE_VILLAGE_ACTS } from './flocalplay-wide-host.mjs';
 import { TERRITORY_CLAIM } from './flocalplay-territory.mjs';
 import { WIDE_CLAIM } from './flocalplay-wide.mjs';
 import { OUTPOST_ACT } from './fdevnet-outpost.mjs';
+import { RESEARCH_PLEDGE, RESEARCH_APPLY } from './flocalplay-research.mjs';
 
 export const DEVNET_SPONSORED_ACT_ROUTE = 'POST /f/devnet-play/act/sponsored';
 export const DEVNET_SPONSORED_ACT_PATH = '/gw/f/devnet-play/act/sponsored';
@@ -39,6 +40,10 @@ export const DEVNET_UNSPONSORED_ACTS = Object.freeze({
   FileTicket: Object.freeze({ code: 'SponsorActPaysRent', why: 'the payer tops up the Holding-rent escrow' }),
   [OUTPOST_ACT]: Object.freeze({ code: 'SponsorActPaysRent', why: 'the payer funds the outpost\'s escrow' }),
   [WIDE_CLAIM]: Object.freeze({ code: 'SponsorActPaysRent', why: 'the payer funds the wide Holding\'s rent' }),
+  // (world4-research-driver: world goal ②'s acts stay wallet-paid — not on the reviewed fee-paid list; the apply has no
+  //  actor at all, its one signer is "anyone pays", which the two-signer form cannot carry)
+  [RESEARCH_PLEDGE]: Object.freeze({ code: 'SponsorActNotAllowed', why: 'research pledges are not on the fee-paid list (wallet-paid only)' }),
+  [RESEARCH_APPLY]: Object.freeze({ code: 'SponsorActNotAllowed', why: 'the research apply has no actor for a session key (anyone pays; wallet-paid only)' }),
 });
 /** Each signature costs the base fee (the prefix sets the unit price 0): two signers → 10,000 lamports. */
 export const LAMPORTS_PER_SIGNATURE = 5000;

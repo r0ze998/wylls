@@ -74,6 +74,7 @@ import * as localReturn from './flocalplay-return.mjs';
 import * as localConquest from './flocalplay-conquest.mjs';
 import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
+import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
 import * as wideVillage from './fdevnet-wide-village.mjs';
@@ -5050,6 +5051,8 @@ export const ACTIONS = {
     const name = techName(TECHS[arm.tech]?.key);
     const t = await act('ResearchPledge', { v: { ...r.v, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
       say: () => L`科学 ${fmtNum(arm.amount)} を「${name}」に差し出しました（残りの費用を超える分は村に残ります）。` });
+    // (world4-research-driver: a devnet page reads its research card again once the pledge landed; elsewhere a no-op)
+    if (t?.ok) devnetResearch.afterResearchAct();
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null));
     invalidate('panel');
     return t;
@@ -5058,6 +5061,7 @@ export const ACTIONS = {
     const r = researchVillage(d), me = FS.citizen?.faction;
     if (!r || !Number.isInteger(me)) return;
     const t = await act('ResearchApply', { v: { ...r.v, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
+    if (t?.ok) devnetResearch.afterResearchAct();
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null), { apply: true });
     invalidate('panel');
     return t;
@@ -5686,6 +5690,11 @@ export async function startPlay({ herald: h, cfg }) {
       // (rent-live-rest: the route is known now — ask the cluster's rent at once rather than after the model's retry)
       if (devnetPlay && FS.rent?.source !== 'cluster') FS.rent = null;
       if (devnetPlay) { invalidate('panel'); await refresh(); }
+      // (world4-research-driver: a gateway that lists both research acts — the research card's read, fdevnet-research.mjs;
+      //  the card shows once it reads a started world. Elsewhere not installed: nothing read)
+      if (devnetPlay && devnetPlayMod.devnetResearchOn(devnetPlay)) {
+        try { devnetResearch.installDevnetResearch({ dp: devnetPlay, post: localAct.postLocalAct, nation: () => FS.citizen?.faction ?? null, changed: () => invalidate('panel') }); } catch (e) { console.error('frontier devnet research:', e); }
+      }
     }
   } catch (e) { console.error('frontier first read:', e); }
   // Local play: the player this boot read must still be the gate's wallet's own Citizen; otherwise the page lets go

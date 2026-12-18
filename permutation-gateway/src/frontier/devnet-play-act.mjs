@@ -65,6 +65,19 @@
 // and of the player's summary (320 bytes) — each created from the claimer's wallet when absent (owner TQ-12 (a)) — whether
 // each is there, and the claimer's tile count (the ore price of the next tile). Upkeep, decay and the conquest transfer
 // are keeper A's `territory` role, never this gateway's.
+// world4-research-driver (owner r0ze 2026-12-18 01:00 item 5, Q-W4BLD-1 (b): world 4 plays research from the start): the
+// two player research acts of world goal ② — ResearchPledge (0xDA op 8: a village's science to its nation's research of
+// one tech) and ResearchApply (0xDC op 16: the nation's techs into the village) — are acts too with --devnet-play-research (DEVNET_RESEARCH_ACT_COMMANDS, the
+// shared builder web/frontier/flocalplay-research.mjs), checked by the same core: the submit reads the subject village
+// in the same call as the Citizen — the first home at its Holding address, a WIDE village at its canonical with-seed
+// address (local-play-act.mjs `localActHoldingAt`) — and the core checks it is this Season's and the Citizen's own
+// (`LocalActNotYourVillage`). The settle (0xDC op 15) and the per-turn apply are keeper A's `research` role, never this
+// gateway's. Its context (`…-research-context-v1`, `{schema, nation}`) is the research card's read: ONE
+// getMultipleAccounts of [the Season, the Clock sysvar, the world's research record, the six nations'] → the current bell
+// and the view of world-research.mjs `viewOf` for that nation (null: a spectator; the pledged totals are told for the
+// asking nation only, Q-RS-9 (1) (b)), `research: null` while the world record is absent (research not started). The read
+// is shared by every asker for DEVNET_RESEARCH_CACHE_MS (the public RPC's budget); the per-nation view is computed from it.
+// devnet has no research judge or prize: `history` is always [].
 // item25-actions (r0ze Q-I25-3-3 (a)): the FEE-PAID act, the one exception to "the gateway pays nothing" — over its own
 // route, only with `--sponsor-acts` (and --sponsor-join: same book, same daily SOL cap, join-sponsor.mjs `reserveAct`):
 //   POST /f/devnet-play/act/context    {schema: …-act-sponsored-context-v1, wallet} → {wallet, blockhash, fee_payer}
@@ -92,7 +105,7 @@ import { parseTransaction, wireTransaction } from '../../client/src/solana-tx.mj
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { WIDE_CLAIM } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { fetchRpc } from './local-play-relay.mjs';
-import { LocalActError, localActAccountOf, localActAccountsCheck, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
+import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
 import { expeditionDepartPrepareRequest, DEPART_PREPARE_PROGRAM_VERSION } from './expedition-depart-prepare.mjs';
 import { departUnsignedMessage, DEVNET_DEPART_CU_LIMIT, DEVNET_DEPART_LOADED_LIMIT } from '../../../permutation-server/web/frontier/fexpedition-depart-message.mjs';
@@ -107,12 +120,28 @@ import { wideProvinceAddress } from '../../../permutation-server/web/frontier/fl
 import { DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_UNSPONSORED_ACTS,
   SPONSORED_ACT_FEE, sponsoredActMessage } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { RouteError } from '../routes/errors.mjs';
+import { RESEARCH_ACTS, NATIONS, decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { viewOf } from './world-research.mjs';
+import { decodePrefix } from '../../../permutation-server/web/frontier/fcodec.mjs';
+import { profileForHash } from '../../../permutation-server/web/sdk/frontier/profile.mjs';
 
 /** The commands a devnet page sends itself (the first village, its economy, the wide claim). */
 // (devnet-page-outpost: and FileOutpost, the second and third village)
 // (devnet-p17: and a wide village's own Harvest, Build, Train and Muster)
 // (devnet-territory-dev: and the single-tile claim of a territory world)
 export const DEVNET_ACT_COMMANDS = Object.freeze(['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'FileTicket', WIDE_CLAIM, OUTPOST_ACT, ...WIDE_VILLAGE_ACTS, TERRITORY_CLAIM]);
+/** world4-research-driver: with `--devnet-play-research` (a world whose authority starts research: world 4) world goal ②'s
+ * pledge and apply join the acts, and the research card's read is served — the page takes the two only both together,
+ * and shows their card only while that read finds a started world. Without the flag (world 3's gateway) neither. */
+export const DEVNET_RESEARCH_ACT_COMMANDS = Object.freeze([...DEVNET_ACT_COMMANDS, ...RESEARCH_ACTS]);
+/** world4-research-driver: the research card's read — `{schema, nation}` → `{schema, context_slot, bell, research: null | {view, history: []}}`. */
+export const DEVNET_RESEARCH_CONTEXT_SCHEMA = 'frontier-devnet-play-research-context-v1';
+/** How long one research read is shared by every asker (ms of the injected `now`): the public devnet RPC's budget. */
+export const DEVNET_RESEARCH_CACHE_MS = 15_000;
+/** The Clock sysvar (unix_timestamp i64 LE at 32) and its owner; the program's bell (clock.mjs BELL_SECS). */
+export const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
+const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
+const BELL_SECS = 600;
 /** devnet-territory-dev: the context of a tile claim — the blockhash, the cluster's rent of the two territory records, whether
  * each is there, whether the target's wide province is, and the claimer's tiles (the ore price of the next one). */
 export const DEVNET_TERRITORY_CONTEXT_SCHEMA = 'frontier-devnet-play-territory-context-v1';
@@ -179,7 +208,8 @@ function hostHome(hex) {
  * can be proven against the exact devnet `.so` offline; it never allows any other http URL.
  */
 export function devnetPlayConfigProblems(cfg) {
-  if (!cfg?.devnetPlay) return [];
+  // (world4-research-driver: the research acts ride on the devnet play routes only)
+  if (!cfg?.devnetPlay) return cfg?.devnetPlayResearch ? ['--devnet-play-research needs --devnet-play'] : [];
   const out = [];
   if (cfg.cluster !== 'devnet') out.push(`--devnet-play: cluster ${cfg.cluster}; the devnet play routes serve a devnet season only`);
   if (!address(cfg.programId)) out.push('--devnet-play needs --program (a base58 address)');
@@ -211,6 +241,9 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
   const problems = devnetPlayConfigProblems({ ...cfg, devnetPlay: true });
   if (problems.length) throw new Error('devnet play refused: ' + problems.join('; '));
   const seasonId = String(cfg.seasonId);
+  // (world4-research-driver: research only with --devnet-play-research)
+  const research = cfg.devnetPlayResearch === true;
+  const commands = research ? DEVNET_RESEARCH_ACT_COMMANDS : DEVNET_ACT_COMMANDS;
   const A = seasonAddresses(cfg.programId, seasonId);
   const base = Object.freeze({ program: cfg.programId, season: A.season, seasonId, rulesetHash: cfg.devnetPlayRulesetHash });
   const seen = new Map();   // digest → {signature, name, at}; also the status route's list
@@ -283,6 +316,54 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
     return { schema: DEVNET_LAND_SUMMARY_SCHEMA, wallet: body.wallet, context_slot: String(slot), player_present: mine !== null, tiles: mine?.tiles ?? 0,
       excess_sum: String(mine?.excessSum ?? 0), unpaid: mine?.unpaid ?? false, unpaid_since: mine?.unpaid ? mine.unpaidSince : null };
   };
+  /**
+   * world4-research-driver: ONE read of [Season, Clock, research world, six nations] at one slot, checked → `{slot, bell,
+   * world, nations}` (`world` null: research not started). Shared by every asker for DEVNET_RESEARCH_CACHE_MS (a failed
+   * read is not kept); anything unusable is LocalActRpcUnavailable.
+   */
+  const researchKeys = Object.freeze([A.season, CLOCK_SYSVAR, researchWorldAddress(A.season, cfg.programId), ...Array.from({ length: NATIONS }, (_, f) => nationResearchAddress(A.season, cfg.programId, f))]);
+  const seasonProfile = profileForHash(cfg.devnetPlayRulesetHash) ?? 3;
+  let researchCache = null;   // {at, read: Promise}
+  const researchReadNow = async () => {
+    const got = await ask('getMultipleAccounts', [[...researchKeys], { encoding: 'base64', commitment: 'confirmed' }]);
+    const rows = got.result?.value, slot = got.result?.context?.slot;
+    if (!Array.isArray(rows) || rows.length !== researchKeys.length || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
+    const [season, clock, w, ...ns] = rows.map(localActAccountOf);
+    if (season === null || season.owner !== cfg.programId) fail('LocalActRpcUnavailable');
+    let s; try { s = decodePrefix('Season', season.bytes, { profile: seasonProfile }); } catch { fail('LocalActRpcUnavailable'); }
+    if (String(s?.seasonId) !== seasonId || typeof s.genesisTs !== 'bigint' || s.genesisTs < 0n || s.genesisTs > BigInt(Number.MAX_SAFE_INTEGER)) fail('LocalActRpcUnavailable');
+    if (clock === null || clock.owner !== SYSVAR_OWNER || clock.bytes.length !== 40) fail('LocalActRpcUnavailable');
+    const unix = Buffer.from(clock.bytes).readBigInt64LE(32);
+    if (unix < 0n || unix > BigInt(Number.MAX_SAFE_INTEGER)) fail('LocalActRpcUnavailable');
+    const bell = Math.max(0, Math.floor((Number(unix) - Number(s.genesisTs)) / BELL_SECS));
+    // (an address no program account stands at — absent, or lamports sent to it — is "research not started")
+    if (w === null || w.owner !== cfg.programId) return Object.freeze({ slot, bell, world: null, nations: null });
+    const world = decodeResearchWorld(w.bytes);
+    if (world === null || ![1, 2].includes(world.rule) || !Number.isInteger(world.era) || world.era < 1 || world.era > 3 || !Number.isSafeInteger(world.startBell)) fail('LocalActRpcUnavailable');
+    const nations = ns.map((n, f) => {
+      const d = n !== null && n.owner === cfg.programId ? decodeNationResearch(n.bytes) : null;
+      if (d === null || d.nation !== f) fail('LocalActRpcUnavailable');
+      return d;
+    });
+    return Object.freeze({ slot, bell, world, nations });
+  };
+  const researchRead = () => {
+    const t = now();
+    if (researchCache !== null && t >= researchCache.at && t - researchCache.at < DEVNET_RESEARCH_CACHE_MS) return researchCache.read;
+    const read = researchReadNow();
+    const entry = { at: t, read };
+    researchCache = entry;
+    read.catch(() => { if (researchCache === entry) researchCache = null; });
+    return read;
+  };
+  /** world4-research-driver: the research card's context (DEVNET_RESEARCH_CONTEXT_SCHEMA). */
+  const researchContext = async body => {
+    check(research, 'LocalActNotAllowed');
+    check(exact(body, ['schema', 'nation']) && (body.nation === null || (Number.isInteger(body.nation) && body.nation >= 0 && body.nation < NATIONS)));
+    const r = await researchRead();
+    return { schema: DEVNET_RESEARCH_CONTEXT_SCHEMA, context_slot: String(r.slot), bell: r.bell,
+      research: r.world === null ? null : { view: viewOf(r.world, r.nations, body.nation, { bell: r.bell }), history: [] } };
+  };
   /** devnet-p17: the wide holding as read — this program's, of this Season, the Citizen's own (refused before the send otherwise). */
   const wideHoldingCheck = (row, citizenAt) => {
     const h = localActAccountOf(row);
@@ -296,7 +377,9 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
   const readChecked = async (intent, pins) => {
     const citizenAt = A.of('Citizen', { wallet: pins.wallet });
     // (the wide claim's subject holding is its anchor: the first home, a legacy village of this Citizen — checked as one)
-    const holdingAt = intent.subject.holding ? A.of('Holding', intent.subject.holding) : null;
+    // (world4-research-driver: a research act's village is its first home, or a WIDE village read at its canonical
+    //  with-seed address — the local relay's own choice, `localActHoldingAt`; for every other act the same address as before)
+    const holdingAt = localActHoldingAt(intent, A, pins);
     // (devnet-page-outpost: a FileOutpost's target Province too, read in the same call — absent: refused before the send)
     const provinceAt = intent.name === OUTPOST_ACT ? A.of('Province', intent.subject.sites[0]) : null;
     // (devnet-p17: a wide village's act — its wide holding and its own wide province, read in the same call)
@@ -338,11 +421,13 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
   return Object.freeze({
     routes: DEVNET_ACT_ROUTES,
     /** The lane this gateway serves (its own configuration; nothing is read). */
-    info: () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: base.program, season: base.season, season_id: seasonId, ruleset_hash: base.rulesetHash, commands: [...DEVNET_ACT_COMMANDS],
+    info: () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: base.program, season: base.season, season_id: seasonId, ruleset_hash: base.rulesetHash, commands: [...commands],
       march: { commands: [...DEVNET_MARCH_COMMANDS], reveal: 'keeper' },
       outpost: { commands: [OUTPOST_ACT], settle: 'keeper', holding_bytes: OUTPOST_HOLDING_BYTES },
       wide_village: { commands: [...WIDE_VILLAGE_ACTS], roster_bytes: WIDE_ROSTER_BYTES, resolve: 'keeper' },
       territory: { commands: [TERRITORY_CLAIM], province_bytes: TERRITORY_PROVINCE_BYTES, player_bytes: TERRITORY_PLAYER_BYTES, upkeep: 'keeper' },
+      // (world4-research-driver: keeper A's `research` role settles discounted learns and delivers techs every turn)
+      ...(research ? { research: { commands: [...RESEARCH_ACTS], settle: 'keeper', apply: 'keeper' } } : {}),
       expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT },
       // (item25-1, r0ze Q1 b: with --sponsor-join the page's Join goes to the relay's POST /f/join — a pool payer pays the
       //  fee and the Citizen's rent inside the operator's daily caps — instead of the wallet-paid act; GET /f/sponsor/join)
@@ -357,6 +442,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       if (body?.schema === DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA) return wideVillageContext(body);
       if (body?.schema === DEVNET_TERRITORY_CONTEXT_SCHEMA) return territoryContext(body);
       if (body?.schema === DEVNET_LAND_SUMMARY_SCHEMA) return landSummary(body);
+      if (body?.schema === DEVNET_RESEARCH_CONTEXT_SCHEMA) return researchContext(body);
       if (body?.schema === DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA) return sponsoredContext(body);
       // (rent-live-rest: the cluster's rent of one Holding — the village ticket's escrow — for the page's preview;
       //  one getMinimumBalanceForRentExemption, nothing kept: web/frontier/frent.mjs)
@@ -379,7 +465,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
 
     async submit(body) {
       check(exact(body, ['schema', 'name', 'subject', 'fields', 'transaction_b64']) && body.schema === DEVNET_ACT_SUBMIT_SCHEMA && typeof body.transaction_b64 === 'string' && body.transaction_b64.length <= 1700);
-      check(DEVNET_ACT_COMMANDS.includes(body.name), 'LocalActNotAllowed');
+      check(commands.includes(body.name), 'LocalActNotAllowed');
       // (the transaction's ONE signer is the wallet the message is rebuilt for; anything else is refused by the core)
       let signer = null;
       try { const t = parseTransaction(Buffer.from(body.transaction_b64, 'base64')); if (t.signers.length === 1) signer = t.signers[0]; } catch { fail('LocalActInvalid'); }

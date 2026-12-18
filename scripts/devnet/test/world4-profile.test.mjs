@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkProfile, servicePorts, keeperRolesFor, TERRITORY_KEEPER_ROLES } from '../preflight-checks.mjs';
+import { checkProfile, servicePorts, keeperRolesFor, TERRITORY_KEEPER_ROLES, RESEARCH_KEEPER_ROLES } from '../preflight-checks.mjs';
 import { addressProblems } from '../plan.mjs';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,6 +57,9 @@ test('world-4 profile: only the documented fields differ from world 3\'s (drift 
     for (const k of Object.keys(y.program)) if (k.startsWith('expected')) delete y.program[k];
     delete y.services.portsNote; delete y.services.herald.listen; delete y.services.relay.port; delete y.services.relay.publicPort;
     delete y.services.keeperA.api; delete y.services.keeperB.api;
+    // (world4-research-driver: world 4 plays research from the start — the operator's research block, keeper A's role)
+    delete y.research; delete y.services.keeperA.researchWhy;
+    y.services.keeperA.roles = y.services.keeperA.roles.filter(r => r !== 'research');
     return y;
   };
   assert.deepEqual(strip(read(W4)), strip(read(W3)));
@@ -64,7 +67,8 @@ test('world-4 profile: only the documented fields differ from world 3\'s (drift 
 
 test('world-4 profile: the preflight accepts its shape; only the placeholder program id fails the keys check', () => {
   const p = read(W4);
-  assert.deepEqual(keeperRolesFor(p), TERRITORY_KEEPER_ROLES, 'territory world: keeper A runs `territory`');
+  assert.deepEqual(keeperRolesFor(p), RESEARCH_KEEPER_ROLES, 'territory world with research: keeper A runs `territory` and `research`');
+  assert.deepEqual(keeperRolesFor(read(W3)), TERRITORY_KEEPER_ROLES, 'world 3: no `research`');
   const rs = checkProfile(p, { profilePath: `scripts/devnet/${W4}` });
   assert.deepEqual(rs.map(r => [r.id, r.status]), [['profile.shape', 'PASS'], ['profile.keys', 'FAIL']], JSON.stringify(rs));
   assert.match(rs[1].detail, /programId is still a placeholder/);
@@ -72,4 +76,18 @@ test('world-4 profile: the preflight accepts its shape; only the placeholder pro
   filled.programId = '7zXeMVaDVCKxKd9Gax2FyXmcTByGnnX3HydPTLijR6kE'; // a hash-derived address with no key (test only)
   const rf = checkProfile(filled, { profilePath: `scripts/devnet/${W4}` });
   assert.deepEqual(rf.map(r => [r.id, r.status]), [['profile.shape', 'PASS'], ['profile.keys', 'PASS']], JSON.stringify(rf));
+});
+
+test('world-4 profile: research from the start (Q-W4BLD-1 b) — the operator\'s start + V2 switch and keeper A\'s role; world 3 has neither', () => {
+  const p = read(W4), w3 = read(W3);
+  assert.deepEqual({ start: p.research.start, rule: p.research.rule }, { start: 'V1', rule: 'V2' });
+  assert.ok(p.services.keeperA.roles.includes('research'));
+  assert.equal(w3.research, undefined);
+  assert.ok(!w3.services.keeperA.roles.includes('research'));
+  // (a world-4 profile whose keeper A lacks the role is refused by the preflight's shape check)
+  const noRole = structuredClone(p);
+  noRole.services.keeperA.roles = noRole.services.keeperA.roles.filter(r => r !== 'research');
+  const rs = checkProfile(noRole, { profilePath: `scripts/devnet/${W4}` });
+  assert.equal(rs[0].status, 'FAIL');
+  assert.match(rs[0].detail, /missing research/);
 });

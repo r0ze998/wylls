@@ -35,6 +35,7 @@ import { WIDE_BUILD_ITEM_MAX, WIDE_MIN_HOST_TROOPS } from '../flocalplay-wide-ho
 import { accrualAt } from '../fland.mjs';
 import { villageResearchCard } from '../hud/research.mjs';
 import { current as currentGoals } from '../hud/worldgoals.mjs';
+import { withDevnetResearch } from '../fdevnet-research.mjs';
 
 /** An exact amount of stored milli-units as "123.456" (never a Number: 2^53 and above survive). */
 export function formatMilli(s) {
@@ -54,7 +55,7 @@ export function formatMilli(s) {
  * '' without the judge's research answer or a nation (as the first home's card). The program takes both from a final
  * wide village (proc/wide_research.rs `village`: WidePledge "the first home or a wide village", WideResearchApply).
  */
-export function wideResearchCard(FS, m, { answer = currentGoals(), now = FS?.chain?.now?.() ?? 0, busy = !!FS?.homeActionBusy || (FS?.inFlight ?? 0) > 0 } = {}) {
+export function wideResearchCard(FS, m, { answer = withDevnetResearch(currentGoals()), now = FS?.chain?.now?.() ?? 0, busy = !!FS?.homeActionBusy || (FS?.inFlight ?? 0) > 0 } = {}) {
   if (m?.kind !== 'wide' || !m.holding) return '';
   const h = m.holding, x = h.economy, at = i => x.stores[i];
   const SCI = RESOURCE_ORDER.indexOf('Science'), GOLD = RESOURCE_ORDER.indexOf('Gold'), FOOD = RESOURCE_ORDER.indexOf('Food');
