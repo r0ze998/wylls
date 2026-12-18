@@ -187,7 +187,7 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
   const status = g.asking ? L`準備なしで参加できるか確かめています…`
-    : g.open ? L`登録もインストールもいりません。参加の手続きは運営が引き受けます。`
+    : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
     : L`準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。`;
   const hi = g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;

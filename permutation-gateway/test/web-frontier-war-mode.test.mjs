@@ -291,8 +291,8 @@ test('the page: the war world (?war=1, and since solo-war-p6 the build\'s defaul
 test('Q-VSW6D-1: the link preview and the entry page\'s description describe the war and have no wallet / crypto word (build.mjs)', () => {
   const build = readFileSync(new URL('../demo/build.mjs', import.meta.url), 'utf8');
   const og = /\n  description: '([^']+)',\n/.exec(build)?.[1], root = /<meta name="description" content="([^"]+)">/.exec(build)?.[1];
-  assert.equal(og, 'A 15-minute war of six nations in your browser: ally, betray and race five paths to victory. Free, no sign-up.');
-  assert.equal(root, 'Wylls — a 15-minute war of six nations in your browser. Free, no sign-up.');
+  assert.equal(og, 'A 15-minute war of six nations in your browser: ally, betray and race five paths to victory. Free.');
+  assert.equal(root, 'Wylls — a 15-minute war of six nations in your browser. Free.');
   for (const text of [og, root]) {
     assert.doesNotMatch(text, /wallet|crypto|chain|token|solana|web3|nft/i);
     assert.match(text, /war/i);

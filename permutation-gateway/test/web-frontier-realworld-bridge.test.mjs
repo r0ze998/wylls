@@ -125,7 +125,7 @@ test('guestJoin: open (once wired) enables "Join <nation>"; a nation not the dem
   const open = String(guestJoin({}, { show: true, nation: 2, open: true, asking: false, why: null, walletShown: false }, pick));
   assert.match(open, /data-guest-entry="open"/);
   assert.doesNotMatch(open, /data-act="guest-join" disabled/);
-  assert.match(open, /No sign-up, nothing to install/);
+  assert.match(open, /Nothing to install: the people who run/);
   assert.match(String(guestJoin({}, { show: true, nation: 2, open: true }, pick, true)), /data-act="guest-join" disabled/, 'busy');
   assert.match(String(guestJoin({}, { show: true, nation: 2, open: true }, null)), /data-act="guest-join" disabled/, 'no nation picked');
   assert.match(String(guestJoin({}, { show: true, nation: 4, open: false, why: 'NotYet' }, pick)), /<p class="nc-guest-hi">Welcome from the demo\.<\/p>/, 'another nation picked: no "as in the demo"');
@@ -186,7 +186,7 @@ test('the demo\'s three places: the title (app renderIntro), the tag\'s live lin
 
 test('the words: EN for every new line; no crypto words for the guest, no "season", nobody called an AI', async () => {
   const keys = ['本物の世界に参加する', '体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。', '体験版からようこそ。旗を一つ選んでください。', '体験版からようこそ。', '準備なしで参加できるか確かめています…',
-    '登録もインストールもいりません。参加の手続きは運営が引き受けます。', '今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。', '国を選ぶだけで始められます。最初の村の場所は自動で決まります。'];
+    'インストールもいりません。参加の手続きは運営が引き受けます。', '今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。', '国を選ぶだけで始められます。最初の村の場所は自動で決まります。'];
   // (the wallet's own fallback lines say "wallet": they stand only after the guest asks for one, or say that they can)
   const fallback = ['準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。', '代わりにウォレットで参加する', 'ウォレットで参加する：'];
   for (const k of [...keys, ...fallback]) assert.ok(typeof EN[k] === 'string' && EN[k].length, `EN for ${k}`);
