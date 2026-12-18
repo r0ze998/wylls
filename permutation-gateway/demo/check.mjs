@@ -10,10 +10,11 @@
 // - (demo-ogp) with --site-url (the Pages build): every page a link can land on carries the Open Graph + X card tags in
 //   its static HTML, with absolute https URLs under that site, and og:image names the 1200×630 PNG in the bundle
 import { readFile, readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' } } });
+const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' }, 'arena-walk': { type: 'boolean', default: false } } });
 const D = opt.dir;
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
@@ -185,6 +186,10 @@ const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)
 check(/worldId:"[0-9a-f]{16}"/.test(world) && !world.includes('demo-world-id-to-be-filled'), 'the world bundle carries its save version (16-hex world id)');
+// (ai-marketplace-p1, Q-AIM-15 (c): the AI General hall is not published until real records exist)
+// (resume-pr703: `--arena-walk` — the build's flag of the same name, off by default — expects the hall and the walkthrough)
+if (opt['arena-walk']) check(['hall.html', 'hall/hall.mjs', 'hall/hall-text.json', 'hall/arena-walk.json'].every(f => existsSync(join(D, 'frontier', f))), 'the AI General hall + arena walkthrough are in dist/ (--arena-walk)');
+else check(!existsSync(join(D, 'frontier', 'hall.html')) && !existsSync(join(D, 'frontier', 'hall')), 'the AI General hall (frontier/hall.html, frontier/hall/) is not in dist/ (Q-AIM-15)');
 check(worldBytes < 1048576, `world bundle ${(worldBytes / 1024).toFixed(0)} KiB (< 1,024 KiB)`);
 // (pmc-enable, owner r0ze 2026-12-08 10:07: the path map changes are ON by default — boot.mjs imports their world side,
 //  frontier/demo-mapchanges.js, beside the kernel, and page-app.mjs the map overlay's chunk (maphud.mjs: the chunk that
