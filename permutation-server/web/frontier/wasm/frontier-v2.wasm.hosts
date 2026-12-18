@@ -7,3 +7,4 @@
 # 45521887801 (job 138895538594) for the same source.
 # (2026-12-18, world4-centre, ⑭ R2 page flag) moves source lines shared by every module (frontier-wasm path.rs/api.rs; same answers, new bytes); the Linux line comes from the PR's first CI run.
 aarch64-apple-darwin b8bae1792a7ef7311ecb09dbdc4c1277de2b2b4e2d4ec393393d2f1e72f5bf4e 211796
+x86_64-unknown-linux-gnu 6ff4cdf58892ce85ee38c306702412ac8b353fc0b8c44646ca929470fd7e3da9 211758
