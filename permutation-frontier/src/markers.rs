@@ -16,6 +16,7 @@
 //! | `devnet-playable-sbf` | `PSF_DEVNET_PLAYABLE_BUILD` (the devnet build of the playable lane, owner decision B7; deployable to devnet only, through `scripts/devnet/devnet-playable-profile.json`, which requires it; every other build and the S1 devnet profile refuse it) |
 //! | `rights-experimental` | `PSF_RIGHTS_EXPERIMENTAL_BUILD` (workstream 02, option A; never deployable; `build-frontier.sh --features rights-test-beacon` builds it with `test-beacon` for LiteSVM) |
 //! | `localnet-coexist-sbf` | `PSF_LOCALNET_COEXIST_SBF_BUILD`, in addition to the land lane's markers and the rights and custody ones (②+⑨+⑩ on the playable lane, version 0x7805, never deployable) |
+//! | `localnet-ext-sbf` | `PSF_LOCALNET_EXT_SBF_BUILD`, in addition to the land lane's markers (⑪(b) extension instructions 0xE8–0xED, localnet only, never deployable) |
 //!
 //! Each marker is passed through `core::hint::black_box` on a path every
 //! instruction (or every beacon verification) runs, so neither the
@@ -35,6 +36,7 @@ pub const LOCALNET_NFT_SBF: &[u8] = b"PSF_LOCALNET_NFT_SBF_BUILD";
 pub const DEVNET_PLAYABLE: &[u8] = b"PSF_DEVNET_PLAYABLE_BUILD";
 pub const LOCALNET_WIDE_DEPART: &[u8] = b"PSF_LOCALNET_WIDE_DEPART_BUILD";
 pub const LOCALNET_COEXIST_SBF: &[u8] = b"PSF_LOCALNET_COEXIST_SBF_BUILD";
+pub const LOCALNET_EXT_SBF: &[u8] = b"PSF_LOCALNET_EXT_SBF_BUILD";
 
 /// Keeps the `trace` and `oracle` markers alive (called by `dispatch`).
 #[inline(always)]
@@ -67,6 +69,8 @@ pub fn touch_localnet_expedition_sbf() {
     core::hint::black_box(LOCALNET_WIDE_DEPART.as_ptr());
     #[cfg(feature = "localnet-coexist-sbf")]
     core::hint::black_box(LOCALNET_COEXIST_SBF.as_ptr());
+    #[cfg(feature = "localnet-ext-sbf")]
+    core::hint::black_box(LOCALNET_EXT_SBF.as_ptr());
 }
 
 /// Keeps the `test-beacon` marker alive (called by every beacon
@@ -109,6 +113,7 @@ mod tests {
             LOCALNET_NFT_SBF,
             DEVNET_PLAYABLE,
             LOCALNET_COEXIST_SBF,
+            LOCALNET_EXT_SBF,
         ] {
             assert!(
                 script.contains(core::str::from_utf8(m).unwrap()),

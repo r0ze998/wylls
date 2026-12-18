@@ -183,6 +183,22 @@ coexist-experimental = ["rights-experimental", "capacity-preview", "custody-prev
 # PSF_LOCALNET_COEXIST_SBF_BUILD (and PSF_RIGHTS_EXPERIMENTAL_BUILD, PSF_CUSTODY_PREVIEW_BUILD). Built only by
 # scripts/build-frontier-localnet-coexist-sbf.sh; `scripts/play-local.sh --coexist` starts a world with it.
 localnet-coexist-sbf = ["localnet-land-sbf", "coexist-experimental"]
+# ⑪(b) declarative extensions, slice 5 (docs/design/extensions/item11b-plan.md §6.5; owner Q-11B-1..4 = A,
+# Q-11B2-4 = B): the six extension instructions ExtWriteManifest / ExtPublish / ExtSetStatus / ExtGrant / ExtCall /
+# ExtWithdraw on workstream 4's reserved band 0xE8-0xED (`proc::ext`, bytes `frontier_abi::ext_lane`), over the
+# rules kernel's one interpreter (`permutation-rules/declarative-effects`). Host-testable with the playable lane's
+# features; on SBF only through localnet-ext-sbf. Never with nft-experimental, coexist-experimental or
+# devnet-playable-sbf (lib.rs guards). No version bit applied (the lane's 0x4804, as the land preview; the proposed
+# 0x0200 is allocated by the world-4 build). Not deployable.
+ext-lane-experimental = [
+    "program",
+    "frontier-abi/ext-lane",
+    "permutation-rules/declarative-effects",
+]
+# The localnet land lane (localnet-land-sbf) PLUS ext-lane-experimental, version 0x4804, program id [0x45; 32].
+# Markers: the land lane's plus PSF_LOCALNET_EXT_SBF_BUILD. Built only by scripts/build-frontier-localnet-ext-sbf.sh;
+# LiteSVM: permutation-frontier/svm-tests/tests/ext_lane.rs. LOCALNET ONLY, never deployable, nothing to devnet.
+localnet-ext-sbf = ["localnet-land-sbf", "ext-lane-experimental"]
 
 # Dependency sections: owned by the integrator (M1 contract §3.4, I-55); the
 # set below is the one listed in docs/frontier/m1/W2-A-NOTES.md.

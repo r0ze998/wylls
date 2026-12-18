@@ -6,7 +6,9 @@ Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and i
 test-only `creation-rules` (item6-slice4), the two features allowed to turn `creation-experimental` on, and ⑪(b)'s
 page preview, frontier-wasm `ext-preview` (item11b-slice4: it turns `declarative-effects` on, and only
 scripts/build-wasm-preview.sh builds it, into a scratch module), and ⑪(b)'s verifier check VE, verify `ext-effects`
-(item11b-slice3, TEST-ONLY: the other crate that turns `declarative-effects` on).
+(item11b-slice3, TEST-ONLY: the other crate that turns `declarative-effects` on), and ⑪(b)'s LOCALNET-ONLY program
+lane, permutation-frontier `ext-lane-experimental` / `localnet-ext-sbf` (item11b-slice5: 0xE8–0xED; its .so is built
+only by scripts/build-frontier-localnet-ext-sbf.sh, never shipped).
 
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
@@ -93,6 +95,29 @@ VE_ITEMS = ['permutation-rules/' + RUST_FEATURE]
 VE_SOURCES = ['frontier-node/crates/verify/src/ext_effects.rs']
 VE_TEST = 'frontier-node/crates/verify/tests/ext_effects.rs'
 VE_NAMERS = {VE_SOURCES[0], VERIFY_GATE_FILE, VE_TEST, 'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py'}
+# ⑪(b) slice 5: the LOCALNET-ONLY extension lane (0xE8–0xED). permutation-frontier `ext-lane-experimental` = exactly
+# LANE_ITEMS is the one program feature that turns declarative-effects on; only `localnet-ext-sbf` (= exactly
+# LANE_SBF_ITEMS) turns it on and nothing turns that on; frontier-abi `ext-lane` is the empty definition, turned on only
+# by those and by the LiteSVM harness's TEST-ONLY `ext-lane` (= exactly LANE_SVM_ITEMS; its one test needs it). Its .so
+# is built only by LANE_SCRIPT (key-tests, through svm-tests/run.sh): not a shipped feature set, so the poisoned
+# frontier-program job does not type-check it. Its sources are poisoned with the kernel's.
+LANE_FEATURE = 'ext-lane-experimental'
+LANE_TOML = 'permutation-frontier/Cargo.toml'
+LANE_ITEMS = ['program', 'frontier-abi/ext-lane', 'permutation-rules/' + RUST_FEATURE]
+LANE_SBF = 'localnet-ext-sbf'
+LANE_SBF_ITEMS = ['localnet-land-sbf', LANE_FEATURE]
+LANE_ABI = 'ext-lane'
+LANE_ABI_TOML = 'frontier-abi/Cargo.toml'
+LANE_SVM_TOML = 'permutation-frontier/svm-tests/Cargo.toml'
+LANE_SVM_ITEMS = ['frontier-abi/ext-lane', 'permutation-rules/' + RUST_FEATURE]
+LANE_SCRIPT = 'scripts/build-frontier-localnet-ext-sbf.sh'
+LANE_SOURCES = ['permutation-frontier/src/proc/ext.rs', 'frontier-abi/src/ext_lane.rs']
+LANE_TEST = 'permutation-frontier/svm-tests/tests/ext_lane.rs'
+LANE_NAMERS = {
+    'permutation-frontier/src/lib.rs', 'permutation-frontier/src/proc/mod.rs', 'permutation-frontier/src/markers.rs',
+    'frontier-abi/src/lib.rs', LANE_SCRIPT, LANE_TEST, 'permutation-frontier/svm-tests/run.sh',
+    'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py', *LANE_SOURCES,
+}
 JS_DIR = 'workstreams/06-creation/src/chainlink'                      # ⑥ chain link, #329: off unless exactly "1"
 JS_SWITCHES = ('WYLLS_CREATION_CHAINLINK', 'wylls.creation.chainlink', 'chainlink=')
 # what only ⑥'s chain link says (permutation-server's own `chainlink` module, the legacy game's, is something else)
@@ -141,6 +166,20 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
     """Findings for one parsed Cargo.toml."""
     bad, own = [], rel == 'permutation-rules/Cargo.toml'
     for name, items in (data.get('features') or {}).items():
+        # ⑪(b) slice 5: the localnet extension lane's three definitions, each exact
+        lane = {(LANE_TOML, LANE_FEATURE): LANE_ITEMS, (LANE_TOML, LANE_SBF): LANE_SBF_ITEMS,
+                (LANE_SVM_TOML, LANE_ABI): LANE_SVM_ITEMS, (LANE_ABI_TOML, LANE_ABI): []}
+        if (rel, name) in lane:
+            if items != lane[(rel, name)]:
+                bad.append(f'{rel}: [features] {name} must be exactly {lane[(rel, name)]}')
+            continue
+        if name in (LANE_FEATURE, LANE_SBF):
+            bad.append(f'{rel}: [features] {name} may only be defined in {LANE_TOML}')
+        for it in items:
+            if it.split('/')[-1] in (LANE_FEATURE, LANE_SBF) or it.split('?/')[-1] in (LANE_FEATURE, LANE_SBF):
+                bad.append(f'{rel}: feature `{name}` turns {it} on (only {LANE_SBF} may, in {LANE_TOML})')
+            if it.endswith('/' + LANE_ABI) or it.endswith('?/' + LANE_ABI):
+                bad.append(f'{rel}: feature `{name}` turns {it} on')
         if name == VE_FEATURE:
             if rel != VERIFY_TOML or items != VE_ITEMS:
                 bad.append(f'{rel}: [features] {VE_FEATURE} may only be the verifier\'s `{VE_FEATURE} = {VE_ITEMS}`')
@@ -184,6 +223,9 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
 
     def deps(table, where, dev):
         for dep, spec in (table or {}).items():
+            for lf in (LANE_ABI, LANE_FEATURE, LANE_SBF):
+                if isinstance(spec, dict) and lf in (spec.get('features') or []):
+                    bad.append(f'{rel}: [{where}] {dep} turns {lf} on (only the features {LANE_TOML} / {LANE_SVM_TOML} define may)')
             if isinstance(spec, dict) and PREVIEW_FEATURE in (spec.get('features') or []):
                 bad.append(f'{rel}: [{where}] {dep} turns {PREVIEW_FEATURE} on')
             if isinstance(spec, dict) and VE_FEATURE in (spec.get('features') or []):
@@ -296,6 +338,8 @@ def static_findings(root=None, files=None, workflows=None):
             bad.append(f'{rel}: names the test-only verifier feature {VERIFY_FEATURE}')
         if VE_FEATURE in src and rel not in VE_NAMERS and not rel.startswith(EXT_KERNEL_USERS):
             bad.append(f'{rel}: names the test-only verifier feature {VE_FEATURE}')
+        if (LANE_FEATURE in src or LANE_SBF in src) and rel not in LANE_NAMERS and not rel.startswith(EXT_KERNEL_USERS):
+            bad.append(f'{rel}: names the localnet extension lane ({LANE_FEATURE} / {LANE_SBF}); only {sorted(LANE_NAMERS)} may')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
             bad.append(f'{rel}: --all-features turns every flag-off feature on')
         in06 = rel.startswith('workstreams/06-creation/')
@@ -346,6 +390,17 @@ def static_findings(root=None, files=None, workflows=None):
     vtest = text(VERIFY_TEST, root)
     if vtest and not vtest.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{VERIFY_FEATURE}")]'):
         bad.append(f'{VERIFY_TEST}: the whole test crate must stand under #![cfg(feature = "{VERIFY_FEATURE}")]')
+    # ⑪(b) slice 5: the lane's two module lines, each once, directly under its cfg (the ABI's last)
+    pmod = text('permutation-frontier/src/proc/mod.rs', root)
+    lgate = f'#[cfg(feature = "{LANE_FEATURE}")]\npub mod ext;\n'
+    if pmod and (pmod.count(lgate) != 1 or pmod.count(f'"{LANE_FEATURE}"') != 1 or len(re.findall(r'\bmod ext\b', pmod)) != 1):
+        bad.append(f'permutation-frontier/src/proc/mod.rs: `pub mod ext;` must stand once, directly under its cfg')
+    agate = f'#[cfg(feature = "{LANE_ABI}")]\npub mod ext_lane;\n'
+    if lib and (lib.count(agate) != 1 or lib.count(f'"{LANE_ABI}"') != 1 or not lib.endswith(agate)):
+        bad.append(f'{CREATION_GATE_FILE}: `pub mod ext_lane;` must stand once, last, directly under its cfg')
+    ltest = text(LANE_TEST, root)
+    if ltest and not ltest.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{LANE_ABI}")]'):
+        bad.append(f'{LANE_TEST}: the whole test crate must stand under #![cfg(feature = "{LANE_ABI}")]')
     flag = text(JS_DIR + '/flag.mjs', root)
     if flag.count('=== "1"') != 3 or len(re.findall(r'return true;', flag)) != 3 or not flag.rstrip().endswith('return false;\n}'):
         bad.append(f'{JS_DIR}/flag.mjs: three exact `=== "1"` switches and `return false` at the end')
@@ -365,7 +420,7 @@ def shipped_feature_sets(root, files):
     case = case[:case.index('esac')]
     for m in re.finditer(r'^\s*(""\|)?([a-z0-9|-]+)\)', case, re.M):
         sets |= set(m.group(2).split('|'))
-    for f in sorted(f for f in files if re.fullmatch(r'scripts/build-frontier-[\w-]+\.sh', f)):   # (each lane's own script)
+    for f in sorted(f for f in files if re.fullmatch(r'scripts/build-frontier-[\w-]+\.sh', f) and f != LANE_SCRIPT):   # (each lane's own script; ⑪(b)'s ext lane is flag-on, never shipped)
         sets |= set(re.findall(r'--features[ =]"?([a-z0-9,-]+)', text(f, root)))
     if 'rights-test-beacon' in sets:                                  # a script name for two cargo features
         sets.remove('rights-test-beacon')
@@ -481,6 +536,7 @@ def poison(kinds, force):
         todo += [(f, f'compile_error!("{MARK}: {CREATION_FEATURE} is test-only");\n') for f in CREATION_SOURCES]
         todo += [(f, f'compile_error!("{MARK}: {PREVIEW_FEATURE} is merged OFF");\n') for f in PREVIEW_SOURCES]
         todo += [(f, f'compile_error!("{MARK}: {VE_FEATURE} is test-only");\n') for f in VE_SOURCES]
+        todo += [(f, f'compile_error!("{MARK}: {LANE_FEATURE} is localnet-only");\n') for f in LANE_SOURCES]
     if 'js' in kinds:
         todo += [(f, f'// {MARK}\nthrow new Error("{MARK}: the ⑥ chain link is merged OFF, but this code loads it");\n') for f in js_sources()]
     for rel, body in todo:

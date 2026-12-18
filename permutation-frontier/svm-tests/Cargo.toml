@@ -40,6 +40,17 @@ base64 = "=0.22.1"
 bincode = "=1.3.3"
 serde_json = "=1.0.151"
 
+# ⑪(b) slice 5, TEST-ONLY (docs/design/extensions/item11b-plan.md §6.5): tests/ext_lane.rs runs the localnet-ext-sbf
+# artefact and recomputes every run with the rules kernel's one interpreter. Off by default, so the harness's lints in
+# the poisoned frontier-program job never compile it (scripts/ci/flag-off.py); run.sh runs it with the feature.
+[features]
+ext-lane = ["frontier-abi/ext-lane", "permutation-rules/declarative-effects"]
+
+[[test]]
+name = "ext_lane"
+path = "tests/ext_lane.rs"
+required-features = ["ext-lane"]
+
 # LiteSVM, the pairing and the kernels optimised; the tests stay debug.
 [profile.dev.package."*"]
 opt-level = 3
