@@ -1,5 +1,10 @@
 # World 4 deploy runbook (devnet; for the follow-up deploy task)
 
+> **Status 2026-12-18 19:40 JST (read-only preflight; nothing written to devnet).** Two assumptions of this runbook no longer hold on devnet:
+>
+> - **SIMD-0500** (`B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g`, "Disable deployment of SBPF v0, v1 and v2 programs") is **active since epoch 1224**. The pinned world-4 `.so` (`665524ae…635d`) is SBPF v2 (e_flags 2), so the deploy in §4 would be refused. Step 1.5 asks for SIMD-0500 inactive; it is not. Whether to build an SBPF v3 `.so` (new toolchain) or hold the deploy is waiting on r0ze (question sent 19:36 JST). Do not deploy until that is decided.
+> - **Rent** is **2,575 lamports/byte** (SIMD-0437-3 active since epoch 1222), not the 5,080 this runbook and the profile assume. The rent-exempt reserve of the 3,620,856 B `.so` is (128 + 3,620,856) x 2,575 = **9.3240 SOL**, not the figure at 5,080. The deploy peak in §3 (22.9742 SOL, kept 22.9317 for ProgramData 4,513,837 B) and the ~93 SOL total were computed at 5,080 and are higher than devnet charges now; re-read the rate and recompute before quoting a SOL figure. The numbers below are left as written until the SBPF decision, because an SBPF v3 build may change the size.
+
 > **要約（日本語）**
 >
 > world 4 を devnet に出す次の作業の手順書です。このページの作業（world4-build, 2026-12-18）では devnet に一度も
