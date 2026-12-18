@@ -1,6 +1,6 @@
 // char-motion (owner r0ze 2026-12-11 00:16, Phase 1; inbox 2026-12-11-0016-r0ze-char-motion.md): procedural motion on the
 // characters behind ONE switch (web/frontier/people/charmotion-hook.mjs), demo only, from the demo's lazy chunk. Held here:
-//   - the switch: ?charmotion=on|1|off|0, else the demo default (off while the owner reviews: Q-CM-1);
+//   - the switch: ?charmotion=on|1|off|0, else the demo default (on since owner r0ze 2026-12-18, Q-CM-8 a; ?charmotion=off opts out);
 //   - switch OFF (no hook) = the painters' old path: the same canvas calls, call for call, as before the hook existed
 //     (and the same again after the motion is removed); reduced motion / Effects off with the motion installed = the
 //     same still calls as OFF;
@@ -42,19 +42,31 @@ const tok = (over = {}) => ({ x: 100, y: 80, faction: 1, kind: 'spearman', face:
 const drawToken = (t, at = 2.5) => { const ctx = recorder(); paintToken(ctx, t, { s: 30, k: 1, t: at, label: false }); return ctx.log.join('\n'); };
 const withClock = (t, f) => { const old = globalThis.__fxNow; globalThis.__fxNow = () => t; try { return f(); } finally { globalThis.__fxNow = old; } };
 
-test('char-motion: one switch — ?charmotion=on|1|off|0, else the demo default (off while the owner reviews, Q-CM-1)', () => {
-  assert.equal(CHAR_MOTION_DEMO_DEFAULT, false);
+test('char-motion: one switch — on by default in the walletless demo; ?charmotion=off|0 opts out (owner 2026-12-18, Q-CM-8 a)', () => {
+  assert.equal(CHAR_MOTION_DEMO_DEFAULT, true);
   assert.equal(charMotionWanted('?charmotion=on'), true);
   assert.equal(charMotionWanted('?lang=ja&charmotion=1'), true);
+  assert.equal(charMotionWanted(''), true, 'no switch: the demo default is on');
+  assert.equal(charMotionWanted('?lang=ja'), true, 'another query, still the default');
+  assert.equal(charMotionWanted('?charmotion=maybe'), true, 'an unknown value falls through to the default');
+  assert.equal(charMotionWanted('?charmotion=off'), false);
+  assert.equal(charMotionWanted('?charmotion=0'), false);
+  assert.equal(charMotionWanted('?lang=en&charmotion=off'), false);
   assert.equal(charMotionWanted('?charmotion=off', true), false);
   assert.equal(charMotionWanted('?charmotion=0', true), false);
-  assert.equal(charMotionWanted(''), false);
   assert.equal(charMotionWanted('', true), true);
-  assert.equal(charMotionWanted('?charmotion=maybe'), false);
+  assert.equal(charMotionWanted('', false), false, 'a caller can still pass off');
   // the hook file is in the first-load script: no import, a few hundred bytes
   const hook = src('../../permutation-server/web/frontier/people/charmotion-hook.mjs');
   assert.doesNotMatch(hook, /^import /m);
+  assert.match(hook, /export const CHAR_MOTION_DEMO_DEFAULT = true;/);
   assert.ok(hook.replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, ' ').length < 900, 'the hook stays tiny');
+  // the player guide says the motion is on, and names the opt-out, in both languages
+  for (const doc of ['../../docs/frontier/PLAY-DEMO.md', '../../docs/frontier/PLAY-DEMO.ja.md']) {
+    const guide = src(doc);
+    assert.match(guide, /charmotion=off/);
+    assert.doesNotMatch(guide, /off by default until the owner has looked|オーナーが見るまで既定は OFF/);
+  }
 });
 
 test('char-motion: switch OFF (no hook) = the old canvas calls; reduced / off motion with it installed = the same calls; removed = the same again', () => {

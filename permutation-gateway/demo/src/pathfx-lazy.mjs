@@ -32,7 +32,8 @@ export { startBigBuildings } from './bigbld-hud.mjs';
 // (buildings-on-tiles: the own buildings at work on their tiles — crops in the wind, woodcutter, mason, mine cart, smith,
 // scholars, a builder on a plot; on by default, ?bldwork=off / ?tiles=off: none. Visual only)
 export { installBuildingWork } from '../../../permutation-server/web/frontier/map/bldwork.mjs';
-// char-motion (owner r0ze 2026-12-11, Phase 1): the characters' procedural motion — the leaders' and hosts' idle, the march's
-// stride and dust, the victory hop, the village's building / training / farming — started by page-app.mjs only when
-// ?charmotion=on (or CHAR_MOTION_DEMO_DEFAULT); the shared painters read people/charmotion-hook.mjs, null without it
+// char-motion (owner r0ze 2026-12-11, Phase 1; on by default 2026-12-18): the characters' procedural motion — the leaders'
+// and hosts' idle, the march's stride and dust, the victory hop, the village's building / training / farming — started by
+// page-app.mjs when charMotionWanted() (?charmotion=off leaves it out); the shared painters read people/charmotion-hook.mjs,
+// null without it
 export { installCharMotion } from '../../../permutation-server/web/frontier/people/charmotion.mjs';

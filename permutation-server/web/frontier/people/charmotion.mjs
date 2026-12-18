@@ -2,7 +2,7 @@
 // the characters, no new art. Priority as the owner gave it: the leaders and the hosts (standing and marching) first,
 // then the reactions — a victory, and the village's work: building (建築), training (訓練), farming (農場).
 //
-// DEMO ONLY, BEHIND ONE SWITCH (people/charmotion-hook.mjs: `?charmotion=on|off`, default CHAR_MOTION_DEMO_DEFAULT).
+// DEMO ONLY, BEHIND ONE SWITCH (people/charmotion-hook.mjs: `?charmotion=on|off`, default CHAR_MOTION_DEMO_DEFAULT, on since 2026-12-18).
 // This file is in the demo's LAZY chunk (demo/src/pathfx-lazy.mjs); the shared painters only ask the hook, which is
 // null on every page that never installs this (local play, the devnet page, the demo with the switch off): there they
 // draw exactly what they drew before.

@@ -107,8 +107,9 @@ if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLi
 // char-motion (owner r0ze 2026-12-11 00:16, Phase 1; inbox 2026-12-11-0016-r0ze-char-motion.md): the characters' procedural
 // motion — leaders and hosts standing (weight shift, look-around) and marching (stride, dust), a victory hop, the village's
 // building / training / farming — from the same lazy chunk. ONE switch (people/charmotion-hook.mjs): ?charmotion=on|off,
-// else CHAR_MOTION_DEMO_DEFAULT. Without it nothing is installed and the shared painters draw as before; local play and the
-// devnet page never install it. Effects off / reduced motion: the still figures. __wyllsCharMotion: the probe.
+// else CHAR_MOTION_DEMO_DEFAULT (on: owner 2026-12-18, Q-CM-8 a). Without it nothing is installed and the shared painters
+// draw as before; local play and the devnet page never install it. Effects off / reduced motion: the still figures.
+// __wyllsCharMotion: the probe.
 import { charMotionWanted } from '../../../permutation-server/web/frontier/people/charmotion-hook.mjs';
 if (globalThis.document && charMotionWanted()) pathFxChunk().then(({ installCharMotion }) => {
   // (the survey the map draws from: the page's own, or the demo switch's sample records laid over it — fx/demo.mjs board)

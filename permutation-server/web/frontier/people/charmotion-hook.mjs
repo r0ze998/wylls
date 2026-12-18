@@ -6,13 +6,13 @@
 //
 //   ?charmotion=on | 1    the demo installs it
 //   ?charmotion=off | 0   the demo does not
-//   neither               CHAR_MOTION_DEMO_DEFAULT (off until the owner has looked: Q-CM-1)
+//   neither               CHAR_MOTION_DEMO_DEFAULT (on: owner r0ze 2026-12-18, Q-CM-8 a)
 //
 // Local play and the devnet page never install it (no import of people/charmotion.mjs outside the demo's lazy chunk).
 // No import here: this file is in the first-load script (a few hundred bytes).
 
-/** The demo's default while the owner reviews Phase 1 (Q-CM-1 ★: off; flip to true to make it the demo's default). */
-export const CHAR_MOTION_DEMO_DEFAULT = false;
+/** The demo's default (owner r0ze 2026-12-18: on; `?charmotion=off` turns it off). */
+export const CHAR_MOTION_DEMO_DEFAULT = true;
 let impl = null;
 /** The installed motion (people/charmotion.mjs `charMotionApi`), or null: the painters' old path. */
 export const charMotion = () => impl;
