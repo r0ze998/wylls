@@ -13,7 +13,9 @@
 //               the model never has to ask for it. A path that is not built says so (the model is not left to guess).
 //   WARNINGS    computed by code (never by the model), with their path.
 //   VILLAGE     the stores with their production.
-//   COMMITMENTS the open ones, with their due turn (commit.mjs) — a promise it cannot pay by then is refused by code.
+//   COMMITMENTS the open ones, with their due turn (commit.mjs). A new commitment's `order` is the exact order name
+//               (Q-I22M-1 a, D-item22-measure-2: the first real-model run was refused on every commitment because this
+//               prompt never said so). A promise it cannot pay by its due turn is refused by code.
 //   CANDIDATES  every order, held ones with their reason AND what they miss ("MISSING Ore 340 — production covers it
 //               in 25 turns"; Voyager's failedCraftFeedback, github.com/MineDojo/Voyager @55e45a8
 //               voyager/control_primitives/craftHelper.js: "I cannot make X because I need: N more Y").
@@ -23,13 +25,22 @@ import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/reso
 import { COMMIT_LIMITS } from './commit.mjs';
 
 export const MODEL_SCHEMA = 'ws13-model-turn/1';
+/**
+ * The exact `order` strings a commitment may use: the set client.mjs passes to take() under --commit-log
+ * (ORDER_KINDS, the rim FileTicket, and the wide host's WideTrain / WideMuster / WideDepart). Not a candidate id.
+ */
+export const COMMIT_ORDER_NAMES = Object.freeze(['TerritoryClaim', 'Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'WideClaim', 'Expedition', 'ResearchPledge', 'ResearchApply', 'FileTicket', 'WideTrain', 'WideMuster', 'WideDepart']);
 /** The answer's JSON schema (output_config.format). */
 export const ANSWER_SCHEMA = Object.freeze({
   type: 'object', additionalProperties: false, required: ['choice', 'why', 'commit', 'drop'],
   properties: {
     choice: { type: 'string', description: 'one candidate id that is not HELD, or "wait"' },
     why: { type: 'string', description: 'one sentence' },
-    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: { order: { type: 'string' }, item: { type: 'integer' }, dueTurn: { type: 'integer' } } } },
+    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: {
+      order: { type: 'string', description: `the exact order name, one of: ${COMMIT_ORDER_NAMES.join(', ')}. Never a candidate id` },
+      item: { type: 'integer', description: 'the Build item number; omit unless order is Build' },
+      dueTurn: { type: 'integer' },
+    } } },
     drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'why'], properties: { id: { type: 'string' }, why: { type: 'string' } } } },
   },
 });
@@ -41,7 +52,7 @@ export const SYSTEM = [
   '- Choose one candidate id from CANDIDATES that is not HELD, or "wait". A HELD candidate cannot be sent this turn; its MISSING line says which resources are short and how many turns production needs.',
   '- Never plan or promise an order you cannot pay for. If something you want is MISSING resources, either choose what builds those resources, or wait.',
   '- WIN PATHS lists EVERY way to win this world, each turn, live or not. Read it every turn; WARNINGS are computed by the game and are facts.',
-  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns): {order, item (for Build), dueTurn}. The game checks them against your landed orders. Drop one you will not keep, with its reason.`,
+  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns). Each one is {"order":"<exact order name>","dueTurn":<turn number>} and, only when order is Build, "item":<the Build item number>. "order" must be the exact order name, one of ${COMMIT_ORDER_NAMES.join(', ')} — never a candidate id such as "build:2" and never a description. The game checks them against your landed orders and refuses any other order text. Drop one you will not keep, with its reason.`,
   '- Reply with JSON only: {"choice": "...", "why": "...", "commit": [...], "drop": [...]}.',
 ].join('\n');
 
