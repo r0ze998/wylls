@@ -426,7 +426,9 @@ export function render(FS, b) {
     //  shows the research part under the card; '' everywhere else, and the card above is as before)
     const rb = withDevnetResearch(b);
     const research = rb !== b && rb?.read === 'ok' ? renderResearch(FS, rb.goals) : '';
-    return research ? html`${card}<section class="vcard world-goals-research" data-devnet-research="1">${research}</section>` : card;
+    // (world4-judges: a world 4 judge answer carries the unexplored marker; world 3 answer has no marker key, nothing changes there)
+    const marker = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.world4?.judges && b.goals.marker ? markerMarkup(FS, b.goals) : '';
+    return html`${research ? html`${card}<section class="vcard world-goals-research" data-devnet-research="1">${research}</section>` : card}${marker ? html`<section class="vcard world-goals-marker" data-devnet-marker="1">${marker}</section>` : ''}`;
   }
   if (!b || b.read === 'absent') return '';
   const head = html`<header class="c-head"><span class="c-titles"><h3 id="world-goals-title">${L`世界の目標`}</h3><span class="c-sub">${L`期限のない 4 つの目標。どの国も、いつでも狙えます`}</span></span></header>`;
