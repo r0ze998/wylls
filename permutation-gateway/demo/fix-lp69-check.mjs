@@ -109,7 +109,7 @@ function measure([htmls, whole = null]) {
     let last = null;
     const node = vis.length === 1 ? [...vis[0].childNodes].filter(n => n.nodeType === 3).at(-1) : null;
     if (node && node.length) { const g = document.createRange(); g.setStart(node, node.length - 1); g.setEnd(node, node.length); const q = g.getBoundingClientRect(); last = { inside: q.width > 0 && q.bottom <= box.bottom - parseFloat(cs.paddingBottom) + 0.5 && q.right <= box.right + 0.5 && q.top >= box.top - 0.5 }; }
-    out.push({ text, strip, which: vis.map(e => e.className || 'dg-race').join('+'), sh: r.scrollHeight, ch: r.clientHeight, sw: r.scrollWidth, cw: r.clientWidth, lines: Math.round((r.scrollHeight - pad) / lh), h: box.height, lh, pad, clamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'), ellipsis: cs.textOverflow, last });
+    out.push({ text, strip, which: vis.map(e => e.className || 'dg-race').join('+'), sh: r.scrollHeight, ch: r.clientHeight, sw: r.scrollWidth, cw: r.clientWidth, lines: Math.round((r.scrollHeight - pad) / lh), h: box.height, lh, pad, clamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'), ellipsis: cs.textOverflow, ws: cs.whiteSpace, ww: Math.round(box.width), last });
   }
   r.innerHTML = keep;
   if (whole) document.body.classList.remove(whole);
@@ -166,7 +166,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     let bad = 0, worst = 0;
     for (const [i, x] of M.entries()) {
       const c = all[i], want = side && !strip ? shorts[i] : longs[i], ahead = c.you.next >= NOW;
-      const whole = x.sh <= x.ch + 1 && (!x.last || x.last.inside);
+      const fits = x.sh <= x.ch + 1 && (x.sw == null || x.sw <= x.cw + 1);
+      // (the play strip, tapped open: the box holds the whole line — scrollWidth and scrollHeight. A range on the
+      //  last glyph can sit a pixel outside that box even then, so it is not a second cut.)
+      const whole = fits && (strip || !x.last || x.last.inside);
       worst = Math.max(worst, x.lines);
       // (under the play strip, tapped: whole, no clamp — Q-PP-1 (a) "tap shows it whole"; sideways that is the full
       //  text, turns left included — Q-R707-1 (a). The open card sideways keeps the two-line clamp and the short words.)

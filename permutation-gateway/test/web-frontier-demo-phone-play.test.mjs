@@ -220,7 +220,8 @@ test('Q-PP-1 (a), owner r0ze 2026-12-11 03:26: under the one-row strip the rival
   assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race\{display:block;-webkit-line-clamp:unset;-webkit-box-orient:unset;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/, 'sideways: one clipped line ending in "…" (Q-R707-1 (a))');
   assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race>\.dg-race-full\{display:inline\}/);
   assert.match(pl, /body\.dpl-sideways-ok #demo-goal\.dg-play-fold \.dg-race>\.dg-race-side\{display:none\}/, 'the short sideways words stay off the strip; the full text, turns left included, is what clips');
-  assert.match(pl, /body\.dpl-sideways-ok\.dpl-full-race #demo-goal\.dg-play-fold \.dg-race,body\.dpl-sideways-ok #demo-goal\.dg-play-fold:has\(:focus-visible\) \.dg-race\{white-space:normal;overflow:visible;text-overflow:clip\}/, 'a tap or the keyboard shows the full text');
+  assert.match(pl, /body\.dpl-sideways-ok\.dpl-full-race #demo-goal\.dg-play-fold\{width:calc\(100vw - 153px\)\}/);
+  assert.match(pl, /body\.dpl-sideways-ok\.dpl-full-race #demo-goal\.dg-play-fold \.dg-race,body\.dpl-sideways-ok #demo-goal\.dg-play-fold:has\(:focus-visible\) \.dg-race\{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere\}/, 'a tap or the keyboard shows the full text, turns left included');
   assert.doesNotMatch(pl, /dg-play-fold[^{]*\.dg-race\{[^}]*display:none/, 'never hidden (Q-LP46-1 (a))');
   // phones only, the folded strip only: every rule is behind .dg-play-fold (goalhud sets it only at 759 px and narrower,
   // while the card is folded, before the result); the open card's race line and a desktop's are as they were

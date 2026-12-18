@@ -54,7 +54,8 @@ body.dpl-race-full #demo-goal.dg-play-fold .dg-race,#demo-goal.dg-play-fold:has(
 body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race{display:block;-webkit-line-clamp:unset;-webkit-box-orient:unset;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race>.dg-race-full{display:inline}
 body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race>.dg-race-side{display:none}
-body.dpl-sideways-ok.dpl-full-race #demo-goal.dg-play-fold .dg-race,body.dpl-sideways-ok #demo-goal.dg-play-fold:has(:focus-visible) .dg-race{white-space:normal;overflow:visible;text-overflow:clip}
+body.dpl-sideways-ok.dpl-full-race #demo-goal.dg-play-fold{width:calc(100vw - 153px)}
+body.dpl-sideways-ok.dpl-full-race #demo-goal.dg-play-fold .dg-race,body.dpl-sideways-ok #demo-goal.dg-play-fold:has(:focus-visible) .dg-race{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 body.dpl-play #feed>.toast[data-dpl-line]{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:2px 4px 2px 8px;cursor:pointer}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon{width:24px;height:24px}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon .ic{width:14px;height:14px}
