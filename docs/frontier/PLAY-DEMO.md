@@ -177,7 +177,7 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
 | Exploration | hold the **unexplored marker** with a host of 100 troops or more, alone, for **65 turns in a row** | §2d |
 | Diplomacy | be chosen by the **world council** at **2 councils in a row** (the first council is 50 turns after your first village, then one every 30) | §2e |
 
-- **The goal card** (top left) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
+- **The goal card** (bottom left, on a wide screen; a phone keeps it under the top row) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
   rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council." Then come
   one part per path, in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first
   to complete it", "Exploration: hold the unexplored marker", "Diplomacy: be chosen by the world council". The folded
@@ -430,7 +430,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. On a phone it
+- **The goal card** is in the bottom-left corner on a wide screen, with the notices just above it and the village sheet in that same corner. It is folded to one line on a phone; press "Show" to open it. On a phone it
   stays that one strip from Join to the result — the progress and "Show", the title dropped, the closest-rival line
   under it as one clipped line (tap it to read it whole; owner Q-PP-1 (a)) — so the map shows (owner r0ze 2026-12-11 Q-LP89-1 (a));
   "Show" or a tap on the progress opens the card, "Fold" folds it back to the strip, and at the result the title is back
@@ -1063,11 +1063,11 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    The cards still cap it at what your stores pay for and what your reserve holds. (Before: 200, which lost to the
    camp in a village's own province.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
-   flag castle ("March here" on the goal card, top left). Once you take a castle, its hold toward victory starts
+   flag castle ("March here" on the goal card). Once you take a castle, its hold toward victory starts
    counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
    beat one for food, ore and gold (press a camp in sight to see its loot)."
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
-   card, top left). Once you take a castle, its hold time toward the win starts." The step is done while your nation
+   card). Once you take a castle, its hold time toward the win starts." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
    is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
    than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's
@@ -1076,7 +1076,7 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3 flag castles of other nations and hold each for
 20 turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts
-onto your land, but marching never takes land. The goal card at the top left shows the castles and their hold times."
+onto your land, but marching never takes land. The goal card shows the castles and their hold times."
 
 Every march costs the host 74 stamina. Stamina comes back 1 a turn, up to 120, so the same host can march again only
 after about 28 turns. The rival wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
@@ -1735,8 +1735,8 @@ Code: `permutation-server/web/frontier/app.mjs:5567`–`5571` (the keys), `hud/m
 `app.mjs:4276` (the number in the tooltip), `app.mjs:5545`–`5565` (Escape), `app.mjs:3493`–`3494` (the speaker's name),
 `app.mjs:4647` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3792`
 (`sayFeed`) and `hud/feed.mjs:468` (`said`), `app.mjs:918` (`syncMotionClass`) and `frontier.css:920`,
-`permutation-gateway/demo/src/goalhud.mjs:2964`–`3039` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:3084` (`revealInCard`), `goalhud.mjs:3224` (`resultClosedFocus`), `goalhud.mjs:3263` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2969`–`3044` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:3089` (`revealInCard`), `goalhud.mjs:3229` (`resultClosedFocus`), `goalhud.mjs:3268` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:308` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`129` (`landFocus` / `nameRest`), `app.mjs:1061`–`1065` (the drawer
 write that calls them).

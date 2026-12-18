@@ -369,7 +369,7 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   stop a nation one castle short, hold what it has, capture the nearest); one more AI nation a wave (they take turns)
   takes its own castle back or raids you (your castles, else your land: a raid on land only brings a host there to fight
   yours, since land never changes hands by marching). Your own nation's AI village only defends.
-- **On the page** (`src/goalhud.mjs`, bundled into the page): the goal card at the top left (castles, holders, hold
+- **On the page** (`src/goalhud.mjs`, bundled into the page): the goal card in the bottom-left corner on a wide screen (castles, holders, hold
   timers, rivals, the next wave; "March here" on every castle while a march is open — a rival's, the own one a rival
   holds ("held by rival X (counts for X)"), and the held ones to reinforce: Q-LP33-1), its warnings (a notice in the
   page's feed and the card's flash when a rival holds 2/3 or 3/3, and when a castle the player's nation held before
