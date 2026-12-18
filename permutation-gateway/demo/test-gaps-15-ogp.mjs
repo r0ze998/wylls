@@ -45,7 +45,9 @@ const REQUIRED = ['description', 'og:type', 'og:site_name', 'og:locale', 'og:url
 const png = b => (b && b.length > 33 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.subarray(12, 16).toString() === 'IHDR') ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null;
 
 const pages = await htmlUnder(D);
-const expected = [...new Set([...await htmlUnder(WEB), 'index.html', ...(pages.includes('404.html') ? ['404.html'] : [])])].sort();
+// (ai-marketplace-p1, owner Q-AIM-15 (c): the AI General hall, frontier/hall.html, is not published until real records exist —
+//  build.mjs skips it, so it is the one web/ page that is not in the bundle)
+const expected = [...new Set([...(await htmlUnder(WEB)).filter(f => f !== 'frontier/hall.html'), 'index.html', ...(pages.includes('404.html') ? ['404.html'] : [])])].sort();
 check(JSON.stringify(pages) === JSON.stringify(expected), `the bundle's HTML files are web/'s pages + index.html/404.html: ${pages.length} (${pages.join(' ')})${JSON.stringify(pages) === JSON.stringify(expected) ? '' : `; expected ${expected.join(' ')}`}`);
 
 if (!SITE) {

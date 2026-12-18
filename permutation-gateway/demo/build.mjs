@@ -41,6 +41,10 @@ const { values: opt } = parseArgs({ options: {
   //  'war' (the 75-turn war; the old demo at ?classic=1) or 'classic' (the old demo; the war at ?war=1). THE one switch of the
   //  default (src/warmode.mjs); every other link works under either
   'default-mode': { type: 'string', default: 'war' },
+  // (resume-pr703, r0ze 2026-12-18 item 4 "live-checkable", OFF by default: owner Q-AIM-15 (c) keeps the AI General hall
+  //  off Pages until real records exist. With it, frontier/hall.html + frontier/hall/ are copied, so the arena
+  //  walkthrough opens at frontier/hall.html?data=hall/arena-walk.json — reachable by URL only, no page links it)
+  'arena-walk': { type: 'boolean', default: false },
 } });
 if (!['war', 'classic'].includes(opt['default-mode'])) throw new Error(`--default-mode must be war or classic (got ${opt['default-mode']})`);
 const OUT = opt.out;
@@ -57,7 +61,9 @@ const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
 const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs: Number(opt['land-ms']), liveUrl: opt['live-url'], worldId: WORLD_ID_SLOT, defaultMode: opt['default-mode'] };
 
 // What the page never needs in the demo (server-only pages, the art sources, the docs).
-const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/];
+// (ai-marketplace-p1, owner Q-AIM-15 (c) 2026-12-11: the AI General 戦績ホール — frontier/hall.html and frontier/hall/ —
+//  is not published on Pages until real records exist; it stays in web/ for local use. check.mjs holds it out of dist/)
+const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, ...(opt['arena-walk'] ? [] : [/\/frontier\/hall(?:\.html|\/.*)?$/])];
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });
