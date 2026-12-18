@@ -391,11 +391,11 @@ export function paintVillageWork(ctx, st) {
 // ------------------------------------------------------------------ the page's markers (travelers: demo/src/travelhud.mjs)
 /** The travelers' markers step while they walk and breathe while they stand; only under html[data-charmotion="full"]. */
 export const CM_CSS = `
-html[data-charmotion="full"] .demo-trav[data-cm-walk="1"]>svg{animation:cm-trav-step .46s ease-in-out infinite alternate;transform-origin:50% 100%}
-html[data-charmotion="full"] .demo-trav[data-cm-walk="0"]>svg{animation:cm-trav-idle 3.2s ease-in-out infinite;transform-origin:50% 100%}
-@keyframes cm-trav-step{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-2.5px) rotate(4deg)}}
-@keyframes cm-trav-idle{0%,100%{transform:scale(1,1)}50%{transform:scale(.985,1.035)}}
-@media (prefers-reduced-motion: reduce){html[data-charmotion] .demo-trav>svg{animation:none!important}}
+html[data-charmotion="full"] .demo-trav[data-cm-walk="1"]{animation:cm-trav-step .46s ease-in-out infinite alternate;transform-origin:50% 100%;will-change:transform}
+html[data-charmotion="full"] .demo-trav[data-cm-walk="0"]{animation:cm-trav-idle 3.2s ease-in-out infinite;transform-origin:50% 100%;will-change:transform}
+@keyframes cm-trav-step{from{transform:translate(-50%,-100%) rotate(-4deg)}to{transform:translate(-50%,-100%) translateY(-2.5px) rotate(4deg)}}
+@keyframes cm-trav-idle{0%,100%{transform:translate(-50%,-100%) scale(1,1)}50%{transform:translate(-50%,-100%) scale(.985,1.035)}}
+@media (prefers-reduced-motion: reduce){html[data-charmotion] .demo-trav{animation:none!important;will-change:auto}}
 `;
 /** Mark the page's root while the motion is on and full (the CSS above applies only then). Pure but for the element. */
 export function markRoot(doc, on) {
@@ -411,10 +411,14 @@ export function markRoot(doc, on) {
  * `fields()`, `viewer()` the viewer's nation, `hexOf(p, q, tile)` → world point. Returns
  * `{off(), enable(on), stats()}`.
  */
-export function installCharMotion(fx, { bus = null, work = () => null, chainNow = () => 0, fields = () => null, viewer = () => null, hexOf: hex = null, now = () => globalThis.performance?.now?.() ?? Date.now() } = {}) {
+export function installCharMotion(fx, { bus = null, work = () => null, chainNow = () => 0, fields = () => null, viewer = () => null, hexOf: hex = null, joined = null, now = () => globalThis.performance?.now?.() ?? Date.now() } = {}) {
   enabled = true;
   hexOf = typeof hex === 'function' ? hex : null;
   setCharMotion(charMotionApi);
+  // (the travelers' CSS is an infinite animation: it waits until a nation is chosen. Before that the nation sheet is up
+  //  and the animation dropped a phone's resting frame rate enough to miss the idle-layout budget. Canvas figures still move.)
+  const playing = () => { try { return typeof joined === 'function' ? joined() !== false : true; } catch { return true; } };
+  const cssOn = mode => enabled && (mode ? mode === 'full' : full()) && playing();
   // (village life's villagers and carts, map/villagelife.mjs: on with the motion, behind its own ?villagelife=on too)
   setVillageLifeMotion(() => enabled);
   const read = f => { try { return f(); } catch { return null; } };
@@ -445,9 +449,9 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
   };
   const doc = globalThis.document ?? null;
   if (doc?.createElement && !doc.getElementById?.('cm-style')) { const el = doc.createElement('style'); el.id = 'cm-style'; el.textContent = CM_CSS; doc.head?.appendChild(el); }
-  markRoot(doc, enabled && full());
+  markRoot(doc, cssOn());
   const offPaint = fx?.onPaint ? fx.onPaint('over', (ctx, st) => {
-    markRoot(doc, enabled && st.mode === 'full');
+    markRoot(doc, cssOn(st.mode));
     const t0 = now();
     const n = paintVillageWork(ctx, { ...st, work: read(work), chainNow: read(chainNow), fields: read(fields), harvestAt });
     stat.ms = stat.ms * 0.85 + (now() - t0) * 0.15; stat.frames++;
@@ -456,7 +460,7 @@ export function installCharMotion(fx, { bus = null, work = () => null, chainNow 
   }) : () => {};
   return {
     off() { offPaint(); for (const o of offs) try { o?.(); } catch { /* gone */ } if (timer) globalThis.clearTimeout?.(timer); timer = null; setCharMotion(null); setVillageLifeMotion(null); clearVictories(); markRoot(doc, false); doc?.getElementById?.('cm-style')?.remove?.(); },
-    enable(b) { enabled = !!b; setCharMotion(enabled ? charMotionApi : null); markRoot(doc, enabled && full()); },
+    enable(b) { enabled = !!b; setCharMotion(enabled ? charMotionApi : null); markRoot(doc, cssOn()); },
     stats: () => ({ ...stat, on: enabled }),
     victory: noteVictory,
     harvest(at = fxT()) { harvestAt = at; },

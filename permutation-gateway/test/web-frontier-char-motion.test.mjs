@@ -186,6 +186,7 @@ test('char-motion: install wires the hook, hears victories and harvests on the b
 test('char-motion: only the demo installs it — page-app behind charMotionWanted, the lazy chunk exports it, no other page imports it', () => {
   const app = src('../demo/src/page-app.mjs'), lazy = src('../demo/src/pathfx-lazy.mjs');
   assert.match(app, /if \(globalThis\.document && charMotionWanted\(\)\) pathFxChunk\(\)\.then\(\(\{ installCharMotion \}\)/);
+  assert.match(app, /joined: \(\) => !!fstate\.FS\?\.citizen/, 'traveler CSS waits until a nation is chosen');
   assert.match(lazy, /export \{ installCharMotion \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/people\/charmotion\.mjs';/);
   assert.doesNotMatch(app, /from '[^']*people\/charmotion\.mjs'/, 'page-app never imports the motion statically');
   // no web page module imports the motion itself (only the hook): local play and the devnet page never get it
@@ -254,10 +255,18 @@ test('char-motion B: villagers — no hook = the old calls; hook + full = they b
 
 test('char-motion B: the travelers\' CSS applies only under html[data-charmotion="full"]; reduced motion stops it', () => {
   for (const rule of CM_CSS.split('\n').filter(l => l.includes('{') && !l.startsWith('@') && !l.startsWith('}'))) assert.match(rule, /^html\[data-charmotion(="full")?\]/, rule);
-  assert.match(CM_CSS, /@media \(prefers-reduced-motion: reduce\)\{html\[data-charmotion\] \.demo-trav>svg\{animation:none!important\}\}/);
+  assert.match(CM_CSS, /@media \(prefers-reduced-motion: reduce\)\{html\[data-charmotion\] \.demo-trav\{animation:none!important;will-change:auto\}\}/);
   const attrs = new Map(), doc = { documentElement: { setAttribute: (k, v) => attrs.set(k, v), getAttribute: k => attrs.get(k) ?? null, hasAttribute: k => attrs.has(k), removeAttribute: k => attrs.delete(k) } };
   markRoot(doc, true); assert.equal(attrs.get('data-charmotion'), 'full');
   markRoot(doc, false); assert.equal(attrs.has('data-charmotion'), false);
+  const prev = globalThis.document;
+  globalThis.document = { documentElement: doc.documentElement, getElementById: () => null, createElement: () => ({ id: '' }), head: { appendChild() {} } };
+  const held = installCharMotion({ onPaint: () => () => {} }, { joined: () => false });
+  try {
+    assert.equal(attrs.has('data-charmotion'), false, 'before a nation is chosen the traveler CSS stays off');
+    assert.equal(charMotion(), charMotionApi, 'the canvas motion is installed either way');
+  } finally { held.off(); globalThis.document = prev; }
+  assert.equal(charMotion(), null);
 });
 
 test('char-motion (verify-pr704): a host\'s look-around is whole — 0.9 s every 9–15 s (Q-CM-4 a), never cut short by a weight shift', () => {
