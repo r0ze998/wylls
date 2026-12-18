@@ -42,8 +42,13 @@ export const TERRITORY_KEEPER_ROLES = Object.freeze([...RUNBOOK_KEEPER_ROLES, 't
 /** The territory worlds' presets: world 3's S1_DEVNET_TERRITORY and world 4's S1_DEVNET_TERRITORY_FAST (#279: the same
  * territory world with the pacing bytes; world4-build, scripts/devnet/devnet-world4-profile.json). */
 export const TERRITORY_PRESETS = Object.freeze(['S1_DEVNET_TERRITORY', 'S1_DEVNET_TERRITORY_FAST']);
-/** The roles a profile's keeper A must list: the runbook's, plus `territory` for a territory world. */
-export const keeperRolesFor = profile => (TERRITORY_PRESETS.includes(profile?.season?.preset) ? TERRITORY_KEEPER_ROLES : RUNBOOK_KEEPER_ROLES);
+/** world4-research-driver (Q-W4BLD-1 b): a world that plays research from the start (its profile's `research` block:
+ * frontier-operator sends WideStartResearch and the V2 switch) has keeper A run `research` too (settle and apply). */
+export const RESEARCH_KEEPER_ROLES = Object.freeze([...TERRITORY_KEEPER_ROLES, 'research']);
+/** The roles a profile's keeper A must list: the runbook's, plus `territory` for a territory world, plus `research` for a
+ * territory world with a `research` block (world 4; world 3 has none). */
+export const keeperRolesFor = profile => (TERRITORY_PRESETS.includes(profile?.season?.preset)
+  ? (profile?.research ? RESEARCH_KEEPER_ROLES : TERRITORY_KEEPER_ROLES) : RUNBOOK_KEEPER_ROLES);
 export const RUNBOOK_RINGS_DUTY = Object.freeze({ extend: true, extend_max_ring: 128, lazy_provinces: true, rim_per_wedge: 6, provinces_reach: 3, wide_rings: 3, wide_per_wedge: 6 });
 /** Runbook §8 step 5's keeper.toml value (the herald's and keeper's own default is 150 ms). */
 export const KEEPER_RPC_MIN_GAP_MS = 250;
