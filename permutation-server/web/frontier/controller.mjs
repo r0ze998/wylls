@@ -53,9 +53,9 @@ import { freeWideSites } from './flocalplay-wide.mjs';
 import { hostParts, hostId } from './faddr.mjs';
 import { decodePage } from './flog.mjs';
 import { nextPoll, BELLS_PER_DAY } from './herald.mjs';
-import { applySeasonRecord, contiguousRings, worldOf, ringSeeded, closedPlaceOf, closedRevOf } from './map/world.mjs';
+import { applySeasonRecord, contiguousRings, worldOf, ringSeeded, closedPlaceOf, closedRevOf, centreIsLand } from './map/world.mjs';
 import { readOverviews, overviewRefused } from './map/overviews.mjs';
-import { kernel as loadKernel, UNITS } from './wasm.mjs';
+import { kernel as loadKernel, UNITS, centreKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 // (TEST-ONLY, a coexist local world only: ② rights — flocalplay-rights.mjs, screens/rights.mjs)
 import { localLane, COEXIST_LANE } from './flocalplay-lane.mjs';
@@ -3323,7 +3323,8 @@ function refreshOverviews(b) {
 // ------------------------------------------------------------------ the composer
 async function kernelOrNull() {
   if (FS.kernel) return FS.kernel;
-  try { FS.kernel = await loadKernel({ ruleset: kernelRulesetFor(Buffer2hex(FS.season.rulesetHash)), url: new URL(`./wasm/${kernelFile(FS.season)}`, import.meta.url) }); FS.kernelError = null; } catch (e) { FS.kernelError = e.code ?? 'NoWasm'; FS.kernel = null; }
+  // (⑭ R2, world4-centre: a centre-free season's kernel walks (0,0) as ordinary land, wasm.mjs centreKernel)
+  try { FS.kernel = centreKernel(await loadKernel({ ruleset: kernelRulesetFor(Buffer2hex(FS.season.rulesetHash)), url: new URL(`./wasm/${kernelFile(FS.season)}`, import.meta.url) }), centreIsLand(FS.season)); FS.kernelError = null; } catch (e) { FS.kernelError = e.code ?? 'NoWasm'; FS.kernel = null; }
   return FS.kernel;
 }
 

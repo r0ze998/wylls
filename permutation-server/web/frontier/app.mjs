@@ -197,7 +197,7 @@ import { FLAG, withFlag, restoreFlags, demoEnded } from './onboarding.mjs';
 import { castleEstimate, castleEstimateProvince } from './onboarding.mjs';
 import { useHerald, refresh as refreshPlay, onReread, adoptPinnedWorld, askSeason, takeSeason, seasonStale } from './controller.mjs';
 import { createPollLoop } from './poll-loop.mjs';
-import { kernel as loadKernel } from './wasm.mjs';
+import { kernel as loadKernel, centreKernel } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
 import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
@@ -1702,7 +1702,8 @@ function actionsNow() {
 /** The rules module once it has loaded (the terrain loads it with the first tile view): the planner answers at once. */
 let kernelNow = null, kernelAsked = false;
 function wantKernel() {
-  if (!kernelNow && !kernelAsked) { kernelAsked = true; loadKernel().then(k => { kernelNow = k; hoverPlan(hoverHit); }).catch(() => { kernelAsked = false; }); }
+  // (⑭ R2, world4-centre: a centre-free season plans on its own module, which walks (0,0) as land; any other: as before)
+  if (!kernelNow && !kernelAsked) { kernelAsked = true; (centreIsLand(FS.season) ? seasonKernel() : loadKernel()).then(k => { kernelNow = k; hoverPlan(hoverHit); }).catch(() => { kernelAsked = false; }); }
   return kernelNow;
 }
 const seedsNow = () => (FS.record?.rings ?? []).map(r => ({ ring: r.d, seed: r.seed }));
@@ -5293,7 +5294,7 @@ async function seasonKernel() {
   // (TEST-ONLY coexist lane: its Season's kernel is the S1 one under flocalplay-lane.mjs's one alias; every other hash: itself)
   const k = await loadKernel(FS.season ? { ruleset: kernelRulesetFor(FS.season.rulesetHash), url: new URL(`./wasm/${kernelFile(FS.season)}`, import.meta.url) } : undefined);
   if (FS.season && k.rulesetHash() !== kernelRulesetFor(FS.season.rulesetHash)) { const e = new Error('ruleset'); e.code = 'RulesetMismatch'; throw e; }
-  return k;
+  return centreKernel(k, centreIsLand(FS.season));
 }
 
 /** Open the report of (P, Q, bell): the herald's /h/clash file, the ClashInputs decoded by this page. */

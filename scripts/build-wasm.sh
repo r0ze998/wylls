@@ -123,11 +123,16 @@ node --input-type=module -e "
   const m = new WebAssembly.Module(readFileSync(process.argv[1]));
   const have = new Set(WebAssembly.Module.exports(m).map(e => e.name));
   const src = readFileSync(process.argv[2], 'utf8');
-  const list = src.slice(src.indexOf('exports!(')).match(/^\s+([a-z_]+),$/gm).map(s => s.trim().slice(0, -1));
+  const names = start => { const from = src.indexOf(start); return from < 0 ? [] : src.slice(from + start.length, src.indexOf(');', from)).split(',').map(s => s.trim()).filter(Boolean); };
+  // (the S1 module has the ⑭ R2 centre-aware exports too, s1_exports! in lib.rs; the other modules must not)
+  const s1 = names('\ns1_exports!(');
+  const list = [...names('\nexports!('), ...(process.argv[3] === 'frontier-v3.wasm' ? s1 : [])];
   const missing = ['memory', 'alloc', 'free', ...list].filter(n => !have.has(n));
+  const extra = process.argv[3] === 'frontier-v3.wasm' ? [] : s1.filter(n => have.has(n));
+  if (extra.length) { console.error('build-wasm: S1-only exports in ' + process.argv[3] + ': ' + extra.join(', ')); process.exit(1); }
   if (missing.length) { console.error('build-wasm: missing exports: ' + missing.join(', ')); process.exit(1); }
   console.log('exports: ' + list.length + ' + alloc, free, memory');
-" "$BUILT" "$CRATE/src/lib.rs"
+" "$BUILT" "$CRATE/src/lib.rs" "$ARTIFACT"
 
 FAIL=0
 [ "$RAW" -le "$RAW_MAX" ] || { echo "build-wasm: $RAW B raw is over the 400 KB budget" >&2; FAIL=1; }

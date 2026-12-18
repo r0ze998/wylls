@@ -67,6 +67,8 @@ pub mod sub {
     /// A record the step cannot interpret (unknown kind, a record on a
     /// site whose state cannot carry it: S2).
     pub const RECORD: u64 = 0x35;
+    /// R5a: a beacon-masked keep donor tie requires the bell Resolve seed.
+    pub const TIE_NEEDS_SEED: u64 = 0x36;
 }
 
 const fn kernel(s: u64) -> ModelError {
@@ -573,8 +575,52 @@ pub fn score_territory(pd: &mut [u8], b: u32, end_bell: u32) -> R<()> {
     put(wr_u32(pd, P::SCORE_NEXT_BELL, b.checked_add(1).ok_or(BAD)?))
 }
 
+/// Whether bell `b` will take the province keep (used by SkipQuiet to hand
+/// off to Resolve under R5a beacon tie_order). Pure read of keep + report.
+pub fn keep_would_take(pd: &[u8], b: u32, rep: &BellReport) -> R<bool> {
+    let Some(before) = read_keep(pd)? else {
+        return Ok(false);
+    };
+    let kr = KeepReport {
+        holders: rep.keep.holders,
+        defender_present: rep.keep.defender_present,
+    };
+    let required = keep_take_bells(pd, &before)?;
+    Ok(keep_would_take_k(&before, required, b, kr))
+}
+
+fn keep_would_take_k(k: &Keep, required: u8, b: u32, r: KeepReport) -> bool {
+    if k.heartland_safe || b < k.consolidated_until_bell || r.defender_present {
+        return false;
+    }
+    let own = if k.holder < 8 { 1u8 << k.holder } else { 0 };
+    let hostile = r.holders & 0x3F & !own;
+    if hostile.count_ones() != 1 {
+        return false;
+    }
+    let f = hostile.trailing_zeros() as u8;
+    let next_prog = if k.contender == f {
+        k.progress.saturating_add(1)
+    } else {
+        1
+    };
+    next_prog >= required
+}
+
 /// The step of bell `b` (module note): records, keep, snapshot.
+/// Pass `seed: None` on quiet/skip paths (refuses an R5a tied keep take).
 pub fn step(pd: &mut [u8], b: u32, rep: &BellReport, prm: &StepParams) -> R<StepOut> {
+    step_with_seed(pd, b, rep, prm, None)
+}
+
+/// [`step`] with the bell Resolve seed for R5a beacon-masked keep donor ties.
+pub fn step_with_seed(
+    pd: &mut [u8],
+    b: u32,
+    rep: &BellReport,
+    prm: &StepParams,
+    seed: Option<&[u8; 32]>,
+) -> R<StepOut> {
     if pd.len() < P::SIZE {
         return Err(BAD);
     }
@@ -608,9 +654,29 @@ pub fn step(pd: &mut [u8], b: u32, rep: &BellReport, prm: &StepParams) -> R<Step
         let caps = &mut caps[..n];
         // fortification: the take needs the fortified bells while the
         // registered village stands; the stored `required` stays the base
-        k.required = keep_take_bells(pd, &before)?;
-        let ev = kkeep::advance(&mut k, b, kr, &prm.cq.keep_params(), caps)
-            .map_err(|_| kernel(sub::KEEP))?;
+        let required = keep_take_bells(pd, &before)?;
+        k.required = required;
+        let ev = if prm.cq.tie_order == crate::v2::presets::TIE_ORDER_BEACON
+            && keep_would_take_k(&before, required, b, kr)
+            && kkeep::has_donor_tie(caps)
+        {
+            let Some(s) = seed else {
+                return Err(kernel(sub::TIE_NEEDS_SEED));
+            };
+            let p = crate::bytes::rd_i16(pd, P::P).ok_or(BAD)? as i32;
+            let q = crate::bytes::rd_i16(pd, P::Q).ok_or(BAD)? as i32;
+            let cs = permutation_rules::frontier::clash::clash_seed(
+                s,
+                permutation_rules::frontier::geometry::ProvinceCoord::new(p, q),
+                b,
+            );
+            let m_b = u64::from_le_bytes([cs[0], cs[1], cs[2], cs[3], cs[4], cs[5], cs[6], cs[7]]);
+            kkeep::advance_masked(&mut k, b, kr, &prm.cq.keep_params(), caps, m_b)
+                .map_err(|_| kernel(sub::KEEP))?
+        } else {
+            kkeep::advance(&mut k, b, kr, &prm.cq.keep_params(), caps)
+                .map_err(|_| kernel(sub::KEEP))?
+        };
         k.required = before.required;
         match ev {
             KeepEvent::None | KeepEvent::Paused => {}
