@@ -1115,7 +1115,10 @@ mod tests {
                 continue;
             }
             if name == "S1_DEVNET_WORLD4" {
-                assert_eq!(beacon_ties(centre_free(pacing_fast(S1_DEVNET_TERRITORY))), p);
+                assert_eq!(
+                    beacon_ties(centre_free(pacing_fast(S1_DEVNET_TERRITORY))),
+                    p
+                );
                 continue;
             }
             let mc = PRESETS

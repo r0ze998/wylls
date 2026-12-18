@@ -786,7 +786,6 @@ fn cq_control_weights_count_provisional_holdings() {
     assert_eq!(snap, exp16);
 }
 
-
 #[test]
 fn r5a_step_with_seed_breaks_equal_troops_donor_tie_by_beacon_and_refuses_without_seed() {
     use frontier_abi::v2::presets::{TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID};
@@ -817,7 +816,8 @@ fn r5a_step_with_seed_breaks_equal_troops_donor_tie_by_beacon_and_refuses_withou
     p0.cq.tie_order = TIE_ORDER_LOWEST_ID;
     let (mut pd0, attacker, id_lo, id_hi) = make_prov();
     let mut rep = BellReport::default();
-    rep.keep.holders = 1 << attacker; rep.keep.defender_present = false;
+    rep.keep.holders = 1 << attacker;
+    rep.keep.defender_present = false;
     assert!(qm::keep_would_take(&pd0, 15, &rep).unwrap());
     let out0 = qm::step(&mut pd0, 15, &rep, &p0).unwrap();
     assert_eq!(out0.keep_taken.unwrap().donor_host_id, id_lo);
@@ -844,5 +844,8 @@ fn r5a_step_with_seed_breaks_equal_troops_donor_tie_by_beacon_and_refuses_withou
             panic!("unexpected donor {d}");
         }
     }
-    assert!(w_lo > 10 && w_hi > 10, "expected both donors to win: w_lo={w_lo}, w_hi={w_hi}");
+    assert!(
+        w_lo > 10 && w_hi > 10,
+        "expected both donors to win: w_lo={w_lo}, w_hi={w_hi}"
+    );
 }

@@ -599,7 +599,11 @@ fn keep_would_take_k(k: &Keep, required: u8, b: u32, r: KeepReport) -> bool {
         return false;
     }
     let f = hostile.trailing_zeros() as u8;
-    let next_prog = if k.contender == f { k.progress.saturating_add(1) } else { 1 };
+    let next_prog = if k.contender == f {
+        k.progress.saturating_add(1)
+    } else {
+        1
+    };
     next_prog >= required
 }
 

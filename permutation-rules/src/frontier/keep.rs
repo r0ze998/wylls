@@ -768,7 +768,14 @@ mod tests {
         assert!(has_donor_tie(&base));
         assert!(!has_donor_tie(&[(0, 1u64, 500_000), (1, 2, 400_000)]));
         assert_eq!(lead_host_masked(&base, 0), lead_host(&base));
-        for mask in [0u64, 1, 0x0001_0000_0000_0000, 0x0003_0000_0000_0000, u64::MAX, 0xdead_beef_cafe_babe] {
+        for mask in [
+            0u64,
+            1,
+            0x0001_0000_0000_0000,
+            0x0003_0000_0000_0000,
+            u64::MAX,
+            0xdead_beef_cafe_babe,
+        ] {
             let w0 = lead_host_masked(&base, mask).unwrap();
             let rev = [base[3], base[2], base[1], base[0]];
             let rot = [base[2], base[0], base[3], base[1]];
@@ -802,15 +809,44 @@ mod tests {
 
     #[test]
     fn r5a_advance_masked_picks_masked_donor() {
-        let prm = KeepParams { bells: 6, garrison_bps: 2_500, consolidate_bells: 6, home_guard: 0 };
-        let mut k = Keep {
-            tile: 10, holder: 1, troops: 0, contender: 2, progress: 5, required: 6,
-            changes: 0, since_bell: 0, last_taken_from: NO_FACTION, contest_from_bell: 10, consolidated_until_bell: 0, heartland_safe: false, paused: false, gen: 1,
+        let prm = KeepParams {
+            bells: 6,
+            garrison_bps: 2_500,
+            consolidate_bells: 6,
+            home_guard: 0,
         };
-        let r = KeepReport { holders: 1 << 2, defender_present: false };
+        let mut k = Keep {
+            tile: 10,
+            holder: 1,
+            troops: 0,
+            contender: 2,
+            progress: 5,
+            required: 6,
+            changes: 0,
+            since_bell: 0,
+            last_taken_from: NO_FACTION,
+            contest_from_bell: 10,
+            consolidated_until_bell: 0,
+            heartland_safe: false,
+            paused: false,
+            gen: 1,
+        };
+        let r = KeepReport {
+            holders: 1 << 2,
+            defender_present: false,
+        };
         let mut caps = [(0u8, 10u64, 400_000u32), (1u8, 20u64, 400_000u32)];
         let ev = advance_masked(&mut k, 15, r, &prm, &mut caps, 20).unwrap();
-        assert_eq!(ev, KeepEvent::Taken { from: 1, to: 2, garrison: 100, donor: 1, donor_removed: false });
+        assert_eq!(
+            ev,
+            KeepEvent::Taken {
+                from: 1,
+                to: 2,
+                garrison: 100,
+                donor: 1,
+                donor_removed: false
+            }
+        );
         assert_eq!(caps[0].2, 400_000);
         assert_eq!(caps[1].2, 300_000);
     }

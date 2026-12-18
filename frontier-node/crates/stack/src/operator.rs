@@ -3127,7 +3127,9 @@ mod tests {
     #[cfg(feature = "playable-lane")]
     #[test]
     fn world_4_has_no_centre_and_its_params_hash_is_pinned() {
-        use frontier_abi::v2::presets::{CENTRE_CONCORD, CENTRE_FREE, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID};
+        use frontier_abi::v2::presets::{
+            CENTRE_CONCORD, CENTRE_FREE, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID,
+        };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let read =
             |f: &str| parse_profile(&std::fs::read_to_string(root.join(f)).unwrap()).unwrap();
@@ -3137,7 +3139,10 @@ mod tests {
         assert_eq!(season_params(&w4).unwrap().cq.centre, CENTRE_FREE);
         assert_eq!(season_params(&w3).unwrap().cq.centre, CENTRE_CONCORD);
         assert_eq!(season_params(&w4).unwrap().cq.tie_order, TIE_ORDER_BEACON);
-        assert_eq!(season_params(&w3).unwrap().cq.tie_order, TIE_ORDER_LOWEST_ID);
+        assert_eq!(
+            season_params(&w3).unwrap().cq.tie_order,
+            TIE_ORDER_LOWEST_ID
+        );
         assert_eq!(
             hex::encode(season_bytes(&w4).unwrap().params_hash),
             "8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7",

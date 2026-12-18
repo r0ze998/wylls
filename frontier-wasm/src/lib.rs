@@ -178,12 +178,6 @@ exports!(
     accrual_at,
 );
 
-// ⑪(b) slice 4: the page preview of a declarative extension. Off in every
-// committed module; nothing is added above this line, so no line above it
-// moves (the ⑭ R2 exports below are new lines after it).
-#[cfg(feature = "ext-preview")]
-pub mod preview;
-
 /// ⑭ R2 (the S1 module only): the centre-aware exports, `api::*_in`. The
 /// older modules (`frontier.wasm`, `frontier-v2.wasm`) do not have them;
 /// the page calls them only in a centre-free season (conquest byte 81).
@@ -207,3 +201,8 @@ macro_rules! s1_exports {
 
 #[cfg(feature = "s1")]
 s1_exports!(generate_province_in, plan_path_in, path_cost_in);
+
+// ⑪(b) slice 4: the page preview of a declarative extension. Off in every
+// committed module; this line stays last so no line above it moves.
+#[cfg(feature = "ext-preview")]
+pub mod preview;

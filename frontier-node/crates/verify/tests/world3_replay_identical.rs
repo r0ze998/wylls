@@ -77,7 +77,11 @@ fn every_archived_world3_lane_transaction_replays_identically() {
     let mut names: Vec<String> = std::fs::read_dir(common::fixtures_dir())
         .expect("fixtures")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.starts_with("playable-") && !n.starts_with("playable-world4-") && n.ends_with(".json.gz"))
+        .filter(|n| {
+            n.starts_with("playable-")
+                && !n.starts_with("playable-world4-")
+                && n.ends_with(".json.gz")
+        })
         .collect();
     names.sort();
     let mut paths: Vec<(String, std::path::PathBuf)> = names

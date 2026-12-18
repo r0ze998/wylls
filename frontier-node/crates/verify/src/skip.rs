@@ -390,7 +390,8 @@ pub fn replay_v2(
         {
             return Err((
                 b,
-                "the bell takes a keep under beacon tie_order (needs Resolve seed, not SKIP)".into(),
+                "the bell takes a keep under beacon tie_order (needs Resolve seed, not SKIP)"
+                    .into(),
             ));
         }
         if b >= due {

@@ -1056,7 +1056,11 @@ fn step_keep_snapshot(
         // registered village stands; the stored `required` stays the base
         let required = crate::conquest_model::keep_take_bells(pd, &before)?;
         k.required = required;
-        let own = if before.holder < 8 { 1u8 << before.holder } else { 0 };
+        let own = if before.holder < 8 {
+            1u8 << before.holder
+        } else {
+            0
+        };
         let hostile = kr.holders & 0x3F & !own;
         let would_take = !before.heartland_safe
             && b >= before.consolidated_until_bell
@@ -1064,7 +1068,11 @@ fn step_keep_snapshot(
             && hostile.count_ones() == 1
             && {
                 let f = hostile.trailing_zeros() as u8;
-                let next_prog = if before.contender == f { before.progress.saturating_add(1) } else { 1 };
+                let next_prog = if before.contender == f {
+                    before.progress.saturating_add(1)
+                } else {
+                    1
+                };
                 next_prog >= required
             };
         let ev = if prm.cq.tie_order == crate::v2::presets::TIE_ORDER_BEACON
@@ -2737,6 +2745,9 @@ mod tests {
                 near_wins += 1;
             }
         }
-        assert!((1880..=2120).contains(&near_wins), "expected ~2000 near wins, got {near_wins}");
+        assert!(
+            (1880..=2120).contains(&near_wins),
+            "expected ~2000 near wins, got {near_wins}"
+        );
     }
 }
