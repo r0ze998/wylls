@@ -435,7 +435,7 @@ export async function checkRpc(io, profile, opts) {
     const sbpfV3 = (profile.program?.expectedEFlags ?? 2) >= 3;
     Object.values(FEATURES).forEach((f, i) => {
       const s = featureState(vals[i]);
-      if (sbpfV3 && f.name === 'SIMD-0500') {
+      if (sbpfV3 && f.name.startsWith('SIMD-0500')) {
         fok.push(`${f.name} ${s.active ? `active since slot ${s.slot} (OK for SBPF v3)` : 'inactive'}`);
       } else if (s.active !== f.want) fbad.push(`${f.name} ${s.active ? 'ACTIVE' : 'inactive'} (need ${f.want ? 'active' : 'inactive'})`);
       else fok.push(`${f.name} ${s.active ? `active since slot ${s.slot}` : 'inactive'}`);
