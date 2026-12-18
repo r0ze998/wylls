@@ -36,8 +36,11 @@ const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 // (Q-PP-1 (a), owner r0ze 2026-12-11 03:26: "Keep rival line in sight as ONE clipped line ending in "…"; tap shows it
 // whole" — on phones only, over the older shape of Q-LP46-1 (a) there (two or three lines upright, a two-line clamp
 // sideways): under the one-row strip the race line is ONE line; a tap on it (or the keyboard's focus in the card) shows it
-// whole, a second tap clips it again — RACE_FULL on <body>, so the card's redraws keep it; sideways the two-line clamp
-// (fix-432b) is one line and the tap is the page's own sideFull, Q-TP-3 (b). The OPEN card's race line is whole, as before.)
+// whole, a second tap clips it again — RACE_FULL on <body>, so the card's redraws keep it; sideways the tap is the page's
+// own sideFull, Q-TP-3 (b). The OPEN card's race line is whole, as before.)
+// (Q-R707-1 (a): sideways, the council line under that strip is the FULL text — goalhud raceHtml's .dg-race-full, turns
+// left included — as one clipped line ending in "…", not fix-lp69's short words. The tap (dpl-full-race) or the keyboard's
+// focus shows that full text. The short words stay on the open card's two-line clamp.)
 // (Q-PP-3 (a), owner r0ze 2026-12-11 03:26: sideways at rest the bottom plate too is ONE row — the village's name (its
 // "attack may come" mark stays; the nation line, the clock and the survey count are in the Village tab) and the guide's
 // row beside it — where it was the name, two small lines and the guide row under them, 150 px: loop-play89 LP89-4's
@@ -48,7 +51,10 @@ const PLAY_CSS = `
 #demo-goal.dg-play-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #demo-goal.dg-play-fold .dg-race{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 body.dpl-race-full #demo-goal.dg-play-fold .dg-race,#demo-goal.dg-play-fold:has(:focus-visible) .dg-race{white-space:normal;overflow:visible}
-body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race{-webkit-line-clamp:1;white-space:normal}
+body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race{display:block;-webkit-line-clamp:unset;-webkit-box-orient:unset;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race>.dg-race-full{display:inline}
+body.dpl-sideways-ok #demo-goal.dg-play-fold .dg-race>.dg-race-side{display:none}
+body.dpl-sideways-ok.dpl-full-race #demo-goal.dg-play-fold .dg-race,body.dpl-sideways-ok #demo-goal.dg-play-fold:has(:focus-visible) .dg-race{white-space:normal;overflow:visible;text-overflow:clip}
 body.dpl-play #feed>.toast[data-dpl-line]{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:2px 4px 2px 8px;cursor:pointer}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon{width:24px;height:24px}
 body.dpl-play #feed>.toast[data-dpl-line] .toast-icon .ic{width:14px;height:14px}
