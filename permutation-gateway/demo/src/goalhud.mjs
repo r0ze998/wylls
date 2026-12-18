@@ -3899,7 +3899,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
           if ((r.height ?? 0) < 8 || (r.width ?? 0) < 8 || left > 440 || bottom < innerHeight * 0.35) return null;
           return r.top;
         }).filter(t => t !== null);
-        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])')];
+        // the dock tucks 35 px above the village hand (frontier.css, z-index above this card). Count it, or a folded
+        // card's race line sits under those tab buttons. A dock still centred (left of its box past 440) is not this corner.
+        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])'), ...floorOf('.tabs, .tab')];
         const sheet = doc.getElementById?.('panel');
         if (sheet?.dataset?.drawer === 'open' && sheet.dataset.doc !== 'wide' && sheet.dataset.doc !== 'stage') tops.push(...floorOf('#panel'));
         const floor = tops.length ? Math.min(...tops) : innerHeight - 12;
@@ -3907,8 +3909,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         const bv = `${bottom}px`;
         if (card.style.getPropertyValue?.('--dg-corner-bottom') !== bv) card.style.setProperty?.('--dg-corner-bottom', bv);
         if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${Math.ceil(rail0.getBoundingClientRect().height) || 0}px`);
-        const room = Math.max(72, Math.floor(floor - 88));
-        const capPx = Math.min(360, room);
+        // span: how tall the corner card may grow before it meets the top bar (floor − 88), at most 360.
+        // room: the same gap the desktop judged check prints (rail top − 112 − 8). A drafted march is tight under 420 of that.
+        const span = Math.max(72, Math.floor(floor - 88));
+        const room = Math.max(72, Math.floor(floor - 112 - 8));
+        const capPx = Math.min(360, span);
         short = capPx < 150;
         mh = `${capPx}px`;
         // the header and the race line stay whole (Q-LP46-1 (a)): the cap grows to them, and that growth is not the squeezed card

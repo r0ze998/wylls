@@ -285,11 +285,12 @@ function runFit({ tops = [], composing = false, narrowView = false, drawer = 'cl
 }
 
 test('TG43-F1: a march drafted with "While you wait" 461 px down: tight, the corner card capped above that floor', () => {
-  // (corner-hud) the card is bottom-left. Its cap is min(360, floor − 88), and it is tight while a march is
-  // drafted and that room is under 420. Both orders of the rail use the topmost item as the floor.
+  // (corner-hud) the card is bottom-left. Its cap is min(360, floor − 88). Tight uses floor − 112 − 8, the room
+  // the desktop judged check prints, and a drafted march under 420 of that is tight. A six-row rail (top ≈ 513,
+  // that room ≈ 393) stays tight. Both orders of the rail use the topmost item as the floor.
   const r = runFit({ tops: [461, 620, 700], composing: true });
   assert.ok(r.cls.has('dg-tight'));
-  assert.equal(r.mh, '360px', 'room 373 is under 420, and the corner cap is 360');
+  assert.equal(r.mh, '360px', 'the draft room is 341, under 420, and the corner cap is 360');
   assert.ok(!r.cls.has('dg-short'));
   const n = runFit({ tops: [700, 461], composing: false });
   assert.ok(!n.cls.has('dg-tight'), 'nothing drafted: not tight');
@@ -318,8 +319,8 @@ test('TG43-F4: the short card (cap < 150) and the tight bound (room < 420) are s
   assert.ok(s.cls.has('dg-short') && s.cls.has('dg-tight'));
   assert.equal(s.mh, '132px');
   assert.equal(s.renders, 1, 'short changed: rendered again');
-  const w = runFit({ tops: [545], composing: true, innerHeight: 1000 });   // room 457, cap 360
-  assert.ok(!w.cls.has('dg-tight'), '457 px of room: not tight');
+  const w = runFit({ tops: [545], composing: true, innerHeight: 1000 });   // draft room 425, cap 360
+  assert.ok(!w.cls.has('dg-tight'), '425 px of draft room: not tight');
   assert.equal(w.mh, '360px');
 });
 
