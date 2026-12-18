@@ -2385,7 +2385,12 @@ const CSS = `
 #demo-result button.dr-real-go:hover,#demo-result button.dr-real-go:focus-visible{background:#1f4d44;color:#fffaf0}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
-body[data-doc="wide"] #demo-goal{visibility:hidden}@media (min-width:760px){body:not([data-doc="wide"]):has(#demo-goal:not(.dg-off)) .mile-banner{left:max(50%,calc(334px + min(520px,100vw - 346px)/2));width:min(520px,calc(100vw - 346px))}}/* (fix-lp88, LP88-7: a milestone ("The first march") lay over this card's right half and its Fold at 1000x800 — the card ends at 322 px; the milestone takes the free width right of it, 12 px clear, and is centred again from 1188 px) */
+body[data-doc="wide"] #demo-goal{visibility:hidden}
+/* (corner-hud, owner r0ze 2026-12-18) A wide screen anchors the goal card to the bottom-left, above the rail, the
+   village hand and an open village sheet. --dg-corner-bottom is that gap (fit()). A phone, and a sideways phone
+   that has continued (body.dpl-sideways-ok), keep their own tops. The milestone stays centred at the top: the card
+   no longer shares that band, so fix-lp88's dodge to the right of the card is not applied. */
+@media (min-width:760px){body:not(.dpl-sideways-ok) #demo-goal{top:auto;bottom:var(--dg-corner-bottom,168px);max-height:min(40vh,360px)}}
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 var(--t2)/1.35 var(--ui)}
 /* (lane-d-catchup-2, owner Q-LDC2-1 (a), r0ze 2026-12-09 12:59) an upright phone's dial is 88 px (#503, Q-TP-5 (a): 72 + 16), so the
    card starts 16 px lower than main's 150 px: the band under the dial is main's again and the phone council banner (fix-0730-ui,
@@ -3891,27 +3896,49 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (fix-432b: a phone held sideways with the wide layout — the card right of the left column, phonelayout.mjs
       //  SIDE_WIDE — ends above the map's controls under it, not above the column it no longer stands on; at rest it
       //  keeps its header and the race line — the short card, "Show" opens the rest — so the map's middle stays clear)
-      const wideSide = !narrow() && sideWide(doc);
-      if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
+    if (narrow() || sideWide(doc)) card.style.removeProperty?.('--dg-corner-bottom');
+    const wideSide = !narrow() && sideWide(doc);
+    if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
       else if (!narrow()) {
-        // (Q-TG33-2 (a): measured at the column's own height — the cap railFit put on it would move its top under the card)
+        // (corner-hud, owner r0ze 2026-12-18) The card sits in the bottom-left, above the rail, the village hand and an
+        //  open village sheet. The rail is no longer capped from a card at the top (that cap is cleared). The card's
+        //  height is the room above that floor, at most 360 px, and never cuts the header or the race line (Q-LP46-1 (a),
+        //  Q-TG33-2 (a): both stay in sight; the rest of the card scrolls).
         const rail0 = doc.getElementById('rail'), cap0 = rail0?.style.maxHeight;
         if (cap0) { rail0.style.maxHeight = ''; rail0.style.overflowY = ''; }
-        const tops = [...doc.querySelectorAll('#rail > *, #rail .waitp-tab')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.height > 0 && r.width > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).map(e => e.getBoundingClientRect().top);
-        const room = tops.length ? Math.floor(Math.min(...tops) - (parseFloat(getComputedStyle(card).top) || 112) - 8) : Infinity;
-        if (room < innerHeight - 260) { short = room < 110; tight = composing && room < 420; mh = `${Math.max(40, room)}px`; }
-        // (recs-race, owner Q-TG33-2 (a), inbox 2026-12-02-2232) the squeezed card is its header AND the race line — the line
-        //  the owner asked to be always in sight (Q-LP46-1 (a)); at 1280×800 with "While you wait" open it was cut under the
-        //  card's edge (41 px). The left column then starts under it: the rail keeps its bottom and scrolls inside.
-        let cap = short && !card.classList.contains('dg-forced') ? (mh = shortRoom(card, mh)) : null;
-        // (fix-678-laned: the card that is not squeezed — folded by hand or open — keeps its header and the race line in sight
-        //  too, Q-LP46-1 (a) / Q-TG33-2 (a). With a room of 110 px or more it was not "short", so its cap stayed the room even
-        //  when the two needed more: at 1280×800 EN the title wraps to about 100 px and the race line takes two or three rows
-        //  (40–56 px), while "While you wait" showing only the guide's step (fix-lp85-advice, Q-LP85-2 ★a) left 125 px — the
-        //  line was cut under the card's edge, folded (merge train 19) and open (the last readings before a result, CI fonts).
-        //  Too little room for both: the card keeps them and the left column starts under it, as for the squeezed card)
-        if (!short && mh) { const need = shortRoom(card, mh); if (parseFloat(need) > parseFloat(mh)) cap = mh = need; }
-        railFit(cap);
+        const floorOf = sel => [...doc.querySelectorAll(sel)].map(e => {
+          if (e === card || (typeof e.getClientRects === 'function' && !e.getClientRects().length)) return null;
+          const s = getComputedStyle(e);
+          if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) < 0.05) return null;
+          const r = e.getBoundingClientRect();
+          const left = r.left ?? 0, bottom = r.bottom ?? innerHeight;
+          if ((r.height ?? 0) < 8 || (r.width ?? 0) < 8 || left > 440 || bottom < innerHeight * 0.35) return null;
+          return r.top;
+        }).filter(t => t !== null);
+        // the dock tucks 35 px above the village hand (frontier.css, z-index above this card). Count it, or a folded
+        // card's race line sits under those tab buttons. A dock still centred (left of its box past 440) is not this corner.
+        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])'), ...floorOf('.tabs, .tab')];
+        const sheet = doc.getElementById?.('panel');
+        if (sheet?.dataset?.drawer === 'open' && sheet.dataset.doc !== 'wide' && sheet.dataset.doc !== 'stage') tops.push(...floorOf('#panel'));
+        const floor = tops.length ? Math.min(...tops) : innerHeight - 12;
+        const bottom = Math.max(12, Math.ceil(innerHeight - floor + 8));
+        const bv = `${bottom}px`;
+        if (card.style.getPropertyValue?.('--dg-corner-bottom') !== bv) card.style.setProperty?.('--dg-corner-bottom', bv);
+        if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${Math.ceil(rail0.getBoundingClientRect().height) || 0}px`);
+        // span: how tall the corner card may grow before it meets the top bar (floor − 88), at most 360.
+        // room: the same gap the desktop judged check prints (rail top − 112 − 8). A drafted march is tight under 420 of that.
+        const span = Math.max(72, Math.floor(floor - 88));
+        const room = Math.max(72, Math.floor(floor - 112 - 8));
+        const capPx = Math.min(360, span);
+        short = capPx < 150;
+        mh = `${capPx}px`;
+        // the header and the race line stay whole (Q-LP46-1 (a)): the cap grows to them, and that growth is not the squeezed card
+        if (!card.classList.contains('dg-forced')) {
+          const need = shortRoom(card, mh);
+          if (parseFloat(need) > parseFloat(mh)) mh = need;
+        }
+        tight = composing && room < 420;
+        railFit(null);
       } else railFit(null);
       if (!short) card.classList.remove('dg-forced');
       if (card.classList.contains('dg-forced') && !wideSide) mh = '';
