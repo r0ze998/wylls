@@ -30,7 +30,9 @@ test('the tight-rail trim stops at the result: every trimmed class is hidden onl
 });
 
 test('the tight card is the room-bounded scrolling card: fit() still sets dg-tight from the room and caps the card to it, overflow:auto', () => {
-  assert.match(SRC, /tight = composing && room < 420; mh = `\$\{Math\.max\(40, room\)\}px`;/);
+  // (corner-hud) the cap is the corner room, at most 360 px; tight is still a drafted march in a short room
+  assert.match(SRC, /const capPx = Math\.min\(360, room\);/);
+  assert.match(SRC, /tight = composing && room < 420;/);
   assert.match(SRC, /card\.classList\.toggle\('dg-tight', tight\);/);
   assert.match(SRC, /#demo-goal\{position:fixed;[^}]*max-height:calc\(100vh - 260px\);overflow:auto;/);
   // the short card (room < 110: header only, "Show" opens it) is a separate rule, not this change's
