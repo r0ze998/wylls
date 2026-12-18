@@ -207,11 +207,15 @@ export function paintMini(ctx, x, y, s, kind, { faction = 0, face = 1, step = 0,
     ctx.save();
     ctx.globalAlpha = a0 * alpha;
     const live = idle && (idle.sx !== 1 || idle.sy !== 1 || idle.dx);
+    // (`idle.dy`: char-motion's victory hop lifts the figure off its base — only the switch's motion sets it; the ring stays down)
+    const hop = !!idle?.dy;
+    if (hop) { ctx.save(); ctx.translate(0, -idle.dy * s); }
     if (live) { ctx.save(); ctx.translate(lx + (idle.dx ?? 0) * s, y); ctx.scale(idle.sx ?? 1, idle.sy ?? 1); ctx.translate(-lx, -y); }
     const soft = shade < 1 ? softCell(img, Math.round(cell), row, col, shade) : null;
     if (soft) ctx.drawImage(soft, dx, dy, w, w);
     else ctx.drawImage(img, col * cell, row * cell, cell, cell, dx, dy, w, w);
     if (live) ctx.restore();
+    if (hop) ctx.restore();
     if (own) {   // the viewer's own: a gold ring around the base
       const r = s * miniBaseR(kind) * 1.18;
       ctx.globalAlpha = a0 * alpha * (0.75 + pulse * 0.25);
