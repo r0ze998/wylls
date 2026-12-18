@@ -3880,8 +3880,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (fix-432b: a phone held sideways with the wide layout — the card right of the left column, phonelayout.mjs
       //  SIDE_WIDE — ends above the map's controls under it, not above the column it no longer stands on; at rest it
       //  keeps its header and the race line — the short card, "Show" opens the rest — so the map's middle stays clear)
+    if (narrow() || sideWide(doc)) card.style.removeProperty?.('--dg-corner-bottom');
     const wideSide = !narrow() && sideWide(doc);
-    if (wideSide || narrow()) card.style.removeProperty?.('--dg-corner-bottom');
     if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
       else if (!narrow()) {
         // (corner-hud, owner r0ze 2026-12-18) The card sits in the bottom-left, above the rail, the village hand and an
@@ -3899,7 +3899,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
           if ((r.height ?? 0) < 8 || (r.width ?? 0) < 8 || left > 440 || bottom < innerHeight * 0.35) return null;
           return r.top;
         }).filter(t => t !== null);
-        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])'), ...floorOf('#panel[data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"])')];
+        const tops = [...floorOf('#rail, #rail > *, #rail .waitp-tab'), ...floorOf('.hand:not([hidden])')];
+        const sheet = doc.getElementById?.('panel');
+        if (sheet?.dataset?.drawer === 'open' && sheet.dataset.doc !== 'wide' && sheet.dataset.doc !== 'stage') tops.push(...floorOf('#panel'));
         const floor = tops.length ? Math.min(...tops) : innerHeight - 12;
         const bottom = Math.max(12, Math.ceil(innerHeight - floor + 8));
         const bv = `${bottom}px`;

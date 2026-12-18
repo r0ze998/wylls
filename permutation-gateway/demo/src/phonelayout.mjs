@@ -602,8 +602,8 @@ export function placeNotices(card, doc = globalThis.document) {
     // (fix-landscape-notice: never back over the card; the column scrolls inside above the screen's foot)
     // (corner-hud, owner r0ze 2026-12-18) a wide screen that is not that sideways phone: the notices stand in the
     //  bottom-left corner, just above the goal card (the card, the notices and the village sheet share that corner).
-    drawerBand(doc, 0);
     if (!sideWide(doc)) {
+      drawerBand(doc, 0);
       const viewH = doc.defaultView?.innerHeight ?? 0;
       const cr = card.getClientRects?.().length ? card.getBoundingClientRect() : null;
       const bottom = cr && cr.height > 0 && viewH ? Math.max(8, Math.ceil(viewH - cr.top + 8)) : 0;
@@ -617,7 +617,8 @@ export function placeNotices(card, doc = globalThis.document) {
       card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return;
     }
     feed.style.top = ''; feed.style.right = ''; feed.style.left = ''; feed.style.bottom = '';
-    const { mt, cap } = wideNoticeTop(card, feed), v = mt ? `${mt}px` : '';
+    drawerBand(doc, 0);
+    const { mt, cap } = sideWide(doc) ? wideNoticeTop(card, feed) : { mt: 0, cap: 0 }, v = mt ? `${mt}px` : '';
     if (feed.style.marginTop !== v) feed.style.marginTop = v;
     capFeed(feed, cap);
     if (feed.style.zIndex) feed.style.zIndex = '';
