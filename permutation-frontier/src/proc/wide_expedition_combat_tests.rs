@@ -118,9 +118,10 @@ fn actual_legacy_resolve_hands_survivors_to_bridge_exactly_once() {
         let out = kernel::resolve_clash(&kernel::frontier_ruleset(), &built.input(&[0x5a; 32]))
             .expect("clash kernel fixture");
         let report = cq::report_from_outcome(&built, &out).expect("conquest report fixture");
-        let applied = model::apply_v2(&mut pd, &built, &out).expect("apply_v2 fixture");
-        let settled = model::settle_bell(&mut pd, 10).expect("settle_bell fixture");
         let params = cq::StepParams::of_season(&a[2].try_borrow_data().unwrap()).unwrap();
+        let applied = model::apply_v2(&mut pd, &built, &out, model::ArrivalHold::of(&params.cq))
+            .expect("apply_v2 fixture");
+        let settled = model::settle_bell(&mut pd, 10).expect("settle_bell fixture");
         let step = cq::step(&mut pd, 10, &report, &params).expect("conquest step fixture");
         model::finish_bell(
             &mut pd,

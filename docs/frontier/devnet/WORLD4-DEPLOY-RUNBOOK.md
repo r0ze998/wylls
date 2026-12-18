@@ -1,0 +1,216 @@
+# World 4 deploy runbook (devnet; for the follow-up deploy task)
+
+> **要約（日本語）**
+>
+> world 4 を devnet に出す次の作業の手順書です。このページの作業（world4-build, 2026-12-18）では devnet に一度も
+> つないでいません。中身は main ＋ F 倍率の直し（Q-BH7-1 a。Season の pacing バイトで world ごとに切り替え、
+> world 4 だけ ×1.0）で、devnet 用 `.so` は **3,610,880 B**、sha256 `316a560d…b1ce`（2 回 build して同じ）。
+> world 3 の 6,783 取引をこの `.so` で再実行しても**違いは 0 件**。**新しい program id**（Q-W4B-1 a）に置き、
+> world 3（`GGFRJr9d…`、keeper A、41130/41133/41140/41150）には触りません（Q-W4B-5 a）。必要な SOL は
+> 5,080 lamports/byte で **deploy 約 22.97 SOL ＋ world 作成 57.14 SOL ＋ keeper A / relay の財布 約 13 SOL**。
+> 研究（時代 2/3 V2）は world4-research-driver（Q-W4BLD-1 b）で devnet から動かせるようになりました（§7）：
+> operator が WideSetRules の後に研究開始と V2 切り替えを送り（world 作成費 +0.0176 SOL）、keeper A の `research`
+> 役が毎ターン決着と効果の配達をし、ページ（gateway の `--devnet-play-research`）が科学の差し出しと効果の配達を送ります。
+> world 3 の profile・keeper・gateway は何も変わりません（どれも world 4 の設定でだけ有効）。
+
+Status: **not run.** Every step below needs r0ze's go for that exact step (deploy, announce, create, keeper start,
+public URL). Nothing here was sent to devnet by world4-build. Numbers are measured locally unless marked otherwise.
+Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WORLD4-DRYRUN.md` (dry run),
+`NEW-WORLD-RUNBOOK.md` (how world 3 was made; the same steps, a second time, on a second program).
+
+## 0. What world 4 is
+
+| | world 3 (running, untouched) | world 4 (this runbook) |
+|---|---|---|
+| program | `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr` | a **new** id (r0ze makes the keypair, §2) |
+| `.so` | 245ce1ab… (main 169dd9f2a) | **316a560d…b1ce**, 3,610,880 B, program_hash 9a56020d…14ae, max_len 4,513,792 |
+| season id / preset | 3 / `S1_DEVNET_TERRITORY` (params 50edfaaa…) | 4 / `S1_DEVNET_TERRITORY_FAST` (params **43239272…092d**) |
+| rules added | — | A pacing (#279), B research + eras 2/3 V2 switch (#375, #507–#535), C F ×1.0 on arrivals that stay (Q-BH7-1 a; `clash_model::ArrivalHold`: only in a Season whose `pacing` byte is ≥ 1) |
+| not in it | — | ⑪ ext lane (#560), ⑥, ②⑨⑩ coexist (lib.rs refuses them in devnet-playable; a later world, Q-W4DR-1 b); the prize program (Q-W4B-8 b) |
+| profile | `scripts/devnet/devnet-new-world-profile.json` | `scripts/devnet/devnet-world4-profile.json` |
+| services (loopback) | herald 41140, gateway 41130 / 41133, keeper A 41150 | **proposed** herald 41240, gateway 41230 / 41233, keeper A 41250 |
+
+Why a new program id: r0ze's Q-W4B-1 (a). (The world-4 `.so` re-executes world 3's 6,783 archived transactions with
+**0 differences** because the F fix is gated on the Season's `pacing` byte, 0 in world 3; an ungated build differed on
+7 of them, all the F fix 11,000 → 10,000. The gate keeps world 3's verifier and keeper builds valid; the separate id
+keeps world 3's program bytes untouched and its research instructions out of world 3.)
+
+## 1. Before anything
+
+1. The world-4 PR merged (CI green, independent verify). Call the merged commit **M**.
+2. On a clean checkout of M (`git worktree add <dir> M`), rebuild and compare:
+   ```sh
+   scripts/build-frontier-devnet-playable-sbf.sh --twice
+   #   expect file_sha256 316a560d4efab1070883ef0d23600cfaba425b49db0431a51a759a551161b1ce, so_len 3610880
+   ```
+   If main moved and the bytes differ, the new sha needs its own verify (world-3 replay, LiteSVM, PW4) and the
+   profile's `program.expectedSha256 / expectedProgramHash / expectedSoLen` updated in a PR. **H** = the sha you got.
+3. Host binaries from M (one target dir):
+   ```sh
+   (cd frontier-node && cargo build --release --locked -p stack -p verify -p keeper \
+      --features stack/playable-lane,verify/playable-lane,keeper/playable-lane \
+      --bin frontier-operator --bin frontier-verify --bin frontier-keeper)
+   (cd frontier-node && cargo build --release --locked -p herald \
+      --features land-preview,wide-world-experimental,expedition-records-experimental --bin frontier-herald)
+   ```
+   Copy them to `~/wylls-devnet-run/world4/bin/` (a NEW directory; never overwrite world 3's `bin/`).
+4. Offline plan (no network):
+   ```sh
+   B=~/wylls-devnet-run/world4/bin/frontier-operator
+   # with programId still the placeholder the operator refuses; check with a key-less copy as world4-build did:
+   #   evidence/world4-build/world4-profile-offline-copy.json (programId = a sha256-derived address, no key)
+   $B --profile <copy> --offline   # params hash 43239272c75632e348106933ce488a7ce367236f7a83a59417fae9f0e720092d
+                                   # total 10 tx, 57,139,689,040 lamports (57.139689040 SOL) at 5,080
+   node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-world4-profile.json   # SEND GATE: CLOSED
+   ```
+5. Read-only devnet checks (B5 type, only with r0ze's OK for that run): the rent rate (`solana rent 4513837`), the
+   deployer / authority balances, SIMD-0500 still inactive (an SBPF v2 deploy is refused once it activates).
+
+## 2. The new program keypair **[r0ze]**
+
+Made by r0ze (or in r0ze's presence) on the Mac, **never committed, never printed**:
+
+```sh
+solana-keygen new --no-bip39-passphrase -o ~/wylls-devnet-keys/program-world4.json   # the program id
+solana-keygen new --no-bip39-passphrase -o ~/wylls-devnet-keys/buffer-world4.json    # resumable buffer
+chmod 600 ~/wylls-devnet-keys/program-world4.json ~/wylls-devnet-keys/buffer-world4.json
+solana address -k ~/wylls-devnet-keys/program-world4.json    # → the profile's "programId" (a PR, address only)
+```
+
+The upgrade authority stays `7sVNs9v5E3Euv5A2aeZEwmzABwc6zhDHskzqo8jz9CbA` (`~/wylls-devnet-keys/authority.json`,
+the same as world 3; the profile keeps it). If r0ze wants a separate authority for world 4, that is a new question.
+After filling `programId`: `node --test scripts/devnet/test/world4-profile.test.mjs` must then be changed to expect
+the address (the test pins the placeholder on purpose so a filled id is a reviewed change).
+
+## 3. SOL needed (5,080 lamports/byte, measured 2026-11-18; re-read before the deploy)
+
+| what | SOL | who pays | source |
+|---|---|---|---|
+| program deploy (peak) | **22.9742** (kept 22.9317: ProgramData 4,513,837 B + Program 36 B; fees ≈ 0.0425) | deployer | `dry-run.mjs` on the world-4 profile |
+| world 4 setup (Announce → WideSetRules → research start + V2) | **57.157255520** (bond 1, province funds 36, defence pool 20, rent 0.1396 + research records 0.0176, fees) | authority | `frontier-operator --offline` (12 tx); without the research block it was 57.139689040 (10 tx, = the dry run's local create to the lamport). The research start creates the world's research record (256 B) and the six nations' (384 B each): 17,556,480 lamports at 5,080 + 2 × 5,000 fees (world4-research-driver; measured on the loopback chain: 17,561,480 from the authority for the start, 5,000 for the switch) |
+| keeper A (world 4) payer pools | ≈ 5.6 (150 reveal payers up to 2 × 0.008, 32 delay payers up to 2 × 0.05) + beneficiary 0.1 | keeper A's funders | profile `season.lamports` (half of the A+B rows) |
+| relay payer pool (gateway) | 7.5 (150 × 0.05) | gateway funder | profile |
+| running fees | ≈ 1 SOL/day AnchorArchives (model) + keeper fees (wide-resolve ≈ 0.065 SOL per known wide province per week) | | profile notes |
+
+Peak to hold before starting: **≈ 93 SOL** (22.97 + 57.16 + ≈ 13). `dry-run.mjs`'s own "TOTAL to hold" for this
+profile is 121.1890 SOL (it adds keeper B's pools and the archive/anchor floats of a whole season); at 6,960
+lamports/byte the deploy alone is 31.46 SOL. World 3's wallets are separate and must not be drained for world 4.
+
+## 4. Deploy **[r0ze: deploy OK, exact sha H]**
+
+Agave 4.x CLI (3.1.9 cannot deploy this ELF: no `sol_curve_*` in its syscall table). TPU route (no `--use-rpc`),
+resumable buffer, as world 3's `deploy-tpu.sh`:
+
+```sh
+K=~/wylls-devnet-keys
+~/solana-4x/bin/solana program deploy <M>/permutation-frontier/target/deploy-devnet-playable-sbf/permutation_frontier.so \
+  --url https://api.devnet.solana.com --keypair $K/deployer.json --fee-payer $K/deployer.json \
+  --program-id $K/program-world4.json --upgrade-authority $K/authority.json \
+  --buffer $K/buffer-world4.json --max-len 4513792 \
+  --with-compute-unit-price 5000 --max-sign-attempts 50 --commitment confirmed
+~/solana-4x/bin/solana program show <PROGRAM_ID> --url https://api.devnet.solana.com
+~/solana-4x/bin/solana program dump <PROGRAM_ID> /tmp/w4.so --url https://api.devnet.solana.com
+#   program_hash of /tmp/w4.so (trailing zeros stripped) must be 9a56020dff3bc9dea183ca58fc09cdcfe43d1a383880f82a779f81ecb72814ae
+```
+
+Or through the gated wrapper (same command, plus its checks): `node scripts/devnet/dry-run.mjs --profile
+scripts/devnet/devnet-world4-profile.json --keypair $K/deployer.json --program-keypair $K/program-world4.json
+--upgrade-authority $K/authority.json --approved-sha256 H --i-have-r0ze-approval` (it refuses an EXISTING program id:
+a typo pointing at `GGFRJr9d…` cannot upgrade world 3). Never pass `--upgrade-existing-program`.
+
+Then a PR: `programId` = the address, `operator.seasonAddress` = the operator's printed Season PDA (season 4 of the
+new program), and the profile test updated (§2).
+
+## 5. AnnounceSeason 4 → create **[r0ze: R-announce, R-create]**
+
+Timing as world 3 (avoid 01:30–03:30 JST for the announce and the whole create window).
+
+```sh
+B=~/wylls-devnet-run/world4/bin/frontier-operator; P=<M>/scripts/devnet/devnet-world4-profile.json; K=~/wylls-devnet-keys/authority.json
+node scripts/devnet/preflight.mjs --profile $P           # MUST checks; profile.shape PASS (S1_DEVNET_TERRITORY_FAST known since world4-build)
+$B --profile $P --authority $K                            # dry run: params 43239272…, balance, gate
+$B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha256 H --max-txs 1 \
+   --record ~/wylls-devnet-run/world4/season-4.jsonl      # AnnounceSeason (local: 11,279 CU)
+```
+
+After the 24 h lead (+300 s): a **copy** of `season-driver.sh` as `~/wylls-devnet-run/world4/season-driver-w4.sh`
+with `OP=$R/world4/bin/frontier-operator`, `P=` the world-4 profile, `H=` H, `REC=$R/world4/season-4.jsonl`,
+the keeper check changed to `grep -q '^season = 4$' $R/world4/keeper-a/keeper.toml`, and the keeper start changed to
+`run-keeper-w4.sh` (its `pgrep` pattern to `world4/keeper-a/keeper.toml`). It sends CreateSeason, InitBeaconLogs,
+InitShards × 6 (local: 45,411 / 75,361 / 39,718 CU), starts keeper A (world 4), re-runs until WideSetRules
+(NeutralTerritoryV1) lands — and, from the profile's `research` block (world4-research-driver), the authority's
+**WideStartResearch** (rule V1; start bell = the chain's bell at the send, the next one when < 120 s of it are left;
+local 41,588 CU) and the one-way **WideSetResearchRule V2** (local 21,235 CU) right after it, both only once the season
+is Seeded. The V2 switch is r0ze's separate OK (WORLD4-DRYRUN OK-6). To stage it, give the driver's last operator run
+`--max-txs 2` (WideSetRules + the start) and send the switch with one more run after that OK: the operator re-reads the
+chain and sends only what is missing. A world already on V2 under a V1 profile is refused (the switch is one way).
+One operator run sends all three (it re-reads the chain before each transaction and stops when the plan is empty), so
+the driver's "re-run until done" is unchanged; check its stop condition against the operator's
+`setup      complete: nothing to send` line on the copy.
+
+## 6. World 4's own services (never touch world 3's)
+
+All under `~/wylls-devnet-run/world4/` (new directory), each a copy of world 3's script with only these changes:
+
+| script (copy) | changes |
+|---|---|
+| `run-keeper-w4.sh` | `cd $R/world4`; `bin/frontier-keeper --config keeper-a/keeper.toml`; log `logs/devnet-keeper-a-w4.log` |
+| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty and floors as world 3 |
+| `run-herald-w4.sh` | `--data $R/world4/herald-4 --program <new id> --season 4 --listen 127.0.0.1:41240 --relay 127.0.0.1:41233 --public-host $(cat $R/world4/public-host)` |
+| `run-gateway-w4.sh` | `--program <new id> --season 4 --port 41230 --public-port 41233 --herald http://127.0.0.1:41240 --keeper http://127.0.0.1:41250 --keeper-token-file $R/world4/keeper-a/keeper.token`, a fresh `world4/relay/` (master seed, invite secret, state), `--devnet-play-ruleset-hash` = world 4's own (the herald's `/h/season` rulesetHash, read after the create; `world4/ruleset-hash`), and **`--devnet-play-research`** (world4-research-driver: the page's ResearchPledge / ResearchApply acts, wallet-paid, and the research card's read — one getMultipleAccounts of 9 accounts shared for 15 s by every page; world 3's gateway never gets this flag) |
+| `run-tunnel-w4.sh` | a second public URL → 127.0.0.1:41240 (**Q-W4BLD-2**: which public URL world 4 gets) |
+
+Before starting: `lsof -nP -iTCP:41230 -iTCP:41233 -iTCP:41240 -iTCP:41250 -sTCP:LISTEN` must be empty.
+Fund keeper A (world 4)'s funders and the relay pool from the deployer, not from world 3's keeper wallets.
+
+**RPC budget (risk):** world 3's keeper and herald already share the public devnet RPC (≈ 10 calls/method/10 s); a
+second keeper + herald on the same endpoint can starve world 3 again (11-30 incident: herald starved keeper A). Start
+world 4's services with world 3's settings and watch world 3's health (`keeper.landed`) for the first hours; a
+dedicated RPC is r0ze's choice (account/key) — **Q-W4BLD-3**.
+
+Health / verifier: `scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json` (a second health
+loop, its own state dir), and a second verifier watch only after r0ze's OK (it costs RPC).
+
+## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)
+
+The world-4 `.so` carries the research instructions (StartResearch, SetResearchRule V1 → V2, PauseResearch, Pledge,
+ResearchSettle, ResearchApply; each lands within the requested compute on this `.so`, max 41,288 CU — LiteSVM
+`world4_research.rs`). Three pieces now send them (none changes the `.so`; each is off unless world 4's configuration
+turns it on, so world 3 is unchanged):
+
+| piece | what | turned on by | world 3 |
+|---|---|---|---|
+| `frontier-operator` | WideStartResearch (V1) + WideSetResearchRule V2 after WideSetRules, once Seeded (§5); creates 7 records (17,556,480 lamports at 5,080) | the profile's `research` block (`{"start": "V1", "rule": "V2"}`) | its profile has no block: the plan is exactly as before (unit test) |
+| keeper A `research` role (`keeper/src/research.rs`) | once a bell (and every 150 slots until research started; every 75 while a step is in flight): reads the world + 6 nation records, then every known village (feed: SETTLE, HOME_PLACED, Free City captures; the villages of known wide provinces) and sends WideResearchSettle (a discounted learn) and WideResearchApply (a village whose research bytes are not its nation's knowledge — the first touch after the start, a new tech, a capture), ≤ `research_per_bell` (24) a bell, class D, fees only | `research` in keeper.toml `roles` (needs `--features playable-lane`) | not in its roles: no read, no write, no status field (unit test with world 3's committed roles) |
+| gateway / page | the village card's research part on the devnet page (read: the gateway's research context, one getMultipleAccounts [Season, Clock, world, 6 nations] shared 15 s), the two-press pledge and 「効果を村に届ける」, wallet-paid, one signature | gateway `--devnet-play-research` (the page takes the acts only when the gateway lists both) | its gateway lists neither; the page installs no research read |
+
+RPC cost on the public devnet RPC (Q-W4BLD-3): keeper A + 1–2 getMultipleAccounts a bell when nothing changes (+1 a
+minute before the start); the gateway at most 1 getMultipleAccounts per 15 s while pages are open.
+
+## 7a. Rehearsed locally (world4-build; research: world4-research-driver)
+
+- `cargo test --release -p stack --features playable-lane --test operator_playable -- pw4_` with
+  `OPERATOR_WORLD4=1 OPERATOR_TERRITORY_SO=<the .so>` (ports 41805–41809): the operator in send mode from the
+  committed world-4 profile on an in-process chain: 10 transactions (Announce 15,779 CU, Create 45,411, BeaconLogs
+  75,363, Shards ×6 39,720, WideSetRules 8,211), spent = the plan's 57,139,689,040 lamports; keeper A (beacon, rings,
+  fold) seeded the season from the committed quicknet rounds; a participant's Join (12,757) and first village
+  (PlaceHome 25,767) shown by the herald; WideStartResearch 41,588 and WideSetResearchRule V2 21,235; a second switch
+  refused.
+- world4-research-driver, PW4 again (ports 41815–41819): the operator's plan is now **12** transactions — + WideStartResearch
+  (41,588 CU, 17,561,480 lamports: the 7 records' rent + fee, start bell 1) and WideSetResearchRule V2 (21,235 CU) —
+  and the authority spent exactly the plan's **57,157,255,520** lamports; keeper A with `research` applied the
+  participant's first home (WideResearchApply 15,968 CU, keeper A's payer); a second switch refused.
+- world4-research-driver, **P18 on world 4 with research** (`OPERATOR_TERRITORY_WORLD4=1 DEVNET_PAGE_DRIVER=1
+  OPERATOR_TERRITORY_SO=<the .so> OPERATOR_PAGE_TERRITORY_PORT_BASE=41815`, nine ports 41815–41823, muted Chromium and
+  the game's own sound off; PASS, 1,190 s): the page's rim village, its wide village on its own tile, the tiles, keeper
+  A's upkeep / conquest / decay, the verifier over the season (no FAIL) — then research: keeper A's first-touch applies
+  of 4 villages (15,957–16,725 CU), the page's two-press pledge of 300 science to Agriculture (18,684 CU, wallet-paid,
+  one signature; the nation learns it), the card's 「効果を村に届ける」 → the page's ResearchApply (15,800 CU), keeper A
+  delivering the tech to the wide village the next bell (16,568 CU). Evidence: `evidence/world4-research-driver/p18w4/`.
+
+## 8. Rollback / stop
+
+- Before Announce: nothing to undo but the program; close it later (`solana program close`, authority) only with
+  r0ze's OK — it returns the ProgramData rent.
+- After Announce, before Create: `abort-season-*.mjs` pattern (a world-4 copy would be new code; not written here).
+- World 3 is never involved: no step here names `GGFRJr9d…`, its keypair, its run scripts or its ports.
