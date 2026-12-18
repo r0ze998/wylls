@@ -63,6 +63,7 @@ import { MOTION_LEADERS, LEADER_MOTIONS, BOARD_CHARACTER_SCALE, LEADER_FIGURE } 
 import { VILLAGE } from '../map/village.mjs';
 import { HERO, VILLAGE_SCALE, VILLAGE_AT } from '../map/plates.mjs';
 import { noteStage } from './onstage.mjs';
+import { charMotion } from './charmotion-hook.mjs';
 import { heroZoom } from '../map/opening.mjs';
 
 export const FATES = Object.freeze(['Stays', 'Withdrew', 'Bounced', 'Retreated', 'Destroyed']);
@@ -706,6 +707,9 @@ function paintFigureFlat(ctx, f) {
     ctx.restore();
     if (ok) return;
   }
+  // (char-motion, demo only behind its switch: a figure that walks — the deploy, a retreat — raises dust; null = as before)
+  const cmW = f.walking ? charMotion() : null, wd = cmW ? cmW.walk(f.step, 1.8) : null;
+  if (wd) cmW.paintDust(ctx, f.x, f.y, f.s, wd.puffs, f.face, f.alpha);
   ctx.save();
   ctx.translate(f.x, f.y - f.hop);
   if (f.rot) ctx.rotate(f.rot);
@@ -1084,8 +1088,11 @@ function paintTile(ctx, T, e) {
   let hit = -1;
   for (let j = 0; j < BATTLE_HITS.length; j++) if (t >= BATTLE_HITS[j]) hit = j;
   const sinceHit = hit >= 0 ? t - BATTLE_HITS[hit] : Infinity;
+  // (char-motion, demo only behind its switch: the side that holds the field cheers once the losses are told — Q-CM-7 (a))
+  const cmB = charMotion();
   for (const side of T.sides) for (const g of side.groups) {
     const gs = groupState(T, side, g, t, tau, residents, ENGAGE);
+    const won = !!cmB && g.fate === 'Stays' && !T.sides.some(o => o !== side && o.groups.some(x => x.fate === 'Stays'));
     for (const f of g.figs) {
       // from a loose crowd into the stance's formation
       const dk = outBack(span(t, PHASE.deploy + f.j * 0.22, PHASE.deploy + 0.6 + f.j * 0.22), 1.25);
@@ -1110,6 +1117,7 @@ function paintTile(ctx, T, e) {
         alpha *= (1 - 0.5 * fk) * (1 - span(t, PHASE.losses, PHASE.losses + 0.8)); walking = false;
         beat = fk >= 0.5 ? 'fall' : null;
       }
+      if (won && !(f.fall >= 0) && t >= PHASE.losses) { const v = cmB.cheer(t - PHASE.losses, f.j); if (v) { hop += v.lift * s; sx *= v.sx; sy *= v.sy; } }
       figs.push({ x, y, s, kind: g.unit, faction: g.faction, face: gs.face, alpha, rot, hop, flash, sx, sy, walking, step: (t * (walking ? 1.8 : 0.6) + f.j) % 1, beat });
       // (where the group stands: the streak links groups, people/battle.mjs paintStreak)
       if (T.streak) { const at = gpos.get(g.key) ?? { x: 0, y: 0, n: 0, sgn: side.sgn }; at.x += x; at.y += y; at.n++; gpos.set(g.key, at); }
