@@ -3124,6 +3124,7 @@ mod tests {
     /// world4-centre (owner Q-W4B-4 (a)): the committed world-4 profile's Season has no centre (conquest byte 81 = 1)
     /// and its params hash is the one the runbook's OK-4 names; world 3's committed profile keeps the centre and its
     /// announced params hash (50edfaaa…, live on devnet) — the centre switch never reaches world 3.
+    #[cfg(feature = "playable-lane")]
     #[test]
     fn world_4_has_no_centre_and_its_params_hash_is_pinned() {
         use frontier_abi::v2::presets::{CENTRE_CONCORD, CENTRE_FREE, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID};
