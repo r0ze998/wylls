@@ -3151,6 +3151,8 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
     max-width: min(520px, calc(100vw - var(--mini) - 96px));
   }
   body:not(.dpl-sideways-ok)[data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]) .hand {
+    left: var(--edge);
+    max-width: min(520px, calc(100vw - var(--mini) - 96px));
     bottom: calc(var(--edge) + min(42vh, 440px) + 8px);
   }
   body:not(.dpl-sideways-ok) .feed {
