@@ -31,7 +31,7 @@ test('the demo\'s words: the tag says "playable demo" and links only an https li
   assert.match(app, /const demo = sm\.demo && typeof sm\.demo === 'object' \? sm\.demo : null;/);
   assert.match(app, /const live = demo && \/\^https:\\\/\\\/\/\.test\(String\(demo\.live \?\? ''\)\) \? String\(demo\.live\) : null;/);
   assert.match(join, /FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。[^`]*保存されます[^`]*` : L`国を選ぶだけで始められます。/);
-  for (const ja of ['体験版', '本物の世界へ', 'ブラウザの中だけで動く体験版です。無料で、登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。']) assert.ok(EN[ja], `EN for ${ja}`);
+  for (const ja of ['体験版', '本物の世界へ', 'ブラウザの中だけで動く体験版です。無料です。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（{0}）。']) assert.ok(EN[ja], `EN for ${ja}`);
   const note = Object.keys(EN).find(k => k.startsWith('国を選ぶだけで始められます。ほかの五つの国'));
   assert.ok(note && /reloading the page starts over/.test(EN[note]));
   assert.doesNotMatch(Object.entries(EN).filter(([k]) => /体験版|本物の世界へ/.test(k)).map(([, v]) => v).join(' '), /season/i, 'never "season"');
@@ -98,7 +98,7 @@ test('demo-polish-1: the pre-join screen says "playable demo" in a demo world on
   assert.equal(classicWords.length, 5, 'the chip, its two long lines and the two join notes');
   for (const k of classicWords) { assert.doesNotMatch(k, CRYPTO_WORD, `no crypto word (JA): ${k}`); assert.doesNotMatch(EN[k], CRYPTO_WORD, `no crypto word (EN): ${EN[k]}`); }
   assert.ok(!join.includes('data-demo-label="1"'), 'no entrance chip in the picker');
-  assert.equal((web('frontier/app.mjs').match(/L`ブラウザの中だけで動く体験版です。無料で、登録もいりません。/g) ?? []).length, 2, 'the demo tag\'s two long lines');
+  assert.equal((web('frontier/app.mjs').match(/L`ブラウザの中だけで動く体験版です。無料です。/g) ?? []).length, 2, 'the demo tag\'s two long lines');
   assert.doesNotMatch(web('frontier/app.mjs'), /L`ブラウザの中だけで動く[^`]*ウォレット/, 'the demo tag has no wallet word');
   assert.equal(EN['練習戦'], undefined);
   assert.equal(Object.keys(EN).filter(x => x.startsWith('国を選ぶだけで始められます。これは練習戦です。')).length, 0, 'the war note is gone (ui-trim-1217, owner r0ze 2026-12-17)');
