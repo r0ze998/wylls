@@ -135,6 +135,14 @@ jobs:
         run: |
           node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt
           scripts/ci/node-keyfree.sh scripts/ci doc-links.test.mjs
+      # guard-docs (D-merge-train-15): the walletless demo guide's `file:line` references (PLAY-DEMO EN + JA, section 7a
+      # "Code:") are on the lines their anchors are on today, and no line reference stands anywhere else in the guides.
+      # A train's helper only shifted the old numbers, so old errors stayed (an inverted range, functions 13 lines off).
+      # After a merge: node scripts/ci/demo-doc-refs.mjs --write
+      - name: Docs, the demo guide's code line references are current (no network)
+        run: |
+          node scripts/ci/demo-doc-refs.mjs
+          scripts/ci/node-keyfree.sh scripts/ci demo-doc-refs.test.mjs
       # mute-audio-ci (r0ze 2026-12-01: workers' headless Chromium played the demo BGM out loud): every browser start in
       # the repository (Playwright launch, a hand-started Chrome for CDP, a shell/workflow command line) has --mute-audio,
       # through scripts/browser/muted.mjs; the only way out is muted(…, { audible: '<why>' }), listed by the scan.
@@ -1938,7 +1946,9 @@ jobs:
       # --keyless and nothing else: joined by the in-page world's keyless test join (testPlay.join), the host by the world's
       # test premise (testPlay.placeHost) — the start button is never pressed, no order is sent, and the run fails if
       # anything but the load-time Ed25519 test signed. The signed run (Train / Form a host orders, the form card, the
-      # other sizes) stays in key-tests.
+      # other sizes) stays in key-tests. guard-docs (owner Q-V699-1 (a), r0ze 2026-12-11 03:26): check-ci-keyfree.py now
+      # counts a file that imports a demo smoke as a smoke and lets only this one through, run plainly as below and
+      # without --act / --loop / --claim (docs/ci/KEY-FREE-CI.ja.md).
       - name: Walletless demo, hit-test after joining at two phone sizes (Playwright; keyless test join, only the load-time Ed25519 test signs)
         if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
@@ -1961,6 +1971,22 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
+      # fix-687-n4 (verify-687-delta N-4): on an upright phone the Travelers / Relations buttons do not hop after Join — the
+      # map's foot inset reads their plate-free place (data-foot-top), not where a plate moved them, so the camera's re-aim
+      # cannot move them back. 390x844, nations 0–5 EN + nation 1 JA, the first village's sheet left open: in the 20 s after
+      # the landing each button changes place ≤ 1 time, no round trip; the plate forced onto Travelers moves it ≤ 1 time and
+      # leaves the inset as it was. Joined by the world's keyless test join (testPlay.join: nothing signs).
+      - name: Walletless demo, phone buttons hold still after Join (no plate / inset / camera loop; Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang en --nations 0,1,2,3,4,5
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang ja --nations 1
       # fix-flicker (merge-queue-1 D-merge-queue-1-2, live-check-390 D-live-check-390-1): before joining, the nation picker is
       # sampled once per painted frame (375x667 phone + 1440x900 PC × EN/JA) — at rest across a turn's tick (≥ 4 s), the
       # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even
