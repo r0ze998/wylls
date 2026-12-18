@@ -199,6 +199,36 @@ export function setFootTops(list, rel, parts) {
  * layout too, but its top row has no room: phones keep the slot finder). Pure.
  */
 export const desktopHome = (view, sideways) => view.w >= 760 && !sideways;
+/**
+ * (corner-hud, owner r0ze 2026-12-18, Q-R687-3) The top of the bottom-left stack, in screen px.
+ * The goal card, the notices and the village sheet now share that corner, so the Travelers /
+ * Relations fallback must stand ABOVE the stack, never on it and never in the middle of the map.
+ * Seed: every box in the left corner whose foot is inside the bottom 160 px (the old `low` band).
+ * Then walk upward through any box that meets the stack, with 12 px of air. The top row — a box
+ * that starts above 80 px and ends above 180 px (the tag, the dial, the top bar) — is never part
+ * of the stack. `H` when the corner is empty, which is the raw corner slot. Pure.
+ * Basis: edge-anchored HUD clusters (Fagerholt & Lorentzon 2009; Civ VI unit panel; Unciv's
+ * bottom-left unit table) stay out of the map, and a control that cannot use its home moves to
+ * the next free edge slot rather than onto another control (layout stability).
+ */
+export function cornerStackTop(taken, edge, H, btnW = 0) {
+  const reach = edge + Math.max(btnW || 0, 320) + 8;
+  const left = (taken ?? []).filter(b => b && Number.isFinite(b.l) && b.l < reach && b.b > b.t && b.r > b.l);
+  const topRow = b => b.t < 80 && b.b < 180;
+  const band = left.filter(b => !topRow(b) && b.b > H - 160);
+  if (!band.length) return H;
+  let top = Math.min(...band.map(b => b.t));
+  const seen = new Set(band);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const b of left) {
+      if (seen.has(b) || topRow(b)) continue;
+      if (b.b >= top - 12 && b.t < top) { seen.add(b); top = Math.min(top, b.t); grew = true; }
+    }
+  }
+  return top;
+}
 const sidewaysNow = () => !!globalThis.matchMedia?.(SIDEWAYS)?.matches;
 /**
  * (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02: TRAVELERS FIRST) The Relations button's slots on a desktop
@@ -563,6 +593,9 @@ export function startTravelHud(doc = globalThis.document) {
     //  Relations then places itself after it or hides (relhud.mjs, relDeskSlots): never there while Travelers is hidden.
     //  (Kept apart from #675's corner block above, so the two PRs merge in either order; full size: `compact` is false here)
     if (!at && desktopHome(view, sidewaysNow())) {
+      // (Q-R687-3) `low` is only the bottom 160 px. The corner stack (goal card, notices, village
+      //  sheet) stands higher than that, so the pair would land on it. This `low` is the stack's top.
+      const low = cornerStackTop(fullTaken, edge, innerHeight, w);
       const lowLeft = sh => (home ? [{ left: edge, top: low - sh.h - 8 }, ...Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }))] : []);
       const g = grouped && home ? pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth), Math.ceil(rel.offsetHeight)), lowLeft, view, fullTaken, hit) : null;
       if (g) {

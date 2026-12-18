@@ -23,27 +23,27 @@ test('LP88-7: the goal card and the milestone are where the rule assumes (card x
   assert.match(CSS, /\n  #mile-banner \{ top: auto; bottom: var\(--foot, calc\(var\(--tabs\) \+ var\(--peek\) \+ 8px\)\); width: calc\(100vw - 16px\); \}/);
 });
 
-test('LP88-7: while the goal card stands on a wide window the milestone takes the free width right of it', () => {
-  const m = /@media \(min-width:760px\)\{body:not\(\[data-doc="wide"\]\):has\(#demo-goal:not\(\.dg-off\)\) \.mile-banner\{left:max\(50%,calc\((\d+)px \+ min\((\d+)px,100vw - (\d+)px\)\/2\)\);width:min\((\d+)px,calc\(100vw - (\d+)px\)\)\}\}/.exec(GOAL);
-  assert.ok(m, 'the rule is in the goal card\'s style');
-  const [edge, w1, cut1, w2, cut2] = m.slice(1).map(Number);
-  assert.deepEqual([edge, w1, cut1, w2, cut2], [334, 520, 346, 520, 346]);
-  // the box the rule gives at a window width (transform: translateX(-50%) stays, so `left` is the card's middle)
-  const box = vw => { const w = Math.min(w2, vw - cut2), mid = Math.max(vw / 2, edge + Math.min(w1, vw - cut1) / 2); return { left: mid - w / 2, right: mid + w / 2, w }; };
-  const CARD_RIGHT = 12 + 310;
+test('LP88-7: the goal card is in the bottom-left corner on a wide screen, so the milestone stays centred at the top', () => {
+  // (corner-hud, owner r0ze 2026-12-18) the card no longer shares the milestone's band. The dodge that
+  // pushed the milestone right of a top-left card is gone; the centred rule is the one that shows.
+  assert.match(GOAL, /@media \(min-width:760px\)\{body:not\(\.dpl-sideways-ok\) #demo-goal\{top:auto;bottom:var\(--dg-corner-bottom,168px\);max-height:min\(40vh,360px\)\}/);
+  assert.doesNotMatch(GOAL, /mile-banner\{left:max\(50%/);
+  const m = /\.mile-banner \{ position: fixed; z-index: 65; top: calc\(var\(--strip\) \+ var\(--dial\) - 24px\); left: 50%; transform: translateX\(-50%\); width: min\(520px, calc\(100vw - 24px\)\);/.exec(CSS);
+  assert.ok(m, 'the centred milestone rule is still the wide-screen rule');
+  const box = vw => { const w = Math.min(520, vw - 24); return { left: vw / 2 - w / 2, right: vw / 2 + w / 2, w }; };
   for (const vw of [760, 800, 900, 1000, 1024, 1100, 1187, 1188, 1280, 1440, 1920]) {
     const b = box(vw);
-    assert.ok(b.left >= CARD_RIGHT + 12, `${vw}: milestone starts at ${b.left}, the goal card ends at ${CARD_RIGHT}`);
+    assert.ok(b.left >= 12, `${vw}: milestone starts at ${b.left}`);
     assert.ok(b.right <= vw - 12, `${vw}: milestone ends at ${b.right}`);
     assert.ok(b.w >= 400, `${vw}: milestone is ${b.w} px wide`);
   }
-  // loop-play88's window: 334–854 (it was 240–760); from 1188 px the centred place is clear and nothing moves
-  assert.deepEqual(box(1000), { left: 334, right: 854, w: 520 });
-  assert.deepEqual(box(1024), { left: 334, right: 854, w: 520 });
+  // centred at every width: the card is in the corner, not beside this band
+  assert.deepEqual(box(1000), { left: 240, right: 760, w: 520 });
+  assert.deepEqual(box(1024), { left: 252, right: 772, w: 520 });
   assert.deepEqual(box(1280), { left: 380, right: 900, w: 520 });
   assert.deepEqual(box(1440), { left: 460, right: 980, w: 520 });
-  // not where the card is hidden: the wide documents (frontier.css data-doc) and a card that is off
-  assert.match(GOAL, /\nbody\[data-doc="wide"\] #demo-goal\{visibility:hidden\}@media \(min-width:760px\)/);
+  // a wide document still hides the card; the corner rule is the wide-screen place
+  assert.match(GOAL, /body\[data-doc="wide"\] #demo-goal\{visibility:hidden\}/);
   assert.match(GOAL, /#demo-goal\.dg-auto-fold \.dg-body,#demo-goal\.dg-off\{display:none\}/);
 });
 

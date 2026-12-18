@@ -3203,3 +3203,53 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
 }
+
+/* ================================================================== corner HUD (owner r0ze 2026-12-18)
+   A wide screen (not a phone that has continued sideways) stacks three pieces in the bottom-left
+   corner: the village sheet, then the goal card above it (goalhud.mjs), then the notices above the
+   card (phonelayout.mjs). The map's middle stays clear.
+   Basis: peripheral HUD clustering (Fagerholt & Lorentzon, Beyond the HUD, 2009), Fitts's law at a
+   screen corner, Civ VI's unit/city panel along the bottom, Unciv's unit table at the bottom-left,
+   and Freeciv / 0 A.D. keeping the city or research view as its own large window. The research
+   pledge stays that large window: it is not squeezed into the corner sheet. A phone's own sheet,
+   notices and goal card are unchanged (the rules above, max-width 759px). */
+@media (min-width: 760px) {
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel {
+    top: auto; right: auto; left: var(--edge); bottom: var(--edge);
+    width: min(360px, calc(100vw - var(--mini) - 96px));
+    max-height: min(42vh, 440px);
+  }
+  body:not(.dpl-sideways-ok) .hand {
+    left: var(--edge); translate: none;
+    bottom: calc(var(--edge) + var(--corner-rail, 0px) + 8px);
+    min-width: min(420px, calc(100vw - var(--mini) - 96px));
+    max-width: min(520px, calc(100vw - var(--mini) - 96px));
+  }
+  body:not(.dpl-sideways-ok)[data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]) .hand {
+    bottom: calc(var(--edge) + min(42vh, 440px) + 8px);
+  }
+  body:not(.dpl-sideways-ok) .feed {
+    top: auto; right: auto; left: var(--edge);
+    width: min(348px, calc(100vw - var(--mini) - 96px));
+    bottom: var(--corner-feed-bottom, 420px);
+  }
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .feed { top: auto; right: auto; }
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .tabs { left: 50%; }
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .map-tools { right: calc(var(--edge) + var(--mini) + 16px); visibility: visible; }
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .minimap { visibility: visible; opacity: 1; transform: none; }
+  /* the research pledge stays a large centred sheet. The panel's drop-shadow filter would trap a
+     fixed child inside the corner sheet, so the filter comes off and the panel rises above the HUD
+     while that block is open. The scrim dims the map; the corner sheet stays usable above it. */
+  body:not(.dpl-sideways-ok) .panel[data-drawer="open"]:has(:is(.village-research, .goal-research)) {
+    filter: none; z-index: 60;
+  }
+  body:not(.dpl-sideways-ok) .panel[data-drawer="open"]:has(:is(.village-research, .goal-research))::before {
+    content: ""; position: fixed; inset: 0; z-index: 1; background: rgba(6,14,12,.48);
+  }
+  body:not(.dpl-sideways-ok) .panel[data-drawer="open"] :is(.village-research, .goal-research) {
+    position: fixed; z-index: 2; left: 50%; top: max(72px, 10vh); translate: -50% 0;
+    width: min(760px, calc(100vw - 48px)); max-height: min(76vh, 680px); overflow: auto;
+    margin: 0; padding: 14px 16px 16px; border: 1px solid var(--brass); border-radius: 14px;
+    background: var(--paper-sheet); color: var(--ink); box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+}

@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate, relDeskSlots, hudBox } from '../demo/src/travelhud.mjs';
+import { pickGroup, groupShapes, pickSlot, uprightPhone, desktopHome, villagePlateCall, watchSelectedPlate, relDeskSlots, hudBox, cornerStackTop } from '../demo/src/travelhud.mjs';
 import { paintPlates } from '../../permutation-server/web/frontier/map/plates.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 
@@ -287,11 +287,11 @@ const VIEWS = [
 ];
 const CORNER = lineOf(TRAV, 'const corner = sh =>');
 // (fix-chips-plate2) the desktop's block after #675's: the old low-left places (★ Q-FCP2-1), then Travelers alone
-const ALONE = TRAV.slice(TRAV.indexOf('    if (!at && desktopHome(view, sidewaysNow())) {\n      const lowLeft = sh =>'), TRAV.indexOf("    list.classList.toggle('placed', !!at);"));
+const ALONE = TRAV.slice(TRAV.indexOf('    if (!at && desktopHome(view, sidewaysNow())) {\n'), TRAV.indexOf("    list.classList.toggle('placed', !!at);"));
 // the page's last-resort lines run as written after the home search said no: #675's block (group, or the button alone), then Travelers alone
 // (the Travelers-alone line stands a few lines below #675's block in the page, so that both PRs merge in either order)
 const LAST = TRAV.slice(TRAV.indexOf('    if (!at) {\n      if (grouped) {\n        const g = pickGroup(groupShapes(w, h, Math.ceil(rel.offsetWidth)'), TRAV.indexOf("    list.classList.toggle('compact', compact);"));
-const lastRun = new Function('pickGroup', 'groupShapes', 'pickSlot', 'desktopHome', 'sidewaysNow', 'view', 'innerHeight', 'edge', 'w', 'h', 'rel', 'grouped', 'home', 'homeAt', 'fullTaken', 'hit', 'at', 'low', 'col',
+const lastRun = new Function('pickGroup', 'groupShapes', 'pickSlot', 'desktopHome', 'sidewaysNow', 'view', 'innerHeight', 'edge', 'w', 'h', 'rel', 'grouped', 'home', 'homeAt', 'fullTaken', 'hit', 'at', 'low', 'col', 'cornerStackTop',
   `${CORNER}\n${LAST}\n${ALONE}\nreturn { at, rel };`);
 const relStub = (rw, rh) => ({ offsetWidth: rw, offsetHeight: rh, style: {}, dataset: {}, classList: { add() {} } });
 // the whole desktop search as the page does it: the home (group or alone) first, then the last-resort lines
@@ -304,7 +304,7 @@ function deskPlace(view, taken, tw, th, rw, rh, tagBox = dTag, sideways = false)
   let at = null, kind = null;
   if (grouped) { const g = pickGroup(groupShapes(tw, th, rw, rh), sh => [homeAt(sh)], view, taken); if (g) { at = g.parts[0]; rel.style.left = `${g.parts[1].left}px`; rel.style.top = `${g.parts[1].top}px`; rel.dataset.group = kind = g.kind; } }
   else at = pickSlot([homeAt({ h: th })], tw, th, view, taken);
-  const out = lastRun(pickGroup, groupShapes, pickSlot, desktopHome, () => sideways, view, view.h, 12, tw, th, rel, grouped, home, homeAt, taken, yes, at, low, col);
+  const out = lastRun(pickGroup, groupShapes, pickSlot, desktopHome, () => sideways, view, view.h, 12, tw, th, rel, grouped, home, homeAt, taken, yes, at, low, col, cornerStackTop);
   return { trav: out.at, rel: rel?.dataset.group ? { left: parseFloat(rel.style.left), top: parseFloat(rel.style.top), kind: rel.dataset.group } : null };
 }
 
@@ -433,4 +433,29 @@ test('verify-pr687c D-verify-pr687c-2: the swinging turn dial counts by its box 
   assert.match(src('../demo/src/travelhud.mjs'), /const box = hudBox;/);
   assert.match(src('../demo/src/relhud.mjs'), /const box = hudBox;/);
   assert.match(src('../../permutation-server/web/frontier/frontier.css'), /\.dial\.toll \{ animation: dial-swing/);
+});
+
+// ---------------------------------------------------------------- corner-hud Q-R687-3 (owner r0ze 2026-12-18)
+// The raw corner is still the first fallback. When the goal card, notices and village sheet fill it, the next
+// place is the top of that stack — not only the bottom 160 px, which used to land the buttons on the card.
+test('Q-R687-3: the desktop fallback measures the whole bottom-left stack, and an empty corner stays the screen foot', () => {
+  const edge = 12;
+  assert.equal(cornerStackTop([], edge, 900, 88), 900, 'nothing there: the raw corner');
+  // the old 768 fixture: tabs and the bar in the bottom band, the goal card still at the top — the stack stops at the tabs
+  const taken = [
+    { l: 54, t: 66, r: 337, b: 98 }, { l: 0, t: 0, r: 768, b: 52 }, { l: 335, t: 3, r: 435, b: 110 },
+    { l: 12, t: 112, r: 322, b: 346 }, { l: 12, t: 384, r: 300, b: 770 },
+    { l: 28, t: 865, r: 250, b: 893 }, { l: 14, t: 898, r: 754, b: 1012 },
+  ];
+  assert.equal(cornerStackTop(taken, edge, 1024, 88), 865);
+  // the corner cluster: rail, goal card above it, notices above the card. The buttons stand above the notices.
+  const cluster = [
+    { l: 12, t: 780, r: 300, b: 888 },
+    { l: 12, t: 480, r: 322, b: 772 },
+    { l: 12, t: 400, r: 348, b: 472 },
+    { l: 0, t: 0, r: 1440, b: 52 },
+  ];
+  assert.equal(cornerStackTop(cluster, edge, 900, 88), 400);
+  // a top-row dial is not pulled into the stack
+  assert.equal(cornerStackTop([{ l: 400, t: 3, r: 500, b: 110 }, { l: 12, t: 800, r: 300, b: 888 }], edge, 900, 88), 800);
 });

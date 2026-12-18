@@ -85,7 +85,7 @@ test('BREAK-3 the castle step\'s card, pill and button: EN and JA, it marches (t
   assert.equal(o.title, 'Take a flag castle');
   assert.match(o.text, /flag castle/);
   assert.match(String(render(fs)), /Take a flag castle/);
-  for (const ja of ['旗の城を取る', 'ほかの国の旗の城へ軍勢を進軍させて取りましょう（左上の目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。']) {
+  for (const ja of ['旗の城を取る', 'ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。']) {
     assert.ok(EN[ja], `EN for ${ja}`);
     assert.doesNotMatch(EN[ja], /season/i);
   }
