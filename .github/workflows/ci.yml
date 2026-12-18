@@ -1012,7 +1012,10 @@ jobs:
           cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory::
           # verifier-clock-fix: genesis::ClockRule's slot decision, re-take and final-state survival (pure)
           cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule::
-          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window
+          # verify-pr799: V7's research-record exemption (records beyond the modelled instructions' own only; pure)
+          cargo test --locked -p verify --features playable-lane --lib -- checks::v7_replay::tests:: 2>&1 | tee "$RUNNER_TEMP/verify-v7-research.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/verify-v7-research.log" --min 1 --name checks::v7_replay::tests::
+          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window --test world4_research_v7
 
       # Devnet blocker B3 (owner decision B7): frontier-operator's playable-lane
       # preset S1_DEVNET_WIDE_7D (program version 0x4804) is behind the stack
@@ -1042,8 +1045,10 @@ jobs:
           # test-gaps-territory: + territory:: (the territory role's keys, thinning, caps, landed-settle memory, feed
           # claims, home lookup; pure, literal records) — the filter above it never matched `territory::tests`.
           # fix-ci-keeper-filter: 35 = the #[test] fns of src/{widelane,widetickets,wideresolve,config,rings,territory}.rs
-          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-modules.log"
-          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-modules.log" --min 35 --name widelane:: --name widetickets:: --name wideresolve:: --name config:: --name rings:: --name territory::
+          # verify-pr799: + research:: landindex:: (the `research` role's keys, caps, villages, landed memory and its
+          # world-3-never-reads / world-4-applies scan; HOME_PLACED in the land index) — no filter matched them before.
+          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory:: research:: landindex:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-modules.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-modules.log" --min 45 --name widelane:: --name widetickets:: --name wideresolve:: --name config:: --name rings:: --name territory:: --name research:: --name landindex::
           cargo test --locked -p keeper --features playable-lane --test wide_feed_guard
           # test-gaps-19 (#368): keeper.toml feed_shared_archive OFF by default (no key = main's feed), the keys and their
           # refusals, a shared first read / a kill and restart / a lying herald byte-identical to the RPC-only keeper.

@@ -86,6 +86,9 @@ pub mod play;
 pub mod playindex;
 pub mod pools;
 pub mod rent;
+/// world4-research-driver: the `research` role (WideResearchSettle, WideResearchApply).
+#[cfg(feature = "playable-lane")]
+pub mod research;
 pub mod reveal_accept;
 pub mod rings;
 pub mod rounds;
@@ -168,7 +171,7 @@ use crate::seeds::SeedFinder;
 use crate::tickets::TicketDuty;
 
 /// Land roles that need the feed index.
-const LAND_ROLES: [&str; 8] = [
+const LAND_ROLES: [&str; 9] = [
     "tickets",
     "explore",
     "dormancy",
@@ -181,6 +184,8 @@ const LAND_ROLES: [&str; 8] = [
     "wide-resolve",
     // (devnet-territory-dev: its Citizens and claimed provinces come from the feed index)
     "territory",
+    // (world4-research-driver: its villages and wide provinces come from the feed index)
+    "research",
 ];
 /// Play roles (W4-C). **MC (W2R2-D3):** the conquest duty (settles, folds,
 /// the season-end flush) runs inside the play duty, on the Provinces and
@@ -238,6 +243,7 @@ fn role_of_key(key: &str) -> Option<&'static str> {
         "wide-settle" | "wide-final" => Some("wide-tickets"),
         "wres" => Some("wide-resolve"),
         "terr-settle" | "terr-decay" | "terr-conquer" => Some("territory"),
+        "res-settle" | "res-apply" => Some("research"),
         "exp-origin" | "exp-reveal" | "exp-gather" | "exp-resolve" | "exp-settle" => {
             Some("expeditions")
         }
@@ -419,6 +425,9 @@ pub struct Keeper<P: ChainPort, D: DrandPort, K: PayerKey = fclient::Keypair> {
     /// devnet-territory-dev (`playable-lane`): the `territory` role.
     #[cfg(feature = "playable-lane")]
     pub territory: territory::TerritoryDuty,
+    /// world4-research-driver (`playable-lane`): the `research` role.
+    #[cfg(feature = "playable-lane")]
+    pub research: research::ResearchDuty,
     pub explore: ExploreDuty,
     pub holdings: HoldingDuty,
     pub index: LandIndex,
@@ -645,6 +654,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             wide_resolve: wideresolve::WideResolveDuty::default(),
             #[cfg(feature = "playable-lane")]
             territory: territory::TerritoryDuty::default(),
+            #[cfg(feature = "playable-lane")]
+            research: research::ResearchDuty::default(),
             explore: ExploreDuty::default(),
             holdings: HoldingDuty::default(),
             index: LandIndex::default(),
@@ -1680,6 +1691,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     .plan(&t, &self.port, &mut self.engine, &self.index)
                     .await
                     .map_err(|e| e.to_string())?;
+                // (world4-research-driver: off unless the role is listed — it returns before any read)
+                #[cfg(feature = "playable-lane")]
+                if t.cfg.has_role("research") {
+                    let wide = self.wide_resolve.provinces(&self.index);
+                    self.research
+                        .plan(&t, &self.port, &mut self.engine, &self.index, &wide)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
                 let mut provinces = self.rings.opened.clone();
                 provinces.extend(
                     self.index
@@ -1951,6 +1971,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             #[cfg(feature = "playable-lane")]
             if territory::is_key(k) {
                 self.territory.on_outcome(k, o);
+            }
+            #[cfg(feature = "playable-lane")]
+            if research::is_key(k) {
+                self.research.on_outcome(k, o);
             }
             self.play
                 .conquest
@@ -2287,6 +2311,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         });
         // The read-only wide observation (feature `wide-world-experimental`):
         // counts and the blocker; never a readiness or completeness claim.
+        // (world4-research-driver: the `research` role's part, only in a keeper that runs it — world 3's status is
+        //  unchanged)
+        #[cfg(feature = "playable-lane")]
+        if self.cfg.has_role("research") {
+            status["duties"]["research"] = self.research.status();
+        }
         if let Some(wide) = self.wide_status() {
             status["wide"] = wide;
         }

@@ -95,6 +95,10 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   /** Devnet gap P1: the page's own wallet-paid first-village and wide-land commands (devnet-play-act.mjs). Off by default. */
   devnetPlay: false,
   devnetPlayRulesetHash: null,
+  /** world4-research-driver: with --devnet-play, world goal ②'s pledge/apply acts and the research card's read
+   * (devnet-play-act.mjs) — for a world whose authority starts research (world 4). Off by default: world 3's gateway
+   * lists no research act and reads no research record. */
+  devnetPlayResearch: false,
   /** item25-1: the relay pays for Joins inside the operator's daily caps (join-sponsor.mjs). Off by default. */
   sponsorJoin: false,
   sponsorJoinDailyCount: null,
@@ -149,7 +153,7 @@ export function portProblem(port, what = 'port') {
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-acts': 'sponsorActs' });
+const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'devnet-play-research': 'devnetPlayResearch', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-acts': 'sponsorActs' });
 
 /**
  * The relay's configuration from flags (`--rpc URL --program ID --season N
@@ -232,6 +236,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     devnetPlay: flags.devnetPlay === true || d.devnetPlay,
     devnetPlayRulesetHash: pick('devnet-play-ruleset-hash', 'FRONTIER_DEVNET_PLAY_RULESET_HASH', d.devnetPlayRulesetHash),
     devnetPlayOfflineRpc: flags.devnetPlayOfflineRpc === true || d.devnetPlayOfflineRpc,
+    devnetPlayResearch: flags.devnetPlayResearch === true || d.devnetPlayResearch,
     sponsorJoin: flags.sponsorJoin === true || env.FRONTIER_SPONSOR_JOIN === '1' || d.sponsorJoin,
     sponsorJoinDailyCount: optNum(pick('sponsor-join-daily-count', 'FRONTIER_SPONSOR_JOIN_DAILY_COUNT', d.sponsorJoinDailyCount)),
     sponsorJoinDailySol: optNum(pick('sponsor-join-daily-sol', 'FRONTIER_SPONSOR_JOIN_DAILY_SOL', d.sponsorJoinDailySol)),

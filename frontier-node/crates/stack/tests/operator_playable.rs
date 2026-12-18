@@ -1204,6 +1204,13 @@ async fn playable_season(pt: Ports, mode: Mode) {
     );
     // (P18 / PWATCH: the new world's profile and the NEW .so)
     let territory_world = matches!(mode, Mode::PageTerritory | Mode::Watch | Mode::World4);
+    // (world4-build: P18 on world 4's profile with `OPERATOR_TERRITORY_WORLD4=1`, the page on world 4)
+    // (world4-research-driver: world 4's profile carries `research` — the operator's plan adds WideStartResearch and the
+    //  V2 switch after WideSetRules, keeper A runs `research`, the gateway serves the research acts)
+    let world4 = mode == Mode::World4
+        || (mode == Mode::PageTerritory
+            && std::env::var("OPERATOR_TERRITORY_WORLD4").ok().as_deref() == Some("1"));
+    let research_txs = if world4 { 2 } else { 0 };
     let tag = match mode {
         Mode::Setup => "p3",
         Mode::World4 => "pw4",
@@ -1313,10 +1320,7 @@ async fn playable_season(pt: Ports, mode: Mode) {
             &dir,
             &program.to_string(),
             &authority.pubkey().to_string(),
-            // (world4-build: P18 on world 4's profile with `OPERATOR_TERRITORY_WORLD4=1`, the page on world 4)
-            mode == Mode::World4
-                || (mode == Mode::PageTerritory
-                    && std::env::var("OPERATOR_TERRITORY_WORLD4").ok().as_deref() == Some("1")),
+            world4,
         )
     } else {
         finite_playable_profile(
@@ -1372,7 +1376,27 @@ async fn playable_season(pt: Ports, mode: Mode) {
     ]))
     .await;
     assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
-    assert_eq!(r.stdout.matches("\ntx ").count(), 10, "{}", r.stdout);
+    assert_eq!(
+        r.stdout.matches("\ntx ").count(),
+        10 + research_txs,
+        "{}",
+        r.stdout
+    );
+    if world4 {
+        assert!(
+            r.stdout
+                .contains("WideStartResearch  [after keeper A's ConsumeGenesisSeed"),
+            "{}",
+            r.stdout
+        );
+        assert!(
+            r.stdout
+                .contains("WideSetResearchRule  [after keeper A's ConsumeGenesisSeed"),
+            "{}",
+            r.stdout
+        );
+        assert!(r.stdout.contains("create NationResearch5"), "{}", r.stdout);
+    }
     assert!(r.stdout.contains(&format!("program    sha256 {so_sha256} ({so_elf_len} B ELF; solana-verify program hash {so_program_hash}); markers PSF_DEVNET_PLAYABLE_BUILD")), "{}", r.stdout);
     assert!(
         r.stdout
@@ -1552,12 +1576,18 @@ async fn playable_season(pt: Ports, mode: Mode) {
         //  the bell's seed, and `rim_per_wedge` opens the rim's provinces)
         // (P5: the profile's keeper A with P6/P7: `wide-tickets`, and the rings duty's wide rings)
         roles = match mode {
-            Mode::Setup | Mode::Versioned | Mode::World4 => "\"beacon\", \"rings\", \"fold\"",
+            Mode::Setup | Mode::Versioned => "\"beacon\", \"rings\", \"fold\"",
+            // (world4-research-driver: and keeper A's `research` role, as world 4's profile lists it)
+            Mode::World4 => "\"beacon\", \"rings\", \"fold\", \"research\"",
             Mode::Rim | Mode::Provinces | Mode::Floor(_) | Mode::PageOutpost => "\"beacon\", \"rings\", \"fold\", \"tickets\"",
             Mode::KeeperWide | Mode::AfterWide | Mode::Page | Mode::PageWideActs => {
                 "\"beacon\", \"rings\", \"fold\", \"tickets\", \"wide-tickets\""
             }
             // (P18: P17's keeper A and the `territory` role, as scripts/devnet/devnet-new-world-profile.json lists it)
+            // (world4-research-driver: on world 4, and `research`)
+            Mode::PageTerritory if world4 => {
+                "\"beacon\", \"rings\", \"fold\", \"tickets\", \"wide-tickets\", \"territory\", \"research\""
+            }
             Mode::PageTerritory => {
                 "\"beacon\", \"rings\", \"fold\", \"tickets\", \"wide-tickets\", \"territory\""
             }
@@ -1732,14 +1762,25 @@ async fn playable_season(pt: Ports, mode: Mode) {
         r.stdout
     );
     assert!(
-        r.stdout
-            .contains("setup      complete: 1 transaction(s) sent"),
+        r.stdout.contains(&format!(
+            "setup      complete: {} transaction(s) sent",
+            1 + research_txs
+        )),
         "{}",
         r.stdout
     );
     let l = landed_lines(&r.stdout);
-    assert_eq!(l.len(), 1);
+    assert_eq!(l.len(), 1 + research_txs);
     assert!(l[0].starts_with("landed     WideSetRules"), "{}", l[0]);
+    // (world4-research-driver: the research start, then the one-way V2 switch, sent by the operator from the profile)
+    if world4 {
+        assert!(l[1].starts_with("landed     WideStartResearch"), "{}", l[1]);
+        assert!(
+            l[2].starts_with("landed     WideSetResearchRule"),
+            "{}",
+            l[2]
+        );
+    }
     landed.extend(l);
     let rc = frontier_stack::operator::wide::rules_config(&a);
     let rules = lock().account(&rc).expect("the RulesConfig");
@@ -2066,6 +2107,8 @@ async fn playable_season(pt: Ports, mode: Mode) {
                     "--devnet-play-ruleset-hash",
                     &rh,
                 ])
+                // (world4-research-driver: world 4's gateway serves the research pledge/apply and the card's read)
+                .args(world4.then_some("--devnet-play-research"))
                 .env(
                     "FRONTIER_OPERATOR_TOKEN",
                     "test-token-operator-playable-gateway",
@@ -2110,17 +2153,25 @@ async fn playable_season(pt: Ports, mode: Mode) {
             keeper_api: pt.keeper_api,
             token: "test-token-operator-playable".into(),
         }),
+        // (world4-research-driver: P18 on world 4 — the page's research phase)
+        research: (mode == Mode::PageTerritory && world4).then(|| rim::research_page::Input {
+            keeper_api: pt.keeper_api,
+            token: "test-token-operator-playable".into(),
+        }),
         capture: mode == Mode::PageCapture,
         pair: mode == Mode::PagePair,
         load: mode == Mode::Load,
     });
-    // PW4 (world4-build): the instructions world 4 adds over world 3's program that only the Season authority sends
-    // (the operator has no step for them yet: WORLD4-DEPLOY-RUNBOOK section 7), through this node's RPC as on devnet:
-    // the research start (V1, at the current bell) and the one-way V1 -> V2 switch (eras 2/3). The nation records
-    // carry V2 afterwards; a second switch is refused. Keeper A and the herald keep running.
-    let world4_research = if mode == Mode::World4 {
+    // PW4 (world4-build) / world4-research-driver: the instructions world 4 adds over world 3's program that only the
+    // Season authority sends — the research start (V1) and the one-way V1 -> V2 switch (eras 2/3) — are now the
+    // OPERATOR's steps from the committed profile's `research` block (landed above, after WideSetRules). Here: the
+    // world and the six nations read V2, a second switch is refused, and (PW4, keeper A with `research`) keeper A's
+    // WideResearchApply reaches the participant's first home (its first touch after the start). On P18-world-4 the page
+    // phase (`research_page.rs`) does the rest.
+    let world4_research = if world4 {
+        use frontier_abi::v2::layout::player::holding as H2;
         use frontier_abi::world_index::research::{
-            self as wre, NationResearch, ResearchRule, ResearchWorld,
+            self as wre, NationResearch, ResearchRule, ResearchWorld, VillageResearch,
         };
         use keeper_core::widelane::research as kr;
         let ctx = frontier_abi::addr::AddrCtx {
@@ -2128,49 +2179,23 @@ async fn playable_season(pt: Ports, mode: Mode) {
             program: program.to_bytes(),
         };
         let wk = Address::new_from_array(wre::world_address(&ctx));
-        let sd = lock().account(&a.season).unwrap().data;
-        let g = i64::from_le_bytes(
-            sd[frontier_abi::v2::layout::world::season::GENESIS_TS..][..8]
-                .try_into()
-                .unwrap(),
-        );
-        let bell = ((lock().unix_timestamp() - g).max(0) / 600) as u32;
-        let start = c
-            .send_op_with(
-                &[kr::start(
-                    &a,
-                    authority.pubkey(),
-                    ResearchRule::V1 as u8,
-                    bell + 1,
-                )],
-                &[&authority],
-                Duration::from_secs(60),
-                MAX_LOADED_LIMIT,
-            )
-            .await
-            .expect("WideStartResearch");
-        let start = operator::landed(&c, "WideStartResearch", &start.to_string()).await;
-        let w1 = ResearchWorld::read(&lock().account(&wk).expect("the research world").data)
+        let w2 = ResearchWorld::read(&lock().account(&wk).expect("the research world").data)
             .expect("a research world record");
-        assert_eq!(w1.rule, ResearchRule::V1);
-        let v2 = c
-            .send_op_with(
-                &[kr::set_rule(&a, authority.pubkey(), ResearchRule::V2 as u8)],
-                &[&authority],
-                Duration::from_secs(60),
-                MAX_LOADED_LIMIT,
-            )
-            .await
-            .expect("WideSetResearchRule");
-        let v2 = operator::landed(&c, "WideSetResearchRule", &v2.to_string()).await;
-        let w2 = ResearchWorld::read(&lock().account(&wk).unwrap().data).unwrap();
-        assert_eq!(w2.rule, ResearchRule::V2);
+        assert_eq!(w2.rule, ResearchRule::V2, "the operator's V2 switch");
         for f in 0..wre::NATIONS {
             let nk = Address::new_from_array(wre::nation_address(&ctx, f));
             let n = NationResearch::read(&lock().account(&nk).expect("a nation record").data)
                 .expect("a nation research record");
             assert_eq!(n.rule, ResearchRule::V2, "nation {f}");
         }
+        let line = |name: &str| {
+            landed
+                .iter()
+                .find(|l| l.starts_with(&format!("landed     {name}")))
+                .cloned()
+                .unwrap_or_else(|| panic!("no landed {name}: {landed:#?}"))
+        };
+        let (start_line, switch_line) = (line("WideStartResearch"), line("WideSetResearchRule"));
         let again = c
             .send_op_with(
                 &[kr::set_rule(&a, authority.pubkey(), ResearchRule::V1 as u8)],
@@ -2180,8 +2205,72 @@ async fn playable_season(pt: Ports, mode: Mode) {
             )
             .await;
         assert!(again.is_err(), "the switch is one way");
-        json!({"start_bell": bell + 1, "start": start.json(), "set_rule_v2": v2.json(),
-               "world_rule_after": format!("{:?}", w2.rule), "second_switch_refused": true})
+        // (PW4: keeper A's `research` role touches the participant's first home: mask = no tech, its nation, touched)
+        let keeper_apply = if mode == Mode::World4 {
+            // (the chain at ×4: keeper A's research role looks again within a minute of wall time)
+            lock().set_scale(4.0);
+            let hk = a.holding(hp as i32, hq as i32, site);
+            let t0 = Instant::now();
+            let want = VillageResearch::new(0, nation, true);
+            loop {
+                let d = lock().account(&hk).expect("the first home").data;
+                if VillageResearch::from_le([d[H2::RSV_1258], d[H2::RSV_1258 + 1]]) == want {
+                    break;
+                }
+                // (one lock at a time: the failure message below reads the clock and the Season apart)
+                let now_ts = lock().unix_timestamp();
+                let sd = lock().account(&a.season).unwrap().data;
+                let g = i64::from_le_bytes(
+                    sd[frontier_abi::v2::layout::world::season::GENESIS_TS..][..8]
+                        .try_into()
+                        .unwrap(),
+                );
+                assert!(
+                    t0.elapsed() < Duration::from_secs(180),
+                    "keeper A's research role did not apply the first home (bell {}, start bell {}); keeper log tail:\n{}",
+                    (now_ts - g).max(0) / 600,
+                    w2.start_bell,
+                    std::fs::read_to_string(dir.join("keeper.log"))
+                        .unwrap_or_default()
+                        .lines()
+                        .rev()
+                        .take(30)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            // the Apply on the chain, from keeper A's payer (never the authority, never the participant)
+            let applies: Vec<Value> = lock()
+                .feed(0, 1_000_000, Some(&program))
+                .into_iter()
+                .filter_map(|l| {
+                    let t = fclient::tx::from_wire(&l.wire).ok()?;
+                    let ix = t.message.instructions.iter().find(|i| {
+                        t.message.account_keys.get(i.program_id_index as usize) == Some(&program)
+                    })?;
+                    (ix.data.first() == Some(&0xDC)
+                        && ix.data.get(3) == Some(&frontier_abi::world_index::wide_ix::OP_RESEARCH_APPLY)
+                        && l.err.is_none())
+                    .then(|| {
+                        let payer = t.message.account_keys[0];
+                        assert!(payer != authority.pubkey() && payer != w, "keeper A pays its applies");
+                        json!({"slot": l.slot, "compute_units": l.units, "fee": l.fee, "payer": payer.to_string()})
+                    })
+                })
+                .collect();
+            assert!(
+                !applies.is_empty(),
+                "keeper A's WideResearchApply on the chain"
+            );
+            lock().set_scale(1.0);
+            json!(applies)
+        } else {
+            Value::Null
+        };
+        json!({"start_bell": w2.start_bell, "start": start_line, "set_rule_v2": switch_line,
+               "world_rule_after": format!("{:?}", w2.rule), "second_switch_refused": true,
+               "keeper_applies": keeper_apply})
     } else {
         Value::Null
     };
@@ -2375,7 +2464,11 @@ async fn playable_season(pt: Ports, mode: Mode) {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(records.len(), 10, "one record per operator transaction");
+    assert_eq!(
+        records.len(),
+        10 + research_txs,
+        "one record per operator transaction"
+    );
     for r in &records {
         assert!(r["compute_units"].as_u64().unwrap() > 0, "{r}");
         assert!(r["lamports_from_authority"].as_u64().unwrap() > 0, "{r}");
