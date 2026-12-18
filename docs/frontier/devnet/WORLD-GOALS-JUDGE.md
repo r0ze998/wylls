@@ -83,3 +83,6 @@ planned card), or roll the page back. The archive stays; a restarted judge repla
 
 A new world (another season) needs another `--dir`: the judge refuses a herald of another season or world against an
 existing archive.
+
+See also: [ROUND-RESULTS.md](ROUND-RESULTS.md) — the read-only results of a short war round (castles held at a round's
+end, captures between two turns) read straight from a public devnet RPC; it reuses this judge's wide-Province reader.
