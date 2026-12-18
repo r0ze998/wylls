@@ -63,7 +63,7 @@ const DO = {
   // (walletless demo, demo-claim-1: a `landClaim` world takes no land on arrival — tiles are claimed with ore)
   claim: FS => (landClaimOn(FS) ? L`近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。` : L`空き地は到着して確保します。敵の土地は戦いに勝って占領します。`),
   // (fix-loop32: the walletless demo's sixth step, onboarding.mjs GOAL_STEPS)
-  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（左上の目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
+  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
   scout: () => L`斥候を訓練して軍勢に編成し、隣の2マスを探索します。`,
   practice: () => L`練習モードで蛮族の野営地を襲ってみます。チェーンには何も送りません。`,
   // (the seal in the one sentence the order card, the legend and the help say: hud/glossary.mjs sealLine)
@@ -158,7 +158,7 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
     title = L`空き地へ最初の進軍`;
     text = L`軍勢を選び、届く範囲の空き地を押します。進軍の費用と到着するターンを確かめて出発しましょう。`;
     // (the walletless demo's goal, demo-solo-goal: the first march may go straight to a rival nation's flag castle)
-    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（左上の目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
+    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
     go = marchObjective(FS);
     // (walletless demo, demo-npc-camps: the bandit camps on the map pay loot)
     if (campsOn(FS)) text += L`地図のテントは蛮族の野営地で、数は守り手です。倒すと食料・鉱石・金が手に入ります（見えているマスを押すと戦利品が出ます）。`;
@@ -195,7 +195,7 @@ function renderArrivalGuide(FS, st, open) {
   if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3>${e.text ? html`<p>${e.text}</p>` : ''}
     <div class="actions">${goButton(e.go, 'primary')}<button type="button" class="btn" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div></section>`; }
   if (!o && goal) return html`<section class="vcard onboarding" data-demo-goal-guide="1"><h3>${L`次は目標：旗の城`}</h3>
-    <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。`}</p>
+    <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。目標カードに、城と保持の時間が出ています。`}</p>
     <button type="button" class="btn primary" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></section>`;
   if (!o) return html`<section class="vcard onboarding"><h3>${factsOf(FS).claimed ? L`最初の領土を確保しました` : TITLE.done()}</h3>
     <p>${L`建設と訓練に資源を配分し、次の土地へ軍勢を送りましょう。斥候の探索や村の昇格も続けられます。`}</p>

@@ -618,12 +618,31 @@ export function placeNotices(card, doc = globalThis.document) {
     //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
     //  lifted back over it only when they would pass the screen's foot)
     // (fix-landscape-notice: never back over the card; the column scrolls inside above the screen's foot)
+    // (corner-hud, owner r0ze 2026-12-18) a wide screen that is not that sideways phone: the notices stand in the
+    //  bottom-left corner, just above the goal card (the card, the notices and the village sheet share that corner).
+    if (!sideWide(doc)) {
+      drawerBand(doc, 0);
+      const viewH = doc.defaultView?.innerHeight ?? 0;
+      const cr = card.getClientRects?.().length ? card.getBoundingClientRect() : null;
+      const bottom = cr && cr.height > 0 && viewH ? Math.max(8, Math.ceil(viewH - cr.top + 8)) : 0;
+      feed.style.top = 'auto';
+      feed.style.right = 'auto';
+      feed.style.left = '12px';
+      feed.style.bottom = bottom ? `${bottom}px` : '';
+      if (feed.style.marginTop) feed.style.marginTop = '';
+      capFeed(feed, 0);
+      if (feed.style.zIndex) feed.style.zIndex = '';
+      card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return;
+    }
+    feed.style.top = ''; feed.style.right = ''; feed.style.left = ''; feed.style.bottom = '';
     drawerBand(doc, 0);
     const { mt, cap } = sideWide(doc) ? wideNoticeTop(card, feed) : { mt: 0, cap: 0 }, v = mt ? `${mt}px` : '';
     if (feed.style.marginTop !== v) feed.style.marginTop = v;
     capFeed(feed, cap);
     if (feed.style.zIndex) feed.style.zIndex = '';
     card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return; }
+  // a phone keeps the stylesheet's place: a rotated screen must not keep the corner's inline edges
+  feed.style.top = ''; feed.style.right = ''; feed.style.left = ''; feed.style.bottom = '';
   // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
   // until the order is sent or put away: they lay over the goal card's castle rows ("March here"), the only way to
   // reinforce a held castle on a phone (loop-play37 BREAK-1; 375x667: the whole card). They come back as they were.

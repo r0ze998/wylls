@@ -19,7 +19,7 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
-import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD, hudBox } from './travelhud.mjs';
+import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD, hudBox, cornerStackTop } from './travelhud.mjs';
 import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
@@ -260,7 +260,9 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     const trav = doc.getElementById('demo-trav-list'), tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal');
     const tb = trav && trav.classList.contains('placed') && seen(trav) ? box(trav) : null;
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
-    const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
+    const band = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
+    // (corner-hud, Q-R687-3) a desktop stands above the whole bottom-left stack; a phone keeps the bottom band
+    const low = innerWidth >= 760 ? cornerStackTop(taken, edge, innerHeight, w) : band;
     // (fix-relations2: where it stands now first, while that is still free map — it moves only when it must. Its other slots
     //  follow the travelers' button, which steps aside when this card opens over it or the phone's sheet jumps for a
     //  frame: following it, the button left the finger's place between two taps)
