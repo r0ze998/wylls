@@ -1577,6 +1577,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    * The rule's view of a village (fplots.mjs): its land, the viewer's claimed tiles, its plots, and what stands on a tile;
    * under small start (`edge`) also the free tiles next to its land it may take by building on them at time `t`.
    */
+  /**
+   * (bug-hunt-1207 BH7-B1) The village's tier as settled at `t`: a promotion whose time has passed counts, as the
+   * program's touch would make it (rules.mjs touchHolding on a copy). `H.tier` itself moves only at an owner action:
+   * until then the rule kept the old tier's land — every Build on the town's new ring was refused NotYourLand, and a
+   * refused Build never touches the village, so only some other order (Harvest) freed it.
+   */
+  const tierAt = (H, t) => (Array.isArray(H.queue) && H.queue.some(q => q && q.kind === R.QK.TIER_UP && q.doneAt <= t)
+    ? (k => { R.touchHolding(k, t); return k.tier; })(structuredClone(pickKernel(H))) : H.tier);
   function plotCtx(H, t = now()) {
     H.plots ??= [];
     const pv = provinces.get(key(H.p, H.q));
@@ -1595,7 +1603,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     // (fix-bh7, owner Q-BH7-8 (a)) a tile another nation's territory owns is not this village's land (fplots.mjs plotLand)
     const foreign = (p, q, tile) => { const o = territories.get(key(p, q))?.owners[tile]; return o !== undefined && o !== null && o !== 255 && o !== H.faction; };
     const edge = autoEdge(H, t);
-    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier, ...(SMALL ? { landRadius: SMALL.landRadius, frontier: true } : {}) }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}), ...(edge ? { edge } : {}) };
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: tierAt(H, Math.floor(t)), ...(SMALL ? { landRadius: SMALL.landRadius, frontier: true } : {}) }, own, plots: H.plots, info, foreign, ...(WATER ? { water: WATER } : {}), ...(edge ? { edge } : {}) };
   }
   /**
    * (slice 2) The tiles another nation holds in and next to a village's province (the land record's owners); under small
