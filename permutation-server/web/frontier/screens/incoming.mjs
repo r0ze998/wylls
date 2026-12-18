@@ -104,7 +104,7 @@ export function render(FS) {
   if (rd.state === 'noRules') return html`<p class="muted how-line">${icon('alert')}${L`ルールを読み込めていないため、来襲の恐れを調べられません。`}</p>`;
   const notes = html`${rd.chronicleOk ? '' : html`<p class="notice error" role="status" data-incoming="chronicle">${L`できごとの記録の最新の読み込みが失敗しています。新しい出発を、数えられていないことがあります。`}</p>`}${rd.unknownOrigins > 0
     ? html`<p class="muted" role="status" data-incoming="origins">${L`出発地の持ち主をまだ読めていない出発が ${fmtNum(rd.unknownOrigins)} 件あります。来襲の恐れには数えていません（来ない、という意味ではありません）。`}</p>` : ''}`;
-  if (!w.length) return html`<p class="muted how-line">${icon('shield')}${L`いまのところ、あなたの村に届きそうな他国の軍勢は出ていません。`}</p>${notes}`;
+  if (!w.length) return html`<p class="muted how-line">${icon('shield')}${L`接近中の敵なし`}</p>${notes}`;
   return html`<section class="vcard incoming-card" aria-labelledby="incoming-title">
     ${cardHead({ id: 'incoming-title', ic: 'alert', title: L`来襲の恐れ`, side: chip(fmtNum(w.length), 'bad') })}
     <ul class="list incoming">${w.map(x => warningItem(FS, x, rd.ctx))}</ul>

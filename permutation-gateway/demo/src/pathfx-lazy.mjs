@@ -29,6 +29,9 @@ export { installTileWeather } from '../../../permutation-server/web/frontier/map
 export { installVillageLife } from '../../../permutation-server/web/frontier/map/villagelife.mjs';
 // (multitile-bld: the headline buildings over 2–3 hexes — bigbld-hud.mjs; on by default, ?bigbld=off / ?tiles=off: the one-hex art)
 export { startBigBuildings } from './bigbld-hud.mjs';
+// (buildings-on-tiles: the own buildings at work on their tiles — crops in the wind, woodcutter, mason, mine cart, smith,
+// scholars, a builder on a plot; on by default, ?bldwork=off / ?tiles=off: none. Visual only)
+export { installBuildingWork } from '../../../permutation-server/web/frontier/map/bldwork.mjs';
 // char-motion (owner r0ze 2026-12-11, Phase 1): the characters' procedural motion — the leaders' and hosts' idle, the march's
 // stride and dust, the victory hop, the village's building / training / farming — started by page-app.mjs only when
 // ?charmotion=on (or CHAR_MOTION_DEMO_DEFAULT); the shared painters read people/charmotion-hook.mjs, null without it

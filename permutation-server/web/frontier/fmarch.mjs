@@ -35,7 +35,13 @@ import { earliestArrivalBell } from './fpacing.mjs';
  */
 export const RULES = Object.freeze({ STAMINA_CAP: 120, MARCH_STAMINA_BASE: 10, MARCH_STAMINA_PER_HEX: 2, MILLI: 1000, MIN_HOST_TROOPS: 100 });
 /** Depart charges the stamina of a 32-step march whatever the sealed path (I-32): travel::march_stamina(32). */
-export const DEPART_STAMINA = RULES.MARCH_STAMINA_BASE + RULES.MARCH_STAMINA_PER_HEX * MAX_PATH_STEPS;
+export const DEPART_STAMINA_PROGRAM = RULES.MARCH_STAMINA_BASE + RULES.MARCH_STAMINA_PER_HEX * MAX_PATH_STEPS;
+/** The departure's stamina this page's world charges — the program's, except in the walletless demo's war mode
+ *  (solo-war-p2, owner Q-SW1-5 (a)): its goal record's `war.rules.departStamina`, set by setDepartStamina. A live
+ *  binding: every module that imports it reads the world's number. */
+export let DEPART_STAMINA = DEPART_STAMINA_PROGRAM;
+/** (solo-war-p2) The world's departure stamina (a whole number 1..STAMINA_CAP; anything else: the program's). → the value now. */
+export function setDepartStamina(v) { DEPART_STAMINA = Number.isInteger(v) && v >= 1 && v <= RULES.STAMINA_CAP ? v : DEPART_STAMINA_PROGRAM; return DEPART_STAMINA; }
 /** Troops of an entry (MilliTroops) as whole troops, rounded down. */
 export const troopsOf = milli => Math.floor(Number(milli) / RULES.MILLI);
 /** Stamina of an entry at bell b (+1 per bell, capped): host.rs `Stamina::at`. */

@@ -166,7 +166,7 @@ use crate::layout::{
 use crate::prologue::{self, check_accounts, expect_key, key};
 use crate::{FrontierError, R};
 
-pub use model::{Applied, Built, Camp};
+pub use model::{Applied, ArrivalHold, Built, Camp};
 
 /// `transit_slot` of SettleDeparture that asks for the return settle (§21).
 pub const RETURN_SLOT: u8 = 0xFF;
@@ -236,7 +236,12 @@ pub mod model {
     /// [`m::apply`] with the program's checkpoints.
     #[inline]
     pub fn apply(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> crate::R<Applied> {
-        Ok(m::apply_probed::<HeapProbe>(pd, b, out)?)
+        Ok(m::apply_probed::<HeapProbe>(
+            pd,
+            b,
+            out,
+            m::ArrivalHold::Deployed,
+        )?)
     }
 
     /// [`m::build_v2`] with the program's checkpoints (MC Province).
@@ -247,8 +252,13 @@ pub mod model {
 
     /// [`m::apply_v2`] with the program's checkpoints (MC Province).
     #[inline]
-    pub fn apply_v2(pd: &mut [u8], b: &BuiltV2, out: &ClashOutcome) -> crate::R<AppliedV2> {
-        Ok(m::apply_v2_probed::<HeapProbe>(pd, b, out)?)
+    pub fn apply_v2(
+        pd: &mut [u8],
+        b: &BuiltV2,
+        out: &ClashOutcome,
+        hold: m::ArrivalHold,
+    ) -> crate::R<AppliedV2> {
+        Ok(m::apply_v2_probed::<HeapProbe>(pd, b, out, hold)?)
     }
 }
 
@@ -914,7 +924,8 @@ fn resolve_core(
                 .map_err(clash_err)?;
             crate::heap::trace_checkpoint(0x6102);
             let report = cq::report_from_outcome(&built, &out)?;
-            let applied = model::apply_v2(pd, &built, &out)?;
+            // (Q-BH7-1 (a): the next world's Season stores an arrival that stays at the S1 hold number)
+            let applied = model::apply_v2(pd, &built, &out, ArrivalHold::of(&prm.cq))?;
             crate::heap::trace_checkpoint(0x6122);
             let settled = model::settle_bell(pd, b)?;
             crate::heap::trace_checkpoint(0x6123);

@@ -2,6 +2,8 @@
 // frontier/app.bundle.mjs and every game page loads it in place of app.mjs). It runs the real app.mjs unchanged.
 // A bundle has its own copy of every module, so a test that imports "fstate.mjs" by URL would get a second, idle
 // copy: the bundle's own instances are listed on __wyllsDemo.modules for the smoke (and any verifier) instead.
+// (first: the regional camera is set before app.mjs makes the map — camera-start.mjs)
+import './camera-start.mjs';
 import * as fstate from '../../../permutation-server/web/frontier/fstate.mjs';
 import * as fmap from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import * as fgeo from '../../../permutation-server/web/frontier/fgeo.mjs';
@@ -48,7 +50,7 @@ if (globalThis.document && !tileWaterOff) pathFxChunk().then(({ startTileWater }
 // demo-sea: the sea past the land and one river into it (visual only; ?tilesea=off)
 if (globalThis.document && !tileSwitchOff('tilesea')) pathFxChunk().then(({ startTileSea }) => startTileSea({ set: setTileSea }), () => { /* no chunk: bare paper past the land */ });
 if (globalThis.document && !tilePropsOff) pathFxChunk().then(({ startTileProps }) => startTileProps({ FS: fstate.FS, invalidate: fstate.invalidate }), () => { /* no chunk: the map without the props */ });
-import { startGoalHud } from './goalhud.mjs';
+import { startGoalHud, flagSvg, rowSigil } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
 import { startClashKeep } from './clashkeep.mjs';
 import { startPhoneLayout } from './phonelayout.mjs';
@@ -91,6 +93,13 @@ if (globalThis.document && !tileWeatherOff) pathFxChunk().then(({ installTileWea
 // DEFAULT: only ?villagelife=on starts it (owner Q-VLF-1); Effects off = none, reduced motion = a still picture. It keeps
 // clear of the hosts (where the map drew them: __wyllsMap.art.tokens) and the selected tile. __wyllsVillageLife: the probe
 // (and the effects engine in the demo's module list, for village-life-check.mjs --stage's stand-in painter).
+// buildings-on-tiles (r0ze 2026-12-14 19:28 「農場とか作ってもタイルに表示されないので、表示されるようにして動いている様子が
+// 欲しい。」): each own building at work on its tile (map/bldwork.mjs, same chunk) — the Farm's crops ripple and its hands
+// hoe, a woodcutter chops, a mason strikes, a mine cart rolls, a smith hammers, scholars walk; a builder on a plot under
+// way. Visual only, demo only; on by default; Effects off = none, reduced motion = a still picture; ?bldwork=off /
+// ?tiles=off: none. It reads the board record's own plots (the list map/sprites.mjs draws the buildings from), its
+// village tile and the chain clock. __wyllsBldWork: the probe reads its per-frame figures.
+if (globalThis.document && !tileSwitchOff('bldwork')) pathFxChunk().then(({ installBuildingWork }) => { const rec = () => { const sv = fstate.FS?.survey; return sv && !sv.showAll ? sv.board?.work ?? null : null; }; globalThis.__wyllsBldWork = installBuildingWork(pageFx, { plots: tileWeatherPlots, village: rec, now: () => Number(fstate.FS?.survey?.chainNow?.() ?? 0), selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: the buildings stand still */ });
 import { tileSwitchOn } from '../../../permutation-server/web/frontier/map/tileswitch.mjs';
 const villageLifeOn = tileSwitchOn('villagelife');
 if (globalThis.document && villageLifeOn) pathFxChunk().then(({ installVillageLife }) => { if (globalThis.__wyllsDemo?.modules) globalThis.__wyllsDemo.modules['fx/engine.mjs'] ??= { fx: pageFx }; globalThis.__wyllsVillageLife = installVillageLife(pageFx, { plots: tileWeatherPlots, selected: () => (Number.isInteger(fstate.FS?.selected?.idx) && fstate.FS.selected.kind !== 'province' ? fstate.FS.selected : null), tokens: () => globalThis.__wyllsMap?.art?.tokens ?? null }); }, () => { /* no chunk: no village life */ });
@@ -129,6 +138,10 @@ if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
   else startRelationsHud(document, { FS: fstate.FS });
 }
+// first-load-trim: the old server pages' English the game page never asks for is a chunk of its own (langsplit.mjs),
+// fetched once the page is idle — nothing on the first screen waits for it (lang-rest.mjs)
+import { startEnglishRest } from './lang-rest.mjs';
+if (globalThis.document) startEnglishRest();
 // path-effects / exploration (owner r0ze 2026-12-07 23:41): the fog lifting, newly explored tiles, the marker's moments
 // and its holding counter on the map — effects only (pathexplore.mjs)
 // (lazy-pathfx: a dynamic import, as the path-tiles above; it starts once the chunk is in and the page is parsed)
@@ -145,3 +158,42 @@ if (globalThis.document) pathFxChunk().then(({ startBuildings2 }) => whenParsed(
 // or ?tiles=off: nothing is handed to the painter — the one-hex art (bigbld-hud.mjs reads the switch). The same lazy chunk
 import { setBigBuildings } from '../../../permutation-server/web/frontier/map/sprites.mjs';
 if (globalThis.document) pathFxChunk().then(({ startBigBuildings }) => startBigBuildings({ set: setBigBuildings, FS: fstate.FS }), () => { /* no chunk: the one-hex art */ });
+// solo-war-p5 (wylls-solo-mvp-handoff.md PR 5): the war's one-click guess pins and its result screen (reveal, timeline,
+// timelapse) — a chunk of its own, fetched only in the war (warresult-hud.mjs; the imports below are hoisted)
+// (solo-war-p6: "the war" is the world's own answer — __wyllsDemo.war, boot.mjs: the build's default mode (the war, PR 6),
+//  ?war=1, ?classic=1, ?seed=N; warmode.mjs — not this page's reading of its address)
+const WAR_PAGE = globalThis.__wyllsDemo?.war === true;
+if (globalThis.document && WAR_PAGE) import('./warresult-hud.mjs').then(m => whenParsed(() => m.startWarResult(document, { lang: pageLang, factionName, fill: NATION_FILL, flag: flagSvg, invalidate: fstate.invalidate, resultFirstFocus, motion: warMotion, geo: { tileHex: warTileHex, locate: warLocate, ringOf: warRingOf }, standingsModel, standWords, track: TRACK }))).catch(() => {});
+import { resultFirstFocus, standingsModel, standWords } from './goalhud.mjs';
+// solo-war-p6 (PR 6 計測): the minimal measurement — track.mjs; NO request of any kind (the destination is r0ze's decision,
+// Q-SW6-1): ?debug=track writes each event to the console. `visit` once per tab session; the war's events come from
+// warresult-hud.mjs (deps.track). __wyllsTrack: the same tracker, for checks.
+import { createTracker, refOf } from './track.mjs';
+const TRACK = globalThis.document ? (() => { try { return createTracker({ session: (() => { try { return globalThis.sessionStorage; } catch { return null; } })(), search: globalThis.location?.search ?? '' }); } catch { return null; } })() : null;
+if (TRACK) {
+  globalThis.__wyllsTrack = TRACK;
+  TRACK.visit({ ref: refOf(document.referrer, globalThis.location?.href), lang: pageLang(), phone: !!globalThis.matchMedia?.('(max-width: 600px), (pointer: coarse)').matches });
+}
+import { motion as warMotion } from '../../../permutation-server/web/frontier/fx/motion.mjs';
+import { tileHex as warTileHex, locate as warLocate, ringOf as warRingOf } from '../../../permutation-server/web/frontier/fgeo.mjs';
+// solo-war-p2 (wylls-solo-mvp-handoff.md PR 2): the war's pact buttons — ally / truce / joint attack / gift / betray, two
+// clicks from a rival village, the war strip's nations row or the Relations card — and the war's cheaper departure for
+// the march buttons (fmarch.mjs setDepartStamina, from the goal record). A chunk of its own, fetched only in the war
+import { setDepartStamina } from '../../../permutation-server/web/frontier/fmarch.mjs';
+import { factionName, failureText } from '../../../permutation-server/web/frontier/fi18n.mjs';
+import { NATION_FILL } from '../../../permutation-server/web/frontier/palette.mjs';
+import { lang as pageLang } from '../../../permutation-server/web/lang.mjs';
+if (globalThis.document && WAR_PAGE) import('./warpact-hud.mjs').then(m => whenParsed(() => m.startWarPacts(document, { lang: pageLang, factionName, fill: NATION_FILL, sigil: rowSigil, flag: flagSvg, setDepartStamina, invalidate: fstate.invalidate, fx: pathFx, FS: fstate.FS }))).catch(() => {});
+// war-next-button (owner r0ze 2026-12-13 08:01, §4.2): the war's bottom-right "next step" button — a chunk of its own, war only (nextbtn.mjs)
+if (globalThis.document && WAR_PAGE) import('./nextbtn.mjs').then(m => whenParsed(() => m.startNextButton(document, { lang: pageLang, factionName, FS: fstate.FS, items: warNextItems, motion: warMotion }))).catch(() => {});
+// (seat-carve, from #745) "Open a seat" for a ruler someone brought (seatbridge.mjs, its own chunk, war only). Nothing is sent until it is pressed.
+if (globalThis.document && WAR_PAGE) import('./seatbridge.mjs').then(m => whenParsed(() => m.startSeatBridge(document, { lang: pageLang }))).catch(() => {});
+// (online-match) "Play online" (onlinebtn.mjs, its own small chunk, war only): it opens nothing and sends nothing until pressed;
+// the online stack itself is another chunk the button loads at that press.
+// (room-inflight, D-verify-pr776-2) `toast`: a queued order of this person's that the turn step refused, said as one of the
+// page's notices (the map's stack and the list), in every language (words.mjs said)
+const roomNotice = (id, words) => { fstate.FS.feed = pushFeed(fstate.FS.feed ?? [], [{ id, kind: 'order', ...saidWords(words) }]); fstate.invalidate('panel'); };
+if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenParsed(() => m.startOnlineButton(document, { lang: pageLang, name: factionName, failText: failureText, toast: roomNotice }))).catch(() => {});
+import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
+import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
+import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';

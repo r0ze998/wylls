@@ -125,7 +125,7 @@ test('Q-EUA2-4: a game-time length says its real length on a faster clock only; 
     assert.match(dial, /<span class="dial-word">left<\/span>/);
     assert.equal(dial.replace(/<[^>]+>/g, '').replace('≈1 s real', ''), 'Turn 154 · 1:16 left (about 1 second in real time)', 'the element still reads chipText');
     setLang('ja');
-    assert.match([].concat(dialMarkup({ bell: 154, secondsLeft: 36000 })).join(''), /<span class="dial-word dial-real" aria-hidden="true">実時間≈10分<\/span>$/);
+    assert.match([].concat(dialMarkup({ bell: 154, secondsLeft: 36000 })).join(''), /<span class="dial-word dial-real" aria-hidden="true"><span class="dr-pre">実時間<\/span>≈10分<\/span>$/); // (Q-LPT-4 (a): the word in its own span, hidden on a phone)
     setLang('en');
     ST.setTermsPace(() => null);
     assert.equal(ST.realTail(533), '', 'pace not known yet: nothing (fix-loop8 LP8-10)');

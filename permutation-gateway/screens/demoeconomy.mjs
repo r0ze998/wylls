@@ -95,11 +95,14 @@ export function leversOf(list) {
   }
   return { player: null, on };
 }
-const leverOn = (st, nation, k) => !!st.levers && st.levers.player !== null && nation === st.levers.player && !!st.levers.on[k];
+// (online-match) `st.levers.people`: an online match's people (a Set) — every person's caravans get the levers, the same on
+// every browser (the viewer differs per browser). Absent in a solo war: the one player's, as before.
+const leverFor = (st, nation) => !!st.levers && (st.levers.people ? st.levers.people.has(nation) : st.levers.player !== null && nation === st.levers.player);
+const leverOn = (st, nation, k) => leverFor(st, nation) && !!st.levers.on[k];
 /** The rules that apply to `nation`'s caravans: the player's with its levers on, everyone else's as they are. */
 export function rulesFor(st, nation) {
   const R = st.rules;
-  if (!st.levers || st.levers.player === null || nation !== st.levers.player) return R;
+  if (!leverFor(st, nation)) return R;
   const L = st.levers.on;
   return { ...R, ...(L.fast ? { speed: L.fast.speed } : {}), ...(L.haul ? { capacity: L.haul.capacity, maxOnRoad: L.haul.maxOnRoad } : {}) };
 }

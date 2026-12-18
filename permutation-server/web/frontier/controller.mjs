@@ -74,6 +74,7 @@ import * as localReturn from './flocalplay-return.mjs';
 import * as localConquest from './flocalplay-conquest.mjs';
 import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
+import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
 import * as wideVillage from './fdevnet-wide-village.mjs';
@@ -843,6 +844,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
   }
 }
 
+/** The first village's PlaceHome while it is on its way (confirmHome's label). */
+export const PLACE_HOME_BUSY = () => L`あなたの村を確定しています…`;
 /** What an accepted action says when it is not an order with words of its own. */
 const DONE_TEXT = {
   Join: () => L`国に加わりました`, SetSession: () => L`ゲーム内の鍵を用意しました`, SetVigil: () => L`夜番の時間を変えました`, FileTicket: () => L`村の申し込みを出しました`,
@@ -850,6 +853,9 @@ const DONE_TEXT = {
   // (fix-lp83, loop-play83 LP83-9: the first village's PlaceHome said only the generic 「完了しました」 / "Done." right after joining)
   PlaceHome: () => L`あなたの村が決まりました`,
 };
+/** (ui-trim-1217, owner r0ze 2026-12-17) Whether notice `n` is the first village's PlaceHome on its way or landed: in the
+ *  walletless demo the village's own notice (「…ができました · 見る」, hud/feed.mjs) is the one that says it (app.mjs renderFeed). */
+export const placeHomeNotice = n => !!n && (n.text === PLACE_HOME_BUSY || n.text === DONE_TEXT.PlaceHome);
 
 /** Catch up the action's province, which may differ from the host's home. */
 async function catchUp(target = null) {
@@ -3125,7 +3131,7 @@ export async function confirmHome() {
     //  at most HOME_SITE_TRIES places in all; the person is told why, and nothing is sent twice for one place)
     for (let tries = 1; ; tries++) {
     const placed = await act('PlaceHome', { v: { holding: site, faction: FS.citizen.faction }, fields: { p: site.p, q: site.q, site: site.site },
-      label: () => L`あなたの村を確定しています…`,
+      label: PLACE_HOME_BUSY,
       // (local play: the note also carries the scope the PlaceHome was SENT under — wallet, world and relay — given by
       //  the local send step; outside local play no scope is given and the note is what it always was)
       onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'PlaceHome', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),
@@ -5045,6 +5051,8 @@ export const ACTIONS = {
     const name = techName(TECHS[arm.tech]?.key);
     const t = await act('ResearchPledge', { v: { ...r.v, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
       say: () => L`科学 ${fmtNum(arm.amount)} を「${name}」に差し出しました（残りの費用を超える分は村に残ります）。` });
+    // (world4-research-driver: a devnet page reads its research card again once the pledge landed; elsewhere a no-op)
+    if (t?.ok) devnetResearch.afterResearchAct();
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null));
     invalidate('panel');
     return t;
@@ -5053,6 +5061,7 @@ export const ACTIONS = {
     const r = researchVillage(d), me = FS.citizen?.faction;
     if (!r || !Number.isInteger(me)) return;
     const t = await act('ResearchApply', { v: { ...r.v, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
+    if (t?.ok) devnetResearch.afterResearchAct();
     researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null), { apply: true });
     invalidate('panel');
     return t;
@@ -5259,7 +5268,7 @@ export const ACTIONS = {
       const [p, q, tile] = String(d.plot ?? '').split(',').map(Number);
       let r;
       try { r = await io.request('POST', '/f/sample/plot', { body: d.plot ? { item, p, q, tile } : { item, best: true } }); } catch (e) { return failed({ code: e?.code ?? 'Unavailable' }); }
-      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item) });
+      if (!r || r.ok === false) return failed({ code: 'PlotRule', retry: false, text: () => plotRefusalText(r?.refused, item, !!FS.sample?.smallStart) });
       spot = r;
     }
     const hs = h ? settled(h, now()) : null;
@@ -5681,6 +5690,11 @@ export async function startPlay({ herald: h, cfg }) {
       // (rent-live-rest: the route is known now — ask the cluster's rent at once rather than after the model's retry)
       if (devnetPlay && FS.rent?.source !== 'cluster') FS.rent = null;
       if (devnetPlay) { invalidate('panel'); await refresh(); }
+      // (world4-research-driver: a gateway that lists both research acts — the research card's read, fdevnet-research.mjs;
+      //  the card shows once it reads a started world. Elsewhere not installed: nothing read)
+      if (devnetPlay && devnetPlayMod.devnetResearchOn(devnetPlay)) {
+        try { devnetResearch.installDevnetResearch({ dp: devnetPlay, post: localAct.postLocalAct, nation: () => FS.citizen?.faction ?? null, changed: () => invalidate('panel') }); } catch (e) { console.error('frontier devnet research:', e); }
+      }
     }
   } catch (e) { console.error('frontier first read:', e); }
   // Local play: the player this boot read must still be the gate's wallet's own Citizen; otherwise the page lets go

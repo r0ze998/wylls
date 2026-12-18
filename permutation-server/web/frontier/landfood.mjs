@@ -11,6 +11,7 @@
 // fdevnet-territory.mjs landOfSummary: tiles × TERRITORY_V1.upkeep.flat + perDistance × Σ excess — the ×30 constants).
 // Nothing is read here that the village card's land line does not already show; no record, no tile: nothing changes.
 import { L, fmtNum } from '../lang.mjs';
+import { rateShown } from './clock.mjs';
 
 /** The resource the land upkeep is paid in (TERRITORY_V1.upkeepResource 0). */
 export const LAND_UPKEEP_RESOURCE = 'Food';
@@ -44,7 +45,9 @@ export function withLand(row, milli) {
 const num = n => fmtNum(Math.abs(n), { maximumFractionDigits: 3 });
 /** "+40" / "−32.27": a signed rate with up to three decimals (the land line's own precision). */
 export const signedNet = n => `${n >= 0 ? '+' : '−'}${num(n)}`;
+// (war-per-turn-rates, owner Q-LPT-8 (a): in the War both parts are per turn — clock.mjs rateShown; the land's to three
+//  decimals as here, Q-PTR-2 ★; the village's to one, as every production rate)
 /** The land's part of a rate, in words: "（土地 −72.27）" / " (land −72.27)"; '' for a row the land takes nothing from. */
-export const landPart = row => (row?.landPerHour > 0 ? L`（土地 −${num(row.landPerHour)}）` : '');
+export const landPart = row => (row?.landPerHour > 0 ? L`（土地 −${num(rateShown(row.landPerHour, 3))}）` : '');
 /** The hover text's part: "（村 +40 · 土地 −72.27）". */
-export const landSplit = row => (row?.landPerHour > 0 ? L`（村 ${signedNet(row.villagePerHour)} · 土地 −${num(row.landPerHour)}）` : '');
+export const landSplit = row => (row?.landPerHour > 0 ? L`（村 ${signedNet(rateShown(row.villagePerHour))} · 土地 −${num(rateShown(row.landPerHour, 3))}）` : '');

@@ -19,6 +19,8 @@ import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs'
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
 import { mapUnder, pickSlot } from './travelhud.mjs';
+import { desktopHome, uprightPhone, relDeskSlots, setFootTops, CAMERA_HUD, hudBox } from './travelhud.mjs';
+import { SIDEWAYS } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,12 +35,11 @@ export const TEXT = {
     yours: 'Your villages',
     mates: 'Your nation’s other villages',
     pacts: 'Pacts',
-    noPacts: 'None. No nation has a pact with yours here.',
+    noPacts: 'None.',
     wars: 'At war (no pact)',
     noWars: 'None.',
     fighting: 'fighting you now',
     seen: 'on the map',
-    unseen: 'none of their villages on screen now',
     neutral: 'Neutral',
     camps: n => `Bandit camps: ${n} standing (tents on the map)`,
     travelers: 'Travelers',
@@ -55,12 +56,11 @@ export const TEXT = {
     yours: 'あなたの村',
     mates: 'あなたの国のほかの村',
     pacts: '協定',
-    noPacts: 'ありません。この世界で、あなたの国と協定を結んでいる国はありません。',
+    noPacts: 'ありません。',
     wars: '敵対（協定なし）',
     noWars: 'ありません。',
     fighting: 'いまあなたの国と戦っています',
     seen: '地図に見えている村',
-    unseen: 'いま画面にその国の村はありません',
     neutral: '中立',
     camps: n => `蛮族の野営地：${n}か所（地図のテント）`,
     travelers: '旅人',
@@ -155,9 +155,12 @@ export function relationsHtml(m, l = 'en') {
   out.push(`<p class="rel-row" data-rel="own">${tag('own')} ${esc(t.yours)}: ${names(m.own)}</p>`);
   out.push(`<p class="rel-row" data-rel="mates">${tag('ally')} ${esc(t.mates)}: ${names(m.mates)}</p>`);
   out.push(`<h4>${esc(t.pacts)}</h4>`);
-  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b> — ${p.villages.length ? `${esc(t.seen)}: ${names(p.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
+  // (solo-war-p4, D-verify-solo-war-p2-6: in the demo's war the pact's own kind and turns left — "Truce — 6 turns left" —
+  //  from the war's lazy chunk; nothing elsewhere)
+  const pw = n => globalThis.__wyllsPact?.pactWord?.(n) ?? '';
+  out.push(m.pacts.length ? m.pacts.map(p => `<p class="rel-row" data-rel="pact" data-nation="${p.nation}">${tag('ally')} <b>${esc(factionName(p.nation))}</b>${pw(p.nation) ? ` <span class="rel-pact">(${esc(pw(p.nation))})</span>` : ''}${p.villages.length ? ` — ${esc(t.seen)}: ${names(p.villages)}` : ''}</p>`).join('') : `<p class="rel-muted" data-rel="nopacts">${esc(t.noPacts)}</p>`);
   out.push(`<h4>${esc(t.wars)}</h4>`);
-  out.push(m.wars.length ? m.wars.map(w => `<p class="rel-row" data-rel="war" data-nation="${w.nation}"${w.fighting ? ' data-fighting="1"' : ''}>${tag('hostile')} <b>${esc(factionName(w.nation))}</b>${w.fighting ? ` <span class="rel-now">${esc(t.fighting)}</span>` : ''} — ${w.villages.length ? `${esc(t.seen)}: ${names(w.villages)}` : esc(t.unseen)}</p>`).join('') : `<p class="rel-muted">${esc(t.noWars)}</p>`);
+  out.push(m.wars.length ? m.wars.map(w => `<p class="rel-row" data-rel="war" data-nation="${w.nation}"${w.fighting ? ' data-fighting="1"' : ''}>${tag('hostile')} <b>${esc(factionName(w.nation))}</b>${w.fighting ? ` <span class="rel-now">${esc(t.fighting)}</span>` : ''}${w.villages.length ? ` — ${esc(t.seen)}: ${names(w.villages)}` : ''}</p>`).join('') : `<p class="rel-muted">${esc(t.noWars)}</p>`);
   out.push(`<h4>${esc(t.neutral)}</h4>`);
   out.push(`<p class="rel-row" data-rel="camps">${tag('neutral')} ${esc(t.camps(m.camps))}</p>`);
   out.push(`<p class="rel-row" data-rel="travelers">${tag('neutral')} ${esc(t.travelers)}: ${m.travelers.length ? m.travelers.map(x => `${esc(x.name)}${x.visiting ? ` (${esc(t.visiting)})` : ''}`).join(l === 'en' ? ', ' : '、') : `<i>${esc(t.none)}</i>`}</p>`);
@@ -242,14 +245,16 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
 
   // the button's place: only on free map, after the travelers' button (travelhud.mjs pickSlot and its slots)
   const HUD = '#hud-tl > *,#hud-tl .search-row > *,#feed > *,#rail > *,#panel,.sheet-handle,.hand,.hand-pop,#tabs,.topbar,.dial,.map-tools > *,#minimap > *,#demo-goal,.nchat-toggle,.home-pointer,.banner,.mile-banner,.toasts > *,.toast,#demo-trav-list.placed,#demo-trav-panel:not([hidden])';
-  const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const box = hudBox;   // (verify-pr687c: the swinging dial by its layout box — travelhud.mjs hudBox)
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel)) return false; } return true; };
   let placedAt = 0;
   function place() {
     if (btn.hidden) return;
-    if (Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    // (fix-trav-label-shift: not under the load cover — each pass in the frame of the change it answers, as travelhud.mjs placeList)
+    const cover = doc.getElementById('demo-cover');
+    if (!(cover && !cover.hidden) && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
     placedAt = Date.now();
     const w = Math.ceil(btn.offsetWidth), h = Math.ceil(btn.offsetHeight), edge = innerWidth <= 700 ? 8 : 12;
     const trav = doc.getElementById('demo-trav-list'), tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal');
@@ -275,9 +280,27 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
     let at;
     if (btn.dataset.group && tb) at = { left: parseFloat(btn.style.left), top: parseFloat(btn.style.top) };
     else {
-      at = pickSlot(slots, w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+      // (fix-chips-plate, owner Q-LP85-1 (a)) a desktop's fixed home: the top row beside the demo's tag, never the map;
+      //  (Q-LP84B-1 (a)) on an upright phone the selected village's name plate (map.selectedPlate) is a taken box
+      const home = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) && seen(tag) ? [{ left: Math.max(box(tag).r, ...[tag.closest?.('.search-row')].filter(seen).map(e => box(e).r)) + 8, top: (box(tag).t + box(tag).b - h) / 2 }] : null;
+      const plate = uprightPhone({ w: innerWidth, h: innerHeight }) ? map?.selectedPlate?.() ?? null : null;
+      // (fix-chips-plate2, owner Q-VPR687-1 (a), r0ze 2026-12-10 18:02) a desktop: the home, else the bottom-left corner (PR
+      //  #675's last slot) — never a mid-map slot once the tag is up. TRAVELERS FIRST: while the Travelers button is up but
+      //  has no place this one takes none; where Travelers stands alone, beside / under / above it first (relDeskSlots).
+      //  (★ Q-FCP2-1, not an owner decision yet: the village bar covers the corner → the old places low on the left, the last 9 of `slots`)
+      const wait = !!trav && !trav.hidden && !trav.classList.contains('placed');
+      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h, slots.slice(-9)) : null;
+      at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
+      // (fix-687-n4, verify-687-delta N-4: travelhud.mjs setFootTops) on a phone the map's foot inset reads the place this
+      //  button would take with no map-drawn plate taken and no memory of where it stands now, never its live place
+      //  (nor the home pointer, which moves with the camera: travelhud.mjs CAMERA_HUD)
+      if (innerWidth < 760) {
+        const cam = [...doc.querySelectorAll(CAMERA_HUD)], footTaken = [...doc.querySelectorAll(HUD)].filter(e => seen(e) && !cam.includes(e)).map(box).filter(b => b.r > b.l && b.b > b.t);
+        const footHit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel, ...cam)) return false; } return true; };
+        setFootTops(btn, null, [pickSlot(slots.slice(1), w, h, { w: innerWidth, h: innerHeight }, footTaken, footHit) ?? 'none']);
+      } else setFootTops(btn, null, null);
     }
     if (!panel.hidden) {
       // under the button where it fits above the bottom cards, else above it; never under the top bar and the dial

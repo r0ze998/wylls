@@ -35,7 +35,9 @@ test('pending placement disables duplicate confirmation; only a final holding re
   assert.doesNotMatch(waiting, /ここが、あなたの村です。/);
   assert.doesNotMatch(String(join(fs({ homeGrant: h({ state: 1 }) }))), /ここが、あなたの村です。/);
   const granted = String(join(fs({ homeGrant: h(), citizen: { faction: 0 } })));
-  assert.match(granted, /ここが、あなたの村です。/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card's head is the village's name, not 「ここが、あなたの村です。」, and no 「村の旗が立ちました…」 line)
+  assert.doesNotMatch(granted, /ここが、あなたの村です。|村の旗が立ちました/);
+  assert.match(granted, /<h3 id="join-sites">[^<]+<\/h3>/);
   assert.match(granted, /data-act="home-begin"/);
   assert.match(granted, /class="wait-scene/);
   assert.doesNotMatch(granted, /data-act="home-confirm"/);

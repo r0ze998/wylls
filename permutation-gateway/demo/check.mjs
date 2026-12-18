@@ -168,6 +168,19 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
   if ((await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8')).includes(MARK)) hits.push('demo-world.js');
   check(hits.length === 0, `the log table's test vectors are not in the first-load script (${hits.join(' ') || 'none'})`);
 }
+// (first-load-trim) the old server pages' English the game page never asks for (src/langsplit.mjs) is a dynamic chunk, not
+// first-load: its mark (src/lang-rest-table.mjs) is in no eager file and in one dynamic chunk, which holds entries (a
+// dictionary key of the faction drawers that the Frontier never shows is the sample)
+{
+  const MARK = '__wyllsLangRest', SAMPLE = '直近{0}ティックに活動したメンバーの過半数が{1}ティック以内に賛成すると解任';
+  const chunks = (await readdir(join(D, 'frontier'))).filter(f => /^chunk-[A-Z0-9]+\.mjs$/.test(f));
+  const eagerHas = [], lazyHas = [];
+  for (const f of eager) if ((await readFile(join(D, 'frontier', f), 'utf8')).includes(MARK)) eagerHas.push(f);
+  for (const f of chunks) if (!eager.has(f) && (await readFile(join(D, 'frontier', f), 'utf8')).includes(MARK)) lazyHas.push(f);
+  const sampleAt = [];
+  for (const f of bundled) if ((await readFile(join(D, 'frontier', f), 'utf8')).includes(SAMPLE)) sampleAt.push(f);
+  check(eagerHas.length === 0 && lazyHas.length === 1 && sampleAt.length === 1 && sampleAt[0] === lazyHas[0], `the unused part of the English dictionaries is in a dynamic chunk, not first-load (eager: ${eagerHas.join(' ') || 'none'}; dynamic: ${lazyHas.join(' ') || 'none'}; sample key in ${sampleAt.join(' ') || 'none'})`);
+}
 const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;
 // (demo-polish-2: the save's world version is filled in by build.mjs — a save is replayed only by the build that wrote it)

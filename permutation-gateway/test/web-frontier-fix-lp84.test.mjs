@@ -56,6 +56,10 @@ for (const state of ['won', 'lost']) {
     assert.match(html, state === 'won' ? /Victory: the game is over/ : /Defeat: the game is over/);
     assert.match(html, /<button[^>]*data-act="demo-again"[^>]*>[^]*Play again/);
     assert.match(html, /data-wait-ended="(won|lost)"/);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the heading and Play again only — no "This world's game is
+    //  over. Orders still go through …" paragraph between them)
+    assert.doesNotMatch(html, /Orders still go through|no longer change the result|starts a new game|class="muted"/);
+    assert.match(html, /<p><strong>(Victory|Defeat): the game is over<\/strong><\/p><p><button/);
     for (const re of [/Things you can do/, /Build a building/, /Train troops/, /Verify a real battle/, /March a host|can march/, /Nothing to wait for/, /data-wait-suggest/, /data-wait-timer/]) assert.doesNotMatch(html, re);
     // folded: no soonest time beside the heading
     assert.doesNotMatch(String(renderWaitPanel(fs, m, { open: false })), /waitp-soon/);
@@ -64,6 +68,7 @@ for (const state of ['won', 'lost']) {
     assert.match(ja, state === 'won' ? /勝利：ゲームは終わりました/ : /敗北：ゲームは終わりました/);
     assert.match(ja, /もう一度遊ぶ/);
     assert.doesNotMatch(ja, /できること|建物を建てる/);
+    assert.doesNotMatch(ja, /命令はまだ通ります|結果は変わりません|新しいゲームを始めます/);
   });
 }
 
@@ -78,5 +83,7 @@ test('LP84-3 the last model\'s timers are not carried over a finished game (stea
 });
 
 test('LP84-3 every string the finished panel shows has its English', () => {
-  for (const ja of ['勝利：ゲームは終わりました', '敗北：ゲームは終わりました', 'もう一度遊ぶ', 'この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。']) assert.ok(EN[ja], ja);
+  for (const ja of ['勝利：ゲームは終わりました', '敗北：ゲームは終わりました', 'もう一度遊ぶ']) assert.ok(EN[ja], ja);
+  // (game-over-trim, Q-V785-1 ★: the removed line has no English entry left behind)
+  assert.equal(EN['この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。'], undefined);
 });

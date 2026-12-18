@@ -5,25 +5,26 @@
 // the player had taken its castle. Option (a) changes the words only — attacked nations like you less (−1 for every 25
 // troops, −12 a castle, over 60 turns) and aid wins them back — with the numbers read from the record's rules. The rule
 // itself (Q-DIP2-9 / Q-FDIP-2) is not touched. Key-free: pure calls, no socket, nothing signed.
+// (ui-trim-1217, owner r0ze 2026-12-17: the council's long explanation became one line with the win condition — the
+//  favour/attack sentence is no longer on the card at all, so it can say nothing wrong; the rule's numbers are tested below)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT, dipAttackRule } from '../demo/src/goalhud.mjs';
+import { readFileSync } from 'node:fs';
+import * as H from '../demo/src/goalhud.mjs';
 import * as D from '../screens/demodiplo.mjs';
 
+const { TEXT } = H;
 const R = D.DEMO_DIPLOMACY;
 
-test('Q-LP49-3 (a): the favour rule no longer says attacked nations never vote for you (EN + JA)', () => {
-  const en = TEXT.en.dipFavourRule(R.favourPerVote, R.maxSpend, R), ja = TEXT.ja.dipFavourRule(R.favourPerVote, R.maxSpend, R);
-  assert.doesNotMatch(en, /will not vote for you/);
-  assert.doesNotMatch(ja, /あなたが攻めた国は、あなたに票を入れません/);
-  assert.match(en, /Nations you attack like you less: −1 for every 25 troops they lose to you and −12 for each flag castle you take from them \(over the last 60 turns\)\. Aid wins them back\.$/);
-  assert.match(ja, /あなたが攻めた国は、あなたを嫌います：その国があなたに失った兵25ごとに好き度 −1、あなたが取った旗の城1つごとに −12（最近60ターンの分）。荷を届ければ、取り戻せます。$/);
-  // the sentence before it is unchanged
-  assert.match(en, new RegExp(`^Earn favour by sending aid .* At a council, ${R.favourPerVote} favour buys one more vote for you, or one vote against a rival \\(at most ${R.maxSpend} a council\\)\\. `));
-  for (const s of [en, ja]) assert.doesNotMatch(s, /\bAI\b|season|シーズン/i);
+test('Q-LP49-3 (a) + ui-trim-1217: the card never says attacked nations never vote for you — no favour/attack sentence at all (EN + JA)', () => {
+  assert.equal(TEXT.en.dipFavourRule, undefined); assert.equal(TEXT.ja.dipFavourRule, undefined);
+  assert.equal(H.dipAttackRule, undefined);
+  const hud = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(hud, /will not vote for you|あなたが攻めた国は、あなたに票を入れません|Nations you attack like you less|あなたが攻めた国は、あなたを嫌います/);
+  for (const l of ['en', 'ja']) assert.doesNotMatch(TEXT[l].dipRule(3, 2), /\bAI\b|season|シーズン/i);
 });
 
-test('Q-LP49-3 (a): the numbers in the words are the rule\'s — what opinionOf does to a nation you attacked', () => {
+test('Q-LP49-3 (a): the rule itself — what opinionOf does to a nation you attacked', () => {
   assert.deepEqual([R.lossPerOpinion, R.castleOpinion, R.opinionWindow], [25, 12, 60]);
   const st = D.createDiplomacy(R);
   st.start = 0;
@@ -32,8 +33,4 @@ test('Q-LP49-3 (a): the numbers in the words are the rule\'s — what opinionOf 
   D.recordCastle(st, 10, 2, 0);
   assert.equal(D.opinionOf(st, 0, 2, 20), -2 - 12, '−1 per 25 troops, −12 for the castle');
   assert.equal(D.opinionOf(st, 0, 2, 10 + R.opinionWindow), 0, 'forgotten after the window');
-  // the text follows a record's own numbers, and an older record without them reads the demo's
-  assert.match(dipAttackRule({ lossPerOpinion: 40, castleOpinion: 8, opinionWindow: 30 }, 'en'), /every 40 troops .* −8 for each flag castle .* last 30 turns/);
-  assert.equal(dipAttackRule({}, 'ja'), dipAttackRule(R, 'ja'));
-  assert.equal(dipAttackRule(undefined, 'en'), dipAttackRule(R, 'en'));
 });

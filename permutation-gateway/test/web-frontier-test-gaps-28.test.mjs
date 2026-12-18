@@ -346,7 +346,9 @@ test('Q-LP44-2 (c) property: the science line and the card\'s "+x a turn" are th
     }
   }
   say('science lines', lines, 'turn forecasts', turns, 'cards', cards);
-  assert.ok(lines >= 100 && turns >= 50 && cards >= 50, `science lines ${lines}, forecasts ${turns}, cards ${cards}`);
+  assert.ok(lines >= 100 && turns >= 50, `science lines ${lines}, forecasts ${turns}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card no longer says "Your science grows on its own (+x a turn)" — the wait panel's line keeps the figure)
+  assert.equal(cards, 0, 'no science-grows sentence on the card');
 });
 
 test('Q-LP44-3 (a) property: the race warnings of whole games ask nothing of a player the world gives no host, and every claim of their tail is the world\'s', async () => {

@@ -180,7 +180,9 @@ test('the card and the result screen say the path in EN and JA (never "season");
   }
   const hud = src('../demo/src/goalhud.mjs');
   assert.doesNotMatch(hud.slice(hud.indexOf('export const TEXT'), hud.indexOf('const T = () =>')), /season|シーズン/i);
-  for (const k of ['titleAny', 'anyRule', 'sciTitle', 'sciRule', 'wonSci', 'lostSci', 'pathLine', 'warnSciNear', 'warnSciFull', 'sciNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  for (const k of ['titleAny', 'anyRule', 'sciTitle', 'sciRule', 'wonSci', 'lostSci', 'pathLine', 'warnSciNear', 'warnSciFull', 'demoNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the per-path "in this demo … only counts toward the win" is said once, at the card's end — demoNote)
+  assert.equal(TEXT.en.sciNote, undefined); assert.equal(TEXT.ja.sciNote, undefined);
   // the warning: a rival reaches need − 1 techs
   const prev = { ...g, science: { ...g.science, known: [1, 1, 0, 0, 1, 0] } };
   const al = goalAlerts(prev, g).filter(a => a.kind.startsWith('sci'));

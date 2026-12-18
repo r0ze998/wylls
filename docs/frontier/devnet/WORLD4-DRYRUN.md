@@ -19,6 +19,11 @@
 > 5. Q-W4B-1〜8 は未回答なので ★推奨で仮定（下の表）。新しい質問 **Q-W4DR-1**（⑪/⑥/②⑨⑩ が devnet build に入れられない今、
 >    world 4 を「A–C だけ」で先に出すか、全部入りのレーンができるまで待つか）。devnet の実行手順は §6。
 
+> **Update (world4-build, 2026-12-18):** the F fix (C) is now in the code, gated per world
+> (`clash_model::ArrivalHold`, from the Season's `pacing` byte: world 4 ×1.0, world 3 unchanged), not the patch
+> below; the build is `316a560d…b1ce` (3,610,880 B) and replays world 3 with 0 differences. The deploy steps are in
+> `WORLD4-DEPLOY-RUNBOOK.md`, which replaces §6 here.
+
 Status: **dry run, localnet only.** No devnet RPC, no deploy, no SOL, no real key. Every number below is measured in
 this run unless it says otherwise. Evidence: operator state dir `evidence/world4-dryrun/` (logs, CU tables, operator
 output, screenshots). Plan: `docs/frontier/devnet/WORLD4-BUNDLE-PLAN.md` on draft PR #555 (not on main yet).

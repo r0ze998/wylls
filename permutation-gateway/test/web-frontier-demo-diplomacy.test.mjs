@@ -322,11 +322,10 @@ test('F-1 in a game: the castle rival never votes for the player; the card says 
   const gs = live.summary().goal, dm = diplomacyModel(gs);
   assert.equal(dm.rival, leader);
   assert.notEqual(gs.diplomacy.leaning[leader], 2, 'the card\'s leaning row agrees');
-  const en = TEXT.en.dipVoteRule('Ember', dm.minOpinion, dm.againOpinion), ja = TEXT.ja.dipVoteRule('エンバー', dm.minOpinion, dm.againOpinion);
-  assert.equal(en, 'Ember, your castle rival, never votes for you. A nation votes for the nation it likes most, if it likes it at least +6; for a nation the council already chose, at least +12.');
-  assert.equal(ja, 'エンバー（城のライバル）は、あなたには票を入れません。どの国も、好き度が +6 以上の国のうち、いちばん好きな国に票を入れます（会議に一度選ばれた国には +12 以上）。');
-  assert.match(diplomacyRows(dm, TEXT.en), /data-dg-dip-voterule="4">[^<,]+, your castle rival, never votes for you\./);
-  assert.equal(TEXT.en.dipVoteRule(null, 6, 6), 'A nation votes for the nation it likes most, if it likes it at least +6.', 'as built: no rival line, no "again" clause');
+  // (ui-trim-1217, owner r0ze 2026-12-17: the council's long explanation is one line with the win condition — the vote rule
+  //  line 「…（城のライバル）は、あなたには票を入れません。…」 is no longer on the card; the rule itself is above, unchanged)
+  assert.equal(TEXT.en.dipVoteRule, undefined); assert.equal(TEXT.ja.dipVoteRule, undefined);
+  assert.doesNotMatch(diplomacyRows(dm, TEXT.en), /data-dg-dip-voterule|never votes for you/);
 });
 
 test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and re-checked at the council — a wash keeps nothing', () => {
@@ -512,13 +511,12 @@ test('D-docs-diplo-2: the card\'s council rule says when the council really meet
   const [first, every] = D.COUNCIL_TURNS;
   assert.notEqual(first, every, 'the decided schedule has a later first council');
   assert.deepEqual([D.DEMO_DIPLOMACY.firstSession, D.DEMO_DIPLOMACY.sessionEvery], [first, every]);
-  const en = TEXT.en.dipRule(3, 2, every, first), ja = TEXT.ja.dipRule(3, 2, every, first);
-  assert.ok(en.startsWith(`The world council first meets ${first} turns after you found your village, then every ${every} turns. Each nation votes for ANOTHER nation`), en);
-  assert.ok(ja.startsWith(`世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。どの国も、自分以外の国に1票を入れます。`), ja);
-  for (const s of [en, ja]) { assert.doesNotMatch(s, /^Every |^\d+ターンごとに/, 'not "every N turns" alone'); assert.doesNotMatch(s, /\bAI\b|season|シーズン/i); }
-  // a schedule whose first council is one interval after the start reads as plain "every N turns"
-  assert.ok(TEXT.en.dipRule(3, 2, 25, 25).startsWith('Every 25 turns the world council meets. Each nation'));
-  assert.ok(TEXT.ja.dipRule(3, 2, 25, 25).startsWith('25ターンごとに世界会議が開かれます。どの国も'));
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card's council rule is ONE line with the win condition; when the council meets
+  //  is the card's own countdown, 「次の会議まで N ターン」 (dipYours), from the same schedule — checked below)
+  const en = TEXT.en.dipRule(3, 2), ja = TEXT.ja.dipRule(3, 2);
+  assert.equal(en, 'Chosen by the world council 2 times in a row wins (it needs votes from at least 3 of the other five nations).');
+  assert.equal(ja, '世界会議に2回続けて選ばれた国の勝ちです（自分以外の5国のうち3国以上の票が必要）。');
+  for (const s of [en, ja]) { assert.doesNotMatch(s, /meets|ごとに|初めて開かれ/, 'no schedule sentence'); assert.doesNotMatch(s, /\bAI\b|season|シーズン/i); }
   // the rule's own words are true of the rule: the session bells of a round started at 0
   const st = started();
   const bells = []; for (let b = 0; b <= first + 2 * every; b++) if (D.isSession(st, b)) bells.push(b);
@@ -530,11 +528,11 @@ test('D-docs-diplo-2: the card\'s council rule says when the council really meet
   assert.equal(g.diplomacy.nextSession - g.diplomacy.start, first, 'the first council of this world');
   for (const l of ['en', 'ja']) {
     const html = cardHtml(m, TEXT[l]);
-    assert.ok(html.includes(TEXT[l].dipRule(m.diplomacy.need, m.diplomacy.streakNeed, every, first).replace(/&/g, '&amp;')), `${l}: the card's rule line`);
-    assert.doesNotMatch(html, l === 'en' ? /Every \d+ turns the world council meets/ : />\d+ターンごとに世界会議が開かれます/, `${l}: the old line is gone`);
+    assert.ok(html.includes(TEXT[l].dipRule(m.diplomacy.need, m.diplomacy.streakNeed).replace(/&/g, '&amp;')), `${l}: the card's rule line`);
+    assert.ok(html.includes(TEXT[l].dipYours(m.diplomacy.favour, m.diplomacy.next)), `${l}: the countdown to the next council`);
+    assert.doesNotMatch(html, l === 'en' ? /the world council meets|first meets/ : /ターンごとに世界会議が開かれます|初めて開かれ/, `${l}: the old schedule sentence is gone`);
   }
-  // the page passes the rule's first council, not a number of its own
-  assert.match(src('../demo/src/goalhud.mjs'), /t\.dipRule\(dm\.need, dm\.streakNeed, dm\.rules\.sessionEvery, dm\.rules\.firstSession\)/);
+  assert.match(src('../demo/src/goalhud.mjs'), /t\.dipRule\(dm\.need, dm\.streakNeed\)/);
 });
 
 test('recs-race Q-LP50-2 (a): one line under "your vote" only when the player\'s vote decides the council\'s pick (loop-play50 d)', async () => {

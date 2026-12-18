@@ -84,7 +84,8 @@ for (const key of Object.keys(GAMES)) {
         assert.doesNotMatch(go, /data-dg-exp-go|data-dg-exp-stop/, `${at}: no march button to the marker`);
         assert.doesNotMatch(card, /data-dg="sci"|data-dg="eco"|data-dg-rival-confirming/, `${at}: no Contribute / Send caravan / rival "wins in N"`);
         assert.ok(card.includes(`>${t.result(state)}</button>`), `${at}: the pill "${t.result(state)}"`);
-        assert.match(card, new RegExp(`data-dg-ended="${state}"`), `${at}: the result line stands`);
+        // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the pill says the result; no "The game is over: …" line)
+        assert.doesNotMatch(card, /data-dg-ended=/, `${at}: no ended line`);
         assert.doesNotMatch(card, /season|シーズン|\bAI\b/i, `${at}: no "season" / "AI"`);
         views++;
       }

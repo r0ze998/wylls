@@ -53,7 +53,7 @@ test('N5 N6 put away, and another world', () => {
 
 test('N8 one item on the stack; not a send, not a record', () => {
   const rf = fnOf('function renderFeed() {');
-  order(rf, "...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),", "...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),",
+  order(rf, "...(stOne ? [{ id: 'tx', markup: status.renderStatus(stOne) }] : []),",   // (ui-trim-1217, owner r0ze 2026-12-17: the demo's first-village order status gives way to the village's own notice — stOne) "...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),",
     '...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];', 'syncStack(el, items);');
   assert.doesNotMatch(code(ask) + code(note), /FS\.notice|lastAct|notice-retry|FS\.feed\b|feedDismissed|march-send|payAndJoin|faucet|claim/, 'no send status and no notices record is touched');
   assert.ok(app.includes("'battle-play': d => { playAsked(num(d.p), num(d.q), num(d.bell)); },"), 'every entry and the notice\'s own button make the same request');

@@ -162,6 +162,13 @@ otherwise.
 
 Recommendation **W2** (Q-BLD-2).
 
+**As built (code wins, `fplots.mjs` plotLand):** W2 was chosen (r0ze 2026-12-05), and the village's **own tile** is
+building land too — one kind, stacking to level 3 (Q-BLD-I4 (c), 14:04); the table above does not say so.
+**Small start (owner r0ze 2026-12-10 11:15, the walletless demo, `smallstart.mjs`):** the W1 disc is gone. A village's
+building land is its own tile plus the tiles it owns within 3 (W2's own tiles). It starts with one owned tile, its own,
+so the first building goes on the village tile. Every completed building copy and every arrived march gives one free
+tile next to the land, at most 3 a turn. "Claim a tile" (10 ore, 1 a turn) still picks a tile.
+
 ### 3.2 How many per tile
 
 | | rule | effect on balance |

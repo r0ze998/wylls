@@ -185,11 +185,12 @@ const SKIN = '#f0cfa4', DARK = 'rgba(34,24,16,0.9)', SHADOW = 'rgba(20,16,10,0.2
 /** One villager at (x, y) (its feet): a shadow, a dark outline, legs that stride while it walks, a body, a head; `h` its height. */
 // (char-motion, demo only behind its switch, Q-CM-7 (a): a walking villager bobs with its stride, one that stands sways a
 //  little; null = as before. `cmT` is this frame's clock, set by paintVillageLife only while the motion is on and full.
-//  The motion (people/charmotion.mjs, the same lazy chunk) says whether it is on through setVillageLifeMotion: no import here)
+//  The motion (people/charmotion.mjs, the same lazy chunk) says whether it is on through setVillageLifeMotion: no import here.
+//  `figure` stays exported, as main does, so a caller with the motion off draws the same villager.)
 let cmT = null, cmOn = null;
 /** (char-motion) `fn() → boolean`: whether the characters' motion is on; null (the default) = villagers as before. */
 export function setVillageLifeMotion(fn) { cmOn = typeof fn === 'function' ? fn : null; }
-function figure(ctx, x, y, h, cloth, moving, step, load) {
+export function figure(ctx, x, y, h, cloth, moving, step, load) {
   if (cmT !== null) { if (moving) y -= Math.abs(Math.sin(step * TAU)) * h * 0.12; else x += Math.sin(cmT * 1.7 + x * 0.37) * h * 0.06; }
   const w = h * 0.42, o = Math.max(0.5, h * 0.09);
   ctx.fillStyle = SHADOW; ctx.fillRect(x - w * 0.8, y - h * 0.06, w * 1.6, h * 0.14);
@@ -208,7 +209,7 @@ function figure(ctx, x, y, h, cloth, moving, step, load) {
 }
 
 /** A cart at (x, y) facing `face`: a draught ox ahead, the box with its load, two wheels. `s`: the cart's length. */
-function cart(ctx, x0, y, s, face, step, moving) {
+export function cart(ctx, x0, y, s, face, step, moving) {
   // (facing left: the same picture mirrored about its middle)
   if (face < 0) { ctx.save?.(); ctx.translate?.(2 * x0, 0); ctx.scale?.(-1, 1); }
   // (char-motion: a cart on the move jolts over the ruts — twice the bob, never below the axle line)
