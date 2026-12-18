@@ -213,6 +213,7 @@ permutation-gateway/test/server.test.mjs
 permutation-gateway/test/web-chainplay.test.mjs
 permutation-gateway/test/web-frontier-autoticket.test.mjs
 permutation-gateway/test/web-frontier-capture-lock-actions.test.mjs
+permutation-gateway/test/web-frontier-centre-free.test.mjs
 permutation-gateway/test/web-frontier-conquest-rust-report.test.mjs
 permutation-gateway/test/web-frontier-conquest-ui.test.mjs
 permutation-gateway/test/web-frontier-conquest-world-binding.test.mjs

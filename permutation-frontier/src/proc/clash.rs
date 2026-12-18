@@ -929,7 +929,7 @@ fn resolve_core(
             crate::heap::trace_checkpoint(0x6122);
             let settled = model::settle_bell(pd, b)?;
             crate::heap::trace_checkpoint(0x6123);
-            let step = cq::step(pd, b, &report, prm)?;
+            let step = cq::step_with_seed(pd, b, &report, prm, Some(seed))?;
             crate::heap::trace_checkpoint(0x6127);
             model::finish_bell(pd, b, applied.changed() || settled || step.roster_changed)?;
             let camp = (built.base.camp_checked == Some(true)).then_some(built.base.camp);
@@ -1512,6 +1512,19 @@ pub fn skip_quiet(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
                 Some(cq::report_from_masks(&pd, &m)?)
             }
         };
+        // (5b) R5a (byte 87 = 1): a bell that takes a keep needs the Resolve seed
+        // for beacon-masked donor tie-breaking; stop SkipQuiet before mutating.
+        if let (Some(prm), Some(rep)) = (cqp.as_ref(), report.as_ref()) {
+            if prm.cq.tie_order == frontier_abi::v2::presets::TIE_ORDER_BEACON
+                && cq::keep_would_take(&pd, b, rep)?
+            {
+                if first {
+                    return Err(FrontierError::NotQuiet.into());
+                }
+                stop_at_b(&mut pd, &mut spawns)?;
+                break;
+            }
+        }
         // (6) the bell's settle (only from the first bell something is due)
         if b >= due {
             let settled = model::settle_bell(&mut pd, b)?;

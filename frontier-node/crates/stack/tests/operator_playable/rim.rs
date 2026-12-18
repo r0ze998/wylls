@@ -2520,6 +2520,26 @@ async fn page_flow(
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     assert_eq!(done["wideVillageFinal"], true, "{done}");
+    // world4-centre (⑭ R2, owner Q-W4B-4 (a)): the page reads the Season's centre as the chain holds it (conquest byte
+    // 81) and its own terrain path draws (0,0) accordingly: World 4 (CENTRE_FREE) the S1 module's centre-aware land,
+    // never the old six-fold Concord; every other season the older answer.
+    {
+        let free = ConquestParams::of_season(&r.season())
+            .expect("conquest params")
+            .centre
+            == frontier_abi::v2::presets::CENTRE_FREE;
+        let c = &done["centre"];
+        assert_eq!(c["free"], free, "the page's centre vs the chain's: {c}");
+        assert_eq!(c["byte81"], u8::from(free), "{c}");
+        if free {
+            assert_eq!(c["centreAware"], true, "{c}");
+            assert_eq!(c["olderDiffers"], true, "{c}");
+            assert_eq!(c["drawnIsCentreFree"], true, "(0,0) drawn as land: {c}");
+            assert_eq!(c["drawnIsOlder"], false, "(0,0) not the Concord: {c}");
+        } else if c["drawnIsOlder"] != Value::Null {
+            assert_eq!(c["drawnIsOlder"], true, "{c}");
+        }
+    }
     // P18 (devnet-territory-dev): tiles, keeper A's settle, conquest transfer and decay, from the page.
     let p18 = if let Some(ti) = &pg.territory {
         territory_page::phase(

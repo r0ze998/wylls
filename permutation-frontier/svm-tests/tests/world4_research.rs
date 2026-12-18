@@ -12,7 +12,7 @@
 //! | 0xDC op 16 WideResearchApply | anyone (class D) |
 //!
 //! Each runs here on the REAL `devnet-playable-sbf` artefact (`PSF_SO_DEVNET_PLAYABLE`, else the build script's
-//! output) in a version-0x4804 season from world 4's preset `S1_DEVNET_TERRITORY_FAST`, lands, does what it says
+//! output) in a version-0x4804 season from world 4's preset `S1_DEVNET_WORLD4` (world4-centre: the paced preset with no centre), lands, does what it says
 //! (records read back), and stays under the compute the lane's clients request (1,400,000, the `WIDE` profile below;
 //! every devnet wide client asks that) with the measured units printed (`PSF_CU_LOG` style lines on stderr). No
 //! on-chain limit is changed.
@@ -25,7 +25,7 @@
 
 use frontier_abi::addr::AddrCtx;
 use frontier_abi::layout::player::holding as H;
-use frontier_abi::v2::presets::{SeasonParamsV2, S1_DEVNET_TERRITORY_FAST};
+use frontier_abi::v2::presets::{SeasonParamsV2, S1_DEVNET_WORLD4};
 use frontier_abi::world_index::research::{
     self as wre, NationResearch, ResearchRule, ResearchWorld,
 };
@@ -218,7 +218,7 @@ fn measured(r: SendResult, what: &str, rows: &mut Vec<(String, u64)>) {
 #[test]
 fn world4_research_instructions_land_on_the_world4_so_within_the_requested_compute() {
     let mut c = Chain::with_program(Build::Release, &devnet_so(), program_id());
-    let p = S1_DEVNET_TERRITORY_FAST;
+    let p = S1_DEVNET_WORLD4;
     let w = lane_season(&mut c, 4, p);
     c.advance(BELL);
     let bell = w.now_bell(&c);

@@ -91,7 +91,8 @@ fn cq_offsets_match_the_contract_text() {
         ("pacing", L::PACING, 83),
         ("depart_stamina", L::DEPART_STAMINA, 84),
         ("starter_host", L::STARTER_HOST, 85),
-        ("rsv_tail", L::RSV, 87),
+        ("tie_order", L::TIE_ORDER, 87),
+        ("rsv_tail", L::RSV, 88),
     ];
     for (name, got, want) in cq {
         assert_eq!(got, want, "conquest block {name}");

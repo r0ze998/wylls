@@ -39,9 +39,10 @@ export const RUNBOOK_KEEPER_ROLES = Object.freeze(['beacon', 'archive', 'rings',
 /** devnet-territory-dev: a territory world's keeper A runs the runbook's roles AND `territory` (the upkeep settles, decay
  * and conquest transfer; owner NWP-2: territory must be playable on devnet before world 3). */
 export const TERRITORY_KEEPER_ROLES = Object.freeze([...RUNBOOK_KEEPER_ROLES, 'territory']);
-/** The territory worlds' presets: world 3's S1_DEVNET_TERRITORY and world 4's S1_DEVNET_TERRITORY_FAST (#279: the same
- * territory world with the pacing bytes; world4-build, scripts/devnet/devnet-world4-profile.json). */
-export const TERRITORY_PRESETS = Object.freeze(['S1_DEVNET_TERRITORY', 'S1_DEVNET_TERRITORY_FAST']);
+/** The territory worlds' presets: world 3's S1_DEVNET_TERRITORY and world 4's S1_DEVNET_WORLD4 (#279: the same
+ * territory world with the pacing bytes; world4-centre: and no centre, conquest byte 81 = 1; world4-build,
+ * scripts/devnet/devnet-world4-profile.json). */
+export const TERRITORY_PRESETS = Object.freeze(['S1_DEVNET_TERRITORY', 'S1_DEVNET_WORLD4']);
 /** world4-research-driver (Q-W4BLD-1 b): a world that plays research from the start (its profile's `research` block:
  * frontier-operator sends WideStartResearch and the V2 switch) has keeper A run `research` too (settle and apply). */
 export const RESEARCH_KEEPER_ROLES = Object.freeze([...TERRITORY_KEEPER_ROLES, 'research']);
@@ -183,8 +184,9 @@ export function checkToolchain(io, opts) {
 /** The playable lane's presets (frontier-operator `is_wide_preset`): the continuous devnet world
  * (devnet-continuous-1, seasons abolished 2026-11-23), the 7-day preset it was made from, and the new world
  * (devnet-new-world-plan: S1_DEVNET_TERRITORY, defined in frontier-abi by #209; scripts/devnet/devnet-new-world-profile.json)
- * and world 4 (world4-build: S1_DEVNET_TERRITORY_FAST, #279; scripts/devnet/devnet-world4-profile.json). */
-export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY', 'S1_DEVNET_TERRITORY_FAST'];
+ * and world 4 (world4-build / world4-centre: S1_DEVNET_WORLD4 = S1_DEVNET_TERRITORY_FAST (#279) with no centre;
+ * scripts/devnet/devnet-world4-profile.json). */
+export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY', 'S1_DEVNET_WORLD4'];
 /** frontier-operator KEEP_HOLDER_NAMES (wide.keepHolder; absent = MixedInterleaved) and the ones whose wide keeps all open
  * unowned (owner 2026-11-24 12:07: the new world starts with ALL wide land unowned). */
 export const KEEP_HOLDERS = ['MixedInterleaved', 'OrbitBalanced', 'Neutral', 'NeutralTerritoryV1'];

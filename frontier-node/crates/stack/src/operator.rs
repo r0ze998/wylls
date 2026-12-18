@@ -226,9 +226,11 @@ pub const NEW_WORLD_PRESET: &str = "S1_DEVNET_TERRITORY";
 
 /// The NEXT devnet world's preset (world 4 beside world 3, owner Q-PT-5 (a);
 /// world4-pacing-impl): world 3's preset with the decided pacing bytes
-/// (`frontier_abi::v2::presets::pacing_fast`). Its creation needs r0ze's
-/// separate FINAL OK; this operator only plans it (`--offline`) until then.
-pub const NEXT_WORLD_PRESET: &str = "S1_DEVNET_TERRITORY_FAST";
+/// (`frontier_abi::v2::presets::pacing_fast`) and no centre (world4-centre,
+/// owner Q-W4B-4 (a): `centre_free`, conquest byte 81 = 1). Its creation
+/// needs r0ze's separate FINAL OK; this operator only plans it (`--offline`)
+/// until then.
+pub const NEXT_WORLD_PRESET: &str = "S1_DEVNET_WORLD4";
 
 /// The keep-holder bytes whose wide keeps all open unowned (owner 12:07:
 /// the new world starts with ALL wide land unowned).
@@ -430,7 +432,7 @@ pub fn season_params(p: &Profile) -> Result<frontier_abi::v2::presets::SeasonPar
                     "season.preset {NEW_WORLD_PRESET}: not in this build's frontier-abi (it lands with #209, player territory); rebuild the operator after it merges"
                 )
             })?,
-        NEXT_WORLD_PRESET => v2::S1_DEVNET_TERRITORY_FAST,
+        NEXT_WORLD_PRESET => v2::S1_DEVNET_WORLD4,
         x => return Err(format!("season.preset {x}: one of {}", PRESETS.join(", "))),
     };
     let version = p.program_version.unwrap_or(if is_wide_preset(&p.preset) {
@@ -2067,8 +2069,8 @@ pub const USAGE: &str = "usage: frontier-operator --profile FILE [--preset NAME]
   needs wide.keepHolder Neutral or NeutralTerritoryV1) exists once #209 is in
   this build. --rpc is --cluster-url. Presets: S1_LOCAL_7D, S1_LOCAL_14D,
   S1_DEVNET_WIDE_7D, S1_DEVNET_WIDE_CONTINUOUS, S1_DEVNET_TERRITORY,
-  S1_DEVNET_TERRITORY_FAST (the next world, world 4: world 3's preset with the
-  pacing bytes; its creation needs r0ze's separate FINAL OK).
+  S1_DEVNET_WORLD4 (the next world, world 4: world 3's preset with the
+  pacing bytes and no centre; its creation needs r0ze's separate FINAL OK).
   Exit: 0 done/plan printed, 1 failed, 2 refused, 3 waiting (t_create_min,
   or the season to be Seeded); run the same command again to resume.
   frontier-operator end-season --help: the season's end and clean-up
@@ -3117,6 +3119,39 @@ mod tests {
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(12), "12");
         assert_eq!(sol(1_500_000_001), "1.500000001");
+    }
+
+    /// world4-centre (owner Q-W4B-4 (a)): the committed world-4 profile's Season has no centre (conquest byte 81 = 1)
+    /// and its params hash is the one the runbook's OK-4 names; world 3's committed profile keeps the centre and its
+    /// announced params hash (50edfaaa…, live on devnet) — the centre switch never reaches world 3.
+    #[cfg(feature = "playable-lane")]
+    #[test]
+    fn world_4_has_no_centre_and_its_params_hash_is_pinned() {
+        use frontier_abi::v2::presets::{
+            CENTRE_CONCORD, CENTRE_FREE, TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID,
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let read =
+            |f: &str| parse_profile(&std::fs::read_to_string(root.join(f)).unwrap()).unwrap();
+        let w4 = read("scripts/devnet/devnet-world4-profile.json");
+        let w3 = read("scripts/devnet/devnet-new-world-profile.json");
+        assert_eq!(w4.preset, NEXT_WORLD_PRESET);
+        assert_eq!(season_params(&w4).unwrap().cq.centre, CENTRE_FREE);
+        assert_eq!(season_params(&w3).unwrap().cq.centre, CENTRE_CONCORD);
+        assert_eq!(season_params(&w4).unwrap().cq.tie_order, TIE_ORDER_BEACON);
+        assert_eq!(
+            season_params(&w3).unwrap().cq.tie_order,
+            TIE_ORDER_LOWEST_ID
+        );
+        assert_eq!(
+            hex::encode(season_bytes(&w4).unwrap().params_hash),
+            "8fbf206a3f2bf3d13267f1980a21ce0a42ab60077cda22128a790bbfe63b07d7",
+            "world 4's params hash (runbook OK-4)"
+        );
+        assert!(
+            hex::encode(season_bytes(&w3).unwrap().params_hash).starts_with("50edfaaa"),
+            "world 3's announced params hash"
+        );
     }
 
     /// world4-research-driver: the committed world-4 profile asks for the research start and the V2 switch; world 3's
