@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createGeneralSight, FOG_RINGS_OPEN, provinceOfPath, SIGHT_TTL_MS } from '../src/frontier/arena/fog-sight.mjs';
+import { homeNation, ringProvinces } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { createWorldProxy } from '../src/frontier/local-play-launcher.mjs';
 
 const WALLET = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
@@ -43,6 +44,77 @@ test('the sight: own village and own nation\'s provinces in sight; another natio
   // an unreadable herald shows nothing
   assert.equal(await createGeneralSight({ wallet: WALLET, herald: { me: async () => { throw new Error('down'); }, control: async () => ({}) } }).allows('/h/province/3,0/latest'), false);
   assert.deepEqual([provinceOfPath('/h/province/-3,4/latest'), provinceOfPath('/h/keep/5,-1.json'), provinceOfPath('/h/province/x/latest'), provinceOfPath('/h/overview2/3/latest.bin')], [{ p: -3, q: 4 }, { p: 5, q: -1 }, null, null]);
+});
+
+/**
+ * The provinces `publicHomes` reads for a first home (external-resident/public.mjs): rings 2..heartlandMaxRing whose
+ * `homeNation` is `faction`. `place` is home.mjs `seasonPlace` (placement 0 → the wedge). The fog test does not import
+ * the planner; the source pin below holds those two rules to this loop.
+ */
+function pageHeartland(season, faction) {
+  const cq = season?.conquestParams ?? season ?? {};
+  const placement = Number(cq.placement ?? 0);
+  const place = placement === 0 ? undefined : { placement: placement === 2 ? 1 : placement, heartlandMaxRing: Number(cq.heartlandMaxRing ?? 3), genesisSeed: season?.genesisSeed ?? cq.genesisSeed };
+  const hmr = Number(place?.heartlandMaxRing ?? season?.conquestParams?.heartlandMaxRing ?? 3);
+  const out = [];
+  for (let r = 2; r <= hmr; r++) for (const pr of ringProvinces(r)) if (homeNation(pr.p, pr.q, place) === faction) out.push(`${pr.p},${pr.q}`);
+  return out.sort();
+}
+
+test('Q-V703b-1 (a): a joined General with no village sees its own nation\'s heartland home provinces (the page\'s set), and a General with a village does not', async () => {
+  const homeSrc = readFileSync(new URL('../../permutation-server/web/frontier/home.mjs', import.meta.url), 'utf8');
+  const publicSrc = readFileSync(new URL('../../workstreams/03-composability/mcp/examples/external-resident/public.mjs', import.meta.url), 'utf8');
+  assert.match(homeSrc, /if \(placement === 0\) return undefined/);
+  assert.match(homeSrc, /placement: placement === 2 \? 1 : placement, heartlandMaxRing: Number\(cq\.heartlandMaxRing \?\? 3\)/);
+  assert.match(publicSrc, /for \(let r = 2; r <= hmr && out\.length < max; r\+\+\)/);
+  assert.match(publicSrc, /homeNation\(p, q, place\) !== faction/);
+  const faction = 2;
+  const season = { conquestParams: { placement: 0, heartlandMaxRing: 3 } };
+  const expect = pageHeartland(season, faction);
+  assert.deepEqual(expect, ['-2,1', '-2,2', '-3,1', '-3,2', '-3,3']);
+  const villageLess = {
+    me: async () => ({ ok: true, citizen: { faction }, holdings: [] }),
+    control: async () => ({ ok: false }),
+    season: async () => ({ ok: true, season }),
+  };
+  const sight = await createGeneralSight({ wallet: WALLET, herald: villageLess }).sight();
+  assert.deepEqual([...sight].sort(), expect, 'the page\'s heartland provinces, and no others');
+  const other = ringProvinces(2).map(pr => `${pr.p},${pr.q}`).find(k => !expect.includes(k));
+  assert.ok(other);
+  const gate = createGeneralSight({ wallet: WALLET, herald: villageLess });
+  const [p, q] = expect[0].split(',').map(Number);
+  assert.equal(await gate.allows(`/h/province/${p},${q}/latest`), true);
+  assert.equal(await gate.allows(`/h/province/${other}/latest`), false, 'another nation\'s heartland province stays fogged');
+  assert.deepEqual([...(await createGeneralSight({ wallet: WALLET, herald: villageLess }).sight())].sort(), expect, 'deterministic');
+  // a village (not in this nation's heartland): those provinces stay out
+  const withVillage = {
+    me: async () => ({ ok: true, citizen: { faction }, holdings: [{ p: 3, q: 0, tile: 12, tier: 0 }] }),
+    control: async () => ({ ok: false }),
+    season: async () => ({ ok: true, season }),
+  };
+  const vs = await createGeneralSight({ wallet: WALLET, herald: withVillage }).sight();
+  assert.ok(expect.every(k => !vs.has(k)), 'a General who already has a village is not handed the heartland');
+  // not joined, or a season that cannot be read: nothing extra
+  const unjoined = { me: async () => ({ ok: true, citizen: null, holdings: [] }), control: async () => ({ ok: false }), season: async () => ({ ok: true, season }) };
+  assert.equal((await createGeneralSight({ wallet: WALLET, herald: unjoined }).sight()).size, 0);
+  const down = { me: async () => ({ ok: true, citizen: { faction }, holdings: [] }), control: async () => ({ ok: false }), season: async () => { throw new Error('down'); } };
+  assert.equal((await createGeneralSight({ wallet: WALLET, herald: down }).sight()).size, 0);
+  // dispersed placement: the page's set, which is not the wedge set
+  const dispersed = { conquestParams: { placement: 1, heartlandMaxRing: 3 }, genesisSeed: new Uint8Array(32).fill(1) };
+  const dExpect = pageHeartland(dispersed, faction);
+  assert.notDeepEqual(dExpect, expect);
+  assert.ok(dExpect.length > 0);
+  const dh = { me: async () => ({ ok: true, citizen: { faction }, holdings: [] }), control: async () => ({ ok: false }), season: async () => ({ ok: true, season: dispersed }) };
+  assert.deepEqual([...(await createGeneralSight({ wallet: WALLET, herald: dh }).sight())].sort(), dExpect);
+  // a held province outside the heartland stays in sight together with the home candidates; another nation's does not
+  const held = {
+    me: async () => ({ ok: true, citizen: { faction }, holdings: [] }),
+    control: async () => ({ ok: true, control: { provinces: [{ p: 7, q: -2, control: faction }, { p: -9, q: 9, control: 4 }] } }),
+    season: async () => ({ ok: true, season }),
+  };
+  const hs = await createGeneralSight({ wallet: WALLET, herald: held }).sight();
+  assert.ok(hs.has('7,-2') && !hs.has('-9,9'));
+  assert.ok(expect.every(k => hs.has(k)));
 });
 
 test('the fog ring constant is the operator AI\'s (local-play-operator-march.mjs WIDE_FIRST_RING, read as source)', () => {

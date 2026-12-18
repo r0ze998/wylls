@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { canonical, digestHex, shortId } from '../src/frontier/arena/canonical.mjs';
-import { admitGeneral, recordSmoke, SMOKE, publicGeneral as pubG, arenaLineup, bannedWordIn, emptyRegister, GENERAL_LIMITS, generalIdOf, GeneralError, publicGeneral, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
+import { admitGeneral, recordSmoke, SMOKE, publicGeneral as pubG, arenaLineup, bannedWordIn, emptyRegister, GENERAL_LIMITS, generalIdOf, GeneralError, noteWorldStart, publicGeneral, registerGeneral, setGeneralStatus } from '../src/frontier/arena/generals.mjs';
 import { ARENA_FAIRPLAY, ARENA_MCP_POLICY, checkArenaMcpTools, createFairPlayGate, fairPlaySummary, routeStep } from '../src/frontier/arena/fairplay.mjs';
 import { EXTERNAL_RESIDENTS_MAX } from '../src/frontier/local-play-external-residents.mjs';
 import { TOOLS } from '../../workstreams/03-composability/mcp/src/tools.mjs';
@@ -135,6 +135,56 @@ test('Q-R703-2 (a): with two Generals admitted, a General waiting for its trial 
   // a trial candidate of the same creator as the oldest admission: the next admitted General of another creator
   const k2 = registerGeneral(reg, { creator: 'kai', playKey: key(), persona: persona('甲二'), now: T0 + 1 });
   assert.deepEqual(arenaLineup(reg, { now: T0 + 80 }).map(x => [x.id, !!x.smoke]), [[k2.id, true], [b.id, false]]);
+});
+
+test('Q-F703T-1/2 (a), literal Q-R703-2 (a): last world start orders the admitted slots; a creator at the cap does not take the reserved trial', async () => {
+  const reg = emptyRegister();
+  const kai = [];
+  for (let i = 0; i < 4; i++) kai.push(registerGeneral(reg, { creator: 'kai', playKey: key(), persona: persona(`甲${i}`), now: T0 + i }));
+  for (let i = 0; i < 3; i++) await admitAfterSmoke(reg, kai[i].id, { now: T0 + 10 + i });
+  // kai[3] waits for its trial and registered first; mio's trial is newer; ren is admitted
+  const mio = registerGeneral(reg, { creator: 'mio', playKey: key(), persona: persona('乙'), now: T0 + 100 });
+  const ren = registerGeneral(reg, { creator: 'ren', playKey: key(), persona: persona('丙'), now: T0 + 4 });
+  await admitAfterSmoke(reg, ren.id, { now: T0 + 40 });
+  // kai already has 3 admitted, so the reserved trial is mio's, not kai's older one; the other slot is kai's oldest admission
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 200 }).map(x => [x.id, !!x.smoke]), [[mio.id, true], [kai[0].id, false]]);
+  // no eligible trial left: both slots are admitted. kai's trial does not take one (it could not be admitted)
+  setGeneralStatus(reg, mio.id, 'suspended', { now: T0 + 201 });
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 202 }).map(x => [x.id, !!x.smoke]), [[kai[0].id, false], [ren.id, false]]);
+  // under the cap (2 admitted), the older trial is reserved again; the partner is the other creator
+  setGeneralStatus(reg, mio.id, 'registered', { now: T0 + 203 });
+  setGeneralStatus(reg, kai[2].id, 'suspended', { now: T0 + 204 });
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 205 }).map(x => [x.id, !!x.smoke]), [[kai[3].id, true], [ren.id, false]]);
+  // no trials, so idle order is the whole lineup. ren never started; kai[1] started earlier than kai[0]
+  setGeneralStatus(reg, mio.id, 'suspended', { now: T0 + 206 });
+  setGeneralStatus(reg, kai[3].id, 'suspended', { now: T0 + 206 });
+  assert.equal(noteWorldStart(reg, [{ id: kai[1].id }], { now: T0 + 500 }), 1);
+  assert.equal(noteWorldStart(reg, [{ id: kai[0].id }, { id: 'G-NOPE' }], { now: T0 + 1000 }), 1);
+  assert.equal(reg.generals[kai[0].id].lastWorldStartedAt, T0 + 1000);
+  assert.equal(reg.generals[kai[1].id].lastWorldStartedAt, T0 + 500);
+  assert.equal(reg.generals[ren.id].lastWorldStartedAt, undefined, 'a General who did not start is not stamped');
+  assert.equal(noteWorldStart(reg, [{ id: kai[0].id }], { now: T0 }), 0, 'an earlier clock does not move the mark backward');
+  assert.equal(reg.generals[kai[0].id].lastWorldStartedAt, T0 + 1000);
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 1100 }).map(x => x.id), [ren.id, kai[1].id], 'never started, then the earlier start; the recent player waits');
+  // the same start and the same admission time: id order, and the same call twice
+  for (const g of [kai[0], kai[1], ren]) { reg.generals[g.id].lastWorldStartedAt = 10; reg.generals[g.id].admittedAt = 10; }
+  const once = arenaLineup(reg, { now: T0 + 1200 }).map(x => x.id);
+  const sorted = [kai[0].id, kai[1].id, ren.id].sort();
+  const picked = [];
+  const seen = new Set();
+  for (const id of sorted) {
+    const creator = reg.generals[id].creator;
+    if (seen.has(creator)) continue;
+    seen.add(creator); picked.push(id);
+    if (picked.length === 2) break;
+  }
+  assert.deepEqual(once, picked);
+  assert.deepEqual(arenaLineup(reg, { now: T0 + 1200 }).map(x => x.id), once, 'deterministic');
+  // a new persona keeps the start time (idle is about play, not the version)
+  const kept = reg.generals[kai[0].id].lastWorldStartedAt;
+  registerGeneral(reg, { creator: 'kai', playKey: reg.generals[kai[0].id].playKey, persona: persona('甲・改'), now: T0 + 1300 });
+  assert.equal(reg.generals[kai[0].id].lastWorldStartedAt, kept);
+  assert.equal(reg.generals[kai[0].id].status, 'registered');
 });
 
 test('fair-play gate: context → submit within the timeout passes; late is 408, no context is 409, past a person\'s daily allowance 429', () => {

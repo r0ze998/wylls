@@ -127,6 +127,8 @@ export function registerGeneral(reg, { creator, playKey, persona, now = Date.now
     // a persona change takes an admitted General out of play until it is admitted again (the change-of-contents flag)
     status: 'registered',
     ...(prior ? { contentsChangedAt: now } : {}),
+    // (Q-F703T-1 (a)) the last world this General started in survives a new version: idle time is about play, not the persona
+    ...(prior?.lastWorldStartedAt !== undefined ? { lastWorldStartedAt: prior.lastWorldStartedAt } : {}),
   };
   reg.generals[id] = g;
   return g;
@@ -183,24 +185,51 @@ export function setGeneralStatus(reg, id, status, { now = Date.now(), reason = '
 }
 
 /**
+ * Record that each General in `lineup` started a world at `now` (`lastWorldStartedAt`). A later call with an earlier
+ * clock does not move the mark backward. Unknown ids are skipped. → how many marks were written.
+ * (owner Q-F703T-1 (a), literal Q-R703-2 (a), 2026-12-18: longest-idle selection reads this, not admission time.)
+ */
+export function noteWorldStart(reg, lineup, { now = Date.now() } = {}) {
+  checkRegister(reg);
+  let n = 0;
+  for (const x of lineup ?? []) {
+    const g = reg.generals[x?.id];
+    if (!g) continue;
+    if (g.lastWorldStartedAt !== undefined && !(now >= g.lastWorldStartedAt)) continue;
+    g.lastWorldStartedAt = now;
+    n++;
+  }
+  return n;
+}
+
+/** Never started a world: longer idle than any recorded start. Ties fall through to admission time, then id. */
+const idleAt = g => (Number.isFinite(g.lastWorldStartedAt) ? g.lastWorldStartedAt : -1);
+
+/**
  * The Generals one world takes, at most `perWorld`, never two of one creator in one world (two Generals of one
  * creator in one world could only farm each other). → [{id, playKey, creator, smoke?}], in this order:
- *   1. (owner Q-R703-2 (a), 2026-12-18) when any General waits for its trial (smoke) match, ONE slot is its trial
- *      slot: the oldest-waiting trial candidate (oldest registration first) — so admitted Generals can never starve
- *      new ones out of the arena;
- *   2. admitted Generals, longest-waiting first (oldest admission first: the register keeps no last-played time);
+ *   1. (owner Q-R703-2 (a) / Q-F703T-2 (a), 2026-12-18) when a General waits for its trial (smoke) match and its
+ *      creator has fewer than `activePerCreator` admitted Generals, ONE slot is that trial: the oldest-waiting
+ *      eligible candidate (oldest registration first). A creator already at the cap is skipped for this reserved
+ *      slot — that trial could not be admitted (CreatorCap);
+ *   2. admitted Generals, longest idle first (Q-F703T-1 (a): `lastWorldStartedAt` from noteWorldStart; never started
+ *      sorts first; the same start time breaks by oldest admission, then id);
  *   3. any slot still free: more trial candidates, oldest registration first.
  * A trial candidate (Q-AIM-17): registered, its current version not yet smoke-passed, out of the change cool-down.
  * Its card is marked smoke and never rated.
  */
 export function arenaLineup(reg, { perWorld = GENERAL_LIMITS.perWorld, now = Date.now() } = {}) {
   checkRegister(reg);
-  const out = [], creators = new Set(), byAge = at => (a, b) => a[at] - b[at] || (a.id < b.id ? -1 : 1);
+  const out = [], creators = new Set(), byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const byAge = at => (a, b) => a[at] - b[at] || byId(a, b);
   const take = (g, extra = {}) => { if (out.length >= perWorld || creators.has(g.creator)) return; creators.add(g.creator); out.push({ id: g.id, playKey: g.playKey, creator: g.creator, ...extra }); };
   const trials = Object.values(reg.generals).filter(x => x.status === 'registered' && x.smoke?.version !== x.version
     && !(x.contentsChangedAt && now - x.contentsChangedAt < GENERAL_LIMITS.changeCooldownMs)).sort(byAge('registeredAt'));
-  const admitted = Object.values(reg.generals).filter(x => x.status === 'admitted').sort(byAge('admittedAt'));
-  if (trials.length) take(trials[0], { smoke: true });
+  const admitted = Object.values(reg.generals).filter(x => x.status === 'admitted').sort((a, b) => idleAt(a) - idleAt(b) || a.admittedAt - b.admittedAt || byId(a, b));
+  const admittedCount = new Map();
+  for (const g of admitted) admittedCount.set(g.creator, (admittedCount.get(g.creator) ?? 0) + 1);
+  const reserved = trials.find(g => (admittedCount.get(g.creator) ?? 0) < GENERAL_LIMITS.activePerCreator);
+  if (reserved) take(reserved, { smoke: true });
   for (const g of admitted) take(g);
   for (const g of trials) take(g, { smoke: true });
   return out;

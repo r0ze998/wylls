@@ -62,9 +62,9 @@ verified the body is that General's own signed order (`arena/order-owner.mjs`) �
 | Step | Who | How | Code |
 |---|---|---|---|
 | register | creator → operator | `scripts/ai-general.mjs register --creator kai --play-key <public key> --name 風林 …` (persona: name / motto / style; surface words refused) | `src/frontier/arena/generals.mjs` |
-| smoke match | launcher + operator | Q-AIM-17: a registered General's current version plays one smoke match in the next world's trial slot (`--ai-generals`; owner Q-R703-2 (a), 2026-12-18: while any General waits for its smoke match, one of the world's 2 slots is the oldest-waiting one's trial slot, the other the longest-waiting admitted General; its card is marked smoke, never rated); `ai-general.mjs smoke-pass --card … --rpc …` re-checks the card against the node and records the pass (tier A/B, ≥ 1 action, not flagged) | `generals.mjs recordSmoke`, CLI |
+| smoke match | launcher + operator | Q-AIM-17: a registered General's current version plays one smoke match in the next world's trial slot (`--ai-generals`; owner Q-R703-2 (a) / Q-F703T-2 (a), 2026-12-18: while any General waits for its smoke match and its creator has fewer than 3 admitted Generals, one of the world's 2 slots is the oldest-waiting eligible trial, the other the longest-idle admitted General; a creator already at 3 admitted is skipped for that reserved slot; its card is marked smoke, never rated); `ai-general.mjs smoke-pass --card … --rpc …` re-checks the card against the node and records the pass (tier A/B, ≥ 1 action, not flagged) | `generals.mjs recordSmoke`, CLI |
 | admit | operator | `ai-general.mjs admit --id G-…` (smoke match of this version passed, creator cap, change-of-contents cool-down) | same |
-| play | launcher + creator's AI | `local-play-launcher.mjs --ai-generals <abs path of register>`: the lineup (≤ 2, one per creator: a waiting trial first if any (Q-R703-2 (a)), then admitted, oldest admission first) is the world's external residents (⑤B path: own key, own relay, own proxy); each relay has the fair-play caps (`--arena-caps`) and each General's proxy the fog (round c); `arena.json` + `arena-events.jsonl` beside the world. The AI plays with the ⑤B client (`workstreams/03-composability/mcp/examples/external-resident/`), reading the read-only MCP | `arena/arena-world.mjs`, `arena/fairplay.mjs`, launcher |
+| play | launcher + creator's AI | `local-play-launcher.mjs --ai-generals <abs path of register>`: the lineup (≤ 2, one per creator: an eligible waiting trial first if any (Q-R703-2 (a) / Q-F703T-2 (a)), then admitted, longest idle first — `lastWorldStartedAt`, recorded when the world starts (Q-F703T-1 (a)); never started sorts first) is the world's external residents (⑤B path: own key, own relay, own proxy); each relay has the fair-play caps (`--arena-caps`) and each General's proxy the fog (round c); `arena.json` + `arena-events.jsonl` beside the world. The AI plays with the ⑤B client (`workstreams/03-composability/mcp/examples/external-resident/`), reading the read-only MCP | `arena/arena-world.mjs`, `arena/fairplay.mjs`, launcher |
 | record | operator (anyone can re-check) | `ai-general.mjs card --world-dir … --rpc … --herald …` → a checked 戦績カード; `check-card` re-checks; `hall` builds the public file | `arena/record.mjs`, `arena/rating.mjs`, `arena/hall.mjs`, `arena/world-io.mjs` |
 | show | public | `frontier/hall.html` (+ `hall/hall.mjs`, `hall/hall-text.json`, `hall/hall-sample.json`) | web |
 
@@ -201,14 +201,14 @@ node scripts/ai-general.mjs hall --register /abs/generals.json --cards card.json
   relay's "no key" rule that needs a decision on the approach and live verification. Until then a General on the
   operator's machine can still send straight to the node (the program's bucket and one action per turn still hold;
   the relay caps hold for everything sent through the relay).
-- **A General without a village sees no first-home site (verify-pr703b, live; open question Q-V703b-1 for r0ze):**
+- **A General without a village sees its own nation's heartland home candidates (Q-V703b-1 (a), r0ze 2026-12-18 09:42 JST; built):**
   the reference client (`public.mjs publicHomes`, as the page) finds its nation's free home sites by reading the
-  heartland's `/h/province/P,Q/latest`; through a General's proxy those are `FoggedOut` until it has a village (sight =
-  own villages + the nation's held provinces from `/h/control`, and a world without the conquest fold publishes no
-  control file). Live: after Join, 0 free sites through the General's proxy, 12 through the person's — so a General on
-  the reference client cannot place its first village. (The operator AI's residents are handed their homes by the
-  launcher.) Options: put the own nation's heartland home candidates in a village-less General's sight, hand Generals
-  their home site as the launcher hands the operator AI's, or keep it (the General guesses a site; the program decides).
+  heartland's `/h/province/P,Q/latest`. Before this decision those reads were `FoggedOut` until the General had a
+  village (sight = own villages + the nation's held provinces), so after Join the General's proxy returned 0 free
+  sites while the person's returned 12. **Decided (a) and built:** a joined General with no village has those
+  heartland provinces of its own nation in sight (`arena/fog-sight.mjs`, the same rings and `homeNation` rule the
+  page uses). A General who already has a village keeps the ordinary sight. A season that cannot be read adds no
+  provinces.
 - **Fog is province-level** (whole province or nothing; the page also masks tiles inside a province) and does not
   cover the aggregate reads (control snapshot, ring overviews) — the same as the operator AI's documented exception.
 - **What a General may NOT read that a person's page does (on purpose, F-D1):** `/h/events`, `/h/clash/*`,
@@ -294,11 +294,14 @@ edits one card in the page so its re-computed ID visibly fails.
   (`pages-demo.yml`) does not pass the flag. No page links the hall; game first load unchanged (0 KiB).
 - **Seen while building it:** (1) with two Generals admitted, `arenaLineup` used to fill both world slots with admitted
   Generals, so a newly registered General never got a trial (smoke) slot (`perWorld` 2). **Decided (owner Q-R703-2 (a),
-  2026-12-18) and built (fix-703-trial):** while any General waits for its trial, one of the 2 slots of the next world is
-  the oldest-waiting trial (oldest registration first), the other the longest-waiting admitted General of another
-  creator (oldest admission first — the register keeps no last-played time); with nobody waiting the lineup is as
-  before. The walkthrough still runs both trial worlds before admitting anyone (both slots are trial slots then: its
-  output is unchanged). Q-R703-1 (a) the walkthrough stays off Pages (local only); Q-R703-4 (a) the ranked bar stays
+  2026-12-18) and built (fix-703-trial), then made literal (Q-F703T-1/2 (a), r0ze 2026-12-18 09:42 JST):** while a
+  General waits for its trial and its creator has fewer than 3 admitted Generals, one of the 2 slots of the next world
+  is the oldest-waiting eligible trial (oldest registration first). A creator already at 3 admitted is skipped for that
+  reserved slot. The other slot is the longest-idle admitted General of another creator: `lastWorldStartedAt`, written
+  when the world starts (`noteWorldStart` from `startArenaWorld`); a General who has never started sorts first; the
+  same start time breaks by oldest admission, then id. With nobody eligible waiting, the lineup is the two longest-idle
+  admitted Generals. The walkthrough still runs both trial worlds before admitting anyone (both slots are trial slots
+  then: its output is unchanged). Q-R703-1 (a) the walkthrough stays off Pages (local only); Q-R703-4 (a) the ranked bar stays
   RD ≤ 110. (2) with one opponent per match a General needs
   ~15–20 rated matches before its ± range meets the ranked bar (RD ≤ 110), and a General that keeps beating much weaker
   ones can stay provisional longer (wins it was expected to win carry little information).

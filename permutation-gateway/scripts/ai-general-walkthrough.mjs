@@ -143,8 +143,9 @@ export async function runWalkthrough(dir) {
   steps.push({ step: 'refusedAdmit', general: ids[0], name: GENERALS[0].name, code: await refused(['admit', '--register', reg, '--id', ids[0]]) });
   // 3. smoke matches (Q-AIM-17): the next world's free slots, two Generals a world, then each card is re-checked against
   //    that world's node and the pass recorded; the operator admits after both smoke worlds (nobody is admitted yet, so
-  //    both slots are trial slots; once Generals are admitted, arenaLineup still keeps one slot for a waiting trial:
-  //    owner Q-R703-2 (a), 2026-12-18)
+  //    both slots are trial slots; once Generals are admitted, arenaLineup still keeps one slot for an eligible
+  //    waiting trial — owner Q-R703-2 (a) / Q-F703T-1/2 (a), 2026-12-18: not a creator who already has 3 admitted,
+  //    and the admitted partner is the longest idle by last world start)
   const smoked = [];
   for (let w = 0; w < 2; w++) {
     now += H;

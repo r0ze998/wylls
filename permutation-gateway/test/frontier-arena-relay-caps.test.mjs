@@ -13,6 +13,7 @@ import { createEventLog, readCounts, EVENT_LOG_MAX_LINES } from '../src/frontier
 import { ARENA_CAPS_SCHEMA, arenaCaps, capsFor, createRelayArenaGate, readArenaCaps } from '../src/frontier/arena/relay-caps.mjs';
 import { ARENA_FAIRPLAY, fairPlaySummaryFromCounts } from '../src/frontier/arena/fairplay.mjs';
 import { startArenaWorld } from '../src/frontier/arena/arena-world.mjs';
+import { GENERAL_REGISTER_SCHEMA } from '../src/frontier/arena/generals.mjs';
 import { parseArgs, serveLocalPlayRelay } from '../src/frontier/local-play-relay-server.mjs';
 import { GENERAL, GENERAL_ORDERS, submitBody } from './fixtures/arena-orders.mjs';
 
@@ -87,6 +88,26 @@ test('F-D3: the relay with a tampered ledger answers 503 ArenaLedgerTampered for
   assert.equal(readCounts(d, 'G-A').byType['ledger-tampered'], 1);
   gB.before('/f/local-play/act/context'); assert.equal(submit(gB), null, 'the other General plays on');
   assert.throws(() => arenaCaps({ ...capsB, ledgerAnchor: { n: 1, h: 'x' } }), /ledgerAnchor/);
+});
+
+test('Q-F703T-1 (a): starting a world records each lineup General\'s last world start on the register; a missing register is left alone', t => {
+  const d = tmpdir(t), reg = path.join(d, 'generals.json'), world = path.join(d, 'world');
+  mkdirSync(world);
+  const id = 'G-ABC';
+  writeFileSync(reg, JSON.stringify({ schema: GENERAL_REGISTER_SCHEMA, test_only: true, generals: { [id]: { id, creator: 'kai', playKey: 'KEY1', status: 'admitted', admittedAt: 1 } }, submissions: {} }));
+  startArenaWorld({ dir: world, lineup: [{ id, playKey: 'KEY1', creator: 'kai' }, { id: 'G-MISSING', playKey: 'NO', creator: 'x' }], register: reg, now: () => T0 });
+  const saved = JSON.parse(readFileSync(reg, 'utf8'));
+  assert.equal(saved.generals[id].lastWorldStartedAt, T0);
+  assert.equal(saved.generals[id].admittedAt, 1, 'the rest of the record is kept');
+  // an earlier start does not move the mark backward
+  const world2 = path.join(d, 'world-2');
+  mkdirSync(world2);
+  startArenaWorld({ dir: world2, lineup: [{ id, playKey: 'KEY1', creator: 'kai' }], register: reg, now: () => T0 - 1 });
+  assert.equal(JSON.parse(readFileSync(reg, 'utf8')).generals[id].lastWorldStartedAt, T0);
+  // the relay tests' path: no register file yet, the world still starts
+  const bare = path.join(d, 'bare');
+  mkdirSync(bare);
+  assert.doesNotThrow(() => startArenaWorld({ dir: bare, lineup: [{ id: 'G-A', playKey: 'KA', creator: 'a' }], register: path.join(d, 'nope.json'), now: () => T0 }));
 });
 
 test('Q-V703-6 (a): the event log counts every event by type and stops writing lines at the cap (per General)', t => {
