@@ -356,7 +356,7 @@ fn cq_random_quiet_rosters_resolve_equals_skip() {
             let quiet = is_quiet(&frontier_ruleset(), &built.input(&[0; 32])).unwrap();
             assert!(quiet, "seed {seed} bell {b}");
             let out = resolve_clash(&frontier_ruleset(), &built.input(&[9; 32])).unwrap();
-            let ap = cm::apply_v2(&mut a, &built, &out).unwrap();
+            let ap = cm::apply_v2(&mut a, &built, &out, cm::ArrivalHold::Deployed).unwrap();
             let rep_a = qm::report_from_outcome(&built, &out).unwrap();
             let st_a = cm::settle_bell(&mut a, b).unwrap();
             let oa = qm::step(&mut a, b, &rep_a, &prm).unwrap();

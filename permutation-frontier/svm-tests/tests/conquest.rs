@@ -4125,7 +4125,7 @@ mod keep_model {
             resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap_or_else(|e| {
                 panic!("bell {b}: clash::validate refused the program's input: {e:?}")
             });
-        let ap = cmod::apply_v2(pd, &built, &out).unwrap();
+        let ap = cmod::apply_v2(pd, &built, &out, cmod::ArrivalHold::Deployed).unwrap();
         let rep = qm::report_from_outcome(&built, &out).unwrap();
         let settled = cmod::settle_bell(pd, b).unwrap();
         let so = qm::step(pd, b, &rep, &prm()).unwrap();

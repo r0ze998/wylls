@@ -1,3 +1,8 @@
+SUPERSEDED (world4-build, 2026-12-18): the F fix is in the code now, gated per world
+(frontier-abi clash_model::ArrivalHold, chosen from the Season's pacing byte: world 4 gets F x1.0,
+world 3 keeps what its program stored). This patch is kept only so integrate.sh can rebuild the
+dry run's exact tree (git apply skips this text before the first diff line).
+
 diff --git a/frontier-abi/src/clash_model.rs b/frontier-abi/src/clash_model.rs
 index 32230dae5..eeecd3f75 100644
 --- a/frontier-abi/src/clash_model.rs

@@ -1265,7 +1265,7 @@ fn replay_resolve(
         &built.input(&seed),
     )
     .map_err(|_| cm::ModelError::BadAccount)?;
-    let ap = cm::apply_v2(&mut pd, &built, &out)?;
+    let ap = cm::apply_v2(&mut pd, &built, &out, cm::ArrivalHold::of(&prm.cq))?;
     let rep = qm::report_from_outcome(&built, &out)?;
     let settled = cm::settle_bell(&mut pd, b)?;
     let so = qm::step(&mut pd, b, &rep, prm)?;

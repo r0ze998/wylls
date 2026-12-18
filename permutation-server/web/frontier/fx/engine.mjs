@@ -130,6 +130,8 @@ export function createEngine({ clock = defaultClock, motion = defaultMotion, bus
       anchor: (x, y) => anchor(x, y, v, sz), unanchor: (x, y) => unanchor(x, y, v, sz), toViewport: (x, y) => anchor(x, y, v, sz),
       // how far above place `{p, q, tile}` the map's own label pile (a village's name plate) reaches, screen px, or null
       pileRise: at => { try { return m?.map?.pileRise?.(at, m.map.cam?.drawn?.zoom ?? v.zoom) ?? null; } catch { return null; } },
+      // (fix-lp89, LP89-3: an effect held back for `secs` — its clock stands still that long: a caption under the turn's banner)
+      hold: secs => { if (secs > 0 && secs < 1) e.t0 += secs; },
       get free() { return free(); } };
   }
 

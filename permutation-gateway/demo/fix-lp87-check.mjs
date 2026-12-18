@@ -146,6 +146,16 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
         await sleep(120);
       }
     }
+    // (fix-lp89, D-merge-train-16: the survey's caption over the own village — "+61 tiles surveyed" hushed the own plate for a
+    //  frame in 2 of 11 runs on train 23. Played through the page's own effects bus, as fix-maplabels-check does, with the
+    //  camera on the village; counted apart from the moments above)
+    const before = await page.evaluate(() => ({ cap: globalThis.__lp87.capOwn, hushed: globalThis.__lp87.capOwnHushed }));
+    await centre();
+    await page.evaluate(([T, n]) => { const M = globalThis.__wyllsDemo.modules, h = M['fgeo.mjs'].tileHex(T.p, T.q, T.tile); M['fx/bus.mjs'].emit('survey:gain', { n: 61, q: h.q, r: h.r, seq: 9100 + n }); }, [village, 1]);
+    for (let t = 0; t < 3600; t += 150) await sleep(150);
+    const after = await page.evaluate(() => ({ cap: globalThis.__lp87.capOwn, hushed: globalThis.__lp87.capOwnHushed }));
+    say(`  ${TAG} survey caption over the village: ${after.cap - before.cap} caption frames, own plate hushed in ${after.hushed - before.hushed}`);
+    check(after.hushed - before.hushed === 0, `${TAG} P1 (survey, D-merge-train-16): the own village's plate was never put away under the survey's caption (${after.hushed - before.hushed} of ${after.cap - before.cap} frames)`);
     const S = await page.evaluate(() => ({ ...globalThis.__lp87, caps: [...globalThis.__lp87.caps] }));
     say(`  ${TAG} frames ${S.frames}; caption frames ${S.capOwn} (own village hushed in ${S.capOwnHushed}${S.firstHushAt ? `, first under "${S.firstHushAt}"` : ''}); captions seen: ${S.caps.join(' | ') || 'none'}`);
     say(`  ${TAG} milestone frames ${S.mileFrames}, toll-banner frames ${S.tollFrames}, both visible ${S.both}, overlapping ${S.overlap}`);
