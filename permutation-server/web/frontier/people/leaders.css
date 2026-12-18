@@ -106,6 +106,9 @@
 .bn-crest { left: 13px; top: -12px; translate: 0 0; }
 .bn-mark { left: 36px; top: -14px; }
 .nc-fig { display: none; }
+/* (fix-lp85, loop-play85 LP85-1) the figure is a picture: it takes no press. Sideways (667x375) it rose 22 px out of its line
+   over the banners' foot — and a hidden nation's figure too — and a tap on Aster's banner landed on it */
+.nc-fig { pointer-events: none; }
 /* the confirm line carries the looked-at (else the chosen) leader's face, large: the portrait card stands in a column of its own
    at the plaque's left end, a little proud of it (it takes no height: the choice keeps to the lower half of the screen) */
 @media (min-width: 760px) {
@@ -133,6 +136,16 @@
   .nc-item > .crest { display: none; }
   .nc-face { display: none; }
   .nc-item.nc-def:not([data-n]) .nc-hint { display: grid; }
+}
+/* (fix-lp85, LP85-1) a phone held sideways: the sheet is ~256 px high and the confirm line is held at its foot; the figure
+   is shorter and rises only 4 px out of the line, so the line stays clear of the banners (frontier.css stacks them over it) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) {
+  /* (the win rule above the banners grew to three lines and the sheet scrolls: the confirm line held at its foot, z-index 2,
+     lay over the banners' lower 20 px — the names half hidden, a tap there chose nothing. The banners stand over it; kept
+     out of frontier.css's sideways block, which must stay the demo's own sideways rules: test-gaps-54) */
+  .banners { position: relative; z-index: 3; }
+  .nc-fig { margin-top: -4px; }
+  .nc-fig .lfig { height: 60px; }
 }
 
 /* ---- the leader's line cards: the leader stands beside the words */

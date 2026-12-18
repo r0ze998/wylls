@@ -87,7 +87,7 @@ test('I2 not judged is not "none"', () => {
   assert.ok(inc.includes("const worldOf = FS => { const pin = FS?.pin ?? null; return pin?.programId && pin?.addresses?.season ? `${pin.gen ?? 0}|${pin.cluster ?? ''}|${pin.programId}|${pin.addresses.season}` : null; };"));
   order(card, 'const w = FS.incoming, rd = incomingRead(FS);', "if (rd.state === 'unread')", '来襲の恐れは、まだ調べていません。出ていない、という意味ではありません。', "if (rd.state === 'noRules')",
     'ルールを読み込めていないため、来襲の恐れを調べられません。', 'できごとの記録の最新の読み込みが失敗しています。新しい出発を、数えられていないことがあります。',
-    '来襲の恐れには数えていません（来ない、という意味ではありません）。', 'if (!w.length)', 'いまのところ、あなたの村に届きそうな他国の軍勢は出ていません。', '${notes}');
+    '来襲の恐れには数えていません（来ない、という意味ではありません）。', 'if (!w.length)', '接近中の敵なし', '${notes}');   // (ui-trim-1217, owner r0ze 2026-12-17: the no-threat line shortened)
 });
 
 test('I3 the village a warning names is that village, not its site', () => {

@@ -268,7 +268,7 @@ test('the WASM planner, the earliest bell and `reachable` feed the composer and 
   assert.match(String(incomingScreen.render({ incoming: w, holdings: [{ p: d.p, q: d.q, site: 2, tier: 1 }] })), /ターン 16 に、[^<]+の町へ最大 1 の軍勢/, 'the village by its name');
   assert.doesNotMatch(warned, /第\d+鐘|州 -?\d|秘密|わかりません/);
   assert.match(String(incomingScreen.render({ incoming: null })), /ルールを読み込めていないため、来襲の恐れを調べられません。/);
-  assert.match(String(incomingScreen.render({ incoming: [] })), /届きそうな他国の軍勢は出ていません/);
+  assert.match(String(incomingScreen.render({ incoming: [] })), /接近中の敵なし/);   // (ui-trim-1217, owner r0ze 2026-12-17: the no-threat line shortened)
   setLang('en');
   assert.match(String(incomingScreen.render({ incoming: w })), /On turn 16, up to 1 host \(5,000 troops\) may arrive (at|in|on) the [^<]+\. Where they are going is sealed\./);   // (wave 3: a place inside a sentence takes its article and its preposition)
   assert.match(String(incomingScreen.render({ incoming: [{ ...w[0], hosts: 3 }] })), /up to 3 hosts/);
@@ -300,7 +300,7 @@ test('the order offers the three tip presets only, "never" first among the retre
   // the arrival turn is a stepper over the window (43 … 113): the earliest cannot go earlier
   assert.match(out, /data-act="mc-bell" data-d="-1" aria-label="1ターン早く" disabled/);
   assert.match(out, /ターン 43 に到着/);
-  assert.match(out, /data-act="march-send" >|data-act="march-send"\s*>/, 'ready to send');
+  assert.match(out, /data-act="march-send"\s*data-stable="march-seal">/, 'ready to send');   // (fix-lp85: the seal is data-stable)
   // (wave 2, UX design 11.12) the order's body scrolls by itself and its foot is always whole: one line that sums the
   // order up (where to, the arrival turn, the stance), a press on which shows the whole order, then the seal
   assert.match(out, /^<section class="order" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">/);
@@ -332,6 +332,11 @@ test('the order offers the three tip presets only, "never" first among the retre
   const blocked = String(order.render({ ...FS, compose: { ...FS.compose, tip: '0' } }));
   assert.match(blocked, /data-act="march-send" disabled/);
   assert.match(blocked, /チップが最低額に足りません/);
+  // (fix-lp85, LP85-10: the first reason also stands in the foot, beside the disabled seal — the list above scrolls away)
+  const bfoot = /<footer class="order-foot">[\s\S]*?<\/footer>/.exec(blocked)?.[0] ?? '';
+  assert.match(bfoot, /<p class="order-irrev order-blocked" aria-hidden="true">[\s\S]*?<span>[^<]*チップが最低額に足りません[^<]*<\/span><\/p>/, 'the reason beside the seal');
+  assert.ok(bfoot.indexOf('order-blocked') < bfoot.indexOf('data-act="march-send"'), 'above the seal');
+  assert.doesNotMatch(/<footer class="order-foot">[\s\S]*?<\/footer>/.exec(out)?.[0] ?? '', /order-blocked/, 'a sendable order has no such line');
   // (hud-4: the file's name is an internal word; the error says the rules file is missing)
   const noRules = String(order.render({ ...FS, compose: { ...FS.compose, route: null, routeError: 'NoWasm' } }));
   assert.match(noRules, /このサーバーにはルールのファイルがまだありません/, 'a rules file that failed to load is said in its error');
@@ -380,7 +385,7 @@ test('an open march follows the current reachable turn in its card, checks, resu
   assert.ok(turn > m.arriveBell, 'the result comes after the arrival turn');
   assert.match(html, new RegExp(`結果はターン ${turn} ごろ（約 ${Math.max(1, Math.round(t.resultIn / 60))} 分後）`));
   assert.doesNotMatch(html, /結果の目安|ゲーム内/);
-  assert.match(html, /data-act="march-send"\s*>/, 'the displayed order can depart');
+  assert.match(html, /data-act="march-send"\s*data-stable="march-seal">/, 'the displayed order can depart');
   assert.ok(composer.marchTiming(FS, m.arriveBell).resultIn > 0);
   let submitted;
   const sent = await march.sendMarch({ ...m, holdingAddress: 'H' }, {
@@ -826,15 +831,20 @@ test('ps-fui: season-scoped preferences, defaults for anything damaged, the last
   assert.equal(key, 'ps-fui:localnet:P:1');
   assert.deepEqual(fui.loadUi(s, key), { ...fui.DEFAULTS, dismissed: [] });
   fui.saveUi(s, key, { fog: false, tab: 'marches', lastTicket: [{ p: 3, q: 0, site: 2 }] });
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // the effects level (fx/motion.mjs): a chosen level is kept, anything else reads as 'full'
   assert.equal(fui.saveUi(s, key, { effects: 'reduced' }).effects, 'reduced');
   assert.equal(fui.saveUi(s, key, { effects: 'off' }).effects, 'off');
   s.set(key, JSON.stringify({ v: 1, fog: 'no', tab: 'evil', lod: 'x', lastTicket: [{ p: 1, q: 0, site: 99 }], dismissed: [1, 'a'], ticketSeen: 'x', lastTicketBell: -3, effects: 'loud' }));
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open', shake: 'on' });
   // (pt-first-battle, Q-PT-13) the "While you wait" panel's fold: 'open' | 'closed', anything else reads as 'open'
   assert.equal(fui.saveUi(s, key, { waitPanel: 'closed' }).waitPanel, 'closed');
   assert.equal(fui.saveUi(s, key, { waitPanel: 'gone' }).waitPanel, 'open');
+  // (wyl16-playback) the screen shake's own switch: 'on' | 'off' (#575's, the one form of the stack), anything else 'on'
+  assert.equal(fui.saveUi(s, key, { shake: 'off' }).shake, 'off');
+  assert.equal(fui.saveUi(s, key, { shake: 'on' }).shake, 'on');
+  assert.equal(fui.saveUi(s, key, { shake: 'x' }).shake, 'on');
+  assert.equal(fui.saveUi(s, key, { shake: false }).shake, 'on', 'no boolean form (fix-wyl16-stack: #575\'s one switch)');
   // W6-D: a ticket filed but not yet shown by the herald is not "ended"; the
   // filing bell is kept with it (integ-W6 review).
   fui.saveUi(s, key, { lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: false, lastTicketBell: 40 });

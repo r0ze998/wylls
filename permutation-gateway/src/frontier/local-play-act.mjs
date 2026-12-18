@@ -31,6 +31,7 @@ import { TERRITORY_CLAIM, territoryClaimIntent, territoryClaimMessage } from '..
 import { RESEARCH_ACTS, RESEARCH_PLEDGE, researchApplyIntent, researchMessage, researchPledgeIntent } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { WIDE_HOST_ACTS, WIDE_BUILT_ACTS, WIDE_ECONOMY_ACTS, wideHostIntent, wideHostMessage } from '../../../permutation-server/web/frontier/flocalplay-wide-host.mjs';
 import { worldIdOf } from '../../../permutation-server/web/frontier/map/wide.mjs';
+import { wideHoldingAddress, sortKeyOf, TRAILER as WIDE_TRAILER, SORT_KEY_LEN } from '../../../permutation-server/web/frontier/fwide.mjs';
 import { COEXIST_ACTS, RIGHTS_ACTS, RIGHTS_WALLET_ONLY, rightsIntent, rightsMessage, grantOfIntent, decodeGrant } from '../../../permutation-server/web/frontier/flocalplay-rights.mjs';
 import { COEXIST_LANE } from '../../../permutation-server/web/frontier/flocalplay-lane.mjs';
 import { OUTPOST_ACT, outpostIntent, outpostMessage } from '../../../permutation-server/web/frontier/fdevnet-outpost.mjs';
@@ -413,6 +414,19 @@ function accountOf(row) {
 /** (the same reading, for the devnet wallet-paid flow, devnet-play-act.mjs) */
 export const localActAccountOf = row => accountOf(row);
 
+/**
+ * The village account step 3 reads for `intent` (null: none): the first home's Holding, a research act's WIDE village at
+ * its canonical with-seed address (fix-wide-research-page), IssueGrant's facility.
+ */
+export function localActHoldingAt(intent, A, pins) {
+  if (intent.subject.holding) return A.of('Holding', intent.subject.holding);
+  if (RESEARCH_ACTS.includes(intent.name) && intent.subject.wide) {
+    const w = intent.subject.wide;
+    return wideHoldingAddress(A.season, pins.program, BigInt(w.p), BigInt(w.q), w.site);
+  }
+  return intent.name === 'IssueGrant' ? A.of('Holding', intent.subject.facility) : null;
+}
+
 /** Step 3 above, on the accounts as read: throws the refusal, or returns. `accounts` = `[citizen, holding | undefined]`. */
 export function localActAccountsCheck(intent, pins, { citizenAt, holdingAt }, [citizen, holding]) {
   if (intent.name === 'Join') { check(citizen === null, 'LocalActAlreadyJoined'); return; }
@@ -423,6 +437,20 @@ export function localActAccountsCheck(intent, pins, { citizenAt, holdingAt }, [c
   // (a wide village's own act: the Citizen above is this relay's check; the program authenticates the wide holding,
   //  its owner and its provinces — a legacy Holding cannot stand at a wide address)
   if (WIDE_BUILT_ACTS.includes(intent.name)) return;
+  // (fix-wide-research-page, Q-LP507-4 (a) second half: a research pledge or apply from a WIDE village — the relay read the
+  //  wide holding at its canonical address (`localActHoldingAt`); it must be the program's, of the wide family, this
+  //  Season's, at the named coordinate and site, and this Citizen's. Before, no holding was read for it and the check
+  //  below dereferenced nothing: a 500 LocalPlayUnavailable instead of a send.)
+  if (RESEARCH_ACTS.includes(intent.name) && intent.subject.wide) {
+    check(holding !== null && holding !== undefined && holding.owner === pins.program, 'LocalActHolding');
+    check(magicOf(holding.bytes) === WIDE_HOLDING_MAGIC, 'LocalActHolding');
+    let d; try { d = decodePrefix('Holding', holding.bytes, { profile: profileForHash(pins.rulesetHash) }); } catch { fail('LocalActHolding'); }
+    const w = intent.subject.wide;
+    const key = holding.bytes.subarray(WIDE_TRAILER.SORT_KEY, WIDE_TRAILER.SORT_KEY + SORT_KEY_LEN);
+    check(String(d.seasonId) === String(pins.seasonId) && d.site === w.site && Buffer.from(key).equals(Buffer.from(sortKeyOf(BigInt(w.p), BigInt(w.q)))), 'LocalActHolding');
+    check(d.ownerCitizen instanceof Uint8Array && d.ownerCitizen.length === 32 && encode(d.ownerCitizen) === citizenAt, 'LocalActNotYourVillage');
+    return;
+  }
   // (TEST-ONLY, the coexist lane: a use of a Grant is checked against the Grant itself, `localActGrantCheck`; a caravan
   //  names places the program authenticates — the Citizen above is this relay's check)
   if (COEXIST_ACTS.includes(intent.name) && intent.name !== 'IssueGrant' && intent.name !== 'BuildVault') return;
@@ -561,7 +589,7 @@ export function createLocalPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, p
       check(!seen.has(digest), 'LocalActMessageUsed');
       if (!seen.room()) { await seen.retire(ask); open(); }
       check(seen.room(), 'LocalActBusy');
-      const { intent } = ok, holdingAt = intent.subject.holding ? A.of('Holding', intent.subject.holding) : intent.name === 'IssueGrant' ? A.of('Holding', intent.subject.facility) : null;
+      const { intent } = ok, holdingAt = localActHoldingAt(intent, A, pins);
       const grantAt = RIGHTS_ACTS.includes(intent.name) ? grantOfIntent(intent, { programId: pins.program, seasonId: pins.seasonId, wallet: pins.wallet }) : null;
       const asked = [citizenAt, ...(holdingAt === null ? [] : [holdingAt]), ...(grantAt === null ? [] : [grantAt])];
       const got = await ask('getMultipleAccounts', [asked, { encoding: 'base64', commitment: 'confirmed' }]);

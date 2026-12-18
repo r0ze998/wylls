@@ -52,7 +52,7 @@ test('when 04/08 register that the world goes on, the end turn is not said and W
 
 test('the words the page keeps say no world end or reset: the dial, the conquest card, the map, the quota, the away summary', () => {
   const src = f => readFileSync(new URL(`../../permutation-server/web/frontier/${f}`, import.meta.url), 'utf8');
-  assert.match(src('app.mjs'), /L`ターン \$\{fmtNum\(chip\.bell\)\} · 受付終了`/);
+  assert.match(src('app.mjs'), /L`ターン \$\{turn\} · 受付終了`/);   // (war-turn-dial: `turn` = fmtNum(chip.bell) outside the demo's war)
   assert.match(src('hud/provstrip.mjs'), /L`この試しの世界は新しい命令の受付を終えました`/);
   assert.match(src('map/world.mjs'), /L`ここはいまの地図の外です`/);
   for (const f of ['seasonterms.mjs', 'hud/worldclock.mjs', 'hud/returnwords.mjs', 'hud/provstrip.mjs', 'map/world.mjs', 'hud/dialcard.mjs', 'hud/glossary.mjs']) {

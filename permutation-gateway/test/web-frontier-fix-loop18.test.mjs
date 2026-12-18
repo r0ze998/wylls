@@ -239,8 +239,10 @@ test('LP18-8: net food at 0 or below — the card says another tile cannot be pa
   const zero = wideClaimModel({ ...cardWorld({ ownLand: ownLand({ tiles: 40 }) }), holdings: [{ ...home, stores: [store(298, 39.6, 2000), ...home.stores.slice(1)] }] }, { holding: { ...home, stores: [store(298, 39.6, 2000), ...home.stores.slice(1)] }, have });
   assert.deepEqual(zero.foodStalled, { perHour: 0 });
   const src = web('frontier/screens/holding.mjs');
-  const line = '${w.foodStalled ? html`<p class="muted" id="hp-own-land-stalled"><span class="blocked">${L`食料の増え方はもう 0 以下です（${signedNet(w.foodStalled.perHour)}/時）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`}</span></p>` : \'\'}';
+  // (war-per-turn-rates, owner Q-LPT-8 (a): the words are holding.mjs foodStalledWords — by the hour as here outside the War)
+  const line = '${w.foodStalled ? html`<p class="muted" id="hp-own-land-stalled"><span class="blocked">${foodStalledWords(w.foodStalled.perHour)}</span></p>` : \'\'}';
   assert.equal(src.split(line).length - 1, 1);
+  assert.ok(src.includes(': L`食料の増え方はもう 0 以下です（${signedNet(perHour)}/時）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`);'), 'foodStalledWords: the hour outside the War');
   assert.ok(src.indexOf(line) > src.indexOf('${ownLandBlock(w.land)}'), 'under the land lines');
   setLang('en');
   try {

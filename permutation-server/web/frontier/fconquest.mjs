@@ -3,6 +3,7 @@
 import { L } from '../lang.mjs';
 import { ringOf, hexDistance } from './fgeo.mjs';
 import { projectedHolding, mirrorLocked } from './fland.mjs';
+import { holdingTechs, settlerBaseWith } from './flocalplay-research.mjs';
 
 export const conquestEnabled = season => Number(season?.layoutVersion) === 2 && Number(season?.programVersion) >= 3;
 /**
@@ -120,8 +121,10 @@ export const siteWeight = (tier, garrisonMilli, order0) =>
  * The settler cost of the next outpost of a citizen holding `holdings`
  * villages, in whole units: `duplicate_cost(SETTLER_COST, holdings)` (the
  * program's `settler_cost`). Checked against vectors/v2/web-rules.json.
+ * `techs`: the anchor (home) village's techs in effect — navigation takes 10 % off the base first, as FileOutpost
+ * charges it (citizen.rs `settler_cost(holdings_n, h.research)`, era23-effects; fix-pk507-1).
  */
-export const settlerCost = holdings => [800,800,400,0,0,200,0,0].map(x => Math.floor(x * (2 + Math.max(0,holdings-1)**2) / 2));
+export const settlerCost = (holdings, techs = 0) => [800,800,400,0,0,200,0,0].map(x => Math.floor(settlerBaseWith(techs, x) * (2 + Math.max(0,holdings-1)**2) / 2));
 
 /** Filing uses full strength weights, not the rounded display snapshots. */
 export function provinceWeights(pv, faction, bell) {
@@ -140,7 +143,8 @@ export function provinceWeights(pv, faction, bell) {
 export function outpostOffer(fs, target) {
   const hs = fs.holdings ?? [], home = hs.find(h => h.order === 1), pv = fs.provinces.get(`${target.p},${target.q}`)?.province;
   const n = hs.length, season = fs.season, params = season.conquestParams ?? season, citizen = fs.citizen;
-  const cost = settlerCost(n).map(x => x * 1000);
+  // (fix-pk507-1: the home pays — its techs from the herald's holding, researchMask; navigation −10 %)
+  const cost = settlerCost(n, home ? holdingTechs(home) : 0).map(x => x * 1000);
   const base = { target, cost: cost.map(x => x/1000), eligible: false, pending: false };
   const no = reason => ({ ...base, reason });
   if (!citizen || !home) return no(L`最初の村を築いてください。`);

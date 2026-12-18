@@ -25,6 +25,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { wholeCard, lineSays } from './phone-line.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -111,8 +112,24 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(12);
   await sleep(1500);
+  // (checks-hygiene, 12-14, as #729 did for fix-vfl59: the first village's welcome — the drawer's 'home' sheet, FS.homeGrant —
+  //  opens when the page's poll first sees the joined village, 0.7–2.4 s after the join locally and later on a slow runner.
+  //  When the close below came first, the welcome opened after it and stood open: "N1 … nothing over the race line (… div#panel-body)".
+  //  Wait for it (≤ 10 s; a world where it never comes goes on as before), so the close is not raced; what is checked after
+  //  it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.kind === 'home', null, { timeout: 10_000 }).catch(() => {});
   for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
+  // (checks-hygiene-2, 12-14, verify-checks-hygiene F1: with the welcome later than the fixed waits above, no turn passed between
+  //  it and the close, and sideways the page keeps the map's notices waiting until the turn the first look began in is over
+  //  (app.mjs openingWaits, hud/feed.mjs openingWait) — "the page drew the grouped 'This turn' notice" failed 3 of 12 at
+  //  ja 667x375 with a turn of 12 s against the 10 s it waits. So: the welcome's sheet really closed, one more turn, and the
+  //  page has read that turn (its own FS.nowBell moved on) — the state the 12 turns gave whenever the welcome was early.
+  //  What is checked after it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.drawer !== 'open', null, { timeout: 5_000 }).catch(() => {});
+  const bell0 = await page.evaluate(() => globalThis.__wyllsDemo.modules?.['fstate.mjs']?.FS?.nowBell ?? null);
+  await turns(1);
+  if (bell0 !== null) await page.waitForFunction(b => (globalThis.__wyllsDemo.modules?.['fstate.mjs']?.FS?.nowBell ?? 0) > b, bell0, { timeout: 10_000 }).catch(() => {});
   check(await page.waitForFunction(() => !!globalThis.__fx?.play, null, { timeout: 15_000 }).then(() => true, () => false), `[${tag}] the page's effects test handle is up (?fx=)`);
   for (const want of ['open', 'folded']) {
     const isFolded = await page.evaluate(() => !!document.getElementById('demo-goal')?.classList.contains('folded'));
@@ -125,6 +142,10 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     await page.evaluate(() => globalThis.__fx.seek(5));
     await sleep(400);
     if (!check(up && await page.evaluate(() => !!document.querySelector('#feed .turn-strip:not(.leaving)')), `[${tag} card ${want}] the page drew the grouped "This turn" notice`)) continue;
+    // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-1 (a): "notices show as 1-line toast auto-hiding after ~4s (kept in
+    //  bell)" — on a phone during play the notice comes as ONE line; a tap shows its whole card, which stays: the rules
+    //  below are the whole card's, as before — phone-line.mjs)
+    check(...lineSays(await wholeCard(page, { touch }), `${tag} card ${want}`));
     await sleep(1500);
     const S = [];
     for (let k = 0; k < 5; k++) { S.push(await page.evaluate(look)); await sleep(1000); }

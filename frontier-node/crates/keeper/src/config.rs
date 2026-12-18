@@ -109,7 +109,18 @@ pub const ROLES: [&str; 16] = [
 /// the decay of unpaid land and the conquest transfer after a keep capture
 /// ([`crate::territory`]); it reads the feed index (Citizens, claimed
 /// provinces) and needs nothing else.
-pub const WIDE_ROLES: [&str; 4] = ["wide-tickets", "expeditions", "wide-resolve", "territory"];
+/// `research` (world4-research-driver, Q-W4BLD-1 (b)) is world goal ②
+/// research's class-D crank in a world whose authority started research
+/// (world 4): WideResearchSettle and WideResearchApply ([`crate::research`]);
+/// it reads the feed index (villages, wide provinces) and needs nothing else.
+/// OFF unless listed: world 3's keeper A never runs it.
+pub const WIDE_ROLES: [&str; 5] = [
+    "wide-tickets",
+    "expeditions",
+    "wide-resolve",
+    "territory",
+    "research",
+];
 
 /// The most wide rings the `rings` duty opens (`wide_rings`): rings
 /// 129..=136. The devnet profile asks for 3 (129–131, the local wide world).
@@ -426,6 +437,9 @@ pub struct KeeperConfig {
     /// runner's `SENDS_PER_BELL`; at least 1). More steps than that: the
     /// start rotates each bell so nobody is starved.
     pub territory_per_bell: u64,
+    /// `research`: writes planned per bell at most (default 24, the local
+    /// runner's `itest::wide_research::SENDS_PER_BELL`; at least 1).
+    pub research_per_bell: u64,
     /// Where the transaction feed comes from (devnet-readiness B2):
     /// `"localnet"` (default: `frontier_feed` of `frontier-localnet`) or
     /// `"rpc"` (a public cluster: `findex::RpcPoll` over
@@ -575,6 +589,7 @@ impl KeeperConfig {
             wide_scan_slots: 25,
             territory_settle_bells: 1,
             territory_per_bell: 24,
+            research_per_bell: 24,
             feed: FeedSource::Localnet,
             feed_poll_ms: 2_000,
             feed_max_backoff_ms: 60_000,
@@ -717,7 +732,7 @@ impl KeeperConfig {
         let wants = self.wide_rings > 0 || WIDE_ROLES.iter().any(|r| self.has_role(r));
         if wants && !PLAYABLE_LANE {
             return Err(
-                "`wide_rings` / roles `wide-tickets`, `expeditions`, `wide-resolve`, `territory` need a keeper built with `--features playable-lane`"
+                "`wide_rings` / roles `wide-tickets`, `expeditions`, `wide-resolve`, `territory`, `research` need a keeper built with `--features playable-lane`"
                     .into(),
             );
         }
@@ -923,6 +938,9 @@ impl KeeperConfig {
         }
         if let Some(v) = take("territory_per_bell") {
             c.territory_per_bell = int(v, "territory_per_bell")?.max(1);
+        }
+        if let Some(v) = take("research_per_bell") {
+            c.research_per_bell = int(v, "research_per_bell")?.max(1);
         }
         if let Some(v) = take("extend_max_ring") {
             let r = int(v, "extend_max_ring")?;
@@ -1153,6 +1171,20 @@ mod tests {
         assert!(!ROLES.contains(&WIDE_ROLES[0]));
         assert!(!ROLES.contains(&WIDE_ROLES[1]));
         assert!(!ROLES.contains(&WIDE_ROLES[2]));
+        assert!(WIDE_ROLES.iter().all(|r| !ROLES.contains(r)));
+        // world4-research-driver: `research` only in a `playable-lane` build, needing no other role
+        let rs = text.replace(
+            "[\"beacon\", \"archive\", \"rings\"]",
+            "[\"archive\", \"research\"]",
+        );
+        match (KeeperConfig::from_toml(&rs), PLAYABLE_LANE) {
+            (Ok(c), true) => {
+                assert!(c.has_role("research"));
+                assert_eq!(c.research_per_bell, 24);
+            }
+            (Err(e), false) => assert!(e.contains("playable-lane"), "{e}"),
+            (r, lane) => panic!("playable-lane build {lane}: {:?}", r.err()),
+        }
         // P9: `wide-resolve` only in a `playable-lane` build, and with `beacon`
         let wr = text.replace(
             "[\"beacon\", \"archive\", \"rings\"]",

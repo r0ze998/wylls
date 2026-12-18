@@ -3,7 +3,10 @@
 // (playwright-core): the built dist/ AT the Pages host name (routed in the browser, as smoke-science.mjs), a fresh profile,
 // no wallet extension.
 //
-//   node smoke-economy.mjs [--nation 1] [--lang en|ja] [--fast 6] [--shots DIR] [--reload] [--mobile]
+//   node smoke-economy.mjs [--nation 1] [--lang en|ja] [--fast 6] [--shots DIR] [--reload] [--mobile] [--lever escort,share]
+// --lever (econ-levers, owner Q-FRWP-1 (b)): opens the page with ?econ-lever=… — player-only economy levers for a
+//   measurement (screens/demoeconomy.mjs LEVERS); the smoke checks the goal record lists them. Without --lever the page's
+//   own (PLAYER_LEVERS: escort:200, econ-escort, owner Q-EL-1/2) — the record lists escort 200 and the card says so.
 //
 // The page's own controls only: build 2 Lumber camps and 2 Quarries (village drawer → Build), train and form a host of
 // 200 at home (the escort), press the goal card's "Send caravan" whenever it loads 120 or more and the road is clear;
@@ -24,7 +27,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'economy' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
+  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, lever: { type: 'string', default: '' }, 
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -79,6 +82,19 @@ async function press(sel, { timeout = 8_000 } = {}) {
     try { await l.waitFor({ state: 'attached', timeout: 1_000 }); await l.evaluate(el => el.scrollIntoView({ block: 'center' })); await l.click({ timeout: 1_500 }); return true; } catch { if (Date.now() - t0 > timeout) return false; await sleep(150); }
   }
 }
+// (fix-rwp, D-rec-winpaths-1: since bld-impl-1 (12-05) a Build button opens the map's tile lens and sends nothing; the lens
+//  card's first row — "plot-here", the best tile, the quick buttons' own choice (Q-BLD-11) — places it, as smoke-plots.mjs
+//  P2b does. Before, every Build here logged "NOT SENT" and the smoke played without buildings.)
+async function pressBuild(sel, timeout = 2_000) {
+  if (!(await press(sel, { timeout }))) return false;
+  return press('#hand-pop [data-act="plot-here"]', { timeout: 4_000 });
+}
+// (fix-rwp, owner Q-RWP-1: the result screen takes Escape as "Keep looking" — an Escape meant for a drawer, sent as the game
+//  was judged, closed rec-winpaths' Defeat screen before the smoke could see it. No Escape while it stands.)
+async function escKey() {
+  if (await page.locator('#demo-result').count().catch(() => 0)) return;
+  await page.keyboard.press('Escape').catch(() => {});
+}
 const tab = async name => {
   const open = await page.evaluate(n => { const FS = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS; return FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open'; }, name);
   return open || press(`#tabs [data-tab="${name}"]`);
@@ -89,7 +105,7 @@ async function order(what, name, doIt) {
   const before = (await orders()).length;
   let pressed = false;
   for (let attempt = 0; attempt < 3 && !pressed; attempt++) {
-    if (attempt) { await page.keyboard.press('Escape').catch(() => {}); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
+    if (attempt) { await escKey(); await press('[data-act="drawer-close"]', { timeout: 1_500 }); await sleep(600); }
     pressed = await doIt();
   }
   if (!pressed) { say(`    ${what}: NOT PRESSED`); return false; }
@@ -147,7 +163,8 @@ const showGoal = async () => { if (await page.evaluate(() => document.getElement
 
 say(`demo economy smoke (${opt.lang}, nation ${opt.nation}, fast x${FAST}): ${base}`);
 const t0 = Date.now();
-await page.goto(base + `?lang=${opt.lang}`);
+// (econ-levers: the root page's meta refresh drops the query, so a lever opens frontier/index.html itself)
+await page.goto(opt.lever ? `${base}frontier/index.html?lang=${opt.lang}&econ-lever=${encodeURIComponent(opt.lever)}` : base + `?lang=${opt.lang}`);
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
 await noWalletPrompt('the nation picker');
 const preCard = (await page.locator('#demo-goal').innerText().catch(() => '')).replace(/\s+/g, ' ');
@@ -158,6 +175,8 @@ await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ ti
 let start = null;
 for (let i = 0; i < 120 && !(start?.g.posted); i++) { await sleep(250); start = await W(); }
 check(start?.g.posted !== null && start?.g.economy?.start === start?.g.posted, `joined: castles, research and the great works start at turn ${start?.g.posted}`);
+if (opt.lever) check(JSON.stringify(start?.g.economy?.levers ?? []) === JSON.stringify(opt.lever.split(',').map(x => x.split(':')[0])), `the player's economy levers are on: ${JSON.stringify(start?.g.economy?.levers ?? null)}`);
+else check(JSON.stringify(start?.g.economy?.levers ?? null) === '["escort"]' && start?.g.economy?.escort === 200, `the page's own lever (econ-escort, Q-EL-1/2): escort 200 (${JSON.stringify(start?.g.economy?.levers ?? null)} ${start?.g.economy?.escort})`);
 await sleep(2500);
 await noWalletPrompt('the village');
 await showGoal();
@@ -176,12 +195,15 @@ while (!result && Date.now() < deadline) {
   const e = g.economy, m = s.me;
   if (built < BUILDS.length && tries++ < 60) {
     const item = BUILDS[built];
-    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 2_000 }); })) built++;
-    await page.keyboard.press('Escape').catch(() => {});
+    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return pressBuild(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, 2_000); })) built++;
+    // (fix-rwp: a Build the world takes after order()'s 6 s wait — "NOT SENT" — still stands; counted from the world's own
+    //  orders, else the smoke asked again for a building whose tile was taken, "NOT PRESSED" for the rest of the game)
+    built = Math.max(built, (await orders()).filter(o => o.name === 'Build' && o.ok).length);
+    await escKey();
   } else if (!guard && built >= 2) {
     if ((m?.reserve?.[0] ?? 0) < 200) { const st = m.stores; if (st[0] >= 120 && st[3] >= 40 && st[5] >= 20) await train(200 - (m.reserve[0] ?? 0)); }
     else if (await muster(m.reserve[0])) guard = true;
-    await page.keyboard.press('Escape').catch(() => {});
+    await escKey();
   }
   if (built >= BUILDS.length) {
     const road = e.roads.find(r => r.own);
@@ -196,7 +218,7 @@ while (!result && Date.now() < deadline) {
         if ((m.reserve[0] ?? 0) >= Math.min(want, 200) && (n < 100 || m.reserve[0] >= want)) await muster(m.reserve[0]);
         else if (n >= 100) await train(n);
       }
-      await page.keyboard.press('Escape').catch(() => {});
+      await escKey();
     } else {
       await showGoal();
       const b = page.locator('#demo-goal [data-dg="eco"]:not([disabled])').first();
@@ -251,7 +273,7 @@ const errors = await page.evaluate(() => globalThis.__wyllsDemo.log.errors);
 check(offsite.length === 0, `no request left the host (${offsite.length})`);
 check(blocked.length === 0 && errors.length === 0, `the in-page world answered every read (${errors.join(' | ')})`);
 check(problems.length === 0, `no console / page / HTTP errors / dialogs${problems.length ? `: ${[...new Set(problems)].slice(0, 5).join(' | ')}` : ''}`);
-const out = { path: 'economy', lang: opt.lang, nation: Number(opt.nation), result, turns: result ? result.bell - start.g.posted : null, built, sent, cleared, sitesSeen, caravansSeen, wallMs: Date.now() - t0, fails };
+const out = { path: 'economy', lang: opt.lang, nation: Number(opt.nation), lever: opt.lever || null, result, turns: result ? result.bell - start.g.posted : null, built, sent, cleared, sitesSeen, caravansSeen, wallMs: Date.now() - t0, fails };
 if (opt.shots) writeFileSync(`${opt.shots}/${TAG}-result.json`, JSON.stringify(out, null, 1));
 say(JSON.stringify(out));
 await browser.close();

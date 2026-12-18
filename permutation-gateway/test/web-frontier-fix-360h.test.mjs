@@ -6,7 +6,9 @@
 //   Q-VP495-1  #495 turned the pre-join win rule (goalhud.mjs pickLine, `#panel .dg-pickline`) on for 701–759 px; at
 //              740x360 it was 3 lines in EN over the nation banners (smoke-steady S4: 30 px of them showed, 40 needed;
 //              S2 moved in two steps). Here it is a size smaller (11 px, line-height 1.15, padding 1 px): two lines at
-//              720–740 px, three at 667 px (41 px of banner), never cut.
+//              720–740 px, three at 667 px (41 px of banner), never cut by this block. (fix-503d, owner Q-VTP5-1 (a),
+//              12-06: #503's owner-decided Q-TP-2 (b) clamps the rule to two lines in the sideways block — a tap, and a
+//              keyboard's focus in the banners, show it whole; smoke-steady S4 accepts a clamped rule only then.)
 // Taller screens (667x375, 759x375, 720x400, 844x390, 390x844, 1440x900) never match the query: nothing changes there.
 // The browser half: demo/race-side-check.mjs and demo/smoke-steady.mjs --view 740x360,720x360,667x360 (the CI step
 // "…a 360 px high phone…"). Key-free: the source and the exported queries only; no browser, no network, no key.
@@ -57,7 +59,8 @@ test('F360-B: the short block holds the header, its button and the win rule — 
   // it comes after the sideways block it narrows (same selectors: the later one wins)
   assert.ok(PHONE.indexOf('@media ${SIDE_SHORT}{') > PHONE.indexOf('body.dpl-sideways-ok #demo-goal header button{min-height:22px'));
   assert.ok(PHONE.indexOf('@media ${SIDE_SHORT}{') > PHONE.indexOf('body.dpl-sideways-ok #panel .dg-pickline{margin:0;padding:3px 8px;font-size:12px;line-height:1.25}'));
-  // no clamp on the win rule: its last words ("… or the world council.") are never cut
+  // no clamp of its own here: the sideways block's two-line clamp (owner Q-TP-2 (b)) with a tap / focus showing it whole
+  // (Q-VTP5-1 (a)) is the one rule for every sideways height
   assert.doesNotMatch(b['body.dpl-sideways-ok #panel .dg-pickline'], /line-clamp|overflow/);
   // the taller sideways rules stand as they were (667x375 / 759x375 / 720x400 unchanged)
   assert.match(PHONE, /body\.dpl-sideways-ok #demo-goal header\{padding:3px 8px;font-size:12px;line-height:1\.25\}/);
@@ -104,6 +107,9 @@ test('F360-P (Q-VP495-1): three lines of the pre-join win rule leave ≥ 40 px o
 test('F360-C: CI runs the race line and the pre-join sheet on the 360 px high phones', () => {
   assert.match(CI, /node race-side-check\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 740x360,720x360,667x360/);
   assert.match(CI, /node smoke-steady\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 740x360,720x360,667x360 --lang en,ja --pre-join/);
-  // S4 also reads whether the win rule is cut (a clamp would hide its last words)
-  assert.match(read('../demo/smoke-steady.mjs'), /cut: pl\.scrollHeight > pl\.clientHeight \+ 1/);
+  // S4 also reads whether the win rule is cut (a clamp hides its last words) — and, cut, that a tap and a keyboard's focus
+  // in the banners show it whole and clamp it back (owner Q-VTP5-1 (a))
+  const SS = read('../demo/smoke-steady.mjs');
+  assert.match(SS, /cut: pl\.scrollHeight > pl\.clientHeight \+ 1/);
+  assert.match(SS, /const shown = !!side\.rule && !side\.rule\.cut \|\| \(!!full && wholeAt\(full\.tap\) && !!full\.untap\?\.cut && full\.fv && wholeAt\(full\.focus\) && !!full\.back\?\.cut\);/);
 });

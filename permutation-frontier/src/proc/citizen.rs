@@ -640,11 +640,18 @@ pub fn province_weights(pd: &[u8], faction: u8, b: u32) -> R<(u64, u64)> {
 /// The settler cost of a citizen with `holdings_n` holdings (MC §3.8):
 /// `duplicate_cost(SETTLER_COST, n − 1)` per resource with `n` the
 /// holdings after the outpost, in milli-units. The second holding costs
-/// 1× the settler base and the third costs 1.5×.
-pub fn settler_cost(holdings_n: u8) -> R<permutation_rules::frontier::catalog::Cost> {
+/// 1× the settler base and the third costs 1.5×. `techs`: the anchor
+/// village's techs in effect — navigation takes 10 % off the base
+/// (`research::settler_base`, era23-effects).
+pub fn settler_cost(holdings_n: u8, techs: u16) -> R<permutation_rules::frontier::catalog::Cost> {
     let mut c = [0i64; RESOURCES];
     for (r, base) in catalog::SETTLER_COST.iter().enumerate() {
-        let units = duplicate_cost(*base as u64, holdings_n as u32).ok_or(OVERFLOW)?;
+        let base = permutation_rules::frontier::research::settler_base(
+            &permutation_rules::frontier::research::RESEARCH_V1,
+            techs,
+            *base,
+        );
+        let units = duplicate_cost(base as u64, holdings_n as u32).ok_or(OVERFLOW)?;
         c[r] = i64::try_from(units)
             .ok()
             .and_then(|u| u.checked_mul(permutation_rules::fixed::MILLI))
@@ -898,7 +905,7 @@ pub(crate) fn file_outpost_as(
     let slot = slot.ok_or(crate::CqError::HoldingsFull)?;
     // The settler cost from the anchor's stores, as an owner action of the
     // anchor (the holding touch every resident action makes).
-    let cost = settler_cost(holdings_n)?;
+    let cost = settler_cost(holdings_n, h.research)?;
     h.pay(now.ts, &cost).map_err(super::holding::holding_err)?;
     crate::heap::trace_checkpoint(0xA305);
     let digest = {

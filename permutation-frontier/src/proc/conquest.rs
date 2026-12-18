@@ -253,6 +253,17 @@ pub(crate) fn player_v2_as(p: &Pubkey, a: &[AccountInfo], auth: &super::Auth) ->
 
 /// A present v2 Province at its canonical address: `(P, Q,
 /// resolved_next)`.
+/// [`province_v2`]'s `(p, q)` (fortification's registration, `wide_research::apply`).
+#[cfg(feature = "wide-world-experimental")]
+pub(crate) fn province_v2_pq(
+    p: &Pubkey,
+    ctx: &AddrCtx,
+    sid: u64,
+    ai: &AccountInfo,
+) -> R<(i16, i16)> {
+    province_v2(p, ctx, sid, ai).map(|(pp, pq, _)| (pp, pq))
+}
+
 fn province_v2(p: &Pubkey, ctx: &AddrCtx, sid: u64, ai: &AccountInfo) -> R<(i16, i16, u32)> {
     present_v2(ai, p, K2::Province, sid)?;
     let (pp, pq, rn) = {
@@ -841,7 +852,15 @@ pub(crate) fn declare_siege_as(
         let pd = province.try_borrow_data()?;
         mirror_walls_at(&pd, site, b)?
     };
-    let required = siege::required_bells(walls, 0).min(u8::MAX as u32) as u8;
+    // Wallcraft (Q-ERA-E-1 (a), owner 2026-12-05 16:25): the besieged
+    // village's techs in effect, read once here (the bells are frozen in the
+    // record), ×1.1 rounded up. A Free City has no village and no techs.
+    let techs = if owner.is_some() {
+        hold::research_of(&target_h.try_borrow_data()?)?
+    } else {
+        0
+    };
+    let required = hold::siege_required(techs, siege::required_bells(walls, 0));
     let end_bell = pl.pc.season.end_bell;
     let from = b.checked_add(1).ok_or(OVERFLOW)?;
     let vig = owner.map(|o| o.1);
@@ -1531,15 +1550,34 @@ pub fn settle_capture(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
         )?;
         rent_moved = rent;
         // The Holding changes hands (§3.6).
-        let (mut h, ore) = {
+        let (mut h, ore, captor_techs) = {
             let hd = holding.try_borrow_data()?;
-            (hold::read_holding(&hd)?, hold::terrain_ore(&hd)?)
+            (
+                hold::read_holding(&hd)?,
+                hold::terrain_ore(&hd)?,
+                hold::research_mask(&hd)?.effective(captor_faction),
+            )
         };
         hold::settle_tiered(&mut h, now.ts, ore)?;
         let doctrine = *of_faction(captor_faction).ok_or(BAD_ACCOUNT)?;
         let eff = capture_effects(&h, doctrine);
         h.walls = eff.walls;
         h.lent_workshops = eff.lent_workshops;
+        // Research at a capture (era23-effects; Q-RS-10 (a), Q-VPR512-1 (a)):
+        // from now on the village plays with the techs in effect for the
+        // CAPTOR — none, unless its mask is the captor's own (a recapture by
+        // the nation that applied them: every era effect comes back). The
+        // store caps follow administration both ways: a village losing it
+        // gets the tier's caps back, a village retaking it gets the tier's
+        // +10 % again. Only when administration is in effect before or after
+        // (every V1 world's village, and every village without
+        // administration: untouched, byte for byte).
+        let admin = 1u16 << permutation_rules::frontier::research::tech::ADMINISTRATION;
+        let admin_moved = (h.research | captor_techs) & admin != 0;
+        h.research = captor_techs;
+        if admin_moved {
+            h.sync_store_caps();
+        }
         if !credited {
             for s in h.stores.iter_mut() {
                 s.value = 0;

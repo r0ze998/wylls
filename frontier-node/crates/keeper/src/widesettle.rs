@@ -1049,11 +1049,26 @@ pub fn plan_settle_transit(
         let reserve_before =
             tri!(rd_u32(hd, H::reserve(unit_i)).ok_or(Block::Unreadable("holding")));
         let tile = tri!(rd_u8(hd, H::TILE).ok_or(Block::Unreadable("holding")));
+        // iron (Q-ERA-I1 (b), defence): the home village's techs, as the program reads them
+        let home_techs = {
+            let o = frontier_abi::v2::layout::player::holding::RSV_1258;
+            let m = tri!(hd
+                .get(o..o + 2)
+                .map(
+                    |b| permutation_rules::frontier::research::VillageResearch::from_le([
+                        b[0], b[1]
+                    ])
+                )
+                .ok_or(Block::Unreadable("holding")));
+            let vf = tri!(rd_u8(hd, H::FACTION).ok_or(Block::Unreadable("holding")));
+            permutation_rules::frontier::research::defending_techs(m, vf, t.faction)
+        };
         let staged = tri!(stage_return_home(
             home_pd,
             home_roster.as_ref().map(|(r, rd)| (r, *rd)),
             reserve_before,
             &t,
+            home_techs,
             troops,
             stamina,
             routed,
@@ -1503,6 +1518,7 @@ fn stage_return_home(
     roster: Option<(&wro::WideRoster, &[u8])>,
     reserve_before: u32,
     t: &wm::WideTransit,
+    home_techs: u16,
     troops: u32,
     stamina: u16,
     routed: bool,
@@ -1512,8 +1528,13 @@ fn stage_return_home(
 ) -> Result<ReturnHome, Block> {
     let unit = unit_from_u8(t.unit).ok_or(Block::BadUnit(t.unit))?;
     let doctrine = of_faction_v3(t.faction).ok_or(Block::BadFaction(t.faction))?;
-    let dealt = u16::try_from(doctrine.dealt_bps(Posture::Stance(Stance::Hold), false))
-        .map_err(|_| Block::Overflow("dealt bps"))?;
+    // iron (Q-ERA-I1 (b), defence): the program's `hold::dealt_with` over the home village's techs
+    let dealt = u16::try_from(permutation_rules::frontier::research::dealt_bps(
+        &permutation_rules::frontier::research::RESEARCH_V1,
+        home_techs,
+        doctrine.dealt_bps(Posture::Stance(Stance::Hold), false),
+    ))
+    .map_err(|_| Block::Overflow("dealt bps"))?;
     let from = now_bell
         .checked_add(1)
         .ok_or(Block::Overflow("from bell"))?;

@@ -84,8 +84,9 @@ The commands are the existing runbook's (DEVNET-DEPLOY-RUNBOOK.md §5, §6b, §8
    - **G3 herald — checked in P18:** the page reads a province's territory facts (site tiles, keep tile, the
      territory byte) from the herald's wide route captures; the territory records themselves are read through the
      gateway's territory context (rent, presence, tiles). No herald change was needed.
-   - **G4 verifier — still open:** `verify` does not know WideClaimTile or the territory ops yet (UNVERIFIABLE at best;
-     ⑪ is after the first playable devnet, so not a creation blocker).
+   - **G4 verifier — closed in code since 2026-11-25 (verifier-territory; it was open when this list was written):**
+     the playable-lane `verify` re-runs WideClaimTile (0xDA op 7) and the territory ops (settle, decay, conquer) and
+     compares what they wrote byte for byte (`frontier-node/crates/verify/src/checks/vwl_wide_territory.rs`, VWL part 6).
    - **#219** (wallet signing text "World: N") must be merged before world 3 is created — owner 23:58 item 7: merged
      11-25 03:41 JST (6b5409ec).
 3. Read devnet's feature state (read-only, 4.x CLI; B5): **SIMD-0500** `B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g`

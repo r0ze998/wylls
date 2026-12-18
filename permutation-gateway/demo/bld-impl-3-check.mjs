@@ -47,15 +47,20 @@ const route = async r => {
   return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
 };
 const browser = await chromium.launch(muted({ headless: true }));
+// (war-per-turn-rates, owner Q-LPT-8 (a): the bare address plays the War, whose tile yields are per turn — "+2.8/turn =
+//  2 + 0.5 wheat + 0.3 …", each part ÷ 6 to one decimal, so a sum may be off by a rounding: within 0.1 a part. The classic
+//  demo (?classic=1) still says "+17/h = 12 + 3 + 2" exactly)
 const W = {
   quick: { en: / \(best tile\)$/, ja: /（いちばん良いマスに）$|を最良マスに建設$/ },
   perm: { en: 'A building cannot be moved once placed.', ja: '建てたあとは動かせません。' },
-  sum: { en: /^ \((\d+)((?: \+ \d+ [a-z ]+)+)\)$/, ja: /^（(\d+)((?:＋[^＋）]+?\d+)+)）$/ },
-  started: { en: /Started a Farm on a .+ tile \(Food \+(\d+)\/h = (\d+(?: \+ \d+ [a-z ]+)+)\)/, ja: /農場を.+のマスに建て始めました（食料 \+(\d+)\/時＝(\d+(?:＋[^＋）]+?\d+)+)）/ },
+  sum: { en: /^ \((\d+(?:\.\d)?)((?: \+ \d+(?:\.\d)? [a-z ]+)+)\)$/, ja: /^（(\d+(?:\.\d)?)((?:＋[^＋）]+?\d+(?:\.\d)?)+)）$/ },
+  started: { en: /Started a Farm on a .+ tile \(Food \+(\d+(?:\.\d)?)\/(?:h|turn) = (\d+(?:\.\d)?(?: \+ \d+(?:\.\d)? [a-z ]+)+)\)/, ja: /農場を.+のマスに建て始めました（食料 \+(\d+(?:\.\d)?)\/(?:時|ターン)＝(\d+(?:\.\d)?(?:＋[^＋）]+?\d+(?:\.\d)?)+)）/ },
   queue: { en: /^Queue full( \(a slot frees in .+\))?$|^The build queue is full\.$/, ja: /^建設の列がいっぱい(（あと .+ で空きます）|です)$/ },
-  fan: { en: /^(Best( \(nearest\))?: .+ \+\d+|No free tile)$/, ja: /^(最良(（近い）)?：.+ \+\d+|空きマスなし)$/ },
+  fan: { en: /^(Best( \(nearest\))?: .+ \+\d+(?:\.\d)?|No free tile)$/, ja: /^(最良(（近い）)?：.+ \+\d+(?:\.\d)?|空きマスなし)$/ },
 };
-const nums = s => (s.match(/\d+/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+const nums = s => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+/** A total and the sum of its parts agree: exactly by the hour, within a rounding of each part per turn. */
+const sumsTo = (parts, total) => { const n = (String(parts).match(/\d+(?:\.\d+)?/g) ?? []).length; return Math.abs(nums(parts) - Number(total)) <= 0.05 * n + 1e-9; };
 
 /** In-page: whether element `e` is shown whole — in the window, not clipped by itself or an ancestor, and on top at its middle. */
 const SEEN = `(e) => {
@@ -167,7 +172,7 @@ for (const run of opt.runs.split(',')) {
     const rows = await page.evaluate(() => [...document.querySelectorAll('#hand-pop [data-act="plot-here"]')].map(b => ({ plot: b.dataset.plot, rate: b.querySelector('.plot-rate')?.firstChild?.textContent ?? '', sum: b.querySelector('.plot-sum')?.textContent ?? null, label: b.getAttribute('aria-label') })));
     const withSum = rows.filter(r => r.sum !== null);
     check(withSum.length > 0, `${TAG} B3: ${withSum.length} of ${rows.length} rows carry a breakdown (${withSum.map(r => r.sum).join(' | ')})`);
-    const bad = withSum.filter(r => { const m = W.sum[lang].exec(r.sum); const total = Number(/\+(\d+)/.exec(r.rate)?.[1]); return !m || nums(r.sum) !== total || !r.label.includes(r.sum.trim()); });
+    const bad = withSum.filter(r => { const m = W.sum[lang].exec(r.sum); const total = Number(/\+(\d+(?:\.\d)?)/.exec(r.rate)?.[1]); return !m || !sumsTo(r.sum, total) || !r.label.includes(r.sum.trim()); });
     check(withSum.length > 0 && bad.length === 0, `${TAG} B3: every breakdown adds up to its row's number and is in the row's spoken label (${bad.map(r => `${r.rate}${r.sum}`).join(', ') || 'all'})`);
     const sumSel = withSum.length ? `#hand-pop [data-act="plot-here"][data-plot="${withSum[0].plot}"]` : null;
     if (sumSel) { const s = await seen(sumSel); check(s.ok, `${TAG} B3: the row with the breakdown is whole when scrolled to (${s.why})`); }
@@ -196,7 +201,7 @@ for (const run of opt.runs.split(',')) {
         if (!note) await sleep(150);
       }
       const m = note && W.started[lang].exec(note.text);
-      check(!!m && Number(m[1]) === nums(m[2]), `${TAG} B3: the started notice in sight says the breakdown: "${note?.text ?? 'none'}" (${note?.seen.why ?? ''})`);
+      check(!!m && sumsTo(m[2], m[1]), `${TAG} B3: the started notice in sight says the breakdown: "${note?.text ?? 'none'}" (${note?.seen.why ?? ''})`);
       await shot('03-started');
     }
 

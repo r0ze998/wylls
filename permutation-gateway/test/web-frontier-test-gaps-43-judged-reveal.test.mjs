@@ -256,12 +256,14 @@ const FIT = cut(SRC, '  function fit() {');
 //  shortRoom (the squeezed card's header + race line); they are cut with it. The stub page has no #rail and the card no
 //  header, so both leave these cases as they were)
 const FIT_HELPERS = ['  function shortRoom(card, mh) {', '  function railFit(mh) {'].filter(h => SRC.includes(h)).map(h => cut(SRC, h)).join('\n');
-function runFit({ tops = [], composing = false, narrowView = false, drawer = 'closed', innerHeight = 900, classes = [], panelTop = 500 } = {}) {
+function runFit({ tops = [], composing = false, narrowView = false, drawer = 'closed', innerHeight = 900, classes = [], panelTop = 500, parts = null } = {}) {
   const cls = new Set(classes);
   const card = {
     style: { maxHeight: '' },
     classList: { contains: c => cls.has(c), toggle: (c, on = !cls.has(c)) => { if (on) cls.add(c); else cls.delete(c); return on; }, add: (...c) => c.forEach(x => cls.add(x)), remove: (...c) => c.forEach(x => cls.delete(x)) },
-    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }), querySelector: () => null,
+    getClientRects: () => [1], getBoundingClientRect: () => ({ top: 112 }),
+    // (fix-678-laned: `parts` {header, race} gives the card a header and a race line of those heights — shortRoom reads them)
+    querySelector: sel => (parts && sel === 'header' ? { getBoundingClientRect: () => ({ height: parts.header }) } : parts && sel === '.dg-race' ? { getBoundingClientRect: () => ({ height: parts.race }) } : null),
   };
   const items = tops.map(t => (typeof t === 'number' ? { top: t } : t)).map(t => ({ ...t, getBoundingClientRect: () => ({ top: t.top, height: t.h ?? 30, width: t.w ?? 200 }) }));
   const doc = {
@@ -272,47 +274,54 @@ function runFit({ tops = [], composing = false, narrowView = false, drawer = 'cl
   };
   const getComputedStyle = e => (e === card ? { top: '112px' } : { visibility: e.vis ?? 'visible', display: e.disp ?? 'block' });
   let renders = 0;
-  const fit = new Function('card', 'doc', 'narrow', 'phoneMarch', 'sideLift', 'sideWide', 'sideWideRoom', 'render', 'clearFeed', 'pickLine', 'cardTop', 'getComputedStyle', 'innerHeight',
-    `${FIT_HELPERS}\n${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight);
+  // (fix-503, Q-VTP2-1 (b): fit() first calls sheetFold() — the card's fold while the village sheet is open in a short or
+  //  narrow window, pinned in phone-layout2 and measured in the PR; a no-op stub here, as phoneMarch / sideLift)
+  // (polish-vtp7, Q-VTP7-1 (b): then titleRowWanted() — the title's own row, pinned in web-frontier-demo-polish-vtp7 and
+  //  measured by demo/polish-vtp7-check.mjs; `false` here: the stand-in card has no header)
+  const fit = new Function('card', 'doc', 'narrow', 'phoneMarch', 'sideLift', 'sideWide', 'sideWideRoom', 'render', 'clearFeed', 'pickLine', 'cardTop', 'getComputedStyle', 'innerHeight', 'sheetFold', 'titleRowWanted',
+    `${FIT_HELPERS}\n${FIT}\nreturn fit;`)(card, doc, () => narrowView, () => {}, () => {}, () => false, () => 0, () => { renders++; }, () => {}, () => {}, () => 112, getComputedStyle, innerHeight, () => {}, () => false);
   fit();
   return { cls, mh: card.style.maxHeight, renders };
 }
 
-test('TG43-F1: a march drafted with "While you wait" 461 px down: tight, capped to the room above the rail\'s TOP item', () => {
+test('TG43-F1: a march drafted with "While you wait" 461 px down: tight, the corner card capped above that floor', () => {
+  // (corner-hud) the card is bottom-left. Its cap is min(360, floor − 88). Tight uses floor − 112 − 8, the room
+  // the desktop judged check prints, and a drafted march under 420 of that is tight. A six-row rail (top ≈ 513,
+  // that room ≈ 393) stays tight. Both orders of the rail use the topmost item as the floor.
   const r = runFit({ tops: [461, 620, 700], composing: true });
   assert.ok(r.cls.has('dg-tight'));
-  assert.equal(r.mh, `${461 - 112 - 8}px`, 'room = top item − card top − 8');
+  assert.equal(r.mh, '360px', 'the draft room is 341, under 420, and the corner cap is 360');
   assert.ok(!r.cls.has('dg-short'));
   const n = runFit({ tops: [700, 461], composing: false });
   assert.ok(!n.cls.has('dg-tight'), 'nothing drafted: not tight');
-  assert.equal(n.mh, '341px', 'but still capped to the room (loop-play32 BREAK-10)');
+  assert.equal(n.mh, '360px', 'the same floor, still the corner cap');
 });
 
 test('TG43-F2: the rail\'s items that have no box or are hidden are not its top; the waitp tab counts', () => {
   const r = runFit({ tops: [{ top: 200, h: 0 }, { top: 210, vis: 'hidden' }, { top: 220, disp: 'none' }, { top: 230, w: 0 }, 461], composing: true });
-  assert.equal(r.mh, '341px');
+  assert.equal(r.mh, '360px');
   const t = runFit({ tops: [{ top: 400, tab: true }, 700], composing: true });
-  assert.equal(t.mh, `${400 - 120}px`, 'the "While you wait" tab is a rail item');
+  assert.equal(t.mh, '312px', 'the "While you wait" tab is a rail item: floor 400, cap 400 − 88');
   assert.ok(t.cls.has('dg-tight'));
 });
 
-test('TG43-F3: room as tall as the page allows (≥ innerHeight − 260): no cap, not tight; no rail: no cap', () => {
-  const r = runFit({ tops: [800], composing: true, innerHeight: 900 });   // room 680 ≥ 640
-  assert.equal(r.mh, '');
+test('TG43-F3: a tall page still caps the corner card at 360 px and is not tight; no rail: the same cap above the screen foot', () => {
+  const r = runFit({ tops: [800], composing: true, innerHeight: 900 });
+  assert.equal(r.mh, '360px');
   assert.ok(!r.cls.has('dg-tight'));
   const none = runFit({ tops: [], composing: true });
-  assert.equal(none.mh, '');
+  assert.equal(none.mh, '360px');
   assert.ok(!none.cls.has('dg-tight'));
 });
 
-test('TG43-F4: the short card (room < 110) and the tight bound 420 are separate', () => {
-  const s = runFit({ tops: [112 + 8 + 100], composing: true });
+test('TG43-F4: the short card (cap < 150) and the tight bound (room < 420) are separate', () => {
+  const s = runFit({ tops: [220], composing: true });   // room 132
   assert.ok(s.cls.has('dg-short') && s.cls.has('dg-tight'));
-  assert.equal(s.mh, '100px');
+  assert.equal(s.mh, '132px');
   assert.equal(s.renders, 1, 'short changed: rendered again');
-  const w = runFit({ tops: [112 + 8 + 425], composing: true, innerHeight: 1000 });
-  assert.ok(!w.cls.has('dg-tight'), '425 px of room: not tight');
-  assert.equal(w.mh, '425px');
+  const w = runFit({ tops: [545], composing: true, innerHeight: 1000 });   // draft room 425, cap 360
+  assert.ok(!w.cls.has('dg-tight'), '425 px of draft room: not tight');
+  assert.equal(w.mh, '360px');
 });
 
 test('TG43-F5: a phone with the drawer open drops dg-tight a desktop fit left (the drawer\'s own room rules)', () => {
@@ -325,4 +334,27 @@ test('TG43-F6: the judged mark does not change the tight decision or the cap (th
   const b = runFit({ tops: [461], composing: true });
   assert.equal(a.mh, b.mh);
   assert.equal(a.cls.has('dg-tight'), b.cls.has('dg-tight'));
+});
+
+// (fix-678-laned, merge train 19: #678 + lane D failed test-gaps-33-race at 1280x800 EN — the race line under the card's
+//  edge, card FOLDED (train 19) and card OPEN at the last readings (PR CI, three-row line). A card that is not squeezed is its
+//  header and the race line at least (Q-LP46-1 (a), Q-TG33-2 (a)); with a room of 110 px or more it was capped to the room
+//  even when the two needed more)
+test('TG43-F7: a card, folded or open, keeps its header and race line when the room is too small for them; otherwise as before', () => {
+  const parts = { header: 100, race: 40 };   // the 1280x800 EN title on four rows, the race line on two
+  const f = runFit({ tops: [245], classes: ['folded'], parts });
+  assert.equal(f.mh, '157px', 'folded, room 157 >= need 144: the corner room, the line is whole');
+  assert.ok(!f.cls.has('dg-short'), 'still not the squeezed card');
+  const open = runFit({ tops: [245], parts: { header: 100, race: 56 } });
+  assert.equal(open.mh, `${100 + 56 + 4}px`, 'open, a three-row line: room 125 < need 160: the cap is the need');
+  assert.ok(!open.cls.has('dg-short'));
+  const roomy = runFit({ tops: [400], classes: ['folded'], parts });
+  assert.equal(roomy.mh, '312px', 'room 312 >= need: the corner room');
+  const roomyOpen = runFit({ tops: [400], parts });
+  assert.equal(roomyOpen.mh, '312px', 'open, room >= need: the card scrolls inside under its sticky header and race line');
+  const big = runFit({ tops: [800], classes: ['folded'], parts });
+  assert.equal(big.mh, '360px', 'a tall page: the corner cap, not an uncapped card');
+  const squeezed = runFit({ tops: [200], parts });
+  assert.ok(squeezed.cls.has('dg-short'), 'room 80 < 110: the squeezed card, as before');
+  assert.equal(squeezed.mh, '144px', 'its cap is shortRoom, as before');
 });

@@ -55,6 +55,7 @@ permutation-gateway/test/faucet.test.mjs
 permutation-gateway/test/frontier-achievements.test.mjs
 permutation-gateway/test/frontier-cq-sdk.test.mjs
 permutation-gateway/test/frontier-expedition-depart-prepare.test.mjs
+permutation-gateway/test/frontier-join-sponsor-relay.test.mjs
 permutation-gateway/test/frontier-keeper-guard.test.mjs
 permutation-gateway/test/frontier-live-connect-fresh-economy.test.mjs
 permutation-gateway/test/frontier-local-play-act.test.mjs
@@ -72,6 +73,7 @@ permutation-gateway/test/frontier-local-play-runner-rejection.test.mjs
 permutation-gateway/test/frontier-prize.test.mjs
 permutation-gateway/test/frontier-process.test.mjs
 permutation-gateway/test/frontier-relay-parts.test.mjs
+permutation-gateway/test/frontier-relay-sponsor-cap.test.mjs
 permutation-gateway/test/frontier-relay.test.mjs
 permutation-gateway/test/frontier-sdk.test.mjs
 permutation-gateway/test/game.test.mjs
@@ -97,6 +99,7 @@ permutation-gateway/test/web-frontier-devnet-depart.test.mjs
 permutation-gateway/test/web-frontier-devnet-march.test.mjs
 permutation-gateway/test/web-frontier-devnet-outpost.test.mjs
 permutation-gateway/test/web-frontier-devnet-play.test.mjs
+permutation-gateway/test/web-frontier-devnet-research.test.mjs
 permutation-gateway/test/web-frontier-devnet-territory.test.mjs
 permutation-gateway/test/web-frontier-devnet-wide-village.test.mjs
 permutation-gateway/test/web-frontier-ephemeral-wallet.test.mjs
@@ -167,6 +170,7 @@ workstreams/05-ai-participation/model-api/test/no-keys-guard.test.mjs
 workstreams/06-creation/test/roles.test.mjs
 workstreams/13-citizens/test/abuse.test.mjs
 workstreams/13-citizens/test/assembly.test.mjs
+workstreams/13-citizens/test/devnet-resident.test.mjs
 workstreams/13-citizens/test/keyless.test.mjs
 workstreams/13-citizens/test/live-enact-read-once.test.mjs
 workstreams/13-citizens/test/live-enact-read.test.mjs
@@ -188,6 +192,7 @@ permutation-gateway/test/citizens-run-check.test.mjs
 permutation-gateway/test/citizens-seat-live-run.test.mjs
 permutation-gateway/test/citizens-seatfix2-chain.test.mjs
 permutation-gateway/test/citizens-social.test.mjs
+permutation-gateway/test/frontier-arena-launcher.test.mjs
 permutation-gateway/test/frontier-conquest-v2-cli-report.test.mjs
 permutation-gateway/test/frontier-local-play-act-instance.test.mjs
 permutation-gateway/test/frontier-local-play-act-loaded-limit.test.mjs
@@ -208,16 +213,17 @@ permutation-gateway/test/server.test.mjs
 permutation-gateway/test/web-chainplay.test.mjs
 permutation-gateway/test/web-frontier-autoticket.test.mjs
 permutation-gateway/test/web-frontier-capture-lock-actions.test.mjs
+permutation-gateway/test/web-frontier-centre-free.test.mjs
 permutation-gateway/test/web-frontier-conquest-rust-report.test.mjs
 permutation-gateway/test/web-frontier-conquest-ui.test.mjs
 permutation-gateway/test/web-frontier-conquest-world-binding.test.mjs
-permutation-gateway/test/web-frontier-demo-bld-impl-3.test.mjs
 permutation-gateway/test/web-frontier-expedition-compose.test.mjs
 permutation-gateway/test/web-frontier-expedition-inspection.test.mjs
 permutation-gateway/test/web-frontier-fix-b6-b9.test.mjs
 permutation-gateway/test/web-frontier-fix-loop11.test.mjs
 permutation-gateway/test/web-frontier-fix-loop12.test.mjs
 permutation-gateway/test/web-frontier-fix-loop29.test.mjs
+permutation-gateway/test/web-frontier-infinite-zoomout.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs
 permutation-gateway/test/web-frontier-live.test.mjs
 permutation-gateway/test/web-frontier-local-muster-wait-controller.test.mjs
@@ -235,12 +241,15 @@ permutation-gateway/test/web-frontier-muster-draft.test.mjs
 permutation-gateway/test/web-frontier-onboarding.test.mjs
 permutation-gateway/test/web-frontier-opening-world.test.mjs
 permutation-gateway/test/web-frontier-outbound-arrival-pick.test.mjs
+permutation-gateway/test/web-frontier-perf-tiles.test.mjs
 permutation-gateway/test/web-frontier-playtest.test.mjs
 permutation-gateway/test/web-frontier-portrait-art.test.mjs
 permutation-gateway/test/web-frontier-practice.test.mjs
+permutation-gateway/test/web-frontier-prep-503hit.test.mjs
 permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
 permutation-gateway/test/web-frontier-seal-wide.test.mjs
+permutation-gateway/test/web-frontier-shield-after-war.test.mjs
 permutation-gateway/test/web-frontier-territory.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
 permutation-gateway/test/web-frontier-wide-holding-ui.test.mjs
@@ -320,6 +329,7 @@ workstreams/13-citizens/test/live-initial.test.mjs
 workstreams/13-citizens/test/live-once.test.mjs
 workstreams/13-citizens/test/live-owner-mode.test.mjs
 workstreams/13-citizens/test/live-resident-state.test.mjs
+workstreams/13-citizens/test/local-caravan.test.mjs
 workstreams/13-citizens/test/local-civbench.test.mjs
 workstreams/13-citizens/test/local-item22-client.test.mjs
 workstreams/13-citizens/test/local-plan.test.mjs

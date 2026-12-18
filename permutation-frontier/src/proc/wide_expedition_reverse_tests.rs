@@ -38,9 +38,9 @@ impl Input {
         assert_eq!(
             sha256(&[ARCHIVE]),
             [
-                0x0d, 0x46, 0xcd, 0x2d, 0x17, 0x5c, 0x57, 0xc9, 0x47, 0xaf, 0x8e, 0x67, 0xf1, 0x4f,
-                0x2d, 0x00, 0x2e, 0x18, 0xc9, 0xe7, 0xe7, 0xd4, 0x7f, 0xb4, 0xa9, 0x44, 0xe9, 0x80,
-                0x23, 0xf3, 0x9a, 0x84
+                0xbd, 0x2f, 0x48, 0x2c, 0x4c, 0x36, 0xe5, 0x8d, 0x99, 0x75, 0x34, 0x45, 0xf4, 0xa4,
+                0xd2, 0x1a, 0x93, 0x3b, 0x1c, 0x0c, 0xe7, 0x3e, 0xce, 0x9d, 0xda, 0xfd, 0x15, 0xff,
+                0xa9, 0x1a, 0xa5, 0xbf
             ]
         );
         let mut r = Reader { b: ARCHIVE, at: 0 };
@@ -431,4 +431,44 @@ fn reverse_origin_uses_resolved_spend_and_releases_paired_wide_row() {
         &gathered,
     )
     .unwrap();
+}
+
+/// Iron, attack (Q-ERA-I1 (b), owner 2026-12-05 12:58; fix-507c, the
+/// verifier's break B5): the reverse departure's transit `dealt_bps` is the
+/// arriving Hold number, × 1.05 when the village it leaves (`a[4]`, its
+/// Holding) has the host's nation's iron in effect, the plain number for a
+/// mask stamped for another nation.
+#[test]
+fn reverse_departure_carries_iron_dealt_from_the_village_left() {
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    let read = |m: Option<VillageResearch>| {
+        let mut f = Input::fixture();
+        if let Some(m) = m {
+            let mut d = f.accounts[4].1.data().to_vec();
+            hold::set_research_mask(&mut d, m).unwrap();
+            f.accounts[4].1.set_data_from_slice(&d);
+        }
+        let out = f.depart().unwrap();
+        let ctx = addr::ctx(&f.accounts[2].0.to_bytes(), &f.p.to_bytes());
+        let t = ReverseTransit::from_bytes(&ctx, out.accounts[9].data())
+            .unwrap()
+            .transit();
+        (t.faction, t.dealt_bps as u32)
+    };
+    let (f, plain) = read(None);
+    let base = of_faction_v3(f)
+        .unwrap()
+        .dealt_bps(Posture::Stance(Stance::Hold), true);
+    assert_eq!(plain, base);
+    let iron = 1u16 << tech::IRON;
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, f, true))).1,
+        base * 10_500 / 10_000,
+        "the village left knows iron"
+    );
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, (f + 1) % 6, true))).1,
+        base,
+        "a mask stamped for another nation"
+    );
 }

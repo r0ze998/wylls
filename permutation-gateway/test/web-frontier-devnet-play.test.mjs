@@ -14,7 +14,7 @@ import { createEphemeralWallet } from '../../permutation-server/web/frontier/fep
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { decode, encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { parseTransaction } from '../../permutation-server/web/sdk/solana-tx.mjs';
-import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayRoutes } from '../src/frontier/routes/devnet-play.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
 import { loadFrontierConfig } from '../src/frontier/config.mjs';
@@ -81,7 +81,9 @@ test('the configuration: off by default; on only for a devnet season over an htt
 
 test('one list and one set of routes on both sides; the wide -> wide host acts are not carried on devnet', () => {
   // (devnet-page-outpost: the gateway also carries the optional FileOutpost; the page takes it only when listed)
-  assert.deepEqual([...DEVNET_ACT_NAMES, ...DEVNET_ACT_OPTIONAL], [...DEVNET_ACT_COMMANDS]);
+  // (world4-research-driver: and the research pledge/apply, which a gateway lists only with --devnet-play-research)
+  assert.deepEqual([...DEVNET_ACT_NAMES, ...DEVNET_ACT_OPTIONAL], [...DEVNET_RESEARCH_ACT_COMMANDS]);
+  assert.deepEqual(DEVNET_RESEARCH_ACT_COMMANDS.slice(0, DEVNET_ACT_COMMANDS.length), [...DEVNET_ACT_COMMANDS]);
   assert.deepEqual([DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_SUBMIT_PATH, DEVNET_ACT_STATUS_PATH].map(p => `POST ${p.slice(3)}`), Object.values(DEVNET_ACT_ROUTES));
   for (const n of ['WideTrain', 'WideMuster', 'WideDepart']) { assert.ok(LOCAL_ACT_NAMES.includes(n)); assert.ok(!DEVNET_ACT_NAMES.includes(n), n); }
   // where an order goes on devnet: the lane's commands in their plain form; anything else keeps the ORDINARY path (never refused here)

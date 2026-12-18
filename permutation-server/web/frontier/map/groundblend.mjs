@@ -27,6 +27,22 @@ export const BLEND = Object.freeze({ depth: 0.5, edge: 0.5 });
 export const SHORE = Object.freeze({ rounds: 3, wear: 2.4, sand: 7, shallows: 15, foam: 1.5, cap: 900 });
 /** Kinds of land that blend (water has its coast; cloud and the chart are not land). */
 const LAND = new Set(['grassland', 'plains', 'forest', 'hills', 'mountain']);
+/**
+ * The line of foam: its dash (world px, on/off/on/off), restarted on every hex side of the coast (`span` points of the
+ * smoothed loop: 2^SHORE.rounds to a hex corner) from a phase seeded by where that side begins (`salt` in the shared
+ * tileHash; the edges' range 200..219, tileedges.mjs SALT.foam).
+ */
+export const FOAM = Object.freeze({ dash: Object.freeze([14, 5, 6, 4]), span: 2 ** SHORE.rounds, salt: 208 });
+/**
+ * The shared per-tile seed (tile-art's contract, inbox 2026-12-08-1850-tile-art-shared-seed.md: each file keeps its
+ * own copy; the same function as tileedges.mjs tileHash, which this file must not import — tileedges is the demo's
+ * alone and is loaded later).
+ */
+export function tileHash(q, r, salt) {
+  let h = Math.imul(q | 0, 0x9E3779B1) ^ Math.imul(r | 0, 0x85EBCA77) ^ Math.imul(salt | 0, 0xC2B2AE3D);
+  h ^= h >>> 15; h = Math.imul(h, 0x2C1B3C6D); h ^= h >>> 12; h = Math.imul(h, 0x297A2D39); h ^= h >>> 15;
+  return h >>> 0;
+}
 const keyOf = (q, r) => `${q},${r}`;
 
 // ------------------------------------------------------------------ the art's colours
@@ -162,9 +178,13 @@ function swellSheet(seeds, rad) {
 // ------------------------------------------------------------------ shores
 const bodies = new Map();
 /**
- * The body of water hex (q, r) belongs to, found over every hex whose kind is known (`nameAt`): `{key, set, loops}`,
- * `loops` the smoothed, worn coast (world px). The same body, and so the same coast, whichever tile asks.
- * Kept until `forgetShores()`.
+ * The body of water hex (q, r) belongs to, found over every hex whose kind is known (`nameAt`): `{key, set, loops, sample}`,
+ * `loops` the smoothed, worn coast (world px). The same body, and so the same coast, whichever tile asks: each loop
+ * begins at its own top-left corner and the loops come top first (canonLoop), so not even the order of the points
+ * depends on the asker. (landShape's loops begin wherever the flood fill from the asking hex met the coast first; what
+ * walks a loop is also restarted on every hex side — foamPath, tileedges.mjs paintShoreDress —, so it would not
+ * depend on the start even without this.)
+ * Kept until `forgetShores()` (map/sprites.mjs: whenever the painted tiles change).
  */
 export function waterBody(q, r, nameAt) {
   const k0 = keyOf(q, r);
@@ -178,11 +198,24 @@ export function waterBody(q, r, nameAt) {
       set.add(k); list.push({ q: nq, r: nr, d: 1 }); open.push({ q: nq, r: nr });
     }
   }
-  const loops = landShape(list).loops.map(smoothLoop);
-  const key = [...set].sort()[0];
-  const body = { key, set, loops };
+  const loops = landShape(list).loops.map(canonLoop).sort((a, b) => a[0][1] - b[0][1] || a[0][0] - b[0][0]).map(smoothLoop);
+  // (fix-foam: `sample`, the hexes tile-water's sheet takes its colour from, spread evenly over the body in sorted order —
+  //  it was the set's first 16, i.e. the 16 nearest the hex that asked first, so the sheet's colour followed the asker)
+  const sorted = [...set].sort(), key = sorted[0];
+  const sample = sorted.length <= 16 ? sorted : Array.from({ length: 16 }, (_, i) => sorted[Math.floor((i * sorted.length) / 16)]);
+  const body = { key, set, loops, sample };
   bodies.set(key, body);
   return body;
+}
+/** A loop of hex corners (ownland.mjs landShape) turned to begin at its top-left corner (the same way round). */
+export function canonLoop(loop) {
+  const ck = ([x, y]) => [Math.round(y * 8), Math.round(x * 8)];
+  let best = 0;
+  for (let i = 1; i < loop.length; i++) {
+    const [y, x] = ck(loop[i]), [by, bx] = ck(loop[best]);
+    if (y < by || (y === by && x < bx)) best = i;
+  }
+  return best ? [...loop.slice(best), ...loop.slice(0, best)] : loop;
 }
 /** The coasts of every body of water any of `tiles` is or touches (for the grid, which stays off the water). */
 export function waterLoops(tiles, nameAt) {
@@ -224,13 +257,46 @@ export function smoothLoop(loop) {
   });
 }
 const loopPath = (g, loops) => { for (const l of loops) { l.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); } };
+/**
+ * The foam's dashes along `loops` as subpaths of one path (stroked once, with no canvas dash).
+ * (fix-foam: the canvas dash ran on from each loop's first point, and that point is whichever hex first asked
+ *  waterBody for the body of water — the order the provinces' grounds were baked in, re-rolled on every forgetShores —,
+ *  so two loads of one world dashed the same coast differently. Now the dash starts anew at every hex side of the
+ *  coast (FOAM.span points: the same points wherever the loop begins, as tileedges.mjs paintShoreDress's reeds), from
+ *  a phase seeded by the side's first point. One stroke of one path is one fill of the union, so a dash cut at a side
+ *  and begun again at once draws as one.)
+ */
+export function foamPath(g, loops) {
+  const D = FOAM.dash, period = D.reduce((s, d) => s + d, 0);
+  for (const l of loops) {
+    let idx = 0, left = 0, pen = false;
+    for (let j = 0; j < l.length; j++) {
+      const [ax, ay] = l[j], [bx, by] = l[(j + 1) % l.length], len = Math.hypot(bx - ax, by - ay);
+      if (j % FOAM.span === 0) {
+        let p = (tileHash(Math.round(ax * 4), Math.round(ay * 4), FOAM.salt) / 4294967296) * period;
+        idx = 0; while (p >= D[idx]) { p -= D[idx]; idx = (idx + 1) % D.length; }
+        left = D[idx] - p; pen = false;
+      }
+      if (!len) continue;
+      for (let s = 0; s < len;) {
+        const on = (idx & 1) === 0, take = Math.min(left, len - s);
+        if (on) {
+          if (!pen) { g.moveTo(ax + (bx - ax) * (s / len), ay + (by - ay) * (s / len)); pen = true; }
+          g.lineTo(ax + (bx - ax) * ((s + take) / len), ay + (by - ay) * ((s + take) / len));
+        }
+        s += take; left -= take;
+        if (left <= 1e-9) { idx = (idx + 1) % D.length; left = D[idx]; pen = false; }
+      }
+    }
+  }
+}
 
 /**
  * The coasts on `tiles` (one province's bitmap, or a frame's tiles): only inside those tiles' hexagons, so two
  * provinces' pictures meet without a seam. `nameAt`, `colourAt`, `paints` as for paintBlend. Returns whether any
  * coast was drawn (the caller then leaves the edge-by-edge beaches out).
  */
-export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true } = {}) {
+export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true, bodySheet = null } = {}) {
   if (!canPaint(g)) return false;
   const here = tiles.filter(t => paints(t.q, t.r) && (t.name === 'water' || EDGE_DIRS.some(([dq, dr]) => nameAt(t.q + dq, t.r + dr) === 'water')));
   if (!here.length) return false;
@@ -282,7 +348,16 @@ export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true } 
   }
   // 3. the body as one water: its tiles' own pools (each baked tile darkens toward its middle) under one even sheet of
   // the water's colour, deeper away from the coast
-  {
+  // (tile-water, `bodySheet` an alpha: each body under a thin sheet of ITS OWN tiles' mean colour — a pool, a lake of
+  //  ice and a lagoon in one picture keep their own water, and what lies on a tile shows through)
+  if (bodySheet !== null) for (const b of seen.values()) {
+    const cols = b.sample.map(k => { const i = k.indexOf(','); return colourAt(Number(k.slice(0, i)), Number(k.slice(i + 1))); }).filter(Boolean);
+    if (!cols.length) continue;
+    const avg = [0, 1, 2].map(i => Math.round(cols.reduce((s, c) => s + c[i], 0) / cols.length));
+    g.save(); g.beginPath(); loopPath(g, b.loops); g.clip('evenodd');
+    g.fillStyle = rgba(avg, bodySheet); g.fillRect(-1e5, -1e5, 2e5, 2e5);
+    g.restore();
+  } else {
     const wet = here.find(x => x.name === 'water') ?? null, col = wet ? colourAt(wet.q, wet.r) : null;
     if (col) {
       g.save(); g.beginPath(); loopPath(g, all); g.clip('evenodd');
@@ -300,7 +375,7 @@ export function paintShores(g, tiles, { nameAt, colourAt, paints = () => true } 
   g.beginPath(); loopPath(g, all); g.strokeStyle = 'rgba(178,222,214,.34)'; g.lineWidth = SHORE.shallows * 2; g.stroke();
   g.beginPath(); loopPath(g, all); g.strokeStyle = 'rgba(206,236,228,.32)'; g.lineWidth = SHORE.shallows * 0.7; g.stroke();
   g.restore();
-  g.beginPath(); loopPath(g, all); g.strokeStyle = 'rgba(252,252,244,.62)'; g.lineWidth = SHORE.foam; g.setLineDash?.([14, 5, 6, 4]); g.stroke(); g.setLineDash?.([]);
+  g.beginPath(); foamPath(g, all); g.strokeStyle = 'rgba(252,252,244,.62)'; g.lineWidth = SHORE.foam; g.stroke();
   g.restore();
   return true;
 }

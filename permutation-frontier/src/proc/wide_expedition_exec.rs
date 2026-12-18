@@ -529,7 +529,9 @@ pub(super) fn stage_depart(
         WideCoord::checked(pp as i64, pq as i64).map_err(|_| BAD_ACCOUNT)?,
     );
     let origin = TileAddress::new(origin_key, e.tile).map_err(|_| BAD_ACCOUNT)?;
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), attack): the village it leaves
+    let dealt = hold::dealt_with(
+        hold::departing_techs(&hd, e.faction)?,
         of_faction_v3(e.faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),
