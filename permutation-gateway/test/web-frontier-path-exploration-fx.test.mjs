@@ -188,9 +188,12 @@ test('the page wiring plays on the right events and never changes the world or i
 
 test('the demo wiring: goalhud draws the standard, page-app starts the effects; the module writes no world input', () => {
   const g = src('../demo/src/goalhud.mjs'), p = src('../demo/src/page-app.mjs'), m = src('../demo/src/pathexplore.mjs');
-  assert.match(g, /import \{ markerStandardSvg \} from '\.\/pathexplore\.mjs';/);
+  // (lazy-pathfx: pathexplore.mjs comes in the path effects' chunk, pathfx-lazy.mjs, for the card and for page-app)
+  const lazy = src('../demo/src/pathfx-lazy.mjs');
+  assert.match(lazy, /export \{ startExploreFx, markerStandardSvg \} from '\.\/pathexplore\.mjs';/);
+  assert.match(g, /pathMods\?\.markerStandardSvg\?\.\(Number\.isInteger\(n\) \? n : null, held, hold\)/);
   assert.match(g, /\$\{markerSvg\(xm\.holder, xm\.held, xm\.hold\)\}<span>/);
-  assert.match(p, /import \{ startExploreFx \} from '\.\/pathexplore\.mjs';/);
+  assert.match(p, /pathFxChunk\(\)\.then\(\(\{ startExploreFx \}\) => whenParsed\(\(\) => startExploreFx\(\)\)/);
   assert.doesNotMatch(m, /fetch\(|\.post\(|testPlay|localStorage|sessionStorage|\.save\(|invalidate|FS\./, 'reads only: no request, no world input, no page state');
   assert.doesNotMatch(m, /Math\.random/, 'seeded only');
   assert.doesNotMatch(m, /audio\(\)|\.sound\(/, 'no sound of its own');

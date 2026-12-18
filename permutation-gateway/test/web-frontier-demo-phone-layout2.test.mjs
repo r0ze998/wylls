@@ -39,7 +39,8 @@ test('Q-LP36-1 a: the castles are folded behind one row with their count; a pres
   assert.match(s, /if \(b\?\.dataset\.dpl === 'castles'\) \{ st\.castlesOpen = !st\.castlesOpen; phoneMarch\(doc\); \}/);
   assert.match(s, /if \(!far\) st\.castlesOpen = false;/);
   assert.match(s, /\.hand-pop\.dpl-march \.pop-far\{display:flex;flex-wrap:wrap/);
-  assert.match(s, /@media \(max-height:700px\)\{\.hand-pop\.dpl-march \.pop-line\{font-size:13px;line-height:1\.3\}\.hand-pop\.dpl-march \.pop-rule\{display:none\}/);
+  // (typography-2, owner Q-TP-1 (a) 12-05: the one type scale — the short screen's march line is the body size, var(--t2) 14 px, not 13)
+  assert.match(s, /@media \(max-height:700px\)\{\.hand-pop\.dpl-march \.pop-line\{font-size:var\(--t2\);line-height:1\.3\}\.hand-pop\.dpl-march \.pop-rule\{display:none\}/);
   // still option b (the owner's Q-LPP-2 choice): not switched to a
   assert.equal(PL.PHONE_LAYOUT.march, 'b');
 });
@@ -123,4 +124,42 @@ test('nit-8: a traveler stands above a village\'s name plate; the wait panel is 
 test('nothing saved, the world untouched', () => {
   for (const f of [PL_SRC, '../demo/src/travelhud.mjs']) assert.doesNotMatch(src(f), /localStorage|sessionStorage|indexedDB/);
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /localStorage|sessionStorage|indexedDB/);
+});
+
+// (fix-503, owner r0ze 2026-12-05 15:16 Q-VTP2-1 (b) / Q-VTP2-2 (a)) the goal card is its one-line pill while the village
+// sheet is open at 360 px wide or less, or 460 px tall or less in a mouse's window (1440x900 at 200 %); the window that
+// starts with the card open folds it while that sheet is open and opens it again when the sheet goes down. Show / Fold
+// stays one line at every width. The browser measurement is in the PR (720x450@2 JA, 360x740 EN).
+test('Q-VTP2-1 b: pill mode at <= 360 px wide or <= 460 px tall; the open card folds with the village sheet', async () => {
+  const PL = await import(PL_SRC);
+  assert.equal(PL.PILL_ONLY, '(max-width: 360px), (max-height: 460px) and (pointer: fine)');
+  assert.match(src(PL_SRC), /@media \$\{PILL_ONLY\}\{\nbody:has\(#panel:is\(\[data-sheet="half"\],\[data-sheet="full"\]\)\) #demo-goal\.folded\{/);
+  const g = src('../demo/src/goalhud.mjs');
+  assert.match(g, /const joined = last\?\.posted !== null && last\?\.posted !== undefined;/);
+  assert.match(g, /const want = joined && !!globalThis\.matchMedia\?\.\(PILL_ONLY\)\.matches && \(s === 'half' \|\| s === 'full'\);/);
+  assert.match(g, /if \(want && !auto && !byHand && !card\.classList\.contains\('folded'\)\) \{ card\.classList\.add\('folded', 'dg-sheet-fold'\); render\(true\); \}/);
+  assert.match(g, /else if \(!want && auto\) \{ card\.classList\.remove\('folded', 'dg-sheet-fold'\); render\(true\); \}/);
+  assert.match(g, /phoneMarch\(doc\);   \/\/ \(Q-LPP-2, phonelayout\.mjs\)\n    sheetFold\(\);/);
+  // Show / Fold by hand wins over the sheet's fold until the player folds again
+  assert.match(g, /card\.classList\.toggle\('folded'\); byHand = !card\.classList\.contains\('folded'\); card\.classList\.remove\('dg-sheet-fold'\);/);
+  // Q-VTP2-2 (a): the open/close button never breaks inside its word, at every width
+  assert.match(g, /\n#demo-goal header button\{flex:none;white-space:nowrap\}\n/);
+});
+
+// (fix-503c, owner r0ze 2026-12-05 21:33 Q-VTP4-1 (a)) a mouse's window with the phone layout (<= 759 px, #495) and 460 px
+// tall or less — 1440x900 at 200 % = 720x450 — with a drawer open after Join: the card stands under the top row where a
+// phone held sideways has it (SIDE_TOP, 98 px), its one-line pill and the race line under it above the sheet (180 px),
+// instead of being away (dg-off at 150 px). Browser numbers in the PR: 720x450@2 EN/JA card 98–157, race 139–156.
+test('Q-VTP4-1 a: 200 % window, drawer open: the card under the top row with its race line', async () => {
+  const PL = await import(PL_SRC);
+  assert.equal(PL.SHORT_SHEET, '(max-width: 759px) and (max-height: 460px) and (pointer: fine)');
+  assert.equal(PL.SIDE_TOP, 98);
+  const s = src(PL_SRC);
+  assert.match(s, /@media \$\{SHORT_SHEET\}\{\n#demo-goal\.dg-high\{top:\$\{SIDE_TOP\}px;left:58px;max-width:calc\(100vw - 153px\)\}/);
+  // (the race line PILL_ONLY hides with the sheet open is shown again there, after PILL_ONLY's rule)
+  assert.ok(s.indexOf('#demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block') > s.indexOf('#demo-goal.folded .dg-race{display:none}'));
+  // (PILL_ONLY's pill keeps its one line: nowrap + ellipsis)
+  assert.match(s, /#demo-goal\.folded header \.dg-pill\{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
+  const g = src('../demo/src/goalhud.mjs');
+  assert.match(g, /card\.classList\.toggle\('dg-high', joined && narrow\(\) && doc\.getElementById\('panel'\)\?\.dataset\.drawer === 'open' && !!globalThis\.matchMedia\?\.\(SHORT_SHEET\)\.matches\);/);
 });

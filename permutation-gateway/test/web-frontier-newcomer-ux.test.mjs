@@ -57,6 +57,8 @@ test('the lumber camp has one name; the search hint says what it finds', () => {
   for (const f of ['screens/onboarding.mjs', 'screens/holding.mjs']) assert.doesNotMatch(src(f), /伐採所/, f);
   assert.ok(src('hud/search.mjs').includes('州の座標（例：4,0）、見えている村の国の名前、領主の名前で探せます'));
   for (const key of ['農場は食料、伐採場は木材を増やします。最初の建物を一つ選び、村が育つ様子を見てみましょう。',
-    '農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。',
     '州の座標（例：4,0）、見えている村の国の名前、領主の名前で探せます']) assert.equal(typeof EN[key], 'string', key);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the first build card's 「農場で食料を増やすか、伐採場で木材を増やすか。…」 is gone, its English too)
+  assert.equal(EN['農場で食料を増やすか、伐採場で木材を増やすか。村の最初の仕事を選びましょう。'], undefined);
+  assert.ok(!src('screens/holding.mjs').includes('農場で食料を増やすか'));
 });

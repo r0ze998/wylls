@@ -156,8 +156,8 @@ test('a player who takes three castles and holds them wins; the same inputs make
 test('the page: the guide points at the goal in a demo world only; the card and result say it in EN and JA, never "season"', async () => {
   const ob = src('../../permutation-server/web/frontier/screens/onboarding.mjs');
   assert.match(ob, /export function demoGoal\(FS\) \{\n  const g = FS\.sample\?\.demo \? FS\.sample\?\.goal : null;/);
-  for (const ja of ['次は目標：旗の城', 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。',
-    '軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（左上の目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。']) {
+  for (const ja of ['次は目標：旗の城', 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。目標カードに、城と保持の時間が出ています。',
+    '軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。']) {
     assert.ok(EN[ja], `EN for ${ja}`);
     assert.doesNotMatch(String(typeof EN[ja] === 'function' ? EN[ja](3, 20) : EN[ja]), /season/i);
   }

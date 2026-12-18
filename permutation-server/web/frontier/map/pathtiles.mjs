@@ -6,23 +6,23 @@
 // already has (the demo's `g`: economy sites/shares/caravans, the unexplored marker and its holder, the exploration legs,
 // the council's sessions, aid caravans and truces, the science counts).
 //
-//   setPathLayer(name, list)   a path worker's own layer: [{p, q, tile, id}] (id from PATH_ART). Replaces that layer.
+//   setPathLayer(name, list)   a path worker's own layer: [{p, q, tile, id, n?}] (id from PATH_ART; n a nation 0..5: the
+//                              colour its banners wear). Replaces that layer.
 //   pathTileState(p, q, tile)  → the art ids on that tile now (every layer), [] when none.
 //   pathTilesFromGoal(g, mem)  → the default list for every path from the goal record (pure but for `mem`, the trail
 //                                memory: where the caravans walked, kept between calls so their road stays marked).
 //   pathTileChanges(a, b)      → [{p, q, tile, from, to}] the tiles whose art changed between two lists: the moment
 //                                for an effect (a work rising a stage, a marker changing hands, a council choosing).
-//   pathTilesNow()             → {version, byTile} for the painter (version grows at every change: the model re-reads).
+//                                (these two, and pathMemory, are in map/pathtiles-goal.mjs: lazy-pathfx)
+//   pathTilesNow()             → {version, byTile, tintByTile} for the painter (version grows at every change: the model re-reads).
 //   onPathTiles(fn)            → be told when the art changes (the page asks the map for a frame). Returns unsubscribe.
 //
 // Big art (a great work, the marker, a library, a council site) stands instead of the tile's own props, as a Relic Site
 // does; small marks (a route mark, an aid cart, a survey stake, a peace banner) stand beside them. Art is never put on
-// a village's tile (the village painter owns it) and is not drawn where the map shows only chart (not surveyed): the
-// survey hides it as it hides a camp. No animation, so the Effects / reduced-motion settings have nothing to stop here.
-import { DIRECTIONS, locate, tileHex } from '../fgeo.mjs';
-
+// a village's tile (the village painter owns it). Where the map shows only chart (not surveyed) it stands too — the art
+// is public (WYL-16 Q-PT-6; map/sprites.mjs) — and tile-paths' variation buildings there are drawn in the chart's sepia
+// ink (map/pathink.mjs, Q-LPT-1 (b)). No animation, so the Effects / reduced-motion settings have nothing to stop here.
 const NATIONS = 6;
-const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
 
 /** Every art id: `{path, big}` — `big` art replaces the tile's props. Names are the sprite files' (art/paths/<size>/<id>.webp). */
 export const PATH_ART = Object.freeze((() => {
@@ -39,6 +39,9 @@ export const PATH_ART = Object.freeze((() => {
   out.marker_open = { path: 'exploration', big: true };
   out.council_open = { path: 'diplomacy', big: true };
   out.peace = { path: 'diplomacy', big: false };
+  // (tile-paths: the paths' variations, map/pathtiles-variety.mjs — big props round a castle / work site / the marker)
+  const V = { sci: 'science', eco: 'economy', exp: 'exploration', dip: 'diplomacy', war: 'conquest' };
+  for (const id of 'sci_observatory sci_lab sci_crystal eco_farm eco_market eco_mine eco_caravanserai exp_outpost exp_ruins exp_lighthouse exp_landmark dip_embassy dip_council dip_monument dip_gate war_tower war_siege war_fort war_scorch sci_academy sci_telescope sci_orrery eco_harbour eco_bank eco_guild exp_camp exp_mapstone exp_beacon dip_treaty dip_festival dip_flags_0 dip_flags_1 dip_flags_2 dip_flags_3 dip_flags_4 dip_flags_5 war_banners war_ruined war_victory'.split(' ')) out[`v_${id}`] = { path: V[id.slice(0, 3)], big: true };
   for (const k of Object.keys(out)) Object.freeze(out[k]);
   return out;
 })());
@@ -52,23 +55,24 @@ export function workStage(share, done = false) {
 
 const keyOf = (p, q, tile) => `${p},${q},${tile}`;
 const layers = new Map();
-let byTile = new Map(), version = 0;
+let byTile = new Map(), tintByTile = new Map(), version = 0;
 const listeners = new Set();
 
 function rebuild() {
-  const next = new Map();
+  const next = new Map(), tint = new Map();
   for (const list of layers.values()) for (const e of list) {
     const k = keyOf(e.p, e.q, e.tile), ids = next.get(k);
     if (ids) { if (!ids.includes(e.id)) ids.push(e.id); } else next.set(k, [e.id]);
+    if (e.n !== undefined) tint.set(k, e.n);
   }
   // big art first: the painter draws the first big id instead of the props, then the small marks
   for (const ids of next.values()) ids.sort((a, b) => (PATH_ART[b].big ? 1 : 0) - (PATH_ART[a].big ? 1 : 0));
-  byTile = next;
+  byTile = next; tintByTile = tint;
   version++;
   for (const fn of [...listeners]) { try { fn(version); } catch { /* a listener's own fault */ } }
 }
 
-const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.p === b[i].p && x.q === b[i].q && x.tile === b[i].tile && x.id === b[i].id);
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.p === b[i].p && x.q === b[i].q && x.tile === b[i].tile && x.id === b[i].id && x.n === b[i].n);
 
 /**
  * A path worker's own layer (`name`: 'science', 'economy', 'exploration', 'diplomacy', 'goal' …): `list` of
@@ -77,7 +81,7 @@ const sameList = (a, b) => a.length === b.length && a.every((x, i) => x.p === b[
  */
 export function setPathLayer(name, list) {
   const clean = (Array.isArray(list) ? list : []).filter(e => e && PATH_ART[e.id] && Number.isInteger(e.p) && Number.isInteger(e.q) && Number.isInteger(e.tile))
-    .map(e => ({ p: e.p, q: e.q, tile: e.tile, id: e.id }));
+    .map(e => (Number.isInteger(e.n) && e.n >= 0 && e.n < NATIONS ? { p: e.p, q: e.q, tile: e.tile, id: e.id, n: e.n } : { p: e.p, q: e.q, tile: e.tile, id: e.id }));
   const had = layers.get(name) ?? [];
   if (sameList(had, clean)) return false;
   if (clean.length) layers.set(name, clean); else layers.delete(name);
@@ -88,8 +92,9 @@ export function setPathLayer(name, list) {
 /** The art ids on tile (p, q, tile) now, big first. */
 export function pathTileState(p, q, tile) { return byTile.get(keyOf(p, q, tile)) ?? []; }
 
-/** For the painter: the version (grows at every change) and the ids by "p,q,tile". */
-export function pathTilesNow() { return { version, byTile }; }
+/** For the painter: the version (grows at every change), the ids by "p,q,tile" and, where an entry named one (`n`), the
+ *  nation whose colour that tile's banners wear (a conquest look: the castle's holder). */
+export function pathTilesNow() { return { version, byTile, tintByTile }; }
 
 /** Be told when the art changes: `fn(version)`. */
 export function onPathTiles(fn) { if (typeof fn !== 'function') return () => {}; listeners.add(fn); return () => listeners.delete(fn); }
@@ -97,117 +102,5 @@ export function onPathTiles(fn) { if (typeof fn !== 'function') return () => {};
 /** Tests: every layer goes. */
 export function clearPathTiles() { if (!layers.size) return; layers.clear(); rebuild(); }
 
-/**
- * The tiles whose art differs between two lists `a` → `b` (each `[{p, q, tile, id}]`): `[{p, q, tile, from, to}]`,
- * `from` / `to` the sorted id lists ([] when none). Pure. The path workers' effects play on these (a stage up, a new holder).
- */
-export function pathTileChanges(a, b) {
-  const group = list => { const m = new Map(); for (const e of list ?? []) { const k = keyOf(e.p, e.q, e.tile); if (!m.has(k)) m.set(k, { p: e.p, q: e.q, tile: e.tile, ids: [] }); m.get(k).ids.push(e.id); } return m; };
-  const A = group(a), B = group(b), out = [];
-  for (const k of new Set([...A.keys(), ...B.keys()])) {
-    const x = A.get(k), y = B.get(k), from = (x?.ids ?? []).slice().sort(), to = (y?.ids ?? []).slice().sort();
-    if (from.length === to.length && from.every((id, i) => id === to[i])) continue;
-    const at = x ?? y;
-    out.push({ p: at.p, q: at.q, tile: at.tile, from, to });
-  }
-  return out;
-}
-
-// ------------------------------------------------------------------ the default art from the goal record
-
-/** A fresh trail memory for pathTilesFromGoal (where each caravan has walked, by caravan id). */
-export function pathMemory() { return { eco: new Map(), aid: new Map() }; }
-
-const TRAIL_MAX = 24;
-function remember(trails, id, at, live) {
-  if (!at) return;
-  const k = keyOf(at.p, at.q, at.tile), t = trails.get(id) ?? [];
-  if (t.at(-1) !== k) { t.push(k); if (t.length > TRAIL_MAX) t.shift(); }
-  trails.set(id, t);
-  live.add(id);
-}
-
-const hexTile = h => { if (!h || !Number.isFinite(h.q) || !Number.isFinite(h.r)) return null; const l = locate(h.q, h.r); return { p: l.p, q: l.q, tile: l.idx }; };
-const tileOf = x => (x && Number.isInteger(x.p) && Number.isInteger(x.q) && Number.isInteger(x.tile) ? { p: x.p, q: x.q, tile: x.tile } : null);
-const parse = k => { const [p, q, tile] = k.split(',').map(Number); return { p, q, tile }; };
-
-/**
- * The art every path puts on the map now, from goal record `g` (the demo's `/h/goal` record): `[{p, q, tile, id}]`.
- *   science      a library beside each nation's flag castle once it has learned a tech
- *   economy      each nation's great-work site at its stage (workStage), a route mark on the tiles its caravans walked
- *   exploration  the unexplored marker (open, or its holder's banner and camp), survey stakes on the player's legs to it
- *   diplomacy    the council site beside the last chosen nation's castle, aid carts on the aid caravans' road, a peace
- *                banner midway between the two castles of every truce
- * `mem` (pathMemory()) keeps the caravans' trails between calls; without it only the caravans' tiles now are marked.
- * Tiles in `avoid` ("p,q,tile" strings: the villages, the castles) get no art; neither does a tile already holding big art.
- * `buildable(t)` (optional, `{p, q, tile}` → boolean: the page's terrain, not water or mountain) is asked for the art the
- * feed places itself (a library, the council site, a peace banner); the world's own places (sites, marker) are kept.
- */
-export function pathTilesFromGoal(g, mem = null, { avoid = null, buildable = null } = {}) {
-  if (!g || typeof g !== 'object') return [];
-  const out = [], big = new Set(), small = new Set();
-  const blocked = new Set(avoid ?? []);
-  const castles = Array.isArray(g.goal?.castles) ? g.goal.castles : Array.isArray(g.castles) ? g.castles : [];
-  for (const c of castles) { const t = tileOf(c); if (t) blocked.add(keyOf(t.p, t.q, t.tile)); }
-  const put = (t, id) => {
-    if (!t || !PATH_ART[id]) return false;
-    const k = keyOf(t.p, t.q, t.tile);
-    if (blocked.has(k)) return false;
-    if (PATH_ART[id].big) { if (big.has(k)) return false; big.add(k); } else { if (small.has(`${k}|${id}`)) return false; small.add(`${k}|${id}`); }
-    out.push({ p: t.p, q: t.q, tile: t.tile, id });
-    return true;
-  };
-  // the economy's sites are placed by the world: they go first so that nothing is put beside a castle on top of one
-  const e = g.economy;
-  if (e && Array.isArray(e.sites)) for (const s of e.sites) if (isNation(s.nation)) put(tileOf(s), `work_${workStage(s.share, s.done !== null && s.done !== undefined)}_${s.nation}`);
-  const x = g.exploration;
-  const marker = tileOf(x?.marker);
-  if (marker) put(marker, isNation(x.holder) ? `marker_${x.holder}` : 'marker_open');
-  const okLand = t => { try { return typeof buildable !== 'function' || buildable(t) !== false; } catch { return true; } };
-  // a free tile beside a nation's castle (the six neighbours in a fixed order, skipping what is taken)
-  const castleOf = n => castles.find(c => c.nation === n) ?? null;
-  const beside = (n, start) => {
-    const c = castleOf(n), h = c ? tileHex(c.p, c.q, c.tile) : null;
-    if (!h) return null;
-    for (let i = 0; i < 6; i++) {
-      const [dq, dr] = DIRECTIONS[(start + i) % 6], t = hexTile({ q: h.q + dq, r: h.r + dr }), k = keyOf(t.p, t.q, t.tile);
-      if (!blocked.has(k) && !big.has(k) && okLand(t)) return t;
-    }
-    return null;
-  };
-  const s = g.science;
-  if (s && Array.isArray(s.known)) for (let n = 0; n < NATIONS; n++) if ((s.known[n] ?? 0) > 0) put(beside(n, 0), `library_${n}`);
-  const d = g.diplomacy;
-  if (d) {
-    const last = Array.isArray(d.sessions) ? d.sessions.at(-1) : null;
-    if (last && isNation(last.chosen)) put(beside(last.chosen, 3), `council_${last.chosen}`);
-  }
-  // the small marks: survey stakes, caravan trails, peace banners
-  // (a stake only where no big art stands: the last leg is the marker's own tile)
-  if (x && isNation(g.player) && Array.isArray(x.legs)) for (const l of x.legs) { const t = tileOf(l); if (t && !big.has(keyOf(t.p, t.q, t.tile))) put(t, `survey_${g.player}`); }
-  const trailMarks = (trails, list, idOf, atOf, kind) => {
-    const live = new Set();
-    for (const c of list) remember(trails, c.id, atOf(c), live);
-    for (const id of [...trails.keys()]) if (!live.has(id)) trails.delete(id);
-    for (const c of list) for (const k of trails.get(c.id) ?? []) put(parse(k), `${kind}_${idOf(c)}`);
-  };
-  const ecoCars = (e?.caravans ?? []).filter(c => isNation(c.nation));
-  const aidCars = (d?.caravans ?? []).filter(c => isNation(c.from));
-  if (mem) {
-    trailMarks(mem.eco, ecoCars, c => c.nation, c => hexTile(c.hex), 'route');
-    trailMarks(mem.aid, aidCars, c => c.from, c => tileOf(c.at), 'aid');
-  } else {
-    for (const c of ecoCars) put(hexTile(c.hex), `route_${c.nation}`);
-    for (const c of aidCars) put(tileOf(c.at), `aid_${c.from}`);
-  }
-  for (const t of d?.truces ?? []) {
-    const a = castleOf(t.a), b = castleOf(t.b);
-    if (!a || !b) continue;
-    const ha = tileHex(a.p, a.q, a.tile), hb = tileHex(b.p, b.q, b.tile);
-    const mid = { q: Math.round((ha.q + hb.q) / 2), r: Math.round((ha.r + hb.r) / 2) };
-    // (the midpoint, else the first land tile round it)
-    const spots = [mid, ...DIRECTIONS.map(([dq, dr]) => ({ q: mid.q + dq, r: mid.r + dr }))].map(hexTile);
-    put(spots.find(okLand) ?? spots[0], 'peace');
-  }
-  return out;
-}
+// (lazy-pathfx, Q-MQ66-6 (b): pathTileChanges, pathMemory and pathTilesFromGoal — the goal record's reader — are in
+//  map/pathtiles-goal.mjs, so the walletless demo loads them with the path effects' chunk; the painter needs only this file)

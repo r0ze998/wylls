@@ -160,6 +160,10 @@ test('W6 the page mounts the chat once, from the play start, with its own world 
   assert.equal([...app.matchAll(/installNationChat\(/g)].length, 1);
   const at = app.indexOf('installNationChat(');
   assert.ok(at > app.indexOf("if (FS.mode === 'play') {", app.indexOf('const startWithSeason')), 'inside the play start');
+  // (demo-crypto-leftovers, owner Q-CNW-2 (a)) never in the demo's world (`sample.demo`): the one install sits behind that
+  // test, so the demo's page holds none of the chat's markup; every other play page installs it as before
+  assert.ok(app.includes("if (!nationChatRef && !FS.sample?.demo) { try { nationChatRef = installNationChat({ base: cfg.herald ?? '', anchor: $('lang-box'), host: document.body, state: nationChatState, onOpen: nationChatOpening, focusDrawer: focusDrawerHead }); }"));
+  assert.ok(!/installNationChat\(/.test(app.replace("if (!nationChatRef && !FS.sample?.demo) { try { nationChatRef = installNationChat(", '')), 'no other install');
   assert.ok(app.includes("const nationChatState = () => ({ wallet: FS.wallet, nation: Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : null, world: FS.season?.seasonId ?? null, program: FS.pin?.programId ?? null });"));
   // the page's text never goes in as markup: player text is set with textContent only
   const src = await readFile(new URL('frontier/hud/nationchat.mjs', WEB), 'utf8');

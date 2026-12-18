@@ -277,7 +277,11 @@ pub(super) fn stage(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<RevealP
         stance: plain.stance,
         tile: plain.dest_tile,
         retreat_bps: plain.retreat_bps,
-        dealt_bps: hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?,
+        // iron (Q-ERA-I1 (b), attack): the village it left (the route's roads read)
+        dealt_bps: hold::dealt_with(
+            route.techs,
+            doctrine.dealt_bps(Posture::Stance(stance), true),
+        )?,
         dep_mass: t.dep_mass,
         flags: if create_day && create_slot {
             wa::wide_arrival_slot::FLAG_CREATED_DAY

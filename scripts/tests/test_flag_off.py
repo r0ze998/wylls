@@ -291,6 +291,10 @@ class Static(Tree):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
         self.sub_job('frontier-wasm', POISON, POISON + '        continue-on-error: true\n'); self.named('may not be conditional or allowed to fail')
         self.sub_job('frontier-wasm', POISON, POISON + "        if: github.event_name == 'push'\n"); self.named('may not be conditional')
+        # ci-throughput: only the path gate may stand on the job; any other job `if:` is refused
+        self.sub_job('frontier-wasm', "    if: needs.changes.outputs.code == 'true'\n", "    if: github.event_name == 'push'\n"); self.named('may not be conditional')
+        self.sub_job('frontier-wasm', "    if: needs.changes.outputs.code == 'true'\n", "    if: needs.changes.outputs.code == 'true' || false\n"); self.named('may not be conditional')
+        self.sub_job('frontier-wasm', "    needs: changes\n", "    needs: [changes]\n"); self.named('may not be conditional')
         self.sub_job('frontier-wasm', 'poison rust\n', 'poison rust || true\n'); self.named('must start with')
         self.sub_job('frontier-wasm', 'poison rust\n', 'poison js\n'); self.named('must start with')
         self.sub_job('frontier-wasm', '      - uses: actions/checkout@v7\n', '      - uses: actions/checkout@v7\n      - name: early\n        run: scripts/build-wasm.sh --check\n'); self.named('"early" builds before the poison')

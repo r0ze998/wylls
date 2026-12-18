@@ -70,7 +70,7 @@ async function session(off) {
   if (!off && opt.only.includes('shots')) {
     // the art now: the same pure function over the page's own goal record
     const now = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(); return live.goal(); });
-    const { pathTilesFromGoal } = await import('../../permutation-server/web/frontier/map/pathtiles.mjs');
+    const { pathTilesFromGoal } = await import('../../permutation-server/web/frontier/map/pathtiles-goal.mjs');
     const items = pathTilesFromGoal(now);
     const pick = new Map();
     for (const e of items) { const k = e.id.replace(/_\d+$/, '').replace(/^work_\d/, 'work'); if (!pick.has(k)) pick.set(k, e); }

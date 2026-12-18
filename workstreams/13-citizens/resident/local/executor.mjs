@@ -89,7 +89,7 @@ export function createPlanExecutor({ plans, owner, holder, goal, goalName, limit
         const first = checkStep({ ...steps[0], idx: 0 }, obs, mem, { patience: limits.maxWaitBells });
         if (first.replan) { say('not-made', { why: `its first step (${steps[0].name}) would stop it at once: ${first.replan}` }); return { none: `no plan this turn: its first step ${first.replan}` }; }
         const replaces = cur.latest?.state === 'stopped' ? cur.latest.planId : null;
-        const spec = planSpec({ planId: `${owner.slice(0, 8)}.${obs.seasonId}.${cur.plans + 1}`, owner, world, goal: goalName, steps, replaces });
+        const spec = planSpec({ planId: `${owner.slice(0, 8)}.${obs.seasonId}.${cur.plans + 1}`, owner, world, goal: goalName, steps, replaces, coexist: obs.coexist === true });
         active = await plans.accept(spec);
         say('made', { plan: active.planId, replaces, why: replaces ? (/^replan: /.test(cur.latest.stopReason ?? '') ? cur.latest.stopReason : `replan: ${cur.latest.stopReason}`) : cur.latest ? `the previous plan ${cur.latest.planId} is ${cur.latest.state}` : 'first plan', steps: steps.map(s => `${s.name}${s.name === 'Build' ? `:${s.fields.item}#${s.expect.copy}` : ''}`), ...(left.length ? { left } : {}) });
       }

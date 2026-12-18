@@ -36,7 +36,9 @@ test('generated ABI keeps placement, growth and continuity in disjoint bytes', (
   assert.deepEqual(cq.fields.filter(f => f.off >= 77).map(f => [f.name, f.off, f.len]), [
     ['PLACEMENT', 77, 1], ['R_MAX_CEILING', 78, 2], ['CONTINUOUS', 80, 1], ['CENTRE', 81, 1], ['SPAWN_REACH', 82, 1],
     // (world4-pacing-impl: the next world's pacing bytes, zero in every world before them)
-    ['PACING', 83, 1], ['DEPART_STAMINA', 84, 1], ['STARTER_HOST', 85, 2], ['RSV', 87, 41],
+    ['PACING', 83, 1], ['DEPART_STAMINA', 84, 1], ['STARTER_HOST', 85, 2],
+    // (R5a: byte 87 tie_order, 0 lowest host id, 1 beacon-masked; the reserve starts at 88)
+    ['TIE_ORDER', 87, 1], ['RSV', 88, 40],
   ]);
 });
 
@@ -64,8 +66,8 @@ test('invalid world flags, end bells and reserved bytes fail before the page see
   const cases = [rawSeason(2, NO_END), rawSeason(1, 96)];
   // (placement 2 is PLACEMENT_MIXED since ⑧ wide land (i); byte 81 is `centre` since ⑭ R2: 2 is unknown;
   //  byte 82 is `spawn_reach` since ⑭ R3: 9 is unknown; 83 is `pacing` since world4-pacing-impl: 2 is unknown;
-  //  87 reserved)
-  for (const [off, v] of [[77, 3], [81, 2], [82, 9], [83, 2], [87, 1]]) {
+  //  87 is `tie_order` since R5a: 2 is unknown; 88 reserved)
+  for (const [off, v] of [[77, 3], [81, 2], [82, 9], [83, 2], [87, 2], [88, 1]]) {
     const raw = rawSeason(1, NO_END);
     raw[896 + off] = v;
     cases.push(raw);

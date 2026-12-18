@@ -121,7 +121,7 @@ test('games: the player wins by exploration (Borealis, Dunmar; deterministic); i
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; the alerts; the boot pin', () => {
-  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expHowto', 'expPlantedLine', 'expLostLine', 'expNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
+  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expPlantedLine', 'expLostLine', 'demoNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
   for (const l of ['en', 'ja']) for (const k of keys) {
     const v = TEXT[l][k];
     assert.ok(v !== undefined, `${l}.${k}`);
@@ -207,5 +207,5 @@ test('world 3 (as #375\'s research gate): exploration lives only in the walletle
   assert.deepEqual(hits, ['permutation-gateway/src/frontier/local-play-marker.mjs'], 'the real page, the gateway routes and judges and the prize program never name it — but the local TEST marker judge');
   assert.match(src('../src/frontier/local-play-world-goals.mjs'), /if \(marker\) mstate = markerStep\(/, 'the world-goals judge steps the marker only when it was asked for');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demoexplore/, 'the card reads the record only (no import)');
-  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)?(?:, mapChanges = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });

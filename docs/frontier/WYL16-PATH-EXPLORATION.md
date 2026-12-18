@@ -31,7 +31,9 @@ Tests: `permutation-gateway/test/web-frontier-path-exploration-fx.test.mjs`; liv
    canvas copy `map/goalmarker.mjs` and the recs1m3 test pin those paths) and gains: a dashed sky-blue survey ring lying
    on its tile (sky blue = the colour of exploration everywhere, `map/actions.mjs`), a brass finial, a compass-star
    emblem on the pennant (gold when held, grey when not), and while held the **hold as an arc** round the ring in the
-   holder's colour (20/65 → 31 % of the ring). Static SVG: no animation cost.
+   holder's colour (20/65 → 31 % of the ring). Static SVG: no animation cost. The map's own labels (a village's name
+   plate, a host's pill) step round the standard and its "n/65" count as round the HUD, or are left out that frame
+   (fix-rpe, Q-RPE-4: `map.setMarks`, fed by goalhud.mjs `markerMarks` from the map's camera each frame).
 4. **Holding counter feedback** — once a turn (bus `bell`) while the player holds the marker: a small ring pulse in the
    player's colour (no words); at half the hold a stronger pulse + sparks + tag "Halfway: 33 / 65"; in the last 5 turns
    the tag "N turns left".

@@ -32,6 +32,7 @@ import { keyHex, hexKey, L3 } from '../../../permutation-server/web/frontier/map
 import { NATION_FILL, NATION_DARK } from '../../../permutation-server/web/frontier/palette.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
 import { lang } from '../../../permutation-server/web/lang.mjs';
+import { markSigil } from './marksigil.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const isNation = n => Number.isInteger(n) && n >= 0 && n < 6;
@@ -48,6 +49,7 @@ export const EXPLORE_FX = Object.freeze({
   mistMax: 10,             // at most this many edge tiles shed mist per reveal
   tilesMax: 120,           // at most this many tiles shimmer per reveal (a long march's first look)
   finalTurns: 5,           // "N turns left" from here
+  replayMs: 10_000,        // a reveal this young when the effects start is still played (fix-lp76, Q-LP76-1 (a))
 });
 /** A banner of ours waits this long (s): the turn's own banner (fx/stage.mjs, 1.6 s at the bell) is read first. */
 const BANNER_AFTER_TOLL = 1.7;
@@ -86,7 +88,8 @@ const T = () => EXPLORE_TEXT[lang() === 'en' ? 'en' : 'ja'];
  * The unexplored marker as a standard (SVG, 40 × 40; its foot — the ring round the cairn's base — at the box's bottom
  * centre, as the old 24 × 26 mark's): the survey ring on the ground of its tile (dashed sky blue: not explored yet), while held the hold
  * as an arc round it in the holder's colour, the same cairn / pole / pennant paths as before (goalmarker.mjs and the
- * recs1m3 test pin them), a finial and a compass-star emblem on the pennant. `holder` null: grey pennant, no arc.
+ * recs1m3 test pin them), a finial, and on the pennant its holder's sigil (ux245-marks, owner Q-UX245-1 (a): marksigil.mjs —
+ * never colour alone) or, while nobody holds it, the grey compass-star emblem. `holder` null: grey pennant, no arc.
  * Pure (a string; the tests read it).
  */
 export function markerStandardSvg(holder, held = 0, hold = 0) {
@@ -107,7 +110,7 @@ export function markerStandardSvg(holder, held = 0, hold = 0) {
     + `<g transform="translate(8 10)"><path d="M4 24h16l-2-5H6zM7 19h10l-1.5-4h-7zM9 15h6l-1-3h-4z" fill="#b9ae93" stroke="#4a4232" stroke-width="1.1" stroke-linejoin="round"/>`
     + `<path d="M12 12V1.5" stroke="#3a2a10" stroke-width="1.4"/><circle cx="12" cy="1.3" r="1.1" fill="#c9a24a" stroke="#5a4208" stroke-width=".5"/>`
     + `<path d="M12.7 2h8l-2.2 2.6 2.2 2.6h-8z" fill="${fill}" stroke="${dark}" stroke-width="1.1"/>`
-    + `<path d="M15.6 3.1l.55 1.05 1.05.55-1.05.55-.55 1.05-.55-1.05-1.05-.55 1.05-.55z" fill="${own ? '#ffd24d' : '#7a7262'}" stroke="${own ? '#5a4208' : 'none'}" stroke-width=".3"/></g></svg>`;
+    + `${own ? markSigil(holder, 15.6, 4.6, 1.9) : '<path d="M15.6 3.1l.55 1.05 1.05.55-1.05.55-.55 1.05-.55-1.05-1.05-.55 1.05-.55z" fill="#7a7262" stroke="none" stroke-width=".3"/>'}</g></svg>`;
 }
 
 // ------------------------------------------------------------------ 4/5. what happened at the marker: the moments
@@ -290,7 +293,8 @@ export function playPlan(fx, plan) {
 
 /**
  * Start the exploration effects on the demo page (once). Reads: the world (`__wyllsDemo.world()`: its exploration log,
- * once a turn its goal record), the map's survey (the bus's `reveal`). Writes nothing but effects.
+ * once a turn its goal record), the map's survey (the bus's `reveal`, and once at the start the reveals of the last
+ * ~10 s that are already in it). Writes nothing but effects.
  * `world`, `fx`, `on` are seams for tests. → `{stop(), poll()}`
  */
 export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalThis.__wyllsDemo?.world?.(), every = 1000, mode = fxMotion } = {}) {
@@ -328,7 +332,11 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
     } catch { /* the world is not made yet */ } finally { busy = false; }
   }
   offs.push(on('bell', () => { poll(true); }));
-  offs.push(on('reveal', () => {
+  // (`replay`, fix-lp76 Q-LP76-1 (a): the start's one look at the reveals already in the survey — the path effects' chunk
+  //  can arrive after the player joined on a slow link, loop-play76 LP76-1, and the join's reveal was told on the bus
+  //  before anyone listened here. A reveal whose newest tile is younger than EXPLORE_FX.replayMs is played once, from
+  //  now; an older one is only marked seen)
+  const onReveal = (replay = false) => {
     try {
       const sv = fx.map?.source?.()?.survey, reveals = sv?.reveals;
       if (!reveals?.size) return;
@@ -337,12 +345,16 @@ export function startExploreFx({ fx = pageFx, on = busOn, world = () => globalTh
       for (const [k, t0] of reveals) { if (t0 <= revealSeen) continue; const h = keyHex(k); tiles.push({ q: h.q, r: h.r, at: t0 / 1000 - now }); if (t0 > newest) newest = t0; }
       revealSeen = newest;
       if (!tiles.length) return;
+      if (replay && now * 1000 - newest > EXPLORE_FX.replayMs) return;
       const spec = settleSpec(tiles, mode());
       if (spec) fx.add(spec);
       playPlan(fx, revealPlan(tiles, k => sv.tiles?.get?.(k) ?? 0));
       trace.reveals++; trace.tiles += tiles.length;
+      if (replay) note('replayed', { tiles: tiles.length });
     } catch { /* decoration */ }
-  }));
+  };
+  offs.push(on('reveal', () => onReveal()));
+  onReveal(true);
   const timer = setInterval(() => poll(false), every);
   poll(true);
   return { poll, stop() { clearInterval(timer); for (const off of offs) { try { off(); } catch { /* gone */ } } } };
