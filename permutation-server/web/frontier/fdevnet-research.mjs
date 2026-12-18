@@ -88,6 +88,12 @@ export function withDevnetResearch(goalsAnswer) {
     return goalsAnswer;
   }
   if (a.research === null) return goalsAnswer;
+  // (world4-judges: the world 4 judge's answer, served as /gw/f/goals/state, carries the settled world firsts in
+  //  research.history - titles and chronicle only, prize rows empty. When this world's goals answer has them, the card's
+  //  history is filled from it; otherwise (world 3, or no judge) it stays the context's [], as before)
+  const judged = goalsAnswer?.read === 'ok' && goalsAnswer.goals?.world4?.judges && Array.isArray(goalsAnswer.goals?.research?.history)
+    ? goalsAnswer.goals.research.history.filter(h => h && Number.isInteger(h.tech) && Number.isInteger(h.bell) && Array.isArray(h.nations)) : null;
+  const research = judged && judged.length ? { ...a.research, history: judged.map(h => ({ ...h, prize: { simulated: true, rows: [] } })) } : a.research;
   const goals = goalsAnswer?.read === 'ok' && goalsAnswer.goals && typeof goalsAnswer.goals === 'object' ? goalsAnswer.goals : {};
-  return { read: 'ok', goals: { ...goals, research: a.research, bell: a.bell } };
+  return { read: 'ok', goals: { ...goals, research, bell: a.bell } };
 }

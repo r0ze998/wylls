@@ -1,0 +1,42 @@
+# World 4 off-chain judges (world4-judges)
+
+Owner decisions: r0ze 2026-12-18 01:00 item 5, Q-W4B-7 (a) — win paths judged off chain from the chain's records
+(flag keeps, science, the marker; economy and council once they exist locally; no program change); manager decision
+Q-W4RD-2 (inbox 2026-12-18-0403) — a devnet research judge for world 4 (world firsts, titles, chronicle).
+
+## What runs
+
+```
+herald (world 4) ──/h/season, /h/world/wide, /h/world/wide/page (loopback)──┐
+RPC (read only: Season, Clock, research records, inner Provinces) ─────────┤
+                                                                          ▼
+        node permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL --dir D [--program <world 4 program id>]
+                                                                          │ D/archive-w4.jsonl (append), D/answer.json (atomic)
+                                                                          ▼
+        world 4 gateway --world-goals-file D/answer.json → GET /f/goals/state → page /gw/f/goals/state
+```
+
+| Win path | Judge reused | Where it reads |
+|---|---|---|
+| Flag keeps | wide-flags.mjs (wide-flags-v1), as the world 3 devnet judge: neutral wide keeps and Free Cities held 24 h (Q-PT-7 b). World 4 keeps NeutralTerritoryV1 | the herald's wide pages |
+| Science (world goal ②) | world-research.mjs researchStep: world firsts settled once their bell closed, the science path, chronicle lines | the chain's research records (one getMultipleAccounts) and the Clock |
+| Unexplored marker | local-play-marker.mjs markerStep | captured wide Provinces from the herald + inner Provinces from the RPC; the Season's genesis seed |
+| Economy (great work), council | not built (Q-W4B-7 a) | — |
+
+- A world first is recorded as a title and chronicle line only. Its history entry carries an empty SIMULATED prize
+  (`rows: []`), so no prize row is shown (real money off).
+- The answer keeps the world 3 answer's shape (ruleset `wide-flags-v1`) and adds `world4`, `research` and `marker`.
+  The page fills the devnet research card's history from `research.history` only when the answer carries
+  `world4.judges`, and shows the marker under the card only then. World 3's judge, answer and page are unchanged.
+- `--program` refuses a herald of another program, so the judge cannot be pointed at world 3 by mistake.
+- The RPC caller refuses any method that is not a read before sending it. No key, no signature, no transaction.
+- `--replay D/archive-w4.jsonl --print` rebuilds the served answer from the archive alone.
+
+## Not done here
+
+- Nothing is installed or started on devnet: world 4 is not deployed (SIMD-0500). Installing the judge beside the
+  world 4 herald/gateway is an operator step after the deploy, with r0ze's OK.
+- The research records' V1 → V2 switch bell is not looked up (world 4 starts on V2, Q-W4RD-1); the research judge
+  infers it as world-research.mjs does without a receipt.
+- The localnet end-to-end page session of the brief was not run in this change (no frontier-localnet binary on the
+  Mac's worktrees and no cargo build under the disk limit); the tests are key-free with synthetic chain bytes.
