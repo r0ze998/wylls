@@ -62,13 +62,18 @@ test('the left column starts under the search button and scrolls inside (goalhud
   assert.equal(LH.railCap(150, 304, 104), 0, 'room enough: no cap');
   assert.equal(LH.railCap(500, 150, 104), 60, 'at least 60 px');
   assert.match(lh, /railFit\(doc\.getElementById\('rail'\), under, narrow\);/);
-  assert.match(lh, /const cap = !narrow && shown\(rail\) \? railCap\(/, 'a phone\'s column (the sheet layout) is the stylesheet\'s');
+  // (verify-pr810) the village bar up: the column is hidden and only "While you wait" shows — capped too, where 60 px of room is left
+  assert.match(lh, /const on = !narrow && \(shown\(rail\) \|\| \(partShown\(rail\) && bottom - under - GAP >= 60\)\);/, 'a phone\'s column (the sheet layout) is the stylesheet\'s');
+  assert.match(lh, /const cap = on \? railCap\(rail\.scrollHeight, bottom, under\) : 0;/);
+  assert.match(lh, /const partShown = rail => \[\.\.\.\(rail\.children \?\? \[\]\)\]\.some\(shown\);/);
 });
 
 test('the classes: sideways = the demo after "Continue sideways anyway" (keeps the corner HUD off 844x390), dpl-play = a phone with a village', () => {
   assert.match(lh, /body\.classList\.toggle\('dpl-sideways-ok', side\);/);
   assert.match(lh, /body\.classList\.toggle\('dpl-play', narrow && joined\(\)\);/);
-  assert.match(lh, /const joined = \(\) => \(FS\.holdings\?\.length \?\? 0\) > 0 \|\| \(FS\.wideHoldings\?\.length \?\? 0\) > 0;/);
+  // (verify-pr810: FS.wideHoldings is parseWideInventory's record {status, slots: [{holding}]}, not a list)
+  assert.match(lh, /const joined = \(\) => \(FS\.holdings\?\.length \?\? 0\) > 0 \|\| \(FS\.wideHoldings\?\.slots \?\? \[\]\)\.some\(s => s\?\.holding\);/);
+  assert.match(src('../../permutation-server/web/frontier/fwide.mjs'), /return Object\.freeze\(\{ status: 'ready', context: ctx, inventory: ctx\.inventory, slots: Object\.freeze\(slots\) \}\);/);
   // the corner rules (frontier.css, #800) stand on body:not(.dpl-sideways-ok) at 760 px and wider
   const corner = css.slice(css.indexOf('corner HUD (owner r0ze 2026-12-18)'));
   assert.match(corner, /@media \(min-width: 760px\) \{\n  body:not\(\.dpl-sideways-ok\)/);

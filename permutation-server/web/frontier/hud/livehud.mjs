@@ -56,7 +56,8 @@ const shown = el => {
   return !s || (s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) >= 0.05);
 };
 const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect());
-const joined = () => (FS.holdings?.length ?? 0) > 0 || (FS.wideHoldings?.length ?? 0) > 0;
+// (FS.wideHoldings is fwide.mjs parseWideInventory's record — {status, slots: [{holding}]} —, not a list: verify-pr810)
+const joined = () => (FS.holdings?.length ?? 0) > 0 || (FS.wideHoldings?.slots ?? []).some(s => s?.holding);
 const setVar = (root, k, v) => { if (v === null) { if (root.style.getPropertyValue(k)) root.style.removeProperty(k); } else if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v); };
 
 /**
@@ -69,9 +70,16 @@ export function railCap(h, bottom, under) {
   const room = Math.floor(bottom - under - GAP);
   return h > room ? Math.max(60, room) : 0;
 }
+// (verify-pr810) while the village bar is up the column itself is hidden and only its "While you wait" shows (frontier.css
+// body[data-hand="village"] .rail { visibility: hidden } / .rail .waitp { visibility: visible }), lifted above the bar. It is
+// capped too — at 844x390 it ran 94 px past the screen's top, over the top bar, its tab out of reach — but only where 60 px
+// of room is left under the search button: a 60 px window with less room would lie over that button (then: as before)
+const partShown = rail => [...(rail.children ?? [])].some(shown);
 function railFit(rail, under, narrow) {
   if (!rail) return;
-  const cap = !narrow && shown(rail) ? railCap(rail.scrollHeight, rail.getBoundingClientRect().bottom, under) : 0;
+  const bottom = rail.getBoundingClientRect().bottom;
+  const on = !narrow && (shown(rail) || (partShown(rail) && bottom - under - GAP >= 60));
+  const cap = on ? railCap(rail.scrollHeight, bottom, under) : 0;
   const v = cap ? `${cap}px` : '';
   if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
 }
