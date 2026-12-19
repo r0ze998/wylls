@@ -758,3 +758,40 @@ fn producer_manifest_commits_readonly_anchor_bytes_and_absent_rent_plan() {
     assert_eq!(snapshot(&a), before);
     // Deliberately do not execute: this path needs honest System allocation.
 }
+
+/// Iron, attack (Q-ERA-I1 (b), owner 2026-12-05 12:58; the expedition
+/// Reveal): the slot's arriving `dealt_bps` is the sealed stance's doctrine
+/// number, × 1.05 when the village the host left (`a[2]`) has the host's
+/// nation's iron in effect — read with roads' read of the same village.
+#[test]
+fn the_reveal_stores_iron_dealt_from_the_village_left() {
+    use permutation_rules::frontier::doctrine::of_faction_v3;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    let p = Pubkey::new_from_array(PROGRAM);
+    let (a, x) = fixture();
+    let plain = stage(&p, &a, &x).unwrap();
+    let base = of_faction_v3(plain.slot.faction).unwrap().dealt_bps(
+        Posture::Stance(Stance::from_u8(plain.slot.stance).unwrap()),
+        true,
+    );
+    assert_eq!(plain.slot.dealt_bps as u32, base);
+    let with = |m: VillageResearch| {
+        let (a, x) = fixture();
+        crate::proc::holding::set_research_mask(&mut a[2].try_borrow_mut_data().unwrap(), m)
+            .unwrap();
+        stage(&p, &a, &x).unwrap().slot.dealt_bps as u32
+    };
+    let iron = 1u16 << tech::IRON;
+    let f = plain.slot.faction;
+    assert_eq!(
+        with(VillageResearch::new(iron, f, true)),
+        base * 10_500 / 10_000
+    );
+    assert_eq!(
+        with(VillageResearch::new(iron, (f + 1) % 6, true)),
+        base,
+        "another nation's mask"
+    );
+    assert_eq!(with(VillageResearch::new(0x0FFF & !iron, f, true)), base);
+}

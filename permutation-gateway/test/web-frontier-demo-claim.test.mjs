@@ -186,7 +186,10 @@ test('the page: the claim card and the second press, EN for every new line, and 
   assert.match(h, /const claimCard = wideClaimCard\(FS, m, actionBusy\) \|\| sampleClaimCard\(FS, m, actionBusy\)/);
   assert.match(c, /if \(!localPlay && landClaimOn\(FS\)\) return sampleTileClaim\(d\);/);
   assert.match(c, /if \(!\(fresh && d\.confirm\)\) \{/, 'the first press shows the cost, only the preview\'s own button claims');
-  const keys = ['近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。', 'マスを取る', '土地を養う', 'このマスの維持費: 食料 {0}/時', 'あなたのマス（州 {0},{1}）から', '州 {0},{1} のマスを1つ自分の土地にしました。'];
+  // (ui-trim-1217, owner r0ze 2026-12-17: the territory card's numbered explanations 「マスを取る」 / 「土地を養う」 are gone —
+  //  screens/territory.mjs — and so are their English entries)
+  assert.doesNotMatch(web('frontier/screens/territory.mjs'), /マスを取る|土地を養う|territory-rules/);
+  const keys = ['近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。', 'このマスの維持費: 食料 {0}/時', 'あなたのマス（州 {0},{1}）から', '州 {0},{1} のマスを1つ自分の土地にしました。'];
   for (const k of keys) assert.ok(EN[k], `EN for ${k}`);
   const rule = Object.keys(EN).find(k => k.startsWith('「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 {0}'));
   assert.ok(rule && EN[rule].includes('{7}'));

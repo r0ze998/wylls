@@ -251,6 +251,7 @@ pub fn dispatch(p: &Pubkey, a: &[AccountInfo], data: &[u8]) -> R<()> {
         C::ResearchApply(_) => research::apply(p, a),
         C::StartResearch(x) => research::start(p, a, &x),
         C::PauseResearch(x) => research::pause(p, a, &x),
+        C::SetResearchRule(x) => research::set_rule(p, a, &x),
         command @ (C::DeclareSiege(_) | C::SettleCapture(_) | C::ResolveWithConquest(_)) => {
             require_conquest_lifecycle()?;
             conquest_draft::execute_command(p, a, command)
@@ -1525,7 +1526,7 @@ pub(crate) fn claim_site_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth
         let tile = r.u8(PV::SITES + x.site as usize)?;
         hold::site_terrain_ore(&pd, tile)?;
     }
-    let cost = cz::settler_cost(holdings_n)?;
+    let cost = cz::settler_cost(holdings_n, h.research)?;
     h.pay(now.ts, &cost).map_err(hold::holding_err)?;
     // The escrow (FileOutpost's K-25 rule over the record): one wide rent;
     // the payer covers the shortfall and becomes the funder only then.
@@ -2904,7 +2905,8 @@ mod territory;
 
 /// Research, world-first technology (world goal ②, owner 2026-11-25
 /// 08:56): WidePledge (0xDA op 8), WideResearchSettle / Apply (0xDC ops
-/// 15–16), WideStartResearch / PauseResearch (0xDB ops 1–2).
+/// 15–16), WideStartResearch / PauseResearch / SetResearchRule (0xDB ops
+/// 1–3).
 #[path = "wide_research.rs"]
 mod research;
 
@@ -3225,7 +3227,9 @@ pub(crate) fn muster_as(p: &Pubkey, a: &[AccountInfo], x: &wix::Muster, auth: &A
     if x.tile as usize >= PV::TILES || passable & (1u64 << x.tile) == 0 {
         return Err(FrontierError::BadData.into());
     }
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), defence): the village it stands at
+    let dealt = hold::dealt_with(
+        hold::defending_techs(&holding.try_borrow_data()?, faction)?,
         of_faction_v3(faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), false),
@@ -4413,7 +4417,9 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
     // faction and the arrival window (the deployed step 4's bounds). The
     // origin is the entry's tile in the standing province, as deployed.
     let origin = TileAddress::new(skey, e.tile).map_err(|_| BAD_ACCOUNT)?;
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), attack): the village it leaves
+    let dealt = hold::dealt_with(
+        hold::departing_techs(&holding.try_borrow_data()?, e.faction)?,
         of_faction_v3(e.faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),
@@ -4726,6 +4732,7 @@ fn host_entry(
 /// Existing bad-seal forfeiture rule, staged without writes. Full roster
 /// pairing is required before following an alias. Missing/already-busy hosts
 /// preserve the existing no-op behavior; no caller-selected host is inferred.
+#[inline(never)]
 fn stage_roster_forfeit(
     p: &Pubkey,
     ctx: &AddrCtx,
@@ -5575,7 +5582,8 @@ pub fn reveal(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<()> {
     // 9. the evidence.
     let ev = evidence::read(ix_sysvar, now.slot)?;
     let stance = Stance::from_u8(plain.stance).ok_or(FrontierError::BadPlaintext)?;
-    let dealt = hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?;
+    // iron (Q-ERA-I1 (b), attack): the techs of the village it left (roads' read above)
+    let dealt = hold::dealt_with(techs, doctrine.dealt_bps(Posture::Stance(stance), true))?;
     let new_slot = displaced.is_none();
     let created_day = !day_present;
     let rent_to = match rents[slot_i as usize] {
@@ -5889,18 +5897,21 @@ fn owe_wide(holding: &AccountInfo, recipient: &[u8], amount: u64, reason: u8, be
 /// The staged home re-entry of a returning host (the deployed
 /// `return_home` over the wide records): a muster-pending entry (state 2,
 /// `from_bell = now_bell + 1`, `ready_bell = max(depart + ready_off,
-/// from)`, the doctrine's `dealt` at Hold) at the first free index when
+/// from)`, the doctrine's `dealt` at Hold, through iron for `home_techs`)
+/// at the first free index when
 /// the caps allow (48 over states 1–2, 8 per faction) **and** the home
 /// roster is present, its reference claimed there under the host's alias;
 /// else `reserve[unit] += troops / 1,000` (the deployed fallback, also
 /// taken when the home province has no roster yet). Returns the entry
 /// index, or `None` for the reserve.
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 fn stage_return_home(
     pd: &mut [u8],
     roster: Option<(&WideRoster, &mut [u8])>,
     reserve_unit: &mut u32,
     t: &WideTransit,
+    home_techs: u16,
     troops: u32,
     stamina: u16,
     stamina_bell: u32,
@@ -5909,7 +5920,11 @@ fn stage_return_home(
 ) -> R<Option<u8>> {
     let unit = unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?;
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let dealt = hold::bps16(doctrine.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): `home_techs`, the home village's
+    let dealt = hold::dealt_with(
+        home_techs,
+        doctrine.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     let from = now_bell.checked_add(1).ok_or(OVERFLOW)?;
     let ready = t
         .depart_bell
@@ -6237,7 +6252,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
     expect_key(settle_ben, &x.beneficiary)?;
     expect_key(rent_payer, &holding_rent_payer)?;
     expect_key(inputs, &wa::clash_inputs_address(&ctx, dkey, arrive))?;
-    let (set, resolver_key, camp_mask): (Option<[Option<WideArrival>; 4]>, [u8; 32], u32) =
+    let (set, resolver_key, camp_mask): (Option<Box<[Option<WideArrival>; 4]>>, [u8; 32], u32) =
         if !init::is_absent(inputs) {
             if inputs.owner != p {
                 return Err(BAD_ACCOUNT);
@@ -6249,7 +6264,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             }
             if ih.flags & wa::wide_clash_inputs::FLAG_RESOLVED != 0 {
                 let base = wa::wide_clash_inputs::position(t.faction, 0);
-                let mut s: [Option<WideArrival>; 4] = [None; 4];
+                let mut s: Box<[Option<WideArrival>; 4]> = Box::new([None; 4]);
                 for (i, slot_rec) in s.iter_mut().enumerate() {
                     *slot_rec = WideArrival::read_at(&cd, base + i).map_err(|_| BAD_ACCOUNT)?;
                 }
@@ -6269,7 +6284,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         slot,
         &wa::arrival_slot_address(&ctx, dkey, arrive, t.faction, slot_i),
     )?;
-    let own_slot: Option<WideArrivalSlot> = if !init::is_absent(slot) {
+    let own_slot: Option<Box<WideArrivalSlot>> = if !init::is_absent(slot) {
         if slot.owner != p {
             return Err(BAD_ACCOUNT);
         }
@@ -6283,7 +6298,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         {
             return Err(BAD_ACCOUNT);
         }
-        (s.host == t.host).then_some(s)
+        (s.host == t.host).then(|| Box::new(s))
     } else {
         None
     };
@@ -6302,7 +6317,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
                 citizen: h.owner_citizen,
                 troops: t.dep_mass,
             },
-            set.as_ref(),
+            set.as_deref(),
         )
     };
     if let WideOutcome::Fate(f) = outcome {
@@ -6352,7 +6367,10 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         }
         match to {
             PayTo::SlotBeneficiary => {
-                let ben = own_slot.map(|s| s.beneficiary).ok_or(BAD_ACCOUNT)?;
+                let ben = own_slot
+                    .as_deref()
+                    .map(|s| s.beneficiary)
+                    .ok_or(BAD_ACCOUNT)?;
                 expect_key(slot_ben, &ben)?;
             }
             PayTo::Resolver => expect_key(resolver, &resolver_key)?,
@@ -6381,7 +6399,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         Option<u8>,
         u32,
     );
-    let mut home_stage: Option<HomeStage> = None;
+    let mut home_stage: Option<Box<HomeStage>> = None;
     if plan.forfeit {
         dest_stage = stage_roster_forfeit(
             p,
@@ -6419,13 +6437,15 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             None => None,
         };
         let mut reserve = [0u32; H::RESERVE_N];
-        {
+        let home_techs = {
             let hd = holding.try_borrow_data()?;
             let r = Ro(&hd);
             for (u, v) in reserve.iter_mut().enumerate() {
                 *v = r.u32(H::reserve(u))?;
             }
-        }
+            // iron (Q-ERA-I1 (b), defence): the home village it returns to
+            hold::defending_techs(&hd, t.faction)?
+        };
         let unit_i = t.unit as usize;
         let mut reserve_unit = *reserve.get(unit_i).ok_or(BAD_ACCOUNT)?;
         let entry = stage_return_home(
@@ -6433,6 +6453,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             roster_s.as_mut().map(|(r, rd)| (&*r, &mut rd[..])),
             &mut reserve_unit,
             &t,
+            home_techs,
             troops,
             stamina,
             stamina_bell,
@@ -6445,7 +6466,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             (troops / MILLI as u32).saturating_mul(MILLI as u32)
         };
         reserve[unit_i] = reserve_unit;
-        home_stage = Some((pd_s, roster_s, reserve, entry, credited));
+        home_stage = Some(Box::new((pd_s, roster_s, reserve, entry, credited)));
     }
     // The slot: retained for a claim, else closed to a listed rent recipient.
     // Every retained slot is flagged settled, as in the deployed handler.
@@ -6454,7 +6475,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         None => false,
     };
     let slot_close: Option<&AccountInfo> = match own_slot {
-        Some(s) if !keep => [
+        Some(ref s) if !keep => [
             payer,
             slot_ben,
             resolver,
@@ -6498,7 +6519,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
         let mut pd = dest_ai.try_borrow_mut_data()?;
         pd.copy_from_slice(pd_s);
     }
-    if let Some((pd_s, roster_s, reserve, _, _)) = &home_stage {
+    if let Some((pd_s, roster_s, reserve, _, _)) = home_stage.as_deref() {
         {
             let mut pd = home_ai.try_borrow_mut_data()?;
             pd.copy_from_slice(pd_s);
@@ -6526,7 +6547,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             }
             (true, _) | (false, None) => {
                 let mut sd = slot.try_borrow_mut_data()?;
-                let s2 = retained_slot_after_settle(s);
+                let s2 = retained_slot_after_settle(*s);
                 s2.write(&mut sd).map_err(|_| BAD_ACCOUNT)?;
             }
         }
@@ -6583,7 +6604,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             ],
         )?;
     }
-    if let Some((_, _, _, entry, credited)) = home_stage {
+    if let Some((_, _, _, entry, credited)) = home_stage.map(|hs| *hs) {
         let mut pd = home_ai.try_borrow_mut_data()?;
         let mut hd = holding.try_borrow_mut_data()?;
         emit_wide(

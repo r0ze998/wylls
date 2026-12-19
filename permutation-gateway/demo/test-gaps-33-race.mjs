@@ -83,7 +83,7 @@ const NAMES = { en: ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'
 // (#433 recs-lp48, owner Q-LP48-2 (a): an untimed great-work rival is "Closest rival: …" / 「いちばん近いライバル：…」)
 const LINE = { en: /^(?:Race|Closest rival): .+ · You: .+$/, ja: /^(?:競争|いちばん近いライバル)：.+ · あなた：.+$/ };
 const COUNT = { en: /\(science (\d)\/3\) — about (\d+) turns? to win/, ja: /（科学 (\d)\/3）勝利まで約(\d+)ターン/ };
-const DONE = { en: /\(science [23]\/3\) — its win is being confirmed/, ja: /（科学 [23]\/3）勝ちを確かめています/ };   // (at 2/3 for one turn: D-verify-race-5)
+const DONE = { en: /\(science [23]\/3\) — (?:its|their) win is being confirmed/, ja: /（科学 [23]\/3）勝ちを確かめています/ };   // (at 2/3 for one turn: D-verify-race-5)
 
 async function run(browser, { name, lang, w, h, touch }) {
   const lines = [], fails = [];
@@ -200,6 +200,9 @@ async function run(browser, { name, lang, w, h, touch }) {
     check(tail.length === 4 && tail.every(x => x.path === 'science' && res.nations.includes(Number(x.nation)) && x.text.includes(NAMES[lang][Number(x.nation)]) && (COUNT[lang].test(x.text) || DONE[lang].test(x.text))), `3: the last readings name a winner by science (${tail.map(x => x.text.split(' · ')[0]).join(' | ')})`);
     // ---------------------------------------------------------------- 4: the result
     await sleep(2500);
+    // (fix-595b) an economy win on the same turn (#594 escort:200: Fjordal in this game) holds the result screen while its
+    //  completion moment plays (economyfx.mjs holding(): the bell wait + MOMENT_SECS) — wait for the rows, not a fixed time
+    await page.waitForFunction(() => document.querySelectorAll('#demo-result [data-dr-stand]').length > 0, null, { timeout: 15_000 }).catch(() => {});
     const stand = await page.evaluate(() => [...document.querySelectorAll('#demo-result [data-dr-stand]')].map(li => ({ n: Number(li.dataset.drStand), won: li.hasAttribute('data-dr-won') })));
     await shot('4-result');
     check(stand.length === 6 && stand.slice(0, res.nations.length).every(x => x.won && res.nations.includes(x.n)) && stand.slice(res.nations.length).every(x => !x.won), `4: Final standings — 6 rows, the winners first (${JSON.stringify(stand)})`);

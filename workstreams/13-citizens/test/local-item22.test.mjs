@@ -8,7 +8,7 @@ import { makePlan, makePlanSteps, checkStep, PLAN_LIMITS } from '../resident/loc
 import { freshState } from '../resident/local/journal.mjs';
 import { localStep } from '../resident/local/runner.mjs';
 import { take, affordCheck, ruleCommitProvider, COMMIT_LIMITS } from '../resident/local/commit.mjs';
-import { buildPrompt, parseAnswer, modelProvider, dryComplete, SYSTEM, ANSWER_SCHEMA } from '../resident/local/model.mjs';
+import { buildPrompt, parseAnswer, modelProvider, dryComplete, mockComplete, openaiChatBody, openaiCompatComplete, modelEndpoint, SYSTEM, ANSWER_SCHEMA, OPENAI_TEMPERATURE } from '../resident/local/model.mjs';
 import { winPathsDigest } from '../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 import { GOALS } from '../resident/goals.mjs';
 import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
@@ -201,6 +201,41 @@ test('P3 a model provider through the runner: its answer passes the fail-closed 
   const d = await dry.ask({ candidates, obs: obsOf(raw) });
   assert.equal(d.choice, localRule({ candidates }).choice);
   assert.ok(d.usage.estimated && d.usage.inputTokens > 50);
+});
+
+test('P3b openai-compat and mock share the prompt, the schema and the call cap; a paid call is not sent', async () => {
+  assert.match(SYSTEM, /speak only as a resident/);
+  assert.ok(!/\d{13}|turn \d/.test(SYSTEM));
+  assert.equal(modelEndpoint('http://127.0.0.1:11434/v1')?.paid, false);
+  assert.equal(modelEndpoint('https://api.openai.com/v1')?.paid, true);
+  assert.equal(modelEndpoint('http://api.openai.com/v1'), null);
+  assert.equal(modelEndpoint('https://user:k@api.openai.com/v1'), null);
+  const body = openaiChatBody({ system: SYSTEM, user: 'TURN 1', schema: ANSWER_SCHEMA, model: 'gpt-4o' });
+  assert.equal(body.temperature, OPENAI_TEMPERATURE);
+  assert.equal(body.messages[0].content, SYSTEM);
+  assert.equal(body.response_format.json_schema.schema, ANSWER_SCHEMA);
+  let fetched = 0;
+  const paid = openaiCompatComplete({ baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', paid: true, allowPaid: false, fetch: async () => { fetched += 1; throw new Error('network'); } });
+  await assert.rejects(() => paid({ system: SYSTEM, user: 'x', schema: ANSWER_SCHEMA }), /allow-paid-model/);
+  assert.equal(fetched, 0);
+  const calls = [];
+  const free = openaiCompatComplete({ baseUrl: 'http://127.0.0.1:9/v1', model: 'local', paid: false, allowPaid: false, fetch: async (_u, init) => { calls.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"choice":"wait","why":"w","commit":[],"drop":[]}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }) }; } });
+  const r = await free({ system: SYSTEM, user: 'TURN 2', schema: ANSWER_SCHEMA });
+  assert.equal(r.text.includes('"choice":"wait"'), true);
+  assert.equal(r.usage.inputTokens, 3);
+  assert.equal(calls[0].temperature, 0);
+  assert.equal(calls[0].model, 'local');
+  const mock = modelProvider({ complete: mockComplete(), name: 'mock', charges: false, maxCalls: 2 });
+  const cand = [{ id: 'train:0', held: false, score: 1, order: { name: 'Train', fields: {} } }];
+  const a = await mock.ask({ candidates: cand, obs: { bell: 4 } });
+  assert.equal(a.choice, 'wait');
+  assert.equal(a.why, 'save Ore for walls');
+  assert.equal(a.commit[0].order, 'Harvest');
+  assert.equal(a.commit[0].dueTurn, 6);
+  const b = await mock.ask({ candidates: cand, obs: { bell: 5 } });
+  assert.equal(b.choice, 'train:0');
+  const capped = await mock.ask({ candidates: [], obs: { bell: 6 } });
+  assert.match(capped.why, /call cap 2/);
 });
 
 test('P4 parseAnswer (the client\'s flags: local-item22-client.test.mjs)', () => {

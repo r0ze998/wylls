@@ -24,7 +24,7 @@
 // no network beyond loopback. One JSON line per step on stdout; a summary line at the end. SIGINT/SIGTERM: stops.
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
-import { submitLocalAct, followLocalAct } from '../../../../../permutation-server/web/frontier/flocalplay-act.mjs';
+import { submitLocalAct, followLocalAct, localLaneFor } from '../../../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { createKeyFile, loadKeyFile } from './key.mjs';
 import { createMemory, decide, note, RETRY_LATER } from './rule.mjs';
 import { askWorld, getJson, selfView, chainSecondsOf, publicHomes, provinceFacts, programRefusal, pagePost, walletShaped } from './public.mjs';
@@ -83,7 +83,10 @@ export async function discoverWorld({ launcher, wallet, admitWaitMs = 600000, si
 export async function sendOrder(d, { herald, info, identity, signer, launcher, signal, sign = null, follow = { tries: 20, every: 1000 } }) {
   let lastRefusal = null;
   const post = pagePost(launcher, { onRefusal: a => { lastRefusal = a; } });
-  const sent = await submitLocalAct({ name: d.name, v: d.v, fields: d.fields }, { allowed: () => ({ ok: true, relay: herald }), identity: () => identity, rulesetHash: () => info.rulesetHash, signer: () => signer, post, sign });
+  // (Q4 a, r0ze 2026-12-07: the page's own lane choice — the coexist transport only for a Season of the coexist ruleset
+  //  hash, flocalplay-act.mjs localLaneFor; every other world keeps LOCAL_LANE, so nothing changes there. Only that lane
+  //  carries a resident's own SendCaravan / SettleCaravan, and its relay is still the one to accept or refuse them)
+  const sent = await submitLocalAct({ name: d.name, v: d.v, fields: d.fields }, { allowed: () => ({ ok: true, relay: herald }), identity: () => identity, rulesetHash: () => info.rulesetHash, signer: () => signer, post, sign, lane: localLaneFor(info.rulesetHash) });
   let outcome, code = null, signature = null;
   if (!sent.ok) { outcome = 'refused'; code = sent.code; }
   else {

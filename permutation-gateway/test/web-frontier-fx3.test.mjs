@@ -446,6 +446,12 @@ test('seal and depart: the column is seen: a file of figures walks a good two ti
     s.run(3000);
     assert.deepEqual(s.fx.playing(), ['sealed'], 'the ribbon rests');
     // at rest: the ribbon, its seal and its caption on a tag (canvas: it lies on the land for minutes and wakes nothing)
+    // (fix-maplabels, owner Q-FLP67-3 (a): its seal off the map on screen — the caption is not moved onto the screen; it was)
+    const away = recCtx(1.3);
+    s.fx.paintGround(away, { zoom: 1.3 });
+    assert.ok(!away.texts.some(x => x.text === '封印済み · あなたにだけ見えます'), 'seal off screen: no caption moved aside onto the map');
+    const end = project(tileHex(2, 0, 32).q, tileHex(2, 0, 32).r);
+    s.map.view = { x: end.x, y: end.y, zoom: 1.3 };
     const ground = recCtx(1.3);
     s.fx.paintGround(ground, { zoom: 1.3 });
     assert.ok(ground.texts.some(x => x.text === '封印済み · あなたにだけ見えます' && /Mincho|serif/.test(String(ground.font))), 'the caption, in the serif');
@@ -473,7 +479,8 @@ test('captions are tags (bell metal, the serif, a leader to the tile); words and
   for (const level of ['full', 'reduced', 'off']) {
     const s = staged({ motion: level, page: fakePage({ hud: DESKTOP }) });
     try {
-      // a tile under the village plate (bottom left): the tag moves off the plate, the leader still starts at the tile
+      // a tile under the village plate (bottom left): (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a)) the tag
+      // is never moved aside off the plate onto the HUD — over and under the tile are on the plate: it is not shown
       const w = s.fx.unanchor(150, 800);
       const made = s.fx.play('tag', { x: w.x, y: w.y, text: '伐採場が完成', icon: 'hammer' });
       assert.equal(made.length, 1, `${level}: a caption is information`);
@@ -483,18 +490,30 @@ test('captions are tags (bell metal, the serif, a leader to the tile); words and
       assert.ok(tag.children.some(k => k.classes.has('fx-tag-lead')) && tag.children.some(k => k.classes.has('fx-tag-dot')));
       assert.equal(plate.children.at(-1).textContent, '伐採場が完成');
       assert.equal(plate.children[0].children[0].getAttribute('href'), 'art/ui/icons.svg#hammer', 'the HUD\'s own icon');
-      const x = px(tag.vars.get('--fx-x')), y = px(tag.vars.get('--fx-y'));
-      assert.ok(!(x > 12 - 60 && x < 300 + 60 && y > 702 - 13 && y < 888 + 13), `${level}: off the plate (${x}, ${y})`);
-      assert.equal(px(tag.vars.get('--fx-ax')), 150);
-      assert.ok(px(tag.vars.get('--fx-len')) > 10, 'a leader of some length');
-      assert.ok(Number(tag.vars.get('--fx-o')) > 0.9, `${level}: visible`);
-      // a word over a tile near the top strip stays under it
+      assert.equal(tag.hidden, true, `${level}: on the plate's tile — not shown, not moved aside`);
+      assert.equal(Number(tag.vars.get('--fx-o')), 0);
+      // a tile in the open map: over its tile, the leader from the tile, visible
+      const open = s.fx.unanchor(700, 450);
+      s.fx.play('tag', { x: open.x, y: open.y, text: '伐採場が完成', icon: 'hammer' });
+      s.run(400);
+      const tag2 = hudNodes(s, 'fx-tag').at(-1);
+      const x = px(tag2.vars.get('--fx-x')), y = px(tag2.vars.get('--fx-y'));
+      assert.ok(Math.abs(x - 700) < 1 && y < 450, `${level}: over its own tile (${x}, ${y})`);
+      assert.equal(px(tag2.vars.get('--fx-ax')), 700);
+      assert.ok(px(tag2.vars.get('--fx-len')) > 10, 'a leader of some length');
+      assert.ok(Number(tag2.vars.get('--fx-o')) > 0.9, `${level}: visible`);
+      // a word over a tile right under the top strip: never moved down off it — not shown; in the open map: where it is
       const top = s.fx.unanchor(700, 60);
       s.fx.play('label', { x: top.x, y: top.y, text: '−120', lift: 0 });
       s.run(100);
       const word = hudNodes(s, 'fx-word')[0];
-      assert.ok(px(word.vars.get('--fx-y')) - 14 >= 48, `${level}: never over the strip`);
-      if (level === 'full') assert.ok(Number(word.vars.get('--fx-o')) === 1 && Number(word.vars.get('--fx-s')) > 1, 'there at once, larger, settling');
+      assert.ok(word.hidden === true && Number(word.vars.get('--fx-o')) === 0, `${level}: never over the strip, never moved aside`);
+      const mid = s.fx.unanchor(700, 500);
+      s.fx.play('label', { x: mid.x, y: mid.y, text: '−120', lift: 0 });
+      s.run(100);
+      const word2 = hudNodes(s, 'fx-word').at(-1);
+      assert.ok(!word2.hidden && Math.abs(px(word2.vars.get('--fx-x')) - 700) < 1, `${level}: a word in the open map stands where it rises`);
+      if (level === 'full') assert.ok(Number(word2.vars.get('--fx-o')) === 1 && Number(word2.vars.get('--fx-s')) > 1, 'there at once, larger, settling');
       // a caption whose tile is not on the map on screen is not shown
       const away = s.fx.unanchor(-400, 400);
       s.fx.play('tag', { x: away.x, y: away.y, text: 'x' });

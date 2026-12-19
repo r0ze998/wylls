@@ -10,7 +10,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setLang } from '../../permutation-server/web/lang.mjs';
+import { setLang, lang } from '../../permutation-server/web/lang.mjs';
 import * as S from '../screens/demoscience.mjs';
 import * as E from '../screens/demoeconomy.mjs';
 import * as GL from '../screens/demogoal.mjs';
@@ -97,13 +97,26 @@ test('#502: Ember\'s card row follows bestStart\'s hide rules (a path begun, a p
 // castlePick, as written in goalhud.mjs, against a fake document with the nation picker's line boxes
 const SRC = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
 const at0 = SRC.indexOf('  function castlePick(g) {');
-const castlePickOf = doc => new Function('doc', 'CASTLE_ONLY', 'castleOnlyPickLine', 'anyRuleOf', 'cardModel',
-  `${SRC.slice(at0, SRC.indexOf('\n  }\n', at0) + 4)}\nreturn castlePick;`)(doc, H.CASTLE_ONLY, H.castleOnlyPickLine, H.anyRuleOf, H.cardModel);
+// (fix-522t) `T` as goalhud.mjs's own (module-private): the text table of the page's language
+const T = () => H.TEXT[lang() === 'en' ? 'en' : 'ja'];
+const castlePickOf = doc => new Function('doc', 'CASTLE_ONLY', 'castleOnlyPickLine', 'anyRuleOf', 'cardModel', 'T',
+  `${SRC.slice(at0, SRC.indexOf('\n  }\n', at0) + 4)}\nreturn castlePick;`)(doc, H.CASTLE_ONLY, H.castleOnlyPickLine, H.anyRuleOf, H.cardModel, T);
 function fakeDoc() {
+  // (fix-522t, fix-flp66 Q-FLP66-1 (a)) the line is two child spans (.dg-co-full / .dg-co-side): `:scope > .cls` looks at
+  // direct children only, plus childElementCount and replaceChildren
+  const hasCls = (k, cls) => k.className.split(' ').includes(cls);
   const mk = tag => ({ tag, className: '', dataset: {}, textContent: '', kids: [], parent: null,
-    appendChild(c) { c.parent = this; this.kids.push(c); return c; },
+    get childElementCount() { return this.kids.length; },
+    appendChild(c) { c.remove?.(); c.parent = this; this.kids.push(c); return c; },
+    replaceChildren(...cs) { for (const k of this.kids) k.parent = null; this.kids = []; for (const c of cs) this.appendChild(c); },
     remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; },
-    querySelector(sel) { const cls = sel.replace(/^\./, ''); return this.kids.find(k => k.className.split(' ').includes(cls)) ?? null; } });
+    querySelector(sel) {
+      const m = /^(:scope > )?\.([\w-]+)$/.exec(sel);
+      if (!m) throw new Error(`fakeDoc: selector not modelled: ${sel}`);
+      if (m[1]) return this.kids.find(k => hasCls(k, m[2])) ?? null;
+      const walk = ks => { for (const k of ks) { if (hasCls(k, m[2])) return k; const d = walk(k.kids); if (d) return d; } return null; };
+      return walk(this.kids);
+    } });
   const boxes = Object.fromEntries([0, 1, 2, 3, 4, 5].map(n => [n, mk('div')]));
   return { boxes, createElement: mk,
     querySelector(sel) { const m = /^#panel \.nc-item\[data-n="(\d+)"\] \.nc-text$/.exec(sel); return m ? boxes[m[1]] ?? null : null; } };
@@ -119,10 +132,22 @@ test('#502: the picker line — in Ember\'s own line box with the pitch style, b
     assert.ok(el, `${l}: in Ember's line box`);
     assert.deepEqual(el.className.split(' ').sort(), ['dg-castle-only', 'nc-pitch'], `${l}: styled as the nation's pitch`);
     assert.equal(el.dataset.dgCastleOnly, '4');
-    assert.equal(el.textContent, H.castleOnlyPickLine(4, TEXT[l]), l);
+    // (fix-flp66, owner Q-FLP66-1 (a) / Q-FFLP66-1 (a)) two lines, the full one and the sideways one, in this order
+    assert.deepEqual(el.kids.map(k => k.className), ['dg-co-full', 'dg-co-side'], `${l}: the full line and the sideways line`);
+    assert.equal(el.querySelector(':scope > .dg-co-full').textContent, H.castleOnlyPickLine(4, TEXT[l]), `${l}: full line`);
+    assert.equal(el.querySelector(':scope > .dg-co-side').textContent, H.castleOnlyPickLine(4, TEXT[l], true), `${l}: sideways line`);
+    assert.notEqual(H.castleOnlyPickLine(4, TEXT[l], true), H.castleOnlyPickLine(4, TEXT[l]), `${l}: the sideways line is its own`);
     for (const n of [0, 1, 2, 3, 5]) assert.equal(doc.boxes[n].kids.length, 0, `${l}: none for nation ${n}`);
+    const [full0, side0] = el.kids;
     pick(record({ posted: null }));
     assert.equal(doc.boxes[4].kids.length, 1, `${l}: put once, not again at every redraw`);
+    assert.equal(el.kids.length, 2, `${l}: still two lines`);
+    assert.ok(el.kids[0] === full0 && el.kids[1] === side0, `${l}: the lines are not rewritten at every redraw`);
+    // a stale line (another language's) is rewritten
+    full0.textContent = 'stale';
+    pick(record({ posted: null }));
+    assert.equal(el.querySelector(':scope > .dg-co-full').textContent, H.castleOnlyPickLine(4, TEXT[l]), `${l}: stale full line fixed`);
+    assert.equal(el.kids.length, 2, `${l}: two lines after a rewrite`);
     // joined (the goal posted): gone
     pick(record({ posted: 12 }));
     assert.equal(doc.boxes[4].kids.length, 0, `${l}: gone after Join`);

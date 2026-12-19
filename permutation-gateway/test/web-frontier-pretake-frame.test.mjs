@@ -108,7 +108,8 @@ test('a short window (720 px high): the training card is lower, and its order ke
   const hand = src('hud/hand.mjs');
   assert.match(hand, /class="unit-tok\$\{can \? '' : ' short'\}" data-act="hand-unit" data-unit="\$\{unit\}" aria-pressed="\$\{unit === d\.unit \? 'true' : 'false'\}"/);
   assert.match(hand, /<span class="unit-tok-good">\$\{unitGood\(unit\)\}<\/span>/);
-  assert.match(hand, /<p class="pop-line\$\{why \? ' pop-why' : ''\}">/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the order's line is drawn only for a reason why — no 「訓練はすぐに終わり…」 helper line in its place)
+  assert.match(hand, /\$\{why \? html`<p class="pop-line pop-why">\$\{why\}<\/p>` : ''\}/);
   assert.match(src('app.mjs'), /handPopEl\.dataset\.pop/);
 });
 

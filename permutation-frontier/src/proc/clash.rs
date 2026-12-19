@@ -166,7 +166,7 @@ use crate::layout::{
 use crate::prologue::{self, check_accounts, expect_key, key};
 use crate::{FrontierError, R};
 
-pub use model::{Applied, Built, Camp};
+pub use model::{Applied, ArrivalHold, Built, Camp};
 
 /// `transit_slot` of SettleDeparture that asks for the return settle (§21).
 pub const RETURN_SLOT: u8 = 0xFF;
@@ -236,7 +236,12 @@ pub mod model {
     /// [`m::apply`] with the program's checkpoints.
     #[inline]
     pub fn apply(pd: &mut [u8], b: &Built, out: &ClashOutcome) -> crate::R<Applied> {
-        Ok(m::apply_probed::<HeapProbe>(pd, b, out)?)
+        Ok(m::apply_probed::<HeapProbe>(
+            pd,
+            b,
+            out,
+            m::ArrivalHold::Deployed,
+        )?)
     }
 
     /// [`m::build_v2`] with the program's checkpoints (MC Province).
@@ -247,8 +252,13 @@ pub mod model {
 
     /// [`m::apply_v2`] with the program's checkpoints (MC Province).
     #[inline]
-    pub fn apply_v2(pd: &mut [u8], b: &BuiltV2, out: &ClashOutcome) -> crate::R<AppliedV2> {
-        Ok(m::apply_v2_probed::<HeapProbe>(pd, b, out)?)
+    pub fn apply_v2(
+        pd: &mut [u8],
+        b: &BuiltV2,
+        out: &ClashOutcome,
+        hold: m::ArrivalHold,
+    ) -> crate::R<AppliedV2> {
+        Ok(m::apply_v2_probed::<HeapProbe>(pd, b, out, hold)?)
     }
 }
 
@@ -914,11 +924,12 @@ fn resolve_core(
                 .map_err(clash_err)?;
             crate::heap::trace_checkpoint(0x6102);
             let report = cq::report_from_outcome(&built, &out)?;
-            let applied = model::apply_v2(pd, &built, &out)?;
+            // (Q-BH7-1 (a): the next world's Season stores an arrival that stays at the S1 hold number)
+            let applied = model::apply_v2(pd, &built, &out, ArrivalHold::of(&prm.cq))?;
             crate::heap::trace_checkpoint(0x6122);
             let settled = model::settle_bell(pd, b)?;
             crate::heap::trace_checkpoint(0x6123);
-            let step = cq::step(pd, b, &report, prm)?;
+            let step = cq::step_with_seed(pd, b, &report, prm, Some(seed))?;
             crate::heap::trace_checkpoint(0x6127);
             model::finish_bell(pd, b, applied.changed() || settled || step.roster_changed)?;
             let camp = (built.base.camp_checked == Some(true)).then_some(built.base.camp);
@@ -1501,6 +1512,19 @@ pub fn skip_quiet(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
                 Some(cq::report_from_masks(&pd, &m)?)
             }
         };
+        // (5b) R5a (byte 87 = 1): a bell that takes a keep needs the Resolve seed
+        // for beacon-masked donor tie-breaking; stop SkipQuiet before mutating.
+        if let (Some(prm), Some(rep)) = (cqp.as_ref(), report.as_ref()) {
+            if prm.cq.tie_order == frontier_abi::v2::presets::TIE_ORDER_BEACON
+                && cq::keep_would_take(&pd, b, rep)?
+            {
+                if first {
+                    return Err(FrontierError::NotQuiet.into());
+                }
+                stop_at_b(&mut pd, &mut spawns)?;
+                break;
+            }
+        }
         // (6) the bell's settle (only from the first bell something is due)
         if b >= due {
             let settled = model::settle_bell(&mut pd, b)?;

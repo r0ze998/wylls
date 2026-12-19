@@ -21,7 +21,7 @@ import { RESOURCES, RESOURCE_ORDER, TIERS, factionName, failureText } from '../f
 import { storesAt, holdingFacts, SETTLER, ticketTimes } from '../fland.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
-import { bellChip, countdown, BELL_SECS } from '../clock.mjs';
+import { bellChip, countdown, BELL_SECS, turnTermsOn, turnsFor, pastWar, rateShown } from '../clock.mjs';
 import { ownTag, ownIdentity, holdingName } from '../people/ui.mjs';
 import { leaderSvg } from '../people/leaders.mjs';
 import { playerFace } from '../people/faces.mjs';
@@ -83,9 +83,16 @@ export function resourceModel(holding, now, { land = 0 } = {}) {
     });
 }
 
+/** (vln-followups, Q-VLN-4 (a)) 「満杯まで 3 ターン」, or 「この戦争では満杯になりません」 past the war's last turn (clock.mjs pastWar). */
+export const fullWords = secs => (pastWar(secs) ? L`この戦争では満杯になりません` : L`満杯まで ${span(secs)}`);
+/** (Q-VLN-4 (a)) 「空になるまで 3 ターン」, or 「この戦争では空になりません」. */
+export const emptyWords = secs => (pastWar(secs) ? L`この戦争では空になりません` : L`空になるまで ${span(secs)}`);
+
 /** A span for the strip: "12:30" under an hour, "3時間20分" under a day, else "5日". */
 export function span(secs) {
   const s = Math.max(0, Math.ceil(secs));
+  // (Q-LPT-7 (a): in the War, in turns — clock.mjs turn terms)
+  if (turnTermsOn()) return L`${fmtNum(turnsFor(s))} ターン`;
   if (s < 3600) return countdown(s);
   if (s < 86_400) return L`${Math.floor(s / 3600)}時間${Math.floor((s % 3600) / 60)}分`;
   return L`${Math.floor(s / 86_400)}日`;
@@ -93,13 +100,22 @@ export function span(secs) {
 
 /** One token's hover text: "食料 1,200 / 5,000 · 毎時 +120 · 満杯まで 31:40". */
 export const signedResourceRate = n => `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs(n))}`;
+// (war-per-turn-rates, owner Q-LPT-8 (a), r0ze 2026-12-17 09:27 — slice 2 of Q-LPT-7: the War says its rates per turn —
+//  clock.mjs rateShown, ÷ 6 to one decimal —: "+6.7/turn", "+6.7 per turn", the column 「毎ターン」; every other world by the hour)
+/** A store's rate in words, signed: "+120" by the hour, "+20" per turn in the War (net of the land when it pays it). */
+export const rateWords = r => (r.landPerHour > 0 ? signedNet(rateShown(r.perHour)) : signedResourceRate(rateShown(r.perHour)));
+/** "+120/時" — "+20/ターン" in the War. */
+export const perRate = s => (turnTermsOn() ? L`${s}/ターン` : L`${s}/時`);
+/** 「毎時 +120」 — 「毎ターン +20」 in the War. */
+export const everyRate = s => (turnTermsOn() ? L`毎ターン ${s}` : L`毎時 ${s}`);
 
 export function resourceTitle(r) {
   // (fix-loop18, LP18-7: 「空になるまで …」 on a falling store, where a rising one says 「満杯まで …」)
-  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : '') : L`満杯まで ${span(r.fullIn)}`;
+  // (vln-followups, owner Q-VLN-4 (a): longer than the war has left — clock.mjs pastWar — words, not the number)
+  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? emptyWords(r.emptyIn) : '') : fullWords(r.fullIn);
   // (food-net-caravan: the first village's food — the net rate, then what the village makes and what the land takes)
-  if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${L`毎時 ${signedNet(r.perHour)}`}${landSplit(r)}`, full].filter(Boolean).join(' · ');
-  return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, L`毎時 ${signedResourceRate(r.perHour)}`, full].filter(Boolean).join(' · ');
+  if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${everyRate(rateWords(r))}${landSplit(r)}`, full].filter(Boolean).join(' · ');
+  return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, everyRate(rateWords(r)), full].filter(Boolean).join(' · ');
 }
 
 // ------------------------------------------------------------------ attention
@@ -148,7 +164,7 @@ export function attentionItems(FS) {
     if (facts.final && !facts.queue.some(q => q.doneIn > 0)) out.push({ kind: 'build', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`建設の列が空`, text: L`${holdingName(h)}の建設の列が空いています` });
     const musterable = facts.reserve.filter(r => r.unit !== SETTLER).reduce((a, r) => a + r.troops, 0);
     if (facts.final && musterable >= 100) out.push({ kind: 'muster', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`編成できる兵 ${fmtNum(musterable)}`, text: L`控えの兵 ${fmtNum(musterable)} を軍勢に編成できます` });
-    if (facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS) out.push({ kind: 'dormant', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`休眠まで ${span(facts.dormantIn)}`, text: L`${holdingName(h)}はあと ${span(facts.dormantIn)} で休眠します。何か操作しましょう。` });
+    if (facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS && !pastWar(facts.dormantIn)) out.push({ kind: 'dormant', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`休眠まで ${span(facts.dormantIn)}`, text: L`${holdingName(h)}はあと ${span(facts.dormantIn)} で休眠します。何か操作しましょう。` });
     if (full.length) out.push({ kind: 'full', p: h.p, q: h.q, tab: 'holding', holding: h, short: L`満杯 ${fmtNum(full.length)}`, text: L`${full.map(r => r.name).join(' / ')}が満杯です。これ以上は増えません。使いましょう。` });
   }
   return out;
@@ -181,15 +197,16 @@ const STATE_RANK = { full: 0, near: 1, ok: 2 };
 export function renderStrip(tokens, open = null, max = tokens.length) {
   const all = tokens.length > max;
   const shown = all ? [...tokens].sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || tokens.indexOf(a) - tokens.indexOf(b)).slice(0, max) : tokens;
-  // (some are left out: the last one shown carries how many more there are, and every one opens them all; a strip
-  // never ends in half a token. 「ほか 3」, not 「+3」: beside a stock, a plus read as three more of it, 07-HUD-TEXT-FX)
+  // (some are left out: every one opens them all; a strip never ends in half a token. ui-trim-1217, owner r0ze 2026-12-17:
+  // no 「ほか 3」 count badge — a phone's one token keeps only the list mark that says a press opens the rest; the count
+  // stays in the button's name for a screen reader)
   const more = all ? tokens.length - shown.length : 0;
   return shown.map((r, i) => html`<button type="button" class="res res-${r.state}" data-act="res-open" data-r="${all ? '*' : r.resource}" data-res="${r.resource}" aria-expanded="${open === (all ? '*' : r.resource) ? 'true' : 'false'}" aria-haspopup="dialog" title="${resourceTitle(r)}" aria-label="${all ? L`${resourceTitle(r)} · ほか ${fmtNum(tokens.length - max)} 種` : resourceTitle(r)}">
     ${icon(RESOURCE_ICON[r.resource] ?? 'crate', `res-ic res-c-${r.resource}`)}
     <span class="res-val">${fmtNum(r.value)}</span><span class="res-short" aria-hidden="true">${shortNum(r.value)}</span>
-    ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${L`${signedNet(r.perHour)}/時`}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
-    ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
-    ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-w">${L`ほか ${fmtNum(more)}`}</span><span class="res-more-s">${icon('list', 'res-more-ic')}${fmtNum(more)}</span></span>` : ''}
+    ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${perRate(rateWords(r))}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${perRate(rateWords(r))}</span>` : ''}
+    ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' && !pastWar(r.fullIn) ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
+    ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-s">${icon('list', 'res-more-ic')}</span></span>` : ''}
   </button>`);
 }
 
@@ -234,18 +251,21 @@ export function renderAllBreakdowns(list) {
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${list.map(b => html`<li class="${b.rows.some(r => r.state === 'full') ? 'res-full' : ''}"><button type="button" class="res-row" data-act="res-open" data-r="${b.resource}">
       <span class="res-row-name">${icon(RESOURCE_ICON[b.resource] ?? 'crate', `res-ic res-c-${b.resource}`)} ${b.name}</span><span>${fmtNum(b.total)}</span>
-      <span class="muted">${b.landPerHour > 0 ? html`${L`毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`毎時 ${signedResourceRate(b.perHour)}`}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
+      <span class="muted">${b.landPerHour > 0 ? html`${everyRate(rateWords(b))}${landPart(b)}` : everyRate(rateWords(b))}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
 }
+
+/** 「合計 1,200 · 毎時 +120」 — 「合計 1,200 · 毎ターン +20」 in the War. */
+const totalRate = b => (turnTermsOn() ? L`合計 ${fmtNum(b.total)} · 毎ターン ${rateWords(b)}` : L`合計 ${fmtNum(b.total)} · 毎時 ${rateWords(b)}`);
 
 /** The breakdown popover's markup. */
 export function renderBreakdown(b) {
   if (!b) return '';
-  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${b.landPerHour > 0 ? html`${L`合計 ${fmtNum(b.total)} · 毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`合計 ${fmtNum(b.total)} · 毎時 ${signedResourceRate(b.perHour)}`}</span>
+  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${html`${totalRate(b)}${landPart(b)}`}</span>
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${b.rows.map(r => html`<li class="res-${r.state}"><button type="button" class="res-row" data-act="goto" data-p="${r.holding.p}" data-q="${r.holding.q}">
       <span class="res-row-name">${holdingName(r.holding)}</span>
-      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${L`毎時 ${signedNet(r.perHour)}`}${landPart(r)}` : L`毎時 ${signedResourceRate(r.perHour)}`}</span>
-      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? L`満杯まで ${span(r.fullIn)}` : r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : ''}</span></button></li>`)}</ul>
+      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${everyRate(rateWords(r))}${landPart(r)}` : everyRate(rateWords(r))}</span>
+      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? fullWords(r.fullIn) : r.emptyIn > 0 ? emptyWords(r.emptyIn) : ''}</span></button></li>`)}</ul>
     ${b.landPerHour > 0 ? html`<p class="muted res-land-note">${L`「土地」は、あなたの土地の維持費です。最初の村の食料から、ターンごとに払われます。`}</p>` : ''}
     ${b.horizonLine ? html`<p class="muted res-land-horizon">${b.horizonLine}</p>` : ''}
     <p class="muted">${L`増える量は、建物と村のまわりの土地で決まります。満杯になると増えません。村の画面で収穫や建設ができます。`}</p>`;
@@ -260,10 +280,11 @@ export function holdingCountdowns(FS, h) {
   const out = [];
   const facts = FS.season ? holdingFacts(h, FS.season, now) : null;
   const next = facts?.queue.filter(q => q.doneIn > 0).sort((a, b) => a.doneIn - b.doneIn)[0];
-  if (next) out.push(L`建設 あと ${span(next.doneIn)}`);
+  // (vln-followups, owner Q-VLN-4 (a): longer than the war has left — clock.mjs pastWar — words, not the number)
+  if (next) out.push(pastWar(next.doneIn) ? L`建設 この戦争では終わりません` : L`建設 あと ${span(next.doneIn)}`);
   const full = resourceModel(h, now).filter(r => r.fullIn > 0).sort((a, b) => a.fullIn - b.fullIn)[0];
-  if (full && full.fullIn < 24 * 3600) out.push(L`${full.name} 満杯まで ${span(full.fullIn)}`);
-  if (facts && facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS) out.push(L`休眠まで ${span(facts.dormantIn)}`);
+  if (full && full.fullIn < 24 * 3600 && !pastWar(full.fullIn)) out.push(L`${full.name} 満杯まで ${span(full.fullIn)}`);
+  if (facts && facts.dormantIn > 0 && facts.dormantIn < DORMANT_WARN_SECS && !pastWar(facts.dormantIn)) out.push(L`休眠まで ${span(facts.dormantIn)}`);
   return out;
 }
 
@@ -315,7 +336,8 @@ export const TODO_LINES = 5;
  * when there is nothing to do.
  */
 export function renderTodo(FS, { max = TODO_LINES, open = false } = {}) {
-  const items = FS.mode === 'play' ? attentionItems(FS) : [];
+  // (fix-result-guide LP86-4, owner Q-LP86-3 (a): once the walletless demo's game has a result, no "To do this turn")
+  const items = FS.mode === 'play' && !demoEnded(FS) ? attentionItems(FS) : [];
   if (!items.length) return '';
   return html`<div class="todo${open ? ' todo-open' : ''}"><h2 class="todo-h"><button type="button" class="todo-tab" data-act="todo-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="todo-list">${icon('bell')}<span>${L`このターンにやること`}</span><span class="todo-n">${fmtNum(items.length)}</span>${icon('chevron', 'todo-mark')}</button></h2>
     ${open ? html`<ol class="todo-list" id="todo-list">${items.slice(0, max).map((x, i) => html`<li class="todo-${x.kind}"><button type="button" class="todo-btn" data-act="attn-go" data-i="${i}"><span class="todo-medal">${icon(TODO_ICON[x.kind] ?? 'flag', 'todo-ic')}</span><span class="todo-text">${x.text}</span>${icon('next', 'todo-go')}</button></li>`)}</ol>` : ''}</div>`;
@@ -329,6 +351,13 @@ export function renderTodo(FS, { max = TODO_LINES, open = false } = {}) {
  * in one line (the control's name), `more` how many other items wait. Null when nothing needs the player.
  */
 export function nextThing(FS, { guide = null, items = null } = {}) {
+  // (fix-result-guide LP86-4, owner r0ze 2026-12-10 Q-LP86-3 (a); the line of #666 / Q-LP75-4 (a) / Q-VPR604-1 (a)): once the
+  //  walletless demo's game has a result the one prompt reads only "Game over · Play again" — no guide step, no count of
+  //  other things, no steps button (kind 'ended'). The press is the demo's own Play again (onboarding.mjs endedGuide)
+  if (FS.mode === 'play' && demoEnded(FS)) {
+    const title = L`ゲーム終了`, label = L`もう一度遊ぶ`;
+    return { kind: 'ended', icon: 'flag', kicker: '', title, label, short: title, text: `${title} · ${label}`, hint: '', act: 'demo-again', data: {}, more: 0 };
+  }
   const list = items ?? (FS.mode === 'play' ? attentionItems(FS) : []);
   const urgent = list[0]?.kind === 'incoming';
   if (guide && !urgent) {
@@ -362,7 +391,7 @@ export function renderNextRow(next) {
   if (!next) return '';
   const lead = next.short ?? next.title;
   const press = next.label && next.label !== lead ? next.label : '';
-  const more = !press && next.more > 0 ? html`<span class="todo-n">${L`ほか ${fmtNum(next.more)}`}</span>` : '';
+  const more = '';   // (ui-trim-1217: no 「ほか N」 count badge)
   // (with a kicker, the count of other things rides its line: the press keeps the row's whole width, which on a phone in
   // English was cut to 「Choose where to …」)
   return html`<div class="next-row next-${next.kind}">

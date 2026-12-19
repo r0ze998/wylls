@@ -5,7 +5,7 @@
 // bin/wylls-mcp-key.mjs. Policy: PUBLIC-EXPOSURE.md.
 import { publicSettings } from './public-settings.mjs';
 import { KeyRing, KeyFileError } from '../src/api-keys.mjs';
-import { applyWorldRecord } from '../src/public-world.mjs';
+import { applyWorldRecord, checkWorldPin } from '../src/public-world.mjs';
 import { PublicReader } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { createAudit } from '../src/audit.mjs';
@@ -18,7 +18,13 @@ let keys = null;
 if (s.keys) {
   try { keys = new KeyRing({ file: s.keys, log }); } catch (e) { console.error(e instanceof KeyFileError ? `WYLLS_MCP_PUBLIC_KEYS: ${e.message}` : 'WYLLS_MCP_PUBLIC_KEYS: the key file could not be read'); process.exit(2); }
 }
-const reader = new PublicReader({ base: s.herald });
+const reader = new PublicReader({ base: s.herald, expect: s.expect });
+// (mcp-devnet) a pinned server starts only on its world (fail closed: herald down or another world → exit 2)
+if (s.expect) {
+  const c = await checkWorldPin({ reader });
+  if (!c.ok) { console.error(c.error); process.exit(2); }
+  log(`world pin: ${Object.keys(s.expect).join(', ')} match (cluster ${c.world.cluster}, world ${c.world.season})`);
+}
 // (Q-RECS-7, r0ze 2026-12-02 omakase) the world's record, read once at start: key labels required outside a local world,
 // the audit salt fixed per world (src/public-world.mjs)
 const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });
