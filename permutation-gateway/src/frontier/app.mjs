@@ -238,7 +238,8 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
 /** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
 /**
  * (G-2) The devnet play routes' rpc with --rpc-fallback: reads may go to the next URL on a transport failure, every
- * send goes to cfg.rpc only. Without a fallback: nothing (createDevnetPlayAct keeps its own default, fetchRpc(cfg.rpc)).
+ * send — and every read that settles one (getSignatureStatuses, getLatestBlockhash, … PRIMARY_ONLY_READS) — goes to
+ * cfg.rpc only. Without a fallback: nothing (createDevnetPlayAct keeps its own default, fetchRpc(cfg.rpc)).
  */
 export function devnetPlayRpc(cfg, log = () => {}) {
   if (!cfg.rpcFallback?.length) return {};

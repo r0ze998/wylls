@@ -246,7 +246,8 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
   named tunnel has no log line to compare with), `df -Pk /`, one `log.journald` line instead of the Mac log files,
   the judge dir `/var/lib/wylls/world-goals` (or `--goals-dir`), and `keeper.landed` only with `--keeper-journal
   FILE` (the keeper's state dir is 0700, so by default the line says "not checked"; `keeper.resolve` still reads the
-  chain). RPC is as on the Mac (public devnet endpoint only, B5). `wylls-status.service` runs it in an
+  chain). RPC is as on the Mac (public devnet endpoint, B5), or the dedicated primary with `--rpc-url-env
+  WYLLS_RPC_PRIMARY` (G-6, §13). `wylls-status.service` runs it in an
   `ExecStartPre=-` (its exit 1/2 must not stop the status run) into `/run/wylls/status/health.json`, which
   `env/status.env.example` passes to status-view with `--health`; `HEALTH_EXTRA_ARGS` carries `--public-host`.
   A dead unit then appears twice in `alerts[]` (source `systemd` and source `health`).
@@ -316,6 +317,11 @@ see the other host; both would sign the same duties from the same payers.
   "unknown" into "sent twice" and hand a co-signed transaction to a second provider. So when the primary is down,
   reads keep working and sends fail as before (`LocalActRpcUnavailable` / 5xx). Devnet play checks every fallback
   like `--rpc` (https, no credentials, no mainnet/testnet host). At most one `rpc fallback:` log line a minute.
+  **The reads that settle a send stay on the primary too** (v1-ops-gaps-2, D-verify-pr812-1; `PRIMARY_ONLY_READS`):
+  `getSignatureStatuses`, `getTransaction`, `getSignaturesForAddress`, `getBlockHeight`, `getFirstAvailableBlock`,
+  `getLatestBlockhash` (+ their old names). A fallback lagging behind the primary answers "no such signature" for a
+  march that landed, and `null` status + `isBlockhashValid` false is "expired"; one node answers a send's whole fate.
+  With the primary down they fail as without a fallback (callers say pending / unknown / `*RpcUnavailable`).
 - **herald, keeper: primary + fallback since v1-rpc-fallback (G-1).** fclient's `RpcClient` takes a URL list: the
   herald's `--rpc-fallback URL[,URL]` (≤ 3, `--source rpc` only) and the keeper's `rpc = [primary, fallback, …]`
   (`feed = "rpc"` only; with `feed = "localnet"` the first URL alone, as before: a second local node is another
@@ -330,7 +336,13 @@ see the other host; both would sign the same duties from the same payers.
   reconcile by signature) decides as before. A send made while calls are on the fallback goes to the fallback, once.
   Optional header auth for the primary: `--rpc-header-file FILE` / `rpc_header_file = "FILE"` (one `Name: value`
   line; sent to the primary only, in curl's stdin config, never on a command line or in a log).
-- **health.mjs** pins the public endpoint (owner B5). **World-3 judge, MCP, AI supervisor**: no RPC.
+- **health.mjs** reads the public endpoint by default (owner B5). **G-6 (v1-ops-gaps-2, owner Q-OPS-3 (a))**: with
+  `--rpc-url-env WYLLS_RPC_PRIMARY` (in `HEALTH_EXTRA_ARGS`; `wylls-status.service` loads `rpc.env`) it reads the
+  dedicated primary **instead**: the URL comes from the environment, never the command line, and is never printed
+  (`rpc.calls` says "dedicated RPC from WYLLS_RPC_PRIMARY"); https only, no `user:pass`, a host naming mainnet/testnet
+  refused, then the same five read-only methods, pacing and genesis check first. No silent fall back to the public
+  endpoint: a bad or missing variable is exit 2, a failing primary is the usual `rpc` WARN. Header-auth provider:
+  `--rpc-header-file FILE` (one `Name: value` line). **World-3 judge, MCP, AI supervisor**: no RPC.
 
 ## 14. Gaps (smallest code change, not done in this PR)
 
@@ -341,7 +353,7 @@ see the other host; both would sign the same duties from the same payers.
 | G-3 | ~~gateway operator token only from the environment~~ **DONE (v1-ops-gaps)** | `--operator-token-file` / `FRONTIER_OPERATOR_TOKEN_FILE` (read once at start; refused together with `FRONTIER_OPERATOR_TOKEN`); the unit uses `LoadCredential=gateway-operator.token` | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 | G-4 | ~~herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After`~~ done: `--read-limit` (#811); `--header-timeout 10/120`, `--max-connections 16384`, `Retry-After` on the herald's and the gateway's rate-limit 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`, `RateLimited`), `/gw` body before buffering, MCP timeouts (v1-herald-harden). Left: the gateway's public listener checks its 15 s timeout only every 30 s (15–45 s) | `connectionsCheckingInterval: 1_000` at `http.createServer` in `frontier/server.mjs` (as the MCP's `src/public-timeouts.mjs`) | 1 line | herald `tests/read_limit.rs`, `tests/conn_limits.rs`; gateway `test/retry-after.test.mjs`; MCP `test/public-timeouts.test.mjs` |
 | G-5 | ~~`health.mjs` Mac-shaped~~ **DONE (v1-ops-gaps)** | `--host linux` (§9; `--units`, `--public-host`, `--keeper-journal`); wired into `wylls-status.service` | done | `health-linux.test.mjs`; Mac default: `health.test.mjs`, `test-gaps-23/60-health.test.mjs` |
-| G-6 | health.mjs RPC pinned to the public endpoint | owner policy (B5) first | ≈ 15 lines | `health.test.mjs` |
+| G-6 | ~~health.mjs RPC pinned to the public endpoint~~ **DONE (v1-ops-gaps-2, owner Q-OPS-3 (a))** | `--rpc-url-env NAME` (+ `--rpc-header-file`): the dedicated primary instead of the public endpoint, opt-in, devnet-only, URL never printed (§13); the default is unchanged | done | `health-dedicated-rpc.test.mjs`, `production-ops.test.mjs`; default: `health.test.mjs` |
 | G-7 | ~~no Linux release build in CI~~ **prepared (v1-linux-release)**: `.github/workflows/linux-release.yml`, manual start only, artefact only (§4 step 1) | — | — | `scripts/devnet/test/linux-release.test.mjs` |
 | G-8 | ~~MCP `TRUST_PROXY` takes the last XFF entry unchecked~~ **DONE (v1-ops-gaps)** | `audit.mjs` `clientAddress` takes the right-most entry only when `isIP`; `clientBucket` = `addressBucket` (IPv6 /64, a copy of the gateway's) for the owner server's and the public server's per-address limits; the audit keeps the address (hashed) | done | MCP `test/trust-proxy-ip.test.mjs` (not under `test/keyfree`: the MCP CI job runs `test/*.test.mjs`) |
 | G-9 | ~~gateway defaults live under the SOURCE tree's `.local/frontier`~~ **DONE (v1-ops-gaps)** | `--data-dir D` / `FRONTIER_DATA_DIR` (absolute): `relay-state.json`, `invite.secret`, `relay-master.seed`, `agent-custody.json`, `agent-keys/` and `operator-token` default under D (`resident-turns/` follows the state file); explicit flags still win; absent = the old defaults | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |

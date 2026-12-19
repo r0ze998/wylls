@@ -1,5 +1,5 @@
 // The relay's RPC fallback (v1-ops-gaps G-2): `--rpc-fallback URL[,URL…]` is
-// asked ONLY for reads (`get*` JSON-RPC methods), and only when the URL before
+// asked ONLY for reads (`get*` JSON-RPC methods, minus PRIMARY_ONLY_READS), and only when the URL before
 // it failed in transport: it threw, timed out, answered a non-2xx status
 // (429 and 5xx included) or answered something that is not JSON. A JSON-RPC
 // error is an answer and is passed back as it is (never retried elsewhere).
@@ -14,14 +14,39 @@
 // so it stays on the primary too. Every non-`get*` method — and any batch that
 // holds one — goes to the primary only, exactly as without a fallback.
 //
+// Reads that SETTLE a send stay on the primary too (v1-ops-gaps-2, D-verify-pr812-1): `getSignatureStatuses`,
+// `getTransaction` and the rest of PRIMARY_ONLY_READS. Their "not found" answer is a decision — `null` status +
+// `isBlockhashValid` false = "expired" (devnet-play-act.mjs marchStatus), no status + block height past the lifetime +
+// no transaction = "expired" (agent/fate.mjs, send.mjs confirm) — and a fallback lagging behind the primary answers
+// "not found" for a transaction the primary already saw land: the gateway would call a landed march expired. One
+// node answers the whole fate of a send (blockhash, send, status, height, history); when the primary is down these
+// reads fail as they did without a fallback, and the callers already read a failed read as "pending" / "unknown" /
+// `*RpcUnavailable` (try again), never as "expired".
+//
 // Without `--rpc-fallback` nothing here runs: the relay's web3.js Connection
 // gets no custom fetch and the devnet play routes keep their default rpc.
 //
 // Errors and log lines name an RPC by position (`rpc #1`, `rpc #2`) and never
 // print the URL: a provider URL may carry an API key (redactRpcUrl).
 
-/** A read-only JSON-RPC method: the only kind a fallback URL is ever asked. */
+/** A read-only JSON-RPC method (`get*`). */
 export const isReadMethod = m => typeof m === 'string' && /^get[A-Za-z]+$/.test(m);
+
+/**
+ * (v1-ops-gaps-2) Reads that go to the primary only, even with a fallback: the ones whose answer settles a send's fate
+ * (see the header). Status and history: a lagging node says "no such signature / transaction". Block height and the
+ * first available block: compared with that status (a node AHEAD of the primary would make "past its lifetime" true
+ * while the primary has not shown the transaction yet). The blockhash: the primary later judges it
+ * (`isBlockhashValid`, never a fallback) and is the only URL a transaction is sent to, so a blockhash from another
+ * node is either "not valid" there (→ "expired") or of no use for a send anyway.
+ */
+export const PRIMARY_ONLY_READS = Object.freeze(new Set([
+  'getSignatureStatuses', 'getTransaction', 'getParsedTransaction', 'getConfirmedTransaction', 'getSignaturesForAddress',
+  'getBlockHeight', 'getFirstAvailableBlock', 'getLatestBlockhash', 'getRecentBlockhash',
+]));
+
+/** A method a fallback URL may be asked: a `get*` read that does not settle a send (not in PRIMARY_ONLY_READS). */
+export const mayFallBack = m => isReadMethod(m) && !PRIMARY_ONLY_READS.has(m);
 
 /** At most this many fallback URLs. */
 export const MAX_RPC_FALLBACKS = 4;
@@ -79,8 +104,8 @@ function methodsOf(body) {
 }
 
 /**
- * A `fetch` for the relay's web3.js Connection (`new Connection(primary, {fetch})`): a request whose every method is
- * a read goes to `urls[0]`, then on a transport failure to each next URL; anything else goes to the URL web3.js gave,
+ * A `fetch` for the relay's web3.js Connection (`new Connection(primary, {fetch})`): a request whose every method may
+ * fall back (mayFallBack) goes to `urls[0]`, then on a transport failure to each next URL; anything else goes to the URL web3.js gave,
  * once, untouched. The last URL's own failure is passed back as it is (a 429 still meets web3.js's own back-off; a
  * throw is re-thrown without its URL-bearing cause). `onFallback({from, to, reason, method})` is told each switch.
  */
@@ -88,7 +113,7 @@ export function readFallbackFetch({ urls, fetch: f = globalThis.fetch, timeoutMs
   if (!Array.isArray(urls) || urls.length < 1) throw new Error('readFallbackFetch needs the primary URL');
   return async (input, init = {}) => {
     const methods = urls.length > 1 ? methodsOf(init.body) : null;
-    if (!methods || !methods.every(isReadMethod)) return f(input, init);
+    if (!methods || !methods.every(mayFallBack)) return f(input, init);
     for (let k = 0; k < urls.length; k++) {
       const last = k === urls.length - 1;
       let r = null;
@@ -116,12 +141,13 @@ export function readFallbackFetch({ urls, fetch: f = globalThis.fetch, timeoutMs
 /**
  * An `rpc(method, params)` for the devnet play routes over `call(url, method, params)` (fetchRpc): a read tries each
  * URL in turn while `call` throws (fetchRpc throws only on transport: no answer, non-200, too big, not JSON); a
- * `{error}` answer is returned as it is. Any other method is sent to `urls[0]` once.
+ * `{error}` answer is returned as it is. Any other method (a send, or a read in PRIMARY_ONLY_READS) is sent to
+ * `urls[0]` once.
  */
 export function readFallbackRpc({ urls, call, onFallback = () => {} }) {
   if (!Array.isArray(urls) || urls.length < 1) throw new Error('readFallbackRpc needs the primary URL');
   return async (method, params) => {
-    if (urls.length === 1 || !isReadMethod(method)) return call(urls[0], method, params);
+    if (urls.length === 1 || !mayFallBack(method)) return call(urls[0], method, params);
     for (let k = 0; ; k++) {
       try { return await call(urls[k], method, params); } catch (e) {
         if (k === urls.length - 1) throw e;
