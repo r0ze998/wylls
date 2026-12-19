@@ -1,0 +1,62 @@
+# wylls-status.service — PRODUCTION TEMPLATE (v1-ops-prep). One merged status (status-view.mjs): systemd states + the AI supervisor health JSON (+ health.mjs --json once it has a Linux mode).
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-status.service && systemd-analyze security wylls-status.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet merged status (read-only)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+# exit 2 (FAIL) fails the unit and fires the alert; exit 1 (WARN) is recorded in the journal and status.json only
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+
+[Service]
+Type=oneshot
+User=wylls-status
+Group=wylls
+EnvironmentFile=-/etc/wylls/status.env
+StateDirectory=wylls/status
+StateDirectoryMode=0750
+RuntimeDirectory=wylls/status
+WorkingDirectory=/var/lib/wylls/status
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,ActiveState,SubState,Result,NRestarts wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
+# the supervisor's health JSON sits in its 0700 state dir (beside the residents' devnet keys): copy ONLY that file,
+# with full privileges (+), ignoring a missing file (-; status-view then reports it missing when it is asked for)
+ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/wylls/status/supervisor-health.json
+ExecStartPre=-+/bin/chown wylls-status:wylls /run/wylls/status/supervisor-health.json
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
+StandardOutput=append:/var/lib/wylls/status/status.jsonl
+SuccessExitStatus=1
+TimeoutStartSec=60
+MemoryMax=256M
+TasksMax=32
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.

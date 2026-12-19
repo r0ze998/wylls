@@ -1,0 +1,69 @@
+# wylls-mcp-public.service — PRODUCTION TEMPLATE (v1-ops-prep). The ③ public read-only MCP server (#567): keys only, 6 read tools, pinned to one world.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-mcp-public.service && systemd-analyze security wylls-mcp-public.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet public MCP (read-only)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target wylls-herald.service
+Wants=network-online.target
+# a crash loop stops after 5 starts in 300 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+
+[Service]
+Type=simple
+User=wylls-mcp
+Group=wylls
+EnvironmentFile=/etc/wylls/mcp-public.env
+StateDirectory=wylls/mcp
+StateDirectoryMode=0700
+LogsDirectory=wylls/mcp
+WorkingDirectory=/opt/wylls/current/src/workstreams/03-composability/mcp
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStartPre=/opt/wylls/current/src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh /etc/wylls/mcp-public.env --check
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+KillMode=control-group
+# --- resource limits ---
+LimitNOFILE=8192
+MemoryMax=512M
+TasksMax=128
+CPUQuota=50%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.
+
+[Install]
+WantedBy=multi-user.target

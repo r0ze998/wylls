@@ -1,0 +1,44 @@
+# wylls-alert@.service — PRODUCTION TEMPLATE (v1-ops-prep): OnFailure= target of every WYLLS unit (%i = the failed unit).
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §9. Runs SYSTEM binaries only (no /opt/wylls release file),
+# so a corrupted release (sha256 pin check failing) can still raise its alert.
+# Default: one crit line in the journal. Sending the alert anywhere outside the host (mail, chat webhook, pager) is a
+# decision for r0ze (Q-OPS-5): add the operator's own command as a second ExecStart= then, with its URL/token in
+# /etc/wylls/credentials/alert.env (never in this file).
+
+[Unit]
+Description=WYLLS alert for %i
+X-Wylls-Runtime=native
+
+[Service]
+Type=oneshot
+User=wylls-status
+Group=wylls
+ExecStart=/usr/bin/logger --priority daemon.crit --tag wylls-alert "unit %i failed or hit its start limit; journalctl -u %i -n 200"
+MemoryMax=64M
+TasksMax=8
+MemoryDenyWriteExecute=yes
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

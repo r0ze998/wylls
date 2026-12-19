@@ -1,0 +1,186 @@
+// Key-free tests of the production ops templates (v1-ops-prep): the systemd unit lint (systemd-analyze is not on
+// macOS nor in this CI job, so the units are parsed in node), the templates themselves, the env/config templates
+// (placeholders only), and the merged status view. Offline: no server, no port, no network, no key.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
+import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROD = path.join(HERE, '../production');
+const UNITS = path.join(PROD, 'systemd');
+const rules = (name, text) => lintUnit(name, parseUnit(text)).map((p) => p.rule);
+const herald = () => fs.readFileSync(path.join(UNITS, 'wylls-herald.service'), 'utf8');
+const gateway = () => fs.readFileSync(path.join(UNITS, 'wylls-gateway.service'), 'utf8');
+
+test('every shipped unit template lints clean, and all six services + tunnel + status/alert are there', () => {
+  const { files, problems } = lintDir(UNITS);
+  assert.deepEqual(problems, []);
+  for (const f of ['wylls-herald.service', 'wylls-gateway.service', 'wylls-keeper.service', 'wylls-world-goals.service', 'wylls-mcp-public.service',
+    'wylls-ai-supervisor.service', 'wylls-tunnel.service', 'wylls-status.service', 'wylls-status.timer', 'wylls-alert@.service']) {
+    assert.ok(files.includes(f), f);
+  }
+});
+
+test('parser: sections, comments, continuation lines, repeated keys and empty resets', () => {
+  const p = parseUnit('# c\n[Unit]\nDescription=a\n; c2\n[Service]\nExecStart=/bin/x \\\n  --y 1\nEnvironmentFile=/etc/wylls/a\nEnvironmentFile=/etc/wylls/b\nCapabilityBoundingSet=\nX-Wylls-Runtime=node\n');
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.sections.Service.ExecStart, ['/bin/x  --y 1']);
+  assert.deepEqual(p.sections.Service.EnvironmentFile, ['/etc/wylls/a', '/etc/wylls/b']);
+  assert.deepEqual(p.sections.Service.CapabilityBoundingSet, ['']);
+  assert.deepEqual(parseUnit('Key=before-section\n[Unit]\nnot a line\n').errors.length, 2);
+});
+
+test('the lint catches each rule it claims (one mutation of a clean unit per rule)', () => {
+  const ok = herald();
+  assert.deepEqual(rules('wylls-herald.service', ok), []);
+  const cases = [
+    ['S1', ok.replace('User=wylls-herald', 'User=root')],
+    ['S1', ok.replace('Group=wylls', 'Group=root')],
+    ['S2', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=frontier-herald')],
+    ['S3', ok.replace(`ExecStartPre=${PIN_CHECK}\n`, '')],
+    ['S4', ok.replace('Restart=always', 'Restart=no')],
+    ['S4', ok.replace('RestartSec=5', 'RestartSec=100ms')],
+    ['S5', ok.replace('ProtectSystem=strict', 'ProtectSystem=full')],
+    ['S5', ok.replace('NoNewPrivileges=yes\n', '')],
+    ['S5', ok.replace('RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX', 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK')],
+    ['S6', ok.replace('MemoryDenyWriteExecute=yes', 'MemoryDenyWriteExecute=no')],
+    ['S7', ok.replace(/MemoryMax=.*\n/, '')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=FRONTIER_OPERATOR_TOKEN=abc\n')],
+    ['S8', ok.replace('[Service]\n', `[Service]\nEnvironment=X=${'ab'.repeat(32)}\n`)],
+    ['S8', ok.replace('EnvironmentFile=/etc/wylls/herald.env', 'EnvironmentFile=/home/op/herald.env')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nLoadCredential=k:/root/k\n')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 0.0.0.0:${HERALD_PORT}')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 10.0.0.5:41140')],
+    ['S10', ok.replace('StateDirectory=wylls/herald', 'StateDirectory=herald')],
+    ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/opt/wylls\n')],
+    ['S11', ok.replace('--cluster devnet', '--cluster devnet --witness https://api.mainnet-beta.solana.com')],
+    ['U2', ok.replace('[Service]\n', '[Service]\nStartLimitBurst=3\n')],
+    ['U2', ok.replace(/StartLimitIntervalSec=.*\n/, '')],
+    ['U1', ok.replace('[Install]\nWantedBy=multi-user.target\n', '')],
+  ];
+  for (const [rule, text] of cases) assert.ok(rules('wylls-herald.service', text).includes(rule), `${rule} not caught`);
+});
+
+test('Node.js units leave MemoryDenyWriteExecute off (V8 JIT); native units set it', () => {
+  const g = gateway();
+  assert.deepEqual(rules('wylls-gateway.service', g), []);
+  assert.ok(rules('wylls-gateway.service', g.replace('[Service]\n', '[Service]\nMemoryDenyWriteExecute=yes\n')).includes('S6'));
+  for (const f of fs.readdirSync(UNITS).filter((x) => x.endsWith('.service'))) {
+    const u = parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8'));
+    const rt = u.sections.Unit['X-Wylls-Runtime'][0];
+    const mdwe = u.sections.Service.MemoryDenyWriteExecute?.[0];
+    if (rt === 'node') assert.equal(mdwe, undefined, f);
+    else assert.equal(mdwe, 'yes', f);
+  }
+});
+
+test('the hardening table matches what the units carry (one place to change)', () => {
+  for (const f of fs.readdirSync(UNITS).filter((x) => x.endsWith('.service'))) {
+    const s = parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8')).sections.Service;
+    for (const k of Object.keys(HARDENING)) assert.ok(s[k], `${f}: ${k}`);
+  }
+});
+
+test('secrets reach services only as credentials: units name credential files, never their contents', () => {
+  const k = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8')).sections.Service;
+  assert.deepEqual(k.LoadCredential.map((v) => v.split(':')[0]).sort(), ['keeper.seed', 'keeper.token', 'keeper.toml']);
+  assert.match(k.ExecStart[0], /--config %d\/keeper\.toml$/);
+  const g = parseUnit(gateway()).sections.Service;
+  assert.match(g.ExecStart[0], /--keeper-token-file %d\/keeper\.token/);
+  assert.match(g.ExecStart[0], /--master-seed-file %d\/relay-master\.seed/);
+  // the defaults of these three live inside the source tree (permutation-gateway/.local/frontier), read-only on the VPS
+  for (const flag of ['--state-file /var/lib/wylls/gateway/', '--invite-secret-file /var/lib/wylls/gateway/', '--resident-turns-dir /var/lib/wylls/gateway/']) assert.ok(g.ExecStart[0].includes(flag), flag);
+  assert.ok(g.EnvironmentFile.includes('/etc/wylls/credentials/gateway-operator.env'));
+});
+
+test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
+  const dirs = ['env', 'rpc', 'edge', 'logrotate'].map((d) => path.join(PROD, d));
+  const files = dirs.flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)));
+  assert.ok(files.length >= 10, `${files.length} templates`);
+  for (const f of files) {
+    const t = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(t, /\b[0-9a-f]{64}\b/i, `${f}: 64-hex`);
+    assert.doesNotMatch(t, /-----BEGIN/, f);
+    assert.doesNotMatch(t, /\[\s*\d{1,3}\s*(,\s*\d{1,3}\s*){31,}\]/, `${f}: byte array`);
+    assert.doesNotMatch(t, /mainnet-beta\.solana|api\.testnet\.solana/i, `${f}: another cluster`);
+    assert.doesNotMatch(t, /[a-z]+-[a-z]+-[a-z]+-[a-z]+\.trycloudflare\.com/, `${f}: a live quick-tunnel host`);
+    assert.doesNotMatch(t, /\/Users\/r0ze/, `${f}: an operator home path`);
+    assert.doesNotMatch(t, /api-key=[A-Za-z0-9-]{12,}/i, `${f}: a provider key`);
+  }
+});
+
+test('the RPC template names a primary and a fallback for each service that can use one, and the gaps', () => {
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  assert.equal(rpc.cluster, 'devnet');
+  assert.equal(rpc.endpoints.fallback.url, 'https://api.devnet.solana.com');
+  assert.match(rpc.endpoints.primary.url, /CHANGE-ME/);
+  for (const svc of ['herald', 'keeper', 'gateway', 'world4-judges', 'world-goals', 'mcp-public', 'ai-supervisor', 'health']) assert.ok(rpc.services[svc], svc);
+  assert.equal(rpc.services['world4-judges'].failover, 'yes');
+  for (const svc of ['herald', 'keeper', 'gateway']) assert.equal(rpc.services[svc].failover, 'no', svc);
+});
+
+test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {
+  const now = Date.parse('2026-12-19T09:00:00Z');
+  assert.equal(healthAtMs('2026-12-19 18:00:00 JST'), now);
+  const h = { at: '2026-12-19 17:55:00 JST', overall: { level: 'WARN', n: { OK: 20, WARN: 1, FAIL: 0 } }, checks: [{ level: 'OK', key: 'herald.lag', detail: 'x' }, { level: 'WARN', key: 'bal.funder-1', detail: '0.9 SOL' }] };
+  const r = fromHealth(h, { nowMs: now, maxAgeS: 1200 });
+  assert.equal(r.level, 'WARN');
+  assert.deepEqual(r.alerts.map((a) => a.key), ['bal.funder-1']);
+  const old = fromHealth({ ...h, at: '2026-12-19 17:00:00 JST' }, { nowMs: now, maxAgeS: 1200 });
+  assert.equal(old.level, 'FAIL');
+  assert.ok(old.alerts.some((a) => a.key === 'health.stale'));
+  assert.equal(fromHealth({ nope: 1 }, { nowMs: now, maxAgeS: 1200 }).level, 'FAIL');
+});
+
+const supervisor = (over = {}) => ({
+  schema: 'wylls-ai-supervisor-health-v1', updatedAt: '2026-12-19T08:59:00.000Z', operatorDay: '2026-12-19', operatorDayEndsAt: '2026-12-19T15:00:00.000Z',
+  world: { name: 'world4' },
+  fleet: { totalResidents: 3, running: 3, pausedCap: 0, backingOff: 0, haltedFatal: 0, disabled: 0, stopped: 0, idle: 0, totalSendsToday: 12, maxTotalSendsDay: 600, totalLamportsToday: 0, totalSolToday: 0.01, maxTotalSolDay: 1, fleetCapHit: null, ...over.fleet },
+  residents: over.residents ?? [{ id: 'r1', state: 'running', consecutiveFailures: 0 }],
+});
+
+test('status view: the AI supervisor health JSON (#807 schema) → OK / WARN / FAIL', () => {
+  const ctx = { nowMs: Date.parse('2026-12-19T09:00:00Z'), maxAgeS: 1200 };
+  assert.equal(fromSupervisor(supervisor(), ctx).level, 'OK');
+  assert.equal(fromSupervisor(supervisor({ fleet: { haltedFatal: 1 } }), ctx).level, 'FAIL');
+  assert.equal(fromSupervisor(supervisor({ fleet: { fleetCapHit: 'maxTotalSolDay' } }), ctx).level, 'WARN');
+  assert.equal(fromSupervisor(supervisor({ fleet: { totalSolToday: 0.85 } }), ctx).level, 'WARN');
+  assert.equal(fromSupervisor(supervisor({ residents: [{ id: 'r2', consecutiveFailures: 4, lastExitCode: 1, lastReason: 'exit' }] }), ctx).alerts[0].key, 'resident.r2');
+  assert.equal(fromSupervisor({ ...supervisor(), updatedAt: '2026-12-19T08:00:00.000Z' }, ctx).level, 'FAIL');
+  assert.equal(fromSupervisor({ ...supervisor(), schema: 'other' }, ctx).level, 'FAIL');
+});
+
+test('status view: systemctl show blocks; start-limit-hit and failed are FAIL, restarts WARN, timer oneshot inactive OK', () => {
+  const txt = 'Id=wylls-herald.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=0\n\nId=wylls-keeper.service\nActiveState=failed\nSubState=failed\nResult=start-limit-hit\nNRestarts=5\n\nId=wylls-gateway.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=2\n\nId=wylls-status.service\nActiveState=inactive\nSubState=dead\nResult=success\nNRestarts=0\n';
+  const units = parseSystemctlShow(txt);
+  assert.equal(units.length, 4);
+  const r = fromUnits(units);
+  assert.equal(r.level, 'FAIL');
+  assert.deepEqual(r.alerts.map((a) => [a.key, a.level]), [['wylls-keeper.service', 'FAIL'], ['wylls-gateway.service', 'WARN']]);
+});
+
+test('status view: merge, changed only on a level change, a named-but-missing file is FAIL, args are checked', () => {
+  const files = {
+    '/s/health.log': 'garbage line\n' + JSON.stringify({ at: '2026-12-19 17:59:00 JST', overall: { level: 'OK', n: { OK: 3, WARN: 0, FAIL: 0 } }, checks: [] }) + '\n',
+    '/s/sup.json': JSON.stringify(supervisor()),
+    '/s/last.json': JSON.stringify({ overall: 'OK' }),
+  };
+  const read = (f) => { if (!(f in files)) throw Object.assign(new Error('nope'), { code: 'ENOENT' }); return files[f]; };
+  const nowMs = Date.parse('2026-12-19T09:00:00Z');
+  const a = run({ health: '/s/health.log', supervisor: '/s/sup.json', state: '/s/last.json', maxAgeS: 1200, nowMs }, read);
+  assert.equal(a.schema, STATUS_SCHEMA);
+  assert.equal(a.overall, 'OK');
+  assert.equal(a.changed, false);
+  const b = run({ health: '/s/health.log', supervisor: '/s/missing.json', state: '/s/last.json', maxAgeS: 1200, nowMs }, read);
+  assert.equal(b.overall, 'FAIL');
+  assert.equal(b.changed, true);
+  assert.equal(b.previous, 'OK');
+  assert.ok(b.alerts.some((x) => x.key === 'ai-supervisor.missing'));
+  assert.throws(() => parseArgs([]), /at least one/);
+  assert.throws(() => parseArgs(['--health']), /needs a value/);
+  assert.throws(() => parseArgs(['--units', 'u', '--max-age-s', '0']), /> 0/);
+});
