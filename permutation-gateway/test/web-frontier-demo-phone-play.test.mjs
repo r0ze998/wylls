@@ -24,6 +24,13 @@ import * as PP from '../demo/src/phoneplay.mjs';
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 // (phone-play-b: the phone's play rules are a chunk of their own — `pl` is its source, `pll` phonelayout.mjs's)
 const pl = src('../demo/src/phoneplay.mjs'), pll = src('../demo/src/phonelayout.mjs'), gh = src('../demo/src/goalhud.mjs');
+// (v1-live-phone-hud: the one-line notices and the sideways one-row bars are shared with the live shared map — their code is
+//  hud/phonelines.mjs (`lines`, phoneplay.mjs re-exports it), their CSS frontier.css's "phone during play" block (`css`, the
+//  live page's CSP takes no style element); the goal strip's and the camps' rules stay in phoneplay.mjs)
+const lines = src('../../permutation-server/web/frontier/hud/phonelines.mjs');
+const fcss = src('../../permutation-server/web/frontier/frontier.css');
+const css = fcss.slice(fcss.indexOf('/* ================================================================== a phone during play'), fcss.indexOf("/* ================================================================== the film's frame"));
+const SIDE_SHEET_Q = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (max-width: 759px)';
 // (the chunk as the page gets it: loaded once; without a document nothing is started)
 await PL.loadPhonePlay(null);
 const BANNED = /season|シーズン/i;
@@ -47,7 +54,7 @@ test('Q-LP89-1 (a): on a phone the folded goal card is its one-line strip from J
   // the strip ends there — the judged header ("You won — Play again", #693) takes its place
   assert.match(gh, /const playing = narrow\(\) && joined;/, 'the phone play rules: a phone, from Join on — after the result too (Q-PP-4 (a))');
   assert.doesNotMatch(gh, /const playing = [^;]*result/);
-  assert.match(pl, /after the\n \*  result too \(Q-PP-4 \(a\), owner r0ze 2026-12-11 03:26/);
+  assert.match(lines, /after the result too, Q-PP-4 \(a\), owner r0ze 2026-12-11 03:26/);
   // the strip: the title dropped, the progress one clipped line; inside the phone media query only
   const at = pl.indexOf('#demo-goal.dg-play-fold header>span:not(.dg-pill){display:none}');
   assert.ok(at > 0);
@@ -100,24 +107,25 @@ test('Q-LP89-1 (a): a notice during play is one line for ~4 s; an order\'s statu
   assert.equal(PP.lineDue(undefined, 99_000), false);
   // it leaves by the page's own × (feed-dismiss / turn-dismiss): the list in More → Notifications keeps it; no focus is
   // lost (never while the focus is in it) and nothing new is said (app.mjs sayFeed's polite region said its whole text)
-  assert.match(pl, /first\.querySelector\('\.toast-x'\)\?\.click\(\);/);
-  assert.match(pl, /busy = feed\.hasAttribute\('data-dpl-hold'\) \|\| doc\.hidden === true \|\| first\.matches\?\.\(':hover'\) \|\| first\.contains\(doc\.activeElement\)/);
+  assert.match(lines, /first\.querySelector\('\.toast-x'\)\?\.click\(\);/);
+  assert.match(lines, /busy = feed\.hasAttribute\('data-dpl-hold'\) \|\| doc\.hidden === true \|\| first\.matches\?\.\(':hover'\) \|\| first\.contains\(doc\.activeElement\)/);
   assert.match(src('../../permutation-server/web/frontier/app.mjs'), /'feed-dismiss': d => \{ FS\.feedDismissed = new Set\(\[\.\.\.\(FS\.feedDismissed \?\? \[\]\), d\.id\]\); renderFeed\(\); \}/, 'the × dismisses the toast only: FS.feed (the list) keeps the notice');
   assert.match(src('../../permutation-server/web/frontier/index.html'), /id="feed-say"[^>]*aria-live="polite"|aria-live="polite"[^>]*id="feed-say"/, 'the one polite live region (Q-A11Y-3 (b))');
   // the keyboard: Tab reaches the line's ×; the focus coming in shows the whole card (its "View" a Tab away) and it stays
-  assert.match(pl, /doc\.addEventListener\('focusin', e => \{ if \(e\.target\?\.matches\?\.\(':focus-visible'\) && lineTap\(e\.target, true\)\) lineToasts\(doc\); \}, true\);/);
+  assert.match(lines, /doc\.addEventListener\('focusin', e => \{ if \(e\.target\?\.matches\?\.\(':focus-visible'\) && lineTap\(e\.target, true\)\) lineToasts\(doc\); \}, true\);/);
   // only on a phone during play: every rule is behind body.dpl-play inside the phone media query
-  for (const m of pl.matchAll(/^(.*\[data-dpl-line\].*)$/gm)) if (m[1].includes('{')) assert.match(m[1], /^body\.dpl-play #feed>\.toast/, m[1].slice(0, 80));
-  assert.match(pl, /const playing = doc => narrow\(\) && !!doc\.body\?\.classList\.contains\('dpl-play'\);/);
+  for (const m of css.matchAll(/^(.*\[data-dpl-line\].*)$/gm)) if (m[1].includes('{')) assert.match(m[1], /^body\.dpl-play #feed>\.toast/, m[1].slice(0, 80));
+  assert.match(lines, /const playing = doc => narrow\(\) && !!doc\.body\?\.classList\.contains\('dpl-play'\);/);
   assert.match(pll, /play\?\.lineToasts\(doc\);\s+\/\/ \(phone-play, Q-LP89-1 \(a\): a notice during play is one line — before anything below reads its height\)/);
   // reduced motion: no slide
-  assert.match(pl, /@media \(max-width: 759px\) and \(prefers-reduced-motion: reduce\)\{\nbody\.dpl-play #feed>\.toast\{animation:none;transition:none\}\nbody\.dpl-play #feed>\.toast\.leaving\{transform:none\}/);
+  assert.match(css, /@media \(max-width: 759px\) and \(prefers-reduced-motion: reduce\)\{\nbody\.dpl-play #feed>\.toast\{animation:none;transition:none\}\nbody\.dpl-play #feed>\.toast\.leaving\{transform:none\}/);
   // the phone still shows one notice at a time (frontier.css; Q-V691D-1 (a)) and the held notices' rules are the page's
   assert.match(src('../../permutation-server/web/frontier/frontier.css'), /\.feed \.toast:nth-child\(n \+ 2\) \{ display: none; \}/);
 });
 
 test('Q-LP89-1 (a): sideways (the sheet layout) the village bar is one row of buttons during play, as in the first look (Q-FO-1 (a))', () => {
-  assert.match(pl, /@media \$\{SIDE_SHEET\}\{\nbody\.dpl-play\.dpl-sideways-ok \.hand :is\(\.hand-fig,\.hand-why\),body\.dpl-play\.dpl-sideways-ok \.hand \.hand-note\{display:none\}\nbody\.dpl-play\.dpl-sideways-ok \.hand \.hand-btn\{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px\}/);
+  assert.ok(css.includes(`@media ${SIDE_SHEET_Q}{\n`), 'the sideways rules: SIDE_SHEET');
+  assert.match(css.slice(css.indexOf(`@media ${SIDE_SHEET_Q}{`)), /\{\nbody\.dpl-play\.dpl-sideways-ok \.hand :is\(\.hand-fig,\.hand-why\),body\.dpl-play\.dpl-sideways-ok \.hand \.hand-note\{display:none\}\nbody\.dpl-play\.dpl-sideways-ok \.hand \.hand-btn\{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px\}/);
   // the first look's own rule (frontier.css, #691) is as it was
   assert.match(src('../../permutation-server/web/frontier/frontier.css'), /body\.opening-low \.hand \.hand-btn \{ grid-template-columns: 22px auto; grid-template-rows: auto;[^}]*min-height: 44px; padding: 2px 4px; \}/);
 });
@@ -190,9 +198,9 @@ test('Q-PP-2 (a), owner r0ze 2026-12-11 03:26: a warning with a deadline is one 
   assert.equal(PP.lineRule('n:hn:0,1,2:1', { kind: 'holding' }), 'line');
   assert.equal(PP.lineDue(0, 99_000, { stay: true }), false);
   // the node carries its rule (CSS is the same one line); no timer is set for a 'stay' line
-  assert.match(pl, /if \(line\) node\.setAttribute\('data-dpl-line', rule\); else node\.removeAttribute\('data-dpl-line'\);/);
-  assert.match(pl, /stay: first\.getAttribute\('data-dpl-line'\) === 'stay'/);
-  assert.match(pl, /if \(first\.getAttribute\('data-dpl-line'\) !== 'stay'\) lineState\.timer = setTimeout\(/);
+  assert.match(lines, /if \(line\) node\.setAttribute\('data-dpl-line', rule\); else node\.removeAttribute\('data-dpl-line'\);/);
+  assert.match(lines, /stay: first\.getAttribute\('data-dpl-line'\) === 'stay'/);
+  assert.match(lines, /if \(first\.getAttribute\('data-dpl-line'\) !== 'stay'\) lineState\.timer = setTimeout\(/);
   // goalhud marks its warnings `lead` (and closes them at the result: endWarnings, Q-V373-1 (a))
   assert.match(gh, /demoGoal: a\.kind, lead: WARNING\(a\) \}/);
 });
@@ -200,14 +208,15 @@ test('Q-PP-2 (a), owner r0ze 2026-12-11 03:26: a warning with a deadline is one 
 // ------------------------------------------------------------------ Q-PP-3 (a)
 test('Q-PP-3 (a), owner r0ze 2026-12-11 03:26: sideways at rest the bottom plate is ONE row during play — the village name and the guide row side by side', () => {
   const pre = 'body\\.dpl-play\\.dpl-sideways-ok #panel\\[data-drawer="closed"\\]\\[data-sheet="peek"\\] #panel-body';
-  assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)\\{display:grid;grid-template-columns:minmax\\(0,auto\\) minmax\\(0,1fr\\);align-items:center;column-gap:8px;padding-bottom:4px\\}`));
-  assert.match(pl, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)>\\.plate\\+\\.next-row\\{grid-column:2;margin:0\\}`), 'the guide row beside the plate');
-  assert.match(pl, new RegExp(`${pre}>\\.plate>\\.plate-main :is\\(\\.plate-sub,\\.plate-clock,\\.plate-survey\\)\\{display:none\\}`), 'the nation line, the clock and the survey count wait in the Village tab');
-  assert.doesNotMatch(pl, /plate-warn[^{]*\{display:none/, '"an attack may come" stays on the plate');
+  assert.match(css, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)\\{display:grid;grid-template-columns:minmax\\(0,auto\\) minmax\\(0,1fr\\);align-items:center;column-gap:8px;padding-bottom:4px\\}`));
+  assert.match(css, new RegExp(`${pre}:has\\(>\\.plate>\\.plate-main\\)>\\.plate\\+\\.next-row\\{grid-column:2;margin:0\\}`), 'the guide row beside the plate');
+  assert.match(css, new RegExp(`${pre}>\\.plate>\\.plate-main :is\\(\\.plate-sub,\\.plate-clock,\\.plate-survey\\)\\{display:none\\}`), 'the nation line, the clock and the survey count wait in the Village tab');
+  assert.doesNotMatch(css, /plate-warn[^{]*\{display:none/, '"an attack may come" stays on the plate');
   // only the joined village's plate at rest (its .plate-main), only sideways with the sheet layout, only during play
-  const at = pl.indexOf('#panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid');
-  const open = pl.lastIndexOf('@media ${SIDE_SHEET}{', at);
-  assert.ok(open > 0 && pl.indexOf('\n}\n', open) > at, 'inside @media SIDE_SHEET');
+  const at = css.indexOf('#panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid');
+  const open = css.lastIndexOf(`@media ${SIDE_SHEET_Q}{`, at);
+  assert.ok(open > 0 && css.indexOf('\n}\n', open) > at, 'inside @media SIDE_SHEET');
+  assert.equal(`${PL.SIDEWAYS} and (max-width: 759px)`, SIDE_SHEET_Q, 'the same query as phonelayout.mjs SIDE_SHEET');
   // the plate's own markup (hud/hud.mjs): the name, the sub line, the clock / warning, the survey count, the home mark
   const hud = src('../../permutation-server/web/frontier/hud/hud.mjs');
   for (const c of ['plate-main', 'plate-name', 'plate-sub', 'plate-clock', 'plate-warn', 'plate-survey', 'plate-home', 'next-row']) assert.ok(hud.includes(c), c);
