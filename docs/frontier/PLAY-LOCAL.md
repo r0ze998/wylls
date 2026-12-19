@@ -159,6 +159,12 @@ held upright, once you have a village, a notice is one line and goes by itself a
 the whole card. A refusal, an order's status and a warning with a deadline stay until you close them, and every notice
 stays in More → Notifications. A phone held sideways keeps the side layout (no corner). On a small one (667 × 375) the
 village bar is one row of buttons. The page never asks you to turn the phone.
+(v1-fix-li) When the corner has no room for a notice (the village bar and "While you wait" up), the notices stand at the
+top right instead, under the top bar. A march order's sheet grows tall enough for "Send this order" and "Cancel", and its
+details scroll above them. On a phone held sideways 760 px wide or wider (844 × 390 …) the notices come one at a time
+under the turn dial (the others are in More → Notifications) and wait behind an open sheet; an order's refusal still
+shows. On any screen 500 px tall or less, a card of the village bar (Train, Form a host, Build …) folds the bar away while
+it is open; its × or "Cancel" brings the bar back.
 
 1. **Join**: "Start the world (a kept world resumes)" (with `--demo`: "Start a new world") → "Choose a nation" → pick a flag, then
    press "Join (nation)". The first village is placed for you. No key card and no wallet prompt appears.

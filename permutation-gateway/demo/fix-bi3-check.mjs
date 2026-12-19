@@ -9,7 +9,8 @@
 //   S1  (Q-VPR531-1) a short screen (a phone held sideways): the Village card's Farm Build (a real tap) → the lens; the Village
 //       bar's buttons are folded away; over ~6 s of turns EVERY lit tile stands inside the screen with nothing over it (the
 //       point is the map's canvas), between the top bar and the chip row; a real tap on a lit tile that is not the best
-//       builds there; the bar's buttons are back after the pick
+//       builds there; the Build card comes back and the bar stays folded under it (v1-fix-li LI-2 / LI-3: a card of the bar
+//       folds the bar on a short screen); the card's × brings the bar's buttons back
 //   S2  (Q-VPR531-1) the same with "Cancel" / 「やめる」 in the chip row: nothing built, the bar's buttons back
 //   U1  a phone held upright / a desktop (keyboard): the pick does NOT fold the bar (unchanged)
 // Always: no request off the host, no non-GET, no page error.
@@ -152,9 +153,19 @@ for (const run of opt.runs.split(',')) {
       const W = await world(live => live.plots());
       const got = W.plots.find(x => x.item === 0);
       check(!!got && got.tile === want.tile && got.p === want.p && got.q === want.q, `${TAG} S1: a tap on lit tile ${want.tile} (not the best ${opts[0].tile}) → Farm on ${got ? got.tile : 'nothing'} (${(await orders()).slice(o0).join(' ')})`);
-      const a1 = await acts();
-      check(a1.shown && (await pickKind()) === null, `${TAG} S1: after the pick the bar's buttons are back (shown ${a1.shown}, ${a1.h} px)`);
+      // (v1-fix-li LI-2 / LI-3, verify-pr820) on a short screen the Build card comes back after the pick, and while a card
+      //  of the bar is open the bar stays folded under it (the card has the room): the card's own × brings the bar back
+      const cardUp = () => page.evaluate(() => { const p = document.getElementById('hand-pop'); return !!p && !p.hidden && p.dataset.mode === 'card' && p.dataset.pick !== 'build'; });
+      const aPick = await acts(), card0 = await cardUp();
       await shot('02-after-pick');
+      if (folds && card0) {
+        check(!aPick.shown && (await pickKind()) === null, `${TAG} S1: after the pick the Build card is back and the bar stays folded under it (bar shown ${aPick.shown})`);
+        await press(page.locator('#hand-pop .pop-x').first());
+        for (let i = 0; i < 20 && await cardUp(); i++) await sleep(150);
+        await sleep(300);
+      }
+      const a1 = await acts();
+      check(a1.shown && (await pickKind()) === null, `${TAG} S1: after the pick${folds && card0 ? ' and the card\'s ×' : ''} the bar's buttons are back (shown ${a1.shown}, ${a1.h} px)`);
       // S2: Cancel
       check(await startFarmPick(), `${TAG} S2: Farm → the lens again`);
       await sleep(800);

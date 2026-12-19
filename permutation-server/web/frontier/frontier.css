@@ -1029,6 +1029,13 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   /* at rest it ends on a whole row: the room of a row that would be cut by the foot is left as bare paper (hud/drawer.mjs settleRows writes --row-gap) */
   margin-bottom: var(--row-gap, 0px); }
 .order-body > :last-child { margin-bottom: 12px; }
+/* (v1-fix-li LI-1 / LI-11) a foot taller than the sheet leaves — a phone held sideways, with a local or devnet world's
+   long send rule or the "time moved on" line — scrolls inside, its keys held at its foot: the body gives up its room
+   first (it is the part that scrolls anyway; a phone's folded sheet shows the foot alone, as before), then the foot.
+   ("Send this order" lay under the dock at 667 × 375 and past the screen's foot at 844 × 390.) */
+.panel:has(#panel-body > .order) .order-body { flex-shrink: 1000; }
+.panel:has(#panel-body > .order) .order-foot { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.panel:has(#panel-body > .order) .order-foot > .order-acts { position: sticky; bottom: -6px; z-index: 1; margin-bottom: -6px; padding: 10px 0 6px; background: linear-gradient(180deg, rgba(243,234,211,0), var(--paper-sheet) 10px); }
 .order-body > :first-child { margin-top: 0; }
 .order-foot { flex: none; display: grid; gap: 8px; padding: 8px 2px 6px; border-top: 3px double var(--ink-rule); }
 .order-sum { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; width: 100%; min-height: var(--target); padding: 4px 2px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: var(--t2)/1.35 var(--ui); text-align: left; cursor: pointer; transition: background-color var(--out); }
@@ -1556,6 +1563,13 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .panel[data-doc="stage"] { bottom: calc(var(--dock-h) + var(--edge)); max-height: calc(100dvh - var(--strip) - var(--dock-h) - 3 * var(--edge)); padding-bottom: var(--edge); overflow: hidden auto; overscroll-behavior: contain; }
   .nations-head p, .bn-creed { display: none; }
 }
+/* (v1-fix-li LI-9) a short screen 760 px and wider: the nations' heading ends just left of the dial — centred, "Choose a
+   nation" lay under the dial's face and its bell (heading 76–112, the dial down to 99 at 844 × 390); at the far left it
+   lay under the walletless demo's "Play online". (Its own block: web-frontier-sideways-join.test.mjs holds
+   v1-sideways-join's block to its two rules.) */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {
+  .nations-head { margin-inline: auto calc(50% + 56px); }
+}
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
 .wait-who { min-width: 0; display: grid; gap: 3px; }
 .wait-nation { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t1); font-weight: 650; color: var(--ink-2); }
@@ -1861,6 +1875,9 @@ body:has(#bell-toll.fx-banner-host:not([hidden])) .mile-banner { visibility: hid
 .intro-real:hover { color: #fffbe8; }
 .intro-real:focus-visible { outline: 3px solid #fffaf0; outline-offset: 3px; }
 @keyframes intro-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* (v1-fix-li LI-12) once the entrance has played (hud/livehud.mjs marks the title `data-played`, the live page), a language
+   switch writes the words anew without playing it again: the leaders and the button stood faded out for ~1 s */
+#intro[data-played] :is(.intro-title, .intro-tagline, .intro-lore, .intro-leader, .intro-live, .intro-go, .intro-real) { animation: none; }
 @keyframes intro-pulse { 0% { box-shadow: 0 0 0 0 rgba(127,209,168,.7); } 70% { box-shadow: 0 0 0 8px rgba(127,209,168,0); } 100% { box-shadow: 0 0 0 0 rgba(127,209,168,0); } }
 /* while the title stands, nothing of the game is on screen (app.mjs markTitle also makes the map and the dock inert) */
 body[data-title="up"] :is(main, main *, .tabs, .strip-l, .dial, .banner, .mile-banner, .res-pop) { visibility: hidden !important; }
@@ -3118,6 +3135,23 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
 @media (max-height: 500px) and (min-width: 760px) {
   body[data-pick-fold="build"] .tabs { display: none; }
 }
+/* (v1-fix-li LI-2 / LI-3, the fix-bi3 rule above for every card of the bar, owner Q-VPR531-1 (a)) a short screen — a phone
+   held sideways — while a card of the bar is open (Train, Form a host, Build, Promote …): the bar folds away under it, and
+   on 760 px and wider the dock's strip too, so the card has the room between the dial and the screen's foot. Under the
+   bar it was squeezed to 68–108 px at 844 × 390 / 932 × 430 (the troops, the count and "Train 100 Spearmen" out of
+   sight) and to its heading alone at 667 × 375 once a host stood (the bar's chip row made it two rows). The card's own ×
+   and Cancel bring the bar back; app.mjs measureHand reads the folded bar as 0 px high (--hand-h), as for a build pick.
+   Basis: a modal sheet takes the screen's height on a short screen and the toolbar under it steps back (Material 3
+   bottom sheets; Apple HIG "Sheets"; Unciv's popups over the unit table); WCAG 2.2 SC 1.4.10 Reflow (a short viewport). */
+@media (max-height: 500px) {
+  body:has(#hand-pop[data-mode="card"]:not([hidden]):not([data-pick="build"])) #hand { display: none; }
+  /* (its order stays in reach while the card scrolls: the phone's sticky foot, for the train card) */
+  .hand-pop[data-pop="train"][data-mode="card"] .pop-foot { position: sticky; bottom: -12px; z-index: 1; margin-inline: -10px; padding: 8px 10px 4px; background: linear-gradient(180deg, rgba(16,34,31,0), #10221f 14px); }
+}
+@media (max-height: 500px) and (min-width: 760px) {
+  body:has(#hand-pop[data-mode="card"]:not([hidden]):not([data-pick="build"])) .tabs { display: none; }
+  body:is([data-hand="village"], [data-hand="host"]):has(#hand-pop[data-mode="card"]:not([hidden]):not([data-pick="build"])) .hand-pop[data-mode="card"] { bottom: var(--edge); max-height: calc(var(--vvh) - var(--strip) - var(--dial) - 2 * var(--edge)); }
+}
 
 /* (fix-wyl16-stack, owner Q-W16L-1 (a)) While a playback the camera flew to plays (app.mjs playbackQuiet sets
    html[data-playback]), the HUD steps back so the battle is seen whole: the goal card, the chips and the notices fade
@@ -3172,7 +3206,27 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
     bottom: var(--corner-feed-bottom, 420px);
   }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .feed { top: auto; right: auto; }
+  /* (v1-fix-li LI-6, the live page: hud/livehud.mjs feedSpot) no room for one notice above the corner stack: the notices
+     stand at the top of the right column, under the top bar (they lay over the search button and the provinces-held
+     strip). livehud caps their height down to the map's keys */
+  body:not(.dpl-sideways-ok) #feed[data-live-spot="top"] { top: calc(var(--strip) + var(--edge)); bottom: auto; left: auto; right: var(--edge); }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .tabs { left: 50%; }
+  /* (v1-fix-li LI-1) nothing in hand: the dock is centred in the free band between the corner sheet and the map's key
+     column beside the minimap (left 50% laid its first tab 5–48 px over the sheet's right edge at 1280–1366 px, over
+     the march card's Cancel) */
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .tabs {
+    left: calc(var(--edge) + min(360px, calc(100vw - var(--mini) - 96px)) + 12px); right: calc(2 * var(--edge) + var(--mini));
+    translate: none; width: fit-content; margin-inline: auto;
+  }
+  /* (v1-fix-li LI-1) the sealed order's foot — its summary, the long send rule of a local or devnet world, "Send this
+     order" and Cancel — is always whole (hud/marchcard.mjs): the corner sheet grows to hold it with ≥ 96 px of the
+     order's body (which scrolls), up to the room under the search row. At 1366 × 768 the 42vh sheet cut the send key to
+     its top 24 px and left Cancel off the screen. Its height is head + body's 96 px + foot (the body's basis is 0),
+     never less than the sheet's own 42vh. */
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order) {
+    min-height: min(42vh, 440px); max-height: calc(var(--vvh, 100dvh) - var(--strip) - 2 * var(--edge) - 56px);
+  }
+  body:not(.dpl-sideways-ok):not([data-doc="wide"]):not([data-doc="stage"]) .panel:has(#panel-body > .order) .order-body { flex: 1 1 0; min-height: 96px; }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .map-tools { right: calc(var(--edge) + var(--mini) + 16px); visibility: visible; }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .minimap { visibility: visible; opacity: 1; transform: none; }
   /* the research pledge stays a large centred sheet. The panel's drop-shadow filter would trap a
@@ -3190,6 +3244,19 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
     margin: 0; padding: 14px 16px 16px; border: 1px solid var(--brass); border-radius: 14px;
     background: var(--paper-sheet); color: var(--ink); box-shadow: 0 18px 50px rgba(0,0,0,.55);
   }
+}
+
+/* (v1-fix-li LI-4, the live page: hud/livehud.mjs sideSpot) a phone held sideways, 760 px and wider (844 × 390, 932 × 430):
+   the notices are a phone's — ONE at a time (the newest; More → Notifications lists them all) — under the dial, between
+   the left column and the map's keys; livehud caps their height down to the village bar or the dock (a long one scrolls
+   inside). They stood stacked over the World key, the minimap and the dock, the third past the screen's foot. While a
+   sheet is open they wait behind it, as a phone's sheet covers them; only the order's own status (a refusal) stays,
+   left of the sheet. */
+@media (min-width: 760px) {
+  body.dpl-sideways-ok #feed[data-live-spot="side"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; }
+  body.dpl-sideways-ok #feed:is([data-live-spot="side"], [data-live-spot="away"]) > .toast:nth-child(n + 2) { display: none; }
+  body.dpl-sideways-ok #feed[data-live-spot="away"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: var(--edge); right: auto; translate: none; width: min(348px, calc(100vw - var(--drawer-w) - 3 * var(--edge))); }
+  body.dpl-sideways-ok #feed[data-live-spot="away"] > :not([data-key="tx"]) { display: none; }
 }
 
 /* ================================================================== a phone during play (phone-play, PR #707)
@@ -3248,6 +3315,9 @@ body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #p
      the key's icon was under 「More」. With the drawer open and nothing in hand the map's keys stand above the dock's
      row, as they do on a tablet; nothing is hidden and the dock keeps its place) */
   body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--dock-h) + 2 * var(--edge)); }
+  /* (v1-fix-li LI-7) …and the lens row above the minimap rises with them: the keys' column (+, −, World) now stood 16–36 px
+     into the row, "+" under the "Military" label, with the corner sheet open at 1280–1366 px */
+  body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .lenses { bottom: calc(100% + 56px); }
   /* a card of the bar is as wide as the room between the plate and the minimap's lens keys: while one is open the
      plate and the lens keys step back (the card lay on the plate's home key and cut 「国」 in half) */
   body:has(#hand-pop[data-mode="card"]:not([hidden])) :is(.rail, #lenses) { visibility: hidden; }

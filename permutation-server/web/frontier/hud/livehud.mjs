@@ -84,6 +84,43 @@ function railFit(rail, under, narrow) {
   if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
 }
 
+/**
+ * (v1-fix-li LI-6) Where the notices stand on a wide screen: 'corner' — above the corner stack, `cap` px high (feedPlace)
+ * — while the room there holds one notice (ONE_NOTICE px); else 'top', the top of the right column, under the top bar
+ * (frontier.css `#feed[data-live-spot="top"]`). With the village bar and "While you wait" up at 1280 × 800 the room was
+ * 0 and the 72 px column stood over the search button and the provinces-held strip. Pure.
+ */
+export const ONE_NOTICE = 72;
+export const feedSpot = (top, vh, under) => (Math.floor(top - GAP - under - GAP) >= ONE_NOTICE ? 'corner' : 'top');
+/**
+ * (v1-fix-li LI-4) A phone held sideways, 760 px and wider (844 × 390, 932 × 430): where the notices stand — 'side', one
+ * at a time under the dial (a phone's rule: frontier.css `.feed .toast:nth-child(n + 2)`; More → Notifications lists them
+ * all), or 'away' while a sheet is open: they wait behind it as on a phone (the sheet covers them there), only the
+ * order's own status (`tx`: a refusal says what to do again) stays. They stood stacked over the World key, the minimap
+ * and the dock, the third one past the screen's foot. Pure.
+ */
+export const sideSpot = drawerOpen => (drawerOpen ? 'away' : 'side');
+
+const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
+const setCap = (feed, cap) => {
+  if (!feed) return;
+  if (cap === null) { if (feed.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; } return; }
+  const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
+};
+const setPx = k => (feed, px) => { if (!feed?.style) return; const v = px === null ? '' : `${px}px`; if (feed.style[k] !== v) feed.style[k] = v; };
+const setTop = setPx('top'), setRight = setPx('right');
+/**
+ * (v1-fix-li LI-8) The foot of what stands at the top left under the top bar: the search button and, on a local test
+ * world, the folded "About this test world" line under it (flocalplay.css `#local-play-session[data-fold="folded"]`).
+ * The left column and the notices start under both: the column and the notices lay over the note. `fallback` when none.
+ */
+function underOf(doc, fallback = 60) {
+  const sb = doc.getElementById('search-btn'), note = doc.getElementById('local-play-session');
+  let under = shown(sb) ? sb.getBoundingClientRect().bottom : fallback;
+  if (note?.dataset?.fold === 'folded' && shown(note)) { const r = note.getBoundingClientRect(); if (r.left <= CORNER_LEFT) under = Math.max(under, r.bottom); }
+  return under;
+}
+
 /** One pass: the classes and the corner's lengths, from what stands on the page now. */
 export function fitLive(doc = globalThis.document) {
   const win = doc.defaultView ?? globalThis, body = doc.body, root = doc.documentElement;
@@ -92,16 +129,33 @@ export function fitLive(doc = globalThis.document) {
   body.classList.toggle('dpl-sideways-ok', side);
   body.classList.toggle('dpl-play', narrow && joined());
   const feed = doc.getElementById('feed');
-  const sb = doc.getElementById('search-btn');
-  const under = shown(sb) ? sb.getBoundingClientRect().bottom : 60;
+  const under = underOf(doc);
   railFit(doc.getElementById('rail'), under, narrow);
+  const vh = win.innerHeight;
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
     setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null);
-    if (feed?.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; }
+    if (side && !narrow) {
+      // (LI-4) one notice under the dial, as high as the room down to the village bar, the dock, or a map key or the
+      // minimap in its columns (the World key stands under its right end at 844 × 390); it scrolls inside
+      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open');
+      setSpot(feed, spot);
+      // (…and under the page's own banners — the stale read, an error line: frontier.css `.banner`, z 45 — which stand
+      //  across the middle there: an error line lay over the notice's words)
+      const ban = boxes(doc, '#stale-banner, #error-line').map(r => r.bottom);
+      setTop(feed, spot === 'side' && ban.length ? Math.ceil(Math.max(...ban) + GAP) : null);
+      // (…and left of the map's keys and the minimap: the World key stands at x 559–660 at 844 × 390)
+      const keys = boxes(doc, '.map-tools > *, .minimap, .lenses').map(r => r.left).filter(x => x > (win.innerWidth ?? 0) / 2);
+      setRight(feed, spot === 'side' && keys.length ? Math.ceil((win.innerWidth ?? 0) - Math.min(...keys) + GAP) : null);
+      if (spot === 'side' && shown(feed)) {
+        const f = feed.getBoundingClientRect();
+        const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
+        setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
+      } else setCap(feed, null);
+    } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); }
     lineToasts(doc);
     return;
   }
-  const vh = win.innerHeight;
+  setTop(feed, null); setRight(feed, null);
   const rail = doc.getElementById('rail');
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');
@@ -109,7 +163,29 @@ export function fitLive(doc = globalThis.document) {
   const top = stackTop([...boxes(doc, '#rail, #rail > *, .hand:not([hidden]), .tabs'), ...(sheet ? boxes(doc, '#panel') : [])], vh);
   const { bottom, cap } = feedPlace(top, vh, under);
   setVar(root, '--corner-feed-bottom', `${bottom}px`);
-  if (feed) { const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1'; }
+  const spot = feedSpot(top, vh, under);
+  setSpot(feed, spot === 'top' ? 'top' : null);
+  if (spot === 'top') {
+    // (LI-6) the right column: from under the top bar down to the map's keys, the lens row and the minimap
+    const keys = Math.min(vh - GAP, ...boxes(doc, '.lenses, .map-tools, .minimap').filter(r => r.left > (win.innerWidth ?? 0) / 2).map(r => r.top));
+    setCap(feed, shown(feed) ? Math.max(ONE_NOTICE, Math.floor(keys - GAP - feed.getBoundingClientRect().top)) : null);
+  } else setCap(feed, cap);
+}
+
+/**
+ * (v1-fix-li LI-12) The title's entrance (frontier.css `intro-rise`, its last part ends 3.2 s in) plays once per showing:
+ * after it the title is marked `data-played`, and a language switch — which writes the title's words anew — shows them at
+ * once instead of fading the leaders and the button out for ~1 s and in again. A title shown again (More → the title)
+ * plays it again: the mark goes while the title is hidden. ENTRANCE_MS: the latest part's delay + length, and a margin.
+ */
+export const ENTRANCE_MS = 3400;
+const titleSeen = { since: 0 };
+export function markPlayed(doc, now = Date.now()) {
+  const intro = doc.getElementById('intro');
+  if (!intro?.dataset) return;
+  if (intro.hidden) { titleSeen.since = 0; if (intro.dataset.played) delete intro.dataset.played; return; }
+  if (!titleSeen.since) titleSeen.since = now;
+  if (!intro.dataset.played && now - titleSeen.since >= ENTRANCE_MS) intro.dataset.played = '1';
 }
 
 let started = null;
@@ -120,7 +196,7 @@ export function startLiveHud(doc = globalThis.document) {
   startPhoneLines(doc);
   const win = doc.defaultView ?? globalThis;
   let queued = false;
-  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); }); };
+  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
   if (globalThis.MutationObserver) {
