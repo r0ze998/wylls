@@ -1,7 +1,7 @@
 # Wylls demo BGM defaults (2026-11-30 09:49 JST)
 
 Chosen takes, transcoded to 128k stereo mp3 (cover art stripped), for the public demo.
-Source masters stay in `/workspace/wylls-audio/bgm/`. This folder is the staging copy for GitHub Pages.
+Source masters stay in `/workspace/wylls-audio/bgm/`. This folder is the staging copy for GitHub Pages (the walletless demo build copies the files `MANIFEST.json` lists) and, since v1-live-bgm, the live shared map's pack (the herald serves it with `--web`; moved here from `permutation-gateway/demo/bgm/`).
 
 ## How a take was chosen
 

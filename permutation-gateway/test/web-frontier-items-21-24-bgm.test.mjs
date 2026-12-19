@@ -1,5 +1,5 @@
 // items-21-24 (㉓): the exploration and diplomacy beds follow the demo's own signals. Owner basis: r0ze 2026-11-30 09:44
-// 「ガンガン作ってゲームに採用していって」 + the ㉓ brief (inbox 2026-11-30-0951-r0ze-23-24-answers.md, demo/bgm/README.md:
+// 「ガンガン作ってゲームに採用していって」 + the ㉓ brief (inbox 2026-11-30-0951-r0ze-23-24-answers.md, web/frontier/bgm/README.md:
 // "Wire states only to signals the demo already has (… diplomacy UI, caravan/traveler, research, exploration …)"). The
 // unexplored marker (#386) and the world council (#392) are such signals now; the shape is Q-LP41-5 (a)+(b)'s (owner
 // 12-02 12:04): the path's bed while the player is at that path's place / leads it / has just acted.
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bedFor, pathCues, musicDriver, WIRED, UNWIRED, DIPLOMACY_HOLD_MS, RESEARCH_HOLD_MS } from '../demo/src/bgmhud.mjs';
 
-const MANIFEST = JSON.parse(readFileSync(new URL('../demo/bgm/MANIFEST.json', import.meta.url), 'utf8'));
+const MANIFEST = JSON.parse(readFileSync(new URL('../../permutation-server/web/frontier/bgm/MANIFEST.json', import.meta.url), 'utf8'));
 const ME = 3;
 const rec = ({ holder = null, marker = true, streak = null, pledge = { vote: null, buy: 0, counter: {} }, caravans = [], recent = [], result = null, known = [0, 0, 0, 0, 0, 0] } = {}) => ({
   posted: 40, player: ME, turn: 80, result, castles: [],

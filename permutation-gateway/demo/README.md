@@ -409,10 +409,12 @@ village (`src/freshstart.mjs`), so Play again with the same nation welcomes agai
 
 ## Music (item ㉓; r0ze 2026-11-30 09:44–09:51)
 
-`bgm/` holds the pack: `MANIFEST.json` (each take's measurements and why it was picked: `bgm/README.md`) and one file per
-state, named by the state (`map_peace.mp3`, …, 12 files, 27.0 MiB). `build.mjs` copies the manifest and the files it
-lists to `dist/frontier/bgm/`; `check.mjs` checks every file is there at its measured size and counts the pack apart from
-the bundle budget. **Swap a take**: replace `bgm/<state>.mp3` and update its manifest row (`take`, `enc_bytes`,
+`permutation-server/web/frontier/bgm/` holds the pack (since v1-live-bgm; it was `demo/bgm/`): `MANIFEST.json` (each
+take's measurements and why it was picked: its `README.md`) and one file per state, named by the state (`map_peace.mp3`,
+…, 12 files, 27.0 MiB). The live shared map serves the same folder (the herald's `--web`, `web/frontier/livemusic.mjs`;
+this build drops that page's music start). `build.mjs` copies the manifest and the files it lists to
+`dist/frontier/bgm/`; `check.mjs` checks every file is there at its measured size and counts the pack apart from
+the bundle budget. **Swap a take**: replace `web/frontier/bgm/<state>.mp3` and update its manifest row (`take`, `enc_bytes`,
 `I_lufs_enc`, …); the code names states only.
 
 The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of it on a cold load: after the first gesture it
