@@ -9,7 +9,7 @@ import { addressBucket, clientAddress, clientBucket } from '../src/audit.mjs';
 import { PublicReader } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler, PUBLIC_PATH } from '../src/public-mcp.mjs';
 import { KeyRing } from '../src/api-keys.mjs';
-import { listen } from '../src/http.mjs';
+import { listen } from '../src/listen.mjs';
 import { mcpSettings } from '../bin/mcp-settings.mjs';
 
 const req = (xff, peer = '127.0.0.1') => ({ socket: { remoteAddress: peer }, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
