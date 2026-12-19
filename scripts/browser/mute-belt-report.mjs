@@ -6,7 +6,7 @@
 //   - every launch logged is muted (its browser's command line, read over CDP, has --mute-audio).
 // A script that ran no browser because an earlier step failed fails here too (its line is missing) — the job is red then
 // anyway. Reads files only.
-//   node scripts/browser/mute-belt-report.mjs --log FILE --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo
+//   node scripts/browser/mute-belt-report.mjs --log FILE --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo [--shard 1/3]
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -28,6 +28,21 @@ export function scriptsRun(text) {
   }
   return out;
 }
+/**
+ * ci-throughput (12-08): a sharded job (`strategy.matrix.shard`) runs only the steps whose `if:` is
+ * `matrix.shard == '<this shard>'` / `matrix.shard != '<another shard>'` (alone or `&& (…)`); the job text of the steps
+ * shard `shard` runs. A step with any other `if:` is kept (expected), so a shard rule this does not read fails loudly.
+ */
+export function shardText(text, shard) {
+  const [head, ...steps] = text.split(/\n(?= {6}- )/);
+  const keep = steps.filter(st => {
+    const cond = /\n {8}if: (.*)/.exec(st)?.[1];
+    const m = cond && /^matrix\.shard (==|!=) '([^']+)'(?: && \(.*\))?$/.exec(cond.trim());
+    if (!m) return true;
+    return m[1] === '==' ? m[2] === shard : m[2] !== shard;
+  });
+  return [head, ...keep].join('\n');
+}
 /** Whether a script's source starts a browser itself. */
 // (the method in a character class: the static scan reads a regex literal's `.launch(` as a call)
 export const launches = src => /from\s+['"]playwright(?:-core)?['"]/.test(src) && /[.]launch(?:PersistentContext)?\s*[(]/.test(src);
@@ -45,10 +60,11 @@ export function verdict(rows, expected) {
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
-  const { values: o } = parseArgs({ options: { log: { type: 'string' }, workflow: { type: 'string' }, job: { type: 'string' }, dir: { type: 'string' } } });
+  const { values: o } = parseArgs({ options: { log: { type: 'string' }, workflow: { type: 'string' }, job: { type: 'string' }, dir: { type: 'string' }, shard: { type: 'string' } } });
   const rows = o.log && existsSync(o.log) ? readFileSync(o.log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
-  const text = jobText(readFileSync(o.workflow, 'utf8'), o.job);
-  if (!text) { console.error(`mute-belt-report: no job ${o.job} in ${o.workflow}`); process.exit(1); }
+  const whole = jobText(readFileSync(o.workflow, 'utf8'), o.job);
+  if (!whole) { console.error(`mute-belt-report: no job ${o.job} in ${o.workflow}`); process.exit(1); }
+  const text = o.shard ? shardText(whole, o.shard) : whole;
   const expected = scriptsRun(text).filter(s => s !== 'mute-belt-report.mjs' && existsSync(join(o.dir, s)) && launches(readFileSync(join(o.dir, s), 'utf8')));
   const v = verdict(rows, expected);
   console.log(v.lines.join('\n'));

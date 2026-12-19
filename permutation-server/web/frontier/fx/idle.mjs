@@ -41,7 +41,8 @@ export function paintWater(ctx, st) {
   let n = 0;
   ctx.lineCap = 'round';
   for (const tile of st.tiles) {
-    if (tile.name !== 'water' || !visible(tile) || !inView(st, tile.x, tile.y, R)) continue;
+    // (fix-631: `fxStill` — a tile of the demo's open sea outside its effect share: map/tilesea.mjs SEA_FX_SHARE)
+    if (tile.name !== 'water' || tile.fxStill || !visible(tile) || !inView(st, tile.x, tile.y, R)) continue;
     n++;
     for (let i = 0; i < 3; i++) {
       const h = hash01(tile.q * 31 + i, tile.r * 17 + 5), h2 = hash01(tile.q * 13 + 7, tile.r * 29 + i);

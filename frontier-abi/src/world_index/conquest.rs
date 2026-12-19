@@ -11,6 +11,7 @@ use crate::v2::layout::{
     player::citizen as C,
     province::{conquest as CR, site as SM},
 };
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use permutation_rules::hash::sha256;
 
@@ -490,9 +491,9 @@ pub struct WideConquest {
     season_id: u64,
     key: ProvinceKey,
     rent_payer: [u8; 32],
-    entries: [Option<WideConquestEntry>; 12],
+    entries: Box<[Option<WideConquestEntry>; 12]>,
     next_seq: u32,
-    reservations: [Option<Reservation>; RESERVATIONS_N],
+    reservations: Box<[Option<Reservation>; RESERVATIONS_N]>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConquestPlan {
@@ -510,9 +511,9 @@ impl WideConquest {
             season_id,
             key,
             rent_payer,
-            entries: [None; 12],
+            entries: Box::new([None; 12]),
             next_seq: 0,
-            reservations: [None; RESERVATIONS_N],
+            reservations: Box::new([None; RESERVATIONS_N]),
         })
     }
     pub fn reservations(&self) -> &[Option<Reservation>; RESERVATIONS_N] {

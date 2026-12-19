@@ -103,6 +103,7 @@ import { on as busOn } from '../fx/bus.mjs';
 import { heroZoom } from '../map/opening.mjs';
 import { STANDARD_UNIT } from '../map/ownland.mjs';
 import { stagesNow } from './onstage.mjs';
+import { charMotion } from './charmotion-hook.mjs';
 import { characterPlace, siteHostRows } from '../map/board.mjs';
 
 const clip = key => LEADER_MOTIONS.find(m => m.key === key);
@@ -281,8 +282,8 @@ export function warmCharacter(faction, motion = 'idle', share = 1) {
  * size it is drawn at now (`px`) where that is larger: the viewer has come closer.
  */
 export const askPx = (px = 0, share = 1) => Math.max(px > 0 ? px : 0, heroCellPx() * share);
-/** The device px of a character's cell at the hero frame of this screen (map/opening.mjs heroZoom): what is fetched ahead of the first frame. */
-export function heroCellPx(dpr = globalThis.devicePixelRatio || 1) { return leaderCellWidth(CHARACTER_UNIT) * heroZoom(dpr) * dpr; }
+/** The device px of a character's cell at the hero frame of this screen (map/opening.mjs heroZoom, by the CSS `width`): what is fetched ahead of the first frame. */
+export function heroCellPx(dpr = globalThis.devicePixelRatio || 1, width = globalThis.innerWidth) { return leaderCellWidth(CHARACTER_UNIT) * heroZoom(width) * dpr; }
 /** The set of sheets a character on the board is drawn from at the hero frame of a screen of device pixel ratio `dpr`. */
 export const heroSheetSet = dpr => motionSheetSet(heroCellPx(dpr));
 
@@ -324,14 +325,18 @@ export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',')
  * viewer's survey with nothing built or camped on it: map/sprites.mjs; with no such function every hex is open). The
  * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
  * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
+ * `screened(q, r)`: whether a figure whose feet are on that hex would read as standing on a mountain's summit (one
+ * straight below, two rows down: map/sprites.mjs; loop-play85 LP85-5). A spot on a neighbouring tile there is passed
+ * over for the next good one; if every good spot is screened, the first good one is still taken (never the own tile
+ * for that alone), so the rule only ever moves a figure to another open spot beside its village.
  */
-export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null } = {}) {
+export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null, screened = null } = {}) {
   const spots = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
   const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r }; };
   const clear = p => taken.every(t => !coversHost(p, t, unit * RADIUS, villageShare(own)));
   const ground = p => p.home || !open || !!open(p.hex.q, p.hex.r);
-  const all = spots.map(at), last = all[all.length - 1];
-  return all.find(p => clear(p) && ground(p)) ?? (ground(last) ? last : all[0]);
+  const all = spots.map(at), last = all[all.length - 1], summit = p => !!screened?.(p.hex.q, p.hex.r);
+  return all.find(p => !p.home && clear(p) && ground(p) && !summit(p)) ?? all.find(p => clear(p) && ground(p)) ?? (ground(last) ? last : all[0]);
 }
 
 // ------------------------------------------------------------------ one place at a time (a battle scene has the stage)
@@ -495,7 +500,7 @@ export function leavePose(age, { cycles = LEAVE.cycles } = {}) {
  * `stages` what the scenes have on stage, `ownHosts` the viewer's own hosts' ids): its token's `alpha` goes to 0 and
  * comes back when the scene has left (`now`: the wall clock's seconds, for a test). `tokens`: the hosts' tokens of
  * the province (a character covers none of them); `unit`: a host's token unit in hex radii at this zoom;
- * `open(q, r)`: whether a hex is open ground (`characterSpot`). `places`: where each character is by the records
+ * `open(q, r)`: whether a hex is open ground, `screened(q, r)`: whether a figure there would stand on a summit (`characterSpot`). `places`: where each character is by the records
  * (`characterPlaces`; without it every character stands by its village): a character that leads a host afield has
  * its token in THAT host's province, on that host's tile; one on a sealed march has none (but for the few steps of
  * its walk out).
@@ -503,7 +508,7 @@ export function leavePose(age, { cycles = LEAVE.cycles } = {}) {
  * THAT hex), faction, kind: 'character', alpha, character: {key, own, id, at: village key, home, share: `villageShare`,
  * walk: `walkFrom`, taken}, hosts: []}`.
  */
-export function characterTokens({ p, q, tokens = [], villages = new Set(), heroTiles = null, skipTiles = new Set(), unit = TOKEN_UNIT, open = null, stages = null, ownHosts = null, now = wallSecs(), level = motionLevel(), places = null } = {}) {
+export function characterTokens({ p, q, tokens = [], villages = new Set(), heroTiles = null, skipTiles = new Set(), unit = TOKEN_UNIT, open = null, screened = null, stages = null, ownHosts = null, now = wallSecs(), level = motionLevel(), places = null } = {}) {
   const out = [], onStage = stages ?? stagesNow(now);
   for (const c of list) {
     const id = idOf(c), key = keyOf(c.faction);
@@ -548,7 +553,7 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
       if (!h) continue;
       const centre = project(h.q, h.r);
       share = villageShare(hero);
-      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open });
+      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, screened });
       taken = skipTiles.has(c.tile) || takenByScene({ key, own: c.own }, spot, onStage, { ownHosts, share });
     }
     const alpha = veil(id, taken, now, level === 'full');
@@ -642,13 +647,28 @@ export function paintCharacter(ctx, tok, { s, t = 0, up = null, now = fxSecs(), 
   const alpha = (full ? clamp01((now - seen.get(c.id)) / FADE_IN) : 1) * pose.alpha * (tok.alpha ?? 1);
   if (alpha <= 0.01) return true;
   const x = tok.x + way.from[0] * RADIUS * pose.walk, y = tok.y + way.from[1] * RADIUS * pose.walk;
-  return paintStanding(ctx, x, y, u, { key: c.key, own: c.own, pose, alpha, up, breath: full && pose.motion === 'idle' ? leaderBreath(t) : 0 });
+  // (char-motion, demo only behind its switch: a weight shift, a glance, a victory hop; null = as before)
+  const cm = full && pose.motion === 'idle' ? charMotion() : null, sway = cm ? cm.leader(c, tok) : null;
+  return paintStanding(ctx, x, y, u, { key: c.key, own: c.own, pose, alpha, up, breath: full && pose.motion === 'idle' ? leaderBreath(t) : 0, ...(sway ? { sway } : {}) });
 }
 /** A character standing at (x, y) in the unit `u`: its shadow and its ring on the ground, the figure upright on them. */
-function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0 }) {
+function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0, sway = null }) {
   paintContactShadow(ctx, x, y, u, alpha);
   paintYoursRing(ctx, x, y, u, alpha, own);
+  // (char-motion, demo only behind its switch: a walking character raises dust at the walk clip's plants; null = as before)
+  const cmW = pose.motion === 'walk' ? charMotion() : null, wd = cmW ? cmW.walk(pose.share, 1) : null;
+  if (wd) cmW.paintDust(ctx, x, y, characterHeight(u) * 0.62, wd.puffs, 1, alpha);
   let drawn = false;
+  if (sway) {
+    // (char-motion: about its feet — a sway and a lean that follows it, a hop with its squash; the shadow and the ring stay on the ground)
+    const h = characterHeight(u);
+    standing(ctx, up?.(x, y) ?? null, x, y, () => {
+      ctx.save(); ctx.translate(x + sway.dx * h, y - (sway.lift ?? 0) * h); ctx.rotate(sway.lean); ctx.scale(sway.sx ?? 1, sway.sy ?? 1); ctx.translate(-x, -y);
+      drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath });
+      ctx.restore();
+    });
+    return drawn;
+  }
   standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath }); });
   return drawn;
 }

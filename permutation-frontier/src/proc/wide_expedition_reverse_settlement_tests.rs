@@ -9,6 +9,16 @@ use frontier_abi::world_index::{
 
 impl Input {
     fn reverse_final(fate: u8, retained: bool, eligible: bool) -> Self {
+        Self::reverse_final_with(fate, retained, eligible, |d| d)
+    }
+    /// `reverse_final` with the stored arriving `dealt_bps` (the arrival
+    /// record's and the slot's) mapped by `dealt_of` (iron, a forgery).
+    fn reverse_final_with(
+        fate: u8,
+        retained: bool,
+        eligible: bool,
+        dealt_of: fn(u16) -> u16,
+    ) -> Self {
         let mut f = Self::fixture();
         let ctx = addr::ctx(&f.accounts[0].0.to_bytes(), &PROGRAM);
         let old = OwnedBridgeTransit::from_bytes(&ctx, f.accounts[2].1.data()).unwrap();
@@ -62,12 +72,14 @@ impl Input {
         f.roles[4] = InstructionAccount::new(3, false, true);
         let resolver = AccountResolver::for_season(&ctx).unwrap();
         let id = resolver.legacy_host_id(&t.host).unwrap();
-        let dealt = hold::bps16(
-            of_faction_v3(2)
-                .unwrap()
-                .dealt_bps(Posture::Stance(Stance::Hold), true),
-        )
-        .unwrap();
+        let dealt = dealt_of(
+            hold::bps16(
+                of_faction_v3(2)
+                    .unwrap()
+                    .dealt_bps(Posture::Stance(Stance::Hold), true),
+            )
+            .unwrap(),
+        );
         let mut cd = vec![0; CI::SIZE];
         crate::layout::init_header(&mut cd, AccountKind::ClashInputs, 11).unwrap();
         let mut w = Rw(&mut cd);
@@ -307,5 +319,37 @@ fn reverse_final_bad_seal_original_writeback_and_receipt() {
             assert_eq!(read_entry(out[3].data(), 0).unwrap().op, EntryOp::Forfeit);
         }
         assert!(!r.slot_retained);
+    }
+}
+
+/// Iron (Q-ERA-I1 (b), owner 2026-12-05 12:58; the settlement's check of
+/// the stored arriving `dealt_bps`): the Reveal stored the doctrine's number
+/// with iron's +5 % (its village knew iron) or without — both settle; any
+/// other number (here one more than iron's, or iron twice) is refused before
+/// anything is written.
+#[test]
+fn reverse_final_admits_the_iron_dealt_and_refuses_a_forged_one() {
+    let _hook = Hook::install();
+    for (retained, eligible) in [(false, false), (true, false), (true, true)] {
+        let iron = Input::reverse_final_with(5, retained, eligible, |d| {
+            (d as u32 * 10_500 / 10_000) as u16
+        });
+        let out = iron.reverse_settle();
+        assert!(!out.is_empty());
+        for forged in [
+            (|d: u16| (d as u32 * 10_500 / 10_000) as u16 + 1) as fn(u16) -> u16,
+            |d: u16| (d as u32 * 11_025 / 10_000) as u16,
+            |d: u16| d - 1,
+        ] {
+            let f = Input::reverse_final_with(5, retained, eligible, forged);
+            let r = f.run_with_data(&f.reverse_wire(), |p, a, d| {
+                crate::proc::wide::expedition_return::settle_reverse_draft(p, a, d)
+                    .map_err(Into::into)
+            });
+            assert!(
+                r.is_err(),
+                "a forged dealt_bps settles (retained {retained})"
+            );
+        }
     }
 }

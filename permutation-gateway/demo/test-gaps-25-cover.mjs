@@ -129,27 +129,83 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
       return !!FS?.playReady && !!document.querySelector('#panel [data-act="pick-faction"]') && !!cam?.drawn && !cam.moving && !globalThis.__wyllsMap?.reachFly;
     }, null, { timeout: HOLD_MS, polling: 100 }).then(() => true, () => false);
     check(ready, 'under the held cover the page reads its record, shows the nation picker and its camera comes to rest');
-    // (the buttons settle in their slot ~0.75 s after load: wait for every overlay where it belongs, then for 20 still frames)
+    // (infinite-zoomout, owner r0ze 2026-12-13: the walletless demo's camera is regional — its opening shows a slice of the
+    //  battlefield, never the whole world — so the picker's view may hold no camp at all where the map is uncovered (main's
+    //  whole-world opening always held all 18). Then, and only then, the camera is placed as the page's own opening places
+    //  it (setView, auto) with the nearest camp in the middle of the uncovered part, and comes to rest — still under the
+    //  held cover. A judges the same thing as before: a marker placed while the cover stands, by the look-through hit test)
+    // (fix-tg25-cover: every overlay is judged where it RESTS — 20 painted frames with the same layout AND the same
+    //  shown/hidden state of what will be tapped. Read earlier, a camp marker could count as "placed" in a frame before
+    //  the goal card / the Travelers–Relations group settled over it (camphud.mjs drops a tent wherever the map is not on
+    //  top: by design), and B then found no camp to tap — main CI red at 390x844 JA since #719)
     const shownJs = `(s => { const e = document.querySelector(s); return !!e && !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; })`;
     const A = { trav: '#demo-trav-list', rel: '#demo-rel-btn', camp: '#demo-camps > .demo-camp' };
+    const rest = () => page.evaluate(async js => { // 20 painted frames with the same layout of what will be tapped
+      const sh = eval(js);
+      const key = () => ['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp', '#panel [data-act="pick-faction"]', '#demo-goal'].map(s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return '-'; const r = e.getBoundingClientRect(); return `${r.left|0},${r.top|0},${r.width|0},${r.height|0},${sh(s) ? 1 : 0}`; }).join('|') + JSON.stringify(globalThis.__wyllsMap?.cam?.drawn ?? null);
+      let k = key(), n = 0; const t0 = performance.now();
+      while (n < 20 && performance.now() - t0 < 6000) { await new Promise(r => requestAnimationFrame(r)); const k2 = key(); n = k2 === k ? n + 1 : 0; k = k2; }
+    }, shownJs);
+    const readPlaced = () => page.evaluate(([js, A]) => { const sh = eval(js); return Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); }, [shownJs, A]);
+    // (infinite-zoomout, owner r0ze 2026-12-13: the walletless demo's camera is regional — its opening shows a slice of the
+    //  battlefield, never the whole world — so the picker's view may hold no camp at all where the map is uncovered (main's
+    //  whole-world opening always held all 18). Then, and only then, the camera is placed as the page's own opening places
+    //  it (setView, auto) with the nearest camp on a point of the uncovered strip where the map itself is on top (not under
+    //  the goal card, the Travelers / Relations group, the top bar or the sheet — fix-tg25-cover: the strip's bare middle
+    //  was under the goal card at 390x844 EN, so the placed camp was never shown, verify-infinite-zoomout-delta F-2), and
+    //  comes to rest — still under the held cover. A judges the same thing as before: a marker placed while the cover
+    //  stands, by the look-through hit test)
+    if (slot) {
+      await page.waitForFunction(([js, A]) => { const sh = eval(js); return sh(A.trav) && sh(A.rel); }, [shownJs, A], { timeout: 8000, polling: 'raf' }).catch(() => {});
+      await rest();
+      const tried = [];
+      for (let i = 0; i < 4 && !(await readPlaced()).camp; i++) {
+        const moved = await page.evaluate(async tried => {
+          const m = globalThis.__wyllsMap, D = globalThis.__wyllsDemo;
+          if (!m?.regionPoint || !m.canvas) return null;
+          const live = await D.world(), rec = live?.camps?.(), camps = rec?.v === 1 && Array.isArray(rec.camps) ? rec.camps.filter(c => c.up) : [];
+          const G = D.modules['fgeo.mjs'], M = D.modules['../map.mjs'];
+          if (!camps.length || !G || !M) return null;
+          // the map on top at (x, y), looking through the cover and the map's own marker layers (camphud.mjs's test)
+          const skip = e => e.closest?.('#demo-cover, #demo-camps, #demo-travelers');
+          const bare = (x, y) => document.elementsFromPoint(x, y).find(e => !skip(e)) === m.canvas;
+          const panel = document.getElementById('panel')?.getBoundingClientRect(), bottom = panel && panel.top > 160 ? panel.top : innerHeight;
+          const mid = { x: innerWidth / 2, y: (160 + bottom) / 2 }, pts = [];
+          for (let y = 150; y < bottom - 24; y += 8) for (let x = 24; x < innerWidth - 24; x += 8) {
+            if (tried.some(t => Math.hypot(t.x - x, t.y - y) < 40)) continue;
+            // the tent's box (24×20 over the point, its count under it) all on bare map, with a margin
+            if ([[0, -8], [-18, -24], [18, -24], [-18, 8], [18, 8], [0, 14]].every(([dx, dy]) => bare(x + dx, y + dy))) pts.push({ x, y });
+          }
+          if (!pts.length) return null;
+          const at = pts.sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))[0];
+          const aim = m.unproject(at.x, at.y, { logical: true }), v = m.cam.view;
+          const w = camps.map(c => { const h = G.tileHex(c.p, c.q, c.tile); return M.project(h.q, h.r); }).sort((a, b) => Math.hypot(a.x - aim.x, a.y - aim.y) - Math.hypot(b.x - aim.x, b.y - aim.y))[0];
+          m.setView({ x: v.x + w.x - aim.x, y: v.y + w.y - aim.y, zoom: v.zoom }, { auto: true });
+          return at;
+        }, tried);
+        if (!moved) break;
+        tried.push(moved);
+        say(`    (the regional opening holds no camp marker where the map is uncovered: the camera placed on the nearest camp at the bare map point ${moved.x},${moved.y}, as an opening places it)`);
+        await page.waitForFunction(() => !globalThis.__wyllsMap?.cam?.moving, null, { timeout: 5000, polling: 100 }).catch(() => {});
+        await rest();
+      }
+    }
+    // (the buttons settle in their slot ~0.75 s after load: wait for every overlay where it belongs, then for it to rest)
     let placed = {};
     if (slot) {
-      placed = await page.waitForFunction(([js, A]) => { const sh = eval(js); const out = Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); return Object.values(out).every(Boolean) ? out : null; },
-        [shownJs, A], { timeout: 8000, polling: 'raf' }).then(x => x.jsonValue(), async () => page.evaluate(([js, A]) => { const sh = eval(js); return Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); }, [shownJs, A]));
+      await page.waitForFunction(([js, A]) => { const sh = eval(js); return Object.values(A).every(s => sh(s)); }, [shownJs, A], { timeout: 8000, polling: 'raf' }).catch(() => {});
+      await rest();
+      placed = await readPlaced();
       // A (judged after C's lift below): what is placed once the cover goes must already be placed while it stands
       const still = await page.evaluate(() => !!document.getElementById('demo-cover') && getComputedStyle(document.getElementById('demo-cover')).visibility !== 'hidden');
       check(still, 'A the cover still stands while the overlays are read');
       say(`A placed under the cover: ${Object.entries(placed).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);
-    }
-    await page.evaluate(async () => { // 20 painted frames with the same layout of what will be tapped
-      const key = () => ['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp', '#panel [data-act="pick-faction"]'].map(s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return '-'; const r = e.getBoundingClientRect(); return `${r.left|0},${r.top|0}`; }).join('|') + JSON.stringify(globalThis.__wyllsMap?.cam?.drawn ?? null);
-      let k = key(), n = 0; const t0 = performance.now();
-      while (n < 20 && performance.now() - t0 < 6000) { await new Promise(r => requestAnimationFrame(r)); const k2 = key(); n = k2 === k ? n + 1 : 0; k = k2; }
-    });
+    } else await rest();
 
     // ---- B: taps on the cover
     const before = await page.evaluate(() => {
-      const c = e => { if (!e || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
+      // (a target whose middle is off the screen has no point to tap: null — fix-tg25-cover, "on screen" is judged, not assumed)
+      const c = e => { if (!e || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(), p = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; return p[0] >= 0 && p[0] < innerWidth && p[1] >= 0 && p[1] < innerHeight ? p : null; };
       const FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS, cam = globalThis.__wyllsMap?.cam?.drawn;
       const banner = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].find(e => { const p = c(e); return p && p[0] > 0 && p[0] < innerWidth && p[1] > 0 && p[1] < innerHeight; });
       const up = document.querySelector('#demo-upright [data-du="go"]');

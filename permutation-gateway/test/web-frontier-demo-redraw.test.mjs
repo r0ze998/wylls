@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FrontierMap } from '../../permutation-server/web/frontier/map/fmap.mjs';
 import { redrawLoop, changed, cameraKey, STYLE_MS, MAX_RUN, PAINT } from '../demo/src/redraw.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 

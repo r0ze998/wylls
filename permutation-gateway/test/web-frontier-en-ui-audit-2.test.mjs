@@ -66,7 +66,8 @@ test('2 counts that reach 1 in play take the singular', () => {
 
 test('3 one wording for one thing: "instant" training, the fold named by its label', () => {
   assert.equal(EN['訓練はすぐに終わり、兵は控えに入ります'], 'Training is instant; the troops join the reserve');
-  assert.equal(EN['訓練はすぐに終わり、兵は控えに入ります。'], 'Training is instant; the troops join the reserve.');
+  // (ui-trim-1217, owner r0ze 2026-12-17: the sentence under 「訓練する」 is gone from the cards — its English entry too; the button's tooltip keeps the first)
+  assert.equal(EN['訓練はすぐに終わり、兵は控えに入ります。'], undefined);
   assert.match(EN['村の周りを調べる斥候を100人、訓練しましょう。訓練はすぐに終わります。'], /Training is instant\.$/);
   const english = Object.values(EN).filter(v => typeof v === 'string');
   assert.equal(english.filter(v => /Training is immediate/.test(v)).length, 0);

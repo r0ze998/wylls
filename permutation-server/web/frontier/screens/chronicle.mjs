@@ -19,6 +19,9 @@ import { icon } from '../hud/icons.mjs';
 import { provinceName } from '../hud/place.mjs';
 import { cardHead, fold } from './parts.mjs';
 import { viewRecord, viewClash, keepTileIn } from '../map/fog.mjs';
+import { current as goalsCurrent, sameWorld } from '../hud/worldgoals.mjs';
+import { techName } from '../hud/research.mjs';
+import { TECHS } from '../flocalplay-research.mjs';
 
 /** A site by its place name (the name a village there carries), in the page's language. */
 const nameAt = (p, q, site) => placeName(Number(p), Number(q), Number(site))[lang() === 'en' ? 'en' : 'ja'];
@@ -89,12 +92,35 @@ const FILTER_TEXT = { all: () => L`すべて`, war: () => L`戦い`, growth: () 
 /** Rows of one filter (`all`, or a row's `kind`). */
 export const inChronFilter = (r, f) => !f || f === 'all' || r.kind === f;
 
+/**
+ * (era23-impl, Q-ERA-3 (b)) The research lines of the world goals judge's answer (`research.chronicle`, permutation-gateway
+ * world-research.mjs chronicleOf): world firsts, era openings and "science path complete" — public (Q-RS-9 (1) (b)), kind
+ * 'growth'. → `[{seq, bell, text, mine, kind, research}]`, oldest first; [] without an answer of this world.
+ */
+export function researchChronRows(FS, b = goalsCurrent()) {
+  const g = b?.read === 'ok' ? b.goals : null;
+  const lines = Array.isArray(g?.research?.chronicle) ? g.research.chronicle : [];
+  if (!lines.length || (FS && !sameWorld(FS, g))) return [];
+  const me = FS?.citizen?.faction;
+  const names = ns => (Array.isArray(ns) ? ns : []).filter(n => Number.isInteger(n) && n >= 0 && n < 6).map(n => factionName(n)).join(L`、`);
+  const out = [];
+  for (const l of lines) {
+    if (!l || !Number.isSafeInteger(l.bell)) continue;
+    const text = l.what === 'path' ? L`${names(l.nations)}が科学の道を極めた（時代 ${fmtNum(l.era)} の技術を 3 つ、世界で最初に覚えた）`
+      : l.what === 'era' ? L`研究の時代 ${fmtNum(l.era)} が開いた`
+      : l.what === 'first' && TECHS[l.tech] ? L`${techName(TECHS[l.tech].key)}：${names(l.nations)}が世界初`
+      : null;
+    if (text) out.push({ seq: `r${l.what}-${l.tech ?? l.era}-${l.bell}`, bell: l.bell, text, mine: Array.isArray(l.nations) && l.nations.includes(me), at: null, clash: false, kind: 'growth', research: l.what });
+  }
+  return out;
+}
+
 /** Chronicle rows, newest first: `[{seq, bell, text, mine, at, clash}]`; `mine(record)` marks the viewer's own; `FS` as in `lineOf`.
  * `keeps` (conquest events, oldest first; `faction`: the viewer's nation) are set among the records by turn and stay listed beyond `limit` (a season has few).
  * `castles` (the walletless demo's flag castles changing hands, oldest first, their words in both languages: demo goalhud.mjs
  * castleEvents → FS.demoCastles; fix-loop38, loop-play38 nit-4) are set among them the same way. The card shows every
  * castle's holder, so they are not under the fog. */
-export function chronicleRows(records, mine = () => false, limit = 60, FS = null, keeps = FS?.conquest?.events ?? [], faction = FS?.citizen?.faction ?? null, castles = FS?.demoCastles ?? []) {
+export function chronicleRows(records, mine = () => false, limit = 60, FS = null, keeps = FS?.conquest?.events ?? [], faction = FS?.citizen?.faction ?? null, castles = FS?.demoCastles ?? [], research = FS ? researchChronRows(FS) : []) {
   const out = [];
   for (let i = records.length - 1; i >= 0 && out.length < limit; i--) {
     const { seq, record } = records[i];
@@ -119,7 +145,14 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     // (㉔-4: the castle's own tile, so a tap on "X took Y's castle" lands on the castle, not only its province)
     const tile = Number(e.tile), place = Number.isInteger(e.p) && Number.isInteger(e.q) ? (Number.isInteger(tile) && tile >= 0 && tile < 61 ? { p: e.p, q: e.q, tile } : { p: e.p, q: e.q }) : null;
     // (recs-lp41-43, Q-LP41-4 (a): the demo's science and economy lines (demo pathchron.mjs) come the same way, kind 'growth')
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war' });
+    // (solo-war-p4: the war's pact lines — demo pactchron.mjs, `pact`: pact / truce / betray / joint-came / joint-missed /
+    //  exiled / near / check — come the same way under "war", the line marked with its kind: li[data-pact])
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war', ...(e.pact ? { pact: e.pact } : {}) });
+  }
+  // (era23-impl: the research judge's lines — world firsts, era openings, the science path — set among them by turn)
+  for (const r of research) {
+    const at = out.findIndex(x => Number(x.bell) <= r.bell);
+    out.splice(at < 0 ? out.length : at, 0, r);
   }
   // (㉔-4: newest turn first, always. The log's records come in their sequence, and a record's turn is its block's stamp:
   //  an opened seal stamped turn 77 could follow a clash stamped 76, and the card grouped turns by neighbours — the
@@ -150,8 +183,9 @@ const lineWords = r => html`${r.text}${r.mine ? html` <span class="mine-mark">${
  */
 function lineItem(r) {
   const mark = r.mine ? 'mine' : '';
-  if (!r.at) return html`<li class="${mark}" data-kind="${r.kind}"><span class="chron-text">${lineWords(r)}</span></li>`;
-  return html`<li class="${mark ? `${mark} chron-has-place` : 'chron-has-place'}" data-kind="${r.kind}"><button type="button" class="chron-line" data-act="chron-go" ${goAttrs(r.at)}><span class="chron-text">${lineWords(r)}</span><span class="chron-go-mark">${icon('pin')}${L`見る`}</span></button>${r.clash
+  const pa = r.pact ? html` data-pact="${r.pact}"` : '';
+  if (!r.at) return html`<li class="${mark}" data-kind="${r.kind}"${pa}><span class="chron-text">${lineWords(r)}</span></li>`;
+  return html`<li class="${mark ? `${mark} chron-has-place` : 'chron-has-place'}" data-kind="${r.kind}"${pa}><button type="button" class="chron-line" data-act="chron-go" ${goAttrs(r.at)}><span class="chron-text">${lineWords(r)}</span><span class="chron-go-mark">${icon('pin')}${L`見る`}</span></button>${r.clash
     ? html`<button type="button" class="btn small quiet chron-go" data-act="report-open" data-p="${r.at.p}" data-q="${r.at.q}" data-bell="${r.bell}">${L`報告`}</button>` : ''}</li>`;
 }
 function turnBlock(bell, rows) {
@@ -197,7 +231,7 @@ export function render(FS) {
   const turns = [];
   for (const r of rows) { const t = turns[turns.length - 1]; if (t && t.bell === r.bell) t.rows.push(r); else turns.push({ bell: r.bell, rows: [r] }); }
   const first = turns.slice(0, TURNS_SHOWN), rest = turns.slice(TURNS_SHOWN);
-  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記`, sub: L`この世界で起きたことの記録。行を押すとその場所へ移ります` })}
+  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}
     ${line}${seg}${rows.length ? html`<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
     ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}`
     : html`<p class="muted">${L`この絞り込みに当たる記録はまだありません`}</p>`}</section>`;

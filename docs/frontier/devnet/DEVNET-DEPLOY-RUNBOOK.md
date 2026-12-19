@@ -272,8 +272,9 @@ payer **before** the payer pays for the ProgramData (agave v3.1.9 `cli/src/progr
 peak is ProgramData + Program + fees. Fees: about 1,660 Write transactions with two signatures each (fee payer and
 authority) at 5,000 lamports.
 
-A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.81 SOL at 6,960 (7.16
-at 5,080), returned when the upgrade lands.
+A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.84 SOL at 6,960 (7.18
+at 5,080) for §1's 1,413,240-B build (`plan.mjs` `upgradeFloat`; 9.81 / 7.16 were the 1,409,560-B build's), returned when
+the upgrade lands.
 
 `node scripts/devnet/dry-run.mjs [--rate N]` prints this for the `.so` on disk, and per-season costs too. The devnet
 faucet gives at most 5 SOL per request and is rate-limited (solana.com docs), so an S1 deploy alone takes 3 requests at
@@ -352,7 +353,7 @@ not returned in practice (2026-12-01).
 | — SkipQuiet for those provinces | about 0.3–2.9 per 7-day season | — | spent (fees); **not in §4a's total** | verify-pr138: 0.00067 (idle) to 0.0070 (busy) SOL a province × 413 |
 | Keeper A `wide-resolve` (#129): the quiet wide Resolve of every known wide province, every bell | about 0.065 per known wide province per 7-day season; at most about 7.0 (all 108) | same | spent (fees): 64,331 lamports a bell and province (5,000 + the class-D starting bid on the role's 600,000 CU limit; a quiet Resolve uses about 84,000 CU) | verify-pr129; **not in §4a's total** |
 | Fees and tips over 7 days, 50 players | 0.625 | 0.625 | spent [model] | §4a |
-| Keeper B's pools (5.7) and the relay pool (7.5) | 13.2 | 13.2 | float, **optional**: a first devnet season runs keeper A alone, and the wallet-paid devnet routes are not funded routes (`app.mjs`: "wallet-paid, so not a funded route") | §4a |
+| Keeper B's pools (5.7) and the relay pool (7.5) | 13.2 | 13.2 | float, **optional**: a first devnet season runs keeper A alone, and the wallet-paid devnet routes are not funded routes (`app.mjs`: "wallet-paid, so not a funded route"). A funded relay pool pays the public `POST /f/relay` (any player or settle shape, within the per-Citizen quota only); with `--sponsor-join` (item25-1) that route answers 403 `SponsorActOff` instead, so a pool funded for the capped sponsored Joins pays nothing outside those caps (fix-relay-403, r0ze Q-I25-1V-1 (a); `relay.mjs` `refusePublicRelayOutsideCap`) | §4a |
 | Herald, gateway, page | 0 | 0 | they sign nothing on the devnet play path | |
 
 §4a's **120.15 SOL (136.28 at 6,960)** (P14 b's `.so`; 121.50 / 138.13 for `da3dc1aa…`) stays the figure to hold for the deploy and one season. It includes the

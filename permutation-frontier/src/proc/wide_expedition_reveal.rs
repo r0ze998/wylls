@@ -29,6 +29,7 @@ pub(super) struct RevealPlan {
 /// Private typed input only, never the existing public WideReveal dispatcher.
 /// Uses its exact16+path account shape/privileges and the real fee evidence.
 /// No signature, oracle or witness override is accepted.
+#[inline(never)]
 pub(super) fn stage(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<RevealPlan> {
     let n_path = a
         .len()
@@ -277,7 +278,11 @@ pub(super) fn stage(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<RevealP
         stance: plain.stance,
         tile: plain.dest_tile,
         retreat_bps: plain.retreat_bps,
-        dealt_bps: hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?,
+        // iron (Q-ERA-I1 (b), attack): the village it left (the route's roads read)
+        dealt_bps: hold::dealt_with(
+            route.techs,
+            doctrine.dealt_bps(Posture::Stance(stance), true),
+        )?,
         dep_mass: t.dep_mass,
         flags: if create_day && create_slot {
             wa::wide_arrival_slot::FLAG_CREATED_DAY
@@ -361,11 +366,12 @@ pub(super) struct ProducerPlan {
 /// Full raw manifests are hashed while borrowed, without copying readonly
 /// Province/archive buffers. The plan is not an authorization token; execution
 /// prepares it again from authenticated live accounts within the same call.
+#[inline(never)]
 pub(super) fn prepare_producer(
     p: &Pubkey,
     a: &[AccountInfo],
     x: &wix::ExpeditionReveal,
-) -> R<ProducerPlan> {
+) -> R<Box<ProducerPlan>> {
     let common = wix::Reveal {
         transit_slot: x.transit_slot,
         target_i: x.target_i,
@@ -473,18 +479,19 @@ pub(super) fn prepare_producer(
     .map_err(|_| BAD_ACCOUNT)?;
     let body = record.encode(&ctx).map_err(|_| BAD_ACCOUNT)?;
     let balances = [after[0].lamports, after[9].lamports, after[si].lamports];
-    Ok(ProducerPlan {
+    Ok(Box::new(ProducerPlan {
         staged,
         record,
         body,
         balances,
         signer: SeasonSigner::new(hdr.id, hdr.bump),
-    })
+    }))
 }
 
 /// Dedicated private producer only. All deterministic receipt/borrow/length
 /// checks precede effects. System CPI failures rely on transaction rollback;
 /// host tests exercise only already allocated records, without CPI stubs.
+#[inline(never)]
 pub(super) fn execute_producer(p: &Pubkey, a: &[AccountInfo], x: &wix::ExpeditionReveal) -> R<()> {
     let plan = prepare_producer(p, a, x)?;
     let staged = &plan.staged;

@@ -268,6 +268,7 @@ pub(super) fn prepare_origin(p: &Pubkey, a: &[AccountInfo], slot: u8) -> R<Recei
 /// Private candidate commit. Public dispatch must refuse before reaching this
 /// function. Every deterministic byte/chain/financial operation is preflighted
 /// by prepare_depart. CPI failures still rely on the chain transaction rollback.
+#[inline(never)]
 pub(super) fn execute_depart(
     p: &Pubkey,
     a: &[AccountInfo],
@@ -344,6 +345,7 @@ pub(super) fn execute_depart(
 
 /// Private candidate origin commit, no CPI or payment. Marker finances remain
 /// exactly current; the Holding's ONLY change is its original PS2 chain tail.
+#[inline(never)]
 pub(super) fn execute_origin(p: &Pubkey, a: &[AccountInfo], slot: u8) -> R<()> {
     let plan = prepare_origin(p, a, slot)?;
     let mut pd = a[2].try_borrow_mut_data()?;
@@ -529,7 +531,9 @@ pub(super) fn stage_depart(
         WideCoord::checked(pp as i64, pq as i64).map_err(|_| BAD_ACCOUNT)?,
     );
     let origin = TileAddress::new(origin_key, e.tile).map_err(|_| BAD_ACCOUNT)?;
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), attack): the village it leaves
+    let dealt = hold::dealt_with(
+        hold::departing_techs(&hd, e.faction)?,
         of_faction_v3(e.faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),

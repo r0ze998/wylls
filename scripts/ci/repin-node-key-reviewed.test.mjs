@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, unlinkSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -865,4 +866,115 @@ test('test-gaps-44: --base names a commit that does not resolve, git show says "
     assert.match(res.stderr, /git show no-such-base-44:scripts\/ci\/node-key-reviewed\.txt exited 128[\s\S]*nothing was written/);
     untouched(r, before, 'unresolvable --base');
   } finally { r.rm(); g.rm(); }
+});
+
+// ---- fix-repin-trunc (2026-12-07, D-repin-557-1): a scanner report larger than a pipe buffer is read whole ----
+// #557: `scan --check` printed 396 stale lines; through the tool's pipe 346 arrived (macOS cuts an asynchronous stderr at
+// process.exit, 64 KiB). 50 both-changed lines were never classified and the totals still said "needs review 0".
+/** entry lines for many tests with ONE scanner run (--closure-report), the digest computed as reviewDigest does */
+function entries(r, rels, why) {
+  r.git('add', '-A', '--', '.');
+  const out = path.join(r.dir, 'report.json');
+  const res = r.node('scan-node-key-tests.mjs', ['--closure-report', out, ...rels]);
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(readFileSync(out, 'utf8'));
+  unlinkSync(out);
+  const sha = s => createHash('sha256').update(s).digest('hex');
+  return rels.map(rel => `${rel}  closure=${sha(report[rel].map(f => `${f.file}\t${f.sha256}`).sort().join('\n'))}  # ${why}`);
+}
+test('#557 shape: 260 both-changed entries (stale report > 64 KiB) are ALL re-pinned; none is left unclassified', () => {
+  const r = repo();
+  try {
+    const N = 260, big = i => `pkg/test/${'long-name-'.repeat(20)}${i}.test.mjs`, rels = Array.from({ length: N }, (_, i) => big(i));
+    r.write({ 'pkg/test/helper.mjs': 'export const h = 1;\n', ...Object.fromEntries(rels.map((rel, i) => [rel, `import { h } from './helper.mjs';\n${body(`big${i}`)}`])) });
+    assert.equal(entries(r, [rels[0]], 'x')[0], r.entry(rels[0], 'x'), 'the bulk digest is the scanner\'s --digest');
+    r.reviewed(...entries(r, rels, 'base review'));
+    r.relist(); r.commit('base');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ 'pkg/test/helper.mjs': 'export const h = 2; // PR\n' });
+    r.reviewed(...entries(r, rels, 'base review ; [PR re-pin: helper.mjs constant]'));
+    r.relist(); r.commit('pr');
+    r.git('checkout', '-q', 'main');
+    r.write({ 'pkg/src/lib.mjs': `import './keys.mjs';\nexport const add = (a, b) => b + a;\n` });
+    r.reviewed(...entries(r, rels, '[main re-pin: lib order] base review'));
+    r.relist(); r.commit('main');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const before = r.node('scan-node-key-tests.mjs', ['--check']);
+    assert.equal(before.status, 5);
+    assert.ok(Buffer.byteLength(before.stderr) > 65536, `the stale report is larger than a pipe buffer (${Buffer.byteLength(before.stderr)} bytes)`);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout.slice(-2000) + res.stderr.slice(-2000));
+    finish(r, res);
+    assert.match(res.stdout, new RegExp(`totals: added 0, re-pinned ${N}, dropped 0, refused 0, needs review 0`));
+    const want = new Map(entries(r, rels, '').map(l => [l.split('  ')[0], l.split('  ')[1]]));
+    for (const rel of rels) assert.ok(entryOf(r.read(RV), rel).includes(want.get(rel)), `${rel} has the merged-tree closure`);
+  } finally { r.rm(); }
+});
+
+/** the #354 conflict, then the working-tree scanner edited by `patch` (a report that is not what it says it is) */
+function cutReport(patch) {
+  const r = repo();
+  r.write({ [t('a')]: body('a') });
+  r.reviewed(r.entry(t('a'), 'base review of a'));
+  r.relist(); r.commit('base');
+  r.git('checkout', '-q', '-b', 'pr');
+  r.write({ [t('new16')]: body('new16') });
+  r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('new16'), '[PR review] new16'));
+  r.relist(); r.commit('pr');
+  r.git('checkout', '-q', 'main');
+  r.write({ 'pkg/src/lib.mjs': `import './keys.mjs';\nexport const add = (a, b) => a + b; // main moved\n` });
+  r.reviewed(r.entry(t('a'), '[main re-pin: lib comment] base review of a'));
+  r.relist(); r.commit('main');
+  r.git('checkout', '-q', 'pr');
+  mergeConflicted(r);
+  const src = r.read('scripts/ci/scan-node-key-tests.mjs'), cut = patch(src);
+  assert.notEqual(cut, src, 'the fixture patch applies');
+  r.write({ 'scripts/ci/scan-node-key-tests.mjs': cut });
+  return r;
+}
+test('fail closed: the scanner\'s total line says more stale lines than the tool read → exit 1, nothing written', () => {
+  const r = cutReport(src => src.replace('\\ntotal: ${reviewBad.length} (${', '\\ntotal: ${reviewBad.length + 1} (${1 + '));
+  try {
+    const conflicted = r.read(RV), list = r.read(LIST);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /the report says total 2 \(2 stale review\) but 1 \(1 stale review\) were read: report cut short\nnothing was written/);
+    assert.equal(r.read(RV), conflicted, 'node-key-reviewed.txt is as it was');
+    assert.equal(r.read(LIST), list, 'node-key-tests.txt is as it was');
+    assert.equal(res.stdout, '', 'no totals line is printed for a list that was not read whole');
+  } finally { r.rm(); }
+});
+test('fail closed: exit 5 from the tool\'s own scanner without a total line → exit 1, nothing written', () => {
+  const r = cutReport(src => src.replace('\\ntotal: ${reviewBad.length} (${', '\\nsum: ${reviewBad.length} (${'));
+  try {
+    const conflicted = r.read(RV);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /exit 5 without its total line \(report cut short\?\)\nnothing was written/);
+    assert.equal(r.read(RV), conflicted, 'node-key-reviewed.txt is as it was');
+  } finally { r.rm(); }
+});
+
+// fix-dlog-code (D-verify-pr473-2): `git merge-base` failing for real (exit 128) was read as "no common base" and the tool
+// went on with a two-way merge; KEY-FREE-CI's exit-1 row says any git failure is fatal. Exit 1 (no history in common)
+// alone still means no base.
+test('fix-dlog-code: git merge-base fails (exit 128) → exit 1, nothing written; exit 1 (no common history) is still "base none"', () => {
+  const r = repo();
+  const g = lyingGit('[ "$1" = merge-base ] && { echo "fatal: injected merge-base error" >&2; exit 128; }');
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, [], g.env);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git merge-base [0-9a-f]+ [0-9a-f]+ exited 128[\s\S]*injected merge-base error[\s\S]*nothing was written/);
+    untouched(r, before, 'merge-base fails');
+  } finally { r.rm(); g.rm(); }
+  const r2 = repo();
+  const g2 = lyingGit('[ "$1" = merge-base ] && exit 1');
+  try {
+    conflictedRepin(r2);
+    const res = runTool(r2, [], g2.env);
+    assert.notEqual(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /^repin-node-key-reviewed: main [0-9a-f]{9}, PR [0-9a-f]{9}, base none$/m);
+  } finally { r2.rm(); g2.rm(); }
 });

@@ -95,6 +95,10 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   /** Devnet gap P1: the page's own wallet-paid first-village and wide-land commands (devnet-play-act.mjs). Off by default. */
   devnetPlay: false,
   devnetPlayRulesetHash: null,
+  /** world4-research-driver: with --devnet-play, world goal ②'s pledge/apply acts and the research card's read
+   * (devnet-play-act.mjs) — for a world whose authority starts research (world 4). Off by default: world 3's gateway
+   * lists no research act and reads no research record. */
+  devnetPlayResearch: false,
   /** item25-1: the relay pays for Joins inside the operator's daily caps (join-sponsor.mjs). Off by default. */
   sponsorJoin: false,
   sponsorJoinDailyCount: null,
@@ -106,6 +110,11 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorJoinDayOffsetMinutes: null,
   /** item25-1-village: the player's first village too, once per wallet / guest key, in the same daily caps. Needs --sponsor-join. */
   sponsorFirstVillage: false,
+  /** item25-actions: the relay also pays the FEE of the device session key's acts (same book and SOL cap). Off by default. */
+  sponsorActs: false,
+  sponsorActsDailyCount: null,
+  sponsorActsPerWallet: null,
+  sponsorActsPerIp: null,
   /** TEST ONLY: the devnet play routes over the in-process localnet on loopback (the offline proof of the devnet .so). */
   devnetPlayOfflineRpc: false,
   /** (pt-world-goals-devnet) The off-chain world-goals judge's answer file (devnet-world-goals.mjs `--dir`/answer.json): served read only as
@@ -146,7 +155,7 @@ export function portProblem(port, what = 'port') {
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-first-village': 'sponsorFirstVillage' });
+const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'devnet-play-research': 'devnetPlayResearch', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-first-village': 'sponsorFirstVillage', 'sponsor-acts': 'sponsorActs' });
 
 /**
  * The relay's configuration from flags (`--rpc URL --program ID --season N
@@ -229,6 +238,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     devnetPlay: flags.devnetPlay === true || d.devnetPlay,
     devnetPlayRulesetHash: pick('devnet-play-ruleset-hash', 'FRONTIER_DEVNET_PLAY_RULESET_HASH', d.devnetPlayRulesetHash),
     devnetPlayOfflineRpc: flags.devnetPlayOfflineRpc === true || d.devnetPlayOfflineRpc,
+    devnetPlayResearch: flags.devnetPlayResearch === true || d.devnetPlayResearch,
     sponsorJoin: flags.sponsorJoin === true || env.FRONTIER_SPONSOR_JOIN === '1' || d.sponsorJoin,
     sponsorJoinDailyCount: optNum(pick('sponsor-join-daily-count', 'FRONTIER_SPONSOR_JOIN_DAILY_COUNT', d.sponsorJoinDailyCount)),
     sponsorJoinDailySol: optNum(pick('sponsor-join-daily-sol', 'FRONTIER_SPONSOR_JOIN_DAILY_SOL', d.sponsorJoinDailySol)),
@@ -238,6 +248,10 @@ export function loadFrontierConfig(argv = [], env = {}) {
     sponsorJoinRequireGuest: flags.sponsorJoinRequireGuest === true || env.FRONTIER_SPONSOR_JOIN_REQUIRE_GUEST === '1' || d.sponsorJoinRequireGuest,
     sponsorJoinDayOffsetMinutes: optNum(pick('sponsor-join-day-offset-min', 'FRONTIER_SPONSOR_JOIN_DAY_OFFSET_MIN', d.sponsorJoinDayOffsetMinutes)),
     sponsorFirstVillage: flags.sponsorFirstVillage === true || env.FRONTIER_SPONSOR_FIRST_VILLAGE === '1' || d.sponsorFirstVillage,
+    sponsorActs: flags.sponsorActs === true || env.FRONTIER_SPONSOR_ACTS === '1' || d.sponsorActs,
+    sponsorActsDailyCount: optNum(pick('sponsor-acts-daily-count', 'FRONTIER_SPONSOR_ACTS_DAILY_COUNT', d.sponsorActsDailyCount)),
+    sponsorActsPerWallet: optNum(pick('sponsor-acts-per-wallet', 'FRONTIER_SPONSOR_ACTS_PER_WALLET', d.sponsorActsPerWallet)),
+    sponsorActsPerIp: optNum(pick('sponsor-acts-per-ip', 'FRONTIER_SPONSOR_ACTS_PER_IP', d.sponsorActsPerIp)),
     worldGoalsFile: pick('world-goals-file', 'FRONTIER_WORLD_GOALS_FILE', d.worldGoalsFile),
     agentInferencePrice: int(pick('agent-inference-price', 'FRONTIER_AGENT_INFERENCE_PRICE', d.agentInferencePrice), '--agent-inference-price'),
     agentGamePricesFile: pick('agent-game-prices-file', 'FRONTIER_AGENT_GAME_PRICES_FILE', d.agentGamePricesFile),
@@ -349,6 +363,11 @@ export function validateRelayRecords(state, { prize = false } = {}) {
         // (item25-1-village: the day's first villages, optional)
         || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
       throw new Error('relay sponsored-Join record is invalid; refusing resume');
+    }
+    // (item25-actions: the day's fee-paid acts, absent until the first one)
+    const a = j.acts;
+    if (a !== undefined && (!isObject(a) || !nonnegative(a.count) || !nonnegative(a.lamports) || !counts(a.wallets) || !counts(a.ips))) {
+      throw new Error('relay sponsored-act record is invalid; refusing resume');
     }
   }
   // item25-1-village: the wallets and guest keys that ever had their one operator-paid first village (key → the day)

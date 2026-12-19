@@ -8,7 +8,7 @@
 //!
 //! - every natural local world (plain, kept, demo-free; and the wide one): conquest byte 81 `centre` =
 //!   `CENTRE_FREE` (⑭ R2, #69): no Concord, no Seats; rings 0–1 are ordinary land. The presets keep
-//!   `CENTRE_PLAYABLE` = `CENTRE_CONCORD` (the devnet switch stays r0ze's). The ring-1 provinces are opened by the
+//!   `CENTRE_PLAYABLE` = `CENTRE_CONCORD` (world 3; devnet world 4's own preset `S1_DEVNET_WORLD4` has no centre). The ring-1 provinces are opened by the
 //!   setup ([`centre_provinces`]); (0,0) is not, because the page's wasm `generate_province` still draws the
 //!   Concord's land there (the program and verifier use `generate_province_in(.., centre_free)`).
 //! - the wide world only: conquest byte `outpost_tier_min` = 0 (a Hamlet first home anchors a wide claim; Town = 1

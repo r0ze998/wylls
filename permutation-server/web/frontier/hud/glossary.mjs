@@ -24,22 +24,22 @@ export const sealLine = () => L`行き先と構えは封印され、到着のタ
 export const TERMS = Object.freeze({
   // the one line that ties the bell to the turn (every number on the screen is a turn's; the bell is what tolls)
   // (the length from the clock, never typed: frontier/seasonterms.mjs — on a faster local clock the real time too)
-  bell: { name: () => L`ターン`, text: () => L`${turnLine()}ごとの区切りがターンです。同じターンに同じ州へ着いた軍勢の衝突は、まとめて一度に決まります。守り手に数えられるのは、ターンの始まりにそこにいた軍勢です。` },
-  stance: { name: () => L`構え`, text: () => L`進軍の戦い方です。突撃は側撃に、側撃は迎撃に、迎撃は突撃に強く、待機の構えには相性がありません。` },
+  bell: { name: () => L`ターン`, text: () => L`${turnLine()}ごとの区切りがターンです。` },
+  stance: { name: () => L`構え`, text: () => L`進軍の戦い方で、突撃は側撃に、側撃は迎撃に、迎撃は突撃に強く、待機の構えには相性がありません。` },
   retreat: { name: () => L`撤退の倍率`, text: () => L`守り手の兵が自軍のこの倍率を超えていたら、戦わずに引き返します（損失なし）。` },
   // (workstream 07: when this device opens its own seal follows the march book's rule — workstream 18's change makes it
   // wait for the publication of the round that opens the seal (REVEAL_PUBLISH_MARGIN after it); before that change the
   // device may open it as the arrival turn begins. The words say whichever rule this page carries)
-  seal: { name: () => L`封`, text: () => `${sealLine()}${L`ほかの人に見えるのは、出発したこと、出発地、兵の数、到着のターンです。`}${selfOpenLine()}` },
-  dormant: { name: () => L`休眠`, text: () => L`領主が長く何もしないと村は休眠し、さらに放っておくと手放されます。何か操作すれば延びます。` },
-  ring: { name: () => L`輪`, text: () => L`ひらいた土地をとりまく州の輪です。ターンが進むと、その外側に新しい輪がひらきます。` },
-  garrison: { name: () => L`守備隊`, text: () => L`村に残る守り手です。ターンの始まりにいた分が数えられ、攻め手に反撃します。城壁があると強くなります。` },
+  seal: { name: () => L`封`, text: () => sealLine() },
+  dormant: { name: () => L`休眠`, text: () => L`領主が長く何もしないと村は休眠し、さらに放っておくと手放されます。` },
+  ring: { name: () => L`輪`, text: () => L`ひらいた土地をとりまく州の輪で、ターンが進むと外側に新しい輪がひらきます。` },
+  garrison: { name: () => L`守備隊`, text: () => L`村に残る守り手で、ターンの始まりにいた分が攻め手に反撃します。` },
   vigil: { name: () => L`夜番`, text: () => L`毎日決まった時間、あなたが眠っている間も守りを固める時間帯です。` },
-  shield: { name: () => L`保護`, text: () => L`村ができてしばらくは攻められません。保護が切れるまでの時間です。` },
-  tier: { name: () => L`段階`, text: () => L`集落・町・都市・城塞の四つです。上がるほど生産と守りが増えます。` },
-  // (land-logistics-horizon: Fuller's World Game measure, said in the player's words on the village card;
-  //  N is land tiles because this game has no population; the number is settle_upkeep (b), not invented people)
-  horizon: { name: () => L`物流の見通し`, text: () => L`バックミンスター・フラーの World Game では、富とは「いまの資源・技術・物流で、何人を何日先まで支えられるか」です。このゲームに人口はないので、ここでは「最初の村のいまの食料で、土地を何マス、何ターン先まで支えられるか」を出します。数字は、プログラムが土地の維持費を払うときと同じ計算です。2村目以降の食料は、本拠地に送らない限り含まれません。兵の食料の維持費は、いまのプログラムでは取られていないので、この数字には入っていません。` },
+  shield: { name: () => L`保護`, text: () => L`村ができてしばらくは攻められません。` },
+  tier: { name: () => L`段階`, text: () => L`集落・町・都市・城塞の四つで、上がるほど生産と守りが増えます。` },
+  // (land-logistics-horizon: N is land tiles because this game has no population; the number is settle_upkeep (b), not
+  //  invented people. ui-trim-1217, owner r0ze 2026-12-17: every term is one sentence, no quotation)
+  horizon: { name: () => L`物流の見通し`, text: () => L`最初の村のいまの食料で、土地を何マス、何ターン先まで支えられるかです。` },
 });
 
 /** The "?" button after a term (`key` in TERMS). */

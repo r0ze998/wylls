@@ -98,6 +98,7 @@ JS_SWITCHES = ('WYLLS_CREATION_CHAINLINK', 'wylls.creation.chainlink', 'chainlin
 # what only ⑥'s chain link says (permutation-server's own `chainlink` module, the legacy game's, is something else)
 JS_NAMES = JS_SWITCHES + ('src/chainlink/', 'PSF6CENT', 'PSF6CVER', 'chainLinkEnabled', 'LinkedRegistry')
 
+PATH_GATE = re.compile(r"needs\.changes\.outputs\.(code|sim|demo) == 'true'")
 # The push/PR jobs that build what ships, and which kinds they poison. `check` holds ci.yml to this table: the poison
 # step comes before the job's first build, has no `if:`, and may not fail softly.
 POISONED_JOBS = {
@@ -412,7 +413,13 @@ def workflow_findings(root, files):
             m = POISON_LINE.match(first)
             if not m or sorted(m.group(1).split()) != sorted(kinds):
                 bad.append(f'{rel}: job {name}: the poison step must start with `python3 scripts/ci/flag-off.py poison {" ".join(kinds)}`')
-            if s.get('if') is not None or s.get('continue-on-error') or s.get('working-directory') or (jobs[name].get('continue-on-error')) or jobs[name].get('if'):
+            # ci-throughput (12-08): the one job-level `if:` allowed is the pull-request path gate — `needs: changes` and
+            # `if: needs.changes.outputs.<code|sim|demo> == 'true'` (scripts/ci/changed-paths.mjs: on push to main and on
+            # manual runs every output is true, and a pull request that changes a poisoned source, permutation-rules/,
+            # frontier-abi/, frontier-node/ or the web sources still runs the job). Anything else stays refused.
+            job_if = jobs[name].get('if')
+            gated = job_if is not None and PATH_GATE.fullmatch(str(job_if).strip()) and jobs[name].get('needs') == 'changes'
+            if s.get('if') is not None or s.get('continue-on-error') or s.get('working-directory') or (jobs[name].get('continue-on-error')) or (job_if is not None and not gated):
                 bad.append(f'{rel}: job {name}: the poison step (and its job) may not be conditional or allowed to fail')
             before = [b for b in steps[:at[0]] if BUILDS.search(re.sub(r'rustup [^\n]*', '', str(b.get('run', ''))))]
             allowed = 1 if name == 'walletless-demo' else 0      # the demo's first bundle is the one compared against

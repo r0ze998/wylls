@@ -141,16 +141,18 @@ test('fix-427: over a whole game a rival wins by science, and its last 12 turns 
 });
 
 // ------------------------------------------------------------------ Q-LP41-2 (b)
-test('Q-LP41-2 (b): science and the great work each say how to start, with a button that opens the building cards (EN + JA)', () => {
+test('Q-LP41-2 (b): science and the great work each have a start button that opens the building cards (EN + JA); ui-trim-1217: no "How to start" sentence', () => {
   const g = record();
   for (const l of ['en', 'ja']) {
     setLang(l);
     const t = H.TEXT[l], card = H.cardHtml(H.cardModel(g), t);
-    for (const [path, line, go] of [['science', t.sciStart, t.sciStartGo], ['economy', t.ecoStart, t.ecoStartGo]]) {
+    assert.equal(t.sciStart, undefined); assert.equal(t.ecoStart, undefined);
+    assert.doesNotMatch(card, l === 'en' ? /How to start/ : /始め方/);
+    for (const [path, go] of [['science', t.sciStartGo], ['economy', t.ecoStartGo]]) {
       assert.match(card, new RegExp(`data-dg-start="${path}"`), `${l} ${path}`);
-      assert.ok(card.includes(line) && card.includes(go), `${l} ${path}`);
+      assert.ok(card.includes(go), `${l} ${path}`);
       assert.match(card, new RegExp(`data-act="village-build" data-dg-start-go="${path}"`), `${l} ${path}: opens the building cards`);
-      assert.doesNotMatch(line + go, BANNED);
+      assert.doesNotMatch(go, BANNED);
     }
   }
   // gone once the path is started, and after the result

@@ -306,7 +306,8 @@ impl World {
         let pd = &mut self.provs[pi].pd;
         let built = cm::build_v2(pd, None, b).expect("build_v2");
         let out = resolve_clash(&frontier_ruleset(), &built.input(&SEED)).expect("clash");
-        let ap = cm::apply_v2(pd, &built, &out).expect("apply_v2");
+        let ap = cm::apply_v2(pd, &built, &out, cm::ArrivalHold::of(&step_params().cq))
+            .expect("apply_v2");
         let rep = qm::report_from_outcome(&built, &out).expect("report");
         let settled = cm::settle_bell(pd, b).expect("settle");
         qm::score_territory(pd, b, END_BELL).expect("territory score");

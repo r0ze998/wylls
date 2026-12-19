@@ -214,3 +214,24 @@ Owner 2026-12-02: every recommendation above is approved. In code and tested (`t
   (`bin/mcp-settings.mjs` still decides no scheme policy: it is the local TEST authorization server, loopback unless
   opted in), and the DCR caps are not re-sized: both wait for the independent review Q11 names.
 - 10 (hosting) is not code.
+
+## 11. Devnet deployment (mcp-devnet, owner OK 2026-12-07 18:55)
+
+r0ze approved the public read server for devnet (§9 Q1 "yes, after the first playable devnet"). What was added for it,
+with the operator's steps in **DEVNET-RUNBOOK.md**:
+
+- **World pin** (`WYLLS_MCP_PUBLIC_EXPECT_PROGRAM`, `_CLUSTER`, `_WORLD`; `bin/public-settings.mjs`, `src/public-tools.mjs`
+  `PublicReader` `expect`, `src/public-world.mjs` `checkWorldPin`): a pinned server starts only when the herald's world
+  record matches (fail closed: herald down at start → exit 2), and while it runs every tool answers `WrongWorld`
+  (not retryable) whenever the herald serves another world. Unset = not pinned (local worlds as before). Test
+  `test/public-devnet-pin.test.mjs`.
+- **Start script with the devnet policy** (`deploy/devnet/run-devnet-mcp.sh`): refuses anonymous access, a non-loopback
+  bind, a missing pin or a cluster other than devnet, a missing audit log, a key file not 0600; parses its env file
+  (never sources it); supervises and restarts the server.
+- **Tunnel** (`deploy/devnet/run-devnet-mcp-tunnel.sh`, `cloudflared-mcp.yml.example`): a cloudflared named tunnel that
+  forwards only `/public/mcp` (the herald keeps its own quick tunnel; §7's "same proxy as the herald" does not apply to
+  the current devnet host, which has no reverse proxy); a quick tunnel for smoke tests only.
+- **Smoke test** (`e2e/devnet-smoke.mjs`): 17 read-only checks that are safe against the live server (no revoke, no
+  rate-limit drive).
+- **Write tools: none.** The public server has no write tool; acting through MCP on devnet stays off until a write path
+  goes through the item-25 sponsored caps (not built).

@@ -638,3 +638,43 @@ fn actual_reveal_output_flows_into_gather_creation_without_account_replacement()
     assert!(repeated.cpis.is_empty());
     assert_eq!(repeated.accounts, gathered.accounts);
 }
+
+/// Iron, attack (Q-ERA-I1 (b), owner 2026-12-05 12:58; the reverse
+/// Reveal): the staged slot's arriving `dealt_bps` is the doctrine's number
+/// for its stance, × 1.05 when the village the host left (`a[2]`) has the
+/// host's nation's iron in effect (the route's roads read).
+#[test]
+fn the_reverse_reveal_stores_iron_dealt_from_the_village_left() {
+    use permutation_rules::frontier::doctrine::of_faction_v3;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    let p = Pubkey::new_from_array(PROGRAM);
+    let read = |m: Option<VillageResearch>| {
+        let (a, x) = fixture();
+        if let Some(m) = m {
+            crate::proc::holding::set_research_mask(&mut a[2].try_borrow_mut_data().unwrap(), m)
+                .unwrap();
+        }
+        let plan = prepare_producer(&p, &a, &x).unwrap();
+        let s = Ro(&plan.staged.slot_bytes);
+        (
+            plan.staged.faction,
+            s.u8(AS::STANCE).unwrap(),
+            s.u16(AS::DEALT_BPS).unwrap() as u32,
+        )
+    };
+    let (f, stance, plain) = read(None);
+    let base = of_faction_v3(f)
+        .unwrap()
+        .dealt_bps(Posture::Stance(Stance::from_u8(stance).unwrap()), true);
+    assert_eq!(plain, base);
+    let iron = 1u16 << tech::IRON;
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, f, true))).2,
+        base * 10_500 / 10_000
+    );
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, (f + 1) % 6, true))).2,
+        base
+    );
+}

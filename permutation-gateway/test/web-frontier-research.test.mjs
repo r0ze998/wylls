@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
 
 const PROGRAM = encode(new Uint8Array(32).fill(0x45));
@@ -98,7 +99,9 @@ test('the pledge wire: 9 bytes, op 8, the account order (first home and wide vil
 test('the apply, settle and start wires', () => {
   const a = R.researchApplyInstruction(R.researchApplyIntent({ holding: HOME, nation: 1 }, {}), { programId: PROGRAM, seasonId: 1, wallet: WALLET });
   assert.deepEqual([...a.data], [0xdc, 0xff, 0x01, 0x10]);
-  assert.deepEqual(a.keys.map(k => [k.isSigner, k.isWritable]), [[true, true], [false, false], [false, false], [false, false], [false, true], [false, true]]);
+  // (era23-effects-2, Q-ERA-E2-1 (a): the village's own Province last, writable — fortification's keep registration)
+  assert.deepEqual(a.keys.map(k => [k.isSigner, k.isWritable]), [[true, true], [false, false], [false, false], [false, false], [false, true], [false, true], [false, true]]);
+  assert.equal(a.keys[6].pubkey, seasonAddresses(PROGRAM, '1').of('Province', { p: HOME.p, q: HOME.q }));
   const s = R.researchSettleInstruction({ programId: PROGRAM, seasonId: 1, wallet: WALLET, faction: 1, tech: 3 });
   assert.deepEqual([...s.data], [0xdc, 0xff, 0x01, 0x0f, 3]);
   const st = R.startResearchInstruction({ programId: PROGRAM, seasonId: 1, authority: WALLET, startBell: 0x0102 });

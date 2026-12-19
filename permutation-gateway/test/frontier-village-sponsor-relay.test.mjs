@@ -349,3 +349,23 @@ test('metrics and the page\'s view: first villages counted, no addresses; devnet
   assert.deepEqual(createDevnetPlayAct({ cfg: { ...cfg, sponsorFirstVillage: true }, rpc: async () => { throw new Error('no rpc'); } }).info().first_village, { sponsored: false, route: 'act' });
   void DEVNET_ACT_INFO_SCHEMA;
 });
+
+test('FR403 composed (#554+#562+fix-relay-403) on DEVNET public: the sponsored first village passes, any other village is 403 SponsorActOff', async () => {
+  const r = relay({ chain: holdingChain(), cluster: 'devnet' });
+  const w = Keypair.generate();
+  citizenOf(r, w);
+  const first = await place(r, villageBody(w, await feePayerOf(r)));
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal(sponsorState(r).villages.count, 1);
+  const w2 = Keypair.generate();
+  citizenOf(r, w2, { holdings: 1 });
+  const second = await place(r, villageBody(w2, await feePayerOf(r)));
+  assert.equal(second.status, 403, JSON.stringify(second.json));
+  assert.equal(second.json.code, 'SponsorActOff');
+  const j = relay({ chain: holdingChain(), cluster: 'devnet', limits: { sponsorFirstVillage: false } });
+  citizenOf(j, w);
+  const off = await place(j, villageBody(w, await feePayerOf(j)));
+  assert.equal(off.json.code, 'SponsorActOff', '--sponsor-join without --sponsor-first-village: the first village is outside the caps too');
+  assert.equal(r.chain.sent.length, 1, 'only the sponsored first village was sent');
+  assert.equal(j.chain.sent.length, 0);
+});

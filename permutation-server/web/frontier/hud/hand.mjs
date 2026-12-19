@@ -38,9 +38,12 @@ import { directionOf } from '../screens/explore.mjs';
 import { ring } from '../screens/parts.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { tileName, provinceName } from './place.mjs';
-import { plotsOn, plotPickCard } from './plots.mjs';
+import { regionalCamera } from '../map/camera.mjs';
+import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
-import { costChips, costWords, shortWords, took, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { smallStartOf } from '../smallstart.mjs';
+import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
 import { previewOf } from '../proto/hand-model.mjs';
@@ -146,7 +149,7 @@ function villageModel(FS, sub) {
   // promotion the stores cannot pay says how many goods are short)
   const buttons = [
     { id: 'build', icon: 'hammer', word: L`建てる`, act: 'hand-pop', data: { pop: 'build' },
-      figure: m.queue.length ? L`あと ${took(running.doneIn)}` : L`空き ${fmtNum(m.slots)}`, rings: m.queue.length ? Array.from({ length: m.slots }, (_, i) => (m.queue[i] ? { share: m.queue[i].share ?? 0, on: true } : { share: 0, on: false })) : null,
+      figure: m.queue.length ? leftWords(running.doneIn) : L`空き ${fmtNum(m.slots)}`, rings: m.queue.length ? Array.from({ length: m.slots }, (_, i) => (m.queue[i] ? { share: m.queue[i].share ?? 0, on: true } : { share: 0, on: false })) : null,
       tone: m.queue.length >= m.slots ? 'warn' : '', hint: m.queue.length >= m.slots ? whyText('QueueFull', { tier, freeIn }) : L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}` },
     { id: 'train', icon: 'helmet', word: L`訓練`, act: 'hand-pop', data: { pop: 'train' }, figure: L`控え ${fmtNum(musterable)}人`,
       tone: cheapest.length ? 'warn' : '', hint: cheapest.length ? shortWords(cheapest) : L`訓練はすぐに終わり、兵は控えに入ります` },
@@ -154,11 +157,11 @@ function villageModel(FS, sub) {
       why: musterBlock ? (musterBlock === 'NotFinal' ? whyText('NotFinal') : musterBlock === 'NoReserve' && allFormed ? allFormedShort() : whyText(musterBlock)) : null, hint: L`控えの兵を軍勢にして、州のマスに集めます` },
     { id: 'harvest', icon: 'grain', word: L`収穫`, act: 'harvest', data: {},
       // (nothing has grown since the last settling — any order settles the stores —: the figure says what an hour brings, not a dead "+0")
-      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.total > 0 ? L`+${fmtNum(hv.total)}` : hv.perHour > 0 ? L`毎時 +${fmtNum(hv.perHour)}` : L`+${fmtNum(0)}`, tone: hv.full.length ? 'bad' : '',
+      figure: hv.full.length ? L`満杯 ${fmtNum(hv.full.length)}` : hv.total > 0 ? L`+${fmtNum(hv.total)}` : hv.perHour > 0 ? (turnTermsOn() ? L`毎ターン +${fmtNum(rateShown(hv.perHour))}` : L`毎時 +${fmtNum(hv.perHour)}`) : L`+${fmtNum(0)}`, tone: hv.full.length ? 'bad' : '',
       why: m.blocks.Harvest.length ? whyText(m.blocks.Harvest[0]) : null,
       hint: hv.full.length ? L`${hv.full.map(r => RESOURCES[r]).join(' / ')}が満杯：これ以上は増えません。使いましょう` : harvestHint(hv) },
     promo ? { id: 'promote', icon: 'tierup', word: L`昇格`, act: 'hand-pop', data: { pop: 'promote' },
-      figure: promo.running ? L`あと ${took(promo.doneIn)}` : promo.short.length ? L`足りない ${fmtNum(promo.short.length)}` : L`${TIERS[promo.to]}へ`, tone: promo.running ? 'busy' : promo.blocks.length ? 'warn' : '',
+      figure: promo.running ? leftWords(promo.doneIn) : promo.short.length ? L`足りない ${fmtNum(promo.short.length)}` : L`${TIERS[promo.to]}へ`, tone: promo.running ? 'busy' : promo.blocks.length ? 'warn' : '',
       hint: promo.running ? L`${TIERS[promo.to]}へ昇格中` : promo.short.length ? shortWords(promo.short) : L`${TIERS[promo.to]}へ：${costWords(promo.cost)}` }
       // (㉔-1: at the top tier there is no promotion to order — not offered, as 村へ戻す at the village)
       : null,
@@ -179,7 +182,8 @@ function villageModel(FS, sub) {
 /** The 収穫 button's words: what has grown, and that the strip already counts it (the instruction settles; it gives nothing more). */
 const harvestHint = hv => (hv.parts.length
   ? L`前の収穫から ${hv.parts.map(x => `${RESOURCES[x.resource]} +${fmtNum(x.n)}`).join(' · ')}（上の数字にもう入っています）。押すと蔵の記録に納めます`
-  : hv.perHour > 0 ? L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 +${fmtNum(hv.perHour)} 増えています` : L`蔵は時間で増えます。押すと蔵の記録に納めます`);
+  // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs rateShown)
+  : hv.perHour > 0 ? (turnTermsOn() ? L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎ターン +${fmtNum(rateShown(hv.perHour))} 増えています` : L`いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 +${fmtNum(hv.perHour)} 増えています`) : L`蔵は時間で増えます。押すと蔵の記録に納めます`);
 
 const hostChip = (FS, r) => ({ id: r.id, unit: r.unit, text: unitCount(UNIT_ORDER[r.unit], r.troops), state: hostState(r, bellOf(FS)), ready: canAct(FS, r) });
 
@@ -341,8 +345,10 @@ const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="p
   <button type="button" class="hand-tool pop-x" data-act="hand-pop" data-pop="" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
 
 /** The build fan: the six buildings and the walls, each with the next copy's real cost, what it adds and how long it takes; one tap orders. */
-function buildFan(model) {
+function buildFan(model, FS = null) {
   const { m, tier } = model;
+  // (bld-impl-3, owner Q-BLD3-1 (a): in a world with buildings on tiles each building's token says its best tile)
+  const plots = FS && plotsOn(FS);
   const blockedAll = m.blocks.Build[0] ?? null;
   const freeIn = m.queue.length >= m.slots ? Math.min(...m.queue.map(q => q.doneIn)) : 0;
   const tok = o => {
@@ -351,18 +357,19 @@ function buildFan(model) {
     const why = code ? whyText(code, { tier, freeIn, short: o.short, walls: o.kind === 'walls' }) : null;
     // (the queue is full: one reason for every building, said once under the card's head and not on each of them)
     const own = code === 'QueueFull' ? null : why;
-    const gives = o.kind === 'walls' ? L`守り +100` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
+    const gives = o.kind === 'walls' ? L`守り +100` : turnTermsOn() ? L`${RESOURCES[o.resource]} +${fmtNum(rateShown(o.perHour))}/ターン` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
-      aria-label="${L`${name}を建てる：${gives}、${took(o.secs)}、${costWords(o.cost)}`}${why ? ` — ${why}` : ''}">
+      aria-label="${L`${name}を建てる：${gives}、${tookWords(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
-      <span class="fan-time">${icon('hourglass')}${took(o.secs)}</span>
+      <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
+      ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
       ${own ? html`<span class="fan-why">${own}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
-  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${q.running ? L`あと ${took(q.doneIn)}` : L`待ち（あと ${took(q.doneIn)}）`}</span></li>`)}</ol>` : '';
+  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`}</span></li>`)}</ol>` : '';
   return html`${popHead(L`建てる`, L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}`)}
     ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : ''}
     <div class="fan" role="group" aria-label="${L`建てるもの`}">${m.offers.map(tok)}</div>`;
@@ -403,7 +410,7 @@ function trainPop(FS, model) {
       <span class="pop-total">${costChips(d.cost, model.m.have)}</span>
       <button type="button" class="btn primary pop-go" data-act="train" data-unit="${d.unit}" data-n="${d.n}" ${raw(why ? 'aria-disabled="true"' : '')}>${icon('helmet')}${L`${who} を訓練する`}</button>
     </div>
-    <p class="pop-line${why ? ' pop-why' : ''}">${why ?? L`訓練はすぐに終わり、兵は控えに入ります。`}</p>`;
+    ${why ? html`<p class="pop-line pop-why">${why}</p>` : ''}`;
 }
 
 /** The draft of a new host: `{unit, troops, max, tile (null: the village's own tile)}`: the whole reserve of the kind by default. */
@@ -467,18 +474,20 @@ function promotePop(FS, model) {
   const freeIn = model.m.queue.length >= model.m.slots ? Math.min(...model.m.queue.map(q => q.doneIn)) : 0;
   const why = code ? whyText(code, { tier: model.tier, freeIn, short: p.short }) : null;
   const g = p.gives;
+  // (small-start, owner r0ze 2026-12-10 11:15: no worked disc — a promotion widens what the village sees, ★ Q-SS-6 [1,2,2,3], not its land)
+  const small = !!smallStartOf(FS);
   // (a thing the promotion leaves as it is says so: "2 → 2" read as a gain)
   const row = (ic, k, a, b) => html`<li class="${a === b ? 'same' : ''}">${icon(ic)}<span class="gain-k">${k}</span><span class="gain-v">${a === b ? html`<span class="num">${L`${b}（変わりません）`}</span>` : html`<span class="num">${a}</span>${icon('next', 'gain-to')}<strong class="num">${b}</strong>`}</span></li>`;
-  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? L`昇格中 · あと ${took(p.doneIn)}` : took(p.secs))}
+  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : tookWords(p.secs))}
     <ul class="gains" aria-label="${L`昇格で変わること`}">
       ${row('grain', L`村の基本の産出`, `+${fmtNum(g.prodPct[0])}%`, `+${fmtNum(g.prodPct[1])}%`)}
       ${row('crate', L`蔵の上限（資源ごと）`, fmtNum(g.cap[0]), fmtNum(g.cap[1]))}
       ${row('hammer', L`同時に建てられる数`, fmtNum(g.slots[0]), fmtNum(g.slots[1]))}
-      ${row('home', L`村のまわり（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1]))}
+      ${small ? row('home', L`村から見える範囲（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1])) : row('home', L`村のまわり（マス）`, fmtNum(g.radius[0]), fmtNum(g.radius[1]))}
     </ul>
     ${p.running ? '' : html`<div class="pop-foot"><span class="pop-total">${costChips(p.cost, model.m.have)}</span>
       <button type="button" class="btn primary pop-go" data-act="build" data-item="${p.item}" ${raw(why ? 'aria-disabled="true"' : '')}>${icon('tierup')}${L`${TIERS[p.to]}への昇格を始める`}</button></div>`}
-    <p class="pop-line${why && !p.running ? ' pop-why' : ''}">${p.running ? L`終わると、村のまわりの土地がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。` : L`建設の列をひとつ使います。`)}</p>`;
+    <p class="pop-line${why && !p.running ? ' pop-why' : ''}">${small ? (p.running ? L`終わると、村から見える範囲がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村から見える範囲がひとまわり広がります。` : L`建設の列をひとつ使います。`)) : p.running ? L`終わると、村のまわりの土地がひとまわり広がります。` : why ?? (g.radius[1] > g.radius[0] ? L`建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。` : L`建設の列をひとつ使います。`)}</p>`;
 }
 
 const DIR_TEXT = [() => L`東`, () => L`北東`, () => L`北西`, () => L`西`, () => L`南西`, () => L`南東`];
@@ -508,12 +517,19 @@ function dissolvePop(FS, model) {
     ${model.dissolve.ok ? '' : html`<p class="pop-line pop-why">${model.dissolve.text}</p>`}`;
 }
 
+/**
+ * The March card's first far way (app.mjs farChoice 'chart'): the world chart where a page has one; under the regional
+ * camera (the walletless demo, infinite-zoomout #719) there is no world chart — the way zooms out as far as the camera
+ * goes — so it does not promise one (chart-wording, owner r0ze 2026-12-17 Q-DM1217-1 (a); the words: Q-CW-1).
+ */
+export const farChartWord = () => (regionalCamera() ? L`引いて選ぶ` : L`全体図から選ぶ`);
+
 /** The march's line while the board is armed: where a destination may be, and the two ways to a far one. */
 function marchPop(FS, model) {
   return html`${popHead(MARCH_WORD(), L`体力 ${fmtNum(model.stamina)}/${fmtNum(RULES.STAMINA_CAP)}`)}
     <p class="pop-line">${L`行き先のマスを押します。線の内側は近くの ${fmtNum(6)} マス。その先も、道があれば ${fmtNum(MAX_PATH_STEPS)} マス・4 州まで選べます。`}</p>
     ${proto.stepLine(FS, 'march')}
-    <div class="pop-foot pop-far"><button type="button" class="btn small" data-act="hand-far" data-how="chart">${icon('chart')}${L`全体図から選ぶ`}</button>
+    <div class="pop-foot pop-far"><button type="button" class="btn small" data-act="hand-far" data-how="chart">${icon('chart')}${farChartWord()}</button>
       <button type="button" class="btn small" data-act="hand-far" data-how="search">${icon('search')}${L`探して選ぶ`}</button></div>
     <p class="pop-line pop-rule">${L`どこへ行っても体力を ${fmtNum(DEPART_STAMINA)} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。`}</p>`;
 }
@@ -528,7 +544,7 @@ export function renderPop(FS, model) {
   if (model.pop === OUTBOUND_POP && model.kind === 'host') return outboundPop(FS, model);
   if (model.kind === 'village') {
     // (buildings on tiles, walletless demo: while a tile is picked for a building the card lists the lit tiles — hud/plots.mjs)
-    if (model.pop === 'build') return FS?.buildPick && plotsOn(FS) ? plotPickCard(FS) : buildFan(model);
+    if (model.pop === 'build') return FS?.buildPick && plotsOn(FS) ? plotPickCard(FS) : buildFan(model, FS);
     if (model.pop === 'train') return trainPop(FS, model);
     if (model.pop === 'muster') return musterPop(FS, model);
     if (model.pop === 'promote') return promotePop(FS, model);
