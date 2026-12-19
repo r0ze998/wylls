@@ -119,5 +119,7 @@
 }
 /* (v1-fix-li LI-8) a phone during play (body.dpl-play: hud/livehud.mjs): the one-line notices (hud/phonelines.mjs) stand
    where the folded note stood, under the map's two rows of keys — a notice's line lay over the note's line and its
-   Details key. The note stands one notice line lower, always (not moving each time a notice comes and goes). */
-@media (max-width: 759px) { body.dpl-play #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 100px + 56px); } }
+   Details key. The note stands one notice line lower, always (not moving each time a notice comes and goes).
+   (verify-pr820: an upright phone only — on a short one held sideways, 667 × 375, the resting sheet begins at 238 px and
+   one line lower put the note's Details key, 273–295, under it, out of reach; there the note keeps its place.) */
+@media (max-width: 759px) and (min-height: 501px) { body.dpl-play #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 100px + 56px); } }
