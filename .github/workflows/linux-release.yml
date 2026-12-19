@@ -80,6 +80,7 @@ jobs:
           tar -C dist -czf "dist/wylls-linux-x86_64-$C.tar.gz" "wylls-linux-x86_64-$C"
           cp "$D/SHA256SUMS" dist/SHA256SUMS
           (cd dist && sha256sum "wylls-linux-x86_64-$C.tar.gz" > SHA256SUMS.tarball)
+          cat dist/SHA256SUMS dist/SHA256SUMS.tarball
           {
             echo '**Linux release build (artefact only)**'
             echo '```'
