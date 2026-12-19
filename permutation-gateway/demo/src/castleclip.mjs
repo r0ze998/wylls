@@ -728,7 +728,7 @@ export function stampShareButtons(doc = globalThis.document) {
 function watch(doc) {
   if (watching || !doc) return;
   watching = true;
-  doc.addEventListener('click', ev => {
+  doc.addEventListener?.('click', ev => {
     const btn = ev.target?.closest?.('[data-castle-clip]');
     if (!btn) return;
     ev.preventDefault();
@@ -738,13 +738,16 @@ function watch(doc) {
     if (job.blob) shareJob(job, doc, btn);
     else recordThenShare(job, doc, btn);
   }, true);
-  const obs = new doc.defaultView.MutationObserver(() => stampShareButtons(doc));
-  const arm = () => {
-    const feed = doc.getElementById('feed'), card = doc.getElementById('demo-goal');
-    if (feed) obs.observe(feed, { childList: true, subtree: true });
-    if (card) obs.observe(card, { childList: true, subtree: true });
-  };
-  arm();
+  const MO = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
+  if (MO) {
+    const obs = new MO(() => stampShareButtons(doc));
+    const arm = () => {
+      const feed = doc.getElementById?.('feed'), card = doc.getElementById?.('demo-goal');
+      if (feed) obs.observe(feed, { childList: true, subtree: true });
+      if (card) obs.observe(card, { childList: true, subtree: true });
+    };
+    arm();
+  }
   stampShareButtons(doc);
 }
 
