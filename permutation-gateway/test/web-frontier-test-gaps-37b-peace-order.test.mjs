@@ -212,13 +212,12 @@ test('R4 [R17]: a rival whose castles came too late does not hide another rival 
 });
 
 test('T1 [T4 T5 T8–T12]: the council rule\'s numbers each stand in their own place (EN + JA); a call without the first council reads "every N"; a shared win\'s end line is the player\'s whichever winner it is', () => {
-  // distinct numbers: 4 votes needed, 3 councils in a row, every 30, first after 50
-  assert.equal(TEXT.en.dipRule(4, 3, 30, 50), 'The world council first meets 50 turns after you found your village, then every 30 turns. Each nation votes for ANOTHER nation, never itself. A nation named by at least 4 of the other five nations, with the most votes of all, is chosen (on a tie, the one that delivered the most aid). Chosen at 3 councils in a row, it wins. Only one nation can win.');
-  assert.equal(TEXT.ja.dipRule(4, 3, 30, 50), '世界会議は、あなたが村を開いてから50ターン後に初めて開かれ、そのあとは30ターンごとに開かれます。どの国も、自分以外の国に1票を入れます。自分以外の5国のうち4国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。3回続けて選ばれた国の勝ちです。勝つのは1国だけです。');
-  // [T4 T5] three arguments (a caller that knows no first council): the plain line, never "first meets 0 turns" / "undefined"
-  assert.ok(TEXT.en.dipRule(4, 3, 30).startsWith('Every 30 turns the world council meets. Each nation votes'));
-  assert.ok(TEXT.ja.dipRule(4, 3, 30).startsWith('30ターンごとに世界会議が開かれます。どの国も'));
-  for (const l of ['en', 'ja']) assert.doesNotMatch(TEXT[l].dipRule(4, 3, 30), /undefined|NaN|\b0 turns|0ターン後/);
+  // distinct numbers: 4 votes needed, 3 councils in a row (ui-trim-1217, owner r0ze 2026-12-17: the rule is ONE line with the win condition; when the
+  //  council meets is the card's countdown, dipYours)
+  assert.equal(TEXT.en.dipRule(4, 3), 'Chosen by the world council 3 times in a row wins (it needs votes from at least 4 of the other five nations).');
+  assert.equal(TEXT.ja.dipRule(4, 3), '世界会議に3回続けて選ばれた国の勝ちです（自分以外の5国のうち4国以上の票が必要）。');
+  // [T4 T5] extra or missing schedule arguments change nothing, never "undefined"
+  for (const l of ['en', 'ja']) { assert.equal(TEXT[l].dipRule(4, 3, 30, 50), TEXT[l].dipRule(4, 3)); assert.doesNotMatch(TEXT[l].dipRule(4, 3, 30), /undefined|NaN/); }
   // [T12] a win shared by the castles (Borealis) and the council (Ember): the end line is `mine` for either winner, not for a third nation
   const base = { posted: 10, turn: 92, need: 3, rules: G.DEMO_GOAL, castles: [], progress: [], diplomacy: { rules: R } };
   const result = state => ({ state, bell: 90, nations: [1, 4], paths: [{ path: 'territory', nations: [1] }, { path: 'diplomacy', nations: [4] }] });

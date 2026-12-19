@@ -102,6 +102,9 @@ pub struct Page {
     /// P18 (devnet-territory-dev): a territory world — the wide village on the page's own tile, then
     /// [`territory_page`] (tiles, keeper A's settle / conquest / decay).
     pub territory: Option<territory_page::Input>,
+    /// world4-research-driver: P18 on world 4 — after the territory phase, research on the page and keeper A's
+    /// `research` role ([`research_page`]).
+    pub research: Option<research_page::Input>,
     /// PCAP (devnet-72bell-pair): P9's keep march held through all 72 bells; the capture on chain, in the herald and on
     /// the page (`war_page.rs` [`war::PCAP_AFTER_BELLS`]).
     pub capture: bool,
@@ -127,6 +130,9 @@ pub mod outpost_page;
 /// PPROV (devnet-open-province): keeper A's provinces on demand ([`provinces`]).
 #[path = "provinces.rs"]
 pub mod provinces;
+/// world4-research-driver: research on the devnet page (world 4) and keeper A's `research` role.
+#[path = "research_page.rs"]
+pub mod research_page;
 /// P18 (devnet-territory-dev): player territory on the devnet page and keeper A's `territory` role.
 #[path = "territory_page.rs"]
 pub mod territory_page;
@@ -2318,6 +2324,7 @@ async fn page_flow(
             ])
             .args(pg.wide_acts.then_some("--wide-acts"))
             .args(pg.territory.is_some().then_some("--territory"))
+            .args(pg.research.is_some().then_some("--research"))
             .stdout(std::fs::File::create(pg.out.join("driver.out.log")).unwrap())
             .stderr(std::fs::File::create(pg.out.join("driver.err.log")).unwrap())
             .spawn()
@@ -2513,11 +2520,49 @@ async fn page_flow(
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     assert_eq!(done["wideVillageFinal"], true, "{done}");
+    // world4-centre (⑭ R2, owner Q-W4B-4 (a)): the page reads the Season's centre as the chain holds it (conquest byte
+    // 81) and its own terrain path draws (0,0) accordingly: World 4 (CENTRE_FREE) the S1 module's centre-aware land,
+    // never the old six-fold Concord; every other season the older answer.
+    {
+        let free = ConquestParams::of_season(&r.season())
+            .expect("conquest params")
+            .centre
+            == frontier_abi::v2::presets::CENTRE_FREE;
+        let c = &done["centre"];
+        assert_eq!(c["free"], free, "the page's centre vs the chain's: {c}");
+        assert_eq!(c["byte81"], u8::from(free), "{c}");
+        if free {
+            assert_eq!(c["centreAware"], true, "{c}");
+            assert_eq!(c["olderDiffers"], true, "{c}");
+            assert_eq!(c["drawnIsCentreFree"], true, "(0,0) drawn as land: {c}");
+            assert_eq!(c["drawnIsOlder"], false, "(0,0) not the Concord: {c}");
+        } else if c["drawnIsOlder"] != Value::Null {
+            assert_eq!(c["drawnIsOlder"], true, "{c}");
+        }
+    }
     // P18 (devnet-territory-dev): tiles, keeper A's settle, conquest transfer and decay, from the page.
     let p18 = if let Some(ti) = &pg.territory {
         territory_page::phase(
             r,
             ti,
+            &sync,
+            &mut || alive(&mut driver),
+            w,
+            holding,
+            joined_nation,
+            rec.coord,
+            rec.site,
+        )
+        .await
+    } else {
+        Value::Null
+    };
+    // world4-research-driver: research on the page (world 4), after the territory phase (its declared food
+    //  shortage and decay are not touched by a tech the research phase delivers, e.g. agriculture +10 % food).
+    let research = if let Some(ri) = &pg.research {
+        research_page::phase(
+            r,
+            ri,
             &sync,
             &mut || alive(&mut driver),
             w,
@@ -2568,5 +2613,6 @@ async fn page_flow(
         "page_transactions": page_txs, "driver": done, "declared_patches": r.patches, "setup": extra,
         "p17": p17,
         "p18": p18,
+        "research": research,
     })
 }

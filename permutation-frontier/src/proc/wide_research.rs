@@ -8,6 +8,7 @@
 //! |---|---|---|---|
 //! | 0xDB op 1 WideStartResearch | [`start`] | the Season authority, once | creates the world's record (rule byte, start bell announced ahead, era 1) and the six nations' records, rent from the authority |
 //! | 0xDB op 2 WidePauseResearch | [`pause`] | the Season authority | pauses / resumes pledges (the safety valve; known techs and effects stay) |
+//! | 0xDB op 3 WideSetResearchRule | [`set_rule`] | the Season authority | Q-ERA-4 (b) (owner 2026-12-05 12:35): the one-way V1 → V2 switch of the world's and the six nations' rule byte (eras 2/3 open, world-4 costs, the cap of world firsts, the science path) |
 //! | 0xDA op 8 WidePledge | [`pledge_as`] | the player (wallet, session or NFT resident) | from one of the Citizen's villages (the first home or a wide village), the science pledged to the nation's research of one tech: the banked science cut once to what the village made since the start (Q-RS-3 (b)), never past the rest of the cost, the nation learns at the cost, the world's first (ties at the same bell), the era step at 3 techs |
 //! | 0xDC op 15 WideResearchSettle | [`settle`] | anyone | a nation whose total reaches the cost discounted since (Q-RS-5 (a)) learns the tech |
 //! | 0xDC op 16 WideResearchApply | [`apply`] | anyone (the keeper / runner) | copies the village owner's nation's techs into the village's two spare bytes (the effects); also cuts the banked science (Q-RS-3 (b)) |
@@ -135,6 +136,17 @@ struct Village {
     owner: [u8; 32],
     /// `pqs_key` of the deployed HARVEST record (`0, 0, site` for a wide one).
     hkey: [u8; 9],
+    /// Where it stands: a wide village's coordinate, or a legacy one's
+    /// `(p, q)`; and its site (fortification registers it on that province's
+    /// keep).
+    at: VillageAt,
+    site: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VillageAt {
+    Wide(frontier_abi::world_index::coord::WideCoord),
+    Legacy(i16, i16),
 }
 
 fn village(
@@ -159,6 +171,8 @@ fn village(
         return Ok(Village {
             owner: rec.owner_citizen,
             hkey: hold::pqs_key(0, 0, rec.site)?,
+            at: VillageAt::Wide(rec.coord),
+            site: rec.site,
         });
     }
     let owner: [u8; 32] = Ro(&d).arr(H::OWNER_CITIZEN)?;
@@ -169,6 +183,8 @@ fn village(
     Ok(Village {
         owner,
         hkey: hold::pqs_key(hh.p, hh.q, hh.site)?,
+        at: VillageAt::Legacy(hh.p, hh.q),
+        site: hh.site,
     })
 }
 
@@ -348,6 +364,66 @@ pub(crate) fn pause(p: &Pubkey, a: &[AccountInfo], x: &wix::PauseResearch) -> R<
     Ok(())
 }
 
+/// 0xDB op 3 WideSetResearchRule (Q-ERA-4 (b)): the Season authority
+/// switches a started world's research from V1 to V2 — the world record
+/// and all six nations' (each carries the rule byte) — and nothing else
+/// (V2 → V1, a repeat, the host-test rule: refused). Known techs, pledged
+/// totals, world firsts, the era and the village masks stay as they are;
+/// from the next instruction every pledge, settle and learn reads V2.
+pub(crate) fn set_rule(p: &Pubkey, a: &[AccountInfo], x: &wix::SetResearchRule) -> R<()> {
+    check_accounts(Shape(wix::SET_RESEARCH_RULE), a, None)?;
+    prologue::top_level(wix::WideIx::SetRules)?;
+    let [authority, season_ai, world_ai, nations @ ..] = a else {
+        return Err(FrontierError::TooManyAccounts.into());
+    };
+    if nations.len() != NATIONS as usize {
+        return Err(FrontierError::TooManyAccounts.into());
+    }
+    let now = prologue::now()?;
+    let hdr = settle_season(season_ai, p, now.ts)?;
+    let stored_authority: [u8; 32] = Ro(&season_ai.try_borrow_data()?).arr(S::AUTHORITY)?;
+    if key(authority) != stored_authority {
+        return Err(FrontierError::Auth.into());
+    }
+    let ctx = addr::ctx(&key(season_ai), &p.to_bytes());
+    let world = world_of(&ctx)?;
+    let mut w = world_rec(world_ai, p, &ctx, hdr.id, world)?;
+    let to = ResearchRule::from_byte(x.rule).ok_or(FrontierError::BadData)?;
+    if to == w.rule {
+        return Err(FrontierError::AlreadyDone.into());
+    }
+    if !ResearchRule::switch_allowed(w.rule, to) {
+        return Err(FrontierError::BadData.into());
+    }
+    let mut recs = [const { None }; NATIONS as usize];
+    for (f, n) in nations.iter().enumerate() {
+        recs[f] = Some(nation_rec(n, p, &ctx, &w, f as u8)?);
+    }
+    // ---- effects (no CPI) ----
+    w.switch_rule(to).map_err(research_err)?;
+    w.write(&mut world_ai.try_borrow_mut_data()?)
+        .map_err(research_err)?;
+    for (n, rec) in nations.iter().zip(recs.iter_mut()) {
+        let r = rec.as_mut().ok_or(BAD_ACCOUNT)?;
+        r.rule = to;
+        r.write(&mut n.try_borrow_mut_data()?)
+            .map_err(research_err)?;
+    }
+    emit_receipt(&Receipt {
+        kind: receipt_kind::RULE,
+        tech: 0,
+        nation: 0xFF,
+        flags: to.to_byte(),
+        bell: hdr.bell(now.ts).unwrap_or(0),
+        citizen: key(authority),
+        amount: 0,
+        total: 0,
+        cost: 0,
+        era: w.era,
+    });
+    Ok(())
+}
+
 /// Records a learn in both records and logs it (and the era step).
 fn learn(
     w: &mut ResearchWorld,
@@ -358,12 +434,14 @@ fn learn(
     citizen: [u8; 32],
 ) -> R<()> {
     n.learn(t, bell).map_err(research_err)?;
-    let (first, step) = w.learn(t, n.faction, bell, n.known).map_err(research_err)?;
+    let l = w.learn(t, n.faction, bell, n.known).map_err(research_err)?;
+    let flags = if l.first { Receipt::FLAG_FIRST } else { 0 }
+        | if l.capped { Receipt::FLAG_CAPPED } else { 0 };
     emit_receipt(&Receipt {
         kind: receipt_kind::LEARN,
         tech: t,
         nation: n.faction,
-        flags: if first { Receipt::FLAG_FIRST } else { 0 },
+        flags,
         bell,
         citizen,
         amount: 0,
@@ -371,7 +449,7 @@ fn learn(
         cost,
         era: w.era,
     });
-    if let Some(era) = step {
+    if let Some(era) = l.step {
         emit_receipt(&Receipt {
             kind: receipt_kind::ERA,
             tech: t,
@@ -383,6 +461,20 @@ fn learn(
             total: 0,
             cost: 0,
             era,
+        });
+    }
+    if l.path {
+        emit_receipt(&Receipt {
+            kind: receipt_kind::PATH,
+            tech: t,
+            nation: n.faction,
+            flags: 0,
+            bell,
+            citizen,
+            amount: 0,
+            total: 0,
+            cost: 0,
+            era: w.rule.params().path_era,
         });
     }
     Ok(())
@@ -514,6 +606,10 @@ pub(crate) fn settle(p: &Pubkey, a: &[AccountInfo], x: &wix::ResearchSettle) -> 
 /// 0xDC op 16 WideResearchApply (`wide_ix::RESEARCH_APPLY`).
 pub(crate) fn apply(p: &Pubkey, a: &[AccountInfo]) -> R<()> {
     check_accounts(Shape(wix::RESEARCH_APPLY), a, None)?;
+    let (province, a) = match a {
+        [rest @ .., pr] if rest.len() == 6 => (Some(pr), rest),
+        _ => (None, a),
+    };
     let [_payer, season_ai, world_ai, nation_ai, holding, citizen] = a else {
         return Err(FrontierError::TooManyAccounts.into());
     };
@@ -547,10 +643,67 @@ pub(crate) fn apply(p: &Pubkey, a: &[AccountInfo]) -> R<()> {
     let mut h = hold::read_holding(&holding.try_borrow_data()?)?;
     hold::settle_tiered(&mut h, now.ts, terrain_ore)?;
     rebase(&mut h, &mut m, &w, now.ts);
+    // Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner 2026-12-05
+    // 19:11): with the village's Province (optional, the last account), a
+    // village whose techs in effect (after this apply) include fortification
+    // is registered on that province's keep when its nation holds the keep —
+    // also when nothing else changes (the permissionless re-register after a
+    // keep changed hands). The take re-checks it (`keep_take_bells`).
+    let fort = match province {
+        Some(pr) if m.effective(faction) & (1 << kr::tech::FORTIFICATION) != 0 => {
+            village_province(pr, p, &ctx, hdr.id, world, v.at)?;
+            Some(pr)
+        }
+        _ => None,
+    };
+    let register = |pr: &AccountInfo| -> R<bool> {
+        frontier_abi::conquest_model::register_fort(&mut pr.try_borrow_mut_data()?, v.site, faction)
+            .map_err(|_| BAD_ACCOUNT)
+    };
     if m == old {
-        return Err(FrontierError::AlreadyDone.into());
+        // nothing for the village: only a (re-)registration, else AlreadyDone
+        // (register_fort writes nothing when it answers false)
+        return match fort {
+            Some(pr) if register(pr)? => Ok(()),
+            _ => Err(FrontierError::AlreadyDone.into()),
+        };
     }
     h.set_research(now.ts, m.effective(faction))
         .map_err(hold::holding_err)?;
-    write_village(holding, citizen, &v, &h, m, now.ts, now_bell)
+    write_village(holding, citizen, &v, &h, m, now.ts, now_bell)?;
+    if let Some(pr) = fort {
+        register(pr)?;
+    }
+    Ok(())
+}
+
+/// The village's own Province (fortification's registration): the wide
+/// province of a wide village's coordinate, or the legacy Province v2 of a
+/// legacy village's `(p, q)`, at its canonical address, of this program.
+fn village_province(
+    ai: &AccountInfo,
+    p: &Pubkey,
+    ctx: &addr::AddrCtx,
+    season_id: u64,
+    world: WorldId,
+    at: VillageAt,
+) -> R<()> {
+    if ai.owner != p || init::is_absent(ai) {
+        return Err(BAD_ACCOUNT);
+    }
+    match at {
+        VillageAt::Wide(c) => {
+            let prov = super::canonical_province(ai, p, ctx, season_id, world)?;
+            if prov.coord != c {
+                return Err(BAD_ACCOUNT);
+            }
+        }
+        VillageAt::Legacy(vp, vq) => {
+            let (pp, pq) = crate::proc::conquest::province_v2_pq(p, ctx, season_id, ai)?;
+            if (pp, pq) != (vp, vq) {
+                return Err(BAD_ACCOUNT);
+            }
+        }
+    }
+    Ok(())
 }

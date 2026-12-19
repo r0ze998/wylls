@@ -59,7 +59,10 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   // (item25-1, r0ze Q1 b: the gateway runs --sponsor-join — the Join goes to the relay's POST /f/join and a pool payer pays
   //  its fee and the Citizen's rent; every other command stays wallet-paid on this lane)
   const sponsoredJoin = object(v.join) && v.join.sponsored === true;
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin });
+  // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
+  //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
+  const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage });
 }
 
 /**
@@ -97,3 +100,9 @@ export const devnetWideVillageOn = dp => ['WideHarvest', 'WideBuild', 'WideTrain
  * TerritoryClaim: its world runs the program of #206/#209 — tiles, villages on own tiles, the nation-land reach witness).
  */
 export const devnetTerritoryOn = dp => !!dp?.lane?.names?.includes?.('TerritoryClaim');
+/**
+ * (world4-research-driver) Whether this devnet play carries world goal ②'s pledge and apply — ResearchPledge and
+ * ResearchApply, both (the gateway listed them; flocalplay-act.mjs devnetLane takes them only together). The research
+ * card itself shows only once the gateway's research context reads a started world (fdevnet-research.mjs).
+ */
+export const devnetResearchOn = dp => ['ResearchPledge', 'ResearchApply'].every(n => !!dp?.lane?.names?.includes?.(n));

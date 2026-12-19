@@ -27,7 +27,8 @@ test('BREAK-1: the header and the race line are sticky in the card; the focus sc
   assert.doesNotMatch(SRC, /#demo-goal \.dg-body\{[^}]*overflow/);
   // the heights are set where the card is fitted, and the card's focus is revealed below them
   assert.match(SRC, /loop\.add\(stick\);/);
-  assert.match(SRC, /card\.addEventListener\('focusin', e => \{ if \(e\.target !== card\) revealInGoal\(card, e\.target\); \}\);/);
+  // (bug-hunt-1207 BH7-N2: the keyboard's focus only — keyFocus)
+  assert.match(SRC, /card\.addEventListener\('focusin', e => \{ if \(e\.target !== card && keyFocus\(e\.target\)\) revealInGoal\(card, e\.target\); \}\);/);
 });
 
 /** A fake card 112–334 (clientHeight 222, clientTop 1), header 68 px, race line 40 px; body rows at content y. */
@@ -62,6 +63,44 @@ test('BREAK-1: stuckOf measures the sticky part; revealInGoal brings a row out f
   assert.equal(card.scrollTop, 900);
   // the plain revealInCard (the result screen's .dr-card) is unchanged without an inset
   assert.equal(H.revealInCard.length, 2);
+});
+
+test('fix-c3 (D-merge-train-8): the race line grows under a control that keeps the keyboard focus → it comes out; else nothing moves', () => {
+  const { card, race, row } = fakeCard();
+  let h = 40; race.getBoundingClientRect = () => ({ top: 181, bottom: 181 + h, height: h });
+  const doc = { activeElement: null };
+  const focus = (el, visible = true) => { el.matches = sel => sel === ':focus-visible' && visible; doc.activeElement = el; return el; };
+  // a row revealInGoal placed 8 px under the race line (content y 400 → on screen 229–259 at scrollTop 284)
+  card.scrollTop = 284;
+  const r = focus(row(400));
+  assert.equal(r.getBoundingClientRect().top, 113 + 108 + 8);
+  assert.equal(H.keepGoalFocusClear(card, doc), 0, 'clear: nothing moves');
+  // the next turn's race line wraps to one more line (40 → 56 px): the row now lies half under it → scrolled out again
+  h = 56;
+  assert.equal(H.keepGoalFocusClear(card, doc), -16, 'the card scrolled back 16 px: the row moves down with the race line');
+  assert.equal(card.scrollTop, 268);
+  assert.equal(r.getBoundingClientRect().top, 113 + 124 + 8, '8 px under the taller race line');
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  // a mouse press's focus (not :focus-visible): nothing moves
+  card.scrollTop = 284; focus(r, false);
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  assert.equal(card.scrollTop, 284);
+  // a focus the player scrolled away below the card: not pulled back
+  card.scrollTop = 0; focus(row(900));
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  assert.equal(card.scrollTop, 0);
+  // the header's own control, a focus outside the card, no focus: nothing
+  card.scrollTop = 900; focus({ ...card.querySelector(':scope > header'), matches: () => true });
+  doc.activeElement = card.querySelector(':scope > header');
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  doc.activeElement = { getBoundingClientRect: () => ({ top: 200, bottom: 230 }), matches: () => true };
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  doc.activeElement = null;
+  assert.equal(H.keepGoalFocusClear(card, doc), 0);
+  assert.equal(H.keepGoalFocusClear(null, doc), 0);
+  assert.equal(card.scrollTop, 900);
+  // wired where the sticky heights are measured anew (every redraw of the card)
+  assert.match(SRC, /if \(card\.style\.getPropertyValue\('--dg-stuck'\) !== sv\) card\.style\.setProperty\('--dg-stuck', sv\);\n    \/\/ \(fix-c3[^\n]*\n    keepGoalFocusClear\(card, doc\);\n  \}/);
 });
 
 test('BREAK-1: the result closed → "You won — Play again" focused in the sticky header, the card\'s scroll kept', () => {

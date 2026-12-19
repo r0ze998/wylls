@@ -92,7 +92,9 @@ test('nothing else in the block; every rule but the page\'s own two is also the 
   assert.deepEqual([...block.keys()], [
     '.panel[data-kind="nation"] #panel-body', '.nations-head', '.nations-head .nh-demo', '.nations-head p', '.bn-creed', '.banners', '.bn-field',
     '.nation-confirm', '.nation-confirm:has(.nc-wallet)', '.nation-confirm > .nc-what', '.nation-confirm > .nc-go', '.nation-confirm > .nc-deadline',
-    '.nation-confirm > .notice', '.nation-confirm > .ws07-world', '.nc-what', '.nc-what .nc-pitch', '.nc-go .nc-btn',
+    '.nation-confirm > .notice', '.nation-confirm > .ws07-world', '.nc-what', '.nc-what .nc-pitch',
+    // (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place — the demo's rule too)
+    '.nc-what .nc-pitch:has(+ .nc-bonus)', '.nc-go .nc-btn',
   ]);
   for (const [sel, r] of block) assert.ok(!r.has('position'), `${sel}: where the line is held is the phone block's business`);
   assert.deepEqual([...block.get('.banners').keys()], ['grid-template-columns', 'gap', 'padding-top']);
@@ -112,7 +114,7 @@ test('nothing else in the block; every rule but the page\'s own two is also the 
     assert.ok(d, `the demo's sideways layout has a rule for ${sel}`);
     for (const [p, v] of r) { assert.equal(d.get(p), tight(v), `${sel} { ${p} }: the demo's own value`); n++; }
   }
-  assert.equal(n, 37, 'every declaration was compared');
+  assert.equal(n, 38, 'every declaration was compared (37 + fix-lp70\'s display: none)');
 });
 
 test('PR CI runs the browser check of the plain page\'s sideways picker (walletless-demo job, muted, the three reported sizes)', () => {

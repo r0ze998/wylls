@@ -23,7 +23,7 @@ export const factionName = f => (f === 6 ? L`中立` : CIV_NAMES[['Aster', 'Bore
 export const RESOURCES = lazyTable({
   Food: () => L`食料`, Wood: () => L`木材`, Stone: () => L`石材`, Ore: () => L`鉱石`,
   // S1: the Horses slot holds arms (fs1.mjs).
-  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`学術`, Influence: () => L`影響力`,
+  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`科学`, Influence: () => L`影響力`,
 });
 export { RESOURCE_ORDER };
 
@@ -259,6 +259,14 @@ const CLIENT_TEXT = {
   SponsorGuestRequired: () => L`この世界の無料の参加には、このページの端末の鍵の証明が必要です。`,
   SponsorGuestProof: () => L`端末の鍵の証明を確認できませんでした。何も送っていません。`,
   SponsorBookUnavailable: () => L`運営の記録が書けなかったため、参加を送りませんでした。少し待ってからもう一度押してください。`,
+  // (item25-1-village: the operator-paid FIRST village's own refusals — nothing was sent; only "already used" makes the next press wallet-paid)
+  SponsorVillageDailyCount: () => L`今日、運営が費用を立て替える枠（参加と最初の村）は埋まりました。何も送っていません。もう一度押すと、ウォレットから手数料と家賃を払って村を置きます。`,
+  SponsorVillageDailySol: () => L`今日、運営が参加と最初の村の費用に使える分を使い切りました。何も送っていません。もう一度押すと、ウォレットから手数料と家賃を払って村を置きます。`,
+  SponsorVillageUsed: () => L`このウォレットは、運営が立て替える最初の村をすでに使いました。もう一度押すと、ウォレットから手数料と家賃を払って村を置きます。`,
+  SponsorVillageGuestUsed: () => L`この端末は、運営が立て替える最初の村をすでに使いました。もう一度押すと、ウォレットから手数料と家賃を払って村を置きます。`,
+  SponsorVillageIpLimit: () => L`同じネットワークから今日、運営が立て替える最初の村が上限に達しました。何も送っていません。もう一度押すと、ウォレットから手数料と家賃を払って村を置きます。`,
+  SponsorVillageGuestRequired: () => L`この世界で運営が最初の村を立て替えるには、このページの端末の鍵の証明が必要です。何も送っていません。`,
+  SponsorVillageBookUnavailable: () => L`運営の記録が書けなかったため、村を送りませんでした。少し待ってからもう一度押してください。`,
   // (item25-actions: the operator-paid act fees' own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredSubmit)
   SponsorActOff: () => L`今は運営が操作の手数料を立て替えていません。ウォレットで払って送れます。`,
   SponsorActDailyCount: () => L`今日、運営が手数料を立て替える操作の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
@@ -278,6 +286,9 @@ const CLIENT_TEXT = {
   SponsorMarchTip: () => L`運営が立て替えるのはチップが「標準」の行軍だけです。チップを「標準」にしてから、もう一度押してください。`,
   SponsorMarchOverCost: () => L`この行軍は運営の上限より多くの費用がかかるため、送りませんでした。ウォレットで払って送ってください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
+  // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
+  //  Its own wording, so the English table never names one key twice when both are merged)
+  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。ウォレットで払って送ってください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
   AlreadyProcessed: () => L`同じ取引はすでに送られています`,
@@ -401,6 +412,8 @@ const CLIENT_TEXT = {
   NoDestination: () => L`行き先を選んでください`,
   // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
   DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  // (fix-lp70, Q-LP70-1 (a): screens/march.mjs arrivalTaken — said before the seal; the card offers the next free turn)
+  ArrivalTaken: () => L`このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。`,
   RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
   // the S1 fort form's own reasons (screens/s1.mjs fortGarrisonProblem; FortFull says the room there)
   NoFort: () => L`要塞を選んでください`,
@@ -571,6 +584,11 @@ const CLIENT_TEXT = {
   ArriveBell: () => L`到着のターンが正しくありません。`,
   Random: () => L`封に使う乱数が正しくありません。`,
   WorkerPost: () => L`封の処理を始められませんでした。もう一度試してください。`,
+  // (room-order-checks, owner Q-OF-1 a) an online room's order past this turn's cap; `cap` comes with the refusal (the world's ORDER_CAP)
+  OrderCap: r => L`このターンの命令は上限（${r?.cap ?? '?'}）です。次のターンに送ってください。`,
+  // (room-polish, D-verify-pr780-2) an online room's order with no answer from the match within the wait (the room's own
+  // words, demo/src/matchroom.mjs said.NoReply): it may still land, so this does not ask for it again
+  NoReply: () => L`戦いから返事がまだありません。命令はあとで届くかもしれません。届いたら「あなたの命令」でお知らせします。`,
 };
 /** A client-side refusal's text (falls back to the program table, then the code). */
 export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : errorText(code));
@@ -588,7 +606,7 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
-  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code]();
+  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();

@@ -88,10 +88,23 @@ export function villageOwner(h) {
   const tag = new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(HOLDING_OWNER_AT, true), f = b[HOLDING_FACTION_AT];
   return tag === 0n || !(f < 6) ? null : { tag: tag.toString(), nation: f };
 }
-/** The villages of a wide province record: `[{site, nation}]` (site 0–11, nation 0–5 or null), in site order. */
+// the Holding's research mask (RSV_1258: techs bits 0–11, nation + 1 bits 12–14) and cartography's bit (tech 7)
+const HOLDING_RESEARCH_AT = 1258, CARTOGRAPHY = 1 << 7;
+/** Whether a captured wide Holding knows cartography in effect (its mask's nation is its own: map/survey.mjs knowsCartography). */
+export function villageCartography(h) {
+  let b;
+  try { b = fromBase64(h?.capture?.bytes_b64); } catch { return false; }
+  if (!(b instanceof Uint8Array) || b.length !== WIDE_HOLDING_BYTES) return false;
+  const m = b[HOLDING_RESEARCH_AT] | (b[HOLDING_RESEARCH_AT + 1] << 8), f = (m >> 12) & 7;
+  return f !== 0 && f - 1 === b[HOLDING_FACTION_AT] && (m & CARTOGRAPHY) !== 0;
+}
+/**
+ * The villages of a wide province record: `[{site, nation}]` (site 0–11, nation 0–5 or null), in site order; a village
+ * that knows cartography in effect carries `cartography: true` (Q-ERA-E-3 (a): a nation-mate's sees one tile further).
+ */
 export function villagesOf(holdings) {
   return (Array.isArray(holdings) ? holdings : []).filter(h => Number.isInteger(h?.site) && h.site >= 0 && h.site < 12)
-    .map(h => ({ site: h.site, nation: villageNation(h) })).sort((a, b) => a.site - b.site);
+    .map(h => ({ site: h.site, nation: villageNation(h), ...(villageCartography(h) ? { cartography: true } : {}) })).sort((a, b) => a.site - b.site);
 }
 /** paintTiles' `rec` for a province's villages: a settled site (1) and its nation as owner (7 = none). */
 export function villageRec(villages) {

@@ -1,11 +1,21 @@
-# Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions, DRAFT 2026-12-07)
+# Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions)
+
+**Status (2026-12-09):** the code is on main (#554 sponsored Join, #563 the public relay's 403, #561 act fees; merge train 1,
+#624). **Every switch is off by default** (`config.mjs`: `sponsorJoin: false`, `sponsorActs: false`) **and none is on in
+the live devnet world** (owner, 2026-12-08 23:32: not enabled). Players pay their own test SOL. Turning it on, and
+funding the relay pool, still need r0ze's OK (§5, §7.5). The operator-paid first village (#562) is a separate draft, not
+on main.
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
 2. ゲートウェイ（`permutation-gateway/src/frontier/server.mjs`）に `--sponsor-join` を付けたときだけ有効。上限は件数と SOL の両方を必ず指定（devnet）。
 3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。
 4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はそのまま残さず、日ごとのハッシュだけ。
-5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。このPRはコードとテストと文書だけ。
+5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり（既定はオフ）、今の devnet では有効にしていません（2026-12-08 23:32 オーナー）。
+
+**最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
+最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一度きり、同じ1日の上限（件数と SOL）の中で運営が払う。
+1人の始まり＝参加＋最初の村＝2件・0.0097736 SOL（devnet の今の家賃 5,080 lamports/byte）。**確定（2026-12-19 r0ze Q-VI25-1 b）：1日 60 件・0.3 SOL**（30 人分、§2a）。
 
 ---
 
@@ -25,9 +35,9 @@ through the **existing relay path**, the same one the non-devnet page uses (`fpl
    per-address rate limits, the per-Citizen quota, simulation with the drain guard: the payer may lose at most fee +
    Citizen rent), **and the operator's limits below**; the pool payer co-signs and the relay sends it once.
 
-Every other command (first village, economy, marches, expeditions, tiles) stays wallet-paid. The first village is sent
-right after the Join and costs the wallet about 0.0072 SOL. So a wallet with **no SOL can join but cannot place its first
-village yet** (Q-I25-1-2).
+Every other command (economy, marches, expeditions, tiles, later villages) stays wallet-paid. The first village is sent
+right after the Join and costs the wallet about 0.0072 SOL — unless the gateway also runs `--sponsor-first-village`
+(§2a, r0ze Q-I25-1-2 b): then the operator pays it once, and a wallet with **no SOL can join and place its first village**.
 
 ## 2. The operator's limits (`permutation-gateway/src/frontier/join-sponsor.mjs`)
 
@@ -64,6 +74,52 @@ the Join may have landed.
 cluster's own figure (`getMinimumBalanceForRentExemption`, read at most every 10 min) is higher, the sponsored Join is
 allowed the difference too (otherwise every Join would be refused `RelayRejected` on a cluster above the model).
 
+## 2a. The first village, once (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
+
+With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused at start without `--sponsor-join`):
+
+- The gateway's info says `first_village: {sponsored: true, route: 'POST /f/relay'}`; the page (`fdevnetplay.mjs`
+  `sponsoredVillage`, `controller.mjs` `firstVillageVia`) sends its first village — the heartland PlaceHome, the rim
+  FileTicket, or the request when the heartland is full — through the relay's existing `POST /f/relay` (pool fee payer,
+  the wallet signs as actor), only while it holds no village. Every later village is wallet-paid as before.
+- The relay counts it as a first village when the shape is PlaceHome or FileTicket (not an NFT resident's wrapper), its
+  Citizen is this season's canonical Citizen of the wallet stored in it, and that Citizen holds no village
+  (`HOLDINGS_N` 0; `routes/relay.mjs` `firstVillageOf`). Anything else keeps the ordinary path, unchanged.
+- **Same daily caps**: one unit of `--sponsor-join-daily-count` and its lamports in `--sponsor-join-daily-sol`. A player's
+  start is two units (Join + first village).
+- **Once per wallet and once per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
+  day}, guests: {key: day}}`. A wallet whose village is lost later (or whose rim ticket lost) places the next one
+  wallet-paid. Per client network: `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
+- Same order of checks as the Join (signature → replay 409 → guest proof → reservation → quota → simulation and drain
+  guard → durable commit before the bytes leave → send → settle); the cluster's Holding rent above the model is allowed
+  and counted, as the Citizen's is for the Join.
+- Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
+  `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
+  page's **next press is wallet-paid** and the text says so (the one gift is used, or today has none left: r0ze
+  Q-VPR562-1 b; unlike the Join, the village does not wait for the operator's midnight; page memory only, a reload asks
+  the relay again) — and 403 `SponsorVillageGuestRequired`, 503 `SponsorVillageBookUnavailable` (the page keeps the relay
+  route). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`; `GET /f/sponsor/join` adds
+  `firstVillage: {on, available}`. Log: `f/relay first village sponsored (wallet AbCd…WxYz; …)`.
+
+**The new daily caps (proposal).** Worst case per player at devnet's rent today (5,080 lamports a byte, SIMD-0437-2;
+`DEVNET-DEPLOY-RUNBOOK.md` rent table), two signatures each (pool payer + wallet):
+
+| | lamports | SOL |
+|---|---:|---:|
+| Join: fee 10,000 + Citizen rent (384 B) 2,600,960 | 2,610,960 | 0.00261096 |
+| First village: fee 10,000 + Holding rent (1,280 B) 7,152,640 | 7,162,640 | 0.00716264 |
+| **One player's start** | **9,773,600** | **0.0097736** |
+| 30 starts a day (the 30 players of the Join's cap) | 293,208,000 | 0.293208 |
+
+**Approved (2026-12-19 r0ze Q-VI25-1 b): `--sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3`** (30 players × 2 transactions; 0.3 SOL ≥ 0.293208
+with 0.0068 to spare, under the 10 SOL typo guard). Why not keep 0.1: it holds 30 Joins (0.078) but only **10** full starts.
+If devnet's rent went back to 6,960 (SIMD-0438) a start would cost 13,383,200 lamports and 0.3 SOL would stop after 22
+players that day: the cap still holds, only fewer get in. Per-wallet / per-network / per-guest stay 1 / 3 / 1. Turning
+it on (devnet: r0ze 15:15 standing permission) is a gateway restart with `--sponsor-first-village` and these caps (§5);
+mind the pool: it stops paying below `--min-pool-sol` (default 1 SOL in total, 503 `OperatorLowFunds`), so of the 1.5 SOL
+funded for Q-I25-1-1 only 0.5 SOL is spendable — 1.7 days at 0.3 SOL a day (5 days at the Join-only 0.1). Fund the pool
+to about 1 + 0.3 × days SOL (e.g. 3.1 SOL for a week), or top it up daily.
+
 ## 3. The off switch on a live cluster
 
 Without `--sponsor-join`, on a cluster other than localnet, the **public** listener answers `POST /f/join` with 403
@@ -74,7 +130,8 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 ## 4. What is stored and logged (no secrets)
 
 - State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, count, lamports, wallets: {address: n},
-  ips: {tag: n}, guests: {key: n}}` for the current operator day only. `tag` = the first 16 hex of
+  ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}}` for the current operator day only, and (first
+  village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days. `tag` = the first 16 hex of
   sha256("wylls-sponsor-join-ip-v1", day, address bucket): never the address. A restart resumes the day's counts
   (`validateRelayRecords` checks the record's shape and refuses a broken one).
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-07 4/30 Joins, 10400000/100000000 lamports)`;
@@ -95,6 +152,8 @@ FRONTIER_OPERATOR_TOKEN=<secret> node permutation-gateway/src/frontier/server.mj
   ...the same flags as §8 step 7... \
   --sponsor-join --sponsor-join-daily-count 30 --sponsor-join-daily-sol 0.1 \
   --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1
+# item25-1-village: the first village too — add --sponsor-first-village and raise the two caps (§2a):
+#   --sponsor-first-village --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3
 ```
 
 Before it can pay anything, the relay pool (`relay/relay-master.seed`, 150 payers) needs devnet SOL above `--min-pool-sol`
@@ -113,15 +172,19 @@ falls back to the wallet-paid Join at its next load.
   write, metrics without addresses, config, resume).
 - `permutation-gateway/test/frontier-join-sponsor-relay.test.mjs`: POST /f/join end to end over a scripted chain.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
+- `permutation-gateway/test/frontier-village-sponsor.test.mjs` (key-free): the first village in the book (same caps, once
+  ever, per network, fail closed), config and resume, `firstVillageOf`, the cap figures above, the page's flag/routing/texts.
+- `permutation-gateway/test/frontier-village-sponsor-relay.test.mjs` (throwaway test keys): `POST /f/relay` first village
+  end to end over a scripted chain.
 
-## 7. Operator-paid ACT fees (item25-actions, DRAFT 2026-12-07)
+## 7. Operator-paid ACT fees (item25-actions)
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q-I25-3-3 (a)（2026-12-07 15:05）：ゲーム内の操作の手数料も、運営のリレーが Join と同じ日次上限の中で払う。
 2. 取引の署名者は2人：運営の payer（手数料を払う）＋ 住民の端末の session キー（操作する人）。ウォレットは署名しない。
 3. `--sponsor-acts`（`--sponsor-join` が前提）で有効。SOL の日次上限は Join と共有、操作の件数・ウォレットごと・ネットワークごとの上限は別。
 4. 運営が払うのは手数料だけ（1回 10,000 lamports）。家賃（新しい記録）がかかる命令は断り、ウォレット払いのまま。
-5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。このPRはコードとテストと文書だけ。ページはまだこの道を使わない（端末キーは Privy 後半）。
+5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。コードは main にあり（既定はオフ）、今の devnet では有効にしていません。ページはまだこの道を使わない（端末キーは Privy 後半）。
 
 ### 7.1 What it does
 
@@ -216,7 +279,7 @@ Add `--sponsor-acts` (and, if the defaults are not wanted, `--sponsor-acts-daily
   in `test/fixtures/act-sponsor-vectors.json`, written by `scripts/gen-act-sponsor-vectors.mjs` — public key and
   signatures only; the pool payer's co-signature is a stand-in; the chain is a script).
 
-## 8. Operator-paid MARCHES (item25-depart, DRAFT 2026-12-07; blocked on r0ze Q-I25-D-1)
+## 8. Operator-paid MARCHES (item25-depart; approved 2026-12-19 r0ze Q-I25-D-1 a)
 
 r0ze Q-I25-A-4 (a) (2026-12-07 18:57): Depart and ExpeditionDepart go into the same two-signer form as §7. **They cannot
 be fee-only.** The program makes a march's instruction payer fund an escrow:
@@ -227,7 +290,7 @@ be fee-only.** The program makes a march's instruction payer fund an escrow:
 | ExpeditionDepart (0x4804 kind 0) | the same escrow, plus the 336-byte transit record's rent (`proc/wide_expedition_exec.rs`, `init_with_seed(payer, external, …)`) | escrow as above; the transit rent goes to whoever the record's close names |
 
 The tip is never 0 (`min_tip_lamports` ≥ the priority base). So with "fee only" every session-key march would be refused.
-The PR implements the recommended answer (a) of Q-I25-D-1 behind its own switch, **off by default**: the operator funds the
+Per r0ze's approval of Q-I25-D-1 (a) (2026-12-19), this sits behind its own switch, **off by default**: the operator funds the
 whole march.
 
 ### 8.1 Route
@@ -266,10 +329,10 @@ The fee payer comes from §7's sponsored context. The status routes are the wall
 | (a march is also an act) | `--sponsor-acts-*` | 2000 / 200 / 400 | 429 `SponsorAct*` |
 | Shared daily SOL (Joins + acts + marches) | `--sponsor-join-daily-sol` | — | 429 `SponsorActDailySol` |
 
-The march defaults are part of Q-I25-D-1. The day's record is `sponsorJoin.acts.marches = {count, wallets}`, checked on
+The march defaults were approved with Q-I25-D-1 (a) (2026-12-19). The day's record is `sponsorJoin.acts.marches = {count, wallets}`, checked on
 resume.
 
-### 8.4 Turning it on (after r0ze answers Q-I25-D-1)
+### 8.4 Turning it on (approved 2026-12-19 r0ze Q-I25-D-1 a)
 
 Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page does not call the route yet. Like §7's
 acts, it needs the Privy device session key first (Q-I25-3-1).

@@ -23,7 +23,7 @@ await page.locator('[data-stable="join-go"]:not([disabled])').first().click();
 const summary = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
 for (let i = 0; i < 100; i++) { if ((await summary()).me) break; await sleep(250); }
 const t0 = (await summary()).turn;
-say('joined at turn', t0, 'world', await page.evaluate(() => localStorage.getItem('wylls-demo-save')?.slice(0, 80)));
+say('joined at turn', t0, 'world', await page.evaluate(() => localStorage.getItem(globalThis.__wyllsDemo?.save?.().key ?? 'wylls-demo-save')?.slice(0, 80)));
 for (let i = 0; i < 4; i++) await page.locator('[data-act="mile-close"]').first().click({ timeout: 800 }).catch(() => {});
 // let the world run: rivals march, clashes resolve, castles may change hands
 for (;;) { const s = await summary(); if (s.turn - t0 >= TURNS) break; await sleep(1000); }
@@ -151,7 +151,7 @@ await press('[data-act="chron-filter"][data-f="war"]').catch(() => {});
 await press('#tabs [data-tab="more"]'); await sleep(800);
 const back = await fsGet(); say('REOPEN', JSON.stringify(back));
 // save + world id: a reload continues the same world (the chronicle is display only; nothing new is saved)
-const saveOf = () => page.evaluate(() => { try { const j = JSON.parse(localStorage.getItem('wylls-demo-save') ?? 'null'); return j ? { world: j.world, v: j.v, events: j.events?.length ?? 0, keys: Object.keys(j).sort().join(',') } : null; } catch { return null; } });
+const saveOf = () => page.evaluate(() => { try { const j = JSON.parse(localStorage.getItem(globalThis.__wyllsDemo?.save?.().key ?? 'wylls-demo-save') ?? 'null'); return j ? { world: j.world, v: j.v, events: j.events?.length ?? 0, keys: Object.keys(j).sort().join(',') } : null; } catch { return null; } });
 const s1 = await saveOf(), turn1 = (await summary()).turn;
 await page.reload();
 for (let i = 0; i < 120; i++) { const ok = await page.evaluate(async () => { try { return !!(await globalThis.__wyllsDemo.world()).summary().me; } catch { return false; } }); if (ok) break; await sleep(250); }

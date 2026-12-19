@@ -291,7 +291,8 @@ test('the map paints the land over the cloud sea and lets the camera, sheet and 
   assert.match(fmap, /ringsNow\(\) \{ return Math\.max\(1, this\.rings \?\? this\.source\?\.\(\)\?\.ringsOpen \?\? 1, this\.wideReach \?\? 0\); \}/);
   assert.match(fmap, /sheetRings\(\) \{ return Math\.max\(1, this\.rings \?\? 1, this\.wideReach \?\? 0\); \}/);
   assert.match(fmap, /this\.wideReach = src\.wideLand\?\.reach \?\? 0;/);
-  assert.equal(fmap.split('sheetOf(this.sheetRings())').length - 1, 4, 'every sheet of the board is cut for the same reach');
+  // (infinite-map: no sheet is painted, no haze is cut to one; the frame is read once, by the waiting picture's view)
+  assert.equal(fmap.split('sheetOf(this.sheetRings())').length - 1, 1, 'the frame the waiting picture shows is cut for the same reach');
   assert.match(fmap, /fitView\(Math\.max\(1, src\?\.ringsOpen \?\? 1, src\?\.wideLand\?\.reach \?\? 0\)/);
   assert.match(fmap, /const sheet = sheetOf\(Math\.max\(ringsOpen, src\.wideLand\?\.reach \?\? 0\)\)/);
   assert.match(app, /wideLand: wideLandRef\?\.land\(\) \?\? null/);

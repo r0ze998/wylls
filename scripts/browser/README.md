@@ -35,7 +35,7 @@ chromium.launch(muted({ headless: false }, { audible: 'listen to the title music
 ```
 
 `audible` must be a non-empty reason (else `muted()` throws). The launch then has no `--mute-audio`, and every launch
-prints `[browser audio ON] <reason>` on stderr. No test in CI uses it: the music checks (`demo/smoke-bgm.mjs`) read the
+prints `[browser audio ON] <reason>` on stderr. No test in CI uses it: the music checks (`permutation-gateway/demo/smoke-bgm.mjs`) read the
 player's state, gain and position, not the sound.
 
 ## The CI check

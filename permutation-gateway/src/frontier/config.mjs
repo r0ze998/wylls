@@ -95,6 +95,10 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   /** Devnet gap P1: the page's own wallet-paid first-village and wide-land commands (devnet-play-act.mjs). Off by default. */
   devnetPlay: false,
   devnetPlayRulesetHash: null,
+  /** world4-research-driver: with --devnet-play, world goal ②'s pledge/apply acts and the research card's read
+   * (devnet-play-act.mjs) — for a world whose authority starts research (world 4). Off by default: world 3's gateway
+   * lists no research act and reads no research record. */
+  devnetPlayResearch: false,
   /** item25-1: the relay pays for Joins inside the operator's daily caps (join-sponsor.mjs). Off by default. */
   sponsorJoin: false,
   sponsorJoinDailyCount: null,
@@ -104,6 +108,8 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorJoinPerGuest: null,
   sponsorJoinRequireGuest: false,
   sponsorJoinDayOffsetMinutes: null,
+  /** item25-1-village: the player's first village too, once per wallet / guest key, in the same daily caps. Needs --sponsor-join. */
+  sponsorFirstVillage: false,
   /** item25-actions: the relay also pays the FEE of the device session key's acts (same book and SOL cap). Off by default. */
   sponsorActs: false,
   sponsorActsDailyCount: null,
@@ -153,7 +159,7 @@ export function portProblem(port, what = 'port') {
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-acts': 'sponsorActs', 'sponsor-marches': 'sponsorMarches' });
+const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'devnet-play-research': 'devnetPlayResearch', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-first-village': 'sponsorFirstVillage', 'sponsor-acts': 'sponsorActs', 'sponsor-marches': 'sponsorMarches' });
 
 /**
  * The relay's configuration from flags (`--rpc URL --program ID --season N
@@ -236,6 +242,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     devnetPlay: flags.devnetPlay === true || d.devnetPlay,
     devnetPlayRulesetHash: pick('devnet-play-ruleset-hash', 'FRONTIER_DEVNET_PLAY_RULESET_HASH', d.devnetPlayRulesetHash),
     devnetPlayOfflineRpc: flags.devnetPlayOfflineRpc === true || d.devnetPlayOfflineRpc,
+    devnetPlayResearch: flags.devnetPlayResearch === true || d.devnetPlayResearch,
     sponsorJoin: flags.sponsorJoin === true || env.FRONTIER_SPONSOR_JOIN === '1' || d.sponsorJoin,
     sponsorJoinDailyCount: optNum(pick('sponsor-join-daily-count', 'FRONTIER_SPONSOR_JOIN_DAILY_COUNT', d.sponsorJoinDailyCount)),
     sponsorJoinDailySol: optNum(pick('sponsor-join-daily-sol', 'FRONTIER_SPONSOR_JOIN_DAILY_SOL', d.sponsorJoinDailySol)),
@@ -244,6 +251,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     sponsorJoinPerGuest: optNum(pick('sponsor-join-per-guest', 'FRONTIER_SPONSOR_JOIN_PER_GUEST', d.sponsorJoinPerGuest)),
     sponsorJoinRequireGuest: flags.sponsorJoinRequireGuest === true || env.FRONTIER_SPONSOR_JOIN_REQUIRE_GUEST === '1' || d.sponsorJoinRequireGuest,
     sponsorJoinDayOffsetMinutes: optNum(pick('sponsor-join-day-offset-min', 'FRONTIER_SPONSOR_JOIN_DAY_OFFSET_MIN', d.sponsorJoinDayOffsetMinutes)),
+    sponsorFirstVillage: flags.sponsorFirstVillage === true || env.FRONTIER_SPONSOR_FIRST_VILLAGE === '1' || d.sponsorFirstVillage,
     sponsorActs: flags.sponsorActs === true || env.FRONTIER_SPONSOR_ACTS === '1' || d.sponsorActs,
     sponsorActsDailyCount: optNum(pick('sponsor-acts-daily-count', 'FRONTIER_SPONSOR_ACTS_DAILY_COUNT', d.sponsorActsDailyCount)),
     sponsorActsPerWallet: optNum(pick('sponsor-acts-per-wallet', 'FRONTIER_SPONSOR_ACTS_PER_WALLET', d.sponsorActsPerWallet)),
@@ -358,7 +366,9 @@ export function validateRelayRecords(state, { prize = false } = {}) {
     const j = state.sponsorJoin;
     const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
     if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
-        || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)) {
+        || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
+        // (item25-1-village: the day's first villages, optional)
+        || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
       throw new Error('relay sponsored-Join record is invalid; refusing resume');
     }
     // (item25-actions: the day's fee-paid acts, absent until the first one)
@@ -368,6 +378,12 @@ export function validateRelayRecords(state, { prize = false } = {}) {
         || (a.marches !== undefined && (!isObject(a.marches) || !nonnegative(a.marches.count) || !counts(a.marches.wallets))))) {
       throw new Error('relay sponsored-act record is invalid; refusing resume');
     }
+  }
+  // item25-1-village: the wallets and guest keys that ever had their one operator-paid first village (key → the day)
+  if (state.sponsorVillageDone != null) {
+    const v = state.sponsorVillageDone;
+    const days = o => isObject(o) && Object.entries(o).every(([k, d]) => k.length >= 1 && k.length <= 64 && typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+    if (!isObject(v) || !days(v.wallets) || !days(v.guests)) throw new Error('relay sponsored first-village record is invalid; refusing resume');
   }
   for (const [key, attempt] of Object.entries(state.relayPending)) {
     const validReplayKey = key.startsWith('sig:') ? signature64(key.slice(4)) : /^msg:[0-9a-f]{64}$/.test(key);

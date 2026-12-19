@@ -17,7 +17,7 @@ const TEXT = {
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
 
 const CSS = `
-#demo-skip a{position:fixed;left:8px;top:8px;z-index:2147482000;padding:10px 14px;border-radius:6px;background:#10221f;color:#f0d48a;font:700 15px/1.2 system-ui,sans-serif;text-decoration:underline;transform:translateY(calc(-100% - 16px))}
+#demo-skip a{position:fixed;left:8px;top:8px;z-index:2147482000;padding:10px 14px;border-radius:6px;background:#10221f;color:#f0d48a;font:700 var(--t2,14px)/1.2 var(--ui,system-ui,sans-serif);text-decoration:underline;transform:translateY(calc(-100% - 16px))}
 #demo-skip a:focus{transform:none;outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)}
 #demo-skip a[hidden]{display:none}
 @media (prefers-reduced-motion: no-preference){#demo-skip a{transition:transform .12s ease-out}}

@@ -38,6 +38,10 @@ The folder was 20,653,659 bytes before and is about 31.3 MB with the pack. The b
 
 Nothing of the pack is fetched before something draws it: a sheet of soldiers when a host of that nation is on screen (the 160 px sheet, about 0.22 MB; the 320 px one only when a figure is drawn larger than 150 device px, as in a staged battle), a character's sheet when that character is drawn, an effect's atlas the first time the effect plays, the icons of the resource strip with the strip (five files of about 1.3 kB each) and `art/art.css` with the first icon.
 
+## Terrain looks (2026-12-08)
+
+`looks/@0.5x`, `@1x`, `@2x`: 104 ground sprites a size (temperate variants 4–8 of grassland, plains and hills and 4–6 of water; the coast's beaches; the sand, snow, ash, mist and swamp biomes' grounds), made in this repository by `docs/frontier/art/tiles2/_src/tiles2.py` (the tile pipeline; see `docs/frontier/art/tiles2/README.md`). Visual only; chosen per tile by `map/tilelook.mjs`; drawn by `map/sprites.mjs` when a page hands it a look (`setTileLook`: the walletless demo does, `?tileart=off` does not). 312 files, about 1.4 MB, fetched tile by tile.
+
 ## Licences
 
 The pack's own licence texts are in its `09_生成元とライセンス` (the models' generator Hunyuan3D-2, the Kimodo checkpoint under the NVIDIA Open Model licence, the Kimodo code under Apache-2.0, Three under MIT, the Wylls code under MIT). The pack says not to label all assets MIT; this folder labels none of them. The texts themselves are not copied into the client.

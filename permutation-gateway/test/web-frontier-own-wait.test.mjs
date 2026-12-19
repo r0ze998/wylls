@@ -118,11 +118,13 @@ test('confirmHome: every wait for the own record is the lag-tolerant one, scoped
   const waits = [...ch.matchAll(/await waitForOwn\(([^\n]*)/g)].map(m => m[1]);
   assert.ok(waits.length >= 6, `${waits.length} waits`);
   for (const x of waits) assert.match(x, /\{ what: '?(join|ticket|home)?'?[^}]*still: /, `scoped: ${x}`);
-  assert.equal((ch.match(/return notShown\('ticket'\)/g) ?? []).length, 1);
+  // (item25-1-village: and once more on the re-check of a rim request the operator paid for, sent through the relay)
+  assert.equal((ch.match(/return notShown\('ticket'\)/g) ?? []).length, 2);
   // (the rim village request: waited for until its TICKET shows — not until the turn's end — and noted, so a retry asks, never files again)
   assert.match(ch, /if \(!await waitForOwn\(ticketShown, \{ what: 'ticket', still: mine \}\)\) return notShown\('ticket'\);/);
   assert.match(ch, /const ticketShown = \(\) => FS\.land\?\.stage === 'ticket' \|\| \(FS\.holdings \?\? \[\]\)\.length > 0;/);
-  assert.match(ch, /act\('FileTicket', \{[\s\S]{0,400}onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'FileTicket'/);
+  // (item25-1-village: widened 400 → 700 for the relay route options of a first village the operator pays for)
+  assert.match(ch, /act\('FileTicket', \{[\s\S]{0,700}onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'FileTicket'/);
   assert.match(readFileSync(new URL('../../permutation-server/web/frontier/home.mjs', import.meta.url), 'utf8'), /\['Join', 'PlaceHome', 'FileTicket'\]\.includes\(v\.pending\.kind\)/);
 });
 

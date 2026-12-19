@@ -25,6 +25,66 @@
 // reader takes only the sections (and versions) it knows. A save without `sections` (written before them) is still
 // this format; a reader that knows no sections ignores the field. Nothing in a section is replayed or checked.
 export const SAVE_KEY = 'wylls-demo-save';
+// (war-save-split, owner Q-VSW6-3 (b), r0ze 2026-12-13 10:35: the classic demo and the war keep SEPARATE saves — opening
+//  ?classic=1 never takes the war in progress away, nor the war the classic game. The classic world's save stays under
+//  SAVE_KEY (where every save was before); the war's is under WAR_SAVE_KEY. The page's own keys — the guest wallet, the
+//  in-game key, the seal book: what a resumed world is played with — belong to ONE game, so the mode that is not open
+//  keeps its page keys in a stash (PAGE_STASH + its slot) next to its save; SLOT_KEY names the slot whose keys are live.)
+export const WAR_SAVE_KEY = 'wylls-demo-save:war';
+export const PAGE_STASH = 'wylls-demo-page:';
+export const SLOT_KEY = 'wylls-demo-slot';
+/** The save's key of a slot ('war' | 'classic'). */
+export const slotKey = slot => (slot === 'war' ? WAR_SAVE_KEY : SAVE_KEY);
+/** The world id the save under `key` names, or null (no save, no storage, not a save). */
+export function worldOf(storage, key = SAVE_KEY) {
+  try { const x = JSON.parse(storage?.getItem(key) ?? 'null'); return typeof x?.world === 'string' ? x.world : null; } catch { return null; }
+}
+/**
+ * A browser from before the slots has ONE save, under SAVE_KEY. Sorted once (SLOT_KEY is written): a save of THIS build
+ * (`base`: the build's world id, its world id's first part) is the war's when its world id says so (`…:war…`) and moves
+ * under WAR_SAVE_KEY; any other (an earlier build's, a damaged one) can be continued by neither mode, so it goes to the
+ * slot being opened — that page says "an earlier version" / "couldn't be loaded" at once, as it always did. The live
+ * page keys are that save's. Returns the live slot or null (nothing to sort).
+ */
+export function adoptLegacy(storage, slot, base) {
+  try {
+    if (!storage) return null;
+    const was = storage.getItem(SLOT_KEY);
+    if (was === 'war' || was === 'classic') return was;
+    const text = storage.getItem(SAVE_KEY);
+    if (text === null || text === undefined) return null;
+    const world = worldOf(storage, SAVE_KEY);
+    const home = world !== null && (world === base || world.startsWith(`${base}:`)) ? (/:war(?::|$)/.test(world) ? 'war' : 'classic') : slot;
+    if (home === 'war') { storage.removeItem(SAVE_KEY); storage.setItem(WAR_SAVE_KEY, text); }
+    storage.setItem(SLOT_KEY, home);
+    return home;
+  } catch { return null; }
+}
+/**
+ * Open `slot`: when the live page keys (`isPageKey`) are the other slot's, they go into that slot's stash (kept only
+ * while that slot has a save; without room for the stash that save is given up — it could not be played on) and this
+ * slot's stash comes back. Returns 'same' | 'swapped' | 'lost' (the other slot's save was given up) | 'unavailable'.
+ */
+export function openSlot(storage, slot, isPageKey) {
+  try {
+    if (!storage) return 'unavailable';
+    const was = storage.getItem(SLOT_KEY), live = was === 'war' || was === 'classic' ? was : slot;
+    if (live === slot) { storage.setItem(SLOT_KEY, slot); return 'same'; }
+    let out = 'swapped';
+    const kept = {};
+    for (const k of Object.keys(storage)) if (isPageKey(k)) { kept[k] = storage.getItem(k); storage.removeItem(k); }
+    storage.removeItem(PAGE_STASH + live);
+    if (storage.getItem(slotKey(live)) !== null) {
+      try { storage.setItem(PAGE_STASH + live, JSON.stringify(kept)); } catch { storage.removeItem(slotKey(live)); out = 'lost'; }
+    }
+    let back = null;
+    try { back = JSON.parse(storage.getItem(PAGE_STASH + slot) ?? 'null'); } catch { back = null; }
+    storage.removeItem(PAGE_STASH + slot);
+    if (back && typeof back === 'object' && !Array.isArray(back)) for (const [k, v] of Object.entries(back)) if (isPageKey(k) && typeof v === 'string') storage.setItem(k, v);
+    storage.setItem(SLOT_KEY, slot);
+    return out;
+  } catch { return 'unavailable'; }
+}
 export const SAVE_V = 1;
 /** Above this many characters the save is given up (localStorage holds about 5 M characters per origin, shared). */
 export const MAX_CHARS = 2_000_000;
@@ -35,13 +95,22 @@ export const MAX_CHARS = 2_000_000;
  */
 export function createClock(realNow = () => Date.now()) {
   const start = realNow();
-  let offset = 0, held = null, depth = 0;
-  const running = () => offset + (realNow() - start);
-  const release = () => { if (held !== null) offset = held - (realNow() - start); held = null; depth = 0; };
+  // (online-match) `pinned`: an online match's lockstep pin — a guest's clock stands exactly where the room creator's clock
+  // said, and only `pin` / `unpin` move it. freeze / thaw / release (the save recorder's holds around every POST and the
+  // first `seen`) do NOT let it run: in #761 they did, so a guest's clock ran on by itself after its first recorded POST.
+  // Null in every solo game: the clock is exactly what it was.
+  let offset = 0, held = null, depth = 0, pinned = null;
+  const running = () => (pinned !== null ? pinned : offset + (realNow() - start));
+  const release = () => { if (held !== null && pinned === null) offset = held - (realNow() - start); held = null; depth = 0; };
   return {
     wall: () => (held !== null ? held : running()),
     /** Hold the clock (nested holds: it runs again when the last one thaws). */
     freeze() { if (depth++ === 0 && held === null) held = running(); return held; },
+    /** (online-match) Pin the clock at `w` (a lockstep guest): it never moves back, and holds cannot let it run. */
+    pin(w) { if (Number.isFinite(w)) pinned = Math.max(pinned ?? -Infinity, w); return pinned; },
+    /** (online-match) Let a pinned clock run on from where it stands (the guest becomes the room's clock). */
+    unpin() { if (pinned !== null) { offset = pinned - (realNow() - start); pinned = null; } },
+    get pinned() { return pinned !== null; },
     thaw() { if (depth > 0 && --depth === 0) release(); },
     /** The replay: hold the clock at `w` (until `release`). */
     set(w) { held = w; },
@@ -78,10 +147,11 @@ export function validSave(s) {
 /**
  * What the storage holds: `{status: 'none'}` (nothing saved), `{status: 'resume', save}`, `{status: 'old'}` (another
  * format or world build), `{status: 'corrupt'}` (not this file's shape), or `{status: 'unavailable'}` (no storage).
+ * `key`: the slot's (slotKey; the classic world's by default).
  */
-export function readSave(storage, worldId) {
+export function readSave(storage, worldId, key = SAVE_KEY) {
   let text;
-  try { if (!storage) return { status: 'unavailable' }; text = storage.getItem(SAVE_KEY); } catch { return { status: 'unavailable' }; }
+  try { if (!storage) return { status: 'unavailable' }; text = storage.getItem(key); } catch { return { status: 'unavailable' }; }
   if (text === null || text === undefined) return { status: 'none' };
   let s;
   try { s = JSON.parse(text); } catch { return { status: 'corrupt' }; }
@@ -120,7 +190,7 @@ export async function replay(live, save, clock) {
  * turn changed), `write()` (also on pagehide), `clear()` ("Start over"). `state()` says whether saving works:
  * `{on, why, inputs}` (why: 'full' when the storage refused or the save grew too big, 'unavailable' without storage).
  */
-export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS }) {
+export function createRecorder({ storage, worldId, clock, from = null, maxChars = MAX_CHARS, key = SAVE_KEY }) {
   const events = from ? [...from.events] : [];
   // (the page's own sections: kept as they were read, written with every save; a damaged field is dropped)
   const sections = {};
@@ -133,14 +203,14 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
   function fail(reason) {
     on = false; why = reason;
     // a save that can no longer follow the world is dropped: a reload then starts fresh, page storage and all
-    try { storage?.removeItem(SAVE_KEY); } catch { /* nothing more to do */ }
+    try { storage?.removeItem(key); } catch { /* nothing more to do */ }
     return false;
   }
   function write() {
     if (!on || stopped) return false;
     const text = JSON.stringify({ v: SAVE_V, world: worldId, w: Math.floor(clock.wall()), savedAt: Date.now(), events, ...(Object.keys(sections).length ? { sections } : {}) });
     if (text.length > maxChars) return fail('full');
-    try { storage.setItem(SAVE_KEY, text); return true; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
+    try { storage.setItem(key, text); return true; } catch (e) { return fail(/quota/i.test(String(e?.name ?? '') + String(e?.message ?? '')) || e?.code === 22 ? 'full' : 'unavailable'); }
   }
   return {
     events,
@@ -181,7 +251,7 @@ export function createRecorder({ storage, worldId, clock, from = null, maxChars 
     /** Stop writing and leave the save as it is (a browser that cannot replay it: `why` says why). */
     disable(reason) { on = false; why = String(reason); },
     /** "Start over": the save is removed and nothing more is written from this page. */
-    clear() { stopped = true; try { storage?.removeItem(SAVE_KEY); } catch { /* nothing more to do */ } },
+    clear() { stopped = true; try { storage?.removeItem(key); } catch { /* nothing more to do */ } },
     state: () => ({ on: on && !stopped, why, inputs: events.filter(e => e.k === 'post').length }),
   };
 }

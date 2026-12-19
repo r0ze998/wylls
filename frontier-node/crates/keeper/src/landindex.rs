@@ -53,6 +53,9 @@ pub struct LandIndex {
     pub tickets: BTreeMap<Address, TicketRec>,
     /// Holdings `(P, Q, site)` founded (fresh or displace).
     pub holdings: BTreeSet<(i16, i16, u8)>,
+    /// world4-research-driver: first homes `(P, Q, site)` placed by PlaceHome (HOME_PLACED, kind 17 — no SETTLE
+    /// record). Read by the `research` role only (its villages), so every other duty reads what it read before.
+    pub homes_placed: BTreeSet<(i16, i16, u8)>,
     /// Holdings with an explore record filed (by host id → holding).
     pub explores: BTreeSet<Address>,
     /// Holdings released (RELEASE) and not yet swept of stranded hosts.
@@ -319,6 +322,11 @@ impl LandIndex {
                     self.explores.insert(a);
                 }
             }
+            Kind::HOME_PLACED => {
+                if let Some(k) = pqs(&r) {
+                    self.homes_placed.insert(k);
+                }
+            }
             Kind::RELEASE => {
                 if let Some(k) = pqs(&r) {
                     self.holdings.remove(&k);
@@ -466,6 +474,14 @@ mod tests {
         ex[8] = 1;
         ix.ingest(&body(Kind::EXPLORE, &host.to_le_bytes(), &ex), 12, &a);
         assert!(ix.explores.contains(&a.holding(-2, 3, 4)));
+        // world4-research-driver: a PlaceHome's HOME_PLACED names the first home for the `research` role only
+        let mut hk = 5i32.to_le_bytes().to_vec();
+        hk.extend_from_slice(&(-1i32).to_le_bytes());
+        hk.push(2);
+        let held = ix.holdings.clone();
+        ix.ingest(&body(Kind::HOME_PLACED, &hk, &[0; 8 + 1 + 8 + 32]), 12, &a);
+        assert!(ix.homes_placed.contains(&(5, -1, 2)));
+        assert_eq!(ix.holdings, held, "every other duty's holdings unchanged");
         ix.ingest(&[1, 2, 3], 13, &a);
         assert_eq!(ix.bad, 1);
         // A JOIN whose wallet is not the key's citizen is refused (a forged

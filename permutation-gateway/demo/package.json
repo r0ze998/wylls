@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.mjs",
     "smoke": "node smoke.mjs",
-    "serve": "node serve.mjs"
+    "serve": "node serve.mjs",
+    "trailer": "node capture-trailer.mjs"
   },
   "devDependencies": {
     "buffer": "6.0.3",
