@@ -13,7 +13,12 @@
 //!   C5 /gw: a body over 64 KiB is `413 BodyTooLarge` (JSON), never kept (read and dropped up to
 //!      1 MiB, a larger declared length refused at once); a slow body within it is not cut; the
 //!      relay's `Retry-After` comes back
-//!   C6 `App::new` carries the defaults (10 s / 120 s, 16,384)
+//!   C6 `App::new` carries the defaults (10 s / 120 s, 16,384; /gw body 30 s / 60 s)
+//!   C7 (v1-herald-gw-body, runbook G-10) /gw: a body that stalls, or trickles a byte at a time,
+//!      after a whole head gets `408 RequestTimeout` (JSON, `Connection: close`) at the body
+//!      deadline (one deadline for the whole body, not an idle timer); with `--body-timeout off`
+//!      (a second herald on 41827) the same stalled body is still open after the deadline and
+//!      answered once it ends, as before
 
 mod common;
 
@@ -23,7 +28,10 @@ use std::time::{Duration, Instant};
 use common::tmp;
 use fclient::ports::ChainInfo;
 use herald_fold::clash::Provisional;
-use herald_fold::conn::{ConnCfg, HEADER_TIMEOUT_LOOPBACK, HEADER_TIMEOUT_REMOTE};
+use herald_fold::conn::{
+    ConnCfg, BODY_TIMEOUT_LOOPBACK, BODY_TIMEOUT_REMOTE, HEADER_TIMEOUT_LOOPBACK,
+    HEADER_TIMEOUT_REMOTE,
+};
 use herald_fold::files::Out;
 use herald_fold::fixture;
 use herald_fold::fold::{Fold, FoldCfg};
@@ -37,6 +45,10 @@ use tokio::sync::broadcast;
 
 const PORT: u16 = 41828;
 const RELAY: u16 = 41829;
+/// C7's second herald, with the body deadline off.
+const PORT_OFF: u16 = 41827;
+/// The /gw body deadline under test (longer than C5's 6 s slow body, which must still pass).
+const B: Duration = Duration::from_millis(8_000);
 /// The loopback header timeout under test.
 const T: Duration = Duration::from_millis(1_000);
 /// At most this many HTTP connections in the test.
@@ -217,6 +229,10 @@ fn c6_defaults() {
     assert_eq!(HEADER_TIMEOUT_REMOTE, Duration::from_secs(10));
     assert_eq!(HEADER_TIMEOUT_LOOPBACK, Duration::from_secs(120));
     assert_eq!(a.conn.max_connections, Some(16_384));
+    assert_eq!(a.conn.body_timeout_remote, Some(BODY_TIMEOUT_REMOTE));
+    assert_eq!(a.conn.body_timeout_loopback, Some(BODY_TIMEOUT_LOOPBACK));
+    assert_eq!(BODY_TIMEOUT_REMOTE, Duration::from_secs(30));
+    assert_eq!(BODY_TIMEOUT_LOOPBACK, Duration::from_secs(60));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -226,6 +242,8 @@ async fn c1_c5_over_real_tcp() {
         header_timeout_remote: Some(T),
         header_timeout_loopback: Some(T),
         max_connections: Some(CAP),
+        body_timeout_remote: Some(B),
+        body_timeout_loopback: Some(B),
     };
     a.ws = WsCfg {
         heartbeat: Duration::from_millis(300),
@@ -240,6 +258,20 @@ async fn c1_c5_over_real_tcp() {
         .await
         .unwrap_or_else(|e| panic!("127.0.0.1:{PORT} must be free: {e}"));
     tokio::spawn(server::serve(l, Arc::new(a)));
+    // C7's herald with the body deadline off (all else as above)
+    let mut off = app("conn-tcp-off");
+    off.conn = ConnCfg {
+        header_timeout_remote: Some(T),
+        header_timeout_loopback: Some(T),
+        max_connections: Some(CAP),
+        body_timeout_remote: None,
+        body_timeout_loopback: None,
+    };
+    off.relay = Some(format!("127.0.0.1:{RELAY}"));
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", PORT_OFF))
+        .await
+        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT_OFF} must be free: {e}"));
+    tokio::spawn(server::serve(l, Arc::new(off)));
 
     // C1: half a head → closed after T (hyper sends nothing or a 408), never answered
     let mut s = connect().await;
@@ -478,4 +510,91 @@ async fn c1_c5_over_real_tcp() {
     let t = String::from_utf8_lossy(&got);
     assert_eq!(status(&t), 429, "the relay answered: {t}");
     assert!(t.contains(&format!(r#""got":{}"#, body.len())), "{t}");
+
+    // C7: the body deadline B (the three cases run side by side)
+    let gw_head = |body_len: usize| {
+        format!(
+            "POST /gw/f/relay HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n\
+             Content-Length: {body_len}\r\nConnection: close\r\n\r\n"
+        )
+    };
+    let len = 1_000;
+    // stalled: a whole head and 100 body bytes, then nothing
+    let stalled = {
+        let h = gw_head(len);
+        tokio::spawn(async move {
+            let mut s = connect().await;
+            let t0 = Instant::now();
+            s.write_all(h.as_bytes()).await.unwrap();
+            s.write_all(&[b' '; 100]).await.unwrap();
+            let got = until_closed(&mut s, B + Duration::from_secs(5))
+                .await
+                .expect("a stalled body is answered and closed");
+            (t0.elapsed(), String::from_utf8_lossy(&got).to_string())
+        })
+    };
+    // trickled: one body byte every 400 ms (each gap far below B), never the whole length in B
+    let trickled = {
+        let h = gw_head(len);
+        tokio::spawn(async move {
+            let mut s = connect().await;
+            let t0 = Instant::now();
+            s.write_all(h.as_bytes()).await.unwrap();
+            let mut got = vec![];
+            let mut b = [0u8; 512];
+            loop {
+                tokio::select! {
+                    n = s.read(&mut b) => match n {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&b[..n]),
+                    },
+                    _ = tokio::time::sleep(Duration::from_millis(400)) => {
+                        let _ = s.write_all(b" ").await;
+                    }
+                }
+                assert!(t0.elapsed() < B + Duration::from_secs(5), "still open");
+            }
+            (t0.elapsed(), String::from_utf8_lossy(&got).to_string())
+        })
+    };
+    // off: the same stalled body stays open past B, then is answered once it ends
+    let unlimited = {
+        let h = gw_head(len);
+        tokio::spawn(async move {
+            let mut s = TcpStream::connect(("127.0.0.1", PORT_OFF)).await.unwrap();
+            s.write_all(h.as_bytes()).await.unwrap();
+            s.write_all(&[b' '; 100]).await.unwrap();
+            let mut b = [0u8; 64];
+            let early = tokio::time::timeout(B + Duration::from_secs(1), s.read(&mut b)).await;
+            assert!(
+                early.is_err(),
+                "answered or closed before B + 1 s: {early:?}"
+            );
+            s.write_all(&[b' '; 900]).await.unwrap();
+            let got = until_closed(&mut s, Duration::from_secs(10))
+                .await
+                .expect("answered");
+            String::from_utf8_lossy(&got).to_string()
+        })
+    };
+    for (what, (took, t)) in [
+        ("stalled", stalled.await.unwrap()),
+        ("trickled", trickled.await.unwrap()),
+    ] {
+        assert_eq!(status(&t), 408, "{what}: {t}");
+        assert!(t.contains("RequestTimeout"), "{what}: {t}");
+        let lower = t.to_ascii_lowercase();
+        assert!(
+            lower.contains("content-type: application/json"),
+            "{what}: {t}"
+        );
+        assert!(lower.contains("connection: close"), "{what}: {t}");
+        assert!(
+            took >= B - Duration::from_millis(100) && took < B + Duration::from_secs(3),
+            "{what}: answered after {took:?}"
+        );
+    }
+    let t = unlimited.await.unwrap();
+    assert_eq!(status(&t), 429, "the relay answered: {t}");
+    assert!(t.contains(&format!(r#""got":{len}"#)), "{t}");
 }

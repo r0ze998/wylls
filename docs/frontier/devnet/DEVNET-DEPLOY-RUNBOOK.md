@@ -1305,7 +1305,10 @@ holds an API key: it stays in the service command lines on the host and is never
   `keepAliveTimeout` and nginx's 60 s upstream `keepalive_timeout`, so the herald never closes an idle upstream
   connection first. At most 16,384 HTTP connections at once (the next waits in the backlog; upgraded WS sockets are
   not counted, `WS /h/ws` and the chat have their own 8,192 / 4,096). `--header-timeout REMOTE[/LOOPBACK] | off`,
-  `--max-connections N | off`. Behind the proxy every peer is loopback, so the proxy still has to end slow requests
+  `--max-connections N | off`. Since v1-herald-gw-body (2026-12-20) a `/gw` body must also arrive whole within 30 s
+  (remote) / 60 s (loopback) of its parsed head, else `408 RequestTimeout` (JSON) and the connection closes
+  (`--body-timeout REMOTE[/LOOPBACK] | off`; a 64 KiB body still arrives at ~20 / ~8.7 kbit/s; before, a stalled body
+  stayed open as long as the client kept the socket). Behind the proxy every peer is loopback, so the proxy still has to end slow requests
   and buffer them:
   `client_header_timeout 10s; client_body_timeout 10s; proxy_request_buffering on;` and a per-address connection
   limit (`limit_conn`). Never expose the herald's port without such a proxy.

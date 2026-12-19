@@ -22,10 +22,12 @@
 //!     [--header-timeout 10/120 | off]  (v1-herald-harden: seconds a remote / loopback peer has to send a
 //!      request head, also the idle keep-alive time; one number = remote, loopback 120. src/conn.rs)
 //!     [--max-connections 16384 | off]  (open HTTP connections at most; upgraded WS not counted)
+//!     [--body-timeout 30/60 | off]  (v1-herald-gw-body: seconds a remote / loopback peer has to send a
+//!      whole `/gw` body once its head is in, else 408 RequestTimeout + close; one number = remote, loopback 60)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
-//!     [--header-timeout …] [--max-connections …]
+//!     [--header-timeout …] [--max-connections …] [--body-timeout …]
 //!     (v1-load-test: the relay, chat and read limit as above, for a local load test)
 //! ```
 //! `--fixture conquest` (MC contract §8.4, CQ2-E) folds the synthetic
@@ -75,7 +77,8 @@ fn reads_of(a: &HashMap<String, String>) -> Result<herald_fold::readlimit::ReadL
     Ok(herald_fold::readlimit::ReadLimiter::new(limit))
 }
 
-/// `--header-timeout REMOTE[/LOOPBACK] | off`, `--max-connections N | off` → the accept loop (src/conn.rs).
+/// `--header-timeout REMOTE[/LOOPBACK] | off`, `--max-connections N | off` → the accept loop (src/conn.rs);
+/// `--body-timeout REMOTE[/LOOPBACK] | off` → the `/gw` body deadline (v1-herald-gw-body).
 fn conn_of(a: &HashMap<String, String>) -> Result<herald_fold::conn::ConnCfg, String> {
     let mut c = herald_fold::conn::ConnCfg::default();
     if let Some(v) = a.get("header-timeout") {
@@ -85,12 +88,18 @@ fn conn_of(a: &HashMap<String, String>) -> Result<herald_fold::conn::ConnCfg, St
     if let Some(v) = a.get("max-connections") {
         c.max_connections = herald_fold::conn::parse_max_connections(v)?;
     }
+    if let Some(v) = a.get("body-timeout") {
+        (c.body_timeout_remote, c.body_timeout_loopback) =
+            herald_fold::conn::parse_body_timeout(v)?;
+    }
     let secs = |d: Option<Duration>| d.map_or("off".into(), |d| format!("{} s", d.as_secs()));
     eprintln!(
-        "frontier-herald: header timeout {} (remote) / {} (loopback); connections at most {}",
+        "frontier-herald: header timeout {} (remote) / {} (loopback); connections at most {}; /gw body {} (remote) / {} (loopback)",
         secs(c.header_timeout_remote),
         secs(c.header_timeout_loopback),
-        c.max_connections.map_or("off".into(), |n| n.to_string())
+        c.max_connections.map_or("off".into(), |n| n.to_string()),
+        secs(c.body_timeout_remote),
+        secs(c.body_timeout_loopback)
     );
     Ok(c)
 }

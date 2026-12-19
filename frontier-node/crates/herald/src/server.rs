@@ -1458,8 +1458,12 @@ const GW_DRAIN_TIME: Duration = Duration::from_secs(5);
 /// v1-herald-harden (audit L-11): a `/gw` body of at most [`GW_MAX_BODY`]
 /// bytes; `413 BodyTooLarge` for a larger one, `400 BadBody` when the body
 /// breaks off. Never more than the limit is kept: before, axum buffered up
-/// to 2 MiB first. Reading up to the limit has no time limit (as before; the
-/// gateway answers slow requests itself). A larger body is still read on and
+/// to 2 MiB first. v1-herald-gw-body (runbook G-10): reading up to the limit
+/// must end by `deadline` ([`crate::conn::ConnCfg::body_timeout`], 30 s remote /
+/// 60 s loopback from the parsed head; `None` = no limit), else
+/// `408 RequestTimeout` and the connection closes. The herald reads the whole
+/// body before it opens the relay connection, so the gateway never sees a slow
+/// body and its own 30 s limit cannot bound this one. A larger body is still read on and
 /// dropped, up to [`GW_DRAIN_MAX`] within [`GW_DRAIN_TIME`] (as nginx's
 /// lingering close): a socket closed with unread bytes sends a reset, and a
 /// client still writing then sees the reset instead of the `413`. A declared
@@ -1469,7 +1473,22 @@ async fn next_frame(body: &mut Body) -> Option<Result<hyper::body::Frame<Bytes>,
     std::future::poll_fn(|cx| std::pin::Pin::new(&mut *body).poll_frame(cx)).await
 }
 
-async fn gw_body(mut body: Body, declared: Option<u64>) -> Result<Bytes, Response> {
+/// `408 RequestTimeout` for a `/gw` body that missed its deadline; the
+/// connection closes after it (the rest of the body is never read).
+fn body_timed_out() -> Response {
+    let mut r = err(StatusCode::REQUEST_TIMEOUT, "RequestTimeout");
+    r.headers_mut().insert(
+        header::CONNECTION,
+        header::HeaderValue::from_static("close"),
+    );
+    r
+}
+
+async fn gw_body(
+    mut body: Body,
+    declared: Option<u64>,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Bytes, Response> {
     let too_large = || err(StatusCode::PAYLOAD_TOO_LARGE, "BodyTooLarge");
     if declared.is_some_and(|n| n > GW_DRAIN_MAX) {
         return Err(too_large());
@@ -1477,7 +1496,14 @@ async fn gw_body(mut body: Body, declared: Option<u64>) -> Result<Bytes, Respons
     let mut kept: Vec<u8> = vec![];
     let mut seen: u64 = 0;
     while seen <= GW_MAX_BODY as u64 {
-        match next_frame(&mut body).await {
+        let frame = match deadline {
+            Some(d) => match tokio::time::timeout_at(d, next_frame(&mut body)).await {
+                Ok(f) => f,
+                Err(_) => return Err(body_timed_out()),
+            },
+            None => next_frame(&mut body).await,
+        };
+        match frame {
             None => return Ok(Bytes::from(kept)),
             Some(Err(_)) => return Err(err(StatusCode::BAD_REQUEST, "BadBody")),
             Some(Ok(frame)) => {
@@ -1538,7 +1564,12 @@ async fn gw(
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<u64>().ok());
-    let body = match gw_body(body, declared).await {
+    // (from here: the head is parsed; the TCP peer, so behind the proxy it is loopback)
+    let deadline = app
+        .conn
+        .body_timeout(peer.ip())
+        .map(|t| tokio::time::Instant::now() + t);
+    let body = match gw_body(body, declared, deadline).await {
         Ok(b) => b,
         Err(r) => return r,
     };

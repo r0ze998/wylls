@@ -34,6 +34,22 @@
 //! from loopback, so a per-address count would mean nothing here; the proxy
 //! limits per address (`limit_conn`, runbook). `--header-timeout
 //! REMOTE[/LOOPBACK] | off` and `--max-connections N | off` change them.
+//!
+//! - **Body timeout** (v1-herald-gw-body, runbook G-10): hyper times the head
+//!   only, so a client could send a whole `/gw` head and then trickle or stall
+//!   the body and hold the connection and a task for good. `/gw`
+//!   (`server::gw_body`) reads its body (≤ 64 KiB) within
+//!   [`BODY_TIMEOUT_REMOTE`] (30 s, the gateway's own whole-request limit,
+//!   #819: 64 KiB arrives at ~20 kbit/s) or [`BODY_TIMEOUT_LOOPBACK`] (60 s)
+//!   from the moment the head is parsed, else answers `408 RequestTimeout`
+//!   (JSON) and closes. One deadline for the whole body, as Go's
+//!   `ReadTimeout` and Node's `requestTimeout`, not an idle timer between two
+//!   reads (nginx `client_body_timeout`, tower-http `RequestBodyTimeout`),
+//!   which a byte every few seconds would keep alive. Loopback gets longer
+//!   because behind the tunnel every visitor is loopback and cloudflared may
+//!   stream a slow phone's body through (60 s = 64 KiB at ~8.7 kbit/s, what
+//!   the gateway let through before #819). `--body-timeout REMOTE[/LOOPBACK]
+//!   | off`. Only `/gw` reads a request body; WS upgrades have none.
 
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
@@ -51,6 +67,10 @@ use tokio::sync::Semaphore;
 pub const HEADER_TIMEOUT_REMOTE: Duration = Duration::from_secs(10);
 /// A loopback peer's (the TLS proxy, the AI supervisor, the MCP, the judges).
 pub const HEADER_TIMEOUT_LOOPBACK: Duration = Duration::from_secs(120);
+/// A remote peer's time to send a whole `/gw` body once the head is in (v1-herald-gw-body).
+pub const BODY_TIMEOUT_REMOTE: Duration = Duration::from_secs(30);
+/// A loopback peer's (behind the TLS proxy every visitor is loopback).
+pub const BODY_TIMEOUT_LOOPBACK: Duration = Duration::from_secs(60);
 /// Open HTTP connections at most (upgraded sockets not counted).
 pub const MAX_CONNECTIONS_DEFAULT: usize = 16_384;
 /// Largest value either flag takes.
@@ -63,6 +83,8 @@ pub struct ConnCfg {
     pub header_timeout_remote: Option<Duration>,
     pub header_timeout_loopback: Option<Duration>,
     pub max_connections: Option<usize>,
+    pub body_timeout_remote: Option<Duration>,
+    pub body_timeout_loopback: Option<Duration>,
 }
 
 impl Default for ConnCfg {
@@ -71,6 +93,8 @@ impl Default for ConnCfg {
             header_timeout_remote: Some(HEADER_TIMEOUT_REMOTE),
             header_timeout_loopback: Some(HEADER_TIMEOUT_LOOPBACK),
             max_connections: Some(MAX_CONNECTIONS_DEFAULT),
+            body_timeout_remote: Some(BODY_TIMEOUT_REMOTE),
+            body_timeout_loopback: Some(BODY_TIMEOUT_LOOPBACK),
         }
     }
 }
@@ -78,28 +102,56 @@ impl Default for ConnCfg {
 impl ConnCfg {
     /// The header timeout for a connection from `peer`.
     pub fn header_timeout(&self, peer: IpAddr) -> Option<Duration> {
-        let loopback = match peer {
-            IpAddr::V6(v6) => v6
-                .to_ipv4_mapped()
-                .map_or(v6.is_loopback(), |v4| v4.is_loopback()),
-            IpAddr::V4(v4) => v4.is_loopback(),
-        };
-        if loopback {
+        if is_loopback(peer) {
             self.header_timeout_loopback
         } else {
             self.header_timeout_remote
         }
     }
+
+    /// The `/gw` body deadline for a connection from `peer` (the TCP peer, never a forwarded address).
+    pub fn body_timeout(&self, peer: IpAddr) -> Option<Duration> {
+        if is_loopback(peer) {
+            self.body_timeout_loopback
+        } else {
+            self.body_timeout_remote
+        }
+    }
 }
+
+fn is_loopback(peer: IpAddr) -> bool {
+    match peer {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or(v6.is_loopback(), |v4| v4.is_loopback()),
+        IpAddr::V4(v4) => v4.is_loopback(),
+    }
+}
+
+type Pair = (Option<Duration>, Option<Duration>);
 
 /// `off` → (none, none); `REMOTE` → (REMOTE, the larger of REMOTE and 120);
 /// `REMOTE/LOOPBACK` → both. Whole seconds, 1–3600.
-pub fn parse_header_timeout(s: &str) -> Result<(Option<Duration>, Option<Duration>), String> {
+pub fn parse_header_timeout(s: &str) -> Result<Pair, String> {
+    parse_pair("--header-timeout", "10/120", HEADER_TIMEOUT_LOOPBACK, s)
+}
+
+/// `--body-timeout`, as [`parse_header_timeout`]: `REMOTE` alone → (REMOTE, the larger of REMOTE and 60).
+pub fn parse_body_timeout(s: &str) -> Result<Pair, String> {
+    parse_pair("--body-timeout", "30/60", BODY_TIMEOUT_LOOPBACK, s)
+}
+
+fn parse_pair(
+    flag: &str,
+    example: &str,
+    loopback_floor: Duration,
+    s: &str,
+) -> Result<Pair, String> {
     if s == "off" {
         return Ok((None, None));
     }
     let bad = || {
-        format!("--header-timeout {s}: REMOTE[/LOOPBACK] seconds (e.g. 10/120), 1-{HEADER_TIMEOUT_MAX_SECS}, or off")
+        format!("{flag} {s}: REMOTE[/LOOPBACK] seconds (e.g. {example}), 1-{HEADER_TIMEOUT_MAX_SECS}, or off")
     };
     let secs = |v: &str| -> Result<u64, String> {
         let n: u64 = v.trim().parse().map_err(|_| bad())?;
@@ -113,7 +165,7 @@ pub fn parse_header_timeout(s: &str) -> Result<(Option<Duration>, Option<Duratio
         Some((r, l)) => (secs(r)?, secs(l)?),
         None => {
             let r = secs(s)?;
-            (r, r.max(HEADER_TIMEOUT_LOOPBACK.as_secs()))
+            (r, r.max(loopback_floor.as_secs()))
         }
     };
     Ok((
@@ -224,6 +276,33 @@ mod tests {
         ] {
             assert!(parse_header_timeout(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn body_timeout_values() {
+        let s = |n| Some(Duration::from_secs(n));
+        assert_eq!(parse_body_timeout("off"), Ok((None, None)));
+        assert_eq!(parse_body_timeout("30/60"), Ok((s(30), s(60))));
+        assert_eq!(parse_body_timeout("5"), Ok((s(5), s(60))));
+        assert_eq!(parse_body_timeout("90"), Ok((s(90), s(90))));
+        assert_eq!(parse_body_timeout("2/2"), Ok((s(2), s(2))));
+        for bad in ["", "0", "0/10", "10/0", "x", "10/", "/10", "3601", "1.5"] {
+            let e = parse_body_timeout(bad).unwrap_err();
+            assert!(e.starts_with("--body-timeout"), "{bad}: {e}");
+        }
+        let c = ConnCfg::default();
+        let remote: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(c.body_timeout(remote), Some(BODY_TIMEOUT_REMOTE));
+        for lo in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert_eq!(
+                c.body_timeout(lo.parse().unwrap()),
+                Some(BODY_TIMEOUT_LOOPBACK)
+            );
+        }
+        assert_eq!(
+            c.body_timeout("2001:db8::1".parse().unwrap()),
+            Some(BODY_TIMEOUT_REMOTE)
+        );
     }
 
     #[test]
