@@ -20,6 +20,7 @@ import EN_CORE from '../../permutation-server/web/lang/en-core.mjs';
 import EN_DRAWERS from '../../permutation-server/web/lang/en-drawers.mjs';
 import EN_FRONTIER_AGENT from '../../permutation-server/web/lang/en-frontier-agent.mjs';
 import EN_FRONTIER_HAND from '../../permutation-server/web/lang/en-frontier-hand.mjs';
+import EN_FRONTIER_LIVE from '../../permutation-server/web/lang/en-frontier-live.mjs';
 import EN_FRONTIER_PLAY from '../../permutation-server/web/lang/en-frontier-play.mjs';
 import EN_FRONTIER_PROTO_HAND from '../../permutation-server/web/lang/en-frontier-proto-hand.mjs';
 import EN_FRONTIER from '../../permutation-server/web/lang/en-frontier.mjs';
@@ -28,7 +29,7 @@ import EN_LOBBY from '../../permutation-server/web/lang/en-lobby.mjs';
 import EN_PAGES from '../../permutation-server/web/lang/en-pages.mjs';
 import EN_PLAY from '../../permutation-server/web/lang/en-play.mjs';
 
-const EN_TABLES = { 'en-core.mjs': EN_CORE, 'en-drawers.mjs': EN_DRAWERS, 'en-frontier-agent.mjs': EN_FRONTIER_AGENT, 'en-frontier-hand.mjs': EN_FRONTIER_HAND, 'en-frontier-play.mjs': EN_FRONTIER_PLAY, 'en-frontier-proto-hand.mjs': EN_FRONTIER_PROTO_HAND, 'en-frontier.mjs': EN_FRONTIER, 'en-inspector.mjs': EN_INSPECTOR, 'en-lobby.mjs': EN_LOBBY, 'en-pages.mjs': EN_PAGES, 'en-play.mjs': EN_PLAY };
+const EN_TABLES = { 'en-core.mjs': EN_CORE, 'en-drawers.mjs': EN_DRAWERS, 'en-frontier-agent.mjs': EN_FRONTIER_AGENT, 'en-frontier-hand.mjs': EN_FRONTIER_HAND, 'en-frontier-live.mjs': EN_FRONTIER_LIVE, 'en-frontier-play.mjs': EN_FRONTIER_PLAY, 'en-frontier-proto-hand.mjs': EN_FRONTIER_PROTO_HAND, 'en-frontier.mjs': EN_FRONTIER, 'en-inspector.mjs': EN_INSPECTOR, 'en-lobby.mjs': EN_LOBBY, 'en-pages.mjs': EN_PAGES, 'en-play.mjs': EN_PLAY };
 
 const repo = f => new URL(`../../${f}`, import.meta.url);
 

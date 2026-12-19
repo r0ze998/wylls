@@ -3,7 +3,8 @@
 // descriptions and error texts speak of the world. Q-MCP2-3 (a): no fog on the public server — said in its texts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PublicReader, PublicError } from '../src/public-tools.mjs';
+import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PUBLIC_NOTICE, PublicReader, PublicError } from '../src/public-tools.mjs';
+import { PUBLIC_SERVER_INFO } from '../src/public-mcp.mjs';
 
 // (a wire name may be named, in double quotes: the answer's "season" field)
 const unquoted = s => s.replace(/"[^"]*"/g, '');
@@ -30,4 +31,18 @@ test('W2 the answers keep their fields; the error texts say "world"', async () =
   await assert.rejects(r.get_season_final(), e => e instanceof PublicError && e.code === 'NotFound' && e.message === 'the world\'s final results: not published' && e.extra.retryable === true);
   const down = new PublicReader({ herald: { pin() {}, season: async () => ({ ok: false, code: 'network' }) } });
   await assert.rejects(down.get_world_season(), e => e.code === 'HeraldUnavailable' && e.message === 'the world\'s record: the herald did not answer' && !/season/i.test(e.message));
+});
+
+// (v1-devnet-notice, owner Q-OPS-1 (a) 2026-12-19) the short test-network notice: the three facts only (a test network,
+// no money value / no prizes, may stop or start over), no player-facing crypto-account words, no season; the tool
+// schemas are unchanged (W1 above holds names and texts; the notice is in the instructions and serverInfo only)
+test('W3 the short test-network notice: in the instructions and serverInfo.description, three facts, nothing else', () => {
+  assert.equal(PUBLIC_NOTICE, 'Data from a Wylls trial world on Solana devnet, a test network: no money value, no prizes; the world may stop or start over without notice.');
+  assert.ok(PUBLIC_INSTRUCTIONS.endsWith(` ${PUBLIC_NOTICE}`));
+  assert.ok(PUBLIC_INSTRUCTIONS.startsWith('Wylls public world data, read-only.'), 'the instructions before it are as they were');
+  assert.equal(PUBLIC_SERVER_INFO.description, PUBLIC_NOTICE);
+  assert.deepEqual(Object.keys(PUBLIC_SERVER_INFO), ['name', 'title', 'version', 'description']);
+  assert.match(PUBLIC_NOTICE, /test network/); assert.match(PUBLIC_NOTICE, /no money value, no prizes/); assert.match(PUBLIC_NOTICE, /stop or start over/);
+  assert.doesNotMatch(PUBLIC_NOTICE, /wallet|connect|sign.?up|season|terms|privacy/i);
+  for (const t of PUBLIC_TOOLS) assert.ok(!t.description.includes(PUBLIC_NOTICE), `${t.name}: the tool text is unchanged`);
 });

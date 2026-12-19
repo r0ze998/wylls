@@ -19,6 +19,9 @@ import { fileURLToPath } from 'node:url';
 import * as lang from '../../permutation-server/web/lang.mjs';
 import * as T from '../../permutation-server/web/i18n.mjs';
 import { S, registerRenderers } from '../../permutation-server/web/state.mjs';
+// (v1-devnet-notice) the live page's own words: not an eager group — the module that uses them merges them (lang.mjs
+// addEnglish), so the demo's first-load dictionaries stay as they are. The scan counts them as the page has them.
+import LIVE_EN from '../../permutation-server/web/lang/en-frontier-live.mjs';
 
 const { L, Lh, t, EN, EN_GROUPS, setLang } = lang;
 const WEB = fileURLToPath(new URL('../../permutation-server/web/', import.meta.url));
@@ -625,7 +628,7 @@ test('completeness (a): every marked Japanese text has an English entry', () => 
   const missing = [];
   for (const { keys, at } of scanned()) {
     for (const k of keys) {
-      const en = EN[k.key];
+      const en = EN[k.key] ?? LIVE_EN[k.key];
       if (en === undefined) { missing.push(`${at(k.line)}\n      key: ${JSON.stringify(k.key)}`); continue; }
       if (k.kind === 'html' && k.elements) {
         const used = placeholders(typeof en === 'function' ? en() : en).sort((a, b) => a - b);
@@ -652,6 +655,7 @@ test('completeness (c): every entry of en-frontier*.mjs is a key some page file 
   })) for (const k of keys) used.add(k.key);
   const stale = [];
   for (const group of ['frontier', 'frontier-play', 'frontier-hand']) for (const key of Object.keys(EN_GROUPS[group])) if (!used.has(key)) stale.push(`lang/en-${group}.mjs ${JSON.stringify(key)}`);
+  for (const key of Object.keys(LIVE_EN)) if (!used.has(key)) stale.push(`lang/en-frontier-live.mjs ${JSON.stringify(key)}`);
   assert.equal(stale.length, 0, `entries no page file uses (${stale.length}):\n  ${stale.join('\n  ')}`);
 });
 
