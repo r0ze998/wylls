@@ -31,7 +31,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 ## 1. Machine and OS
 
 - **OS: Ubuntu Server 24.04 LTS** (systemd 255: every option the units use exists — `ProtectProc=`, `%d`,
-  `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works.
+  `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works for the units, but not with the CI-built binaries (they need glibc 2.39, §4).
 - **Size**: 4 vCPU, 8 GB RAM, ≥ 80 GB SSD (herald data 6.7 GB + keeper journal + judges + backups staging; the
   journal is capped at 4 GB, §9). Architecture: **x86_64** unless the Rust binaries are built for aarch64 too (§4).
 - Packages: `curl` (the Rust RPC client runs `curl` with the URL and body on stdin — `fclient/src/https.rs` — so a
@@ -99,8 +99,8 @@ Linux. A release is built for the VPS's target, then pinned:
    `/opt/wylls/releases/<C>/bin/` (mode 0755, root); note the commit in `src/COMMIT` as the Mac does. **Reproducibility**: same commit + lock + toolchain + runner image
    gives the same features and dependency versions; the bytes are not promised identical across runner images (paths
    and the linker are part of them), which is why the VPS pins the bytes it got (step 4), not a rebuild. The build is
-   glibc-linked: a Debian 12 host (glibc 2.36) cannot run a 24.04 build if `BUILDINFO` names a newer `GLIBC_` than
-   2.36 (then build on the host, step 1 without CI).
+   glibc-linked, and the first run (run 50493608177, 2026-12-19) needed `GLIBC_2.39` for both binaries: it runs on
+   Ubuntu 24.04, **not** on Debian 12 (glibc 2.36) — on Debian 12 build on the host (step 1 without CI).
 2. **Node**: the official `node-v20.x-linux-x64.tar.xz`, checked against nodejs.org's `SHASUMS256.txt` (GPG-signed).
    **cloudflared**: the GitHub release binary, checked against the release's published sha256.
 3. **Source**: `git archive <C>` of the paths the services run (`permutation-gateway/`, `permutation-server/web/`,
