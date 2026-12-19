@@ -53,7 +53,7 @@
     },
     "ai-supervisor": {
       "failover": "n/a",
-      "config": "no RPC (draft #807): residents get --gateway / --herald only"
+      "config": "no RPC (#807): residents get --gateway / --herald only"
     },
     "health": {
       "failover": "no",

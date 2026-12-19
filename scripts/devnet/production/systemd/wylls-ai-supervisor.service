@@ -1,4 +1,4 @@
-# wylls-ai-supervisor.service — PRODUCTION TEMPLATE (v1-ops-prep). The 24/7 AI resident supervisor (draft #807, scripts/devnet/ai-supervisor.mjs); spend caps per JST day.
+# wylls-ai-supervisor.service — PRODUCTION TEMPLATE (v1-ops-prep). The 24/7 AI resident supervisor (#807, scripts/devnet/ai-supervisor.mjs); spend caps per JST day.
 # Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
 # Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
 #   systemd-analyze verify /etc/systemd/system/wylls-ai-supervisor.service && systemd-analyze security wylls-ai-supervisor.service

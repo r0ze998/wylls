@@ -24,7 +24,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 | keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
-| AI supervisor (draft #807) | not running | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
+| AI supervisor (#807, merged 2026-12-19) | not running | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
 | tunnel | quick tunnel `cloudflared tunnel --url` | `wylls-tunnel.service` (named tunnel) | `wylls-tunnel` | metrics 41160 | — | the tunnel credential JSON |
 | status | health-loop every 10 min | `wylls-status.timer` → `.service` every 5 min | `wylls-status` | — | `/var/lib/wylls/status/` | none |
 
@@ -81,7 +81,8 @@ Linux. A release is built for the VPS's target, then pinned:
 2. **Node**: the official `node-v20.x-linux-x64.tar.xz`, checked against nodejs.org's `SHASUMS256.txt` (GPG-signed).
    **cloudflared**: the GitHub release binary, checked against the release's published sha256.
 3. **Source**: `git archive <C>` of the paths the services run (`permutation-gateway/`, `permutation-server/web/`,
-   `workstreams/03-composability/mcp/`, `scripts/devnet/`, `frontier-abi/` if imported, `docs/frontier/devnet/`), then
+   `workstreams/03-composability/mcp/`, `workstreams/13-citizens/` (the AI supervisor's resident client
+   `resident/devnet/client.mjs`), `scripts/devnet/`, `frontier-abi/` if imported, `docs/frontier/devnet/`), then
    `npm ci --ignore-scripts` in `permutation-gateway/` and `workstreams/03-composability/mcp/` (cd into each; check
    `package.json` is there).
 4. **Pin**: `cd /opt/wylls/releases/<C> && find bin node/bin/node src -type f \( -perm -u+x -o -name '*.mjs' -o -name '*.js' -o -name '*.json' \) -print0 | xargs -0 sha256sum | sed "s| | /opt/wylls/releases/<C>/|" > SHA256SUMS`
@@ -154,6 +155,8 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
   `RestrictSUIDSGID`, `LockPersonality`, `RemoveIPC`, empty `CapabilityBoundingSet`, `SystemCallFilter=@system-service`
   (`SystemCallErrorNumber=EPERM`), `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `UMask=0077`.
 - The AI supervisor uses `KillMode=mixed`: SIGTERM goes to the supervisor, which stops its residents itself (#807).
+  On the VPS its `ai-residents.json` uses the loopback services (`gateway: http://127.0.0.1:41133`, `herald:
+  http://127.0.0.1:41140` — #807's validateConfig allows http on 127.0.0.1/localhost only).
 
 ## 8. TLS / tunnel and the public edge (item 4: rate limiting)
 

@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
+import os from 'node:os';
+import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
 import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -183,4 +185,28 @@ test('status view: merge, changed only on a level change, a named-but-missing fi
   assert.throws(() => parseArgs([]), /at least one/);
   assert.throws(() => parseArgs(['--health']), /needs a value/);
   assert.throws(() => parseArgs(['--units', 'u', '--max-age-s', '0']), /> 0/);
+});
+
+test('status view reads the REAL AI supervisor summary (#807 buildHealthSummary, no process spawned)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-sup-'));
+  try {
+    const cfg = validateConfig({
+      world: 'devnet-world4', gateway: 'https://world.example.invalid/gw', herald: 'https://world.example.invalid',
+      expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ',
+      stateRoot: dir,
+      backoff: { initialMs: 1000, maxMs: 8000, multiplier: 2, stableResetMs: 60_000, maxConsecutiveFailures: 3 },
+      fleetCaps: { maxTotalSendsDay: 100, maxTotalSolDay: 0.05, maxTotalInferenceUsdDay: 1.0 },
+      residents: [{ id: 'res-a', nation: 0, maxSendsDay: 40, maxSolDay: 0.02, maxInferenceUsdDay: 0.5 }],
+    });
+    const nowMs = Date.UTC(2026, 11, 19, 9, 0, 0);
+    const sup = new AiSupervisor(cfg, { now: () => nowMs, spawnFn: () => { throw new Error('no spawn in this test'); } });
+    const summary = sup.buildHealthSummary(nowMs);
+    const ok = fromSupervisor(summary, { nowMs, maxAgeS: 1200 });
+    assert.equal(ok.level, 'OK', JSON.stringify(ok.alerts));
+    summary.fleet.haltedFatal = 1;
+    assert.equal(fromSupervisor(summary, { nowMs, maxAgeS: 1200 }).level, 'FAIL');
+    assert.equal(fromSupervisor(summary, { nowMs: nowMs + 3600_000, maxAgeS: 1200 }).alerts.some((a) => a.key === 'supervisor.stale'), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
