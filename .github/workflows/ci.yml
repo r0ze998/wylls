@@ -899,6 +899,8 @@ jobs:
           # 41829): a half-sent or byte-by-byte head and an idle keep-alive connection closed after the header timeout, an
           # upgraded WS socket not; the connection cap (upgraded sockets not counted); Retry-After on the WS / chat socket
           # caps and chat SlowDown; /gw body over 64 KiB → JSON 413 before it is kept, the relay's Retry-After passed on.
+          # v1-herald-gw-body (G-10): a stalled / trickled /gw body → 408 RequestTimeout at the body deadline; a second
+          # herald on 41827 with the deadline off keeps it open (~22 s in all).
           cargo test --locked -p herald --test conn_limits
           # item6-slice3: without the herald's ⑥ feature the /h/creation* paths answer like any unknown path (GET, PUT,
           # POST) and a 120/121 record is a bad record as before. On the poisoned tree (herald's creation.rs too).
