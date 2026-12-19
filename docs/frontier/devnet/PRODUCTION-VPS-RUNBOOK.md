@@ -1,0 +1,292 @@
+# Production VPS runbook — devnet shared world (Public Persistent World v1, pillar 6)
+
+2026-12-19 (v1-ops-prep). **PREPARE ONLY.** Nothing in this file has been bought, rented, deployed or announced, and no
+running service was changed. Whether the world moves off the Mac at all is still r0ze's call (Q-PUB-3: ★ (a) keep the
+Mac awake first, (b) small VPS). The domain/named-tunnel work is draft #506 (held); this runbook depends on it and does
+not replace it. **DEVNET ONLY**: no mainnet/testnet endpoint, no real-money prize. Code wins over this text.
+
+Templates (all placeholders, no key): [`scripts/devnet/production/`](../../../scripts/devnet/production/) —
+`systemd/` (10 units), `env/` (11 env/config templates), `rpc/rpc-endpoints.example.json`, `edge/` (cloudflared,
+nginx, Caddy, Cloudflare rule), `logrotate/`, `unit-lint.mjs` (the key-free unit lint), `status-view.mjs` (merged
+status). Tests: `scripts/devnet/test/production-ops.test.mjs` (CI job `devnet-dry-run`).
+
+## 0. What runs today (the Mac) and where it goes
+
+The live world-3 stack runs from `~/wylls-devnet-run` on r0ze's Mac as zsh `while true` supervisors (read 2026-12-19,
+nothing touched): `run-herald.sh`, `run-gateway.sh`, `run-keeper.sh`, `run-world-goals.sh`, `run-tunnel.sh` (quick
+tunnel), plus the health loop (`scripts/devnet/health-loop.sh`, operator copy under `wylls-grok-state/ops/devnet-health`)
+and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh`, #567).
+
+| Service | Mac today | VPS unit | User | Loopback port | State (VPS) | Secrets (VPS, by path) |
+|---|---|---|---|---|---|---|
+| herald | `run-herald.sh`, restart after 5 s | `wylls-herald.service` | `wylls-herald` | 41140 | `/var/lib/wylls/herald/data` (6.7 GB on the Mac) | `rpc.env` (provider URL) |
+| gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` | `keeper.token`, `relay-master.seed`, `gateway-operator.env`, `rpc.env` |
+| keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
+| world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
+| public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
+| AI supervisor (#807, merged 2026-12-19) | not running | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
+| tunnel | quick tunnel `cloudflared tunnel --url` | `wylls-tunnel.service` (named tunnel) | `wylls-tunnel` | metrics 41160 | — | the tunnel credential JSON |
+| status | health-loop every 10 min | `wylls-status.timer` → `.service` every 5 min | `wylls-status` | — | `/var/lib/wylls/status/` | none |
+
+## 1. Machine and OS
+
+- **OS: Ubuntu Server 24.04 LTS** (systemd 255: every option the units use exists — `ProtectProc=`, `%d`,
+  `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works.
+- **Size**: 4 vCPU, 8 GB RAM, ≥ 80 GB SSD (herald data 6.7 GB + keeper journal + judges + backups staging; the
+  journal is capped at 4 GB, §9). Architecture: **x86_64** unless the Rust binaries are built for aarch64 too (§4).
+- Packages: `curl` (the Rust RPC client runs `curl` with the URL and body on stdin — `fclient/src/https.rs` — so a
+  provider key never appears in `ps`), `sqlite3` (backups of the keeper journal), `nginx` (layout B only),
+  `cloudflared` (pinned binary, §4), `ufw`. Node.js is NOT taken from apt: the release carries its own pinned Node 20
+  (the devnet supervisors run Node 20 today; note the MCP package says `engines >=22`, D-v1-ops-prep-6).
+- Time: `timedatectl set-ntp true` (the keeper and judges work in slots and bells; the AI supervisor's caps use the JST
+  operator day, `TZ=Asia/Tokyo` in its env).
+
+## 2. Users and directories
+
+```
+groupadd --system wylls
+for u in herald gateway keeper goals mcp ai tunnel status; do useradd --system --gid wylls --no-create-home --shell /usr/sbin/nologin wylls-$u; done
+install -d -o root -g root  -m 0755 /opt/wylls /opt/wylls/releases
+install -d -o root -g wylls -m 0750 /etc/wylls
+install -d -o root -g root  -m 0700 /etc/wylls/credentials
+```
+
+| Path | Owner / mode | What |
+|---|---|---|
+| `/opt/wylls/releases/<commit>/` | root 0755, read-only | one release: `bin/` (Rust + cloudflared), `node/` (Node 20), `src/` (the repo files the services run), `SHA256SUMS` |
+| `/opt/wylls/current` → `releases/<commit>` | root symlink | what the units run; upgrade/rollback = move this link (§10) |
+| `/etc/wylls/*.env`, `/etc/wylls/ai-residents.json` | root:wylls 0640 | non-secret settings (world, ports, pacing) |
+| `/etc/wylls/credentials/` | root 0700, files root 0400 | every secret (§5); reaches a service only via `LoadCredential=` (`%d/<name>`, `/run/credentials/<unit>/`) or a root-read `EnvironmentFile=` |
+| `/var/lib/wylls/<svc>/` | `StateDirectory=`, the service user, 0700 (world-goals 0750) | state; created by systemd |
+| journald | — | every log (§9) |
+
+## 3. Firewall and network
+
+- **Inbound: SSH only.** `ufw default deny incoming; ufw default allow outgoing; ufw allow from <operator IP or a
+  Tailscale range> to any port 22 proto tcp; ufw enable`. SSH: keys only (`PasswordAuthentication no`,
+  `PermitRootLogin no`). No WYLLS port is ever opened: every service binds 127.0.0.1 (the lint's rule S9; the
+  gateway/keeper/MCP code refuses a non-loopback bind already).
+- **Outbound** (needed): 443 to the devnet RPCs and to drand (keeper), 7844 TCP/UDP to Cloudflare (cloudflared), 443
+  to the npm/GitHub only while installing. Optional egress allow-list later; not in the templates.
+- Layout C only (Caddy terminates TLS on the VPS, §8): open 80/443.
+
+## 4. Binaries: build or copy, pinned by sha256
+
+The Mac's binaries (`~/wylls-devnet-run/bin/*`, `wylls-grok-state/bin-*`) are **Mach-O arm64** and do not run on
+Linux. A release is built for the VPS's target, then pinned:
+
+1. **Build** from a reviewed commit `<C>` of `main`, on a Linux builder (the VPS itself or a CI job — a release job is not
+   in CI yet, G-7): `cargo build --release --locked -p frontier-herald -p frontier-keeper` (target dir inside the build
+   tree; ≈ 10–20 GB while building). Note the commit in `src/COMMIT` as the Mac does.
+2. **Node**: the official `node-v20.x-linux-x64.tar.xz`, checked against nodejs.org's `SHASUMS256.txt` (GPG-signed).
+   **cloudflared**: the GitHub release binary, checked against the release's published sha256.
+3. **Source**: `git archive <C>` of the paths the services run (`permutation-gateway/`, `permutation-server/web/`,
+   `workstreams/03-composability/mcp/`, `workstreams/13-citizens/` (the AI supervisor's resident client
+   `resident/devnet/client.mjs`), `scripts/devnet/`, `frontier-abi/` if imported, `docs/frontier/devnet/`), then
+   `npm ci --ignore-scripts` in `permutation-gateway/` and `workstreams/03-composability/mcp/` (cd into each; check
+   `package.json` is there).
+4. **Pin**: `R=/opt/wylls/releases/<C>; find $R/bin $R/node/bin/node $R/src -type f \( -perm -u+x -o -name '*.mjs' -o -name '*.js' -o -name '*.json' \) -print0 | xargs -0 sha256sum > $R/SHA256SUMS`
+   — `find` is given absolute paths, so the sums name absolute paths and `sha256sum --check` works from any directory
+   (verify-pr809: the earlier `sed` form put a space inside every path, so every check failed). Files of other kinds
+   (the page's `.html`/`.css`/`.wasm`, `.cjs`) are not pinned by this list: add `-o -name` terms to pin them too. Keep a copy of `SHA256SUMS` off the VPS (the
+   release record), and compare the Rust binaries' sums with the builder's output.
+5. Every unit runs `ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS` (lint rule
+   S3): a changed file stops the start and fires the alert. (`current` is a link; the sums name the release path.)
+6. The program `.so` is **not** part of this: program deploys stay `DEVNET-DEPLOY-RUNBOOK.md` / `WORLD4-DEPLOY-RUNBOOK.md`.
+
+## 5. Keys and secrets (paths only — never a key in a repository, a PR, a log or a chat)
+
+| Credential file (root 0400) | Used by | How it reaches the process | Comes from |
+|---|---|---|---|
+| `/etc/wylls/credentials/keeper.seed` | keeper | `LoadCredential=keeper.seed` → `/run/credentials/wylls-keeper.service/keeper.seed` (keeper.toml `master_seed_file`) | the Mac's `keeper-a/keeper.seed`, moved once (§11) |
+| `/etc/wylls/credentials/keeper.token` | keeper (API), gateway | `LoadCredential=` in both units | the Mac's `keeper-a/keeper.token`, or a new one for both |
+| `/etc/wylls/credentials/keeper.toml` | keeper | `LoadCredential=keeper.toml`, `--config %d/keeper.toml` | the live keeper.toml + `env/keeper.toml.example`'s path lines |
+| `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
+| `/etc/wylls/credentials/gateway-operator.env` | gateway | root-read `EnvironmentFile=` (the gateway reads `FRONTIER_OPERATOR_TOKEN` from the environment only, G-3) | generated on the VPS |
+| `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
+| `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account, #506) |
+| `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
+
+- **Argument exposure**: `${WYLLS_RPC_PRIMARY}` is on the herald's and gateway's command line, which every local user
+  can read in `/proc` (a unit's `ProtectProc=invisible` hides other processes from *that service*, not from the
+  host). Mount `/proc` with `hidepid=invisible` on the host (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`)
+  or prefer a provider that authenticates by header — the Rust client itself passes the URL to curl on stdin.
+- The gateway prints its `--rpc` URL in some refusal texts (`devnet-play-act.mjs` config checks): a key in the URL can
+  reach the journal. Another reason for header auth or an IP-allow-listed endpoint (G-2).
+- Never two keepers with the same seed (§11).
+
+## 6. Install (once per host)
+
+```
+cp scripts/devnet/production/systemd/* /etc/systemd/system/
+cp scripts/devnet/production/env/*.env.example → /etc/wylls/<name>.env  (credentials → /etc/wylls/credentials/, 0400)
+cp scripts/devnet/production/edge/cloudflared.yml.example /etc/wylls/cloudflared.yml       # fill the CHANGE-ME lines
+cp scripts/devnet/production/logrotate/journald-wylls.conf.example /etc/systemd/journald.conf.d/wylls.conf
+cp scripts/devnet/production/logrotate/wylls.example /etc/logrotate.d/wylls
+grep -rl CHANGE-ME /etc/wylls /etc/systemd/system/wylls-* && echo 'placeholders left: stop'
+for u in /etc/systemd/system/wylls-*; do systemd-analyze verify "$u"; done
+systemd-analyze security wylls-herald.service wylls-gateway.service wylls-keeper.service   # expect "OK"/low exposure
+systemctl daemon-reload
+```
+
+`node scripts/devnet/production/unit-lint.mjs` checks the templates offline (macOS/CI have no `systemd-analyze`);
+`systemd-analyze verify` + `security` on the VPS remain the real check. Lint rules: U1/U2 (sections, start limits in
+`[Unit]`), S1 (non-root `wylls-*` user), S2 (absolute exec paths), S3 (sha256 pin check), S4 (restart policy), S5
+(hardening set, systemd.exec(5)), S6 (`MemoryDenyWriteExecute=yes` on native services, **off on Node.js** — V8's JIT
+needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, env/credential paths under
+`/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet).
+
+Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer`
+(`systemctl enable --now …`). The tunnel last: nothing is public until every check below passes.
+
+Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
+`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:41150/v1/status` = 401 (keeper up, token required);
+`curl -s http://127.0.0.1:41133/f/goals/state` (gateway serves the judge's answer); the MCP smoke
+(`workstreams/03-composability/mcp/e2e/devnet-smoke.mjs`, 17 checks) against loopback.
+
+## 7. Restart policy, limits, hardening (what the units do)
+
+- `Restart=always`, `RestartSec=5` (30 for the judges and the AI supervisor, 10 for MCP), and
+  `StartLimitIntervalSec`/`StartLimitBurst` in `[Unit]` (keeper: 5 starts in 330 s ≈ the Mac's "5 deaths < 60 s then
+  stop", RUN-A-KEEPER §6). Hitting the limit leaves the unit `failed` and fires `OnFailure=wylls-alert@%n.service`.
+- `MemoryMax` herald 2G / keeper 1G / gateway 1G / judges, MCP 512M / AI supervisor 2G / tunnel 256M; `TasksMax`,
+  `LimitNOFILE` (herald 65536: up to 8,192 WS + chat sockets), `CPUQuota`. Sizes are first guesses: read
+  `systemctl status` memory after a week and adjust.
+- Hardening (all units): `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`,
+  kernel/cgroup/clock/hostname protection, `ProtectProc=invisible`, `RestrictNamespaces`, `RestrictRealtime`,
+  `RestrictSUIDSGID`, `LockPersonality`, `RemoveIPC`, empty `CapabilityBoundingSet`, `SystemCallFilter=@system-service`
+  (`SystemCallErrorNumber=EPERM`), `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `UMask=0077`.
+- The AI supervisor uses `KillMode=mixed`: SIGTERM goes to the supervisor, which stops its residents itself (#807).
+  On the VPS its `ai-residents.json` uses the loopback services (`gateway: http://127.0.0.1:41133`, `herald:
+  http://127.0.0.1:41140` — #807's validateConfig allows http on 127.0.0.1/localhost only).
+
+## 8. TLS / tunnel and the public edge (item 4: rate limiting)
+
+### 8.1 What the services enforce today (code, 2026-12-19)
+
+| Service | Per-IP | Global / other | Client IP from | Over limit |
+|---|---|---|---|---|
+| herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON, **no `Retry-After`** |
+| | **no limit on `/h/*` reads**, no header-read timeout, no connection cap (axum defaults) | | | |
+| gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (off) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; request timeout 15 s | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` (sponsor: `retryAt` in the body), no `Retry-After` |
+| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB | peer, or last XFF entry with `TRUST_PROXY=1` (not checked to be an IP, no /64) | 429 **with** `retry-after` |
+
+### 8.2 Proposed edge (templates in `edge/`)
+
+- **Layout A (minimum, = the Mac today with a named tunnel)**: Cloudflare edge → cloudflared → herald. Cloudflare
+  appends the visitor to `X-Forwarded-For`; the herald reads the last entry. Add **one Cloudflare rate limiting rule**
+  (`edge/cloudflare-rate-limit.example.json`; Free plan: 1 rule, 10 s period, IP only, path only) on `/gw/`.
+- **Layout B (recommended for (c) public launch)**: cloudflared → **nginx on 127.0.0.1:41170** → herald
+  (`edge/nginx-wylls.conf.example`): `real_ip_header CF-Connecting-IP` trusted from 127.0.0.1 only, `limit_req`
+  zones for reads (20 r/s), `/gw/` (4 r/s), chat (1 r/s), `limit_conn` 32 per IP, header/body timeouts — exactly the
+  gaps of §8.1. nginx has `limit_req` built in (no third-party module to pin).
+- **Layout C (no Cloudflare)**: Caddy with automatic TLS on 80/443 (`edge/Caddyfile.example`). Not recommended: stock
+  Caddy has no rate limiter (`caddy-ratelimit` is a third-party module = another binary to build and pin), and the VPS
+  IP is public.
+- **The XFF rule (all layouts)**: a proxy in front of the herald must **replace** `X-Forwarded-For` with the one visitor
+  address (`proxy_set_header X-Forwarded-For $remote_addr` after realip; Caddy `header_up X-Forwarded-For {client_ip}`).
+  Appending makes the last entry the proxy's own peer → every visitor lands in one bucket (64 WS for everyone; chat's
+  per-IP limit switched off because the "visitor" is loopback).
+- The MCP host keeps exactly one path (`^/public/mcp$`) and a catch-all 404 (owner rule 2026-12-07).
+
+## 9. Logs, health and alerts (item 5)
+
+- **Logs**: journald only (`logrotate/journald-wylls.conf.example`: persistent, 4 GB cap, 30 days). Files WYLLS writes
+  itself: `status.jsonl` (logrotate weekly), the MCP audit (drops > 14 days itself), the judges' `archive*.jsonl`
+  (history: back up, never rotate away).
+- **One status view**: `wylls-status.timer` runs `status-view.mjs` every 5 min. It merges (a) `systemctl show` of the
+  WYLLS units (failed / start-limit-hit = FAIL, restarts = WARN), (b) the AI supervisor's
+  `supervisor-health.json` (`wylls-ai-supervisor-health-v1`, #807: stale > 20 min or `haltedFatal` = FAIL; fleet cap,
+  back-off, ≥ 80 % of the SOL cap, 3+ failures in a row = WARN), and (c) `health.mjs --json` (each WARN/FAIL check
+  becomes an alert; stale = FAIL) into one JSON line `wylls-ops-status-v1` (`overall`, `changed`, `alerts[]`), appended
+  to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs.
+- **On the Mac today** the same script works without systemd:
+  `node scripts/devnet/health.mjs --json > /tmp/h.json; node scripts/devnet/production/status-view.mjs --health /tmp/h.json --supervisor <stateRoot>/supervisor-health.json`.
+- **Gap G-5**: `health.mjs` is Mac-shaped (it wants `caffeinate -is`, a `*.trycloudflare.com` quick tunnel, `df
+  /System/Volumes/Data`, processes found by command pattern) — on the VPS it would report FAILs. Until a Linux mode
+  exists the VPS status uses (a) + (b) only (`env/status.env.example`); the smallest change is a `--host linux` switch
+  that skips caffeinate, takes the named-tunnel host from the profile, uses `df /` and reads unit states.
+- **Alerts**: every unit has `OnFailure=wylls-alert@%n.service` → one `crit` journal line. Sending it off the host
+  (mail, chat webhook, pager) is r0ze's choice (Q-OPS-5): add the command to `wylls-alert@.service` then, with its
+  URL/token under `/etc/wylls/credentials/`.
+
+## 10. Backup
+
+| What | How | How often | Restore note |
+|---|---|---|---|
+| keeper journal `keeper.journal.sqlite` (+ `.feed`) | `sqlite3 /var/lib/wylls/keeper/keeper.journal.sqlite ".backup /var/backups/wylls/keeper-$(date +%F-%H%M).sqlite"` (online, consistent) | hourly, keep 48 + daily 14 | holds accepted Reveal material: losing it can stall reveals (RUN-A-KEEPER) |
+| `/etc/wylls/credentials/` | encrypted only (e.g. `age`/`gpg` to r0ze's offline key), never to a cloud bucket in clear | on change | without `keeper.seed` / `relay-master.seed` the keeper's and gateway's payers are gone |
+| AI supervisor `stateRoot` (resident devnet keys, budgets) | encrypted, as credentials | daily | |
+| gateway `/var/lib/wylls/gateway/` (relay state, invite secret, resident turns) | tar | daily | |
+| judges `archive*.jsonl`, `answer.json` | tar | daily | the judges replay their archive (`--replay`) |
+| MCP `keys.json` (hashes), audit salt | tar (salt: encrypted) | on change | a new salt unlinks old hashes (by design) |
+| herald data (6.7 GB) | optional: it rebuilds from the chain, slowly, at the RPC's pace | weekly or never | a rebuild against the public RPC takes long; keep one copy for upgrades |
+
+Off-host copies with an OSS tool such as `restic` (encrypted, deduplicated) — the target (and its cost) is r0ze's call (Q-OPS-4).
+
+## 11. First cut-over from the Mac (when r0ze says go)
+
+**Never run two keepers (or two gateways) with the same seed.** The keeper's journal lock is a local file and cannot
+see the other host; both would sign the same duties from the same payers.
+
+1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
+   not gateway, not tunnel.
+2. Announce nothing. On the Mac: stop the supervisors first, then the processes (saved PIDs only; never by name):
+   gateway, keeper. Back up the keeper journal there (`sqlite3 … .backup`).
+3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, `operator.token` and the journal backup to the VPS over SSH
+   (`scp` into `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`), set modes, then start keeper → gateway.
+4. Named tunnel (#506) to the VPS herald; check the page, `/h/season`, a join on devnet; then retire the Mac's quick
+   tunnel. Keep the Mac's files untouched for rollback.
+
+## 12. Upgrade and rollback
+
+- **Upgrade**: unpack the new release in `/opt/wylls/releases/<C2>/` (§4) and run its `sha256sum --check`; switch the
+  link atomically (`ln -sfn releases/<C2> /opt/wylls/current.new && mv -T /opt/wylls/current.new /opt/wylls/current`);
+  then `systemctl restart` one service at a time in start order (herald → keeper → judges → gateway → mcp →
+  ai-supervisor; the tunnel keeps running), watching `journalctl -fu <unit>` and the status view between steps. (The Mac
+  does the same with its `src-<commit>` directory swap.)
+- **Rollback**: point `current` back to the previous release and restart the same way. Releases are kept until the
+  next one has run a week. A keeper journal written by a newer keeper may not be readable by an older one: back it up
+  before an upgrade, restore that backup on rollback (and say so in the report).
+- Program (`.so`) upgrades/rollbacks are separate (DEVNET-DEPLOY-RUNBOOK); config-only changes (`/etc/wylls`) need
+  only a restart.
+
+## 13. RPC primary + fallback (item 3)
+
+`rpc/rpc-endpoints.example.json` is the per-service matrix (placeholders only). Today, in code:
+
+- **world-4 judges** (`devnet-world4-judges.mjs`): `--rpc` may repeat since v1-ops-prep; the next URL is tried on a
+  transport failure (throw, 20 s timeout, non-2xx such as 429/5xx, non-JSON), never on a JSON-RPC error; reads only,
+  so nothing is sent twice; errors name the URL's position, never the URL.
+- **herald, keeper, gateway: ONE URL.** The keeper's `rpc = [...]` list is validated but only the first entry is used;
+  a second `--rpc` to the herald or gateway silently replaces the first. Their 429 handling (fclient: per-method
+  back-off, `Retry-After` honoured; web3.js: its own 429 retry) keeps them alive on the public endpoint, slowly.
+  Gaps G-1/G-2 (§14). Until they close, point these three at the **primary** and watch the status view; switching to
+  the fallback is a manual edit of `rpc.env` / `keeper.toml` and a restart.
+- **health.mjs** pins the public endpoint (owner B5). **World-3 judge, MCP, AI supervisor**: no RPC.
+
+## 14. Gaps (smallest code change, not done in this PR)
+
+| Id | Gap | Smallest change | Size | Tests that cover it |
+|---|---|---|---|---|
+| G-1 | herald + keeper: no RPC fallback | fclient `RpcClient` takes a URL list (own pacer per URL; next URL on Io/timeout/non-503 5xx/exhausted 429); keeper passes `cfg.rpc` whole; herald `--rpc-fallback` | ≈ 70 + 15 + 15 lines Rust | `fclient` rpc.rs unit tests, `fclient/tests/pacer_verify.rs`, `keeper/tests/cluster_feed.rs`, `herald/tests/test_gaps_7.rs` |
+| G-2 | gateway: no RPC fallback; URL in refusal texts | `--rpc-fallback` for reads only (never resend a transaction); redact the URL in config errors | ≈ 35 + 20 lines JS | `web-frontier-devnet-play.test.mjs`, `frontier-march-sponsor.test.mjs` |
+| G-3 | gateway operator token only from the environment | `FRONTIER_OPERATOR_TOKEN_FILE` (read like `--keeper-token-file`) so it can be a `LoadCredential=` | ≈ 5 lines + 1 test | `permutation-gateway/test` config tests |
+| G-4 | herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After` | the edge (layout B) covers it; in code: a tower limit layer | edge: template only | — |
+| G-5 | `health.mjs` Mac-shaped | `--host linux` mode (§9) | ≈ 40 lines + tests | `health.test.mjs`, `test-gaps-60-health.test.mjs` |
+| G-6 | health.mjs RPC pinned to the public endpoint | owner policy (B5) first | ≈ 15 lines | `health.test.mjs` |
+| G-7 | no Linux release build in CI | a release job: build, sha256, upload artefact | CI only | — |
+| G-8 | MCP `TRUST_PROXY` takes the last XFF entry unchecked (any ≤ 64-char string, no IPv6 /64) | validate as an IP, group /64 like the gateway | ≈ 10 lines | MCP `test/keyfree` |
+| G-9 | gateway defaults (`stateFile`, `inviteSecretFile`, operator-token file) live under the SOURCE tree's `.local/frontier` | the unit passes explicit paths (done in the template); a `--data-dir` would make it one flag | ≈ 10 lines | config tests |
+
+## 15. References compared (read 2026-12-19)
+
+| Reference | What we took | What we did differently |
+|---|---|---|
+| systemd.exec(5), systemd.service(5), systemd.unit(5) — <https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html>, <https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html> | the hardening set; `SystemCallFilter=@system-service` as the starting point with `SystemCallErrorNumber=EPERM`; `LoadCredential=` over `EnvironmentFile=` for secrets; `MemoryDenyWriteExecute` is incompatible with JITs | Node units leave MDWE off; the gateway's operator token still needs a root-only `EnvironmentFile` until G-3 |
+| Anza validator setup — <https://docs.anza.xyz/operations/setup-a-validator> | `LimitNOFILE` in the unit; "implement log rotation" | no validator here: no `LimitMEMLOCK`/sysctl tuning; journald instead of a log file + logrotate |
+| Cloudflare: cloudflared as a Linux service — <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/configure-tunnels/local-management/as-a-service/linux/>; rate limiting rules — <https://developers.cloudflare.com/waf/rate-limiting-rules/> | named tunnel + `credentials-file`; Free plan = 1 rule, 10 s, IP + path | our own hardened unit instead of `cloudflared service install` (root); the credential via `LoadCredential=`; config validated (`ingress validate`) before start |
+| nginx `limit_req` / realip — <https://nginx.org/en/docs/http/ngx_http_limit_req_module.html>, <https://nginx.org/en/docs/http/ngx_http_realip_module.html>; Caddy reverse_proxy — <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy> | `limit_req_zone $binary_remote_addr`, `burst … nodelay`, `limit_req_status 429`; `set_real_ip_from` + `real_ip_header` | XFF replaced, not appended (the herald reads the last entry); Caddy only as the no-Cloudflare alternative |
+
+Caveat: the systemd pages were partly read as summaries in this run; check every option against the live man page
+of the VPS's systemd version with `systemd-analyze verify` before relying on it.

@@ -52,6 +52,47 @@ test('the RPC caller refuses anything but a read before sending it', async () =>
   assert.equal(await call('getAccountInfo', []), 1);
 });
 
+test('v1-ops-prep: a repeated --rpc is a fallback list, primary first; bad or duplicate entries are refused', () => {
+  const base = ['--herald', 'http://127.0.0.1:41640', '--dir', 'x'];
+  const o = parseArgs([...base, '--rpc', 'https://primary.example/', '--rpc', 'https://api.devnet.solana.com']);
+  assert.equal(o.rpc, 'https://primary.example');
+  assert.deepEqual(o.rpcs, ['https://primary.example', 'https://api.devnet.solana.com']);
+  assert.deepEqual(parseArgs([...base, '--rpc', 'http://127.0.0.1:41641']).rpcs, ['http://127.0.0.1:41641']);
+  assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'ftp://b.example']), /every --rpc must be an http/);
+  // (verify-pr809) a mistyped fallback is named by its position, never printed (its key would reach the journal)
+  const typo = (() => { try { parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'ttps://p.example/?api-key=SECRETISH']); } catch (e) { return e.message; } return ''; })();
+  assert.match(typo, /--rpc #2: every --rpc must be an http/);
+  assert.doesNotMatch(typo, /SECRETISH|p\.example/);
+  assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'https://a.example/']), /twice/);
+});
+
+test('v1-ops-prep: the RPC caller falls over to the next URL on a transport failure only, and never names a URL', async () => {
+  const seen = [];
+  const answers = {
+    'https://down.example/?api-key=SECRETISH': () => { throw new TypeError('fetch failed'); },
+    'https://busy.example': () => ({ ok: false, status: 429, json: async () => ({}) }),
+    'https://garbled.example': () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } }),
+    'https://good.example': () => ({ ok: true, status: 200, json: async () => ({ result: 42 }) }),
+    'https://refuses.example': () => ({ ok: true, status: 200, json: async () => ({ error: { code: -32602, message: 'invalid param' } }) }),
+  };
+  const fake = async (url) => { seen.push(url); return answers[url](); };
+  const call = rpcCaller(['https://down.example/?api-key=SECRETISH', 'https://busy.example', 'https://garbled.example', 'https://good.example'], fake);
+  assert.equal(await call('getSlot', []), 42);
+  assert.deepEqual(seen, ['https://down.example/?api-key=SECRETISH', 'https://busy.example', 'https://garbled.example', 'https://good.example']);
+  // a JSON-RPC error is the node's answer: not retried on the next URL
+  seen.length = 0;
+  await assert.rejects(rpcCaller(['https://refuses.example', 'https://good.example'], fake)('getAccountInfo', []), /invalid param/);
+  assert.deepEqual(seen, ['https://refuses.example']);
+  // all down: one error naming each failure by position and status, never the URL (a key may sit in it)
+  const err = await rpcCaller(['https://down.example/?api-key=SECRETISH', 'https://busy.example'], fake)('getSlot', []).catch((e) => e);
+  assert.match(err.message, /every RPC failed \(rpc #1 unreachable; rpc #2 HTTP 429\)/);
+  assert.doesNotMatch(err.message, /SECRETISH|example/);
+  // a write is still refused before any URL is tried
+  seen.length = 0;
+  await assert.rejects(rpcCaller(['https://good.example'], fake)('sendTransaction', []), /only reads/);
+  assert.equal(seen.length, 0);
+});
+
 test('a captured wide Province reads as the Province it carries', () => {
   const d = provinceOfWide(province({ resolvedNext: 77, p: 140, q: -3, sites: [{ state: 1, faction: 3, tile: 5 }] }), { seasonId: SEASON });
   assert.equal(Number(d.P), 140);
