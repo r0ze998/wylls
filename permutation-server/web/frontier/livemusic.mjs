@@ -18,12 +18,22 @@ export function liveBedFor({ titleUp = false, combat = null } = {}) {
   return 'map_peace';
 }
 
+/**
+ * (v1-fix-li LI-10) A local test world's start gate (flocalplay.mjs `#local-play-gate`, before the title) is silent too:
+ * a press on it (its language key, Start) was the first gesture, and the map's bed loaded 3 s before the title stood.
+ * The devnet page has no gate; there the title rule alone decides. True while the gate stands. Pure but for the DOM read.
+ */
+export function gateUp(doc = globalThis.document) {
+  const g = doc?.getElementById?.('local-play-gate');
+  return !!g && !g.hidden;
+}
+
 /** One look at the page: `liveDriver({FS, music})` → `tick()`. */
-export function liveDriver({ FS: fs = FS, music, now = () => Date.now() } = {}) {
+export function liveDriver({ FS: fs = FS, music, now = () => Date.now(), doc = globalThis.document } = {}) {
   const combat = combatTracker();
   return function tick() {
     const fight = combat({ ownClashes: fs?.ownClashes, castles: [], turn: Number.isInteger(fs?.nowBell) ? fs.nowBell : null, now: now() });
-    music.want({ bed: liveBedFor({ titleUp: !!fs?.titleUp, combat: fight }), sting: null });
+    music.want({ bed: liveBedFor({ titleUp: !!fs?.titleUp || gateUp(doc), combat: fight }), sting: null });
   };
 }
 
@@ -32,9 +42,13 @@ export function startLiveMusic({ doc = globalThis.document, every = 500, base = 
   if (!doc || globalThis.__fxMusic) return globalThis.__fxMusic ?? null;
   const music = createMusic({ base: base ?? new URL('bgm/', import.meta.url).href });
   try { globalThis.__fxMusic = music; } catch { /* a frozen global: no music switch */ }
-  music.install(doc);
+  // (v1-fix-li LI-10) the presses on a local world's start gate do not unlock the music: the player's gestures are
+  // listened for only once the gate is gone (an unlock asks for the pack's list at once, whatever the bed)
+  let wired = false;
+  const wire = () => { if (wired || gateUp(doc)) return; wired = true; music.install(doc); };
   music.onChange(() => invalidate('panel'));
-  const tick = liveDriver({ FS, music });
+  const drive = liveDriver({ FS, music, doc });
+  const tick = () => { wire(); drive(); };
   interval(tick, every);
   tick();
   invalidate('panel');   // (the settings row appears now that the page has music)
