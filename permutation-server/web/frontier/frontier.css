@@ -3181,6 +3181,40 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   }
 }
 
+/* ================================================================== a phone during play (phone-play, PR #707)
+   The walletless demo's phone-play rules that are not about its goal card (owner r0ze 2026-12-11 Q-LP89-1 (a), Q-PP-3 (a)):
+   one-line notices (hud/phonelines.mjs lineToasts marks them data-dpl-line; they leave after ~4 s and stay in More →
+   Notifications) and, on a phone held sideways with the sheet layout, the village bar and the resting plate as ONE row.
+   Behind <body class="dpl-play">: the demo's goalhud.mjs and the live map's hud/livehud.mjs set it, on a phone, while the
+   viewer plays (v1-live-phone-hud moved them here from demo/src/phoneplay.mjs: the live page's CSP takes no style element). */@media (max-width: 759px){
+body.dpl-play #feed>.toast[data-dpl-line]{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:2px 4px 2px 8px;cursor:pointer}
+body.dpl-play #feed>.toast[data-dpl-line] .toast-icon{width:24px;height:24px}
+body.dpl-play #feed>.toast[data-dpl-line] .toast-icon .ic{width:14px;height:14px}
+body.dpl-play #feed>.toast[data-dpl-line] .toast-face,body.dpl-play #feed>.toast[data-dpl-line] .toast-face .leader{width:26px;height:26px;margin:0}
+body.dpl-play #feed>.toast[data-dpl-line] .toast-text{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.dpl-play #feed>.toast[data-dpl-line] :is(.toast-kind,.toast-acts,.turn-acts,.turn-ic){display:none}
+body.dpl-play #feed>.toast[data-dpl-line] .toast-x{margin:0}
+body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .toast-text{display:none}
+body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-rows{grid-column:2;grid-row:1;display:block;min-width:0;margin:0;padding:0;border:0;list-style:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.dpl-play #feed>.toast.turn-strip[data-dpl-line] :is(.turn-row,.turn-text){display:inline;margin:0;padding:0;border:0;background:none}
+body.dpl-play #feed>.toast.turn-strip[data-dpl-line] .turn-row+.turn-row::before{content:" · "}
+}
+@media (max-width: 759px) and (prefers-reduced-motion: reduce){
+body.dpl-play #feed>.toast{animation:none;transition:none}
+body.dpl-play #feed>.toast.leaving{transform:none}
+}
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (max-width: 759px){
+body.dpl-play.dpl-sideways-ok .hand :is(.hand-fig,.hand-why),body.dpl-play.dpl-sideways-ok .hand .hand-note{display:none}
+body.dpl-play.dpl-sideways-ok .hand .hand-btn{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-items:center;column-gap:8px;padding-bottom:4px}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>*{grid-column:1/-1;min-width:0}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>.plate{grid-column:1}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main)>.plate+.next-row{grid-column:2;margin:0}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body>.plate>.plate-main :is(.plate-sub,.plate-clock,.plate-survey){display:none}
+body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body>.plate>.plate-main{min-height:44px}
+}
+
+
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
    cut, covered or colliding at that size is set right here, under three conditions and no other: between 1100 and
