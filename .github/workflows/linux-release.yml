@@ -17,9 +17,6 @@ name: Linux release build (devnet public stack, artefact only)
 
 on:
   workflow_dispatch:
-  # TEMPORARY (one proof run; reverted in the next commit): a new file cannot be dispatched before it is on main.
-  push:
-    branches: [grok/v1-linux-release]
 
 permissions:
   contents: read
