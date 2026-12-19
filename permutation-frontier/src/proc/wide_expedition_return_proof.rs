@@ -35,6 +35,7 @@ struct OpenedMemberSeal {
     destination: ProvinceKey,
 }
 
+#[inline(never)]
 fn open_member_seal(
     p: &Pubkey,
     a: &[AccountInfo],
@@ -115,6 +116,7 @@ fn open_member_seal(
     })
 }
 
+#[inline(never)]
 pub(super) fn stage(
     p: &Pubkey,
     a: &[AccountInfo],
@@ -122,7 +124,7 @@ pub(super) fn stage(
     slot_index: u8,
     commit: &[u8; 32],
     seal: &[u8; wseal::WIDE_SEAL_LEN],
-) -> R<PendingVerifiedResolvedReturn> {
+) -> R<Box<PendingVerifiedResolvedReturn>> {
     let OpenedMemberSeal {
         code,
         plain,
@@ -143,12 +145,12 @@ pub(super) fn stage(
     // final-set membership and retained slot; derives the actual recorded fate
     // and survivor amount. No caller can choose a final-set outcome here.
     let pending = stage_resolved_return(p, a, slot_index)?;
-    Ok(PendingVerifiedResolvedReturn {
+    Ok(Box::new(PendingVerifiedResolvedReturn {
         pending,
         plain,
         anchor: src,
         settle_at,
-    })
+    }))
 }
 
 /// Narrow failure contract: the same authenticated final-set member is already
@@ -161,7 +163,7 @@ fn stage_bad_destroyed(
     slot: u8,
     commit: &[u8; 32],
     seal: &[u8; wseal::WIDE_SEAL_LEN],
-) -> R<(PendingResolvedReturn, u8)> {
+) -> R<(Box<PendingResolvedReturn>, u8)> {
     stage_bad_member(p, a, anchor, slot, commit, seal, false)
 }
 
@@ -172,10 +174,11 @@ fn stage_bad_forfeit(
     slot: u8,
     commit: &[u8; 32],
     seal: &[u8; wseal::WIDE_SEAL_LEN],
-) -> R<(PendingResolvedReturn, u8)> {
+) -> R<(Box<PendingResolvedReturn>, u8)> {
     stage_bad_member(p, a, anchor, slot, commit, seal, true)
 }
 
+#[inline(never)]
 fn stage_bad_member(
     p: &Pubkey,
     a: &[AccountInfo],
@@ -184,7 +187,7 @@ fn stage_bad_member(
     commit: &[u8; 32],
     seal: &[u8; wseal::WIDE_SEAL_LEN],
     forfeit: bool,
-) -> R<(PendingResolvedReturn, u8)> {
+) -> R<(Box<PendingResolvedReturn>, u8)> {
     let opened = open_member_seal(p, a, anchor, slot, commit, seal)?;
     if !matches!(
         opened.code,
@@ -211,10 +214,11 @@ fn stage_bad_member(
     {
         return Err(FrontierError::NotImplemented.into());
     }
-    Ok((pending, opened.code))
+    Ok((Box::new(pending), opened.code))
 }
 
 /// Separate present-slot contract; v1/v2 keep rejecting retained evidence.
+#[inline(never)]
 fn stage_bad_retained(
     p: &Pubkey,
     a: &[AccountInfo],
@@ -222,7 +226,7 @@ fn stage_bad_retained(
     slot: u8,
     commit: &[u8; 32],
     seal: &[u8; wseal::WIDE_SEAL_LEN],
-) -> R<(PendingResolvedReturn, u8, AnchorSource)> {
+) -> R<(Box<PendingResolvedReturn>, u8, AnchorSource)> {
     let opened = open_member_seal(p, a, anchor, slot, commit, seal)?;
     if !matches!(
         opened.code,
@@ -248,7 +252,7 @@ fn stage_bad_retained(
     {
         return Err(FrontierError::NotImplemented.into());
     }
-    Ok((pending, opened.code, opened.anchor))
+    Ok((Box::new(pending), opened.code, opened.anchor))
 }
 
 pub(super) fn settle_retained_failure_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {

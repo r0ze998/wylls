@@ -1,5 +1,14 @@
 # World 4 deploy runbook (devnet; for the follow-up deploy task)
 
+> **Status 2026-12-19 (SBPF v3 build verified; r0ze approved option 1★ at 06:33 JST).** Built twice with `cargo-build-sbf 4.5.0` / `platform-tools v1.59 --arch v3` (0 stack-frame warnings, identical bytes):
+> - `file_sha256`: `bead59da53135d7cc8eace3b732004239ad6549eeda4f61bf8db23a46e890ecc`
+> - `program_hash`: `2b80f03fda255a7d87ade96442d4b0b8e3fdf6ab5f69b4f4976d0e5551ba10d6`
+> - `e_flags`: `3` (SBPF v3; compatible with active SIMD-0500)
+> - `so_len`: `2,797,704` B, `--max-len`: `3497984` (`programdata`: `3,498,029` B)
+> - Devnet rent rate: `2,575` lamports/byte (SIMD-0437-3); ProgramData rent-exempt minimum ≈ `9.0078 SOL`.
+>
+> *(Previous 2026-12-18 19:40 JST note preserved below for history.)*
+>
 > **Status 2026-12-18 19:40 JST (read-only preflight; nothing written to devnet).** Two assumptions of this runbook no longer hold on devnet:
 >
 > - **SIMD-0500** (`B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g`, "Disable deployment of SBPF v0, v1 and v2 programs") is **active since epoch 1224**. The pinned world-4 `.so` (`665524ae…635d`) is SBPF v2 (e_flags 2), so the deploy in §4 would be refused. Step 1.5 asks for SIMD-0500 inactive; it is not. Whether to build an SBPF v3 `.so` (new toolchain) or hold the deploy is waiting on r0ze (question sent 19:36 JST). Do not deploy until that is decided.
@@ -121,11 +130,11 @@ K=~/wylls-devnet-keys
 ~/solana-4x/bin/solana program deploy <M>/permutation-frontier/target/deploy-devnet-playable-sbf/permutation_frontier.so \
   --url https://api.devnet.solana.com --keypair $K/deployer-world4.json --fee-payer $K/deployer-world4.json \
   --program-id $K/program-world4.json --upgrade-authority $K/authority-world4.json \
-  --buffer $K/buffer-world4.json --max-len 4513792 \
+  --buffer $K/buffer-world4.json --max-len 3497984 \
   --with-compute-unit-price 5000 --max-sign-attempts 50 --commitment confirmed
 ~/solana-4x/bin/solana program show <PROGRAM_ID> --url https://api.devnet.solana.com
 ~/solana-4x/bin/solana program dump <PROGRAM_ID> /tmp/w4.so --url https://api.devnet.solana.com
-#   program_hash of /tmp/w4.so (trailing zeros stripped) must be 9a56020dff3bc9dea183ca58fc09cdcfe43d1a383880f82a779f81ecb72814ae
+#   program_hash of /tmp/w4.so (trailing zeros stripped) must be 2b80f03fda255a7d87ade96442d4b0b8e3fdf6ab5f69b4f4976d0e5551ba10d6
 ```
 
 Or through the gated wrapper (same command, plus its checks): `node scripts/devnet/dry-run.mjs --profile

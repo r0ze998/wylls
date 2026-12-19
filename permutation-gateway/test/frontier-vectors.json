@@ -1683,7 +1683,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 345000,
+        "cu_budget": 900000,
         "name": "ConsumeGenesisSeed",
         "tag": 3,
         "top_level": true,
@@ -1739,7 +1739,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 345000,
+        "cu_budget": 900000,
         "name": "PostAnchor",
         "tag": 16,
         "top_level": true,
@@ -1747,7 +1747,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 400000,
+        "cu_budget": 950000,
         "name": "PostAnchorMulti",
         "tag": 17,
         "top_level": true,
@@ -1755,7 +1755,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 345000,
+        "cu_budget": 900000,
         "name": "PostSeed",
         "tag": 18,
         "top_level": true,
@@ -1763,7 +1763,7 @@
       },
       {
         "class": "N",
-        "cu_budget": 340000,
+        "cu_budget": 900000,
         "name": "PostBeacon",
         "tag": 19,
         "top_level": true,
@@ -1795,7 +1795,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 345000,
+        "cu_budget": 900000,
         "name": "ConsumeRingSeed",
         "tag": 33,
         "top_level": true,
@@ -1803,7 +1803,7 @@
       },
       {
         "class": "D",
-        "cu_budget": 220000,
+        "cu_budget": 360000,
         "name": "OpenProvince",
         "tag": 34,
         "top_level": true,
@@ -2458,8 +2458,8 @@
       },
       {
         "bytes": 780,
-        "cu_limit": 356500,
-        "cu_price": 161291,
+        "cu_limit": 852000,
+        "cu_price": 67489,
         "fee_payer": "EdmxWPmx2WH6WgFfTdu9xfkYf3k1g5wD1zccTVySEEh1",
         "loaded_limit": 1146880,
         "locks": 8,
@@ -2467,7 +2467,7 @@
         "sigs": 1,
         "tag": 16,
         "tx_max": 800,
-        "wire": "AQOsYq5DWItAiWy/aMVHu2zuRi0VzhCmx1Hx+fsQpVb5iZ21iQW/jgYDQqRzFe4JlrG6sgz/m1Y5U7KaGCTGcwUBAAYIypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw/GS2mrJXfwCDVvmSI3UZIQLQoVov7oWWLtMz66nXAeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAAGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAACbiRksH6+5kHEV3hkWi9gBcqrESGPKSLY94TgfANMzTNPVjjIUEQtLJ9NJrU2VW7WJw5OcW52Bzysd3uCnLJKHQO6//rtykbC/3VSUI5cNLt8i5xp/8jk6WbNMlguaYUBERERERERERERERERERERERERERERERERERERERERERBAMABQKUcAUAAwAJAwt2AgAAAAAAAwAFBACAEQAGBgAHAQUEAoADEAWTAAAAwbHwAQAAAACwfeOPIkLqSuCZYPFMRLgmdktPAKe127ZPCtrrgIT9kSMZNLP34eKuhsrdLSelJy8BFNz1lyK3WFU4z6S4e4zME3692M+Hu4i9NWIlz5w7/kEPWYo6d9nJhwWUCsq8ZBUqD0mou+8BcOspgwVCvaq6S020oyVSrXx7iTyPoUxpcd97mBhhJB030vMeQoDfFw6pBUhjRCw++r10M3me55FxL0u4m6OPkDDoDzZNm1MmpoePA+NxUbErBn9jGH447hOGARmITkBH0V7xQ3GNxhH0MSF9SQO4Vrefi3Kdxmf8I46XZ1ROW+b5jSIREbc3NGoQNRSFIApa/KLV73/LVc/+jf4A23e3hIdjugNEAccbaRHtSkGYrn2ASuvrzCAYWwbjGQVOysDGr430Bl9saWLR4X45nsIPNSZwfYvqLMCSn7KSgnS5sdakrNr76q75DOkV58qTrBcFGHBx1nuDx/8O/oEI6OxFMFdddyaHkzPb2r58",
+        "wire": "AaE6aJCR8/0rSIfZKuclaqO05n6LLOvxJAY9qQGgnmB4aCukfOvWrZl5ubMdX//ybNtAFobN1b24FBo4IPbUtw4BAAYIypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw/GS2mrJXfwCDVvmSI3UZIQLQoVov7oWWLtMz66nXAeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAAGp9UXGHvRZjXa1ARV/cLAwSTGjyFWdaXbustfCAAAACbiRksH6+5kHEV3hkWi9gBcqrESGPKSLY94TgfANMzTNPVjjIUEQtLJ9NJrU2VW7WJw5OcW52Bzysd3uCnLJKHQO6//rtykbC/3VSUI5cNLt8i5xp/8jk6WbNMlguaYUBERERERERERERERERERERERERERERERERERERERERERBAMABQIgAA0AAwAJA6EHAQAAAAAAAwAFBACAEQAGBgAHAQUEAoADEAWTAAAAwbHwAQAAAACwfeOPIkLqSuCZYPFMRLgmdktPAKe127ZPCtrrgIT9kSMZNLP34eKuhsrdLSelJy8BFNz1lyK3WFU4z6S4e4zME3692M+Hu4i9NWIlz5w7/kEPWYo6d9nJhwWUCsq8ZBUqD0mou+8BcOspgwVCvaq6S020oyVSrXx7iTyPoUxpcd97mBhhJB030vMeQoDfFw6pBUhjRCw++r10M3me55FxL0u4m6OPkDDoDzZNm1MmpoePA+NxUbErBn9jGH447hOGARmITkBH0V7xQ3GNxhH0MSF9SQO4Vrefi3Kdxmf8I46XZ1ROW+b5jSIREbc3NGoQNRSFIApa/KLV73/LVc/+jf4A23e3hIdjugNEAccbaRHtSkGYrn2ASuvrzCAYWwbjGQVOysDGr430Bl9saWLR4X45nsIPNSZwfYvqLMCSn7KSgnS5sdakrNr76q75DOkV58qTrBcFGHBx1nuDx/8O/oEI6OxFMFdddyaHkzPb2r58",
         "within_tx_max": true,
         "writes": 2
       }

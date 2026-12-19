@@ -206,7 +206,8 @@ export function checkSo(buf, profile, { nftResident = false } = {}) {
   const isElf = buf.length >= 64 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46;
   if (!isElf) return { problems: ['not an ELF file'] };
   const eFlags = buf.readUInt32LE(48);
-  if (eFlags !== 2) problems.push(`e_flags ${eFlags}, not 2 (SBPF v2)`);
+  const wantEFlags = profile.program.expectedEFlags ?? 2;
+  if (eFlags !== wantEFlags) problems.push(`e_flags ${eFlags}, not ${wantEFlags} (SBPF v${wantEFlags})`);
   const overflowPanics = count(buf, /attempt to (add|subtract|multiply) with overflow/g);
   if (!overflowPanics) problems.push('built without overflow checks (no overflow panic message)');
   // ⑳ --nft-resident: the nft-experimental build carries its own marker (wanted), every other one is refused.
