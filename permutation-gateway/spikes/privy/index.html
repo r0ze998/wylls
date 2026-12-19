@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wylls — Privy spike (local, mock without an app id)</title>
+<link rel="stylesheet" href="/spike/spike.css">
+<script type="module" src="/spike/spike.mjs"></script>
+</head>
+<body>
+<header>
+  <h1>Privy spike <small>item 25-3 · local only</small></h1>
+  <p id="mode">loading…</p>
+  <p class="where">The Privy app id is used in exactly one place: <code>permutation-gateway/spikes/privy/provider.mjs</code>
+    (<code>config.appId</code>), filled by the spike server from the environment variable <code>WYLLS_PRIVY_APP_ID</code>.
+    It is never in the repo, a URL or a log.</p>
+</header>
+<main>
+  <ol class="steps">
+    <li><button id="b-login" type="button">1. Log in (embedded wallet appears)</button></li>
+    <li><button id="b-connect" type="button" disabled>2. Connect it through web/wallet.mjs (solana:devnet)</button></li>
+    <li><button id="b-key" type="button" disabled>3. Make this device's session key</button></li>
+    <li><button id="b-join" type="button" disabled>4. Join — the wallet signs once (operator pays)</button></li>
+    <li><button id="b-play" type="button" disabled>5. Play 5 actions — no wallet</button></li>
+    <li><button id="b-msg" type="button" disabled>6. Message signature shape (fsession.derive, twice)</button></li>
+  </ol>
+  <section>
+    <h2>Wallets seen by web/wallet.mjs</h2>
+    <ul id="wallets"></ul>
+    <h2>Checks</h2>
+    <ul id="checks"></ul>
+    <p id="prompts">wallet prompts: 0</p>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+</body>
+</html>
