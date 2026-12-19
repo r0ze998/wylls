@@ -21,14 +21,15 @@
 import { randomBytes } from 'node:crypto';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { toolNamed, unknownToolText } from './dispatch.mjs';
-import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
+import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PUBLIC_NOTICE, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
 import { PUBLIC_SCOPE, TOKEN } from './api-keys.mjs';
 import { hostChecker, originChecker } from './exposure.mjs';
 import { audited, clientAddress } from './audit.mjs';
 import { TokenBuckets, DailyQuota } from './rate-limit.mjs';
 
 export const PUBLIC_PATH = '/public/mcp';
-export const PUBLIC_SERVER_INFO = Object.freeze({ name: 'wylls-mcp-public', title: 'Wylls public world data (read-only)', version: '0.1.0' });
+// (v1-devnet-notice) `description`: the MCP 2025-11-25 Implementation field; older clients ignore it, the instructions say it too
+export const PUBLIC_SERVER_INFO = Object.freeze({ name: 'wylls-mcp-public', title: 'Wylls public world data (read-only)', version: '0.1.0', description: PUBLIC_NOTICE });
 const MAX_BODY = 16 * 1024;
 export const PUBLIC_DEFAULTS = Object.freeze({
   keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000,

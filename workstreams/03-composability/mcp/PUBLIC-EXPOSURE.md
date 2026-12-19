@@ -72,6 +72,12 @@ as the TypeScript SDK's `requireBearerAuth({requiredScopes})` answers). A key's 
 `tools/list` and answers them as unknown tools. Not included yet (§9 Q9): any wallet's `/h/me/{wallet}`, the event
 feed, province envelopes, overview/roster binaries (whole-map reads: scraping cost).
 
+What every client is told at `initialize` (v1-devnet-notice, owner Q-OPS-1 (a) 2026-12-19): the instructions end with the
+short test-network notice, and `serverInfo.description` (an MCP 2025-11-25 `Implementation` field) is the same line —
+"Data from a Wylls trial world on Solana devnet, a test network: no money value, no prizes; the world may stop or start
+over without notice." (`src/public-tools.mjs` `PUBLIC_NOTICE`; tests W3, E4). The tool names, schemas and descriptions
+are unchanged. Full terms and privacy text wait for legal review (stage (c)).
+
 ## 4. Rate limits and quotas
 
 | Where | Default | Setting |
