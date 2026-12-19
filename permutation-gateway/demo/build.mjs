@@ -286,6 +286,9 @@ for (const f of pages) {
   //  rests — src/loadcover.mjs — so the load's own steps are never seen moving)
   const game = f === 'index.html' && /<script type="module" src="app\.mjs"><\/script>/.test(s);
   s = s.replace(/<script type="module" src="(app|agent-page)\.mjs"><\/script>/, (m, name) => `${TAG}<script type="module" src="${name}.bundle.mjs"></script>`);
+  // (v1-live-phone-hud: the live shared map's own phone layout + corner HUD, frontier/hud/livehud.mjs, is not the demo's: the
+  //  demo's HUD modules do that part — the tag goes, so the demo loads nothing of it; check.mjs holds it)
+  s = s.replace('<script type="module" src="hud/livehud.mjs"></script>\n', '');
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
