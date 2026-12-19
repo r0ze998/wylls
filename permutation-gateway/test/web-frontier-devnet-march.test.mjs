@@ -20,6 +20,7 @@ import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES } from '../src/frontier/rou
 import { FRONTIER_PUBLIC_ROUTES } from '../src/frontier/app.mjs';
 import { LocalMarchError, localMarchMessage, localMarchIntent, LOCAL_MARCH_SUBMIT_SCHEMA } from '../src/frontier/local-play-march.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
+import { readFallbackRpc } from '../src/frontier/rpc-fallback.mjs';
 
 const W = await createEphemeralWallet({ cluster: 'localnet', hostname: '127.0.0.1', localPlay: true });   // (a test wallet; only its key signs here)
 const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '1', A = seasonAddresses(PROGRAM, SEASON_ID);
@@ -45,9 +46,9 @@ const LANE = P.devnetMarchLane(SEASON_ID);
 const HOLDING_AT = A.of('Holding', RIM), PROVINCE_AT = A.of('Province', PROVINCE);
 
 /** The gateway's flow over a stand-in RPC, and the page's sender posting to it (refusals as HTTP ones). */
-function joined({ province = row(provinceBytes()), blockhashValid = true, statusValue = { slot: 93, confirmationStatus: 'confirmed', err: null } } = {}) {
+function joined({ province = row(provinceBytes()), blockhashValid = true, statusValue = { slot: 93, confirmationStatus: 'confirmed', err: null }, wrap = f => f } = {}) {
   const rpc = [], sent = [];
-  const flow = createDevnetPlayAct({ cfg, rpc: async (method, params) => {
+  const flow = createDevnetPlayAct({ cfg, rpc: wrap(async (method, params) => {
     rpc.push(method);
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes()) : a === PROVINCE_AT ? province : null)) } };
@@ -55,7 +56,7 @@ function joined({ province = row(provinceBytes()), blockhashValid = true, status
     if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: blockhashValid } };
     if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [statusValue] } };
     return { error: { code: -1 } };
-  } });
+  }) });
   const routeOf = { [P.DEVNET_MARCH_SUBMIT_PATH]: 'marchSubmit', [P.DEVNET_MARCH_STATUS_PATH]: 'marchStatus', '/gw/f/devnet-play/act/context': 'context' };
   const posts = [];
   const post = async (origin, path, body) => {
@@ -141,6 +142,33 @@ test('the march status: `expired` once the blockhash is no longer valid and the 
   assert.deepEqual(await f.deps.track(r2.signature), { ok: false, state: 'failed', code: 'TransactionFailed', programCode: 31 });
   const unknown = await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: '1'.repeat(64) }).catch(e => e);
   assert.equal(unknown.code, 'LocalMarchUnknownSignature');
+});
+
+test('(v1-ops-gaps-2, D-verify-pr812-1) with --rpc-fallback, a lagging fallback never makes a landed march `expired`', async () => {
+  // The primary has seen the march land; its blockhash is no longer valid by now. The primary's status read fails in
+  // transport (a 429 / 5xx / reset); the fallback lags and answers "no such signature" (null). Before v1-ops-gaps-2 the
+  // status read went to the fallback and the gateway answered `expired` for a landed march.
+  const PRIMARY = cfg.rpc, FALLBACK = 'https://lagging-fallback.devnet.example';
+  const asked = [];
+  let primaryStatusDown = false;
+  const wrap = base => readFallbackRpc({ urls: [PRIMARY, FALLBACK], call: async (url, method, params) => {
+    asked.push([url, method]);
+    if (url === FALLBACK) return method === 'getSignatureStatuses' ? { result: { context: { slot: 80 }, value: [null] } } : base(method, params);
+    if (method === 'getSignatureStatuses' && primaryStatusDown) throw new Error('LocalPlayRpcUnavailable');
+    return base(method, params);
+  } });
+  const h = joined({ blockhashValid: false, wrap });
+  const r = await h.deps.submit({ name: 'Depart', fields: FIELDS });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  primaryStatusDown = true;
+  asked.length = 0;
+  const e = await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: r.signature }).catch(x => x);
+  assert.equal(e.code, 'LocalMarchRpcUnavailable', 'unavailable (ask again), never expired');
+  assert.deepEqual(asked, [[PRIMARY, 'isBlockhashValid'], [PRIMARY, 'getSignatureStatuses']], 'the status read never reaches the fallback');
+  primaryStatusDown = false;
+  assert.equal((await h.flow.marchStatus({ schema: 'frontier-devnet-play-march-status-v1', signature: r.signature })).status, 'confirmed', 'the primary answers: landed');
+  // the context's blockhash stays on the primary too (the primary judges it later with isBlockhashValid)
+  assert.ok(asked.every(([url]) => url === PRIMARY));
 });
 
 /** A minimal IndexedDB (as web-frontier-local-play-keystore.test.mjs): values kept as given (structured clone keeps a CryptoKey). */

@@ -28,6 +28,18 @@
 //          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)] [--goals-dir DIR]
 //          [--profile FILE] [--season ADDRESS] [--create-at UNIX]
 //          [--host mac|linux] [--units FILE] [--public-host HOST] [--keeper-journal FILE]
+//          [--rpc-url-env NAME [--rpc-header-file FILE]]
+//   --rpc-url-env NAME  (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a); runbook §13) read the DEDICATED primary devnet RPC
+//                  instead of the public endpoint: its URL is taken from the environment variable NAME (e.g.
+//                  WYLLS_RPC_PRIMARY from /etc/wylls/credentials/rpc.env), never from the command line, and never
+//                  printed (lines say "dedicated RPC from NAME"). The same read-only methods, pacing and genesis check
+//                  first; the URL must be https, without user:pass, its host never naming mainnet or testnet; a
+//                  missing / bad value is a config error (exit 2), never a silent fall back to the public endpoint.
+//                  A redirect from the dedicated RPC is not followed (a failed call, v1-ops-gaps-3). With --no-rpc only
+//                  the NAME's spelling is checked (nothing is read, so the variable's value is not looked at).
+//                  Absent (the default): https://api.devnet.solana.com exactly as before.
+//   --rpc-header-file FILE  (with --rpc-url-env only) one `Name: value` line sent with every call to the dedicated RPC
+//                  (a header-auth provider, as the herald's / keeper's --rpc-header-file); never printed.
 //   --host linux   (v1-ops-gaps G-5; runbook §9) the systemd VPS: the default `mac` is unchanged. In linux mode the
 //                  processes are the wylls-*.service units (LINUX_UNITS: `systemctl show`, or --units FILE with its
 //                  output), not `ps` patterns; no caffeinate; the world counts as set up (no season-driver / join-check
@@ -109,6 +121,60 @@ import { pathToFileURL } from 'node:url';
 export const DEVNET_RPC = 'https://api.devnet.solana.com';
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo', 'getProgramAccounts']);
+/** Hosts a dedicated RPC URL may never name (as the gateway's devnet play rule): devnet only. */
+const REFUSED_RPC_HOSTS = ['mainnet', 'testnet'];
+const configError = (msg) => Object.assign(new Error(msg), { code: 'HEALTH_CONFIG' });
+
+/**
+ * (G-6) Problems with a dedicated RPC URL (empty when fine). Never quotes the URL (a provider key may be in its path
+ * or query): only what is wrong with it.
+ */
+export function dedicatedRpcProblems(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return ['not a URL']; }
+  const out = [];
+  if (u.protocol !== 'https:') out.push('https only');
+  if (u.username || u.password) out.push('no user:pass in the URL');
+  const host = u.hostname.toLowerCase();
+  for (const bad of REFUSED_RPC_HOSTS) if (host.includes(bad)) out.push(`its host names ${bad}; devnet only`);
+  return out;
+}
+
+/** (G-6) One `Name: value` header line (a header-auth RPC provider); the value is never printed. */
+export function parseRpcHeader(text) {
+  const lines = String(text ?? '').replace(/\r?\n$/, '').split(/\r?\n/);
+  if (lines.length !== 1) return { error: 'one `Name: value` line' };
+  const m = /^([A-Za-z0-9-]+):[ \t]*(\S(?:.*\S)?)[ \t]*$/.exec(lines[0]);
+  if (!m) return { error: 'one `Name: value` line' };
+  if (['host', 'content-type', 'content-length', 'connection', 'transfer-encoding'].includes(m[1].toLowerCase())) return { error: `header ${m[1]} is not allowed` };
+  return { name: m[1], value: m[2] };
+}
+
+/**
+ * (G-6) The RPC health.mjs reads: null = the public endpoint (DEVNET_RPC, the default); with `--rpc-url-env NAME` the
+ * dedicated primary `{url, label, headers}` from `env[NAME]` (+ `--rpc-header-file`). Throws a config error (exit 2)
+ * that names the variable / file, never the URL or the header value.
+ */
+export function rpcEndpointOf(o, { env = process.env, readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+  if (o.rpcUrlEnv == null) {
+    if (o.rpcHeaderFile != null) throw configError('--rpc-header-file needs --rpc-url-env (the public endpoint takes no header)');
+    return null;
+  }
+  const name = o.rpcUrlEnv;
+  const url = env[name];
+  if (url == null || url === '') throw configError(`--rpc-url-env ${name}: the variable is not set (or empty)`);
+  const bad = dedicatedRpcProblems(url);
+  if (bad.length) throw configError(`--rpc-url-env ${name}: ${bad.join('; ')}`);
+  const headers = {};
+  if (o.rpcHeaderFile != null) {
+    let text;
+    try { text = readFile(o.rpcHeaderFile); } catch { throw configError(`--rpc-header-file ${o.rpcHeaderFile}: cannot be read`); }
+    const h = parseRpcHeader(text);
+    if (h.error) throw configError(`--rpc-header-file ${o.rpcHeaderFile}: ${h.error}`);
+    headers[h.name] = h.value;
+  }
+  return { url, label: `dedicated RPC from ${name}`, headers };
+}
 
 // The operator's wallets, public addresses only (reports/devnet-deploy-2.md). Thresholds in SOL: below warn = WARN,
 // below fail = FAIL. The program, the season and the ports are the profile's (loadWorld).
@@ -767,6 +833,8 @@ function parseArgs(argv) {
     else if (k === '--units') o.units = v();
     else if (k === '--public-host') { o.publicHost = v(); if (!/^[a-z0-9.-]+(:\d+)?$/i.test(o.publicHost)) throw new Error('--public-host needs a host name (no scheme, no path)'); }
     else if (k === '--keeper-journal') o.keeperJournalFile = path.resolve(v());
+    else if (k === '--rpc-url-env') { o.rpcUrlEnv = v(); if (!/^[A-Z_][A-Z0-9_]*$/.test(o.rpcUrlEnv)) throw new Error('--rpc-url-env needs an environment variable NAME (A-Z, 0-9, _), not a URL'); }
+    else if (k === '--rpc-header-file') { o.rpcHeaderFile = v(); if (!path.isAbsolute(o.rpcHeaderFile)) throw new Error('--rpc-header-file needs an absolute path'); }
     else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
     else throw new Error(`unknown option ${k}`);
@@ -779,9 +847,29 @@ function parseArgs(argv) {
   return o;
 }
 
-/** A devnet-only, read-only, rate-limited JSON-RPC caller (fetchFn: tests only; the URL stays devnet). */
-export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch } = {}) {
-  if (url !== DEVNET_RPC) throw new Error('health.mjs reads only https://api.devnet.solana.com');
+/**
+ * A devnet-only, read-only, rate-limited JSON-RPC caller (fetchFn: tests only; the URL stays devnet). `dedicated`
+ * (G-6, rpcEndpointOf): the operator's own devnet primary instead of the public endpoint; the same methods and pacing,
+ * its URL checked again here and never in an error (a failed call says HTTP n / unreachable / timeout).
+ */
+export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch, dedicated = null } = {}) {
+  let headers = { 'content-type': 'application/json' };
+  if (dedicated) {
+    const bad = dedicatedRpcProblems(dedicated.url);
+    if (bad.length) throw configError(`dedicated RPC: ${bad.join('; ')}`);
+    url = dedicated.url;
+    headers = { ...(dedicated.headers ?? {}), ...headers };
+  } else if (url !== DEVNET_RPC) throw new Error('health.mjs reads only https://api.devnet.solana.com');
+  const hide = dedicated ? (msg) => {
+    let t = String(msg);
+    for (const part of [dedicated.url, ...Object.values(dedicated.headers ?? {})]) if (part && part.length >= 4) t = t.split(part).join('…');
+    // and every path segment / query value on its own (a provider key is usually one of them)
+    try {
+      const u = new URL(dedicated.url);
+      for (const part of [u.pathname, u.search, ...u.pathname.split('/'), ...u.searchParams.values()]) if (part && part.length >= 4) t = t.split(part).join('…');
+    } catch { /* checked above */ }
+    return t;
+  } : (msg) => msg;
   let last = 0;
   let calls = 0;
   const call = async (method, params = []) => {
@@ -790,16 +878,25 @@ export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch } = {}
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
     calls++;
-    const r = await fetchFn(url, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: calls, method, params }), signal: AbortSignal.timeout(15000),
-    });
+    let r;
+    const init = { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: calls, method, params }), signal: AbortSignal.timeout(15000) };
+    // (v1-ops-gaps-3, D-verify-pr818-3) the dedicated RPC's redirect is not followed: it could lead to an http or
+    // mainnet-named host the URL rules refuse, and fetch would carry the provider header (x-api-key) across origins.
+    // A 3xx answer is then a failed call (`HTTP 3xx, redirect not followed`); its Location is never read or printed.
+    if (dedicated) init.redirect = 'manual';
+    if (!dedicated) r = await fetchFn(url, init);
+    else {
+      // a fetch error can carry the URL in its cause: say only what kind of failure it was
+      try { r = await fetchFn(url, init); } catch (e) { throw new Error(e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'); }
+    }
+    if (dedicated && (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400))) throw new Error(`HTTP ${r.status || '3xx'}, redirect not followed`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const j = await r.json();
-    if (j.error) throw new Error(`${j.error.code} ${j.error.message}`);
+    let j;
+    try { j = await r.json(); } catch (e) { if (dedicated) throw new Error('not JSON'); throw e; }
+    if (j.error) throw new Error(hide(`${j.error.code} ${j.error.message}`));
     return j.result;
   };
-  return { call, count: () => calls };
+  return { call, count: () => calls, hide };
 }
 
 async function getJson(url, ms = 8000) {
@@ -842,6 +939,8 @@ export async function runChecks(o) {
 
   // (G-5) --host linux: the systemd VPS (see the usage); the default (mac) runs exactly as before
   const linux = o.host === 'linux';
+  // (G-6) the RPC to read, resolved before anything is read: a bad --rpc-url-env is a config error (exit 2) at once
+  const endpoint = o.rpc ? rpcEndpointOf(o, { ...(o.env ? { env: o.env } : {}), ...(o.readHeaderFile ? { readFile: o.readHeaderFile } : {}) }) : null;
 
   // logs and milestones (head of the small driver logs, so the first line wins)
   const texts = {};
@@ -893,15 +992,15 @@ export async function runChecks(o) {
   }
   }
 
-  // RPC (read-only): genesis first, then slot, season account, balances
+  // RPC (read-only): genesis first, then slot, season account, balances. (G-6) --rpc-url-env: the dedicated primary.
   let rpcSlot = null;
   let season = null;
   let resolveRec = null;
   if (o.rpc) {
-    const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}) });
+    const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}), ...(endpoint ? { dedicated: endpoint } : {}) });
     try {
       const g = await rpc.call('getGenesisHash');
-      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${g} is not devnet: no further RPC`); throw new Error('stop'); }
+      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${rpc.hide(String(g)).slice(0, 64)} is not devnet: no further RPC`); throw new Error('stop'); }
       add('OK', 'rpc.genesis', 'devnet');
       rpcSlot = await rpc.call('getSlot', [{ commitment: 'confirmed' }]);
       const a = await rpc.call('getAccountInfo', [W.season, { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 384 } }]);
@@ -938,7 +1037,7 @@ export async function runChecks(o) {
     } catch (e) {
       if (e.message !== 'stop') add('WARN', 'rpc', `devnet RPC read failed: ${e.message}`);
     }
-    add('OK', 'rpc.calls', `${rpc.count()} read-only calls`);
+    add('OK', 'rpc.calls', `${rpc.count()} read-only calls${endpoint ? ` (${endpoint.label})` : ''}`);
     const ph = phaseCheck(season, now, ms, postponed);
     add(ph.level, 'season.phase', ph.detail);
   }

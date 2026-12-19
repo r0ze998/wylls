@@ -27,7 +27,9 @@
 //        [--resident-turns-dir D]               one action per resident per bell (resident-turns.mjs): the lease
 //                                               directory; default `resident-turns/` next to --state-file. Always on.
 //        [--rpc-fallback URL[,URL]]             READS ONLY (get* methods) on a transport failure of the URL before;
-//                                               a transaction is never sent to a fallback (rpc-fallback.mjs)
+//                                               a transaction is never sent to a fallback, and the reads that
+//                                               settle a send (status, history, height, blockhash) stay on --rpc
+//                                               (rpc-fallback.mjs PRIMARY_ONLY_READS)
 //        [--data-dir D]                         default directory of --state-file, --invite-secret-file,
 //                                               --master-seed-file, the agent files and operator-token
 //                                               (absent: .local/frontier in the source tree)
@@ -65,6 +67,41 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(port, host, () => { server.off('error', reject); resolve(server.address().port); });
 });
+
+/**
+ * The public listener's limits (v1-ops-gaps-3, D-verify-pr818-2). The WHOLE request (head + body) within 30 s, the
+ * head alone within 10 s (as the herald for a remote peer and the public MCP), checked every second.
+ *
+ * Why both are set: Node's check (src/node_http_parser.cc `ConnectionsList::Expired`, Node 20 and 23) SWAPS the two
+ * when `headersTimeout` > `requestTimeout`. Until v1-ops-gaps-3 only `requestTimeout` (15 s) was set, after
+ * construction, so `headersTimeout` kept its default 60 s: the head was cut at 15 s, but a request whose head was
+ * complete and whose body stalled was cut only after 60 s (reports/v1-ops-gaps-3.md, evidence probe-node-*.log). With
+ * `headersTimeout` ≤ `requestTimeout` Node's own `requestTimeout` is the body-read deadline: 408 and the socket closed.
+ *
+ * 30 s for the whole request: the largest body is 64 KiB (FRONTIER_MAX_BODY_BYTES), which still arrives at ~20 kbit/s
+ * (a GPRS-class mobile link; real bodies are a signed transaction of ≤ 1,232 bytes or a ≤ 16 KiB prepare request).
+ * Behind the herald's `/gw` (production) the herald reads the whole body first and sends it on loopback in one write,
+ * so the client's speed never reaches this limit there; it bounds a directly exposed public port.
+ */
+export const PUBLIC_REQUEST_TIMEOUT_MS = 30_000;
+/** The head (request line + headers) within this; ≤ PUBLIC_REQUEST_TIMEOUT_MS (see above). */
+export const PUBLIC_HEADERS_TIMEOUT_MS = 10_000;
+/**
+ * (v1-ops-gaps-2) How often Node checks both limits. Node only checks requestTimeout / headersTimeout every
+ * `connectionsCheckingInterval` (default 30 s), so a 15 s limit closed a half-sent request after 15–45 s (21.4 s
+ * measured, reports/v1-herald-harden.md); every second makes it the limit + ≤ 1 s. As the public MCP (#814).
+ */
+export const PUBLIC_CHECK_INTERVAL_MS = 1_000;
+
+/**
+ * The public listener (not yet listening): the limits above; nothing else changed. `headersTimeoutMs` is capped at
+ * `requestTimeoutMs` (a larger one would make Node swap them: see PUBLIC_REQUEST_TIMEOUT_MS).
+ */
+export function createPublicServer(handler, { requestTimeoutMs = PUBLIC_REQUEST_TIMEOUT_MS, headersTimeoutMs = PUBLIC_HEADERS_TIMEOUT_MS,
+  checkIntervalMs = PUBLIC_CHECK_INTERVAL_MS } = {}) {
+  return http.createServer({ connectionsCheckingInterval: checkIntervalMs, requestTimeout: requestTimeoutMs,
+    headersTimeout: Math.min(headersTimeoutMs, requestTimeoutMs) }, handler);
+}
 
 /** Build and start the relay; returns `{ctx, servers, ports, close()}`. */
 /**
@@ -122,12 +159,9 @@ export async function startFrontierRelay(cfg, { log = console.log, connection = 
   }
   const agents = cfg.agentWallet ? startAgentWallet(cfg, apps.ctx, { connection, pool, log }) : null;
   const operator = http.createServer(apps.operator);
-  const pub = cfg.publicPort ? http.createServer(apps.public) : null;
+  const pub = cfg.publicPort ? createPublicServer(apps.public) : null;
   const ports = { operator: await listen(operator, cfg.port, '127.0.0.1') };
-  if (pub) {
-    pub.requestTimeout = 15_000;
-    ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
-  }
+  if (pub) ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
   log(`frontier relay: program ${cfg.programId} season ${cfg.seasonId} (${apps.ctx.addresses.season}); pool ${pool.size} payers; `
     + `operator 127.0.0.1:${ports.operator}${pub ? `, public ${cfg.publicHost}:${ports.public}` : ''}${gateKey ? `; join gate ${gateKey.publicKey.toBase58()}` : ''}`);
   const close = () => { agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };

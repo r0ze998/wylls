@@ -1,6 +1,6 @@
 {
   "schema": "wylls-rpc-endpoints-v1",
-  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps, v1-ops-gaps-2 and v1-ops-gaps-3, health by v1-ops-gaps-2 and v1-ops-gaps-3). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
   "cluster": "devnet",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "endpoints": {
@@ -37,7 +37,7 @@
       "config": "--rpc URL / FRONTIER_RPC (one string) + --rpc-fallback URL[,URL] / FRONTIER_RPC_FALLBACK (v1-ops-gaps G-2, up to 4, permutation-gateway/src/frontier/rpc-fallback.mjs); one web3.js Connection, no wsEndpoint; devnet play: https only, no user:pass in the URL, mainnet/testnet hosts refused, for every fallback too",
       "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
       "on429": "a get* read goes to the next URL on throw / timeout (20 s, with a fallback only) / non-2xx (429, 5xx) / non-JSON; a JSON-RPC error is an answer; the last URL's 429 still meets web3.js's own retry (500 ms doubling, Retry-After not read); devnet-play reads (fetchRpc, 10 s, no retry) go on to the next URL the same way",
-      "never": "sendTransaction, simulateTransaction (it carries the signed bytes), any other non-get* method and any batch holding one: primary only, once (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction; a timed-out send may have landed, a second URL would make 'unknown' into 'sent twice' and hand a co-signed transaction to a second provider)",
+      "never": "sendTransaction, simulateTransaction (it carries the signed bytes), any other non-get* method and any batch holding one: primary only, once (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction; a timed-out send may have landed, a second URL would make 'unknown' into 'sent twice' and hand a co-signed transaction to a second provider); the reads that settle a send (getSignatureStatuses, getTransaction, getSignaturesForAddress, getBlockHeight, getFirstAvailableBlock, getLatestBlockhash; v1-ops-gaps-2 PRIMARY_ONLY_READS) also go to the primary only: a lagging fallback's 'not found' would turn a landed march into 'expired'; so does getBalance (v1-ops-gaps-3): the fee payer's balance before / after is compared with the primary's simulation to refuse a drain and to charge a quota",
       "errors": "config errors and log lines name an RPC by position or by scheme + host (redactRpcUrl); the path / query / credentials of a URL are never printed"
     },
     "world4-judges": {
@@ -60,8 +60,9 @@
     },
     "health": {
       "failover": "no",
-      "config": "scripts/devnet/health.mjs pins https://api.devnet.solana.com (DEVNET_RPC) and refuses any other URL; --no-rpc falls back to the herald's slot",
-      "gap": "G-6: owner policy B5 (read-only devnet RPC to the public endpoint only): reading the dedicated primary too is r0ze's call (Q-OPS-3)"
+      "config": "scripts/devnet/health.mjs reads https://api.devnet.solana.com (DEVNET_RPC) by default; --rpc-url-env WYLLS_RPC_PRIMARY (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a)) reads the dedicated primary instead, its URL from the environment (wylls-status.service loads rpc.env), never printed; https only, no user:pass, mainnet/testnet hosts refused, genesis hash checked first; a redirect from it is not followed (v1-ops-gaps-3: a failed call, its Location never read); optional --rpc-header-file FILE; --no-rpc falls back to the herald's slot",
+      "use": "HEALTH_EXTRA_ARGS=... --rpc-url-env WYLLS_RPC_PRIMARY",
+      "on429": "no retry, no fallback: a failed read is one WARN line (rpc) and the next timer run reads again"
     }
   }
 }

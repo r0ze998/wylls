@@ -98,13 +98,18 @@ test('readFallbackFetch: the last URL failing is passed back (status as it is; a
 
 test('relayConnection: web3.js reads fail over, a sent transaction never reaches the fallback; no fallback → the plain Connection', async () => {
   const primary = () => new Response('down', { status: 503 });
-  const { f, calls } = fakeFetch({ [P]: primary, [F]: b => json({ jsonrpc: '2.0', id: b.id, result: { context: { slot: 1 }, value: 5_000 } }) });
+  const { f, calls } = fakeFetch({ [P]: primary, [F]: b => json({ jsonrpc: '2.0', id: b.id, result: b.method === 'getSlot' ? 5_000 : { context: { slot: 1 }, value: 5_000 } }) });
   const logs = [];
   const conn = relayConnection({ rpc: P, rpcFallback: [F] }, { fetch: f, log: m => logs.push(m) });
-  assert.equal(await conn.getBalance(new PublicKey(PROGRAM)), 5_000);
+  assert.equal(await conn.getSlot(), 5_000);
   assert.deepEqual(calls.map(c => c[0]), [P, F]);
   assert.equal(logs.length, 1);
-  assert.match(logs[0], /^rpc fallback: getBalance read from rpc #2 \(rpc #1: HTTP 503\)$/);
+  assert.match(logs[0], /^rpc fallback: getSlot read from rpc #2 \(rpc #1: HTTP 503\)$/);
+  calls.length = 0;
+  // v1-ops-gaps-3 (D-verify-pr818-1): the fee payer's balance feeds the drain checks → primary only, its failure passed back
+  const quiet = console.error; console.error = () => {};
+  try { await assert.rejects(conn.getBalance(new PublicKey(PROGRAM))); } finally { console.error = quiet; }
+  assert.ok(calls.length >= 1 && calls.every(c => c[0] === P && c[1] === 'getBalance'), JSON.stringify(calls));
   calls.length = 0;
   const before = console.error; console.error = () => {}; // web3.js prints its own 429/5xx lines
   try { await assert.rejects(conn.sendEncodedTransaction(Buffer.alloc(8).toString('base64'))); } finally { console.error = before; }

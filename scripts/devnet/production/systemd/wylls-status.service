@@ -17,6 +17,9 @@ X-Wylls-Runtime=node
 Type=oneshot
 User=wylls-status
 Group=wylls
+# (v1-ops-gaps-2 G-6) the RPC URLs, read by systemd as root: health.mjs reads WYLLS_RPC_PRIMARY only when
+# HEALTH_EXTRA_ARGS has --rpc-url-env WYLLS_RPC_PRIMARY (owner Q-OPS-3 (a)); without it, the public endpoint as before
+EnvironmentFile=-/etc/wylls/credentials/rpc.env
 EnvironmentFile=-/etc/wylls/status.env
 StateDirectory=wylls/status
 StateDirectoryMode=0750
@@ -29,7 +32,10 @@ ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveS
 ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/wylls/status/supervisor-health.json
 ExecStartPre=-+/bin/chown wylls-status:wylls /run/wylls/status/supervisor-health.json
 # (v1-ops-gaps G-5) health.mjs in its systemd mode, read-only, over the units file above; '-': its exit 1/2 (WARN/FAIL) must
-# not stop the status run (status-view reads the JSON and judges it). Its RPC reads are the public devnet endpoint only (B5).
+# not stop the status run (status-view reads the JSON and judges it). Its RPC reads are the public devnet endpoint (B5),
+# or with --rpc-url-env WYLLS_RPC_PRIMARY in HEALTH_EXTRA_ARGS the dedicated primary (G-6; its URL comes from the
+# environment, never the command line). Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header
+# and append --rpc-header-file %d/rpc-header to the health.mjs command below (one `Name: value` line, never printed).
 # $$ = a literal $ for the shell (systemd would otherwise substitute it itself).
 ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/health.mjs --host linux --json --units /run/wylls/status/units.txt --state /var/lib/wylls/status/health-state.json $$HEALTH_EXTRA_ARGS > /run/wylls/status/health.json'
 ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
