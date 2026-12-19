@@ -19,9 +19,13 @@
 //!      without it. DIR holds the messages and reports and is never served; FILE the operator's token)
 //!     [--read-limit 600/60 | off]  (v1-load-test: per client address, the `/h/*` reads a burst may
 //!      take, then per second; loopback exempt; over it 429 TooManyReads + Retry-After. src/readlimit.rs)
+//!     [--header-timeout 10/120 | off]  (v1-herald-harden: seconds a remote / loopback peer has to send a
+//!      request head, also the idle keep-alive time; one number = remote, loopback 120. src/conn.rs)
+//!     [--max-connections 16384 | off]  (open HTTP connections at most; upgraded WS not counted)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
+//!     [--header-timeout …] [--max-connections …]
 //!     (v1-load-test: the relay, chat and read limit as above, for a local load test)
 //! ```
 //! `--fixture conquest` (MC contract §8.4, CQ2-E) folds the synthetic
@@ -69,6 +73,26 @@ fn reads_of(a: &HashMap<String, String>) -> Result<herald_fold::readlimit::ReadL
         None => eprintln!("frontier-herald: /h/* read limit off"),
     }
     Ok(herald_fold::readlimit::ReadLimiter::new(limit))
+}
+
+/// `--header-timeout REMOTE[/LOOPBACK] | off`, `--max-connections N | off` → the accept loop (src/conn.rs).
+fn conn_of(a: &HashMap<String, String>) -> Result<herald_fold::conn::ConnCfg, String> {
+    let mut c = herald_fold::conn::ConnCfg::default();
+    if let Some(v) = a.get("header-timeout") {
+        (c.header_timeout_remote, c.header_timeout_loopback) =
+            herald_fold::conn::parse_header_timeout(v)?;
+    }
+    if let Some(v) = a.get("max-connections") {
+        c.max_connections = herald_fold::conn::parse_max_connections(v)?;
+    }
+    let secs = |d: Option<Duration>| d.map_or("off".into(), |d| format!("{} s", d.as_secs()));
+    eprintln!(
+        "frontier-herald: header timeout {} (remote) / {} (loopback); connections at most {}",
+        secs(c.header_timeout_remote),
+        secs(c.header_timeout_loopback),
+        c.max_connections.map_or("off".into(), |n| n.to_string())
+    );
+    Ok(c)
 }
 
 /// `--chat-dir DIR [--chat-admin-token-file FILE]` → the nation chat, or none (src/chat.rs).
@@ -159,6 +183,7 @@ async fn fixture_conquest(a: &HashMap<String, String>) -> Result<(), String> {
     app.relay = a.get("relay").cloned();
     app.chat = chat_of(a)?;
     app.reads = reads_of(a)?;
+    app.conn = conn_of(a)?;
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("{listen}: {e}"))?;
@@ -378,6 +403,7 @@ async fn main_inner() -> Result<(), String> {
     app.hosts = host_policy;
     app.chat = chat_of(&a)?;
     app.reads = reads_of(&a)?;
+    app.conn = conn_of(&a)?;
     if let Some(c) = app.chat.clone() {
         // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
         tokio::spawn(async move {
