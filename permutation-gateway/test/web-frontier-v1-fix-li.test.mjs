@@ -132,6 +132,8 @@ test('LI-8: on a wide sideways phone choosing a nation, the open test-world note
   const c = flat(lpcss);
   assert.ok(c.includes('@media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {\n  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) {'));
   assert.match(c, /#local-play-session:not\(\[data-fold="folded"\]\) \{[^}]*z-index: 31;[^}]*pointer-events: auto;/);
+  assert.ok(c.includes('@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) and (pointer: coarse) {\n  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) {'), 'and under 760 px (667 × 375), in the sheet\'s head row');
+  assert.ok(c.includes('@media (max-width: 759px) { body.dpl-play #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 100px + 56px); } }'), 'a phone during play: one notice line lower');
 });
 
 test('LI-10: the local start gate is silent like the title — no bed, and its presses unlock nothing', async () => {

@@ -107,6 +107,15 @@
   body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
   body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > :is(.local-play-session-check, .local-play-session-fold) { order: -1; flex: none; margin: 0; }
 }
+/* (v1-fix-li LI-8) the same under 760 px (667 × 375): the nations' sheet covers the screen from under the top bar, so the
+   open note stands in the sheet's own head row, between its title "Nations" and its ✕, one line high (its title and keys;
+   the points scroll under them) */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) and (pointer: coarse) {
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; top: calc(var(--strip, 52px) + 28px); left: 124px; right: 60px; translate: none; width: auto; max-width: none; max-height: 38px; overflow: auto; overscroll-behavior: contain; z-index: 31; padding: 2px 8px; font-size: 11px; line-height: 1.3; pointer-events: auto; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > * { flex: 1 0 100%; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > :is(.local-play-session-check, .local-play-session-fold) { order: -1; flex: none; margin: 0; }
+}
 /* (v1-fix-li LI-8) a phone during play (body.dpl-play: hud/livehud.mjs): the one-line notices (hud/phonelines.mjs) stand
    where the folded note stood, under the map's two rows of keys — a notice's line lay over the note's line and its
    Details key. The note stands one notice line lower, always (not moving each time a notice comes and goes). */
