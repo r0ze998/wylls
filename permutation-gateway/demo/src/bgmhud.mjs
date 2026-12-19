@@ -29,7 +29,7 @@
 //                 and the same seeded rivals, so a key there could not tell two worlds' equal results apart.
 //   exploration   the player's nation holds the unexplored marker (goal record exploration.holder; items-21-24, the
 //                 ㉓ brief r0ze 2026-11-30 09:44 "wire states only to signals the demo already has … exploration",
-//                 demo/bgm/README.md — the marker exists since #386; the same shape as Q-LP41-5: the path's own bed
+//                 web/frontier/bgm/README.md — the marker exists since #386; the same shape as Q-LP41-5: the path's own bed
 //                 while the player is at that path's place) — below caravan_trade, above diplomacy
 //   diplomacy     the world council chose the player's nation at its last session (streak alive), the player's aid caravan
 //                 is on the road, or the player acted at the council (a vote named or changed, votes bought or
@@ -40,8 +40,10 @@
 // No path bed plays once the game has a result (the stinger, then map_peace).
 import { createMusic } from '../../../permutation-server/web/frontier/fx/music.mjs';
 
-/** 0 A.D. BattleDetection (template_player.xml): AlertnessMax 8, one step per RecordLength 12 × TimerInterval 200 ms. */
-export const WAR_HOLD_MS = 8 * 12 * 200;
+// (the fight tracker and its two constants live in web/frontier/fx/musicbed.mjs since v1-live-bgm — the live page's music
+//  uses the same — and are re-exported here unchanged)
+import { WAR_HOLD_MS, LIST_LAG_TURNS, combatTracker } from '../../../permutation-server/web/frontier/fx/musicbed.mjs';
+export { WAR_HOLD_MS, LIST_LAG_TURNS, combatTracker };
 export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'exploration', 'diplomacy', 'research', 'victory', 'defeat']);
 export const UNWIRED = Object.freeze(['night_ambient']);
 /** How long the research bed stays after the player's Contribute (5 turns of 12 s). */
@@ -126,38 +128,6 @@ export const TOLD_MAX = 8;
 export function toldOf(section) {
   if (!section || section.v !== 1 || !Array.isArray(section.told)) return [];
   return section.told.filter(k => typeof k === 'string').slice(-TOLD_MAX);
-}
-
-/**
- * How many turns after its bell a clash may first be listed and still be a fight now. The page lists a clash when the
- * snapshot shows its march resolved (hud/feed.mjs ownClashesFrom), measured ~2 turns after the bell (verify-bgm B1:
- * bell 124 listed at turn 126, 125 at 127, 126 at 128); two more for a slow snapshot. Older ones are the reload's
- * restored list (clashkeep.mjs puts every old clash back, maybe after the first look), not a fight now.
- */
-export const LIST_LAG_TURNS = 4;
-
-/**
- * The viewer's fights, as the music hears them: `step({ownClashes, castles, turn, now})` → null | 'war' | 'siege'.
- * A fight is a clash newly listed since the first look (the first look's list is the baseline: a reload's old ones),
- * whose bell is within LIST_LAG_TURNS of the turn; it starts (or keeps) the combat bed for `hold` ms from when it was
- * listed; on a flag castle's tile it is a siege.
- */
-export function combatTracker({ hold = WAR_HOLD_MS, lag = LIST_LAG_TURNS } = {}) {
-  let seen = null, lastAt = -Infinity, siege = false;
-  const keyOf = c => `${c.p},${c.q},${c.bell},${c.tile ?? ''}`;
-  return function step({ ownClashes = [], castles = [], turn = null, now = Date.now() } = {}) {
-    const list = Array.isArray(ownClashes) ? ownClashes : [];
-    if (seen === null) { seen = new Set(list.map(keyOf)); return null; }
-    for (const c of list) {
-      const k = keyOf(c);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      if (Number.isInteger(turn) && Number.isInteger(c.bell) && c.bell < turn - lag) continue;
-      lastAt = now;
-      siege = Number.isInteger(c.tile) && castles.some(x => x.p === c.p && x.q === c.q && x.tile === c.tile);
-    }
-    return now - lastAt < hold ? (siege ? 'siege' : 'war') : null;
-  };
 }
 
 /**
