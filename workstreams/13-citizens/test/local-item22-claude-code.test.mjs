@@ -46,7 +46,22 @@ test('CC1 the argv: print mode, model + effort, JSON output, NO tools, safe mode
 test('CC2 the child env drops ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN (never billed per call), keeps the rest', () => {
   const e = childEnv({ ANTHROPIC_API_KEY: 'sk-test', ANTHROPIC_AUTH_TOKEN: 't', PATH: '/bin', HOME: '/h' });
   assert.deepEqual(e, { PATH: '/bin', HOME: '/h' });
-  assert.deepEqual([...STRIPPED_ENV], ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
+  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']) assert.ok(STRIPPED_ENV.includes(k), k);
+  // (verify-pr798) the switches that would move the CLI off the subscription login onto a per-call account go too
+  const billed = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_PROJECT_ID', 'AWS_BEARER_TOKEN_BEDROCK', 'CLAUDE_CODE_API_KEY_HELPER',
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY'];
+  const kept = { PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/h/.claude-2', CLAUDE_CODE_OAUTH_TOKEN: 'subscription-login' };
+  assert.deepEqual(childEnv({ ...Object.fromEntries(billed.map(k => [k, '1'])), ...kept }), kept);
+});
+
+test('CC2b (verify-pr798) the limit sentence in a result the CLI did not mark as an error is still a limit, not an answer', () => {
+  const msg = "You've hit your limit \u00b7 resets 3am (Asia/Tokyo)";
+  assert.deepEqual(parseCliResult({ stdout: JSON.stringify({ is_error: false, result: msg, usage: {} }), code: 0 }, 'm'), { limit: msg });
+  assert.equal(parseCliResult({ stdout: JSON.stringify({ is_error: false, result: 'Claude AI usage limit reached|1766100000' }), code: 0 }, 'm').limit, 'Claude AI usage limit reached|1766100000');
+  // a real answer that only talks about a limit is an answer
+  const t = parseCliResult({ stdout: JSON.stringify({ ...OK, why: 'x', structured_output: { choice: 'wait', why: 'we hit the storage limit', commit: [], drop: [] } }) }, 'm');
+  assert.equal(JSON.parse(t.text).choice, 'wait');
+  assert.equal(JSON.parse(parseCliResult({ stdout: JSON.stringify({ ...OK, structured_output: undefined }) }, 'm').text).choice, 'build:3');
 });
 
 test('CC3 a fake claude on PATH: the user prompt goes on stdin, the key never reaches the child, the answer is parsed like the SDK path, the CLI usage is kept', async () => {

@@ -3,7 +3,8 @@
 // subscription). It sends the SAME system + user prompt as model.mjs `anthropicComplete` and returns the same
 // {text, usage} | {refused} | {limit} shape, so modelProvider parses the answer exactly like the SDK path.
 //
-// MONEY RULE: no API key. The child gets the parent's environment WITHOUT ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN (the
+// MONEY RULE: no API key. The child gets the parent's environment WITHOUT ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN, any
+// other ANTHROPIC_* and any CLAUDE_CODE_USE_* cloud switch (childEnv below; the
 // CLI then uses the subscription login, never per-call API billing), no tools (`--tools ""`), no customizations
 // (`--safe-mode`: no CLAUDE.md, hooks, plugins, MCP servers), no slash commands, no session saved, no permission
 // bypass. The CLI's own `total_cost_usd` is recorded as `cliCostUsd` = the list-price equivalent the CLI prints;
@@ -13,11 +14,19 @@
 // {limit: <exact text>}; modelProvider then stops calling for the rest of the process (owner t369u: stop, no retry).
 import { spawn } from 'node:child_process';
 
-export const STRIPPED_ENV = Object.freeze(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
-/** The child's environment: the parent's minus every credential that would make the CLI bill per call. */
+export const STRIPPED_ENV = Object.freeze(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK', 'CLAUDE_CODE_API_KEY_HELPER']);
+/**
+ * (verify-pr798) Whole families that are dropped too: every ANTHROPIC_* (ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS,
+ * ANTHROPIC_FOUNDRY_API_KEY, ANTHROPIC_AWS_API_KEY, ... — another endpoint or another paid credential) and every
+ * CLAUDE_CODE_USE_* (CLAUDE_CODE_USE_BEDROCK / _VERTEX / _FOUNDRY / _MANTLE / _ANTHROPIC_AWS / _GATEWAY ... — a cloud
+ * account billed per call instead of the subscription login). CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CONFIG_DIR stay:
+ * they are the subscription login itself.
+ */
+export const STRIPPED_ENV_PREFIXES = Object.freeze(['ANTHROPIC_', 'CLAUDE_CODE_USE_']);
+/** The child's environment: the parent's minus every credential or switch that would make the CLI bill per call. */
 export function childEnv(env = process.env) {
   const out = { ...env };
-  for (const k of STRIPPED_ENV) delete out[k];
+  for (const k of Object.keys(out)) if (STRIPPED_ENV.includes(k) || STRIPPED_ENV_PREFIXES.some(p => k.startsWith(p))) delete out[k];
   return out;
 }
 
@@ -29,6 +38,8 @@ export function claudeArgs({ model, effort, system, schema }) {
 }
 
 const LIMIT_RE = /\b(usage|rate|session|weekly|daily|opus|5-hour)?\s*limit\b/i;
+// (verify-pr798) the limit sentence itself, for a result the CLI did not mark as an error (exit 0, no structured answer)
+const HIT_LIMIT_RE = /\byou(?:'|\u2019)?ve hit your\b.*\blimit\b|\busage limit reached\b/i;
 
 /** The CLI's stdout/stderr/exit → {text, usage} | {refused, usage} | {limit} | {error}. Never throws. */
 export function parseCliResult({ stdout = '', stderr = '', code = 0 }, model) {
@@ -47,6 +58,7 @@ export function parseCliResult({ stdout = '', stderr = '', code = 0 }, model) {
     ...(Number.isFinite(j.num_turns) ? { turns: j.num_turns } : {}), stop: j.stop_reason ?? null,
     ...(Number.isFinite(j.duration_ms) ? { ms: j.duration_ms } : {}) };
   if (j.stop_reason === 'refusal') return { refused: 'refusal', usage };
+  if (!(j.structured_output && typeof j.structured_output === 'object') && typeof j.result === 'string' && HIT_LIMIT_RE.test(j.result)) return { limit: j.result.trim().slice(0, 1000) };
   const text = j.structured_output && typeof j.structured_output === 'object' ? JSON.stringify(j.structured_output) : String(j.result ?? '');
   return { text, usage };
 }
@@ -63,6 +75,7 @@ export function claudeCodeComplete({ model = 'claude-opus-5-5', effort = 'low', 
     let child;
     try { child = spawn(bin, claudeArgs({ model, effort, system, schema }), { env: cenv, stdio: ['pipe', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) }); } catch (e) { return finish({ error: String(e?.message ?? e) }); }
     const t = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish({ error: `claude took over ${timeoutMs} ms` }); }, timeoutMs);
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');   // (a multi-byte character split over two chunks stays whole: the limit text is kept exact)
     child.stdout.on('data', d => { stdout += d; });
     child.stderr.on('data', d => { stderr += d; });
     child.on('error', e => finish({ error: String(e?.message ?? e) }));
