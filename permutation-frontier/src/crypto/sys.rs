@@ -8,7 +8,7 @@
 #[path = "pairing_contract.rs"]
 mod pairing_contract;
 
-#[cfg(target_os = "solana")]
+#[cfg(all(target_os = "solana", not(target_feature = "static-syscalls")))]
 extern "C" {
     fn sol_curve_group_op(
         curve: u64,
@@ -25,6 +25,89 @@ extern "C" {
         g2: *const u8,
         result: *mut u8,
     ) -> u64;
+}
+
+// SBPF v3+ uses static syscalls (SIMD-0178): direct call to the murmur3-32 hash
+// of the syscall name (same formula as solana-define-syscall::define_syscall!).
+#[cfg(all(target_os = "solana", target_feature = "static-syscalls"))]
+const fn murmur3_32(buf: &[u8], seed: u32) -> u32 {
+    const fn pre_mix(b: [u8; 4]) -> u32 {
+        u32::from_le_bytes(b)
+            .wrapping_mul(0xcc9e2d51)
+            .rotate_left(15)
+            .wrapping_mul(0x1b873593)
+    }
+    let mut hash = seed;
+    let mut i = 0;
+    while i < buf.len() / 4 {
+        let b = [buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3]];
+        hash ^= pre_mix(b);
+        hash = hash.rotate_left(13);
+        hash = hash.wrapping_mul(5).wrapping_add(0xe6546b64);
+        i += 1;
+    }
+    match buf.len() % 4 {
+        0 => {}
+        1 => hash ^= pre_mix([buf[i * 4], 0, 0, 0]),
+        2 => hash ^= pre_mix([buf[i * 4], buf[i * 4 + 1], 0, 0]),
+        3 => hash ^= pre_mix([buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], 0]),
+        _ => {}
+    }
+    hash ^= buf.len() as u32;
+    hash ^= hash.wrapping_shr(16);
+    hash = hash.wrapping_mul(0x85ebca6b);
+    hash ^= hash.wrapping_shr(13);
+    hash = hash.wrapping_mul(0xc2b2ae35);
+    hash ^= hash.wrapping_shr(16);
+    hash
+}
+
+#[cfg(all(target_os = "solana", target_feature = "static-syscalls"))]
+#[inline]
+unsafe fn sol_curve_group_op(
+    curve: u64,
+    op: u64,
+    left: *const u8,
+    right: *const u8,
+    result: *mut u8,
+) -> u64 {
+    #[repr(usize)]
+    enum Syscall {
+        Code = murmur3_32(b"sol_curve_group_op", 0) as usize,
+    }
+    let syscall: extern "C" fn(u64, u64, *const u8, *const u8, *mut u8) -> u64 =
+        core::mem::transmute(Syscall::Code);
+    syscall(curve, op, left, right, result)
+}
+
+#[cfg(all(target_os = "solana", target_feature = "static-syscalls"))]
+#[inline]
+unsafe fn sol_curve_decompress(curve: u64, point: *const u8, result: *mut u8) -> u64 {
+    #[repr(usize)]
+    enum Syscall {
+        Code = murmur3_32(b"sol_curve_decompress", 0) as usize,
+    }
+    let syscall: extern "C" fn(u64, *const u8, *mut u8) -> u64 =
+        core::mem::transmute(Syscall::Code);
+    syscall(curve, point, result)
+}
+
+#[cfg(all(target_os = "solana", target_feature = "static-syscalls"))]
+#[inline]
+unsafe fn sol_curve_pairing_map(
+    curve: u64,
+    n: u64,
+    g1: *const u8,
+    g2: *const u8,
+    result: *mut u8,
+) -> u64 {
+    #[repr(usize)]
+    enum Syscall {
+        Code = murmur3_32(b"sol_curve_pairing_map", 0) as usize,
+    }
+    let syscall: extern "C" fn(u64, u64, *const u8, *const u8, *mut u8) -> u64 =
+        core::mem::transmute(Syscall::Code);
+    syscall(curve, n, g1, g2, result)
 }
 
 pub const BLS12_381_BE: u64 = 4 | 0x80;

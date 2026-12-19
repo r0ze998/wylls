@@ -302,7 +302,7 @@ export function checkArtefact(io, profile, opts) {
   }
   const so = checkSo(io.readFile(soPath), profile);
   if (so.problems.length) out.push(fail('so.checks', '6', so.problems.join('; '), `rebuild with ${profile.program.build} --twice; only that build's artefact is deployable with this profile`));
-  else out.push(pass('so.checks', '6', `ELF SBPF v2, overflow checks, marker PSF_DEVNET_PLAYABLE_BUILD, no refused marker, no bad data reloc (${soPath})`));
+  else out.push(pass('so.checks', '6', `ELF SBPF v${profile.program.expectedEFlags ?? 2}, overflow checks, marker PSF_DEVNET_PLAYABLE_BUILD, no refused marker, no bad data reloc (${soPath})`));
   const want = expectedArtefact(profile, opts);
   if (!want.sha256) out.push(fail('so.sha256', '6', `file_sha256 ${so.sha256}: no approved sha256 to compare with (profile program.expectedSha256 absent, no --expect-sha256)`, 'pass --expect-sha256 <the sha256 r0ze approved> or use a profile that records it (scripts/devnet/devnet-new-world-profile.json)'));
   else if (so.sha256 === want.sha256) out.push(pass('so.sha256', '6', `file_sha256 ${so.sha256} = the approved one`));
@@ -432,9 +432,12 @@ export async function checkRpc(io, profile, opts) {
     const acc = await c.call('getMultipleAccounts', [[FEATURES.bls.id, FEATURES.sbpfV2.id, FEATURES.simd0500.id, ...(isAddress(profile.programId) ? [profile.programId] : [])], { encoding: 'base64' }]);
     const vals = acc.value;
     const fbad = [], fok = [];
+    const sbpfV3 = (profile.program?.expectedEFlags ?? 2) >= 3;
     Object.values(FEATURES).forEach((f, i) => {
       const s = featureState(vals[i]);
-      if (s.active !== f.want) fbad.push(`${f.name} ${s.active ? 'ACTIVE' : 'inactive'} (need ${f.want ? 'active' : 'inactive'})`);
+      if (sbpfV3 && f.name.startsWith('SIMD-0500')) {
+        fok.push(`${f.name} ${s.active ? `active since slot ${s.slot} (OK for SBPF v3)` : 'inactive'}`);
+      } else if (s.active !== f.want) fbad.push(`${f.name} ${s.active ? 'ACTIVE' : 'inactive'} (need ${f.want ? 'active' : 'inactive'})`);
       else fok.push(`${f.name} ${s.active ? `active since slot ${s.slot}` : 'inactive'}`);
     });
     if (fbad.length) out.push(fail('rpc.features', '2', fbad.join('; '), fbad.some(x => x.startsWith('SIMD-0500')) ? 'SIMD-0500 active: this SBPF v2 .so can no longer be deployed (blocked on r0ze: SBPF v3 build)' : 'stop: the deploy cannot work (runbook §3; never --skip-feature-verify)'));
