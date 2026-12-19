@@ -125,7 +125,7 @@ const PROBES = {
       setTimeout(() => done('open'), secs * 1000);
     });
     const r = await Promise.all([41826, 41827, 41829].map(probe));
-    return { documented: 'herald: no header timeout (v1-ops-prep §2); gateway: request timeout 15 s; MCP: ?', waitedSecs: secs, byPort: { herald: r[0], gateway: r[1], mcp: r[2] } };
+    return { documented: 'herald: header timeout 10 s remote / 120 s loopback (--header-timeout; this probe is loopback); gateway: request timeout 15 s (checked every 30 s); MCP: header 10 s, request 15 s, checked every 1 s (v1-herald-harden)', waitedSecs: secs, byPort: { herald: r[0], gateway: r[1], mcp: r[2] } };
   },
   async 'herald-idle-connections'() {
     const n = Number(opt('idle', '3000'));
@@ -136,7 +136,7 @@ const PROBES = {
     const still = await request(agent, `${H}/h/season`, { headers: { 'X-Forwarded-For': '198.18.9.9' } });
     agent.destroy();
     for (const s of socks) s?.destroy();
-    return { documented: 'no connection cap (axum::serve defaults)', opened: n, aliveAfter1_5s: alive, aRequestStillServed: still.status, ms: Math.round(still.ms) };
+    return { documented: 'at most 16,384 HTTP connections (--max-connections; v1-herald-harden); idle ones close after the header timeout', opened: n, aliveAfter1_5s: alive, aRequestStillServed: still.status, ms: Math.round(still.ms) };
   },
   // ---------------------------------------------------------------- gateway (through the herald's /gw, strict mode)
   async 'gateway-ip-buckets'() {

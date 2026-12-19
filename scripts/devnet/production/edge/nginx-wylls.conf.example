@@ -1,6 +1,8 @@
 # /etc/nginx/conf.d/wylls.conf — PRODUCTION TEMPLATE (v1-ops-prep), layout B: cloudflared → nginx (loopback) → herald.
-# Per-IP limits the herald itself does not have (no limit on /h/* reads, no header-read timeout, no connection cap:
-# runbook §7). nginx listens on LOOPBACK only; every request comes from cloudflared, so CF-Connecting-IP is trusted
+# Per-IP limits in front of the herald. The herald's own (/h/* read limit, header timeout, connection cap; runbook §8.1)
+# are a second line: behind this proxy every peer is loopback (120 s header timeout, one connection count), so only
+# nginx can time out a slow visitor quickly or count one visitor's connections. nginx listens on LOOPBACK only; every
+# request comes from cloudflared, so CF-Connecting-IP is trusted
 # only from 127.0.0.1. Needs ngx_http_realip_module (check: nginx -V 2>&1 | grep -o with-http_realip_module).
 # Docs: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, https://nginx.org/en/docs/http/ngx_http_realip_module.html
 #

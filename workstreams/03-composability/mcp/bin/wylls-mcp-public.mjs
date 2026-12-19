@@ -10,6 +10,7 @@ import { PublicReader } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { createAudit } from '../src/audit.mjs';
 import { listen } from '../src/listen.mjs';
+import { createPublicServer } from '../src/public-timeouts.mjs';
 
 const s = publicSettings(process.env);
 if (s.error) { console.error(s.error); process.exit(2); }
@@ -35,7 +36,8 @@ const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowed
 log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? `on (${s.auditRetentionDays ? `lines older than ${s.auditRetentionDays} days are dropped` : 'no retention limit'}; salt ${saltSaid})` : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
 log(`tools: ${mcp.tools.join(', ')}`);
 if (s.remoteBind) log(`warning: listening on ${s.host}, not loopback (WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1)${s.origin.startsWith('http:') ? '; the public origin is a loopback http one, so a client reaching this host by another name sends its key in plaintext' : ''}`);
-const srv = await listen(handler, { port: s.port, host: s.host });
+// (v1-herald-harden: header 10 s, whole request 15 s, checked every second — src/public-timeouts.mjs)
+const srv = await listen(handler, { port: s.port, host: s.host, createServer: createPublicServer });
 log(`listening on http://${s.host}:${s.port}/public/mcp (public endpoint ${s.endpoint})`);
 const stop = () => srv.close(() => process.exit(0));
 process.on('SIGTERM', stop);

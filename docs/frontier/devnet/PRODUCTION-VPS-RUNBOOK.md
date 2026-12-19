@@ -36,7 +36,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 ## 1. Machine and OS
 
 - **OS: Ubuntu Server 24.04 LTS** (systemd 255: every option the units use exists — `ProtectProc=`, `%d`,
-  `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works.
+  `LoadCredential=`, `RestartSec=`; unattended-upgrades for security fixes). Debian 12 (systemd 252) also works for the units, but not with the CI-built binaries (they need glibc 2.39, §4).
 - **Size**: 4 vCPU, 8 GB RAM, ≥ 80 GB SSD (herald data 6.7 GB + keeper journal + judges + backups staging; the
   journal is capped at 4 GB, §9). Architecture: **x86_64** unless the Rust binaries are built for aarch64 too (§4).
 - Packages: `curl` (the Rust RPC client runs `curl` with the URL and body on stdin — `fclient/src/https.rs` — so a
@@ -80,9 +80,32 @@ install -d -o root -g root  -m 0700 /etc/wylls/credentials
 The Mac's binaries (`~/wylls-devnet-run/bin/*`, `wylls-grok-state/bin-*`) are **Mach-O arm64** and do not run on
 Linux. A release is built for the VPS's target, then pinned:
 
-1. **Build** from a reviewed commit `<C>` of `main`, on a Linux builder (the VPS itself or a CI job — a release job is not
-   in CI yet, G-7): `cargo build --release --locked -p frontier-herald -p frontier-keeper` (target dir inside the build
-   tree; ≈ 10–20 GB while building). Note the commit in `src/COMMIT` as the Mac does.
+1. **Build** from a reviewed commit `<C>` of `main` on Linux x86_64. **CI (G-7, v1-linux-release)**:
+   `.github/workflows/linux-release.yml`, started by hand only (`gh workflow run linux-release.yml --ref main`; no
+   push/PR/tag trigger, no secret, no deploy, no GitHub Release). It runs on `ubuntu-24.04` (the OS of §1), installs
+   the toolchain pinned by `frontier-node/rust-toolchain.toml` (1.95.0) and refuses another `rustc`, poisons the
+   flag-off sources as `ci.yml` does, then builds, one package per command, the binaries the units start from
+   `/opt/wylls/current/bin/` with the devnet host features:
+   ```
+   (cd frontier-node && cargo build --release --locked -p herald \
+      --features land-preview,wide-world-experimental,expedition-records-experimental --bin frontier-herald)
+   (cd frontier-node && cargo build --release --locked -p keeper --features playable-lane --bin frontier-keeper)
+   ```
+   Its artefact `wylls-linux-x86_64-<C>` (kept 30 days) holds `wylls-linux-x86_64-<C>.tar.gz` (`bin/` with the
+   executable bit, `COMMIT`, `BUILDINFO` = rustc/cargo versions, runner image, the newest `GLIBC_` symbol each binary
+   needs, and `SHA256SUMS`), plus `SHA256SUMS` (relative `bin/<name>` paths) and `SHA256SUMS.tarball` outside it; the
+   run's summary page prints the same sums. Without CI: the same two commands on the VPS itself (target dir inside the
+   build tree; ≈ 10–20 GB while building). `--locked` refuses a build that would change `frontier-node/Cargo.lock`.
+   `scripts/devnet/test/linux-release.test.mjs` (CI job `devnet-dry-run`) pins the trigger, `--locked`, the features,
+   the binary list against the units' `ExecStart=` and the sums step.
+   **Install the artefact** (on a machine with `gh`; the binaries are not run there):
+   `gh run download <run-id> -n wylls-linux-x86_64-<C>`, check `sha256sum --check SHA256SUMS.tarball`, unpack, then
+   in the unpacked directory `sha256sum --check --strict SHA256SUMS` and `cat COMMIT` (= `<C>`); copy `bin/*` to
+   `/opt/wylls/releases/<C>/bin/` (mode 0755, root); note the commit in `src/COMMIT` as the Mac does. **Reproducibility**: same commit + lock + toolchain + runner image
+   gives the same features and dependency versions; the bytes are not promised identical across runner images (paths
+   and the linker are part of them), which is why the VPS pins the bytes it got (step 4), not a rebuild. The build is
+   glibc-linked, and the first run (run 50493608177, 2026-12-19) needed `GLIBC_2.39` for both binaries: it runs on
+   Ubuntu 24.04, **not** on Debian 12 (glibc 2.36) — on Debian 12 build on the host (step 1 without CI).
 2. **Node**: the official `node-v20.x-linux-x64.tar.xz`, checked against nodejs.org's `SHASUMS256.txt` (GPG-signed).
    **cloudflared**: the GitHub release binary, checked against the release's published sha256.
 3. **Source**: `git archive <C>` of the paths the services run (`permutation-gateway/`, `permutation-server/web/`,
@@ -94,7 +117,8 @@ Linux. A release is built for the VPS's target, then pinned:
    — `find` is given absolute paths, so the sums name absolute paths and `sha256sum --check` works from any directory
    (verify-pr809: the earlier `sed` form put a space inside every path, so every check failed). Files of other kinds
    (the page's `.html`/`.css`/`.wasm`, `.cjs`) are not pinned by this list: add `-o -name` terms to pin them too. Keep a copy of `SHA256SUMS` off the VPS (the
-   release record), and compare the Rust binaries' sums with the builder's output.
+   release record), and compare the Rust binaries' sums with the builder's output: `(cd $R && sha256sum --check
+   --strict <unpacked artefact>/SHA256SUMS)` (its paths are `bin/<name>`, relative to the release directory).
 5. Every unit runs `ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS` (lint rule
    S3): a changed file stops the start and fires the alert. (`current` is a link; the sums name the release path.)
 6. The program `.so` is **not** part of this: program deploys stay `DEVNET-DEPLOY-RUNBOOK.md` / `WORLD4-DEPLOY-RUNBOOK.md`.
@@ -179,10 +203,10 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
 
 | Service | Per-IP | Global / other | Client IP from | Over limit |
 |---|---|---|---|---|
-| herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt; chat runs only with `--chat-dir`, which `wylls-herald.service` and the live herald do not pass: D-verify-pr809-13) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON, **no `Retry-After`** |
-| | **no limit on `/h/*` reads**, no header-read timeout, no connection cap (axum defaults) | | | |
-| gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (off) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; request timeout 15 s | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` (sponsor: `retryAt` in the body), no `Retry-After` |
-| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
+| herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt; chat runs only with `--chat-dir`, which `wylls-herald.service` and the live herald do not pass: D-verify-pr809-13) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON; the rate and socket-cap 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`) with `Retry-After` (v1-herald-harden; not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`) |
+| | `/h/*` reads 600 then 60/s per IP (`--read-limit`, #811); header timeout 10 s remote / 120 s loopback (`--header-timeout`) | at most 16,384 HTTP connections (`--max-connections`; upgraded WS not counted); `/gw` body refused before it is kept (v1-herald-harden) | | |
+| gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (off) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; request timeout 15 s | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` with `Retry-After` (the bucket's wait; passed on by `/gw`; v1-herald-harden) (sponsor: `retryAt` in the body) |
+| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB; header 10 s, request 15 s, checked every 1 s (v1-herald-harden) | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
 
 ### 8.2 Proposed edge (templates in `edge/`)
 
@@ -327,10 +351,10 @@ see the other host; both would sign the same duties from the same payers.
 | G-1 | ~~herald + keeper: no RPC fallback~~ **done (v1-rpc-fallback)**: §13 | — | — | `fclient/tests/rpc_fallback.rs`, `keeper/tests/rpc_fallback.rs`, `herald/tests/rpc_fallback.rs`, `fclient/tests/pacer_verify.rs`, `herald/tests/test_gaps_7.rs` |
 | G-2 | ~~gateway: no RPC fallback; URL in refusal texts~~ **DONE (v1-ops-gaps)** | `--rpc-fallback` / `FRONTIER_RPC_FALLBACK` for `get*` reads only (`src/frontier/rpc-fallback.mjs`; never a transaction, §13); config errors redact the URL (`redactRpcUrl`) | done | `frontier-ops-gaps.test.mjs`, `frontier-ops-gaps-process.test.mjs` (key job), `web-frontier-devnet-play.test.mjs` |
 | G-3 | ~~gateway operator token only from the environment~~ **DONE (v1-ops-gaps)** | `--operator-token-file` / `FRONTIER_OPERATOR_TOKEN_FILE` (read once at start; refused together with `FRONTIER_OPERATOR_TOKEN`); the unit uses `LoadCredential=gateway-operator.token` | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
-| G-4 | herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After` | the edge (layout B) covers it; in code: a tower limit layer | edge: template only | — |
+| G-4 | ~~herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After`~~ done: `--read-limit` (#811); `--header-timeout 10/120`, `--max-connections 16384`, `Retry-After` on the herald's and the gateway's rate-limit 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`, `RateLimited`), `/gw` body before buffering, MCP timeouts (v1-herald-harden). Left: the gateway's public listener checks its 15 s timeout only every 30 s (15–45 s) | `connectionsCheckingInterval: 1_000` at `http.createServer` in `frontier/server.mjs` (as the MCP's `src/public-timeouts.mjs`) | 1 line | herald `tests/read_limit.rs`, `tests/conn_limits.rs`; gateway `test/retry-after.test.mjs`; MCP `test/public-timeouts.test.mjs` |
 | G-5 | ~~`health.mjs` Mac-shaped~~ **DONE (v1-ops-gaps)** | `--host linux` (§9; `--units`, `--public-host`, `--keeper-journal`); wired into `wylls-status.service` | done | `health-linux.test.mjs`; Mac default: `health.test.mjs`, `test-gaps-23/60-health.test.mjs` |
 | G-6 | ~~health.mjs RPC pinned to the public endpoint~~ **DONE (v1-ops-gaps-2, owner Q-OPS-3 (a))** | `--rpc-url-env NAME` (+ `--rpc-header-file`): the dedicated primary instead of the public endpoint, opt-in, devnet-only, URL never printed (§13); the default is unchanged | done | `health-dedicated-rpc.test.mjs`, `production-ops.test.mjs`; default: `health.test.mjs` |
-| G-7 | no Linux release build in CI | a release job: build, sha256, upload artefact | CI only | — |
+| G-7 | ~~no Linux release build in CI~~ **prepared (v1-linux-release)**: `.github/workflows/linux-release.yml`, manual start only, artefact only (§4 step 1) | — | — | `scripts/devnet/test/linux-release.test.mjs` |
 | G-8 | ~~MCP `TRUST_PROXY` takes the last XFF entry unchecked~~ **DONE (v1-ops-gaps)** | `audit.mjs` `clientAddress` takes the right-most entry only when `isIP`; `clientBucket` = `addressBucket` (IPv6 /64, a copy of the gateway's) for the owner server's and the public server's per-address limits; the audit keeps the address (hashed) | done | MCP `test/trust-proxy-ip.test.mjs` (not under `test/keyfree`: the MCP CI job runs `test/*.test.mjs`) |
 | G-9 | ~~gateway defaults live under the SOURCE tree's `.local/frontier`~~ **DONE (v1-ops-gaps)** | `--data-dir D` / `FRONTIER_DATA_DIR` (absolute): `relay-state.json`, `invite.secret`, `relay-master.seed`, `agent-custody.json`, `agent-keys/` and `operator-token` default under D (`resident-turns/` follows the state file); explicit flags still win; absent = the old defaults | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 
@@ -342,6 +366,7 @@ see the other host; both would sign the same duties from the same payers.
 | Anza validator setup — <https://docs.anza.xyz/operations/setup-a-validator> | `LimitNOFILE` in the unit; "implement log rotation" | no validator here: no `LimitMEMLOCK`/sysctl tuning; journald instead of a log file + logrotate |
 | Cloudflare: cloudflared as a Linux service — <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/configure-tunnels/local-management/as-a-service/linux/>; rate limiting rules — <https://developers.cloudflare.com/waf/rate-limiting-rules/> | named tunnel + `credentials-file`; Free plan = 1 rule, 10 s, IP + path | our own hardened unit instead of `cloudflared service install` (root); the credential via `LoadCredential=`; config validated (`ingress validate`) before start |
 | nginx `limit_req` / realip — <https://nginx.org/en/docs/http/ngx_http_limit_req_module.html>, <https://nginx.org/en/docs/http/ngx_http_realip_module.html>; Caddy reverse_proxy — <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy> | `limit_req_zone $binary_remote_addr`, `burst … nodelay`, `limit_req_status 429`; `set_real_ip_from` + `real_ip_header` | XFF replaced, not appended (the herald reads the last entry); Caddy only as the no-Cloudflare alternative |
+| Rust release builds (v1-linux-release, read 2026-12-19): cargo-dist — <https://github.com/axodotdev/cargo-dist>; taiki-e/upload-rust-binary-action — <https://github.com/taiki-e/upload-rust-binary-action>; houseabsolute/actions-rust-cross — <https://github.com/houseabsolute/actions-rust-cross>; Agave's release workflow — <https://github.com/anza-xyz/agave/blob/master/.github/workflows/release.yml> | build per target with `--locked`, a sha256 file next to every binary (cargo-dist, upload-rust-binary-action `checksum: sha256`), a tarball so modes survive | no tag trigger and no GitHub Release (both need `contents: write` / a token and publish; cargo-dist and upload-rust-binary-action are built around that, Agave hands the build to Buildkite with a secret); no `cross` (native x86_64 on the runner); two plain `cargo build` lines + `sha256sum` + `actions/upload-artifact` |
 
 Caveat: the systemd pages were partly read as summaries in this run; check every option against the live man page
 of the VPS's systemd version with `systemd-analyze verify` before relying on it.

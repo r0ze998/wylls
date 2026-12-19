@@ -31,7 +31,8 @@ serde_json.workspace = true
 tokio.workspace = true
 axum.workspace = true
 hyper.workspace = true
-hyper-util.workspace = true
+# v1-herald-harden: the accept loop (src/conn.rs) wraps the router as axum::serve does (TowerToHyperService)
+hyper-util = { workspace = true, features = ["service"] }
 flate2.workspace = true
 
 [features]
