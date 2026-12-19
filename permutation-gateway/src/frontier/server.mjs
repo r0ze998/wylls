@@ -26,8 +26,15 @@
 //        [--agent-runner --agent-tick-ms N --agent-llm URL]   the in-process runner for agents in auto mode
 //        [--resident-turns-dir D]               one action per resident per bell (resident-turns.mjs): the lease
 //                                               directory; default `resident-turns/` next to --state-file. Always on.
+//        [--rpc-fallback URL[,URL]]             READS ONLY (get* methods) on a transport failure of the URL before;
+//                                               a transaction is never sent to a fallback (rpc-fallback.mjs)
+//        [--data-dir D]                         default directory of --state-file, --invite-secret-file,
+//                                               --master-seed-file, the agent files and operator-token
+//                                               (absent: .local/frontier in the source tree)
+//        [--operator-token-file F]              the operator token from a file (a systemd LoadCredential=)
 //   Every flag also as FRONTIER_* (config.mjs); the operator token from
-//   FRONTIER_OPERATOR_TOKEN or .local/frontier/operator-token.
+//   FRONTIER_OPERATOR_TOKEN, else --operator-token-file / FRONTIER_OPERATOR_TOKEN_FILE, else (PS_OPERATOR_TOKEN or)
+//   <data-dir or .local/frontier>/operator-token (created on first use).
 //
 // The relay starts no chain and sends no transaction of its own; it only
 // co-signs what players built, after the checks in routes/relay.mjs.
@@ -47,7 +54,8 @@ import { AgentKeyring } from './agent/keyring.mjs';
 import { AgentObserver, AgentScheduler, llmDecider, ruleDecider } from './agent/runner.mjs';
 import { createLlm } from '../../citizens/mind/llm.mjs';
 import { createFrontierApps } from './app.mjs';
-import { FRONTIER_DIR, existingKeypair, loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, runIdentity, sameRun, secretFile,
+import { readFallbackFetch, fallbackLogger } from './rpc-fallback.mjs';
+import { FRONTIER_DIR, OPERATOR_TOKEN_FILE, existingKeypair, loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, runIdentity, sameRun, secretFile,
   validateAgentDepositSends, validateRelayRecords } from './config.mjs';
 import { InviteBook } from './invites.mjs';
 import { KeeperLink } from './keeperlink.mjs';
@@ -59,7 +67,16 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 });
 
 /** Build and start the relay; returns `{ctx, servers, ports, close()}`. */
-export async function startFrontierRelay(cfg, { connection = new Connection(cfg.rpc, 'confirmed'), log = console.log } = {}) {
+/**
+ * The relay's Connection: without --rpc-fallback exactly `new Connection(cfg.rpc, 'confirmed')`; with it, reads that
+ * fail in transport on one URL are asked of the next (rpc-fallback.mjs), every write goes to cfg.rpc only.
+ */
+export function relayConnection(cfg, { log = console.log, fetch: f } = {}) {
+  if (!cfg.rpcFallback?.length) return new Connection(cfg.rpc, 'confirmed');
+  return new Connection(cfg.rpc, { commitment: 'confirmed', fetch: readFallbackFetch({ urls: [cfg.rpc, ...cfg.rpcFallback], ...(f ? { fetch: f } : {}), onFallback: fallbackLogger(log) }) });
+}
+
+export async function startFrontierRelay(cfg, { log = console.log, connection = relayConnection(cfg, { log }) } = {}) {
   requireExistingRelayFiles(cfg);
   const store = createStateStore(cfg.stateFile);
   const savedState = store.load();
@@ -182,7 +199,7 @@ export function startAgentWallet(cfg, ctx, { connection, pool, log = console.log
 
 async function main() {
   const cfg = loadFrontierConfig(process.argv.slice(2), process.env);
-  cfg.operatorToken ??= operatorToken({ file: path.join(FRONTIER_DIR, 'operator-token') });
+  cfg.operatorToken ??= operatorToken({ file: path.join(cfg.dataDir ?? FRONTIER_DIR, OPERATOR_TOKEN_FILE) });
   const relay = await startFrontierRelay(cfg);
   const stop = () => relay.close().then(() => process.exit(0));
   process.on('SIGINT', stop);

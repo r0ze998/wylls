@@ -54,6 +54,8 @@ import { expeditionPrepareRoutes } from './routes/expedition-prepare.mjs';
 import { createExpeditionDepartPrepare, EXPEDITION_DEPART_PREPARE_ROUTE, DEPART_PREPARE_MAX_REQUEST_BYTES, DEPART_PREPARE_TIMEOUT_MS } from './expedition-depart-prepare.mjs';
 import { expeditionDepartPrepareRoutes } from './routes/expedition-depart-prepare.mjs';
 import { createDevnetPlayAct } from './devnet-play-act.mjs';
+import { fetchRpc } from './local-play-relay.mjs';
+import { fallbackLogger, readFallbackRpc } from './rpc-fallback.mjs';
 import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } from './routes/devnet-play.mjs';
 import { WORLD_GOALS_ROUTE } from './routes/world-goals.mjs';
 
@@ -227,13 +229,22 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     /** Devnet gap P1: the wallet-paid devnet play flow (devnet-play-act.mjs), or null (no --devnet-play). */
     // (item25-actions: with --sponsor-acts it also takes the fee-paid act — the book above and the relay pool's payers;
     //  the pool's keys stay here: the flow sees only `sign(address, message)`)
-    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, sponsor: sponsorOf(cfg, sponsorBook, pool) }) : null,
+    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, sponsor: sponsorOf(cfg, sponsorBook, pool), ...devnetPlayRpc(cfg, log) }) : null,
     /** Signatures this relay sent → {lastValidBlockHeight, kind}; the oldest forgotten past 10,000. */
     sent: boundedMap(10_000),
   };
 }
 
 /** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
+/**
+ * (G-2) The devnet play routes' rpc with --rpc-fallback: reads may go to the next URL on a transport failure, every
+ * send goes to cfg.rpc only. Without a fallback: nothing (createDevnetPlayAct keeps its own default, fetchRpc(cfg.rpc)).
+ */
+export function devnetPlayRpc(cfg, log = () => {}) {
+  if (!cfg.rpcFallback?.length) return {};
+  return { rpc: readFallbackRpc({ urls: [cfg.rpc, ...cfg.rpcFallback], call: fetchRpc, onFallback: fallbackLogger(log) }) };
+}
+
 export function sponsorOf(cfg, book, pool) {
   if (!cfg.sponsorActs || !book?.limits?.acts || !pool) return null;
   return Object.freeze({ book, payers: Object.freeze({

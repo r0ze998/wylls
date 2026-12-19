@@ -110,7 +110,8 @@ node e2e/public-verify.mjs --public http://127.0.0.1:41961 --keys /tmp/keys.json
 ```
 
 The owner server takes, all off when unset: `WYLLS_MCP_AUDIT=<file>` (one JSON line per request: who, tool, outcome;
-no token, argument, wallet or raw address), `WYLLS_MCP_TRUST_PROXY=1` (right-most `X-Forwarded-For`),
+no token, argument, wallet or raw address), `WYLLS_MCP_TRUST_PROXY=1` (right-most `X-Forwarded-For`, only when it is
+an IP address; per-address limits group IPv6 by /64),
 `WYLLS_MCP_LINK_PER_DAY=<n>` (tools/call per link per UTC day, on top of the per-link 30-then-1/s limit in
 `src/server.mjs`).
 

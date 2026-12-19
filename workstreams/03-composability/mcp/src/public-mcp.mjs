@@ -24,7 +24,7 @@ import { toolNamed, unknownToolText } from './dispatch.mjs';
 import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PUBLIC_NOTICE, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
 import { PUBLIC_SCOPE, TOKEN } from './api-keys.mjs';
 import { hostChecker, originChecker } from './exposure.mjs';
-import { audited, clientAddress } from './audit.mjs';
+import { audited, clientAddress, clientBucket } from './audit.mjs';
 import { TokenBuckets, DailyQuota } from './rate-limit.mjs';
 
 export const PUBLIC_PATH = '/public/mcp';
@@ -134,7 +134,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
 
   function who(req) {
     const h = req.headers.authorization;
-    if (h === undefined) return anonymous ? { principal: { kind: 'anonymous', addr: clientAddress(req, trustProxy), scopes: [PUBLIC_SCOPE], tools: null } } : { error: null, message: 'a Wylls public key is required (Authorization: Bearer wylls_pk_…)' };
+    if (h === undefined) return anonymous ? { principal: { kind: 'anonymous', addr: clientBucket(req, trustProxy), scopes: [PUBLIC_SCOPE], tools: null } } : { error: null, message: 'a Wylls public key is required (Authorization: Bearer wylls_pk_…)' };
     const m = /^Bearer (\S{1,300})$/.exec(String(h));
     if (!m) return { error: 'invalid_request', message: 'Authorization: Bearer <key> expected' };
     if (!TOKEN.test(m[1])) return { error: 'invalid_token', message: 'not a Wylls public key: this endpoint accepts no other token (an owner connection belongs to the owner server)' };
