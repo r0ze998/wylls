@@ -99,9 +99,13 @@
 }
 /* (v1-fix-li LI-8) a phone held sideways, choosing a nation: the open note stood under the nation flags (the stage sheet,
    z 30), its "Check world progress" and "Fold" out of reach. It stands in the stage's head row instead, right of the
-   dial and left of the sheet's ✕, above the sheet, and scrolls inside (the heading stands at the left there, LI-9) */
+   dial and left of the sheet's ✕, above the sheet; its two keys stand on its title's row (the words follow in the same
+   order for a reader) and its points scroll inside (the heading stands left of the dial there, LI-9) */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {
-  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) { top: calc(var(--strip, 52px) + 4px); left: calc(50% + 62px); right: calc(var(--edge, 12px) + var(--target, 44px) + 8px); translate: none; width: auto; max-width: none; max-height: calc(var(--dial, 84px) + 2px); overflow: auto; overscroll-behavior: contain; z-index: 31; padding: 3px 8px; font-size: 11px; line-height: 1.3; pointer-events: auto; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; top: calc(var(--strip, 52px) + 4px); left: calc(50% + 62px); right: 56px; translate: none; width: auto; max-width: none; max-height: calc(var(--dial, 84px) + 2px); overflow: auto; overscroll-behavior: contain; z-index: 31; padding: 3px 8px; font-size: 11px; line-height: 1.3; pointer-events: auto; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > * { flex: 1 0 100%; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body[data-kind="nation"] #local-play-session:not([data-fold="folded"]) > :is(.local-play-session-check, .local-play-session-fold) { order: -1; flex: none; margin: 0; }
 }
 /* (v1-fix-li LI-8) a phone during play (body.dpl-play: hud/livehud.mjs): the one-line notices (hud/phonelines.mjs) stand
    where the folded note stood, under the map's two rows of keys — a notice's line lay over the note's line and its
