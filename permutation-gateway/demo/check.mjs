@@ -33,6 +33,7 @@ for (const f of ['index.html', 'practice.html', 'spectate.html']) {
   const w = s.indexOf('src="demo-world.js"'), a = s.indexOf('src="app.bundle.mjs"');
   check(w > 0 && a > w, `frontier/${f} loads demo-world.js before app.bundle.mjs`);
   check(!s.includes('src="app.mjs"'), `frontier/${f} does not load the unbundled app.mjs`);
+  check(!s.includes('livemusic.mjs'), `frontier/${f} does not load the live page's music start (livemusic.mjs: the bundle starts the demo's own)`);
   check(!/(?:href|src)="\/(?!\/)/.test(s), `frontier/${f} has no root-absolute href/src`);
 }
 check(pages.length >= 3, `${pages.length} pages in frontier/`);

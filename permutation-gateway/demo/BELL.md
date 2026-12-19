@@ -58,7 +58,7 @@ page never calls `setBellChoice`: it has no such row and its tower bell follows 
 ## Level (the policy already decided)
 
 The SFX band is **−23 ±3 LUFS** (Zhao, Skövde 2023). The whole output follows ITU-T H.872 and ASWG-R001; see
-`fx/music.mjs` and `bgm/README.md`. Measurements use ffmpeg `ebur128`, and `lufs.mjs` (BS.1770-4) agrees with it to
+`fx/music.mjs` and `web/frontier/bgm/README.md`. Measurements use ffmpeg `ebur128`, and `lufs.mjs` (BS.1770-4) agrees with it to
 0.05 LU. Rendered in Chromium (OfflineAudioContext, 48 kHz):
 
 | | I (LUFS) | true peak | max momentary | phone model (2× HP 300 Hz) I | strike energy > 1 kHz / > 2 kHz | spectral centroid (strike) |
