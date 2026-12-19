@@ -4,9 +4,12 @@
 # lines below change on the VPS. Keys of keeper.toml: frontier-node/crates/keeper/src/config.rs (code wins).
 program = "CHANGE-ME-program-id-from-the-profile"
 season = 0
-# The keeper accepts a LIST but uses ONLY THE FIRST entry today (keeper main.rs: cfg.rpc.first()); the second entry is
-# validated and ignored (D-v1-ops-prep-3). Keep one URL until fallback is implemented (runbook §5, G-1).
-rpc = ["https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path"]
+# Primary first, then the fallback (v1-rpc-fallback, runbook §13): with feed = "rpc" every further URL is a fallback on
+# its own pacer; reads fail over, a transaction only after a 4xx. No URL twice.
+rpc = ["https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path", "https://api.devnet.solana.com"]
+# Optional: a provider that takes its key in a header (no key in the URL). One `Name: value` line, sent to rpc[0] only;
+# needs LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header in wylls-keeper.service.
+# rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header"
 feed = "rpc"
 api = "127.0.0.1:41150"
 token_file = "/run/credentials/wylls-keeper.service/keeper.token"

@@ -129,7 +129,10 @@ test('the RPC template names a primary and a fallback for each service that can 
   assert.match(rpc.endpoints.primary.url, /CHANGE-ME/);
   for (const svc of ['herald', 'keeper', 'gateway', 'world4-judges', 'world-goals', 'mcp-public', 'ai-supervisor', 'health']) assert.ok(rpc.services[svc], svc);
   assert.equal(rpc.services['world4-judges'].failover, 'yes');
-  for (const svc of ['herald', 'keeper', 'gateway']) assert.equal(rpc.services[svc].failover, 'no', svc);
+  assert.equal(rpc.services.gateway.failover, 'no', 'gateway');
+  // v1-rpc-fallback G-1: herald + keeper read through a URL list; a transaction moves on only after a 4xx
+  for (const svc of ['herald', 'keeper']) assert.equal(rpc.services[svc].failover, 'reads; a send only after a 4xx', svc);
+  assert.match(herald(), /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\} --source rpc/);
 });
 
 test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {

@@ -47,6 +47,120 @@ pub struct RpcClient {
     /// 0 (default): the 429 is the caller's error. [`RpcClient::with_pacer`]
     /// sets [`PUBLIC_RETRIES`] for an `https://` URL.
     pub retries: u32,
+    /// The URLs after `url`, tried in order (v1-rpc-fallback,
+    /// [`RpcClient::with_fallback`]); empty (default): `url` alone, exactly
+    /// the client before the list.
+    pub fallbacks: Vec<Fallback>,
+    /// After calls left `url`, how long until a read tries it again
+    /// ([`PRIMARY_RETRY_EVERY`]).
+    pub primary_retry_every: Duration,
+    /// Which URL calls start at, and since when it is not `url`.
+    active: std::sync::Mutex<Active>,
+}
+
+/// One fallback URL of an [`RpcClient`]: its own pacer (its own per-IP
+/// limit) and retries.
+pub struct Fallback {
+    pub url: String,
+    pub pacer: Option<Arc<Pacer>>,
+    pub retries: u32,
+}
+
+#[derive(Default)]
+struct Active {
+    /// 0: `url`; k: `fallbacks[k - 1]`.
+    index: usize,
+    /// When calls left `url` (cleared when it answers again).
+    since: Option<std::time::Instant>,
+    /// The last failover line (at most one per [`FAILOVER_LOG_EVERY`]).
+    logged_at: Option<std::time::Instant>,
+    /// Failovers not yet logged.
+    unlogged: u64,
+    /// The last "answers again" line (also at most one per
+    /// [`FAILOVER_LOG_EVERY`], verify-pr813).
+    back_logged_at: Option<std::time::Instant>,
+}
+
+/// After calls moved off the primary, the first read this long later tries
+/// the primary again (v1-rpc-fallback; never a `sendTransaction`).
+pub const PRIMARY_RETRY_EVERY: Duration = Duration::from_secs(60);
+
+/// At most one failover log line per client per this long.
+pub const FAILOVER_LOG_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether a call answered `e` on one URL goes on to the next
+/// (v1-rpc-fallback). A JSON-RPC error is an answer (never). A read goes on
+/// after a transport failure: [`PortError::Io`] (connect, timeout, reset),
+/// any non-200 HTTP status (5xx, 429/503 once its retries are spent, 401/403
+/// of an expired key), an undecodable body, a URL the client refuses.
+/// `sendTransaction` goes on only after a 4xx: the endpoint refused the
+/// request without passing it on. After an ambiguous failure (Io, 5xx, a
+/// garbled answer) the transaction may have landed, and it is never sent
+/// to a second URL in the same call; the caller (the keeper journals each
+/// signature before sending and reconciles by signature) decides.
+pub fn fails_over(method: &str, e: &PortError) -> bool {
+    if method == "sendTransaction" {
+        return matches!(e, PortError::Http(400..=499));
+    }
+    no_answer(e)
+}
+
+/// Whether `e` says the URL did not answer the call (transport, HTTP
+/// status, undecodable body, refused URL), as opposed to a JSON-RPC error.
+/// Such a failure never counts as the URL "answering" (verify-pr813), also
+/// when the call is not sent on (an ambiguous `sendTransaction`).
+fn no_answer(e: &PortError) -> bool {
+    matches!(
+        e,
+        PortError::Io(_) | PortError::Http(_) | PortError::Decode(_) | PortError::Unsupported(_)
+    )
+}
+
+/// Most fallback URLs [`parse_fallbacks`] accepts (4 URLs in all, as the
+/// gateway's `--rpc-fallback`).
+pub const MAX_FALLBACKS: usize = 3;
+
+/// A `--rpc-fallback URL[,URL…]` value (herald): 1 ..= [`MAX_FALLBACKS`]
+/// `http://` or checked `https://` URLs ([`crate::https::check_post_url`]),
+/// none repeating `primary` or another (two pacers on one endpoint would
+/// double its per-IP rate). Errors name a URL by position and
+/// [`crate::https::redact`] only.
+pub fn parse_fallbacks(primary: &str, list: &str) -> Result<Vec<String>, String> {
+    let urls: Vec<String> = list.split(',').map(|u| u.trim().to_string()).collect();
+    if urls.len() > MAX_FALLBACKS || urls.iter().any(|u| u.is_empty()) {
+        return Err(format!(
+            "--rpc-fallback: 1..={MAX_FALLBACKS} comma-separated URLs"
+        ));
+    }
+    for (i, u) in urls.iter().enumerate() {
+        let n = i + 1;
+        if u.starts_with("https://") {
+            crate::https::check_post_url(u)
+                .map_err(|e| format!("--rpc-fallback #{n} {}: {e}", crate::https::redact(u)))?;
+        } else if u.starts_with("http://") {
+            crate::http::split_url(u).map_err(|e| format!("--rpc-fallback #{n}: {e}"))?;
+        } else {
+            return Err(format!(
+                "--rpc-fallback #{n} {}: not http(s)",
+                crate::https::redact(u)
+            ));
+        }
+        if u == primary || urls[..i].contains(u) {
+            return Err(format!("--rpc-fallback #{n} repeats an earlier RPC URL"));
+        }
+    }
+    Ok(urls)
+}
+
+/// A short, URL-free name of a failure (failover log lines).
+fn failure_kind(e: &PortError) -> String {
+    match e {
+        PortError::Io(_) => "transport error".into(),
+        PortError::Http(c) => format!("HTTP {c}"),
+        PortError::Decode(_) => "undecodable answer".into(),
+        PortError::Unsupported(_) => "refused URL".into(),
+        _ => "error".into(),
+    }
 }
 
 /// Retries of a paced `https://` client (B5, measured 2026-11-21: the
@@ -410,7 +524,49 @@ impl RpcClient {
             https: crate::https::PostOpts::default(),
             pacer: None,
             retries: 0,
+            fallbacks: Vec::new(),
+            primary_retry_every: PRIMARY_RETRY_EVERY,
+            active: Default::default(),
         }
+    }
+
+    /// Adds `url` after the URLs already set (v1-rpc-fallback), on its own
+    /// `pacer` (`None`: unpaced); an https one paced retries a 429/503
+    /// [`PUBLIC_RETRIES`] times, as [`RpcClient::with_pacer`].
+    pub fn with_fallback(mut self, url: impl Into<String>, pacer: Option<Arc<Pacer>>) -> RpcClient {
+        let url = url.into();
+        let retries = if pacer.is_some() && url.starts_with("https://") {
+            PUBLIC_RETRIES
+        } else {
+            0
+        };
+        self.fallbacks.push(Fallback {
+            url,
+            pacer,
+            retries,
+        });
+        self
+    }
+
+    /// Sends `h` with every request to the primary `url` (never to a
+    /// fallback): a dedicated RPC's auth header instead of a key in the URL.
+    pub fn with_header(mut self, h: crate::https::RpcHeader) -> RpcClient {
+        self.https.header = Some(h);
+        self
+    }
+
+    /// Every URL, primary first, as logs may show them
+    /// ([`crate::https::redact`]).
+    pub fn redacted_urls(&self) -> Vec<String> {
+        std::iter::once(&self.url)
+            .chain(self.fallbacks.iter().map(|f| &f.url))
+            .map(|u| crate::https::redact(u))
+            .collect()
+    }
+
+    /// The URL calls start at now (0: the primary).
+    pub fn active_index(&self) -> usize {
+        self.active.lock().unwrap_or_else(|e| e.into_inner()).index
     }
 
     /// Spaces this client's calls through `pacer` (shared per endpoint);
@@ -450,26 +606,181 @@ impl RpcClient {
     pub async fn call(&self, method: &str, params: Value) -> PortResult<Value> {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        if self.fallbacks.is_empty() {
+            // One URL: the client before v1-rpc-fallback, unchanged.
+            return self
+                .call_at(
+                    &self.url,
+                    &self.pacer,
+                    self.retries,
+                    &self.https,
+                    method,
+                    &req,
+                    id,
+                )
+                .await;
+        }
+        let n = 1 + self.fallbacks.len();
+        let start = self.start_index(method);
+        let mut k = 0;
+        loop {
+            let i = (start + k) % n;
+            let r = match i {
+                0 => {
+                    self.call_at(
+                        &self.url,
+                        &self.pacer,
+                        self.retries,
+                        &self.https,
+                        method,
+                        &req,
+                        id,
+                    )
+                    .await
+                }
+                _ => {
+                    let f = &self.fallbacks[i - 1];
+                    // The primary's auth header never goes to a fallback.
+                    let opts = crate::https::PostOpts {
+                        header: None,
+                        ..self.https.clone()
+                    };
+                    self.call_at(&f.url, &f.pacer, f.retries, &opts, method, &req, id)
+                        .await
+                }
+            };
+            match r {
+                Err(e) if k + 1 < n && fails_over(method, &e) => {
+                    self.moved(i, (i + 1) % n, method, &e);
+                    k += 1;
+                }
+                r => {
+                    // An ambiguous `sendTransaction` failure is not sent on,
+                    // and is no answer either: the state stays as it was.
+                    if !matches!(&r, Err(e) if no_answer(e)) {
+                        self.answered(i);
+                    }
+                    return r;
+                }
+            }
+        }
+    }
+
+    /// Where a call starts: the last URL that answered, or, for one read
+    /// per [`PRIMARY_RETRY_EVERY`] since calls left the primary, the primary
+    /// again. Only that one call probes it (the others stay where they are
+    /// until it answers), and never a `sendTransaction`: a primary still
+    /// down would fail it ambiguously, and it could not be sent on
+    /// (verify-pr813).
+    fn start_index(&self, method: &str) -> usize {
+        let mut a = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if a.index != 0
+            && method != "sendTransaction"
+            && a.since
+                .is_some_and(|t| t.elapsed() >= self.primary_retry_every)
+        {
+            // The next probe waits another full period.
+            a.since = Some(std::time::Instant::now());
+            return 0;
+        }
+        a.index
+    }
+
+    /// URL `from` failed with `e`: calls go to `to` (one log line per
+    /// [`FAILOVER_LOG_EVERY`], URLs redacted).
+    fn moved(&self, from: usize, to: usize, method: &str, e: &PortError) {
+        let line = {
+            let mut a = self.active.lock().unwrap_or_else(|e| e.into_inner());
+            a.index = to;
+            if from == 0 {
+                a.since = Some(std::time::Instant::now());
+            }
+            a.unlogged += 1;
+            let now = std::time::Instant::now();
+            let due = a
+                .logged_at
+                .is_none_or(|t| now.duration_since(t) >= FAILOVER_LOG_EVERY);
+            due.then(|| {
+                let n = std::mem::take(&mut a.unlogged);
+                a.logged_at = Some(now);
+                let urls = self.redacted_urls();
+                format!(
+                    "fclient rpc: {method} on RPC #{from} ({}) failed ({}); calls go to RPC #{to} ({}) [x{n} since the last line]",
+                    urls[from],
+                    failure_kind(e),
+                    urls[to]
+                )
+            })
+        };
+        if let Some(l) = line {
+            eprintln!("{l}");
+        }
+    }
+
+    /// URL `i` answered (a result or a JSON-RPC error): calls stay there;
+    /// the primary answering again ends the failover.
+    fn answered(&self, i: usize) {
+        let back = {
+            let mut a = self.active.lock().unwrap_or_else(|e| e.into_inner());
+            if i != 0 && a.since.is_none() {
+                // A call that started on a fallback before the primary
+                // answered again: calls stay on the primary (verify-pr813;
+                // with `since` cleared nothing would ever leave `i`).
+                return;
+            }
+            let back = i == 0 && a.since.is_some();
+            a.index = i;
+            if i == 0 {
+                a.since = None;
+            }
+            let now = std::time::Instant::now();
+            let due = a
+                .back_logged_at
+                .is_none_or(|t| now.duration_since(t) >= FAILOVER_LOG_EVERY);
+            if back && due {
+                a.back_logged_at = Some(now);
+            }
+            back && due
+        };
+        if back {
+            eprintln!(
+                "fclient rpc: RPC #0 ({}) answers again; calls go to it",
+                crate::https::redact(&self.url)
+            );
+        }
+    }
+
+    /// One call on one URL (the whole client before v1-rpc-fallback).
+    #[allow(clippy::too_many_arguments)]
+    async fn call_at(
+        &self,
+        url: &str,
+        pacer: &Option<Arc<Pacer>>,
+        retries: u32,
+        https: &crate::https::PostOpts,
+        method: &str,
+        req: &Value,
+        id: u64,
+    ) -> PortResult<Value> {
         let mut tries = 0u32;
         let resp = loop {
-            if let Some(p) = &self.pacer {
+            if let Some(p) = pacer {
                 p.turn_for(method).await;
             }
             let resp =
-                crate::http::post_json_with(&self.url, &req, self.max_response_bytes, &self.https)
-                    .await?;
+                crate::http::post_json_with(url, req, self.max_response_bytes, https).await?;
             let busy = matches!(resp.status, 429 | 503);
             let hint = resp
                 .header("retry-after")
                 .and_then(crate::https::retry_after_secs)
                 .map(Duration::from_secs);
-            if let Some(p) = &self.pacer {
+            if let Some(p) = pacer {
                 p.calls.fetch_add(1, Ordering::Relaxed);
                 if busy {
                     p.throttles.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            match &self.pacer {
+            match pacer {
                 // A 429 is the method's limit (devnet: per method per IP);
                 // a 503 is the whole node's: every method backs off.
                 Some(p) if resp.status == 429 => p.throttled_method(method, hint).await,
@@ -477,11 +788,11 @@ impl RpcClient {
                 Some(p) if resp.status == 200 => p.ok_for(method).await,
                 _ => {}
             }
-            if !busy || tries >= self.retries {
+            if !busy || tries >= retries {
                 break resp;
             }
             tries += 1;
-            if self.pacer.is_none() {
+            if pacer.is_none() {
                 // Unpaced: wait here (the server's hint, else doubling).
                 let back = Duration::from_millis(500 << tries.min(6));
                 let wait = hint.unwrap_or(back).min(Duration::from_secs(30));
