@@ -65,7 +65,7 @@ const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs:
 //  is not published on Pages until real records exist; it stays in web/ for local use. check.mjs holds it out of dist/)
 // (v1-live-bgm: the music pack lives in web/frontier/bgm/ for the live page; this build still copies only the files its
 //  MANIFEST lists, below, as before; livemusic.mjs is the live page's own music start, its tag dropped from the pages here)
-const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, /\/frontier\/bgm(?:\/.*)?$/, /\/frontier\/livemusic\.mjs$/, ...(opt['arena-walk'] ? [] : [/\/frontier\/hall(?:\.html|\/.*)?$/])];
+const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, /\/frontier\/bgm(?:\/.*)?$/, /\/frontier\/livemusic\.mjs$/, /\/frontier\/devnetnotice\.(?:mjs|css)$/, /\/lang\/en-frontier-live\.mjs$/, ...(opt['arena-walk'] ? [] : [/\/frontier\/hall(?:\.html|\/.*)?$/])];
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });
@@ -294,6 +294,10 @@ for (const f of pages) {
   // (v1-live-phone-hud: the live shared map's own phone layout + corner HUD, frontier/hud/livehud.mjs, is not the demo's: the
   //  demo's HUD modules do that part — the tag goes, so the demo loads nothing of it; check.mjs holds it)
   s = s.replace('<script type="module" src="hud/livehud.mjs"></script>\n', '');
+  // (v1-devnet-notice: the live devnet page's short test-network notice, frontier/devnetnotice.mjs, is not the demo's — the
+  //  demo is no test network world, and its first load is at budget: the tag goes, and the module, its sheet and its words
+  //  are not copied (SKIP above); check.mjs holds it)
+  { const DN = '<script type="module" src="devnetnotice.mjs"></script>\n'; if (f === 'index.html' && s.split(DN).length !== 2) throw new Error(`walletless demo: frontier/index.html has no one ${DN.trim()} line to drop`); s = s.replace(DN, ''); }
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
