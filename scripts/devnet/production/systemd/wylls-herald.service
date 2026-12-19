@@ -29,7 +29,10 @@ StateDirectoryMode=0700
 LogsDirectory=wylls/herald
 WorkingDirectory=/var/lib/wylls/herald
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST}
+ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST}
+# --rpc-fallback (v1-rpc-fallback): WYLLS_RPC_FALLBACK must be set in rpc.env (empty = the herald refuses to start).
+# Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and append
+# --rpc-header-file %d/rpc-header to ExecStart (one `Name: value` line, sent to the primary only, never logged).
 Restart=always
 RestartSec=5
 TimeoutStopSec=30

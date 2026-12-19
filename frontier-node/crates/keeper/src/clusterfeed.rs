@@ -617,14 +617,88 @@ fn client(url: &str, p: &Option<Arc<Pacer>>) -> RpcClient {
     }
 }
 
+/// The keeper's RPC endpoints (v1-rpc-fallback): `rpc[0]` on the keeper's
+/// pacer ([`pacer`]) with the optional `rpc_header_file` header, then, with
+/// `feed = "rpc"`, every further `rpc` URL as a fallback on a pacer of its
+/// own (same gaps: its own per-IP limit). `feed = "localnet"` uses `rpc[0]`
+/// alone, as before (a second `frontier-localnet` is another ledger: its
+/// `frontier_feed` cannot stand in for the first's).
+#[derive(Clone)]
+pub struct Endpoints {
+    pub primary: String,
+    pub pacer: Option<Arc<Pacer>>,
+    pub header: Option<fclient::https::RpcHeader>,
+    pub fallbacks: Vec<(String, Option<Arc<Pacer>>)>,
+}
+
+impl Endpoints {
+    /// `rpc` alone on `pacer`: the keeper before the URL list.
+    pub fn single(rpc: &str, pacer: &Option<Arc<Pacer>>) -> Endpoints {
+        Endpoints {
+            primary: rpc.to_string(),
+            pacer: pacer.clone(),
+            header: None,
+            fallbacks: Vec::new(),
+        }
+    }
+
+    /// `cfg`'s endpoints on `pacer` (the primary's) with `header` (read by
+    /// the caller from `rpc_header_file`); no I/O here.
+    pub fn from_config(
+        cfg: &KeeperConfig,
+        pacer: &Option<Arc<Pacer>>,
+        header: Option<fclient::https::RpcHeader>,
+    ) -> Result<Endpoints, String> {
+        let primary = cfg.rpc.first().ok_or("`rpc` is empty")?;
+        let mut e = Endpoints::single(primary, pacer);
+        e.header = header;
+        if cfg.feed == FeedSource::Rpc {
+            e.fallbacks = cfg.rpc[1..]
+                .iter()
+                .map(|u| (u.clone(), pacer_of(cfg.rpc_min_gap(), cfg.rpc_feed_gap())))
+                .collect();
+        }
+        Ok(e)
+    }
+
+    /// One client over every endpoint (each call its own failover state;
+    /// the pacers are shared by every client of the same URL).
+    pub fn client(&self) -> RpcClient {
+        let mut c = client(&self.primary, &self.pacer);
+        if let Some(h) = &self.header {
+            c = c.with_header(h.clone());
+        }
+        for (u, p) in &self.fallbacks {
+            c = c.with_fallback(u.clone(), p.clone());
+        }
+        c
+    }
+
+    /// Every URL as logs may show it, `a, fallback b, …`.
+    pub fn describe(&self) -> String {
+        let mut s = fclient::https::redact(&self.primary);
+        for (u, _) in &self.fallbacks {
+            s.push_str(", fallback ");
+            s.push_str(&fclient::https::redact(u));
+        }
+        s
+    }
+}
+
 /// A read port of `rpc` on `pacer` (the `/v1/reveal` gate: clock and
 /// accounts only, no feed).
 pub fn read_port(cfg: &KeeperConfig, rpc: &str, pacer: &Option<Arc<Pacer>>) -> RpcPort {
+    read_port_of(cfg, &Endpoints::single(rpc, pacer))
+}
+
+/// [`read_port`] over every endpoint of `ep`.
+pub fn read_port_of(cfg: &KeeperConfig, ep: &Endpoints) -> RpcPort {
+    let rpc = ep.primary.as_str();
     let mut port = match cfg.feed {
         FeedSource::Localnet => RpcPort::localnet(rpc, cfg.program),
         FeedSource::Rpc => RpcPort::new(rpc, cfg.program),
     };
-    port.rpc = client(rpc, pacer);
+    port.rpc = ep.client();
     port
 }
 
@@ -636,22 +710,28 @@ impl ClusterPort {
         rpc: &str,
         pacer: &Option<Arc<Pacer>>,
     ) -> Result<ClusterPort, String> {
+        ClusterPort::from_endpoints(cfg, &Endpoints::single(rpc, pacer))
+    }
+
+    /// [`ClusterPort::from_config`] over every endpoint of `ep`
+    /// (v1-rpc-fallback; the feed witness keeps its own single client).
+    pub fn from_endpoints(cfg: &KeeperConfig, ep: &Endpoints) -> Result<ClusterPort, String> {
         let gap = cfg.rpc_min_gap();
-        let pacer = pacer.clone();
+        let rpc = ep.primary.as_str();
         match cfg.feed {
             FeedSource::Localnet => {
                 let mut port = RpcPort::localnet(rpc, cfg.program);
-                port.rpc = client(rpc, &pacer);
+                port.rpc = ep.client();
                 Ok(ClusterPort { port, feed: None })
             }
             FeedSource::Rpc => {
                 let mut port = RpcPort::new(rpc, cfg.program);
-                port.rpc = client(rpc, &pacer);
+                port.rpc = ep.client();
                 let mut poll = RpcPoll::new(rpc, cfg.program);
                 if cfg.feed_pull_max > 0 {
                     poll = poll.with_max_batch(cfg.feed_pull_max);
                 }
-                poll.rpc = client(rpc, &pacer);
+                poll.rpc = ep.client();
                 if let Some(o) = &cfg.feed_origin {
                     poll = poll.with_origin(
                         o.parse::<Signature>()
