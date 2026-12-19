@@ -147,6 +147,14 @@ await writeFile(worldFile, worldSrc.replace(WORLD_ID_SLOT, WORLD_ID));
 const FRONTIER = join(WEB, 'frontier');
 let configPatched = 0;
 const CONFIG = join(FRONTIER, 'config.mjs'), DEV_LINE = 'const dev = LOOPBACK(host);', DEMO_DEV_LINE = 'const dev = true; // walletless demo build: the Dev Wallet on any host';
+// (item25-1-village first-load trim) see the rebase plugin below
+let devnetTextTrimmed = 0;
+const DEMO_DEVNET_ONLY_TEXT = new Map([
+  [join(FRONTIER, 'fi18n.mjs'), [[/^(\s*SponsorVillage\w+: \(\) => L`)[^`]*(`,)$/gm, '$1$2', 7]]],
+  [join(WEB, 'lang', 'en-frontier.mjs'), [[/^\s*"[^"]*(?:運営が立て替える最初の村|今日、運営が費用を立て替える枠（参加と最初の村）|今日、運営が参加と最初の村の費用|運営が最初の村を立て替えるには|運営の記録が書けなかったため、村を送りませんでした)[^"]*": "[^"]*",$/gm, '', 7]]],
+  [join(FRONTIER, 'screens', 'join.mjs'), [[/(FS\.devnetPlay\?.sponsoredVillage === true \? L`)[^`]*(`)/g, '$1$2', 1]]],
+  [join(WEB, 'lang', 'en-frontier-play.mjs'), [[/^\s*'devnet では、参加と最初の村の手数料と家賃は運営が立て替えます[^']*': '[^']*',$/gm, '', 1]]],
+]);
 const rebase = {
   name: 'demo-import-meta',
   setup(b) {
@@ -161,6 +169,21 @@ const rebase = {
         src = src.replace(DEV_LINE, DEMO_DEV_LINE); configPatched++;
         if (!src.includes('import.meta.url')) return { loader: 'js', contents: src };
       }
+      // (item25-1-village first-load trim) the devnet page's operator-paid FIRST village texts — its seven relay refusals
+      //  (fi18n.mjs + lang/en-frontier.mjs) and the join note for it (screens/join.mjs + lang/en-frontier-play.mjs) — are
+      //  shown only when the devnet play config says first_village.sponsored, which the walletless demo never reads
+      //  (devnetPlay stays null there: no herald). Only this bundle drops them, to stay in the 4,608 KiB first-load
+      //  budget; the sources, and the devnet page served from them, are unchanged.
+      const trim = DEMO_DEVNET_ONLY_TEXT.get(a.path);
+      if (trim) {
+        for (const [re, to, want] of trim) {
+          const n = (src.match(re) ?? []).length;
+          if (n !== want) throw new Error(`walletless demo: ${relative(WEB, a.path)} has ${n} of a devnet-only first-village text (want ${want})`);
+          src = src.replace(re, to);
+        }
+        devnetTextTrimmed++;
+      }
+      if (trim && !src.includes('import.meta.url')) return { loader: 'js', contents: src };
       if (!a.path.startsWith(WEB + '/') || !src.includes('import.meta.url')) return undefined;
       const rel = relative(FRONTIER, a.path).split('\\').join('/');
       return { loader: 'js', contents: src.replaceAll('import.meta.url', `new URL(${JSON.stringify(rel)}, import.meta.url).href`) };
@@ -229,6 +252,7 @@ const pageRes = await build({
   }
   if (filled !== 1) throw new Error(`walletless demo: the battle aftermath's retry slot is in the page bundle ${filled} times (want once, fx/aftermath-load.mjs)`);
 }
+if (devnetTextTrimmed !== DEMO_DEVNET_ONLY_TEXT.size) throw new Error(`walletless demo: the devnet-only first-village texts were trimmed in ${devnetTextTrimmed} files (want ${DEMO_DEVNET_ONLY_TEXT.size})`);
 if (configPatched !== 1) throw new Error(`walletless demo: frontier/config.mjs was bundled ${configPatched} times with the demo's Dev Wallet line (want once)`);
 // the page's style sheets, minified in place (their url(…) stay relative to the sheet)
 let cssIn = 0, cssOut = 0;
