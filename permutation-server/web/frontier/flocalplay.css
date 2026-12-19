@@ -63,7 +63,8 @@
 /* the launcher world's standing notice after the gate (flocalplay-session.mjs). Never in the way of the game: it takes
    no pointer events, sits UNDER every control layer (tabs 25, hand 26, panel 30, feed 35; on small screens the sheet
    panel 22 and the feed 18 cover it), and stays at the top under the strip, away from the bottom bar. A [hidden] part is
-   always hidden, whatever display its class sets. */
+   always hidden, whatever display its class sets. (v1-fix-li LI-8: one exception, at the end of this file — a phone held
+   sideways choosing a nation, where the nations' sheet covers the whole screen: there it stands above that sheet.) */
 #local-play-session { position: fixed; top: calc(var(--dial, 84px) + 8px); left: 50%; translate: -50% 0; z-index: 17; width: max-content; max-width: min(460px, calc(100vw - 24px)); padding: 6px 10px; border: 1px solid #5a4a26; border-radius: 6px; background: rgba(20, 17, 12, 0.88); color: #d8d2bf; font-size: 12px; line-height: 1.4; pointer-events: none; }
 #local-play-session [hidden] { display: none !important; }
 /* (territory-video-2) folded to its one line, the notice leaves the top of the map (open, it stays where it was: read
