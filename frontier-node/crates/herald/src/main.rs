@@ -17,8 +17,12 @@
 //!      every request's Host, and a WS Origin, must name loopback or one of them)
 //!     [--chat-dir DIR [--chat-admin-token-file FILE]]  (nation chat `/h/chat/*`, src/chat.rs; off
 //!      without it. DIR holds the messages and reports and is never served; FILE the operator's token)
+//!     [--read-limit 600/60 | off]  (v1-load-test: per client address, the `/h/*` reads a burst may
+//!      take, then per second; loopback exempt; over it 429 TooManyReads + Retry-After. src/readlimit.rs)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
+//!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
+//!     (v1-load-test: the relay, chat and read limit as above, for a local load test)
 //! ```
 //! `--fixture conquest` (MC contract §8.4, CQ2-E) folds the synthetic
 //! conquest mini-season (`herald_fold::cqfixture`) into `DIR` and serves it
@@ -49,6 +53,22 @@ fn hosts(a: &HashMap<String, String>) -> Result<herald_fold::server::HostPolicy,
         .map(|v| v.split(',').collect())
         .unwrap_or_default();
     herald_fold::server::HostPolicy::with_public(&names)
+}
+
+/// `--read-limit BURST/PER_SECOND | off` → the `/h/*` read limiter (default 600/60).
+fn reads_of(a: &HashMap<String, String>) -> Result<herald_fold::readlimit::ReadLimiter, String> {
+    let limit = match a.get("read-limit") {
+        Some(v) => herald_fold::readlimit::parse_read_limit(v)?,
+        None => Some(herald_fold::readlimit::READ_LIMIT_DEFAULT),
+    };
+    match limit {
+        Some(l) => eprintln!(
+            "frontier-herald: /h/* reads per client address: {} then {}/s (loopback exempt)",
+            l.burst, l.per_second
+        ),
+        None => eprintln!("frontier-herald: /h/* read limit off"),
+    }
+    Ok(herald_fold::readlimit::ReadLimiter::new(limit))
 }
 
 /// `--chat-dir DIR [--chat-admin-token-file FILE]` → the nation chat, or none (src/chat.rs).
@@ -135,6 +155,10 @@ async fn fixture_conquest(a: &HashMap<String, String>) -> Result<(), String> {
     app.web = a.get("web").map(PathBuf::from);
     app.index = Some(cfg.index_path());
     app.hosts = host_policy;
+    // v1-load-test: a local load test proxies /gw to a relay and may open the chat
+    app.relay = a.get("relay").cloned();
+    app.chat = chat_of(a)?;
+    app.reads = reads_of(a)?;
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("{listen}: {e}"))?;
@@ -353,6 +377,7 @@ async fn main_inner() -> Result<(), String> {
     );
     app.hosts = host_policy;
     app.chat = chat_of(&a)?;
+    app.reads = reads_of(&a)?;
     if let Some(c) = app.chat.clone() {
         // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
         tokio::spawn(async move {
