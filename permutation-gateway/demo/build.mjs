@@ -150,8 +150,14 @@ const CONFIG = join(FRONTIER, 'config.mjs'), DEV_LINE = 'const dev = LOOPBACK(ho
 // (item25-1-village first-load trim) see the rebase plugin below
 let devnetTextTrimmed = 0;
 const DEMO_DEVNET_ONLY_TEXT = new Map([
-  [join(FRONTIER, 'fi18n.mjs'), [[/^(\s*SponsorVillage\w+: \(\) => L`)[^`]*(`,)$/gm, '$1$2', 7]]],
-  [join(WEB, 'lang', 'en-frontier.mjs'), [[/^\s*"[^"]*(?:運営が立て替える最初の村|今日、運営が費用を立て替える枠（参加と最初の村）|今日、運営が参加と最初の村の費用|運営が最初の村を立て替えるには|運営の記録が書けなかったため、村を送りませんでした)[^"]*": "[^"]*",$/gm, '', 7]]],
+  [join(FRONTIER, 'fi18n.mjs'), [
+    [/^(\s*SponsorVillage\w+: \(\) => L`)[^`]*(`,)$/gm, '$1$2', 7],
+    [/^(\s*SponsorMarch\w+: \(\) => L`)[^`]*(`,)$/gm, '$1$2', 5],
+  ]],
+  [join(WEB, 'lang', 'en-frontier.mjs'), [
+    [/^\s*"[^"]*(?:運営が立て替える最初の村|今日、運営が費用を立て替える枠（参加と最初の村）|今日、運営が参加と最初の村の費用|運営が最初の村を立て替えるには|運営の記録が書けなかったため、村を送りませんでした)[^"]*": "[^"]*",$/gm, '', 7],
+    [/^\s*"[^"]*(?:今は運営が行軍の費用を立て替えていません|今日、運営が費用を立て替える行軍の枠は埋まりました|あなたの今日の費用なしの行軍は上限に達しました|運営が立て替えるのはチップが「標準」の行軍だけです|この行軍は運営の上限より多くの費用がかかるため、送りませんでした)[^"]*": "[^"]*",$/gm, '', 5],
+  ]],
   [join(FRONTIER, 'screens', 'join.mjs'), [[/(FS\.devnetPlay\?.sponsoredVillage === true \? L`)[^`]*(`)/g, '$1$2', 1]]],
   [join(WEB, 'lang', 'en-frontier-play.mjs'), [[/^\s*'devnet では、参加と最初の村の手数料と家賃は運営が立て替えます[^']*': '[^']*',$/gm, '', 1]]],
 ]);

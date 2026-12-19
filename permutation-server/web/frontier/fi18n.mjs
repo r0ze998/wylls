@@ -279,6 +279,12 @@ const CLIENT_TEXT = {
   SponsorActNotSession: () => L`この端末の鍵は、いまこの住民の操作の鍵ではありません（別の端末で設定した可能性があります）。この端末で遊ぶには、ウォレットで鍵を設定し直してください。`,
   SponsorActSessionExpired: () => L`この端末の操作の鍵は期限が切れました。ウォレットで鍵を設定し直してください。`,
   SponsorActBookUnavailable: () => L`運営の記録が書けなかったため、操作を送りませんでした。少し待ってからもう一度押してください。`,
+  // (item25-depart: the operator-paid march's own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredMarchSubmit)
+  SponsorMarchOff: () => L`今は運営が行軍の費用を立て替えていません。ウォレットで払って送れます。`,
+  SponsorMarchDailyCount: () => L`今日、運営が費用を立て替える行軍の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
+  SponsorMarchWalletLimit: () => L`あなたの今日の費用なしの行軍は上限に達しました。ウォレットで払って送ることはできます。`,
+  SponsorMarchTip: () => L`運営が立て替えるのはチップが「標準」の行軍だけです。チップを「標準」にしてから、もう一度押してください。`,
+  SponsorMarchOverCost: () => L`この行軍は運営の上限より多くの費用がかかるため、送りませんでした。ウォレットで払って送ってください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
   // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
   //  Its own wording, so the English table never names one key twice when both are merged)
