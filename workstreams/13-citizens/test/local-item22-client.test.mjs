@@ -12,7 +12,7 @@ const LAUNCH = ['--launcher', 'http://localhost:41700', '--key', '/tmp/k', '--di
 test('P4 the client flags: claude only with --allow-paid-model; dry-model needs nothing; --model/--effort only with a model provider', () => {
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude']), /needs --allow-paid-model/);
   assert.throws(() => parseArgs([...LAUNCH, '--allow-paid-model']), /goes with --provider claude/);
-  assert.throws(() => parseArgs([...LAUNCH, '--model', 'claude-opus-5-5']), /go with --provider dry-model \| claude/);
+  assert.throws(() => parseArgs([...LAUNCH, '--model', 'claude-opus-5-5']), /go with --provider dry-model \| mock \| claude \| openai-compat/);
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'dry-model', '--effort', 'huge']), /--effort/);
   const dry = parseArgs([...LAUNCH, '--provider', 'dry-model']);
   assert.deepEqual([dry.provider, dry.model, dry.effort, dry.maxCalls, dry.allowPaidModel], ['dry-model', 'claude-opus-5-5', 'low', 150, undefined]);
