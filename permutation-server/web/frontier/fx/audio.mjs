@@ -475,7 +475,7 @@ export function createAudio({ storage = null, now = () => globalThis.performance
    * Play a sound by name: `play('clash', {delay: 0.2, seed: 'c7', level: 0.8})`.
    * False when it did not sound (muted, before the first gesture, unknown, too soon after the last).
    */
-  function play(name, { delay = 0, seed = 0, level = 1 } = {}) {
+  function play(name, { delay = 0, seed = 0, level = 1, tag = null } = {}) {
     if (muted || !unlocked || !ac || !BUILD[name]) return false;
     if (name === 'bell' && bellChoice && !bellOn) return false;
     const t = now() + delay * 1000, last = lastAt.get(name) ?? -Infinity;
@@ -490,9 +490,37 @@ export function createAudio({ storage = null, now = () => globalThis.performance
         dry.connect(nodes.dry); wet.connect(nodes.wet);
         bellGate = [dry, wet]; into = { ...nodes, dry, wet };
       }
-      BUILD[name](ac, into, ac.currentTime + 0.012 + Math.max(0, delay), { seed, level });
+      const t0 = ac.currentTime + 0.012 + Math.max(0, delay);
+      BUILD[name](ac, tag === null || tag === undefined ? into : tagged(tag, t0 + (SOUND_SECS[name] ?? 2)), t0, { seed, level });
       return true;
     } catch (e) { globalThis.console?.warn?.('fx audio:', name, e); return false; }
+  }
+
+  // (fix-577, verify-pr577b F-4) Sounds played with a `tag` go through that tag's own pair of gains, so that `cut(tag)`
+  // silences the ones still to come (a skipped battle playback: its clashes, drum and shimmer were scheduled into the
+  // context when it was staged, and rang on over the result). A tag's gains are dropped once its last sound is over.
+  const tags = new Map();
+  function tagged(tag, until) {
+    for (const [k, v] of tags) if (v.until < ac.currentTime) { try { v.dry.disconnect(); v.wet.disconnect(); } catch { /* gone */ } tags.delete(k); }
+    let v = tags.get(tag);
+    if (!v) {
+      const dry = ac.createGain(), wet = ac.createGain();
+      dry.connect(nodes.dry); wet.connect(nodes.wet);
+      tags.set(tag, (v = { dry, wet, until }));
+    }
+    v.until = Math.max(v.until, until);
+    return { ...nodes, dry: v.dry, wet: v.wet };
+  }
+  /** Silence the sounds played with `tag` that still ring or are still to come. True when there were any. */
+  function cut(tag) {
+    const v = tags.get(tag);
+    if (!v || !ac) return false;
+    tags.delete(tag);
+    try {
+      for (const g of [v.dry, v.wet]) { g.gain.cancelScheduledValues?.(ac.currentTime); g.gain.setTargetAtTime(0, ac.currentTime, 0.015); }
+      globalThis.setTimeout?.(() => { try { v.dry.disconnect(); v.wet.disconnect(); } catch { /* gone */ } }, 200);
+    } catch { /* a context that is closing */ }
+    return true;
   }
 
   function setMuted(v) {
@@ -534,7 +562,7 @@ export function createAudio({ storage = null, now = () => globalThis.performance
   }
 
   return {
-    play, unlock, install, render,
+    play, cut, unlock, install, render,
     /** Flip mute; returns the new state (true = muted). */
     toggle: () => setMuted(!muted),
     setMuted,

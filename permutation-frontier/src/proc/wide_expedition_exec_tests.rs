@@ -551,3 +551,42 @@ mod combat_handoff;
 #[cfg(all(feature = "runtime-contract-tests", feature = "system-cpi-tests"))]
 #[path = "wide_expedition_system_cpi_tests.rs"]
 mod system_cpi_tests;
+
+/// Iron, attack (Q-ERA-I1 (b), owner 2026-12-05 12:58; the expedition
+/// departure): the staged transit's `dealt_bps` is the arriving Hold number,
+/// × 1.05 when the village it leaves (`a[4]`) has the host's nation's iron in
+/// effect.
+#[test]
+fn the_departure_carries_iron_dealt_from_the_village_left() {
+    use permutation_rules::frontier::doctrine::of_faction_v3;
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    let p = Pubkey::new_from_array(PROGRAM);
+    let read = |m: Option<VillageResearch>| {
+        let (a, x) = fixture();
+        if let Some(m) = m {
+            crate::proc::holding::set_research_mask(&mut a[4].try_borrow_mut_data().unwrap(), m)
+                .unwrap();
+        }
+        let plan = stage_depart(&p, &a, &x, &Auth::Wallet).unwrap();
+        let ctx = addr::ctx(&key(&a[2]), &PROGRAM);
+        let t = OwnedBridgeTransit::from_bytes(&ctx, &plan.bridge)
+            .unwrap()
+            .transit();
+        (t.faction, t.dealt_bps as u32)
+    };
+    let (f, plain) = read(None);
+    let base = of_faction_v3(f)
+        .unwrap()
+        .dealt_bps(Posture::Stance(Stance::Hold), true);
+    assert_eq!(plain, base);
+    let iron = 1u16 << tech::IRON;
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, f, true))).1,
+        base * 10_500 / 10_000
+    );
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, (f + 1) % 6, true))).1,
+        base
+    );
+}

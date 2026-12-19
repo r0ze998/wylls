@@ -431,7 +431,7 @@ test('8 #321 the card is not rebuilt under a finger (a tap on "March here" is no
 
 test('9 #321 the guide\'s goal sentence: the English text is the new one (verify-pr321 D-3: only the Japanese was pinned), and it is true: AI hosts stand on the player\'s land, it stays the player\'s', async () => {
   const EN = (await import('../../permutation-server/web/lang/en-frontier-play.mjs')).default;
-  const ja = 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。';
+  const ja = 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。目標カードに、城と保持の時間が出ています。';
   assert.ok(src('../../permutation-server/web/frontier/screens/onboarding.mjs').includes(ja.replace('{0}', '${goal.need}').replace('{1}', '${goal.holdBells}')), 'the guide says it');
   const en = EN[ja];
   assert.equal(typeof en, 'string');

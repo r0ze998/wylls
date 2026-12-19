@@ -224,7 +224,11 @@ export function heraldTerritoryPlayer(json, { citizen, address, tag, pins = {} }
   if (!player || (tag && player.citizenTag !== String(tag))) return null;
   // (the stated fields are the herald's reading of the same bytes: a disagreement is an answer not understood)
   if (r.tiles !== player.tiles || r.unpaid !== player.unpaid || (r.unpaidSince ?? null) !== player.unpaidSince || String(r.citizenTag) !== player.citizenTag) return null;
-  return { player };
+  // (verify-fix-smallstart-adjacent: a small-start world states the tiles themselves beside the bytes (`ownTiles`,
+  //  "p,q,tile", JSON only — liveworld.mjs); the map's sight of the viewer's own land reads them (map/viewer.mjs
+  //  ownTileSight). Dropped here, land past the village's own sight was owned and never seen on the map.)
+  const own = Array.isArray(r.ownTiles) && r.ownTiles.length === player.tiles && r.ownTiles.every(k => typeof k === 'string' && /^-?\d+,-?\d+,\d+$/.test(k)) ? r.ownTiles : null;
+  return { player: own ? { ...player, ownTiles: own } : player };
 }
 
 /** A territory player summary (320 B, 'PSFXWTU1') → its fields (tag as a decimal string), or null. */

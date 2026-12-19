@@ -4,7 +4,7 @@ This page says how to build and start the local-play launcher from a clone of th
 the two modes shows on screen, and what is not done yet. Every step here comes from the sources in this repository.
 A start from a fresh clone on a new machine has **not** been run end to end yet.
 
-**Shortcut:** `scripts/play-local.sh` does §1's checks and §2's builds (land-preview lane), then starts a kept world
+**Shortcut:** `scripts/play-local.sh` does §1's checks and builds the land-preview lane (not §2's recipe: `scripts/build-frontier-localnet-land-sbf.sh`, runners with `--features localnet-land-play`, herald with `land-preview,wide-world-experimental,expedition-records-experimental`; see `build_step` in `scripts/play-local.sh`), then starts a kept world
 (§3 (1) with (5): `--continuous` + `--persist`; `--resume` reopens it) or, with `--demo`, §3 (2)'s capture demo, in one
 command; see [PLAY-LOCAL.md](PLAY-LOCAL.md) / [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md).
 
@@ -35,7 +35,7 @@ Two modes, never mixed:
 - **A browser** on the same machine. Everything listens on 127.0.0.1 only.
 - **Network during play:** the keeper reads public drand rounds over HTTPS.
 - **No wallet, key or funds.** The page makes a memory-only key for each world. The local chain lives in memory and
-  ends with the world.
+  ends with the world, except in a kept world (`--persist`, §3 (5); `scripts/play-local.sh` starts one), which keeps both.
 
 ## 2. Build (from the repository root)
 Every binary goes into the usual cargo target directories. The launcher asks for absolute paths to them (§3).
@@ -85,7 +85,7 @@ scripts/build-frontier-localnet-nft-sbf.sh
 ```
 
 - The launcher (§3) does **not** start this artefact yet: its runner, herald metadata check and the keeper's
-  expedition prepare tools accept only version `0x4804`. The NFT lane's Seasons are `0xC804`.
+  expedition prepare tools accept only version `0x4804` (or `0x7805`, the `--coexist` lane). The NFT lane's Seasons are `0xC804`.
 - Metaplex Core and the resident program are not run locally: the harness writes the asset and the resident record
   in the state their instructions leave (`frontier-node/crates/itest/tests/localnet_nft_resident.rs`, module doc).
 - The undecided items run on the defaults of `frontier-abi/src/resident_terms.rs` (not owner decisions).
@@ -127,7 +127,7 @@ Add both words to the natural command above:
 - The page address gets `demo=capture` from the launcher only.
 
 ### (3) Two people in one world (TEST-ONLY contest pair)
-Add one more word to the capture demo command above (it is refused without the demo):
+Add one more word to the capture demo command above (or to a natural-world command, as `scripts/play-local.sh --two` does; other worlds refuse it, and so does `--wide-land`):
 ```bash
 --contest-pair contest-pair-v1
 ```
@@ -168,7 +168,7 @@ Add one more word to the capture demo command above (it is refused without the d
 ### (4) A long test world: compact herald output (TEST-ONLY)
 A capture, the 288 turns in which a taken fort cannot be counted against, and a recapture need about 446 turns. At ×60
 (a turn is 10 s) that is about 75 minutes, and the herald's output grows with every turn. Add to the capture demo
-command (refused without the demo):
+command (refused without the demo or `--wide-land`):
 ```bash
 --herald-output compact-v1 --world-ttl-minutes 90
 ```
@@ -261,7 +261,7 @@ roster is `operators.json` and their log `operators.out` in the world's director
     page shows no send button). Requests and answers are records only; a caravan is sent from the village card.
 
 ### (7) Operator AI residents at war (TEST-ONLY, owner t359u 2026-11-19)
-Add to the capture demo command (2026-12-01: `--operator-war` is refused only without `--operator-residents` and `--march-trial`; it works on any natural world — kept, wide or the capture demo — and `scripts/play-local.sh` adds it to every world with AI residents by default; `local-play-launcher.mjs` `OperatorWarNeedsResidentsTrial`):
+Add to the capture demo command (2026-12-01: `--operator-war` needs both `--operator-residents` and `--march-trial` (refused if either is missing); it works on any natural world — kept, wide or the capture demo — and `scripts/play-local.sh` adds it to every world with AI residents by default; `local-play-launcher.mjs` `OperatorWarNeedsResidentsTrial`):
 ```bash
 --operator-residents 12 --operator-war operator-war-v1 --demo-scale 15
 ```
@@ -315,7 +315,7 @@ The page follows the browser's language; the top-right button switches Japanese 
 ## 4. What is done, and what is not
 - **Natural world, on screen:** nation, home, economy, army, the ordinary march sent by the page's own key, and its
   settlement.
-- **Natural world, by the rules:** no area expansion or capture.
+- **Natural world, by the rules:** no area expansion; capture only of the ring-1 keeps (local worlds have no centre: the six ring-1 provinces open with contestable keeps, PLAY-LOCAL.md §3).
   - A ring past the heartland opens only at θ occupancy of one wedge, which one player cannot reach alone.
   - Every keep inside a heartland is safe and never counts.
 - **Capture demo, on screen (×20):** the next ring opened; the fort list showed two forts; a march reached a fort and
@@ -354,7 +354,7 @@ The page follows the browser's language; the top-right button switches Japanese 
   fort passed to the player's nation. Both used binaries built 2026-11-14 from a snapshot tree (the herald's sources
   differ from this branch's commit); the second tab only pressed start. A build of the current commit has not run a world.
 - **What one ordinary player can do, by the rules:** in a natural world (1), alone: home, economy, army and ordinary
-  marches, but **no area expansion or capture** (see above). Taking another nation's fort on screen needs the capture
+  marches, but **no area expansion**, and capture only of the ring-1 keeps (see above). Taking another nation's fort on screen needs the capture
   demo (2) or (3): TEST-ONLY, compressed clock, test participants.
 - **The retake** (after the 288 protected turns) is proven only by the in-process tests on the real program, on a
   compressed clock. It is not proven through the page.

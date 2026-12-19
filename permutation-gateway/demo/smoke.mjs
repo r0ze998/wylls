@@ -4,7 +4,7 @@
 //
 //   node smoke.mjs [--dir dist] [--port 0] [--prefix /play/] [--lang en|ja] [--shots DIR] [--loop] [--headed]
 //                  [--origin https://r0ze998.github.io --prefix /wylls/ --path frontier/index.html] [--mobile] [--act]
-//                  [--pre-join] [--camps [--reload]] [--cpu-throttle N]
+//                  [--pre-join] [--camps [--reload] [--battle-fx off]] [--cpu-throttle N]
 //
 // --origin: no server; the browser fetches dist/ AT THAT ORIGIN (Playwright routes it, a missing path gets dist/404.html
 // as GitHub Pages answers): the page runs on the real host name, not a loopback one, in a secure context. Every other
@@ -61,7 +61,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/play/' },
   lang: { type: 'string', default: 'en' }, shots: { type: 'string' }, loop: { type: 'boolean', default: false }, claim: { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
   origin: { type: 'string' }, path: { type: 'string', default: '' }, mobile: { type: 'boolean', default: false }, act: { type: 'boolean', default: false }, 'pre-join': { type: 'boolean', default: false },
-  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false },
+  camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false }, 'battle-fx': { type: 'string', default: '' },
   width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, budget: { type: 'string', default: '10000' }, nation: { type: 'string', default: '1' },
   'cpu-throttle': { type: 'string', default: '' },
 } });
@@ -427,6 +427,15 @@ const campsNow = () => page.evaluate(async () => (await globalThis.__wyllsDemo.w
 const campsLog = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).campsLog?.() ?? null);
 async function campsOnMap(step) {
   const c = await campsNow();
+  // (solo-war-p6: the war — the bare address of a bundle built with the war as its default, PR 6 — plays WITHOUT bandit
+  //  camps by design (wylls-solo-mvp-handoff.md PR 1 "削るノイズ", liveworld war → camps: false): there the check is that none
+  //  stands and the page has no camps rule; the classic demo, ?classic=1, keeps the 18-camp check below)
+  if (await page.evaluate(() => globalThis.__wyllsDemo.war === true)) {
+    check(!c || (c.camps ?? []).filter(x => x.up).length === 0, `${step}: the war: no bandit camp stands on the map (${c?.camps?.filter(x => x.up).length ?? 'none'})`);
+    const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
+    check(rule === null, `${step}: the war: the page has no camps rule (${JSON.stringify(rule)})`);
+    return c;
+  }
   check(c?.v === 1 && c.camps.length === 18 && c.camps.every(x => x.up), `${step}: 18 bandit camps stand on the map (${c?.camps.filter(x => x.up).length ?? 'none'})`);
   const rule = await page.evaluate(() => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.sample?.camps ?? null);
   check(rule?.v === 1 && rule.kind === 'bandit-camps' && rule.lootMilli?.ore > 0, `${step}: the page read the camps rule from the world record (${JSON.stringify(rule)})`);
@@ -458,6 +467,18 @@ async function campsPlay(result) {
   const markers = await page.locator('.demo-camp').count();
   check(marker !== null && marker.trim() === String(near.troops), `a tent marker with its defenders (${marker?.trim()}) stands over the camp (${markers} markers on screen)`);
   await shot(page, 'c1-camp-marker');
+  if (opt['battle-fx']) {
+    // (--battle-fx off: Settings "Clash scenes" pressed like a player — the battle is then not staged by itself, and its
+    // aftermath must still be laid from the record: verify-pr576b F2)
+    const btn = `[data-act="battle-fx"][data-v="${opt['battle-fx']}"]`;
+    for (let i = 0; i < 8 && !(await page.locator(btn).count()); i++) { await page.evaluate(() => { const S = globalThis.__wyllsDemo?.modules?.['fstate.mjs']; if (S) { S.FS.tab = 'more'; S.invalidate('panel', 'tabs'); } }); await sleep(800); }
+    await page.locator(btn).first().scrollIntoViewIfNeeded().catch(() => {});
+    await press(btn, { timeout: 4_000 });
+    const set = await page.evaluate(() => globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS.ui?.battleFx ?? null);
+    check(set === opt['battle-fx'], `Settings "Clash scenes" set to ${opt['battle-fx']} (${set})`);
+    await press('[data-act="drawer-close"]', { timeout: 1_500 });
+    await tileAt(near);
+  }
   await muster(0, 500);
   let host = null;
   for (let i = 0; i < 400 && !host; i++) { const m = (await summary()).me; host = m.hosts.find(h => h.unit === 0 && h.state === 1 && h.troops === 500) ?? null; if (!host) await sleep(250); }
@@ -480,6 +501,24 @@ async function campsPlay(result) {
   const after = (await summary()).me.stores;
   check(after[3] >= storesBefore[3] + (cleared?.loot.ore ?? 1) - 1 && after[5] >= storesBefore[5] + (cleared?.loot.gold ?? 1) - 1, `the loot reached the village's stores (ore ${storesBefore[3]} → ${after[3]}, gold ${storesBefore[5]} → ${after[5]})`);
   await sleep(2500);
+  // (WYL-16) the clash leaves its aftermath on the camp's tile (fx/aftermath.mjs): a burnt-out camp mark of that turn
+  const aft = await page.evaluate(([p, q, t]) => { const b = globalThis.__wyllsAftermath, m = b?.at?.(`${p},${q},${t}`); return m ? { bell: m.bell, shown: m.shown, camp: m.camp, debris: m.debris, mounts: m.mounts.length, now: b.now() } : null; }, [near.p, near.q, near.tile]);
+  check(!!aft && aft.camp === true && aft.bell === cleared?.bell, `the camp's tile keeps the battle's aftermath (${JSON.stringify(aft)})`);
+  // (verify-pr576 F1) its age counts from the turn it first shows, not the clash's own turn (heard of two turns late)
+  check(!!aft && aft.now - aft.shown <= 1, `the aftermath is fresh when it first shows (age ${aft ? aft.now - aft.shown : '?'}, clash turn ${aft?.bell}, shown at ${aft?.shown})`);
+  if (opt.shots) {
+    // (the picture once the staged battle has played: the marks show at its end; the host's card is closed first — a
+    // selected host's tile is drawn lifted, over what lies on it)
+    for (let i = 0, calm = 0; i < 160 && calm < 12; i++) { calm = (await page.evaluate(() => !!document.body.dataset.fxPiece)) ? 0 : calm + 1; await sleep(250); }
+    await press('.hand [data-act="hand-close"]', { timeout: 1_500 });
+    await page.keyboard.press('Escape').catch(() => {});
+    await sleep(1200);
+    await tileAt(near);
+    await shot(page, 'c2c-aftermath');
+    await page.evaluate(([p, q, t]) => globalThis.__wyllsMap?.flyTo?.({ p, q, tile: t, zoom: 2.4 }, 1), [near.p, near.q, near.tile]);
+    await sleep(1500);
+    await shot(page, 'c2d-aftermath-near');
+  }
   // the report: from the notice, else by the page's own report-open action on the clash's province and turn
   let opened = await press(`[data-act="report-open"][data-p="${near.p}"][data-q="${near.q}"], #feed [data-act*="report"]`, { timeout: 8_000 });
   let doc = '';
@@ -523,8 +562,15 @@ await shot(page, '01-picker');
 check(new URL(page.url()).origin === new URL(srv.url).origin && /\/frontier\/index\.html$/.test(new URL(page.url()).pathname), `the game page is open: ${page.url()}`);
 check(await page.evaluate(() => !globalThis.solana && !globalThis.phantom && !globalThis.backpack && !globalThis.solflare), 'a clean browser: no injected wallet provider');
 await noWalletPrompt('the nation picker');
-const pre = (await page.locator('[data-demo-label]').first().innerText().catch(() => '')).trim();
-check(JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed', `the pre-join screen says what it is: "${pre}"`);
+// (solo-war-p6, Q-VSW6-1: the WAR — the bare address of a war-default bundle — says it is a practice war against AI and no
+//  wallet word on its entrance (handoff §1). ui-trim-1217, owner r0ze 2026-12-17: the picker has no tag of its own any more
+//  — the war's goal card says it in its first line, on the same screen; neither demo shows a wallet or sign-up word there)
+const preWar = await page.evaluate(() => globalThis.__wyllsDemo?.war === true);
+const picker = await page.locator('.nations').innerText().catch(() => '');
+const pre = preWar ? (await page.locator('#demo-goal .dg-war-top').first().innerText().catch(() => '')).trim() : '';
+check(!(await page.locator('.nations-head .nh-demo').count()) && !/wallet|ウォレット|sign.?up|登録/i.test(picker)
+  && (!preWar || (JA ? /^練習戦：他の5カ国はすべてAI/.test(pre) : /^Practice war: the other 5 nations are all AI/.test(pre))),
+  `the pre-join screen says what it is: no picker tag, no wallet / sign-up word${preWar ? `; the goal card: "${pre}"` : ''}`);
 const preText = await page.locator('body').innerText();
 check(!/1,008|1008/.test(preText), 'the pre-join screen does not show the test-world end turn (1,008)');
 await relationsButton('pre-join', true);

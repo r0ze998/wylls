@@ -108,7 +108,7 @@ fn slot(pd: &[u8], i: usize) -> CaravanSlot {
 fn clash(pd: &mut [u8]) -> cm::AppliedV2 {
     let built = cm::build_v2(pd, None, B).unwrap();
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
-    cm::apply_v2(pd, &built, &out).unwrap()
+    cm::apply_v2(pd, &built, &out, cm::ArrivalHold::Deployed).unwrap()
 }
 
 /// A hostile host waiting on the caravan's tile (J1's ambush, by the

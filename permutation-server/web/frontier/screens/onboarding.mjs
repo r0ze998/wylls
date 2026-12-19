@@ -63,7 +63,7 @@ const DO = {
   // (walletless demo, demo-claim-1: a `landClaim` world takes no land on arrival — tiles are claimed with ore)
   claim: FS => (landClaimOn(FS) ? L`近くの州のマスを、村の画面の「1マス取る」で鉱石を払って1つずつ自分の土地にします。` : L`空き地は到着して確保します。敵の土地は戦いに勝って占領します。`),
   // (fix-loop32: the walletless demo's sixth step, onboarding.mjs GOAL_STEPS)
-  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（左上の目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
+  castle: () => L`ほかの国の旗の城へ軍勢を進軍させて取りましょう（目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。`,
   scout: () => L`斥候を訓練して軍勢に編成し、隣の2マスを探索します。`,
   practice: () => L`練習モードで蛮族の野営地を襲ってみます。チェーンには何も送りません。`,
   // (the seal in the one sentence the order card, the legend and the help say: hud/glossary.mjs sealLine)
@@ -158,7 +158,7 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
     title = L`空き地へ最初の進軍`;
     text = L`軍勢を選び、届く範囲の空き地を押します。進軍の費用と到着するターンを確かめて出発しましょう。`;
     // (the walletless demo's goal, demo-solo-goal: the first march may go straight to a rival nation's flag castle)
-    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（左上の目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
+    if (demoGoal(FS)) text = L`軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。`;
     go = marchObjective(FS);
     // (walletless demo, demo-npc-camps: the bandit camps on the map pay loot)
     if (campsOn(FS)) text += L`地図のテントは蛮族の野営地で、数は守り手です。倒すと食料・鉱石・金が手に入ります（見えているマスを押すと戦利品が出ます）。`;
@@ -173,10 +173,14 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
   return { id, n, total: st.steps.length - 1, title, text, go };
 }
 
-/** The guide's words once the walletless demo's game has a result (Q-LP38-1 (a)): `{title, text, go}`. */
+/**
+ * The guide's words once the walletless demo's game has a result (Q-LP38-1 (a)): `{title, text, go}`. `text` is '' since
+ * game-over-trim (owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "This world's game is over. Orders still go through …" line —
+ * the heading and Play again stand alone; every place that shows a step's text leaves out an empty one).
+ */
 export function endedGuide(state) {
   return { title: state === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`,
-    text: L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`,
+    text: '',
     // (the demo's own Play again: demo/src/goalhud.mjs turns a press on `demo-again` into its data-demo-reset="now". No data
     //  here — the top strip's chip writes a press's data into `dataset`, which takes no hyphenated name)
     go: { act: 'demo-again', data: {}, label: L`もう一度遊ぶ` } };
@@ -188,15 +192,15 @@ function renderArrivalGuide(FS, st, open) {
   // (the walletless demo's goal, demo-solo-goal: after the six steps the guide points at the goal itself)
   const goal = demoGoal(FS);
   const ended = !o && goal ? demoEnded(FS) : null;
-  if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3><p>${e.text}</p>
+  if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3>${e.text ? html`<p>${e.text}</p>` : ''}
     <div class="actions">${goButton(e.go, 'primary')}<button type="button" class="btn" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div></section>`; }
   if (!o && goal) return html`<section class="vcard onboarding" data-demo-goal-guide="1"><h3>${L`次は目標：旗の城`}</h3>
-    <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。`}</p>
+    <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。目標カードに、城と保持の時間が出ています。`}</p>
     <button type="button" class="btn primary" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></section>`;
   if (!o) return html`<section class="vcard onboarding"><h3>${factsOf(FS).claimed ? L`最初の領土を確保しました` : TITLE.done()}</h3>
     <p>${L`建設と訓練に資源を配分し、次の土地へ軍勢を送りましょう。斥候の探索や村の昇格も続けられます。`}</p>
     <button type="button" class="btn primary" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></section>`;
-  const body = html`<p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}
+  const body = html`${o.text ? html`<p>${o.text}</p>` : ''}${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}
     <ol class="checklist">${st.steps.map(stepItem)}</ol><div class="actions ck-foot">
       <button type="button" class="btn small quiet" data-act="ob-skip" data-step="${st.current}">${L`この手順を飛ばす`}</button>
       <button type="button" class="btn small quiet" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div>`;
@@ -287,6 +291,29 @@ export function objectiveModel(FS) {
 }
 
 /**
+ * (fix-lp85-advice, LP85-13; owner r0ze 2026-12-10 10:58 Q-LP85-2 ★a) The walletless demo's guide: its CURRENT step while
+ * the guide runs — not dismissed or turned off, not past its last step (6/6), the walletless demo's game without a result —: objectiveModel's
+ * `{id, n, total, title, text, go}`, else null. Until then the "While you wait" rail (hud/waitpanel.mjs) and the village
+ * drawer (renderGuideRepeat + screens/holding.mjs `guideStep`) only repeat it: three panels gave a newcomer three different
+ * advices at the first build (loop-play85 r0ze-17). After it, both are as they were.
+ */
+export function guideStepNow(FS) {
+  // (the walletless demo only: its six steps are the "6/6" of the owner's line. A conquest world's seven-step guide —
+  //  devnet, play-local — keeps its panels as they were: not asked; Q-FLP85A-1 in reports/fix-lp85-advice.md)
+  if (!FS?.sample?.demo || demoEnded(FS)) return null;
+  let o = null;
+  try { o = objectiveModel(FS); } catch { return null; }
+  return o && o.id && o.id !== 'done' ? o : null;
+}
+
+/** (fix-lp85-advice) The guide's current step at the head of the village drawer: its count, words and the same one press. */
+export function renderGuideRepeat(FS, o = guideStepNow(FS)) {
+  if (!o) return '';
+  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: L`ガイド ${o.n}/${o.total}：${o.title}` })}
+    <p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}</section>`;
+}
+
+/**
  * The same as a chip: which step, what to do in a line, and its single button; its count ("guide 4/7") opens
  * the list of steps in the drawer. (The page shows the objective in one place: the "next thing" button of the top
  * strip, or the line under the village plate on a phone — app.mjs. This chip is kept for a screen that wants the
@@ -298,7 +325,7 @@ export function renderObjective(FS) {
   return html`<section class="ob-chip" aria-labelledby="ob-title">
     <button type="button" class="ob-steps" data-act="guide-open" aria-label="${L`ガイドの手順を見る（${o.n}/${o.total}）`}"><span class="ob-ring" aria-hidden="true"></span><span>${L`ガイド ${o.n}/${o.total}`}</span>${icon('chevron')}</button>
     <h3 id="ob-title">${o.title}</h3>
-    <p class="ob-do">${o.text}</p>
+    ${o.text ? html`<p class="ob-do">${o.text}</p>` : ''}
     ${o.go ? html`<p class="ob-acts">${goButton(o.go, 'primary small')}</p>` : ''}
   </section>`;
 }

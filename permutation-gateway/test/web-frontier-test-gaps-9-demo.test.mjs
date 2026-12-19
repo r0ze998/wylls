@@ -20,17 +20,25 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
-import { SAVE_KEY, SAVE_V, createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+import { PAGE_STASH, SAVE_KEY, SAVE_V, SLOT_KEY, WAR_SAVE_KEY, createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
 
 const HERE = new URL('.', import.meta.url);
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
 const WORLD_ID = '0123456789abcdef';
-const DEMO = { turnSecs: 12, delaySecs: 3, landMs: 400, liveUrl: '', worldId: WORLD_ID };
+// (solo-war-p6: the build's default mode is the war — build.mjs --default-mode war —; the #308 save checks below are the
+//  CLASSIC demo's, so they load it where the site serves it now, at ?classic=1 (load's `query`); the war at the bare address
+//  has its own check at the end)
+const DEMO = { turnSecs: 12, delaySecs: 3, landMs: 400, liveUrl: '', worldId: WORLD_ID, defaultMode: 'war' };
 const NOTE_KEY = 'wylls-demo-save-note';
 
 register(`data:text/javascript,${encodeURIComponent(`
   export async function resolve(spec, ctx, next) {
     if (spec === 'demo:config') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent('export const DEMO = Object.freeze(${JSON.stringify(DEMO).replace(/'/g, "\\'")});') };
+    // (pmc-enable: the map changes are ON by default, so boot.mjs imports './demo-mapchanges.js' — the file build.mjs
+    //  bundles from screens/demomapchanges-world.mjs next to demo-world.js; here the source itself answers it)
+    if (spec === './demo-mapchanges.js' && String(ctx.parentURL).includes('/demo/src/boot.mjs')) return { shortCircuit: true, url: ${JSON.stringify(new URL('../screens/demomapchanges-world.mjs', import.meta.url).href)} };
+    // (solo-war-p6: the war — the bare address — imports './demo-pacts.js', built from screens/pactworld.mjs)
+    if (spec === './demo-pacts.js' && String(ctx.parentURL).includes('/demo/src/boot.mjs')) return { shortCircuit: true, url: ${JSON.stringify(new URL('../screens/pactworld.mjs', import.meta.url).href)} };
     return next(spec, ctx);
   }`)}`);
 
@@ -71,9 +79,10 @@ let loads = 0;
  * One page load of the demo boot at the real Pages address. `storage`: what the browser kept from before; `secure`:
  * an https page; `confirm`: the answer to Start over's question. Returns the stand-ins and the boot's handles.
  */
-async function load({ storage = new Store(), secure = true, confirm = () => false, lang = 'en' } = {}) {
+async function load({ storage = new Store(), secure = true, confirm = () => false, lang = 'en', query = 'classic=1' } = {}) {
   const page = { reloads: 0, listeners: {}, docListeners: {}, confirms: [] };
-  const href = `https://r0ze998.github.io/wylls/frontier/index.html${lang ? `?lang=${lang}` : ''}`;
+  const q = [query, lang ? `lang=${lang}` : ''].filter(Boolean).join('&');
+  const href = `https://r0ze998.github.io/wylls/frontier/index.html${q ? `?${q}` : ''}`;
   globalThis.location = { href, origin: 'https://r0ze998.github.io', hostname: 'r0ze998.github.io', protocol: 'https:', reload() { page.reloads++; } };
   globalThis.localStorage = storage;
   globalThis.document = { visibilityState: 'visible', addEventListener: (t, f) => { (page.docListeners[t] ??= []).push(f); } };
@@ -158,7 +167,7 @@ test('#308 no Ed25519: a good save is left exactly as it was (no replay, nothing
   await x.get('/h/season');
   x.hide();
   assert.equal(storage.getItem(SAVE_KEY), save, 'the save is byte for byte the same');
-  assert.deepEqual(storage.snapshot(), { ...kept, [SAVE_KEY]: save }, 'the page storage of a resumable save is not cleared');
+  assert.deepEqual(storage.snapshot(), { ...kept, [SAVE_KEY]: save, [SLOT_KEY]: 'classic' }, 'the page storage of a resumable save is not cleared (war-save-split: the slot whose page keys these are is noted)');
   assert.equal(x.page.reloads, 0);
   assert.deepEqual(x.demo.log.blocked, []);
   assert.deepEqual(x.demo.log.errors, []);
@@ -183,14 +192,14 @@ test('#308 Start over: asks first (the button\'s own question); dismissed change
   x.click({ 'data-demo-reset': '1', 'data-confirm': 'Start over? Your saved world in this browser is deleted.' });
   assert.deepEqual(x.page.confirms, ['Start over? Your saved world in this browser is deleted.']);
   assert.equal(x.page.reloads, 0, 'dismissed: no reload');
-  assert.deepEqual(storage.snapshot(), withItems(items).snapshot(), 'dismissed: nothing changed');
+  assert.deepEqual(storage.snapshot(), withItems({ ...items, [SLOT_KEY]: 'classic' }).snapshot(), 'dismissed: nothing changed');
   x.click({ 'data-something-else': '1' });
   assert.equal(x.page.confirms.length, 1, 'another click is not Start over');
   answer = true;
   x.click({ 'data-demo-reset': '1' });
   assert.equal(x.page.confirms[1], 'Start over?', 'a button without its own question still asks');
   assert.equal(x.page.reloads, 1);
-  assert.deepEqual(storage.snapshot(), { 'ps-lang': 'ja', unrelated: 'kept' }, 'the save and every ps-* key but the language are gone; no note for the next load');
+  assert.deepEqual(storage.snapshot(), { 'ps-lang': 'ja', unrelated: 'kept', [SLOT_KEY]: 'classic' }, 'the save and every ps-* key but the language are gone; no note for the next load');
   // and the next load is a fresh world that says nothing about a save
   const next = await load({ storage, secure: false, lang: null });
   assert.equal(next.demo.save().restore, 'none');
@@ -383,8 +392,149 @@ test('Q-BGM-3 (r0ze 2026-11-30 17:17): a fresh world keeps the UI sound\'s mute 
     const x = await load({ storage, secure: false, confirm: () => true, lang: null });
     x.click({ 'data-demo-reset': reset });
     assert.equal(x.page.reloads, 1);
-    assert.deepEqual(storage.snapshot(), { 'ps-ffx:v1': MUTED, 'ps-lang': 'ja', unrelated: 'kept' }, `reset ${reset}: only the language, the mute and other keys stay`);
+    assert.deepEqual(storage.snapshot(), { 'ps-ffx:v1': MUTED, 'ps-lang': 'ja', unrelated: 'kept', [SLOT_KEY]: 'classic' }, `reset ${reset}: only the language, the mute and other keys stay`);
     await load({ storage, secure: false, lang: null });
     assert.equal(storage.getItem('ps-ffx:v1'), MUTED, 'and the fresh world after it keeps it');
   }
+});
+
+// ------------------------------------------------------------------ (solo-war-p6) the war is the bare address's
+test('solo-war-p6: the BARE address plays the war (DEMO.defaultMode war) under its own save id with its seed; a classic save is NOT replayed into the war (war-save-split: it stays in its own slot, the war starts fresh without a note); ?classic=1 is the classic world', async () => {
+  const classicSave = goodSave();
+  const storage = withItems({ [SAVE_KEY]: classicSave, 'ps-lang': 'en' });
+  const x = await load({ storage, secure: false, query: '' });
+  assert.equal(x.demo.war, true, 'the bare address: the war');
+  assert.equal(x.demo.mode.seed, 1);
+  assert.equal(x.demo.mode.seedFrom, 'default');
+  assert.equal(x.demo.save().world, `${WORLD_ID}:war:s1`, 'the war\'s save id carries the seed');
+  assert.equal(x.demo.save().restore, 'none', 'the classic save is not replayed into the war, and the war has no save of its own: nothing to say');
+  assert.equal(x.demo.save().key, WAR_SAVE_KEY, 'the war saves under its own key');
+  assert.equal(x.storage.getItem(SAVE_KEY), classicSave, 'war-save-split (owner Q-VSW6-3 b): the classic game is left where it was');
+  const live = await x.demo.world();
+  assert.ok(live.goal().war, 'a war world');
+  const y = await load({ secure: false, query: 'classic=1' });
+  assert.equal(y.demo.war, false);
+  assert.equal(y.demo.save().world, WORLD_ID, '?classic=1: the classic world\'s own save id');
+  assert.equal((await y.demo.world()).goal().war, undefined);
+  const z = await load({ secure: false, query: 'seed=4242' });
+  assert.equal(z.demo.war, true);
+  assert.equal(z.demo.mode.challenge, true);
+  assert.equal(z.demo.save().world, `${WORLD_ID}:war:s4242`);
+});
+
+// ------------------------------------------------------------------ (war-save-split, owner Q-VSW6-3 (b)) one save per mode
+const warSave = (seed, extra = {}) => JSON.stringify({ v: SAVE_V, world: `${WORLD_ID}:war:s${seed}`, w: 5_000, events: [{ w: 100, k: 'seen' }], ...extra });
+test('war-save-split: ?classic=1 ↔ the war never destroys the other mode\'s game — each save under its own key, each mode\'s page keys (guest wallet, in-game key, first-village notes) waiting in its stash and back when the mode is opened again', async () => {
+  const war = warSave(77), warKeys = { 'ps-wallet': 'War Guest', 'ps-fsession': 'war-session', 'wylls-home:w': '1' };
+  const storage = withItems({ ...warKeys, 'ps-lang': 'en', 'ps-ffx:v1': '{"muted":true}', unrelated: 'kept', [WAR_SAVE_KEY]: war, [SLOT_KEY]: 'war' });
+  // the war in progress, then the classic demo is opened: a fresh classic world, the war's save and guest kept aside
+  const c = await load({ storage, secure: false, query: 'classic=1', lang: null });
+  assert.equal(c.demo.war, false);
+  assert.equal(c.demo.save().restore, 'none', 'no classic game yet: nothing is said');
+  assert.equal(c.demo.save().key, SAVE_KEY);
+  assert.equal(storage.getItem(WAR_SAVE_KEY), war, 'the war\'s save is byte for byte the same');
+  assert.deepEqual(JSON.parse(storage.getItem(PAGE_STASH + 'war')), warKeys, 'the war\'s page keys wait in its stash');
+  assert.equal(storage.getItem(SLOT_KEY), 'classic');
+  assert.equal(storage.getItem('ps-wallet') === 'War Guest', false, 'the classic world does not play with the war\'s guest');
+  assert.equal(storage.getItem('wylls-home:w'), null);
+  assert.equal(storage.getItem('ps-ffx:v1'), '{"muted":true}', 'the mute is the device\'s, not a game\'s');
+  assert.equal(storage.getItem('unrelated'), 'kept');
+  // a classic game is in progress (its save and its own guest), then the bare address: the war resumes with its guest
+  const classic = goodSave();
+  storage.setItem(SAVE_KEY, classic); storage.setItem('ps-wallet', 'Classic Guest'); storage.setItem('wylls-home:c', '1');
+  const w = await load({ storage, secure: false, query: '', lang: null });
+  assert.equal(w.demo.war, true);
+  assert.equal(w.demo.mode.seed, 77, 'the bare address resumes the saved war\'s seed');
+  assert.equal(w.demo.mode.seedFrom, 'save');
+  assert.equal(w.demo.save().restore, 'resume');
+  assert.equal(storage.getItem(WAR_SAVE_KEY), war);
+  for (const [k, v] of Object.entries(warKeys)) assert.equal(storage.getItem(k), v, `${k} is back`);
+  assert.equal(storage.getItem(PAGE_STASH + 'war'), null, 'the stash is used up');
+  assert.equal(storage.getItem(SAVE_KEY), classic, 'the classic game is byte for byte the same');
+  assert.equal(JSON.parse(storage.getItem(PAGE_STASH + 'classic'))['ps-wallet'], 'Classic Guest');
+  assert.equal(JSON.parse(storage.getItem(PAGE_STASH + 'classic'))['wylls-home:c'], '1');
+  assert.equal(storage.getItem('wylls-home:c'), null);
+  // and back to the classic demo: it resumes with ITS guest
+  const c2 = await load({ storage, secure: false, query: 'classic=1', lang: null });
+  assert.equal(c2.demo.save().restore, 'resume');
+  assert.equal(storage.getItem('ps-wallet'), 'Classic Guest');
+  assert.equal(storage.getItem('wylls-home:c'), '1');
+  assert.equal(storage.getItem(WAR_SAVE_KEY), war);
+  assert.deepEqual(JSON.parse(storage.getItem(PAGE_STASH + 'war')), warKeys);
+  // Start over in the classic demo removes the classic game only
+  c2.click({ 'data-demo-reset': 'now' });
+  assert.equal(storage.getItem(SAVE_KEY), null);
+  assert.equal(storage.getItem(WAR_SAVE_KEY), war, 'Start over is this mode\'s');
+  assert.deepEqual(JSON.parse(storage.getItem(PAGE_STASH + 'war')), warKeys);
+});
+
+test('war-save-split: another seed over the war in progress (a challenge link) says REPLACED with both seeds — not "an earlier version"; the same seed resumes; another build\'s war save is still OLD; the note is this load\'s only', async () => {
+  const storage = withItems({ 'ps-wallet': 'War Guest', 'ps-lang': 'en', [WAR_SAVE_KEY]: warSave(77), [SLOT_KEY]: 'war' });
+  const same = await load({ storage, secure: false, query: 'war=1&seed=77', lang: null });
+  assert.equal(same.demo.save().restore, 'resume', 'the challenge link of the war in progress resumes it');
+  // (verify-war-save-split F-1) a war that was only LOOKED at — no nation joined, no input in its save — is no "war you were
+  //  playing": another war opened over it loses nothing, and nothing is said (neither 'replaced' nor 'old')
+  const looked = withItems({ 'ps-lang': 'en', [WAR_SAVE_KEY]: warSave(77), [SLOT_KEY]: 'war' });
+  const l = await load({ storage: looked, secure: false, query: 'war=1&seed=4242', lang: null });
+  assert.deepEqual({ restore: l.demo.save().restore, was: l.demo.save().was, seed: l.demo.save().seed }, { restore: 'none', was: undefined, seed: undefined }, 'a war nobody joined: nothing said');
+  assert.equal(l.demo.save().world, `${WORLD_ID}:war:s4242`);
+  assert.equal(looked.getItem(WAR_SAVE_KEY), null, 'the looked-at war\'s save is gone all the same (one war save)');
+  const lrec = await l.get('/h/season');
+  assert.equal(lrec.body.sample.demo.save.restore, 'none', 'the page is told nothing');
+  assert.equal('was' in lrec.body.sample.demo.save, false);
+  // the war in progress was PLAYED (an input in its save: the join, an order)
+  storage.setItem(WAR_SAVE_KEY, warSave(77, { events: [{ w: 100, k: 'seen' }, { w: 200, k: 'post', m: 'POST', p: '/gw/frontier/act', b: null, r: '0' }] }));
+  const x = await load({ storage, secure: false, query: 'war=1&seed=4242', lang: null });
+  assert.deepEqual({ restore: x.demo.save().restore, was: x.demo.save().was, seed: x.demo.save().seed }, { restore: 'replaced', was: 77, seed: 4242 });
+  assert.equal(x.demo.save().world, `${WORLD_ID}:war:s4242`);
+  assert.equal(storage.getItem(WAR_SAVE_KEY), null, 'one war save: the war that was is gone');
+  assert.equal(storage.getItem('ps-wallet') === 'War Guest', false, 'a new war, a fresh guest');
+  const rec = await x.get('/h/season');
+  assert.deepEqual({ restore: rec.body.sample.demo.save.restore, was: rec.body.sample.demo.save.was, seed: rec.body.sample.demo.save.seed }, { restore: 'replaced', was: 77, seed: 4242 }, 'the page is told (join.mjs demoRestoreNote)');
+  const again = await load({ storage, secure: false, query: 'war=1&seed=4242', lang: null });
+  assert.equal(again.demo.save().restore, 'none', 'said once');
+  assert.equal(again.demo.save().was, undefined);
+  // the genuine old case: a war save of another build (the deploy changed the world's hash) keeps 'old'
+  const old = withItems({ 'ps-lang': 'en', [WAR_SAVE_KEY]: JSON.stringify({ v: SAVE_V, world: 'fedcba9876543210:war:s77', w: 5_000, events: [{ w: 100, k: 'seen' }] }), [SLOT_KEY]: 'war' });
+  for (const query of ['', 'war=1&seed=4242']) {
+    const o = await load({ storage: withItems(old.snapshot()), secure: false, query, lang: null });
+    assert.equal(o.demo.save().restore, 'old', `another build's war save, ${query || 'the bare address'}: old`);
+    assert.equal(o.demo.save().was, undefined);
+  }
+  // the same war in another save FORMAT is old too (smoke-save.mjs "old format"), not "another war"
+  const fmt = await load({ storage: withItems({ [WAR_SAVE_KEY]: warSave(77, { v: SAVE_V - 1 }), [SLOT_KEY]: 'war' }), secure: false, query: '', lang: null });
+  assert.equal(fmt.demo.save().restore, 'old');
+  assert.equal(fmt.demo.save().was, undefined);
+  // a measurement's war (?war-rules=) is another world, not another seed of this one: old
+  const m = await load({ storage: withItems({ [WAR_SAVE_KEY]: warSave(77), [SLOT_KEY]: 'war' }), secure: false, query: `war=1&seed=5&war-rules=${encodeURIComponent('{"turns":3}')}`, lang: null });
+  assert.equal(m.demo.save().restore, 'old');
+});
+
+test('war-save-split: a browser from before the slots — its ONE save under the old key: a war\'s moves to the war\'s key and resumes at the bare address (its page keys stay live); a classic one stays and ?classic=1 resumes it', async () => {
+  const war = warSave(9), a = withItems({ 'ps-wallet': 'War Guest', 'ps-lang': 'en', [SAVE_KEY]: war });
+  const x = await load({ storage: a, secure: false, query: '', lang: null });
+  assert.equal(x.demo.save().restore, 'resume');
+  assert.equal(x.demo.mode.seed, 9);
+  assert.deepEqual(a.snapshot(), { 'ps-wallet': 'War Guest', 'ps-lang': 'en', [WAR_SAVE_KEY]: war, [SLOT_KEY]: 'war' });
+  // the same browser opening ?classic=1 first: the war is kept all the same
+  const b = withItems({ 'ps-wallet': 'War Guest', 'ps-lang': 'en', [SAVE_KEY]: war });
+  const y = await load({ storage: b, secure: false, query: 'classic=1', lang: null });
+  assert.equal(y.demo.save().restore, 'none');
+  assert.equal(b.getItem(WAR_SAVE_KEY), war);
+  assert.deepEqual(JSON.parse(b.getItem(PAGE_STASH + 'war')), { 'ps-wallet': 'War Guest' });
+  // an EARLIER build's save (a deploy changed the world's hash) or a damaged one, at the bare address: said at once, as before the slots
+  for (const [text, want] of [[goodSave({ world: 'fedcba9876543210' }), 'old'], [JSON.stringify({ v: SAVE_V, world: 'fedcba9876543210:war:s5', w: 5_000, events: [] }), 'old'], ['{', 'corrupt']]) {
+    const d = withItems({ 'ps-wallet': 'Old Guest', 'ps-lang': 'en', [SAVE_KEY]: text });
+    const o = await load({ storage: d, secure: false, query: '', lang: null });
+    assert.equal(o.demo.save().restore, want, `${text.slice(0, 50)}: ${want}`);
+    assert.equal(o.demo.save().was, undefined);
+    assert.equal(d.getItem(SAVE_KEY), null);
+    assert.equal(d.getItem(WAR_SAVE_KEY), null);
+    assert.equal(d.getItem('ps-wallet') === 'Old Guest', false);
+    assert.equal(d.getItem(PAGE_STASH + 'classic'), null);
+  }
+  const classic = goodSave(), c = withItems({ 'ps-wallet': 'Classic Guest', 'ps-lang': 'en', [SAVE_KEY]: classic });
+  const z = await load({ storage: c, secure: false, query: 'classic=1', lang: null });
+  assert.equal(z.demo.save().restore, 'resume');
+  assert.deepEqual(c.snapshot(), { 'ps-wallet': 'Classic Guest', 'ps-lang': 'en', [SAVE_KEY]: classic, [SLOT_KEY]: 'classic' });
 });

@@ -605,6 +605,10 @@ pub const OP_RESEARCH_APPLY: u8 = 16;
 pub const OP_START_RESEARCH: u8 = 1;
 /// 0xDB op 2: the Season authority pauses or resumes pledges. Provisional.
 pub const OP_PAUSE_RESEARCH: u8 = 2;
+/// 0xDB op 3 (Q-ERA-4 (b), owner 2026-12-05 12:35): the Season authority
+/// switches the world's research rule, one way (V1 → V2 only). Class O,
+/// top-level. Provisional.
+pub const OP_SET_RESEARCH_RULE: u8 = 3;
 pub const OP_RESOLVE: u8 = 1;
 pub const OP_RETURN: u8 = 2;
 /// 0xDC op 3: the origin side of a march after its departure bell (the
@@ -1407,6 +1411,33 @@ impl PauseResearch {
     }
 }
 
+/// 0xDB op 3 WideSetResearchRule: `rule u8` (the new rule byte; the
+/// program takes only V1 → V2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetResearchRule {
+    pub rule: u8,
+}
+
+impl SetResearchRule {
+    pub const IX: WideIx = WideIx::SetRules;
+    pub const OP: u8 = OP_SET_RESEARCH_RULE;
+    pub const LEN: usize = ENVELOPE_HEAD + 1;
+
+    pub fn to_bytes(&self) -> [u8; Self::LEN] {
+        let mut b = [0; Self::LEN];
+        head(&mut b, Self::IX.tag(), Self::OP);
+        b[4] = self.rule;
+        b
+    }
+
+    pub fn decode(d: &[u8]) -> Result<Self, FrontierError> {
+        let mut c = envelope(d, Self::IX.tag(), Self::OP, Self::LEN)?;
+        Ok(SetResearchRule {
+            rule: c.u8().ok_or(FrontierError::BadData)?,
+        })
+    }
+}
+
 /// 0xDC op 1: the deployed ResolveFromInputs' data (`bell u32,
 /// beneficiary 32`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1651,6 +1682,7 @@ pub enum WideCommand<'a> {
     ResearchApply(ResearchApply),
     StartResearch(StartResearch),
     PauseResearch(PauseResearch),
+    SetResearchRule(SetResearchRule),
 }
 
 impl<'a> WideCommand<'a> {
@@ -1743,6 +1775,9 @@ impl<'a> WideCommand<'a> {
             (WideIx::SetRules, OP_PAUSE_RESEARCH) => {
                 PauseResearch::decode(d).map(WideCommand::PauseResearch)
             }
+            (WideIx::SetRules, OP_SET_RESEARCH_RULE) => {
+                SetResearchRule::decode(d).map(WideCommand::SetResearchRule)
+            }
             (WideIx::Depart, OP_ECONOMY) => Economy::decode(d).map(WideCommand::Economy),
             (WideIx::SettleTicket, OP_RESOLVE) => Resolve::decode(d).map(WideCommand::Resolve),
             (WideIx::SettleTicket, OP_RETURN) => Return::decode(d).map(WideCommand::Return),
@@ -1792,7 +1827,8 @@ impl<'a> WideCommand<'a> {
             | WideCommand::Pledge(_) => WideIx::Depart,
             WideCommand::SetRules(_)
             | WideCommand::StartResearch(_)
-            | WideCommand::PauseResearch(_) => WideIx::SetRules,
+            | WideCommand::PauseResearch(_)
+            | WideCommand::SetResearchRule(_) => WideIx::SetRules,
             WideCommand::SettleTicket(_)
             | WideCommand::Resolve(_)
             | WideCommand::Return(_)
@@ -1847,6 +1883,7 @@ impl<'a> WideCommand<'a> {
             WideCommand::ResearchApply(_) => "WideResearchApply",
             WideCommand::StartResearch(_) => "WideStartResearch",
             WideCommand::PauseResearch(_) => "WidePauseResearch",
+            WideCommand::SetResearchRule(_) => "WideSetResearchRule",
             _ => self.ix().name(),
         }
     }
@@ -1945,6 +1982,7 @@ impl<'a> WideCommand<'a> {
             WideCommand::ResearchApply(_) => RESEARCH_APPLY,
             WideCommand::StartResearch(_) => START_RESEARCH,
             WideCommand::PauseResearch(_) => PAUSE_RESEARCH,
+            WideCommand::SetResearchRule(_) => SET_RESEARCH_RULE,
             WideCommand::Reveal(_) => REVEAL,
             WideCommand::Close(c) if c.what == CLOSE_WHAT_HOLDING => CLOSE_HOLDING,
             WideCommand::Close(c) if c.what == CLOSE_WHAT_SLOT => CLOSE_SLOT,
@@ -2653,15 +2691,20 @@ pub const RESEARCH_SETTLE: &[Group] = &[one(&[
 
 /// WideResearchApply: `[payer s,w] [season r] [research_world r]
 /// [nation_research r] [holding w] [citizen w]` (the village and its owner
-/// Citizen: the village's `HARVEST` record chains into it).
-pub const RESEARCH_APPLY: &[Group] = &[one(&[
-    s("payer", Acc::Wallet, true, Wr::W),
-    s("season", Acc::Kind(K::Season), false, Wr::R),
-    s("research_world", WIDE, false, Wr::R),
-    s("nation_research", WIDE, false, Wr::R),
-    s("holding", WIDE, false, Wr::W),
-    s("citizen", Acc::Kind(K::Citizen), false, Wr::W),
-])];
+/// Citizen: the village's `HARVEST` record chains into it), then optionally
+/// `[province w]`: the village's own Province, on whose keep a village
+/// knowing fortification is registered (Q-ERA-E2-1 (a), era23-effects-2).
+pub const RESEARCH_APPLY: &[Group] = &[
+    one(&[
+        s("payer", Acc::Wallet, true, Wr::W),
+        s("season", Acc::Kind(K::Season), false, Wr::R),
+        s("research_world", WIDE, false, Wr::R),
+        s("nation_research", WIDE, false, Wr::R),
+        s("holding", WIDE, false, Wr::W),
+        s("citizen", Acc::Kind(K::Citizen), false, Wr::W),
+    ]),
+    opt(&[s("province", WIDE, false, Wr::W)]),
+];
 
 /// WideStartResearch: `[authority s,w] [season r] [research_world w]`, the
 /// six `[nation_research w]` (factions 0–5), `[system]`.
@@ -2683,6 +2726,21 @@ pub const PAUSE_RESEARCH: &[Group] = &[one(&[
     s("authority", Acc::Wallet, true, Wr::R),
     s("season", Acc::Kind(K::Season), false, Wr::R),
     s("research_world", WIDE, false, Wr::W),
+])];
+
+/// WideSetResearchRule: `[authority s] [season r] [research_world w]`, the
+/// six `[nation_research w]` (factions 0–5; every record carries the rule
+/// byte).
+pub const SET_RESEARCH_RULE: &[Group] = &[one(&[
+    s("authority", Acc::Wallet, true, Wr::R),
+    s("season", Acc::Kind(K::Season), false, Wr::R),
+    s("research_world", WIDE, false, Wr::W),
+    s("nation_research_0", WIDE, false, Wr::W),
+    s("nation_research_1", WIDE, false, Wr::W),
+    s("nation_research_2", WIDE, false, Wr::W),
+    s("nation_research_3", WIDE, false, Wr::W),
+    s("nation_research_4", WIDE, false, Wr::W),
+    s("nation_research_5", WIDE, false, Wr::W),
 ])];
 
 /// Positions of a gather or a final set: 6 factions × 4 slots.
@@ -3958,5 +4016,24 @@ mod tests {
             .unwrap();
             assert_eq!(ResidentAct::decode(&buf[..n]), Err(FrontierError::BadData));
         }
+    }
+
+    /// Q-ERA-4 (b): 0xDB op 3 WideSetResearchRule, `rule u8`, nine accounts.
+    #[test]
+    fn set_research_rule_encodes_and_routes() {
+        let x = SetResearchRule { rule: 2 };
+        let b = x.to_bytes();
+        assert_eq!(b, [0xDB, 0xFF, 0x01, 0x03, 0x02]);
+        assert_eq!(SetResearchRule::decode(&b), Ok(x));
+        assert_eq!(
+            SetResearchRule::decode(&b[..4]),
+            Err(FrontierError::BadData)
+        );
+        let c = WideCommand::decode(&b).unwrap();
+        assert_eq!(c, WideCommand::SetResearchRule(x));
+        assert_eq!(c.ix(), WideIx::SetRules);
+        assert_eq!(c.name(), "WideSetResearchRule");
+        assert_eq!(c.accounts().len(), 1);
+        assert_eq!(SET_RESEARCH_RULE[0].specs.len(), 9);
     }
 }

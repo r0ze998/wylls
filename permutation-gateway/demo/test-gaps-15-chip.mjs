@@ -30,7 +30,10 @@ const D = resolve(opt.dir) + sep, WEB = new URL('../../permutation-server/web/',
 
 // the head of the village card, as screens/holding.mjs writes it (pinned below, so a change there fails here first)
 const HOLDING = await readFile(new URL('frontier/screens/holding.mjs', WEB), 'utf8');
-const SHIELD_LI = "${f.shieldLeft > 0 ? html`<li>${chip(`${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}";
+// (live-playtest-1215, Q-LPT-7 (a): the War says the shield in turns — clock.mjs turn terms; every other world as below;
+//  vln-followups Q-VLN-4 (a): a War shield longer than the war has left says words — clock.mjs pastWar;
+//  war-shield-label Q-LPT-9 (a): those words are "Shielded until the war ends" — clock.mjs shieldPastWar)
+const SHIELD_LI = "${f.shieldLeft > 0 ? html`<li>${chip(turnTermsOn() ? (shieldPastWar(f.shieldLeft) ? L`戦争の終わりまで守られています` : L`保護 あと ${fmtNum(turnsFor(f.shieldLeft))} ターン`) : `${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}";
 const DORMANT_LI = "${f.dormantIn <= 0 ? html`<li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li>` : ''}";
 check(HOLDING.includes(SHIELD_LI) && HOLDING.includes(DORMANT_LI) && HOLDING.includes('html`<ul class="fact-chips">'), 'screens/holding.mjs still builds the shield / dormant chips as this check does');
 const { chip, cardHead, stamp } = await import(new URL('frontier/screens/parts.mjs', WEB));

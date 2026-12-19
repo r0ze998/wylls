@@ -83,7 +83,7 @@ export const nationVillageIn = (pr, faction) => Number.isInteger(faction) && (pr
  */
 export function sampleClaimRows({ provinces, home, faction, ownTiles = new Set(), near: village = null }) {
   const nh = village ? tileHex(Number(village.p), Number(village.q), Number(village.tile)) : null;
-  const landR = PLOT_LAND_RADIUS[Number(village?.tier ?? 0)] ?? PLOT_LAND_RADIUS[0];
+  const landR = Number.isInteger(village?.landRadius) ? village.landRadius : PLOT_LAND_RADIUS[Number(village?.tier ?? 0)] ?? PLOT_LAND_RADIUS[0];
   const list = (provinces ?? []).filter(x => x && x.province && Array.isArray(x.owners) && x.owners.length === PROVINCE_TILES);
   const mineIn = x => [...ownTiles].some(k => k.startsWith(`${x.p},${x.q},`) && x.owners[Number(k.split(',')[2])] === faction);
   const own = list.filter(mineIn), nation = list.filter(x => nationVillageIn(x.province, faction));

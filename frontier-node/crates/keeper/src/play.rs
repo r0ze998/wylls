@@ -4830,150 +4830,6 @@ mod w6t_tests {
         assert!(again, "a changed account is planned again");
     }
 
-    /// keeper-skip-fix (World 3, 12-07): a province far behind reads its
-    /// skip run's anchors in one call (archived bells from the archive),
-    /// stops the run at a bell with no anchor and asks the beacon for it;
-    /// a province whose `resolved_next` itself has none asks for that one
-    /// (before: it was passed over silently, for good).
-    #[tokio::test]
-    async fn a_missing_old_anchor_is_asked_for_and_the_run_is_read_at_once() {
-        let mut e = env(&["skip"], 100_000);
-        e.season = testkit::season_v2(G, 100_000, &e.drand.key.info());
-        let data = testkit::province(50, &[]);
-        let r = Province::decode(&data).unwrap().region;
-        e.port
-            .put(e.addrs.province(2, 0), testkit::acct(program(), data));
-        // Bells 50..=53 archived, 54 never anchored, 55.. on chain.
-        e.port.put(
-            e.addrs.archive(r, 0),
-            testkit::acct(
-                program(),
-                testkit::anchor_archive(7, r, 0, &[50, 51, 52, 53]),
-            ),
-        );
-        for b in 55..80 {
-            e.port.put(
-                e.addrs.anchor(b, r),
-                testkit::acct(
-                    program(),
-                    testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
-                ),
-            );
-        }
-        let now = G + 200 * BELL_SECS + 10;
-        let mut d = PlayDuty::default();
-        e.port.take_calls();
-        e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
-        let calls = e.port.take_calls();
-        let with = |b: u32| {
-            calls
-                .iter()
-                .filter(|keys| keys.contains(&e.addrs.anchor(b, r)))
-                .count()
-        };
-        assert_eq!(with(51), 1, "the run's anchors in one read");
-        assert_eq!(with(53), 1);
-        assert!(
-            calls
-                .iter()
-                .any(|keys| keys.contains(&e.addrs.anchor(50, r))
-                    && keys.contains(&e.addrs.anchor(73, r))),
-            "one call covers the whole 24-bell run"
-        );
-        assert!(
-            e.engine.is_pending("skip:2,0:50:4"),
-            "the archived bells skip up to the hole: {:?}",
-            e.engine.pending_keys()
-        );
-        assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
-
-        // The skip lands: resolved_next is now the hole itself.
-        d.anchor_wanted.clear();
-        e.engine = Engine::new(
-            Budgets::from_json(&serde_json::from_str(crate::CANONICAL_BUDGETS).unwrap()).unwrap(),
-            EngineParams::default(),
-        );
-        e.port.put(
-            e.addrs.province(2, 0),
-            testkit::acct(program(), testkit::province(54, &[])),
-        );
-        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
-        e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
-        assert!(
-            !e.engine
-                .pending_keys()
-                .iter()
-                .any(|k| k.starts_with("skip")),
-            "no anchor at 54: nothing to send"
-        );
-        assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
-    }
-
-    /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not
-    /// read for hours on the public RPC; every re-send failed `OutOfOrder`
-    /// and, while it stayed pending, its Province planned nothing. Once the
-    /// Province reads past the skip's first bell the write is dropped and
-    /// the next skip goes out in the same pass.
-    #[tokio::test]
-    async fn a_skip_the_province_resolved_past_is_dropped_and_the_next_planned() {
-        let mut e = env(&["skip"], 100_000);
-        e.season = testkit::season_v2(G, 100_000, &e.drand.key.info());
-        let data = testkit::province(50, &[]);
-        let r = Province::decode(&data).unwrap().region;
-        e.port
-            .put(e.addrs.province(2, 0), testkit::acct(program(), data));
-        for b in 50..130 {
-            e.port.put(
-                e.addrs.anchor(b, r),
-                testkit::acct(
-                    program(),
-                    testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
-                ),
-            );
-        }
-        let now = G + 200 * BELL_SECS + 10;
-        let mut d = PlayDuty::default();
-        e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
-        assert!(
-            e.engine.is_pending("skip:2,0:50:24"),
-            "{:?}",
-            e.engine.pending_keys()
-        );
-        // Still at 50: kept.
-        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
-        e.plan(&mut d, 110, now + 100, None, &[(2, 0)]).await;
-        assert!(e.engine.is_pending("skip:2,0:50:24"));
-        assert_eq!(d.stats.stale_cancelled, 0);
-        // It landed (the engine never heard): the Province reads 74.
-        e.port.put(
-            e.addrs.province(2, 0),
-            testkit::acct(program(), testkit::province(74, &[])),
-        );
-        d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
-        e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
-        assert!(!e.engine.is_pending("skip:2,0:50:24"), "dropped");
-        assert!(
-            e.engine.is_pending("skip:2,0:74:24"),
-            "the next run at once: {:?}",
-            e.engine.pending_keys()
-        );
-        assert_eq!(d.stats.stale_cancelled, 1);
-    }
-
-    #[test]
-    fn stale_progress_keys() {
-        assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
-        assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
-        assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));
-        assert!(!stale_progress_key("skip:12,0:50:24", "2,0", 99));
-        // A fast-forward from an older bell still moves the Province while
-        // its target lies ahead (the program starts it at resolved_next).
-        assert!(!stale_progress_key("ff:2,0:50:80", "2,0", 60));
-        assert!(stale_progress_key("ff:2,0:50:80", "2,0", 80));
-        assert!(!stale_progress_key("resolve:2,0:50", "2,0", 99));
-        assert!(!stale_progress_key("gather:2,0:50:1", "2,0", 99));
-    }
-
     /// Redundancy (w6-s7: 1,716 SettleDeparture AlreadyDone and 1,504
     /// SettleTransit TransitState between keepers A and B): with
     /// `backup_delay_slots` a settle waits that many slots after it became
@@ -5161,6 +5017,231 @@ mod w6t_tests {
         }
         let day: Vec<_> = batches.iter().filter(|b| b.0 < day0 + 144).collect();
         assert_eq!(day.len(), 6, "one SkipQuiet per 24 bells: {day:?}");
+    }
+
+    /// fix-ci-keeper-filter: the keeper-skip-fix (#571) and keeper-stall2
+    /// (#600) play tests, key-free so PR CI runs them (filter
+    /// `ci_keyfree::`, guarded by tests/ci_keyfree_guard.rs). The skip
+    /// role reads no drand round, so this `Env` is the outer one with
+    /// `testkit::PublicDrand` (public quicknet info, no round served) in
+    /// place of the BLS test key.
+    mod ci_keyfree {
+        use super::*;
+        use crate::testkit::PublicDrand;
+        use fclient::beacon::quicknet_info;
+
+        struct Env {
+            port: FakePort,
+            season: Season,
+            addrs: Addresses,
+            cfg: KeeperConfig,
+            engine: Engine,
+            rounds: Rounds,
+            seeds: SeedFinder,
+            shared: Shared,
+            beacon: BTreeMap<(u32, u8), AnchorInfo>,
+        }
+
+        fn env(roles: &[&str], end_bell: u32) -> Env {
+            let q = quicknet_info();
+            let season = testkit::season(G, end_bell, &q);
+            let mut cfg = KeeperConfig::new(program(), 7, Address::new_from_array([0xBE; 32]));
+            cfg.roles = roles.iter().map(|r| r.to_string()).collect();
+            let budgets =
+                Budgets::from_json(&serde_json::from_str(crate::CANONICAL_BUDGETS).unwrap())
+                    .unwrap();
+            Env {
+                port: FakePort::default(),
+                rounds: Rounds::new(q.public_key),
+                season,
+                addrs: Addresses::new(program(), 7),
+                cfg,
+                engine: Engine::new(budgets, EngineParams::default()),
+                seeds: SeedFinder::default(),
+                shared: Shared::default(),
+                beacon: BTreeMap::new(),
+            }
+        }
+
+        impl Env {
+            async fn plan(
+                &mut self,
+                d: &mut PlayDuty,
+                slot: u64,
+                now: i64,
+                journal: Option<&Journal>,
+                opened: &[(i32, i32)],
+            ) {
+                self.port.set_clock(slot, now);
+                let t = Tick {
+                    slot,
+                    now,
+                    season: &self.season,
+                    clock: SeasonClock::from_season(&self.season),
+                    addrs: &self.addrs,
+                    cfg: &self.cfg,
+                };
+                d.plan(
+                    &t,
+                    &self.port,
+                    &PublicDrand,
+                    &mut self.rounds,
+                    &mut self.engine,
+                    &self.beacon,
+                    &mut self.seeds,
+                    &mut self.shared,
+                    journal,
+                    opened,
+                )
+                .await
+                .unwrap();
+            }
+        }
+
+        /// keeper-skip-fix (World 3, 12-07): a province far behind reads its
+        /// skip run's anchors in one call (archived bells from the archive),
+        /// stops the run at a bell with no anchor and asks the beacon for it;
+        /// a province whose `resolved_next` itself has none asks for that one
+        /// (before: it was passed over silently, for good).
+        #[tokio::test]
+        async fn a_missing_old_anchor_is_asked_for_and_the_run_is_read_at_once() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            let data = testkit::province(50, &[]);
+            let r = Province::decode(&data).unwrap().region;
+            e.port
+                .put(e.addrs.province(2, 0), testkit::acct(program(), data));
+            // Bells 50..=53 archived, 54 never anchored, 55.. on chain.
+            e.port.put(
+                e.addrs.archive(r, 0),
+                testkit::acct(
+                    program(),
+                    testkit::anchor_archive(7, r, 0, &[50, 51, 52, 53]),
+                ),
+            );
+            for b in 55..80 {
+                e.port.put(
+                    e.addrs.anchor(b, r),
+                    testkit::acct(
+                        program(),
+                        testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
+                    ),
+                );
+            }
+            let now = G + 200 * BELL_SECS + 10;
+            let mut d = PlayDuty::default();
+            e.port.take_calls();
+            e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
+            let calls = e.port.take_calls();
+            let with = |b: u32| {
+                calls
+                    .iter()
+                    .filter(|keys| keys.contains(&e.addrs.anchor(b, r)))
+                    .count()
+            };
+            assert_eq!(with(51), 1, "the run's anchors in one read");
+            assert_eq!(with(53), 1);
+            assert!(
+                calls
+                    .iter()
+                    .any(|keys| keys.contains(&e.addrs.anchor(50, r))
+                        && keys.contains(&e.addrs.anchor(73, r))),
+                "one call covers the whole 24-bell run"
+            );
+            assert!(
+                e.engine.is_pending("skip:2,0:50:4"),
+                "the archived bells skip up to the hole: {:?}",
+                e.engine.pending_keys()
+            );
+            assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+
+            // The skip lands: resolved_next is now the hole itself.
+            d.anchor_wanted.clear();
+            e.engine = Engine::new(
+                Budgets::from_json(&serde_json::from_str(crate::CANONICAL_BUDGETS).unwrap())
+                    .unwrap(),
+                EngineParams::default(),
+            );
+            e.port.put(
+                e.addrs.province(2, 0),
+                testkit::acct(program(), testkit::province(54, &[])),
+            );
+            d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+            e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
+            assert!(
+                !e.engine
+                    .pending_keys()
+                    .iter()
+                    .any(|k| k.starts_with("skip")),
+                "no anchor at 54: nothing to send"
+            );
+            assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+        }
+
+        /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not
+        /// read for hours on the public RPC; every re-send failed `OutOfOrder`
+        /// and, while it stayed pending, its Province planned nothing. Once the
+        /// Province reads past the skip's first bell the write is dropped and
+        /// the next skip goes out in the same pass.
+        #[tokio::test]
+        async fn a_skip_the_province_resolved_past_is_dropped_and_the_next_planned() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            let data = testkit::province(50, &[]);
+            let r = Province::decode(&data).unwrap().region;
+            e.port
+                .put(e.addrs.province(2, 0), testkit::acct(program(), data));
+            for b in 50..130 {
+                e.port.put(
+                    e.addrs.anchor(b, r),
+                    testkit::acct(
+                        program(),
+                        testkit::bell_anchor(7, b, r, G + (b as i64 + 1) * BELL_SECS + 5, 1),
+                    ),
+                );
+            }
+            let now = G + 200 * BELL_SECS + 10;
+            let mut d = PlayDuty::default();
+            e.plan(&mut d, 100, now, None, &[(2, 0)]).await;
+            assert!(
+                e.engine.is_pending("skip:2,0:50:24"),
+                "{:?}",
+                e.engine.pending_keys()
+            );
+            // Still at 50: kept.
+            d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+            e.plan(&mut d, 110, now + 100, None, &[(2, 0)]).await;
+            assert!(e.engine.is_pending("skip:2,0:50:24"));
+            assert_eq!(d.stats.stale_cancelled, 0);
+            // It landed (the engine never heard): the Province reads 74.
+            e.port.put(
+                e.addrs.province(2, 0),
+                testkit::acct(program(), testkit::province(74, &[])),
+            );
+            d.provinces.get_mut(&(2, 0)).unwrap().read_slot = 0;
+            e.plan(&mut d, 120, now + 200, None, &[(2, 0)]).await;
+            assert!(!e.engine.is_pending("skip:2,0:50:24"), "dropped");
+            assert!(
+                e.engine.is_pending("skip:2,0:74:24"),
+                "the next run at once: {:?}",
+                e.engine.pending_keys()
+            );
+            assert_eq!(d.stats.stale_cancelled, 1);
+        }
+
+        #[test]
+        fn stale_progress_keys() {
+            assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
+            assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
+            assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));
+            assert!(!stale_progress_key("skip:12,0:50:24", "2,0", 99));
+            // A fast-forward from an older bell still moves the Province while
+            // its target lies ahead (the program starts it at resolved_next).
+            assert!(!stale_progress_key("ff:2,0:50:80", "2,0", 60));
+            assert!(stale_progress_key("ff:2,0:50:80", "2,0", 80));
+            assert!(!stale_progress_key("resolve:2,0:50", "2,0", 99));
+            assert!(!stale_progress_key("gather:2,0:50:1", "2,0", 99));
+        }
     }
 }
 

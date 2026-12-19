@@ -10,7 +10,9 @@
 // field for field against `frontier-abi/vectors/logs.json` by
 // web-frontier-march.test.mjs (a changed kind fails that test, never the
 // page silently).
-import { LOGS as CQ_LOGS } from '../sdk/frontier/abi-v2-logs.mjs';
+// (lazy-budget-2: the generated vector-free copy of the v2 log kinds — kind / name / key / payload, the same rows as
+//  abi-v2-logs.mjs without its test vectors, which kept ~30 KiB of hex in the walletless demo's first load)
+import { LOG_KINDS as CQ_LOGS } from '../sdk/frontier/abi-v2-log-kinds.mjs';
 import { fromBase64 } from '../sdk/bytes.mjs';
 
 export const PS2_VERSION = 1;

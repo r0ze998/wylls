@@ -263,11 +263,13 @@ pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -
             return Err(BAD_ACCOUNT);
         }
     }
-    let expected_dealt = hold::bps16(of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?.dealt_bps(
+    // iron (Q-ERA-I1 (b)): the Reveal stored the doctrine's number with or
+    // without iron's +5 % (`hold::dealt_matches`)
+    let base = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?.dealt_bps(
         Posture::Stance(Stance::from_u8(rec.stance).ok_or(BAD_ACCOUNT)?),
         true,
-    ))?;
-    if rec.dealt_bps != expected_dealt {
+    );
+    if !hold::dealt_matches(rec.dealt_bps, base)? {
         return Err(BAD_ACCOUNT);
     }
     let sr = Ro(&before[0].data);

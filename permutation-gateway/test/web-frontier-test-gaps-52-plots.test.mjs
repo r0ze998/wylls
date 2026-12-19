@@ -358,12 +358,12 @@ test('Q-BLD-9: six tiles each show their own "+N" (seven fold); with no village 
   const chip = (i, resource = 'Food', n = 10) => ({ p: 0, q: 0, tile: i, resource, n });
   const six = Array.from({ length: 6 }, (_, i) => chip(i)), seven = [...six, chip(6, 'Ore')];
   assert.equal(S.PLOT_FLOAT_MAX, 6);
-  assert.deepEqual(S.plotFloatChips(six, { p: 0, q: 0, tile: 30 }).map(c => [c.tile, c.text]), six.map(c => [c.tile, '+10']), 'six: one a tile');
+  assert.deepEqual(S.plotFloatChips(six, { p: 0, q: 0, tile: 30 }).map(c => [c.tile, c.text]), six.map(c => [c.tile, 'Food +10']), 'six: one a tile');
   assert.equal(S.plotFloatChips(seven, { p: 0, q: 0, tile: 30 }).length, 1, 'seven fold into one at the village');
   assert.deepEqual(S.plotFloatChips(seven).map(c => c.tile), [0, 1, 2, 3, 4, 5, 6], 'no village known: nothing to fold at, each shows');
   assert.deepEqual(S.plotFloatChips(seven, null).length, 7);
   assert.deepEqual(['Food', 'Wood', 'Stone', 'Ore', 'Gold', 'Science'].map(r => S.plotFloatChips([chip(1, r)])[0].icon), ['grain', 'wood', 'stone', 'ore', 'coin', 'tome']);
-  assert.deepEqual(S.plotFloatChips([chip(1, 'Food', 0), chip(2, 'Food', 15), null, { p: 0, q: 0, tile: 'x', resource: 'Food', n: 3 }]).map(c => [c.tile, c.text]), [[2, '+15']], 'a tile that yields nothing shows nothing');
+  assert.deepEqual(S.plotFloatChips([chip(1, 'Food', 0), chip(2, 'Food', 15), null, { p: 0, q: 0, tile: 'x', resource: 'Food', n: 3 }]).map(c => [c.tile, c.text]), [[2, 'Food +15']], 'a tile that yields nothing shows nothing');
 });
 
 test('Q-BLD-9: the "+N" comes after the turn\'s banner has cleared, at tile zoom from 0.75, one caption a tile; the stage plays it on `plots:yield` [S3 S4 S5 S7]', () => {
@@ -375,7 +375,7 @@ test('Q-BLD-9: the "+N" comes after the turn\'s banner has cleared, at tile zoom
   assert.equal(played.length, 3);
   assert.ok(S.TOLL_CLEAR > 0);
   for (const [, a] of played) assert.ok(a.delay >= S.TOLL_CLEAR, `after the banner clears (${a.delay} ≥ ${S.TOLL_CLEAR})`);
-  assert.deepEqual(played.map(([, a]) => [a.p, a.q, a.tile, a.text]), [[0, 0, 1, '+15'], [0, 0, 2, '+7'], [1, 0, 1, '+6']], 'each over its own tile');
+  assert.deepEqual(played.map(([, a]) => [a.p, a.q, a.tile, a.text]), [[0, 0, 1, 'Food +15'], [0, 0, 2, 'Gold +7'], [1, 0, 1, 'Ore +6']], 'each over its own tile');
   assert.equal(new Set(played.map(([, a]) => a.seed)).size, 3, 'each caption its own seed (one a tile)');
   // the stage: the page's `plots:yield` event (app.mjs) plays them, only while the effects are mounted
   const subs = new Map(), bus = { on: (type, fn) => { subs.set(type, [...(subs.get(type) ?? []), fn]); return () => {}; }, emit: (type, p) => (subs.get(type) ?? []).forEach(fn => fn(p)) };
@@ -384,7 +384,7 @@ test('Q-BLD-9: the "+N" comes after the turn\'s banner has cleared, at tile zoom
   S.installStage(stageFx, { bus });
   assert.ok(subs.has('plots:yield'), 'the stage listens for the page\'s event');
   bus.emit('plots:yield', { turn: 12, chips, home: { p: 0, q: 0, tile: 30 } });
-  assert.deepEqual(tags.map(a => a.text), ['+15', '+7', '+6']);
+  assert.deepEqual(tags.map(a => a.text), ['Food +15', 'Gold +7', 'Ore +6']);
 });
 
 // ------------------------------------------------------------------ the goal card's start row (demo/src/goalhud.mjs, Q-BLD-11 (a) / I3 (a))

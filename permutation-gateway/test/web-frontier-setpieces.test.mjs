@@ -203,7 +203,7 @@ test('battle titles: the viewer\'s own words, a nation\'s name for a spectator, 
     // (the viewer's word for a camp cleared is the report's stamp: 勝利; a spectator's title names the camp)
     assert.equal(t('camp', 0).title, lang === 'ja' ? '勝利' : 'Victory');
     assert.equal(t('camp', null).title, lang === 'ja' ? '野営地を制圧' : 'Camp cleared');
-    assert.equal(t('others', null).title, lang === 'ja' ? 'ダンマールの勝利' : 'Dunmar wins');
+    assert.equal(t('others', null).title, lang === 'ja' ? 'ダンマールが制す' : 'Dunmar takes the field'); // (Q-LPT-5 (a))
     assert.equal(t('win', 0).tone, 'win'); assert.equal(t('win', 2).tone, 'loss'); assert.equal(t('others', 0).tone, 'brass');
     // (the nations' colours are the leaders' clothes now: palette.mjs; Aster's red)
     assert.equal(t('win', 0).color, '#cc303b', 'in the colour of the nation that holds the tile');
@@ -282,6 +282,10 @@ test('battle on the page: staged above the dimmed map with sparks, dust, shake a
   // reduced
   s = staged('reduced');
   try {
+    // (fix-maplabels, owner Q-FLP67-3 (a): the losses stand over the scene or not at all — never moved onto the screen from
+    //  a fight off it: the camera is on the scene here, as the flight to it puts it)
+    const c = project(16, -7);
+    s.map.view = { x: c.x, y: c.y, zoom: 1.3 };
     const play = B.startBattle(scene('held'), 0);
     stageBattle(s.fx, play, { viewerFaction: 0 });
     assert.equal(s.fx.particles.count, 0, 'no particles');
@@ -543,6 +547,9 @@ test('seal and depart: the route draws on while the order is sent, the seal stam
     assert.equal(s.queue.length, 0, 'and wakes no frame loop');
     assert.equal(s.fx.live().live, 0);
     // it is drawn with the map's own paint (on the ground: props stand on it)
+    // (fix-maplabels, owner Q-FLP67-3 (a): its caption stands by the seal or not at all: the camera is on the seal here)
+    const end = project(tileHex(2, 0, 32).q, tileHex(2, 0, 32).r);
+    s.map.view = { x: end.x, y: end.y, zoom: 1.3 };
     const ground = recCtx(1.3);
     assert.ok(s.fx.paintGround(ground, { zoom: 1.3 }) >= 1);
     assert.ok(ground.texts.some(x => x.text === '封印済み · あなたにだけ見えます'), 'marked as shown only to its owner');
@@ -722,7 +729,7 @@ test('idle life: glints on water, shadows that drift, smoke over villages that a
 });
 
 // ================================================================== the wiring and the demo
-test('the page reports real events on the bus; every set piece has a demo sample', () => {
+test('the page reports real events on the bus; every set piece has a demo sample', async () => {
   const app = readFileSync(`${WEB}app.mjs`, 'utf8'), ctl = readFileSync(`${WEB}controller.mjs`, 'utf8'), art = readFileSync(`${WEB}map/sprites.mjs`, 'utf8');
   for (const ev of ['bell', 'turn:urgent', 'feed', 'moment', 'battle']) assert.ok(app.includes(`fxEmit('${ev}'`), `app.mjs emits ${ev}`);
   for (const ev of ['action:busy', 'action:sent', 'action:landed', 'action:refused']) assert.ok(ctl.includes(`'${ev}'`), `controller.mjs emits ${ev}`);
@@ -743,6 +750,8 @@ test('the page reports real events on the bus; every set piece has a demo sample
       const later = d => ({ ...s.fx, play: (n, a = {}) => s.fx.play(n, { ...a, delay: (a.delay ?? 0) + d }), add: spec => s.fx.add({ ...spec, delay: (spec.delay ?? 0) + d }), sound: () => false, shake: () => false, mounted: true });
       // (a board sample plays no effect of its own: it lays sample RECORDS over the page's and the board draws them as
       // it draws real ones, or it opens a pick: UX design 14; the map is asked for that once a run)
+      // (lazy-budget: the aftermath sample lays its marks in the book of fx/aftermath.mjs, a chunk of its own — loaded first)
+      await s.fx.aftermath?.load?.();
       let handed = 0;
       Object.assign(s.map, { setSample: () => { handed++; }, pickTile: () => { handed++; return Promise.resolve(null); }, pickCancel() {} });
       for (const [name, sample] of Object.entries(SAMPLES)) {

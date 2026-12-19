@@ -13,7 +13,10 @@ name: CI
 #
 # Triggers (owner decision Q-D6, 2026-11-18): pull requests and pushes to main
 # only. A push to any other branch starts nothing by itself; its pull request
-# does, once, and still runs every job. Manual runs are unchanged.
+# does, once. Manual runs are unchanged. Since ci-throughput (2026-12-08) a pull
+# request runs only the jobs its changed paths need (the `changes` job below,
+# scripts/ci/changed-paths.mjs; any doubt runs every job); a push to main and a
+# manual run still run every job.
 on:
   push:
     branches: [main]
@@ -42,6 +45,35 @@ permissions:
   contents: read
 
 jobs:
+  # ci-throughput (12-08): path gating for pull requests. This job lists the paths the pull request changes (its merge
+  # commit against the first parent: the PR's changes onto today's main) and scripts/ci/changed-paths.mjs sorts them;
+  # the jobs below read its outputs. `code`: anything but docs no code file names (every job except browser-smoke, which
+  # always runs: doc links, key-free checks); `sim`: the Frontier simulator (frontier-sim/); `demo`: the walletless demo
+  # bundle (permutation-gateway/, permutation-server/web/, demo/). Any doubt runs everything: a change under .github/,
+  # scripts/, permutation-rules/, frontier-abi/, a Cargo/toolchain/package file, a path outside those classes, a doc a
+  # code file names, no diff. Pushes to main and manual runs always run everything. A job skipped by `if:` counts as
+  # passed for a required check (GitHub docs: "Handling skipped but required checks"); a workflow-level `paths:` filter
+  # would leave required checks pending instead, so it is not used.
+  changes:
+    name: Changed paths (which jobs this pull request needs)
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+      sim: ${{ steps.paths.outputs.sim }}
+      demo: ${{ steps.paths.outputs.demo }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Sort the changed paths (pull requests only; everything else runs every job)
+        id: paths
+        run: |
+          scripts/ci/node-keyfree.sh scripts/ci changed-paths.test.mjs
+          node scripts/ci/changed-paths.mjs --event "${{ github.event_name }}" --base HEAD^1 --head HEAD
+
   browser-smoke:
     name: Browser source smoke test
     runs-on: ubuntu-24.04
@@ -80,6 +112,8 @@ jobs:
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml==6.0.2
           python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml
+          # fix-ci-keeper-filter: the cargo test count guard and its use on every filtered keeper lib run
+          python3 -I scripts/tests/test_cargo_test_count.py
       # (test-gaps-10: the checker's walletless-demo smoke rule on small workflow files; #309, finish-pr309 N6)
       - name: Key-free checker, demo smoke rule (temp workflow files; no browser)
         run: |
@@ -101,6 +135,14 @@ jobs:
         run: |
           node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt
           scripts/ci/node-keyfree.sh scripts/ci doc-links.test.mjs
+      # guard-docs (D-merge-train-15): the walletless demo guide's `file:line` references (PLAY-DEMO EN + JA, section 7a
+      # "Code:") are on the lines their anchors are on today, and no line reference stands anywhere else in the guides.
+      # A train's helper only shifted the old numbers, so old errors stayed (an inverted range, functions 13 lines off).
+      # After a merge: node scripts/ci/demo-doc-refs.mjs --write
+      - name: Docs, the demo guide's code line references are current (no network)
+        run: |
+          node scripts/ci/demo-doc-refs.mjs
+          scripts/ci/node-keyfree.sh scripts/ci demo-doc-refs.test.mjs
       # mute-audio-ci (r0ze 2026-12-01: workers' headless Chromium played the demo BGM out loud): every browser start in
       # the repository (Playwright launch, a hand-started Chrome for CDP, a shell/workflow command line) has --mute-audio,
       # through scripts/browser/muted.mjs; the only way out is muted(…, { audible: '<why>' }), listed by the scan.
@@ -114,6 +156,8 @@ jobs:
   receipt-tests:
     name: Solana receipt scaffold tests
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     defaults:
       run:
         working-directory: permutation-state-solana-receipt-spike
@@ -152,6 +196,8 @@ jobs:
   program:
     name: Rules, program (host + SBF + LiteSVM), server
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
@@ -218,8 +264,18 @@ jobs:
           key: ${{ steps.rust-cache-program.outputs.cache-primary-key }}
 
   frontier-sim:
-    name: Frontier simulator (conservation, replay, doctrine balance gate)
+    name: Frontier simulator (conservation, replay, doctrine balance gate) ${{ matrix.shard }}
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.sim == 'true'
+    # ci-throughput (12-08): the four doctrine balance tests are 2,700 s of the job's 2,970 (run 48028742313: one
+    # `cargo test` on a 4-core runner, each test spreading its seasons over every core). Three shards on three runners run
+    # the same tests: 1/3 everything but three negative controls (plus fmt/clippy and the bot criterion), 2/3 the Knight
+    # and draft controls, 3/3 the A-boost control. Each shard fails unless the tests it names ran and passed.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
     defaults:
       run:
         working-directory: frontier-sim
@@ -238,6 +294,7 @@ jobs:
             frontier-sim/target
           key: frontier-sim-${{ hashFiles('frontier-sim/Cargo.lock', 'rust-toolchain.toml') }}
       - name: Format and lints
+        if: matrix.shard == '1/3'
         run: |
           cargo fmt -- --check
           cargo clippy --locked --release --all-targets -- -D warnings
@@ -248,17 +305,32 @@ jobs:
       # boost (design §4.1, O5). The O5 band itself (16.7 ± 2 on 1,500
       # seasons) runs in doctrine-balance.yml, nightly and on demand.
       - name: Simulator tests
-        run: cargo test --locked --release
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          gate=balance::tests::doctrine_balance_gate
+          case "$SHARD" in
+            1/3) cargo test --locked --release -- --skip ${gate}_rejects_the_knight --skip ${gate}_rejects_the_draft --skip ${gate}_rejects_a_quiet_a_boost | tee /tmp/sim-tests.log
+                 want="$gate" ;;
+            2/3) cargo test --locked --release --bin frontier-sim -- --exact ${gate}_rejects_the_knight ${gate}_rejects_the_draft | tee /tmp/sim-tests.log
+                 want="${gate}_rejects_the_knight ${gate}_rejects_the_draft" ;;
+            3/3) cargo test --locked --release --bin frontier-sim -- --exact ${gate}_rejects_a_quiet_a_boost | tee /tmp/sim-tests.log
+                 want="${gate}_rejects_a_quiet_a_boost" ;;
+            *) echo "unknown shard $SHARD"; exit 1 ;;
+          esac
+          for t in $want; do grep -qx "test $t ... ok" /tmp/sim-tests.log || { echo "::error::shard $SHARD: $t did not run and pass"; exit 1; }; done
       # M1 CL-16: the bot criterion restated on a held-out seed set
       # (30002..30004) with D23 (one office-term per wallet) on; exit 1 if
       # any bot choice returns >= 1.0.
       - name: Bot criterion, held-out seeds (CL-16)
+        if: matrix.shard == '1/3'
         run: cargo run --locked --release -- criterion --best-response --seeds 3 --first-seed 30001 --gate
       # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
       #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
       #  actions/cache did in its post step.)
       - name: Save the Rust cache (main only)
-        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-sim.outputs.cache-hit != 'true'
+        if: success() && matrix.shard == '1/3' && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-sim.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -270,6 +342,8 @@ jobs:
   gateway:
     name: Gateway and web client tests
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     defaults:
       run:
         working-directory: permutation-gateway
@@ -361,6 +435,12 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/ci/mcp-sdk-absent.mjs
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-fix-sweep5-*.test.mjs' 'test/local-test-gaps-40-*.test.mjs'
+      # item13-devnet-residents: the operator-paid devnet resident's key-free half (its own daily limits, the operator's
+      # worst-case counts, its arguments, the herald pin, discovery's refusals). Stand-in fetch only: no network, no key,
+      # no process. The signing half (devnet-resident.test.mjs, throwaway keys) is on the key tests list.
+      - name: Workstream 13 devnet resident, operator-paid limits and discovery (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/devnet-resident-config.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -372,6 +452,8 @@ jobs:
   memory12:
     name: Workstream 12 memory tests (key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -396,6 +478,8 @@ jobs:
   mcp03:
     name: Workstream 03 MCP tests (key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -412,6 +496,8 @@ jobs:
   coop15:
     name: Workstream 15 co-op evaluator tests (key-free, Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       matrix:
         node: [20, 22]
@@ -431,6 +517,8 @@ jobs:
   creation06:
     name: Workstream 06 creation tests (key-free, Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       matrix:
         node: [20, 22]
@@ -447,6 +535,8 @@ jobs:
   devnet-dry-run:
     name: Devnet dry-run planner tests (key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -463,6 +553,14 @@ jobs:
       # (fixture text only; nothing builds, signs or contacts a network). Shares this small Node job.
       - name: Re-pin tool tests (key-free)
         run: scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs
+      # fix-repin-tmp (2026-12-10): the tool's temp dir is removed on SIGINT/SIGTERM/SIGHUP (exit 128+signo) and stale
+      # repin-sides-* dirs are swept at start; the test runs the tool with TMPDIR = its own temp dir.
+      - name: Re-pin tool temp-dir tests (key-free)
+        run: scripts/ci/node-keyfree.sh scripts/ci repin-tmp-cleanup.test.mjs
+      # fix-repin-trunc (2026-12-07): the scanner's own fixture test was run by no job (D-fix-repin-trunc-1). It writes
+      # fixture text into temp directories and runs the file-reading scanner on them.
+      - name: Key-test scanner tests (key-free)
+        run: scripts/ci/node-keyfree.sh scripts/ci scan-node-key-tests.test.mjs
 
   # ------------------------------------------------------------------ M1
   # Frontier M1 (docs/frontier/m1/M1-CONTRACT.md §3.2, §12; CL-36). The
@@ -474,6 +572,8 @@ jobs:
   frontier-program:
     name: Frontier M1 rules, ABI and program (host + SBF v2 + LiteSVM)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -540,11 +640,13 @@ jobs:
       # the wide village's build time and training ore (wide_economy_research_masonry_and_bronze…), Roads in the host's
       # route (roads_in_the_hosts_village_shorten…) — and ~380 other wide tests (economy, expedition, conquest, defence,
       # garrison) never ran in PR CI; breaking either research effect was green.
+      # world4-build: + world_index::resolve (the wide bell model the keeper and verifier replay; incl. Q-BH7-1 (a), an F
+      # arrival that stays is stored at the S1 hold number 10,000, not world 3's 11,000). No filter named it before.
       - name: Program host tests (player territory, research, the whole wide lib suite)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
-          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land
+          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::resolve world_index::wide_ix::tests::set_research_rule_encodes_and_routes
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
       - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"
@@ -617,6 +719,8 @@ jobs:
   frontier-previews:
     name: Frontier previews 09 capacity / 10 custody (rules, ABI, program host tests, key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain (rust-toolchain.toml pins 1.89.0)
@@ -713,6 +817,8 @@ jobs:
   frontier-node:
     name: Frontier M1 off-chain workspace (keeper, herald, verifier, localnet)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
@@ -816,8 +922,18 @@ jobs:
           cargo test --locked -p keeper --test cluster_feed_v1
           cargo test --locked -p keeper --test cluster_feed_store
           # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
-          cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          # fix-ci-keeper-filter: a filter that matches nothing passes silently, so each filtered lib run is logged and
+          # scripts/ci/cargo-test-count.py fails the step below its pinned count (the names stay in the log).
+          cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_ 2>&1 | tee "$RUNNER_TEMP/keeper-lib-tg6.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-lib-tg6.log" --min 15 --name tg6_ --name fkc_ --name v290_ --name test_gaps_6_
           cargo test --locked -p keeper --test key_free_send_pass
+          # fix-ci-keeper-filter (test-gaps-60): #571 keeper-skip-fix and #600 keeper-stall2's lib tests (the anchor
+          # backfill, game writes before housekeeping, feed-known landings, the stale skip) matched no filter above and
+          # ran in no PR job. Key-free now (testkit::PublicDrand, FakeSigner payers, unverified zero-byte rounds) in
+          # modules named ci_keyfree; ci_keyfree_guard pins the 9 names and refuses key paths and other such modules.
+          cargo test --locked -p keeper --lib -- ci_keyfree:: 2>&1 | tee "$RUNNER_TEMP/keeper-lib-ci-keyfree.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-lib-ci-keyfree.log" --min 9 --name ci_keyfree::
+          cargo test --locked -p keeper --test ci_keyfree_guard
           # fix-keeper-float-scan: what a restarted beacon duty reads (archive delay + scan window, once, bounded, read
           # only) counted on a fake chain port. Literal accounts, a drand port serving no round: no key.
           # fix-fkfs2: also the second-cache lookup after the archive (no request with one cache an anchor).
@@ -896,7 +1012,10 @@ jobs:
           cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory::
           # verifier-clock-fix: genesis::ClockRule's slot decision, re-take and final-state survival (pure)
           cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule::
-          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window
+          # verify-pr799: V7's research-record exemption (records beyond the modelled instructions' own only; pure)
+          cargo test --locked -p verify --features playable-lane --lib -- checks::v7_replay::tests:: 2>&1 | tee "$RUNNER_TEMP/verify-v7-research.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/verify-v7-research.log" --min 1 --name checks::v7_replay::tests::
+          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window --test world4_research_v7
 
       # Devnet blocker B3 (owner decision B7): frontier-operator's playable-lane
       # preset S1_DEVNET_WIDE_7D (program version 0x4804) is behind the stack
@@ -925,7 +1044,11 @@ jobs:
           cargo clippy --locked -p keeper --features playable-lane --all-targets -- -D warnings
           # test-gaps-territory: + territory:: (the territory role's keys, thinning, caps, landed-settle memory, feed
           # claims, home lookup; pure, literal records) — the filter above it never matched `territory::tests`.
-          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory::
+          # fix-ci-keeper-filter: 35 = the #[test] fns of src/{widelane,widetickets,wideresolve,config,rings,territory}.rs
+          # verify-pr799: + research:: landindex:: (the `research` role's keys, caps, villages, landed memory and its
+          # world-3-never-reads / world-4-applies scan; HOME_PLACED in the land index) — no filter matched them before.
+          cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory:: research:: landindex:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-modules.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-modules.log" --min 45 --name widelane:: --name widetickets:: --name wideresolve:: --name config:: --name rings:: --name territory:: --name research:: --name landindex::
           cargo test --locked -p keeper --features playable-lane --test wide_feed_guard
           # test-gaps-19 (#368): keeper.toml feed_shared_archive OFF by default (no key = main's feed), the keys and their
           # refusals, a shared first read / a kill and restart / a lying herald byte-identical to the RPC-only keeper.
@@ -941,8 +1064,12 @@ jobs:
           # keeper-test-seam (Q-TG6-2): the #282/#290 send-pass and care-cadence tests (16 sends per blockhash, the 15 s
           # refresh on tokio's paused clock, the sent Reveal CU, the side care inside a 107-min tick) sign with
           # testkit::FakeSigner (no key, no seed) and read public drand info; key_free_send_pass pins that set.
-          cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_ 2>&1 | tee "$RUNNER_TEMP/keeper-pl-tg6.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-tg6.log" --min 15 --name tg6_ --name fkc_ --name v290_ --name test_gaps_6_
           cargo test --locked -p keeper --features playable-lane --test key_free_send_pass
+          # fix-ci-keeper-filter: #571 / #600's key-free lib tests (see the off-chain workspace step) with the lane on.
+          cargo test --locked -p keeper --features playable-lane --lib -- ci_keyfree:: 2>&1 | tee "$RUNNER_TEMP/keeper-pl-ci-keyfree.log"
+          python3 -I ../scripts/ci/cargo-test-count.py "$RUNNER_TEMP/keeper-pl-ci-keyfree.log" --min 9 --name ci_keyfree::
       - name: Operator playable lane (lints, offline plan, send gate; key-free)
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
@@ -978,6 +1105,8 @@ jobs:
   frontier-node-creation:
     name: Frontier herald creation-records (⑥ slice 3, test-only, key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
@@ -1042,6 +1171,8 @@ jobs:
   frontier-wasm:
     name: Frontier M1 web kernels (WASM build and hash)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     env:
       # The runner's own builds are kept and uploaded below (the bytes differ
       # from the reference host's; see "Cross-host bytes" in build-wasm.sh).
@@ -1059,7 +1190,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
           rustup target add wasm32-unknown-unknown --toolchain 1.95.0
       # Host-target format and lints of the kernel crate, each feature set the
-      # three modules are built with (2026-11-21). Compiles, runs nothing.
+      # three modules are built with (2026-11-21); one S1 host test (centre_free).
       - name: Kernel crate format and lints
         if: hashFiles('frontier-wasm/Cargo.toml') != ''
         working-directory: frontier-wasm
@@ -1068,6 +1199,9 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --features cq --all-targets -- -D warnings
           cargo clippy --locked --features s1 --all-targets -- -D warnings
+          # ⑭ R2 (world4-centre): the S1 module's centre-aware exports answer the older exports with the centre and the
+          # kernel's generate_province_in without it (the page draws and routes a centre-free world 4 with them).
+          cargo test --locked --features s1 --test centre_free
       - name: WASM build matches the committed module
         if: hashFiles('scripts/build-wasm.sh') != ''
         run: scripts/build-wasm.sh --check
@@ -1097,6 +1231,8 @@ jobs:
   frontier-wasm-reference:
     name: Frontier M1 web kernels (reference host, byte-identical)
     runs-on: macos-15
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     env:
       BUILD_WASM_KEEP: ${{ github.workspace }}/wasm-built
     steps:
@@ -1129,6 +1265,8 @@ jobs:
   prize-program:
     name: Prize pool program (host + SBF v2 + LiteSVM)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
@@ -1189,6 +1327,8 @@ jobs:
   exec-native:
     name: Execution host E2E (prize + game programs, key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
@@ -1218,6 +1358,8 @@ jobs:
   workstream-crates:
     name: Workstream host crates (format and lints, key-free)
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain (rust-toolchain.toml files pin 1.89.0)
@@ -1251,6 +1393,8 @@ jobs:
   runexec-live:
     name: Execution runexec + 06 connect-live (key-free, Node ${{ matrix.node }})
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       matrix:
         node: [20, 22]
@@ -1271,8 +1415,18 @@ jobs:
     # The walletless static demo (permutation-gateway/demo): the real page + the screens sample world in the browser.
     # Key-free here: build the bundle and check it, then the pre-join browser check below (signs nothing). Its full
     # Playwright play-through signs with the page's test Dev Wallet in the browser, so it runs only in key-tests.
-    name: Walletless demo bundle (build + key-free checks + pre-join browser check)
+    name: Walletless demo bundle (build + key-free checks + pre-join browser check) ${{ matrix.shard }}
     runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.demo == 'true'
+    # ci-throughput (12-08): the browser checks below took 55 of the job's 57 minutes one after another (run 48028742313).
+    # Three shards on three runners split them (about 18 minutes each by that run's step times); every shard builds and
+    # checks the bundle, poisons the flag-off sources and installs the browser as before, then runs only the checks marked
+    # with its `matrix.shard`; its last step checks the mute belt for the scripts of its own steps (--shard).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
     # test-gaps-29: every browser step below loads the runtime mute belt (NODE_OPTIONS=--import=…/mute-belt.mjs in its env):
     # each browser it starts has its command line read over CDP right after it starts — no --mute-audio fails that launch —
     # and the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
@@ -1309,6 +1463,7 @@ jobs:
           python3 ../../scripts/ci/flag-off.py same-tree dist dist-flag-off
           rm -rf dist-flag-off
       - name: Keep the bundle (download it to try the demo from any static host)
+        if: matrix.shard == '1/3'
         uses: actions/upload-artifact@v4
         with:
           name: walletless-demo
@@ -1363,7 +1518,24 @@ jobs:
             echo "packages to keep for later runs: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l)"
             echo "kept=$(ls ~/browser-debs/*.deb 2>/dev/null | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
           fi
+      # shards 2/3 and 3/3: the Pages-host bundle the checks below open, built exactly as shard 1/3's next step builds it
+      # (solo-war-p6, wylls-solo-mvp-handoff.md PR 6: the site's bare address plays the WAR since PR 6 — build.mjs --default-mode,
+      #  'war' unless told — and the old demo is ?classic=1. Every check of this job below is a check of the CLASSIC demo (its
+      #  camps, travelers, goal card, …), so dist-pages is built with the switch at 'classic': the same code the site serves at
+      #  ?classic=1, opened at the address each check already uses. The bundle exactly as pages-demo.yml deploys it — the war
+      #  at the bare address — has its own step in shard 1/3: "the bundle as deployed".)
+      - name: Pages-host bundle for this shard's checks (shards 2/3 and 3/3)
+        if: matrix.shard != '1/3'
+        working-directory: permutation-gateway/demo
+        env:
+          BASE: /${{ github.event.repository.name }}/
+          LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+        run: |
+          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE" --default-mode classic
+          node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
       - name: Walletless demo at the real Pages host, pre-join (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '1/3'
         id: pages-prejoin
         working-directory: permutation-gateway/demo
         env:
@@ -1374,7 +1546,8 @@ jobs:
         timeout-minutes: 12
         run: |
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
-          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
+          # (solo-war-p6: with the default switch at 'classic' — the classic demo's checks; see the shards' step above)
+          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE" --default-mode classic
           node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
           # test-gaps-15 (#338, verify-pr338's missed spectate.html): EVERY HTML file in the bundle, at any depth (its own walk,
           # not check.mjs's list), has the tags with absolute URLs, the 1200x630 PNG, no "season"; and check.mjs fails when any
@@ -1438,17 +1611,43 @@ jobs:
           node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # saved even when a check above failed or timed out (the packages were copied right after the install)
       - name: Keep the browser font / library packages for later runs
-        if: always() && steps.browser-debs.outputs.cache-hit != 'true' && steps.pages-browser.outputs.kept > 0
+        if: matrix.shard == '1/3' && (always() && steps.browser-debs.outputs.cache-hit != 'true' && steps.pages-browser.outputs.kept > 0)
         uses: actions/cache/save@v4
         with:
           path: ~/browser-debs
           key: ${{ steps.browser-debs.outputs.cache-primary-key }}
+      # solo-war-p6 (wylls-solo-mvp-handoff.md PR 6 "War を既定にする（旧デモは ?classic=1 で残す）"): THE BUNDLE AS DEPLOYED —
+      # built exactly as pages-demo.yml builds it (no --default-mode: the war at the bare address) — at the real Pages host
+      # name: check.mjs (first load, link previews, …), test-gaps-15's tags on every page, and the pre-join smoke at both entry
+      # URLs × EN/JA (the war: no bandit camp stands, smoke.mjs campsOnMap) and at ?classic=1 (the old demo inside the same
+      # bundle, its 18 camps). --pre-join only, as above: nothing is joined, only the load-time Ed25519 test signs. The war's
+      # own play-through (join, the result card, the result number, the challenge link: solo-war-p6-check.mjs) signs, so it
+      # runs in key-tests.
+      - name: Walletless demo as deployed — the war at the bare address, the old demo at ?classic=1 (pre-join)
+        if: matrix.shard == '1/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          BASE: /${{ github.event.repository.name }}/
+          LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+        timeout-minutes: 10
+        run: |
+          node build.mjs --out dist-war --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
+          node check.mjs --dir dist-war --site-url "$ORIGIN$BASE"
+          node test-gaps-15-ogp.mjs --dir dist-war --site-url "$ORIGIN$BASE"
+          for entry in '' frontier/index.html '?classic=1'; do for lang in en ja; do
+            node smoke.mjs --dir dist-war --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" --pre-join
+          done; done
+          node smoke.mjs --dir dist-war --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          rm -rf dist-war
       # test-gaps-27 (the runtime belt behind the static scan scripts/ci/browser-mute.mjs): the demo smoke's browser, launched
       # as smoke-bgm.mjs launches it (and once more with ignoreDefaultArgs: ['--mute-audio'], which muted() must survive),
       # while the demo's music and a WebAudio tone play: over CDP (Browser.getBrowserCommandLine) its command line has
       # --mute-audio, and so does every process it runs that writes sound (SystemInfo.getProcessInfo + ps: the audio
       # service). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs.
       - name: Walletless demo, the smoke browser really runs muted (Playwright + CDP; only the load-time Ed25519 test signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1462,6 +1661,7 @@ jobs:
       # renderer, EN phone + JA PC; a ready host never gets it; Play again drops a waiting tail. The built page with every
       # script removed + goalhud.mjs only (as test-gaps-18): nothing signed, nothing stored. Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, race warning gets its march-again line once the hosts settle (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1473,6 +1673,7 @@ jobs:
       # test-gaps-31 (#421 fix-loop46): the goal card's marker part stands at the result through 60 turns of Keep looking
       # and a reload, every path × winner / loser, EN + JA (its own check, smoke-exploration --after, joins: key-tests only)
       - name: Walletless demo, the goal card stands at the result — 60 turns of Keep looking and a reload (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1485,6 +1686,7 @@ jobs:
       # 60 turns of Keep looking, changes after the result on "Since then" only, the save's end section read back after a
       # reload, one end line in the chronicle, a new world unfrozen (#389's own tests are pure functions of hand-made records)
       - name: Walletless demo, the whole goal card stands as judged — every path, Since then, a reload, a new world (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1497,6 +1699,7 @@ jobs:
       # 390x844 / 667x375, EN + JA, the draft before the result and after Keep looking, the drawer shut and open; desktop
       # never composing. The card's own poll over one real keyless game; nothing signs; muted (scripts/browser/muted.mjs).
       - name: Walletless demo, the frozen goal card keeps its ended line and end counts while a march is drafted on a phone (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1508,6 +1711,7 @@ jobs:
       # drafted at the result (or after Keep looking) made the card dg-tight, which hid the ended line and every "at the
       # end (turn N)" row; now they stand and the card scrolls inside its room. EN + JA, the rail at two heights and absent.
       - name: Walletless demo, the frozen goal card keeps its ended line and end counts on a tight desktop rail while a march is drafted (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1515,11 +1719,24 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node fix-desktop-judged-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # polish-vtp7 (owner Q-VTP7-1 (b), r0ze 2026-12-07 23:33): the goal card's title takes its own row above the header's
+      # buttons when they leave it under 120 px (the judged header: 4 rows / 99 px, one word per row / 141 px with Linux
+      # fonts -> 2 rows / 64 px). EN + JA x 390x844, 667x375, 1280x800, 1440x900, the page's fonts and a wider face.
+      - name: Walletless demo, the goal card's title takes its own row when the header's buttons leave it under 120 px (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node polish-vtp7-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
       # part frozen at its turn, no rival line, no order button, one end line in the chronicle
       - name: Walletless demo, a press on a figure selects its village; the real page's card at the result (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1531,6 +1748,7 @@ jobs:
       # under the resting sheet), 375x667, 390x844, 1440x900, EN + JA; a three-line line is lifted above the sheet; the card
       # covers no map control. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, the race line stays on screen on every size, sideways too (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1543,6 +1761,7 @@ jobs:
       # above it, is cut above the tabs and scrolls inside (a real touch drag), and a real tap on × dismisses it; 844x390 the
       # same. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a tall grouped notice sideways never covers the race line and stays above the sheet (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1555,6 +1774,7 @@ jobs:
       # race line or Show/Fold; the drawer's title and × stay on top and a real tap on × closes it; the drawer's content still
       # scrolls (a real touch drag); nothing is held. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, upright with the drawer half open a tall notice never covers the race line (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1567,6 +1787,7 @@ jobs:
       # "This turn" card (?fx=) begin under the card, are cut above the plate and scroll inside — never over the race line or
       # Fold; a real tap on the notice's × dismisses it; nothing is held. EN + JA. Keyless test join (nothing signs). Muted.
       - name: Walletless demo, upright with the drawer closed stacked warnings never cover the race line (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1578,6 +1799,7 @@ jobs:
       # (3 and 5) begin under the folded card, are cut above the plate and scroll inside, never over its header or Show; a real
       # tap on Show with the notice up opens the card (race line and Fold uncovered), a real tap on × dismisses it. EN + JA.
       - name: Walletless demo, upright with the goal card folded stacked warnings never cover its header or Show (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1585,12 +1807,41 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-lp66 (loop-play66 BREAK-3): with the Village drawer open — sideways 667x375 / 667x360 / 740x360, upright 390x844 /
+      # 375x667 — a warning never lies over the drawer's controls (each Build button also checked at the drawer's foot): the
+      # drawer's content starts under the notice; a real tap on Build opens the map's lens — upright with the notice up,
+      # sideways (innerHeight <= 500) with the notices held until Escape (#533 fix-bi3, owner Q-VPR531-1 (a)); the notice's
+      # × closes it and the content moves back. EN + JA. Keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, a notice never covers the open drawer's buttons (Build) sideways or upright (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 10
+        run: node fix-lp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-flp66 (owner Q-FLP66-1 (a), loop-play66 BREAK-2): sideways (667x375 / 667x360 / 740x360) the nation picker's line
+      # for a castle-only nation (Ember) is clamped to two lines and needed three: its key clause was cut before Join. Sideways
+      # it says the short line (row A), whole in exactly two lines; upright 375x667 keeps the long one. EN + JA. Pre-join: the
+      # banner is tapped, the start button never pressed; only the load-time self-test signs. Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the castle-only nation's picker line whole in two lines sideways (Playwright; pre-join)
+        if: matrix.shard == '1/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-flp66-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-360h (owner Q-BHG-1 (a), Q-VP495-1 (a)): a phone held sideways that is 360 px high (740x360, 720x360, 667x360 —
       # the sheet layout, none of them a CI view above): a TWO-line race line ended 1–3 px into the resting sheet (R4/R7),
       # and the pre-join win rule #495 turned on there lay over the nation banners (S4: 30 px of them, 40 needed; S2 two
       # steps). Screens 365 px high or less only (phonelayout.mjs SIDE_SHORT): the card's header 4 px shorter, the win rule a
-      # size smaller and never cut. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      # size smaller (sideways it is clamped to two lines, owner Q-TP-2 (b): S4 passes a clamped rule only when a tap and a
+      # keyboard's focus show it whole, Q-VTP5-1 (a)). Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
       - name: Walletless demo, a 360 px high phone held sideways — the race line above the sheet, the nation banners under the win rule (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1606,6 +1857,7 @@ jobs:
       # short words: 162 cases each (every castle rival, with and without the clause, every kind of rival half) whole in two
       # lines with the turns left visible; upright 390x844 the long words. Keyless test join (nothing signs). Muted.
       - name: Walletless demo, the council race line whole in two lines with its turns left on a sideways phone (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1617,17 +1869,21 @@ jobs:
       # window without touch, so the demo's touch-only sideways layout is off, and its own pre-join win rule taken out): the
       # sticky confirm line covered every banner — six banners in one row, all of them and the start button tappable with
       # the sheet at its head, a click on Dunmar chooses it; upright and desktop banner grids unchanged. Nothing signs. Muted.
+      # (fix-picker B4, verify-pr705) and every point of every banner chooses its nation at the first press, at five sizes x
+      # EN/JA (~50 s each here; B1–B3 ~40 s): about 9 minutes — the step's limit was 6 and run 48592667957 timed out in B4.
       - name: Nation picker on a sideways phone with the page's own layout (local world, devnet) — every banner and the start button tappable (Playwright; nothing signs)
+        if: matrix.shard == '2/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 6
+        timeout-minutes: 14
         run: node fix-b1-picker-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # fix-loop60 (loop-play60 BREAK-1, owner Q-LP46-1 (a)): the unsqueezed desktop card scrolls inside; a real wheel step over
       # it (and the keyboard through its controls) keeps the sticky header + race line in sight — 1280x800, 1440x900, 390x844
       - name: Walletless demo, the goal card's header and race line stay in sight while the card scrolls — wheel and keyboard (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1641,6 +1897,7 @@ jobs:
       # folded AND unfolded, EN desktop + JA phone; the rival science count read every third turn to the result, never
       # going up; the last readings name the winner; Final standings; after Keep looking NO race line on #389's frozen card
       - name: Walletless demo, the goal card's race line on the real page — folded or not, counting down, gone at the result (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1657,6 +1914,7 @@ jobs:
       # war set; at the result no Contribute / Send caravan, the game-over line above "Flag castles", every goal warning
       # closed. Only the load-time Ed25519 test signs (counted as smoke.mjs counts it).
       - name: Walletless demo, Relations button and goal card before and after joining (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1664,11 +1922,48 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node test-gaps-22-relations.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
+      # postjoin-ci (owner Q-503B4-1 (b), r0ze 2026-12-09 23:30): the goal-card nudge exercised AFTER joining, on an upright
+      # phone 390x844, EN + JA. The landing's own camera placements are aimed so that the traveler nearest the village stands
+      # under the folded goal card (forced: the post-join smoke sees no marker there); at true rest no marker is under the
+      # card, the nudge ran after that placement (≤ 2 per place), the camera was never the player's. Fails with clearCard off.
+      # Joined by the in-page world's keyless test join (testPlay.join: the start button is never pressed, nothing signs).
+      # (fix-lp89, loop-play89 LP89-1: + two STILL rows — Cinder on 390x844 and 360x640, 60 s with no input after the landing:
+      #  the own village stays in the free map window, no goal-card nudge after the landing; ~2.5 min more)
+      - name: Walletless demo, after joining the landing's goal-card nudge clears a traveler forced under the card, and nothing moves the camera after the landing (Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 7
+        run: node postjoin-landing-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en,ja
+      # triage-hit-postjoin (owner Q-THP-1 (a), r0ze 2026-12-10 23:27): the hit-test AFTER joining at two phone sizes
+      # (360x640, 390x844) x EN/JA — welcome, village card, Build / Train cards, host card, March card, order sheet, guide row,
+      # drawers, a report, the Travelers list: no control under a demo overlay, the named controls answer a tap at their
+      # centre. Until now only the manual key-tests job ran it (it joins through the page and signs), so two stale
+      # expectations of the script and one real overlap stood unseen on main. postjoin-hit-check.mjs is smoke-hit.mjs
+      # --keyless and nothing else: joined by the in-page world's keyless test join (testPlay.join), the host by the world's
+      # test premise (testPlay.placeHost) — the start button is never pressed, no order is sent, and the run fails if
+      # anything but the load-time Ed25519 test signed. The signed run (Train / Form a host orders, the form card, the
+      # other sizes) stays in key-tests. guard-docs (owner Q-V699-1 (a), r0ze 2026-12-11 03:26): check-ci-keyfree.py now
+      # counts a file that imports a demo smoke as a smoke and lets only this one through, run plainly as below and
+      # without --act / --loop / --claim (docs/ci/KEY-FREE-CI.ja.md).
+      - name: Walletless demo, hit-test after joining at two phone sizes (Playwright; keyless test join, only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node postjoin-hit-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 360x640,390x844 --lang en,ja
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
       # never pressed, only the load-time Ed25519 test signs (counted).
       - name: Walletless demo, overlays redraw only on change (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1676,6 +1971,22 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
+      # fix-687-n4 (verify-687-delta N-4): on an upright phone the Travelers / Relations buttons do not hop after Join — the
+      # map's foot inset reads their plate-free place (data-foot-top), not where a plate moved them, so the camera's re-aim
+      # cannot move them back. 390x844, nations 0–5 EN + nation 1 JA, the first village's sheet left open: in the 20 s after
+      # the landing each button changes place ≤ 1 time, no round trip; the plate forced onto Travelers moves it ≤ 1 time and
+      # leaves the inset as it was. Joined by the world's keyless test join (testPlay.join: nothing signs).
+      - name: Walletless demo, phone buttons hold still after Join (no plate / inset / camera loop; Playwright; nothing signs)
+        if: matrix.shard == '3/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang en --nations 0,1,2,3,4,5
+          node fix-687-n4-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844 --lang ja --nations 1
       # fix-flicker (merge-queue-1 D-merge-queue-1-2, live-check-390 D-live-check-390-1): before joining, the nation picker is
       # sampled once per painted frame (375x667 phone + 1440x900 PC × EN/JA) — at rest across a turn's tick (≥ 4 s), the
       # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even
@@ -1688,6 +1999,7 @@ jobs:
       # included; 390x844 is where those came after the cover, verify-pr408); 667x375 sideways (S4): after "Continue
       # sideways anyway" all 6 banners, the whole win rule and the start button are on screen.
       - name: Walletless demo, pre-join layout steady every frame (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1701,6 +2013,7 @@ jobs:
       # after it the page is as a no-keys load leaves it and the keyboard works (Enter on Relations opens it). 4 sizes x EN/JA.
       # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       - name: Walletless demo, keyboard under the load cover (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1714,6 +2027,7 @@ jobs:
       # meanwhile, then the 9 s latest time: aria taken back as a no-cover load's, the focus given back; and (390 EN, PC JA)
       # a page whose bundle never runs. No join: only the load-time Ed25519 test signs (counted). Muted.
       - name: Walletless demo, load cover held up — keyboard fence, assistive tech, latest time (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1728,6 +2042,7 @@ jobs:
       # nation chosen, the camera still), C the same taps reach the page once it is taken away. Only the load-time
       # Ed25519 test signs (counted); smoke-steady S4 above also checks one row / width / no scroll / tappable sideways.
       - name: Walletless demo, load cover held up — overlays placed under it, taps never reach the page (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '3/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1741,8 +2056,10 @@ jobs:
       # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
       # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       # Q-FL33-1 = yes (r0ze 2026-11-29 15:03): this pre-join hit-test is part of the owner-approved exception above; smoke-hit
-      # counts signatures and private keys as smoke.mjs does. The post-join hit-test (it joins and signs) stays in key-tests.
+      # counts signatures and private keys as smoke.mjs does. The post-join hit-test that joins through the page and signs stays
+      # in key-tests; its keyless half runs in shard 3/3 (postjoin-hit-check.mjs, owner Q-THP-1 (a)).
       - name: Walletless demo, pre-join hit-test and travelers placement at 9 screen sizes (Playwright; only the load-time Ed25519 test signs)
+        if: matrix.shard == '1/3'
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1758,7 +2075,7 @@ jobs:
           node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
       # test-gaps-29: every browser script this job ran logged its launches, every browser muted (the belt above)
       - name: Every browser this job started ran muted (the runtime belt's log)
-        run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo
+        run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo --shard "${{ matrix.shard }}"
 
   key-tests:
     name: Key-using tests (manual, owner-approved only)
@@ -1848,7 +2165,9 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx playwright-core install --with-deps chromium
-          node build.mjs
+          # (solo-war-p6: the classic demo's play-throughs — the switch at 'classic', the code the site serves at ?classic=1;
+          #  the war at the bare address is played through at the end of this step, on the bundle as deployed)
+          node build.mjs --default-mode classic
           node smoke.mjs --lang en --loop
           node smoke.mjs --lang ja --prefix /wylls/
           # the saved world (reload, damaged/old saves, Start over) and the no-Ed25519 notice (demo-polish-2)
@@ -1858,7 +2177,7 @@ jobs:
           # (routed in the browser, not a loopback host): a clean browser, both entry URLs, EN + JA, desktop + phone,
           # one order, no wallet prompt, no request off the site. The runs above are on 127.0.0.1, where the page found
           # its test wallet by the loopback host name even when the Pages host did not.
-          node build.mjs --base /wylls/ --live-url ''
+          node build.mjs --base /wylls/ --live-url '' --default-mode classic
           node check.mjs
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --path "$entry" --lang "$lang" $view --act
@@ -1883,6 +2202,24 @@ jobs:
           # recs-a11y (owner 2026-12-04: the recommended options): the drawer's Escape / "Close" give the focus back to the
           # tab that opened it (Q-A11Y-4), and the other keyboard / screen-reader answers listed in the script's header
           node smoke-recs-a11y.mjs --view 1440x900,390x844,667x375 --lang en,ja
+          # solo-war-p6 (PR 6): the bundle AS DEPLOYED (pages-demo.yml: the war at the bare address) played through, muted twice
+          # (--mute-audio and the game's own sound off): a whole war at the bare address — the measurement (?debug=track: every
+          # event, its attributes), the result number (the page's SHA-256 = Node's recompute of the page's record), the result
+          # card (the clipboard holds its lines, the 1200×630 PNG saved, the challenge link), the challenge link in a fresh
+          # browser (the same war: the same rulers), Same war again, ?classic=1, ?war-seed= (alias), the saved war's seed;
+          # the save (reload, damaged/old saves, the long replay) and the finished war reloaded, at the bare address
+          node build.mjs --out dist-war --base /wylls/ --live-url ''
+          node solo-war-p6-check.mjs --dir dist-war --lang en
+          node solo-war-p6-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
+          node smoke-save.mjs --dir dist-war --lang en --mute-game
+          node smoke-result-reload.mjs --dir dist-war --view 390x844,1440x900,667x375 --lang en,ja --mute-game
+          # war-save-split (owner Q-VSW6-3 (b)): the war and the classic demo keep separate saves — a war played, ?classic=1
+          # played, the bare address resumes the war (same village, orders, in-game key), ?classic=1 resumes the classic game;
+          # a challenge link of another war says "a different war … was replaced" (not "an earlier version"); an earlier
+          # build's war save keeps the old message; and the classic demo's own save part inside the same bundle
+          node war-save-split-check.mjs --dir dist-war --lang en
+          node war-save-split-check.mjs --dir dist-war --lang ja --phone --width 390 --height 844
+          node smoke-save.mjs --dir dist-war --lang en --mute-game --query classic=1 --only save,bad,reset
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:

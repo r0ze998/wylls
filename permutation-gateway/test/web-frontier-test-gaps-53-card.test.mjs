@@ -98,17 +98,19 @@ test('K3 JA: two winners on one path are 「AとB」 in the chronicle\'s end lin
   assert.deepEqual(end('territory', [3, 5]), { ja: `ダンマールとフィヨルダルの勝利：ほかの国の旗の城を3つ、それぞれ${hold}ターン守り切りました。ゲームは終わりました。`, en: `Dunmar + Fjordal won: they held 3 rival flag castles for ${hold} turns each. The game is over.` });
 });
 
-test('K3 JA: 世界初 of a tech two nations learned on one turn, and the frozen card\'s own end line, say 「AとB」; EN "A + B"', () => {
+test('K3 JA: 世界初 of a tech two nations learned on one turn says 「AとB」; EN "A + B"; the frozen card has no end line of its own (game-over-trim)', () => {
   const sm = { techs: [{ id: 0, key: 'agriculture', known: false, pledged: 10, cost: 100, left: 90, first: { nations: [1, 4] }, knownBy: null }], village: 0, frozen: false, started: true };
   const m = H.cardModel(ended([{ path: 'territory', nations: [1, 4] }]));
   setLang('ja');
   assert.ok(H.scienceRows(sm, TEXT.ja).includes('<span class="dg-sub">世界初：ボレアリスとエンバー</span>'));
   const ja = H.cardHtml(m, TEXT.ja);
-  assert.ok(ja.includes(TEXT.ja.ended('lost', 'ボレアリスとエンバー')), 'the card\'s end line names both with 「と」');
+  // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "ゲームは終わりました：…の勝ちです。…" line on the card; the
+  //  chronicle's end line, pinned above, still names both with 「と」)
+  assert.doesNotMatch(ja, /data-dg-ended=|ゲームは終わりました/, 'no end line on the card');
   assert.doesNotMatch(ja, /ボレアリス \+ エンバー/);
   setLang('en');
   assert.ok(H.scienceRows(sm, TEXT.en).includes('<span class="dg-sub">world first: Borealis + Ember</span>'));
-  assert.ok(H.cardHtml(m, TEXT.en).includes(TEXT.en.ended('lost', 'Borealis + Ember')));
+  assert.doesNotMatch(H.cardHtml(m, TEXT.en), /data-dg-ended=|The game is over/);
 });
 
 // ------------------------------------------------------------------ the sticky part (fix-loop60 BREAK-1), without a browser

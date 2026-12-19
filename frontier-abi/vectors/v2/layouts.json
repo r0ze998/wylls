@@ -4342,9 +4342,15 @@
           "ty": "u16"
         },
         {
-          "name": "RSV",
+          "name": "TIE_ORDER",
           "off": 87,
-          "len": 41,
+          "len": 1,
+          "ty": "u8"
+        },
+        {
+          "name": "RSV",
+          "off": 88,
+          "len": 40,
           "ty": "rsv"
         }
       ]

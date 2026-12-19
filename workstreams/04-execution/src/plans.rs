@@ -6,8 +6,12 @@
 //!
 //! A plan is an ordered list of steps, each one of the six orders a
 //! person's page has in local play (Join, PlaceHome, Harvest, Build, Train,
-//! Muster). Caravan orders are refused: they are not on the local act relay
-//! and their place in a plan is owner question Q4.
+//! Muster). (Q4 a, r0ze 2026-12-07, inbox 2026-12-07-1516-q4-sheet.md;
+//! Q-I4C-1 a) A resident's own caravan orders — `BuildVault` (its own
+//! storehouse), `SendCaravan` and `SettleCaravan` — are steps only in a plan
+//! whose spec says `"lane": "coexist"` — a local `--coexist` world, the one
+//! lane whose relay carries them; anywhere else they stay refused
+//! (`NotLocalOrder`), as does every other caravan order (raids).
 //!
 //! The same five rules as the caravan runs (README.ja.md 中心となる考え方),
 //! for one-transaction steps:
@@ -53,6 +57,13 @@ pub const LOCAL_ORDERS: [&str; 6] = ["Join", "PlaceHome", "Harvest", "Build", "T
 /// page's depart route; ⑬'s journal names it `Expedition`). Which world allows them is the relay's and the program's
 /// to say; the store only keeps the steps. Caravans and the ordinary march stay out (owner question Q4).
 pub const WIDE_ORDERS: [&str; 5] = ["WideClaim", "WideTrain", "WideMuster", "WideDepart", "Expedition"];
+/// (Q4 a, r0ze 2026-12-07; Q-I4C-1 a) a resident's own caravan, in a LOCAL `--coexist` world only: its own storehouse
+/// (`BuildVault`, when its village has none in its province and a store is near its cap), the send and, once it has
+/// arrived, its delivery (local play has no keeper that settles S1 caravans: the sender settles its own). The relay and
+/// the program say what is allowed; the store keeps the steps only for a spec of that lane.
+pub const CARAVAN_ORDERS: [&str; 3] = ["BuildVault", "SendCaravan", "SettleCaravan"];
+/// The spec's `lane` word for a local `--coexist` world (the launcher's start answer `lane: 'coexist'`).
+pub const COEXIST_LANE: &str = "coexist";
 pub const MAX_STEPS: usize = 64;
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 /// Step states. `pending` and `not-sent` may be intended; `signed` and
@@ -191,7 +202,7 @@ fn short_text(v: &Value, k: &str, max: usize) -> Result<String, PlanErr> {
 fn check_spec(spec: &Value) -> Result<(String, String, String, Option<String>, u32, Vec<Value>), PlanErr> {
     let o = spec.as_object().ok_or_else(|| bad("the spec is a JSON object"))?;
     for k in o.keys() {
-        if !["schema", "planId", "owner", "world", "replaces", "maxAttempts", "steps", "goal", "note"].contains(&k.as_str()) {
+        if !["schema", "planId", "owner", "world", "replaces", "maxAttempts", "steps", "goal", "note", "lane"].contains(&k.as_str()) {
             return Err(bad(format!("unknown member {k}")));
         }
     }
@@ -212,6 +223,11 @@ fn check_spec(spec: &Value) -> Result<(String, String, String, Option<String>, u
             _ => return Err(bad("maxAttempts: 1..=10")),
         },
     };
+    let coexist = match spec.get("lane") {
+        None => false,
+        Some(v) if v.as_str() == Some(COEXIST_LANE) => true,
+        Some(_) => return Err(bad(format!("lane: \"{COEXIST_LANE}\" (a local --coexist world) or absent"))),
+    };
     let steps = spec.get("steps").and_then(Value::as_array).ok_or_else(|| bad("steps: an array"))?;
     if steps.is_empty() || steps.len() > MAX_STEPS {
         return Err(bad(format!("steps: 1..={MAX_STEPS}")));
@@ -224,10 +240,14 @@ fn check_spec(spec: &Value) -> Result<(String, String, String, Option<String>, u
             }
         }
         let name = s.get("name").and_then(Value::as_str).unwrap_or("");
-        if name.contains("Caravan") {
-            return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is not a local order (caravans in plans are owner question Q4)")));
+        let caravan = CARAVAN_ORDERS.contains(&name);
+        if caravan && !coexist {
+            return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is a step only in a local --coexist world's plan (lane \"{COEXIST_LANE}\"; owner Q4 a)")));
         }
-        if !LOCAL_ORDERS.contains(&name) && !WIDE_ORDERS.contains(&name) {
+        if !caravan && name.contains("Caravan") {
+            return Err(err(2, "NotLocalOrder", format!("steps[{i}]: {name} is not a plan's order (only a resident's own BuildVault, SendCaravan and SettleCaravan, in a --coexist world)")));
+        }
+        if !caravan && !LOCAL_ORDERS.contains(&name) && !WIDE_ORDERS.contains(&name) {
             return Err(err(2, "NotLocalOrder", format!("steps[{i}]: name must be one of {}, {}", LOCAL_ORDERS.join(", "), WIDE_ORDERS.join(", "))));
         }
         if !s.get("fields").is_some_and(Value::is_object) {

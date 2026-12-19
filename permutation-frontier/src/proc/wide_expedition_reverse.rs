@@ -231,7 +231,9 @@ pub(super) fn execute_depart(p: &Pubkey, a: &[AccountInfo], wire: &[u8]) -> R<()
     let mut host = e.to_host().map_err(|_| BAD_ACCOUNT)?;
     host.depart(bell, pace.depart_stamina, rn)
         .map_err(|e| super::super::host::host_err(e, FrontierError::NotResident))?;
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), attack): the village it leaves (after[4], its holding)
+    let dealt = hold::dealt_with(
+        hold::departing_techs(&after[4], e.faction)?,
         of_faction_v3(e.faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),

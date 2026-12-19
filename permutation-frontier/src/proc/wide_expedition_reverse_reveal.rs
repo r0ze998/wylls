@@ -312,7 +312,11 @@ pub(super) fn stage(p: &Pubkey, a: &[AccountInfo], x: &ReverseReveal) -> R<Revea
     w.set_u32(AS::DEP_MASS, t.dep_mass)?;
     w.set_u16(
         AS::DEALT_BPS,
-        hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?,
+        // iron (Q-ERA-I1 (b), attack): the village it left (the route's roads read)
+        hold::dealt_with(
+            route.techs,
+            doctrine.dealt_bps(Posture::Stance(stance), true),
+        )?,
     )?;
     w.set_u16(
         frontier_abi::v2::layout::s1::arrival::WORN_BPS,

@@ -38,7 +38,7 @@ const world = ({ entries = RESTING, nowBell = 117, resolved = nowBell } = {}) =>
   mode: 'play', sample: { territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, camps: [], demo: {}, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: PCASTLES } },
   season: { programVersion: 2 }, citizen: { faction: 0, explores: 0, arrivals: 1 }, holdings: [H], land: { stage: 'final' },
   provinces: new Map([['2,0', { province: { p: 2, q: 0, entries, resolvedNext: resolved } }]]),
-  nowBell, chain: { now: () => 1000 }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, demoOutlook: null, feed: [],
+  nowBell, chain: { now: () => 1000 }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, demoOutlook: null, feed: [],
 });
 const goalRec = ({ turn = 117, captured = 1, result = null } = {}) => ({
   v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn, turnSecs: 12, posted: 40, player: 0,
