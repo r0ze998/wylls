@@ -1331,10 +1331,11 @@ a larger body is read and dropped up to 1 MiB, then `413 BodyTooLarge` (JSON; re
 hide the answer), and a larger `Content-Length` is refused at once (before, axum buffered up to its 2 MiB default
 first and answered a plain-text 413, audit L-11). Set `client_max_body_size 64k;` at the proxy.
 
-**`Retry-After`.** Every herald `429` now carries it: `TooManyReads` (the bucket's wait), WS / chat
+**`Retry-After`.** The herald's rate and socket-cap `429`s now carry it: `TooManyReads` (the bucket's wait), WS / chat
 `TooManySocketsFromClient` (5), chat `SlowDown` (1), and the gateway's `RateLimited` (the route bucket's wait, whole
-seconds) also when it comes through `/gw`. The page does not read it (it keys on the body's `code`); bots and tools
-may.
+seconds) also when it comes through `/gw`. Not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`, nor the
+gateway's quota, sponsor and `…Busy` 429s (verify-pr814). The page does not read it (it keys on the body's `code`);
+bots and tools may.
 
 **Ports that must NOT be public** (firewall: inbound 443 and 80 only; everything below stays on loopback):
 
