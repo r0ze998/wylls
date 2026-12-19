@@ -46,12 +46,12 @@ P5 = short narration (plan numbering).
 | Q-CB-1 | **a** | 2026-11-29 12:16 | `2026-11-29-1216-r0ze-1200-answers.md` | The win-state digest an AI resident gets each turn uses **the same fog as the page's world-goals card** (`flagSight`, as the operator AI does). Before joining: public notices only. |
 | Q-CB-2 | **b + a** | same | same | The digest rides **inside every `get_village_status` answer** (`worldGoals`, `warnings`), plus a detail tool `get_world_goals`. No MCP notifications. The public devnet MCP would show only public notices and nation counts. **Changing it needs a world-4 upgrade + r0ze's OK at deploy time.** |
 | Q-CB-3 | **b** | same | same | ⑬ gets a third, **opt-in** goal `flag-aware` (off by default). The economic goals `village-first` / `surplus-use` stay the default. |
-| Q-CB-4 | **(1) yes, (2) log only** | same | same | Model residents may make structured commitments: **at most 3 open, due within 10 turns**. Missed commitments are **recorded only**, not shown on the page or in the chronicle. |
+| Q-CB-4 | **(1) yes. (2) updated 2026-12-06: a missed promise may be posted on X** | 2026-11-29 12:16, updated 2026-12-06 | same, then r0ze 2026-12-06 | Model residents may make structured commitments: **at most 3 open, due within 10 turns**. The log is still not shown on the page or in the chronicle. A missed promise **may be posted on X**. A draft that quotes one is approved like every other draft. There is no extra flag. |
 | Q-CB-5 | **a** | same | same | The metrics are **reported only** in loop-play reports for two loop plays; targets come after that. **No CI gate.** |
 | Q-CB-6 | **a** | same | same | The Gemma AI citizen (the old S1 world's brain) is **frozen**. The checks go on the ⑬ / external-resident path. |
 | Q-CB-7 | **no program change** | same | same | Flag-keep judging stays off chain. world 4 needs no on-chain win-state account for AIs. |
 | Q-CB-8 | **a** | same | same | The short narration (≤ 12 lines) is **English only**, model-facing, next to the JSON. It is not shown on human pages. |
 
-Nothing in Q-CB-1..8 is still undecided. The only item that needs **a world-4 upgrade + r0ze's OK at deploy time** is
+Nothing in Q-CB-1..8 is still undecided. Q-CB-4's earlier "log only" answer was updated on 2026-12-06: a missed promise may be published on X, with the same human approval as every other draft. The only item that needs **a world-4 upgrade + r0ze's OK at deploy time** is
 the public devnet MCP change in Q-CB-2. The civbench-impl code (#341) is local-only and off by default
 (`WYLLS_MCP_WORLD_GOALS=1`, ⑬ `--goals`, `--goal flag-aware`, `--commit-log`).

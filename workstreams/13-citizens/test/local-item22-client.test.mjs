@@ -12,7 +12,7 @@ const LAUNCH = ['--launcher', 'http://localhost:41700', '--key', '/tmp/k', '--di
 test('P4 the client flags: claude only with --allow-paid-model; dry-model needs nothing; --model/--effort only with a model provider', () => {
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude']), /needs --allow-paid-model/);
   assert.throws(() => parseArgs([...LAUNCH, '--allow-paid-model']), /goes with --provider claude/);
-  assert.throws(() => parseArgs([...LAUNCH, '--model', 'claude-opus-5-5']), /go with --provider dry-model \| claude/);
+  assert.throws(() => parseArgs([...LAUNCH, '--model', 'claude-opus-5-5']), /go with --provider dry-model \| mock \| claude \| claude-code \| openai-compat/);
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'dry-model', '--effort', 'huge']), /--effort/);
   const dry = parseArgs([...LAUNCH, '--provider', 'dry-model']);
   assert.deepEqual([dry.provider, dry.model, dry.effort, dry.maxCalls, dry.allowPaidModel], ['dry-model', 'claude-opus-5-5', 'low', 150, undefined]);
@@ -20,7 +20,7 @@ test('P4 the client flags: claude only with --allow-paid-model; dry-model needs 
   assert.deepEqual([paid.allowPaidModel, paid.maxCalls], [true, 120]);
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude-code']), /needs --allow-subscription-model/);
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude', '--allow-subscription-model']), /needs --allow-paid-model/);
-  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude-code', '--allow-paid-model']), /--allow-paid-model goes with --provider claude$/);
+  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude-code', '--allow-paid-model']), /--allow-paid-model goes with --provider claude/);
   assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude-code', '--allow-subscription-model', '--allow-paid-model']), /--allow-paid-model goes with --provider claude/);
   const cc = parseArgs([...LAUNCH, '--goals', '--provider', 'claude-code', '--allow-subscription-model', '--max-calls', '150', '--effort', 'low']);
   assert.deepEqual([cc.provider, cc.model, cc.effort, cc.maxCalls, cc.allowSubscriptionModel, cc.allowPaidModel], ['claude-code', 'claude-opus-5-5', 'low', 150, true, undefined]);
