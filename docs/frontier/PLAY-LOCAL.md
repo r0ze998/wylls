@@ -151,6 +151,15 @@ hold → capture, eight steps ("Guide 1/8" …). Building and scouting come whil
 keep their old numbers; follow the guide's order. A newcomer can also check a battle in this browser within minutes:
 the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
 
+**Screen layout** (v1-live-phone-hud: the walletless demo's layout, #800 corner HUD and #707 phone play, now on this
+page and the devnet page too): on a wide screen (760 px and wider) the village sheet, the village bar and the notices
+share the bottom-left corner. The village bar stands above the "While you wait" column, and the notices stand above
+both (a column taller than the room scrolls inside). The research pledge stays a large sheet in the middle. On a phone
+held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
+the whole card. A refusal, an order's status and a warning with a deadline stay until you close them, and every notice
+stays in More → Notifications. A phone held sideways keeps the side layout (no corner). On a small one (667 × 375) the
+village bar is one row of buttons. The page never asks you to turn the phone.
+
 1. **Join**: "Start the world (a kept world resumes)" (with `--demo`: "Start a new world") → "Choose a nation" → pick a flag, then
    press "Join (nation)". The first village is placed for you. No key card and no wallet prompt appears.
 2. **Village**: "This is your village." means it worked. The bar above the map shows a number per good, as many as fit

@@ -1,0 +1,138 @@
+// The live shared map's phone layout and corner HUD (v1-live-phone-hud, Public Persistent World v1 pillar 5b): what the
+// walletless demo's own HUD modules (permutation-gateway/demo/src/goalhud.mjs, phonelayout.mjs, phoneplay.mjs) do for the
+// shared parts of the page — the village sheet, the village bar, the notices, the left column — done here for the pages
+// that have no demo HUD: the devnet page and local play. The game page (frontier/index.html) loads it with its own module
+// tag, after app.mjs; the demo's build drops that tag (demo/build.mjs, held by demo/check.mjs), so the demo — whose first
+// load is at its 4,608 KiB budget — loads nothing of it and its first-load script is unchanged.
+//
+//   1. a phone held sideways (hud/phonelines.mjs SIDEWAYS) is laid out sideways: <body class="dpl-sideways-ok">, as after
+//      the demo's "Continue sideways anyway". The live page asks no one to turn the phone (its own cards — the devnet
+//      join, the key cards, the refusals — are made to fit sideways). The class also keeps the corner HUD (frontier.css,
+//      corner-hud, PR #800) off such a phone: 844x390 is 760 px wide, and there the corner put the village bar and the
+//      dock tabs under the top bar (before: tabs at y −7).
+//   2. while the viewer holds a village, on a phone: <body class="dpl-play"> — the demo's phone-play rules (#707,
+//      Q-LP89-1 (a), Q-PP-2/3/4 (a)): one-line notices that leave after ~4 s (kept in More → Notifications), and the
+//      sideways one-row village bar and plate (hud/phonelines.mjs, the same code the demo runs).
+//   3. a wide screen (760 px and wider, not a phone held sideways): the corner HUD's two measured lengths that the
+//      demo's goalhud.mjs / phonelayout.mjs set and the live page never had — `--corner-rail` (the left column's height:
+//      the village bar stands above it, not over it) and `--corner-feed-bottom` (the notices stand just above the corner
+//      stack: the left column, the village bar, the dock tabs, an open village sheet). Without them the bar lay over the
+//      left column's plate and the notices stood at a fixed 420 px, over "While you wait" and, with the sheet open, over
+//      the village bar. A column too tall for the room under the search button scrolls inside.
+// Layout only: nothing is saved, nothing is sent.
+import { FS } from '../fstate.mjs';
+import { SIDEWAYS, startPhoneLines, lineToasts } from './phonelines.mjs';
+
+/** Wide enough for the corner HUD (frontier.css corner-hud: min-width 760px). */
+export const CORNER_MIN_W = 760;
+/** (goalhud.mjs floorOf, mirrored) A box counts in the corner stack when its left edge is within this many px of the screen's left. */
+export const CORNER_LEFT = 440;
+/** (goalhud.mjs floorOf) …and its foot is below this share of the screen's height. */
+export const CORNER_LOW = 0.35;
+/** The notices' gap above the stack and under the search button (px). */
+export const GAP = 8;
+
+/**
+ * The corner stack's top, from boxes `{top, bottom, left, width, height}` (client px) in a screen `vh` high: the highest
+ * top of every box in the bottom-left corner (goalhud.mjs floorOf's filter: at least 8 px each way, left edge within
+ * CORNER_LEFT, foot below CORNER_LOW of the screen). `vh − 12` when none. Pure.
+ */
+export function stackTop(boxes, vh) {
+  const tops = boxes.filter(r => r && r.height >= 8 && r.width >= 8 && r.left <= CORNER_LEFT && r.bottom >= vh * CORNER_LOW).map(r => r.top);
+  return tops.length ? Math.min(...tops) : vh - 12;
+}
+/**
+ * Where the notices stand on a wide screen: `bottom` (px from the screen's foot) just above the stack's top `top`, and
+ * `cap`, the column's max-height down from `under` (the foot of what stands at the top left: the search button), at least
+ * 72 px (one notice; it scrolls inside). Pure.
+ */
+export function feedPlace(top, vh, under) {
+  return { bottom: Math.max(GAP, Math.ceil(vh - top + GAP)), cap: Math.max(72, Math.floor(top - GAP - under - GAP)) };
+}
+
+const shown = el => {
+  if (!el || el.hidden || typeof el.getClientRects !== 'function' || !el.getClientRects().length) return false;
+  const s = globalThis.getComputedStyle?.(el);
+  return !s || (s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) >= 0.05);
+};
+const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect());
+// (FS.wideHoldings is fwide.mjs parseWideInventory's record — {status, slots: [{holding}]} —, not a list: verify-pr810)
+const joined = () => (FS.holdings?.length ?? 0) > 0 || (FS.wideHoldings?.slots ?? []).some(s => s?.holding);
+const setVar = (root, k, v) => { if (v === null) { if (root.style.getPropertyValue(k)) root.style.removeProperty(k); } else if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v); };
+
+/**
+ * The left column's max-height (px), or 0 for none: a column `h` high (its content, scrollHeight) whose foot stands at
+ * `bottom` starts no higher than GAP under `under` (the search button's foot); it then scrolls inside, at least 60 px —
+ * goalhud.mjs railFit's rule (the demo caps it under its goal card). At 844x390 the column ran 40 px past the screen's top,
+ * under the top bar: "While you wait" and its first row could not be read or pressed. Pure.
+ */
+export function railCap(h, bottom, under) {
+  const room = Math.floor(bottom - under - GAP);
+  return h > room ? Math.max(60, room) : 0;
+}
+// (verify-pr810) while the village bar is up the column itself is hidden and only its "While you wait" shows (frontier.css
+// body[data-hand="village"] .rail { visibility: hidden } / .rail .waitp { visibility: visible }), lifted above the bar. It is
+// capped too — at 844x390 it ran 94 px past the screen's top, over the top bar, its tab out of reach — but only where 60 px
+// of room is left under the search button: a 60 px window with less room would lie over that button (then: as before)
+const partShown = rail => [...(rail.children ?? [])].some(shown);
+function railFit(rail, under, narrow) {
+  if (!rail) return;
+  const bottom = rail.getBoundingClientRect().bottom;
+  const on = !narrow && (shown(rail) || (partShown(rail) && bottom - under - GAP >= 60));
+  const cap = on ? railCap(rail.scrollHeight, bottom, under) : 0;
+  const v = cap ? `${cap}px` : '';
+  if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
+}
+
+/** One pass: the classes and the corner's lengths, from what stands on the page now. */
+export function fitLive(doc = globalThis.document) {
+  const win = doc.defaultView ?? globalThis, body = doc.body, root = doc.documentElement;
+  if (!body || !root) return;
+  const side = !!win.matchMedia?.(SIDEWAYS).matches, narrow = !!win.matchMedia?.('(max-width: 759px)').matches;
+  body.classList.toggle('dpl-sideways-ok', side);
+  body.classList.toggle('dpl-play', narrow && joined());
+  const feed = doc.getElementById('feed');
+  const sb = doc.getElementById('search-btn');
+  const under = shown(sb) ? sb.getBoundingClientRect().bottom : 60;
+  railFit(doc.getElementById('rail'), under, narrow);
+  if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
+    setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null);
+    if (feed?.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; }
+    lineToasts(doc);
+    return;
+  }
+  const vh = win.innerHeight;
+  const rail = doc.getElementById('rail');
+  setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
+  const panel = doc.getElementById('panel');
+  const sheet = panel?.dataset.drawer === 'open' && panel.dataset.doc !== 'wide' && panel.dataset.doc !== 'stage' && body.dataset.doc !== 'wide' && body.dataset.doc !== 'stage';
+  const top = stackTop([...boxes(doc, '#rail, #rail > *, .hand:not([hidden]), .tabs'), ...(sheet ? boxes(doc, '#panel') : [])], vh);
+  const { bottom, cap } = feedPlace(top, vh, under);
+  setVar(root, '--corner-feed-bottom', `${bottom}px`);
+  if (feed) { const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1'; }
+}
+
+let started = null;
+/** Once per page (app.mjs, the live page only). */
+export function startLiveHud(doc = globalThis.document) {
+  if (!doc?.body || started === doc) return;
+  started = doc;
+  startPhoneLines(doc);
+  const win = doc.defaultView ?? globalThis;
+  let queued = false;
+  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); }); };
+  win.addEventListener?.('resize', ask);
+  win.addEventListener?.('orientationchange', ask);
+  if (globalThis.MutationObserver) {
+    const mo = new MutationObserver(ask);
+    mo.observe(doc.body, { attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
+    for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
+  }
+  if (globalThis.ResizeObserver) { const ro = new ResizeObserver(ask); for (const sel of ['#rail', '.hand', '#panel', '.tabs']) { const el = doc.querySelector(sel); if (el) ro.observe(el); } }
+  // (a slow pass too: the village (dpl-play) comes with the viewer's record, which no element above announces)
+  setInterval(ask, 1000);
+  fitLive(doc);
+}
+
+// (the live page's own tag; never in the demo — and a page the demo's world script made, __wyllsDemo, is left alone anyway)
+if (globalThis.document && !globalThis.__wyllsDemo) startLiveHud();
