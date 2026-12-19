@@ -20,7 +20,7 @@
       "failover": "reads; a send only after a 4xx",
       "config": "--rpc URL --rpc-fallback URL[,URL] (v1-rpc-fallback G-1, up to 3, --source rpc only; fclient RpcClient URL list, each URL its own pacer) + optional --rpc-header-file FILE (one Name: value line, primary only)",
       "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
-      "on429": "per URL as before (per-method back-off, Retry-After honoured, 503 backs off every method, 6 retries on https); then a read goes to the next URL on transport failure / any non-200 / undecodable answer; a JSON-RPC error is an answer; calls stay on the URL that answered and retry the primary after 60 s",
+      "on429": "per URL as before (per-method back-off, Retry-After honoured, 503 backs off every method, 6 retries on https); then a read goes to the next URL on transport failure / any non-200 / undecodable answer; a JSON-RPC error is an answer; calls stay on the URL that answered; one read per 60 s retries the primary (never a sendTransaction)",
       "never": "sendTransaction to a second URL after an ambiguous failure (I/O, 5xx, garbled): only after a 4xx refusal; the herald sends nothing",
       "errors": "log lines name an RPC by position and scheme://host; URLs with credentials are redacted; the header is never printed"
     },

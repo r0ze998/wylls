@@ -266,7 +266,8 @@ see the other host; both would sign the same duties from the same payers.
   ledger). Each URL has its **own pacer** (same gaps: its own per-IP limit). A read goes to the next URL on a transport
   failure (connect, timeout, reset), any non-200 status (5xx, 401/403, a 429/503 once its retries are spent) or an
   undecodable answer; a JSON-RPC error is an answer. Calls then **stay** on the URL that answered; 60 s after leaving
-  the primary the next call tries it again, and it answering ends the failover (one log line each way, at most one per
+  the primary the next **read** tries it again (that one call only; never a `sendTransaction`, which a primary still
+  down would fail without it being sent on), and it answering ends the failover (one log line each way, at most one per
   minute, URLs as `scheme://host` and position only). **`sendTransaction` goes on only after a 4xx** (the endpoint
   refused it without passing it on); after an ambiguous failure (I/O, 5xx, a garbled answer) it is never sent to a
   second URL in the same call, and the keeper's own ladder (journal before send, "send outcome unknown",

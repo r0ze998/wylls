@@ -51,7 +51,7 @@ pub struct RpcClient {
     /// [`RpcClient::with_fallback`]); empty (default): `url` alone, exactly
     /// the client before the list.
     pub fallbacks: Vec<Fallback>,
-    /// After calls left `url`, how long until a call tries it again
+    /// After calls left `url`, how long until a read tries it again
     /// ([`PRIMARY_RETRY_EVERY`]).
     pub primary_retry_every: Duration,
     /// Which URL calls start at, and since when it is not `url`.
@@ -76,10 +76,13 @@ struct Active {
     logged_at: Option<std::time::Instant>,
     /// Failovers not yet logged.
     unlogged: u64,
+    /// The last "answers again" line (also at most one per
+    /// [`FAILOVER_LOG_EVERY`], verify-pr813).
+    back_logged_at: Option<std::time::Instant>,
 }
 
-/// After calls moved off the primary, the first call this long later tries
-/// the primary again (v1-rpc-fallback).
+/// After calls moved off the primary, the first read this long later tries
+/// the primary again (v1-rpc-fallback; never a `sendTransaction`).
 pub const PRIMARY_RETRY_EVERY: Duration = Duration::from_secs(60);
 
 /// At most one failover log line per client per this long.
@@ -99,6 +102,14 @@ pub fn fails_over(method: &str, e: &PortError) -> bool {
     if method == "sendTransaction" {
         return matches!(e, PortError::Http(400..=499));
     }
+    no_answer(e)
+}
+
+/// Whether `e` says the URL did not answer the call (transport, HTTP
+/// status, undecodable body, refused URL), as opposed to a JSON-RPC error.
+/// Such a failure never counts as the URL "answering" (verify-pr813), also
+/// when the call is not sent on (an ambiguous `sendTransaction`).
+fn no_answer(e: &PortError) -> bool {
     matches!(
         e,
         PortError::Io(_) | PortError::Http(_) | PortError::Decode(_) | PortError::Unsupported(_)
@@ -610,7 +621,7 @@ impl RpcClient {
                 .await;
         }
         let n = 1 + self.fallbacks.len();
-        let start = self.start_index();
+        let start = self.start_index(method);
         let mut k = 0;
         loop {
             let i = (start + k) % n;
@@ -644,7 +655,9 @@ impl RpcClient {
                     k += 1;
                 }
                 r => {
-                    if !matches!(&r, Err(e) if fails_over(method, e)) {
+                    // An ambiguous `sendTransaction` failure is not sent on,
+                    // and is no answer either: the state stays as it was.
+                    if !matches!(&r, Err(e) if no_answer(e)) {
                         self.answered(i);
                     }
                     return r;
@@ -653,17 +666,22 @@ impl RpcClient {
         }
     }
 
-    /// Where a call starts: the last URL that answered, or the primary
-    /// again once [`PRIMARY_RETRY_EVERY`] has passed since calls left it.
-    fn start_index(&self) -> usize {
+    /// Where a call starts: the last URL that answered, or, for one read
+    /// per [`PRIMARY_RETRY_EVERY`] since calls left the primary, the primary
+    /// again. Only that one call probes it (the others stay where they are
+    /// until it answers), and never a `sendTransaction`: a primary still
+    /// down would fail it ambiguously, and it could not be sent on
+    /// (verify-pr813).
+    fn start_index(&self, method: &str) -> usize {
         let mut a = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if a.index != 0
+            && method != "sendTransaction"
             && a.since
                 .is_some_and(|t| t.elapsed() >= self.primary_retry_every)
         {
-            // Leave `since` set: a primary still down moves on at once and
-            // the next retry waits another full period (see `moved`).
-            a.index = 0;
+            // The next probe waits another full period.
+            a.since = Some(std::time::Instant::now());
+            return 0;
         }
         a.index
     }
@@ -704,12 +722,25 @@ impl RpcClient {
     fn answered(&self, i: usize) {
         let back = {
             let mut a = self.active.lock().unwrap_or_else(|e| e.into_inner());
+            if i != 0 && a.since.is_none() {
+                // A call that started on a fallback before the primary
+                // answered again: calls stay on the primary (verify-pr813;
+                // with `since` cleared nothing would ever leave `i`).
+                return;
+            }
             let back = i == 0 && a.since.is_some();
             a.index = i;
             if i == 0 {
                 a.since = None;
             }
-            back
+            let now = std::time::Instant::now();
+            let due = a
+                .back_logged_at
+                .is_none_or(|t| now.duration_since(t) >= FAILOVER_LOG_EVERY);
+            if back && due {
+                a.back_logged_at = Some(now);
+            }
+            back && due
         };
         if back {
             eprintln!(
