@@ -1,0 +1,118 @@
+# ③ Public MCP server on DEVNET — runbook
+
+2026-12-07 (mcp-devnet). Owner OK: r0ze 2026-12-07 18:55 ("public MCP server for devnet (item 3): OK on devnet; named
+tunnel only for this devnet MCP; report the URL before announcing it anywhere"). Policy, threat model and the owner's
+earlier decisions (MCP-1..11): PUBLIC-EXPOSURE.md. Code wins over this text.
+
+## 0. What runs
+
+```
+MCP client (Claude, ChatGPT, an agent) ──https──▶ Cloudflare tunnel ──▶ 127.0.0.1:<port>  bin/wylls-mcp-public.mjs
+                                                   (only /public/mcp)          │  keys only, 6 read tools, pinned to World 3
+                                                                               └──http──▶ 127.0.0.1:41140  devnet herald (/h/*)
+```
+
+- **Read only.** The public server has six tools, all reads of the public herald: `get_world_season`, `get_standings`,
+  `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding` (`src/public-tools.mjs`). It has no write tool,
+  no wallet, no relay, no key of any player, and no setting turns one on.
+- **Write tools stay disabled on devnet.** The only acting MCP tool in the repository, `send_caravan`, lives on the owner
+  server (`bin/wylls-mcp.mjs`), which is not part of this deployment, and the relay refuses its agent wallet off
+  localnet (`permutation-gateway/src/frontier/config.mjs`). A future write path must go through the item-25 sponsored
+  caps (operator-paid, per-day caps: draft #554, not merged); nothing in this runbook enables one.
+- **Pinned to one world.** `WYLLS_MCP_PUBLIC_EXPECT_PROGRAM/_CLUSTER/_WORLD`: the server starts only when the herald's
+  `/h/season` is devnet World 3 (program `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr`, world id 3), and every tool answers
+  `WrongWorld` while the herald serves anything else.
+- **Keys only** (MCP-4/5): operator-issued, `--kind` and `--operator` required on devnet, 30-day default expiry,
+  revocable live. Anonymous access is refused by the start script.
+- **Limits** (MCP-8, defaults kept): per key 30 at once then 1/s and 5,000 units/UTC day; whole server 200 at once then
+  50/s; answers ≤ 64 KB; bodies ≤ 16 KB.
+- **Audit** (MCP-6): one JSON line per request, no tokens/bodies/arguments/raw addresses; addresses as salted hashes
+  (salt fixed per world, in a 0600 file beside the log); lines older than 14 days dropped.
+- **No fog** (Q-MCP2-3): everything served is public chain data that the herald serves to anyone already.
+
+Files: `deploy/devnet/run-devnet-mcp.sh` (supervisor + the owner's devnet policy), `deploy/devnet/devnet-mcp.env.example`,
+`deploy/devnet/run-devnet-mcp-tunnel.sh` (named tunnel; quick tunnel for smoke tests), `deploy/devnet/cloudflared-mcp.yml.example`,
+`e2e/devnet-smoke.mjs` (17 read-only checks against a running server, loopback or https).
+
+## 1. One-time setup
+
+1. A directory outside every repository, e.g. `~/wylls-devnet-mcp` (mode 0700). Never inside `~/wylls-devnet-run`
+   (the devnet services' own directory) and never in git.
+2. In the checkout the server runs from: `cd workstreams/03-composability/mcp && npm ci` (the MCP SDK; 26 MB).
+3. `cp deploy/devnet/devnet-mcp.env.example ~/wylls-devnet-mcp/devnet-mcp.env` and edit the `EDIT` lines: port (check it
+   is free: `lsof -nP -iTCP:<port> -sTCP:LISTEN`), the https origin (the tunnel host, §3), the key file and the audit path.
+4. Check the herald is World 3: `curl -s http://127.0.0.1:41140/h/season | head -c 200` answers (the start check reads
+   program/cluster/world itself).
+5. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp/devnet-mcp.env --check` → "is a valid devnet setting".
+
+## 2. Keys (who may call)
+
+```
+umask 077
+node bin/wylls-mcp-key.mjs add --file ~/wylls-devnet-mcp/keys.json --label "<who>" --kind ai|human|service --operator "<who runs it>" [--days 30] [--tools a,b] [--rate 30/1] [--per-day 5000] > <token file>
+node bin/wylls-mcp-key.mjs list   --file ~/wylls-devnet-mcp/keys.json
+node bin/wylls-mcp-key.mjs revoke --file ~/wylls-devnet-mcp/keys.json --id <16 hex>     # live, no restart (~5 s)
+```
+
+The token is printed once on stdout — redirect it to a 0600 file and hand it to its holder over a private channel;
+never paste it in a log, a PR, an issue or a chat. The key file holds hashes only (mode 0600; the start script refuses
+another mode). A client configures `Authorization: Bearer <token>` on `https://<host>/public/mcp`.
+
+## 3. The tunnel
+
+**Production: a named tunnel** (stable host). Needs r0ze's Cloudflare account and a domain on it (`Q-MCPD-1`):
+
+```
+cloudflared tunnel login                                    # r0ze, in a browser → ~/.cloudflared/cert.pem
+cloudflared tunnel create wylls-devnet-mcp                  # → ~/.cloudflared/<uuid>.json  (a credential: never print/commit)
+cloudflared tunnel route dns wylls-devnet-mcp mcp.<domain>
+cp deploy/devnet/cloudflared-mcp.yml.example ~/wylls-devnet-mcp/cloudflared-mcp.yml   # fill uuid, credentials path, host, port
+nohup deploy/devnet/run-devnet-mcp-tunnel.sh named ~/wylls-devnet-mcp/cloudflared-mcp.yml ~/wylls-devnet-mcp > /dev/null 2>&1 &
+```
+
+The script refuses a config that still has `CHANGE-ME`, lacks the `^/public/mcp$` path rule or the catch-all 404, or
+whose credentials file is missing, and runs `cloudflared … ingress validate` first. Only `/public/mcp` reaches the Mac.
+
+**Smoke tests only: a quick tunnel** (`run-devnet-mcp-tunnel.sh quick <port> <state dir>`): a random
+`*.trycloudflare.com` host, new on every start, written to `<state dir>/quick-url`. Start it first, then the server with
+that URL as `WYLLS_MCP_PUBLIC_ORIGIN`. trycloudflare can refuse a new tunnel (HTTP 429, seen 2026-12-07 19:35; the
+second try a minute later worked): the script then exits without a URL.
+
+**Before anyone announces any URL** (a page, a post, a README, a message to a tester): write it to r0ze's inbox
+(`~/Projects/wylls-grok-state/inbox/<date>-<time>-mcp-devnet-url.md`) and wait for the OK (owner rule 2026-12-07).
+
+## 4. Start, check, stop
+
+```
+nohup deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp/devnet-mcp.env > /dev/null 2>&1 &
+cat ~/wylls-devnet-mcp/supervisor.pid ~/wylls-devnet-mcp/server.pid
+tail ~/wylls-devnet-mcp/mcp.log        # "world pin: programId, cluster, season match (cluster devnet, world 3)", "listening on …"
+node e2e/devnet-smoke.mjs --url https://<host> --token-file <a smoke key's token file> \
+     --expect-program GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr --expect-cluster devnet    # 17 pass, 0 fail
+```
+
+Stop: `kill -TERM <supervisor.pid>` (it stops the server and removes both pid files) — after checking with
+`ps -o lstart=,command= -p <pid>` that the pid is still this script (never kill by name or pattern). The tunnel the
+same way: `kill -TERM` the `run-devnet-mcp-tunnel.sh` pid saved at launch (`$!`); it stops cloudflared and removes
+`tunnel.pid`.
+
+The supervisor restarts the server after an exit (10 s, doubling to 5 min while it keeps exiting within 5 min). Exit
+code 2 at start = a setting, the pin (another world) or the herald not answering within 10 s — read `mcp.log`.
+
+## 5. Daily operation
+
+- **Read the audit log** (MCP-8: keep the defaults, read the log): per key, calls and refusals —
+  `python3 -c 'import json,collections,sys; c=collections.Counter((r.get("who",{}).get("id"),r.get("outcome")) for r in map(json.loads,open(sys.argv[1]))); print(c.most_common(20))' ~/wylls-devnet-mcp/audit.jsonl`
+- **429s** for a key: its own rate; `reason: "global"`: the whole server (raise nothing before reading who).
+- **Herald cost**: each tool call is one loopback GET of the herald's public `/h/*` (the MCP server itself makes no
+  Solana RPC call and holds no RPC URL); the world record is reused for 15 s.
+- **World change** (World 4 on devnet): edit `EXPECT_PROGRAM/_WORLD`, restart; the audit salt changes with the world
+  (a new salt file); delete the old world's salt file when the world is retired (hashes then cannot be linked).
+- **Herald public host**: unrelated — the MCP server has its own host; a herald tunnel restart does not touch it.
+
+## 6. What this deployment does not do
+
+- No write/acting tool; no owner OAuth server (`bin/wylls-mcp.mjs`) on a public origin (MCP-11: waits for an
+  independent review); no anonymous access; no CORS (browser pages on other origins cannot call it).
+- No fog: any key holder may read any Holding by coordinates, every siege, every nation's standings.
+- Limits live in memory: a restart starts every key's day again.
