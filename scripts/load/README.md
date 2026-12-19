@@ -17,13 +17,14 @@ wider range is passed. Never point these scripts at devnet, a tunnel, or a servi
 | 41829 | `wylls-mcp-public.mjs` | the public MCP over the herald (loopback, as on the Mac), local keys, `TRUST_PROXY=1` |
 
 ```sh
-cargo build --release -p herald --bin frontier-herald --features land-preview,wide-world-experimental,expedition-records-experimental
+# from the repository root (the herald is in the frontier-node workspace, not the root one)
+(cd frontier-node && cargo build --release --locked -p herald --bin frontier-herald --features land-preview,wide-world-experimental,expedition-records-experimental)
 (cd permutation-gateway && npm ci --ignore-scripts)          # web3.js for the gateway
-node scripts/load/stack.mjs start --run /tmp/lt --herald target/release/frontier-herald [--read-limit off|600/60] --mcp-keys 10
+node scripts/load/stack.mjs start --run /tmp/lt --herald frontier-node/target/release/frontier-herald [--read-limit off|600/60] --mcp-keys 10
 node scripts/load/loadgen.mjs --run /tmp/lt --scenario spectators --ips many --steps 10,50,200 --secs 30 --out spect.json
 node scripts/load/caps.mjs --run /tmp/lt --out caps.json
 node scripts/load/stack.mjs stop --run /tmp/lt               # stops only the PIDs it started (start time checked)
-scripts/load/run-matrix.sh target/release/frontier-herald OUT_DIR 30   # everything, read limit off then on
+scripts/load/run-matrix.sh frontier-node/target/release/frontier-herald OUT_DIR 30   # everything, read limit off then on
 ```
 
 The fixture herald folds the synthetic season once and serves files; there is no ingest, so `WS /h/ws` sockets get
