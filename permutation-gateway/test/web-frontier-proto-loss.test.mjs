@@ -27,7 +27,7 @@ import * as PL from '../../permutation-server/web/frontier/map/protoland.mjs';
 import { PROTO_WORDS } from '../../permutation-server/web/frontier/map/protowords.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 import { KEPT_SELECTORS, KEPT_AIR } from '../../permutation-server/web/frontier/map/fmap.mjs';
-import { clearOfLand, slideClear, tabBox } from '../../permutation-server/web/frontier/map/homepointer.mjs';
+import { clearOfLand, slideClear, tabBox, onHud, pressPoints, underHud, mountHomePointer, POINTER_UNDER_MS } from '../../permutation-server/web/frontier/map/homepointer.mjs';
 import { anchorsOf, buildSurvey, gainCause, surveyGain } from '../../permutation-server/web/frontier/map/survey.mjs';
 import { KEPT_PIECES, freeFrom, keptAt, keptBoxes, leaveBox } from '../../permutation-server/web/frontier/fx/safe.mjs';
 import { playGain } from '../../permutation-server/web/frontier/fx/stage.mjs';
@@ -320,6 +320,69 @@ test('sealing a march surveys its destination and the six tiles round it: with t
 });
 
 // ------------------------------------------------------------------ the pointer home
+// (triage-hit-postjoin, owner Q-THP-2 (a), r0ze 2026-12-10 23:27) The walletless demo at 768x1024 with a drawer open and the
+// goal card unfolded: 50 px of map between the card and the drawer, a 181 px tab. slideClear found no clear place and
+// gave the box where it was — 131 px of the tab under the card (z 21 over the tab's 19), smoke-hit "order with a
+// destination: button "Hamlet of Koby" centre ← #demo-goal". There the tab is put away, as it is with no place off the
+// viewer's own land (hp-away), and it comes back when it can be pressed again. A box on the HUD's list alone does not
+// put it away: the list's boxes are wider than what is seen (768x1024, the tabs' row: the tab stood on that box and
+// answered every press) — the browser's hit test at the tab's left end, middle and right end decides: under at its
+// middle, or at two of the three.
+test('the pointer home that would stand under the HUD is put away, and comes back; one that only stands on a box of the HUD\'s list stays', () => {
+  // (canvas px, the measured case: the card 12..322 x 112..492, the drawer from 372; the free part of the map is what the sheets leave)
+  const place = { edge: 'right', x: 372, y: 448, angle: 0, tiles: 5, box: { x0: 0, y0: 106, x1: 372, y1: 860 } };
+  const hud = [{ x: 12, y: 112, w: 310, h: 380 }, { x: 12, y: 500, w: 288, h: 325 }, { x: 0, y: 0, w: 372, h: 106 }, { x: 12, y: 836, w: 288, h: 24 }];
+  const box = tabBox(place, { w: 181, h: 44 });
+  const stays = slideClear(place, box, hud);
+  assert.equal(onHud(stays, hud), true, 'no place on the edge nor a step in from it is clear: slideClear gives a box on the HUD');
+  assert.deepEqual(clearOfLand(place, box, hud, []), stays, 'the pure placing is as before');
+  assert.equal(onHud(box, [{ x: 0, y: place.box.y0, w: 372, h: box.y - 4 - place.box.y0 }]), false, 'near a thing (inside the room it likes to keep) is not on it');
+  assert.equal(onHud(null, hud), false);
+  assert.deepEqual(pressPoints({ x: 100, y: 10, w: 200, h: 44 }), [{ x: 120, y: 32 }, { x: 200, y: 32 }, { x: 280, y: 32 }], 'the left end, the middle, the right end');
+  // the button on a page that answers hit tests: a card over client x < 322 (the canvas at 0,0)
+  const el = () => { const cls = new Set(), props = new Map(); return { dataset: {}, hidden: false, offsetWidth: 181, children: [], style: { setProperty: (k, v) => props.set(k, v) }, props,
+    classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), remove: c => cls.delete(c), contains: c => cls.has(c) }, append() {}, setAttribute() {}, addEventListener() {}, contains: () => false, after() {}, remove() {} }; };
+  let cover = x => x < 322, asked = 0, now = 1000;
+  const card = { id: 'demo-goal' }, made = [];
+  const doc = { createElement: () => { const e = el(); made.push(e); return e; }, elementFromPoint: x => { asked++; return cover(x) ? card : made[0]; } };
+  const canvas = { ownerDocument: doc, parentElement: { querySelector: () => null }, offsetLeft: 0, offsetTop: 0, after() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const ptr = mountHomePointer(canvas, { clock: () => now });
+  const btn = made[0];
+  ptr.update(place, { name: 'Hamlet of Koby', avoid: hud, land: [] });
+  assert.equal(btn.classList.contains('hp-away'), true, 'under the card: put away');
+  assert.equal(ptr.box(), null, 'the map\'s labels need not keep clear of it'); assert.equal(ptr.away(), true);
+  assert.equal(asked, 3, 'the left end, the middle, the right end');
+  ptr.update(place, { name: 'Hamlet of Koby', avoid: hud, land: [] });
+  assert.equal(asked, 3, 'the answer is kept for the same place');
+  // the card folds: the same list of boxes for a moment (it is read a few times a second), but nothing covers the tab now
+  cover = () => false; now += POINTER_UNDER_MS + 1;
+  ptr.update(place, { name: 'Hamlet of Koby', avoid: hud, land: [] });
+  assert.equal(btn.classList.contains('hp-away'), false, 'it comes back');
+  assert.equal(btn.props.get('--x'), `${stays.x}px`); assert.equal(btn.props.get('--y'), `${stays.y}px`);
+  assert.deepEqual(ptr.box(), stays);
+  assert.equal(asked, 6, 'all three points were its own');
+  // one end alone under something (an unseen box round the map's buttons on the right end, 768x1024): it stays up
+  cover = x => x > 350; now += POINTER_UNDER_MS + 1;
+  ptr.update(place, { name: 'Hamlet of Koby', avoid: hud, land: [] });
+  assert.equal(btn.classList.contains('hp-away'), false, 'one end under something: still to be pressed along the rest');
+  // the middle under something (a phone's dial on the middle of a tab on the top edge): put away
+  cover = x => x > 250 && x < 300; now += POINTER_UNDER_MS + 1;
+  ptr.update(place, { name: 'Hamlet of Koby', avoid: hud, land: [] });
+  assert.equal(btn.classList.contains('hp-away'), true, 'the middle under something');
+  assert.deepEqual([[true, false, false], [false, true, false], [false, false, true], [true, false, true], [false, false, false]].map(underHud), [false, true, false, true, false]);
+  // a clear place: the browser is not asked at all
+  const free = mountHomePointer({ ...canvas, ownerDocument: { ...doc, elementFromPoint: () => { throw new Error('asked'); } } }, { clock: () => now });
+  free.update(place, { name: '', avoid: [{ x: 12, y: 112, w: 100, h: 42 }], land: [] });
+  assert.equal(made[1].classList.contains('hp-away'), false);
+  // a page that cannot be asked (no elementFromPoint): as before, never put away for the HUD
+  const old = mountHomePointer({ ...canvas, ownerDocument: { createElement: doc.createElement } }, { clock: () => now });
+  old.update(place, { name: '', avoid: hud, land: [] });
+  assert.equal(made[2].classList.contains('hp-away'), false);
+  // the class hides it on every page, the prototype on or off
+  assert.match(read('proto-board.css'), /\.home-pointer\.hp-away \{ visibility: hidden; pointer-events: none; \}/);
+  assert.match(read('index.html'), /<link rel="stylesheet" href="proto-board\.css"/);
+});
+
 test('the pointer home keeps off the viewer\'s own land and off a threat\'s count; with no place off them on its edge it is put away', () => {
   const place = { edge: 'top', x: 200, y: 100, box: { x0: 0, y0: 100, x1: 390, y1: 600 } };
   const box = tabBox(place, { w: 120, h: 44 });

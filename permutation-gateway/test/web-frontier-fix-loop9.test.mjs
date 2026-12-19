@@ -298,7 +298,7 @@ test('LP9-3: the workshop is offered only where the order can go — not in a pl
   assert.throws(() => localActIntent(v, { wallet: W }), e => e.code === 'LocalActInvalid', 'the plain relay refuses item 8');
   assert.equal(localActIntent(v, { wallet: W, coexist: true }).fields.item, 8);
   const src0 = src('screens/holding.mjs');
-  assert.ok(src0.includes('offers: buildCards(h, stores, { now, faction, province: env?.province ?? null, workshop: workshopOffered(FS) }),'));
+  assert.ok(src0.includes('offers: buildCards(h, stores, { now, faction, province: env?.province ?? null, workshop: workshopOffered(FS), techs }),'));
   assert.match(src0, /工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。/);
   // last in this file: the lane is one-way for the process
   lane.selectLocalLane(lane.COEXIST_LANE);

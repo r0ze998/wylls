@@ -20,9 +20,13 @@
 //   UNIT_STATS                              permutation-rules/src/units.rs  UNIT_STATS (class, strength, move, prod), counters()
 //   COUNTER_BPS                             permutation-rules/src/combat.rs  COUNTER
 //   settled                                 holding.rs  Holding::settle / apply; proc/holding.rs settle_tiered
+//   `techs` (masonry, bronze)               research.rs build_secs / train_cost (fresearch-effects.mjs; Q-FPK507-2 (a)): a
+//                                           village's techs in effect take 10 % off every non-intro build time (buildings,
+//                                           walls, promotion) and 10 % off a training's ore
 import { BUILD_ITEMS, QUEUE_KIND, BASE_PROD, TIER_BONUS_PCT, baseProduction, queueItem, projectedHolding, buildItemOf, WORKSHOP } from '../fland.mjs';
 import { TRAIN_ARMS_PER_100, seasonBase } from '../fs1.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
+import { buildSecsWith, trainCostWith } from '../fresearch-effects.mjs';
 
 const HOUR = 3600;
 export const TIER_MAX = 3;
@@ -77,8 +81,11 @@ export const HOST_TROOPS = Object.freeze({ min: 100, max: 30_000 });
 /** A village may have this many marches out at once (host.rs TRANSIT_SLOTS). */
 export const TRANSIT_SLOTS = 4;
 
-/** What training `n` troops of unit `unit` costs, by resource in kernel order (whole units); null for nothing or a unit that does not train. */
-export function trainCost(unit, n, programVersion = 1) {
+/**
+ * What training `n` troops of unit `unit` costs, by resource in kernel order (whole units; with bronze in `techs` the ore
+ * may carry a fraction, the program's milli); null for nothing or a unit that does not train.
+ */
+export function trainCost(unit, n, programVersion = 1, techs = 0) {
   const st = UNIT_STATS[unit];
   if (!st || unit > 6 || !(n > 0)) return null;
   const k = Math.ceil(n / 100);
@@ -89,13 +96,13 @@ export function trainCost(unit, n, programVersion = 1) {
   c[5] = Math.floor((TRAIN_PER_100.gold * k * prod) / TRAIN_PER_100.baseProd);
   // S1 (program_version 4): the strong units also cost arms (arms.rs train_v3).
   if (Number(programVersion) >= 4) c[4] = (TRAIN_ARMS_PER_100[unit] ?? 0) * k;
-  return c;
+  return trainCostWith(techs, c);
 }
 /** The most troops of `unit` the stores `have` (by resource index, whole units) pay for, in hundreds. */
-export function maxTrain(unit, have, programVersion = 1) {
+export function maxTrain(unit, have, programVersion = 1, techs = 0) {
   let lo = 0, hi = 300;   // 30,000 at most is asked for at once (a host's size)
   while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2), c = trainCost(unit, mid * 100, programVersion);
+    const mid = Math.ceil((lo + hi) / 2), c = trainCost(unit, mid * 100, programVersion, techs);
     if (c && c.every((x, i) => x <= (have[i] ?? 0))) lo = mid; else hi = mid - 1;
   }
   return lo * 100;
@@ -191,7 +198,7 @@ export const doneAfterQueue = (h, now, secs) => Math.max(now, ...(h?.queue ?? []
  * holding; `have` its stores in whole units by resource index. Codes: QueueFull (the tier's slots are taken; one
  * promotion at a time), Insufficient, AboveCap (walls at their most), TopTier.
  */
-export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, s1 = false, mirror = null, resolvedNext = null, workshop = true } = {}) {
+export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, s1 = false, mirror = null, resolvedNext = null, workshop = true, techs = 0 } = {}) {
   const slots = queueSlots(h.tier);
   const under = (h.queue ?? []).filter(q => isQueuedAt(q, now));
   const full = under.length >= slots;
@@ -209,7 +216,7 @@ export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, 
     //  workshop (item 8) neither gets it nor uses it up. The page stamped the workshop row "1:00 First building" too:
     //  built first it took its full time, about 90 minutes of the chain's clock)
     const intro = b.item < ITEM_WALLS && !!(Number(h.flags ?? 0) & 2);
-    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro, secs: intro ? 60 : buildSecs(n) }, n > MAX_COPIES ? ['AboveCap'] : []);
+    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro, secs: intro ? 60 : buildSecsWith(techs, buildSecs(n)) }, n > MAX_COPIES ? ['AboveCap'] : []);
   });
   const stone = [0, 0, wallStone(faction), 0, 0, 0, 0, 0];
   const wallsNow = Number(walls ?? h.walls ?? 0) + under.filter(q => q.kind === QUEUE_KIND.WALLS).reduce((n, q) => n + Number(q.delta ?? WALLS.step), 0);
@@ -218,7 +225,7 @@ export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, 
   //  once its turn (effective bell) is ≤ the province's resolved_next. The page offered a third and only the send
   //  was refused. `mirror` is the village's site mirror, `resolvedNext` its province's.)
   const wallBlocks = [...(wallsNow + WALLS.step > WALLS.max ? ['AboveCap'] : []), ...(wallItemsBusy(mirror, resolvedNext) ? ['WallsBusy'] : [])];
-  out.push(offer({ item: ITEM_WALLS, kind: 'walls', resource: 'Walls', perHour: 0, n: Math.floor(wallsNow / WALLS.step) + 1, cost: stone, secs: WALLS.secs, walls: wallsNow }, wallBlocks));
+  out.push(offer({ item: ITEM_WALLS, kind: 'walls', resource: 'Walls', perHour: 0, n: Math.floor(wallsNow / WALLS.step) + 1, cost: stone, secs: buildSecsWith(techs, WALLS.secs), walls: wallsNow }, wallBlocks));
   return out;
 }
 
@@ -238,14 +245,15 @@ export function wallItemsBusy(mirror, resolvedNext) {
  * short, blocks, gives: {prodPct: [from, to], cap: [from, to], slots: [from, to], radius: [from, to], base: [per
  * hour by resource at the next tier]}}`. One promotion may be under way at a time (the program answers QueueFull).
  */
-export function promotionOffer(h, { now = 0, have = [] } = {}) {
+export function promotionOffer(h, { now = 0, have = [], techs = 0 } = {}) {
   const tier = Number(h.tier ?? 0), up = TIER_UP[tier];
   if (!up) return null;
+  const secs = buildSecsWith(techs, up.secs);
   const under = (h.queue ?? []).filter(q => isQueuedAt(q, now));
   const running = under.find(q => q.kind === QUEUE_KIND.TIER_UP) ?? null;
   const short = shortOf(up.cost, have);
   const blocks = [...(running ? ['Promoting'] : under.length >= queueSlots(tier) ? ['QueueFull'] : []), ...(short.length ? ['Insufficient'] : [])];
-  return { item: ITEM_TIER_UP, kind: 'promotion', from: tier, to: tier + 1, cost: [...up.cost], secs: up.secs, doneIn: running ? Number(running.doneAt) - now : doneAfterQueue(h, now, up.secs) - now, running: !!running, short, blocks,
+  return { item: ITEM_TIER_UP, kind: 'promotion', from: tier, to: tier + 1, cost: [...up.cost], secs, doneIn: running ? Number(running.doneAt) - now : doneAfterQueue(h, now, secs) - now, running: !!running, short, blocks,
     gives: { prodPct: [TIER_BONUS_PCT[tier], TIER_BONUS_PCT[tier + 1]], cap: [STORE_CAP[tier], STORE_CAP[tier + 1]], slots: [QUEUE_SLOTS[tier], QUEUE_SLOTS[tier + 1]], radius: [WORKED_RADIUS[tier], WORKED_RADIUS[tier + 1]],
       base: BASE_PROD.map(b => Math.floor((b * (100 + TIER_BONUS_PCT[tier + 1])) / 100) - Math.floor((b * (100 + TIER_BONUS_PCT[tier])) / 100)) } };
 }

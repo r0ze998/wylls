@@ -1104,7 +1104,9 @@ pub fn reveal(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     }
     crate::heap::trace_checkpoint(0x510d);
     let stance = Stance::from_u8(plain.stance).ok_or(FrontierError::BadPlaintext)?;
-    let dealt = super::holding::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?;
+    // iron (Q-ERA-I1 (b), attack): the techs of the village it left, read as roads'
+    let dealt =
+        super::holding::dealt_with(tr.techs, doctrine.dealt_bps(Posture::Stance(stance), true))?;
     {
         let mut sd = slot_ai.try_borrow_mut_data()?;
         let mut w = Rw(&mut sd);

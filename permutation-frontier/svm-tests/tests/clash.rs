@@ -3311,7 +3311,7 @@ fn native_resolve(
     let built = cm::build_v2(pd, Some(ci), b).expect("build_v2");
     let out = resolve_clash(&frontier_ruleset(), &built.input(seed)).expect("kernel");
     let rep = qm::report_from_outcome(&built, &out).unwrap();
-    let ap = cm::apply_v2(pd, &built, &out).unwrap();
+    let ap = cm::apply_v2(pd, &built, &out, cm::ArrivalHold::Deployed).unwrap();
     let settled = cm::settle_bell(pd, b).unwrap();
     let st = qm::step(pd, b, &rep, prm).expect("step");
     cm::finish_bell(pd, b, ap.changed() || settled || st.roster_changed).unwrap();

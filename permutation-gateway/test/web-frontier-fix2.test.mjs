@@ -94,16 +94,16 @@ test('a village is drawn by code: four tiers with four silhouettes, the nation\'
   assert.deepEqual(PLATES.villagePlace({ hero: true }), { scale: PLATES.HERO.scale, x: PLATES.HERO.at.x, y: PLATES.HERO.at.y });
 });
 
-test('the hero of the screen: the camera stands a little further back (a hex some 80 to 90 px wide), and the viewer\'s own town is still the largest thing on the board', () => {
-  // (brief §12.1 moved the camera back from a hex of 115 px: the town is some 130 px across its palisade where it was 170)
-  for (const dpr of [1, 2]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(dpr); assert.ok(hex >= 80 && hex <= 90, `dpr ${dpr}: a hex is ${hex.toFixed(1)} px wide at the middle`); }
-  const ring = village.VILLAGE.ring[1] * PLATES.HERO.scale * RADIUS * heroZoom(1);
+test('the hero of the screen: a hex some 100 to 110 px wide (zoom 1.4, owner Q-RMT-1), and the viewer\'s own town is still the largest thing on the board', () => {
+  // (brief §12.1 moved the camera back from a hex of 115 px to 85; zoom-14 (2026-12-10) brought it to 107, a little less on a dense screen)
+  for (const w of [1440, 390]) { const hex = Math.sqrt(3) * RADIUS * heroZoom(w); assert.ok(hex >= 100 && hex <= 110, `${w} px: a hex is ${hex.toFixed(1)} px wide at the middle`); }   // (fix-opening, Q-LP86-2 (a): by CSS width)
+  const ring = village.VILLAGE.ring[1] * PLATES.HERO.scale * RADIUS * heroZoom(1440);
   // (the palisade's ring from side to side; the roads and the fields reach further)
   assert.ok(ring * 2 >= 125, `the ring is ${Math.round(ring * 2)} px wide`);
   const withRoads = ring * 2 * 1.2;
   assert.ok(withRoads >= 150, `with its roads ${Math.round(withRoads)} px`);
-  assert.ok(ring * 2 > Math.sqrt(3) * RADIUS * heroZoom(1) * 1.4, 'wider than a hex and a half');
-  assert.ok(heroZoom(2) <= heroZoom(1) && heroZoom(2) * RADIUS >= PLATES.PLATE_BADGES_R, 'every village keeps its plate and badges');
+  assert.ok(ring * 2 > Math.sqrt(3) * RADIUS * heroZoom(1440) * 1.4, 'wider than a hex and a half');
+  assert.ok(heroZoom(390) <= heroZoom(1440) && heroZoom(390) * RADIUS >= PLATES.PLATE_BADGES_R, 'every village keeps its plate and badges');
 });
 
 // ------------------------------------------------------------------ the land's colour, the far view, the cloud sea
@@ -390,7 +390,8 @@ test('the legend: the reach in its true words, a glyph on every target\'s swatch
   setLang('ja');
   const out = String(legend.renderSurveyHelp());
   assert.match(out, /<section class="survey-help" id="survey-help"/);
-  assert.match(out, /軍勢のまわり 6 マスです。線の外のマスも、道がつながっていれば行き先にできます（32 マスまで）。/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: one sentence a legend item)
+  assert.match(out, /淡い線の内側が軍勢のまわり 6 マスで、道がつながっていれば線の外へも行けます（32 マスまで）。/);
   for (const [id, glyph] of [['attack', 'swords'], ['home', 'home'], ['explore', 'eye']]) assert.match(out, new RegExp(`<span class="survey-key lit-${id}" aria-hidden="true"><svg class="ic"[^>]*><use href="art/ui/icons.svg#${glyph}"/></svg></span>`), id);
   assert.deepEqual(legend.LINE_LEGEND.map(x => x.id), ['own', 'province']);
   assert.match(out, /<span class="survey-key line-own" aria-hidden="true"><\/span>/);
@@ -474,7 +475,10 @@ test('a strip that cannot show every resource says how many more there are on it
   const two = hud.renderStrip(tokens, null, 2).map(String);
   assert.equal(two.length, 2, 'two tokens, no third piece that could be cut at the plaque\'s point');
   assert.doesNotMatch(two[0], /res-more-n/);
-  assert.match(two[1], /class="res-more-n" aria-hidden="true"><span class="res-more-w">ほか 3<\/span><span class="res-more-s"><svg[^]*?<\/svg>3<\/span>/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか 3」 count badge — a list mark only, shown where the strip has no room; the count stays in the name)
+  assert.match(two[1], /class="res-more-n" aria-hidden="true"><span class="res-more-s"><svg[^]*?<\/svg><\/span><\/span>/);
+  assert.doesNotMatch(two[1], /ほか 3<|>3<\/span>/);
+  assert.match(two[1], /aria-label="[^"]*ほか 3 種"/);
   assert.doesNotMatch(two[1], />\+3</, 'never a bare plus beside a stock');
   assert.ok(two.every(x => /data-r="\*"/.test(x)), 'each opens every resource');
   const allOf = hud.renderStrip(tokens, null, 8).map(String);

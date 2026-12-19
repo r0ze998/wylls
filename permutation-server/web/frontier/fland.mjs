@@ -14,6 +14,8 @@ import { hostParts } from './faddr.mjs';
 import { bellStart, bellEnd } from './clock.mjs';
 import { hostInTransit, staminaAt, troopsOf } from './fmarch.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
+import { holdingTechs, prodRateWith, storeCapWith } from './flocalplay-research.mjs';
+import { trainCostWith } from './fresearch-effects.mjs';
 
 export const NO_TICKET = 0xffffffff;
 /** Citizen flags (§5.3). */
@@ -31,21 +33,22 @@ export const SETTLER = 7;
 /** Catalog prices, in whole resource units. CQ lowers the Horseman's surcharge. */
 export const TRAIN_PRODUCTION_COST = Object.freeze([6, 7, 9, 12, 14, 16, 10]);
 export const TRAIN_PRODUCTION_COST_CQ = Object.freeze([6, 7, 6, 12, 14, 16, 10]);
-export function trainingCost(unit, n, programVersion = 1) {
+/** `techs`: the village's techs in effect (fresearch-effects holdingTechs) — bronze takes 10 % off the ore, as the program does. */
+export function trainingCost(unit, n, programVersion = 1, techs = 0) {
   const pc = (programVersion >= 3 ? TRAIN_PRODUCTION_COST_CQ : TRAIN_PRODUCTION_COST)[unit];
   if (!Number.isInteger(unit) || pc === undefined || !Number.isSafeInteger(n) || n < 1 || n > 0xffffffff) return null;
   const k = Math.ceil(n / 100);
   // S1 (program_version 4): the strong units also cost arms (arms.rs train_v3).
   const arms = programVersion >= 4 ? (TRAIN_ARMS_PER_100[unit] ?? 0) * k : 0;
-  return [60 * k, 0, 0, Math.floor(20 * k * pc / 6), arms, Math.floor(10 * k * pc / 6), 0, 0];
+  return trainCostWith(techs, [60 * k, 0, 0, Math.floor(20 * k * pc / 6), arms, Math.floor(10 * k * pc / 6), 0, 0]);
 }
 /** Exact affordability, including batch rounding. Capped at one maximum-sized host. */
-export function trainingQuote(holding, unit, n, now, programVersion = 1) {
+export function trainingQuote(holding, unit, n, now, programVersion = 1, techs = 0) {
   const stores = holding ? projectedHolding(holding, now).stores.map(a => Number(a.value / 1000n)) : Array(8).fill(0);
-  const cost = trainingCost(unit, n, programVersion);
+  const cost = trainingCost(unit, n, programVersion, techs);
   const affordable = c => c && c.every((v, i) => v <= (stores[i] ?? 0));
   let lo = 0, hi = 300;
-  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (affordable(trainingCost(unit, mid * 100, programVersion))) lo = mid; else hi = mid - 1; }
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (affordable(trainingCost(unit, mid * 100, programVersion, techs))) lo = mid; else hi = mid - 1; }
   return { unit, n, cost, stores, max: lo * 100, affordable: !!affordable(cost), short: (cost ?? []).map((v, resource) => ({ resource, need: v - (stores[resource] ?? 0) })).filter(x => x.need > 0) };
 }
 export const TIER_UPGRADES = Object.freeze([
@@ -290,10 +293,14 @@ export function projectedHolding(holding, now) {
     queue: (holding.queue ?? []).map(q => q ? { ...q } : null),
     foodShortfall: BigInt(holding.foodShortfall ?? 0),
   };
+  // (fix-pk507-1: the village's techs in effect, from the herald's non-enumerable researchMask — the program's
+  //  net_rate applies research::prod_rate (agriculture food, writing science, currency gold +10 %) and a tier-up sets
+  //  the caps to research::store_cap (administration +10 %); 0 when the holding carries no mask: unchanged)
+  const techs = holdingTechs(holding);
   if (time < h.stores[0].t0) return h;
   const dorm = holding.lastOwnerAction === undefined ? null : BigInt(holding.lastOwnerAction)+BigInt(ECONOMIC_DORMANT_SECS);
   const settle = t => { for (let i=0;i<h.stores.length;i++) { const short = settleAccrual(h.stores[i],t); if(i===0) h.foodShortfall = clampBig(h.foodShortfall+short,0n,I64_MAX); } };
-  const rates = t => { for(let i=0;i<h.stores.length;i++) { const prod=clampBig(h.production[i],0n,1000000n); h.stores[i].rate=(dorm!==null && t>=dorm ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); } };
+  const rates = t => { for(let i=0;i<h.stores.length;i++) { const prod=BigInt(prodRateWith(techs,i,Number(clampBig(h.production[i],0n,1000000n)))); h.stores[i].rate=(dorm!==null && t>=dorm ? prod/2n : prod)-clampBig(h.upkeep[i],0n,100000000000n); } };
   while (true) {
     const t0=h.stores[0].t0;
     const due=h.queue.map((q,i)=>({q,i})).filter(({q})=>q && [1,2,3].includes(q.kind) && BigInt(q.doneAt)>0n && BigInt(q.doneAt)<=time)
@@ -309,7 +316,7 @@ export function projectedHolding(holding, now) {
         if(Number.isInteger(q.arg) && q.arg>=0 && q.arg<values.length) values[q.arg]=clampBig(values[q.arg]+BigInt(q.delta ?? 0),0n,q.kind===1 ? 1000000n : 100000000000n);
       } else if(q.kind===3 && Number(h.tier)<3) {
         h.tier=Number(h.tier)+1;
-        const cap=BigInt([2000,6000,15000,40000][h.tier])*1000n;
+        const base=BigInt([2000,6000,15000,40000][h.tier])*1000n, cap=BigInt(storeCapWith(techs,Number(base)));
         for(const a of h.stores) a.cap=cap;
       }
       h.queue[i]=null;

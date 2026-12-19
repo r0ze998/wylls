@@ -27,7 +27,7 @@
 // in a sample world's arrival-control territory (the walletless demo: map/keepmount.mjs ownClashOn). It sends no order.
 import { FS, invalidate } from '../fstate.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { hostParts } from '../faddr.mjs';
+import { hostParts, hostId } from '../faddr.mjs';
 import { decode } from '../fcodec.mjs';
 import { fromBase64 } from '../../sdk/bytes.mjs';
 import { createHerald } from '../herald.mjs';
@@ -127,6 +127,15 @@ export function ownRowAfter(s, { bell, after = null, fighters = null } = {}) {
  * reading, had a notice without a number, and only after every retry had passed.
  */
 export function recomputedFighters(kernel, report, bell) {
+  const out = recordOutcome(kernel, report, bell);
+  return out ? out.fighters.map(f => ({ id: String(f.id), arrival: !!f.arrival, troops: f.troops, fate: f.fate.kind, engaged: !!f.engaged })) : null;
+}
+
+/**
+ * (fix-577) The whole outcome of a clash from the record's own bytes, resolved by this page's kernel and held to the
+ * record's outcome digest (as recomputedFighters): `{fighters, garrisons, engagements}`, or null.
+ */
+export function recordOutcome(kernel, report, bell) {
   try {
     const want = report?.outcomeDigest, seedHex = report?.seed;
     if (!kernel || typeof want !== 'string' || typeof seedHex !== 'string' || !/^[0-9a-f]{64}$/i.test(seedHex) || !report.province_before_b64 || !report.inputs_b64) return null;
@@ -135,8 +144,89 @@ export function recomputedFighters(kernel, report, bell) {
     if (!r.ok || r.status !== undefined) return null;
     const out = decodeClashOut(r.value);
     if (out.digest !== want.toLowerCase() || outcomeDigest(out.outcome) !== out.digest) return null;
-    return out.outcome.fighters.map(f => ({ id: String(f.id), arrival: !!f.arrival, troops: f.troops, fate: f.fate.kind, engaged: !!f.engaged }));
+    return out.outcome;
   } catch { return null; }
+}
+
+/**
+ * (fix-577) The Province right after turn `bell` as far as the page holds it: `now` only when it has resolved that turn
+ * and no later clash has been resolved there since (the report's own rule, app.mjs openReport); else null. A reading
+ * after a later clash has that clash's losses in it, not this one's.
+ */
+export function provinceAfterTurn(now, bell) {
+  return now && int(now.resolvedNext) && now.resolvedNext > bell && (now.resolveSummary?.bell ?? bell) <= bell ? now : null;
+}
+
+/** A keep's garrison id in a clash's outcome (screens/report.mjs KEEP_GARRISON_ID_BASE) and a camp's (CAMP_ID_BASE). */
+const KEEP_ID_BASE = 0xFFFF_FFFF_FFFE_FFFFn, CAMP_ID_BASE = 0xFFFF_FFFF_FFFF_FFFFn;
+const big = v => { try { return BigInt(v ?? 0); } catch { return 0n; } };
+
+/**
+ * (fix-577) The Province right after turn `bell`, made from the Province before it (the report's own copy) and the
+ * record's outcome (recordOutcome): each host of the outcome with the troops it had left (gone when Destroyed), each
+ * village's garrison, the camp (cleared when nothing is left or the attackers hold its tile) and a keep's defenders
+ * with theirs. Only what fought is changed; null without both.
+ */
+export function provinceFromOutcome(before, outcome, bell) {
+  if (!before || !outcome) return null;
+  const hosts = new Map((outcome.fighters ?? []).filter(f => !f.arrival).map(f => [String(f.id), f]));
+  const garrisons = new Map((outcome.garrisons ?? []).map(g => [String(g.id), g]));
+  let destroyed = 0;
+  const entries = (before.entries ?? []).map(e => {
+    const f = e.state === 1 ? hosts.get(String(e.id)) : null;
+    if (!f) return e;
+    if (f.fate?.kind === 'Destroyed') { destroyed += 1; return { ...e, state: 0, troops: 0 }; }
+    return { ...e, troops: Math.min(Number(f.troops), Number(e.troops)) };
+  });
+  destroyed += (outcome.fighters ?? []).filter(f => f.arrival && f.fate?.kind === 'Destroyed').length;
+  const siteMirror = (before.siteMirror ?? []).map((m, j) => {
+    if (!m || m.state !== 1) return m;
+    const g = garrisons.get(String(hostId({ p: before.p, q: before.q, site: j, gen: m.gen, seq: 0 })));
+    return g ? { ...m, garrison: Math.min(Number(g.troops), Number(m.garrison)) } : m;
+  });
+  let camp = before.camp;
+  if (camp?.state === 1) {
+    const g = garrisons.get(String(CAMP_ID_BASE - big(camp.gen)));
+    if (g) camp = Number(g.troops) === 0 || g.attackersHold ? { ...camp, state: 0, troops: 0 } : { ...camp, troops: Math.min(troopsOf(Number(g.troops)), Number(camp.troops)) };
+  }
+  let keep = before.keep;
+  if (keep) {
+    const g = garrisons.get(String(KEEP_ID_BASE - big(keep.gen)));
+    if (g) keep = { ...keep, troops: Math.min(troopsOf(Number(g.troops)), Number(keep.troops)) };
+  }
+  return { ...before, entries, siteMirror, camp, keep, resolvedNext: bell + 1, resolveSummary: { ...(before.resolveSummary ?? {}), bell, destroyed } };
+}
+
+/**
+ * (fix-577, verify-pr577b F-1) The scene of a clash for a replay, every side's "after" the record's own: the Province
+ * after the turn made from the record (provinceFromOutcome) where this page's kernel recomputes the record's outcome,
+ * else the page's reading of the province only while it is still the one right after that turn (provinceAfterTurn).
+ * The hosts are then laid over with the record's fates (the herald's `decoded.fighters` when its check matched, else
+ * the recompute's) — ownRowAfter, which also leaves a host gone from a later reading unknown rather than fallen.
+ * (The demo, turn 73: Ember's arrival 120 → 95 against Borealis 110 → 86, "Ember held the field". A replay pressed once
+ *  the province had been read at turn 76 took that reading as the turn's "after": the Borealis host had left, so it
+ *  read −110, Destroyed, "Ember wins".)
+ * `now`: the page's own reading of the province (or null); `report`: the herald's clash report; `kernel`: the page's.
+ */
+export function recordScene({ p, q, bell, inputs, before = null, now = null, report = null, kernel = null, ownTiles = null }) {
+  const outcome = recordOutcome(kernel, report, bell);
+  const after = provinceFromOutcome(before, outcome, bell) ?? provinceAfterTurn(now, bell);
+  const scene = battleScene({ p, q, bell, inputs, before, after, ownTiles });
+  if (!scene) return null;
+  const named = report?.heraldCheck === 'match' && Array.isArray(report?.decoded?.fighters) && report.decoded.fighters.length ? report.decoded.fighters : null;
+  const fighters = outcome ? outcome.fighters.map(f => ({ id: String(f.id), arrival: !!f.arrival, troops: f.troops, fate: f.fate.kind })) : named;
+  // (without the record's outcome: a host gone from the roster of the page's reading fell in the clash only as far as that
+  //  reading's own count of the destroyed covers it — a host bounced or retreated off the tile is gone from it too; the
+  //  report's rule, screens/report.mjs recordRows. Otherwise what was left of it is not known, and nothing is said)
+  if (!outcome && after) {
+    const all = scene.tiles.flatMap(t => [...(t.attackers ?? []), ...(t.defenders ?? [])]);
+    const gone = all.filter(s => s.kind === 'resident' && s.after === 0), fell = all.filter(s => s.kind === 'arrival' && s.fate === 'Destroyed').length;
+    const d = after.resolveSummary?.bell === bell ? Number(after.resolveSummary.destroyed ?? NaN) : NaN;
+    if (gone.length && !(Number.isInteger(d) && d >= fell + gone.length)) for (const s of gone) { s.after = null; s.fate = null; }
+  }
+  const host = s => s.kind === 'arrival' || s.kind === 'resident' ? ownRowAfter(s, { bell, after, fighters }) : s;
+  for (const t of scene.tiles) { t.attackers = (t.attackers ?? []).map(host); t.defenders = (t.defenders ?? []).map(host); }
+  return scene;
 }
 
 /** Whether the notice of this clash can be written whole without the province after the turn: every own row has its fate in `fighters`, and no keep's defenders (told from that province) are among the foes. */

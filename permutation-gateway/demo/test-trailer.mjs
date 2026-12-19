@@ -35,7 +35,7 @@ test('the page and the world bundle gate the mode on the same address keys', () 
   assert.match(page, /q\.has\('trailer'\) \|\| q\.has\('director'\)/);
   assert.match(page, /import\('\.\/trailer\/director\.mjs'\)/);
   assert.match(boot, /searchParams\.has\('trailer'\) \|\| page\.searchParams\.has\('director'\)/);
-  assert.match(boot, /LS\.removeItem\(SAVE_KEY\)/);
+  assert.match(boot, /LS\.removeItem\(KEY\)/);
 });
 
 const mean = (tokens, axis) => tokens.reduce((n, t) => n + t[axis], 0) / tokens.length;

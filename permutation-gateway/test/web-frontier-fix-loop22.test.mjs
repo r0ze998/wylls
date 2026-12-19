@@ -51,7 +51,10 @@ test('LP22-3 wallOf: a chain time is placed on the viewer\'s wall clock at the w
   assert.equal(SH.wallOf(CHAIN + 600, null, WALL), WALL / 1000 + 600, 'the page\'s "now" (app.mjs setChainNow)');
 });
 
-test('LP22-3 dueText / dueHtml: kept 1× says the wall time; ×60 the real length (and the wall time from a minute); past → "any moment now"', () => {
+test('LP22-3 dueText / dueHtml: kept 1× says the wall time; ×60 the real length (and the wall time from a minute); past → "any moment now"', t0 => {
+  // (fix-dlog-code, D-verify-pr450-2: the wall is WALL, not the real clock — against Date.now() the 9 h 22 min lag holds
+  //  only mod 24 h, so the deliberate-break check below failed one minute a day, when the real clock read CHAIN's minute)
+  t0.mock.method(Date, 'now', () => WALL);
   ST.setTermsPace(() => 1);
   const t = CHAIN + 540;
   const wantWall = hhmm(Date.now() / 1000 + 540), chainClock = hhmm(t);
@@ -82,7 +85,8 @@ test('LP22-3 dueText / dueHtml: kept 1× says the wall time; ×60 the real lengt
   assert.equal(SH.dueText(CHAIN + 60), 'time not known yet');
 });
 
-test('LP22-3 the page wires the chain\'s "now" into the wall clock; the ticket line and the turn sheet use it', () => {
+test('LP22-3 the page wires the chain\'s "now" into the wall clock; the ticket line and the turn sheet use it', t0 => {
+  t0.mock.method(Date, 'now', () => WALL); // (fix-dlog-code, D-verify-pr450-2: as above — not the real clock's minute of the day)
   assert.ok(src('app.mjs').includes('setChainNow(() => FS.chain?.now?.());'));
   assert.ok(src('screens/onboarding.mjs').includes("const at = w.kind === 'ticket' && w.at ? timeHtml(w.at) : null;"));
   assert.ok(src('screens/bell.mjs').includes('timeHtml(r.until, now) ? Lh`次の段階まで'));

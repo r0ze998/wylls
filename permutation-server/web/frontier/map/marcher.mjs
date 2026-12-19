@@ -12,6 +12,7 @@ import { MOTION_LEADERS, BOARD_CHARACTER_SCALE, LEADER_FIGURE } from '../leader-
 import { paintLeaderMotion, paintContactShadow, leaderCellWidth } from '../people/leader-motion.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
 import { pathAt } from '../fx/draw.mjs';
+import { charMotion } from '../people/charmotion-hook.mjs';
 
 /**
  * The marching figures: the character's unit on the board (the same as beside its village) and the least its figure
@@ -62,9 +63,17 @@ export function paintMarcher(g, spot, { zoom = 1, faction = 0, unit = 0, now = 0
     const u = marcherUnit(zoom), key = MOTION_LEADERS[faction]?.key;
     if (!key) return false;
     paintContactShadow(g, spot.x, spot.y, u, 0.9);
+    // (char-motion, demo only behind its switch: dust at the walk clip's foot-plants; null = as before)
+    const cmL = go ? charMotion() : null, dust = cmL ? cmL.leadDust(t, MARCHER.pace) : null;
+    if (dust) cmL.paintDust(g, spot.x, spot.y, tall(u) * 0.62, dust, spot.face);
     return paintLeaderMotion(g, spot.x, spot.y, u, { leader: key, motion: go ? 'walk' : 'idle', share: go ? (t * MARCHER.pace) % 1 : 0, looping: true, face: spot.face, own: true });
   }
   const s = Math.max(MARCHER.miniUnit, MARCHER.miniMinPx / zoom), kind = MINI_KINDS[unit] ?? MINI_KINDS[0];
+  const cm = go ? charMotion() : null, pose = cm ? cm.march(spot, MARCHER.miniPace) : null;
+  if (pose) {
+    cm.paintDust(g, spot.x, spot.y, s, pose.puffs, spot.face);
+    return paintMini(g, spot.x, spot.y - pose.lift * s, s, kind, { faction, face: spot.face, walking: go, step: pose.step, shade: MARCHER.shade, own: true, idle: pose.idle });
+  }
   return paintMini(g, spot.x, spot.y, s, kind, { faction, face: spot.face, walking: go, step: go ? t * MARCHER.miniPace + spot.i * 0.37 : 0, shade: MARCHER.shade, own: true });
 }
 

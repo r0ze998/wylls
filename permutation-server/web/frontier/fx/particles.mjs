@@ -164,6 +164,8 @@ export function createParticles({ capacity = 2048 } = {}) {
   const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
   const size = new Float32Array(N), rot = new Float32Array(N), spin = new Float32Array(N), ph = new Float32Array(N), al = new Float32Array(N);
   const kind = new Uint8Array(N), layer = new Uint8Array(N), used = new Uint8Array(N);
+  // (wyl16-playback: the group a particle was launched for — a scene that is skipped takes its own off: `drop(tag)`)
+  const tags = new Array(N).fill(null);
   const col = new Array(N).fill('');
   let head = 0, live = 0, last = -Infinity, first = Infinity;
   const out = { x: 0, y: 0, z: 0, size: 0, alpha: 0, rot: 0, k: 0, speed: 0, dx: 0, dy: 0 };
@@ -216,7 +218,7 @@ export function createParticles({ capacity = 2048 } = {}) {
    * Returns the number launched.
    */
   function emit(kindName, { x = 0, y = 0, z = 0, n = 12, seed = 0, t = 0, power = 1, dir = 0, spread = Math.PI * 2, radius = 0, stagger = 0,
-    life: lifeK = 1, size: sizeK = 1, up = 1, color = null, colors = null, alpha = 1, layer: lay = 'top', ring = false } = {}) {
+    life: lifeK = 1, size: sizeK = 1, up = 1, color = null, colors = null, alpha = 1, layer: lay = 'top', ring = false, tag = null } = {}) {
     const ki = KIND_NAMES.indexOf(kindName);
     if (ki < 0 || !(n > 0)) return 0;
     const K = KIND_LIST[ki];
@@ -239,7 +241,7 @@ export function createParticles({ capacity = 2048 } = {}) {
       size[i] = r.range(K.size[0], K.size[1]) * sizeK;
       rot[i] = r() * Math.PI * 2; spin[i] = (r() - 0.5) * (K.shape === 'coin' ? 26 : K.shape === 'leaf' ? 9 : 14);
       ph[i] = r(); al[i] = K.alpha * alpha * r.range(0.75, 1);
-      kind[i] = ki; layer[i] = lay === 'ground' ? 1 : 0;
+      kind[i] = ki; layer[i] = lay === 'ground' ? 1 : 0; tags[i] = tag;
       col[i] = palette[r.int(palette.length)];
       if (born[i] + life[i] > last) last = born[i] + life[i];
       if (born[i] < first) first = born[i];
@@ -371,7 +373,14 @@ export function createParticles({ capacity = 2048 } = {}) {
       for (let i = 0; i < N; i++) { const s = state(i, t); if (s) list.push({ kind: KIND_NAMES[kind[i]], x: s.x, y: s.y, z: s.z, size: s.size, alpha: s.alpha, rot: s.rot, color: col[i] }); }
       return list;
     },
-    clear() { used.fill(0); live = 0; head = 0; last = -Infinity; first = Infinity; },
+    clear() { used.fill(0); tags.fill(null); live = 0; head = 0; last = -Infinity; first = Infinity; },
+    /** Take off every particle launched with `tag` (live or still to be born). Returns how many went. */
+    drop(tag) {
+      if (tag === null || tag === undefined) return 0;
+      let n = 0;
+      for (let i = 0; i < N; i++) if (used[i] && tags[i] === tag) { used[i] = 0; tags[i] = null; live--; n++; }
+      return n;
+    },
     get count() { return live; },
   };
 }

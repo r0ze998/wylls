@@ -199,9 +199,13 @@ test('#311 scope: only the guide, the keep list and their reach read the excepti
   const ctl = src('controller.mjs');
   const calls = [...ctl.matchAll(/guideKeeps\(/g)].map(m => ctl.slice(ctl.lastIndexOf('\nexport function ', m.index), m.index).match(/^\nexport function (\w+)/)[1]);
   assert.deepEqual(calls, ['wantKeepReach', 'wantHostReach'], 'controller.mjs: the two reach lists only');
-  // the forecast's sight rule is the survey's alone (app.mjs updateForecast): no demo exception, no guideKeeps
+  // the forecast's sight rule is the survey's (app.mjs updateForecast): no demo fort exception, no guideKeeps
+  // (fix-lp70, owner Q-LP70-2 (a): the one exception is the walletless demo's flag castle — onboarding.mjs castleEstimate,
+  //  a forecast from the castle's garrison alone, marked an estimate on the card; no fort or keep is excepted)
   const app = src('app.mjs');
-  const fc = app.slice(app.indexOf('function updateForecast('), app.indexOf('function updateForecast(') + 4000);
-  assert.match(fc, /if \(FS\.survey && !FS\.survey\.showAll && FS\.survey\.levelOf\(c\.dest\.p, c\.dest\.q, c\.dest\.tile\) < 3\) \{\n\s+c\.forecast = \{ key, ok: false, why: 'OutOfSight' \};/);
+  const fc = app.slice(app.indexOf('function updateForecast('), app.indexOf('function updateForecast(') + 6000);
+  assert.match(fc, /const unseen = !!FS\.survey && !FS\.survey\.showAll && FS\.survey\.levelOf\(c\.dest\.p, c\.dest\.q, c\.dest\.tile\) < 3;\n\s+const est = unseen \? castleEstimate\(FS, c\.dest\) : null;/);
+  assert.match(fc, /if \(unseen && !est\) \{\n\s+c\.forecast = \{ key, ok: false, why: 'OutOfSight' \};/);
+  assert.doesNotMatch(fc, /guideKeeps|demoFort/);
   assert.match(src('hud/marchcard.mjs'), /fc\?\.why === 'OutOfSight' \? cell\(/, 'the card says no forecast for an unseen place');
 });

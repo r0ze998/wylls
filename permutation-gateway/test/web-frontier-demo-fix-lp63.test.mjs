@@ -40,7 +40,7 @@ test('BREAK-1 / Q-LP63-1 (a): the player\'s half shows the count only (EN + JA);
   assert.doesNotMatch(en, /earlier|first/);
   assert.doesNotMatch(ja, /先に/);
   // the rivals still share a win being confirmed (they won)
-  assert.match(en, /^Race: .+ \(science 3\/3\) — its win is being confirmed · /);
+  assert.match(en, /^Race: .+ \+ .+ \(science 3\/3\) — their win is being confirmed · /);   // (fix-en-their: two nations, "their")
   assert.match(ja, /勝ちを確かめています · /);
 });
 
@@ -64,6 +64,7 @@ test('the judge\'s own posted reach counts: rivals judged at 145 → count only'
   assert.ok(raceLine(raceModel(judged), TEXT.en).endsWith('You: science 3/3'));
 });
 
-test('science only (the seeded search found no other path)', () => {
-  assert.deepEqual([...(H.LATE_PATHS ?? [])], ['science']);
+test('LATE_PATHS: every path since fix-lp65 (owner Q-LP65-1 (a): a rival\'s earlier reach on ANY path; see fix-lp65 test)', () => {
+  assert.ok(H.LATE_PATHS.has('science'));
+  assert.equal(H.LATE_PATHS.size, 5);
 });

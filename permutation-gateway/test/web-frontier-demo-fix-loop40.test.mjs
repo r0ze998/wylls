@@ -203,7 +203,8 @@ test('Q-LP40-5 (a): after a win judged at turn 133 and a castle lost at 134, the
   assert.match(h, /Castles held long at the end \(turn 133\): 3 \/ 3 \(captured then: 3\)/);
   assert.match(h, /data-dg-frozen="133"/);
   assert.match(h, /Since then: Dunmar took back Dunmar&#39;s castle \(turn 134\)\./);
-  assert.match(h, /The game is over: you won\./);
+  // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: you won. …" line on the card any more)
+  assert.doesNotMatch(h, /The game is over: you won|data-dg-ended=/);
   assert.ok(!/Rival /.test(h), 'no rival race after the result');
   setLang('ja');
   const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(now, ended)));

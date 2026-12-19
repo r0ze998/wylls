@@ -107,7 +107,9 @@ export function nationSources({ overviews = null, wide = null, faction = null, t
   for (const c of wide?.cells ?? []) {
     if (c.holder === faction) hold(c.p, c.q);
     const sites = c.terrain?.sites ?? null;
-    for (const v of c.villages ?? []) if (v.nation === faction && sites && int(sites[v.site]) && !own?.has(`${c.p},${c.q},${sites[v.site]}`)) villages.push({ p: c.p, q: c.q, tile: sites[v.site], tier: 0 });
+    // (cartography, Q-ERA-E-3 (a): a nation-mate's wide village that knows it sees one tile further — its bytes are in the
+    //  wide record; a nation-mate's legacy village has none on the page, so it sees as before)
+    for (const v of c.villages ?? []) if (v.nation === faction && sites && int(sites[v.site]) && !own?.has(`${c.p},${c.q},${sites[v.site]}`)) villages.push({ p: c.p, q: c.q, tile: sites[v.site], tier: 0, ...(v.cartography ? { cartography: true } : {}) });
   }
   return { villages, territory };
 }
@@ -118,7 +120,7 @@ export function nationAnchors({ villages = [], territory = [] } = {}) {
   for (const v of villages) {
     const c = provinceCentre(v.p, v.q);
     const h = tileAt(v.p, v.q, v.tile, c);
-    if (h) out.push({ q: h.q, r: h.r, radius: FOG_RULES.nationVillage(v.tier), level: L3, kind: 'nation' });
+    if (h) out.push({ q: h.q, r: h.r, radius: FOG_RULES.nationVillage(v.tier) + (v.cartography ? SIGHT.cartography : 0), level: L3, kind: 'nation' });
   }
   for (const t of territory) { const c = provinceCentre(t.p, t.q); out.push({ q: c.q, r: c.r, radius: FOG_RULES.territory, level: L3, kind: 'territory' }); }
   return out;

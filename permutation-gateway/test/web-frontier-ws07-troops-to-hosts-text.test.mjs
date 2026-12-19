@@ -30,7 +30,7 @@ const vo = read('frontier/screens/villageorders.mjs'), en = read('lang/en-fronti
 const fnOf = (src, head) => { const at = src.indexOf(head); assert.ok(at >= 0, head); return src.slice(at, src.indexOf('\n}\n', at) + 2); };
 const order = (body, ...parts) => { let at = -1; for (const p of parts) { const i = body.indexOf(p, at + 1); assert.ok(i > at, `in order: ${p}`); at = i; } };
 const codeOf = body => body.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-const card = fnOf(hs, 'export function render(FS) {'), vh = fnOf(hs, 'export function villageHosts(FS, h) {');
+const card = fnOf(hs, 'export function render(FS, { guideStep = null } = {}) {'), vh = fnOf(hs, 'export function villageHosts(FS, h) {');
 
 test('M1 the chain that was already there', () => {
   assert.ok(card.includes('<form class="vform" id="hp-train" data-form="train">'));
@@ -57,7 +57,7 @@ test('M2 this village\'s hosts, by their own id; partial said as partial', () =>
 
 test('M3 the way on is the existing tab action; the forms are as they were', () => {
   order(card, '<div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${icon(\'sword\')}${L`この村の軍勢の一覧を開く`}</button></div>',
-    '<section class="vcard" aria-labelledby="hp-troops-h">', "${fold(musterFirst ? 'v-train' : 'v-muster', musterFirst ? L`兵を訓練する` : L`軍勢を編成する`, musterFirst ? trainForm : musterForm)}", '${hostsWay}</section>`;');
+    '<section class="vcard${guideCard === \'troops\' ? \' guide-now\' : \'\'}" aria-labelledby="hp-troops-h"${now(\'troops\')}>', "${fold(musterFirst ? 'v-train' : 'v-muster', musterFirst ? L`兵を訓練する` : L`軍勢を編成する`, musterFirst ? trainForm : musterForm)}", '${hostsWay}</section>`;');
   assert.ok(ctl.includes("  tab: d => { FS.tab = d.tab; FS.notice = FS.notice?.busy ? FS.notice : null; saveUiPatch({ tab: d.tab }); invalidate('panel', 'tabs'); },"));
   // the two forms' own gates, unchanged
   assert.ok(card.includes("<button type=\"submit\" class=\"btn primary\" ${raw(actionBusy || m.blocks.Train.length || !training.affordable || trainN > 30000 || trainShort.length ? 'disabled' : '')}>${L`訓練する`}</button>"));
@@ -79,8 +79,10 @@ test('M4 a form-up order is not said to be this village\'s', () => {
 });
 
 test('M5 English follows; no banned word', () => {
+  // (ui-trim-1217, owner r0ze 2026-12-17: the troops card's 「編成した軍勢は、記録に出ると…」 note is gone, its English too)
+  assert.ok(!en.includes('編成した軍勢は、記録に出ると'));
   for (const k of ['この村の軍勢：編成の反映待ち {0}、立っている {1}、進軍中 {2}。', '軍勢がどの州にいるかの一覧をまだ読めていないので、この数がすべてとは限りません。', '読めていない州があるので、この数がすべてとは限りません。',
-    'この村の軍勢の一覧を開く', '編成した軍勢は、記録に出ると「編成の反映待ち」に入ります。進軍の計画は、軍勢の一覧から立てます。', '（この州で出した命令です。この村の命令かどうかは、記録からは分かりません。）']) {
+    'この村の軍勢の一覧を開く', '（この州で出した命令です。この村の命令かどうかは、記録からは分かりません。）']) {
     const line = en.split('\n').find(l => l.startsWith(`  '${k}':`));
     assert.ok(line, k);
     assert.doesNotMatch(line.slice(line.indexOf("': ") + 3), /\b(settle[ds]?|settling|keeper|beacon|seed)\b/i);

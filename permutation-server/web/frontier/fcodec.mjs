@@ -77,6 +77,9 @@ function checkWorldMode(bytes, season) {
   // (world4-pacing-impl: byte 83 `pacing`, 0 every world before it, 1 the next world's pacing; absent before it)
   const pacing = season.conquestParams?.pacing ?? 0;
   if (pacing !== 0 && pacing !== 1) throw new CodecError('BadWorldMode', 'unknown pacing mode');
+  // (R5a: byte 87 tie_order, 0 lowest host id, 1 beacon-masked; absent before it)
+  const tieOrder = season.conquestParams?.tieOrder ?? 0;
+  if (tieOrder !== 0 && tieOrder !== 1) throw new CodecError('BadWorldMode', 'unknown tie order mode');
   const base = SEASON_CQ_V2?.[1];
   if (base === undefined || !CQ_V2) throw new CodecError('BadLayout', 'missing conquest block');
   for (const [, off, len, ty] of CQ_V2.fields) {

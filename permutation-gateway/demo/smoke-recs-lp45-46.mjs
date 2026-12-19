@@ -10,8 +10,8 @@
 //   2  "While you wait" → Looking ahead: an idle food line names no Farm; its buttons are page orders (Build / Train) that
 //      the world takes when pressed (the order log), and a phone's guide row stuck on "Open the build list" carries one
 //   3  --result: on to the result (a rival's win): the result screen's "Final standings" (6 rows, the winner first) and
-//      the Keep-looking note; after Keep looking and 6 more turns the card says the rival nations have stopped and its
-//      castle timers and map flag labels have not moved
+//      the Keep-looking note; after Keep looking and 6 more turns the card's castle timers and map flag labels have not
+//      moved (no ended line on the card since game-over-trim, Q-V785-1 ★)
 // Always: no 'AI' / 'season' in what the page says, no page / console / HTTP error, no request leaving the host.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -134,7 +134,7 @@ if (opt.result) {
     const note = await text('#demo-result [data-dr-note]');
     say(`  standings: ${JSON.stringify(rows)}`);
     check(rows.length === 6 && rows[0].won && res.nations.includes(rows[0].n), `3 Final standings: 6 nations, the winner first`);
-    check(JA ? /ライバルの国々は、いまのまま止まっています/.test(note) : /the rival nations stay stopped/.test(note), `3 the Keep-looking note: "${note}"`);
+    check(!note, `3 no Keep-looking note under the standings (ui-trim-1217): "${note}"`);
     const fit = await page.evaluate(() => { const c = document.querySelector('#demo-result .dr-card'), r = c?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, scroll: c.scrollHeight > c.clientHeight } : null; });
     check(!!fit && fit.top >= 0 && fit.bottom <= vh + 1, `3 the result card fits the screen (scrolls inside: ${fit?.scroll}) ${JSON.stringify(fit)}`);
     const dialog = await text('#demo-result');
@@ -146,7 +146,12 @@ if (opt.result) {
     const a = await snap();
     await skip(6);
     const b = await snap();
-    check(JA ? /ライバルの国々は止まり/.test(b.ended) : /The rival nations have stopped/.test(b.ended), `3 the card says the rival nations stopped: "${b.ended}"`);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card no longer says "The game is over: … the rival nations
+    //  have stopped … Orders still go through …"; the frozen rows and flags below are what show the stop)
+    // (verify-pr786: a war that ends on time keeps its "The match is over on time: …" line — Q-GOT-1, kept as built — so
+    //  the check is that none of the removed sentence's words are left, not that the line is empty)
+    check(!(JA ? /ゲームは終わりました：|命令はまだ通ります|結果は変わりません|ライバルの国々は止まり/ : /The game is over:|Orders still go through|no longer change the result|rival nations have stopped/).test(b.ended)
+      && (b.ended === '' || (JA ? /^試合は時間切れで終わりました：/ : /^The match is over on time: /).test(b.ended)), `3 the card has no "game is over" line (a time-up keeps its own): "${b.ended}"`);
     check(a.subs === b.subs && a.flags === b.flags, `3 six turns after Keep looking: the card's rows and the map's flag labels stand (flags "${b.flags}")`);
     check(!b.race, '3 no race line after the result');
     await page.evaluate(() => { const c = document.getElementById('demo-goal'); if (c?.classList.contains('folded')) c.querySelector('[data-dg="fold"]')?.click(); });

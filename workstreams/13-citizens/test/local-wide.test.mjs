@@ -47,7 +47,10 @@ const memStore = st => ({ state: st, save() {} });
 test('WO1 the wide land\'s orders are the page\'s own: every one is a local act name of the page, or its depart route (Expedition); ④ plans hold them', () => {
   for (const n of WIDE_ORDERS.filter(n => n !== EXPEDITION)) assert.ok(LOCAL_ACT_NAMES.includes(n), n);
   for (const n of WIDE_ORDERS) assert.ok(PLAN_ORDERS.includes(n), n);
-  assert.ok(!PLAN_ORDERS.includes('Depart') && !PLAN_ORDERS.some(n => /Caravan/.test(n)), 'never the ordinary march, never a caravan');
+  // (Q4 a, r0ze 2026-12-07: a resident's own SendCaravan / SettleCaravan are plan orders — steps only in a --coexist world,
+  //  caravan.mjs; never another caravan order, never the ordinary march)
+  assert.ok(!PLAN_ORDERS.includes('Depart'), 'never the ordinary march');
+  assert.deepEqual(PLAN_ORDERS.filter(n => /Caravan/.test(n)), ['SendCaravan', 'SettleCaravan']);
 });
 
 test('WO2 a rim village within reach claims wide land when the stores hold the settler cost: the nearest target, its first free untried site, slot 2', () => {

@@ -60,7 +60,7 @@ async function pageFS(live, h, season) {
   assert.equal(pv.ok, true, `/h/province: ${pv.code}`);
   const clock = seasonClock(season.season);
   const FS = { mode: 'play', sample: { ...season.record.sample, demo: {} }, season: season.season, clock, citizen: me.citizen, holdings: me.holdings,
-    provinces: new Map([[key, pv]]), marches: [], chain: { now: () => live.now() }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, land: { stage: 'final' }, feed: [] };
+    provinces: new Map([[key, pv]]), marches: [], chain: { now: () => live.now() }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, land: { stage: 'final' }, feed: [] };
   FS.nowBell = bellAt(clock.genesisTs, live.now());
   FS.demoOutlook = outlookDigest(live.goal());
   return FS;
@@ -346,7 +346,9 @@ test('Q-LP44-2 (c) property: the science line and the card\'s "+x a turn" are th
     }
   }
   say('science lines', lines, 'turn forecasts', turns, 'cards', cards);
-  assert.ok(lines >= 100 && turns >= 50 && cards >= 50, `science lines ${lines}, forecasts ${turns}, cards ${cards}`);
+  assert.ok(lines >= 100 && turns >= 50, `science lines ${lines}, forecasts ${turns}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card no longer says "Your science grows on its own (+x a turn)" — the wait panel's line keeps the figure)
+  assert.equal(cards, 0, 'no science-grows sentence on the card');
 });
 
 test('Q-LP44-3 (a) property: the race warnings of whole games ask nothing of a player the world gives no host, and every claim of their tail is the world\'s', async () => {

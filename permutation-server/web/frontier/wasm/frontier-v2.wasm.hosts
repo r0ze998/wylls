@@ -3,7 +3,8 @@
 # only by --check. aarch64-apple-darwin built the committed module (2026-11-19, from main f9a2f5fe's sources; the
 # module of 2026-10-12, 77e42c83..., was never rebuilt after later source changes and no CI step checked it).
 # x86_64-unknown-linux-gnu is the GitHub runner, from the log of CI run 44468171843 (PR #84) for the same source.
-aarch64-apple-darwin 1be4f3d972fc0e288bd2f3062002ec86f7935463b3bcb73396809b58c3afaffb 211688
 # (2026-11-25, PR #232 research: Holding.research in net_rate) both lines rebuilt; the Linux line from CI run
 # 45521887801 (job 138895538594) for the same source.
-x86_64-unknown-linux-gnu d5b038d91f72d5d12359c0dc76e612c9632da9200fd3d22683e7d16f6aa1d14b 211650
+# (2026-12-18, world4-centre, ⑭ R2 page flag) moves source lines shared by every module (frontier-wasm path.rs/api.rs; same answers, new bytes); the Linux line comes from the PR's first CI run.
+aarch64-apple-darwin b8bae1792a7ef7311ecb09dbdc4c1277de2b2b4e2d4ec393393d2f1e72f5bf4e 211796
+x86_64-unknown-linux-gnu 6ff4cdf58892ce85ee38c306702412ac8b353fc0b8c44646ca929470fd7e3da9 211758

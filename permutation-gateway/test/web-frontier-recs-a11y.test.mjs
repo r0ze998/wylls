@@ -69,7 +69,8 @@ test('Q-LP56-1 (b), loop-play56 nit-2: the result screen closed ("Keep looking" 
   //  revealInGoal leaves it — always in sight — where it is)
   assert.match(g, /again\.focus\(\{ preventScroll: true \}\); revealInGoal\(card, again\);\n  return doc\?\.activeElement === again;/);
   // (Escape is "Keep looking": the same click — resultKeys)
-  assert.match(g, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); look\(b\)\?\.click\(\); return; \}/);
+  // (fix-rwp, owner Q-RWP-1 (a): not in the screen's first RESULT_GRACE_MS — inResultGrace, test web-frontier-fix-rwp)
+  assert.match(g, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); if \(!inResultGrace\(b\)\) look\(b\)\?\.click\(\); return; \}/);
   // the button it focuses is the card's own result button, named by the result
   assert.match(g, /class="dg-pill dg-again" data-demo-reset="now">\$\{esc\(t\.result\(m\.result\.state\)\)\}<\/button>/);
   assert.match(g, /result: s => \(s === 'won' \? 'You won — Play again' : 'You lost — Play again'\),/);

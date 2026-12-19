@@ -66,7 +66,7 @@ pub const MC_ROWS: &[(Ix, u32, u32, u32)] = &[
     (Ix::CloseMarch, 8_000, 0, 300),
     (Ix::CreateSeason, 70_000, 0, 1_100),
     (Ix::OpenRing, 30_000, 0, 600),
-    (Ix::OpenProvince, 220_000, 0, 400),
+    (Ix::OpenProvince, 360_000, 0, 400),
     (Ix::FoldOccupancy, 30_000, 0, 1_232),
     (Ix::SettleTicket, 40_000, 0, 900),
     (Ix::ReleaseDormant, 25_000, 0, 480),

@@ -119,3 +119,17 @@ test('the static scan skips the belt by its path only: its text anywhere else is
   assert.ok(scanSource(src, 'js', join(tmp, 'copy-of-belt.mjs')).bad.length > 0, 'a copy of the belt elsewhere is flagged');
   assert.match(read('scripts/ci/browser-mute.mjs'), /\/\^scripts\\\/browser\\\/mute-belt\\\.mjs\$\//);
 });
+
+test('ci-throughput: a sharded job — each shard reports on its own steps, and every browser script of the job runs in some shard', () => {
+  const t = 'jobs:\n  j:\n    steps:\n      - name: a\n        run: node a.mjs\n      - name: b\n        if: matrix.shard == \'1/2\'\n        run: node b.mjs\n'
+    + '      - name: c\n        if: matrix.shard != \'1/2\'\n        run: node c.mjs\n      - name: d\n        if: matrix.shard == \'2/2\' && (always())\n        run: node d.mjs\n'
+    + '      - name: e\n        if: always()\n        run: node e.mjs\n';
+  assert.deepEqual(report.scriptsRun(report.shardText(t, '1/2')), ['a.mjs', 'b.mjs', 'e.mjs']);
+  assert.deepEqual(report.scriptsRun(report.shardText(t, '2/2')), ['a.mjs', 'c.mjs', 'd.mjs', 'e.mjs']);
+  const text = report.jobText(read('.github/workflows/ci.yml'), 'walletless-demo');
+  const shards = JSON.parse((/\n {8}shard: (\[.*\])\n/.exec(text)?.[1] ?? '[]').replace(/'/g, '"'));
+  assert.ok(shards.length >= 2, 'walletless-demo is sharded');
+  const union = new Set(shards.flatMap(k => report.scriptsRun(report.shardText(text, k))));
+  for (const s of report.scriptsRun(text)) assert.ok(union.has(s), `${s} runs in no shard`);
+  assert.match(text, /--job walletless-demo --dir permutation-gateway\/demo --shard "\$\{\{ matrix\.shard \}\}"\n/);
+});

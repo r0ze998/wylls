@@ -134,8 +134,9 @@ test('Q-I21-2 (b): the page — the record carries aidGiven; "your vote decides"
   const d = { ...rec, leaning: tie33, streak: null, reach: null, nextSession: 50 };
   assert.deepEqual(voteDecides(d, 0, 20), { nation: 2, votes: 3, wins: null });
   assert.equal(voteDecides({ ...d, rules: { ...d.rules, tieBreak: 'none' } }, 0, 20), null, 'old rule: a tie chooses nobody, so the vote decides nothing');
-  assert.match(TEXT.en.dipRule(3, 2, 30, 50), /with the most votes of all, is chosen \(on a tie, the one that delivered the most aid\)\./);
-  assert.match(TEXT.ja.dipRule(3, 2, 30, 50), /票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the card's council rule is one line with the win condition — the tie-break is the rule's (above), no longer a sentence)
+  assert.equal(TEXT.en.dipRule(3, 2), 'Chosen by the world council 2 times in a row wins (it needs votes from at least 3 of the other five nations).');
+  assert.doesNotMatch(TEXT.ja.dipRule(3, 2), /同票/);
 });
 
 // Q-RB-1 (b), owner r0ze 2026-12-05 11:32 (inbox 2026-12-05-1132-r0ze-rb1.md): the card's "Next rival attack wave in N

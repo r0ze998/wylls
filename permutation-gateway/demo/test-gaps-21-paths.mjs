@@ -39,7 +39,7 @@ let oks = 0;
 const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`); fails.push(what); } };
 const say = what => console.log(`ok   ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs', 'permutation-gateway/screens/rules.mjs', 'permutation-gateway/screens/demowin.mjs'];   // (fix-450: goalhud.mjs reads the science rate from rules.mjs and NATION_PATHS from demowin.mjs, #450)   // (fix-loop40 #389: goalhud.mjs reads progressOf from demogoal.mjs, pure; as test-gaps-16/18/19)
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs', 'permutation-gateway/screens/rules.mjs', 'permutation-gateway/screens/demowin.mjs', 'permutation-gateway/screens/demopot.mjs'];   // (fix-450: goalhud.mjs reads the science rate from rules.mjs and NATION_PATHS from demowin.mjs, #450)   // (fix-loop40 #389: goalhud.mjs reads progressOf from demogoal.mjs, pure; as test-gaps-16/18/19)   // (Pot PR 1: goalhud.mjs's pothud.mjs reads USDC_UNIT from demopot.mjs — pure, no imports)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-21-paths.html`, BOOT = `${pre}__tg21/boot.mjs`, SRC = `${pre}__src/`;
 const BAD = /season|シーズン|\bAI\b/i;
@@ -55,7 +55,9 @@ async function play(args) {
 }
 const GAMES = {
   science: await play({ nation: 0, strategy: 'idle', turns: 220, set: {}, science: true }),
-  economy: await play({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: true }),
+  // (econ-escort, owner Q-EL-1/2: the worlds without the player's escort:200 lever — the Cinder/Ember tie is what this reads;
+  //  the escorted page is test/web-frontier-econ-levers.test.mjs)
+  economy: await play({ nation: 2, strategy: 'economy', turns: 200, set: {}, science: true, economy: { levers: ['none'] } }),
   exploration: await play({ nation: 1, strategy: 'explore', turns: 220, science: true, economy: true, exploration: true, expOpts: { reinforce: 1e9 } }),
 };
 const pathsOf = g => g.result.paths.map(p => p.path).join('+');
@@ -141,6 +143,9 @@ async function view({ key, P, lang, w, h, touch, want }) {
     check(c.result === null, `${tag} no result screen before the result`);
     await show(x.p, end);
     c = await read(x.p);
+    // #587 (path effects, owner ★ default): the economy completion banner holds the result screen until it has played
+    // (turn bell wait ≤ 3 s + 2.6 s moment). Poll for the result screen up to 10 s instead of reading it once.
+    for (let i = 0; !c.result && i < 40; i++) { await new Promise(r => setTimeout(r, 250)); c = await read(x.p); }
     const m = cardModel(end), rw = resultWords(m, t), won = end.result.state === 'won', r = c.result;
     check(!!r, `${tag} the result screen`);
     if (!r) return;

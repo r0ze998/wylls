@@ -83,6 +83,26 @@ test('--covers refuses a file the scan does not examine', () => {
   }
 });
 
+// (nits-1216, D-verify-pr753-750-7) a test path given first used to be overwritten with {}
+test('--closure-report refuses an output that is not a .json file and writes nothing', () => {
+  const body = 'import assert from "node:assert";\n';
+  const dir = tree({ 'workstreams/01-national-strategy/test/a.test.mjs': body, 'scripts/ci/node-key-tests.txt': '' });
+  try {
+    const t = path.join(dir, 'workstreams/01-national-strategy/test/a.test.mjs');
+    const r = run(dir, ['--closure-report', t]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /first argument is the output file and must end in \.json/);
+    assert.equal(readFileSync(t, 'utf8'), body, 'the test file is untouched');
+    assert.equal(run(dir, ['--closure-report']).status, 2, 'no output named');
+    const out = path.join(dir, 'r.json');
+    const ok = run(dir, ['--closure-report', out, 'workstreams/01-national-strategy/test/a.test.mjs']);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(out, 'utf8'))), ['workstreams/01-national-strategy/test/a.test.mjs']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the repository list names workstream 06 roles.test.mjs and is current', () => {
   const repo = path.resolve(path.dirname(scan), '../..');
   const out = execFileSync(process.execPath, [scan, '--check'], { cwd: repo, encoding: 'utf8', env: { ...process.env, WS04_SCAN_ROOT: '' } });
@@ -157,6 +177,29 @@ test('a review without its closure digest, or with a target that changed, fails 
     assert.equal(run(dir).status, 0);
     writeFileSync(path.join(dir, 'workstreams/12-memory/t.mjs'), 'export const a = 2; // changed\n');
     assert.equal(run(dir).status, 5, 'the target changed: stale');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// fix-repin-trunc (2026-12-07, D-repin-557-1): the exit-5 report used to be console.error + process.exit; into a pipe on
+// macOS it was cut at 64 KiB (396 stale lines read as 346). It is now written synchronously and ends with its own count.
+test('a report larger than a pipe buffer (900 stale lines, > 64 KiB) reaches a pipe whole and ends with its total line', () => {
+  const N = 900, name = i => `workstreams/06-creation/test/${'gone-'.repeat(20)}${i}.test.mjs`;
+  const dir = tree({
+    'workstreams/06-creation/test/clean.test.mjs': `import assert from 'node:assert';\n`,
+    'scripts/ci/node-key-tests.txt': '',
+    'scripts/ci/node-key-reviewed.txt': Array.from({ length: N }, (_, i) => `${name(i)}  closure=${'0'.repeat(64)}  # its file is gone\n`).join('') + 'no-closure-here\n',
+  });
+  try {
+    const r = run(dir, ['--check']); // spawnSync: stderr is a pipe
+    assert.equal(r.status, 5);
+    assert.ok(Buffer.byteLength(r.stderr) > 2 * 65536, `the report is larger than a pipe buffer (${Buffer.byteLength(r.stderr)} bytes)`);
+    const stale = [...r.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]);
+    assert.equal(stale.length, N, 'every stale line arrives');
+    assert.deepEqual(stale, Array.from({ length: N }, (_, i) => name(i)));
+    assert.equal(r.stderr.split('\n').filter(l => l.startsWith('  ')).length, N + 1, 'every report line arrives (900 stale + 1 malformed)');
+    assert.ok(r.stderr.endsWith(`\ntotal: ${N + 1} (${N} stale review)\n`), `the last line is the count: ${r.stderr.slice(-60)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

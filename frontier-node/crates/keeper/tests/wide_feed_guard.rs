@@ -867,3 +867,122 @@ fn other_record_formats_of_the_program_latch_in_every_build() {
         });
     }
 }
+
+/// world4-research-driver: a research world's receipts (PSR1, `sol_log_data` of the research instructions; frontier-abi
+/// `world_index::research::Receipt`) are accounted for, never applied and never latched — before, the authority's first
+/// WideStartResearch latched both indexes and stopped every automatic write of keeper A (found in PW4). A receipt that
+/// does not decode, or of an unknown kind, still latches (fail-closed).
+#[cfg(feature = "playable-lane")]
+mod research_receipts {
+    use super::*;
+    use frontier_abi::world_index::research::{receipt_kind as k, Receipt, RECEIPT_PREFIX};
+
+    fn receipt(kind: u8) -> Vec<u8> {
+        Receipt {
+            kind,
+            tech: 2,
+            nation: if kind == k::START || kind == k::RULE {
+                0xFF
+            } else {
+                3
+            },
+            flags: 0,
+            bell: 9,
+            citizen: [7; 32],
+            amount: 50,
+            total: 300,
+            cost: 300,
+            era: 1,
+        }
+        .to_bytes()
+        .to_vec()
+    }
+
+    #[test]
+    fn research_receipts_are_accounted_and_never_latch() {
+        let a = addrs();
+        let page = vec![
+            legacy(1),
+            tx(2, vec![line(RECEIPT_PREFIX, &receipt(k::START))]),
+            tx(3, vec![line(RECEIPT_PREFIX, &receipt(k::RULE))]),
+            // (a pledge that learns: PLEDGE then LEARN, beside a legacy record in the same transaction)
+            tx(
+                4,
+                vec![
+                    line(RECEIPT_PREFIX, &receipt(k::PLEDGE)),
+                    line(RECEIPT_PREFIX, &receipt(k::LEARN)),
+                    line(b"PS2", &province(4)),
+                ],
+            ),
+            tx(
+                5,
+                vec![
+                    line(RECEIPT_PREFIX, &receipt(k::ERA)),
+                    line(RECEIPT_PREFIX, &receipt(k::PATH)),
+                ],
+            ),
+            tx(6, vec![line(RECEIPT_PREFIX, &receipt(k::PAUSE))]),
+            legacy(7),
+        ];
+        let mut land = LandIndex::default();
+        let mut play = PlayIndex::default();
+        land.ingest_page(&page, &a);
+        play.ingest_page(&page, &a);
+        for (cursor, blocked, provinces) in [
+            (
+                land.cursor,
+                land.feed.blocked().is_some(),
+                land.provinces.len(),
+            ),
+            (
+                play.cursor,
+                play.feed.blocked().is_some(),
+                play.provinces.len(),
+            ),
+        ] {
+            assert_eq!(cursor, Cursor(7));
+            assert!(!blocked);
+            assert_eq!(provinces, 3, "the legacy records around them still apply");
+        }
+        for name in [
+            "research-start",
+            "research-rule",
+            "research-pledge",
+            "research-learn",
+            "research-era",
+            "research-path",
+            "research-pause",
+        ] {
+            assert_eq!(land.feed.wide_accounted().get(name), Some(&1), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_or_unknown_research_receipt_still_latches() {
+        let a = addrs();
+        let mut short = receipt(k::PLEDGE);
+        short.pop();
+        let mut tail = receipt(k::PLEDGE);
+        tail[56] = 1;
+        for (i, body) in [short, tail, receipt(9), receipt(0)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut land = LandIndex::default();
+            let page = vec![
+                legacy(1),
+                tx(2, vec![line(RECEIPT_PREFIX, &body)]),
+                legacy(3),
+            ];
+            land.ingest_page(&page, &a);
+            assert_eq!(land.cursor, Cursor(1), "case {i}");
+            let b = land.feed.blocked().expect("latched");
+            assert_eq!(b.seq, 2);
+            assert!(
+                b.reason.starts_with("unsupported PSR1 record"),
+                "case {i}: {}",
+                b.reason
+            );
+        }
+    }
+}

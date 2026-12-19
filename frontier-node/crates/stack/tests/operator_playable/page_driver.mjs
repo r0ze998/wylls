@@ -18,6 +18,13 @@
 // signature in `<sync>/done-tile-<n>.json`; on `<sync>/go-refusal`, the same press while the land is unpaid: refused
 // before anything is signed, JA and EN (`done-refusal.json`); on `<sync>/go-after-decay`, the card and the map once
 // the page's own land read shows 0 tiles (`done-after-decay.json`); `<sync>/go-end` ends.
+// world4-research-driver (`--research`, world 4: research from the start): AFTER the territory phase, on the test's
+// `<sync>/go-research-pledge` ({en}): the village card's research part (the devnet page reads it from the gateway's
+// research context) — 「差し出す（N）」 on the first open tech (the warning: what is given, that it does not come back;
+// JA and EN), then 「署名して差し出す」 → ONE wallet-signed ResearchPledge (`done-research-pledge.json`); on
+// `<sync>/go-research-apply`: the card's 「効果を村に届ける」 once the page reads the nation's new tech → ONE ResearchApply
+// (`done-research-apply.json`); on `<sync>/go-research-after`: the card and the goals card (JA, EN) with nothing pending
+// (`done-research-after.json`). The game's own sound is off as well as Chromium's (--mute-audio).
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -31,6 +38,7 @@ const { chromium } = require('playwright-core');
 const arg = name => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const WIDE_ACTS = process.argv.includes('--wide-acts');
 const TERRITORY = process.argv.includes('--territory');
+const RESEARCH = process.argv.includes('--research');
 const URL0 = arg('url'), OUT = arg('out'), SEED = fs.readFileSync(arg('seed-file'), 'utf8').trim(), NATION = Number(arg('nation')), INSPECT = Number(arg('inspect')), SYNC = arg('sync');
 fs.mkdirSync(OUT, { recursive: true });
 const t0 = Date.now();
@@ -38,6 +46,15 @@ const log = (...a) => { const s = `[${((Date.now() - t0) / 1000).toFixed(1).padS
 let shotN = 0;
 const browser = await chromium.launch(muted({ headless: true }));
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: process.env.LOCALE ?? 'ja-JP' });
+// (r0ze 2026-12-08 「ゲーム開くならミュートでね」: the game's own sound off too — every media element muted and every
+//  AudioContext suspended from the first script; the page's speaker handles set off once they exist)
+await ctx.addInitScript(() => {
+  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (AC) { const resume = AC.prototype.resume; AC.prototype.resume = function () { return this.suspend(); }; void resume; }
+  const quiet = () => { for (const m of document.querySelectorAll('audio, video')) { m.muted = true; m.volume = 0; }
+    try { globalThis.__fxAudio?.setMuted?.(true); } catch { /* not yet */ } try { if (globalThis.__fxMusic?.on) globalThis.__fxMusic.setOn(false); } catch { /* none */ } };
+  document.addEventListener('DOMContentLoaded', quiet); setInterval(quiet, 2000);
+});
 const page = await ctx.newPage();
 page.on('pageerror', e => log('pageerror', String(e).slice(0, 300)));
 // (fix-devnet-join-wait, herald-load-50 F4: the page's catch-up requests to keeper A — each answer's status, one line each)
@@ -106,6 +123,30 @@ await ev(async seedHex => {
 }, SEED);
 let s = await until('the page reads the devnet season and verifies devnet play', x => x.devnetPlay && x.walletList.some(w => w.name.startsWith('Test Wallet') && !w.why), { secs: 120, note: x => ({ cluster: x.cluster, devnetPlay: x.devnetPlay, wallets: x.walletList }) });
 log('devnet play', s.devnetPlay, 'wide', s.devnetWide, 'cluster', s.cluster);
+// (world4-centre, ⑭ R2: what the page reads of the Season's centre — conquest byte 81 — and the land its own terrain path
+//  draws at (0,0): in a centre-free season (World 4) the S1 module's centre-aware land, never the six-fold Concord; in any
+//  other season the older answer. The harness compares `free` with the Season on chain: rim.rs)
+const centre = await ev(async () => {
+  const { FS } = await import('/frontier/frontier/fstate.mjs');
+  const W = await import('/frontier/frontier/wasm.mjs'), M = await import('/frontier/frontier/map/world.mjs'), T = await import('/frontier/frontier/map/terrain.mjs');
+  const free = M.centreIsLand(FS.season), byte81 = FS.season?.conquestParams?.centre ?? null;
+  let ready; const once = new Promise(r => { ready = r; });
+  const terrainOf = T.createTerrain({ onReady: () => ready() });
+  if (terrainOf(0, 0) === null) await Promise.race([once, new Promise(r => setTimeout(r, 20000))]);
+  const drawn = terrainOf(0, 0);
+  const seed = T.seasonSeed(0);
+  if (!drawn || !seed) return { free, byte81, drawn: !!drawn, seed: !!seed };
+  const { kernelFile } = await import('/frontier/frontier/fconquest.mjs');
+  const raw = await W.kernel({ ruleset: Array.from(FS.season.rulesetHash, b => b.toString(16).padStart(2, '0')).join(''), url: new URL(`/frontier/frontier/wasm/${kernelFile(FS.season)}`, location.href) }).catch(e => ({ err: String(e) }));
+  if (raw.err) return { free, byte81, drawn: true, kernelErr: raw.err };
+  const ring_seed = Uint8Array.from(seed.match(/../g), x => parseInt(x, 16));
+  const older = raw.call('generate_province', { ring_seed, p: 0, q: 0 }).value.terrain.terrain;
+  const landed = raw.centreAware ? raw.call('generate_province_in', { ring_seed, p: 0, q: 0, centre_free: true }).value.terrain.terrain : null;
+  const same = (x, y) => !!x && !!y && x.length === y.length && x.every((v, i) => v === y[i]);
+  return { free, byte81, module: kernelFile(FS.season), centreAware: raw.centreAware, drawnIsCentreFree: same(drawn.terrain, landed), drawnIsOlder: same(drawn.terrain, older), olderDiffers: !same(older, landed) };
+});
+log('centre', centre);
+if (centre.free) { await ev(() => globalThis.__wyllsMap?.flyTo?.({ p: 0, q: 0, tile: 30, zoom: 1 })); await wait(2500); await shot('centre-free-0-0'); await page.keyboard.press('Escape').catch(() => {}); }
 await shot('devnet-season-before-connect');
 await act('connect', { i: String(s.walletList.findIndex(w => w.name.startsWith('Test Wallet'))) });
 s = await until('the wallet is connected', x => !!x.wallet, { secs: 60 });
@@ -180,10 +221,11 @@ const wideBtn = page.locator('[data-act="wide-select"]:visible, [data-act="selec
 if (await wideBtn.count()) { await wideBtn.click({ timeout: 5000 }).catch(() => {}); await wait(2000); await shot('wide-village-screen'); }
 await page.keyboard.press('Escape').catch(() => {});
 await shot('map-final');
-fs.writeFileSync(path.join(SYNC, 'done.json'), JSON.stringify({ wideVillageFinal: !!s, wideSlots: fin.wideSlots, holdings: fin.holdings, devnetPlay: fin.devnetPlay, stills: shotN }, null, 2));
+fs.writeFileSync(path.join(SYNC, 'done.json'), JSON.stringify({ wideVillageFinal: !!s, wideSlots: fin.wideSlots, holdings: fin.holdings, devnetPlay: fin.devnetPlay, stills: shotN, centre }, null, 2));
 log('done');
 if (WIDE_ACTS) await wideActs();
 if (TERRITORY) await territory();
+if (RESEARCH) await research();
 await wait(1000);
 await browser.close();
 process.exit(0);
@@ -424,4 +466,102 @@ async function territory() {
   while (!exists('go-end')) await wait(500);
   await shot('territory-end');
   log('done-territory');
+}
+
+// ------------------------------------------------------------------ world4-research-driver: research on the devnet page
+async function research() {
+  const exists = f => fs.existsSync(path.join(SYNC, f));
+  const Lg = '/frontier/lang.mjs';
+  const rs = () => ev(async () => {
+    const { FS } = await import('/frontier/frontier/fstate.mjs');
+    const card = document.querySelector('section.village-research:not([data-wide])');
+    const goals = document.querySelector('.world-goals .goal-research, .goal-research');
+    return {
+      devnetResearch: !!FS.devnetPlay?.lane?.names?.includes?.('ResearchPledge'),
+      card: card ? { science: card.dataset.science ?? null, text: card.innerText.slice(0, 900),
+        rows: [...card.querySelectorAll('button[data-act="research-arm"]')].map(b => ({ tech: b.dataset.tech, amount: b.dataset.amount, disabled: b.disabled })),
+        armed: !!card.querySelector('button[data-act="research-pledge"]'), armedText: card.querySelector('.research-armed')?.innerText ?? null,
+        apply: card.querySelector('button[data-act="research-apply"]') ? { disabled: card.querySelector('button[data-act="research-apply"]').disabled } : null,
+        pending: card.querySelector('.research-pending')?.dataset?.pending ?? null } : null,
+      goals: goals ? { era: goals.dataset.era ?? null, text: goals.innerText.slice(0, 600) } : null,
+      notice: FS.notice ? { ok: FS.notice.ok, code: FS.notice.code ?? null, programCode: FS.notice.programCode ?? null, text: typeof FS.notice.text === 'function' ? FS.notice.text() : FS.notice.text ?? null } : null,
+      busy: !!FS.homeActionBusy || (FS.inFlight ?? 0) > 0,
+    };
+  });
+  const untilR = async (what, ok, { secs = 180, every = 1500 } = {}) => {
+    const end = Date.now() + secs * 1000; let x, n = 0;
+    while (Date.now() < end) { x = await rs(); if (ok(x)) return x; if (n++ % 10 === 0) log(what, x); await wait(every); }
+    log('TIMEOUT', what, x); return hold(`timeout: ${what}`);
+  };
+  const clear = () => ev(async () => { const { FS } = await import('/frontier/frontier/fstate.mjs'); FS.notice = null; });
+  // the FIRST home's screen (the wide village's own screen hides it)
+  const showHome = async () => {
+    for (let i = 0; i < 10; i++) {
+      const back = page.locator('button[data-act="wide-close"]:visible').first();
+      if (await back.count()) { await back.click({ timeout: 5000 }).catch(() => {}); await wait(1500); continue; }
+      if (await page.locator('#hp-build:visible').count()) break;
+      await openVillage();
+    }
+    await page.locator('section.village-research').first().scrollIntoViewIfNeeded().catch(() => {});
+  };
+  const lang = async l => { await ev(async ([m, x]) => { (await import(m)).setLang(x); }, [Lg, l]); await wait(1200); };
+  // (player text: no account-tool words in what the research part shows)
+  const BANNED = /wallet|connect|sign[ -]?up|ウォレット|接続|登録/i;
+  const out = {};
+  while (!exists('go-research-pledge')) await wait(500);
+  const go = JSON.parse(fs.readFileSync(path.join(SYNC, 'go-research-pledge'), 'utf8'));
+  await clear(); await showHome();
+  // (the test declared the first home's science on the chain; the herald shows a village again once a transaction
+  //  writes it — one Harvest from the page, then the card reads the science the pledge needs)
+  await act('harvest');
+  let x = await untilR('the research card with an open tech and the declared science', y => y.card && Number(y.card.science) >= Number(go.minScience ?? 1) && y.card.rows.some(r => !r.disabled), { secs: 240 });
+  await showHome();
+  await shot('research-card-ja');
+  const row = x.card.rows.find(r => !r.disabled);
+  await page.locator(`section.village-research:not([data-wide]) button[data-act="research-arm"][data-tech="${row.tech}"]`).click({ timeout: 8000 });
+  x = await untilR('the armed pledge (what is given, that it does not come back)', y => y.card?.armed, { secs: 30 });
+  await shot('research-armed-ja');
+  out.armed = { ja: x.card.armedText, card_ja: x.card.text };
+  if (go.en) { await lang('en'); const e = await rs(); out.armed.en = e.card?.armedText ?? null; out.armed.card_en = e.card?.text ?? null; await shot('research-armed-en'); await lang('ja'); }
+  for (const t of [out.armed.ja, out.armed.en, out.armed.card_ja, out.armed.card_en]) if (t && BANNED.test(t)) return hold(`research card text names an account tool: ${t}`);
+  let before = submits.length;
+  await page.locator('section.village-research:not([data-wide]) button[data-act="research-pledge"]').click({ timeout: 8000 });
+  await untilR('the gateway takes the signed pledge', () => submits.slice(before).some(z => z.name === 'ResearchPledge' && z.signature), { secs: 120 });
+  const sent = submits.slice(before).find(z => z.name === 'ResearchPledge');
+  const after = await untilR('the page\'s answer to the pledge', y => !y.busy && y.notice, { secs: 120 });
+  await shot('research-pledged');
+  out.pledge = { tech: Number(row.tech), amount: Number(row.amount), signature: sent.signature, notice: after.notice };
+  log('research pledge', out.pledge);
+  fs.writeFileSync(path.join(SYNC, 'done-research-pledge.json'), JSON.stringify(out, null, 2));
+
+  while (!exists('go-research-apply')) await wait(500);
+  await clear(); await showHome();
+  x = await untilR('the card offers 「効果を村に届ける」 (the nation knows a tech this village has not)', y => y.card?.apply && !y.card.apply.disabled && y.card.pending, { secs: 180 });
+  await showHome();
+  await shot('research-pending-ja');
+  out.pending = { pending: x.card.pending, text: x.card.text };
+  before = submits.length;
+  await page.locator('section.village-research:not([data-wide]) button[data-act="research-apply"]').click({ timeout: 8000 });
+  await untilR('the gateway takes the signed apply', () => submits.slice(before).some(z => z.name === 'ResearchApply' && z.signature), { secs: 120 });
+  const ap = submits.slice(before).find(z => z.name === 'ResearchApply');
+  const aa = await untilR('the page\'s answer to the apply', y => !y.busy && y.notice, { secs: 120 });
+  await shot('research-applied');
+  out.apply = { signature: ap.signature, notice: aa.notice };
+  log('research apply', out.apply);
+  fs.writeFileSync(path.join(SYNC, 'done-research-apply.json'), JSON.stringify(out, null, 2));
+
+  while (!exists('go-research-after')) await wait(500);
+  await clear(); await showHome();
+  x = await untilR('the card with nothing pending', y => y.card && !y.card.pending, { secs: 180 });
+  out.after = { ja: x.card.text };
+  await shot('research-after-ja');
+  await lang('en'); out.after.en = (await rs()).card?.text ?? null; await shot('research-after-en'); await lang('ja');
+  // the goals card's research part (the territory tab's world goals)
+  await page.locator('[data-act="tab"][data-tab="territory"]').first().click({ timeout: 5000 }).catch(() => {});
+  await wait(2000);
+  out.goals = (await rs()).goals;
+  await shot('research-goals-card');
+  for (const t of [out.after.ja, out.after.en, out.goals?.text]) if (t && BANNED.test(t)) return hold(`research text names an account tool: ${t}`);
+  fs.writeFileSync(path.join(SYNC, 'done-research-after.json'), JSON.stringify(out, null, 2));
+  log('done-research');
 }
