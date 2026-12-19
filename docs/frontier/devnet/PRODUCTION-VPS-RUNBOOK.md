@@ -104,13 +104,15 @@ Linux. A release is built for the VPS's target, then pinned:
 | `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
 | `/etc/wylls/credentials/gateway-operator.env` | gateway | root-read `EnvironmentFile=` (the gateway reads `FRONTIER_OPERATOR_TOKEN` from the environment only, G-3) | generated on the VPS |
 | `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
+| `/etc/wylls/credentials/rpc-header` (optional) | herald, keeper (primary RPC only) | `LoadCredential=rpc-header` → herald `--rpc-header-file %d/rpc-header`, keeper.toml `rpc_header_file` (v1-rpc-fallback); one `Name: value` line, never on a command line or in a log | the provider, if it takes its key in a header (Q-OPS-2 ★(a)) |
 | `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account, #506) |
 | `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
 
 - **Argument exposure**: `${WYLLS_RPC_PRIMARY}` is on the herald's and gateway's command line, which every local user
   can read in `/proc` (a unit's `ProtectProc=invisible` hides other processes from *that service*, not from the
   host). Mount `/proc` with `hidepid=invisible` on the host (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`)
-  or prefer a provider that authenticates by header — the Rust client itself passes the URL to curl on stdin.
+  or prefer a provider that authenticates by header (`rpc-header` above; then `WYLLS_RPC_PRIMARY` holds no key) — the
+  Rust client itself passes the URL and the header to curl on stdin.
 - The gateway prints its `--rpc` URL in some refusal texts (`devnet-play-act.mjs` config checks): a key in the URL can
   reach the journal. Another reason for header auth or an IP-allow-listed endpoint (G-2).
 - Never two keepers with the same seed (§11).
@@ -258,18 +260,30 @@ see the other host; both would sign the same duties from the same payers.
 - **world-4 judges** (`devnet-world4-judges.mjs`): `--rpc` may repeat since v1-ops-prep; the next URL is tried on a
   transport failure (throw, 20 s timeout, non-2xx such as 429/5xx, non-JSON), never on a JSON-RPC error; reads only,
   so nothing is sent twice; errors name the URL's position, never the URL.
-- **herald, keeper, gateway: ONE URL.** The keeper's `rpc = [...]` list is validated but only the first entry is used;
-  a second `--rpc` to the herald or gateway silently replaces the first. Their 429 handling (fclient: per-method
-  back-off, `Retry-After` honoured; web3.js: its own 429 retry) keeps them alive on the public endpoint, slowly.
-  Gaps G-1/G-2 (§14). Until they close, point these three at the **primary** and watch the status view; switching to
-  the fallback is a manual edit of `rpc.env` / `keeper.toml` and a restart.
+- **herald, keeper: primary + fallback since v1-rpc-fallback (G-1).** fclient's `RpcClient` takes a URL list: the
+  herald's `--rpc-fallback URL[,URL]` (≤ 3, `--source rpc` only) and the keeper's `rpc = [primary, fallback, …]`
+  (`feed = "rpc"` only; with `feed = "localnet"` the first URL alone, as before: a second local node is another
+  ledger). Each URL has its **own pacer** (same gaps: its own per-IP limit). A read goes to the next URL on a transport
+  failure (connect, timeout, reset), any non-200 status (5xx, 401/403, a 429/503 once its retries are spent) or an
+  undecodable answer; a JSON-RPC error is an answer. Calls then **stay** on the URL that answered; 60 s after leaving
+  the primary the next **read** tries it again (that one call only; never a `sendTransaction`, which a primary still
+  down would fail without it being sent on), and it answering ends the failover (one log line each way, at most one per
+  minute, URLs as `scheme://host` and position only). **`sendTransaction` goes on only after a 4xx** (the endpoint
+  refused it without passing it on); after an ambiguous failure (I/O, 5xx, a garbled answer) it is never sent to a
+  second URL in the same call, and the keeper's own ladder (journal before send, "send outcome unknown",
+  reconcile by signature) decides as before. A send made while calls are on the fallback goes to the fallback, once.
+  Optional header auth for the primary: `--rpc-header-file FILE` / `rpc_header_file = "FILE"` (one `Name: value`
+  line; sent to the primary only, in curl's stdin config, never on a command line or in a log).
+- **gateway: ONE URL** (G-2 is #812, reads only). A second `--rpc` silently replaces the first. Its 429 handling
+  (web3.js: its own 429 retry) keeps it alive on the public endpoint, slowly; switching it is a manual edit of
+  `rpc.env` and a restart.
 - **health.mjs** pins the public endpoint (owner B5). **World-3 judge, MCP, AI supervisor**: no RPC.
 
 ## 14. Gaps (smallest code change, not done in this PR)
 
 | Id | Gap | Smallest change | Size | Tests that cover it |
 |---|---|---|---|---|
-| G-1 | herald + keeper: no RPC fallback | fclient `RpcClient` takes a URL list (own pacer per URL; next URL on Io/timeout/non-503 5xx/exhausted 429); keeper passes `cfg.rpc` whole; herald `--rpc-fallback` | ≈ 70 + 15 + 15 lines Rust | `fclient` rpc.rs unit tests, `fclient/tests/pacer_verify.rs`, `keeper/tests/cluster_feed.rs`, `herald/tests/test_gaps_7.rs` |
+| G-1 | ~~herald + keeper: no RPC fallback~~ **done (v1-rpc-fallback)**: §13 | — | — | `fclient/tests/rpc_fallback.rs`, `keeper/tests/rpc_fallback.rs`, `herald/tests/rpc_fallback.rs`, `fclient/tests/pacer_verify.rs`, `herald/tests/test_gaps_7.rs` |
 | G-2 | gateway: no RPC fallback; URL in refusal texts | `--rpc-fallback` for reads only (never resend a transaction); redact the URL in config errors | ≈ 35 + 20 lines JS | `web-frontier-devnet-play.test.mjs`, `frontier-march-sponsor.test.mjs` |
 | G-3 | gateway operator token only from the environment | `FRONTIER_OPERATOR_TOKEN_FILE` (read like `--keeper-token-file`) so it can be a `LoadCredential=` | ≈ 5 lines + 1 test | `permutation-gateway/test` config tests |
 | G-4 | ~~herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After`~~ done: `--read-limit` (#811); `--header-timeout 10/120`, `--max-connections 16384`, `Retry-After` on the herald's and the gateway's rate-limit 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`, `RateLimited`), `/gw` body before buffering, MCP timeouts (v1-herald-harden). Left: the gateway's public listener checks its 15 s timeout only every 30 s (15–45 s) | `connectionsCheckingInterval: 1_000` at `http.createServer` in `frontier/server.mjs` (as the MCP's `src/public-timeouts.mjs`) | 1 line | herald `tests/read_limit.rs`, `tests/conn_limits.rs`; gateway `test/retry-after.test.mjs`; MCP `test/public-timeouts.test.mjs` |

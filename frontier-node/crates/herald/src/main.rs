@@ -263,6 +263,22 @@ async fn main_inner() -> Result<(), String> {
     } else {
         need("rpc")?
     };
+    // v1-rpc-fallback, checked before anything is opened or bound:
+    // `--rpc-fallback URL[,URL]` (each its own pacer) and
+    // `--rpc-header-file` (`Name: value` for --rpc only), `--source rpc` only.
+    let (rpc_fallbacks, rpc_header) = match (a.get("rpc-fallback"), a.get("rpc-header-file")) {
+        (None, None) => (vec![], None),
+        _ if a.get("source").map(String::as_str) != Some("rpc") => {
+            return Err("--rpc-fallback / --rpc-header-file need --source rpc".into())
+        }
+        (f, h) => (
+            f.map(|v| fclient::rpc::parse_fallbacks(&rpc, v))
+                .transpose()?
+                .unwrap_or_default(),
+            h.map(|f| fclient::https::RpcHeader::from_file(f.as_ref()))
+                .transpose()?,
+        ),
+    };
     let host_policy = hosts(&a)?;
     let listen = a.get("listen").cloned().unwrap_or("127.0.0.1:41040".into());
     let port: u16 = listen
@@ -472,13 +488,38 @@ async fn main_inner() -> Result<(), String> {
             let pacer = (gap > 0).then(|| {
                 fclient::rpc::Pacer::new(Duration::from_millis(gap), Duration::from_secs(30))
             });
+            // v1-rpc-fallback: each fallback on a pacer of its own (same gap).
+            let fallbacks: Vec<_> = rpc_fallbacks
+                .iter()
+                .map(|u| {
+                    let p = (gap > 0).then(|| {
+                        fclient::rpc::Pacer::new(
+                            Duration::from_millis(gap),
+                            Duration::from_secs(30),
+                        )
+                    });
+                    (u.clone(), p)
+                })
+                .collect();
             let paced = |url: &str| {
-                let c = fclient::rpc::RpcClient::new(url);
-                match &pacer {
-                    Some(p) => c.with_pacer(p.clone()),
-                    None => c,
+                let mut c = fclient::rpc::RpcClient::new(url);
+                if let Some(p) = &pacer {
+                    c = c.with_pacer(p.clone());
                 }
+                if let Some(h) = &rpc_header {
+                    c = c.with_header(h.clone());
+                }
+                for (u, p) in &fallbacks {
+                    c = c.with_fallback(u.clone(), p.clone());
+                }
+                c
             };
+            if !fallbacks.is_empty() {
+                eprintln!(
+                    "frontier-herald: rpc {}",
+                    paced(&rpc).redacted_urls().join(", fallback ")
+                );
+            }
             // herald-pull-chunk: one pull fetches at most this many transactions (default 50).
             let pull_max: usize = match a.get("pull-max") {
                 Some(v) => v

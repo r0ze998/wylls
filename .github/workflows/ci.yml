@@ -411,7 +411,9 @@ jobs:
       # serves the gateway modules these files import.
       - name: Workstream 13 local resident, item ㉒ tests (key-free)
         working-directory: .
-        run: scripts/ci/node-keyfree.sh workstreams/13-citizens test/local-item22.test.mjs test/local-item22-verify.test.mjs
+        # (verify-pr798: local-item22-claude-code — the `claude` CLI transport against a FAKE binary in a temp dir, never the
+        #  real CLI — was reviewed in node-key-reviewed.txt but named by no step)
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens test/local-item22.test.mjs test/local-item22-verify.test.mjs test/local-item22-claude-code.test.mjs
       # test-gaps-24 (#406, verify-pr406): every other key-free local-resident file. #406's own tests ran in no job —
       # local-res2 (R1, whole missing units) was reviewed but named by no step, local-res2-wide (R2, the tile ⇄ final
       # deadlock: a [WideClaim, Harvest] plan waiting 49 turns and remade for ever) was listed as a key test — and

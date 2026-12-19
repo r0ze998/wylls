@@ -4,6 +4,8 @@
 //! program = "<base58>"
 //! season = 1
 //! rpc = ["http://127.0.0.1:41010"]
+//! # feed = "rpc": further URLs are fallbacks (reads; a transaction only after a 4xx)
+//! # rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header"  # `Name: value` for rpc[0]
 //! drand = ["http://127.0.0.1:41020"]
 //! roles = ["beacon", "archive", "rings"]
 //! regions = "0-15"
@@ -253,7 +255,14 @@ pub fn parse_regions(s: &str) -> Result<Vec<u8>, String> {
 pub struct KeeperConfig {
     pub program: Address,
     pub season_id: u64,
+    /// The RPC URLs, primary first. `feed = "rpc"`: every further URL is a
+    /// fallback (v1-rpc-fallback, `clusterfeed::Endpoints`); `feed =
+    /// "localnet"`: the first alone.
     pub rpc: Vec<String>,
+    /// A file of one `Name: value` header sent with every request to
+    /// `rpc[0]` only (a dedicated RPC's key without putting it in the URL;
+    /// `fclient::https::RpcHeader`). Read at start; never logged.
+    pub rpc_header_file: Option<PathBuf>,
     pub drand: Vec<String>,
     pub roles: Vec<String>,
     pub regions: Vec<u8>,
@@ -534,6 +543,7 @@ impl KeeperConfig {
             program,
             season_id,
             rpc: vec![],
+            rpc_header_file: None,
             drand: vec![],
             roles: vec!["beacon".into(), "rings".into(), "archive".into()],
             regions: (0..fclient::abi::REGIONS).collect(),
@@ -665,8 +675,12 @@ impl KeeperConfig {
                 ))
             }
         };
-        for u in &self.rpc {
+        for (i, u) in self.rpc.iter().enumerate() {
             url_ok(u, "rpc")?;
+            if self.feed == FeedSource::Rpc && self.rpc[..i].contains(u) {
+                // Two pacers on one endpoint would double its per-IP rate.
+                return Err(format!("`rpc` URL #{i} repeats an earlier one"));
+            }
         }
         match self.feed {
             FeedSource::Localnet => {
@@ -801,6 +815,13 @@ impl KeeperConfig {
         let mut c = KeeperConfig::new(program, season, beneficiary);
         if let Some(v) = take("rpc") {
             c.rpc = strs(v, "rpc")?;
+        }
+        if let Some(v) = take("rpc_header_file") {
+            let f = s(v, "rpc_header_file")?;
+            if f.is_empty() {
+                return Err("`rpc_header_file`: a file".into());
+            }
+            c.rpc_header_file = Some(PathBuf::from(f));
         }
         if let Some(v) = take("drand") {
             c.drand = strs(v, "drand")?;
