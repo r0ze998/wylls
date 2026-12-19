@@ -198,3 +198,12 @@ if (globalThis.document && WAR_PAGE) import('./onlinebtn.mjs').then(m => whenPar
 import { pushFeed } from '../../../permutation-server/web/frontier/hud/feed.mjs';
 import { said as saidWords } from '../../../permutation-server/web/frontier/hud/words.mjs';
 import { attentionItems as warNextItems } from '../../../permutation-server/web/frontier/hud/hud.mjs';
+
+// Trailer / director (src/trailer/director.mjs). The import runs only when the address asks for it, so a
+// normal demo load does not fetch the mode and does not touch the camera, the HUD or the world.
+{
+  const q = new URLSearchParams(globalThis.location?.search ?? '');
+  if ((q.has('trailer') || q.has('director')) && globalThis.document) {
+    import('./trailer/director.mjs').then(m => m.startDirector({ FS: fstate.FS })).catch(e => globalThis.console?.warn?.('trailer:', e));
+  }
+}
