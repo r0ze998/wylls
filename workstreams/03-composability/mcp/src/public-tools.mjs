@@ -68,9 +68,20 @@ export class PublicError extends Error {
  * from `/h/season` (the herald client checks decoded accounts against it) and re-read at most every `seasonTtlMs`.
  */
 export class PublicReader {
-  constructor({ herald = null, base = null, fetch: f = globalThis.fetch, now = Date.now, seasonTtlMs = 15_000 } = {}) {
+  // `expect` (mcp-devnet): {programId?, cluster?, season?} — the world this server was started for. A world record that
+  // differs (the herald behind it was swapped or points at another program/cluster) is refused on every pin, not cached:
+  // every tool then answers WrongWorld until the herald serves the pinned world again.
+  constructor({ herald = null, base = null, fetch: f = globalThis.fetch, now = Date.now, seasonTtlMs = 15_000, expect = null } = {}) {
     this.h = herald ?? createHerald({ base, fetch: (...a) => f(...a) });
     this.now = now; this.seasonTtlMs = seasonTtlMs; this.seasonAt = -Infinity; this.season = null;
+    this.expect = expect && Object.values(expect).some(v => v !== null && v !== undefined) ? expect : null;
+  }
+
+  /** The fields of `record` that differ from `expect` (names only, never values), [] when it matches or nothing is pinned. */
+  static mismatch(record, expect) {
+    if (!expect) return [];
+    const got = { programId: String(record?.programId ?? ''), cluster: String(record?.cluster ?? ''), season: String(record?.season ?? '') };
+    return ['programId', 'cluster', 'season'].filter(k => expect[k] !== null && expect[k] !== undefined && String(expect[k]) !== got[k]);
   }
 
   static fail(r, what) {
@@ -83,6 +94,8 @@ export class PublicReader {
     if (this.season && this.now() - this.seasonAt < this.seasonTtlMs) return this.season;
     const r = await this.h.season();
     if (!r.ok) throw PublicReader.fail(r, 'the world\'s record');
+    const off = PublicReader.mismatch(r.record, this.expect);
+    if (off.length) { this.season = null; throw new PublicError('WrongWorld', `the herald serves another world than this server was started for (${off.join(', ')} differ)`, { retryable: false }); }
     this.season = r; this.seasonAt = this.now();
     this.h.pin(String(r.record.season));
     return r;
