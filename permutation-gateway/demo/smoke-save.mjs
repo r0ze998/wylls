@@ -3,6 +3,10 @@
 // static bundle (dist/) under a path prefix:
 //
 //   node smoke-save.mjs [--dir dist] [--port 0] [--prefix /wylls/] [--lang en|ja] [--shots DIR] [--only save,long,bad,reset,crypto] [--long 300] [--width 1440 --height 900]
+//                       [--query war=1] [--mute-game]
+//   --query (solo-war-p1): the page's query on every load (`war=1`: the war mode — its own save, boot.mjs WORLD_ID ':war').
+//   --mute-game (solo-war-p1, r0ze 2026-12-08 20:12): the game's own sound off too (fx/audio.mjs MUTE_KEY, the music and
+//     the bell), on top of the browser's --mute-audio.
 //
 //   save    join, train, wait a turn → reload: the same village, hosts, land and orders, the same turn, the same in-game
 //           key; an order after the reload is accepted; a second reload too; the reload reaches the village as fast as
@@ -13,6 +17,9 @@
 //   reset   "Start over" asks first (dismiss: nothing changes), then clears the world (the nation picker again)
 //   crypto  a browser without WebCrypto Ed25519 (crypto.subtle stubbed): a notice that names the browsers to use and no
 //           join button; a page not on https: its own notice
+//   war3    (solo-war-p3, with --query war=1 only) set phrases, a pact the player accepts or makes and then betrays, the
+//           player's exile vote, and the T45 exile vote itself — all in the save (the clock moved on as in `long`): every
+//           reload replays the same pact log (no ReplayMismatch, `restore: resume`)
 // Every part: no request leaves the static host, no /h or /gw request over the network, no console / page / HTTP error,
 // and no "season" in the demo's words.
 import { chromium } from 'playwright-core';
@@ -25,6 +32,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en' }, shots: { type: 'string' }, only: { type: 'string', default: 'save,long,bad,reset,crypto' }, long: { type: 'string', default: '300' }, nation: { type: 'string', default: '1' },
   budget: { type: 'string', default: '10000' }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' },
+  query: { type: 'string', default: '' }, 'mute-game': { type: 'boolean', default: false },
 } });
 const JA = opt.lang === 'ja';
 const PARTS = new Set(opt.only.split(','));
@@ -37,10 +45,14 @@ const result = { lang: opt.lang };
 
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
 const browser = await chromium.launch(muted({ headless: true }));
+/** The page every part opens: the static host's root, with --query. */
+const START = () => srv.url + (opt.query ? `?${opt.query}` : '');
+const MUTE_GAME = () => { try { localStorage.setItem('ps-ffx:v1', JSON.stringify({ v: 1, muted: true })); localStorage.setItem('wylls-bgm:v1', JSON.stringify({ v: 1, on: false })); localStorage.setItem('wylls-bell:v1', JSON.stringify({ v: 1, on: false })); } catch { /* no storage: nothing plays either */ } };
 
 /** A fresh browser profile (its own localStorage) with the request and error watch of smoke.mjs. */
 async function open({ init = null } = {}) {
   const context = await browser.newContext({ viewport: { width: Number(opt.width), height: Number(opt.height) }, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  if (opt['mute-game']) await context.addInitScript(MUTE_GAME);
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const w = { context, page, problems: [], offsite: [], network: [], dialogs: [] };
@@ -66,7 +78,9 @@ const shot = async (page, name) => { if (opt.shots) await page.screenshot({ path
 const summary = page => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
 const orders = page => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).orders.map(o => ({ name: o.name, ok: o.ok, code: o.code ?? null })));
 const saveState = page => page.evaluate(() => globalThis.__wyllsDemo.save());
-const savedBlob = page => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wylls-demo-save')); } catch { return null; } });
+// (war-save-split: the war's save has its own key — __wyllsDemo.save().key; the key is left in sessionStorage for the
+//  init scripts below, which put a changed save back under it before the page's first script)
+const savedBlob = page => page.evaluate(() => { try { const k = globalThis.__wyllsDemo.save().key; sessionStorage.setItem('wss-key', k); return JSON.parse(localStorage.getItem(k)); } catch { return null; } });
 const noSeason = async (page, what) => {
   const text = await page.evaluate(() => [document.getElementById('sample-tag')?.innerText ?? '', document.getElementById('sample-tag')?.title ?? '', document.querySelector('[data-demo-reset]')?.getAttribute('data-confirm') ?? '',
     ...[...document.querySelectorAll('[data-demo-crypto], [data-demo-restore], .nc-note')].map(e => e.innerText)].join(' '));
@@ -128,7 +142,7 @@ if (PARTS.has('save')) {
   say(`\n[save] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
   const t0 = Date.now();
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   await villageShown(page);
   const cold = Date.now() - t0;
@@ -195,7 +209,7 @@ if (PARTS.has('long')) {
   say(`\n[long] ${srv.url} (${opt.lang}): ${turns} turns`);
   const w = await open(), { page } = w;
   const t0 = Date.now();
-  await page.goto(srv.url);
+  await page.goto(START());
   await join(page);
   await villageShown(page);
   const cold = Date.now() - t0;
@@ -204,7 +218,7 @@ if (PARTS.has('long')) {
   const blob = await savedBlob(page), turnBefore = (await summary(page)).turn;
   const moved = JSON.stringify({ ...blob, w: blob.w + turns * 12_000 });
   await page.evaluate(t => sessionStorage.setItem('dp2-inject', t), moved);
-  await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem('wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
+  await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
   const t1 = Date.now();
   await page.reload();
   const shown = await villageShown(page);
@@ -218,11 +232,72 @@ if (PARTS.has('long')) {
   await closeChecks(w, 'long');
 }
 
+// ------------------------------------------------------------------ (solo-war-p3) the war's phrases, betrayal and exile vote in the save
+if (PARTS.has('war3') && /(^|&)war=1(&|$)/.test(opt.query)) {
+  say(`\n[war3] ${srv.url} (${opt.lang})`);
+  const w = await open(), { page } = w;
+  await page.goto(START());
+  await join(page);
+  await villageShown(page);
+  const pact = body => page.evaluate(b => fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), body);
+  const goal = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal());
+  const pactLog = () => page.evaluate(async () => JSON.stringify((await globalThis.__wyllsDemo.world()).pactLog()));
+  /** The save's clock moved on `turns` turns, then a reload (the replay catches the world up, as `long`). */
+  const jump = async turns => {
+    await sleep(600);
+    const blob = await savedBlob(page);
+    await page.evaluate(t => sessionStorage.setItem('sw3-inject', t), JSON.stringify({ ...blob, w: blob.w + turns * 12_000 }));
+    await page.reload();
+    await villageShown(page);
+    for (let i = 0; i < 400; i++) { if ((await summary(page).catch(() => ({}))).me) break; await sleep(50); }
+  };
+  await w.context.addInitScript(() => { const t = sessionStorage.getItem('sw3-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('sw3-inject'); } });
+  const me = (await goal()).player;
+  const s1 = await pact({ op: 'say', to: (me + 1) % 6, phrase: 3 }), s2 = await pact({ op: 'say', to: null, phrase: '🤝' });
+  check(s1.ok && s2.ok, `two set phrases said at T0 (${s1.code ?? 'ok'}, ${s2.code ?? 'ok'})`);
+  await jump(14);
+  let g = await goal();
+  check(g.turn - g.posted >= 14, `the clock moved on: T${g.turn - g.posted}`);
+  // a pact: accept an AI's offer if one waits, else offer one to every AI nation and wait for a yes
+  let p = g.pact.pacts.find(x => x.a === me || x.b === me) ?? null;
+  const offer = g.pact.offers.find(o => o.to === me);
+  if (!p && offer) { const r = await pact({ op: 'accept', offer: offer.id }); if (r.ok) p = r.pact; }
+  if (!p) for (const n of [0, 1, 2, 3, 4, 5].filter(x => x !== me)) await pact({ op: 'offer', to: n, kind: 'truce' });
+  for (let i = 0; i < 40 && !p; i++) { await sleep(1000); g = await goal(); p = g.pact.pacts.find(x => x.a === me || x.b === me) ?? null; }
+  check(!!p, `a pact of the player's (${p ? `${p.kind} with ${p.a === me ? p.b : p.a}` : 'none'})`);
+  const v = await pact({ op: 'vote', to: (me + 2) % 6 });
+  check(v.ok, `the player's exile vote (${v.code ?? `for ${(me + 2) % 6}`})`);
+  const b = p ? await pact({ op: 'betray', pact: p.id }) : { ok: false, code: 'NoPact' };
+  check(b.ok, `the player betrays the pact (mark ${b.mark ?? b.code})`);
+  await pact({ op: 'say', to: p ? (p.a === me ? p.b : p.a) : (me + 1) % 6, phrase: 4 });
+  await jump(36);
+  g = await goal();
+  const log = JSON.parse(await pactLog());
+  check(g.turn - g.posted >= 45 || !!g.result, `the clock moved past T45: T${g.turn - g.posted}${g.result ? ` (match over: ${g.result.state})` : ''}`);
+  check(log.filter(x => x.kind === 'say' && x.a === me).length >= 3, `the player's phrases are in the replayed log (${log.filter(x => x.kind === 'say' && x.a === me).length})`);
+  check(log.some(x => x.kind === 'say' && x.a !== me), `the AI nations spoke (${log.filter(x => x.kind === 'say' && x.a !== me).length} phrases)`);
+  check(log.some(x => x.kind === 'betray' && x.a === me), 'the player\'s betrayal is in the replayed log');
+  const ex = log.find(x => x.kind === 'exile-vote');
+  check(!!ex || (g.result && g.result.bell - g.posted < 45), `the exile vote is in the replayed log (${ex ? `exiled ${ex.b}, votes ${JSON.stringify(ex.counts)}, the player's ${ex.votes?.[me]}` : 'none'})`);
+  if (ex) check(ex.votes[me] === (me + 2) % 6, 'the player\'s saved vote was counted');
+  check((await saveState(page)).restore === 'resume', 'restored from the save (no ReplayMismatch)');
+  result.war3 = { T: g.turn - g.posted, says: log.filter(x => x.kind === 'say').length, betrayals: log.filter(x => x.kind === 'betray').length, exile: ex ? { exiled: ex.b, counts: ex.counts } : null };
+  await shot(page, 'war3-after-jump');
+  const before = await pactLog();
+  await page.reload();
+  await villageShown(page);
+  for (let i = 0; i < 400; i++) { if ((await summary(page).catch(() => ({}))).me) break; await sleep(50); }
+  const after = await pactLog();
+  const A = JSON.parse(before), B = JSON.parse(after);
+  check(JSON.stringify(B.slice(0, A.length)) === JSON.stringify(A) && (await saveState(page)).restore === 'resume', `one more reload: the same pact log again (${A.length} entries → ${B.length}, the first ${A.length} identical)`);
+  await closeChecks(w, 'war3');
+}
+
 // ------------------------------------------------------------------ a damaged / old / differing save → a fresh world, said
 if (PARTS.has('bad')) {
   say(`\n[bad] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   check(!!me, 'joined');
   await train(page, 40);
@@ -238,7 +313,7 @@ if (PARTS.has('bad')) {
   for (const [name, text, want] of cases) {
     // the page writes its save again on pagehide: the damaged one is put in place by a script that runs before any other
     await page.evaluate(t => { sessionStorage.setItem('dp2-inject', t); }, text);
-    await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem('wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
+    await w.context.addInitScript(() => { const t = sessionStorage.getItem('dp2-inject'); if (t !== null) { localStorage.setItem(sessionStorage.getItem('wss-key') ?? 'wylls-demo-save', t); sessionStorage.removeItem('dp2-inject'); } });
     await page.reload();
     await picker(page);
     let st = null;
@@ -266,7 +341,7 @@ if (PARTS.has('bad')) {
 if (PARTS.has('reset')) {
   say(`\n[reset] ${srv.url} (${opt.lang})`);
   const w = await open(), { page } = w;
-  await page.goto(srv.url);
+  await page.goto(START());
   const me = await join(page);
   check(!!me, 'joined');
   await sleep(1000);
@@ -303,7 +378,7 @@ if (PARTS.has('crypto')) {
   for (const [code, init] of Object.entries(stubs)) {
     say(`\n[crypto ${code}] ${srv.url} (${opt.lang})`);
     const w = await open({ init }), { page } = w;
-    await page.goto(srv.url);
+    await page.goto(START());
     await picker(page);
     await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
     const notice = page.locator(`[data-demo-crypto="${code}"]`);

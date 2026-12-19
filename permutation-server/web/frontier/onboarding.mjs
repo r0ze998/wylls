@@ -18,6 +18,7 @@ import { SCOUT, CITIZEN, freeByWedge, homeWedge, ticketTimes, baseProduction, ho
 import { seasonBase } from './fs1.mjs';
 import { territoryEnabled, landClaimOn } from './territory.mjs';
 import { ringOf, wedgeOf, provinceIndex } from './fgeo.mjs';
+import { troopsOf } from './fmarch.mjs';
 
 /** The steps, in order (design §7.11 table: 1–8). */
 export const STEPS = Object.freeze(['welcome', 'join', 'build', 'scout', 'practice', 'march', 'report', 'done']);
@@ -76,6 +77,35 @@ export function castleDestinations(FS, castles = demoCastles(FS)) {
   const me = FS?.citizen?.faction;
   if (!castles || !Number.isInteger(me)) return [];
   return castles.map(c => ({ kind: 'castle', p: c.p, q: c.q, tile: c.tile, nation: c.nation, holder: c.holder ?? null, ...(c.holder === me ? { reinforce: true } : {}) }));
+}
+/**
+ * (fix-lp70, owner r0ze 2026-12-07 Q-LP70-2 (a); loop-play70 N-2) The march card's estimate of a flag castle out of sight:
+ * the castle at `dest` (the demo's goal record), its holder and the holder's garrison on the castle's tile — read from the
+ * castle province's record the way the goal card reads the guard of a castle the player holds (demo/src/goalhud.mjs
+ * castleGuards) —, `{castle, holder, troops}` with `troops` null while that record is not held. Null for any other tile,
+ * outside the demo, and for a castle the viewer's nation holds (a march there reinforces it). Only the garrison is said:
+ * other hosts that may stand on the tile are not known here, so the forecast made from it is an estimate. Pure.
+ */
+export function castleEstimate(FS, dest) {
+  const castles = demoCastles(FS), me = FS?.citizen?.faction;
+  if (!castles || !dest || !Number.isInteger(me)) return null;
+  const c = castles.find(x => x.p === dest.p && x.q === dest.q && x.tile === dest.tile);
+  if (!c) return null;
+  const holder = Number.isInteger(c.holder) ? c.holder : null;
+  if (holder === me) return null;
+  const prov = FS.provinces?.get?.(`${c.p},${c.q}`)?.province ?? null;
+  if (!prov || !Array.isArray(prov.entries)) return { castle: c, holder, troops: null };
+  const troops = holder === null ? 0 : prov.entries.filter(e => e && e.state === 1 && e.tile === c.tile && e.faction === holder).reduce((a, e) => a + troopsOf(e.troops), 0);
+  return { castle: c, holder, troops };
+}
+/**
+ * The castle province as the estimate counts it: on the castle's tile only the holder's garrison stands (every other
+ * host there — unseen — is left out); the rest of the record as it is. A new object; the record is not changed. Pure.
+ */
+export function castleEstimateProvince(prov, est) {
+  if (!prov || !est?.castle) return prov;
+  const tile = est.castle.tile, holder = est.holder;
+  return { ...prov, entries: (prov.entries ?? []).filter(e => !(e && e.tile === tile && (holder === null || e.faction !== holder))) };
 }
 /** The castles to take before the ones to reinforce, each part in its own order (Q-LP37-5 c). Pure. */
 export const reinforceLast = list => [...list.filter(d => !d.reinforce), ...list.filter(d => d.reinforce)];
@@ -138,6 +168,11 @@ export function hasBuilt(h, now = 0) {
   if (!h) return false;
   // Lazy settlement may still leave the completed effect in the decoded queue.
   if ((h.queue ?? []).some(x => x && x.kind === 1 && Number(x.doneAt) > 0 && Number(x.doneAt) <= now)) return true;
+  // (fix-lp83, loop-play83 LP83-5: the program clears FLAG_INTRO_BUILD_AVAILABLE — Holding flags bit 2 — when the first
+  // building is queued (permutation-frontier proc/holding.rs); while it is still set nothing was ever built, whatever the
+  // production says. An Aster village by a lake makes Food 41/h at join — over the Hamlet's base 40 — and the guide read
+  // that as its first building: "Guide 2/6 Choose troops to train" over the card's "Choose your first building")
+  if ((Number(h.flags ?? 0) & 2) !== 0) return false;
   // (on S1 the ore base is the village's terrain ore, fs1.mjs seasonBase: a village on hills makes more ore than the
   // tier's base before it builds anything; while the terrain is not known its ore says nothing either way)
   const tier = Number(h.tier ?? 0), base = seasonBase(baseProduction(tier), h, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 });

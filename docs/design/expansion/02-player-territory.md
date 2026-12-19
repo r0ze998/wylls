@@ -1,7 +1,7 @@
 # Expansion 2: player territory instead of "villages + the 3-holding cap" (owner Q-2)
 
 Status (2026-11-24 evening): **implemented** on PR #209 (territory-impl) from the owner decisions of 12:07 (U3),
-12:09 (T-1 … T-8, E-Q1) and the numbers of 13:15 (TQ-1 … TQ-8). Local `--wide` worlds play it; nothing is deployed.
+12:09 (T-1 … T-8, E-Q1) and the numbers of 13:15 (TQ-1 … TQ-8). Local `--wide` worlds play it. *(2026-12-08, code wins: it is also on devnet world 3, preset `S1_DEVNET_TERRITORY` with keeper A's `territory` role; see `scripts/devnet/devnet-new-world-profile.json`.)*
 §9 is what was built, §10 the devnet upgrade and new-world checklist. §1–§7 are the design history (written while
 T-1 … T-13 were open).
 

@@ -87,7 +87,7 @@ test('the second scene ends in a verdict that says the keep\'s defenders are bea
     assert.deepEqual([t.title, t.sub, t.key, t.won, t.tone], ['Victory', 'The keep\'s defenders are beaten. Cinder\'s host now holds the keep\'s tile', 'won', true, 'win']);
     // the nation that lost its defenders, and a nation that only watches: the words they had
     assert.deepEqual([verdictTitle(sceneOf(620), 3).key, verdictTitle(sceneOf(620), 3).sub], ['fell', 'Cinder vs Dunmar']);
-    assert.deepEqual([verdictTitle(sceneOf(620), 0).title, verdictTitle(sceneOf(620), 0).sub], ['Cinder wins', 'Cinder vs Dunmar']);
+    assert.deepEqual([verdictTitle(sceneOf(620), 0).title, verdictTitle(sceneOf(620), 0).sub], ['Cinder takes the field', 'Cinder vs Dunmar']); // (Q-LPT-5 (a): a clash of others is not "wins")
   } finally { setLang('ja'); }
 });
 

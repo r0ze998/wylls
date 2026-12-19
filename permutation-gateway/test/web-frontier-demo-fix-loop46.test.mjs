@@ -50,12 +50,12 @@ test('nit-1: after a science Victory a rival\'s marker count stands at the resul
     assert.ok(!card.includes(t.expFar(50, 2)), `${l}: no way-there line`);
     assert.doesNotMatch(explorationRows(xm, t, { composing: true }), /dest-quick/, `${l}: no march buttons after the result`);
   }
-  // before the result: unchanged — the live count, the rival line, the advice and the buttons
+  // before the result: unchanged — the live count, the rival line and the buttons ((ui-trim-1217, owner r0ze 2026-12-17: no "To march: …" how-to line)
   const live = explorationModel(record());
   assert.equal(live.held, 72);
   const rows = explorationRows(live, TEXT.en);
   assert.match(rows, /class="dg-rival"[^>]*>\S+ holds the marker: 72 \/ 65 turns\./);
-  assert.ok(rows.includes(TEXT.en.expHowto));
+  assert.doesNotMatch(rows, /To march:/);
   assert.match(explorationRows(live, TEXT.en, { composing: true }), /data-dg-exp-go="1"/);
 });
 

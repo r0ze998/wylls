@@ -45,4 +45,4 @@ First [../GAME-DESIGN.ja.md](../GAME-DESIGN.ja.md) (the canonical game design, J
 
 ## Code
 
-The rules kernels are in `permutation-rules/src/frontier/`, the balance simulator is in `frontier-sim/`, the on-chain program is `permutation-frontier/`, and the off-chain services (keeper, herald, relay, bots, verifier) are in `frontier-node/`. Names are historical (decision V1).
+The rules kernels are in `permutation-rules/src/frontier/`, the balance simulator is in `frontier-sim/`, the on-chain program is `permutation-frontier/`, the off-chain services (keeper, herald, bots, verifier, local chain, stack runner) are in `frontier-node/`, and the relay is in `permutation-gateway/`. Names are historical (decision V1).

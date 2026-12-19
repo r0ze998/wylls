@@ -36,6 +36,9 @@ import { errorResponse, RouteError } from '../routes/errors.mjs';
 import { BlockhashBook } from '../send.mjs';
 import { ChainView } from './chain.mjs';
 import { QuotaBook } from './quota.mjs';
+import { JoinSponsorBook, sponsorJoinLimits } from './join-sponsor.mjs';
+import { DEVNET_SPONSORED_ACT_ROUTE } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { signTalk as signEd25519 } from '../../client/src/talk-node.mjs';
 import { keeperRoutes } from './routes/keeper.mjs';
 import { KeeperGuard } from './keeper-guard.mjs';
 import { operatorRoutes } from './routes/operator.mjs';
@@ -59,6 +62,8 @@ export const FRONTIER_ROUTES = Object.freeze({ ...seasonRoutes, ...relayRoutes, 
 /** What the public listener serves ('GET /f/tx/' is a prefix: /f/tx/{signature}). */
 export const FRONTIER_PUBLIC_ROUTES = Object.freeze([
   'GET /f/season', 'GET /f/relay', 'GET /f/quota', 'GET /f/tx/',
+  // (item25-1: whether a free Join is likely now — no counts, addresses or keys)
+  'GET /f/sponsor/join',
   'POST /f/relay', 'POST /f/join', 'POST /f/reveal', 'POST /f/nudge',
   'GET /f/prize', 'GET /f/prize/ledger', 'POST /f/faucet', 'POST /f/x402/join', 'POST /f/prize/claim',
   // The agent wallet (404 AgentWalletDisabled unless --agent-wallet); the operator's reconcile is not public.
@@ -77,7 +82,8 @@ export const FRONTIER_PUBLIC_ROUTES = Object.freeze([
 ]);
 
 /** Routes that make the relay pool pay: paused (503 OperatorLowFunds) while the pool is below its minimum. */
-export const FRONTIER_FUNDED_ROUTES = Object.freeze(['POST /f/relay', 'POST /f/join', 'POST /f/x402/join', 'POST /f/faucet', 'POST /f/prize/claim', 'POST /f/agent/command', 'POST /f/agent/action', 'POST /f/agent/deposit']);
+// (item25-actions: and the devnet page's fee-paid act)
+export const FRONTIER_FUNDED_ROUTES = Object.freeze(['POST /f/relay', 'POST /f/join', 'POST /f/x402/join', 'POST /f/faucet', 'POST /f/prize/claim', 'POST /f/agent/command', 'POST /f/agent/action', 'POST /f/agent/deposit', DEVNET_SPONSORED_ACT_ROUTE]);
 
 /** Per client address on the public listener (burst, then a steady rate; §8.3). */
 export const FRONTIER_IP_LIMITS = Object.freeze({
@@ -89,6 +95,7 @@ export const FRONTIER_IP_LIMITS = Object.freeze({
   [WORLD_GOALS_ROUTE]: { burst: 20, perSecond: 1 },
   'POST /f/relay': { burst: 40, perSecond: 2 },
   'POST /f/join': { burst: 10, perSecond: 0.2 },
+  'GET /f/sponsor/join': { burst: 20, perSecond: 1 },
   // fix-gw-highs: a page reveals a march once (again after 60 s at most ten times) and nudges once a bell.
   'POST /f/reveal': { burst: 12, perSecond: 0.5 },
   'POST /f/nudge': { burst: 10, perSecond: 0.5 },
@@ -196,8 +203,9 @@ function readJson(req, limit, signal) {
  * @param {object} [o.store]     `{state, save()}` for quotas and used invites
  */
 export function createFrontierContext({ cfg, connection, pool, keeper = null, invites = null, gateKey = null, faucetKey = null, store = { state: {}, save() {} }, now = Date.now,
-  log = console.log, limiter, funds, blockhashes, expeditionPreview, expeditionPrepare, expeditionDepartPrepare, devnetPlay }) {
+  log = console.log, limiter, funds, blockhashes, expeditionPreview, expeditionPrepare, expeditionDepartPrepare, devnetPlay, joinSponsor }) {
   const addresses = new FrontierAddresses({ programId: cfg.programId, seasonId: BigInt(cfg.seasonId) });
+  const sponsorBook = joinSponsor !== undefined ? joinSponsor : (lim => (lim ? new JoinSponsorBook({ limits: lim, store, now, log }) : null))(sponsorJoinLimits(cfg));
   return {
     cfg, connection, pool, keeper, invites, gateKey, faucetKey, store, log, now, addresses,
     expeditionPreview: expeditionPreview === undefined ? createExpeditionPreview({ cfg, season: addresses.season }) : expeditionPreview,
@@ -208,6 +216,8 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     programId: addresses.programId,
     chain: new ChainView({ connection, addresses, now }),
     quota: new QuotaBook({ store }),
+    /** item25-1: the operator's daily caps and per-key limits of sponsored Joins (join-sponsor.mjs), or null (no --sponsor-join). */
+    joinSponsor: sponsorBook,
     limiter: limiter ??= new RateLimiter({ now }),
     /** fix-gw-highs: global buckets, dedupe and refusal counters of keeper A's public routes. */
     keeperGuard: new KeeperGuard({ limiter, now, log }),
@@ -215,10 +225,22 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     blockhashes: blockhashes ?? new BlockhashBook(connection, { now }),
     funds: funds ?? FundsGuard.forSol({ read: () => pool.refresh(connection), minSol: cfg.minPoolSol, now, log }),
     /** Devnet gap P1: the wallet-paid devnet play flow (devnet-play-act.mjs), or null (no --devnet-play). */
-    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg }) : null,
+    // (item25-actions: with --sponsor-acts it also takes the fee-paid act — the book above and the relay pool's payers;
+    //  the pool's keys stay here: the flow sees only `sign(address, message)`)
+    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, sponsor: sponsorOf(cfg, sponsorBook, pool) }) : null,
     /** Signatures this relay sent → {lastValidBlockHeight, kind}; the oldest forgotten past 10,000. */
     sent: boundedMap(10_000),
   };
+}
+
+/** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
+export function sponsorOf(cfg, book, pool) {
+  if (!cfg.sponsorActs || !book?.limits?.acts || !pool) return null;
+  return Object.freeze({ book, payers: Object.freeze({
+    draw: () => pool.draw().publicKey.toBase58(),
+    has: a => pool.has(a),
+    cosign: (a, message) => { const kp = pool.keypair(a); if (!kp) throw new Error('not a pool payer'); return signEd25519(message, kp); },
+  }) });
 }
 
 function boundedMap(max) {

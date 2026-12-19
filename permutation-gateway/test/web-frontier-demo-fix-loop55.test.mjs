@@ -50,15 +50,15 @@ test('nit-1: the composing trim stops at the result — the CSS rule skips a car
   assert.match(SRC, /#demo-goal\.dg-tight:not\(\.dg-judged\) \.dg-me,#demo-goal\.dg-tight:not\(\.dg-judged\) \.dg-ended/);
 });
 
-test('nit-1: with a march drafted after the result the card HTML holds the ended line and the "at the end (turn N)" line; "March here" per castle as merged (Q-TG32-1)', () => {
+test('nit-1: with a march drafted after the result the card HTML holds the "at the end (turn N)" line and no ended line (game-over-trim); "March here" per castle as merged (Q-TG32-1)', () => {
   for (const l of ['en', 'ja']) {
     setLang(l);
     const t = H.TEXT[l];
     const g = rec({ result: { state: 'won', bell: 110, nations: [3], paths: [{ path: 'territory', nations: [3] }] } });
     const m = H.cardModel(g);
     const draft = H.cardHtml(m, t, { composing: true }), plain = H.cardHtml(m, t, { composing: false });
-    assert.match(draft, /class="dg-ended" role="status" data-dg-ended="won"/, `${l}: the ended line is in the card`);
-    assert.ok(draft.includes(t.ended('won', '')), `${l}: its words`);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: …" line on a won or lost card)
+    assert.doesNotMatch(draft + plain, /data-dg-ended=/, `${l}: no ended line in the card`);
     // (merged behaviour, test-gaps-32: one "March here" a castle row while drafted; none without a draft)
     assert.equal((draft.match(/<li[^>]*data-castle="\d"[^]*?<\/li>/g) ?? []).filter(li => /data-act="dest-quick"/.test(li)).length, 3, `${l}: "March here" on each castle row while drafted`);
     assert.doesNotMatch(plain, /data-act="dest-quick"/, `${l}: no "March here" without a draft`);

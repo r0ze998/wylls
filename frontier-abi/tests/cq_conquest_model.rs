@@ -104,7 +104,7 @@ fn resolve_bell(pd: &mut [u8], b: u32) -> StepOut {
     score_fixture_history(pd, b);
     let built = cm::build_v2(pd, None, b).unwrap();
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
-    let ap = cm::apply_v2(pd, &built, &out).unwrap();
+    let ap = cm::apply_v2(pd, &built, &out, cm::ArrivalHold::Deployed).unwrap();
     let rep = qm::report_from_outcome(&built, &out).unwrap();
     let settled = cm::settle_bell(pd, b).unwrap();
     let so = qm::step(pd, b, &rep, &prm()).unwrap();
@@ -596,7 +596,7 @@ fn cq_twelve_sites_and_the_keep_drop_the_camp_and_write_the_keep() {
     let keep = built.keep.unwrap();
     assert_eq!(built.base.garrisons.last().unwrap().id, keep.id);
     let out = resolve_clash(&frontier_ruleset(), &built.input(&[5u8; 32])).unwrap();
-    let ap = cm::apply_v2(&mut a, &built, &out).unwrap();
+    let ap = cm::apply_v2(&mut a, &built, &out, cm::ArrivalHold::Deployed).unwrap();
     assert!(ap.keep_changed, "the keep fought");
     let k1 = qm::read_keep(&a).unwrap().unwrap();
     assert!(k1.troops < k0.troops, "apply_v2 wrote the keep's losses");
@@ -784,4 +784,68 @@ fn cq_control_weights_count_provisional_holdings() {
     let mut exp16 = [0u16; P::SIDES];
     exp16[2] = want as u16;
     assert_eq!(snap, exp16);
+}
+
+#[test]
+fn r5a_step_with_seed_breaks_equal_troops_donor_tie_by_beacon_and_refuses_without_seed() {
+    use frontier_abi::v2::presets::{TIE_ORDER_BEACON, TIE_ORDER_LOWEST_ID};
+    use permutation_rules::hash::sha256;
+
+    let make_prov = || {
+        let mut pd = province(4, 0, 0);
+        let mut k = qm::read_keep(&pd).unwrap().unwrap();
+        let tile = k.tile;
+        let attacker = (k.holder + 1) % 6;
+        k.contender = attacker;
+        k.progress = 1;
+        k.required = 2;
+        k.consolidated_until_bell = 0;
+        k.heartland_safe = false;
+        qm::write_keep(&mut pd, &k).unwrap();
+        score_fixture_history(&mut pd, 15);
+        let id_lo = host_id(2, 0, 0, 1, 1).unwrap();
+        let id_hi = host_id(20, 0, 0, 1, 1).unwrap();
+        assert!(id_lo < id_hi);
+        write_entry(&mut pd, 0, &host(id_lo, attacker, tile, 400, 1)).unwrap();
+        write_entry(&mut pd, 1, &host(id_hi, attacker, tile, 400, 1)).unwrap();
+        (pd, attacker, id_lo, id_hi)
+    };
+
+    // tie_order = 0: lowest host id always wins, seed not required.
+    let mut p0 = prm();
+    p0.cq.tie_order = TIE_ORDER_LOWEST_ID;
+    let (mut pd0, attacker, id_lo, id_hi) = make_prov();
+    let mut rep = BellReport::default();
+    rep.keep.holders = 1 << attacker;
+    rep.keep.defender_present = false;
+    assert!(qm::keep_would_take(&pd0, 15, &rep).unwrap());
+    let out0 = qm::step(&mut pd0, 15, &rep, &p0).unwrap();
+    assert_eq!(out0.keep_taken.unwrap().donor_host_id, id_lo);
+
+    // tie_order = 1 without seed (SkipQuiet path): refused with TIE_NEEDS_SEED.
+    let mut p1 = prm();
+    p1.cq.tie_order = TIE_ORDER_BEACON;
+    let (mut pd_none, _, _, _) = make_prov();
+    let err = qm::step(&mut pd_none, 15, &rep, &p1).unwrap_err();
+    assert_eq!(err, cm::ModelError::Kernel(qm::sub::TIE_NEEDS_SEED));
+
+    // tie_order = 1 with seed (Resolve path): both id_lo and id_hi win across seeds.
+    let (mut w_lo, mut w_hi) = (0u32, 0u32);
+    for k in 0..64u32 {
+        let seed = sha256(&[b"R5A-CQ-TEST", &k.to_le_bytes()]);
+        let (mut pd1, _, _, _) = make_prov();
+        let out1 = qm::step_with_seed(&mut pd1, 15, &rep, &p1, Some(&seed)).unwrap();
+        let d = out1.keep_taken.unwrap().donor_host_id;
+        if d == id_lo {
+            w_lo += 1;
+        } else if d == id_hi {
+            w_hi += 1;
+        } else {
+            panic!("unexpected donor {d}");
+        }
+    }
+    assert!(
+        w_lo > 10 && w_hi > 10,
+        "expected both donors to win: w_lo={w_lo}, w_hi={w_hi}"
+    );
 }

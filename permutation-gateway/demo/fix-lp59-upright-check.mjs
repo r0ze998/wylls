@@ -10,7 +10,7 @@
 // Each view × language × drawer, a fresh context: joined by the in-page world's KEYLESS test join (testPlay.join, nothing
 // signed), 12 turns, the drawer opened by its dock tab (it rests half up). The long notice is the PAGE's own grouped "This
 // turn" card (`?fx=` → `__fx.play('turn')`, three rows, drawn by hud/feed.mjs renderTurnStrip as a turn's own results):
-//   U1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right) or Show / Fold, and
+//   U1  while the notice is up (sampled over 5 s): nothing lies over the race line (centre, left, right at its middle, top and foot) or Show / Fold, and
 //       the notice is shown at once (not held: no data-dpl-hold)
 //   U2  the drawer's title and × are the topmost element at their own centres; the notice begins under the card and either
 //       fits above the drawer or begins under the drawer's head row, its head, × and lower body on top (z above the drawer's), its column ending above the foot
@@ -26,6 +26,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { wholeCard, lineSays } from './phone-line.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -74,7 +75,9 @@ function look() {
   const foot = Math.min(innerHeight, ...feet);
   const z = e => parseInt(getComputedStyle(e).zIndex, 10) || 0;
   return {
-    race: rr, hits: rr ? [top(race, rr.l + rr.w / 2, rr.t + rr.h / 2), top(race, rr.l + 6, rr.t + rr.h / 2), top(race, rr.r - 6, rr.t + rr.h / 2)] : [],
+    // (fix-503b, D-verify-typography-pass3-2: the line's top and foot too, not only its middle — at 375x667 the line's lower
+    //  10 px went under the half-open drawer and the middle-only sample still passed on macOS)
+    race: rr, hits: rr ? [rr.t + rr.h / 2, rr.t + 3, rr.b - 3].flatMap(y => [top(race, rr.l + rr.w / 2, y), top(race, rr.l + 6, y), top(race, rr.r - 6, y)]) : [],
     foldHit: shown(fold) ? mid(fold) : 'none', folded: !!card?.classList.contains('folded'), card: R(card),
     bodyHit: strip && fr ? top(strip, Math.min(fr.l + 120, fr.r - 20), Math.min(R(strip).b, fr.b) - 12) : 'gone',
     strip: R(strip), rows: strip?.querySelectorAll('.turn-row').length ?? 0, xHit: x ? mid(x) : 'gone', headHit: head ? mid(head) : 'gone',
@@ -122,6 +125,12 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(12);
   await sleep(1500);
+  // (checks-hygiene-2, 12-14, verify-checks-hygiene F2: the dock tab stands before the first village's welcome — 24–689 ms here,
+  //  up to 9.3 s with the page slowed 6x — and a tap in that gap opens the drawer UNDER the welcome that then comes (the
+  //  `tab` action puts away only a welcome that is already up). Wait for the welcome (≤ 10 s; a world where it never comes
+  //  goes on as before) as fix-vfl59 (#729), fix-loop59 and fix-loop60-card (#739) do, so that the close below and the tap
+  //  after it come after it: the order is certain, not observed. What is checked after it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.kind === 'home', null, { timeout: 10_000 }).catch(() => {});
   for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
   check(await page.waitForFunction(() => !!globalThis.__fx?.play, null, { timeout: 15_000 }).then(() => true, () => false), `[${tag}] the page's effects test handle is up (?fx=)`);
@@ -136,11 +145,15 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   await page.evaluate(() => globalThis.__fx.seek(5));
   await sleep(400);
   if (!check(up && await page.evaluate(() => !!document.querySelector('#feed .turn-strip:not(.leaving)')), `[${tag}] the page drew the grouped "This turn" notice`)) { await context.close(); continue; }
+  // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-1 (a): "notices show as 1-line toast auto-hiding after ~4s (kept in
+  //  bell)" — on a phone during play the notice comes as ONE line; a tap shows its whole card, which stays: the rules
+  //  below are the whole card's, as before — phone-line.mjs)
+  check(...lineSays(await wholeCard(page), tag));
   await sleep(1500);
   const S = [];
   for (let k = 0; k < 5; k++) { S.push(await page.evaluate(look)); await sleep(1000); }
   const L = S[0];
-  const badRace = S.filter(s => !(s.hits.length === 3 && s.hits.every(x => x === 'self'))), badFold = S.filter(s => s.foldHit !== 'self' && s.foldHit !== 'none');
+  const badRace = S.filter(s => !(s.hits.length === 9 && s.hits.every(x => x === 'self'))), badFold = S.filter(s => s.foldHit !== 'self' && s.foldHit !== 'none');
   check(!badRace.length && !badFold.length && S.every(s => !s.held && s.strip), `[${tag}] U1 notice up at once (${L.rows} rows, ${Math.round(L.strip?.h)} px, held ${L.held}): nothing over the race line (${[...new Set(S.map(s => s.hits.join('/')))].join(' | ')}) or Show/Fold (${[...new Set(S.map(s => s.foldHit))].join(', ')}); line ${fmt(L.race)}, notices ${fmt(L.feed)} (margin ${L.mt || '0'})`);
   const bad2 = S.filter(s => s.titleHit !== 'self' || s.pxHit !== 'self' || s.xHit !== 'self' || s.headHit !== 'self' || s.bodyHit !== 'self'
     || (s.card && s.feed.t < s.card.b - 0.5) || (s.headRow && s.feed.t < s.headRow.b - 0.5 && s.feed.b > s.headRow.t + 0.5) || (s.headRow && s.feed.b > s.headRow.t && !(s.feedZ > s.panelZ)) || s.feed.b > s.foot + 0.5);

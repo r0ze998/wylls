@@ -27,7 +27,7 @@ const HOME = { p: 2, q: 0, site: 1, tile: 20, state: 2, faction: 0 };
 const FAR = { state: 1, owner: 2, p: 5, pq: -1, site: 3, lv: 3, rel: 0 };
 
 for (const l of ['en', 'ja']) {
-  test(`Q-LP42-1 (a) [${l}]: your own villages are listed when none is on screen; other rows say "none on screen now" (no "yet")`, () => {
+  test(`Q-LP42-1 (a) [${l}]: your own villages are listed when none is on screen; other rows add nothing then (no "yet", ui-trim-1217)`, () => {
     setLang(l);
     const m = REL.relationsModel({ viewer: 0, tiles: [FAR], war: new Set(), homes: [HOME] }, l);
     assert.equal(m.own.length, 1, 'the own village from the page\'s record of it');
@@ -38,9 +38,10 @@ for (const l of ['en', 'ja']) {
     // the same village on screen too: named once
     const twice = REL.relationsModel({ viewer: 0, tiles: [FAR, { state: 1, owner: 0, p: 2, pq: 0, site: 1, lv: 3, hero: true }], homes: [HOME] }, l);
     assert.equal(twice.own.length, 1, 'one name, not two');
-    // another nation with no village on screen: "now", not "yet"
+    // another nation with no village on screen: its name only (ui-trim-1217, owner r0ze 2026-12-17: 「いま画面にその国の村はありません」 stood on every such row)
     const none = /data-nation="1"[^>]*>([\s\S]*?)<\/p>/.exec(html)[1];
-    assert.match(text(none), l === 'en' ? /none of their villages on screen now/ : /いま画面にその国の村はありません/);
+    assert.doesNotMatch(text(none), l === 'en' ? /on screen| — / : /画面に| — /);
+    assert.equal(REL.TEXT[l].unseen, undefined);
     for (const row of html.match(/<p class="rel-row" data-rel="(war|pact)"[\s\S]*?<\/p>/g)) assert.doesNotMatch(text(row), l === 'en' ? /\byet\b/ : /まだ/);
     // other nations' villages still only from the screen: Cinder's far village named, nothing invented for the rest
     assert.equal(m.wars.find(w => w.nation === 2).villages.length, 1);
@@ -107,7 +108,8 @@ test('Q-LP42-2 (b): one slot finder for the group — a row, else a column; Rela
   assert.match(t, /rel\.dataset\.group = g\.kind/);
   assert.match(r, /if \(btn\.dataset\.group && tb\) at = \{ left: parseFloat\(btn\.style\.left\), top: parseFloat\(btn\.style\.top\) \};/);
   // (where the group stands now first: it moves only when it must)
-  assert.match(t, /return \[now, \.\.\.\(innerWidth < 760/);
+  // (fix-chips-plate, owner Q-LP85-1 (a): but a desktop with the demo's tag has one fixed home, beside it)
+  assert.match(t, /return home \? \[homeAt\(sh\)\] : \[now, \.\.\.\(innerWidth < 760/);
   // (a new width of either button is placed at once, not after the 200 ms wait: the two overlapped for that frame)
   assert.match(t, /if \(sizes === lastSizes && Date\.now\(\) - placedAt < 200\)/);
 });

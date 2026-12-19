@@ -359,3 +359,31 @@ fn original_reverse_gather_creation_requires_suffix_and_preflights_before_cpi() 
     drop(held);
     assert_eq!(snapshot(&a), before);
 }
+
+/// Iron (Q-ERA-I1 (b), owner 2026-12-05 12:58; the gather's check of the
+/// slot's stored arriving `dealt_bps`): the Reveal stored the doctrine's
+/// number (10,000 for this Hold arrival) or, from a village that knew iron,
+/// × 1.05 (10,500) — both gather, and the clash inputs carry the stored
+/// number; anything else is refused with nothing written.
+#[test]
+fn original_reverse_gather_admits_the_iron_dealt_and_refuses_others() {
+    let set = |a: &[AccountInfo], v: u16| {
+        let mut d = a[5].try_borrow_mut_data().unwrap();
+        Rw(&mut d).set_u16(AS::DEALT_BPS, v).unwrap();
+    };
+    let a = fixture(false);
+    set(&a, 10_500);
+    execute_fixture(&a).unwrap();
+    let after = snapshot(&a);
+    assert_eq!(
+        Ro(&after[8].0).u16(CI::arrival(0) + AR::DEALT).unwrap(),
+        10_500
+    );
+    for forged in [10_501u16, 11_025, 9_999, 0] {
+        let a = fixture(false);
+        set(&a, forged);
+        let before = snapshot(&a);
+        assert!(execute_fixture(&a).is_err(), "{forged}");
+        assert_eq!(snapshot(&a), before, "{forged}: nothing written");
+    }
+}

@@ -242,7 +242,8 @@ async function r56(TAG, page, lang, vh) {
   // (verify-pr475: a goal card the player had scrolled — Tab through its rows, or the wheel — keeps its scrollTop under the
   //  result screen; the result button in its header must still come into sight when it takes the focus)
   await page.evaluate(() => { const g = document.getElementById('demo-goal'); if (g) g.scrollTop = g.scrollHeight; });
-  await sleep(800);
+  // (fix-rwp, owner Q-RWP-1 (a): the screen takes no key in its first RESULT_GRACE_MS (1.2 s) — a player has read it by then)
+  await sleep(1_500);
   const how = lang === 'ja' ? 'Enter on "Keep looking"' : 'Escape';
   if (lang === 'ja') { await tabTo(page, '#demo-result [data-dr="look"]', 4); await page.keyboard.press('Enter'); } else await page.keyboard.press('Escape');
   await sleep(600);

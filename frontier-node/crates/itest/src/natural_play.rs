@@ -641,6 +641,15 @@ pub async fn prepare_with(
             )],
             "WideStartResearch",
         )?;
+        // (TEST-ONLY era23-impl: FRONTIER_LOCAL_RESEARCH_V2=1 → the one-way V1 → V2 switch, Q-ERA-4 (b))
+        if crate::wide_research::v2_asked() {
+            send(
+                &state,
+                &[&upgrade],
+                &[crate::wide_research::set_v2_ix(&a, upgrade.pubkey())],
+                "WideSetResearchRule",
+            )?;
+        }
         homes.extend(rim);
     }
     // (TEST-ONLY local rules: the centre free; its ring-1 provinces opened, never PlaceHome targets: the program's

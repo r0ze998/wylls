@@ -385,6 +385,15 @@ pub fn replay_v2(
             }
         };
         let rep = cq::report_from_masks(&pd, &mask).map_err(e(b))?;
+        if prm.cq.tie_order == frontier_abi::v2::presets::TIE_ORDER_BEACON
+            && cq::keep_would_take(&pd, b, &rep).map_err(e(b))?
+        {
+            return Err((
+                b,
+                "the bell takes a keep under beacon tie_order (needs Resolve seed, not SKIP)"
+                    .into(),
+            ));
+        }
         if b >= due {
             let settled = m::settle_bell(&mut pd, b).map_err(e(b))?;
             if settled {

@@ -24,6 +24,14 @@ export const EXPORTS = Object.freeze([
   'plaintext_pack', 'plaintext_unpack', 'plaintext_validate', 'commit', 'salt_of', 'body_xor', 'seal_root', 'ct_hash',
   'resolve_clash', 'resolve_from_inputs', 'reachable', 'accrual_at',
 ]);
+/**
+ * ⑭ R2 (world4-centre): the S1 module's centre-aware exports (frontier-v3.wasm only; the older modules lack them). Each
+ * takes the older export's input followed by one bool, the season's conquest byte 81 (`centre` 1 = no centre): under
+ * false it answers as the older export, under true province (0,0) is ordinary land (terrain::generate_province_in).
+ */
+export const S1_EXPORTS = Object.freeze(['generate_province_in', 'plan_path_in', 'path_cost_in']);
+/** The older export → its centre-aware twin (`centreKernel`). */
+export const CENTRE_IN = Object.freeze({ generate_province: 'generate_province_in', plan_path: 'plan_path_in', path_cost: 'path_cost_in' });
 /** UnitType in kernel order (borsh enum index). */
 export const UNITS = Object.freeze(['Spearman', 'Archer', 'Horseman', 'Pikeman', 'Crossbowman', 'Knight', 'Scout', 'Settler']);
 /** Terrain in kernel order. */
@@ -78,6 +86,9 @@ const hex = (w, h) => w.i32(h.q).i32(h.r);
 const drand = (w, d) => w.i64(d.genesis).u32(d.period);
 const seeds = (w, list) => w.vec(list, (x, s) => x.u32(s.ring).fixed(s.seed, 32));
 const pq = (w, a) => w.i32(a.p).i32(a.q);
+const generateIn = a => new Writer().fixed(a.ring_seed, 32).i32(a.p).i32(a.q);
+const planIn = a => { const w = new Writer(); hex(w, a.start); hex(w, a.dest); w.u8(unitIndex(a.unit)).vec(a.blocked ?? [], hex); return seeds(w, a.seeds ?? []); };
+const costIn = a => { const w = new Writer(); hex(w, a.start); w.vec(a.dirs, (x, d) => x.u8(d)).u8(unitIndex(a.unit)); return seeds(w, a.seeds ?? []); };
 
 /** Arguments → borsh input, per export (argument names as in frontier-wasm `api`). */
 export const ENCODE = Object.freeze({
@@ -88,9 +99,13 @@ export const ENCODE = Object.freeze({
   ring_of: a => pq(new Writer(), a).bytes(),
   wedge_of: a => pq(new Writer(), a).bytes(),
   region_of: a => pq(new Writer(), a).bytes(),
-  generate_province: a => new Writer().fixed(a.ring_seed, 32).i32(a.p).i32(a.q).bytes(),
-  plan_path: a => { const w = new Writer(); hex(w, a.start); hex(w, a.dest); w.u8(unitIndex(a.unit)).vec(a.blocked ?? [], hex); return seeds(w, a.seeds ?? []).bytes(); },
-  path_cost: a => { const w = new Writer(); hex(w, a.start); w.vec(a.dirs, (x, d) => x.u8(d)).u8(unitIndex(a.unit)); return seeds(w, a.seeds ?? []).bytes(); },
+  generate_province: a => generateIn(a).bytes(),
+  plan_path: a => planIn(a).bytes(),
+  path_cost: a => costIn(a).bytes(),
+  // (⑭ R2: the older input, then `centre_free` as a borsh bool)
+  generate_province_in: a => generateIn(a).bool(a.centre_free === true).bytes(),
+  plan_path_in: a => planIn(a).bool(a.centre_free === true).bytes(),
+  path_cost_in: a => costIn(a).bool(a.centre_free === true).bytes(),
   earliest_arrival_bell: a => new Writer().i64(a.genesis_ts).i64(a.depart_ts).u32(a.secs).bytes(),
   check_arrival_bell: a => new Writer().i64(a.genesis_ts).i64(a.depart_ts).u32(a.secs).u32(a.chosen).bytes(),
   bell_at: a => new Writer().i64(a.genesis_ts).i64(a.t).bytes(),
@@ -117,6 +132,19 @@ export const ENCODE = Object.freeze({
 const readHex = r => ({ q: r.i32(), r: r.i32() });
 const readPc = r => ({ p: r.i32(), q: r.i32() });
 const one = fn => b => { const r = new Reader(b); const v = fn(r); r.end(); return v; };
+const readGenerated = one(r => ({
+  terrain: {
+    terrain: Array.from({ length: 61 }, () => r.u8()),
+    resource: Array.from({ length: 61 }, () => r.option(x => x.u8())),
+    sites: Array.from(r.fixed(12)),
+    siteCount: r.u8(),
+  },
+  passableMask: r.u64(),
+  centre: readHex(r),
+  ring: r.u32(),
+  wedge: r.option(x => x.u8()),
+  region: r.u8(),
+}));
 const plainFields = r => ({ version: r.u8(), host_id: r.u64(), arrive_bell: r.u32(), dest_p: r.i16(), dest_q: r.i16(), dest_tile: r.u8(), stance: r.u8(), retreat_bps: r.u16(), path_len: r.u8(), path: r.fixed(12), reserved: r.fixed(3) });
 
 /** Borsh answer → value, per export. */
@@ -128,21 +156,13 @@ export const DECODE = Object.freeze({
   ring_of: one(r => r.u32()),
   wedge_of: one(r => r.option(x => x.u8())),
   region_of: one(r => r.u8()),
-  generate_province: one(r => ({
-    terrain: {
-      terrain: Array.from({ length: 61 }, () => r.u8()),
-      resource: Array.from({ length: 61 }, () => r.option(x => x.u8())),
-      sites: Array.from(r.fixed(12)),
-      siteCount: r.u8(),
-    },
-    passableMask: r.u64(),
-    centre: readHex(r),
-    ring: r.u32(),
-    wedge: r.option(x => x.u8()),
-    region: r.u8(),
-  })),
+  generate_province: readGenerated,
   plan_path: one(r => r.option(x => ({ dirs: x.vec(y => y.u8()), pathLen: x.u8(), path: x.fixed(12), secs: x.u32(), hexes: x.u32(), provinces: x.vec(readPc) }))),
   path_cost: one(r => ({ secs: r.u32(), hexes: r.u32(), provinces: r.vec(readPc), end: readHex(r) })),
+  // (⑭ R2: the same answers as the older exports)
+  generate_province_in: readGenerated,
+  plan_path_in: b => DECODE.plan_path(b),
+  path_cost_in: b => DECODE.path_cost(b),
   earliest_arrival_bell: one(r => r.u32()),
   check_arrival_bell: one(() => null),
   bell_at: one(r => r.option(x => x.u32())),
@@ -178,6 +198,8 @@ export class Kernel {
   constructor(exports) {
     for (const n of ['memory', 'alloc', 'free', ...EXPORTS]) if (!(n in exports)) throw new WasmError('MissingExport', `frontier.wasm has no ${n}`);
     this.x = exports;
+    /** ⑭ R2: whether this module has the centre-aware exports (frontier-v3.wasm). */
+    this.centreAware = S1_EXPORTS.every(n => typeof exports[n] === 'function');
   }
 
   /** Call an export with borsh input bytes → {status, payload}. */
@@ -199,7 +221,7 @@ export class Kernel {
    * status, code?, arg?, reason?}` (a refusal's code, a bad input's reason).
    */
   call(name, args) {
-    if (!EXPORTS.includes(name)) throw new WasmError('NoExport', name);
+    if (!EXPORTS.includes(name) && !(this.centreAware && S1_EXPORTS.includes(name))) throw new WasmError('NoExport', name);
     const { status, payload } = this.callRaw(name, ENCODE[name](args));
     if (status === OK) return { ok: true, value: DECODE[name](payload) };
     if (status === REFUSED) return { ok: false, status, ...decodeRefusal(payload) };
@@ -233,6 +255,26 @@ export async function loadKernel({ url = new URL('./wasm/frontier.wasm', import.
   if (!v.ok || v.value !== ABI_VERSION) throw new WasmError('WasmAbiMismatch', `frontier.wasm ABI ${v.value}`);
   if (k.rulesetHash() !== ruleset) throw new WasmError('RulesetMismatch', 'frontier.wasm was built from other rules');
   return k;
+}
+
+/**
+ * ⑭ R2 (world4-centre): the kernel as a season sees it. In a centre-free season (`centreFree` true: conquest byte 81 =
+ * 1, map/world.mjs centreIsLand) `generate_province`, `plan_path` and `path_cost` answer with (0,0) as ordinary land
+ * — the land the program's OpenProvince writes there — through the S1 module's `*_in` exports; a module without them
+ * answers those three as UNAVAILABLE (`NoCentreExports`: the map keeps province detail, the planner offers no route),
+ * never the old six-fold Concord. Any other season gets `k` itself, unchanged.
+ */
+export function centreKernel(k, centreFree) {
+  if (!k || centreFree !== true || k.centreFree === true) return k;
+  const w = Object.create(k);
+  w.centreFree = true;
+  w.call = (name, args) => {
+    const to = CENTRE_IN[name];
+    if (!to) return k.call(name, args);
+    if (!k.centreAware) return { ok: false, status: UNAVAILABLE, reason: 'NoCentreExports' };
+    return k.call(to, { ...args, centre_free: true });
+  };
+  return w;
 }
 
 const loading = new Map();

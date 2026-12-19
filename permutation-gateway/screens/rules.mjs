@@ -19,6 +19,7 @@
 //   model     frontier-abi/src/clash_model.rs (the program's clash builder and write-back)
 //   prog/*    permutation-frontier/src/proc/{holding,host,transit,reveal,clash}.rs
 import { sha256 } from '../../permutation-server/web/sdk/sha256.mjs';
+import { DOCTRINES_V3 } from '../../permutation-server/web/frontier/fdoctrine.mjs';
 
 export const MILLI = 1000;
 export const HOUR = 3600;
@@ -271,18 +272,17 @@ export const OUTCOME = Object.freeze({ STAYS: 0, WITHDREW: 1, BOUNCED: 2, RETREA
 
 // ------------------------------------------------------------------ doctrine.rs (what the M1 program reads of it)
 /**
- * By faction 0–5 (doctrine.rs:96-141): the multiplier of the unit variant, the drilled stance (Hold 0, Assault 1,
- * Flank 2, Brace 3) and its multiplier, the arrival bonus, the travel and wall-cost biases.
+ * By faction 0–5, the S1 table the program reads (`DOCTRINES_V3`, doctrine.rs; proc/reveal.rs `of_faction_v3`): the
+ * multiplier of the unit variant, the drilled stance (Hold 0, Assault 1, Flank 2, Brace 3) and its multiplier, the
+ * arrival bonus, the travel and wall-cost biases. F is on the Knight line at a plain ×1.0 (the Season-1 `DOCTRINES`
+ * table's ×1.10 heavy cavalry is not the program's; owner Q-VPR524-1 (a), fix-vpr524). Pinned against doctrine.rs by
+ * test/web-frontier-fix-vpr524-demo-doctrine.test.mjs. (merge-queue-58) Built from the page's one JS doctrine table,
+ * permutation-server/web/frontier/fdoctrine.mjs DOCTRINES_V3 (#524), in this file's shape: drill = [stance, bps].
  */
-export const DOCTRINES = Object.freeze([
-  { variantBps: 10_000, drill: [3, 11_000], arrivalBps: 10_000, travelBps: 10_000, wallCostBps: 9_500 },
-  { variantBps: 10_000, drill: null, arrivalBps: 10_000, travelBps: 10_000, wallCostBps: 10_000 },
-  { variantBps: 10_000, drill: [1, 10_500], arrivalBps: 10_500, travelBps: 10_000, wallCostBps: 10_000 },
-  { variantBps: 10_000, drill: [2, 10_500], arrivalBps: 10_000, travelBps: 10_000, wallCostBps: 10_000 },
-  { variantBps: 10_000, drill: null, arrivalBps: 10_000, travelBps: 7_500, wallCostBps: 10_000 },
-  { variantBps: 11_000, drill: null, arrivalBps: 10_000, travelBps: 10_000, wallCostBps: 10_000 },
-].map(Object.freeze));
-/** `Doctrine::dealt_bps(Stance(stance), arrival)` (doctrine.rs:197-210), each step rounded down as there. */
+export const DOCTRINES = Object.freeze(DOCTRINES_V3.map(d => Object.freeze({
+  variantBps: d.variantBps, drill: d.drill && [d.drill.stance, d.drill.bps], arrivalBps: d.arrivalBps, travelBps: d.travelBps, wallCostBps: d.wallCostBps,
+})));
+/** `Doctrine::dealt_bps(Stance(stance), arrival)` (doctrine.rs), each step rounded down as there. */
 export function dealtBps(faction, arrival, stance = 0) {
   const d = DOCTRINES[faction];
   let m = d.variantBps;
@@ -290,7 +290,7 @@ export function dealtBps(faction, arrival, stance = 0) {
   if (arrival) m = Math.floor((m * d.arrivalBps) / 10_000);
   return m;
 }
-export const travelSecs = (faction, secs) => Math.floor((secs * DOCTRINES[faction].travelBps) / 10_000);   // doctrine.rs:229-231
+export const travelSecs = (faction, secs) => Math.floor((secs * DOCTRINES[faction].travelBps) / 10_000);   // doctrine.rs `Doctrine::travel_secs`
 
 // ------------------------------------------------------------------ rng.rs, explore.rs, camp.rs
 const le = (v, n) => { const b = new Uint8Array(n); let x = BigInt.asUintN(8 * n, BigInt(v)); for (let i = 0; i < n; i++) { b[i] = Number(x & 0xffn); x >>= 8n; } return b; };

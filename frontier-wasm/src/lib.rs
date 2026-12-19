@@ -178,6 +178,30 @@ exports!(
     accrual_at,
 );
 
+/// ⑭ R2 (the S1 module only): the centre-aware exports, `api::*_in`. The
+/// older modules (`frontier.wasm`, `frontier-v2.wasm`) do not have them;
+/// the page calls them only in a centre-free season (conquest byte 81).
+#[cfg(feature = "s1")]
+macro_rules! s1_exports {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[doc = concat!("C-ABI export of [`api::", stringify!($name), "`] (frame protocol, see the crate docs).")]
+            ///
+            /// # Safety
+            /// `ptr..ptr+len` must be readable (or `len == 0`).
+            #[cfg_attr(target_arch = "wasm32", no_mangle)]
+            pub unsafe extern "C" fn $name(ptr: *const u8, len: usize) -> *mut u8 {
+                unsafe { run(ptr, len, api::$name) }
+            }
+        )*
+        /// The S1 module's centre-aware exports (not in `EXPORTS`).
+        pub const S1_EXPORTS: &[&str] = &[$(stringify!($name)),*];
+    };
+}
+
+#[cfg(feature = "s1")]
+s1_exports!(generate_province_in, plan_path_in, path_cost_in);
+
 // ⑪(b) slice 4: the page preview of a declarative extension. Off in every
 // committed module; this line stays last so no line above it moves.
 #[cfg(feature = "ext-preview")]
