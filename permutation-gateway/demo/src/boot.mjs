@@ -100,6 +100,11 @@ function freshStorage() {
 // (war-save-split: the page keys of the mode that is not open wait in its stash, this mode's come back — a resumed world
 //  is played with its own guest; the first-village notes `wylls-home:` go with them, freshstart.mjs)
 openSlot(LS, SLOT, k => pageKey(k) || k.startsWith('wylls-home:'));
+// A director take (?trailer=1 or ?director=) is always a new world of the fixed seed. A saved
+// game would move the villages, and the shot would not match the last one. Any other load is unchanged.
+if ((page.searchParams.has('trailer') || page.searchParams.has('director')) && LS) {
+  try { LS.removeItem(KEY); } catch { /* the load below still starts fresh when the save cannot be read */ }
+}
 const FOUND = readSave(LS, SAVE_WORLD, KEY);
 /**
  * (war-save-split) The seed of the war this page replaced: the war's one save was this build's war under ANOTHER seed (a

@@ -38,5 +38,8 @@ test-ledger/
 # frontier screens smoke artefacts (W5-E request R2; screenshots stay out of git)
 permutation-gateway/screens/artifacts/
 
+# trailer capture (demo/capture-trailer.mjs): frames and cuts, not source
+permutation-gateway/demo/trailer-out/
+
 # AI citizens runs (AI_DIR is .local/frontier/ai/<run_id>/ at the repository root)
 /.local/
