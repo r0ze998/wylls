@@ -14,6 +14,7 @@ import { expeditionPrepareConfigProblems } from './expedition-prepare.mjs';
 import { expeditionDepartPrepareConfigProblems } from './expedition-depart-prepare.mjs';
 import { devnetPlayConfigProblems } from './devnet-play-act.mjs';
 import { sponsorJoinConfigProblems } from './join-sponsor.mjs';
+import { redactRpcUrl, rpcFallbackList, rpcFallbackProblems } from './rpc-fallback.mjs';
 
 export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 
@@ -21,6 +22,17 @@ export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 export const RESERVED_PORTS = Object.freeze([4185, 4190, 4191, 4194, 18899, 17799, 28899, 27799, 26699, 5185, 5191]);
 export const M1_PORT_MIN = 41000;
 export const M1_PORT_MAX = 41999;
+
+/**
+ * The files FRONTIER_DEFAULTS keeps under FRONTIER_DIR (the source tree's .local/frontier), by config key. With
+ * `--data-dir D` (v1-ops-gaps G-9) their defaults move to D; an explicit flag or FRONTIER_* variable still wins.
+ * `operator-token` (server.mjs) follows the same directory.
+ */
+export const DATA_DIR_FILES = Object.freeze({
+  masterSeedFile: 'relay-master.seed', inviteSecretFile: 'invite.secret', stateFile: 'relay-state.json',
+  agentCustodyKeyFile: 'agent-custody.json', agentKeysDir: 'agent-keys',
+});
+export const OPERATOR_TOKEN_FILE = 'operator-token';
 
 export const FRONTIER_DEFAULTS = Object.freeze({
   cluster: 'localnet',
@@ -174,7 +186,8 @@ export function loadFrontierConfig(argv = [], env = {}) {
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`);
+    // (G-2) a stray word may be a provider URL with its key: name it without the key
+    if (!a.startsWith('--')) throw new Error(`unexpected argument ${/^[a-z][a-z0-9+.-]*:/i.test(a) ? redactRpcUrl(a) : a}`);
     const name = a.slice(2);
     if (BOOLEAN_FLAGS[name]) { flags[BOOLEAN_FLAGS[name]] = true; continue; }
     if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
@@ -186,12 +199,19 @@ export function loadFrontierConfig(argv = [], env = {}) {
     if (!Number.isInteger(n) || n < 0) throw new Error(`${what}: ${v} is not a non-negative integer`);
     return n;
   };
-  const d = FRONTIER_DEFAULTS;
+  // G-9: one directory for the relay's own files (absent: FRONTIER_DIR, exactly as before).
+  const dataDirRaw = pick('data-dir', 'FRONTIER_DATA_DIR', null);
+  const dataDir = dataDirRaw === null || dataDirRaw === '' ? null : String(dataDirRaw);
+  const d = dataDir === null ? FRONTIER_DEFAULTS
+    : { ...FRONTIER_DEFAULTS, ...Object.fromEntries(Object.entries(DATA_DIR_FILES).map(([k, f]) => [k, path.join(dataDir, f)])) };
   // (item25-1) an optional number: absent → null; anything else → Number (sponsorJoinConfigProblems judges it)
   const optNum = v => (v === null || v === undefined || v === '' ? null : Number(v));
   const cfg = {
     cluster: pick('cluster', 'FRONTIER_CLUSTER', d.cluster),
     rpc: pick('rpc', 'FRONTIER_RPC', d.rpc),
+    // G-2: read-only fallback URLs (rpc-fallback.mjs); [] = none, the relay behaves exactly as with one URL.
+    rpcFallback: rpcFallbackList(pick('rpc-fallback', 'FRONTIER_RPC_FALLBACK', null)),
+    dataDir,
     programId: pick('program', 'FRONTIER_PROGRAM_ID', d.programId),
     seasonId: pick('season', 'FRONTIER_SEASON_ID', d.seasonId),
     port: int(pick('port', 'FRONTIER_RELAY_PORT', d.port), '--port'),
@@ -273,9 +293,12 @@ export function loadFrontierConfig(argv = [], env = {}) {
     agentMaxCallsPerDay: int(pick('agent-max-calls-per-day', 'FRONTIER_AGENT_MAX_CALLS_PER_DAY', d.agentMaxCallsPerDay), '--agent-max-calls-per-day'),
     agentUnresolvedReleaseMs: (v => (v === null || v === undefined || v === '' ? null : int(v, '--agent-unresolved-release-ms')))(pick('agent-unresolved-release-ms', 'FRONTIER_AGENT_UNRESOLVED_RELEASE_MS', d.agentUnresolvedReleaseMs)),
     operatorToken: env.FRONTIER_OPERATOR_TOKEN ?? null,
+    // G-3: the operator token from a file (a systemd LoadCredential=), read once here; never together with the variable.
+    operatorTokenFile: pick('operator-token-file', 'FRONTIER_OPERATOR_TOKEN_FILE', null),
   };
   const bad = checkFrontierConfig(cfg);
   if (bad.length) throw new Error(`frontier relay config: ${bad.join('; ')}`);
+  if (cfg.operatorTokenFile) cfg.operatorToken = readOperatorTokenFile(cfg.operatorTokenFile);
   return cfg;
 }
 
@@ -283,6 +306,10 @@ export function loadFrontierConfig(argv = [], env = {}) {
 export function checkFrontierConfig(cfg) {
   const out = [...expeditionPreviewConfigProblems(cfg), ...expeditionPrepareConfigProblems(cfg), ...expeditionDepartPrepareConfigProblems(cfg), ...devnetPlayConfigProblems(cfg), ...sponsorJoinConfigProblems(cfg)];
   if (cfg.devnetPlayOfflineRpc && !cfg.devnetPlay) out.push('--devnet-play-offline-rpc needs --devnet-play');
+  out.push(...rpcFallbackProblems(cfg));
+  if (cfg.dataDir !== null && cfg.dataDir !== undefined && !path.isAbsolute(cfg.dataDir)) out.push('--data-dir must be an absolute path');
+  if (cfg.operatorTokenFile && cfg.operatorToken !== null && cfg.operatorToken !== undefined) out.push('--operator-token-file and FRONTIER_OPERATOR_TOKEN: give one, not both');
+  if (cfg.operatorTokenFile && !path.isAbsolute(String(cfg.operatorTokenFile))) out.push('--operator-token-file must be an absolute path');
   for (const [p, what] of [[cfg.port, '--port'], [cfg.publicPort, '--public-port']]) {
     const e = portProblem(p, what);
     if (e) out.push(e);
@@ -325,6 +352,17 @@ export function checkFrontierConfig(cfg) {
     if (!host || !LOOPBACK.has(host)) out.push(`--agent-llm ${cfg.agentLlmUrl}: a local model server on loopback only`);
   }
   return out;
+}
+
+/**
+ * The operator token in `file` (G-3): one line, at least 16 printable non-space characters. Never created (a
+ * LoadCredential= file is read-only); errors name the file, never its content.
+ */
+export function readOperatorTokenFile(file) {
+  let t;
+  try { t = readFileSync(file, 'utf8').trim(); } catch (e) { throw new Error(`--operator-token-file ${file}: cannot read it (${e.code ?? 'error'})`); }
+  if (!/^[\x21-\x7e]{16,512}$/.test(t)) throw new Error(`--operator-token-file ${file}: not a token (one line, 16–512 printable characters, no spaces)`);
+  return t;
 }
 
 /** A 32-byte secret kept in `file` (created with mode 0600 the first time). */

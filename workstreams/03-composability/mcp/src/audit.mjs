@@ -17,6 +17,7 @@
 // rename). A line whose time cannot be read is dropped with the old ones. A retention failure never fails a request.
 import { appendFileSync, renameSync, statSync, readFileSync, writeFileSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
+import { isIP } from 'node:net';
 
 const OUTCOME = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 const TOOL = /^[a-z][a-z0-9_]{0,63}$/;
@@ -140,13 +141,35 @@ export function audited(handler, audit, { addressOf = req => req.socket?.remoteA
 /**
  * The client's address. Without a trusted proxy: the socket's peer. With one (`trustProxy`): the right-most
  * X-Forwarded-For entry — the one the operator's own proxy appended; entries to its left are the client's to write
- * and are never trusted. A missing header falls back to the peer.
+ * and are never trusted. A missing header, or a right-most entry that is not an IP address (v1-ops-gaps G-8: before,
+ * any string of up to 64 characters was taken, so a proxy that passed a client-written value through let one caller
+ * pick a fresh bucket per request), falls back to the peer — as the gateway does (frontier/app.mjs clientAddress).
  */
 export function clientAddress(req, trustProxy = false) {
   const peer = req.socket?.remoteAddress ?? 'unknown';
   if (!trustProxy) return peer;
-  const xff = req.headers?.['x-forwarded-for'];
+  const header = req.headers?.['x-forwarded-for'];
+  const xff = Array.isArray(header) ? header.at(-1) : header;
   if (typeof xff !== 'string' || !xff.trim()) return peer;
   const last = xff.split(',').map(s => s.trim()).filter(Boolean).pop();
-  return last && last.length <= 64 ? last : peer;
+  return last && isIP(last) ? last : peer;
 }
+
+/**
+ * The limit bucket of an address, like the gateway's (permutation-gateway/src/guards.mjs addressBucket, copied: the
+ * MCP package does not depend on the gateway's): an IPv4 address as it is (also when written IPv4-mapped), an IPv6
+ * address by its /64 (one site or device gets a whole /64, so one bucket per address would be one per request).
+ */
+export function addressBucket(ip) {
+  const a = String(ip).toLowerCase();
+  if (isIP(a) !== 6) return a;
+  if (a.startsWith('::ffff:') && isIP(a.slice(7)) === 4) return a.slice(7);
+  const [head, tail] = a.split('::');
+  const groups = s => (s ? s.split(':').flatMap(g => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const h = groups(head);
+  const all = tail === undefined ? h : [...h, ...Array(8 - h.length - groups(tail).length).fill('0'), ...groups(tail)];
+  return `${all.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+/** The rate-limit key of a request: addressBucket(clientAddress(req, trustProxy)). The audit keeps the address. */
+export const clientBucket = (req, trustProxy = false) => addressBucket(clientAddress(req, trustProxy));

@@ -10,6 +10,11 @@ Templates (all placeholders, no key): [`scripts/devnet/production/`](../../../sc
 nginx, Caddy, Cloudflare rule), `logrotate/`, `unit-lint.mjs` (the key-free unit lint), `status-view.mjs` (merged
 status). Tests: `scripts/devnet/test/production-ops.test.mjs` (CI job `devnet-dry-run`).
 
+2026-12-19 (v1-ops-gaps): the small JS gaps G-2, G-3, G-5, G-8, G-9 of §14 are closed in code and the templates follow
+(gateway `--rpc-fallback` for reads, `--operator-token-file`, `--data-dir`; `health.mjs --host linux`; MCP
+`TRUST_PROXY` IP check + IPv6 /64). Defaults without the new flags are unchanged, so the Mac's running stack is not
+affected until it is restarted with them.
+
 ## 0. What runs today (the Mac) and where it goes
 
 The live world-3 stack runs from `~/wylls-devnet-run` on r0ze's Mac as zsh `while true` supervisors (read 2026-12-19,
@@ -20,7 +25,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 | Service | Mac today | VPS unit | User | Loopback port | State (VPS) | Secrets (VPS, by path) |
 |---|---|---|---|---|---|---|
 | herald | `run-herald.sh`, restart after 5 s | `wylls-herald.service` | `wylls-herald` | 41140 | `/var/lib/wylls/herald/data` (6.7 GB on the Mac) | `rpc.env` (provider URL) |
-| gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` | `keeper.token`, `relay-master.seed`, `gateway-operator.env`, `rpc.env` |
+| gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` (`--data-dir`) | `keeper.token`, `relay-master.seed`, `gateway-operator.token`, `rpc.env` |
 | keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
@@ -102,7 +107,7 @@ Linux. A release is built for the VPS's target, then pinned:
 | `/etc/wylls/credentials/keeper.token` | keeper (API), gateway | `LoadCredential=` in both units | the Mac's `keeper-a/keeper.token`, or a new one for both |
 | `/etc/wylls/credentials/keeper.toml` | keeper | `LoadCredential=keeper.toml`, `--config %d/keeper.toml` | the live keeper.toml + `env/keeper.toml.example`'s path lines |
 | `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
-| `/etc/wylls/credentials/gateway-operator.env` | gateway | root-read `EnvironmentFile=` (the gateway reads `FRONTIER_OPERATOR_TOKEN` from the environment only, G-3) | generated on the VPS |
+| `/etc/wylls/credentials/gateway-operator.token` | gateway | `LoadCredential=gateway-operator.token`, `--operator-token-file %d/gateway-operator.token` (G-3, v1-ops-gaps: one line, 16–512 printable characters; the gateway refuses it together with `FRONTIER_OPERATOR_TOKEN`) | generated on the VPS (`umask 077; openssl rand -hex 32 > …`), or the Mac gateway's token moved once (§11) |
 | `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
 | `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account, #506) |
 | `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
@@ -111,8 +116,9 @@ Linux. A release is built for the VPS's target, then pinned:
   can read in `/proc` (a unit's `ProtectProc=invisible` hides other processes from *that service*, not from the
   host). Mount `/proc` with `hidepid=invisible` on the host (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`)
   or prefer a provider that authenticates by header — the Rust client itself passes the URL to curl on stdin.
-- The gateway prints its `--rpc` URL in some refusal texts (`devnet-play-act.mjs` config checks): a key in the URL can
-  reach the journal. Another reason for header auth or an IP-allow-listed endpoint (G-2).
+- Since v1-ops-gaps (G-2) the gateway's config errors name an RPC by scheme + host only (`redactRpcUrl`: path, query
+  and credentials become `/…`), and its fallback log lines by position (`rpc #2`). The URL itself is still on the
+  command line (above) and in `rpc.env`.
 - Never two keepers with the same seed (§11).
 
 ## 6. Install (once per host)
@@ -120,6 +126,7 @@ Linux. A release is built for the VPS's target, then pinned:
 ```
 cp scripts/devnet/production/systemd/* /etc/systemd/system/
 cp scripts/devnet/production/env/*.env.example → /etc/wylls/<name>.env  (credentials → /etc/wylls/credentials/, 0400)
+umask 077; openssl rand -hex 32 > /etc/wylls/credentials/gateway-operator.token   # env/gateway-operator.token.example (§5)
 cp scripts/devnet/production/edge/cloudflared.yml.example /etc/wylls/cloudflared.yml       # fill the CHANGE-ME lines
 cp scripts/devnet/production/logrotate/journald-wylls.conf.example /etc/systemd/journald.conf.d/wylls.conf
 cp scripts/devnet/production/logrotate/wylls.example /etc/logrotate.d/wylls
@@ -135,6 +142,10 @@ systemctl daemon-reload
 (hardening set, systemd.exec(5)), S6 (`MemoryDenyWriteExecute=yes` on native services, **off on Node.js** — V8's JIT
 needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, env/credential paths under
 `/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet).
+
+Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--check` refuses without the key file,
+and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
+then write `keys.json` there (0600, owner `wylls-mcp`; `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md`).
 
 Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer`
 (`systemctl enable --now …`). The tunnel last: nothing is public until every check below passes.
@@ -166,10 +177,10 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
 
 | Service | Per-IP | Global / other | Client IP from | Over limit |
 |---|---|---|---|---|
-| herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON, **no `Retry-After`** |
+| herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt; chat runs only with `--chat-dir`, which `wylls-herald.service` and the live herald do not pass: D-verify-pr809-13) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON, **no `Retry-After`** |
 | | **no limit on `/h/*` reads**, no header-read timeout, no connection cap (axum defaults) | | | |
 | gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (off) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; request timeout 15 s | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` (sponsor: `retryAt` in the body), no `Retry-After` |
-| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB | peer, or last XFF entry with `TRUST_PROXY=1` (not checked to be an IP, no /64) | 429 **with** `retry-after` |
+| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
 
 ### 8.2 Proposed edge (templates in `edge/`)
 
@@ -202,10 +213,17 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
   to `/var/lib/wylls/status/status.jsonl`; exit 0/1/2 like health.mjs.
 - **On the Mac today** the same script works without systemd:
   `node scripts/devnet/health.mjs --json > /tmp/h.json; node scripts/devnet/production/status-view.mjs --health /tmp/h.json --supervisor <stateRoot>/supervisor-health.json`.
-- **Gap G-5**: `health.mjs` is Mac-shaped (it wants `caffeinate -is`, a `*.trycloudflare.com` quick tunnel, `df
-  /System/Volumes/Data`, processes found by command pattern) — on the VPS it would report FAILs. Until a Linux mode
-  exists the VPS status uses (a) + (b) only (`env/status.env.example`); the smallest change is a `--host linux` switch
-  that skips caffeinate, takes the named-tunnel host from the profile, uses `df /` and reads unit states.
+- **`health.mjs --host linux`** (G-5, v1-ops-gaps; the default `--host mac` is unchanged): units instead of `ps`
+  patterns (`unit.herald/gateway/keeper/tunnel` must be active, `unit.world-goals` only once installed; read from
+  `--units FILE` = the status unit's `units.txt`, else `systemctl show`), no caffeinate, the world counts as set up (no
+  season-driver / join-check logs), the public host from **`--public-host HOST`** (the profile has no host field; a
+  named tunnel has no log line to compare with), `df -Pk /`, one `log.journald` line instead of the Mac log files,
+  the judge dir `/var/lib/wylls/world-goals` (or `--goals-dir`), and `keeper.landed` only with `--keeper-journal
+  FILE` (the keeper's state dir is 0700, so by default the line says "not checked"; `keeper.resolve` still reads the
+  chain). RPC is as on the Mac (public devnet endpoint only, B5). `wylls-status.service` runs it in an
+  `ExecStartPre=-` (its exit 1/2 must not stop the status run) into `/run/wylls/status/health.json`, which
+  `env/status.env.example` passes to status-view with `--health`; `HEALTH_EXTRA_ARGS` carries `--public-host`.
+  A dead unit then appears twice in `alerts[]` (source `systemd` and source `health`).
 - **Alerts**: every unit has `OnFailure=wylls-alert@%n.service` → one `crit` journal line. Sending it off the host
   (mail, chat webhook, pager) is r0ze's choice (Q-OPS-5): add the command to `wylls-alert@.service` then, with its
   URL/token under `/etc/wylls/credentials/`.
@@ -233,8 +251,13 @@ see the other host; both would sign the same duties from the same payers.
    not gateway, not tunnel.
 2. Announce nothing. On the Mac: stop the supervisors first, then the processes (saved PIDs only; never by name):
    gateway, keeper. Back up the keeper journal there (`sqlite3 … .backup`).
-3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, `operator.token` and the journal backup to the VPS over SSH
-   (`scp` into `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`), set modes, then start keeper → gateway.
+3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
+   `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
+   `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its
+   `runIdentity` pins the seed's and the invite secret's sha256, so a resume refuses a mismatch): the Mac gateway's
+   `--state-file`, `--invite-secret-file` and `resident-turns/` go to `/var/lib/wylls/gateway/` as `relay-state.json`,
+   `invite.secret`, `resident-turns/` (the `--data-dir` names; owner `wylls-gateway`, 0600/0700). Which files the live
+   gateway uses is in its supervisor's command line (D-v1-ops-prep-15). Set modes, then start keeper → gateway.
 4. Named tunnel (#506) to the VPS herald; check the page, `/h/season`, a join on devnet; then retire the Mac's quick
    tunnel. Keep the Mac's files untouched for rollback.
 
@@ -258,11 +281,20 @@ see the other host; both would sign the same duties from the same payers.
 - **world-4 judges** (`devnet-world4-judges.mjs`): `--rpc` may repeat since v1-ops-prep; the next URL is tried on a
   transport failure (throw, 20 s timeout, non-2xx such as 429/5xx, non-JSON), never on a JSON-RPC error; reads only,
   so nothing is sent twice; errors name the URL's position, never the URL.
-- **herald, keeper, gateway: ONE URL.** The keeper's `rpc = [...]` list is validated but only the first entry is used;
-  a second `--rpc` to the herald or gateway silently replaces the first. Their 429 handling (fclient: per-method
-  back-off, `Retry-After` honoured; web3.js: its own 429 retry) keeps them alive on the public endpoint, slowly.
-  Gaps G-1/G-2 (§14). Until they close, point these three at the **primary** and watch the status view; switching to
-  the fallback is a manual edit of `rpc.env` / `keeper.toml` and a restart.
+- **gateway: primary + read-only fallback** (G-2, v1-ops-gaps): `--rpc-fallback URL[,URL]` (or
+  `FRONTIER_RPC_FALLBACK`, at most 4; the unit passes `${WYLLS_RPC_FALLBACK}` from `rpc.env`, empty = none). Only
+  `get*` methods ever go to a fallback, and only after the URL before it failed in transport (throw, 20 s timeout,
+  non-2xx incl. 429/5xx, non-JSON); a JSON-RPC error is an answer. `sendTransaction`, `simulateTransaction` (it carries
+  the signed bytes) and any batch holding a write go to the primary once: a send that timed out may still have
+  landed, and the relay's replay barrier / signed-send journals are built on ONE send — a second URL would turn
+  "unknown" into "sent twice" and hand a co-signed transaction to a second provider. So when the primary is down,
+  reads keep working and sends fail as before (`LocalActRpcUnavailable` / 5xx). Devnet play checks every fallback
+  like `--rpc` (https, no credentials, no mainnet/testnet host). At most one `rpc fallback:` log line a minute.
+- **herald, keeper: ONE URL.** The keeper's `rpc = [...]` list is validated but only the first entry is used;
+  a second `--rpc` to the herald silently replaces the first. Their 429 handling (fclient: per-method back-off,
+  `Retry-After` honoured) keeps them alive on the public endpoint, slowly. Gap G-1 (§14). Until it closes, point these
+  two at the **primary** and watch the status view; switching to the fallback is a manual edit of `rpc.env` /
+  `keeper.toml` and a restart.
 - **health.mjs** pins the public endpoint (owner B5). **World-3 judge, MCP, AI supervisor**: no RPC.
 
 ## 14. Gaps (smallest code change, not done in this PR)
@@ -270,14 +302,14 @@ see the other host; both would sign the same duties from the same payers.
 | Id | Gap | Smallest change | Size | Tests that cover it |
 |---|---|---|---|---|
 | G-1 | herald + keeper: no RPC fallback | fclient `RpcClient` takes a URL list (own pacer per URL; next URL on Io/timeout/non-503 5xx/exhausted 429); keeper passes `cfg.rpc` whole; herald `--rpc-fallback` | ≈ 70 + 15 + 15 lines Rust | `fclient` rpc.rs unit tests, `fclient/tests/pacer_verify.rs`, `keeper/tests/cluster_feed.rs`, `herald/tests/test_gaps_7.rs` |
-| G-2 | gateway: no RPC fallback; URL in refusal texts | `--rpc-fallback` for reads only (never resend a transaction); redact the URL in config errors | ≈ 35 + 20 lines JS | `web-frontier-devnet-play.test.mjs`, `frontier-march-sponsor.test.mjs` |
-| G-3 | gateway operator token only from the environment | `FRONTIER_OPERATOR_TOKEN_FILE` (read like `--keeper-token-file`) so it can be a `LoadCredential=` | ≈ 5 lines + 1 test | `permutation-gateway/test` config tests |
+| G-2 | ~~gateway: no RPC fallback; URL in refusal texts~~ **DONE (v1-ops-gaps)** | `--rpc-fallback` / `FRONTIER_RPC_FALLBACK` for `get*` reads only (`src/frontier/rpc-fallback.mjs`; never a transaction, §13); config errors redact the URL (`redactRpcUrl`) | done | `frontier-ops-gaps.test.mjs`, `frontier-ops-gaps-process.test.mjs` (key job), `web-frontier-devnet-play.test.mjs` |
+| G-3 | ~~gateway operator token only from the environment~~ **DONE (v1-ops-gaps)** | `--operator-token-file` / `FRONTIER_OPERATOR_TOKEN_FILE` (read once at start; refused together with `FRONTIER_OPERATOR_TOKEN`); the unit uses `LoadCredential=gateway-operator.token` | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 | G-4 | herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After` | the edge (layout B) covers it; in code: a tower limit layer | edge: template only | — |
-| G-5 | `health.mjs` Mac-shaped | `--host linux` mode (§9) | ≈ 40 lines + tests | `health.test.mjs`, `test-gaps-60-health.test.mjs` |
+| G-5 | ~~`health.mjs` Mac-shaped~~ **DONE (v1-ops-gaps)** | `--host linux` (§9; `--units`, `--public-host`, `--keeper-journal`); wired into `wylls-status.service` | done | `health-linux.test.mjs`; Mac default: `health.test.mjs`, `test-gaps-23/60-health.test.mjs` |
 | G-6 | health.mjs RPC pinned to the public endpoint | owner policy (B5) first | ≈ 15 lines | `health.test.mjs` |
 | G-7 | no Linux release build in CI | a release job: build, sha256, upload artefact | CI only | — |
-| G-8 | MCP `TRUST_PROXY` takes the last XFF entry unchecked (any ≤ 64-char string, no IPv6 /64) | validate as an IP, group /64 like the gateway | ≈ 10 lines | MCP `test/keyfree` |
-| G-9 | gateway defaults (`stateFile`, `inviteSecretFile`, operator-token file) live under the SOURCE tree's `.local/frontier` | the unit passes explicit paths (done in the template); a `--data-dir` would make it one flag | ≈ 10 lines | config tests |
+| G-8 | ~~MCP `TRUST_PROXY` takes the last XFF entry unchecked~~ **DONE (v1-ops-gaps)** | `audit.mjs` `clientAddress` takes the right-most entry only when `isIP`; `clientBucket` = `addressBucket` (IPv6 /64, a copy of the gateway's) for the owner server's and the public server's per-address limits; the audit keeps the address (hashed) | done | MCP `test/trust-proxy-ip.test.mjs` (not under `test/keyfree`: the MCP CI job runs `test/*.test.mjs`) |
+| G-9 | ~~gateway defaults live under the SOURCE tree's `.local/frontier`~~ **DONE (v1-ops-gaps)** | `--data-dir D` / `FRONTIER_DATA_DIR` (absolute): `relay-state.json`, `invite.secret`, `relay-master.seed`, `agent-custody.json`, `agent-keys/` and `operator-token` default under D (`resident-turns/` follows the state file); explicit flags still win; absent = the old defaults | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 
 ## 15. References compared (read 2026-12-19)
 

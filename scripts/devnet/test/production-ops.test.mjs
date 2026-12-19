@@ -64,6 +64,15 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
     ['S8', ok.replace('[Service]\n', '[Service]\nLoadCredential=k:/root/k\n')],
     ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 0.0.0.0:${HERALD_PORT}')],
     ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 10.0.0.5:41140')],
+    // (v1-ops-gaps) a literal fallback URL is as bad as a literal primary; `--host linux` (health.mjs) is exempt, `--host 10.x` is not
+    // (v1-ops-gaps, D-verify-pr809-9) the four breaks the verifier found still passing
+    ['S1', ok.replace('[Service]\n', '[Service]\nSupplementaryGroups=sudo\n')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nLoadCredential=k:/etc/wylls/credentials/../../root/k\n')],
+    ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/var/lib/wylls/../../etc\n')],
+    ['S8', ok.replace('[Service]\n', `[Service]\nEnvironment=X=${'4'.repeat(44)}${'h'.repeat(44)}\n`)],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=WYLLS_RPC_PRIMARY=https://devnet.provider.example/v2/abcDEF1234567890\n')],
+    ['S8', ok.replace('--rpc ${WYLLS_RPC_PRIMARY}', '--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback https://provider.example/v2/abcDEF1234567890')],
+    ['S9', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host 10.0.0.5')],
     ['S10', ok.replace('StateDirectory=wylls/herald', 'StateDirectory=herald')],
     ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/opt/wylls\n')],
     ['S11', ok.replace('--cluster devnet', '--cluster devnet --witness https://api.mainnet-beta.solana.com')],
@@ -72,6 +81,7 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
     ['U1', ok.replace('[Install]\nWantedBy=multi-user.target\n', '')],
   ];
   for (const [rule, text] of cases) assert.ok(rules('wylls-herald.service', text).includes(rule), `${rule} not caught`);
+  assert.deepEqual(rules('wylls-herald.service', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host linux')), [], '--host linux is a host type, not a binding');
 });
 
 test('Node.js units leave MemoryDenyWriteExecute off (V8 JIT); native units set it', () => {
@@ -101,9 +111,15 @@ test('secrets reach services only as credentials: units name credential files, n
   const g = parseUnit(gateway()).sections.Service;
   assert.match(g.ExecStart[0], /--keeper-token-file %d\/keeper\.token/);
   assert.match(g.ExecStart[0], /--master-seed-file %d\/relay-master\.seed/);
-  // the defaults of these three live inside the source tree (permutation-gateway/.local/frontier), read-only on the VPS
-  for (const flag of ['--state-file /var/lib/wylls/gateway/', '--invite-secret-file /var/lib/wylls/gateway/', '--resident-turns-dir /var/lib/wylls/gateway/']) assert.ok(g.ExecStart[0].includes(flag), flag);
-  assert.ok(g.EnvironmentFile.includes('/etc/wylls/credentials/gateway-operator.env'));
+  // (v1-ops-gaps G-9) the relay's own files: one --data-dir in the StateDirectory (the defaults sit in the read-only source tree)
+  assert.match(g.ExecStart[0], /--data-dir \/var\/lib\/wylls\/gateway(\s|$)/);
+  for (const flag of ['--state-file', '--invite-secret-file', '--resident-turns-dir']) assert.ok(!g.ExecStart[0].includes(flag), `${flag}: --data-dir gives it`);
+  // (G-3) the operator token is a credential file, not an environment variable
+  assert.match(g.ExecStart[0], /--operator-token-file %d\/gateway-operator\.token/);
+  assert.ok(g.LoadCredential.includes('gateway-operator.token:/etc/wylls/credentials/gateway-operator.token'));
+  assert.ok(!(g.EnvironmentFile ?? []).some((f) => /gateway-operator/.test(f)), 'no operator-token EnvironmentFile');
+  // (G-2) the fallback comes from rpc.env too, never inline
+  assert.match(g.ExecStart[0], /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\}/);
 });
 
 test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
@@ -129,7 +145,8 @@ test('the RPC template names a primary and a fallback for each service that can 
   assert.match(rpc.endpoints.primary.url, /CHANGE-ME/);
   for (const svc of ['herald', 'keeper', 'gateway', 'world4-judges', 'world-goals', 'mcp-public', 'ai-supervisor', 'health']) assert.ok(rpc.services[svc], svc);
   assert.equal(rpc.services['world4-judges'].failover, 'yes');
-  for (const svc of ['herald', 'keeper', 'gateway']) assert.equal(rpc.services[svc].failover, 'no', svc);
+  for (const svc of ['herald', 'keeper']) assert.equal(rpc.services[svc].failover, 'no', svc);
+  assert.equal(rpc.services.gateway.failover, 'reads-only', 'v1-ops-gaps G-2: --rpc-fallback for get* reads, never a transaction');
 });
 
 test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {

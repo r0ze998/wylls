@@ -1,0 +1,143 @@
+// The relay's RPC fallback (v1-ops-gaps G-2): `--rpc-fallback URL[,URL…]` is
+// asked ONLY for reads (`get*` JSON-RPC methods), and only when the URL before
+// it failed in transport: it threw, timed out, answered a non-2xx status
+// (429 and 5xx included) or answered something that is not JSON. A JSON-RPC
+// error is an answer and is passed back as it is (never retried elsewhere).
+//
+// Why never a write: `sendTransaction` to a URL that timed out may still have
+// landed (the request reached the provider, the answer did not come back).
+// The relay's send paths are built on ONE send per signed message (the replay
+// barrier and the signed-send journals in routes/relay.mjs and
+// devnet-play-act.mjs record that one send); a second URL would turn "unknown"
+// into "sent twice" in those books, and it would hand a co-signed transaction
+// to a second provider. `simulateTransaction` also carries the signed bytes,
+// so it stays on the primary too. Every non-`get*` method — and any batch that
+// holds one — goes to the primary only, exactly as without a fallback.
+//
+// Without `--rpc-fallback` nothing here runs: the relay's web3.js Connection
+// gets no custom fetch and the devnet play routes keep their default rpc.
+//
+// Errors and log lines name an RPC by position (`rpc #1`, `rpc #2`) and never
+// print the URL: a provider URL may carry an API key (redactRpcUrl).
+
+/** A read-only JSON-RPC method: the only kind a fallback URL is ever asked. */
+export const isReadMethod = m => typeof m === 'string' && /^get[A-Za-z]+$/.test(m);
+
+/** At most this many fallback URLs. */
+export const MAX_RPC_FALLBACKS = 4;
+/** A read that has not answered within this is a transport failure (with a fallback configured only). */
+export const RPC_FALLBACK_TIMEOUT_MS = 20_000;
+
+/**
+ * An RPC URL as it may appear in an error or a log line: scheme and host
+ * only; any path, query, fragment or credentials (where provider keys live)
+ * become `/…`. Not a URL → `(not a URL)`.
+ */
+export function redactRpcUrl(v) {
+  let u;
+  try { u = new URL(String(v)); } catch { return '(not a URL)'; }
+  const hidden = (u.pathname && u.pathname !== '/') || u.search || u.hash || u.username || u.password;
+  return `${u.protocol}//${u.host}${hidden ? '/…' : ''}`;
+}
+
+/** `--rpc-fallback` (a comma-separated list, or absent) → an array of URL strings ([] when absent). */
+export function rpcFallbackList(v) {
+  if (v === undefined || v === null || v === '' || v === false) return [];
+  if (Array.isArray(v)) return v.map(String).filter(Boolean);
+  return String(v).split(',').map(s => s.trim()).filter(Boolean);
+}
+
+/** Problems with `--rpc-fallback` against `--rpc` (empty when fine). Never prints a URL. */
+export function rpcFallbackProblems(cfg) {
+  const list = cfg?.rpcFallback ?? [];
+  const out = [];
+  if (!list.length) return out;
+  if (list.length > MAX_RPC_FALLBACKS) out.push(`--rpc-fallback: at most ${MAX_RPC_FALLBACKS} URLs (${list.length} given)`);
+  const seen = new Set([String(cfg.rpc)]);
+  list.forEach((s, i) => {
+    const at = `--rpc-fallback #${i + 1}`;
+    let u = null;
+    try { u = new URL(s); } catch { out.push(`${at} is not a URL`); return; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') out.push(`${at} ${redactRpcUrl(s)}: http or https only`);
+    if (u.username || u.password) out.push(`${at} ${redactRpcUrl(s)}: no credentials in the URL`);
+    if (seen.has(s)) out.push(`${at} ${redactRpcUrl(s)}: the same URL as --rpc or an earlier fallback`);
+    seen.add(s);
+  });
+  return out;
+}
+
+const why = (e, r) => (r ? `HTTP ${r.status}` : e?.name === 'TimeoutError' ? 'timeout' : e?.name === 'SyntaxError' ? 'not JSON' : 'unreachable');
+
+/** The JSON-RPC method names in a request body (one object or a batch); null when it is not JSON-RPC. */
+function methodsOf(body) {
+  if (typeof body !== 'string') return null;
+  let v;
+  try { v = JSON.parse(body); } catch { return null; }
+  const list = Array.isArray(v) ? v : [v];
+  if (!list.length) return null;
+  return list.map(x => x?.method);
+}
+
+/**
+ * A `fetch` for the relay's web3.js Connection (`new Connection(primary, {fetch})`): a request whose every method is
+ * a read goes to `urls[0]`, then on a transport failure to each next URL; anything else goes to the URL web3.js gave,
+ * once, untouched. The last URL's own failure is passed back as it is (a 429 still meets web3.js's own back-off; a
+ * throw is re-thrown without its URL-bearing cause). `onFallback({from, to, reason, method})` is told each switch.
+ */
+export function readFallbackFetch({ urls, fetch: f = globalThis.fetch, timeoutMs = RPC_FALLBACK_TIMEOUT_MS, onFallback = () => {} }) {
+  if (!Array.isArray(urls) || urls.length < 1) throw new Error('readFallbackFetch needs the primary URL');
+  return async (input, init = {}) => {
+    const methods = urls.length > 1 ? methodsOf(init.body) : null;
+    if (!methods || !methods.every(isReadMethod)) return f(input, init);
+    for (let k = 0; k < urls.length; k++) {
+      const last = k === urls.length - 1;
+      let r = null;
+      try {
+        r = await f(urls[k], { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+        if (r.ok) {
+          const text = await r.text();
+          JSON.parse(text);
+          return new Response(text, { status: r.status, statusText: r.statusText, headers: r.headers });
+        }
+        if (last) return r;
+        await r.body?.cancel().catch(() => {});
+      } catch (e) {
+        // r is null (fetch threw) or a 2xx whose body failed (read error, not JSON): never a URL in the message.
+        if (last) throw new Error(`rpc #${k + 1}: ${why(e, null)}`);
+        onFallback({ from: k + 1, to: k + 2, reason: why(e, null), method: methods[0] });
+        continue;
+      }
+      onFallback({ from: k + 1, to: k + 2, reason: why(null, r), method: methods[0] });
+    }
+    throw new Error('unreachable');
+  };
+}
+
+/**
+ * An `rpc(method, params)` for the devnet play routes over `call(url, method, params)` (fetchRpc): a read tries each
+ * URL in turn while `call` throws (fetchRpc throws only on transport: no answer, non-200, too big, not JSON); a
+ * `{error}` answer is returned as it is. Any other method is sent to `urls[0]` once.
+ */
+export function readFallbackRpc({ urls, call, onFallback = () => {} }) {
+  if (!Array.isArray(urls) || urls.length < 1) throw new Error('readFallbackRpc needs the primary URL');
+  return async (method, params) => {
+    if (urls.length === 1 || !isReadMethod(method)) return call(urls[0], method, params);
+    for (let k = 0; ; k++) {
+      try { return await call(urls[k], method, params); } catch (e) {
+        if (k === urls.length - 1) throw e;
+        onFallback({ from: k + 1, to: k + 2, reason: 'unavailable', method });
+      }
+    }
+  };
+}
+
+/** A log hook that reports a switch at most once per `everyMs` (a dead primary must not flood the journal). */
+export function fallbackLogger(log, { everyMs = 60_000, now = Date.now } = {}) {
+  let at = -Infinity, skipped = 0;
+  return ({ from, to, reason, method }) => {
+    const t = now();
+    if (t - at < everyMs) { skipped++; return; }
+    log(`rpc fallback: ${method} read from rpc #${to} (rpc #${from}: ${reason})${skipped ? `; ${skipped} more since the last line` : ''}`);
+    at = t; skipped = 0;
+  };
+}

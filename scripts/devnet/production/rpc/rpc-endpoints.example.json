@@ -1,6 +1,6 @@
 {
   "schema": "wylls-rpc-endpoints-v1",
-  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
   "cluster": "devnet",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "endpoints": {
@@ -31,11 +31,12 @@
       "gap": "G-1: pass the whole list into clusterfeed::client / read_port once fclient takes a list (about 15 lines); caution: a fallback with shorter history can look like a feed gap to findex"
     },
     "gateway": {
-      "failover": "no",
-      "config": "--rpc URL / FRONTIER_RPC (one string; repeated flag overwrites); one web3.js Connection, no wsEndpoint; devnet play: https only, no user:pass in the URL, mainnet/testnet hosts refused",
-      "use": "--rpc ${WYLLS_RPC_PRIMARY}",
-      "on429": "web3.js retries 429 itself (500 ms doubling, Retry-After not read); devnet-play reads (fetchRpc) have a 10 s timeout and NO retry: non-200 = LocalActRpcUnavailable",
-      "gap": "G-2: --rpc-fallback for READS only (about 35 + 20 lines JS); never resend a transaction to the fallback (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction, never again); error texts print the --rpc URL (a key in the URL would reach the log)"
+      "failover": "reads-only",
+      "config": "--rpc URL / FRONTIER_RPC (one string) + --rpc-fallback URL[,URL] / FRONTIER_RPC_FALLBACK (v1-ops-gaps G-2, up to 4, permutation-gateway/src/frontier/rpc-fallback.mjs); one web3.js Connection, no wsEndpoint; devnet play: https only, no user:pass in the URL, mainnet/testnet hosts refused, for every fallback too",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
+      "on429": "a get* read goes to the next URL on throw / timeout (20 s, with a fallback only) / non-2xx (429, 5xx) / non-JSON; a JSON-RPC error is an answer; the last URL's 429 still meets web3.js's own retry (500 ms doubling, Retry-After not read); devnet-play reads (fetchRpc, 10 s, no retry) go on to the next URL the same way",
+      "never": "sendTransaction, simulateTransaction (it carries the signed bytes), any other non-get* method and any batch holding one: primary only, once (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction; a timed-out send may have landed, a second URL would make 'unknown' into 'sent twice' and hand a co-signed transaction to a second provider)",
+      "errors": "config errors and log lines name an RPC by position or by scheme + host (redactRpcUrl); the path / query / credentials of a URL are never printed"
     },
     "world4-judges": {
       "failover": "yes",

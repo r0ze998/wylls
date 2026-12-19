@@ -150,7 +150,9 @@ salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked i
   start with an **http** `WYLLS_MCP_PUBLIC_ORIGIN` on a host that is not loopback (§9 Q11's https rule, the public
   server's part); http stays accepted on `127.0.0.1`, `localhost` and `[::1]`.
 - `WYLLS_MCP_PUBLIC_TRUST_PROXY=1` / `WYLLS_MCP_TRUST_PROXY=1` only when the proxy **appends** the client address to
-  `X-Forwarded-For`; the server trusts only the right-most entry. Without it every caller is the proxy's address.
+  `X-Forwarded-For`; the server trusts only the right-most entry, and only when it is an IP address (anything else
+  is the proxy's address; v1-ops-gaps G-8). Per-address limits group an IPv6 caller by its /64, like the gateway.
+  Without it every caller is the proxy's address.
 - The proxy also caps body size and time, adds HSTS, and rate-limits `/h/*` itself.
 - The owner server, if it is ever exposed (a write path needs a non-localnet agent wallet first), gets its own https
   origin (the OAuth issuer must be https; ChatGPT/Claude connectors require it).
