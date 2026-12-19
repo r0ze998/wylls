@@ -37,7 +37,7 @@ import { BlockhashBook } from '../send.mjs';
 import { ChainView } from './chain.mjs';
 import { QuotaBook } from './quota.mjs';
 import { JoinSponsorBook, sponsorJoinLimits } from './join-sponsor.mjs';
-import { DEVNET_SPONSORED_ACT_ROUTE } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_MARCH_ROUTE } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { signTalk as signEd25519 } from '../../client/src/talk-node.mjs';
 import { keeperRoutes } from './routes/keeper.mjs';
 import { KeeperGuard } from './keeper-guard.mjs';
@@ -83,7 +83,7 @@ export const FRONTIER_PUBLIC_ROUTES = Object.freeze([
 
 /** Routes that make the relay pool pay: paused (503 OperatorLowFunds) while the pool is below its minimum. */
 // (item25-actions: and the devnet page's fee-paid act)
-export const FRONTIER_FUNDED_ROUTES = Object.freeze(['POST /f/relay', 'POST /f/join', 'POST /f/x402/join', 'POST /f/faucet', 'POST /f/prize/claim', 'POST /f/agent/command', 'POST /f/agent/action', 'POST /f/agent/deposit', DEVNET_SPONSORED_ACT_ROUTE]);
+export const FRONTIER_FUNDED_ROUTES = Object.freeze(['POST /f/relay', 'POST /f/join', 'POST /f/x402/join', 'POST /f/faucet', 'POST /f/prize/claim', 'POST /f/agent/command', 'POST /f/agent/action', 'POST /f/agent/deposit', DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_MARCH_ROUTE]);
 
 /** Per client address on the public listener (burst, then a steady rate; §8.3). */
 export const FRONTIER_IP_LIMITS = Object.freeze({
