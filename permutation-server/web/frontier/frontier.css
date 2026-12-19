@@ -1036,6 +1036,12 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .panel:has(#panel-body > .order) .order-body { flex-shrink: 1000; }
 .panel:has(#panel-body > .order) .order-foot { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .panel:has(#panel-body > .order) .order-foot > .order-acts { position: sticky; bottom: -6px; z-index: 1; margin-bottom: -6px; padding: 10px 0 6px; background: linear-gradient(180deg, rgba(243,234,211,0), var(--paper-sheet) 10px); }
+/* (v1-fix-li-2 D-4) a phone held sideways, 760 px and wider (844 × 390, 932 × 430): the foot took the whole sheet and left
+   the order's body — its destination, troops and outlook — 4 px high. The body keeps 96 px (the corner sheet's rule,
+   LI-1); the foot gives way and scrolls under its held keys ("Send this order" and Cancel stay in reach) */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {
+  .panel:has(#panel-body > .order) .order-body { min-height: 96px; }
+}
 .order-body > :first-child { margin-top: 0; }
 .order-foot { flex: none; display: grid; gap: 8px; padding: 8px 2px 6px; border-top: 3px double var(--ink-rule); }
 .order-sum { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; width: 100%; min-height: var(--target); padding: 4px 2px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: var(--t2)/1.35 var(--ui); text-align: left; cursor: pointer; transition: background-color var(--out); }
@@ -3257,6 +3263,12 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   body.dpl-sideways-ok #feed:is([data-live-spot="side"], [data-live-spot="away"]) > .toast:nth-child(n + 2) { display: none; }
   body.dpl-sideways-ok #feed[data-live-spot="away"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: var(--edge); right: auto; translate: none; width: min(348px, calc(100vw - var(--drawer-w) - 3 * var(--edge))); }
   body.dpl-sideways-ok #feed[data-live-spot="away"] > :not([data-key="tx"]) { display: none; }
+  /* (v1-fix-li-2 D-3, owner question Q-FLI2-1 ★) while a milestone's line stands under the dial ('line'): no room is left
+     between the line and the village bar (59 px at 844 × 390; the line's band, uplift.css, dropped the notice behind the
+     bar). The order's own status keeps its place under the dial and stands over the line (whose title row stays above
+     it; the line leaves after 12 s and stays in More → the world's timeline); the other notices wait for it to leave */
+  body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; z-index: 66; }
+  body.dpl-sideways-ok #feed[data-live-spot="line"] > :not([data-key="tx"]) { display: none; }
 }
 
 /* ================================================================== a phone during play (phone-play, PR #707)

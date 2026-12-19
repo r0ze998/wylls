@@ -99,7 +99,24 @@ export const feedSpot = (top, vh, under) => (Math.floor(top - GAP - under - GAP)
  * order's own status (`tx`: a refusal says what to do again) stays. They stood stacked over the World key, the minimap
  * and the dock, the third one past the screen's foot. Pure.
  */
-export const sideSpot = drawerOpen => (drawerOpen ? 'away' : 'side');
+export const sideSpot = (drawerOpen, lineUp = false) => (drawerOpen ? 'away' : lineUp ? 'line' : 'side');
+/**
+ * (v1-fix-li-2 D-1 / D-2) The right column's notices ('top'): their top, `base` (under the top bar) unless a banner standing
+ * across their column (a milestone's line, the stale read, an error line: boxes `{top, bottom, left, right}`) reaches
+ * lower — then GAP under it; and their max-height down to `floor` (the map's keys) or, when an open card of the bar
+ * reaches into their column, to the card's top while that leaves one notice (ONE_NOTICE) — else the card is left aside
+ * (the column keeps its height; feedAside narrows it). The milestone's band moved them to y 240 at 1280–1366 px though it
+ * stood clear left of them (uplift.css, the same specificity), and a wide card (Train, x 293–1073) lay over their first
+ * 67–110 px. Pure.
+ */
+export function topPlace(base, col, banners, floor, card) {
+  const over = r => !!r && r.right > col.left && r.left < col.right;
+  const top = Math.ceil(Math.max(base, ...banners.filter(over).map(r => r.bottom + GAP)));
+  const byCard = over(card) && card.bottom > top && Math.floor(card.top - GAP - top) >= ONE_NOTICE;
+  const low = byCard ? Math.min(floor, card.top) : floor;
+  return { top, cap: Math.max(ONE_NOTICE, Math.floor(low - GAP - top)), aside: over(card) && card.bottom > top && !byCard };
+}
+const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
 const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
 const setCap = (feed, cap) => {
@@ -108,7 +125,7 @@ const setCap = (feed, cap) => {
   const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
 };
 const setPx = k => (feed, px) => { if (!feed?.style) return; const v = px === null ? '' : `${px}px`; if (feed.style[k] !== v) feed.style[k] = v; };
-const setTop = setPx('top'), setRight = setPx('right');
+const setTop = setPx('top'), setRight = setPx('right'), setWidth = setPx('width');
 /**
  * (v1-fix-li LI-8) The foot of what stands at the top left under the top bar: the search button and, on a local test
  * world, the folded "About this test world" line under it (flocalplay.css `#local-play-session[data-fold="folded"]`).
@@ -133,20 +150,27 @@ export function fitLive(doc = globalThis.document) {
   railFit(doc.getElementById('rail'), under, narrow);
   const vh = win.innerHeight;
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
-    setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null);
+    setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null); setWidth(feed, null);
     if (side && !narrow) {
       // (LI-4) one notice under the dial, as high as the room down to the village bar, the dock, or a map key or the
       // minimap in its columns (the World key stands under its right end at 844 × 390); it scrolls inside
-      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open');
+      // (v1-fix-li-2 D-3, Q-FLI2-1 ★) while a milestone's line stands under the dial ('line'): there is no room for a
+      // notice between the line and the village bar (59 px at 844 × 390) and the line's band (uplift.css) dropped the one
+      // notice to y 240, behind the bar. It keeps its place under the dial, over the line — the order's own status alone
+      // (a refusal says what to do again); the others wait for the line to leave (12 s), as behind a sheet
+      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open', boxes(doc, '#mile-banner').length > 0);
       setSpot(feed, spot);
+      const here = spot === 'side' || spot === 'line';
       // (…and under the page's own banners — the stale read, an error line: frontier.css `.banner`, z 45 — which stand
       //  across the middle there: an error line lay over the notice's words)
       const ban = boxes(doc, '#stale-banner, #error-line').map(r => r.bottom);
-      setTop(feed, spot === 'side' && ban.length ? Math.ceil(Math.max(...ban) + GAP) : null);
+      // (D-3: its own top always — a line hidden behind an open card, frontier.css LP14-13, still moved it by uplift.css)
+      const base = Math.ceil(cssPx(root, '--strip', 52) + cssPx(root, '--dial', 84) + cssPx(root, '--edge', 12));
+      setTop(feed, here ? Math.ceil(Math.max(base, ...ban.map(b => b + GAP))) : null);
       // (…and left of the map's keys and the minimap: the World key stands at x 559–660 at 844 × 390)
       const keys = boxes(doc, '.map-tools > *, .minimap, .lenses').map(r => r.left).filter(x => x > (win.innerWidth ?? 0) / 2);
-      setRight(feed, spot === 'side' && keys.length ? Math.ceil((win.innerWidth ?? 0) - Math.min(...keys) + GAP) : null);
-      if (spot === 'side' && shown(feed)) {
+      setRight(feed, here && keys.length ? Math.ceil((win.innerWidth ?? 0) - Math.min(...keys) + GAP) : null);
+      if (here && shown(feed)) {
         const f = feed.getBoundingClientRect();
         const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
         setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
@@ -155,7 +179,7 @@ export function fitLive(doc = globalThis.document) {
     lineToasts(doc);
     return;
   }
-  setTop(feed, null); setRight(feed, null);
+  setRight(feed, null);
   const rail = doc.getElementById('rail');
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');
@@ -165,11 +189,27 @@ export function fitLive(doc = globalThis.document) {
   setVar(root, '--corner-feed-bottom', `${bottom}px`);
   const spot = feedSpot(top, vh, under);
   setSpot(feed, spot === 'top' ? 'top' : null);
-  if (spot === 'top') {
+  if (spot === 'top' && shown(feed)) {
     // (LI-6) the right column: from under the top bar down to the map's keys, the lens row and the minimap
     const keys = Math.min(vh - GAP, ...boxes(doc, '.lenses, .map-tools, .minimap').filter(r => r.left > (win.innerWidth ?? 0) / 2).map(r => r.top));
-    setCap(feed, shown(feed) ? Math.max(ONE_NOTICE, Math.floor(keys - GAP - feed.getBoundingClientRect().top)) : null);
-  } else setCap(feed, cap);
+    // (D-1 / D-2: under a banner only where it stands across the column; above an open card of the bar, or beside it)
+    setWidth(feed, null);
+    const col = feed.getBoundingClientRect();
+    const card = boxes(doc, '#hand-pop[data-mode="card"]')[0];
+    const p = topPlace(Math.ceil(cssPx(root, '--strip', 52) + cssPx(root, '--edge', 12)), col, boxes(doc, '#mile-banner, #stale-banner, #error-line'), keys, card);
+    setTop(feed, p.top);
+    setCap(feed, p.cap);
+    setWidth(feed, p.aside ? feedAside(col, card) : null);
+  } else { setTop(feed, null); setWidth(feed, null); setCap(feed, spot === 'top' ? null : cap); }
+}
+/**
+ * (D-1) When an open card of the bar starts too high to leave one notice above it, the right column narrows to the room
+ * right of the card (`col` the column's box, its right edge kept), at least ASIDE_MIN px; `null` (as it was) when narrower.
+ */
+export const ASIDE_MIN = 240;
+export function feedAside(col, card) {
+  const w = Math.floor(col.right - card.right - GAP);
+  return w >= ASIDE_MIN && w < col.right - col.left ? w : null;
 }
 
 /**
