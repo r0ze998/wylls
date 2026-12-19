@@ -7,9 +7,10 @@
 //     [--goals --goals-url <launcher>/goals-world/<world proxy port>/goals/state]   (an external resident needs both:
 //       without --goals-url the judge is asked under the resident's own proxy port, where the launcher serves none —
 //       one `warn` line and a stderr line at the start say so, goalsUrlProblem)
-//     [--commit-log [--provider rule-commit]] [--provider dry-model|mock|claude|openai-compat [--model <id>] [--effort low] [--max-calls 150]]
+//     [--commit-log [--provider rule-commit]] [--provider dry-model|mock|claude|claude-code|openai-compat [--model <id>] [--effort low] [--max-calls 150]]
 //     [--base-url <http://127.0.0.1:port/v1 | https://host/v1> (openai-compat)] [--mock-script <abs json>]
 //     [--allow-paid-model (with --provider claude, or a remote --provider openai-compat)]
+//     [--allow-subscription-model (with --provider claude-code)]
 //
 // (item ㉒) --goals now pushes EVERY win path (permutation-gateway local-play-win-paths.mjs: territory live; science once
 // the judge has research, PR #375; economy/exploration said "not in local worlds: walletless demo only", diplomacy "not
@@ -23,7 +24,9 @@
 // --provider dry-model: the model's prompt and answer path without a model (the local rule's choice; counts the prompt,
 // no network, no charge). --provider mock: the same path with a scripted answer (no network, no charge; a promise it
 // does not keep, so a dry run has a quotable line). --provider claude: a REAL model through the Anthropic SDK — PAID,
-// refused without --allow-paid-model; run only with r0ze's OK (inbox *-item22-measure-OK.md). --provider openai-compat:
+// refused without --allow-paid-model; run only with r0ze's OK (inbox *-item22-measure-OK.md). --provider claude-code:
+// a REAL model through the `claude` CLI on the owner's Claude Code login (no API key), only with
+// --allow-subscription-model. --provider openai-compat:
 // the same SYSTEM, buildPrompt, ANSWER_SCHEMA and --max-calls, POSTed to an OpenAI-compatible /v1/chat/completions.
 // A loopback --base-url is the free local server (no --allow-paid-model). Any other host is https and PAID: refused
 // without --allow-paid-model. The key is OPENAI_API_KEY or WYLLS_MODEL_API_KEY in the environment, never an argument.
@@ -68,6 +71,7 @@ import { GOALS } from '../goals.mjs';
 import { LOCAL_GOAL_NAMES, goalOf } from './winaware.mjs';
 import { ruleCommitProvider } from './commit.mjs';
 import { modelProvider, dryComplete, mockComplete, anthropicComplete, openaiCompatComplete, modelEndpoint } from './model.mjs';
+import { claudeCodeComplete } from './claude-code.mjs';
 import { goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 import { readGoals } from '../../../../permutation-gateway/src/frontier/local-play-operator-goals.mjs';
 import { createWinPathsEyes } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
@@ -84,7 +88,7 @@ import { randomBytes } from 'node:crypto';
 const loopback = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname); } catch { return false; } };
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log', 'allow-paid-model']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url', 'model', 'effort', 'max-calls', 'base-url', 'mock-script'];
+  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log', 'allow-paid-model', 'allow-subscription-model']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url', 'model', 'effort', 'max-calls', 'base-url', 'mock-script'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -101,9 +105,11 @@ export function parseArgs(argv) {
   if (o['goals-url'] !== undefined) { let u = null; try { u = new URL(o['goals-url']); } catch { u = null; } if (!u || u.origin !== new URL(o.launcher).origin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) throw new Error('--goals-url: <launcher>/goals-world/<world proxy port>/goals/state'); }
   // (item ㉒: `dry-model` = the model's prompt and answer path with no model (no network, no charge: counts the prompt);
   //  `mock` = the same path, scripted, still no charge; `claude` = a real model, PAID — only with --allow-paid-model;
+  //  `claude-code` = a real model through the `claude` CLI on the owner's own Claude Code login (no API key: the child's
+  //  ANTHROPIC_API_KEY is removed; Q-I22-3) — only with --allow-subscription-model (r0ze 12/18 item 1);
   //  `openai-compat` = the same prompt and schema. Loopback is free. A remote host is PAID and needs the same flag.)
-  const MODELISH = ['dry-model', 'mock', 'claude', 'openai-compat'];
-  if (o.provider !== undefined && !['rule-commit', ...MODELISH].includes(o.provider)) throw new Error('--provider: rule-commit | dry-model | mock | claude | openai-compat');
+  const MODELISH = ['dry-model', 'mock', 'claude', 'claude-code', 'openai-compat'];
+  if (o.provider !== undefined && !['rule-commit', ...MODELISH].includes(o.provider)) throw new Error('--provider: rule-commit | dry-model | mock | claude | claude-code | openai-compat');
   if (o.provider === 'rule-commit' && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
   let endpoint = null;
   if (o.provider === 'openai-compat') {
@@ -118,12 +124,14 @@ export function parseArgs(argv) {
   }
   if (o.provider === 'claude' && !o['allow-paid-model']) throw new Error('--provider claude calls a paid API: it needs --allow-paid-model (owner OK first)');
   if (o['allow-paid-model'] && o.provider !== 'claude' && !(o.provider === 'openai-compat' && endpoint?.paid)) throw new Error('--allow-paid-model goes with --provider claude or a remote --provider openai-compat');
-  if ((o.model !== undefined || o.effort !== undefined || o['max-calls'] !== undefined) && !MODELISH.includes(o.provider)) throw new Error('--model / --effort / --max-calls go with --provider dry-model | mock | claude | openai-compat');
+  if (o.provider === 'claude-code' && !o['allow-subscription-model']) throw new Error('--provider claude-code uses the owner\'s Claude Code subscription: it needs --allow-subscription-model (owner OK first)');
+  if (o['allow-subscription-model'] && o.provider !== 'claude-code') throw new Error('--allow-subscription-model goes with --provider claude-code');
+  if ((o.model !== undefined || o.effort !== undefined || o['max-calls'] !== undefined) && !MODELISH.includes(o.provider)) throw new Error('--model / --effort / --max-calls go with --provider dry-model | mock | claude | claude-code | openai-compat');
   if (o.provider === 'mock' && (o.model !== undefined || o.effort !== undefined)) throw new Error('--model / --effort are not used with --provider mock');
   if (o['mock-script'] !== undefined && o.provider !== 'mock') throw new Error('--mock-script goes with --provider mock');
   if (o['mock-script'] !== undefined && !path.isAbsolute(o['mock-script'])) throw new Error('--mock-script: an absolute path');
   if (o['base-url'] !== undefined && o.provider !== 'openai-compat') throw new Error('--base-url goes with --provider openai-compat');
-  if (['dry-model', 'claude'].includes(o.provider) && o.model !== undefined && !/^claude-[a-z0-9-]+$/.test(o.model)) throw new Error('--model: a Claude model id');
+  if (['dry-model', 'claude', 'claude-code'].includes(o.provider) && o.model !== undefined && !/^claude-[a-z0-9-]+$/.test(o.model)) throw new Error('--model: a Claude model id');
   if (o.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(o.effort)) throw new Error('--effort: low | medium | high | xhigh | max');
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!/^[0-9]+$/.test(o[k]) || n < lo || n > hi) throw new Error(`--${k}`); return n; };
   if (o.plan && (!o.runexec || !path.isAbsolute(o.runexec))) throw new Error('--plan needs --runexec <absolute path of the runexec binary>');
@@ -133,10 +141,10 @@ export function parseArgs(argv) {
     launcher: new URL(o.launcher).origin, key: o.key, newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5), mcp: o.mcp ?? null,
     cadenceMs: num('cadence-ms', 3000, 200, 600000), rounds: num('rounds', 0, 0, 1e9), admitWaitMs: num('admit-wait-ms', 600000, 0, 864e5),
     ...(o.goals ? { goals: true } : {}), ...(o['goals-url'] ? { goalsUrl: new URL(o['goals-url']).href } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}),
-    ...(['dry-model', 'claude'].includes(o.provider) ? { model: o.model ?? 'claude-opus-5-5', effort: o.effort ?? 'low', maxCalls: num('max-calls', 150, 1, 2000) } : {}),
+    ...(['dry-model', 'claude', 'claude-code'].includes(o.provider) ? { model: o.model ?? 'claude-opus-5-5', effort: o.effort ?? 'low', maxCalls: num('max-calls', 150, 1, 2000) } : {}),
     ...(o.provider === 'mock' ? { maxCalls: num('max-calls', 150, 1, 2000), ...(o['mock-script'] ? { mockScript: o['mock-script'] } : {}) } : {}),
     ...(o.provider === 'openai-compat' ? { model: o.model, baseUrl: endpoint.baseUrl, loopbackModel: endpoint.loopback, maxCalls: num('max-calls', 150, 1, 2000) } : {}),
-    ...(o['allow-paid-model'] ? { allowPaidModel: true } : {}) };
+    ...(o['allow-paid-model'] ? { allowPaidModel: true } : {}), ...(o['allow-subscription-model'] ? { allowSubscriptionModel: true } : {}) };
 }
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
@@ -265,12 +273,15 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     : o.provider === 'dry-model' ? modelProvider({ complete: dryComplete(), name: `ws13-dry-model (no model, no charge; prompt for ${o.model})`, charges: false, maxCalls: o.maxCalls })
       : o.provider === 'mock' ? modelProvider({ complete: mockComplete(mockScript ?? undefined), name: 'ws13-mock (no model, no charge)', charges: false, maxCalls: o.maxCalls })
       : o.provider === 'claude' && o.allowPaidModel ? modelProvider({ complete: await anthropicComplete({ model: o.model, effort: o.effort }), name: `ws13-model ${o.model} effort ${o.effort}`, charges: true, maxCalls: o.maxCalls })
-        : o.provider === 'openai-compat' ? modelProvider({ complete: openaiCompatComplete({ baseUrl: o.baseUrl, model: o.model, paid: !o.loopbackModel, allowPaid: o.allowPaidModel === true, apiKey: process.env.WYLLS_MODEL_API_KEY || process.env.OPENAI_API_KEY || '' }), name: `ws13-openai-compat ${o.model}${o.loopbackModel ? ' (loopback, no charge)' : ''}`, charges: !o.loopbackModel, maxCalls: o.maxCalls }) : null;
+        : o.provider === 'claude-code' && o.allowSubscriptionModel ? modelProvider({ complete: claudeCodeComplete({ model: o.model, effort: o.effort, cwd: o.dir }), name: `ws13-model ${o.model} effort ${o.effort} via claude CLI (subscription, no API key)`, charges: true, maxCalls: o.maxCalls })
+          : o.provider === 'openai-compat' ? modelProvider({ complete: openaiCompatComplete({ baseUrl: o.baseUrl, model: o.model, paid: !o.loopbackModel, allowPaid: o.allowPaidModel === true, apiKey: process.env.WYLLS_MODEL_API_KEY || process.env.OPENAI_API_KEY || '' }), name: `ws13-openai-compat ${o.model}${o.loopbackModel ? ' (loopback, no charge)' : ''}`, charges: !o.loopbackModel, maxCalls: o.maxCalls }) : null;
   if (provider?.ask) out('model', { what: 'provider', name: provider.name, charges: provider.charges, maxCalls: o.maxCalls });
   let misses = 0, quietSince = null, round = 0;
   for (; !stop.signal.aborted && (o.rounds === 0 || round < o.rounds); round++) {
     let r;
-    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}), allowModel: o.allowPaidModel === true }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}), allowModel: o.allowPaidModel === true || o.allowSubscriptionModel === true }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    // (a Claude usage limit: say the exact message and stop this resident at once — owner t369u, no retry, no other model)
+    if (provider?.limited?.()) { out('model', { what: 'limit', message: provider.limited() }); out('stop', { why: 'usage-limit' }); break; }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
     // (quiet steps — asleep or blocked — are logged once per turn, not every round)
     if (r.did === 'blocked' || r.did === 'asleep') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }

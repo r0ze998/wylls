@@ -109,13 +109,15 @@ Linux. A release is built for the VPS's target, then pinned:
 | `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
 | `/etc/wylls/credentials/gateway-operator.token` | gateway | `LoadCredential=gateway-operator.token`, `--operator-token-file %d/gateway-operator.token` (G-3, v1-ops-gaps: one line, 16–512 printable characters; the gateway refuses it together with `FRONTIER_OPERATOR_TOKEN`) | generated on the VPS (`umask 077; openssl rand -hex 32 > …`), or the Mac gateway's token moved once (§11) |
 | `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
+| `/etc/wylls/credentials/rpc-header` (optional) | herald, keeper (primary RPC only) | `LoadCredential=rpc-header` → herald `--rpc-header-file %d/rpc-header`, keeper.toml `rpc_header_file` (v1-rpc-fallback); one `Name: value` line, never on a command line or in a log | the provider, if it takes its key in a header (Q-OPS-2 ★(a)) |
 | `/etc/wylls/credentials/cloudflared-tunnel.json` | tunnel | `LoadCredential=tunnel.json` | `cloudflared tunnel create` (r0ze's account, #506) |
 | `/var/lib/wylls/ai-supervisor/<resident>/wallet.json` | AI residents | the supervisor's 0700 state dir (#807 `keyPath`) | made per resident (devnet only) |
 
 - **Argument exposure**: `${WYLLS_RPC_PRIMARY}` is on the herald's and gateway's command line, which every local user
   can read in `/proc` (a unit's `ProtectProc=invisible` hides other processes from *that service*, not from the
   host). Mount `/proc` with `hidepid=invisible` on the host (`/etc/fstab`: `proc /proc proc defaults,hidepid=invisible 0 0`)
-  or prefer a provider that authenticates by header — the Rust client itself passes the URL to curl on stdin.
+  or prefer a provider that authenticates by header (`rpc-header` above; then `WYLLS_RPC_PRIMARY` holds no key) — the
+  Rust client itself passes the URL and the header to curl on stdin.
 - Since v1-ops-gaps (G-2) the gateway's config errors name an RPC by scheme + host only (`redactRpcUrl`: path, query
   and credentials become `/…`), and its fallback log lines by position (`rpc #2`). The URL itself is still on the
   command line (above) and in `rpc.env`.
@@ -290,18 +292,27 @@ see the other host; both would sign the same duties from the same payers.
   "unknown" into "sent twice" and hand a co-signed transaction to a second provider. So when the primary is down,
   reads keep working and sends fail as before (`LocalActRpcUnavailable` / 5xx). Devnet play checks every fallback
   like `--rpc` (https, no credentials, no mainnet/testnet host). At most one `rpc fallback:` log line a minute.
-- **herald, keeper: ONE URL.** The keeper's `rpc = [...]` list is validated but only the first entry is used;
-  a second `--rpc` to the herald silently replaces the first. Their 429 handling (fclient: per-method back-off,
-  `Retry-After` honoured) keeps them alive on the public endpoint, slowly. Gap G-1 (§14). Until it closes, point these
-  two at the **primary** and watch the status view; switching to the fallback is a manual edit of `rpc.env` /
-  `keeper.toml` and a restart.
+- **herald, keeper: primary + fallback since v1-rpc-fallback (G-1).** fclient's `RpcClient` takes a URL list: the
+  herald's `--rpc-fallback URL[,URL]` (≤ 3, `--source rpc` only) and the keeper's `rpc = [primary, fallback, …]`
+  (`feed = "rpc"` only; with `feed = "localnet"` the first URL alone, as before: a second local node is another
+  ledger). Each URL has its **own pacer** (same gaps: its own per-IP limit). A read goes to the next URL on a transport
+  failure (connect, timeout, reset), any non-200 status (5xx, 401/403, a 429/503 once its retries are spent) or an
+  undecodable answer; a JSON-RPC error is an answer. Calls then **stay** on the URL that answered; 60 s after leaving
+  the primary the next **read** tries it again (that one call only; never a `sendTransaction`, which a primary still
+  down would fail without it being sent on), and it answering ends the failover (one log line each way, at most one per
+  minute, URLs as `scheme://host` and position only). **`sendTransaction` goes on only after a 4xx** (the endpoint
+  refused it without passing it on); after an ambiguous failure (I/O, 5xx, a garbled answer) it is never sent to a
+  second URL in the same call, and the keeper's own ladder (journal before send, "send outcome unknown",
+  reconcile by signature) decides as before. A send made while calls are on the fallback goes to the fallback, once.
+  Optional header auth for the primary: `--rpc-header-file FILE` / `rpc_header_file = "FILE"` (one `Name: value`
+  line; sent to the primary only, in curl's stdin config, never on a command line or in a log).
 - **health.mjs** pins the public endpoint (owner B5). **World-3 judge, MCP, AI supervisor**: no RPC.
 
 ## 14. Gaps (smallest code change, not done in this PR)
 
 | Id | Gap | Smallest change | Size | Tests that cover it |
 |---|---|---|---|---|
-| G-1 | herald + keeper: no RPC fallback | fclient `RpcClient` takes a URL list (own pacer per URL; next URL on Io/timeout/non-503 5xx/exhausted 429); keeper passes `cfg.rpc` whole; herald `--rpc-fallback` | ≈ 70 + 15 + 15 lines Rust | `fclient` rpc.rs unit tests, `fclient/tests/pacer_verify.rs`, `keeper/tests/cluster_feed.rs`, `herald/tests/test_gaps_7.rs` |
+| G-1 | ~~herald + keeper: no RPC fallback~~ **done (v1-rpc-fallback)**: §13 | — | — | `fclient/tests/rpc_fallback.rs`, `keeper/tests/rpc_fallback.rs`, `herald/tests/rpc_fallback.rs`, `fclient/tests/pacer_verify.rs`, `herald/tests/test_gaps_7.rs` |
 | G-2 | ~~gateway: no RPC fallback; URL in refusal texts~~ **DONE (v1-ops-gaps)** | `--rpc-fallback` / `FRONTIER_RPC_FALLBACK` for `get*` reads only (`src/frontier/rpc-fallback.mjs`; never a transaction, §13); config errors redact the URL (`redactRpcUrl`) | done | `frontier-ops-gaps.test.mjs`, `frontier-ops-gaps-process.test.mjs` (key job), `web-frontier-devnet-play.test.mjs` |
 | G-3 | ~~gateway operator token only from the environment~~ **DONE (v1-ops-gaps)** | `--operator-token-file` / `FRONTIER_OPERATOR_TOKEN_FILE` (read once at start; refused together with `FRONTIER_OPERATOR_TOKEN`); the unit uses `LoadCredential=gateway-operator.token` | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 | G-4 | herald: no per-IP limit on `/h/*`, no header timeout, no connection cap, no `Retry-After` | the edge (layout B) covers it; in code: a tower limit layer | edge: template only | — |

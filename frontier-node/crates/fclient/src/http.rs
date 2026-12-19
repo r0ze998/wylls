@@ -79,9 +79,35 @@ pub async fn post_json_with(
         }
         return crate::https::post(url, body, &o).await;
     }
+    if let Some(h) = &https.header {
+        // v1-rpc-fallback: a plain-http RPC with an auth header (loopback
+        // tests; a real provider is https). Same deadline as `post_json`.
+        let body = serde_json::to_vec(body).map_err(|e| PortError::Decode(e.to_string()))?;
+        let hs = [(h.name(), h.value())];
+        return tokio::time::timeout(
+            TIMEOUT,
+            request_inner("POST", url, Some(body), &hs, max_response_bytes),
+        )
+        .await
+        .map_err(|_| PortError::Io(format!("timeout: POST {}", shown(url))))?;
+    }
     match max_response_bytes {
         Some(m) => post_json_bounded(url, body, m).await,
         None => post_json(url, body).await,
+    }
+}
+
+/// What an error may show of `url`: the URL itself unless it carries
+/// credentials (userinfo, a query such as `?api-key=`), then
+/// [`crate::https::redact`]'s `scheme://host[:port]` (v1-rpc-fallback: a
+/// plain loopback URL keeps its old error text byte for byte).
+pub fn shown(url: &str) -> std::borrow::Cow<'_, str> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if authority.contains('@') || url.contains(['?', '#']) {
+        crate::https::redact(url).into()
+    } else {
+        url.into()
     }
 }
 
@@ -107,7 +133,7 @@ pub async fn post_json_bounded(
         request_inner("POST", url, Some(body), &[], Some(max_response_bytes)),
     )
     .await
-    .map_err(|_| PortError::Io(format!("timeout: POST {url}")))?
+    .map_err(|_| PortError::Io(format!("timeout: POST {}", shown(url))))?
 }
 
 pub async fn request(
@@ -128,7 +154,7 @@ pub async fn request(
     }
     tokio::time::timeout(TIMEOUT, request_inner(method, url, body, &[], None))
         .await
-        .map_err(|_| PortError::Io(format!("timeout: {method} {url}")))?
+        .map_err(|_| PortError::Io(format!("timeout: {method} {}", shown(url))))?
 }
 
 /// `GET` with extra request headers (names and values must be plain
@@ -139,7 +165,7 @@ pub async fn get_with_headers(url: &str, headers: &[(&str, &str)]) -> Result<Res
     }
     tokio::time::timeout(TIMEOUT, request_inner("GET", url, None, headers, None))
         .await
-        .map_err(|_| PortError::Io(format!("timeout: GET {url}")))?
+        .map_err(|_| PortError::Io(format!("timeout: GET {}", shown(url))))?
 }
 
 async fn request_inner(
@@ -150,9 +176,11 @@ async fn request_inner(
     max_response_bytes: Option<usize>,
 ) -> Result<Response, PortError> {
     let (hp, path) = split_url(url)?;
-    let mut s = TcpStream::connect(&hp)
-        .await
-        .map_err(|e| PortError::Io(format!("{hp}: {e}")))?;
+    let mut s = TcpStream::connect(&hp).await.map_err(|e| {
+        // Userinfo (`user:key@host`) is never shown (v1-rpc-fallback).
+        let hp = if hp.contains('@') { "<redacted>" } else { &hp };
+        PortError::Io(format!("{hp}: {e}"))
+    })?;
     let body = body.unwrap_or_default();
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {hp}\r\nConnection: close\r\nAccept: application/json\r\n");
     for (k, v) in headers {

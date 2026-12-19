@@ -17,18 +17,20 @@
   },
   "services": {
     "herald": {
-      "failover": "no",
-      "config": "--rpc URL (one string; a repeated --rpc silently replaces the first: args go into a map)",
-      "use": "--rpc ${WYLLS_RPC_PRIMARY}",
-      "on429": "fclient RpcClient: per-method back-off, Retry-After honoured (delta-seconds, <= 1 h); 503 backs off every method; 6 retries on https; other 5xx fail at once; a failed pull waits --poll-ms and retries the SAME URL",
-      "gap": "G-1: add --rpc-fallback URL handed to the paced client (fclient URL list first, about 70 + 15 lines Rust); --witness is a history cross-check, not a fallback"
+      "failover": "reads; a send only after a 4xx",
+      "config": "--rpc URL --rpc-fallback URL[,URL] (v1-rpc-fallback G-1, up to 3, --source rpc only; fclient RpcClient URL list, each URL its own pacer) + optional --rpc-header-file FILE (one Name: value line, primary only)",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
+      "on429": "per URL as before (per-method back-off, Retry-After honoured, 503 backs off every method, 6 retries on https); then a read goes to the next URL on transport failure / any non-200 / undecodable answer; a JSON-RPC error is an answer; calls stay on the URL that answered; one read per 60 s retries the primary (never a sendTransaction)",
+      "never": "sendTransaction to a second URL after an ambiguous failure (I/O, 5xx, garbled): only after a 4xx refusal; the herald sends nothing",
+      "errors": "log lines name an RPC by position and scheme://host; URLs with credentials are redacted; the header is never printed"
     },
     "keeper": {
-      "failover": "no",
-      "config": "keeper.toml rpc = [\"URL\", ...] (a list is accepted and validated, ONLY the first entry is used: main.rs cfg.rpc.first())",
-      "use": "rpc = [\"<primary>\"]",
+      "failover": "reads; a send only after a 4xx",
+      "config": "keeper.toml rpc = [\"<primary>\", \"<fallback>\"] (feed = \"rpc\": rpc[1..] are fallbacks on their own pacers, no URL twice; feed = \"localnet\": the first alone) + optional rpc_header_file",
+      "use": "rpc = [\"<primary>\", \"https://api.devnet.solana.com\"]",
       "on429": "as the herald (shared fclient); a failed feed poll doubles its wait up to feed_max_backoff_ms (60 s)",
-      "gap": "G-1: pass the whole list into clusterfeed::client / read_port once fclient takes a list (about 15 lines); caution: a fallback with shorter history can look like a feed gap to findex"
+      "never": "a transaction to a second URL in the same call after an ambiguous failure; the keeper journals each signature before sending and reconciles by signature, so a later version (its own resend ladder) may go to the URL calls are on",
+      "caution": "a fallback with shorter history can look like a feed gap to findex (the poller's continuity check then re-reads)"
     },
     "gateway": {
       "failover": "reads-only",
