@@ -120,6 +120,8 @@ pub struct App {
     cache: Mutex<LiveCache>,
     /// Open sockets per client address ([`WS_PER_CLIENT`]).
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
+    /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
+    pub reads: crate::readlimit::ReadLimiter,
 }
 
 /// One client's hold on a socket of [`WS_PER_CLIENT`]; given back on drop.
@@ -301,6 +303,7 @@ impl App {
             chat: None,
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
+            reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
         }
     }
 }
@@ -310,6 +313,7 @@ pub type Shared = Arc<App>;
 /// The router (callers serve it with `into_make_service_with_connect_info`).
 pub fn router(app: Shared) -> Router {
     let guard = app.clone();
+    let reads = app.clone();
     let r = Router::new()
         .route("/h/season", get(season))
         .route("/h/status", get(status))
@@ -352,6 +356,7 @@ pub fn router(app: Shared) -> Router {
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
+        .layer(middleware::from_fn_with_state(reads, read_guard))
         .layer(middleware::from_fn_with_state(guard, host_guard))
         .layer(middleware::from_fn(security_headers))
         .with_state(app)
@@ -370,6 +375,24 @@ async fn host_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
         .is_none_or(|a| app.hosts.allows_host(Some(a.as_str())));
     if !target_ok || !app.hosts.allows_host(host) {
         return err(StatusCode::FORBIDDEN, "HostNotAllowed");
+    }
+    next.run(req).await
+}
+
+/// v1-load-test: `429 TooManyReads` (with `Retry-After`) once a client
+/// address has spent its `/h/*` read bucket (`crate::readlimit`). Runs after
+/// the Host check. A server without connect info (some tests) has no address.
+async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    if crate::readlimit::limited_path(req.uri().path()) {
+        if let Some(c) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+            if let Err(wait) = app.reads.take(client_ip(c.0.ip(), req.headers())) {
+                let mut r = err(StatusCode::TOO_MANY_REQUESTS, "TooManyReads");
+                if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+                    r.headers_mut().insert(header::RETRY_AFTER, v);
+                }
+                return r;
+            }
+        }
     }
     next.run(req).await
 }
