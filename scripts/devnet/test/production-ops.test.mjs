@@ -149,6 +149,32 @@ test('the RPC template names a primary and a fallback for each service that can 
   // v1-rpc-fallback G-1: herald + keeper read through a URL list; a transaction moves on only after a 4xx
   for (const svc of ['herald', 'keeper']) assert.equal(rpc.services[svc].failover, 'reads; a send only after a 4xx', svc);
   assert.match(herald(), /--rpc \$\{WYLLS_RPC_PRIMARY\} --rpc-fallback \$\{WYLLS_RPC_FALLBACK\} --source rpc/);
+  // v1-ops-gaps-2: the gateway's reads that settle a send stay on the primary
+  assert.match(rpc.services.gateway.never, /getSignatureStatuses.*getLatestBlockhash.*PRIMARY_ONLY_READS/);
+});
+
+test('(v1-ops-gaps-2 G-6) health.mjs may read the dedicated primary: opt-in only, its URL from the environment, never argv', () => {
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  assert.match(rpc.services.health.config, /--rpc-url-env WYLLS_RPC_PRIMARY/);
+  assert.ok(!('gap' in rpc.services.health), 'G-6 is no longer a gap');
+  const unit = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-status.service'), 'utf8'));
+  assert.deepEqual(unit.errors, []);
+  const svc = unit.sections.Service;
+  // rpc.env is loaded (by systemd, as root) before status.env; optional ('-')
+  assert.deepEqual(svc.EnvironmentFile, ['-/etc/wylls/credentials/rpc.env', '-/etc/wylls/status.env']);
+  const healthLine = svc.ExecStartPre.find((l) => l.includes('health.mjs'));
+  assert.ok(healthLine, 'the health.mjs ExecStartPre');
+  // the default command is unchanged: no --rpc-url-env and no RPC URL / variable on the command line
+  assert.doesNotMatch(healthLine, /--rpc-url-env|WYLLS_RPC_PRIMARY|https?:\/\//);
+  assert.match(healthLine, /\$\$HEALTH_EXTRA_ARGS/);
+  // status.env: the opt-in is documented, not on by default
+  const env = fs.readFileSync(path.join(PROD, 'env', 'status.env.example'), 'utf8');
+  const active = env.split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.ok(active.every((l) => !l.includes('--rpc-url-env')), 'off by default');
+  assert.match(env, /^#\s+--rpc-url-env WYLLS_RPC_PRIMARY$/m);
+  // the runbook's gap table: G-6 done
+  const runbook = fs.readFileSync(path.join(HERE, '../../../docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md'), 'utf8');
+  assert.match(runbook, /^\| G-6 \| ~~health\.mjs RPC pinned to the public endpoint~~ \*\*DONE \(v1-ops-gaps-2/m);
 });
 
 test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {

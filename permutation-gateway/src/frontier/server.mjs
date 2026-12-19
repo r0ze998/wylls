@@ -27,7 +27,9 @@
 //        [--resident-turns-dir D]               one action per resident per bell (resident-turns.mjs): the lease
 //                                               directory; default `resident-turns/` next to --state-file. Always on.
 //        [--rpc-fallback URL[,URL]]             READS ONLY (get* methods) on a transport failure of the URL before;
-//                                               a transaction is never sent to a fallback (rpc-fallback.mjs)
+//                                               a transaction is never sent to a fallback, and the reads that
+//                                               settle a send (status, history, height, blockhash) stay on --rpc
+//                                               (rpc-fallback.mjs PRIMARY_ONLY_READS)
 //        [--data-dir D]                         default directory of --state-file, --invite-secret-file,
 //                                               --master-seed-file, the agent files and operator-token
 //                                               (absent: .local/frontier in the source tree)
@@ -65,6 +67,22 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(port, host, () => { server.off('error', reject); resolve(server.address().port); });
 });
+
+/** The public listener's whole-request limit (head + body): 15 s, as before v1-ops-gaps-2. */
+export const PUBLIC_REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * (v1-ops-gaps-2) How often Node checks that limit. Node only checks requestTimeout / headersTimeout every
+ * `connectionsCheckingInterval` (default 30 s), so the 15 s limit closed a half-sent request after 15–45 s (21.4 s
+ * measured, reports/v1-herald-harden.md); every second makes it 15–16 s. As the public MCP (#814, public-timeouts.mjs).
+ */
+export const PUBLIC_CHECK_INTERVAL_MS = 1_000;
+
+/** The public listener (not yet listening): `requestTimeout` and its check interval as above; nothing else changed. */
+export function createPublicServer(handler, { requestTimeoutMs = PUBLIC_REQUEST_TIMEOUT_MS, checkIntervalMs = PUBLIC_CHECK_INTERVAL_MS } = {}) {
+  const server = http.createServer({ connectionsCheckingInterval: checkIntervalMs }, handler);
+  server.requestTimeout = requestTimeoutMs;
+  return server;
+}
 
 /** Build and start the relay; returns `{ctx, servers, ports, close()}`. */
 /**
@@ -122,12 +140,9 @@ export async function startFrontierRelay(cfg, { log = console.log, connection = 
   }
   const agents = cfg.agentWallet ? startAgentWallet(cfg, apps.ctx, { connection, pool, log }) : null;
   const operator = http.createServer(apps.operator);
-  const pub = cfg.publicPort ? http.createServer(apps.public) : null;
+  const pub = cfg.publicPort ? createPublicServer(apps.public) : null;
   const ports = { operator: await listen(operator, cfg.port, '127.0.0.1') };
-  if (pub) {
-    pub.requestTimeout = 15_000;
-    ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
-  }
+  if (pub) ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
   log(`frontier relay: program ${cfg.programId} season ${cfg.seasonId} (${apps.ctx.addresses.season}); pool ${pool.size} payers; `
     + `operator 127.0.0.1:${ports.operator}${pub ? `, public ${cfg.publicHost}:${ports.public}` : ''}${gateKey ? `; join gate ${gateKey.publicKey.toBase58()}` : ''}`);
   const close = () => { agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };
