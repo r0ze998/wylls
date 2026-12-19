@@ -43,7 +43,7 @@ test('LI-7: the lens row rises with the lifted map keys', () => {
 
 test('LI-9 / LI-12: the nations\' heading clears the dial on a wide sideways phone; the title\'s entrance plays once', () => {
   const c = flat(css);
-  assert.ok(c.includes('@media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {\n  .nations-head { margin-inline: 0 auto; }\n}'));
+  assert.ok(c.includes('@media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {\n  .nations-head { margin-inline: auto calc(50% + 56px); }\n}'));
   assert.ok(c.includes('#intro[data-played] :is(.intro-title, .intro-tagline, .intro-lore, .intro-leader, .intro-live, .intro-go, .intro-real) { animation: none; }'));
   const intro = { hidden: false, dataset: {} };
   const doc = { getElementById: id => (id === 'intro' ? intro : null) };
@@ -95,6 +95,36 @@ test('LI-6 / LI-8: a fake wide page — the folded test-world note counts under 
     rail.getBoundingClientRect = () => ({ top: 400, bottom: 780, left: 12, width: 288, height: 380 }); rail.getClientRects = () => [rail.getBoundingClientRect()]; rail.scrollHeight = 380;
     LH.fitLive(doc);
     assert.equal(feed.dataset.liveSpot, undefined, 'room again: above the corner stack');
+  } finally { globalThis.getComputedStyle = gcs; }
+});
+
+test('LI-4: a fake sideways page — one notice under the page\'s banner, left of the map\'s keys, capped above the dock', () => {
+  const style = () => ({ maxHeight: '', overflowY: '', top: '', right: '', getPropertyValue: () => '', setProperty() {}, removeProperty() {} });
+  const el = (r, extra = {}) => ({ hidden: false, style: style(), dataset: {}, scrollHeight: r.height, getClientRects: () => [r], getBoundingClientRect: () => r, children: [], ...extra });
+  const feed = el({ top: 209, bottom: 271, left: 264, right: 551, width: 287, height: 62 });
+  const banner = el({ top: 162, bottom: 201, left: 254, right: 590, width: 336, height: 39 });
+  const world = el({ top: 224, bottom: 260, left: 559, right: 660, width: 101, height: 36 });
+  const tabs = el({ top: 316, bottom: 378, left: 240, right: 604, width: 364, height: 62 });
+  const cls = new Set(), body = { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), contains: c => cls.has(c) }, dataset: {} };
+  const doc = {
+    defaultView: { innerWidth: 844, innerHeight: 390, matchMedia: q => ({ matches: q.includes('orientation: landscape') }) },
+    body, documentElement: { style: style() },
+    getElementById: id => ({ feed, panel: { dataset: { drawer: 'closed' } } })[id] ?? null,
+    querySelectorAll: sel => (sel.startsWith('#stale-banner') ? [banner] : sel.startsWith('.map-tools') ? [world] : sel.startsWith('.hand') ? [tabs] : []),
+  };
+  const gcs = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = () => ({ display: 'block', visibility: 'visible', opacity: '1' });
+  try {
+    LH.fitLive(doc);
+    assert.equal(feed.dataset.liveSpot, 'side');
+    assert.equal(feed.style.top, `${201 + LH.GAP}px`, 'under the banner');
+    assert.equal(feed.style.right, `${844 - 559 + LH.GAP}px`, 'left of the World key');
+    assert.equal(feed.style.maxHeight, `${316 - LH.GAP - 209}px`, 'down to the dock');
+    body.dataset.drawer = 'open';
+    LH.fitLive(doc);
+    assert.equal(feed.dataset.liveSpot, 'away');
+    assert.equal(feed.style.top, '', 'its lengths taken back behind a sheet');
+    assert.equal(feed.style.maxHeight, '');
   } finally { globalThis.getComputedStyle = gcs; }
 });
 

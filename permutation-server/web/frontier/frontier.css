@@ -1563,11 +1563,12 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .panel[data-doc="stage"] { bottom: calc(var(--dock-h) + var(--edge)); max-height: calc(100dvh - var(--strip) - var(--dock-h) - 3 * var(--edge)); padding-bottom: var(--edge); overflow: hidden auto; overscroll-behavior: contain; }
   .nations-head p, .bn-creed { display: none; }
 }
-/* (v1-fix-li LI-9) a short screen 760 px and wider: the nations' heading stands at the left, clear of the dial — centred,
-   "Choose a nation" lay under the dial's face and its bell (heading 76–112, the dial down to 99 at 844 × 390). (Its own
-   block: web-frontier-sideways-join.test.mjs holds v1-sideways-join's block to its two rules.) */
+/* (v1-fix-li LI-9) a short screen 760 px and wider: the nations' heading ends just left of the dial — centred, "Choose a
+   nation" lay under the dial's face and its bell (heading 76–112, the dial down to 99 at 844 × 390); at the far left it
+   lay under the walletless demo's "Play online". (Its own block: web-frontier-sideways-join.test.mjs holds
+   v1-sideways-join's block to its two rules.) */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 760px) {
-  .nations-head { margin-inline: 0 auto; }
+  .nations-head { margin-inline: auto calc(50% + 56px); }
 }
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
 .wait-who { min-width: 0; display: grid; gap: 3px; }

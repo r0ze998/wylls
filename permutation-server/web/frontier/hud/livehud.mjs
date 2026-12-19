@@ -107,6 +107,8 @@ const setCap = (feed, cap) => {
   if (cap === null) { if (feed.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; } return; }
   const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
 };
+const setPx = k => (feed, px) => { if (!feed?.style) return; const v = px === null ? '' : `${px}px`; if (feed.style[k] !== v) feed.style[k] = v; };
+const setTop = setPx('top'), setRight = setPx('right');
 /**
  * (v1-fix-li LI-8) The foot of what stands at the top left under the top bar: the search button and, on a local test
  * world, the folded "About this test world" line under it (flocalplay.css `#local-play-session[data-fold="folded"]`).
@@ -133,15 +135,27 @@ export function fitLive(doc = globalThis.document) {
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
     setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null);
     if (side && !narrow) {
-      // (LI-4) one notice under the dial, as high as the room down to the village bar or the dock (it scrolls inside)
+      // (LI-4) one notice under the dial, as high as the room down to the village bar, the dock, or a map key or the
+      // minimap in its columns (the World key stands under its right end at 844 × 390); it scrolls inside
       const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open');
       setSpot(feed, spot);
-      const foot = Math.min(vh - GAP, ...boxes(doc, '.hand:not([hidden]), .tabs').map(r => r.top));
-      setCap(feed, spot === 'side' && shown(feed) ? Math.max(ONE_NOTICE, Math.floor(foot - GAP - feed.getBoundingClientRect().top)) : null);
-    } else { setSpot(feed, null); setCap(feed, null); }
+      // (…and under the page's own banners — the stale read, an error line: frontier.css `.banner`, z 45 — which stand
+      //  across the middle there: an error line lay over the notice's words)
+      const ban = boxes(doc, '#stale-banner, #error-line').map(r => r.bottom);
+      setTop(feed, spot === 'side' && ban.length ? Math.ceil(Math.max(...ban) + GAP) : null);
+      // (…and left of the map's keys and the minimap: the World key stands at x 559–660 at 844 × 390)
+      const keys = boxes(doc, '.map-tools > *, .minimap, .lenses').map(r => r.left).filter(x => x > (win.innerWidth ?? 0) / 2);
+      setRight(feed, spot === 'side' && keys.length ? Math.ceil((win.innerWidth ?? 0) - Math.min(...keys) + GAP) : null);
+      if (spot === 'side' && shown(feed)) {
+        const f = feed.getBoundingClientRect();
+        const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
+        setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
+      } else setCap(feed, null);
+    } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); }
     lineToasts(doc);
     return;
   }
+  setTop(feed, null); setRight(feed, null);
   const rail = doc.getElementById('rail');
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');
