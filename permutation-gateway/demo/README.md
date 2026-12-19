@@ -231,6 +231,14 @@ on every push to `main` that touches the demo's sources (and by hand: Actions �
 Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
 `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
 
+**Play counts** (`count/README.md`). The Pages build sets `PLAY_COUNT_URL` to `https://wylls-site.vercel.app/api/play`.
+The page then posts `start` (a war started) and `finish` (the result screen) with a random `localStorage` id, the
+first `?ref=`, a timestamp and the page language. It does not use `fetch` (the world shim still refuses other
+origins) and a failed post does not affect the game. CI builds leave `PLAY_COUNT_URL` empty, so they send nothing.
+The endpoint stores nothing until `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or the Upstash pair) are set on that
+Vercel project. `GET /api/play` returns `players`, the cumulative count of distinct browsers that started a war.
+Summing the per-day `start` numbers counts a returning browser again.
+
 **Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
 path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
 `frontier/*.html` — carries the

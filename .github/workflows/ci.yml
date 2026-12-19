@@ -1449,6 +1449,7 @@ jobs:
         working-directory: permutation-gateway/demo
         run: |
           npm ci --ignore-scripts
+          node --test count/play.test.mjs
           node build.mjs
           node check.mjs
           # test-gaps-15 (#338): a build without --site-url puts no og:/twitter: tag in any of its pages (any depth)
