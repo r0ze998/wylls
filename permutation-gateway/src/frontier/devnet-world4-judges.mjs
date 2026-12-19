@@ -3,7 +3,7 @@
 // 2026-12-18-0403: a devnet research judge for world 4). WORLD 4's off-chain devnet judges. No program change, no key,
 // no signature, no on-chain write, no money.
 //
-//   node src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL --dir D
+//   node src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL [--rpc FALLBACK_URL …] --dir D
 //        [--program <world 4 program id>]   refuse a herald of another program (a world 3 herald is refused)
 //        [--every-ms 300000] [--once]
 //   node src/frontier/devnet-world4-judges.mjs --replay D/archive-w4.jsonl [--print]
@@ -47,7 +47,7 @@ export function parseArgs(argv) {
     if (a === '--once') o.once = true;
     else if (a === '--print') o.print = true;
     else if (a === '--herald') o.herald = String(argv[++i] ?? '').replace(/\/+$/, '');
-    else if (a === '--rpc') o.rpc = String(argv[++i] ?? '').replace(/\/+$/, '');
+    else if (a === '--rpc') { const u = String(argv[++i] ?? '').replace(/\/+$/, ''); o.rpcs = [...(o.rpcs ?? []), u]; o.rpc ??= u; }
     else if (a === '--dir') o.dir = argv[++i];
     else if (a === '--program') o.program = argv[++i];
     else if (a === '--replay') o.replay = argv[++i];
@@ -57,6 +57,10 @@ export function parseArgs(argv) {
   if (o.replay) return o;
   if (!o.herald || !LOOPBACK.test(o.herald)) throw new Error('--herald must be the herald on loopback (http://127.0.0.1:PORT)');
   if (!o.rpc || !/^https?:\/\//.test(o.rpc)) throw new Error('--rpc must be the RPC URL the research records and the Season are read from');
+  // v1-ops-prep: a repeated --rpc is a fallback list (primary first), tried in order on a transport failure
+  // (verify-pr809) the value is never printed: a mistyped provider URL may still carry its API key
+  o.rpcs.forEach((u, k) => { if (!/^https?:\/\//.test(u)) throw new Error('--rpc #' + (k + 1) + ': every --rpc must be an http(s) URL'); });
+  if (new Set(o.rpcs).size !== o.rpcs.length) throw new Error('--rpc: the same URL is given twice');
   if (!o.dir) throw new Error('--dir is required');
   if (!Number.isInteger(o.everyMs) || o.everyMs < 10_000) throw new Error('--every-ms must be an integer >= 10000');
   return o;
@@ -64,13 +68,32 @@ export function parseArgs(argv) {
 
 const b64 = s => Uint8Array.from(Buffer.from(s, 'base64'));
 
-/** A JSON-RPC caller that only ever reads (a method not starting with "get" is refused before it is sent). */
-export const rpcCaller = (url, fetchImpl = globalThis.fetch) => async (method, params) => {
-  if (!/^get/.test(method)) throw new Error('the judge only reads (' + method + ' refused)');
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
-  const j = await r.json();
-  if (j.error) throw new Error('rpc ' + method + ': ' + (j.error.message ?? j.error.code));
-  return j.result;
+/**
+ * A JSON-RPC caller that only ever reads (a method not starting with "get" is refused before it is sent).
+ * `urls`: one URL or a list (primary first; v1-ops-prep RPC failover). The next URL is tried only on a TRANSPORT
+ * failure of the one before — the request throws (refused, reset, 20 s timeout), an HTTP status that is not 2xx
+ * (429 / 5xx), or a body that is not JSON. A JSON-RPC `error` answer is the node's answer to the read and is not
+ * retried elsewhere. Safe because every call is a read (nothing can be sent twice). The error names the HTTP status
+ * of each URL but never the URL itself (a provider URL may carry an API key).
+ */
+export const rpcCaller = (urls, fetchImpl = globalThis.fetch) => {
+  const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+  if (!list.length) throw new Error('rpcCaller needs at least one URL');
+  return async (method, params) => {
+    if (!/^get/.test(method)) throw new Error('the judge only reads (' + method + ' refused)');
+    const fails = [];
+    for (let k = 0; k < list.length; k++) {
+      let j;
+      try {
+        const r = await fetchImpl(list[k], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
+        if (r.ok === false) { fails.push('rpc #' + (k + 1) + ' HTTP ' + r.status); continue; }
+        j = await r.json();
+      } catch (e) { fails.push('rpc #' + (k + 1) + ' ' + (e?.name === 'TimeoutError' ? 'timeout' : e?.name === 'SyntaxError' ? 'not JSON' : 'unreachable')); continue; }
+      if (j?.error) throw new Error('rpc ' + method + ': ' + (j.error.message ?? j.error.code));
+      return j?.result;
+    }
+    throw new Error('rpc ' + method + ': every RPC failed (' + fails.join('; ') + ')');
+  };
 };
 
 /** A captured wide Province's bytes (4,864 B: the Province and a 128-byte trailer) as the Province it carries. */
@@ -270,7 +293,7 @@ async function main(argv) {
     console.log(o.print ? JSON.stringify(r.answer, null, 2) : 'replayed ' + r.lines.length + ' readings: bell ' + r.answer?.bell + ', research firsts ' + (r.answer?.research?.history?.length ?? 0));
     return;
   }
-  const call = rpcCaller(o.rpc);
+  const call = rpcCaller(o.rpcs ?? [o.rpc]);
   let reads = null;
   const ready = async () => {
     if (reads) return reads;

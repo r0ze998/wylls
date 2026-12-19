@@ -107,6 +107,13 @@ async fn stack(name: &str, bells: u32, fold_first: usize, diffs_cap: usize) -> S
     // The painted sprite sheets live under "@1x" / "@2x" folders (art/units/@1x/units_a.webp).
     std::fs::create_dir_all(web.join("art/units/@1x")).unwrap();
     std::fs::write(web.join("art/units/@1x/units_a.webp"), b"RIFFxxxxWEBP").unwrap();
+    // v1-live-bgm: a music file of the pack (bgm/<state>.mp3), 1000 bytes 0, 1, 2, …
+    std::fs::create_dir_all(web.join("bgm")).unwrap();
+    std::fs::write(
+        web.join("bgm/map_peace.mp3"),
+        (0..1000u32).map(|i| i as u8).collect::<Vec<u8>>(),
+    )
+    .unwrap();
     std::fs::write(dir.join("secret.txt"), "no").unwrap();
     let (relay, relay_seen) = fake_relay().await;
     let mut app = App::new(
@@ -424,6 +431,83 @@ async fn frontier_static_and_gw_proxy() {
         "an '@' in a folder name is a legal static path"
     );
     assert_eq!(w.h("content-type"), Some("image/webp"));
+    // v1-live-bgm: the music pack is audio/mpeg, never gzipped, and streamed by byte ranges (RFC 9110 §14)
+    let mp = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(mp.status, 200);
+    assert_eq!(mp.h("content-type"), Some("audio/mpeg"));
+    assert_eq!(mp.h("content-encoding"), None, "an mp3 is not gzipped");
+    assert_eq!(mp.h("accept-ranges"), Some("bytes"));
+    assert_eq!(mp.body.len(), 1000);
+    security(&mp, WEB_CSP);
+    let mtag = mp.h("etag").unwrap().to_string();
+    let r0 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=0-"), ("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(r0.status, 206, "Chromium's first ask of a media file");
+    assert_eq!(r0.h("content-range"), Some("bytes 0-999/1000"));
+    assert_eq!(r0.h("content-type"), Some("audio/mpeg"));
+    assert_eq!(r0.h("content-encoding"), None);
+    assert_eq!(r0.body.len(), 1000);
+    let r1 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=500-509"), ("If-Range", &mtag)],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r1.status, r1.h("content-range")),
+        (206, Some("bytes 500-509/1000"))
+    );
+    assert_eq!(r1.body, (500..510u32).map(|i| i as u8).collect::<Vec<u8>>());
+    assert_eq!(r1.h("etag"), Some(mtag.as_str()));
+    let r2 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=-4")],
+        &[],
+    )
+    .await;
+    assert_eq!((r2.status, r2.body.len()), (206, 4));
+    let r3 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=1000-")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r3.status, r3.h("content-range")),
+        (416, Some("bytes */1000"))
+    );
+    let r4 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=0-9"), ("If-Range", "\"other\"")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r4.status, r4.body.len()),
+        (200, 1000),
+        "a changed file: the whole new one"
+    );
     for bad in [
         "/frontier/../secret.txt",
         "/frontier/%2e%2e/secret.txt",

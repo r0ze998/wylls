@@ -1305,7 +1305,16 @@ holds an API key: it stays in the service command lines on the host and is never
 - A `/gw/*` answer may take up to 90 s (`server.rs` `GW_TIMEOUT`; connect 5 s): set the proxy's read timeout for
   `/gw/` above that (nginx `proxy_read_timeout 95s;`; its 60 s default would cut a slow answer the herald is still
   waiting for).
-- `/h/*` is public and has no rate limit in the herald: limit it per address at the proxy (`limit_req`). `WS /h/ws`
+- `/h/*` is public. Since v1-load-test (2026-12-19) the herald limits its reads per client address (`src/readlimit.rs`,
+  `--read-limit BURST/PER_SECOND`, default `600/60`, `off` to disable; IPv6 per /64; loopback exempt; `WS /h/ws`,
+  `/h/chat/*` and `/frontier/*` not counted): over it `429 TooManyReads` with `Retry-After`. A page asks ~125 reads
+  when it loads and ~1.3/s after, so one address holds ~45 playing pages — but only ~5 pages OPENING in the same
+  second (5 × 125 > 600; then about one more every 2 s): for a room of visitors behind one address (a venue's Wi-Fi,
+  one NAT) raise it (e.g. `--read-limit 3000/300`) or pass `off` (verify-pr811). Behind cloudflared with no proxy
+  between (the quick tunnel today) Cloudflare's edge appends the visitor's address as the last `X-Forwarded-For`
+  entry and cloudflared passes it on unchanged, so each visitor has its own bucket; with no `X-Forwarded-For` at
+  all the client is loopback and the limit never applies. Still limit per address at the proxy
+  (`limit_req`): the herald's limit counts the last `X-Forwarded-For` entry, so the header rule above applies. `WS /h/ws`
   has 8,192 places in all (`ws.rs` `max_sockets`) and, since #164, at most 64 per client address (audit M-3); 128
   addresses can still fill it, so limit connections per address at the proxy too.
 

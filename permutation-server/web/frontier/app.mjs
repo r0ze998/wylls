@@ -3475,8 +3475,8 @@ function resChanges(strip, tokens) {
 /**
  * The speaker button: the effects track owns the sound (`globalThis.__fxAudio`: `{muted, toggle()}`).
  * The button shows only when that exists; without it the page has no sound and shows no button that would do nothing.
- * It mutes ALL (r0ze 2026-11-30 Q-BGM-4): the UI sound and, on a page with music (`globalThis.__fxMusic`, the
- * walletless demo, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
+ * It mutes ALL (r0ze 2026-11-30 Q-BGM-4): the UI sound and, on a page with music (`globalThis.__fxMusic`: the demo,
+ * and the live map since v1-live-bgm, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
  * turns both off, or both on again.
  */
 function mountSound() { try { globalThis.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
@@ -5206,7 +5206,7 @@ export const HUD_ACTIONS = {
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
   // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
   'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
-  // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
+  // the background music's own on / off (fx/music.mjs; a page with a music pack has `__fxMusic`: the demo and the live map)
   'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   // (item 25-4) a look for the viewer's own village, hosts or name plate: stored in this browser only; the map is painted again
   cosmetic: d => { const look = d.look || null; if (!(d.slot in COSMETICS) || (look !== null && !COSMETICS[d.slot].includes(look))) return; if (cosmetics.choose(d.slot, look)) invalidate('panel', 'map'); },

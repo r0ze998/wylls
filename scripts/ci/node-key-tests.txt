@@ -398,6 +398,7 @@ permutation-gateway/test/frontier-local-play-world-guard.test.mjs
 permutation-gateway/test/frontier-outbound-snapshot.test.mjs
 permutation-gateway/test/web-frontier-conquest-identity.test.mjs
 permutation-gateway/test/web-frontier-land-freshness.test.mjs
+permutation-gateway/test/web-frontier-live-bgm-herald.test.mjs
 permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs

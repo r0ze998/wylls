@@ -10,11 +10,15 @@ Q-W4RD-2 (inbox 2026-12-18-0403) — a devnet research judge for world 4 (world 
 herald (world 4) ──/h/season, /h/world/wide, /h/world/wide/page (loopback)──┐
 RPC (read only: Season, Clock, research records, inner Provinces) ─────────┤
                                                                           ▼
-        node permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL --dir D [--program <world 4 program id>]
+        node permutation-gateway/src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL [--rpc FALLBACK] --dir D [--program <world 4 program id>]
                                                                           │ D/archive-w4.jsonl (append), D/answer.json (atomic)
                                                                           ▼
         world 4 gateway --world-goals-file D/answer.json → GET /f/goals/state → page /gw/f/goals/state
 ```
+
+`--rpc` may repeat (v1-ops-prep): primary first; the next URL is tried only on a transport failure (throw, 20 s
+timeout, a non-2xx answer such as 429/5xx, a non-JSON body), never on a JSON-RPC error; every call is a read. Errors
+name the URL's position, never the URL. Production template: `scripts/devnet/production/rpc/rpc-endpoints.example.json`.
 
 | Win path | Judge reused | Where it reads |
 |---|---|---|

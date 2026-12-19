@@ -193,6 +193,12 @@ Good to know:
   is checked every 5 minutes, so the card can lag a few minutes. No money is paid for a goal. (From 2026-11-27 to
   2026-11-29 the card said “Planned — not judged yet”.)
 
+- **Music (v1-live-bgm, once the page is updated from it).** The page plays the walletless demo's background music:
+  the map's piece while you look at the map, the war piece for about 19 s after the page lists a battle of yours, and
+  nothing while the title scene stands (the title song is not used on this page). Nothing of it loads before your first
+  tap or key press, nor while it is off. Settings → **Music** on / off is remembered on this device; the speaker in the
+  top bar turns the sounds and the music off together, or on again.
+
 ## 6. When something goes wrong
 
 | What happens | What to do |

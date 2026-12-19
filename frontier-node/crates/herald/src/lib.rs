@@ -44,6 +44,7 @@ pub mod grants;
 pub mod local_play;
 pub mod nation;
 pub mod overview;
+pub mod readlimit;
 pub mod records;
 pub mod rest;
 pub mod roster;

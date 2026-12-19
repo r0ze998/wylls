@@ -1,0 +1,64 @@
+{
+  "schema": "wylls-rpc-endpoints-v1",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "endpoints": {
+    "primary": {
+      "url": "https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path",
+      "kind": "dedicated or paid DEVNET endpoint (provider = r0ze's choice, Q-OPS-2); the API key usually sits in the URL, so the URL is a secret",
+      "env": "WYLLS_RPC_PRIMARY"
+    },
+    "fallback": {
+      "url": "https://api.devnet.solana.com",
+      "kind": "public devnet; about 10 calls per method per 10 s per IP, answers 429 with Retry-After 10",
+      "env": "WYLLS_RPC_FALLBACK"
+    }
+  },
+  "services": {
+    "herald": {
+      "failover": "no",
+      "config": "--rpc URL (one string; a repeated --rpc silently replaces the first: args go into a map)",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY}",
+      "on429": "fclient RpcClient: per-method back-off, Retry-After honoured (delta-seconds, <= 1 h); 503 backs off every method; 6 retries on https; other 5xx fail at once; a failed pull waits --poll-ms and retries the SAME URL",
+      "gap": "G-1: add --rpc-fallback URL handed to the paced client (fclient URL list first, about 70 + 15 lines Rust); --witness is a history cross-check, not a fallback"
+    },
+    "keeper": {
+      "failover": "no",
+      "config": "keeper.toml rpc = [\"URL\", ...] (a list is accepted and validated, ONLY the first entry is used: main.rs cfg.rpc.first())",
+      "use": "rpc = [\"<primary>\"]",
+      "on429": "as the herald (shared fclient); a failed feed poll doubles its wait up to feed_max_backoff_ms (60 s)",
+      "gap": "G-1: pass the whole list into clusterfeed::client / read_port once fclient takes a list (about 15 lines); caution: a fallback with shorter history can look like a feed gap to findex"
+    },
+    "gateway": {
+      "failover": "no",
+      "config": "--rpc URL / FRONTIER_RPC (one string; repeated flag overwrites); one web3.js Connection, no wsEndpoint; devnet play: https only, no user:pass in the URL, mainnet/testnet hosts refused",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY}",
+      "on429": "web3.js retries 429 itself (500 ms doubling, Retry-After not read); devnet-play reads (fetchRpc) have a 10 s timeout and NO retry: non-200 = LocalActRpcUnavailable",
+      "gap": "G-2: --rpc-fallback for READS only (about 35 + 20 lines JS); never resend a transaction to the fallback (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction, never again); error texts print the --rpc URL (a key in the URL would reach the log)"
+    },
+    "world4-judges": {
+      "failover": "yes",
+      "config": "--rpc URL repeated: primary first (v1-ops-prep, permutation-gateway/src/frontier/devnet-world4-judges.mjs rpcCaller)",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc ${WYLLS_RPC_FALLBACK}",
+      "on429": "next URL on throw / timeout (20 s) / non-2xx / non-JSON; a JSON-RPC error is not retried elsewhere; reads only (get*), so nothing is sent twice; errors name the URL's position, never the URL"
+    },
+    "world-goals": {
+      "failover": "n/a",
+      "config": "no RPC: world 3's judge (devnet-world-goals.mjs) reads the herald on loopback only"
+    },
+    "mcp-public": {
+      "failover": "n/a",
+      "config": "no RPC URL: the public MCP reads the herald's /h/* only"
+    },
+    "ai-supervisor": {
+      "failover": "n/a",
+      "config": "no RPC (#807): residents get --gateway / --herald only"
+    },
+    "health": {
+      "failover": "no",
+      "config": "scripts/devnet/health.mjs pins https://api.devnet.solana.com (DEVNET_RPC) and refuses any other URL; --no-rpc falls back to the herald's slot",
+      "gap": "G-6: owner policy B5 (read-only devnet RPC to the public endpoint only): reading the dedicated primary too is r0ze's call (Q-OPS-3)"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+# wylls-ai-supervisor.service — PRODUCTION TEMPLATE (v1-ops-prep). The 24/7 AI resident supervisor (#807, scripts/devnet/ai-supervisor.mjs); spend caps per JST day.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-ai-supervisor.service && systemd-analyze security wylls-ai-supervisor.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet AI resident supervisor
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target wylls-gateway.service wylls-herald.service
+Wants=network-online.target
+# a crash loop stops after 3 starts in 600 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=600
+StartLimitBurst=3
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+
+[Service]
+Type=simple
+User=wylls-ai
+Group=wylls
+EnvironmentFile=/etc/wylls/ai-supervisor.env
+StateDirectory=wylls/ai-supervisor
+StateDirectoryMode=0700
+LogsDirectory=wylls/ai-supervisor
+WorkingDirectory=/opt/wylls/current/src
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStartPre=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/ai-supervisor.mjs --config /etc/wylls/ai-residents.json --check
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/ai-supervisor.mjs --config /etc/wylls/ai-residents.json
+# the supervisor SIGTERMs its residents itself on SIGTERM; mixed = only the main process gets the first signal.
+# ai-residents.json: stateRoot = /var/lib/wylls/ai-supervisor (residents' devnet keys live there, 0700).
+Restart=always
+RestartSec=30
+TimeoutStopSec=60
+KillMode=mixed
+# --- resource limits ---
+LimitNOFILE=8192
+MemoryMax=2G
+TasksMax=512
+CPUQuota=150%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.
+
+[Install]
+WantedBy=multi-user.target
