@@ -35,3 +35,19 @@ export async function applyWorldRecord({ reader, keys = null, auditFile = null, 
   }
   return { world, auditSalt: salt, saltSaid, labels };
 }
+
+/** (mcp-devnet) The start check of a pinned server (WYLLS_MCP_PUBLIC_EXPECT_*): the herald must answer within
+ *  `timeoutMs` and serve the pinned world, else the server does not start (fail closed: a supervisor retries).
+ *  `reader` was built with `expect`, so its pin() itself refuses another world. → `{ok: true, world}` | `{ok: false, error}`;
+ *  the error names fields, never values. Never throws. */
+export async function checkWorldPin({ reader, timeoutMs = 10_000 }) {
+  let timer = null;
+  try {
+    const r = await Promise.race([reader.pin(), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('timeout'), { code: 'timeout' })), timeoutMs); })]);
+    return { ok: true, world: { programId: String(r?.record?.programId ?? ''), cluster: String(r?.record?.cluster ?? ''), season: String(r?.record?.season ?? '') } };
+  } catch (e) {
+    if (e?.code === 'WrongWorld') return { ok: false, error: `WYLLS_MCP_PUBLIC_EXPECT_*: ${e.message}; not starting` };
+    if (e?.code === 'timeout') return { ok: false, error: `WYLLS_MCP_PUBLIC_EXPECT_*: the herald did not answer within ${Math.round(timeoutMs / 1000)} s, so the pinned world could not be checked; not starting` };
+    return { ok: false, error: `WYLLS_MCP_PUBLIC_EXPECT_*: the world's record could not be read (${String(e?.code ?? 'error').slice(0, 40)}), so the pinned world could not be checked; not starting` };
+  } finally { clearTimeout(timer); }
+}

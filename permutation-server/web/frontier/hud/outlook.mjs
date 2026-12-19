@@ -15,7 +15,7 @@
 import { L, fmtNum, lang } from '../../lang.mjs';
 import { RESOURCES, BUILDINGS, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, BUILD_ITEMS } from '../fland.mjs';
-import { BELL_SECS, bellAt } from '../clock.mjs';
+import { BELL_SECS, bellAt, turnTermsOn, rateShown } from '../clock.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { trainCost } from './rulebook.mjs';
@@ -23,7 +23,7 @@ import { waitOf } from './keephand.mjs';
 import { holdingModel } from '../screens/holding.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { demoEnded } from '../onboarding.mjs';
-import { plotNoTile } from './plots.mjs';
+import { plotNoTile, plotsOn } from './plots.mjs';
 
 /** The next host the outlook counts toward (the castle step's new host: hud/guide.mjs CASTLE_NEW_HOST). */
 export const NEXT_TROOPS = 200;
@@ -162,10 +162,11 @@ export function demoOutlook(FS, { ready = false } = {}) {
   const noTile = i => plotNoTile(FS, i);
   const t0 = troopOutlook(m, { unit, programVersion: Number(FS.season?.programVersion ?? 1) });
   const t = t0?.lever && noTile(t0.lever.item) ? { ...t0, lever: null } : t0;
-  if (t && !ready) out.push({ kind: 'troops', ...t, turn: t.secs === null ? null : turnAt(FS, t.secs), leverTurn: t.lever ? turnAt(FS, t.lever.secs) : null });
+  const plots = plotsOn(FS) ? { plots: true } : {};
+  if (t && !ready) out.push({ kind: 'troops', ...t, ...plots, turn: t.secs === null ? null : turnAt(FS, t.secs), leverTurn: t.lever ? turnAt(FS, t.lever.secs) : null });
   if (sciItem && rows.length) out.push(sciItem);
   const idle = idleStores(m, t);
-  if (idle.length) { const u = idleUses(m, digest, { idle, out: t, noTile }); if (u.items.length || u.caravan || u.train) out.push({ kind: 'idle', idle, ...u }); }
+  if (idle.length) { const u = idleUses(m, digest, { idle, out: t, noTile }); if (u.items.length || u.caravan || u.train) out.push({ kind: 'idle', idle, ...u, ...plots }); }
   return out;
 }
 
@@ -181,9 +182,14 @@ export function outlookActs(x) {
   if (!x) return [];
   // (buildings on tiles, bld-impl-1 — owner Q-BLD-11 (a): these "Build: Farm" presses are quick buttons: in a world with
   //  plots they build on the best tile at once, `best` — app.mjs; elsewhere `best` changes nothing)
-  if (x.kind === 'troops') return x.lever && x.leverTurn !== null ? [{ act: 'build', data: { item: x.lever.item, best: 1 }, label: L`${BUILDINGS[x.lever.resource]}を建てる` }] : [];
+  // (bld-impl-3, owner Q-BLD3-4 (a), r0ze 2026-12-06 09:15: in a world with plots — `x.plots`, demoOutlook — the quick
+  //  press names what it does, "Build: Mine (best tile)": the card's own "Build: Mine" opens the tile choice instead)
+  //  `short`: the same in fewer words for the phone's guide row, whose one line cut 「鉱山を建てる（いちばん良…」)
+  const build = (item, name) => (x.plots ? { act: 'build', data: { item, best: 1 }, label: L`${name}を建てる（いちばん良いマスに）`, short: L`${name}を最良マスに建設` }
+    : { act: 'build', data: { item, best: 1 }, label: L`${name}を建てる` });
+  if (x.kind === 'troops') return x.lever && x.leverTurn !== null ? [build(x.lever.item, BUILDINGS[x.lever.resource])] : [];
   if (x.kind === 'idle') {
-    return [...x.items.map(i => ({ act: 'build', data: { item: i, best: 1 }, label: L`${BUILDINGS[BUILD_ITEMS[i].resource]}を建てる` })),
+    return [...x.items.map(i => build(i, BUILDINGS[BUILD_ITEMS[i].resource])),
       ...(x.train ? [{ act: 'train', data: { unit: x.train.unit, n: x.train.n }, label: L`${unitCount(UNIT_ORDER[x.train.unit], x.train.n)} を訓練する` }] : []),
       ...(x.caravan ? [{ dg: 'eco', data: {}, label: L`隊商を送る` }] : [])];
   }
@@ -207,7 +213,7 @@ export function outlookNext(next, outlook = [], { buildTarget = false } = {}) {
   const x = (outlook ?? []).find(o => outlookActs(o).some(a => a.act));
   if (!x) return next;
   const a = outlookActs(x).find(y => y.act), line = String(outlookLine(x));
-  return { ...next, title: line, short: a.label, label: a.label, text: L`${next.kicker}：${line}（${a.label}）`, hint: line, act: a.act, data: a.data, outlook: x.kind };
+  return { ...next, title: line, short: a.short ?? a.label, label: a.short ?? a.label, text: L`${next.kicker}：${line}（${a.label}）`, hint: line, act: a.act, data: a.data, outlook: x.kind };
 }
 
 const one = x => fmtNum(Math.round(x * 10) / 10, { maximumFractionDigits: 1 });
@@ -219,7 +225,9 @@ export function outlookLine(x) {
     const who = unitCount(UNIT_ORDER[x.unit], x.n);
     const parts = x.parts.map(p => `${RESOURCES[RESOURCE_ORDER[p.r]]} ${fmtNum(p.have)}/${fmtNum(p.need)}${p.secs === 0 ? ' ✓' : ''}`).join(' · ');
     const when = x.secs === 0 ? L`いま訓練できます` : x.turn === null ? L`今の産出では貯まりません` : L`ターン ${fmtNum(x.turn)} ごろにそろいます`;
-    const lever = x.lever && x.leverTurn !== null ? L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(x.lever.perHour)}/時）。` : '';
+    // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War — clock.mjs rateShown)
+    const lever = !(x.lever && x.leverTurn !== null) ? '' : turnTermsOn() ? L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(rateShown(x.lever.perHour))}/ターン）。`
+      : L`${BUILDINGS[x.lever.resource]}をもう1つ建てると、ターン ${fmtNum(x.leverTurn)} ごろに早まります（${RESOURCES[x.lever.resource]} +${fmtNum(x.lever.perHour)}/時）。`;
     return `${L`次の ${who}：${parts} — ${when}。`}${lever ? `${lang() === 'ja' ? '' : ' '}${lever}` : ''}`;
   }
   if (x.kind === 'idle') {

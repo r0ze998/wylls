@@ -5,7 +5,8 @@
 // design §10: the wasm loads lazily; province LOD works without it); every
 // answer is cached (LRU, TERRAIN_CACHE below; design §11 still says 64). A missing module or seed
 // gives null, and the map stays at province detail for that province.
-import { kernel as loadKernel, TERRAIN } from '../wasm.mjs';
+import { kernel as loadKernel, TERRAIN, centreKernel } from '../wasm.mjs';
+import { centreIsLand } from './world.mjs';
 import { kernelFile } from '../fconquest.mjs';
 import { toHex } from '../../sdk/bytes.mjs';
 import { FS } from '../fstate.mjs';
@@ -44,7 +45,7 @@ export const seasonSeed = ring => FS.record?.rings?.find?.(r => r.d === ring)?.s
  * or null while the module loads (then `onReady()` runs once) or when it
  * cannot answer. `load` returns the kernel; `seedOf(ring)` the ring seed.
  */
-export function createTerrain({ now = () => globalThis.performance?.now?.() ?? Date.now(), defer = f => setTimeout(f, 0), load = () => FS.kernel ?? loadKernel(FS.season ? {ruleset:toHex(FS.season.rulesetHash),url:new URL(`../wasm/${kernelFile(FS.season)}`,import.meta.url)} : undefined), seedOf = seasonSeed, onReady = () => {}, limit = TERRAIN_CACHE } = {}) {
+export function createTerrain({ now = () => globalThis.performance?.now?.() ?? Date.now(), defer = f => setTimeout(f, 0), load = () => FS.kernel ?? loadKernel(FS.season ? {ruleset:toHex(FS.season.rulesetHash),url:new URL(`../wasm/${kernelFile(FS.season)}`,import.meta.url)} : undefined).then(k => centreKernel(k, centreIsLand(FS.season))), seedOf = seasonSeed, onReady = () => {}, limit = TERRAIN_CACHE } = {}) {
   const cache = new Map();
   let k = null, failed = false, loading = false;
   // (which frame asked for a province last: `serial` counts the map's frames; -1 outside one)

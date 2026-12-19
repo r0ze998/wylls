@@ -12,7 +12,7 @@ import * as E from '../screens/demoeconomy.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { hexDistance, locate, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
-import { TEXT, economyModel, economyRows, resultWords, goalAlerts, alertNotice, WARNING } from '../demo/src/goalhud.mjs';
+import { TEXT, economyModel, economyRows, resultWords, goalAlerts, alertNotice, WARNING, raidReachOf } from '../demo/src/goalhud.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const hand = () => { let real = 1_000_000; return { wall: () => real, move: ms => { real += ms; } }; };
@@ -140,10 +140,16 @@ test('the player can win by economy (builds, an escort, caravans, clearing block
   const { game } = await import('../demo/goal-playtest.mjs');
   // (Q-RI21-1 (d), owner r0ze 2026-12-05: Borealis's waves start a turn later in every game; in Dunmar's games its leader
   //  Fjordal then takes the castles at 92 instead of 105, before Dunmar's great work — accepted, research-i21 §B.1 92 → 30 %)
-  const d = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
+  // (econ-escort, owner Q-EL-1/2: the player's caravans travel escorted — escort:200 — and Dunmar now wins by economy; the
+  //  pins below are the world without it, `levers: ['none']`)
+  const esc = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
+  assert.deepEqual([esc.result, esc.paths], ['won', 'economy'], JSON.stringify(esc.eco));
+  assert.ok(esc.turns < 92, `before Fjordal's castles at 92: ${esc.turns}`);
+  const OFF = { levers: ['none'] };
+  const d = await game({ nation: 3, strategy: 'economy', turns: 200, set: {}, science: true, economy: OFF });
   assert.deepEqual([d.result, d.by, d.paths, d.turns], ['lost', 'Fjordal', 'territory', 92], JSON.stringify(d.eco));
   assert.ok(d.eco.shares[3] > 0.8 && d.eco.shares[3] < 1, `Dunmar's great work was well under way: ${d.eco.shares[3]}`);
-  const was = await game({ nation: 3, strategy: 'economy', turns: 200, set: { waveDelay: {} }, science: true, economy: true });
+  const was = await game({ nation: 3, strategy: 'economy', turns: 200, set: { waveDelay: {} }, science: true, economy: OFF });
   assert.deepEqual([was.result, was.paths], ['won', 'economy'], 'without the delay (as before Q-RI21-1): Dunmar wins by economy');
   for (const nation of [1]) {
     const r = await game({ nation, strategy: 'economy', turns: 200, set: {}, science: true, economy: true });
@@ -182,7 +188,9 @@ test('raids matter: a host on a rival road takes its caravans (the raider keeps 
 });
 
 test('the AI ambushes the player\'s road once its work is half done; the player\'s card says the road is blocked', async () => {
-  const { live, turn } = await joined(1);
+  // (econ-escort, owner Q-EL-1/2: the ambush hosts are DEMO_ECONOMY.raidTroops 150, under the player's escort 200 — the
+  //  mechanic is read in a world without the lever; the escorted road is the next test)
+  const { live, turn } = await joined(1, { economy: { levers: ['none'] } });
   assert.equal(live.testPlay.economyShare(0.55).ok, true);
   let n = 0;
   while (!live.economyLog().some(x => x.kind === 'ambush' && x.ok) && n++ < 15) turn();
@@ -226,7 +234,9 @@ test('the card and the result screen say the great work in EN and JA (never "sea
     const w = typeof v === 'function' ? v('X', 1, 2) : typeof v === 'object' ? JSON.stringify(v) : v;
     assert.doesNotMatch(String(w), /\bAI\b|ＡＩ/, `no "AI" in play (Q-UX-2): ${l}.${k}`);
   }
-  for (const k of ['anyRule3', 'ecoTitle', 'ecoRule', 'ecoRaidRule', 'ecoBlocked', 'ecoSend', 'wonEco', 'lostEco', 'warnEcoNear', 'warnEcoTaken', 'tookCaravan', 'ecoNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  for (const k of ['anyRule3', 'ecoTitle', 'ecoRule', 'ecoRaidRule', 'ecoBlocked', 'ecoSend', 'wonEco', 'lostEco', 'warnEcoNear', 'warnEcoTaken', 'tookCaravan', 'demoNote']) assert.ok(TEXT.en[k] && TEXT.ja[k], `EN and JA for ${k}`);
+  // (ui-trim-1217, owner r0ze 2026-12-17: "in this demo … only counts" once at the card's end, and the caravan rule once — ecoRaidRule)
+  assert.equal(TEXT.en.ecoNote, undefined); assert.equal(TEXT.en.ecoRoads, undefined);
   for (const k of Object.keys(TEXT.en.ecoRefused)) assert.ok(TEXT.ja.ecoRefused[k], k);
   // warnings: a rival crossing 75 %; the player's caravan taken (warning); a rival caravan taken by the player's host (success)
   const prev = { ...g, economy: { ...g.economy, sites: sites.map(x => ({ ...x, share: x.nation === 5 ? 0.7 : x.share })), recent: [] } };
@@ -255,4 +265,30 @@ test('the castles still win with economy on: the scripted castle player wins by 
     assert.equal(a.result, 'won', `${nation}: ${a.result} ${a.by} ${a.paths}`);
     assert.equal(a.paths, 'territory');
   }
+});
+
+// (live-playtest-1215, owner Q-LPT-1 (a)) Borealis's host at its village, seed 1: "March here: raid Fjordal's road" opened an
+// order "No path there was found" that could not be sealed, beside an arrival turn. The goal card now offers a raid only on a
+// road the composing host can reach (raidReachOf: the march card's own planner); unknown (no rules module yet) keeps it.
+test('Q-LPT-1: a raid button only for a road the composing host can reach; raidReachOf asks the planner once per host, place and turn', () => {
+  const sites = [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, p: 1, q: 0, tile: 6, share: n === 5 ? 0.5 : n === 2 ? 0.4 : 0, done: null }));
+  const g = { posted: 10, player: 1, turn: 20, need: 3, rules: G.DEMO_GOAL, castles: [], progress: [], favours: WP.NATION_PATHS.map(x => x.path),
+    economy: { rules: E.DEMO_ECONOMY, start: 10, sites, delivered: [0, 0, 0], lack: [520, 390, 130], onRoad: 0, village: [50, 90, 30], caravans: [], recent: [],
+      roads: [{ nation: 5, own: false, mid: { p: 2, q: -2, tile: 4 }, length: 11, turns: 4, blocked: [] }, { nation: 2, own: false, mid: { p: 1, q: 0, tile: 1 }, length: 27, turns: 9, blocked: [] }], reach: null } };
+  const em = economyModel(g);
+  const fjordalOut = d => !(d.p === 2 && d.q === -2);
+  const rows = economyRows(em, TEXT.en, { composing: true, canRaid: fjordalOut });
+  assert.doesNotMatch(rows, /data-dg-raid="5"/, 'no raid on a road out of reach');
+  assert.match(rows, /data-dg-raid="2"/, 'a reachable road keeps its raid');
+  assert.match(economyRows(em, TEXT.en, { composing: true, canRaid: null }), /data-dg-raid="5"/, 'not known: as before');
+  // raidReachOf: null without a draft or a rules module; the planner's answer, asked once per key
+  assert.equal(raidReachOf({ compose: null, kernel: {} }), null);
+  assert.equal(raidReachOf({ compose: { host: { tile: 3, unit: 2 }, origin: { p: 0, q: 1 } }, kernel: null }), null);
+  let asked = 0;
+  const FS = { compose: { host: { tile: 3, unit: 2 }, origin: { p: 0, q: 1 } }, kernel: {}, nowBell: 7, record: { rings: [] } };
+  const reach = raidReachOf(FS, (k, a) => { asked++; return { ok: !(a.to.p === 2 && a.to.q === -2) }; });
+  assert.equal(reach({ p: 2, q: -2, tile: 4 }), false);
+  assert.equal(reach({ p: 2, q: -2, tile: 4 }), false);
+  assert.equal(reach({ p: 1, q: 0, tile: 1 }), true);
+  assert.equal(asked, 2, 'one planner call per host, place and turn');
 });

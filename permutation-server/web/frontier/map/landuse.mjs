@@ -17,6 +17,7 @@
 // context-tolerant.
 import { FLATTEN, RADIUS, hexPoints } from '../../map.mjs';
 import { WORKED_RADIUS } from './survey.mjs';
+import { drawnWorkedRadius } from '../smallstart.mjs';
 
 /** What kind of land each picture wants. */
 const WANTS = Object.freeze({ field: ['plains', 'grassland'], timber: ['grassland', 'plains'], quarry: ['hills'], mine: ['hills', 'mountain'] });
@@ -34,7 +35,7 @@ export function landUse(villages, tileAt) {
   const vs = [...villages].sort((a, b) => a.q - b.q || a.r - b.r);
   for (const v of vs) taken.add(`${v.q},${v.r}`);
   for (const v of vs) {
-    const rad = WORKED_RADIUS[v.tier ?? 0] ?? 1;
+    const rad = drawnWorkedRadius(v.tier ?? 0, WORKED_RADIUS);
     const near = [];
     for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
       if (!dq && !dr) continue;
@@ -150,13 +151,17 @@ export function paintMine(g, x, y, seed) {
 }
 
 const PAINT = { field: paintFields, timber: paintTimber, quarry: paintQuarry, mine: paintMine };
-/** Paint the land use (`landUse`'s list). `muted(t)`: the tile is surveyed but out of sight (drawn quieter). */
-export function paintLandUse(g, list, { muted = () => false } = {}) {
+/**
+ * Paint the land use (`landUse`'s list). `muted(t)`: the tile is surveyed but out of sight (drawn quieter).
+ * `own(g, u, paint)` (tile-fields-biome, map/tilefields.mjs): a look that paints the picture `u` itself — in its
+ * biome's colours — answers true; else (no look, temperate land, its art still on its way) the picture is drawn here.
+ */
+export function paintLandUse(g, list, { muted = () => false, own = null } = {}) {
   if (!g?.save) return;
-  for (const { t, kind, seed } of list) {
+  for (const u of list) {
     g.save();
-    if (muted(t)) g.globalAlpha = 0.55;
-    PAINT[kind]?.(g, t.x, t.y, seed);
+    if (muted(u.t)) g.globalAlpha = 0.55;
+    if (!own?.(g, u, PAINT[u.kind])) PAINT[u.kind]?.(g, u.t.x, u.t.y, u.seed);
     g.restore();
   }
 }

@@ -45,6 +45,8 @@
 //   Exit 1 (both files put back as they were, nothing written) when any child process fails: git/tar/scanner cannot
 //   start, is killed, overflows its buffer, or git exits non-zero for anything but a path absent from a resolvable
 //   commit (fix-repin-buffer 2026-12-04: a swallowed ENOBUFS once read main's > 1 MiB file as empty).
+//   Exit 1 too when a `scan --check` report cannot be read whole (fix-repin-trunc 2026-12-07): the scanner's stderr goes
+//   to a file, and its last line `total: <lines> (<stale> stale review)` must equal what was parsed (see checkScan).
 // It NEVER writes a first review for a test that had none: a line in the working-tree file whose path is in neither
 // the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure= (e.g.
 // `<path>  # todo`, or a line starting with whitespace) or one whose closure= its own side's tree does not produce, is
@@ -55,10 +57,10 @@
 // --digest`, commit it on the PR branch (its CI checks it), and run this again. A stale entry whose targets= file is gone
 // is not re-pinned either (exit 2, review it again). A re-pin only says the merged tree's closure is the one pinned and
 // that it gained no key-API name, child process, worker or computed import; it is not a new review of what main changed.
-import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, openSync, closeSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,6 +70,121 @@ const LIST = 'scripts/ci/node-key-tests.txt';
 const scanner = join(root, 'scripts/ci/scan-node-key-tests.mjs');
 const ENTRY = /^(\S+)\s+closure=([0-9a-f]{64})(?:\s+targets=(\S+))?\s+#\s*(\S.*)$/;
 const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
+
+// Temporary directory $TMPDIR/repin-sides-XXXXXX (fix-repin-tmp 2026-12-10). Both committed trees are extracted into it
+// (~600 MiB per run). The work below is ONE synchronous run (spawnSync throughout), so a signal handler in this process
+// would only run after the work was done; and with no handler a SIGTERM/SIGINT/SIGHUP (a worker's command timeout)
+// killed the process before its 'exit' cleanup: 10 leaked dirs held 5.9 GiB on 2026-12-10. So the tool runs in two
+// processes: a small supervisor (this file without REPIN_SIDES_CHILD) that
+//   1. sweeps stale dirs: $TMPDIR/repin-sides-XXXXXX (exact prefix + mkdtemp's 6-character suffix; a real directory, not
+//      a symlink) whose mtime is more than 2 h old, whose .owner file (pid + start time of the supervisor that made it)
+//      names no live process, and that no process holds open or as cwd (`lsof`); when lsof cannot run, nothing is swept;
+//   2. creates the dir, runs this same file as the worker (REPIN_SIDES_CHILD=<dir>; stdout/stderr inherited, the same
+//      argv) in the worker's own process group, and removes the dir when the worker exits; the worker's exit code is
+//      passed on unchanged;
+//   3. on SIGINT/SIGTERM/SIGHUP signals the worker's whole process group (the worker and the git/tar/scanner it started),
+//      and whenever the worker ends by a signal (also one sent to the worker alone, by pid) signals that group too and
+//      waits until none of it is left (SIGKILL after 3 s) before removing the dir (verify-pr680, verify-680-delta2: an
+//      orphaned `tar -xf` kept writing and the removal failed); exits with 128+signo (143 for SIGTERM: what the shell
+//      reported when the old single process was killed). A worker killed by a signal the supervisor did not get keeps
+//      its own status: 128+signo too.
+// The worker keeps its own 'exit' cleanup (a normal end or die() removes the dir before the supervisor does).
+const SIDES_PREFIX = 'repin-sides-';
+const SIDES_NAME = /^repin-sides-[A-Za-z0-9]{6}$/;
+const STALE_MS = 2 * 60 * 60 * 1000;
+const lstartOf = pid => { const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
+const ownerAlive = dir => { // true unless the .owner file proves its supervisor is gone (no file: unknown → false, lsof decides)
+  let text;
+  try { text = readFileSync(join(dir, '.owner'), 'utf8'); } catch { return false; }
+  const m = /^(\d+)\n(.*)$/m.exec(text);
+  if (!m) return true; // unreadable owner record: keep (conservative)
+  try { process.kill(Number(m[1]), 0); } catch (e) { return e.code !== 'ESRCH'; }
+  const now = lstartOf(m[1]);
+  return now === null || !m[2] || now === m[2]; // ps failed now or then → keep; a different start time → a reused pid, the owner is gone
+};
+function sweepStale() {
+  const base = os.tmpdir();
+  let names;
+  try { names = readdirSync(base); } catch { return; }
+  const old = [];
+  for (const name of names) {
+    if (!SIDES_NAME.test(name)) continue;
+    const dir = join(base, name);
+    try {
+      const st = lstatSync(dir);
+      if (!st.isDirectory() || Date.now() - st.mtimeMs <= STALE_MS) continue;
+      if (ownerAlive(dir)) continue;
+      old.push({ dir, real: realpathSync(dir) });
+    } catch { continue; }
+  }
+  if (!old.length) return;
+  // one listing of every open file and cwd this user can see; any name inside a candidate keeps it
+  const l = spawnSync('lsof', ['-n', '-P', '-w', '-Fn'], { encoding: 'utf8', maxBuffer: 256 << 20 });
+  if (l.error || l.signal || ![0, 1].includes(l.status) || !l.stdout) return; // lsof missing or failed: sweep nothing
+  const held = l.stdout.split('\n').filter(x => x.startsWith('n')).map(x => x.slice(1));
+  for (const { dir, real } of old) {
+    if (held.some(n => n === real || n.startsWith(`${real}/`) || n === dir || n.startsWith(`${dir}/`))) continue;
+    try { rmSync(dir, { recursive: true, force: true }); console.error(`repin-node-key-reviewed: removed stale ${dir} (older than 2 h, held by no process)`); } catch {}
+  }
+}
+// Worker or supervisor is decided by the variable's PRESENCE alone: a worker never starts another supervisor (a value
+// check that failed once — TMPDIR with `//`, which os.tmpdir() keeps — made every worker a new supervisor, a chain of
+// processes). A value that is not the dir its parent supervisor made (name, .owner pid = our parent) is fatal (exit 1).
+const childTmp = process.env.REPIN_SIDES_CHILD;
+delete process.env.REPIN_SIDES_CHILD; // not passed on to git / tar / the scanner
+if (childTmp !== undefined) {
+  let ownerPid = null;
+  try { ownerPid = Number(readFileSync(join(childTmp, '.owner'), 'utf8').split('\n')[0]); } catch {}
+  if (!SIDES_NAME.test(childTmp.split('/').pop()) || ownerPid !== process.ppid) {
+    console.error(`repin-node-key-reviewed: REPIN_SIDES_CHILD=${JSON.stringify(childTmp)} is not this worker's temp dir (set only by the tool itself)\nnothing was written`);
+    process.exit(1);
+  }
+} else {
+  sweepStale();
+  const dir = mkdtempSync(join(os.tmpdir(), SIDES_PREFIX));
+  writeFileSync(join(dir, '.owner'), `${process.pid}\n${lstartOf(process.pid) ?? ''}\n`);
+  // retries: a git/tar the worker started can still be writing into the dir for a moment after a signal (verify-pr680:
+  // SIGTERM during `tar -xf` → ENOTEMPTY → uncaught throw, exit 1, the dir left behind in 3 of 8 runs)
+  const clean = () => {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+    catch (e) { console.error(`repin-node-key-reviewed: could not remove ${dir} (${e.code ?? e.message}); the next run's sweep removes it after 2 h`); }
+  };
+  // The worker runs in its OWN process group (detached; pgid = its pid), and so do the git / tar / scanner it starts with
+  // spawnSync. A signal that reaches only the worker (a kill by pid) used to orphan a running `tar -xf`: reparented to
+  // launchd it kept writing into the dir after the worker died, and the removal failed (ENOTEMPTY; verify-680-delta2:
+  // worker-only during tar 4/4 left ~430 MB). Now, whenever the worker ends by a signal or the supervisor is signalled,
+  // the whole group is signalled (members still alive keep the pgid from being reused), the supervisor waits until no
+  // process of that group is left (SIGKILL to the group after 3 s), and only then removes the dir.
+  // stdin is not passed on: a background process group must not read the terminal (the tool never reads stdin).
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: ['ignore', 'inherit', 'inherit'], detached: true, env: { ...process.env, REPIN_SIDES_CHILD: dir } });
+  const pgid = child.pid;
+  const groupMembers = () => { // pids whose process group is the worker's; [] when ps fails (nothing is signalled then)
+    const r = spawnSync('ps', ['-axo', 'pid=,pgid='], { encoding: 'utf8' });
+    if (r.status !== 0) return [];
+    return r.stdout.split('\n').map(l => l.trim().split(/\s+/).map(Number)).filter(([p, g]) => p > 0 && g === pgid).map(([p]) => p);
+  };
+  const signalGroup = sig => { if (pgid && groupMembers().length) { try { process.kill(-pgid, sig); } catch {} } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const drainGroup = async sig => {
+    signalGroup(sig);
+    for (let i = 0; i < 60 && groupMembers().length; i++) { if (i === 30) signalGroup('SIGKILL'); await sleep(100); }
+  };
+  let caught = null;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
+    caught ??= sig;
+    signalGroup(sig); // the worker and everything it started
+    setTimeout(() => { clean(); process.exit(128 + os.constants.signals[caught]); }, 10000).unref?.(); // a fallback only
+  });
+  child.on('error', e => { clean(); console.error(`repin-node-key-reviewed: cannot start the worker: ${e.code ?? ''} ${e.message}\nnothing was written`); process.exit(1); });
+  child.on('exit', async (code, signal) => {
+    // a worker that exited by itself has waited for every child (spawnSync); one that was killed may leave them running
+    if (signal || caught) await drainGroup(caught ?? (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGKILL'].includes(signal) ? signal : 'SIGTERM'));
+    clean();
+    if (caught) process.exit(128 + os.constants.signals[caught]);
+    process.exit(code ?? 128 + (os.constants.signals[signal] ?? 0));
+  });
+  await new Promise(() => {}); // the supervisor never runs the work itself
+}
 
 // Arguments: only --main/--pr/--base <ref>, each at most once. Anything else (a typo, `--dry-run`, `--check`, a bare
 // word) is refused with exit 64 BEFORE any file is read or written: an ignored `--dry-run` used to write for real
@@ -129,7 +246,10 @@ if (!mainRef || !prRef) {
   else { console.error('no merge in progress and HEAD is not a merge commit: give --main <ref> and --pr <ref>'); process.exit(64); }
 }
 const mainSha = git('rev-parse', `${mainRef}^{commit}`), prSha = git('rev-parse', `${prRef}^{commit}`);
-const baseRef = opt('--base') ?? tryGit('merge-base', mainSha, prSha);
+// (fix-dlog-code, D-verify-pr473-2) `git merge-base` exits 1 when the two commits share no history: no base, a two-way
+//  merge. Any other failure (128: a bad object, a broken repository) is a git failure like every other here: exit 1.
+const mergeBase = () => { const r = run('git', ['merge-base', mainSha, prSha]); if (r.status === 0) return r.stdout.trim(); if (r.status === 1) return null; die(`git merge-base ${mainSha} ${prSha} exited ${r.status}:\n${r.stderr}`); };
+const baseRef = opt('--base') ?? mergeBase();
 
 /** Lines of a reviewed file: {key, line, path?, entry?}; key = path for an entry (valid or not), the text for a comment. */
 function parse(text) {
@@ -203,7 +323,7 @@ const present = kept.filter(r => {
 // missing target (a placeholder like `closure=000…0  # TODO review`, a made-up or stale digest) was never a valid review
 // on that side: refused and left out (never re-pinned into a real-looking one). An entry from both sides (both changed:
 // main's closure + the PR's notes) must pass on both.
-const tmp = mkdtempSync(join(os.tmpdir(), 'repin-sides-'));
+const tmp = childTmp; // made by the supervisor above (it removes it too, also after a signal)
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 const sideSha = { main: mainSha, pr: prSha }, sideName = { main: "main's", pr: "the PR's" };
 const tree = {};
@@ -215,14 +335,38 @@ for (const side of ['main', 'pr']) {
   rmSync(tar);
   tree[side] = dir;
 }
+// `scan --check` with its report read whole (fix-repin-trunc 2026-12-07, D-repin-557-1). The scanner used to print its
+// report and call process.exit; into a pipe on macOS that cut stderr at 64 KiB (396 stale lines read as 346 on #557: 50
+// lines were never classified and the totals still said "needs review 0"). So stderr goes to a FILE (written whole even
+// by an older scanner in a side's tree), and the report's own last line `total: <lines> (<stale> stale review)` must
+// equal what is parsed here. A difference, or no total line from this tool's own scanner, is fatal (exit 1, nothing
+// written): a list this tool cannot read whole is never acted on.
+const STALE = /stale review \(what it read changed; review again\): (\S+)/g;
+let checks = 0;
+const checkScan = (script, opts = {}) => {
+  const errFile = join(tmp, `check-${checks++}.stderr`);
+  const fd = openSync(errFile, 'w');
+  let c;
+  try { c = run(process.execPath, [script, '--check'], { ...opts, stdio: ['ignore', 'pipe', fd] }); } finally { closeSync(fd); }
+  const stderr = readFileSync(errFile, 'utf8');
+  rmSync(errFile);
+  const where = `scan --check in ${opts.cwd ?? root}`;
+  if (c.status === 5) {
+    const total = /^total: (\d+) \((\d+) stale review\)$/m.exec(stderr);
+    const listed = stderr.split('\n').filter(l => l.startsWith('  ')).length, staleN = [...stderr.matchAll(STALE)].length;
+    if (!total && script === scanner) die(`${where}: exit 5 without its total line (report cut short?)`);
+    if (total && (Number(total[1]) !== listed || Number(total[2]) !== staleN)) die(`${where}: the report says total ${total[1]} (${total[2]} stale review) but ${listed} (${staleN} stale review) were read: report cut short`);
+  }
+  return { status: c.status, stdout: c.stdout, stderr };
+};
 const sideEnv = dir => ({ ...process.env, WS04_SCAN_ROOT: dir, GIT_DIR: join(tmp, 'no-git'), GIT_CEILING_DIRECTORIES: tmp });
 const bad = {};
 for (const side of ['main', 'pr']) {
   const own = join(tree[side], 'scripts/ci/scan-node-key-tests.mjs');
-  const c = run(process.execPath, [existsSync(own) ? own : scanner, '--check'], { cwd: tree[side], env: sideEnv(tree[side]) });
+  const c = checkScan(existsSync(own) ? own : scanner, { cwd: tree[side], env: sideEnv(tree[side]) });
   if (![0, 3, 5].includes(c.status)) die(`cannot check ${sideName[side]} tree ${sideSha[side].slice(0, 9)} (scanner exit ${c.status}):\n${c.stderr}`);
   bad[side] = new Map([ // path → why that side's own check rejects it
-    ...[...c.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => [m[1], 'closure= does not match']),
+    ...[...c.stderr.matchAll(STALE)].map(m => [m[1], 'closure= does not match']),
     ...[...c.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)].map(m => [m[2], `targets= file missing (${m[1]}) in`]),
     ...[...c.stderr.matchAll(/needs '[^\n]*?': (\S+)/g)].map(m => [m[1], 'malformed in']),
   ].reverse());
@@ -250,8 +394,8 @@ const scan = args => run(process.execPath, [scanner, ...args]);
 // 4: stale entries, as the scanner reports them, re-pinned with --digest
 const shortSha = mainSha.slice(0, 9);
 const note = `[${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })} re-pin on merge of origin/main ${shortSha}; merged-tree closure]`;
-const first = scan(['--check']);
-const stale = new Set([...first.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]));
+const first = checkScan(scanner);
+const stale = new Set([...first.stderr.matchAll(STALE)].map(m => m[1]));
 for (const m of first.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)) sum.needsReview.push(`${m[2]}  (targets gone: ${m[1]})`);
 // 4 (cont., verify-repin F2, Q-VR-1 gate): a re-pin is mechanical only when the merged closure gains nothing key-related over
 // the closures that were reviewed. The sides that reviewed a path = those whose committed file has a valid entry for it
@@ -332,7 +476,7 @@ for (const r of rows) {
 writeReviewed();
 // 6 (cont.) + 7: rewrite the generated list, then the check
 scan([]);
-const check = scan(['--check']);
+const check = checkScan(scanner);
 
 const show2 = (title, xs) => xs.length && console.log(`${title} (${xs.length}):\n${xs.map(x => `  ${x}`).join('\n')}`);
 console.log(`repin-node-key-reviewed: main ${shortSha}, PR ${prSha.slice(0, 9)}, base ${baseRef ? baseRef.slice(0, 9) : 'none'}`);

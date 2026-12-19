@@ -26,6 +26,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
+import { wholeCard, lineSays } from './phone-line.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -125,6 +126,11 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   check(j?.ok === true, `[${tag}] joined nation 1 by the world's keyless test join`);
   await turns(12);
   await sleep(1500);
+  // (pot-pr4 CI fix, 12-14: the first village's welcome — the drawer's 'home' sheet, FS.homeGrant — opens when the page's
+  //  poll first sees the joined village: 0.3–1.1 s after the join locally, later on a slow runner. The close below ran
+  //  before it there and the welcome then stood open: "drawer closed (open) … card 166–289". Wait for it (≤ 10 s; a world
+  //  where it never comes goes on as before), so the close is not raced; what is checked after it is unchanged.)
+  await page.waitForFunction(() => document.getElementById('panel')?.dataset.kind === 'home', null, { timeout: 10_000 }).catch(() => {});
   for (let i = 0; i < 3 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.evaluate(() => document.querySelector('[data-act="drawer-close"]')?.click()); await sleep(400); }
   await page.evaluate(() => document.querySelector('.hand [data-act="hand-close"]')?.click());
   // earlier notices away (dismissed by the page's own ×), so the tall one is the one shown
@@ -145,8 +151,13 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
     }, [entry === 'warn5' ? WARN[lang] + WARN[`${lang}5`] : WARN[lang], lang]);
   }
   const up = await page.waitForFunction(k => { const t = [...document.querySelectorAll('#feed > *')].find(e => e.getClientRects().length && !e.classList.contains('leaving')); return !!t && (k === 'turn' ? t.classList.contains('turn-strip') : t.classList.contains('toast-goal')); }, entry, { timeout: 10_000 }).then(() => true, () => false);
+  // (phone-play, owner r0ze 2026-12-11 02:02 Q-LP89-1 (a): "notices show as 1-line toast auto-hiding after ~4s (kept in
+  //  bell)" — on a phone during play the notice comes as ONE line; a tap shows its whole card, which stays: the rules
+  //  below are the whole card's, as before — phone-line.mjs)
+  const P0 = await wholeCard(page);
   await sleep(1500);
   if (!check(up, `[${tag}] the page drew the tall notice (${entry === 'turn' ? 'grouped "This turn" card' : 'stacked world-goal warnings'})`)) { await shot('missing'); await context.close(); continue; }
+  check(...lineSays(P0, tag));
   const S = [];
   for (let k = 0; k < 5; k++) { S.push(await page.evaluate(look)); await sleep(1000); }
   const L = S[0];

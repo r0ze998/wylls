@@ -535,7 +535,7 @@ test('wiring: the relay serves the route with its own limits, reads its own sett
     assert.match(cfg, new RegExp(`\\n    expeditionDepartPrepare${key}: pick\\('expedition-depart-prepare-[a-z-]+', 'FRONTIER_EXPEDITION_DEPART_PREPARE_[A-Z_]+', d\\.expeditionDepartPrepare${key}\\),`));
     assert.match(cfg, new RegExp(`\\n    expeditionPrepare${key}: pick\\('expedition-prepare-[a-z-]+', 'FRONTIER_EXPEDITION_PREPARE_[A-Z_]+', d\\.expeditionPrepare${key}\\),`), `the resident ${key} is read as before`);
   }
-  assert.match(cfg, /\[\.\.\.expeditionPreviewConfigProblems\(cfg\), \.\.\.expeditionPrepareConfigProblems\(cfg\), \.\.\.expeditionDepartPrepareConfigProblems\(cfg\)(?:, \.\.\.devnetPlayConfigProblems\(cfg\))?\]/);
+  assert.match(cfg, /\[\.\.\.expeditionPreviewConfigProblems\(cfg\), \.\.\.expeditionPrepareConfigProblems\(cfg\), \.\.\.expeditionDepartPrepareConfigProblems\(cfg\)(?:, \.\.\.devnetPlayConfigProblems\(cfg\))?(?:, \.\.\.sponsorJoinConfigProblems\(cfg\))?\]/);
   assert.match(server, /apps\.ctx\.expeditionPreview\?\.close\(\); apps\.ctx\.expeditionPrepare\?\.close\(\); apps\.ctx\.expeditionDepartPrepare\?\.close\(\);/);
   // the adapter's own source: one child process API, nothing that signs, seals, connects a wallet or sends
   const code = adapter.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');

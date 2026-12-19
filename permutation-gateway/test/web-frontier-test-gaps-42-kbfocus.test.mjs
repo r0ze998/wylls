@@ -564,7 +564,8 @@ test('TG42-A2: home-begin — waits up to 8 more frames for an enabled Build, an
   let r = run({ appearAt: 1 });
   assert.equal(r.focused.length, 1, 'focused on the first frame with the card');
   assert.deepEqual(r.focused[0], { preventScroll: true });
-  assert.deepEqual(r.scrolled[0], { block: 'nearest', behavior: 'auto' });
+  // (fix-lp84b, LP84-5: the build card heads the drawer — `nearest` opened it at the land card's upkeep paragraph)
+  assert.deepEqual(r.scrolled[0], { block: 'start', behavior: 'auto' });
   r = run({ appearAt: 9 });
   assert.equal(r.focused.length, 1, 'the card came on the 9th frame (the 8th retry): still focused');
   r = run({ appearAt: 10 });

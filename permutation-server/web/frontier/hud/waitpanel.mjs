@@ -9,7 +9,7 @@ import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
-import { bellStart, bellAt } from '../clock.mjs';
+import { bellStart, bellAt, turnTermsOn, rateShown } from '../clock.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { icon } from './icons.mjs';
 import { hostWaits, waitOf } from './keephand.mjs';
@@ -18,6 +18,7 @@ import { musterBellOf } from './firststeps.mjs';
 import { dueHtml } from '../screens/shell.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
+import { NO_ROUTE } from '../screens/march.mjs';
 import { provinceName } from './place.mjs';
 import { queueSlots } from './rulebook.mjs';
 import { FLAG, demoEnded } from '../onboarding.mjs';
@@ -27,6 +28,7 @@ import { villageConfirm, confirmPending } from './provisional.mjs';
 import { horizonFromFS } from '../screens/holding.mjs';
 import { paidAgainCase, horizonHudLine } from '../landhorizon.mjs';
 import { demoOutlook, outlookLine, outlookActs } from './outlook.mjs';
+import { guideStepNow } from '../screens/onboarding.mjs';
 
 /** How many suggestions the panel lists at most. */
 export const WAIT_SUGGESTIONS = 3;
@@ -34,12 +36,17 @@ export const WAIT_SUGGESTIONS = 3;
 export const waitOpen = FS => FS?.ui?.waitPanel !== 'closed';
 
 const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
+/** (Q-VLN-3 (a)) An order is open (FS.compose with a host) and its route search answered "no route" (screens/march.mjs NO_ROUTE). */
+export const noRoadOpen = FS => !!FS?.compose?.host && !FS.compose.route && NO_ROUTE.includes(FS.compose.routeError);
 const at = (FS, bell) => (FS?.clock && Number.isInteger(bell) ? bellStart(Number(FS.clock.genesisTs), bell) : null);
 
 /**
  * The panel's content: `{timers: [{id, kind, at, ...}], suggestions: [{id, act, data}], soonest}` or null when the viewer
  * has no village yet (no own state to speak of). `offer`: hud/firstbattle.mjs battleOffer's answer (fog already applied).
  * `horizon`: the village card's land projection (screens/holding.mjs horizonFromFS; read from FS when not given).
+ * A finished walletless demo game (onboarding.mjs demoEnded): `{timers: [], suggestions: [], soonest: null, outlook: [],
+ * ended: 'won'|'lost'}` (fix-lp84). While the guide runs (screens/onboarding.mjs guideStepNow): no suggestions and no
+ * outlook, and `guide` — its current step (fix-lp85-advice).
  */
 export function waitModel(FS, { offer = null, horizon } = {}) {
   if (FS?.mode !== 'play' || !activeHolding(FS)) return null;
@@ -59,9 +66,16 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   // (a ready host and no report awaited: when a march sealed this turn would be reported at the earliest. Said for any
   //  march — the page forgets a march once it is settled, so "first" could not be told from the records)
   // (Q-LP38-1 (a): the walletless demo's finished game advises no march — "seal and depart this turn", "can march now" and
-  //  the march suggestion; onboarding.mjs demoEnded. The host's own waits stay: they are facts, not advice. Orders still go)
+  //  the march suggestion; onboarding.mjs demoEnded. Orders still go. fix-lp84 below: since then nothing else is said either)
   const ended = !!demoEnded(FS);
-  if (!due && ready && !ended) {
+  // (fix-lp84 LP84-3 = LP83-8, Q-LP83-6 ★a; the owner's line Q-LP75-4 (a) / Q-VPR604-1 (a): after the result the dial stops
+  //  and no new-turn banner comes) once the game has a result the panel offers nothing more to do — no timers, no outlook,
+  //  no "Things you can do" — only that the game is over and the demo's Play again (renderWaitPanel). Orders still go
+  if (ended) return { timers: [], suggestions: [], soonest: null, outlook: [], ended: demoEnded(FS) };
+  // (vln-followups, owner r0ze 2026-12-16 10:42 Q-VLN-3 (a): while the open order has no road — the route search answered
+  //  NO_ROUTE, the march card says "No path there was found" and shows no arrival (Q-LPT-1) — "seal and depart this turn
+  //  and the report comes at the earliest …" is not said here either: that order cannot be sealed)
+  if (!due && ready && !ended && !noRoadOpen(FS)) {
     const t = earliestReportAt(FS.clock, FS.nowBell, FS.season);
     if (t !== null) timers.push({ id: 'next-report', kind: 'nextReport', at: t });
   }
@@ -141,6 +155,11 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the walletless demo's outlook to the next step — what limits the next
   //  troops and when, the building that makes it sooner, what idle stores can pay for, and the science that grows by
   //  itself; hud/outlook.mjs. Display only)
+  // (fix-lp85-advice LP85-13, owner Q-LP85-2 ★a: until the guide reaches 6/6 the panel repeats its current step instead of
+  //  its own outlook and suggestions — they competed with it, and "Recompute" / "a chain record" meant nothing to a newcomer
+  //  (loop-play85 r0ze-17/18). The timers stay: they are facts, not advice (Q-LP38-1 (a)). Dismissed or done: as before)
+  const guide = guideStepNow(FS);
+  if (guide) return { timers, suggestions: [], soonest: timed[0] ?? null, outlook: [], guide };
   let outlook = [];
   try { outlook = demoOutlook(FS, { ready: !!ready && !ended }); } catch { outlook = []; }
   return { timers, suggestions: suggestions.slice(0, WAIT_SUGGESTIONS), soonest: timed[0] ?? null, outlook };
@@ -188,6 +207,8 @@ export function settledWait(FS, r) {
 export function steadyWaitModel(FS, prev, model) {
   const h = activeHolding(FS), key = h ? `${h.p},${h.q},${h.site},${h.gen ?? 0}` : null, bell = FS?.nowBell ?? null;
   if (!model) return { shown: model, keep: null };
+  // (fix-lp84: a finished game's panel is not answered by the last model's timers)
+  if (model.ended) return { shown: model, keep: null };
   if (model.timers.length) return { shown: model, keep: { key, bell, model } };
   const own = h ? FS?.provinces?.get?.(`${h.p},${h.q}`)?.province ?? null : null;
   const behind = !own || Number(own.resolvedNext) + 1 < Number(bell);
@@ -246,7 +267,8 @@ export function timerLine(FS, t) {
     case 'hostForms': return html`${L`${who(t)} の軍勢が整列し、ターン ${fmtNum(t.turn)} から進軍できます：`}<strong>${due}</strong>`;
     case 'hostMarch': return html`${t.stamina !== null ? L`${who(t)} は体力を回復中で、ターン ${fmtNum(t.turn)} からまた進軍できます：` : L`${who(t)} は休息中で、ターン ${fmtNum(t.turn)} からまた進軍できます：`}<strong>${due}</strong>`;
     case 'hostReady': return html`${L`${who(t)} の軍勢は、いま進軍できます。`}`;
-    case 'upkeep': return html`${L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
+    // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War, to the thousandth as the land upkeep is said — Q-PTR-2 ★)
+    case 'upkeep': return html`${turnTermsOn() ? L`土地 ${fmtNum(t.tiles)} マスの維持費：毎ターン 食料 ${fmtNum(rateShown(t.perHour, 3))}（払えています）` : L`土地 ${fmtNum(t.tiles)} マスの維持費：毎時 食料 ${fmtNum(t.perHour)}（払えています）`}`;
     case 'upkeepUnpaid': return html`${L`土地の維持費が払えていません。手放し始めるまで：`}<strong>${due || L`まもなく`}</strong>`;
     case 'upkeepPaidAgain':
       if (!t.sustainable) return html`${t.line}`;
@@ -271,7 +293,7 @@ export function suggestionText(s) {
     case 'confirm': return { label: L`収穫して村を確定する`, note: L`確定できる時刻を過ぎました。収穫で村が確定し、軍勢を編成できるようになります。` };
     case 'muster': return { label: L`控えの兵を軍勢にする`, note: L`控えの兵を一つの軍勢にまとめます。` };
     case 'train': return { label: L`兵を訓練する`, note: L`訓練はすぐに終わり、兵は村の控えに入ります。` };
-    case 'build': return { label: L`建物を建てる`, note: L`建物の空きがあります。建物は毎時の産出を増やします。` };
+    case 'build': return { label: L`建物を建てる`, note: turnTermsOn() ? L`建物の空きがあります。建物は毎ターンの産出を増やします。` : L`建物の空きがあります。建物は毎時の産出を増やします。` };
     default: return { label: '', note: '' };
   }
 }
@@ -298,14 +320,28 @@ const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${Strin
  */
 export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   if (!model) return '';
+  // (fix-lp84 LP84-3: the finished game — the guide's own words and press, screens/onboarding.mjs endedGuide; game-over-trim,
+  //  owner Q-V785-1 ★: its heading and Play again only, no "This world's game is over. Orders still go through …" line)
+  if (model.ended) {
+    const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${icon('chevron', 'waitp-mark')}</button></h2>`;
+    const title = model.ended === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`;
+    return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}" data-wait-ended="${model.ended}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}><p><strong>${title}</strong></p><p><button type="button" class="btn small primary" data-act="demo-again">${L`もう一度遊ぶ`}</button></p></div></section>`;
+  }
+  // (ui-trim-1217, owner r0ze 2026-12-17: never 「いま待っているものはありません。」 — and no panel at all while that line and
+  //  the guide's step, which the top strip and the next-step button already show, were all it had; "Looking ahead" and
+  //  "Things you can do" — costs and missing resources — still stand without a timer)
+  if (!model.timers.length && !model.outlook?.length && !model.suggestions?.length) return '';
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
-  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
+  const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : '';
+  // (fix-lp85-advice: the guide's current step — its count, words and its one press, the same as the top strip's)
+  const g = model.guide;
+  const guide = g ? html`<h3 class="waitp-sub" id="waitp-guide">${L`ガイド ${g.n}/${g.total}：${g.title}`}</h3><p class="waitp-guide" data-wait-guide="${g.id}">${g.text}</p>${g.go ? html`<p><button type="button" class="btn small primary" data-act="${g.go.act}" ${dataAttrs(g.go.data)}>${g.go.label}</button></p>` : ''}` : '';
   const ahead = model.outlook?.length ? html`<h3 class="waitp-sub" id="waitp-ahead">${L`この先の見込み`}</h3><ul class="waitp-ahead" aria-labelledby="waitp-ahead">${model.outlook.map(x => html`<li class="waitp-a" data-wait-outlook="${x.kind}">${outlookLine(x)}${outlookDo(x)}</li>`)}</ul>` : '';
   const sugg = model.suggestions.length ? html`<h3 class="waitp-sub" id="waitp-sugg">${L`できること`}</h3><ul class="waitp-sugg" aria-labelledby="waitp-sugg">${model.suggestions.map(s => {
     const t = suggestionText(s);
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
+  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${guide}${ahead}${sugg}</div></section>`;
 }

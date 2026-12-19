@@ -21,6 +21,7 @@ import { fogActive, fogNow, viewKeeps, viewTile } from '../map/fog.mjs';
 import { termsRate, turnsLine } from '../seasonterms.mjs';
 import { said } from './words.mjs';
 import { renderResearch } from './research.mjs';
+import { withDevnetResearch } from '../fdevnet-research.mjs';
 
 /** Minutes of the chain's clock in one turn. */
 const TURN_MIN = 10;
@@ -108,7 +109,7 @@ export function usdc(v) {
 }
 
 /** The names of the four goals (only the first is live in this slice). */
-const GOAL_NAMES = () => ({ 'flag-keeps': L`旗の砦（覇権）`, 'world-first-tech': L`世界初の技術（学術）`, wonder: L`大建造物（大事業）`, 'unexplored-mark': L`未踏の印（探検）` });
+const GOAL_NAMES = () => ({ 'flag-keeps': L`旗の砦（覇権）`, 'world-first-tech': L`世界初の技術（科学）`, wonder: L`大建造物（大事業）`, 'unexplored-mark': L`未踏の印（探検）` });
 
 /**
  * The viewer's nation's line: `{nation, held, own, captured, capturedLong, need, left}` (`captured`: the flag keeps it
@@ -419,7 +420,16 @@ export function mapMarker(FS, b) {
 /** The card for a read `b` (probeGoals' answer, or null before the first read): '' when there is nothing to show. */
 export function render(FS, b) {
   // (pt-world-goals-devnet: a devnet page shows the goals as planned until a good answer of its own world comes)
-  if (devnetGoalsPage(FS)) return b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.ruleset === WIDE_FLAGS_RULESET ? wideMarkup(FS, b.goals) : plannedMarkup(FS);
+  if (devnetGoalsPage(FS)) {
+    const card = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.ruleset === WIDE_FLAGS_RULESET ? wideMarkup(FS, b.goals) : plannedMarkup(FS);
+    // (world4-research-driver: a devnet world whose research started — the gateway's research context, fdevnet-research.mjs —
+    //  shows the research part under the card; '' everywhere else, and the card above is as before)
+    const rb = withDevnetResearch(b);
+    const research = rb !== b && rb?.read === 'ok' ? renderResearch(FS, rb.goals) : '';
+    // (world4-judges: a world 4 judge answer carries the unexplored marker; world 3 answer has no marker key, nothing changes there)
+    const marker = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.world4?.judges && b.goals.marker ? markerMarkup(FS, b.goals) : '';
+    return html`${research ? html`${card}<section class="vcard world-goals-research" data-devnet-research="1">${research}</section>` : card}${marker ? html`<section class="vcard world-goals-marker" data-devnet-marker="1">${marker}</section>` : ''}`;
+  }
   if (!b || b.read === 'absent') return '';
   const head = html`<header class="c-head"><span class="c-titles"><h3 id="world-goals-title">${L`世界の目標`}</h3><span class="c-sub">${L`期限のない 4 つの目標。どの国も、いつでも狙えます`}</span></span></header>`;
   if (b.read !== 'ok') return html`<section class="vcard world-goals" aria-labelledby="world-goals-title">${head}<p class="muted read-state" role="status" data-read="unread">${L`世界の目標を読み込めませんでした（${b.code ?? '?'}）`}</p></section>`;

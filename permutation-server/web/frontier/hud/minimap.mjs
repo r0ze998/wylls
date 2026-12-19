@@ -1,7 +1,9 @@
 // The minimap and the lenses (UI plan C3, C4; Civ's minimap with its lens
 // buttons): the whole open world in a corner of the map — each province a
 // hex in the colour of the realm that holds most of it (land colour when
-// nobody does; no province is a centre: ⑭ abolished), clouds beyond the rim, clashes
+// nobody does; no province is a centre: ⑭ abolished), the endless sea beyond the
+// open land (infinite-map, owner r0ze 2026-12-10: no cloud, no edge ring, no world box; the sea fills the whole
+// round face of the minimap, as map/surround.mjs fills the map), clashes
 // of this bell as red dots, the viewer's holdings ringed, and the part of
 // the world the map shows as a frame. A press moves the map there.
 //
@@ -25,7 +27,11 @@ export const LENS_TEXT = { realm: () => L`国の色`, war: () => L`軍事`, land
 export const LENS_ICON = { realm: 'banner', war: 'swords', land: 'mountain', settle: 'tent' };
 export const MINIMAP_PX = 188;
 
-const LAND = '#6f8f55', CLOUD = '#e8ecef';
+const LAND = '#6f8f55';
+/** The sea round the open land (map/surround.mjs SURROUND: deep water, a little lighter toward the land). */
+export const MINI_SEA = Object.freeze({ near: '#3a6f93', far: '#26547c' });
+/** An open province whose overview is not here yet: bare paper, faint (the open rings are public; nothing of it is told). */
+export const MINI_BARE = '#e2d9bf';
 /** The tile index of a province's centre. */
 const CENTRE_TILE = TILE_OFFSETS.findIndex(o => o.q === 0 && o.r === 0);
 /** The survey's materials at this size (map/survey.mjs): the chart, surveyed land out of sight, land in sight, the viewer's gold. */
@@ -60,31 +66,26 @@ function paintMinimapBase(ctx, { recs, rings, own, px, dpr, lens, survey, seeded
   const fr = frameOf(rings + 1, px);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, px, px);
+  // (the sea, edge to edge of the round face: nothing in it reads as the world's end)
   const g = ctx.createRadialGradient(px / 2, px / 2, px * 0.1, px / 2, px / 2, px * 0.72);
-  g.addColorStop(0, '#24403b'); g.addColorStop(1, '#0f1f1c');
+  g.addColorStop(0, MINI_SEA.near); g.addColorStop(1, MINI_SEA.far);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px / 2, px / 2, px / 2 - 1, 0, Math.PI * 2); ctx.fill();
   const r = PROVINCE_CIRCUMRADIUS * fr.k * 1.02;
   const hex = (cx, cy, rr) => { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); };
   const all = [{ p: 0, q: 0, d: 0 }];
-  // `rings` counts open rings, so the last open ring is rings - 1.
-  // Only the neutral rim uses coordinates beyond the legacy disk. Never ask
-  // provinceFromIndex/ringProvinces for ring 129, where it returns nulls.
+  // `rings` counts open rings, so the last open ring is rings - 1: only the open rings are drawn (no rim of cloud
+  // past them any more: the sea is the face itself). Never ask ringProvinces for ring 129, where it returns nulls.
   // (a sparse world, map/world.mjs `seeded`: only the rings that have a seed have provinces. A world that seeds ring
   // 128 alone is its 768 provinces, not the 49,537 of a full disk: the rings between lie under the plate's own dark)
   const has = Array.isArray(seeded) ? new Set(seeded) : null;
   for (let d = 1; d < rings; d++) if (!has || has.has(d)) for (const pr of ringProvinces(d)) all.push({ ...pr, d });
-  for (let side = 0; side < 6; side++) for (let i = 0; i < rings; i++) {
-    let p = rings - i, q = i;
-    for (let turn = 0; turn < side; turn++) [p, q] = [-q, p + q];
-    all.push({ p, q, d: rings });
-  }
   for (const pr of all) {
     const c = (pp => fr.toPx(pp.x, pp.y))(provincePixel(pr.p, pr.q));
-    const rec = pr.d < rings ? recs.get(`${pr.p},${pr.q}`) : null;
+    const rec = recs.get(`${pr.p},${pr.q}`) ?? null;
     const owner = rec ? majority(rec) : null;
     hex(c.x, c.y, r);
     const sv = limited && rec ? survey.province(pr.p, pr.q) : null;
-    ctx.fillStyle = !rec ? CLOUD : limited ? MINI_SURVEY.chart : owner !== null && lens !== 'land' ? FACTION_FILL[owner] : LAND;
+    ctx.fillStyle = !rec ? MINI_BARE : limited ? MINI_SURVEY.chart : owner !== null && lens !== 'land' ? FACTION_FILL[owner] : LAND;
     ctx.globalAlpha = !rec ? 0.55 : !limited && lens === 'war' && owner !== null ? 0.55 : 1;
     ctx.fill();
     ctx.globalAlpha = 1;

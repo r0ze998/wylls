@@ -28,8 +28,9 @@ import { HEX_W, SHEET } from './table.mjs';
 
 const SQRT3 = Math.sqrt(3);
 /**
- * Whether the map lays the cloud sea on the sheet. Off (owner r0ze, 2026-11-25: no clouds round the map's edge): past
- * the opened land the sheet is bare paper, and wide land nobody has recorded or seen is bare paper too. Nothing of
+ * Whether the map lays the cloud sea over the world. Off (owner r0ze, 2026-11-25: no clouds round the map's edge): past
+ * the opened land lies the endless sea of map/surround.mjs (infinite-map, owner r0ze 2026-12-10: no sheet, no table,
+ * no edge), and wide land nobody has recorded or seen lies on it too. Nothing of
  * the fog of war is here: what the viewer has not seen is the chart, the muted land and the unlisted wide land
  * (map/survey.mjs, map/fog.mjs), and none of them reads this. The sea itself (this module) is kept whole and tested;
  * the map (map/fmap.mjs) and the far picture (map/sprites.mjs) ask this before they paint any of it.

@@ -3,7 +3,8 @@
 Status: **live on devnet since 2026-11-29 16:58 JST** (PTWG-6, with r0ze's OK): the judge runs beside the herald
 (reads the herald on 127.0.0.1:41140 every 5 minutes; data dir `~/wylls-devnet-run/world-goals-3/`), and the gateway
 runs with `--world-goals-file ~/wylls-devnet-run/world-goals-3/answer.json`; the page's card shows the judged view.
-`scripts/devnet/health.mjs` checks it (`goals.*`: the running judge's `--dir`, else the highest
+`scripts/devnet/health.mjs` checks it (`goals.*`, only once `<run-dir>/run-world-goals.sh` exists — before that it
+reports "not installed"; the dir is the running judge's `--dir`, else `--goals-dir`, else the highest
 `<run-dir>/world-goals-<n>`). Process ids and supervisor scripts are the operator's: **check with the operator**.
 (Before 11-29 it was designed and tested offline only.) Owner decisions: 2026-11-26 15:48 JST, Q-PT-6 (c) — show the
 goals as "planned — not judged yet" first, then run an off-chain judgement with no money; Q-PT-7 (b) — the flag keeps
@@ -56,7 +57,9 @@ Q-PTWG-7 (strict: resolved bells only) are how the code works, not values.
 ## Install (done 2026-11-29; for a re-install or a new world, with r0ze's OK)
 
 The run directory is `~/wylls-devnet-run` (`health.mjs --run-dir` default): put the judge's dir **there**, or
-`health.mjs`'s fallback (`<run-dir>/world-goals-<n>`) will not find it when the judge is stopped.
+`health.mjs`'s fallback (`<run-dir>/world-goals-<n>`) will not find it when the judge is stopped (unless
+`health.mjs --goals-dir DIR` names it). `health.mjs` looks for the judge only when the supervisor script
+`<run-dir>/run-world-goals.sh` exists (`JUDGE_SCRIPT`); without that file `goals.judge` is OK "not installed".
 
 1. On the herald/gateway host, from the source tree the gateway runs (a services swap to a commit containing this
    change): `mkdir -p ~/wylls-devnet-run/world-goals-3`.

@@ -103,7 +103,11 @@ export const TAGLINE = 'Play the agent economy';
  * the live line and the one button. (The second review: the first five seconds showed an emblem and a paragraph,
  * no picture of the game; in English the tagline broke with one orphan word and its ornaments drifted apart.)
  */
-export function render({ mode = 'play', live = '', stage = null } = {}) {
+/**
+ * (item 25-2) `real`: the walletless demo's way into the real world (frontier/realworld.mjs bridgeHref), a second, quieter
+ * line under the one button; null everywhere else.
+ */
+export function render({ mode = 'play', live = '', stage = null, real = null } = {}) {
   // the six stand in a row and breathe (a still each in reduced motion): the nation's name and its sigil under each
   const leaders = CHARACTERS.map((l, i) => html`<li class="intro-leader intro-leader-${i}"><span class="intro-fig">${raw(leaderFigure(l.faction))}</span><span class="intro-nation"><svg class="intro-sigil" viewBox="-8 -8 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="${sigilPath(l.faction, 6)}" fill="${FACTION_FILL[l.faction]}" stroke="#0a1412" stroke-width="1.2"/></svg>${factionName(l.faction)}</span></li>`);
   return html`<canvas class="intro-scene" aria-hidden="true"></canvas><div class="intro-veil" aria-hidden="true"></div>
@@ -114,6 +118,7 @@ export function render({ mode = 'play', live = '', stage = null } = {}) {
       <ol class="intro-leaders">${leaders}</ol>
       ${live ? html`<p class="intro-live"><span class="intro-dot" aria-hidden="true"></span>${live}</p>` : ''}
       <button type="button" class="btn primary intro-go" data-act="intro-close">${ctaText(mode, stage)}${icon('next')}</button>
+      ${real ? html`<a class="intro-real" href="${real}" data-real-world="title">${L`本物の世界に参加する`}${icon('next')}</a>` : ''}
     </div>`;
 }
 

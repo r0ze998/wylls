@@ -294,12 +294,15 @@ pub fn settle_tiered(h: &mut KHolding, now: i64, terrain_ore: i64) -> Result<(),
 
 /// The settler cost of a citizen's next outpost with `holdings_n` holdings
 /// (MC §3.8; the program's `settler_cost`): `catalog::SETTLER_COST` under
-/// the duplicate rule with `n = holdings_n`, in milli. `None` on overflow.
-pub fn settler_cost(holdings_n: u8) -> Option<[i64; RESOURCES]> {
+/// the duplicate rule with `n = holdings_n`, in milli, the base through
+/// navigation's −10 % when the anchor's techs in effect (`techs`) include it
+/// (`research::settler_base`, era23-effects). `None` on overflow.
+pub fn settler_cost(holdings_n: u8, techs: u16) -> Option<[i64; RESOURCES]> {
     let mut c = [0i64; RESOURCES];
     for (r, base) in catalog::SETTLER_COST.iter().enumerate() {
+        let base = research::settler_base(&research::RESEARCH_V1, techs, *base);
         let units =
-            permutation_rules::frontier::holding::duplicate_cost(*base as u64, holdings_n as u32)?;
+            permutation_rules::frontier::holding::duplicate_cost(base as u64, holdings_n as u32)?;
         c[r] = i64::try_from(units).ok()?.checked_mul(MILLI)?;
     }
     Some(c)
@@ -579,7 +582,7 @@ pub fn replay(
             })
         }
         Action::OutpostAnchor { holdings_n } => {
-            let cost = settler_cost(holdings_n).ok_or("settler cost")?;
+            let cost = settler_cost(holdings_n, h.research).ok_or("settler cost")?;
             h.pay(now, &cost).map_err(|e| format!("pay: {e:?}"))?;
             write(&mut d, &h, now)?;
             let payload = stores_digest(&d)?.to_vec();

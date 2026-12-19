@@ -168,6 +168,42 @@ test('it moves only when it must: covered, it steps aside; uncovered again, it s
   } finally { P.restore(); }
 });
 
+// fix-vpr539 (owner Q-VPR539-1 (a), r0ze 2026-12-06 19:57): the open card closes when a build-tile pick starts — on a
+// desktop it lay over 3 of 4 lit tiles (verify-pr539), and its tag is hidden during the pick (fix-vpr533), so only its own
+// Close took it away. The browser half (real clicks on every lit tile) is demo/fix-vpr539-check.mjs.
+test('fix-vpr539: a build-tile pick closes the open Relations card; it stays closed after the pick and the tag opens it again', async () => {
+  const P = page();
+  try {
+    const { startRelationsHud } = await import('../demo/src/relhud.mjs?v=vpr539');
+    startRelationsHud(P.doc);
+    await P.poll(); P.join(3); await P.poll(); P.watch(10);
+    P.click(P.btn());
+    assert.equal(P.panel().hidden, false, 'open before the pick');
+    assert.equal(P.btn().getAttribute('aria-expanded'), 'true');
+    P.watch(10);
+    assert.equal(P.panel().hidden, false, 'no pick: it stays open over the frames');
+    // another pick-fold value is not a build pick (the flag is only ever "build": app.mjs pickFold)
+    P.doc.body.dataset.pickFold = 'other'; P.watch(3);
+    assert.equal(P.panel().hidden, false);
+    P.doc.body.dataset.pickFold = 'build';          // app.mjs pickFold(true): Build on the village card → the lens
+    P.frame();
+    assert.equal(P.panel().hidden, true, 'the pick starts: closed in the next frame');
+    assert.equal(P.btn().getAttribute('aria-expanded'), 'false');
+    await P.poll(); P.watch(10);
+    assert.equal(P.panel().hidden, true, 'closed all through the pick (the 1 s poll does not bring it back)');
+    delete P.doc.body.dataset.pickFold;             // picked, Cancel or Esc
+    await P.poll(); P.watch(10);
+    assert.equal(P.panel().hidden, true, 'after the pick it stays closed (option (a), not (b))');
+    P.click(P.btn());
+    assert.equal(P.panel().hidden, false, 'the tag opens it again');
+    // a closed card and a pick: nothing to do, and the tag still opens it afterwards
+    P.click(P.btn()); assert.equal(P.panel().hidden, true);
+    P.doc.body.dataset.pickFold = 'build'; P.watch(3); delete P.doc.body.dataset.pickFold; P.watch(3);
+    assert.equal(P.panel().hidden, true);
+    P.click(P.btn()); assert.equal(P.panel().hidden, false);
+  } finally { P.restore(); }
+});
+
 test('pre-fix control: the same page with the element-only hit test makes the button flee its own children (the test can fail)', () => {
   // pickSlot over the two slots the PC page offers, hit-tested as relhud.mjs did before the fix: it alternates
   const doc = { ids: new Map() };

@@ -1,5 +1,6 @@
 //! The composer's path planner and the direction-list pricer. Terrain comes
-//! from `terrain::generate_province` with the ring seeds the caller knows;
+//! from `terrain::generate_province_in` (⑭ R2: a season with or without
+//! the centre) with the ring seeds the caller knows;
 //! a hex of a ring without a seed is never entered. The price and every
 //! limit are `travel::path_cost`'s, so a planned path is one the program
 //! accepts (roads are M3: none in M1).
@@ -18,13 +19,17 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 /// Terrain of hexes, one generated province at a time.
 struct Land<'a> {
     seeds: &'a [RingSeed],
+    /// ⑭ R2: the season has no centre ((0,0) is ordinary land,
+    /// `terrain::generate_province_in`).
+    centre_free: bool,
     provinces: BTreeMap<(i32, i32), Option<ProvinceTerrain>>,
 }
 
 impl<'a> Land<'a> {
-    fn new(seeds: &'a [RingSeed]) -> Self {
+    fn new(seeds: &'a [RingSeed], centre_free: bool) -> Self {
         Land {
             seeds,
+            centre_free,
             provinces: BTreeMap::new(),
         }
     }
@@ -35,13 +40,14 @@ impl<'a> Land<'a> {
         geometry::check_hex(h).ok()?;
         let (p, idx) = geometry::locate(h);
         let seeds = self.seeds;
+        let free = self.centre_free;
         let t = self.provinces.entry((p.p, p.q)).or_insert_with(|| {
             let ring = p.ring();
             if ring > u32::from(geometry::R_MAX_HARD) {
                 return None;
             }
             let s = seeds.iter().find(|s| s.ring == ring)?;
-            Some(terrain::generate_province(&s.seed, p))
+            Some(terrain::generate_province_in(&s.seed, p, free))
         });
         t.as_ref().map(|t| t.terrain[idx as usize])
     }
@@ -74,8 +80,8 @@ fn steps_of(land: &mut Land, start: Hex, dirs: &[u8]) -> Result<Vec<Step>, (u8, 
     Ok(out)
 }
 
-pub fn cost(a: &PathCostArgs) -> Result<PathCostOut, (u8, u32)> {
-    let mut land = Land::new(&a.seeds);
+pub fn cost(a: &PathCostArgs, centre_free: bool) -> Result<PathCostOut, (u8, u32)> {
+    let mut land = Land::new(&a.seeds, centre_free);
     let steps = steps_of(&mut land, a.start, &a.dirs)?;
     let c = travel::path_cost(a.start, &steps, a.unit).map_err(travel_refusal)?;
     Ok(PathCostOut {
@@ -94,7 +100,7 @@ fn step_secs(land: &mut Land, h: Hex, unit: UnitType) -> Option<u32> {
 /// (a hex farther than 32 steps from `start`, or that cannot still reach
 /// `dest` in the steps left, is never expanded). The result is re-priced
 /// by `travel::path_cost`, so the ≤ 4-provinces rule is the kernel's.
-pub fn plan(a: &PlanArgs) -> Option<PathPlan> {
+pub fn plan(a: &PlanArgs, centre_free: bool) -> Option<PathPlan> {
     let max = travel::MAX_PATH_STEPS as u32;
     if a.start == a.dest || a.start.distance(a.dest) > max {
         return None;
@@ -103,7 +109,7 @@ pub fn plan(a: &PlanArgs) -> Option<PathPlan> {
     if blocked.contains(&a.dest) {
         return None;
     }
-    let mut land = Land::new(&a.seeds);
+    let mut land = Land::new(&a.seeds, centre_free);
     let mut best: BTreeMap<Hex, (u32, u32)> = BTreeMap::new();
     let mut prev: BTreeMap<Hex, Hex> = BTreeMap::new();
     let mut heap = BinaryHeap::new();
@@ -145,12 +151,15 @@ pub fn plan(a: &PlanArgs) -> Option<PathPlan> {
         .map(|w| dir_between(w[0], w[1]))
         .collect::<Option<_>>()?;
     let (path_len, path) = seal::encode_path(&dirs)?;
-    let c = cost(&PathCostArgs {
-        start: a.start,
-        dirs: dirs.clone(),
-        unit: a.unit,
-        seeds: a.seeds.clone(),
-    })
+    let c = cost(
+        &PathCostArgs {
+            start: a.start,
+            dirs: dirs.clone(),
+            unit: a.unit,
+            seeds: a.seeds.clone(),
+        },
+        centre_free,
+    )
     .ok()?;
     Some(PathPlan {
         dirs,

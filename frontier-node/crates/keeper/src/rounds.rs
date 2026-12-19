@@ -52,6 +52,15 @@ impl Rounds {
         self.asked.len() != n
     }
 
+    /// fix-ci-keeper-filter (tests only): put `arg` in the cache as if
+    /// served and verified, so a key-free test (no drand test key) can plan
+    /// the writes that carry a round. Nothing verifies it: only for tests
+    /// that read the planned accounts, never a signature.
+    #[cfg(test)]
+    pub(crate) fn insert_unverified(&mut self, arg: BeaconArg) {
+        self.cache.insert(arg.round, arg);
+    }
+
     /// The verified round `r`, if published.
     pub async fn get<D: DrandPort>(&mut self, drand: &D, r: u64, slot: u64) -> Option<BeaconArg> {
         if let Some(a) = self.cache.get(&r) {

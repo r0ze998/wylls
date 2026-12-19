@@ -24,6 +24,7 @@ import { L } from '../../lang.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
 import { SIGILS } from './layers.mjs';
 import { WORKED_RADIUS } from './survey.mjs';
+import { drawnWorkedRadius } from '../smallstart.mjs';
 import { YOU, YOURS, fxNow, strokeYours } from './chart.mjs';
 import { upright } from './tilt.mjs';
 import { NATION_INK, NATION_ON, nationPale } from '../palette.mjs';
@@ -102,7 +103,8 @@ const hk = (q, r) => `${q},${r}`;
  * tile a nearer village claims); the village's own tile is always in.
  */
 export function landTiles({ q, r, tier = 0 }, accept = () => true) {
-  const rad = WORKED_RADIUS[tier] ?? WORKED_RADIUS[0];
+  // (small-start: no worked disc — the village tile alone; its owned tiles are drawn as territory)
+  const rad = drawnWorkedRadius(tier, WORKED_RADIUS);
   const out = [];
   for (let dq = -rad; dq <= rad; dq++) for (let dr = Math.max(-rad, -dq - rad); dr <= Math.min(rad, -dq + rad); dr++) {
     const d = Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
@@ -389,6 +391,73 @@ export function paintProvisionalTag(g, land, { zoom = 1 } = {}) {
 // ------------------------------------------------------------------ the standard
 /** Where the standard stands on its village's tile (world px from the tile's centre): beside the houses, to the right (the village is drawn larger than its tile: map/plates.mjs HERO). */
 export const STANDARD_AT = Object.freeze({ x: RADIUS * 1.36, y: -RADIUS * 0.3 });   // (= map/plates.mjs HERO.standard: a test holds the two together)
+/**
+ * bot-standard-move (owner r0ze 2026-12-14 20:57 Q-BOT-4 (a), inbox 2026-12-14-2057-r0ze-Q-BOT-approved.md): when one of
+ * the viewer's own buildings stands on the standard's tile, the standard stands on the village's other side, up-left;
+ * the name plate keeps its place (map/plates.mjs plateAnchor reads HERO.standard, the right-hand spot, as ever) and so
+ * does the player's character (people/onboard.mjs: it stands right of the right-hand spot). Visual only: read from the
+ * board record's own plots (where each building stands), nothing written.
+ *   STANDARD_SIDES  each side: where its foot stands from the tile's centre (world px), which way its pennon flies
+ *                   (`fly`: +1 to the right; on the left it flies away from the village, out over the tiles there, not
+ *                   over the houses and the plate) and the tiles it stands over (axial steps from the village's tile:
+ *                   `over` the one its cloth covers, up the board, `foot` the one its foot is planted on). The left foot
+ *                   is planted a little higher than the right one (up-left, the owner's word), clear of the queue's
+ *                   scaffolds before the wall (map/villagework.mjs SCAFFOLD_SLOTS: a test holds them apart).
+ */
+export const STANDARD_SIDES = Object.freeze({
+  right: Object.freeze({ x: STANDARD_AT.x, y: STANDARD_AT.y, fly: 1, over: Object.freeze([1, -1]), foot: Object.freeze([1, 0]) }),
+  left: Object.freeze({ x: -RADIUS * 1.2, y: -RADIUS * 0.74, fly: -1, over: Object.freeze([0, -1]), foot: Object.freeze([-1, 0]) }),
+  // (Q-BSM-1 (c), r0ze 2026-12-14 22:05: both up tiles built — the third spot, straight up behind the village: planted
+  // just behind the back palisade, a little right of the plate's leader line; its pole is drawn tall enough that the
+  // pennon flies above the plate (STANDARD_TOP_POLE), the plate keeping its place in front of the pole: Q-BSM-2 (a))
+  top: Object.freeze({ x: RADIUS * 0.35, y: -RADIUS * 1.0, fly: 1, over: null, foot: null }),
+});
+/** The pole's height (units of the standard's `u`) on the two sides; the top spot's is at least this and as tall as the plate needs. */
+export const STANDARD_POLE = 1.5;
+/** How far the top spot's pennon keeps above the plate's top (world px are this × u). */
+export const STANDARD_TOP_CLEAR = 0.12;
+/**
+ * The pole's height (units of `u`) at spot `side`, `plateTop` the plate's top above the tile's centre (world px:
+ * map/plates.mjs plateRise / zoom), `u` the standard's unit (world px): the sides' STANDARD_POLE; the top spot's pole
+ * reaches so far that its pennon's lower edge is STANDARD_TOP_CLEAR × u above the plate (never shorter than a side's).
+ */
+export function standardPole(side, plateTop = 0, u = STANDARD_UNIT) {
+  if (side !== 'top' || !(u > 0)) return STANDARD_POLE;
+  const footUp = -STANDARD_SIDES.top.y * (u / STANDARD_UNIT);   // (the spot scales with the unit, as the map plants it)
+  return Math.max(STANDARD_POLE, (Math.max(0, plateTop) - footUp) / u + 0.56 + STANDARD_TOP_CLEAR);
+}
+/** The order the sides are tried in: the right first (where it has always stood), then up-left. */
+export const STANDARD_ORDER = Object.freeze(['right', 'left']);
+/** How long the standard takes to move to its other side (ms; reduced motion: at once). */
+export const STANDARD_MOVE_MS = 760;
+/**
+ * Which side the standard of the village on hex `v` ({q, r}) stands on, given the hexes `built` ([{q, r}]) the viewer's
+ * own buildings stand on (finished or going up). Deterministic, from the record only: the first side of STANDARD_ORDER
+ * whose two tiles hold none; if every side has one, the side whose cloth covers none (the cloth hides more than a
+ * foot does); if both cloths' tiles (NE and NW) hold one, the top spot behind the village (owner Q-BSM-1 (c)); else
+ * the right. A building on the village's own tile (its annex) moves nothing.
+ */
+export function standardSide(v, built) {
+  if (!v || !Array.isArray(built) || !built.length) return 'right';
+  const has = ([dq, dr]) => built.some(b => b && b.q === v.q + dq && b.r === v.r + dr);
+  const cost = s => (has(STANDARD_SIDES[s].over) ? 2 : 0) + (has(STANDARD_SIDES[s].foot) ? 1 : 0);
+  if (STANDARD_ORDER.every(s => has(STANDARD_SIDES[s].over))) return 'top';
+  let best = STANDARD_ORDER[0];
+  for (const s of STANDARD_ORDER) if (cost(s) < cost(best)) best = s;
+  return best;
+}
+/**
+ * Where the standard stands while it moves from side `from` to side `to`, `k` 0..1 of STANDARD_MOVE_MS (pure): it is
+ * pulled up, carried over the village in an arc and planted again; its pennon turns at the top of the arc.
+ * `{x, y, lift (0..1 as the landing's), fly, mix (0 at `from` … 1 at `to`: the pole's height goes with it)}`; k ≥ 1
+ * (or no `from`): standing at `to`.
+ */
+export function standardMoveAt(from, to, k) {
+  const B = STANDARD_SIDES[to] ?? STANDARD_SIDES.right, A = STANDARD_SIDES[from] ?? null;
+  if (!A || from === to || !(k < 1)) return { x: B.x, y: B.y, lift: 0, fly: B.fly, mix: 1 };
+  const t = Math.max(0, k), e = t * t * (3 - 2 * t);
+  return { x: A.x + (B.x - A.x) * e, y: A.y + (B.y - A.y) * e, lift: Math.sin(Math.PI * t) * 0.32, fly: t < 0.5 ? A.fly : B.fly, mix: e };
+}
 /** The standard's height unit (world px) at `zoom`: a part of the board close up, never smaller than a small flag on screen. */
 export const STANDARD_UNIT = RADIUS * 1.15;
 export const standardUnit = zoom => Math.max(STANDARD_UNIT, 24 / zoom);
@@ -413,14 +482,14 @@ function sigilPath(g, shape, x, y, r) {
  * and a swallow-tail pennon in the nation's colour carrying the sigil,
  * moving gently. `u` its height unit (standardUnit); `lift` 0 on the ground …
  * 1 high above it (the drop of the landing); `dust` 0..1 the dust of its
- * landing, or null.
+ * landing, or null; `fly` which way the pennon flies (+1 right, -1 left: STANDARD_SIDES).
  */
-export function paintStandard(g, x, y, { u = RADIUS, zoom = 1, faction = 0, now = fxNow(), still = false, lift = 0, alpha = 1, dust = null } = {}) {
+export function paintStandard(g, x, y, { u = RADIUS, zoom = 1, faction = 0, now = fxNow(), still = false, lift = 0, alpha = 1, dust = null, fly = 1, pole = STANDARD_POLE } = {}) {
   if (!g?.save || !(alpha > 0)) return;
   const col = FACTION_COLORS[faction] ?? YOU, dark = NATION_INK[faction] ?? '#3a3a34';
   const lw = Math.max(1 / zoom, u * 0.028);
   const t = still ? 0.8 : now / 1000;
-  const H = u * 1.5, up = lift * u * 2.6;
+  const H = u * pole, up = lift * u * 2.6;   // (`pole`: the pole's height in units of u — the top spot's is taller: standardPole)
   g.save();
   g.lineJoin = 'round'; g.lineCap = 'round';
   // the dust of the landing: low puffs rolling out along the ground
@@ -443,7 +512,7 @@ export function paintStandard(g, x, y, { u = RADIUS, zoom = 1, faction = 0, now 
   g.strokeStyle = '#161d1a'; g.lineWidth = u * 0.085; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - H); g.stroke();
   g.strokeStyle = '#b08a3c'; g.lineWidth = u * 0.04; g.beginPath(); g.moveTo(x, y - u * 0.02); g.lineTo(x, y - H + u * 0.02); g.stroke();
   // the pennon: a swallow tail flying from the pole's head
-  const top = y - H + u * 0.1, bot = top + u * 0.46, len = u * 0.98, notch = 0.7;
+  const top = y - H + u * 0.1, bot = top + u * 0.46, len = u * 0.98 * (fly < 0 ? -1 : 1), notch = 0.7;   // (`fly` -1: it flies to the left: STANDARD_SIDES)
   const wave = xr => Math.sin(t * 2.3 - xr * 5.4) * u * 0.05 * xr + Math.sin(t * 1.1 - xr * 2.2) * u * 0.02 * xr;
   const N = 8, upper = [], lower = [];
   for (let i = 0; i <= N; i++) { const xr = i / N; upper.push([x + xr * len, top + xr * u * 0.05 + wave(xr)]); lower.push([x + xr * len, bot - xr * u * 0.07 + wave(xr)]); }

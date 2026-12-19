@@ -39,8 +39,17 @@ export const RUNBOOK_KEEPER_ROLES = Object.freeze(['beacon', 'archive', 'rings',
 /** devnet-territory-dev: a territory world's keeper A runs the runbook's roles AND `territory` (the upkeep settles, decay
  * and conquest transfer; owner NWP-2: territory must be playable on devnet before world 3). */
 export const TERRITORY_KEEPER_ROLES = Object.freeze([...RUNBOOK_KEEPER_ROLES, 'territory']);
-/** The roles a profile's keeper A must list: the runbook's, plus `territory` for the S1_DEVNET_TERRITORY world. */
-export const keeperRolesFor = profile => (profile?.season?.preset === 'S1_DEVNET_TERRITORY' ? TERRITORY_KEEPER_ROLES : RUNBOOK_KEEPER_ROLES);
+/** The territory worlds' presets: world 3's S1_DEVNET_TERRITORY and world 4's S1_DEVNET_WORLD4 (#279: the same
+ * territory world with the pacing bytes; world4-centre: and no centre, conquest byte 81 = 1; world4-build,
+ * scripts/devnet/devnet-world4-profile.json). */
+export const TERRITORY_PRESETS = Object.freeze(['S1_DEVNET_TERRITORY', 'S1_DEVNET_WORLD4']);
+/** world4-research-driver (Q-W4BLD-1 b): a world that plays research from the start (its profile's `research` block:
+ * frontier-operator sends WideStartResearch and the V2 switch) has keeper A run `research` too (settle and apply). */
+export const RESEARCH_KEEPER_ROLES = Object.freeze([...TERRITORY_KEEPER_ROLES, 'research']);
+/** The roles a profile's keeper A must list: the runbook's, plus `territory` for a territory world, plus `research` for a
+ * territory world with a `research` block (world 4; world 3 has none). */
+export const keeperRolesFor = profile => (TERRITORY_PRESETS.includes(profile?.season?.preset)
+  ? (profile?.research ? RESEARCH_KEEPER_ROLES : TERRITORY_KEEPER_ROLES) : RUNBOOK_KEEPER_ROLES);
 export const RUNBOOK_RINGS_DUTY = Object.freeze({ extend: true, extend_max_ring: 128, lazy_provinces: true, rim_per_wedge: 6, provinces_reach: 3, wide_rings: 3, wide_per_wedge: 6 });
 /** Runbook §8 step 5's keeper.toml value (the herald's and keeper's own default is 150 ms). */
 export const KEEPER_RPC_MIN_GAP_MS = 250;
@@ -174,8 +183,10 @@ export function checkToolchain(io, opts) {
 
 /** The playable lane's presets (frontier-operator `is_wide_preset`): the continuous devnet world
  * (devnet-continuous-1, seasons abolished 2026-11-23), the 7-day preset it was made from, and the new world
- * (devnet-new-world-plan: S1_DEVNET_TERRITORY, defined in frontier-abi by #209; scripts/devnet/devnet-new-world-profile.json). */
-export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY'];
+ * (devnet-new-world-plan: S1_DEVNET_TERRITORY, defined in frontier-abi by #209; scripts/devnet/devnet-new-world-profile.json)
+ * and world 4 (world4-build / world4-centre: S1_DEVNET_WORLD4 = S1_DEVNET_TERRITORY_FAST (#279) with no centre;
+ * scripts/devnet/devnet-world4-profile.json). */
+export const PLAYABLE_PRESETS = ['S1_DEVNET_WIDE_CONTINUOUS', 'S1_DEVNET_WIDE_7D', 'S1_DEVNET_TERRITORY', 'S1_DEVNET_WORLD4'];
 /** frontier-operator KEEP_HOLDER_NAMES (wide.keepHolder; absent = MixedInterleaved) and the ones whose wide keeps all open
  * unowned (owner 2026-11-24 12:07: the new world starts with ALL wide land unowned). */
 export const KEEP_HOLDERS = ['MixedInterleaved', 'OrbitBalanced', 'Neutral', 'NeutralTerritoryV1'];
@@ -194,7 +205,7 @@ export function checkProfile(profile, { profilePath } = {}) {
   const kh = profile.wide?.keepHolder;
   if (kh !== undefined && !KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh} (${KEEP_HOLDERS.join(', ')})`);
   if (kh === 'OrbitBalanced') shape.push('wide.keepHolder OrbitBalanced (placement 2 refuses it)');
-  if (profile.season?.preset === 'S1_DEVNET_TERRITORY' && !NEUTRAL_KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh ?? '(absent: MixedInterleaved)'} (S1_DEVNET_TERRITORY needs ${NEUTRAL_KEEP_HOLDERS.join(' or ')}: all wide land unowned)`);
+  if (TERRITORY_PRESETS.includes(profile.season?.preset) && !NEUTRAL_KEEP_HOLDERS.includes(kh)) shape.push(`wide.keepHolder ${kh ?? '(absent: MixedInterleaved)'} (${profile.season.preset} needs ${NEUTRAL_KEEP_HOLDERS.join(' or ')}: all wide land unowned)`);
   try {
     const host = new URL(profile.rpcUrl).hostname;
     if (!(profile.allowedRpcHosts ?? []).includes(host)) shape.push(`rpcUrl host ${host} not in allowedRpcHosts`);
@@ -291,7 +302,7 @@ export function checkArtefact(io, profile, opts) {
   }
   const so = checkSo(io.readFile(soPath), profile);
   if (so.problems.length) out.push(fail('so.checks', '6', so.problems.join('; '), `rebuild with ${profile.program.build} --twice; only that build's artefact is deployable with this profile`));
-  else out.push(pass('so.checks', '6', `ELF SBPF v2, overflow checks, marker PSF_DEVNET_PLAYABLE_BUILD, no refused marker, no bad data reloc (${soPath})`));
+  else out.push(pass('so.checks', '6', `ELF SBPF v${profile.program.expectedEFlags ?? 2}, overflow checks, marker PSF_DEVNET_PLAYABLE_BUILD, no refused marker, no bad data reloc (${soPath})`));
   const want = expectedArtefact(profile, opts);
   if (!want.sha256) out.push(fail('so.sha256', '6', `file_sha256 ${so.sha256}: no approved sha256 to compare with (profile program.expectedSha256 absent, no --expect-sha256)`, 'pass --expect-sha256 <the sha256 r0ze approved> or use a profile that records it (scripts/devnet/devnet-new-world-profile.json)'));
   else if (so.sha256 === want.sha256) out.push(pass('so.sha256', '6', `file_sha256 ${so.sha256} = the approved one`));
@@ -421,9 +432,12 @@ export async function checkRpc(io, profile, opts) {
     const acc = await c.call('getMultipleAccounts', [[FEATURES.bls.id, FEATURES.sbpfV2.id, FEATURES.simd0500.id, ...(isAddress(profile.programId) ? [profile.programId] : [])], { encoding: 'base64' }]);
     const vals = acc.value;
     const fbad = [], fok = [];
+    const sbpfV3 = (profile.program?.expectedEFlags ?? 2) >= 3;
     Object.values(FEATURES).forEach((f, i) => {
       const s = featureState(vals[i]);
-      if (s.active !== f.want) fbad.push(`${f.name} ${s.active ? 'ACTIVE' : 'inactive'} (need ${f.want ? 'active' : 'inactive'})`);
+      if (sbpfV3 && f.name.startsWith('SIMD-0500')) {
+        fok.push(`${f.name} ${s.active ? `active since slot ${s.slot} (OK for SBPF v3)` : 'inactive'}`);
+      } else if (s.active !== f.want) fbad.push(`${f.name} ${s.active ? 'ACTIVE' : 'inactive'} (need ${f.want ? 'active' : 'inactive'})`);
       else fok.push(`${f.name} ${s.active ? `active since slot ${s.slot}` : 'inactive'}`);
     });
     if (fbad.length) out.push(fail('rpc.features', '2', fbad.join('; '), fbad.some(x => x.startsWith('SIMD-0500')) ? 'SIMD-0500 active: this SBPF v2 .so can no longer be deployed (blocked on r0ze: SBPF v3 build)' : 'stop: the deploy cannot work (runbook §3; never --skip-feature-verify)'));

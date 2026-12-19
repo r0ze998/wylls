@@ -65,15 +65,47 @@
 // and of the player's summary (320 bytes) — each created from the claimer's wallet when absent (owner TQ-12 (a)) — whether
 // each is there, and the claimer's tile count (the ore price of the next tile). Upkeep, decay and the conquest transfer
 // are keeper A's `territory` role, never this gateway's.
-// No key is held, nothing is signed here. Off unless the operator starts the gateway with `--devnet-play`
+// world4-research-driver (owner r0ze 2026-12-18 01:00 item 5, Q-W4BLD-1 (b): world 4 plays research from the start): the
+// two player research acts of world goal ② — ResearchPledge (0xDA op 8: a village's science to its nation's research of
+// one tech) and ResearchApply (0xDC op 16: the nation's techs into the village) — are acts too with --devnet-play-research (DEVNET_RESEARCH_ACT_COMMANDS, the
+// shared builder web/frontier/flocalplay-research.mjs), checked by the same core: the submit reads the subject village
+// in the same call as the Citizen — the first home at its Holding address, a WIDE village at its canonical with-seed
+// address (local-play-act.mjs `localActHoldingAt`) — and the core checks it is this Season's and the Citizen's own
+// (`LocalActNotYourVillage`). The settle (0xDC op 15) and the per-turn apply are keeper A's `research` role, never this
+// gateway's. Its context (`…-research-context-v1`, `{schema, nation}`) is the research card's read: ONE
+// getMultipleAccounts of [the Season, the Clock sysvar, the world's research record, the six nations'] → the current bell
+// and the view of world-research.mjs `viewOf` for that nation (null: a spectator; the pledged totals are told for the
+// asking nation only, Q-RS-9 (1) (b)), `research: null` while the world record is absent (research not started). The read
+// is shared by every asker for DEVNET_RESEARCH_CACHE_MS (the public RPC's budget); the per-nation view is computed from it.
+// devnet has no research judge or prize: `history` is always [].
+// item25-actions (r0ze Q-I25-3-3 (a)): the FEE-PAID act, the one exception to "the gateway pays nothing" — over its own
+// route, only with `--sponsor-acts` (and --sponsor-join: same book, same daily SOL cap, join-sponsor.mjs `reserveAct`):
+//   POST /f/devnet-play/act/context    {schema: …-act-sponsored-context-v1, wallet} → {wallet, blockhash, fee_payer}
+//   POST /f/devnet-play/act/sponsored  {schema: …-act-sponsored-submit-v1, wallet, name, subject, fields, transaction_b64}
+// The transaction has TWO signers: a relay pool payer (fee payer and the instruction's payer; its signature slot empty)
+// and the Citizen's device SESSION key (the actor). In order, every refusal before the send costing nobody anything:
+//   1. the command is one of DEVNET_SPONSORED_ACT_COMMANDS (web/frontier/fsponsored-act.mjs: what the program lets a
+//      session key do, minus what makes the payer fund rent) — else SponsorActNotAllowed / SponsorActPaysRent;
+//   2. the fee payer is one of this relay's pool payers (SponsorActPayer); the actor is not the wallet (SponsorActNotSession);
+//   3. the wallet-paid message REBUILT here for `wallet` (as `submit`), turned into its two-signer form
+//      (`sponsoredActMessage`), is the signed message byte for byte; the session key's signature verifies;
+//   4. the same one read of the real accounts as `submit`, and the Citizen's own bytes name THIS session key
+//      (SponsorActNotSession) unexpired by this gateway's clock (SponsorActSessionExpired; the chain re-checks);
+//   5. the replay barrier; the operator's book holds one act (count / SOL / per-wallet / per-address, 429 Sponsor*);
+//   6. the pool payer signs; ONE simulation (signatures verified) reads the payer's balance before and after: the payer
+//      may lose the fee and nothing more (SponsorActPaysRent: e.g. a first WideMuster's roster); a failed simulation is
+//      LocalActRejected with the program's logs;
+//   7. the book's commit (durable, before the bytes leave; SponsorActBookUnavailable when it cannot be written); ONE send.
+// The pool payer's key never enters this module: `sponsor.payers.cosign(address, message)` is the gateway's (app.mjs).
+// No key is held, nothing is signed here (but for the fee-paid act above). Off unless the operator starts the gateway with `--devnet-play`
 // (config.mjs devnetPlayConfigProblems: cluster devnet, an https RPC; the offline test form only on loopback).
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { decode, encode } from '../../client/src/base58.mjs';
-import { parseTransaction } from '../../client/src/solana-tx.mjs';
+import { parseTransaction, wireTransaction } from '../../client/src/solana-tx.mjs';
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { WIDE_CLAIM } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { fetchRpc } from './local-play-relay.mjs';
-import { LocalActError, localActAccountOf, localActAccountsCheck, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
+import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
 import { expeditionDepartPrepareRequest, DEPART_PREPARE_PROGRAM_VERSION } from './expedition-depart-prepare.mjs';
 import { departUnsignedMessage, DEVNET_DEPART_CU_LIMIT, DEVNET_DEPART_LOADED_LIMIT } from '../../../permutation-server/web/frontier/fexpedition-depart-message.mjs';
@@ -85,12 +117,31 @@ import { worldIdOf, ringPosition } from '../../../permutation-server/web/frontie
 import { RENT_CONTEXT_SCHEMA, clusterRentAnswer } from '../../../permutation-server/web/frontier/frent.mjs';
 import { TERRITORY_CLAIM, TERRITORY_PROVINCE_BYTES, TERRITORY_PLAYER_BYTES, territoryProvinceAddress, territoryPlayerAddress, decodeTerritoryPlayer, citizenTagOf } from '../../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import { wideProvinceAddress } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
+import { DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_UNSPONSORED_ACTS,
+  SPONSORED_ACT_FEE, sponsoredActMessage } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { RouteError } from '../routes/errors.mjs';
+import { RESEARCH_ACTS, NATIONS, decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { viewOf } from './world-research.mjs';
+import { decodePrefix } from '../../../permutation-server/web/frontier/fcodec.mjs';
+import { profileForHash } from '../../../permutation-server/web/sdk/frontier/profile.mjs';
 
 /** The commands a devnet page sends itself (the first village, its economy, the wide claim). */
 // (devnet-page-outpost: and FileOutpost, the second and third village)
 // (devnet-p17: and a wide village's own Harvest, Build, Train and Muster)
 // (devnet-territory-dev: and the single-tile claim of a territory world)
 export const DEVNET_ACT_COMMANDS = Object.freeze(['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'FileTicket', WIDE_CLAIM, OUTPOST_ACT, ...WIDE_VILLAGE_ACTS, TERRITORY_CLAIM]);
+/** world4-research-driver: with `--devnet-play-research` (a world whose authority starts research: world 4) world goal ②'s
+ * pledge and apply join the acts, and the research card's read is served — the page takes the two only both together,
+ * and shows their card only while that read finds a started world. Without the flag (world 3's gateway) neither. */
+export const DEVNET_RESEARCH_ACT_COMMANDS = Object.freeze([...DEVNET_ACT_COMMANDS, ...RESEARCH_ACTS]);
+/** world4-research-driver: the research card's read — `{schema, nation}` → `{schema, context_slot, bell, research: null | {view, history: []}}`. */
+export const DEVNET_RESEARCH_CONTEXT_SCHEMA = 'frontier-devnet-play-research-context-v1';
+/** How long one research read is shared by every asker (ms of the injected `now`): the public devnet RPC's budget. */
+export const DEVNET_RESEARCH_CACHE_MS = 15_000;
+/** The Clock sysvar (unix_timestamp i64 LE at 32) and its owner; the program's bell (clock.mjs BELL_SECS). */
+export const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
+const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
+const BELL_SECS = 600;
 /** devnet-territory-dev: the context of a tile claim — the blockhash, the cluster's rent of the two territory records, whether
  * each is there, whether the target's wide province is, and the claimer's tiles (the ore price of the next one). */
 export const DEVNET_TERRITORY_CONTEXT_SCHEMA = 'frontier-devnet-play-territory-context-v1';
@@ -104,6 +155,10 @@ export const DEVNET_WIDE_HOLDING = Object.freeze({ SIZE: 1344, MAGIC: 'PSFXWHL1'
 /** devnet-page-outpost: the context of a FileOutpost — the blockhash, and the cluster's rent of the Holding it escrows. */
 export const DEVNET_OUTPOST_CONTEXT_SCHEMA = 'frontier-devnet-play-outpost-context-v1';
 export const DEVNET_ACT_ROUTES = Object.freeze({ context: 'POST /f/devnet-play/act/context', submit: 'POST /f/devnet-play/act/submit', status: 'POST /f/devnet-play/act/status' });
+// (item25-actions: the fee-paid two-signer act's own route; 403 SponsorActOff without --sponsor-acts)
+export { DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA };
+/** item25-actions: the Citizen's session key and its expiry (codec layout Citizen: SESSION @96, SESSION_EXPIRY i64 @128). */
+export const CITIZEN_SESSION = Object.freeze({ SESSION: 96, SESSION_EXPIRY: 128 });
 /** devnet-page-war: the ordinary sealed march (Depart) of the devnet page, wallet-paid as the acts. */
 export const DEVNET_MARCH_COMMANDS = Object.freeze(['Depart']);
 export const DEVNET_MARCH_ROUTES = Object.freeze({ submit: 'POST /f/devnet-play/march/submit', status: 'POST /f/devnet-play/march/status' });
@@ -153,7 +208,8 @@ function hostHome(hex) {
  * can be proven against the exact devnet `.so` offline; it never allows any other http URL.
  */
 export function devnetPlayConfigProblems(cfg) {
-  if (!cfg?.devnetPlay) return [];
+  // (world4-research-driver: the research acts ride on the devnet play routes only)
+  if (!cfg?.devnetPlay) return cfg?.devnetPlayResearch ? ['--devnet-play-research needs --devnet-play'] : [];
   const out = [];
   if (cfg.cluster !== 'devnet') out.push(`--devnet-play: cluster ${cfg.cluster}; the devnet play routes serve a devnet season only`);
   if (!address(cfg.programId)) out.push('--devnet-play needs --program (a base58 address)');
@@ -179,10 +235,15 @@ export function devnetPlayConfigProblems(cfg) {
  * The flow over `cfg` (devnetPlayConfigProblems must be empty) and `rpc(method, params)` → the JSON-RPC answer.
  * → `{routes, info(), context(body), submit(body), status(body), stats()}`. Constructing it reads and sends nothing.
  */
-export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, p), now = () => Date.now() }) {
+// (item25-actions) `sponsor`: null (no fee-paid acts), or `{book, payers: {draw() → address, has(address), cosign(address,
+//  message) → 64 bytes}}` — the operator's book (join-sponsor.mjs) and the relay pool, wired by app.mjs.
+export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, p), now = () => Date.now(), sponsor = null }) {
   const problems = devnetPlayConfigProblems({ ...cfg, devnetPlay: true });
   if (problems.length) throw new Error('devnet play refused: ' + problems.join('; '));
   const seasonId = String(cfg.seasonId);
+  // (world4-research-driver: research only with --devnet-play-research)
+  const research = cfg.devnetPlayResearch === true;
+  const commands = research ? DEVNET_RESEARCH_ACT_COMMANDS : DEVNET_ACT_COMMANDS;
   const A = seasonAddresses(cfg.programId, seasonId);
   const base = Object.freeze({ program: cfg.programId, season: A.season, seasonId, rulesetHash: cfg.devnetPlayRulesetHash });
   const seen = new Map();   // digest → {signature, name, at}; also the status route's list
@@ -255,6 +316,54 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
     return { schema: DEVNET_LAND_SUMMARY_SCHEMA, wallet: body.wallet, context_slot: String(slot), player_present: mine !== null, tiles: mine?.tiles ?? 0,
       excess_sum: String(mine?.excessSum ?? 0), unpaid: mine?.unpaid ?? false, unpaid_since: mine?.unpaid ? mine.unpaidSince : null };
   };
+  /**
+   * world4-research-driver: ONE read of [Season, Clock, research world, six nations] at one slot, checked → `{slot, bell,
+   * world, nations}` (`world` null: research not started). Shared by every asker for DEVNET_RESEARCH_CACHE_MS (a failed
+   * read is not kept); anything unusable is LocalActRpcUnavailable.
+   */
+  const researchKeys = Object.freeze([A.season, CLOCK_SYSVAR, researchWorldAddress(A.season, cfg.programId), ...Array.from({ length: NATIONS }, (_, f) => nationResearchAddress(A.season, cfg.programId, f))]);
+  const seasonProfile = profileForHash(cfg.devnetPlayRulesetHash) ?? 3;
+  let researchCache = null;   // {at, read: Promise}
+  const researchReadNow = async () => {
+    const got = await ask('getMultipleAccounts', [[...researchKeys], { encoding: 'base64', commitment: 'confirmed' }]);
+    const rows = got.result?.value, slot = got.result?.context?.slot;
+    if (!Array.isArray(rows) || rows.length !== researchKeys.length || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
+    const [season, clock, w, ...ns] = rows.map(localActAccountOf);
+    if (season === null || season.owner !== cfg.programId) fail('LocalActRpcUnavailable');
+    let s; try { s = decodePrefix('Season', season.bytes, { profile: seasonProfile }); } catch { fail('LocalActRpcUnavailable'); }
+    if (String(s?.seasonId) !== seasonId || typeof s.genesisTs !== 'bigint' || s.genesisTs < 0n || s.genesisTs > BigInt(Number.MAX_SAFE_INTEGER)) fail('LocalActRpcUnavailable');
+    if (clock === null || clock.owner !== SYSVAR_OWNER || clock.bytes.length !== 40) fail('LocalActRpcUnavailable');
+    const unix = Buffer.from(clock.bytes).readBigInt64LE(32);
+    if (unix < 0n || unix > BigInt(Number.MAX_SAFE_INTEGER)) fail('LocalActRpcUnavailable');
+    const bell = Math.max(0, Math.floor((Number(unix) - Number(s.genesisTs)) / BELL_SECS));
+    // (an address no program account stands at — absent, or lamports sent to it — is "research not started")
+    if (w === null || w.owner !== cfg.programId) return Object.freeze({ slot, bell, world: null, nations: null });
+    const world = decodeResearchWorld(w.bytes);
+    if (world === null || ![1, 2].includes(world.rule) || !Number.isInteger(world.era) || world.era < 1 || world.era > 3 || !Number.isSafeInteger(world.startBell)) fail('LocalActRpcUnavailable');
+    const nations = ns.map((n, f) => {
+      const d = n !== null && n.owner === cfg.programId ? decodeNationResearch(n.bytes) : null;
+      if (d === null || d.nation !== f) fail('LocalActRpcUnavailable');
+      return d;
+    });
+    return Object.freeze({ slot, bell, world, nations });
+  };
+  const researchRead = () => {
+    const t = now();
+    if (researchCache !== null && t >= researchCache.at && t - researchCache.at < DEVNET_RESEARCH_CACHE_MS) return researchCache.read;
+    const read = researchReadNow();
+    const entry = { at: t, read };
+    researchCache = entry;
+    read.catch(() => { if (researchCache === entry) researchCache = null; });
+    return read;
+  };
+  /** world4-research-driver: the research card's context (DEVNET_RESEARCH_CONTEXT_SCHEMA). */
+  const researchContext = async body => {
+    check(research, 'LocalActNotAllowed');
+    check(exact(body, ['schema', 'nation']) && (body.nation === null || (Number.isInteger(body.nation) && body.nation >= 0 && body.nation < NATIONS)));
+    const r = await researchRead();
+    return { schema: DEVNET_RESEARCH_CONTEXT_SCHEMA, context_slot: String(r.slot), bell: r.bell,
+      research: r.world === null ? null : { view: viewOf(r.world, r.nations, body.nation, { bell: r.bell }), history: [] } };
+  };
   /** devnet-p17: the wide holding as read — this program's, of this Season, the Citizen's own (refused before the send otherwise). */
   const wideHoldingCheck = (row, citizenAt) => {
     const h = localActAccountOf(row);
@@ -264,21 +373,77 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       && b.readBigUInt64LE(DEVNET_WIDE_HOLDING.SEASON_ID).toString() === seasonId, 'LocalActHolding');
     check(encode(b.subarray(DEVNET_WIDE_HOLDING.OWNER_CITIZEN, DEVNET_WIDE_HOLDING.OWNER_CITIZEN + 32)) === citizenAt, 'LocalActNotYourVillage');
   };
+  /** The one read of the real accounts an act needs, checked (submit's step 3); → the Citizen as read. */
+  const readChecked = async (intent, pins) => {
+    const citizenAt = A.of('Citizen', { wallet: pins.wallet });
+    // (the wide claim's subject holding is its anchor: the first home, a legacy village of this Citizen — checked as one)
+    // (world4-research-driver: a research act's village is its first home, or a WIDE village read at its canonical
+    //  with-seed address — the local relay's own choice, `localActHoldingAt`; for every other act the same address as before)
+    const holdingAt = localActHoldingAt(intent, A, pins);
+    // (devnet-page-outpost: a FileOutpost's target Province too, read in the same call — absent: refused before the send)
+    const provinceAt = intent.name === OUTPOST_ACT ? A.of('Province', intent.subject.sites[0]) : null;
+    // (devnet-p17: a wide village's act — its wide holding and its own wide province, read in the same call)
+    const wide = WIDE_VILLAGE_ACTS.includes(intent.name) ? wideOf(intent.subject.wide) : null;
+    // (devnet-territory-dev: a tile claim's target wide province, read in the same call — absent: refused before the send)
+    const tileAt = intent.name === TERRITORY_CLAIM ? wideProvinceAddress(A.season, cfg.programId, intent.subject.target.p, intent.subject.target.q) : null;
+    const asked = [citizenAt, ...(holdingAt === null ? [] : [holdingAt]), ...(provinceAt === null ? [] : [provinceAt]), ...(wide === null ? [] : [wide.holding, wide.province]), ...(tileAt === null ? [] : [tileAt])];
+    const got = await ask('getMultipleAccounts', [asked, { encoding: 'base64', commitment: 'confirmed' }]);
+    const slot = got.result?.context?.slot, rows = got.result?.value;
+    if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== asked.length) fail('LocalActRpcUnavailable');
+    localActAccountsCheck(intent, pins, { citizenAt, holdingAt },
+      [localActAccountOf(rows[0]), holdingAt === null ? undefined : localActAccountOf(rows[1])]);
+    if (provinceAt !== null) { const pv = localActAccountOf(rows[2]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent'); }
+    if (wide !== null) {
+      const at = asked.length - 2;
+      wideHoldingCheck(rows[at], citizenAt);
+      const pv = localActAccountOf(rows[at + 1]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent');
+    }
+    if (tileAt !== null) { const pv = localActAccountOf(rows[asked.length - 1]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent'); }
+    return localActAccountOf(rows[0]);
+  };
+  /** item25-actions: the sponsor's refusal (an HTTP one, as the book's own). */
+  const sponsorRefusal = (status, code, message, extra = {}) => new RouteError(status, `act refused: ${message}`, code, extra);
+  const requireSponsor = () => { if (!sponsor) throw sponsorRefusal(403, 'SponsorActOff', 'this relay does not pay act fees (the operator has not turned on --sponsor-acts)'); };
+  /** item25-actions: a blockhash and a pool payer to build the two-signer act on. */
+  const sponsoredContext = async body => {
+    requireSponsor();
+    check(exact(body, ['schema', 'wallet']) && address(body.wallet));
+    const feePayer = sponsor.payers.draw();
+    const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }]);
+    const v = r.result?.value, slot = r.result?.context?.slot;
+    if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
+    return { wallet: body.wallet, blockhash: { hash: v.blockhash, last_valid_block_height: String(v.lastValidBlockHeight), context_slot: String(slot) },
+      fee_payer: feePayer, fee: String(SPONSORED_ACT_FEE) };
+  };
+  /** item25-actions: the payer's balance as the chain reads it (a safe integer), or LocalActRpcUnavailable. */
+  const balanceOf = async a => { const x = (await ask('getBalance', [a, { commitment: 'confirmed' }])).result?.value; if (!Number.isSafeInteger(x) || x < 0) fail('LocalActRpcUnavailable'); return x; };
+
   return Object.freeze({
     routes: DEVNET_ACT_ROUTES,
     /** The lane this gateway serves (its own configuration; nothing is read). */
-    info: () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: base.program, season: base.season, season_id: seasonId, ruleset_hash: base.rulesetHash, commands: [...DEVNET_ACT_COMMANDS],
+    info: () => ({ schema: DEVNET_ACT_INFO_SCHEMA, cluster: 'devnet', program: base.program, season: base.season, season_id: seasonId, ruleset_hash: base.rulesetHash, commands: [...commands],
       march: { commands: [...DEVNET_MARCH_COMMANDS], reveal: 'keeper' },
       outpost: { commands: [OUTPOST_ACT], settle: 'keeper', holding_bytes: OUTPOST_HOLDING_BYTES },
       wide_village: { commands: [...WIDE_VILLAGE_ACTS], roster_bytes: WIDE_ROSTER_BYTES, resolve: 'keeper' },
       territory: { commands: [TERRITORY_CLAIM], province_bytes: TERRITORY_PROVINCE_BYTES, player_bytes: TERRITORY_PLAYER_BYTES, upkeep: 'keeper' },
-      expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT } }),
+      // (world4-research-driver: keeper A's `research` role settles discounted learns and delivers techs every turn)
+      ...(research ? { research: { commands: [...RESEARCH_ACTS], settle: 'keeper', apply: 'keeper' } } : {}),
+      expedition: { commands: [...DEVNET_EXPEDITION_COMMANDS], reveal: 'keeper', cu_limit: DEVNET_DEPART_CU_LIMIT, loaded_limit: DEVNET_DEPART_LOADED_LIMIT },
+      // (item25-1, r0ze Q1 b: with --sponsor-join the page's Join goes to the relay's POST /f/join — a pool payer pays the
+      //  fee and the Citizen's rent inside the operator's daily caps — instead of the wallet-paid act; GET /f/sponsor/join)
+      join: { sponsored: cfg.sponsorJoin === true, route: cfg.sponsorJoin === true ? 'POST /f/join' : 'act' },
+      // (item25-actions, r0ze Q-I25-3-3 (a): with --sponsor-acts the operator pays the FEE of these acts when the device
+      //  session key signs them; the rest stay wallet-paid)
+      actions: sponsor ? { sponsored: true, route: DEVNET_SPONSORED_ACT_ROUTE, commands: [...DEVNET_SPONSORED_ACT_COMMANDS], fee: String(SPONSORED_ACT_FEE) }
+        : { sponsored: false, route: 'act', commands: [] } }),
 
     async context(body) {
       if (exact(body, ['schema']) && body.schema === DEVNET_ACT_INFO_SCHEMA) return this.info();
       if (body?.schema === DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA) return wideVillageContext(body);
       if (body?.schema === DEVNET_TERRITORY_CONTEXT_SCHEMA) return territoryContext(body);
       if (body?.schema === DEVNET_LAND_SUMMARY_SCHEMA) return landSummary(body);
+      if (body?.schema === DEVNET_RESEARCH_CONTEXT_SCHEMA) return researchContext(body);
+      if (body?.schema === DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA) return sponsoredContext(body);
       // (rent-live-rest: the cluster's rent of one Holding — the village ticket's escrow — for the page's preview;
       //  one getMinimumBalanceForRentExemption, nothing kept: web/frontier/frent.mjs)
       if (exact(body, ['schema']) && body.schema === RENT_CONTEXT_SCHEMA) return clusterRentAnswer(ask, () => fail('LocalActRpcUnavailable'));
@@ -300,7 +465,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
 
     async submit(body) {
       check(exact(body, ['schema', 'name', 'subject', 'fields', 'transaction_b64']) && body.schema === DEVNET_ACT_SUBMIT_SCHEMA && typeof body.transaction_b64 === 'string' && body.transaction_b64.length <= 1700);
-      check(DEVNET_ACT_COMMANDS.includes(body.name), 'LocalActNotAllowed');
+      check(commands.includes(body.name), 'LocalActNotAllowed');
       // (the transaction's ONE signer is the wallet the message is rebuilt for; anything else is refused by the core)
       let signer = null;
       try { const t = parseTransaction(Buffer.from(body.transaction_b64, 'base64')); if (t.signers.length === 1) signer = t.signers[0]; } catch { fail('LocalActInvalid'); }
@@ -309,28 +474,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       const ok = localActSubmit(body, pins, { schema: DEVNET_ACT_SUBMIT_SCHEMA, outpost: true, wideVillage: true }), digest = sha(ok.message);
       check(!seen.has(digest), 'LocalActMessageUsed');
       const { intent } = ok;
-      const citizenAt = A.of('Citizen', { wallet: pins.wallet });
-      // (the wide claim's subject holding is its anchor: the first home, a legacy village of this Citizen — checked as one)
-      const holdingAt = intent.subject.holding ? A.of('Holding', intent.subject.holding) : null;
-      // (devnet-page-outpost: a FileOutpost's target Province too, read in the same call — absent: refused before the send)
-      const provinceAt = intent.name === OUTPOST_ACT ? A.of('Province', intent.subject.sites[0]) : null;
-      // (devnet-p17: a wide village's act — its wide holding and its own wide province, read in the same call)
-      const wide = WIDE_VILLAGE_ACTS.includes(intent.name) ? wideOf(intent.subject.wide) : null;
-      // (devnet-territory-dev: a tile claim's target wide province, read in the same call — absent: refused before the send)
-      const tileAt = intent.name === TERRITORY_CLAIM ? wideProvinceAddress(A.season, cfg.programId, intent.subject.target.p, intent.subject.target.q) : null;
-      const asked = [citizenAt, ...(holdingAt === null ? [] : [holdingAt]), ...(provinceAt === null ? [] : [provinceAt]), ...(wide === null ? [] : [wide.holding, wide.province]), ...(tileAt === null ? [] : [tileAt])];
-      const got = await ask('getMultipleAccounts', [asked, { encoding: 'base64', commitment: 'confirmed' }]);
-      const slot = got.result?.context?.slot, rows = got.result?.value;
-      if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== asked.length) fail('LocalActRpcUnavailable');
-      localActAccountsCheck(intent, pins, { citizenAt, holdingAt },
-        [localActAccountOf(rows[0]), holdingAt === null ? undefined : localActAccountOf(rows[1])]);
-      if (provinceAt !== null) { const pv = localActAccountOf(rows[2]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent'); }
-      if (wide !== null) {
-        const at = asked.length - 2;
-        wideHoldingCheck(rows[at], citizenAt);
-        const pv = localActAccountOf(rows[at + 1]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent');
-      }
-      if (tileAt !== null) { const pv = localActAccountOf(rows[asked.length - 1]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent'); }
+      await readChecked(intent, pins);
       check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; synchronous from here to the send)
       remember(digest, Object.freeze({ signature: ok.signature, name: intent.name, at: now() }));
       let sent;
@@ -338,6 +482,79 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       catch { return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status }; }
       if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
+    },
+
+    /**
+     * item25-actions: ONE fee-paid act (header comment): the device session key's signature over the two-signer form of
+     * the wallet-paid act, a pool payer's fee, inside the operator's book. `meta.ip`: the client address (public listener).
+     */
+    async sponsoredSubmit(body, meta = {}) {
+      requireSponsor();
+      check(exact(body, ['schema', 'wallet', 'name', 'subject', 'fields', 'transaction_b64']) && body.schema === DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA && address(body.wallet)
+        && typeof body.name === 'string' && typeof body.transaction_b64 === 'string' && body.transaction_b64.length <= 1700);
+      if (!DEVNET_SPONSORED_ACT_COMMANDS.includes(body.name)) {
+        const u = Object.hasOwn(DEVNET_UNSPONSORED_ACTS, body.name) ? DEVNET_UNSPONSORED_ACTS[body.name] : null;
+        throw sponsorRefusal(403, u?.code ?? 'SponsorActNotAllowed', `the operator does not pay the fee of ${u ? body.name : 'this command'} (${u?.why ?? 'not a fee-paid devnet act'}); send it wallet-paid`);
+      }
+      const wire = Buffer.from(body.transaction_b64, 'base64');
+      check(wire.toString('base64') === body.transaction_b64 && wire.length <= 1232);
+      let tx; try { tx = parseTransaction(wire); } catch { fail('LocalActInvalid'); }
+      check(tx.signers.length === 2 && tx.signatures.length === 2, 'LocalActSigner');
+      const [feePayer, session] = tx.signers;
+      if (!sponsor.payers.has(feePayer)) throw sponsorRefusal(400, 'SponsorActPayer', 'the fee payer is not one of this relay\'s payers (ask the sponsored context for one)');
+      if (session === body.wallet) throw sponsorRefusal(403, 'SponsorActNotSession', 'a fee-paid act is signed by the device session key, not the wallet (the wallet sends wallet-paid acts)');
+      const pins = Object.freeze({ ...base, wallet: body.wallet });
+      const intent = localActIntent({ name: body.name, subject: body.subject, fields: body.fields }, { wallet: pins.wallet, outpost: false, wideVillage: true });
+      const walletMessage = localActMessage(intent, pins, tx.recentBlockhash).message;
+      let expected; try { expected = sponsoredActMessage(walletMessage, { programId: pins.program, wallet: pins.wallet, session, feePayer }); } catch { fail('LocalActMessageMismatch'); }
+      check(Buffer.from(tx.message).equals(Buffer.from(expected)), 'LocalActMessageMismatch');
+      let verified = false;   // (a session "key" that is no curve point is a bad signature, not a crash)
+      try { verified = edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]); } catch { verified = false; }
+      check(verified, 'LocalActSigner');
+      const digest = sha(tx.message);
+      check(!seen.has(digest), 'LocalActMessageUsed');
+      const citizen = await readChecked(intent, pins);
+      const cb = Buffer.from(citizen.bytes);
+      if (cb.length < CITIZEN_SESSION.SESSION_EXPIRY + 8 || encode(cb.subarray(CITIZEN_SESSION.SESSION, CITIZEN_SESSION.SESSION + 32)) !== session) {
+        throw sponsorRefusal(403, 'SponsorActNotSession', 'this key is not the Citizen\'s session key now (another device may have taken the session)');
+      }
+      if (cb.readBigInt64LE(CITIZEN_SESSION.SESSION_EXPIRY) <= BigInt(Math.floor(now() / 1000))) {
+        throw sponsorRefusal(403, 'SponsorActSessionExpired', 'the Citizen\'s session key has expired; set a new one with the wallet');
+      }
+      check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; claimed synchronously below)
+      // (the book first: a refusal there leaves nothing claimed; then the replay claim, given back on any refusal below)
+      const ticket = sponsor.book.reserveAct({ wallet: pins.wallet, ip: meta.ip ?? null, worstLamports: SPONSORED_ACT_FEE });
+      let signature;
+      try { signature = encode(sponsor.payers.cosign(feePayer, tx.message)); } catch (e) { ticket.release(); throw e; }
+      remember(digest, Object.freeze({ signature, name: intent.name, at: now(), sponsored: true }));
+      let signed, moved;
+      try {
+        signed = Buffer.from(wireTransaction(tx.message, [decode(signature), tx.signatures[1]])).toString('base64');
+        // The payer's balance around ONE simulation (signatures verified): the larger reading, so a top-up landing in
+        // between can never hide a drain (it can only refuse).
+        const before = await balanceOf(feePayer);
+        const sim = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }])).result?.value;
+        const after = await balanceOf(feePayer);
+        if (!sim || typeof sim !== 'object') fail('LocalActRpcUnavailable');
+        if (sim.err !== null && sim.err !== undefined) throw new LocalActError('LocalActRejected', { err: sim.err, logs: Array.isArray(sim.logs) ? sim.logs.slice(-12).map(String) : [] });
+        const post = sim.accounts?.[0]?.lamports;
+        if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
+        moved = Math.max(before, after) - post;
+        if (moved > SPONSORED_ACT_FEE) {
+          throw sponsorRefusal(403, 'SponsorActPaysRent', `this ${intent.name} would make the operator's payer pay ${moved} lamports (more than the fee ${SPONSORED_ACT_FEE}: an account's rent); send it wallet-paid`, { moved: String(moved) });
+        }
+        ticket.commit();
+      } catch (e) {
+        ticket.release();
+        seen.delete(digest);
+        throw e;
+      }
+      let sent;
+      try { sent = await rpc('sendTransaction', [signed, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+      catch { return { status: 'unknown', name: intent.name, signature, sponsored: true, status_route: DEVNET_ACT_ROUTES.status }; }
+      if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
+      ticket.settle(Math.max(0, moved));
+      return { status: sent?.result === signature ? 'submitted' : 'unknown', name: intent.name, signature, sponsored: true, status_route: DEVNET_ACT_ROUTES.status };
     },
 
     async status(body) {
