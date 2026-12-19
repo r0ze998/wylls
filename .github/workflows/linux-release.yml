@@ -1,0 +1,98 @@
+# Linux x86_64 release build of the public-stack Rust binaries (Pillar 6 G-7, PRODUCTION-VPS-RUNBOOK.md §4).
+#
+# PREPARE ONLY: manual start (workflow_dispatch) on the branch you pick, no push/PR trigger (CI minutes), no secret, no
+# deploy, no GitHub Release: the result is one workflow artefact (kept 30 days) holding
+#   wylls-linux-x86_64-<commit>.tar.gz   bin/frontier-herald, bin/frontier-keeper, COMMIT, BUILDINFO, SHA256SUMS
+#   SHA256SUMS                           the same sums, outside the tarball, so they can be read without unpacking
+#   SHA256SUMS.tarball                   the tarball's own sum
+# (the tarball keeps the executable bit; actions/upload-artifact zips files without their modes).
+#
+# The binary list is what scripts/devnet/production/systemd/*.service start from /opt/wylls/current/bin/ (cloudflared
+# is the upstream release binary, runbook §4 step 2, not built here). The features are the devnet host builds'
+# (DEVNET-DEPLOY-RUNBOOK.md / WORLD4-DEPLOY-RUNBOOK.md "Host binaries"), one cargo command per package as there, so
+# feature unification across packages cannot change a binary. scripts/devnet/test/linux-release.test.mjs pins all of it.
+#
+# Start: gh workflow run linux-release.yml --ref <branch>     (then: gh run download <run-id>)
+name: Linux release build (devnet public stack, artefact only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: frontier-herald + frontier-keeper (x86_64-unknown-linux-gnu, --release --locked)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Same guard as ci.yml's frontier-node job (test-gaps-13): a build that reads a flag-off source stops on the poison.
+      - name: Flag-off sources poisoned (the release must build without them)
+        run: python3 scripts/ci/flag-off.py poison rust
+      - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
+        working-directory: frontier-node
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustc --version | grep -F 'rustc 1.95.0'
+          cargo --version
+      - name: Build frontier-herald (features as the devnet host build)
+        working-directory: frontier-node
+        run: cargo build --release --locked -p herald --features land-preview,wide-world-experimental,expedition-records-experimental --bin frontier-herald
+      - name: Build frontier-keeper (features as the devnet host build)
+        working-directory: frontier-node
+        run: cargo build --release --locked -p keeper --features playable-lane --bin frontier-keeper
+      - name: Stage, SHA256SUMS, BUILDINFO
+        run: |
+          set -euo pipefail
+          C="$GITHUB_SHA"
+          D="dist/wylls-linux-x86_64-$C"
+          mkdir -p "$D/bin"
+          install -m 0755 frontier-node/target/release/frontier-herald "$D/bin/frontier-herald"
+          install -m 0755 frontier-node/target/release/frontier-keeper "$D/bin/frontier-keeper"
+          echo "$C" > "$D/COMMIT"
+          (cd "$D" && sha256sum bin/frontier-herald bin/frontier-keeper > SHA256SUMS)
+          {
+            echo "commit $C"
+            echo "ref $GITHUB_REF"
+            echo "run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)"
+            echo "runner ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "target x86_64-unknown-linux-gnu"
+            (cd frontier-node && rustc -vV && cargo -V)
+            echo "frontier-herald: cargo build --release --locked -p herald --features land-preview,wide-world-experimental,expedition-records-experimental --bin frontier-herald"
+            echo "frontier-keeper: cargo build --release --locked -p keeper --features playable-lane --bin frontier-keeper"
+            echo "glibc (OS of the runner) $(ldd --version | head -1)"
+            for b in frontier-herald frontier-keeper; do
+              echo "$b needs GLIBC up to $(objdump -T "$D/bin/$b" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+            done
+          } > "$D/BUILDINFO"
+          cat "$D/BUILDINFO"
+          tar -C dist -czf "dist/wylls-linux-x86_64-$C.tar.gz" "wylls-linux-x86_64-$C"
+          cp "$D/SHA256SUMS" dist/SHA256SUMS
+          (cd dist && sha256sum "wylls-linux-x86_64-$C.tar.gz" > SHA256SUMS.tarball)
+          {
+            echo '**Linux release build (artefact only)**'
+            echo '```'
+            cat dist/SHA256SUMS dist/SHA256SUMS.tarball
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wylls-linux-x86_64-${{ github.sha }}
+          path: |
+            dist/wylls-linux-x86_64-${{ github.sha }}.tar.gz
+            dist/SHA256SUMS
+            dist/SHA256SUMS.tarball
+          if-no-files-found: error
+          retention-days: 30
