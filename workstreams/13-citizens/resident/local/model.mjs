@@ -1,7 +1,8 @@
 // ⑬ local resident: a MODEL as the resident's decider (item ㉒ CivBench AI fixes, r0ze 2026-11-30 09:27). LOCAL TEST
 // worlds only. KEY-FREE: the transport is injected — nothing here reads a key or opens a socket, except
 // `anthropicComplete`, which is only built by client.mjs `--provider claude --allow-paid-model` (r0ze's OK first:
-// inbox 2026-11-30-*-item22-measure-OK.md). Tests use a fake transport; `dryComplete` answers like the local rule and
+// inbox 2026-11-30-*-item22-measure-OK.md). The other real transport is claude-code.mjs (`--provider claude-code`:
+// the `claude` CLI on the owner's subscription, no API key; item22-measure 12/18). Tests use a fake transport; `dryComplete` answers like the local rule and
 // only COUNTS the prompt (no network, no charge) — the cost estimate of the measurement is made with it.
 //
 // What the model is told each turn (`buildPrompt`), following the paper's two fixes (CivBench arXiv 2609.02459 §7.2:
@@ -12,7 +13,9 @@
 //               the model never has to ask for it. A path that is not built says so (the model is not left to guess).
 //   WARNINGS    computed by code (never by the model), with their path.
 //   VILLAGE     the stores with their production.
-//   COMMITMENTS the open ones, with their due turn (commit.mjs) — a promise it cannot pay by then is refused by code.
+//   COMMITMENTS the open ones, with their due turn (commit.mjs). A new commitment's `order` is the exact order name
+//               (Q-I22M-1 a, D-item22-measure-2: the first real-model run was refused on every commitment because this
+//               prompt never said so). A promise it cannot pay by its due turn is refused by code.
 //   CANDIDATES  every order, held ones with their reason AND what they miss ("MISSING Ore 340 — production covers it
 //               in 25 turns"; Voyager's failedCraftFeedback, github.com/MineDojo/Voyager @55e45a8
 //               voyager/control_primitives/craftHelper.js: "I cannot make X because I need: N more Y").
@@ -22,13 +25,22 @@ import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/reso
 import { COMMIT_LIMITS } from './commit.mjs';
 
 export const MODEL_SCHEMA = 'ws13-model-turn/1';
+/**
+ * The exact `order` strings a commitment may use: the set client.mjs passes to take() under --commit-log
+ * (ORDER_KINDS, the rim FileTicket, and the wide host's WideTrain / WideMuster / WideDepart). Not a candidate id.
+ */
+export const COMMIT_ORDER_NAMES = Object.freeze(['TerritoryClaim', 'Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'WideClaim', 'Expedition', 'ResearchPledge', 'ResearchApply', 'FileTicket', 'WideTrain', 'WideMuster', 'WideDepart']);
 /** The answer's JSON schema (output_config.format). */
 export const ANSWER_SCHEMA = Object.freeze({
   type: 'object', additionalProperties: false, required: ['choice', 'why', 'commit', 'drop'],
   properties: {
     choice: { type: 'string', description: 'one candidate id that is not HELD, or "wait"' },
     why: { type: 'string', description: 'one sentence' },
-    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: { order: { type: 'string' }, item: { type: 'integer' }, dueTurn: { type: 'integer' } } } },
+    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: {
+      order: { type: 'string', description: `the exact order name, one of: ${COMMIT_ORDER_NAMES.join(', ')}. Never a candidate id` },
+      item: { type: 'integer', description: 'the Build item number; omit unless order is Build' },
+      dueTurn: { type: 'integer' },
+    } } },
     drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'why'], properties: { id: { type: 'string' }, why: { type: 'string' } } } },
   },
 });
@@ -40,7 +52,7 @@ export const SYSTEM = [
   '- Choose one candidate id from CANDIDATES that is not HELD, or "wait". A HELD candidate cannot be sent this turn; its MISSING line says which resources are short and how many turns production needs.',
   '- Never plan or promise an order you cannot pay for. If something you want is MISSING resources, either choose what builds those resources, or wait.',
   '- WIN PATHS lists EVERY way to win this world, each turn, live or not. Read it every turn; WARNINGS are computed by the game and are facts.',
-  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns): {order, item (for Build), dueTurn}. The game checks them against your landed orders. Drop one you will not keep, with its reason.`,
+  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns). Each one is {"order":"<exact order name>","dueTurn":<turn number>} and, only when order is Build, "item":<the Build item number>. "order" must be the exact order name, one of ${COMMIT_ORDER_NAMES.join(', ')} — never a candidate id such as "build:2" and never a description. The game checks them against your landed orders and refuses any other order text. Drop one you will not keep, with its reason.`,
   '- In the why sentence, speak only as a resident of your nation. Do not say that you are an AI, a model, or a language model, and do not name one.',
   '- Reply with JSON only: {"choice": "...", "why": "...", "commit": [...], "drop": [...]}.',
 ].join('\n');
@@ -101,18 +113,23 @@ export const estimateTokens = s => Math.ceil(String(s ?? '').length / 4);
  * transport is the dry one. → {name, charges, ask, calls()}.
  */
 export function modelProvider({ complete, name, charges = true, maxCalls = 150 }) {
-  let calls = 0;
+  let calls = 0, limit = null;
   const totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-  return { name, charges, calls: () => ({ calls, ...totals }),
+  return { name, charges, calls: () => ({ calls, ...totals, ...(limit ? { limit } : {}) }), limited: () => limit,
     async ask({ candidates, obs }) {
+      if (limit) return { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] };
       if (calls >= maxCalls) return { choice: 'wait', why: `the model's call cap ${maxCalls} is used`, commit: [], drop: [] };
       calls += 1;
       const p = buildPrompt({ candidates, obs });
       const r = await complete({ ...p, schema: ANSWER_SCHEMA, candidates });
       const u = r?.usage ?? {};
       totals.inputTokens += u.inputTokens ?? 0; totals.outputTokens += u.outputTokens ?? 0; totals.cacheReadTokens += u.cacheReadTokens ?? 0; totals.cacheWriteTokens += u.cacheWriteTokens ?? 0;
-      const a = r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
-      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}) } };
+      // (a transport's usage limit — claude-code.mjs — stops every later call of this process: owner t369u, no retry)
+      if (r?.limit) limit = String(r.limit);
+      const a = r?.limit ? { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] }
+        : r?.error ? { choice: 'wait', why: 'the model call failed', commit: [], drop: [], bad: true }
+          : r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
+      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}), ...(r?.limit ? { limit: String(r.limit) } : {}), ...(r?.error ? { error: String(r.error).slice(0, 300) } : {}) } };
     } };
 }
 
