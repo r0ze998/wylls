@@ -162,6 +162,12 @@ const DEMO_DEVNET_ONLY_TEXT = new Map([
   ]],
   [join(FRONTIER, 'screens', 'join.mjs'), [[/(FS\.devnetPlay\?.sponsoredVillage === true \? L`)[^`]*(`)/g, '$1$2', 1]]],
   [join(WEB, 'lang', 'en-frontier-play.mjs'), [[/^\s*'devnet では、参加と最初の村の手数料と家賃は運営が立て替えます[^']*': '[^']*',$/gm, '', 1]]],
+  // (v1-li5-research) the research pledge's refusal texts (hud/research.mjs researchRefusalText): said only after a
+  //  ResearchPledge / ResearchApply from the village card's research part, which needs the world goals judge's research
+  //  answer (hud/worldgoals.mjs: a loopback launcher's /goals-world/, or the devnet gateway) — the walletless demo has
+  //  neither, and its science path is the goal card's (Q-CORNER-1 (a)). Dropped here so the research confirm dialog
+  //  (Q-LI-1 (a)) adds nothing to the demo's first load.
+  [join(FRONTIER, 'hud', 'research.mjs'), [[/(pc === \d+ \? L`)[^`]*(`)/g, '$1$2', 7]]],
 ]);
 const rebase = {
   name: 'demo-import-meta',
@@ -186,7 +192,7 @@ const rebase = {
       if (trim) {
         for (const [re, to, want] of trim) {
           const n = (src.match(re) ?? []).length;
-          if (n !== want) throw new Error(`walletless demo: ${relative(WEB, a.path)} has ${n} of a devnet-only first-village text (want ${want})`);
+          if (n !== want) throw new Error(`walletless demo: ${relative(WEB, a.path)} has ${n} of a demo-unreachable text (want ${want})`);
           src = src.replace(re, to);
         }
         devnetTextTrimmed++;

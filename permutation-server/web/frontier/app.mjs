@@ -966,6 +966,8 @@ function applyDrawer(d) {
 }
 
 let lastPanelView = null;
+/** (v1-li5-research) Whether a research confirm dialog has been on the page (hud/researchconfirm.mjs is loaded then). */
+let confirmSeen = false;
 /** The selection whose card headed the drawer at its last render (`drawerHeadFor`); null when none did. */
 let lastHeadSelection = null;
 /**
@@ -1063,6 +1065,8 @@ function renderDrawer(markupOf) {
     else if (calm()) setHtml(body, '');
     else drawerClear = setTimeout(() => { if (!drawerOf(FS)) { setHtml(body, ''); setText('panel-title', drawerTitle(null)); } }, 200);
     drawerKb = kbWas && d ? kbfocus.landFocus(body, kbWas).name : null;
+    // (v1-li5-research, Q-LI-1 (a): the research pledge's centred confirm — its focus and keys, loaded with the first one)
+    if (confirmSeen || body.querySelector('[aria-modal].research-armed')) { confirmSeen = true; import('./hud/researchconfirm.mjs').then(m => m.sync(body), () => {}); }
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)

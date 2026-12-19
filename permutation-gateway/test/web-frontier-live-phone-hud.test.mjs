@@ -81,9 +81,11 @@ test('the classes: sideways = the demo after "Continue sideways anyway" (keeps t
   assert.match(corner, /bottom: var\(--corner-feed-bottom, 420px\);/);
   assert.match(lh, /setVar\(root, '--corner-rail', /);
   assert.match(lh, /setVar\(root, '--corner-feed-bottom', /);
-  // Q-CORNER-1 ★(a): the research pledge stays the large centred sheet — this module does not touch it
+  // Q-CORNER-1 ★(a) + Q-LI-1 ★(a) (v1-li5-research): the research pledge's confirm is the large centred sheet, and only
+  // the confirm (the rows stay in the village sheet) — this module does not touch it
   assert.doesNotMatch(lh, /research/);
-  assert.match(corner, /\.panel\[data-drawer="open"\] :is\(\.village-research, \.goal-research\) \{\n    position: fixed;/);
+  assert.match(corner, /\.panel \.research-armed\[aria-modal\] \{\n    position: fixed;/);
+  assert.doesNotMatch(corner, /:is\(\.village-research, \.goal-research\)/);
 });
 
 test('a fake page: classes and lengths from what stands on it', () => {
