@@ -108,3 +108,22 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 - After 30 days the session expires. SetSession is wallet-only and wallet-paid, so the resident stops (`SponsorActSessionExpired`). Making a new resident means a new wallet, and so a new Join, counted against the caps.
 - The resident plays the heartland only (`wide: false`): no wide-land eyes, territory eyes, goals or plans on devnet yet.
 - A crash between a POST and its answer leaves the line without a transaction signature. The runner expires it after 120 s and never sends it again; the order may still have landed.
+
+## 8. 24/7 multi-resident supervisor (World 4)
+- **Program:** `scripts/devnet/ai-supervisor.mjs`
+- **Template config:** `scripts/devnet/world4-ai-residents.example.json` (6 residents, nations 0–5, 48 sends/day each = 288 sends/day ≤ 400 per-IP act cap, 0.02 SOL/day each, 0.15 SOL/day fleet cap, $0/day inference cap for rule-brain residents).
+- **What it enforces:**
+  - **Restart backoff & fatal halt:** exponential backoff on transient exits (resets after `stableResetMs`); halts without spin-looping on permanent operator/session errors (`DevnetNotOperatorPaid`, `SponsorJoinOff`, `SponsorActOff`, `SponsorActSessionExpired`, etc.) or after `maxConsecutiveFailures`.
+  - **Daily spend caps (JST operator day):** reads each resident's `devnet-budget.json` (sends + lamports) and optional `inference-budget.json` (USD), enforcing both per-resident and fleet-wide caps. Residents hitting a cap are paused (resident `HALT` file + `SIGTERM`) until JST midnight and resumed automatically the next operator day.
+  - **Health summary JSON:** atomically writes `<stateRoot>/supervisor-health.json` (`schema: "wylls-ai-supervisor-health-v1"`) on every tick. Never logs or writes key bytes.
+- **Usage:**
+  1. Copy `scripts/devnet/world4-ai-residents.example.json` to a local config (outside the repo, e.g. `~/wylls-devnet-run/world4-ai-residents.json`) and replace `<WORLD4_HOST>`, `<WORLD4_PROGRAM_ID>`, `<WORLD4_SEASON_ADDRESS>`, and `<STATE_ROOT>`.
+  2. Validate config & print initial health JSON without starting processes:
+     ```sh
+     node scripts/devnet/ai-supervisor.mjs --config ~/wylls-devnet-run/world4-ai-residents.json --check
+     ```
+  3. Run the 24/7 supervisor:
+     ```sh
+     node scripts/devnet/ai-supervisor.mjs --config ~/wylls-devnet-run/world4-ai-residents.json
+     ```
+  4. Stop cleanly: `touch <stateRoot>/HALT` or send `SIGINT` / `SIGTERM`.
