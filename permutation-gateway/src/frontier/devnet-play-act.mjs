@@ -116,6 +116,7 @@ import { parseTransaction, wireTransaction } from '../../client/src/solana-tx.mj
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { WIDE_CLAIM } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { fetchRpc } from './local-play-relay.mjs';
+import { redactRpcUrl } from './rpc-fallback.mjs';
 import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
 import { expeditionDepartPrepareRequest, DEPART_PREPARE_PROGRAM_VERSION } from './expedition-depart-prepare.mjs';
@@ -233,16 +234,24 @@ export function devnetPlayConfigProblems(cfg) {
   else if (cfg.programId === LOCALNET_PLAYABLE_LANE.program) out.push('--devnet-play: the program is the localnet lane\'s [0x45; 32] (local play has its own relay)');
   if (!/^[0-9]{1,20}$/.test(String(cfg.seasonId ?? ''))) out.push('--devnet-play needs --season');
   if (!/^[0-9a-f]{64}$/.test(String(cfg.devnetPlayRulesetHash ?? ''))) out.push('--devnet-play needs --devnet-play-ruleset-hash (64 hex, the Season\'s RULESET_HASH)');
-  let u = null; try { u = new URL(cfg.rpc); } catch { out.push(`--rpc ${cfg.rpc} is not a URL`); }
+  // (G-2) errors name an RPC by scheme and host only (redactRpcUrl): a provider URL may carry an API key.
+  const R = redactRpcUrl;
+  let u = null; try { u = new URL(cfg.rpc); } catch { out.push('--rpc is not a URL'); }
   if (u) {
     if (cfg.devnetPlayOfflineRpc) {
       const m = DEVNET_PLAY_OFFLINE_RPC.exec(String(cfg.rpc));
-      if (!m || Number(m[1]) === 41970) out.push(`--devnet-play-offline-rpc: ${cfg.rpc} is not the in-process localnet (http://127.0.0.1:41000-41999, never 41970)`);
+      if (!m || Number(m[1]) === 41970) out.push(`--devnet-play-offline-rpc: ${R(cfg.rpc)} is not the in-process localnet (http://127.0.0.1:41000-41999, never 41970)`);
+      if (cfg.rpcFallback?.length) out.push('--devnet-play-offline-rpc: no --rpc-fallback (the offline test form has one chain)');
     } else {
-      if (u.protocol !== 'https:') out.push(`--rpc ${cfg.rpc}: the devnet play routes send through an https RPC only`);
-      if (u.username || u.password) out.push(`--rpc ${cfg.rpc}: no credentials in the URL`);
-      const host = u.hostname.toLowerCase();
-      for (const bad of HARD_REFUSED_HOSTS) if (host.includes(bad)) out.push(`--rpc ${cfg.rpc}: host ${host} is refused (${bad}); devnet only`);
+      // The primary and every read-only fallback (rpc-fallback.mjs) pass the same devnet-only rule.
+      [['--rpc', cfg.rpc], ...(cfg.rpcFallback ?? []).map((f, i) => [`--rpc-fallback #${i + 1}`, f])].forEach(([flag, url], i) => {
+        let v = u;
+        if (i > 0) { try { v = new URL(url); } catch { return; } } // rpcFallbackProblems names a fallback that is not a URL
+        if (v.protocol !== 'https:') out.push(`${flag} ${R(url)}: the devnet play routes send through an https RPC only`);
+        if (v.username || v.password) out.push(`${flag} ${R(url)}: no credentials in the URL`);
+        const host = v.hostname.toLowerCase();
+        for (const bad of HARD_REFUSED_HOSTS) if (host.includes(bad)) out.push(`${flag} ${R(url)}: host ${host} is refused (${bad}); devnet only`);
+      });
     }
   }
   return out;

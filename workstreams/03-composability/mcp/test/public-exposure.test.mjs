@@ -247,6 +247,9 @@ test('E4 the tools: read-only, real bytes, checked arguments, the key\'s own too
     assert.equal(init.status, 200);
     assert.equal(init.body.result.serverInfo.name, 'wylls-mcp-public');
     assert.match(init.body.result.instructions, /fog of war is the client's drawing/);
+    // (v1-devnet-notice, Q-OPS-1 (a)) the short test-network notice: at the end of the instructions and as serverInfo.description
+    assert.ok(init.body.result.instructions.endsWith(' Data from a Wylls trial world on Solana devnet, a test network: no money value, no prizes; the world may stop or start over without notice.'));
+    assert.equal(init.body.result.serverInfo.description, init.body.result.instructions.slice(init.body.result.instructions.indexOf('Data from a Wylls trial world')));
     assert.match(init.headers.get('mcp-session-id'), /^[0-9a-f]{32}$/);
     const list = (await s.call('tools/list', null, { token: k.token })).body.result.tools;
     assert.deepEqual(list.map(t => t.name), ['get_world_season', 'get_standings', 'get_nations', 'get_sieges', 'get_season_final', 'get_public_holding']);

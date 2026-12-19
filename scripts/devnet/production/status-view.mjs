@@ -8,7 +8,7 @@
 //        [--health FILE]       output of `node scripts/devnet/health.mjs --json` (one JSON object; the LAST line of the
 //                              file is read, so a health loop may append)
 //        [--supervisor FILE]   the AI supervisor's <stateRoot>/supervisor-health.json (#807, wylls-ai-supervisor-health-v1)
-//        [--units FILE]        output of `systemctl show --property=Id,ActiveState,SubState,Result,NRestarts wylls-*.service`
+//        [--units FILE]        output of `systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-*.service` (LoadState: read by health.mjs --host linux only)
 //        [--state FILE]        remembers the previous overall level so `changed` is true only on a change
 //        [--max-age-s N]       a source older than N s is FAIL (default 1200: two missed 10-min health-loop runs)
 //        [--now-ms N]          (tests) the clock

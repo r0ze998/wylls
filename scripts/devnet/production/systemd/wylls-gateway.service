@@ -24,15 +24,19 @@ Group=wylls
 EnvironmentFile=/etc/wylls/world.env
 EnvironmentFile=/etc/wylls/credentials/rpc.env
 EnvironmentFile=/etc/wylls/gateway.env
-EnvironmentFile=/etc/wylls/credentials/gateway-operator.env
 LoadCredential=keeper.token:/etc/wylls/credentials/keeper.token
 LoadCredential=relay-master.seed:/etc/wylls/credentials/relay-master.seed
+# (v1-ops-gaps G-3) the operator bearer token as a file: --operator-token-file %d/gateway-operator.token
+LoadCredential=gateway-operator.token:/etc/wylls/credentials/gateway-operator.token
 StateDirectory=wylls/gateway
 StateDirectoryMode=0700
 LogsDirectory=wylls/gateway
 WorkingDirectory=/opt/wylls/current/src
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc ${WYLLS_RPC_PRIMARY} --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --state-file /var/lib/wylls/gateway/relay-state.json --invite-secret-file /var/lib/wylls/gateway/invite.secret --resident-turns-dir /var/lib/wylls/gateway/resident-turns --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json
+# (v1-ops-gaps) --data-dir: relay-state.json, invite.secret, resident-turns/ (and the agent files) under the StateDirectory
+# (G-9); --rpc-fallback: READS only (get* methods) after a transport failure of the primary, never a transaction (G-2;
+# an empty ${WYLLS_RPC_FALLBACK} = no fallback). Config errors name an RPC by scheme + host only.
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --operator-token-file %d/gateway-operator.token --data-dir /var/lib/wylls/gateway --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json
 Restart=always
 RestartSec=5
 TimeoutStopSec=30

@@ -31,7 +31,11 @@
 //       no literal RPC URL (--rpc https://… or an api-key= in any value: a provider URL carries its key; it comes from
 //       /etc/wylls/credentials/rpc.env as ${WYLLS_RPC_PRIMARY});
 //       EnvironmentFile= only under /etc/wylls/; LoadCredential= sources only under /etc/wylls/credentials/
+//       (v1-ops-gaps) also: a base58 run of 64+ characters, a non-loopback URL with a path/query in Environment=, a '..'
+//       segment in LoadCredential= / EnvironmentFile=; S1 also refuses a privileged SupplementaryGroups=; S10 a '..'
+//       segment in ReadWritePaths=
 //   S9  loopback only: no 0.0.0.0 / [::] / a non-127.0.0.1 --listen/--host/--port binding in Exec* or Environment=
+//       (`--host mac|linux` is health.mjs's host type, not a binding)
 //   S10 writable paths only via StateDirectory=/LogsDirectory= (wylls/...) or ReadWritePaths= under /var/lib/wylls
 //   S11 no devnet-only exception slips to another cluster: no mainnet / testnet URL anywhere in the unit
 import fs from 'node:fs';
@@ -164,12 +168,16 @@ export function lintUnit(name, parsed) {
   const user = one(s, 'User');
   if (!user || user === 'root' || user === '0' || !/^wylls-[a-z0-9-]+$/.test(user)) bad('S1', `User= must be a wylls-* system user, is ${user ?? 'unset'}`);
   if (one(s, 'Group') !== 'wylls') bad('S1', `Group= must be wylls, is ${one(s, 'Group') ?? 'unset'}`);
+  // (v1-ops-gaps, D-verify-pr809-9) a supplementary group must not hand the service root-equivalent rights
+  for (const v of s.SupplementaryGroups ?? []) for (const g of v.split(/\s+/).filter(Boolean)) {
+    if (/^(root|0|sudo|wheel|adm|admin|docker|lxd|disk|shadow|systemd-journal)$/.test(g)) bad('S1', `SupplementaryGroups=${g} gives the service privileged access`);
+  }
 
   for (const k of EXEC_KEYS) for (const v of s[k] ?? []) {
     if (v === '') continue;
     const prefix = /^[-@:+!]*/.exec(v)[0];
     if (/[+!]/.test(prefix) && (k === 'ExecStart' || execPath(v).startsWith('/opt/wylls/') || v.includes(' /opt/wylls/'))) bad('S1', `${k}= runs with full privileges (${prefix}): ${v.slice(0, 60)}`);
-    if (/--rpc[=\s]+https?:\/\//i.test(v)) bad('S8', `${k}= carries a literal RPC URL; use \${WYLLS_RPC_PRIMARY} from /etc/wylls/credentials/rpc.env`);
+    if (/--rpc(?:-fallback)?[=\s]+https?:\/\//i.test(v)) bad('S8', `${k}= carries a literal RPC URL; use \${WYLLS_RPC_PRIMARY} from /etc/wylls/credentials/rpc.env`);
     if (!execPath(v).startsWith('/')) bad('S2', `${k}= is not an absolute path: ${v.slice(0, 60)}`);
   }
   if ((s.ExecStart ?? []).filter((v) => v !== '').length !== 1 && !oneshot) bad('S2', 'ExecStart must be exactly one command');
@@ -205,6 +213,17 @@ export function lintUnit(name, parsed) {
   }
   for (const [k, v] of all) {
     if (HEX64.test(v) || PEM.test(v) || BYTE_ARRAY.test(v) || /api-?key=/i.test(v)) bad('S8', `${k}= carries key-like material`);
+    // (v1-ops-gaps, D-verify-pr809-9) a base58 run of 64+ characters (an 88-character secret key, a 64-byte seed)
+    if (/(^|[^1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{64,}($|[^1-9A-HJ-NP-Za-km-z])/.test(v)) bad('S8', `${k}= carries a base58 run of 64+ characters (key-like)`);
+  }
+  // (v1-ops-gaps, D-verify-pr809-9) a non-loopback http(s) URL with a path or query in Environment=: a provider URL
+  // carries its key in the path; it belongs in /etc/wylls/credentials/rpc.env
+  for (const v of s.Environment ?? []) for (const m of v.matchAll(/https?:\/\/([^\s/"?#]+)([/?][^\s"]*)/g)) {
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(m[1]) && m[2].replace(/^\/$/, '') !== '') bad('S8', `Environment= carries a URL with a path or query (${m[1]}/…): provider URLs go in rpc.env`);
+  }
+  // (v1-ops-gaps, D-verify-pr809-9) no `..` in a credential source or a writable path (it would leave /etc/wylls or /var/lib/wylls)
+  for (const k of ['LoadCredential', 'ReadWritePaths', 'EnvironmentFile']) for (const v of s[k] ?? []) {
+    if (/(^|[/:])\.\.([/:]|$)/.test(v)) bad(k === 'ReadWritePaths' ? 'S10' : 'S8', `${k}=${v} has a '..' path segment`);
   }
   for (const v of s.EnvironmentFile ?? []) {
     const p = v.replace(/^-/, '');
@@ -218,6 +237,8 @@ export function lintUnit(name, parsed) {
   const bindText = [...EXEC_KEYS.flatMap((k) => s[k] ?? []), ...(s.Environment ?? [])].join(' ');
   if (/(^|[\s=:/])0\.0\.0\.0([:\s]|$)|\[::\]|(^|\s)::(\s|$)/.test(bindText)) bad('S9', 'binds a wildcard address; services listen on 127.0.0.1 only (the edge/tunnel is the only public door)');
   for (const m of bindText.matchAll(/--(?:listen|host|bind)[=\s]+(\S+)/g)) {
+    // health.mjs --host mac|linux names the host TYPE (v1-ops-gaps G-5), not an address
+    if (/^(mac|linux)$/.test(m[1])) continue;
     if (!/^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(m[1]) && !m[1].startsWith('$')) bad('S9', `--listen/--host ${m[1]} is not loopback`);
   }
 

@@ -1228,7 +1228,7 @@ When this was written no TLS proxy was configured anywhere; the `nginx` settings
 file. (Since then the dress rehearsal ran the 15-nudge check through a TLS stand-in proxy, below; how the live host is
 reached today: check with the operator.) Each line names the code it was read from. The `nginx` words are examples of the setting meant, not a
 tested file. What the herald itself does (the redirects, the two pages, `HostNotAllowed` / `OriginNotAllowed`, the
-headers, no header-read timeout, the 64 KiB and 2 MiB body limits) was re-checked against a running herald on
+headers, no header-read timeout — since v1-herald-harden there is one, below —, the 64 KiB and 2 MiB body limits) was re-checked against a running herald on
 loopback (verify-pr165).
 
 **The one public address.** TLS port 443 on the proxy (80 only to redirect to https) → the herald on
@@ -1298,8 +1298,15 @@ holds an API key: it stays in the service command lines on the host and is never
 
 **Timeouts and connection limits (the herald has none of its own for these; audit M-4).**
 
-- The herald has no header-read timeout and no connection cap (`axum::serve` defaults): 300 connections sending
-  one header line every 5 s all stayed open. The proxy must end slow requests and buffer them:
+- Since v1-herald-harden (2026-12-19) the herald has a header-read timeout and a connection cap (`src/conn.rs`; before,
+  `axum::serve`'s defaults had neither: 300 connections sending one header line every 5 s all stayed open). A request
+  head must arrive whole within 10 s from a remote peer and 120 s from a loopback peer (the proxy, the AI supervisor,
+  the MCP, the judges); it is also the idle keep-alive time, and 120 s stays above cloudflared's 90 s
+  `keepAliveTimeout` and nginx's 60 s upstream `keepalive_timeout`, so the herald never closes an idle upstream
+  connection first. At most 16,384 HTTP connections at once (the next waits in the backlog; upgraded WS sockets are
+  not counted, `WS /h/ws` and the chat have their own 8,192 / 4,096). `--header-timeout REMOTE[/LOOPBACK] | off`,
+  `--max-connections N | off`. Behind the proxy every peer is loopback, so the proxy still has to end slow requests
+  and buffer them:
   `client_header_timeout 10s; client_body_timeout 10s; proxy_request_buffering on;` and a per-address connection
   limit (`limit_conn`). Never expose the herald's port without such a proxy.
 - A `/gw/*` answer may take up to 90 s (`server.rs` `GW_TIMEOUT`; connect 5 s): set the proxy's read timeout for
@@ -1319,8 +1326,16 @@ holds an API key: it stays in the service command lines on the host and is never
   addresses can still fill it, so limit connections per address at the proxy too.
 
 **Body size.** Every public request with a body is a `/gw/*` POST of at most 64 KiB (`server.rs` `GW_MAX_BODY`;
-the gateway's own `FRONTIER_MAX_BODY_BYTES` is the same). The herald checks that only after axum has buffered the
-body, up to axum's 2 MiB default (audit L-11). Set `client_max_body_size 64k;` at the proxy.
+the gateway's own `FRONTIER_MAX_BODY_BYTES` is the same). Since v1-herald-harden the herald keeps no more than that:
+a larger body is read and dropped up to 1 MiB, then `413 BodyTooLarge` (JSON; reading it on avoids a reset that would
+hide the answer), and a larger `Content-Length` is refused at once (before, axum buffered up to its 2 MiB default
+first and answered a plain-text 413, audit L-11). Set `client_max_body_size 64k;` at the proxy.
+
+**`Retry-After`.** The herald's rate and socket-cap `429`s now carry it: `TooManyReads` (the bucket's wait), WS / chat
+`TooManySocketsFromClient` (5), chat `SlowDown` (1), and the gateway's `RateLimited` (the route bucket's wait, whole
+seconds) also when it comes through `/gw`. Not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`, nor the
+gateway's quota, sponsor and `…Busy` 429s (verify-pr814). The page does not read it (it keys on the body's `code`);
+bots and tools may.
 
 **Ports that must NOT be public** (firewall: inbound 443 and 80 only; everything below stays on loopback):
 

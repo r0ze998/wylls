@@ -26,6 +26,8 @@ pub mod caravan;
 pub mod chat;
 pub mod checkpoint;
 pub mod clash;
+// v1-herald-harden: the accept loop (header timeout, connection cap)
+pub mod conn;
 // MC hook: conquest milestone modules (CONQUEST-CONTRACT §4.5, §8.4)
 pub mod conquest;
 pub mod control;

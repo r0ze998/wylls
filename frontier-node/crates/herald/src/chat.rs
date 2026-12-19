@@ -42,7 +42,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -723,6 +723,17 @@ fn refuse(status: StatusCode, code: &str) -> Response {
     answer(status, json!({"ok": false, "code": code}))
 }
 
+/// v1-herald-harden: `429 SlowDown` with `Retry-After`: the per-IP bucket was below one token,
+/// and it refills `IP_PER_SEC` per second, so one is back within `1 / IP_PER_SEC` seconds.
+fn slow_down() -> Response {
+    let mut r = refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+    let secs = (1.0 / IP_PER_SEC).ceil() as u64;
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+        r.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    r
+}
+
 fn chat_of(app: &Shared) -> Result<&Arc<Chat>, Response> {
     app.chat
         .as_ref()
@@ -879,7 +890,7 @@ async fn post_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -991,7 +1002,7 @@ async fn read_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -1043,7 +1054,7 @@ async fn report_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -1292,7 +1303,12 @@ async fn ws_route(State(app): State<Shared>, req: Request) -> Response {
         }
         let n = m.entry(ip).or_insert(0);
         if *n >= SOCKETS_PER_CLIENT && !ip.is_loopback() {
-            return refuse(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+            let mut r = refuse(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+            r.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from_static(crate::server::SOCKET_RETRY_AFTER),
+            );
+            return r;
         }
         *n += 1;
         chat.sockets.fetch_add(1, Ordering::SeqCst);

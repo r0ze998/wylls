@@ -1545,6 +1545,17 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nc-what .nc-pitch:has(+ .nc-bonus) { display: none; }
   .nc-go .nc-btn { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
 }
+/* (v1-sideways-join, owner Q-DN-2 (a)) the same short landscape window 760 px and wider — a phone held sideways, 844x390,
+   852x393, 896x414, 932x430 — has the stage above (the banners over the dock), but its height (max-height) is ~230 px and
+   it did not scroll: the confirm line and its button lay under the dock and off screen. There the stage scrolls by
+   itself, and the head's lines are short as in the window below 760 px.
+   (verify-pr816) A box that scrolls also cuts what stood below it: the walletless demo's sideways confirm line stands
+   8-11 px over the stage's foot at 844x390 and 852x393, and its Join button lost that strip. The box reaches down to the
+   dock's top (one --edge more: bottom, max-height) and that strip is its own padding — the content stands where it stood */
+@media (min-width: 760px) and (orientation: landscape) and (max-height: 500px) {
+  .panel[data-doc="stage"] { bottom: calc(var(--dock-h) + var(--edge)); max-height: calc(100dvh - var(--strip) - var(--dock-h) - 3 * var(--edge)); padding-bottom: var(--edge); overflow: hidden auto; overscroll-behavior: contain; }
+  .nations-head p, .bn-creed { display: none; }
+}
 /* the wait for the village: who was joined and the state in one line; one clock; a refusal as one clear state; the candidate places; practice offered */
 .wait-who { min-width: 0; display: grid; gap: 3px; }
 .wait-nation { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t1); font-weight: 650; color: var(--ink-2); }
