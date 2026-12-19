@@ -1,0 +1,95 @@
+{
+  "world": "devnet-world4",
+  "gateway": "https://<WORLD4_HOST>/gw",
+  "herald": "https://<WORLD4_HOST>",
+  "expectProgram": "<WORLD4_PROGRAM_ID>",
+  "expectSeason": "<WORLD4_SEASON_ADDRESS>",
+  "stateRoot": "<STATE_ROOT>/world4-ai-residents",
+  "pollIntervalMs": 5000,
+  "backoff": {
+    "initialMs": 5000,
+    "maxMs": 300000,
+    "multiplier": 2,
+    "stableResetMs": 120000,
+    "maxConsecutiveFailures": 10
+  },
+  "fleetCaps": {
+    "maxTotalSendsDay": 300,
+    "maxTotalSolDay": 0.15,
+    "maxTotalInferenceUsdDay": 0
+  },
+  "residents": [
+    {
+      "id": "w4-nation-0",
+      "nation": 0,
+      "goal": "village-first",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    },
+    {
+      "id": "w4-nation-1",
+      "nation": 1,
+      "goal": "village-first",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    },
+    {
+      "id": "w4-nation-2",
+      "nation": 2,
+      "goal": "surplus-use",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    },
+    {
+      "id": "w4-nation-3",
+      "nation": 3,
+      "goal": "village-first",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    },
+    {
+      "id": "w4-nation-4",
+      "nation": 4,
+      "goal": "surplus-use",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    },
+    {
+      "id": "w4-nation-5",
+      "nation": 5,
+      "goal": "village-first",
+      "maxSendsDay": 48,
+      "maxSolDay": 0.02,
+      "maxInferenceUsdDay": 0,
+      "minGapMs": 20000,
+      "cadenceMs": 15000,
+      "newKey": true,
+      "enabled": true
+    }
+  ]
+}
