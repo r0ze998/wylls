@@ -27,10 +27,13 @@ test('one block on the wide sideways window, after the stage rule it overrides',
 
 test('the block: the stage scrolls by itself; the head\'s line and the creeds are hidden; nothing else', () => {
   assert.equal(body, [
-    '  .panel[data-doc="stage"] { overflow: hidden auto; overscroll-behavior: contain; }',
+    // (verify-pr816: the scrolling box reaches the dock's top — one --edge lower, one --edge higher, that --edge its own
+    //  padding — so the walletless demo's Join button, which stands 8-11 px over the stage's old foot at 844x390 and
+    //  852x393, is not cut; the content stands where it stood)
+    '  .panel[data-doc="stage"] { bottom: calc(var(--dock-h) + var(--edge)); max-height: calc(100dvh - var(--strip) - var(--dock-h) - 3 * var(--edge)); padding-bottom: var(--edge); overflow: hidden auto; overscroll-behavior: contain; }',
     '  .nations-head p, .bn-creed { display: none; }',
   ].join('\n'));
-  assert.doesNotMatch(body, /position|max-height|height:|\.nation-confirm|\.nc-|\.notice/, 'the confirm line, its words and notices are not touched (no warning shortened)');
+  assert.doesNotMatch(body, /position|\.nation-confirm|\.nc-|\.notice/, 'the confirm line, its words and notices are not touched (no warning shortened)');
 });
 
 test('the walletless demo\'s own sideways layout hides the same two, so the demo on a touch phone does not move', () => {
