@@ -24,13 +24,16 @@
 //!
 //! **`/gw/*`** is the relay's public listener (§8.3) on this origin, as
 //! `permutation-server/src/play/proxy.rs`: GET/POST/OPTIONS only, a safe
-//! path and query, a body ≤ 64 KiB (checked after axum buffered it, up to
-//! its 2 MiB default; audit L-11); of the browser's headers only
+//! path and query, a body ≤ 64 KiB (since v1-herald-harden never more is
+//! kept: a larger body is read and dropped up to 1 MiB, then `413`, a
+//! larger `Content-Length` refused at once; before, axum buffered up to
+//! 2 MiB first, audit L-11);
+//! of the browser's headers only
 //! `Content-Type` goes on; `X-Forwarded-For` is set to the browser's
 //! address (the peer, or — when the peer is this machine, a reverse proxy
 //! in front — the last address in its `X-Forwarded-For`), which the relay
 //! trusts only from this loopback peer; only the relay's status, content
-//! type and body come back.
+//! type, `Retry-After` (whole seconds; v1-herald-harden) and body come back.
 //!
 //! **Host allow-list and WS Origin** (devnet-readiness B13, 2026-11-18; the
 //! pattern of PR #28's ③ MCP server). DNS rebinding: a page whose name was
@@ -90,6 +93,9 @@ pub const EVENTS_PAGE: usize = 500;
 pub const WS_PER_CLIENT: usize = 64;
 /// Largest `/gw/*` request body.
 pub const GW_MAX_BODY: usize = 64 * 1024;
+/// v1-herald-harden: `Retry-After` (seconds) on a socket cap's `429 TooManySocketsFromClient`
+/// (here and in `crate::chat`): a place frees only when another socket of that address closes.
+pub const SOCKET_RETRY_AFTER: &str = "5";
 const GW_MAX_ANSWER: u64 = 16 << 20;
 const GW_TIMEOUT: Duration = Duration::from_secs(90);
 const GW_CONNECT: Duration = Duration::from_secs(5);
@@ -122,6 +128,9 @@ pub struct App {
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
     /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
     pub reads: crate::readlimit::ReadLimiter,
+    /// v1-herald-harden: the accept loop's header timeout and connection cap (`crate::conn`;
+    /// `--header-timeout`, `--max-connections`).
+    pub conn: crate::conn::ConnCfg,
 }
 
 /// One client's hold on a socket of [`WS_PER_CLIENT`]; given back on drop.
@@ -304,6 +313,7 @@ impl App {
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
             reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
+            conn: crate::conn::ConnCfg::default(),
         }
     }
 }
@@ -397,13 +407,11 @@ async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
     next.run(req).await
 }
 
-/// Serves `router(app)` on `listener` until the future is dropped.
+/// Serves `router(app)` on `listener` until the future is dropped, with
+/// `app.conn`'s header timeout and connection cap (`crate::conn`).
 pub async fn serve(listener: tokio::net::TcpListener, app: Shared) -> std::io::Result<()> {
-    axum::serve(
-        listener,
-        router(app).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
+    let cfg = app.conn;
+    crate::conn::serve(listener, router(app), cfg).await
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -1073,7 +1081,14 @@ async fn ws_route(State(app): State<Shared>, req: Request) -> Response {
     {
         Some(ip) => match WsClientSlot::take(&app, ip) {
             Some(s) => Some(s),
-            None => return err(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient"),
+            None => {
+                let mut r = err(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+                r.headers_mut().insert(
+                    header::RETRY_AFTER,
+                    HeaderValue::from_static(SOCKET_RETRY_AFTER),
+                );
+                return r;
+            }
         },
         None => None,
     };
@@ -1436,13 +1451,69 @@ fn complete_answer(buf: &[u8]) -> Option<fclient::http::Response> {
     fclient::http::parse_response(buf).ok()
 }
 
+/// Bytes of a too-large `/gw` body read and dropped before the `413` ([`gw_body`]).
+const GW_DRAIN_MAX: u64 = 1 << 20;
+const GW_DRAIN_TIME: Duration = Duration::from_secs(5);
+
+/// v1-herald-harden (audit L-11): a `/gw` body of at most [`GW_MAX_BODY`]
+/// bytes; `413 BodyTooLarge` for a larger one, `400 BadBody` when the body
+/// breaks off. Never more than the limit is kept: before, axum buffered up
+/// to 2 MiB first. Reading up to the limit has no time limit (as before; the
+/// gateway answers slow requests itself). A larger body is still read on and
+/// dropped, up to [`GW_DRAIN_MAX`] within [`GW_DRAIN_TIME`] (as nginx's
+/// lingering close): a socket closed with unread bytes sends a reset, and a
+/// client still writing then sees the reset instead of the `413`. A declared
+/// length above [`GW_DRAIN_MAX`] is refused at once.
+async fn next_frame(body: &mut Body) -> Option<Result<hyper::body::Frame<Bytes>, axum::Error>> {
+    use axum::body::HttpBody;
+    std::future::poll_fn(|cx| std::pin::Pin::new(&mut *body).poll_frame(cx)).await
+}
+
+async fn gw_body(mut body: Body, declared: Option<u64>) -> Result<Bytes, Response> {
+    let too_large = || err(StatusCode::PAYLOAD_TOO_LARGE, "BodyTooLarge");
+    if declared.is_some_and(|n| n > GW_DRAIN_MAX) {
+        return Err(too_large());
+    }
+    let mut kept: Vec<u8> = vec![];
+    let mut seen: u64 = 0;
+    while seen <= GW_MAX_BODY as u64 {
+        match next_frame(&mut body).await {
+            None => return Ok(Bytes::from(kept)),
+            Some(Err(_)) => return Err(err(StatusCode::BAD_REQUEST, "BadBody")),
+            Some(Ok(frame)) => {
+                if let Ok(data) = frame.into_data() {
+                    seen += data.len() as u64;
+                    if seen <= GW_MAX_BODY as u64 {
+                        kept.extend_from_slice(&data);
+                    }
+                }
+            }
+        }
+    }
+    drop(kept);
+    let drain = async {
+        while seen <= GW_DRAIN_MAX {
+            match next_frame(&mut body).await {
+                Some(Ok(frame)) => {
+                    if let Ok(data) = frame.into_data() {
+                        seen += data.len() as u64;
+                    }
+                }
+                _ => break,
+            }
+        }
+    };
+    let _ = tokio::time::timeout(GW_DRAIN_TIME, drain).await;
+    Err(too_large())
+}
+
 async fn gw(
     State(app): State<Shared>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     method: Method,
     uri: Uri,
     h: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     let Some(relay) = &app.relay else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "NoRelay");
@@ -1463,9 +1534,14 @@ async fn gw(
     if !safe_path || !plain(query) || query.contains(' ') {
         return err(StatusCode::BAD_REQUEST, "BadGatewayPath");
     }
-    if body.len() > GW_MAX_BODY {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "BodyTooLarge");
-    }
+    let declared = h
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let body = match gw_body(body, declared).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
     let body: &[u8] = if method == Method::POST { &body } else { &[] };
     let mut head = format!(
         "{method} {path}{}{query} HTTP/1.1\r\nHost: {relay}\r\nConnection: close\r\nContent-Length: {}\r\n",
@@ -1505,6 +1581,12 @@ async fn gw(
     if let Some(ct) = r.header("content-type") {
         if plain(ct) {
             b = b.header(header::CONTENT_TYPE, ct);
+        }
+    }
+    // v1-herald-harden: the gateway's `429 RateLimited` says when its bucket has a token again
+    if let Some(ra) = r.header("retry-after") {
+        if !ra.is_empty() && ra.len() <= 6 && ra.bytes().all(|b| b.is_ascii_digit()) {
+            b = b.header(header::RETRY_AFTER, ra);
         }
     }
     if let Some(pr) = r.header("x-payment-response") {

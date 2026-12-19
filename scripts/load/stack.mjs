@@ -2,6 +2,7 @@
 // v1-load-test: start / stop the LOCAL public stack the load harness talks to (scripts/load/README.md).
 //
 //   node scripts/load/stack.mjs start --run DIR --herald target/release/frontier-herald [--read-limit 600/60|off] [--no-mcp] [--mcp-keys 1]
+//     [--header-timeout 10/120|off] [--max-connections 16384|off]  (v1-herald-harden; passed to the herald)
 //   node scripts/load/stack.mjs stop  --run DIR
 //
 //   herald   127.0.0.1:41826  --fixture conquest (synthetic season, no chain), --web permutation-server/web,
@@ -67,6 +68,8 @@ if (cmd === 'start') {
   const hargs = ['--fixture', 'conquest', '--data', path.join(run, 'hdata'), '--listen', '127.0.0.1:41826', '--web', path.join(ROOT, 'permutation-server/web/frontier'),
     '--relay', '127.0.0.1:41827', '--chat-dir', path.join(run, 'chat')];
   if (opt('read-limit')) hargs.push('--read-limit', opt('read-limit'));
+  // (v1-herald-harden: the accept loop's header timeout and connection cap, src/conn.rs)
+  for (const f of ['header-timeout', 'max-connections']) if (opt(f)) hargs.push(`--${f}`, opt(f));
   list.push(launch('herald', path.resolve(herald), hargs));
   save(list);
   list.push(launch('gateway', process.execPath, [path.join(ROOT, 'scripts/load/gateway-offline.mjs'), '--dir', path.join(run, 'gw'), '--public-port', '41827', '--port', '41828', '--public-proxy', 'xff']));
