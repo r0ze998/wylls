@@ -35,6 +35,8 @@
 //                  printed (lines say "dedicated RPC from NAME"). The same read-only methods, pacing and genesis check
 //                  first; the URL must be https, without user:pass, its host never naming mainnet or testnet; a
 //                  missing / bad value is a config error (exit 2), never a silent fall back to the public endpoint.
+//                  A redirect from the dedicated RPC is not followed (a failed call, v1-ops-gaps-3). With --no-rpc only
+//                  the NAME's spelling is checked (nothing is read, so the variable's value is not looked at).
 //                  Absent (the default): https://api.devnet.solana.com exactly as before.
 //   --rpc-header-file FILE  (with --rpc-url-env only) one `Name: value` line sent with every call to the dedicated RPC
 //                  (a header-auth provider, as the herald's / keeper's --rpc-header-file); never printed.
@@ -878,18 +880,23 @@ export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch, dedic
     calls++;
     let r;
     const init = { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: calls, method, params }), signal: AbortSignal.timeout(15000) };
+    // (v1-ops-gaps-3, D-verify-pr818-3) the dedicated RPC's redirect is not followed: it could lead to an http or
+    // mainnet-named host the URL rules refuse, and fetch would carry the provider header (x-api-key) across origins.
+    // A 3xx answer is then a failed call (`HTTP 3xx, redirect not followed`); its Location is never read or printed.
+    if (dedicated) init.redirect = 'manual';
     if (!dedicated) r = await fetchFn(url, init);
     else {
       // a fetch error can carry the URL in its cause: say only what kind of failure it was
       try { r = await fetchFn(url, init); } catch (e) { throw new Error(e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'); }
     }
+    if (dedicated && (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400))) throw new Error(`HTTP ${r.status || '3xx'}, redirect not followed`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     let j;
     try { j = await r.json(); } catch (e) { if (dedicated) throw new Error('not JSON'); throw e; }
     if (j.error) throw new Error(hide(`${j.error.code} ${j.error.message}`));
     return j.result;
   };
-  return { call, count: () => calls };
+  return { call, count: () => calls, hide };
 }
 
 async function getJson(url, ms = 8000) {
@@ -993,7 +1000,7 @@ export async function runChecks(o) {
     const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}), ...(endpoint ? { dedicated: endpoint } : {}) });
     try {
       const g = await rpc.call('getGenesisHash');
-      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${g} is not devnet: no further RPC`); throw new Error('stop'); }
+      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${rpc.hide(String(g)).slice(0, 64)} is not devnet: no further RPC`); throw new Error('stop'); }
       add('OK', 'rpc.genesis', 'devnet');
       rpcSlot = await rpc.call('getSlot', [{ commitment: 'confirmed' }]);
       const a = await rpc.call('getAccountInfo', [W.season, { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 384 } }]);

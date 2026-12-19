@@ -15,7 +15,7 @@
 // holds one — goes to the primary only, exactly as without a fallback.
 //
 // Reads that SETTLE a send stay on the primary too (v1-ops-gaps-2, D-verify-pr812-1): `getSignatureStatuses`,
-// `getTransaction` and the rest of PRIMARY_ONLY_READS. Their "not found" answer is a decision — `null` status +
+// `getTransaction` and the rest of PRIMARY_ONLY_READS (and, since v1-ops-gaps-3, `getBalance`: see the list). Their "not found" answer is a decision — `null` status +
 // `isBlockhashValid` false = "expired" (devnet-play-act.mjs marchStatus), no status + block height past the lifetime +
 // no transaction = "expired" (agent/fate.mjs, send.mjs confirm) — and a fallback lagging behind the primary answers
 // "not found" for a transaction the primary already saw land: the gateway would call a landed march expired. One
@@ -39,10 +39,16 @@ export const isReadMethod = m => typeof m === 'string' && /^get[A-Za-z]+$/.test(
  * while the primary has not shown the transaction yet). The blockhash: the primary later judges it
  * (`isBlockhashValid`, never a fallback) and is the only URL a transaction is sent to, so a blockhash from another
  * node is either "not valid" there (→ "expired") or of no use for a send anyway.
+ * (v1-ops-gaps-3, D-verify-pr818-1) The balance: the fee payer's balance before / after is compared with the PRIMARY's
+ * simulation (`max(before, after) − post`: routes/relay.mjs, agent/gateway.mjs, routes/prize.mjs, devnet-play-act.mjs
+ * sponsored send) to refuse a drain and to charge a quota / sponsor book. A lagging fallback's balance (higher: the
+ * payer just paid a fee; lower: a top-up just landed) turns that into a false refusal or an understated charge. Those
+ * paths need the primary for simulate and send anyway, so a balance from the primary loses nothing.
  */
 export const PRIMARY_ONLY_READS = Object.freeze(new Set([
   'getSignatureStatuses', 'getTransaction', 'getParsedTransaction', 'getConfirmedTransaction', 'getSignaturesForAddress',
   'getBlockHeight', 'getFirstAvailableBlock', 'getLatestBlockhash', 'getRecentBlockhash',
+  'getBalance',
 ]));
 
 /** A method a fallback URL may be asked: a `get*` read that does not settle a send (not in PRIMARY_ONLY_READS). */
