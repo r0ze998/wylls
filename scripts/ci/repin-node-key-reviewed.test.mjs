@@ -1091,6 +1091,56 @@ test('R4a deny list (fix-552) leaves ordinary key-free code alone: class constru
   } finally { r.rm(); }
 });
 
+// ---- fix-552d (owner Q-VPR552C-1 (a), 2026-12-19): the deny list matches NAMES, not call shapes. verify-pr552c's
+// X-variants (aliases, destructuring, ?.(, .call(, tagged templates, Reflect.get, CR / U+2028 ending a // comment, node:test
+// run(), node:process aliases) each stay NEEDS REVIEW. Accepted residual risk (a regex list cannot close them): X8
+// fn['constr' + 'uctor'] (any computed member of any function) and X18 node:fs rewriting a reviewed file before its lazy import.
+{
+  const IMPW = 'imp' + 'ort';
+  const EVIL = { 'pkg/src/evil.mjs': KEYS0 + 'mint();\n' };
+  const W = extra => ({ 'pkg/src/words.mjs': WORDS0 + extra });
+  const X = [
+    ['X1 import // c<CR>( of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} // c\r('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['X2 import // c<U+2028>( of a NEW key file', { prFiles: { ...W(`export const k = () => ${IMPW} // c\u2028('./evil.mjs');\n`), ...EVIL } }, 'import with space / comment before \\('],
+    ['X3 const F = Function alias', { prFiles: W(`const F = Function;\nexport const k = () => F('return 1')();\n`) }, 'Function constructor'],
+    ['X4 Function tagged template', { prFiles: W('export const k = () => Function\x60return 1\x60();\n') }, 'Function constructor'],
+    ['X5 Function.call', { prFiles: W(`export const k = () => Function.call(null, 'return 1')();\n`) }, 'Function constructor'],
+    ['X6 destructured constructor', { prFiles: W(`const { constructor: C } = async () => {};\nexport const k = () => C('return 1');\n`) }, '\\.constructor'],
+    ['X7 .constructor?.(', { prFiles: W(`export const k = () => (() => {}).constructor?.('return 1');\n`) }, '\\.constructor'],
+    ['X9 getPrototypeOf(...).constructor alias', { prFiles: W(`const AF = Object.getPrototypeOf(async () => {}).constructor;\nexport const k = () => AF('return 1');\n`) }, '\\.constructor'],
+    ['X10 const p = process alias', { prFiles: W(`const p = process;\nexport const k = () => p['getBuiltin' + 'Module']('child_' + 'process');\n`) }, 'computed member of process'],
+    ['X11 (process)[…]', { prFiles: W(`export const k = () => (process)['getBuiltin' + 'Module']('child_' + 'process');\n`) }, 'computed member of process'],
+    ['X12 Reflect.get(process, …)', { prFiles: W(`export const k = () => Reflect.get(process, 'bind' + 'ing')('spawn_' + 'sync');\n`) }, 'Reflect'],
+    ['X13 destructured binding', { prFiles: W(`const { binding: b } = process;\nexport const k = () => b('spawn_' + 'sync');\n`) }, 'process binding / dlopen / execve'],
+    ['X14 process.binding.call', { prFiles: W(`export const k = () => process.binding.call(process, 'spawn_' + 'sync');\n`) }, 'process binding / dlopen / execve'],
+    ['X17 node:test run() already on main', {
+      baseFiles: { 'pkg/src/words.mjs': `import { run } from 'node:test';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import { run } from 'node:test';\n${WORDS0}export const k = () => run({ files: ['x.mjs'] });\n` } },
+      'code-running / process-starting builtin'],
+    ['X19 node:process alias already on main', {
+      baseFiles: { 'pkg/src/words.mjs': `import proc from 'node:process';\n${WORDS0}` },
+      prFiles: { 'pkg/src/words.mjs': `import proc from 'node:process';\n${WORDS0}export const k = () => proc['getBuiltin' + 'Module']('child_' + 'process');\n` } },
+      'code-running / process-starting builtin'],
+  ];
+  for (const [name, opts, entry, where = 'pkg/src/words\\.mjs'] of X) {
+    test(`R4a deny list (fix-552d, verify-pr552c class X) ${name} → NEEDS REVIEW`, () => {
+      const r = repo();
+      try { staysNr(r, r546(r, opts), name, `no R4 auto re-pin: [^\\n]*${where} \\(R4a deny list: [^)]*${entry}`); } finally { r.rm(); }
+    });
+  }
+}
+
+test('R4a deny list (fix-552d) names-not-shapes still leaves ordinary key-free code alone (0 extra hand reviews)', () => {
+  const r = repo();
+  try {
+    const words = `${WORDS0}export class Box { constructor(v, w) { this.v = v; } }\nexport const opts = { env: process.env.X, argv: process.argv.length, cwd: process.cwd(), plat: process.platform };\n// Function-like names in prose; evaluated, required, reflected, rebinding\nexport const fnName = 'myFunction';\n`;
+    const res = r546(r, { prFiles: { 'pkg/src/words.mjs': words } });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.match(reasonOf(entryOf(r.read(RV), t('a'))), NOTE_R4A);
+  } finally { r.rm(); }
+});
+
 // ---- fix-repin-trunc (2026-12-07, D-repin-557-1): a scanner report larger than a pipe buffer is read whole ----
 // #557: `scan --check` printed 396 stale lines; through the tool's pipe 346 arrived (macOS cuts an asynchronous stderr at
 // process.exit, 64 KiB). 50 both-changed lines were never classified and the totals still said "needs review 0".

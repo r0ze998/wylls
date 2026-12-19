@@ -191,15 +191,20 @@ if (process.argv.includes('--digest')) {
 // residual risk): data / callback / globalThis / process.env / prototype / JSON flow from PR bytes into key code the
 // closure already has, and computed lookups on globalThis (e.g. globalThis.crypto.subtle['generate' + 'Key']).
 export const R4A_DENY = [
+  // Q-VPR552C-1 (a), fix-552d: match the NAMES, not the call shapes, so aliases (const F = Function), destructuring
+  // ({ constructor: C }, { binding: b } = process), ?.( / .call( / tagged templates and Reflect.get do not slip through
+  // (verify-pr552c X1-X7, X9-X17, X19). Accepted residual risk (regex cannot close it): X8 a computed member name on any
+  // function (fn['constr' + 'uctor']), X18 node:fs rewriting a reviewed file before its lazy import.
   ['eval', /\beval\b/],
-  ['Function constructor', /\bFunction\s*\(|\bFunction\s*\)|\(\s*Function\s*,|\bAsyncFunction\b|\bGeneratorFunction\b/],
-  ['.constructor', /\.\s*constructor\s*\(|\[\s*['"`]constructor['"`]\s*\]/],
-  ['import with space / comment before (', /\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n|$))+\(/],
+  ['Function constructor', /(?<![\w$])(?:Function|AsyncFunction|GeneratorFunction)(?![\w$-])/],
+  ['.constructor', /\bconstructor\b(?!\s*\([^)]*\)\s*\{)/],
+  ['import with space / comment before (', /\bimport(?:\s*\/[*\/]|\s+\()/],
   ['require / createRequire', /\brequire\s*\(|\bcreateRequire\b/],
   ['getBuiltinModule', /\bgetBuiltinModule\b/],
-  ['process binding / dlopen / execve', /\b_?linkedBinding\b|\bbinding\s*\(|['"`]binding['"`]|\bdlopen\b|\bexecve\b/],
-  ['computed member of process', /\bprocess\s*(?:\?\.)?\s*\[/],
-  ['code-running / process-starting builtin', /['"`]node:(?:crypto|vm|module|inspector|wasi|repl|v8|cluster|child_process|worker_threads)['"`]/],
+  ['process binding / dlopen / execve', /\b_?linkedBinding\b|\bbinding\b|\bdlopen\b|\bexecve\b/],
+  ['computed member of process', /\bprocess\b(?!\s*\.\s*(?:env|argv|platform|exit|cwd|stdout|stderr|stdin|hrtime|nextTick|versions?|pid|on|off|once|memoryUsage|uptime|exitCode|execPath|arch|emitWarning)\b)/],
+  ['Reflect', /\bReflect\b/],
+  ['code-running / process-starting builtin', /['"\x60]node:(?:crypto|vm|module|inspector|wasi|repl|v8|cluster|child_process|worker_threads|process|test)['"\x60]/],
 ];
 if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
