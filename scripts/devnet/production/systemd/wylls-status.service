@@ -30,6 +30,9 @@ ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/
 ExecStartPre=-+/bin/chown wylls-status:wylls /run/wylls/status/supervisor-health.json
 ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
 StandardOutput=append:/var/lib/wylls/status/status.jsonl
+# (verify-pr809) StandardError= defaults to inherit = the same file: a missing supervisor-health.json (cp/chown above)
+# or a pin-check failure would write plain text lines into the JSONL. Errors go to the journal.
+StandardError=journal
 SuccessExitStatus=1
 TimeoutStartSec=60
 MemoryMax=256M

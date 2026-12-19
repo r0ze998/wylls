@@ -42,6 +42,13 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
   const cases = [
     ['S1', ok.replace('User=wylls-herald', 'User=root')],
     ['S1', ok.replace('Group=wylls', 'Group=root')],
+    // (verify-pr809) a full-privilege prefix runs the service as root with the hardening off
+    ['S1', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=+/opt/wylls/current/bin/frontier-herald')],
+    ['S1', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=!/opt/wylls/current/bin/frontier-herald')],
+    ['S1', ok.replace('[Service]\n', '[Service]\nExecStartPre=-+/opt/wylls/current/bin/frontier-herald --help\n')],
+    // (verify-pr809) a provider URL written into the unit (it carries the key)
+    ['S8', ok.replace('--rpc ${WYLLS_RPC_PRIMARY}', '--rpc https://provider.example/v2/abcDEF1234567890')],
+    ['S8', ok.replace('[Service]\n', '[Service]\nEnvironment=WYLLS_RPC_PRIMARY=https://provider.example/?api-key=abcDEF1234567890\n')],
     ['S2', ok.replace('ExecStart=/opt/wylls/current/bin/frontier-herald', 'ExecStart=frontier-herald')],
     ['S3', ok.replace(`ExecStartPre=${PIN_CHECK}\n`, '')],
     ['S4', ok.replace('Restart=always', 'Restart=no')],

@@ -59,6 +59,10 @@ test('v1-ops-prep: a repeated --rpc is a fallback list, primary first; bad or du
   assert.deepEqual(o.rpcs, ['https://primary.example', 'https://api.devnet.solana.com']);
   assert.deepEqual(parseArgs([...base, '--rpc', 'http://127.0.0.1:41641']).rpcs, ['http://127.0.0.1:41641']);
   assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'ftp://b.example']), /every --rpc must be an http/);
+  // (verify-pr809) a mistyped fallback is named by its position, never printed (its key would reach the journal)
+  const typo = (() => { try { parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'ttps://p.example/?api-key=SECRETISH']); } catch (e) { return e.message; } return ''; })();
+  assert.match(typo, /--rpc #2: every --rpc must be an http/);
+  assert.doesNotMatch(typo, /SECRETISH|p\.example/);
   assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'https://a.example/']), /twice/);
 });
 

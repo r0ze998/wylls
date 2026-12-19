@@ -85,8 +85,10 @@ Linux. A release is built for the VPS's target, then pinned:
    `resident/devnet/client.mjs`), `scripts/devnet/`, `frontier-abi/` if imported, `docs/frontier/devnet/`), then
    `npm ci --ignore-scripts` in `permutation-gateway/` and `workstreams/03-composability/mcp/` (cd into each; check
    `package.json` is there).
-4. **Pin**: `cd /opt/wylls/releases/<C> && find bin node/bin/node src -type f \( -perm -u+x -o -name '*.mjs' -o -name '*.js' -o -name '*.json' \) -print0 | xargs -0 sha256sum | sed "s| | /opt/wylls/releases/<C>/|" > SHA256SUMS`
-   — absolute paths, so `sha256sum --check` works from any directory. Keep a copy of `SHA256SUMS` off the VPS (the
+4. **Pin**: `R=/opt/wylls/releases/<C>; find $R/bin $R/node/bin/node $R/src -type f \( -perm -u+x -o -name '*.mjs' -o -name '*.js' -o -name '*.json' \) -print0 | xargs -0 sha256sum > $R/SHA256SUMS`
+   — `find` is given absolute paths, so the sums name absolute paths and `sha256sum --check` works from any directory
+   (verify-pr809: the earlier `sed` form put a space inside every path, so every check failed). Files of other kinds
+   (the page's `.html`/`.css`/`.wasm`, `.cjs`) are not pinned by this list: add `-o -name` terms to pin them too. Keep a copy of `SHA256SUMS` off the VPS (the
    release record), and compare the Rust binaries' sums with the builder's output.
 5. Every unit runs `ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS` (lint rule
    S3): a changed file stops the start and fires the alert. (`current` is a link; the sums name the release path.)

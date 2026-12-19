@@ -58,7 +58,8 @@ export function parseArgs(argv) {
   if (!o.herald || !LOOPBACK.test(o.herald)) throw new Error('--herald must be the herald on loopback (http://127.0.0.1:PORT)');
   if (!o.rpc || !/^https?:\/\//.test(o.rpc)) throw new Error('--rpc must be the RPC URL the research records and the Season are read from');
   // v1-ops-prep: a repeated --rpc is a fallback list (primary first), tried in order on a transport failure
-  for (const u of o.rpcs) if (!/^https?:\/\//.test(u)) throw new Error('--rpc ' + u + ': every --rpc must be an http(s) URL');
+  // (verify-pr809) the value is never printed: a mistyped provider URL may still carry its API key
+  o.rpcs.forEach((u, k) => { if (!/^https?:\/\//.test(u)) throw new Error('--rpc #' + (k + 1) + ': every --rpc must be an http(s) URL'); });
   if (new Set(o.rpcs).size !== o.rpcs.length) throw new Error('--rpc: the same URL is given twice');
   if (!o.dir) throw new Error('--dir is required');
   if (!Number.isInteger(o.everyMs) || o.everyMs < 10_000) throw new Error('--every-ms must be an integer >= 10000');

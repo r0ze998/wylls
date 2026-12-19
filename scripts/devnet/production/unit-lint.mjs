@@ -15,7 +15,9 @@
 //       may omit [Install]; a oneshot without [Install] that is not an @-template needs a .timer beside it);
 //       a .timer has [Unit], [Timer], [Install]
 //   U2  StartLimitIntervalSec / StartLimitBurst live in [Unit] (systemd ignores them in [Service] since v230)
-//   S1  User= is a wylls-* system user (never root, never empty); Group=wylls
+//   S1  User= is a wylls-* system user (never root, never empty); Group=wylls; ExecStart= never carries a full-privilege
+//       prefix (+ ! !!), and no Exec* line runs a release file (/opt/wylls/…) with one (verify-pr809: such a line runs as
+//       root with the hardening off; only a system binary in an ExecStartPre=/ExecStopPost= may, as wylls-status's cp)
 //   S2  every Exec* command is an absolute path; ExecStart is exactly one command
 //   S3  a unit that runs a release file (/opt/wylls/…) first checks the release's sha256 pins:
 //       ExecStartPre=/usr/bin/sha256sum --check --strict --quiet <current>/SHA256SUMS (the alert@ template runs only
@@ -25,7 +27,9 @@
 //       [Unit] X-Wylls-Shares-State=group (its state is read by group wylls)
 //   S6  MemoryDenyWriteExecute=yes on native (Rust) services, and NOT set on Node.js services (V8 JIT needs W+X pages)
 //   S7  resource limits: LimitNOFILE, MemoryMax, TasksMax set; CPUQuota optional
-//   S8  secrets never inline: no Environment= of a name that looks like a secret, no 64-hex / PEM / JSON byte array;
+//   S8  secrets never inline: no Environment= of a name that looks like a secret, no 64-hex / PEM / JSON byte array,
+//       no literal RPC URL (--rpc https://… or an api-key= in any value: a provider URL carries its key; it comes from
+//       /etc/wylls/credentials/rpc.env as ${WYLLS_RPC_PRIMARY});
 //       EnvironmentFile= only under /etc/wylls/; LoadCredential= sources only under /etc/wylls/credentials/
 //   S9  loopback only: no 0.0.0.0 / [::] / a non-127.0.0.1 --listen/--host/--port binding in Exec* or Environment=
 //   S10 writable paths only via StateDirectory=/LogsDirectory= (wylls/...) or ReadWritePaths= under /var/lib/wylls
@@ -163,6 +167,9 @@ export function lintUnit(name, parsed) {
 
   for (const k of EXEC_KEYS) for (const v of s[k] ?? []) {
     if (v === '') continue;
+    const prefix = /^[-@:+!]*/.exec(v)[0];
+    if (/[+!]/.test(prefix) && (k === 'ExecStart' || execPath(v).startsWith('/opt/wylls/') || v.includes(' /opt/wylls/'))) bad('S1', `${k}= runs with full privileges (${prefix}): ${v.slice(0, 60)}`);
+    if (/--rpc[=\s]+https?:\/\//i.test(v)) bad('S8', `${k}= carries a literal RPC URL; use \${WYLLS_RPC_PRIMARY} from /etc/wylls/credentials/rpc.env`);
     if (!execPath(v).startsWith('/')) bad('S2', `${k}= is not an absolute path: ${v.slice(0, 60)}`);
   }
   if ((s.ExecStart ?? []).filter((v) => v !== '').length !== 1 && !oneshot) bad('S2', 'ExecStart must be exactly one command');
@@ -197,7 +204,7 @@ export function lintUnit(name, parsed) {
     }
   }
   for (const [k, v] of all) {
-    if (HEX64.test(v) || PEM.test(v) || BYTE_ARRAY.test(v)) bad('S8', `${k}= carries key-like material`);
+    if (HEX64.test(v) || PEM.test(v) || BYTE_ARRAY.test(v) || /api-?key=/i.test(v)) bad('S8', `${k}= carries key-like material`);
   }
   for (const v of s.EnvironmentFile ?? []) {
     const p = v.replace(/^-/, '');
