@@ -35,9 +35,12 @@ for (const f of ['index.html', 'practice.html', 'spectate.html']) {
   check(!s.includes('src="app.mjs"'), `frontier/${f} does not load the unbundled app.mjs`);
   check(!s.includes('hud/livehud.mjs'), `frontier/${f} does not load the live map's own HUD (hud/livehud.mjs)`);
   check(!s.includes('livemusic.mjs'), `frontier/${f} does not load the live page's music start (livemusic.mjs: the bundle starts the demo's own)`);
+  check(!s.includes('devnetnotice.mjs'), `frontier/${f} does not load the live devnet page's test-network notice (devnetnotice.mjs)`);
   check(!/(?:href|src)="\/(?!\/)/.test(s), `frontier/${f} has no root-absolute href/src`);
 }
 check(pages.length >= 3, `${pages.length} pages in frontier/`);
+// (v1-devnet-notice) the live devnet page's notice module, its sheet and its words are not in the demo at all
+for (const f of ['frontier/devnetnotice.mjs', 'frontier/devnetnotice.css', 'lang/en-frontier-live.mjs']) check(!(await stat(join(D, f)).then(() => true, () => false)), `${f} is not in the demo (the live devnet page's own)`);
 // the page bundle's eager part: the entry and every chunk it imports statically (import "./chunk-….mjs" / from "./chunk-….mjs")
 const eager = new Set();
 async function follow(f) {

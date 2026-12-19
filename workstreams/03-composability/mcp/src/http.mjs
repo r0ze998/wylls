@@ -10,7 +10,7 @@ import { commandBytes } from '../../../../permutation-gateway/src/frontier/agent
 import { linkStatement, ownerQueryStatement, revokeStatement, OAuthError, SCOPE_TEXT, SCOPES, TTL } from './auth.mjs';
 import { PROTOCOL_VERSIONS } from './server.mjs';
 import { hostChecker, originChecker } from './exposure.mjs';
-import { audited, clientAddress } from './audit.mjs';
+import { audited, clientAddress, clientBucket } from './audit.mjs';
 
 const MAX_BODY = 64 * 1024;
 
@@ -125,7 +125,7 @@ export function createHandler({ auth, mcp, origins = [], log = () => {}, rateLim
   // Unauthenticated routes that make the server keep something: `rateLimit.burst`, then 1 every `everySecs`, per address.
   const buckets = new Map();
   const limited = req => {
-    const k = clientAddress(req, trustProxy);
+    const k = clientBucket(req, trustProxy);
     const t = auth.now() / 1000;
     const b = buckets.get(k) ?? { tokens: rateLimit.burst, t };
     b.tokens = Math.min(rateLimit.burst, b.tokens + (t - b.t) / rateLimit.everySecs);

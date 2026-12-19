@@ -3,6 +3,7 @@
 The playable version of Wylls (villages, marches, keep capture, the wide land) went out on Solana **devnet** on
 2026-11-23. **Its world was created on 2026-11-26 and you can join it now** (the title page says “World no. 3”).
 Devnet is a test network: the SOL used here has no value and no real money is involved.
+The page says so too (v1-devnet-notice): a short test-network notice on the nation choice and at the foot of **More** — the world runs on a test network, nothing in it has money value and there are no prizes, and it may stop or start over without notice.
 Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
 The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page; that includes the demo's new looks of the land (regional ground, big props, edges, water, land effects, regional village fields, the sea and the river, weather, buildings drawn over 2–3 hexes: started only by the demo's own entry script, `permutation-gateway/demo/src/page-app.mjs`), and the demo's water rules (food from lakes; `permutation-gateway/demo/src/boot.mjs` alone turns them on). The devnet page's map and rules are unchanged by them.
 

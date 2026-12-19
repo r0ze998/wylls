@@ -1,7 +1,7 @@
 # /etc/systemd/journald.conf.d/wylls.conf — PRODUCTION TEMPLATE (v1-ops-prep): a bounded, persistent journal.
 # The services' stdout/stderr (herald, gateway, keeper, judges, MCP, AI supervisor, cloudflared) all land here.
 # Size the cap to the disk (the herald logs one line per pull). Never log a token: the services already print key ids
-# and outcomes only (MCP-6); a provider URL with a key in it CAN reach the gateway's log (runbook §5, G-2).
+# and outcomes only (MCP-6); the gateway's config errors print an RPC as scheme + host only since v1-ops-gaps (G-2).
 [Journal]
 Storage=persistent
 SystemMaxUse=4G
