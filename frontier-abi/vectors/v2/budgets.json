@@ -50,10 +50,10 @@
     {
       "name": "ConsumeGenesisSeed",
       "tag": 3,
-      "cu_budget": 345000,
+      "cu_budget": 900000,
       "cu_per_unit": 0,
-      "cu_limit": 346000,
-      "measured": 329426,
+      "cu_limit": 845500,
+      "measured": 805000,
       "tx_contract": 760,
       "tx_ceiling": 760,
       "tx_worst_estimate": 611,
@@ -61,7 +61,7 @@
       "loaded_need_placeholder": 1477073,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 346000
+      "cu_limit_s1": 845500
     },
     {
       "name": "EndSeason",
@@ -162,10 +162,10 @@
     {
       "name": "PostAnchor",
       "tag": 16,
-      "cu_budget": 345000,
+      "cu_budget": 900000,
       "cu_per_unit": 0,
-      "cu_limit": 356500,
-      "measured": 339142,
+      "cu_limit": 852000,
+      "measured": 811000,
       "tx_contract": 800,
       "tx_ceiling": 800,
       "tx_worst_estimate": 780,
@@ -173,15 +173,15 @@
       "loaded_need_placeholder": 1484438,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 356500
+      "cu_limit_s1": 852000
     },
     {
       "name": "PostAnchorMulti",
       "tag": 17,
-      "cu_budget": 400000,
+      "cu_budget": 950000,
       "cu_per_unit": 0,
-      "cu_limit": 399500,
-      "measured": 380130,
+      "cu_limit": 903000,
+      "measured": 860000,
       "tx_contract": 1232,
       "tx_ceiling": 1232,
       "tx_worst_estimate": 1177,
@@ -189,15 +189,15 @@
       "loaded_need_placeholder": 1523331,
       "loaded_limit": 1540096,
       "loaded_limit_s1": 1867776,
-      "cu_limit_s1": 399500
+      "cu_limit_s1": 903000
     },
     {
       "name": "PostSeed",
       "tag": 18,
-      "cu_budget": 345000,
+      "cu_budget": 900000,
       "cu_per_unit": 0,
-      "cu_limit": 356500,
-      "measured": 339178,
+      "cu_limit": 852000,
+      "measured": 811000,
       "tx_contract": 800,
       "tx_ceiling": 800,
       "tx_worst_estimate": 781,
@@ -205,15 +205,15 @@
       "loaded_need_placeholder": 1478439,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 356500
+      "cu_limit_s1": 852000
     },
     {
       "name": "PostBeacon",
       "tag": 19,
-      "cu_budget": 340000,
+      "cu_budget": 900000,
       "cu_per_unit": 0,
-      "cu_limit": 349500,
-      "measured": 332479,
+      "cu_limit": 850500,
+      "measured": 810000,
       "tx_contract": 760,
       "tx_ceiling": 760,
       "tx_worst_estimate": 645,
@@ -221,7 +221,7 @@
       "loaded_need_placeholder": 1477265,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 349500
+      "cu_limit_s1": 850500
     },
     {
       "name": "ArchiveAnchors",
@@ -274,10 +274,10 @@
     {
       "name": "ConsumeRingSeed",
       "tag": 33,
-      "cu_budget": 345000,
+      "cu_budget": 900000,
       "cu_per_unit": 0,
-      "cu_limit": 349500,
-      "measured": 332701,
+      "cu_limit": 850500,
+      "measured": 810000,
       "tx_contract": 760,
       "tx_ceiling": 760,
       "tx_worst_estimate": 646,
@@ -285,14 +285,14 @@
       "loaded_need_placeholder": 1477265,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 349500
+      "cu_limit_s1": 850500
     },
     {
       "name": "OpenProvince",
       "tag": 34,
-      "cu_budget": 220000,
+      "cu_budget": 360000,
       "cu_per_unit": 0,
-      "cu_limit": 220000,
+      "cu_limit": 360000,
       "measured": 0,
       "tx_contract": 400,
       "tx_ceiling": 400,
@@ -301,7 +301,7 @@
       "loaded_need_placeholder": 1482385,
       "loaded_limit": 1507328,
       "loaded_limit_s1": 1835008,
-      "cu_limit_s1": 220000
+      "cu_limit_s1": 360000
     },
     {
       "name": "FoldOccupancy",

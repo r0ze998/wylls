@@ -259,8 +259,8 @@ pub fn finalize(a: &Addresses, payer: Address, coord: WideCoord, site: u8) -> In
 /// engine's retry ladder doubles a limit that is exceeded (I-50).
 pub const WIDE_BUDGETS: [(WideIxTag, u32); 6] = [
     (WideIxTag::RequestRingSeed, 25_000),
-    (WideIxTag::ConsumeRingSeed, 400_000),
-    (WideIxTag::OpenProvince, 650_000),
+    (WideIxTag::ConsumeRingSeed, 900_000),
+    (WideIxTag::OpenProvince, 750_000),
     (WideIxTag::SettleTicket, 45_000),
     (WideIxTag::Finalize, 15_000),
     // (P13: the expedition wrapper's ExpeditionReveal, class tag 0xEE, the `expeditions` role; its other steps are
