@@ -1,0 +1,153 @@
+// (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a)) health.mjs --rpc-url-env NAME: the dedicated primary devnet RPC instead of the
+// public endpoint, opt-in; the default (no flag) is unchanged. Key-free: the RPC is an injected fetch (no network), the
+// stand-in herald / gateway / keeper listen on 127.0.0.1:0, no ps, no systemctl. The "secret" below is a made-up token.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DEVNET_GENESIS, DEVNET_RPC, LINUX_UNITS, dedicatedRpcProblems, makeRpc, parseRpcHeader, rpcEndpointOf, runChecks } from '../health.mjs';
+
+const HEALTH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'health.mjs');
+const SECRET = 'MADEUPKEY0123456789';
+const PRIMARY = `https://devnet.provider.example/v2/${SECRET}?api-key=${SECRET}`;
+const MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+
+/** A fake fetch for the RPC: answers by method; records [url, method, headers]. */
+function fakeRpc({ genesis = DEVNET_GENESIS, fail = null } = {}) {
+  const calls = [];
+  const fn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url: String(url), method: body.method, headers: { ...init.headers } });
+    if (fail) return fail(body);
+    const result = {
+      getGenesisHash: genesis, getSlot: 1000, getAccountInfo: { value: null }, getBalance: { value: 100e9 }, getProgramAccounts: [],
+    }[body.method];
+    return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: body.id, result }) };
+  };
+  return { fn, calls };
+}
+
+function stub(routes) {
+  const srv = http.createServer((req, res) => {
+    const r = routes[req.url] ?? { status: 404, body: 'nope' };
+    res.writeHead(r.status, { 'content-type': typeof r.body === 'string' ? 'text/html' : 'application/json' });
+    res.end(typeof r.body === 'string' ? r.body : JSON.stringify(r.body));
+  });
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ srv, port: srv.address().port })));
+}
+const UNITS = LINUX_UNITS.map((u) => [`Id=${u.id}`, 'LoadState=loaded', 'ActiveState=active', 'SubState=running', 'Result=success', 'NRestarts=0'].join('\n')).join('\n\n') + '\n';
+
+/** One --host linux run with the RPC on (the RPC part is the same on the Mac). */
+async function run(extra = {}, rpc = fakeRpc()) {
+  const servers = [];
+  const up = async (routes) => { const s = await stub(routes); servers.push(s.srv); return s.port; };
+  const ph = await up({ '/h/season': { status: 200, body: { statusName: 'Running', rings: [1], ringsOpened: 1, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+    '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null }, alarms: {}, events: '9', provinces: 2, ws: { open: 1 }, live: [995, 0] } } });
+  const pg = await up({ '/f/season': { status: 200, body: { ok: true } } });
+  const pk = await up({ '/v1/status': { status: 401, body: { code: 'Unauthorized' } } });
+  const goals = fs.mkdtempSync(path.join(os.tmpdir(), 'health-g6-'));
+  try {
+    const r = await runChecks({
+      host: 'linux', rpc: true, public: false, logLines: 50, runDir: null, logs: null, goalsDir: goals, rpcGapMs: 0, rpcFetch: rpc.fn,
+      ports: { herald: ph, gateway: 1, gatewayPublic: pg, keeper: pk }, unitsText: UNITS, dfText: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 9 1 104857600 1% /\n',
+      psText: 'never read on linux', ...extra,
+    });
+    return { ...r, by: Object.fromEntries(r.out.map((c) => [c.key, c])), calls: rpc.calls, text: JSON.stringify(r.out) };
+  } finally {
+    for (const s of servers) s.close();
+    fs.rmSync(goals, { recursive: true, force: true });
+  }
+}
+
+test('default (no --rpc-url-env): the public endpoint only, as before — even with WYLLS_RPC_PRIMARY in the environment', async () => {
+  const r = await run({ env: { WYLLS_RPC_PRIMARY: PRIMARY } });
+  assert.ok(r.calls.length >= 5);
+  assert.ok(r.calls.every((c) => c.url === DEVNET_RPC), 'every call to api.devnet.solana.com');
+  assert.deepEqual(r.calls[0].headers, { 'content-type': 'application/json' });
+  assert.equal(r.calls[0].method, 'getGenesisHash');
+  assert.match(r.by['rpc.calls'].detail, /^\d+ read-only calls$/, 'the line is unchanged');
+  assert.ok(!r.text.includes(SECRET));
+});
+
+test('--rpc-url-env: every call goes to the dedicated primary (genesis first, same methods), the URL is never printed', async () => {
+  const pub = await run();
+  const r = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } });
+  assert.ok(r.calls.every((c) => c.url === PRIMARY), 'no call to the public endpoint');
+  assert.deepEqual(r.calls.map((c) => c.method), pub.calls.map((c) => c.method), 'the same read-only calls in the same order');
+  assert.equal(r.by['rpc.genesis'].detail, 'devnet');
+  assert.equal(r.by['rpc.calls'].detail, `${r.calls.length} read-only calls (dedicated RPC from WYLLS_RPC_PRIMARY)`);
+  assert.ok(!r.text.includes(SECRET) && !r.text.includes('provider.example'));
+  // header-auth provider: one header line, sent with every call, never printed
+  const hdr = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', rpcHeaderFile: '/x/rpc-header', env: { WYLLS_RPC_PRIMARY: 'https://devnet.provider.example' },
+    readHeaderFile: () => `x-api-key: ${SECRET}\n` });
+  assert.ok(hdr.calls.every((c) => c.headers['x-api-key'] === SECRET && c.headers['content-type'] === 'application/json'));
+  assert.ok(!hdr.text.includes(SECRET));
+});
+
+test('--rpc-url-env: a non-devnet genesis stops every further call; failures are WARN lines without the URL', async () => {
+  const mainnet = fakeRpc({ genesis: MAINNET_GENESIS });
+  const g = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, mainnet);
+  assert.equal(g.by['rpc.genesis'].level, 'FAIL');
+  assert.deepEqual(g.calls.map((c) => c.method), ['getGenesisHash']);
+  // the fetch throws with the URL in its message/cause → "unreachable"; no silent switch to the public endpoint
+  const dead = fakeRpc({ fail: () => { throw new TypeError(`fetch failed ${PRIMARY}`, { cause: new Error(PRIMARY) }); } });
+  const d = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, dead);
+  assert.equal(d.by.rpc.level, 'WARN');
+  assert.equal(d.by.rpc.detail, 'devnet RPC read failed: unreachable');
+  assert.deepEqual(d.calls.map((c) => c.url), [PRIMARY], 'one call, no fall back');
+  // a JSON-RPC error that echoes the URL or its key
+  const echo = fakeRpc({ fail: (b) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, error: { code: -32000, message: `bad key ${SECRET} for ${PRIMARY}` } }) }) });
+  const e = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, echo);
+  assert.match(e.by.rpc.detail, /^devnet RPC read failed: -32000 bad key/);
+  assert.ok(!e.text.includes(SECRET), e.by.rpc.detail);
+  const s429 = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, fakeRpc({ fail: () => ({ ok: false, status: 429 }) }));
+  assert.equal(s429.by.rpc.detail, 'devnet RPC read failed: HTTP 429');
+});
+
+test('dedicated URL rules: https, no user:pass, no mainnet/testnet host; config errors name the variable, never the URL', () => {
+  assert.deepEqual(dedicatedRpcProblems(PRIMARY), []);
+  assert.deepEqual(dedicatedRpcProblems(DEVNET_RPC), []);
+  assert.deepEqual(dedicatedRpcProblems(`http://devnet.provider.example/${SECRET}`), ['https only']);
+  assert.deepEqual(dedicatedRpcProblems(`https://u:${SECRET}@devnet.provider.example`), ['no user:pass in the URL']);
+  assert.match(dedicatedRpcProblems(`https://mainnet.helius-rpc.example/?api-key=${SECRET}`).join(), /mainnet; devnet only/);
+  assert.match(dedicatedRpcProblems('https://api.testnet.solana.com').join(), /testnet; devnet only/);
+  assert.deepEqual(dedicatedRpcProblems(`not a url ${SECRET}`), ['not a URL']);
+  const env = { GOOD: PRIMARY, HTTP: `http://h.example/${SECRET}`, MAIN: `https://api.mainnet-beta.solana.com/${SECRET}`, EMPTY: '' };
+  assert.equal(rpcEndpointOf({}, { env }), null, 'no flag: the public endpoint');
+  assert.deepEqual(rpcEndpointOf({ rpcUrlEnv: 'GOOD' }, { env }), { url: PRIMARY, label: 'dedicated RPC from GOOD', headers: {} });
+  for (const [o, re] of [
+    [{ rpcUrlEnv: 'NOPE' }, /--rpc-url-env NOPE: the variable is not set/],
+    [{ rpcUrlEnv: 'EMPTY' }, /--rpc-url-env EMPTY: the variable is not set \(or empty\)/],
+    [{ rpcUrlEnv: 'HTTP' }, /--rpc-url-env HTTP: https only/],
+    [{ rpcUrlEnv: 'MAIN' }, /--rpc-url-env MAIN: its host names mainnet/],
+    [{ rpcHeaderFile: '/x/h' }, /--rpc-header-file needs --rpc-url-env/],
+  ]) {
+    assert.throws(() => rpcEndpointOf(o, { env, readFile: () => 'a: b' }), (e) => e.code === 'HEALTH_CONFIG' && re.test(e.message) && !e.message.includes(SECRET), re.source);
+  }
+  assert.throws(() => rpcEndpointOf({ rpcUrlEnv: 'GOOD', rpcHeaderFile: '/x/h' }, { env, readFile: () => { throw new Error('ENOENT'); } }), /cannot be read/);
+  assert.throws(() => rpcEndpointOf({ rpcUrlEnv: 'GOOD', rpcHeaderFile: '/x/h' }, { env, readFile: () => `a: ${SECRET}\nb: c\n` }), (e) => /one `Name: value` line/.test(e.message) && !e.message.includes(SECRET));
+  assert.deepEqual(parseRpcHeader(`Authorization: Bearer ${SECRET}\r\n`), { name: 'Authorization', value: `Bearer ${SECRET}` });
+  for (const t of ['', 'no colon', ': v', 'a b: v', 'x-k:   ', 'Host: evil.example', 'content-type: text/plain']) assert.ok(parseRpcHeader(t).error, JSON.stringify(t));
+  // makeRpc keeps refusing a plain non-devnet url; a dedicated one is checked again there
+  assert.throws(() => makeRpc({ url: PRIMARY }), /only https:\/\/api\.devnet\.solana\.com/);
+  assert.throws(() => makeRpc({ dedicated: { url: 'https://api.mainnet-beta.solana.com' } }), /devnet only/);
+});
+
+test('CLI: --rpc-url-env takes a variable NAME (a URL is refused unprinted); a missing variable is exit 2 before anything is read', () => {
+  const env = { ...process.env, WYLLS_RPC_PRIMARY: '' };
+  const url = spawnSync(process.execPath, [HEALTH, '--no-public', '--host', 'linux', '--rpc-url-env', PRIMARY], { encoding: 'utf8', env, timeout: 30_000 });
+  assert.equal(url.status, 2);
+  assert.match(url.stderr, /--rpc-url-env needs an environment variable NAME/);
+  assert.ok(!url.stderr.includes(SECRET) && !url.stdout.includes(SECRET));
+  const unset = spawnSync(process.execPath, [HEALTH, '--no-public', '--host', 'linux', '--units', '/nonexistent-units', '--rpc-url-env', 'WYLLS_RPC_PRIMARY'], { encoding: 'utf8', env, timeout: 30_000 });
+  assert.equal(unset.status, 2);
+  assert.match(unset.stderr, /^health\.mjs: --rpc-url-env WYLLS_RPC_PRIMARY: the variable is not set \(or empty\)\n$/);
+  assert.equal(unset.stdout, '');
+  const rel = spawnSync(process.execPath, [HEALTH, '--rpc-url-env', 'X', '--rpc-header-file', 'rel/h'], { encoding: 'utf8', env, timeout: 30_000 });
+  assert.equal(rel.status, 2);
+  assert.match(rel.stderr, /--rpc-header-file needs an absolute path/);
+});
