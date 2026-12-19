@@ -27,7 +27,7 @@ const ask = fnOf('async function playAsked(p, q, bell) {'), note = fnOf('functio
 
 test('N1 N2 N3 N4 N7 the press\'s own state, from the ask to the answer', () => {
   order(ask, 'const req = ++playAskSeq;', 'const rep = FS.report ?? null, world = reportWorld();', "FS.replayAsk = rep ? null : { p, q, bell, state: 'loading', req, world };", 'renderFeed();',
-    'const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;', 'try { ok = await playBattle(p, q, bell, { focus: true, asked }); }',
+    'const asked = () => req === playAskSeq && (FS.report ?? null) === rep && reportWorld() === world;', 'try { ok = await playBattle(p, q, bell, { focus: true, asked, short: true }); }',
     'if (req !== playAskSeq) return;',
     "if (!rep && FS.replayAsk?.req === req) { FS.replayAsk = ok === false && asked() ? { p, q, bell, state: 'failed', req, world } : null; renderFeed(); }",
     'if (ok === true) { if (rep && FS.report === rep) leaveReport(); return; }');
@@ -53,7 +53,7 @@ test('N5 N6 put away, and another world', () => {
 
 test('N8 one item on the stack; not a send, not a record', () => {
   const rf = fnOf('function renderFeed() {');
-  order(rf, "...(st ? [{ id: 'tx', markup: status.renderStatus(st) }] : []),", "...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),",
+  order(rf, "...(stOne ? [{ id: 'tx', markup: status.renderStatus(stOne) }] : []),",   // (ui-trim-1217, owner r0ze 2026-12-17: the demo's first-village order status gives way to the village's own notice — stOne) "...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),",
     '...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];', 'syncStack(el, items);');
   assert.doesNotMatch(code(ask) + code(note), /FS\.notice|lastAct|notice-retry|FS\.feed\b|feedDismissed|march-send|payAndJoin|faucet|claim/, 'no send status and no notices record is touched');
   assert.ok(app.includes("'battle-play': d => { playAsked(num(d.p), num(d.q), num(d.bell)); },"), 'every entry and the notice\'s own button make the same request');

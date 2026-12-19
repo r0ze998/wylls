@@ -183,6 +183,10 @@ export default {
   '蔵の上限（資源ごと）': 'Store cap (per resource)',
   '同時に建てられる数': 'Things under way at once',
   '村のまわり（マス）': 'Your village\'s land (tiles out)',
+  // (small-start: a promotion widens what the village sees, not its land)
+  '村から見える範囲（マス）': 'What your village sees (tiles out)',
+  '終わると、村から見える範囲がひとまわり広がります。': 'When it is done, your village sees one ring further.',
+  '建設の列をひとつ使います。終わると、村から見える範囲がひとまわり広がります。': 'It takes one place in the building queue. When it is done, your village sees one ring further.',
   '{0}（変わりません）': '{0} (unchanged)',
   '{0}への昇格を始める': 'Begin the promotion to {0}',
   '{0}への昇格': 'Promotion to {0}',
@@ -204,6 +208,8 @@ export default {
   '解散する': 'Dissolve',
   '行き先のマスを押します。線の内側は近くの {0} マス。その先も、道があれば {1} マス・4 州まで選べます。': 'Press the destination tile. Inside the line are the nearest {0} tiles; beyond it you may choose any tile a road reaches within {1} tiles and 4 provinces.',
   '全体図から選ぶ': 'Choose on the world chart',
+  // (chart-wording Q-CW-1: the same way under the demo's regional camera, which has no world chart)
+  '引いて選ぶ': 'Zoom out to choose',
   '探して選ぶ': 'Choose by search',
   'どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。': 'Every march takes {0} stamina wherever it goes (1 returns each turn). It arrives two turns later at the earliest. Mountains and water cannot be crossed.',
 
@@ -240,6 +246,7 @@ export default {
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
+  'あなたの村が決まりました': 'Your village is placed',
   'ゲーム内の鍵を用意しました': 'Your in-game key is ready',
   '夜番の時間を変えました': 'Vigil hours changed',
   '村の申し込みを出しました': 'Village request sent',
@@ -279,6 +286,7 @@ export default {
   '結果は、探索したターンの決着のあとに出ます。': 'The result comes once the turn it was sent in is resolved. ',
   '結果は、探索したターンの決着のあとに出ます': 'The result comes once the turn it was sent in is resolved',
   'いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎時 +{0} 増えています': 'Nothing to store now (every order stores it). The stores are growing by +{0} an hour',
+  "いまは納めるものがありません（命令のたびに蔵は納められます）。蔵は毎ターン +{0} 増えています": "Nothing to store now (every order stores it). The stores are growing by +{0} a turn",
   '{0}が終わります（あと {1}）': '{0} finishes ({1} left)',
 
   // ---- the map's answers while an order is placed (app.mjs)
@@ -525,7 +533,11 @@ export default {
   '村の北東': 'north-east of the village',
   '小麦': 'Wheat',
   '{0}を{1}のマスに建て始めました（{2} +{3}/時）': 'Started a {0} on a {1} tile ({2} +{3}/h)',
+  "{0}を{1}のマスに建て始めました（{2} +{3}/ターン）": "Started a {0} on a {1} tile ({2} +{3}/turn)",
   'いちばん良いマス：{0} +{1}/時': 'Best tile: {0} +{1}/h',
+  "いちばん良いマス：{0} +{1}/ターン": "Best tile: {0} +{1}/turn",
+  // (fix-lp67, Q-LP67-3 (a): another nation's village card names its buildings)
+  '建物：{0}': 'Buildings: {0}',
   '空いているマスがありません': 'No free tile',
   '建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです': 'A building stands only on your village\'s land or on a tile of yours within 3 of the village',
   'ほかの村の場所や野営地、旗の城には建てられません': 'Not on another village\'s site, a camp or a flag castle',
@@ -542,9 +554,33 @@ export default {
   'いちばん良い：いちばん近い': 'Best: nearest',
   '。いちばん良いマス：いちばん近い': '. Best tile: nearest',
   'いちばん良いマス（いちばん近い）：{0} +{1}/時': 'Best tile (nearest): {0} +{1}/h',
+  "いちばん良いマス（いちばん近い）：{0} +{1}/ターン": "Best tile (nearest): {0} +{1}/turn",
+  // (bld-impl-3, owner Q-BLD3-2 (b) / Q-BLD3-3 (a) / Q-BLD3-4 (a) / Q-BLD3-1 (a), r0ze 2026-12-06 09:15)
+  '＋{0}{1}': ' + {1} {0}',
+  '＋となり{0}': ' + {0} from neighbours',
+  // (water-rules, owner Q-TW-1 (b): a lake beside the tile — fplots.mjs W1/W3)
+  '＋湖{0}': ' + {0} lake',
+  '湖：{0} マス以内の村は食料 +{1}/時（最大 +{2}）。となりの農場は食料 +{3}、造幣所は金 +{4}': 'Lake: villages within {0} fish here, Food +{1}/h (up to +{2}). A Farm beside it Food +{3}, a Mint Gold +{4}',
+  "湖：{0} マス以内の村は食料 +{1}/ターン（最大 +{2}）。となりの農場は食料 +{3}、造幣所は金 +{4}": "Lake: villages within {0} fish here, Food +{1}/turn (up to +{2}). A Farm beside it Food +{3}, a Mint Gold +{4}",
+  '{0}を{1}のマスに建て始めました（{2} +{3}/時＝{4}）': 'Started a {0} on a {1} tile ({2} +{3}/h = {4})',
+  "{0}を{1}のマスに建て始めました（{2} +{3}/ターン＝{4}）": "Started a {0} on a {1} tile ({2} +{3}/turn = {4})",
+  '建てたあとは動かせません。': 'A building cannot be moved once placed.',
+  '{0}を建てる（いちばん良いマスに）': 'Build: {0} (best tile)',
+  '{0}を最良マスに建設': 'Build: {0} (best tile)',
+  '建設の列がいっぱい（あと {0} で空きます）': 'Queue full (a slot frees in {0})',
+  '最良：{0} +{1}': 'Best: {0} +{1}',
+  '。{0}': '. {0}',
+  '空きマスなし': 'No free tile',
+  '{0} · {1} · いちばん良い': '{0} · {1} · Best',
   '地図の光っているマスか、下の行を押します': 'Press a lit tile on the map or a row below',
   '{0}を建てられるマス': 'Tiles a {0} can stand on',
   '城壁と昇格は村そのものに建ちます（マスは選びません）。': 'Walls and a promotion stand on the village itself (no tile to choose).',
   'このマスはまだ読めていません。もう一度選んでください。': 'This tile is not read yet. Choose it again.',
   'このマスの建物は 3 段目です。次は別のマスに建てます。': 'The building here is at level 3. Build the next one on another tile.',
+  // (fix-smallstart-adjacent-build, owner r0ze 2026-12-12 19:00: build on a free tile next to your land to claim it)
+  '新しい土地：建てるとこのマスが村の土地になります': 'New land: building here makes this tile your village\'s',
+  '新しい土地': 'New land',
+  '。このマスが村の土地になりました': '. This tile is now your village\'s land',
+  '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
+  '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
 };

@@ -442,7 +442,11 @@ pub fn generate_province(b: &[u8]) -> Answer {
 }
 
 pub(crate) fn generated(seed: &[u8; 32], p: ProvinceCoord) -> GeneratedProvince {
-    let terrain = terrain::generate_province(seed, p);
+    generated_in(seed, p, false)
+}
+
+fn generated_in(seed: &[u8; 32], p: ProvinceCoord, centre_free: bool) -> GeneratedProvince {
+    let terrain = terrain::generate_province_in(seed, p, centre_free);
     let mut passable_mask = 0u64;
     for i in 0..geometry::PROVINCE_TILES as u8 {
         if terrain.passable(i) {
@@ -463,13 +467,13 @@ pub(crate) fn generated(seed: &[u8; 32], p: ProvinceCoord) -> GeneratedProvince 
 /// or `None`. Client-side planning only: the program checks the path.
 pub fn plan_path(b: &[u8]) -> Answer {
     let a = take!(b, PlanArgs);
-    ok(&crate::path::plan(&a))
+    ok(&crate::path::plan(&a, false))
 }
 
 /// Price a path given as directions (the composer's waypoints).
 pub fn path_cost(b: &[u8]) -> Answer {
     let a = take!(b, PathCostArgs);
-    match crate::path::cost(&a) {
+    match crate::path::cost(&a, false) {
         Ok(c) => ok(&c),
         Err((code, arg)) => refused(code, arg),
     }
@@ -669,3 +673,64 @@ pub fn accrual_at(b: &[u8]) -> Answer {
     let a = take!(b, AccrualArgs);
     ok(&a.accrual.value_at(a.t))
 }
+
+// ------------------------------------------------------- ⑭ R2: a season's centre
+
+/// The S1 module's centre-aware exports (⑭ R2, `CENTRE_FREE` = conquest
+/// byte 81 = 1): the same answers as `generate_province` / `plan_path` /
+/// `path_cost`, with the season's centre as one trailing borsh `bool`
+/// (the older exports' input followed by one byte). Under `false` every
+/// answer is the older export's, byte for byte; under `true` province
+/// (0,0) is ordinary land (`terrain::generate_province_in`), as the
+/// program's OpenProvince writes it in a centre-free season.
+#[cfg(feature = "s1")]
+mod centre_in {
+    use super::*;
+
+    #[derive(Clone, Debug, BorshSerialize, BorshDeserialize)]
+    pub struct GenerateInArgs {
+        pub args: GenerateArgs,
+        pub centre_free: bool,
+    }
+
+    #[derive(Clone, Debug, BorshSerialize, BorshDeserialize)]
+    pub struct PlanInArgs {
+        pub args: PlanArgs,
+        pub centre_free: bool,
+    }
+
+    #[derive(Clone, Debug, BorshSerialize, BorshDeserialize)]
+    pub struct PathCostInArgs {
+        pub args: PathCostArgs,
+        pub centre_free: bool,
+    }
+
+    /// [`generate_province`] in a season with (`false`) or without the centre.
+    pub fn generate_province_in(b: &[u8]) -> Answer {
+        let a = take!(b, GenerateInArgs);
+        let p = match ProvinceCoord::checked(a.args.p, a.args.q, geometry::R_MAX_HARD) {
+            Ok(p) => p,
+            Err(_) => return refused(1, 0),
+        };
+        ok(&generated_in(&a.args.ring_seed, p, a.centre_free))
+    }
+
+    /// [`plan_path`] in a season with (`false`) or without the centre.
+    pub fn plan_path_in(b: &[u8]) -> Answer {
+        let a = take!(b, PlanInArgs);
+        ok(&crate::path::plan(&a.args, a.centre_free))
+    }
+
+    /// [`path_cost`] in a season with (`false`) or without the centre.
+    pub fn path_cost_in(b: &[u8]) -> Answer {
+        let a = take!(b, PathCostInArgs);
+        match crate::path::cost(&a.args, a.centre_free) {
+            Ok(c) => ok(&c),
+            Err((code, arg)) => refused(code, arg),
+        }
+    }
+}
+#[cfg(feature = "s1")]
+pub use centre_in::{
+    generate_province_in, path_cost_in, plan_path_in, GenerateInArgs, PathCostInArgs, PlanInArgs,
+};

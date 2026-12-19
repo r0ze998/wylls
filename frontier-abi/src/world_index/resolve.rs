@@ -62,7 +62,7 @@ use super::rules::wide_daily_camp;
 use crate::bytes::{rd_u16, rd_u32, rd_u64, wr_u16};
 use crate::clash_model::{
     camp_seed, caravan_slots, finish_bell, forts_at, garrison_of, has_holding, put_garrison,
-    settle_bell, sub, terrain_of, Camp, ModelError, CAMP_SITE, DAY_BELLS,
+    settle_bell, sub, terrain_of, ArrivalHold, Camp, ModelError, CAMP_SITE, DAY_BELLS,
 };
 use crate::conquest_model::{
     active_count, apply_capture, read_keep, score_territory, write_keep, write_snapshot, Record,
@@ -77,7 +77,6 @@ use permutation_rules::fixed::{Bps, MilliTroops, BPS_ONE, MILLI};
 use permutation_rules::frontier::clash::{
     self as kc, Fate, Occupancy, Relations, FACTION_LIMIT, MAX_GARRISONS, NEUTRAL,
 };
-use permutation_rules::frontier::doctrine::of_faction;
 use permutation_rules::frontier::host::{self as kh, Stamina, MAX_HOST_TROOPS};
 use permutation_rules::frontier::keep::{
     self as kkeep, Keep, KeepError, KeepEvent, KeepReport, MAX_KEEP_TROOPS,
@@ -660,12 +659,16 @@ pub struct WideApplied {
 /// an arrival that stays is claimed, a destroyed resident whose entry is
 /// zeroed is released). On `Err` the bytes may be partly written; the
 /// caller discards them (the host executor's restore).
+///
+/// `hold`: the Season's [`ArrivalHold`] (`ArrivalHold::of(&prm.cq)`; Q-BH7-1
+/// (a): the next world stores an arrival that stays at the S1 hold number).
 pub fn apply(
     pd: &mut [u8],
     roster: &WideRoster,
     rd: &mut [u8],
     b: &WideBuilt,
     out: &WideClashOutcome,
+    hold: ArrivalHold,
 ) -> R<WideApplied> {
     if out.province != b.province || out.bell != b.bell {
         return Err(ResolveError::OutcomeMismatch);
@@ -764,7 +767,8 @@ pub fn apply(
                     f.id.host()
                         .ok_or(ResolveError::Clash(WideClashError::SyntheticFighter(f.id)))?;
                 let alias = roster.claim(rd, free, &host)?;
-                let dealt = of_faction(f.faction)
+                let dealt = hold
+                    .doctrine(f.faction)
                     .ok_or(BAD)?
                     .dealt_bps(Posture::Stance(Stance::Hold), false);
                 let e = Entry {
@@ -979,7 +983,54 @@ pub fn step(
 ) -> R<WideStepOut> {
     refuse_unported(pd, b)?;
     score_territory(pd, b, prm.end_bell)?;
-    step_keep_snapshot(pd, roster, rd, b, report, prm)
+    step_keep_snapshot(pd, roster, rd, b, report, prm, None)
+}
+
+/// [`step`] with the bell Resolve seed for R5a beacon-masked keep donor ties.
+pub fn step_with_seed(
+    pd: &mut [u8],
+    roster: &WideRoster,
+    rd: &mut [u8],
+    b: u32,
+    report: Option<KeepReport>,
+    prm: &StepParams,
+    seed: Option<&Seed>,
+) -> R<WideStepOut> {
+    refuse_unported(pd, b)?;
+    score_territory(pd, b, prm.end_bell)?;
+    step_keep_snapshot(pd, roster, rd, b, report, prm, seed)
+}
+
+/// R5a masked order over a WideCombatant: XORs the bell wide_clash_seed
+/// into the 23 varying bytes (sort_key || site || gen || seq) of its bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MaskedWideCombatant {
+    key: [u8; super::march::COMBATANT_LEN],
+    inner: WideCombatant,
+}
+
+impl MaskedWideCombatant {
+    fn new(inner: WideCombatant, cs: &Seed) -> Self {
+        let mut key = inner.to_bytes();
+        // Bytes 0..34 are tag + version + world (identical across all hosts in a world);
+        // bytes 34..57 (23 B) are sort_key (17 B) || site (1 B) || gen (1 B) || seq (4 B).
+        for i in 0..23 {
+            key[34 + i] ^= cs[i];
+        }
+        Self { key, inner }
+    }
+}
+
+impl PartialOrd for MaskedWideCombatant {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for MaskedWideCombatant {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.key.cmp(&other.key)
+    }
 }
 
 // The conquest adapter has already scored starting ownership and advanced sites.
@@ -990,6 +1041,7 @@ fn step_keep_snapshot(
     b: u32,
     report: Option<KeepReport>,
     prm: &StepParams,
+    seed: Option<&Seed>,
 ) -> R<WideStepOut> {
     let mut out = WideStepOut::default();
     if let Some(before) = read_keep(pd)? {
@@ -1000,7 +1052,52 @@ fn step_keep_snapshot(
             Some(f) => candidates(pd, roster, rd, k.tile, f, b.saturating_add(1))?,
             None => Vec::new(),
         };
-        let ev = kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut caps)?;
+        // fortification (Q-ERA-E2-1 (a)): the fortified bells while the
+        // registered village stands; the stored `required` stays the base
+        let required = crate::conquest_model::keep_take_bells(pd, &before)?;
+        k.required = required;
+        let own = if before.holder < 8 {
+            1u8 << before.holder
+        } else {
+            0
+        };
+        let hostile = kr.holders & 0x3F & !own;
+        let would_take = !before.heartland_safe
+            && b >= before.consolidated_until_bell
+            && !kr.defender_present
+            && hostile.count_ones() == 1
+            && {
+                let f = hostile.trailing_zeros() as u8;
+                let next_prog = if before.contender == f {
+                    before.progress.saturating_add(1)
+                } else {
+                    1
+                };
+                next_prog >= required
+            };
+        let ev = if prm.cq.tie_order == crate::v2::presets::TIE_ORDER_BEACON
+            && would_take
+            && kkeep::has_donor_tie(&caps)
+        {
+            let Some(s) = seed else {
+                return Err(ResolveError::Model(ModelError::Kernel(
+                    crate::conquest_model::sub::TIE_NEEDS_SEED,
+                )));
+            };
+            let cs = super::march::wide_clash_seed(s, roster.province, b);
+            let mut masked: Vec<(u8, MaskedWideCombatant, u32)> = caps
+                .iter()
+                .map(|&(idx, c, t)| (idx, MaskedWideCombatant::new(c, &cs), t))
+                .collect();
+            let ev = kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut masked)?;
+            for (dst, src) in caps.iter_mut().zip(masked.iter()) {
+                dst.2 = src.2;
+            }
+            ev
+        } else {
+            kkeep::advance_with(&mut k, b, kr, &prm.cq.keep_params(), &mut caps)?
+        };
+        k.required = before.required;
         match ev {
             KeepEvent::None | KeepEvent::Paused => {}
             KeepEvent::Contest(f) => {
@@ -1443,7 +1540,14 @@ pub fn resolve_bell_with_conquest(
     let built = build_supported(&scratch, roster, rd, inputs, b)?;
     let mut refs = rd.to_vec();
     let clash = resolve(rules, &built, seed)?;
-    let applied = apply(&mut scratch, roster, &mut refs, &built, &clash)?;
+    let applied = apply(
+        &mut scratch,
+        roster,
+        &mut refs,
+        &built,
+        &clash,
+        ArrivalHold::of(&prm.cq),
+    )?;
     let reports = site_reports(&built, &clash)?;
     let keep = keep_report(&built, &clash)?;
     let settled = settle(&mut scratch, roster, &mut refs, b)?;
@@ -1483,7 +1587,7 @@ pub fn resolve_bell_with_conquest(
             conquest = plan.conquest;
         }
     }
-    let step = step_keep_snapshot(&mut scratch, roster, &mut refs, b, keep, prm)?;
+    let step = step_keep_snapshot(&mut scratch, roster, &mut refs, b, keep, prm, Some(seed))?;
     finish_bell(
         &mut scratch,
         b,
@@ -1539,10 +1643,10 @@ pub fn resolve_bell(
     }
     let built = build(pd, roster, rd, inputs, b)?;
     let clash = resolve(rules, &built, seed)?;
-    let applied = apply(pd, roster, rd, &built, &clash)?;
+    let applied = apply(pd, roster, rd, &built, &clash, ArrivalHold::of(&prm.cq))?;
     let report = keep_report(&built, &clash)?;
     let settled = settle(pd, roster, rd, b)?;
-    let step = step(pd, roster, rd, b, report, prm)?;
+    let step = step_with_seed(pd, roster, rd, b, report, prm, Some(seed))?;
     finish_bell(
         pd,
         b,
@@ -2026,6 +2130,73 @@ mod tests {
     /// identity**, not the first entry; the donor's hand-off is the
     /// deployed retire-Leave; the roster stays paired; the summary fields
     /// advance.
+    /// Fortification (Q-ERA-E-2 (b), Q-ERA-E2-1 (a), owner r0ze 2026-12-05):
+    /// a keep whose holder's village in the province is registered on it
+    /// needs `ceil(required × 1.1)` held bells — a 1-bell keep (taken at once
+    /// below) needs 2. The take re-checks the registration against the site
+    /// mirror: a registration whose village has another generation now (it
+    /// was captured or released since), or of another nation, counts for
+    /// nothing and the keep falls as before; the stored `required` never
+    /// changes.
+    #[test]
+    fn era23_fortification_a_registered_village_holds_the_keep_ten_percent_longer() {
+        use crate::conquest_model::{fortified, keep_take_bells, register_fort};
+        let b = 600;
+        let run = |fort: Option<(u8, u8, u8, u8)>| {
+            let (mut pd, _t, keep_tile) = province(b, 1);
+            let (roster, mut rd) = roster();
+            holding(&mut pd, 2, 1, 1, 4_000_000);
+            // the holder's village at site 3 (generation 5), registered as
+            // `register` = (site, faction) when given; then the mirror's gen
+            if let Some((site, faction, gen_now, _)) = fort {
+                holding(&mut pd, 3, HOLDER, 5, 0);
+                assert_eq!(register_fort(&mut pd, site, faction), Ok(faction == HOLDER));
+                assert_eq!(
+                    register_fort(&mut pd, site, faction),
+                    Ok(false),
+                    "registered once"
+                );
+                pd[P::site(3) + SM::GEN] = gen_now;
+            }
+            let k = read_keep(&pd).unwrap().unwrap();
+            let need = keep_take_bells(&pd, &k).unwrap();
+            assert_eq!(fortified(&pd, &k).unwrap(), need == 2);
+            resident(
+                &mut pd,
+                &roster,
+                &mut rd,
+                0,
+                host(2, 1, 9),
+                1,
+                UnitType::Spearman,
+                9_000_000,
+                keep_tile,
+            );
+            let out = resolve_bell(
+                &mut pd,
+                &roster,
+                &mut rd,
+                None,
+                b,
+                &sha256(&[b"bell-600"]),
+                &frontier_ruleset(),
+                &prm(1),
+            )
+            .unwrap();
+            let k = read_keep(&pd).unwrap().unwrap();
+            assert_eq!(k.required, 1, "the stored required stays the base");
+            (need, out.step.keep_taken.is_some(), k.holder, k.progress)
+        };
+        // no village registered: taken in the first held bell, as before
+        assert_eq!(run(None), (1, true, 1, 0));
+        // the holder's village knows fortification and is registered: 2 bells
+        assert_eq!(run(Some((3, HOLDER, 5, 0))), (2, false, HOLDER, 1));
+        // the village was captured / re-founded since (another mirror gen)
+        assert_eq!(run(Some((3, HOLDER, 6, 0))), (1, true, 1, 0));
+        // a village of another nation cannot register on HOLDER's keep
+        assert_eq!(run(Some((3, 2, 5, 0))), (1, true, 1, 0));
+    }
+
     #[test]
     fn resolve_bell_takes_the_keep_with_the_full_identity_donor() {
         let b = 600; // b % 6 == 0: the hour snapshot is written too
@@ -2234,7 +2405,15 @@ mod tests {
         assert_eq!(built.arrivals.len(), 2);
         assert_eq!(built.arr_pos.len(), 2);
         let out = resolve(&frontier_ruleset(), &built, &sha256(&[b"bell-301"])).unwrap();
-        let ap = apply(&mut pd, &roster, &mut rd, &built, &out).unwrap();
+        let ap = apply(
+            &mut pd,
+            &roster,
+            &mut rd,
+            &built,
+            &out,
+            ArrivalHold::Deployed,
+        )
+        .unwrap();
         let strong_fate = out.fighter(&WideCombatant::Host(strong)).unwrap().fate;
         let weak_fate = out.fighter(&WideCombatant::Host(weak)).unwrap().fate;
         assert_eq!(weak_fate, Fate::Destroyed, "{out:?}");
@@ -2279,6 +2458,57 @@ mod tests {
         // the same arrival again is a duplicate the roster refuses
         let built2 = build(&pd, &roster, &rd, None, b + 1).unwrap();
         assert_eq!(built2.res_entry, vec![0, 1]);
+    }
+
+    /// Q-BH7-1 (a), world 4: an arrival that stays is stored with the S1
+    /// doctrine table's hold number (`of_faction_v3`, F ×1.0), as Muster,
+    /// Depart and Reveal store it, in a Season whose `pacing` is ≥ 1 (the
+    /// next world); a `pacing` 0 Season (world 3) keeps what its program
+    /// stored (F ×1.10 = 11,000), so its archives replay the same.
+    #[test]
+    fn an_iron_arrival_that_stays_is_stored_at_its_worlds_hold_number() {
+        use crate::v2::presets::{S1_DEVNET_TERRITORY, S1_DEVNET_TERRITORY_FAST};
+        use permutation_rules::frontier::doctrine::{of_faction, of_faction_v3};
+        let hold = |d: &permutation_rules::frontier::doctrine::Doctrine| {
+            d.dealt_bps(Posture::Stance(Stance::Hold), false)
+        };
+        assert_eq!(hold(of_faction_v3(5).unwrap()), 10_000);
+        assert_eq!(hold(of_faction(5).unwrap()), 11_000);
+        assert_eq!(
+            ArrivalHold::of(&S1_DEVNET_TERRITORY.cq),
+            ArrivalHold::Deployed
+        );
+        assert_eq!(
+            ArrivalHold::of(&S1_DEVNET_TERRITORY_FAST.cq),
+            ArrivalHold::S1
+        );
+        for (rule, want) in [
+            (ArrivalHold::S1, 10_000u32),
+            (ArrivalHold::Deployed, 11_000),
+        ] {
+            let b = 305;
+            let (mut pd, t, keep_tile) = province(b, 72);
+            let (roster, mut rd) = roster();
+            let field = free_tile(&t, Some(keep_tile));
+            let iron = host(9, 1, 1);
+            let ci = inputs_with(
+                b,
+                &[(
+                    WCI::position(5, 0),
+                    arrival(iron, 5, UnitType::Knight, 2_000_000, field),
+                )],
+            );
+            let built = build(&pd, &roster, &rd, Some(&ci), b).unwrap();
+            let out = resolve(&frontier_ruleset(), &built, &sha256(&[b"bell-305"])).unwrap();
+            apply(&mut pd, &roster, &mut rd, &built, &out, rule).unwrap();
+            assert_eq!(
+                out.fighter(&WideCombatant::Host(iron)).unwrap().fate,
+                Fate::Stays { tile: field }
+            );
+            let e = ent(&pd, 0).unwrap();
+            assert_eq!(e[E::FACTION], 5);
+            assert_eq!(u32::from(g16(e, E::DEALT_BPS)), want, "{rule:?}");
+        }
     }
 
     /// `settle` releases what `settle_bell` zeroes (a forfeit) and keeps
@@ -2494,5 +2724,30 @@ mod tests {
         assert!(!out2.applied.changed);
         assert_eq!(out2.step.snapshot, None);
         assert_eq!(rd_u32(&pd, P::RESOLVED_NEXT), Some(b + 2));
+    }
+
+    #[test]
+    fn r5a_masked_wide_combatant_breaks_ties_50_50_without_centre_bias() {
+        let w = world();
+        let k_near = ProvinceKey::new(w, WideCoord::checked(2, 0).unwrap());
+        let k_far = ProvinceKey::new(w, WideCoord::checked(200, 0).unwrap());
+        let h_near = WideCombatant::Host(WideHostRef::new(k_near, 0, 1, 1).unwrap());
+        let h_far = WideCombatant::Host(WideHostRef::new(k_far, 0, 1, 1).unwrap());
+        assert!(h_near < h_far, "unmasked order favours nearer (0,0)");
+        let p = ProvinceKey::new(w, WideCoord::checked(150, -40).unwrap());
+        let mut near_wins = 0u32;
+        for b in 0..4000u32 {
+            let seed = sha256(&[b"R5A-WIDE-TEST", &b.to_le_bytes()]);
+            let cs = super::super::march::wide_clash_seed(&seed, p, b);
+            let a = MaskedWideCombatant::new(h_near, &cs);
+            let b_c = MaskedWideCombatant::new(h_far, &cs);
+            if a < b_c {
+                near_wins += 1;
+            }
+        }
+        assert!(
+            (1880..=2120).contains(&near_wins),
+            "expected ~2000 near wins, got {near_wins}"
+        );
     }
 }

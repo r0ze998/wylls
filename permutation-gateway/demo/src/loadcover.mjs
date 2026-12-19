@@ -8,7 +8,9 @@
 //
 // When it goes (coverStep, pure): the page has read its record (FS.playReady) or failed to (FS.error: the error must be
 // seen), the map's camera is not travelling, and the layout — the drawer, the rail, the goal card, the dock, the camera's
-// drawn view — has been the same for COVER_STILL painted frames in a row. At the latest after COVER_MAX_MS whatever stands.
+// drawn view, and (fix-trav-label-shift) the Travelers / Relations buttons with the plates they step round — has been the
+// same for COVER_STILL painted frames in a row (under the cover the buttons are placed in the frame of the change they
+// answer, not up to 200 ms later: travelhud.mjs placeList, relhud.mjs place). At the latest after COVER_MAX_MS whatever stands.
 
 export const COVER_ID = 'demo-cover';
 export const COVER_STILL = 10;
@@ -30,7 +32,7 @@ export function coverWords(lang) {
 
 /** The cover's HTML and style for build.mjs (static: written into the game page right after <body>). */
 export function coverHtml() {
-  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}#${COVER_ID}:focus{outline:none}</style>`;
+  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:var(--t3,17px) var(--ui,system-ui,sans-serif);pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}#${COVER_ID}:focus{outline:none}</style>`;
   // (the CSS animation hides the cover by itself COVER_MAX_MS + 1 s after the first paint even if no script of the page runs:
   //  a page that fails to start shows its own state, never a cover for ever)
   // (the page under the cover is NOT hidden — it lays itself out and frames its camera as it would in view: hud/insets.mjs
@@ -143,15 +145,78 @@ export function topUnderCover(doc, x, y) {
   return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null : null;
 }
 
+/** topUnderCover that also looks through the overlay layers `sel` (prep-503hit, Q-503HIT-3: a camp tent's hit test looks through
+ *  the travelers' markers — they walk over the map — so a tent under one is placed, not popped in once it walked off). */
+export function topUnderLayers(doc, x, y, sel) {
+  const top = topUnderCover(doc, x, y);
+  if (!top?.closest?.(sel)) return top;
+  return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e) && !e.closest?.(sel)) ?? null : null;
+}
+
 const r = n => Math.round(n);
 const rectKey = el => { if (!el || !el.getClientRects().length) return '-'; const b = el.getBoundingClientRect(); return `${r(b.left)},${r(b.top)},${r(b.width)},${r(b.height)}`; };
 
-/** What a frame shows, for coverStep: the drawn layout of the parts that moved during load, and the camera. */
+/** (fix-trav-label-shift) The map's own buttons placed by a hit test — Travelers, Relations (travelhud.mjs placeList): what a
+ *  frame shows of them ('-' while not placed: they stand `visibility: hidden` until then), the chip or the full words. */
+export const PLACED_IDS = Object.freeze(['demo-trav-list', 'demo-rel-btn']);
+const placedKey = el => {
+  if (!el || !el.getClientRects().length || !el.classList?.contains('placed')) return '-';
+  return `${rectKey(el)}${el.classList.contains('compact') ? 'c' : ''}`;
+};
+/** (fix-trav-label-shift) The plates the buttons step round on an upright phone (travelhud.mjs `plates`, owner Q-503B2-1 (b)):
+ *  the towns' flags, the great-work sites' pins, the unexplored marker — where goalhud.mjs placeFlags wrote them (their own
+ *  style: no layout read). Not the caravans: they are on the road all game, and the buttons do not read them. */
+const platesKey = doc => { const out = []; for (const e of doc.querySelectorAll?.('#demo-castles > .demo-castle') ?? []) out.push(`${e.style.left}${e.style.top}`); return out.join(''); };
+
+/** What a frame shows, for coverStep: the drawn layout of the parts that moved during load, and the camera.
+ *  (fix-trav-label-shift: and the Travelers / Relations buttons and the plates they step round — the buttons were placed
+ *   before the last plate stood, the cover went on the 10 still frames of everything else, and its own removal woke
+ *   their placer: they jumped in the first frames the player saw, CI smoke-steady S0 390x844 en) */
 export function frameKey(doc = globalThis.document, cam = globalThis.__wyllsMap?.cam) {
   const parts = ['panel', 'rail', 'demo-goal', 'tabs', 'minimap'].map(id => rectKey(doc.getElementById(id)));
   const v = cam?.drawn;
   parts.push(doc.body?.dataset.drawer ?? '', v ? `${r(v.x)},${r(v.y)},${v.zoom.toFixed(4)}` : '-');
+  for (const id of PLACED_IDS) parts.push(placedKey(doc.getElementById(id)));
+  parts.push(platesKey(doc));
   return parts.join('|');
+}
+
+
+/**
+ * (prep-503hit, ★ answer to Q-503HIT-1 — awaiting r0ze: nothing moves after the load cover lifts) THE LIFT IS NOT A HOVER.
+ * A mouse resting where the nation banners stand when the cover goes gets `pointerover` / `mouseover` from the browser
+ * itself (the element under it changed, the pointer did not move): the page took that as the banner looked at
+ * (app.mjs mountNationFocus → `wylls:nation-focus`) and flew the map to that nation right after the lift — and on an
+ * upright phone the town plates then moved under the Travelers button, which must leave them (Q-503B2-1 (b)): it jumped
+ * (test-gaps-25-cover C). From the cover's going until the pointer really moves (a move to another point, a press, a
+ * touch, the wheel, a key), those boundary events stop at the window. Runs whether the page's watcher or anything else
+ * takes the cover away (a test holding it). `pos` of a pointer event → [x, y]; pure parts are `liftHover` below.
+ */
+export function liftHover(state, ev) {
+  // state: {gone, at: [x, y] | null, armed}; ev: {type, x, y, cover} (cover: the cover still in the page). → {state, stop}
+  const s = { ...state };
+  const moveLike = ev.type === 'pointermove' || ev.type === 'mousemove';
+  const press = /^(pointerdown|mousedown|touchstart|wheel|keydown)$/.test(ev.type);
+  if (ev.cover) { if (moveLike || press) s.at = [ev.x, ev.y]; return { state: s, stop: false }; }
+  if (!s.gone) { s.gone = true; s.armed = true; }
+  if (!s.armed) return { state: s, stop: false };
+  if (press || (moveLike && !(s.at && s.at[0] === ev.x && s.at[1] === ev.y))) { s.armed = false; return { state: s, stop: false }; }
+  if (moveLike) return { state: s, stop: false };
+  return { state: s, stop: /^(pointerover|mouseover|pointerenter|mouseenter)$/.test(ev.type) };
+}
+export function startLiftHoverGuard(win = globalThis, doc = globalThis.document) {
+  const cover = doc?.getElementById?.(COVER_ID);
+  if (!cover || win.__wyllsLiftHover) return;
+  let st = { gone: false, at: null, armed: false };
+  const on = e => {
+    const r = liftHover(st, { type: e.type, x: Math.round(e.clientX ?? -1), y: Math.round(e.clientY ?? -1), cover: cover.isConnected && !cover.hidden });
+    st = r.state;
+    if (r.stop) e.stopImmediatePropagation();
+    if (st.gone && !st.armed) { for (const t of TYPES) win.removeEventListener(t, on, CAP); win.__wyllsLiftHover = 'done'; }
+  };
+  const TYPES = ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'touchstart', 'wheel', 'keydown', 'pointerover', 'mouseover', 'pointerenter', 'mouseenter'], CAP = { capture: true, passive: true };
+  for (const t of TYPES) win.addEventListener(t, on, CAP);
+  win.__wyllsLiftHover = 'on';
 }
 
 /** Watch the page and take the cover away once the first screen rests (see above). Idempotent; no cover, nothing to do. */

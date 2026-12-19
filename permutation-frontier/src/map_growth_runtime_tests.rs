@@ -2182,3 +2182,81 @@ fn hull_spawn_places_first_homes_next_to_the_settled_land() {
     assert_eq!(w.place_home_with(&a, home, 0, Some(witness)), rs);
     assert_eq!(w.place_home(&a, home, 0), Ok(()));
 }
+
+/// Iron, defence (Q-ERA-I1 (b), owner 2026-12-05 12:58; fix-507c, the
+/// verifier's break B18): a paced first home's starter host
+/// (`proc::host::starter_host`) stores the Hold number of the village it
+/// stands at in its muster-pending entry — × 1.05 when that village is the
+/// host's nation's and has iron in effect, the plain number for a mask of
+/// another nation or none. A first home's Holding is new (mask 0) on chain
+/// today, so only a crafted mask reaches this. Under this harness's serial
+/// lock: the MUSTER record goes through the global log stub.
+#[test]
+fn map_growth_starter_host_stores_iron_dealt_from_the_village_it_stands_at() {
+    use crate::layout::Rw;
+    use frontier_abi::layout::province::entry as EN;
+    use permutation_rules::frontier::doctrine::{of_faction_v3, Doctrine};
+    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::stance::{Posture, Stance};
+    use solana_program::account_info::AccountInfo;
+    use solana_program::pubkey::Pubkey;
+    let _g = begin();
+    const FACTION: u8 = 2;
+    const TILE: u8 = 3;
+    const BELL: u32 = 40;
+    fn ai(d: Vec<u8>) -> AccountInfo<'static> {
+        AccountInfo::new(
+            Box::leak(Box::new(Pubkey::new_unique())),
+            false,
+            true,
+            Box::leak(Box::new(1_000_000_000u64)),
+            Box::leak(d.into_boxed_slice()),
+            Box::leak(Box::new(Pubkey::new_unique())),
+            false,
+        )
+    }
+    let read = |m: Option<VillageResearch>| -> u32 {
+        let mut hd = vec![0u8; H::SIZE];
+        Rw(&mut hd).set_u8(H::FACTION, FACTION).unwrap();
+        if let Some(m) = m {
+            crate::proc::holding::set_research_mask(&mut hd, m).unwrap();
+        }
+        let mut pd = vec![0u8; PV::SIZE];
+        {
+            let mut w = Rw(&mut pd);
+            w.set_u32(PV::RESOLVED_NEXT, BELL).unwrap();
+            w.set_u64(PV::PASSABLE_MASK, u64::MAX).unwrap();
+        }
+        let (citizen, holding, province) = (ai(vec![0u8; C::SIZE]), ai(hd), ai(pd));
+        crate::proc::host::starter_host(
+            &citizen, &holding, &province, 1, 2, 0, FACTION, TILE, BELL, 500,
+        )
+        .unwrap();
+        assert_eq!(records().len(), 1, "one MUSTER record");
+        let pd = province.try_borrow_data().unwrap();
+        let es: Vec<_> = (0..PV::ENTRIES_N)
+            .map(|i| frontier_abi::entry::read_entry(&pd, i).unwrap())
+            .filter(|e| e.state != 0)
+            .collect();
+        assert_eq!(es.len(), 1, "one starter host");
+        assert_eq!(es[0].state, EN::STATE_MUSTER_PENDING);
+        es[0].dealt_bps as u32
+    };
+    let hold = Doctrine::dealt_bps(
+        of_faction_v3(FACTION).unwrap(),
+        Posture::Stance(Stance::Hold),
+        false,
+    );
+    assert_eq!(read(None), hold, "a new village: no iron");
+    let iron = 1u16 << tech::IRON;
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, FACTION, true))),
+        hold * 10_500 / 10_000,
+        "the village knows iron"
+    );
+    assert_eq!(
+        read(Some(VillageResearch::new(iron, FACTION + 1, true))),
+        hold,
+        "a mask stamped for another nation"
+    );
+}

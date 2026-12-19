@@ -264,7 +264,8 @@ test('the map says which ground is open and cuts a character behind what stands 
   assert.match(src, /const LOW_PROPS = new Set\(\['grassland', 'plains', 'hills', 'water'\]\);/);
   // (and whose hosts are the viewer's own: a battle scene that shows the viewer's character with one of them has taken it)
   // (and where each character is by the records: UX design 14.3, the character leads the player's first standing host)
-  assert.match(src, /provinceTokens\(\{[^\n]*unit: 0\.66 \* zoomBoost\(RADIUS \* zoom\), open: openGround, ownHosts, places \}\)/);
+  // (and what stands in front of a hex: a spot there is refused too, fix-lp85-leader LP85-5)
+  assert.match(src, /provinceTokens\(\{[^\n]*unit: 0\.66 \* zoomBoost\(RADIUS \* zoom\), open: openGround, screened: screenedAt, ownHosts, places \}\)/);
   assert.match(src, /const places = characterPlaces\(boardCharacters\(\), \{ board, provinces: entries\.map\(e => e\.prov\)\.filter\(Boolean\), nowBell: board\?\.nowBell \?\? people\?\.bell \?\? 0, away: people\?\.away \?\? \[\] \}\);/);
   assert.match(src, /const h = tok\.hex \?\? tileHex\(tok\.p, tok\.q, tok\.tile\);/);
   // its picture is larger than a host's: the scratch it is cut on is its own cell
@@ -272,7 +273,8 @@ test('the map says which ground is open and cuts a character behind what stands 
   // it is drawn further out than the hosts' figures are (a phone's selection framing), and has no pill
   assert.match(src, /export const HOST_FIGURE_MIN_R = 35;/); assert.match(src, /export const CHARACTER_FIGURE_MIN_R = 20;/);
   assert.match(src, /if \(!figures && !\(tok\.character && RADIUS \* zoom \* \(tok\.character\.share \?\? 1\) >= CHARACTER_FIGURE_MIN_R\)\) continue;/);
-  assert.equal((src.match(/if \(!tok\.character\) pills\.push\(\{ tok, s: size \}\);/g) ?? []).length, 2);
+  // (wyl16-units: a host's pill follows its own figure's size, people/hoststage.mjs hostSize; a character has none)
+  assert.equal((src.match(/if \(!tok\.character\) pills\.push\(\{ tok, s: hs \}\);/g) ?? []).length, 2);
 });
 
 test('the tokens: the viewer\'s character by the active village, another player\'s by a selected village; none where no village is drawn or a battle plays', async t => {
@@ -805,7 +807,7 @@ test('a player\'s character is in one place at a time: while a battle scene on a
 test('one function draws a host\'s figure on the board, in the set pieces and in the battle: people/minis.mjs paintMini', () => {
   const src = f => readFileSync(new URL(f, WEB), 'utf8');
   // the three callers
-  assert.match(src('people/units.mjs'), /if \(!paintMini\(ctx, x, y, s, kind, \{ faction, face, step, walking, alpha, lunge: tok\.lunge \?\? 0, own, pulse \}\)\)/, 'the board\'s token');
+  assert.match(src('people/units.mjs'), /if \(!paintMini\(ctx, x, y, s, kind, \{ faction, face, step, walking, alpha, lunge: tok\.lunge \?\? 0, own, pulse, idle \}\)\)/, 'the board\'s token (wyl16-units: with its idle pose, people/hoststage.mjs)');
   assert.match(src('fx/pieces.mjs'), /const figureFlat = \(ctx, x, y, s, kind, o\) => \{ if \(!paintMini\(ctx, x, y, s, kind, \{ shade: FILE_SHADE, \.\.\.o \}\)\)/, 'a column, a muster');
   assert.match(src('people/battle.mjs'), /if \(!paintMini\(ctx, 0, 0, f\.s, f\.kind, o\)\)/, 'a battle\'s figure');
   // nobody else reads the unit sheets: the sheet's layout is the painter's own

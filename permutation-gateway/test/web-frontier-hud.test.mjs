@@ -114,7 +114,9 @@ test('the village plate, the to-do lines behind their count, and the one next th
   const row = String(hud.renderNextRow(step));
   assert.match(row, /^<div class="next-row next-guide">\s*<button type="button" class="next-row-go" data-act="ob-go"/);
   // (the line says the press, not the step's theme: the theme rides the tooltip and the steps list, 07-HUD-TEXT-FX)
-  assert.match(row, /<span class="next-row-k"><span class="next-kicker">ガイド 4\/7<\/span><span class="todo-n">ほか 2<\/span><\/span><strong>村と軍勢を見る<\/strong><\/span>(?!<span class="next-row-do">)/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: no 「ほか 2」 count badge beside the kicker)
+  assert.match(row, /<span class="next-row-k"><span class="next-kicker">ガイド 4\/7<\/span><\/span><strong>村と軍勢を見る<\/strong><\/span>(?!<span class="next-row-do">)/);
+  assert.doesNotMatch(row, /todo-n|ほか 2/);
   assert.equal(step.short, '村と軍勢を見る');
   assert.match(step.hint, /^最初の斥候 — 斥候を訓練して/);
   assert.match(step.text, /最初の斥候/, 'the control\'s name still carries the whole of it');

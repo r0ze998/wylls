@@ -3,8 +3,9 @@
 use super::*;
 use frontier_abi::world_index::{expedition_failure_event as event, expedition_failure_ix as ix};
 
+#[inline(never)]
 pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
-    let command = ix::DraftCommand::decode(d)?;
+    let command = Box::new(ix::DraftCommand::decode(d)?);
     if a.len() != ix::ACCOUNT_COUNT {
         return Err(FrontierError::TooManyAccounts.into());
     }
@@ -30,7 +31,8 @@ pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -
     let hdr = settle_season(&a[0], p, now.ts)?;
     let bell = hdr.bell(now.ts).ok_or(FrontierError::WrongStatus)?;
     let ctx = addr::ctx(&key(&a[0]), &p.to_bytes());
-    let bridge = OwnedBridgeTransit::from_bytes(&ctx, &before[2].data).map_err(|_| BAD_ACCOUNT)?;
+    let bridge =
+        Box::new(OwnedBridgeTransit::from_bytes(&ctx, &before[2].data).map_err(|_| BAD_ACCOUNT)?);
     let t = bridge.transit();
     let off = H::transit(command.slot() as usize);
     let marker = BridgeMarker::from_bytes(&ctx, &before[1].data[off..off + MARKER_LEN])
@@ -44,12 +46,13 @@ pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -
         bridge.common(),
     )
     .map_err(|_| BAD_ACCOUNT)?;
-    let finances = pair
-        .financial_input(
+    let finances = Box::new(
+        pair.financial_input(
             Ro(&before[0].data).u64(S::MARCH_FEE)?,
             Ro(&before[0].data).u64(S::SEAL_BOND)?,
         )
-        .map_err(|_| BAD_ACCOUNT)?;
+        .map_err(|_| BAD_ACCOUNT)?,
+    );
     // Reuse the existing deployed payment table without an economic override.
     let plan = plan_settlement(
         WideOutcome::BadSeal {
@@ -84,7 +87,7 @@ pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -
     let mut diversion = None;
     if reward.diverted && reward.amount != 0 && reward.recipient != before[1].address {
         let payload = Buf::<9>::new().u64(reward.amount).u8(divert_reason::REWARD);
-        let mut record = [0; events::MAX_RECORD];
+        let mut record = Box::new([0u8; events::MAX_RECORD]);
         let n = events::record(
             Kind::DIVERT,
             bell,
@@ -97,35 +100,37 @@ pub(in super::super) fn execute_draft(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -
     }
     let holding_chain = event::Chain::from_account(&before[1].data).map_err(|_| BAD_ACCOUNT)?;
     let destination_chain = event::Chain::from_account(&before[4].data).map_err(|_| BAD_ACCOUNT)?;
-    let receipt = event::Receipt {
-        slot: command.slot(),
-        seal_code: code,
-        diverted: reward.diverted,
-        now_ts: now.ts,
-        now_slot: now.slot,
-        host: t.host,
-        original_owner: bridge.original_owner(),
-        destination: t.dest.ok_or(BAD_ACCOUNT)?,
-        reward_to: reward.recipient,
-        reward: reward.amount,
-        rent_to: before[7].address,
-        rent,
-        input: event::manifest(&ctx, d, now.ts, now.slot, &manifest(&before), &[])
+    let receipt = Box::new(
+        event::Receipt {
+            slot: command.slot(),
+            seal_code: code,
+            diverted: reward.diverted,
+            now_ts: now.ts,
+            now_slot: now.slot,
+            host: t.host,
+            original_owner: bridge.original_owner(),
+            destination: t.dest.ok_or(BAD_ACCOUNT)?,
+            reward_to: reward.recipient,
+            reward: reward.amount,
+            rent_to: before[7].address,
+            rent,
+            input: event::manifest(&ctx, d, now.ts, now.slot, &manifest(&before), &[])
+                .map_err(|_| BAD_ACCOUNT)?,
+            output: event::manifest(
+                &ctx,
+                d,
+                now.ts,
+                now.slot,
+                &manifest(&after),
+                &[before[1].address, before[4].address],
+            )
             .map_err(|_| BAD_ACCOUNT)?,
-        output: event::manifest(
-            &ctx,
-            d,
-            now.ts,
-            now.slot,
-            &manifest(&after),
-            &[before[1].address, before[4].address],
-        )
-        .map_err(|_| BAD_ACCOUNT)?,
-        holding_chain,
-        destination_chain,
-    }
-    .advance(&ctx, holding_chain, destination_chain)
-    .map_err(|_| OVERFLOW)?;
+            holding_chain,
+            destination_chain,
+        }
+        .advance(&ctx, holding_chain, destination_chain)
+        .map_err(|_| OVERFLOW)?,
+    );
     let record = receipt.to_bytes(&ctx).map_err(|_| BAD_ACCOUNT)?;
     let mut holding = after[1].clone();
     crate::layout::set_chain(

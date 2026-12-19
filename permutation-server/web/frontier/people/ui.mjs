@@ -59,12 +59,15 @@ export function renderNameForm(FS) {
   const id = ownIdentity(FS);
   if (!id || !FS.wallet) return '';
   const derived = identityOf(tagOf(BigInt(`0x${id.tag}`)));
+  // (ui-trim-1217, owner r0ze 2026-12-17: the walletless demo's name field says no wallet / signing words, and adds no
+  //  sentence of its own — the page's own demo key signs the name there)
+  const demo = !!FS.sample?.demo;
   return html`<section aria-labelledby="name-title"><h3 id="name-title">${L`あなたの名前`}</h3>
     <p>${personChip(id, FS.citizen?.faction ?? 0, { size: 44, full: true, own: true })}</p>
     <form class="inline" data-form="profile-name"><label>${L`新しい名前（24文字まで）`}<input name="name" maxlength="24" autocomplete="nickname" value="${id.profile ? id.given.ja : ''}"></label>
-      <button type="submit" class="btn primary" ${raw(FS.nameBusy ? 'disabled' : '')}>${FS.nameBusy ? L`署名を待っています…` : L`ウォレットで署名して使う`}</button></form>
+      <button type="submit" class="btn primary" ${raw(FS.nameBusy ? 'disabled' : '')}>${demo ? (FS.nameBusy ? L`名前を保存しています…` : L`この名前にする`) : FS.nameBusy ? L`署名を待っています…` : L`ウォレットで署名して使う`}</button></form>
     ${id.profile ? html`<p><button type="button" class="btn small" data-act="profile-clear">${L`元の名前（${displayName(derived, { full: true })}）に戻す`}</button></p>` : ''}
-    <p class="muted">${L`名前はウォレットの署名つきで、この端末に保存されます。ほかの人の画面に出るのは、名前の置き場所が決まる次の段階からです。`}</p></section>`;
+    ${demo ? '' : html`<p class="muted">${L`名前はウォレットの署名つきで、この端末に保存されます。ほかの人の画面に出るのは、名前の置き場所が決まる次の段階からです。`}</p>`}</section>`;
 }
 
 /** The identity of a host's owner (its holding's holder in the roster), or null. */

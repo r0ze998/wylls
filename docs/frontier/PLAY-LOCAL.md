@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local) added 2026-12-05). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03; §11's Claude bridge (mcp-claude-local, #509, and its start line #510) and the `--unexplored-marker` row with §14's line (#478, #482) added 2026-12-05; re-read 2026-12-09 after merge trains 1–4 (#624, #628, #633, #635): they change no launcher flag (`scripts/play-local.sh` and the launcher are untouched); changes to the page code a local world shares with the demo (e.g. the WYL-16 battle playback's camera and screen shake, #579 / #622) are not described here yet. The walletless demo's new looks of the land (regional ground, props, edges, water, land effects) are not drawn in a local world: only the demo's entry script starts them, e.g. `enableTileEdges()` in `map/sprites.mjs` is called by `permutation-gateway/demo/src/page-app.mjs` alone. Re-read again 2026-12-10 after merge trains 5–11 (#637, #640, #648, #651, #653, #655): still no launcher change; the regional village fields (#625), the sea and the river (#631), the weather (#634) and the buildings drawn over 2–3 hexes (#649) are demo-only in the same way, and so are the water rules (#630: food from lakes; only `permutation-gateway/demo/src/boot.mjs` turns them on), so a local world's numbers have no lake food). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -119,7 +119,7 @@ Options:
 | `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14). In a `--wide` world also no "Contribute to research" card in the village: research is shown only with the judge | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
 | `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
-| `--unexplored-marker` | TEST only, off by default (Q-RECS-1): the world goals judge also posts ONE unexplored marker on the world's rim — a tile of a province of the outermost opened ring with no village and no flag keep — and judges it off chain: a host of at least 100 troops of one nation standing alone on that tile for 144 turns founds it (`--flag-keeps-hold` shortens this too). No money, no chain change. The World goals card shows it as "Unexplored mark · judging" plus an "Exploration: hold the unexplored marker" part with its place (province p,q · the edge of the world, ring N), its holder and the turns held (N / 144); the map draws it as a cairn with a pennant in the holder's colour, the number being the turns held (Q-RECS1M-3 (a), #482). The same place, holder and hold are in `GET /goals-world/<world proxy port>/goals/state` → `marker`, and AI residents are told it (watch and warn only) | `--no-world-goals` |
+| `--unexplored-marker` | TEST only, off by default (Q-RECS-1): the world goals judge also posts ONE unexplored marker on the world's rim — a tile of a province of the outermost opened ring with no village and no flag keep — and judges it off chain (posted once a village exists): a host of at least 100 troops of one nation standing alone on that tile for 144 turns founds it (`--flag-keeps-hold` shortens this too). No money, no chain change. The World goals card shows it as "Unexplored mark (exploration) · judged now" plus an "Exploration: hold the unexplored marker" part with its place (province p,q · the edge of the world, ring N), its holder and the turns held (N / 144); the map draws it as a cairn with a pennant in the holder's colour, the number being the turns held (Q-RECS1M-3 (a), #482). The same place, holder and hold are in `GET /goals-world/<world proxy port>/goals/state` → `marker`, and AI residents are told it (watch and warn only) | `--no-world-goals` |
 | `--pacing fast-v1` | TEST only, with `--wide` (#279): a pacing being measured for a later world — first village at once on a settled rim province, a march may arrive 1 turn after it leaves, 300-s reveal window, 36-turn keep hold, a starter host at the founding. Not a decision | refused without `--wide` |
 | `--speed N` | the clock of `--demo` / `--wide`, 10–60 (default 60) | a kept world |
 | `--minutes N` | minutes until the world's processes stop, 15–240 (default 90). A `--wide` world stops then too. To play `--wide` to the end use `--minutes 240` (§4) | |
@@ -894,7 +894,7 @@ view (fog-devnet; runbook §7 P5).
 | | Local (this script) | The devnet playable version (on devnet since 2026-11-23; how to play: [PLAY-DEVNET.md](PLAY-DEVNET.md)) |
 |---|---|---|
 | Program | a local-only `.so` (program id `[0x45; 32]`, never deployable) | the devnet `.so` (another build; the local features are not in it) |
-| Centre | **none** (the world's own rule byte `centre` = 1) | the presets keep the centre (the `CENTRE_PLAYABLE` switch is r0ze's) |
+| Centre | **none** (the world's own rule byte `centre` = 1) | the shared presets keep the centre (`CENTRE_PLAYABLE`, so world 3 is unchanged); devnet world 4 has none (`S1_DEVNET_WORLD4`, owner Q-W4B-4 a), and the page draws and routes (0,0) as land in any centre-free world (world4-centre) |
 | Village that may claim wide land | from a Hamlet (`--wide` only: `outpost_tier_min` = 0) | also from a Hamlet: the devnet world's preset `S1_DEVNET_TERRITORY` is built on the wide preset `S1_DEVNET_WIDE_7D` (0 since #104); `S1_LOCAL_7D` from a Town (1) |
 | First village on the rim, wide villages | test participants settle first in the setup; the keeper settles the claim | done in #104 (the keeper's rings role opens the rim provinces, its tickets role settles the request); keeper A's `wide-tickets` role settles wide claims (#107). After the Join, the devnet page waits up to 180 s for your own record to appear before it files the rim village (#172; past that, "Check again"; checked offline) |
 | Expedition rim → wide land | works (the 0x4804 expedition, #92) | the same instructions are in it; the departure is sent from the same card of the devnet page, paid by the connected wallet ("Review what will be sent" → "Sign with the wallet and send"; #129, runbook §7 P15). Keeper A's `expeditions` role sends every step after the departure (#121) and its `wide-resolve` role keeps the wide provinces resolved turn by turn (#129). All checked offline |
@@ -1267,7 +1267,22 @@ The world's operator gives it no privilege and never sees its key. The page show
      it costs, and a new plan does not start with it. A building of its own that landed but is not in the herald's record yet
      makes the resident wait for the record, not replan (fix-loop9, LP9-4). On S1 worlds a mine is counted above the village's own
      terrain ore, as the program counts it (LP9-4).
-   - Plans hold the six orders, and in a `--wide` world the wide land's (below): no caravans, no ordinary marches (caravans wait on r0ze, Q4).
+   - Plans hold the six orders, and in a `--wide` world the wide land's (below); no ordinary marches.
+     **Caravans only in a `--coexist` world** (r0ze's Q4 (a), 12-07): when the resident has **its own storehouse** in its village's
+     province and one of the village's stores is at 90% of its cap or more, the plan's first step sends it down to half the cap
+     (in hundreds, up to the storehouse's room of 5,000) from its own village to its own storehouse (`SendCaravan`), and after the
+     village's next two steps it delivers the arrived caravan itself (`SettleCaravan`; local play has no keeper that delivers
+     caravans, as the page's "Deliver the caravan").
+     **With no storehouse of its own in its village's province, the resident builds one first** (Q-I4C-1 (a), 12-07: `BuildVault`,
+     the page's "Build: Storehouse": wood 200 / stone 200 / gold 50 from the village) — only when one of the village's stores is at
+     90% of its cap or more, the village can pay, and it holds fewer than 3 storehouses. It builds on the free tile of its
+     village's province nearest the village (not a site, the keep or a standing camp, no storehouse on it, reachable by a caravan
+     road; equal distance → the lower tile number — Q-VPR568-2 (a), chosen by r0ze on 12-07).
+     Then come the village's next two steps (the herald shows the new storehouse meanwhile), the send to it, two more village
+     steps and the delivery. The caravan steps (up to three) come on top of `--plan-steps` (a plan of up to 15).
+     Each is one action of a turn,
+     and its signature is written to ④ before the send. In any other world no plan holds a caravan and ④ refuses one
+     (`NotLocalOrder`). It reads the same public `/h/caravans.json` as the page's trade card, keeping only its own storehouses and caravans.
    - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
      10 turns of the step before it is left out of the plan (the `left` list of the `plan made` line says what is missing).
      While the village's guard — its reserve plus its own hosts standing in its province — already holds one host (100), a
@@ -1302,7 +1317,7 @@ The world's operator gives it no privilege and never sees its key. The page show
   into the bordering wide land (the page's depart route). Its rule, with no model and no paid API:
   - **Save, then claim.** With an opened wide province within reach (3 provinces) and no wide village yet, it saves for the
     settler cost as your page's card quotes it, which is what the program takes (slot 2: food 800, wood 800, stone 400,
-    gold 200; until verify-pr183 it saved for 1,200 / 1,200 / 600 / 300, D-external-wide-orders-8): when production covers the shortfall within 240
+    gold 200, or 720 / 720 / 360 / 180 when navigation is in effect in its first village (fix-fpk507-1); until verify-pr183 it saved for 1,200 / 1,200 / 600 / 300, D-external-wide-orders-8): when production covers the shortfall within 240
     turns, builds and training that would spend it wait (a harvest and a muster spend nothing). With the cost in its stores
     it claims the nearest target's first free site (the herald's public route capture, as your card reads it), then waits up
     to 12 turns for the world to settle the claim at a turn's end. A claim whose site was taken at the settle founds nothing
@@ -1514,7 +1529,7 @@ The world is continuous and has no end. Instead it has four permanent goals with
   keep that a nation lost and took back is still its own starting flag keep and does not count for it either; it does
   count for any other nation that holds it. The next round is posted at once, drawn from what each nation holds then,
   so nobody starts a round with a captured flag keep.
-- Wonder and unexplored mark are on the card as "coming" in every world. With `--unexplored-marker` (TEST) the unexplored mark is "judging" instead (see the option table). World-first technology is "coming" in a kept
+- Wonder and unexplored mark are on the card as "coming" in every world. With `--unexplored-marker` (TEST) the unexplored mark is "judged now" instead (see the option table). World-first technology is "coming" in a kept
   world and in `--demo`, and "judged now" in a `--wide` world, where the card also shows its research: see
   "World-first technology (research)" below.
 

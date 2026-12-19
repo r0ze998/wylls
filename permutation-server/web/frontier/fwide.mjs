@@ -162,11 +162,23 @@ export function decodeWideHoldingBytes(bytes) {
     upkeep: Object.freeze(h.upkeep.map(str)),
     queue: Object.freeze(h.queue.map((x, i) => Object.freeze({ index: i, kind: x.kind, arg: x.arg, doneAt: str(x.doneAt), delta: str(x.delta), inUse: x.kind !== 0 }))),
     reserve: Object.freeze(h.reserve.slice()),
+    // (fix-wide-research-page, Q-LP507-4 (a) second half: the village's research mask — Holding RSV_1258, the same two
+    //  bytes as a first home's, inside the deployed 1,280-B head that both records carry; flocalplay-research.mjs
+    //  villageMaskOf: techs bits 0–11, nation + 1 bits 12–14, the banked-science cut bit 15)
+    researchMask: researchMaskOfWord(dv.getUint16(RESEARCH_MASK_OFFSET, true)),
   });
   return Object.freeze({ identity, economy });
 }
 
 // ------------------------------------------------------------------ the Citizen's own inventory (frontier-abi world_index::holding)
+/** The Holding head's research mask offset (RSV_1258; flocalplay-research.mjs HOLDING_RESEARCH_OFFSET). */
+export const RESEARCH_MASK_OFFSET = 1258;
+/** The mask word → `{techs, nation, rebased}` (nation null when unset), as flocalplay-research.mjs villageMaskOf. */
+export function researchMaskOfWord(m) {
+  const f = (m >> 12) & 7;
+  return Object.freeze({ techs: m & 0x0fff, nation: f === 0 || f > 6 ? null : f - 1, rebased: (m & 0x8000) !== 0 });
+}
+
 /** The six-byte ref a Citizen slot carries while a wide holding occupies it: P 0, Q 0, site 12 (one past the last), gen 0. */
 export const WIDE_SLOT_MARKER = Object.freeze({ p: 0, q: 0, site: 12, gen: 0 });
 /** The deployed empty ref's generation. */

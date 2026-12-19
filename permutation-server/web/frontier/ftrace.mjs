@@ -26,7 +26,7 @@
 export const STALL_MS = 3000, IDLE_MS = 250, TITLE_MS = 200;
 /** The methods wrapped, by class: the map's frame and its large steps. A name that is not there is skipped. */
 export const TRACED = Object.freeze({
-  map: ['draw', 'open', 'paintScene', 'paintWait', 'paintBare', 'backdrop', 'quickSheet', 'groundApron', 'groundPass', 'dressPage', 'updatePointer',
+  map: ['draw', 'open', 'paintScene', 'paintWait', 'paintBare', 'paintSurroundAt', 'backdrop', 'groundApron', 'groundPass', 'dressPage', 'updatePointer',
     'paintLayered', 'farPass', 'topPass', 'overPass', 'labelPass', 'youFrame', 'wedgeHome', 'pileRise', 'keepsOn'],
   art: ['paint', 'paintFar', 'farBitmap', 'model', 'warm'],
   sea: ['paint', 'bake', 'rough'],

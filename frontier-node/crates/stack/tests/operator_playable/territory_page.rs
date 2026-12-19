@@ -69,7 +69,7 @@ pub(super) fn declare_ore(r: &mut Run<'_>, home: Address) {
     );
 }
 
-fn keeper_status(port: u16, token: &str) -> Value {
+pub(super) fn keeper_status(port: u16, token: &str) -> Value {
     use std::io::{Read, Write};
     let Ok(mut c) = std::net::TcpStream::connect(("127.0.0.1", port)) else {
         return Value::Null;

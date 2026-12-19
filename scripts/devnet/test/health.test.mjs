@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   CREATE_WINDOW_SECS, DEVNET_RPC, SLOT_S_DEFAULT, alertedReport, bondRefundDeadline, decodeSeason, etimeSeconds, expectedProcs, heraldLag, jst, lagLevel, logLevel, lowerBound, makeRpc, mergeState,
   milestonesFrom, overallOf, parsePs, phaseCheck, postponedFrom, postponedStale, procCheck, procOverrides, scanLog, timelineText, tunnelHost,
-  JUDGE_EVERY_MS_DEFAULT, JUDGE_STALE_READS, goalsGatewayCheck, judgeArgs, judgeCheck,
+  JUDGE_EVERY_MS_DEFAULT, JUDGE_STALE_READS, goalsGatewayCheck, judgeArgs, judgeCheck, keeperResolveCheck,
 } from '../health.mjs';
 
 const T = 1795516707; // CreateSeason opens, 2026-11-24 19:38:27 JST
@@ -341,7 +341,8 @@ const DRIVER_DONE = [
   '2026-11-24 20:05:00 JST setup complete (WideSetRules landed or nothing to send)',
 ].join('\n');
 
-function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = defaultWorld().program, sol = 100, status = 200, seasonData } = {}) {
+// rns: the provinces' resolved_next (keeper.resolve); the default world runs at bell 3 (genesis T + 1300, now T + 3600)
+function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = defaultWorld().program, sol = 100, status = 200, seasonData, rns = [3, 3] } = {}) {
   const calls = [];
   const fn = async (url, init) => {
     const { method, params } = JSON.parse(init.body);
@@ -353,10 +354,13 @@ function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = de
       getSlot: slot,
       getAccountInfo: { value: { owner, data: [(seasonData ?? seasonBytes({ stored, genesisTs: T + 1300 })).toString('base64'), 'base64'] } },
       getBalance: { value: Math.round((typeof sol === 'function' ? sol(params[0]) : sol) * 1e9) },
+      getProgramAccounts: rns.map((n) => { const d = Buffer.alloc(4); d.writeUInt32LE(n); return { pubkey: 'x', account: { data: [d.toString('base64'), 'base64'] } }; }),
     }[method];
+    if (method === 'getProgramAccounts') fn.gpa.push(params);
     return { ok: true, status: 200, json: async () => ({ result }) };
   };
   fn.accounts = [];
+  fn.gpa = [];
   return { fn, calls };
 }
 
@@ -416,8 +420,10 @@ test('runChecks: a healthy, joinable stack is all OK', async () => {
   }
   assert.match(r.by['season.phase'].detail, /joinable/);
   assert.match(r.by['herald.lag'].detail, /lag 5 slots/);
-  assert.deepEqual(r.rpcCalls, ['getGenesisHash', 'getSlot', 'getAccountInfo', ...DEPLOY.wallets.map(() => 'getBalance')]);
-  assert.equal(r.by['rpc.calls'].detail, '9 read-only calls');
+  assert.deepEqual(r.rpcCalls, ['getGenesisHash', 'getSlot', 'getAccountInfo', 'getProgramAccounts', ...DEPLOY.wallets.map(() => 'getBalance')]);
+  assert.equal(r.by['rpc.calls'].detail, '10 read-only calls');
+  assert.equal(r.by['keeper.resolve'].level, 'OK');
+  assert.match(r.by['keeper.resolve'].detail, /2 provinces resolved_next 3\.\.3, chain bell 3.*all caught up/);
 });
 
 test('runChecks: a non-devnet genesis stops every further RPC call', async () => {
@@ -1191,7 +1197,7 @@ test('runChecks: world-goals judge not installed → OK lines only, no extra req
   assert.equal(r.by['goals.judge'].level, 'OK');
   assert.equal(r.by['goals.gateway'], undefined, 'no gateway request without the judge');
   assert.equal(r.by['log.world-goals'].detail, 'no log yet');
-  assert.equal(r.rpcCalls.length, 9, 'no extra RPC call');
+  assert.equal(r.rpcCalls.length, 10, 'no extra RPC call (9 + keeper.resolve\'s getProgramAccounts)');
   const installed = (ageS, extraFiles = {}) => ({
     'run-world-goals.sh': '#!/bin/zsh\n',
     'world-goals-3/archive.jsonl': { text: '{"n":1}\n', mtime: N - ageS },
@@ -1205,7 +1211,7 @@ test('runChecks: world-goals judge not installed → OK lines only, no extra req
   assert.deepEqual(r.out.filter((c) => c.level !== 'OK'), [], 'a healthy judge adds no WARN');
   assert.match(r.by['goals.judge'].detail, /^newest read 2 min ago \(world-goals-3\/archive\.jsonl\); answer bell 160, 12 reads/);
   assert.match(r.by['goals.gateway'].detail, /HTTP 200, read 12, bell 160 \(= answer\.json\)/);
-  assert.equal(r.rpcCalls.length, 9, 'still 9 RPC calls');
+  assert.equal(r.rpcCalls.length, 10, 'still 10 RPC calls (keeper.resolve included)');
   // the interval is the running judge's own --every-ms: a 1-min judge 5 min behind is WARN (> 3 min)
   r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}\n${JUDGE_NODE('world-goals-3', 60000)}`, gateway: gw(ANSWER(12)), runFiles: installed(300) });
   assert.equal(r.by['goals.judge'].level, 'WARN');
@@ -1320,4 +1326,53 @@ test('state / timeline: the chain\'s t_create_min and the world are remembered; 
   assert.match(timelineText(s), /CreateSeason opens 2026-11-26 12:00:00 JST \(t_create_min read from the chain\)/);
   // the chain wins over --create-at
   assert.equal(createAtOf(s, loadWorld({ createAt: 1 })).src, 't_create_min read from the chain');
+});
+
+// keeper-skip-fix (D-keeper-w3-2): keeper.landed said OK for 9 days while no World 3 province was resolved.
+test('keeperResolveCheck: caught up is OK; not advancing while behind is WARN then FAIL; far behind FAILs', () => {
+  const now = 2_000_000;
+  // nothing to resolve: OK even without a trend
+  assert.equal(keeperResolveCheck([100, 98], 102, null, now).level, 'OK');
+  // first run, behind but not far: OK, the trend is unknown
+  let r = keeperResolveCheck([80, 90], 100, null, now);
+  assert.equal(r.level, 'OK');
+  assert.match(r.detail, /no previous run/);
+  assert.deepEqual(r.rec, { sum: 170, min: 80, max: 90, chainBell: 100, advancedAt: now });
+  // advanced since: OK, and the record moves
+  r = keeperResolveCheck([82, 90], 100, r.rec, now + 600);
+  assert.equal(r.level, 'OK');
+  assert.match(r.detail, /advanced 2 province-bells/);
+  assert.equal(r.rec.advancedAt, now + 600);
+  // not advanced for 20 min: WARN; 60 min: FAIL
+  const at20 = keeperResolveCheck([82, 90], 101, r.rec, now + 600 + 20 * 60);
+  assert.equal(at20.level, 'WARN');
+  assert.match(at20.detail, /NOT advanced for 20 min/);
+  assert.equal(at20.rec.advancedAt, now + 600, 'a stall keeps the last advance time');
+  const at60 = keeperResolveCheck([82, 90], 106, at20.rec, now + 600 + 60 * 60);
+  assert.equal(at60.level, 'FAIL');
+  // World 3 on 12-07: 1,595 bells behind is FAIL whatever the trend; > 24 behind is at least WARN
+  assert.equal(keeperResolveCheck([27, 90], 1622, null, now).level, 'FAIL');
+  assert.equal(keeperResolveCheck([70, 90], 100, null, now).level, 'WARN');
+  // no provinces / no chain bell: WARN, the previous record kept
+  assert.equal(keeperResolveCheck([], 100, r.rec, now).level, 'WARN');
+  assert.equal(keeperResolveCheck([1], NaN, r.rec, now).rec, r.rec);
+});
+
+test('runChecks keeper.resolve: one getProgramAccounts (Province magic + season id, 4-byte slice); a stall FAILs against --state', async () => {
+  const rpc = fakeRpc({ rns: [1, 2] });
+  const prevState = { resolve: { sum: 3, min: 1, max: 2, chainBell: 2, advancedAt: T + 3600 - 61 * 60 } };
+  const r = await world({ rpc, tunnelLog: 'x', extra: { prevState } });
+  assert.equal(rpc.fn.gpa.length, 1);
+  const [prog, cfg] = rpc.fn.gpa[0];
+  assert.equal(prog, defaultWorld().program);
+  assert.deepEqual(cfg.dataSlice, { offset: 72, length: 4 });
+  assert.equal(Buffer.from(cfg.filters[0].memcmp.bytes, 'base64').toString('latin1'), 'PSF1PROV');
+  assert.equal(Buffer.from(cfg.filters[1].memcmp.bytes, 'base64').readBigUInt64LE(0), BigInt(defaultWorld().seasonId));
+  // bell 3, furthest behind 2 bells: caught up → OK even though the sum did not grow
+  assert.equal(r.by['keeper.resolve'].level, 'OK');
+  const far = await world({ rpc: fakeRpc({ rns: [1, 2] }), tunnelLog: 'x', now: T + 1300 + 600 * 20, extra: { prevState } });
+  assert.equal(far.by['keeper.resolve'].level, 'FAIL');
+  assert.match(far.by['keeper.resolve'].detail, /NOT advanced for \d+ min/);
+  assert.deepEqual(far.resolve.advancedAt, prevState.resolve.advancedAt);
+  assert.equal(mergeState({}, { at: T, ms: {}, resolve: far.resolve }).resolve, far.resolve);
 });

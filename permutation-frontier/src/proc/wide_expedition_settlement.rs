@@ -53,6 +53,7 @@ fn balance(s: &mut [Snapshot], i: usize, value: u64) {
 /// Program-owned live output accounts may also be payees (diversion applies).
 /// Same-key fake AccountInfos and cross-key shared RefCells refuse
 /// before even reading account balances (which otherwise can panic).
+#[inline(never)]
 fn snapshots(a: &[AccountInfo], base: usize) -> R<Vec<Snapshot>> {
     for (i, ai) in a.iter().enumerate() {
         if ai.executable {
@@ -253,7 +254,7 @@ fn prepare_contract(
         }
     }
     let verified = super::stage(p, &a[..base], &a[base], slot_index, commit, seal)?;
-    let pending = verified.pending;
+    let pending = Box::new(verified.pending);
     let now = prologue::now()?;
     let hdr = settle_season(&a[0], p, now.ts)?;
     let bell = hdr.bell(now.ts).ok_or(FrontierError::WrongStatus)?;
@@ -329,7 +330,7 @@ fn prepare_contract(
         amount: 0,
         diverted: false,
     };
-    let mut payments = [empty; 3];
+    let mut payments = Box::new([empty; 3]);
     // Exact native order, including when all three roles share one wallet.
     for (i, (amount, to)) in [plan.tip, plan.fee, plan.bond].into_iter().enumerate() {
         let recipient = match to {
@@ -434,7 +435,7 @@ fn prepare_contract(
     let outcomes = receipt::Outcomes {
         fate,
         credited_milli: pending.credited_milli,
-        payments,
+        payments: *payments,
         pool_owed,
         bridge_rent,
         slot_rent,
@@ -529,6 +530,7 @@ fn commit_prepared(p: &Pubkey, a: &[AccountInfo], prepared: Prepared) -> R<()> {
     Ok(())
 }
 
+#[inline(never)]
 fn commit_snapshots(
     p: &Pubkey,
     a: &[AccountInfo],

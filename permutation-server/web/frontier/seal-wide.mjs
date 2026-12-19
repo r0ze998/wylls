@@ -27,10 +27,13 @@ import { ExpeditionSealError, WIDE_PLAIN_LEN, packWidePlain, unpackWidePlain, va
 // legacy worker's message handler inside the wide worker.
 import { K_LEN, gtHash, h3, h4, ibeEncrypt, maskFor } from './seal-ibe.mjs';
 import { bodyXor, checkBeacon, ctHash, saltOf, sealRoot, sealRound } from './seal.mjs';
+// (lazy-budget: the commitment lives in seal-wide-commit.mjs, which does not load the pairing code)
+import { DOMAIN_MARCH_WIDE, commitWide } from './seal-wide-commit.mjs';
+
+export { DOMAIN_MARCH_WIDE, commitWide };
 
 export const IBE_LEN = 128;
 export const WIDE_SEAL_LEN = IBE_LEN + WIDE_PLAIN_LEN; // 264
-export const DOMAIN_MARCH_WIDE = 'PS-FRONTIER-MARCH-WIDE-v1';
 
 const G1 = bls.G1.ProjectivePoint;
 const G2 = bls.G2.ProjectivePoint;
@@ -50,11 +53,6 @@ const concat = (...parts) => {
 };
 const xor = (a, b) => a.map((x, i) => x ^ b[i]);
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** commit = sha256("PS-FRONTIER-MARCH-WIDE-v1" ‖ plain136 ‖ salt). */
-export function commitWide(plain, salt) {
-  return sha256(DOMAIN_MARCH_WIDE, asBytes(plain, WIDE_PLAIN_LEN, 'PlainLength'), asBytes(salt, 32, 'SaltLength'));
-}
 
 /** The 136-byte body XOR the deployed keystream of k (an involution). */
 export function bodyXorWide(k, plain) {
