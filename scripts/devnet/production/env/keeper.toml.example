@@ -1,0 +1,14 @@
+# /etc/wylls/credentials/keeper.toml — PRODUCTION TEMPLATE (v1-ops-prep). root:root 0400; reaches the keeper as the
+# credential %d/keeper.toml (LoadCredential=), because rpc = [...] may carry a provider key.
+# Copy every OTHER key from the live keeper.toml of the world (roles, pools, funders, beneficiary, rings…); only the
+# lines below change on the VPS. Keys of keeper.toml: frontier-node/crates/keeper/src/config.rs (code wins).
+program = "CHANGE-ME-program-id-from-the-profile"
+season = 0
+# The keeper accepts a LIST but uses ONLY THE FIRST entry today (keeper main.rs: cfg.rpc.first()); the second entry is
+# validated and ignored (D-v1-ops-prep-3). Keep one URL until fallback is implemented (runbook §5, G-1).
+rpc = ["https://CHANGE-ME-devnet-provider.example/CHANGE-ME-path"]
+feed = "rpc"
+api = "127.0.0.1:41150"
+token_file = "/run/credentials/wylls-keeper.service/keeper.token"
+master_seed_file = "/run/credentials/wylls-keeper.service/keeper.seed"
+journal = "/var/lib/wylls/keeper/keeper.journal.sqlite"

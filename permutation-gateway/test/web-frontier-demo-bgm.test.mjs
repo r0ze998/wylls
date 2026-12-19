@@ -1,6 +1,6 @@
 // Item ㉓ (r0ze 2026-11-30 09:44–09:51): the walletless demo's background music. web/frontier/fx/music.mjs (the player:
 // lazy, streamed, crossfaded, gain from the manifest) and demo/src/bgmhud.mjs (which bed the game is in), with the pack
-// demo/bgm/ (MANIFEST.json + one state-named file per bed). Fakes only: no browser, no audio device, no network.
+// web/frontier/bgm/ (MANIFEST.json + one state-named file per bed). Fakes only: no browser, no audio device, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
@@ -11,7 +11,7 @@ const MUTE_KEY = 'ps-ffx:v1';
 import { bedFor, stingFor, combatTracker, WAR_HOLD_MS, LIST_LAG_TURNS, WIRED, UNWIRED } from '../demo/src/bgmhud.mjs';
 import { ownClashesFrom } from '../../permutation-server/web/frontier/hud/feed.mjs';
 
-const PACK = new URL('../demo/bgm/', import.meta.url);
+const PACK = new URL('../../permutation-server/web/frontier/bgm/', import.meta.url);
 const MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', PACK), 'utf8'));
 const memStorage = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), map: m }; };
 const tick = () => new Promise(r => setImmediate(r));

@@ -56,7 +56,9 @@ case "$(get WYLLS_MCP_PUBLIC_HOST)" in ''|127.0.0.1|localhost|::1) ;; *) die "WY
 audit="$(get WYLLS_MCP_PUBLIC_AUDIT)"; [ -n "$audit" ] || die "WYLLS_MCP_PUBLIC_AUDIT: required on devnet (who called what; 14-day retention)"
 keys="$(get WYLLS_MCP_PUBLIC_KEYS)"; [ -n "$keys" ] || die "WYLLS_MCP_PUBLIC_KEYS: required (keys only on devnet)"
 [ -f "$keys" ] || die "WYLLS_MCP_PUBLIC_KEYS: the key file does not exist (make it with bin/wylls-mcp-key.mjs add)"
-kmode="$(stat -f '%Lp' "$keys" 2>/dev/null || stat -c '%a' "$keys" 2>/dev/null)"
+# GNU stat first (Linux VPS, v1-ops-prep): GNU `stat -f` is "file system status" and would print a whole report for the
+# key file before failing on '%Lp'; BSD stat (macOS) refuses -c with nothing on stdout, then -f '%Lp' answers.
+kmode="$(stat -c '%a' "$keys" 2>/dev/null || stat -f '%Lp' "$keys" 2>/dev/null)"
 [ "$kmode" = 600 ] || die "WYLLS_MCP_PUBLIC_KEYS: the key file must be mode 0600 (chmod 600)"
 state="$(get WYLLS_MCP_DEVNET_STATE)"; [ -n "$state" ] || state="$(cd "$(dirname "$envf")" && pwd)"
 mkdir -p "$state" || die "WYLLS_MCP_DEVNET_STATE: cannot be made"

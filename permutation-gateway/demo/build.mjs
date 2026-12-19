@@ -63,14 +63,16 @@ const DEMO = { turnSecs: Number(opt.turn), delaySecs: Number(opt.delay), landMs:
 // What the page never needs in the demo (server-only pages, the art sources, the docs).
 // (ai-marketplace-p1, owner Q-AIM-15 (c) 2026-12-11: the AI General 戦績ホール — frontier/hall.html and frontier/hall/ —
 //  is not published on Pages until real records exist; it stays in web/ for local use. check.mjs holds it out of dist/)
-const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, ...(opt['arena-walk'] ? [] : [/\/frontier\/hall(?:\.html|\/.*)?$/])];
+// (v1-live-bgm: the music pack lives in web/frontier/bgm/ for the live page; this build still copies only the files its
+//  MANIFEST lists, below, as before; livemusic.mjs is the live page's own music start, its tag dropped from the pages here)
+const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test\.mjs$/, /\/frontier\/bgm(?:\/.*)?$/, /\/frontier\/livemusic\.mjs$/, ...(opt['arena-walk'] ? [] : [/\/frontier\/hall(?:\.html|\/.*)?$/])];
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });
 // the background music pack (item ㉓): MANIFEST.json and the state-named files it lists (bgm/README.md says how a take
 // was chosen and how to swap one). Fetched by the page only after the first gesture, one bed at a time (fx/music.mjs).
 {
-  const BGM = join(HERE, 'bgm'), manifest = JSON.parse(await readFile(join(BGM, 'MANIFEST.json'), 'utf8'));
+  const BGM = join(WEB, 'frontier', 'bgm'), manifest = JSON.parse(await readFile(join(BGM, 'MANIFEST.json'), 'utf8'));
   await mkdir(join(OUT, 'frontier', 'bgm'), { recursive: true });
   await cp(join(BGM, 'MANIFEST.json'), join(OUT, 'frontier', 'bgm', 'MANIFEST.json'));
   for (const t of manifest.tracks) {
@@ -282,6 +284,9 @@ for (const f of pages) {
   const p = join(OUT, 'frontier', f);
   let s = await readFile(p, 'utf8');
   if (!/<script type="module" src="(?:app|agent-page)\.mjs"><\/script>/.test(s)) continue;
+  // (v1-live-bgm) the live page's music start (livemusic.mjs) is not the demo's: the bundle starts demo/src/bgmhud.mjs
+  const LIVE_MUSIC = '<script type="module" src="livemusic.mjs"></script>\n';
+  if (f === 'index.html') { if (s.split(LIVE_MUSIC).length !== 2) throw new Error(`walletless demo: frontier/index.html has no one ${LIVE_MUSIC.trim()} line to drop`); s = s.replace(LIVE_MUSIC, ''); }
   // (fix-loop43, loop-play43 nit-2: the game page opens under a plain cover that goes in one step once its first screen
   //  rests — src/loadcover.mjs — so the load's own steps are never seen moving)
   const game = f === 'index.html' && /<script type="module" src="app\.mjs"><\/script>/.test(s);

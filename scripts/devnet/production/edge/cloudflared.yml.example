@@ -1,0 +1,24 @@
+# /etc/wylls/cloudflared.yml — PRODUCTION TEMPLATE (v1-ops-prep): ONE named tunnel, the VPS's only public door.
+# Needs r0ze's Cloudflare account and the domain (#506 domain-prep, HELD: nothing here is created until r0ze buys the
+# domain and says go). Based on workstreams/03-composability/mcp/deploy/devnet/cloudflared-mcp.yml.example.
+# The credential (tunnel JSON) reaches cloudflared as a LoadCredential= file of wylls-tunnel.service.
+#
+# Two layouts (runbook §8): A = cloudflared → herald directly (as the Mac today); B = cloudflared → nginx (edge/
+# nginx-wylls.conf.example, per-IP limits) → herald. Layout B is below; for A use service: http://127.0.0.1:41140.
+tunnel: CHANGE-ME-TUNNEL-UUID
+credentials-file: /run/credentials/wylls-tunnel.service/tunnel.json
+no-autoupdate: true
+ingress:
+  # the shared map: page, /h/*, WS /h/ws, /h/chat/*, /gw/* (the herald 404s every other path itself)
+  - hostname: world.CHANGE-ME.example
+    service: http://127.0.0.1:41170
+    originRequest:
+      connectTimeout: 10s
+  # the ③ public MCP: exactly one path (owner rule 2026-12-07; DEVNET-RUNBOOK §3)
+  - hostname: mcp.CHANGE-ME.example
+    path: ^/public/mcp$
+    service: http://127.0.0.1:41146
+    originRequest:
+      connectTimeout: 10s
+      httpHostHeader: mcp.CHANGE-ME.example
+  - service: http_status:404

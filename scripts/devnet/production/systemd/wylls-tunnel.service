@@ -1,0 +1,71 @@
+# wylls-tunnel.service — PRODUCTION TEMPLATE (v1-ops-prep). The Cloudflare named tunnel (cloudflared): the ONLY public door; ingress lists exact paths, catch-all 404.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-tunnel.service && systemd-analyze security wylls-tunnel.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS Cloudflare named tunnel (cloudflared)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target wylls-herald.service
+Wants=network-online.target
+# a crash loop stops after 10 starts in 300 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=300
+StartLimitBurst=10
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=native
+
+[Service]
+Type=simple
+User=wylls-tunnel
+Group=wylls
+EnvironmentFile=/etc/wylls/tunnel.env
+LoadCredential=tunnel.json:/etc/wylls/credentials/cloudflared-tunnel.json
+StateDirectory=wylls/tunnel
+StateDirectoryMode=0700
+LogsDirectory=wylls/tunnel
+WorkingDirectory=/var/lib/wylls/tunnel
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStartPre=/opt/wylls/current/bin/cloudflared tunnel --config /etc/wylls/cloudflared.yml ingress validate
+ExecStart=/opt/wylls/current/bin/cloudflared tunnel --no-autoupdate --config /etc/wylls/cloudflared.yml run
+# cloudflared.yml: credentials-file: /run/credentials/wylls-tunnel.service/tunnel.json
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+# --- resource limits ---
+LimitNOFILE=8192
+MemoryMax=256M
+TasksMax=128
+CPUQuota=50%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

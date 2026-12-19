@@ -1087,6 +1087,11 @@ fn content_type(name: &str) -> &'static str {
         "webp" => "image/webp",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
+        // v1-live-bgm: the music pack (web/frontier/bgm/, fx/music.mjs) — an <audio> element is given its real type
+        // (with `nosniff` on every answer a wrong one is not guessed past)
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg",
+        "m4a" => "audio/mp4",
         "txt" | "sha256" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -1135,7 +1140,7 @@ fn web_file(p: &std::path::Path) -> Option<Arc<WebFile>> {
     let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
     let compressible = !matches!(
         p.extension().and_then(|e| e.to_str()),
-        Some("webp" | "png" | "woff2" | "ico" | "gz")
+        Some("webp" | "png" | "woff2" | "ico" | "gz" | "mp3" | "ogg" | "opus" | "m4a")
     );
     let gz = match std::fs::read(gz_path(p)) {
         Ok(z) => Some(Bytes::from(z)),
@@ -1212,6 +1217,33 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         )
             .into_response();
     }
+    // v1-live-bgm: a byte range of the file (RFC 9110 §14), as an <audio> element streams and seeks a music file
+    // (Chromium asks `Range: bytes=0-` and plays on from 206 answers; Safari will not play media without them)
+    match byte_range(&h, f.len, &etag) {
+        Some(Ok((start, end))) => {
+            return Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_TYPE, content_type(name))
+                .header(header::CACHE_CONTROL, cache)
+                .header(header::ETAG, etag)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{end}/{}", f.len),
+                )
+                .body(Body::from(f.body.slice(start as usize..=end as usize)))
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
+        Some(Err(())) => {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{}", f.len))
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::empty())
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
+        None => {}
+    }
     let (body, enc) = match (accepts_gzip(&h), &f.gz) {
         (true, Some(z)) => (z.clone(), Some("gzip")),
         _ => (f.body.clone(), None),
@@ -1221,12 +1253,55 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         .header(header::CONTENT_TYPE, content_type(name))
         .header(header::CACHE_CONTROL, cache)
         .header(header::ETAG, etag)
+        .header(header::ACCEPT_RANGES, "bytes")
         .header(header::VARY, "Accept-Encoding");
     if let Some(e) = enc {
         r = r.header(header::CONTENT_ENCODING, e);
     }
     r.body(Body::from(body))
         .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"))
+}
+
+/// v1-live-bgm: the one byte range a request asks of a file of `len` bytes (RFC 9110 §14.1.2 `bytes=` ranges).
+/// `Some(Ok((first, last)))` inclusive; `Some(Err(()))` when none of it is in the file (416); `None` to send the whole
+/// file: no `Range`, an `If-Range` that is not this file's ETag (§13.1.5: a date is never strong enough here), several
+/// ranges, or a header that does not parse (§14.2: a server MAY ignore Range).
+pub(crate) fn byte_range(h: &HeaderMap, len: u64, etag: &str) -> Option<Result<(u64, u64), ()>> {
+    let v = h.get(header::RANGE)?.to_str().ok()?.trim();
+    if let Some(ir) = h.get(header::IF_RANGE) {
+        if ir.to_str().ok().map(str::trim) != Some(etag) {
+            return None;
+        }
+    }
+    let spec = v.strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let num = |s: &str| -> Option<u64> {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok()
+    };
+    if a.is_empty() {
+        // a suffix: the last n bytes
+        let n = num(b)?;
+        if n == 0 || len == 0 {
+            return Some(Err(()));
+        }
+        return Some(Ok((len.saturating_sub(n), len - 1)));
+    }
+    let first = num(a)?;
+    let last = if b.is_empty() { None } else { Some(num(b)?) };
+    if last.is_some_and(|l| l < first) {
+        return None;
+    }
+    if first >= len {
+        return Some(Err(()));
+    }
+    Some(Ok((first, last.map_or(len - 1, |l| l.min(len - 1)))))
 }
 
 // ------------------------------------------------------------------ /gw
@@ -1558,5 +1633,87 @@ mod client_ip_tests {
         // a non-loopback peer: its own address, whatever it wrote
         let peer: IpAddr = "203.0.113.5".parse().unwrap();
         assert_eq!(client_ip(peer, &h), peer);
+    }
+}
+
+/// v1-live-bgm: the byte ranges an <audio> element asks of a music file (RFC 9110 §14).
+#[cfg(test)]
+mod byte_range_tests {
+    use super::{byte_range, content_type};
+    use axum::http::{header, HeaderMap, HeaderValue};
+
+    fn ask(range: &str, if_range: Option<&str>, len: u64) -> Option<Result<(u64, u64), ()>> {
+        let mut h = HeaderMap::new();
+        h.insert(header::RANGE, HeaderValue::from_str(range).unwrap());
+        if let Some(v) = if_range {
+            h.insert(header::IF_RANGE, HeaderValue::from_str(v).unwrap());
+        }
+        byte_range(&h, len, "\"abc\"")
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(
+            byte_range(&HeaderMap::new(), 10, "\"abc\""),
+            None,
+            "no Range: the whole file"
+        );
+        assert_eq!(
+            ask("bytes=0-", None, 10),
+            Some(Ok((0, 9))),
+            "Chromium's first ask"
+        );
+        assert_eq!(ask("bytes=2-5", None, 10), Some(Ok((2, 5))));
+        assert_eq!(
+            ask("bytes=4-99", None, 10),
+            Some(Ok((4, 9))),
+            "a last past the end is the end"
+        );
+        assert_eq!(ask("bytes=-3", None, 10), Some(Ok((7, 9))), "a suffix");
+        assert_eq!(ask("bytes=-30", None, 10), Some(Ok((0, 9))));
+        assert_eq!(
+            ask("bytes=10-", None, 10),
+            Some(Err(())),
+            "nothing of it in the file: 416"
+        );
+        assert_eq!(ask("bytes=-0", None, 10), Some(Err(())));
+        assert_eq!(ask("bytes=0-", None, 0), Some(Err(())));
+        for whole in [
+            "bytes=5-2",
+            "bytes=0-1,4-5",
+            "items=0-1",
+            "bytes=a-",
+            "bytes=-",
+            "bytes=+1-2",
+        ] {
+            assert_eq!(
+                ask(whole, None, 10),
+                None,
+                "{whole}: ignored, the whole file"
+            );
+        }
+        assert_eq!(
+            ask("bytes=2-5", Some("\"abc\""), 10),
+            Some(Ok((2, 5))),
+            "If-Range of this file"
+        );
+        assert_eq!(
+            ask("bytes=2-5", Some("\"old\""), 10),
+            None,
+            "If-Range of another version: the whole file"
+        );
+        assert_eq!(
+            ask("bytes=2-5", Some("Sat, 19 Dec 2026 00:00:00 GMT"), 10),
+            None,
+            "a date is not strong enough"
+        );
+    }
+
+    #[test]
+    fn music_types() {
+        assert_eq!(content_type("map_peace.mp3"), "audio/mpeg");
+        assert_eq!(content_type("x.ogg"), "audio/ogg");
+        assert_eq!(content_type("x.opus"), "audio/ogg");
+        assert_eq!(content_type("x.m4a"), "audio/mp4");
     }
 }
