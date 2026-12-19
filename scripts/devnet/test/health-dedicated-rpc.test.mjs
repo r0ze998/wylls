@@ -21,7 +21,7 @@ function fakeRpc({ genesis = DEVNET_GENESIS, fail = null } = {}) {
   const calls = [];
   const fn = async (url, init) => {
     const body = JSON.parse(init.body);
-    calls.push({ url: String(url), method: body.method, headers: { ...init.headers } });
+    calls.push({ url: String(url), method: body.method, headers: { ...init.headers }, redirect: init.redirect });
     if (fail) return fail(body);
     const result = {
       getGenesisHash: genesis, getSlot: 1000, getAccountInfo: { value: null }, getBalance: { value: 100e9 }, getProgramAccounts: [],
@@ -106,6 +106,35 @@ test('--rpc-url-env: a non-devnet genesis stops every further call; failures are
   assert.ok(!e.text.includes(SECRET), e.by.rpc.detail);
   const s429 = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, fakeRpc({ fail: () => ({ ok: false, status: 429 }) }));
   assert.equal(s429.by.rpc.detail, 'devnet RPC read failed: HTTP 429');
+});
+
+test('v1-ops-gaps-3 (D-verify-pr818-3/-4): the dedicated RPC\'s redirect is not followed; a non-devnet genesis value is printed through hide()', async () => {
+  // the public endpoint: fetch's default (follow), as before; the dedicated one: 'manual'
+  const pub = fakeRpc();
+  await run({}, pub);
+  assert.ok(pub.calls.length > 0 && pub.calls.every((c) => c.redirect === undefined), JSON.stringify(pub.calls[0]));
+  const ok = fakeRpc();
+  await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, ok);
+  assert.ok(ok.calls.length > 0 && ok.calls.every((c) => c.redirect === 'manual'));
+  // a 3xx (Node's fetch with redirect: 'manual' hands it back as it is) is a failed call; its Location is never printed
+  const LOC = `http://api.mainnet-beta.solana.com/${SECRET}`;
+  const moved = fakeRpc({ fail: () => ({ ok: false, status: 307, type: 'basic', headers: new Headers({ location: LOC }), json: async () => ({}) }) });
+  const m = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, moved);
+  assert.equal(m.by.rpc.level, 'WARN');
+  assert.equal(m.by.rpc.detail, 'devnet RPC read failed: HTTP 307, redirect not followed');
+  assert.deepEqual(m.calls.map((c) => c.url), [PRIMARY], 'one call, not sent on');
+  assert.ok(!m.text.includes(SECRET) && !m.text.includes('mainnet-beta'), m.text);
+  // a browser-style opaque redirect (status 0) says so too
+  const opaque = fakeRpc({ fail: () => ({ ok: false, status: 0, type: 'opaqueredirect', json: async () => ({}) }) });
+  assert.equal((await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, opaque)).by.rpc.detail, 'devnet RPC read failed: HTTP 3xx, redirect not followed');
+  // D-4: a provider answering its own key / URL as the genesis hash: the FAIL line hides it
+  const leak = await run({ rpcUrlEnv: 'WYLLS_RPC_PRIMARY', env: { WYLLS_RPC_PRIMARY: PRIMARY } }, fakeRpc({ genesis: `${PRIMARY} ${SECRET}` }));
+  assert.equal(leak.by['rpc.genesis'].level, 'FAIL');
+  assert.match(leak.by['rpc.genesis'].detail, /^genesis .* is not devnet: no further RPC$/);
+  assert.ok(!leak.text.includes(SECRET), leak.by['rpc.genesis'].detail);
+  // the public endpoint's FAIL line is unchanged (a mainnet hash, as before)
+  const pm = await run({}, fakeRpc({ genesis: MAINNET_GENESIS }));
+  assert.equal(pm.by['rpc.genesis'].detail, `genesis ${MAINNET_GENESIS} is not devnet: no further RPC`);
 });
 
 test('dedicated URL rules: https, no user:pass, no mainnet/testnet host; config errors name the variable, never the URL', () => {
