@@ -163,7 +163,7 @@ export function settleRows(doc = globalThis.document, rowsOf = part => part.quer
     if (!(part.clientHeight > 0) || part.scrollTop > 0 || part.scrollHeight <= part.clientHeight + 1) continue;
     const gap = rowGap(part.clientHeight, [...rowsOf(part)].map(el => { const r = el.getBoundingClientRect(), t = part.getBoundingClientRect().top; return { top: r.top - t, bottom: r.bottom - t, leaf: !el.querySelector?.(':scope > *:not(span):not(strong):not(svg):not(input):not(small)') || el.matches?.('.versus > div, .picks, p, li, header, .stepper, .c-label, .mc-dest > *'), head: !!el.matches?.('.c-label') }; }));
     // (v1-polish-1220 A6) a part held at its min-height (frontier.css: an order's body keeps 96 px on a phone held
-    // sideways, and by the corner sheet's rule on wider screens) cannot give the gap up: the bare paper only pushed the foot down (49 px blank at 844 × 390 EN)
+    // sideways) cannot give the gap up: the bare paper only pushed the foot down (49 px blank at 844 × 390 EN)
     if (gap > 0 && part.clientHeight - gap < (parseFloat(globalThis.getComputedStyle?.(part).minHeight) || 0) - 0.5) continue;
     if (gap > 0) { part.style.setProperty('--row-gap', `${gap}px`); if (part.dataset && gap >= GAP_MARK_MIN) part.dataset.gap = 'more'; n++; }
   }
