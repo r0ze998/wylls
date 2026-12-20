@@ -1865,7 +1865,7 @@ mod client_ip_tests {
 /// v1-live-bgm: the byte ranges an <audio> element asks of a music file (RFC 9110 §14).
 #[cfg(test)]
 mod byte_range_tests {
-    use super::{byte_range, content_type, gzip_etag, weak_eq};
+    use super::{accepts_gzip, byte_range, content_type, gzip_etag, weak_eq};
     use axum::http::{header, HeaderMap, HeaderValue};
 
     fn ask(range: &str, if_range: Option<&str>, len: u64) -> Option<Result<(u64, u64), ()>> {
@@ -2010,6 +2010,20 @@ mod byte_range_tests {
         assert!(!check(&["gzip2"]));
         assert!(!check(&["x-gzip"]));
         assert!(check(&["deflate", "gzip"]));
+        // (verify-pr834) edges: a later parameter still decides, `q` is case-insensitive,
+        // any acceptable gzip entry wins, and `*` alone is not read as gzip (identity is served).
+        assert!(!check(&["gzip; foo=bar; q=0"]));
+        assert!(!check(&["gzip;Q=0"]));
+        assert!(!check(&["gzip ; q = 0"]));
+        assert!(!check(&["gzip;q="]));
+        assert!(!check(&["gzip;q=NaN"]));
+        assert!(!check(&["gzip;q=-1"]));
+        assert!(check(&["gzip;q=0, gzip;q=1"]));
+        assert!(check(&["gzip;q=0", "gzip"]));
+        assert!(check(&["br;q=1.0, GZip;q=0.001"]));
+        assert!(!check(&["*"]));
+        assert!(!check(&["identity"]));
+        assert!(!check(&[""]));
     }
 
     #[test]
