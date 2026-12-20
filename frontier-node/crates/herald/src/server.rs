@@ -1245,32 +1245,58 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         return err(StatusCode::NOT_FOUND, "NotFound");
     };
     let name = rel.rsplit('/').next().unwrap_or(&rel);
-    let etag = f.etag.clone();
     let cache = if hashed(name) { IMMUTABLE } else { "no-cache" };
-    if h.get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
-    {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [(header::ETAG, etag), (header::CACHE_CONTROL, cache.into())],
-        )
-            .into_response();
+    // herald-206-vary-etag (D-verify-pr808-4): the gzip body and the file itself are two representations of one URL, so
+    // they carry two entity tags (RFC 9110 §8.8.3.3: a content-coding changes the tag; as Apache mod_deflate's
+    // `DeflateAlterETag AddSuffix`): the file's tag as before, `"<hash>-gzip"` for the gzip body. Every answer for a
+    // file that has a gzip body names `Vary: Accept-Encoding` (§12.5.5) — 200, 206 and 304 alike (§15.4.5).
+    let gz = f.gz.as_ref().filter(|_| accepts_gzip(&h));
+    let gz_tag = f.gz.as_ref().map(|_| gzip_etag(&f.etag));
+    let vary = f.gz.is_some();
+    // If-None-Match (§13.1.2, weak comparison; evaluated before Range, §13.2.2): a tag of either representation the
+    // client may be sent answers 304 under the tag it named — the cache freshens the stored response that tag
+    // belongs to (RFC 9111 §4.3.4). The gzip tag counts only for a client that takes gzip.
+    if let Some(inm) = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        let ours = std::iter::once(f.etag.as_str()).chain(gz.and(gz_tag.as_deref()));
+        let hit = if inm.trim() == "*" {
+            Some(gz.and(gz_tag.as_deref()).unwrap_or(f.etag.as_str()))
+        } else {
+            ours.into_iter()
+                .find(|t| inm.split(',').any(|c| weak_eq(c.trim(), t)))
+        };
+        if let Some(tag) = hit {
+            let mut r = Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(header::ETAG, tag)
+                .header(header::CACHE_CONTROL, cache);
+            if vary {
+                r = r.header(header::VARY, "Accept-Encoding");
+            }
+            return r
+                .body(Body::empty())
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
     }
     // v1-live-bgm: a byte range of the file (RFC 9110 §14), as an <audio> element streams and seeks a music file
-    // (Chromium asks `Range: bytes=0-` and plays on from 206 answers; Safari will not play media without them)
-    match byte_range(&h, f.len, &etag) {
+    // (Chromium asks `Range: bytes=0-` and plays on from 206 answers; Safari will not play media without them).
+    // A range is always of the file itself (identity), so it carries the file's tag and If-Range is compared with that
+    // tag (strong comparison, §13.1.5): an If-Range naming the gzip tag gets the whole answer, never a mixed range.
+    match byte_range(&h, f.len, &f.etag) {
         Some(Ok((start, end))) => {
-            return Response::builder()
+            let mut r = Response::builder()
                 .status(StatusCode::PARTIAL_CONTENT)
                 .header(header::CONTENT_TYPE, content_type(name))
                 .header(header::CACHE_CONTROL, cache)
-                .header(header::ETAG, etag)
+                .header(header::ETAG, f.etag.as_str())
                 .header(header::ACCEPT_RANGES, "bytes")
                 .header(
                     header::CONTENT_RANGE,
                     format!("bytes {start}-{end}/{}", f.len),
-                )
+                );
+            if vary {
+                r = r.header(header::VARY, "Accept-Encoding");
+            }
+            return r
                 .body(Body::from(f.body.slice(start as usize..=end as usize)))
                 .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
         }
@@ -1284,22 +1310,43 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         }
         None => {}
     }
-    let (body, enc) = match (accepts_gzip(&h), &f.gz) {
-        (true, Some(z)) => (z.clone(), Some("gzip")),
-        _ => (f.body.clone(), None),
+    let (body, enc, etag) = match (gz, &gz_tag) {
+        (Some(z), Some(t)) => (z.clone(), Some("gzip"), t.clone()),
+        _ => (f.body.clone(), None, f.etag.clone()),
     };
     let mut r = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type(name))
         .header(header::CACHE_CONTROL, cache)
         .header(header::ETAG, etag)
-        .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::VARY, "Accept-Encoding");
+        .header(header::ACCEPT_RANGES, "bytes");
+    // (before: `Vary` on every 200, none on 206/304; a file with no gzip body — an mp3, a webp, a file under 512 B —
+    //  is the same for every Accept-Encoding, so it names no Vary on any answer)
+    if vary {
+        r = r.header(header::VARY, "Accept-Encoding");
+    }
     if let Some(e) = enc {
         r = r.header(header::CONTENT_ENCODING, e);
     }
     r.body(Body::from(body))
         .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"))
+}
+
+/// herald-206-vary-etag: the entity tag of a file's gzip body — the file's own tag with `-gzip` inside the quotes
+/// (`"<32 hex>"` → `"<32 hex>-gzip"`), so the two representations never share a tag (RFC 9110 §8.8.3.3).
+pub(crate) fn gzip_etag(etag: &str) -> String {
+    match etag.strip_suffix('"') {
+        Some(head) => format!("{head}-gzip\""),
+        None => format!("{etag}-gzip"),
+    }
+}
+
+/// RFC 9110 §8.8.3.2 weak comparison: two entity tags match when their opaque tags are equal, either or both may be
+/// weak (`W/`). (A proxy that compresses may weaken a tag; the client then sends it back as `W/"…"`.)
+pub(crate) fn weak_eq(a: &str, b: &str) -> bool {
+    let opaque = |t: &str| t.strip_prefix("W/").unwrap_or(t).to_string();
+    let (a, b) = (opaque(a), opaque(b));
+    a.len() >= 2 && a.starts_with('"') && a.ends_with('"') && a == b
 }
 
 /// v1-live-bgm: the one byte range a request asks of a file of `len` bytes (RFC 9110 §14.1.2 `bytes=` ranges).
@@ -1777,7 +1824,7 @@ mod client_ip_tests {
 /// v1-live-bgm: the byte ranges an <audio> element asks of a music file (RFC 9110 §14).
 #[cfg(test)]
 mod byte_range_tests {
-    use super::{byte_range, content_type};
+    use super::{byte_range, content_type, gzip_etag, weak_eq};
     use axum::http::{header, HeaderMap, HeaderValue};
 
     fn ask(range: &str, if_range: Option<&str>, len: u64) -> Option<Result<(u64, u64), ()>> {
@@ -1845,6 +1892,26 @@ mod byte_range_tests {
             None,
             "a date is not strong enough"
         );
+    }
+
+    #[test]
+    fn gzip_tags_and_weak_comparison() {
+        assert_eq!(gzip_etag("\"abc\""), "\"abc-gzip\"");
+        assert_ne!(gzip_etag("\"abc\""), "\"abc\"");
+        assert!(weak_eq("\"abc\"", "\"abc\""));
+        assert!(
+            weak_eq("W/\"abc\"", "\"abc\""),
+            "a proxy's weakened tag still matches (§13.1.2)"
+        );
+        assert!(weak_eq("\"abc\"", "W/\"abc\""));
+        assert!(!weak_eq("\"abc-gzip\"", "\"abc\""));
+        assert!(!weak_eq("abc", "abc"), "not a quoted tag");
+        assert!(!weak_eq("", ""));
+        // If-Range stays strong (§13.1.5): a weak tag never selects a range
+        let mut h = HeaderMap::new();
+        h.insert(header::RANGE, HeaderValue::from_static("bytes=2-5"));
+        h.insert(header::IF_RANGE, HeaderValue::from_static("W/\"abc\""));
+        assert_eq!(byte_range(&h, 10, "\"abc\""), None);
     }
 
     #[test]
