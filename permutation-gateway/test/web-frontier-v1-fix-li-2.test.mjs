@@ -78,14 +78,14 @@ test('D-3: a fake 844 × 390 page with a milestone\'s line — the order\'s stat
   const doc = {
     defaultView: { innerWidth: 844, innerHeight: 390, matchMedia: q => ({ matches: q.includes('orientation: landscape') }) },
     body, documentElement: { style: style() },
-    getElementById: id => ({ feed, panel: { dataset: { drawer: 'closed' } } })[id] ?? null,
-    querySelectorAll: sel => (sel === '#mile-banner' ? [line] : sel.startsWith('.hand') ? [bar, tabs] : []),
+    getElementById: id => ({ feed, 'mile-banner': line, panel: { dataset: { drawer: 'closed' } } })[id] ?? null,
+    querySelectorAll: sel => (sel.startsWith('.hand') ? [bar, tabs] : []),
   };
   visible(() => {
     LH.fitLive(doc);
     assert.equal(feed.dataset.liveSpot, 'line');
     assert.equal(feed.style.top, `${52 + 84 + 12}px`, 'its own place under the dial (uplift.css moved it to 240, behind the bar)');
-    doc.querySelectorAll = sel => (sel.startsWith('.hand') ? [bar, tabs] : []);
+    line.hidden = true;
     LH.fitLive(doc);
     assert.equal(feed.dataset.liveSpot, 'side', 'the line gone: one notice as before');
     assert.equal(feed.style.top, `${52 + 84 + 12}px`, 'the same place (a line hidden behind a card no longer moves it)');
@@ -96,17 +96,17 @@ test('D-3: a fake 844 × 390 page with a milestone\'s line — the order\'s stat
   assert.match(c, /\.mile-banner \{ position: fixed; z-index: 65;/, 'the line is a fixed layer over main: hence the hole, not a z-index');
   assert.match(c, /^main \{ position: fixed; inset: 0; overflow: hidden; \}/m, 'main (the notices\' box) is its own stacking context');
   // the hole: where the notice stands on the line (844 × 390: line 162–682 × 112–203, notice 264–566 × 148–205)
-  assert.equal(LH.lineHole(box(162, 112, 682, 203), box(264, 148, 566, 205)), 'polygon(evenodd, 0 0, 520px 0, 520px 91px, 0 91px, 0 0, 98px 32px, 408px 32px, 408px 91px, 98px 91px, 98px 32px)');
+  assert.equal(LH.lineHole(box(162, 112, 682, 203), box(264, 148, 566, 205)), 'polygon(evenodd, 0 0, 520px 0, 520px 91px, 0 91px, 0 0, 102px 36px, 404px 36px, 404px 91px, 102px 91px, 102px 36px)');
   assert.equal(LH.lineHole(box(162, 112, 682, 203), box(264, 240, 566, 297)), '', 'apart: no hole');
   // fitLive cuts it while the order's status stands there, and takes it back when the line's spot ends
   const tx = el(box(264, 148, 566, 205), { dataset: { key: 'tx' }, classList: { contains: () => false }, hasAttribute: () => false, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
   feed.children = [tx];
-  doc.getElementById = id => ({ feed, 'mile-banner': line, panel: { dataset: { drawer: 'closed' } } })[id] ?? null;
-  doc.querySelectorAll = sel => (sel === '#mile-banner' ? [line] : sel.startsWith('.hand') ? [bar, tabs] : []);
+  line.hidden = false;
   visible(() => {
     LH.fitLive(doc);
+    assert.equal(feed.dataset.liveSpot, 'line');
     assert.match(line.style.clipPath, /^polygon\(evenodd, /);
-    doc.querySelectorAll = sel => (sel.startsWith('.hand') ? [bar, tabs] : []);
+    line.hidden = true;
     LH.fitLive(doc);
     assert.equal(line.style.clipPath, '');
   });
@@ -128,4 +128,10 @@ test('D-6: on a phone held sideways the folded test-world note keeps its 340 px 
   const lp = flat(src('../../permutation-server/web/frontier/flocalplay.css'));
   assert.ok(lp.includes('@media (min-width: 760px) and (max-width: 1279px) {\n  body[data-drawer="open"][data-doc=""]:not(.dpl-sideways-ok) #local-play-session[data-fold="folded"] { max-width: max(150px, min(340px,'));
   assert.ok(lp.includes('#local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 52px); bottom: auto; left: var(--edge); translate: none; max-width: min(340px, calc(100vw - 24px));'), 'its own width, as with the sheet closed');
+});
+
+test('D-3: the page watches the milestone\'s line once it exists (its pass comes with the line, not up to 1 s later)', () => {
+  const lh = src('../../permutation-server/web/frontier/hud/livehud.mjs');
+  assert.ok(lh.includes("mo.observe(l, { attributes: true, attributeFilter: ['hidden'] })"), 'only its hidden switch: holeLine writes its style, which must not wake the pass again');
+  assert.match(lh, /fitLive\(doc\); markPlayed\(doc\); watchLine\(\);/);
 });

@@ -121,20 +121,24 @@ export function topPlace(base, col, banners, floor, card) {
  * its own stacking context — so no z-index lifts one above the line. While the order's status stands over the line
  * ('line'), the line is cut open where that notice is (`clip-path`, evenodd: the hole also lets taps through to the
  * notice); the rest of the line — its title, its ✕ beside the notice — stays. `b` the line's box, `n` the notice's
- * (client px); `''` when they do not meet. Pure.
+ * (client px); `''` when they do not meet. No margin: a 4 px one showed slivers of what lies under the line. Pure.
  */
-export function lineHole(b, n, pad = 4) {
+export function lineHole(b, n, pad = 0) {
   const w = b.right - b.left, h = b.bottom - b.top;
   const x1 = Math.max(0, Math.floor(n.left - b.left - pad)), x2 = Math.min(w, Math.ceil(n.right - b.left + pad));
   const y1 = Math.max(0, Math.floor(n.top - b.top - pad)), y2 = Math.min(h, Math.ceil(n.bottom - b.top + pad));
   if (x2 <= x1 || y2 <= y1) return '';
   return `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
 }
+// (laid out, whatever its opacity: the line and a notice fade in — a pass during the fade took the hole away, and the
+//  line stood over the notice until the next)
+//  (visibility counts: the line steps back, hidden, while a card of the bar is open — frontier.css LP14-13)
+const laidOut = el => { if (!el || el.hidden || el.classList?.contains('leaving') || typeof el.getClientRects !== 'function' || !el.getClientRects().length) return false; const cs = globalThis.getComputedStyle?.(el); return !cs || (cs.display !== 'none' && cs.visibility !== 'hidden'); };
 function holeLine(doc, feed, on) {
   const line = doc.getElementById('mile-banner');
   if (!line?.style) return;
-  const tx = on && feed ? [...(feed.children ?? [])].find(c => c.dataset?.key === 'tx' && shown(c)) : null;
-  const v = tx && shown(line) ? lineHole(line.getBoundingClientRect(), tx.getBoundingClientRect()) : '';
+  const tx = on && feed ? [...(feed.children ?? [])].find(c => c.dataset?.key === 'tx' && laidOut(c)) : null;
+  const v = tx && laidOut(line) ? lineHole(line.getBoundingClientRect(), tx.getBoundingClientRect()) : '';
   if (line.style.clipPath !== v) line.style.clipPath = v;
 }
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
@@ -179,7 +183,7 @@ export function fitLive(doc = globalThis.document) {
       // notice between the line and the village bar (59 px at 844 × 390) and the line's band (uplift.css) dropped the one
       // notice to y 240, behind the bar. It keeps its place under the dial, over the line (holeLine) — the order's own
       // status alone (a refusal says what to do again); the others wait for the line to leave (12 s), as behind a sheet
-      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open', boxes(doc, '#mile-banner').length > 0);
+      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open', laidOut(doc.getElementById('mile-banner')));
       setSpot(feed, spot);
       const here = spot === 'side' || spot === 'line';
       // (…and under the page's own banners — the stale read, an error line: frontier.css `.banner`, z 45 — which stand
@@ -258,11 +262,15 @@ export function startLiveHud(doc = globalThis.document) {
   startPhoneLines(doc);
   const win = doc.defaultView ?? globalThis;
   let queued = false;
-  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); }); };
+  // (v1-fix-li-2 D-3: the milestone's line — made by app.mjs on its first showing — is watched too, once it exists: the
+  //  pass that cuts it open for the order's status comes with it, not up to a second later)
+  let mo = null, lineSeen = null;
+  const watchLine = () => { const l = doc.getElementById('mile-banner'); if (mo && l && l !== lineSeen) { lineSeen = l; mo.observe(l, { attributes: true, attributeFilter: ['hidden'] }); } };
+  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
   if (globalThis.MutationObserver) {
-    const mo = new MutationObserver(ask);
+    mo = new MutationObserver(ask);
     mo.observe(doc.body, { attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
