@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDevnetPlayAct, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_EXPEDITION_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA,
   DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_BLOCKHASH_SHARE_MS, DEVNET_RENT_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
-import { RENT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/frent.mjs';
+import { RENT_CONTEXT_SCHEMA, RENT_HOLDING_BYTES } from '../../permutation-server/web/frontier/frent.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 
@@ -114,4 +114,83 @@ test('rent is read once per size for DEVNET_RENT_SHARE_MS across every context t
   h.clock.t += DEVNET_RENT_SHARE_MS;
   await h.flow.context({ schema: RENT_CONTEXT_SCHEMA });
   assert.equal(h.count('getMinimumBalanceForRentExemption'), sizes + 1, 'after the window: asked again');
+});
+
+test('a thrown blockhash read is never kept: concurrent askers all fail and the next ask reads again', async () => {
+  const clock = { t: 1_000_000 };
+  let calls = 0, release;
+  const flow = createDevnetPlayAct({
+    cfg,
+    now: () => clock.t,
+    rpc: async method => {
+      if (method !== 'getLatestBlockhash') return { error: { code: -1 } };
+      calls++;
+      if (calls === 1) {
+        await new Promise(r => { release = r; });
+        throw new Error('boom');
+      }
+      return { result: { context: { slot: 102 }, value: { blockhash: encode(new Uint8Array(32).fill(102)), lastValidBlockHeight: 402 } } };
+    },
+  });
+  const pending = Promise.allSettled(Array.from({ length: 5 }, () => flow.context(ACT)));
+  await new Promise(r => setImmediate(r));
+  assert.equal(calls, 1, 'all 5 concurrent askers shared one in-flight call');
+  release();
+  const settled = await pending;
+  for (const r of settled) {
+    assert.equal(r.status, 'rejected');
+    assert.equal(r.reason?.code, 'LocalActRpcUnavailable');
+  }
+  const ok = await flow.context(ACT);
+  assert.equal(calls, 2);
+  assert.equal(ok.blockhash.context_slot, '102');
+});
+
+test('concurrent territory contexts share both rent reads and the blockhash read while keeping account reads per-request', async () => {
+  const clock = { t: 1_000_000 }, calls = [];
+  const flow = createDevnetPlayAct({
+    cfg,
+    now: () => clock.t,
+    rpc: async (method, params) => {
+      calls.push(method);
+      await new Promise(r => setTimeout(r, 10));
+      if (method === 'getLatestBlockhash') return { result: { context: { slot: 100 }, value: { blockhash: encode(new Uint8Array(32).fill(101)), lastValidBlockHeight: 400 } } };
+      if (method === 'getMinimumBalanceForRentExemption') return { result: (params[0] + 128) * 5080 };
+      if (method === 'getMultipleAccounts') return { result: { context: { slot: 100 }, value: params[0].map(() => null) } };
+      return { error: { code: -1 } };
+    },
+  });
+  const req = { schema: DEVNET_TERRITORY_CONTEXT_SCHEMA, wallet: WALLET, target: { p: '130', q: '-60' } };
+  const out = await Promise.all(Array.from({ length: 6 }, () => flow.context(req)));
+  const count = m => calls.filter(c => c === m).length;
+  assert.equal(count('getLatestBlockhash'), 1);
+  assert.equal(count('getMinimumBalanceForRentExemption'), 2, 'province + player sizes, once each');
+  assert.equal(count('getMultipleAccounts'), 6, 'account reads stay per-request');
+  for (const o of out) {
+    assert.equal(o.blockhash.context_slot, '100');
+    assert.equal(o.province_rent, String((672 + 128) * 5080));
+    assert.equal(o.player_rent, String((320 + 128) * 5080));
+  }
+});
+
+test('a malformed rent answer is never kept: the next ask reads again', async () => {
+  const clock = { t: 1_000_000 };
+  let rentCalls = 0;
+  const flow = createDevnetPlayAct({
+    cfg,
+    now: () => clock.t,
+    rpc: async (method, params) => {
+      if (method === 'getMinimumBalanceForRentExemption') {
+        rentCalls++;
+        if (rentCalls === 1) return { result: -5 };
+        return { result: (params[0] + 128) * 5080 };
+      }
+      return { error: { code: -1 } };
+    },
+  });
+  await assert.rejects(() => flow.context({ schema: RENT_CONTEXT_SCHEMA }), e => e.code === 'LocalActRpcUnavailable');
+  assert.equal(rentCalls, 1);
+  const ok = await flow.context({ schema: RENT_CONTEXT_SCHEMA });
+  assert.equal(rentCalls, 2);
+  assert.equal(ok.holding_rent, String((RENT_HOLDING_BYTES + 128) * 5080));
 });
