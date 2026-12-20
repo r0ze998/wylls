@@ -103,7 +103,7 @@ test('LL4 devnet: sdk classify (both copies) accepts exactly 64 MiB and refuses 
       for (const wrong of [budgetOf(name, PROFILE).loadedLimit, LOADED_MAX - 1, 32 * 1024 * 1024]) {
         const r = cls(txOf(build(name, wrong).message), { programId: PROGRAM, profile: PROFILE, loadedLimit: LOADED_MAX });
         assert.equal(r.ok, false, `${name} at ${wrong}`); assert.equal(r.code, 'RelayRejected');
-        assert.match(r.problem, /SetLoadedAccountsDataSizeLimit must be this cluster's limit = 67108864/);
+        assert.match(r.problem, new RegExp(`SetLoadedAccountsDataSizeLimit must be L\\(${name}\\) = 67108864`));
       }
     }
   }
@@ -114,11 +114,11 @@ test('LL5 gateway parseAndClassify: devnet accepts 64 MiB and refuses L(kind); l
     const dev = bodyOf(build(name, LOADED_MAX).message), rel = bodyOf(build(name).message);
     const { shape } = await parseAndClassify(ctxFor('devnet'), dev);
     assert.equal(shape.ok, true); assert.equal(shape.name, name);
-    await assert.rejects(parseAndClassify(ctxFor('devnet'), rel), e => e.code === 'RelayRejected' && /this cluster's limit = 67108864/.test(e.message), name);
+    await assert.rejects(parseAndClassify(ctxFor('devnet'), rel), e => e.code === 'RelayRejected' && new RegExp(`L\\(${name}\\) = 67108864`).test(e.message), name);
     for (const cluster of ['localnet', 'mainnet-beta']) {
       const r = await parseAndClassify(ctxFor(cluster), rel);
       assert.equal(r.shape.name, name, `${cluster} ${name}`);
-      await assert.rejects(parseAndClassify(ctxFor(cluster), dev), e => e.code === 'RelayRejected' && /must be L\(/.test(e.message), `${cluster} ${name}`);
+      await assert.rejects(parseAndClassify(ctxFor(cluster), dev), e => e.code === 'RelayRejected' && new RegExp(`must be L\\(${name}\\) = ${budgetOf(name, PROFILE).loadedLimit}`).test(e.message), `${cluster} ${name}`);
     }
   }
   // A ctx without cfg (some test harnesses) is the default: strict L(kind).
@@ -138,9 +138,9 @@ test('LL6 the page: messageProblems on a devnet pin wants 64 MiB, on a localnet 
     assert.deepEqual(check(name, 'localnet', relayLoadedLimit('localnet')), [], `${name} localnet`);
     // A devnet pin with the release value: the classify step refuses it (the page never sends what the relay refuses).
     const bad = check(name, 'devnet', null);
-    assert.ok(bad.some(p => /not a relay shape: SetLoadedAccountsDataSizeLimit must be this cluster's limit = 67108864/.test(p)), `${name}: ${bad}`);
+    assert.ok(bad.some(p => new RegExp(`not a relay shape: SetLoadedAccountsDataSizeLimit must be L\\(${name}\\) = 67108864`).test(p)), `${name}: ${bad}`);
     const bad2 = check(name, 'localnet', LOADED_MAX);
-    assert.ok(bad2.some(p => /not a relay shape: SetLoadedAccountsDataSizeLimit must be L\(/.test(p)), `${name}: ${bad2}`);
+    assert.ok(bad2.some(p => new RegExp(`not a relay shape: SetLoadedAccountsDataSizeLimit must be L\\(${name}\\) = ${budgetOf(name, PROFILE).loadedLimit}`).test(p)), `${name}: ${bad2}`);
   }
   // The explicit check too: a message whose loaded limit is not the one asked for.
   io.setPin({ programId: PROGRAM, cluster: 'devnet', seasonId: SEASON_ID, rulesetHash: rulesetFor(PROFILE) });

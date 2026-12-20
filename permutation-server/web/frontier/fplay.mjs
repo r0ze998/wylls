@@ -197,26 +197,23 @@ export function cargoBytes(cargo) {
  * SetLoadedAccountsDataSizeLimit in place of L(kind) (devnet: 64 MiB); null keeps the release table.
  */
 export function buildShape({ programId, name, accounts, fields, feePayer, blockhash, profile = 1, resident = null, loadedLimit = null }) {
-  let expected, budget, prefix;
+  let expected, budget, kind = name;
   if (name === 'JoinResident') {
     // ⑳: an NFT's first login (owner, payer, season, frontier, citizen, policy, link, asset, resident, gate?).
     expected = joinResidentIx({ programId, ...accounts, payer: feePayer, generation: fields.generation, faction: fields.faction });
     budget = residentBudget('JoinResident', profile);
-    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
-    prefix = budgetPrefix('Join', { profile, cuLimit: budget.cuLimit, loadedLimit: budget.loadedLimit });
+    kind = 'Join';
   } else if (resident) {
     // ⑳: the player instruction run for an NFT Citizen (ResidentAct), signed for its current generation.
     const inner = frontierIx(programId, name, { ...accounts, payer: feePayer }, fields, profile);
     expected = residentActIx(inner, { generation: resident.generation, ...resident.proof });
     budget = residentBudget(name, profile);
-    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
-    prefix = budgetPrefix(name, { profile, cuLimit: budget.cuLimit, loadedLimit: budget.loadedLimit });
   } else {
     expected = frontierIx(programId, name, { ...accounts, payer: feePayer }, fields, profile);
     budget = budgetOf(name, profile);
-    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
-    prefix = budgetPrefix(name, { profile, loadedLimit: budget.loadedLimit });
   }
+  if (loadedLimit !== null) budget = { ...budget, loadedLimit };
+  const prefix = budgetPrefix(kind, { profile, cuLimit: budget.cuLimit, loadedLimit: budget.loadedLimit });
   const message = compileMessage({ feePayer, recentBlockhash: blockhash, instructions: [...prefix, expected] });
   const signers = [];
   for (const k of expected.keys) if (k.isSigner && k.pubkey !== feePayer && !signers.includes(k.pubkey)) signers.push(k.pubkey);

@@ -80,14 +80,14 @@ export function classify(tx, { programId, wireBytes, profile = 1, budget: budget
   const kind = row?.relay_player_shape ? 'player' : row?.relay_settle_shape ? 'settle' : null;
   if (!kind) return refuse('RelayRejected', `instruction tag 0x${(tag ?? 0).toString(16)} is not a sponsored shape`);
   const abi = ixOf(tag, profile);
-  const row0 = budgetOverride ?? budgetOf(tag, profile);
+  let budget = budgetOverride ?? budgetOf(tag, profile);
   // `loadedLimit` (relayLoadedLimit(cluster), budgets.mjs): the cluster's one SetLoadedAccountsDataSizeLimit in place of
   // L(kind) — exact, like L(kind); null keeps the release table.
-  const budget = loadedLimit === null ? row0 : { ...row0, loadedLimit };
+  if (loadedLimit !== null) budget = { ...budget, loadedLimit };
   const [limit, price, loaded] = cb.map(x => x.value);
   if (price !== 0n) return refuse('RelayRejected', 'SetComputeUnitPrice must be 0 on a sponsored shape');
   if (limit !== budget.cuLimit) return refuse('RelayRejected', `SetComputeUnitLimit must be ${budget.cuLimit} for ${abi.name} (the budgets table)`);
-  if (loaded !== budget.loadedLimit) return refuse('RelayRejected', `SetLoadedAccountsDataSizeLimit must be ${loadedLimit === null ? `L(${abi.name})` : 'this cluster\'s limit'} = ${budget.loadedLimit}`);
+  if (loaded !== budget.loadedLimit) return refuse('RelayRejected', `SetLoadedAccountsDataSizeLimit must be L(${abi.name}) = ${budget.loadedLimit}`);
   if (wireBytes !== undefined && wireBytes > Math.min(budget.txCeiling, PACKET_BYTES)) {
     return refuse('RelayRejected', `${wireBytes} bytes is over ${abi.name}'s ceiling of ${budget.txCeiling}`);
   }
@@ -180,7 +180,7 @@ export function frontierIx(programId, name, accounts, fields, profile = 1) {
  * then `frontierIx(…)`.
  */
 export const shapeIxs = (programId, name, accounts, fields, profile = 1, loadedLimit = null) => [
-  ...budgetPrefix(name, { profile, ...(loadedLimit === null ? {} : { loadedLimit }) }), frontierIx(programId, name, accounts, fields, profile)];
+  ...budgetPrefix(name, { profile, loadedLimit }), frontierIx(programId, name, accounts, fields, profile)];
 
 /**
  * The legacy message of a sponsored shape paid by `feePayer` (the relay's, from GET /f/relay). `loadedLimit`:

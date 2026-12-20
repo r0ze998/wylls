@@ -237,8 +237,8 @@ export function classifyResident(tx, { programId, wireBytes, profile = 1, loaded
   }
   if (tag === JOIN_RESIDENT_TAG) {
     if (ix.data.length !== 6) return refuse('RelayRejected', 'JoinResident data: 0xE1, generation u32, faction u8');
-    const row = residentBudget('JoinResident', profile);
-    const budget = loadedLimit === null ? row : { ...row, loadedLimit };
+    let budget = residentBudget('JoinResident', profile);
+    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
     const [limit, price, loaded] = prefix;
     if (price !== 0n) return refuse('RelayRejected', 'SetComputeUnitPrice must be 0 on a sponsored shape');
     if (limit !== budget.cuLimit) return refuse('RelayRejected', `SetComputeUnitLimit must be ${budget.cuLimit} for JoinResident`);
