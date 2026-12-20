@@ -2,7 +2,8 @@
 // and /h/events (a stand-in answering from PS2 bodies laid out from the ABI's tables); the game page's reader
 // (hud/coopoutcomes.mjs) accepts the answer and draws the titles in Japanese and English. No chain, no key: the board's
 // signature check is replaced (no record is submitted here) and it has no RPC.
-// Port: 127.0.0.1:41251 (WS15_TEST_PORT overrides).
+// Port: a loopback port the OS assigns (listen(0); was fixed 41251, inside Linux's ephemeral range 32768–60999,
+// where a port-0 socket of a parallel test file can already hold it: EADDRINUSE). WS15_TEST_PORT still fixes it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ import { setLang } from '../../../permutation-server/web/lang.mjs';
 import { RULESETS } from '../src/rulesets.mjs';
 import { heraldRows, sampleWorld } from './ps2.mjs';
 
-const PORT = Number(process.env.WS15_TEST_PORT ?? 41251);
+const PORT = Number(process.env.WS15_TEST_PORT ?? 0);
 const PROGRAM = 'Frnt1111111111111111111111111111111111111111';
 const GENESIS = 1_800_000_000, BELL = 600;
 const text = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -69,7 +70,7 @@ test('HTTP: GET /coop/outcomes (200), the page\'s reader accepts it and draws th
   const srv = createServer(board, { herald: null });
   servers.push(srv);
   await new Promise((ok, no) => { srv.once('error', no); srv.listen(PORT, '127.0.0.1', ok); });
-  const base = `http://127.0.0.1:${PORT}`;
+  const base = `http://127.0.0.1:${srv.address().port}`;
   const r = await fetch(`${base}/coop/outcomes`);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('cache-control'), 'no-store');
