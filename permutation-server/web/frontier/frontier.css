@@ -491,7 +491,7 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
 @media (hover: none) and (pointer: coarse) { .map-btn[data-map="in"], .map-btn[data-map="out"] { display: none; } }
 
 /* ================================================================== over the map: toasts, the toll, the hover tip (their z-index counts inside main only: see .mile-banner) */
-.feed { position: absolute; top: calc(var(--strip) + var(--edge)); right: var(--edge); z-index: 35; display: grid; gap: 8px; width: min(348px, calc(100% - 2 * var(--edge))); pointer-events: none; transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s linear .22s; }
+.feed { position: absolute; top: calc(var(--strip) + var(--edge)); right: var(--edge); z-index: 35; display: grid; align-content: start; gap: 8px; width: min(348px, calc(100% - 2 * var(--edge))); pointer-events: none; transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s linear .22s; }
 .feed:empty { display: none; }
 .toast { pointer-events: auto; position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: start; padding: 10px 10px 10px 12px; border: 1px solid rgba(201,162,74,.45); border-radius: 11px;
   background: var(--tex-metal, none), var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); color: var(--hud-ink); font-size: var(--t2); line-height: 1.45;
