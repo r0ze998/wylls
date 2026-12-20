@@ -876,7 +876,7 @@ _G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
 let sheetRef = null;
 // (fix-wyl16-stack, owner Q-W16L-1 (a): the HUD steps back while a flown-to playback plays — hud/playquiet.mjs)
-const playbackQuiet = createPlaybackQuiet({ root: () => _G.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
+const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
 const phone = () => !!_G.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 /** (fix-opening, Q-FO-1 (a)) A phone held sideways (hud/drawer.mjs SIDEWAYS_PHONE). */
 const sideways = () => phone() && !!_G.matchMedia?.(SIDEWAYS_PHONE).matches;
@@ -6293,7 +6293,7 @@ export async function boot() {
     // the map buttons take their icons from the sprite (hud/icons.mjs)
     iconizeMapTools(_G.document);
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
-    watchArtIcons(_G.document);
+    watchArtIcons(globalThis.document);
     startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(_G.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
