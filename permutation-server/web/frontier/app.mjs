@@ -528,7 +528,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`画面の揺れ`}"><span class="choice-k">${L`画面の揺れ`}</span><span class="seg">${['on', 'light', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-shake" data-v="${v}" aria-pressed="${(FS.ui?.shake ?? 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : v === 'light' ? L`弱め` : L`オフ`}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
-    ${_G.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(_G.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
+    ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${fxAudio().bellChoice ? html`<div class="choice-row" role="group" aria-label="${L`ターンの合図音`}"><span class="choice-k">${L`ターンの合図音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-bell" data-v="${v}" aria-pressed="${(fxAudio().bellOn ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
@@ -1048,7 +1048,7 @@ function renderDrawer(markupOf) {
   //  recorded ×30 world showed the drawer's paper blank under its title; frontier.css [data-fresh])
   { const b = $('panel-body'); if (b) b.dataset.fresh = same ? '0' : '1'; }
   const head = drawerHeadFor(d, FS.selected, lastHeadSelection, inputInDrawer);
-  lastHeadSelection = head.selection;
+  lastHeadSelection = head.selection; if (head.toHead) ++scrollGen;
   clearTimeout(drawerClear); drawerClear = null;
   if (body) {
     const scroller = phone() ? $('panel') : body;
@@ -1070,7 +1070,7 @@ function renderDrawer(markupOf) {
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)
-    if (head.toHead && scroller) { ++scrollGen; if (scroller.scrollTop !== 0) scroller.scrollTop = 0; }
+    if (head.toHead && scroller && scroller.scrollTop !== 0) scroller.scrollTop = 0;
   }
   // (a part of the drawer that scrolls above a foot rests on a whole row: after this picture is laid out)
   settleSoon();
@@ -3492,7 +3492,7 @@ function renderSound() {
   const has = !!a && typeof a.toggle === 'function';
   if (b.hidden === has) b.hidden = !has;
   if (!has) return;
-  const m = _G.__fxMusic ?? null;
+  const m = globalThis.__fxMusic ?? null;
   if (m && soundMusicWired !== m) { soundMusicWired = m; try { m.onChange?.(() => renderSound()); } catch { /* the icon follows at the next render */ } }
   const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
@@ -4904,7 +4904,7 @@ export const HUD_ACTIONS = {
     mapRef?.setView({ x: c.x, y: c.y, zoom: Math.max(mapRef.view.zoom, 1.0) });
     invalidate('map', 'panel', 'rail');
   },
-  sound: () => { try { const a = _G.__fxAudio; if (a) speakerPress(a, _G.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
+  sound: () => { try { const a = _G.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
   'search-toggle': () => setSearch(!!$('map-search')?.hidden),
   'search-go': d => {
     const x = searchHits[num(d.i)];
@@ -5211,7 +5211,7 @@ export const HUD_ACTIONS = {
   // the turn chime's own on / off (fx/audio.mjs `setBellChoice`: only the walletless demo has the row; off until turned on)
   'fx-bell': d => { fxAudio().setBellOn?.(d.v === 'on'); invalidate('panel'); },
   // the background music's own on / off (fx/music.mjs; a page with a music pack has `__fxMusic`: the demo and the live map)
-  'fx-music': d => { _G.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
+  'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   // (item 25-4) a look for the viewer's own village, hosts or name plate: stored in this browser only; the map is painted again
   cosmetic: d => { const look = d.look || null; if (!(d.slot in COSMETICS) || (look !== null && !COSMETICS[d.slot].includes(look))) return; if (cosmetics.choose(d.slot, look)) invalidate('panel', 'map'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
