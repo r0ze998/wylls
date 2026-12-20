@@ -149,8 +149,16 @@ function holeLine(doc, feed, on) {
   const line = doc.getElementById('mile-banner');
   if (!line?.style) return;
   const tx = on && feed ? [...(feed.children ?? [])].find(c => c.dataset?.key === 'tx' && laidOut(c)) : null;
-  const v = tx && laidOut(line) ? lineHole(line.getBoundingClientRect(), tx.getBoundingClientRect(), 0, parseFloat(globalThis.getComputedStyle?.(tx).borderTopLeftRadius) || 0) : '';
+  const n = tx && laidOut(line) ? tx.getBoundingClientRect() : null;
+  const v = n ? lineHole(line.getBoundingClientRect(), n, 0, parseFloat(globalThis.getComputedStyle?.(tx).borderTopLeftRadius) || 0) : '';
   if (line.style.clipPath !== v) line.style.clipPath = v;
+  // (v1-polish-1220 A9) the line's words under the notice step back while it is cut open: only the quote marks of its
+  //  saying peeked out at the notice's two sides. Its title and ✕ are never under the notice; the next pass gives them back
+  for (const el of line.querySelectorAll?.('.mile-line, .mile-text > .muted, .mile-next') ?? []) {
+    const r = v ? el.getBoundingClientRect() : null;
+    const h = r && r.right > n.left && r.left < n.right && r.bottom > n.top && r.top < n.bottom ? 'hidden' : '';
+    if (el.style && el.style.visibility !== h) el.style.visibility = h;
+  }
 }
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 

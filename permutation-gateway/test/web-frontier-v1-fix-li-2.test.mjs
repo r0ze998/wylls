@@ -38,7 +38,8 @@ test('D-1 / D-2: the right column\'s place (pure) — under a banner only across
 });
 
 test('D-1 / D-2: a fake 1366 × 768 page — the right column under the top bar, capped above the open Train card', () => {
-  const feed = el(box(1006, 240, 1354, 404));
+  // (v1-polish-1220 A7: one notice that fits the 80 px above the card; a taller one steps beside the card — that test's own)
+  const feed = el(box(1006, 240, 1354, 404), { scrollHeight: 72 });
   const rail = el(box(12, 218, 300, 537)), hand = el(box(12, 548, 532, 748)), tabs = el(box(24, 513, 250, 550));
   const card = el(box(293, 152, 1073, 514)), keys = el(box(1040, 420, 1170, 544)), sb = el(box(12, 64, 48, 100));
   const note = el(box(12, 116, 352, 209), { dataset: { fold: 'folded' } });
