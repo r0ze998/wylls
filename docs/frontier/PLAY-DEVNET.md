@@ -198,7 +198,9 @@ Good to know:
   the map's piece while you look at the map, the war piece for about 19 s after the page lists a battle of yours, and
   nothing while the title scene stands (the title song is not used on this page). Nothing of it loads before your first
   tap or key press, nor while it is off. Settings → **Music** on / off is remembered on this device; the speaker in the
-  top bar turns the sounds and the music off together, or on again.
+  top bar turns the sounds and the music off together, or on again. The page keeps no list of battles it has already
+  played for, so a battle of yours from the last few bells counts as new once the page has read the map twice after
+  it opens: the war piece may play for about 19 s just after you open the page.
 
 ## 6. When something goes wrong
 
