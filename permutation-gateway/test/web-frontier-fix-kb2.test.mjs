@@ -234,7 +234,7 @@ test('app.mjs renderDrawer carries the name over its write, for the keyboard onl
   const i = app.indexOf('function renderDrawer(');
   const fn = app.slice(i, app.indexOf('\n}\n', i));
   const carry = fn.indexOf("const kbWas = d && kbModality() === 'key' ? kbfocus.carryName(body, drawerKb) : null;");
-  const write = fn.indexOf('if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same && !head.toHead ? scroller : null);');
+  const write = fn.indexOf('if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same ? scroller : null);');
   // (fix-462 F2) the same view, the keyboard's focus inside the drawer: patched in place
   assert.ok(fn.indexOf('const morph = !!kbWas && same && !!act && act !== body && body.contains(act);') > carry);
   const land = fn.indexOf('drawerKb = kbWas && d ? kbfocus.landFocus(body, kbWas).name : null;');
