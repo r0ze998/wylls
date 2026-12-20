@@ -8,10 +8,14 @@
 //! (archived and resolved everywhere), `max-age=5` before; `/h/season` is
 //! `max-age=30` with an ETag; `/h/me` is `no-store`; a full `/h/events`
 //! page (500) is `immutable`. Precompressed `.gz` siblings are sent to
-//! clients that accept gzip (`Vary: Accept-Encoding`). The web client
-//! (`/frontier/*`) has no siblings: each file is read, hashed (ETag) and
-//! gzipped once per (path, size, mtime, ctime) and kept in memory
-//! (herald-load-50, [`web_file`]).
+//! clients that accept gzip (`Vary: Accept-Encoding`). For the web client
+//! (`/frontier/*`), [`web_file`] reads a precompressed `.gz` sibling when
+//! present or gzips compressible files (≥ 512 B) in memory, cached per
+//! (path, size, mtime, ctime), and serves distinct strong ETags
+//! (`"<hash>-gzip"` for gzip, `"<hash>"` for identity/206) with
+//! `Vary: Accept-Encoding` on 200, 206, and 304. Wide `/h/*` ETag answers
+//! ([`etag_answer`]) likewise distinguish gzip and identity ETags and
+//! carry `Vary: Accept-Encoding` on 200 and 304.
 //!
 //! **Security headers** (as `permutation-server/src/play/http.rs`) on
 //! every answer: `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
@@ -527,7 +531,11 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
     let cache = "public, max-age=30";
     if h.get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|t| t == "*" || weak_eq(t, etag))
+        })
     {
         return (
             StatusCode::NOT_MODIFIED,
@@ -727,31 +735,45 @@ async fn world_wide_territory_player(
     etag_answer(&h, &gz, &body, &etag)
 }
 
-/// A shared public JSON answer with its ETag (`max-age=5`): 304 when
-/// `If-None-Match` names it, else the gzip body when the client takes gzip.
+/// A shared public JSON answer with its ETag (`max-age=5`): distinct strong
+/// ETags for gzip (`"<hash>-gzip"`) vs identity (`"<hash>"`), RFC 9110 weak
+/// `If-None-Match` comparison (plus `*`), and `Vary: Accept-Encoding` on both
+/// 200 and 304.
 #[cfg(feature = "wide-world-experimental")]
 fn etag_answer(h: &HeaderMap, gz: &[u8], body: &[u8], etag: &str) -> Response {
     let cache = "public, max-age=5";
-    if h.get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
-    {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [
-                (header::ETAG, etag.to_string()),
-                (header::CACHE_CONTROL, cache.into()),
-            ],
-        )
-            .into_response();
+    let gz_req = accepts_gzip(h);
+    let gz_tag = gzip_etag(etag);
+    let rep_tag = if gz_req { gz_tag.as_str() } else { etag };
+    if let Some(inm) = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        let matched = if inm.split(',').map(str::trim).any(|t| t == "*") {
+            Some(rep_tag)
+        } else if gz_req && inm.split(',').map(str::trim).any(|t| weak_eq(t, &gz_tag)) {
+            Some(gz_tag.as_str())
+        } else if inm.split(',').map(str::trim).any(|t| weak_eq(t, etag)) {
+            Some(etag)
+        } else {
+            None
+        };
+        if let Some(tag) = matched {
+            return (
+                StatusCode::NOT_MODIFIED,
+                [
+                    (header::ETAG, tag.to_string()),
+                    (header::CACHE_CONTROL, cache.into()),
+                    (header::VARY, "Accept-Encoding".to_string()),
+                ],
+            )
+                .into_response();
+        }
     }
     let mut r = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CACHE_CONTROL, cache)
-        .header(header::ETAG, etag)
+        .header(header::ETAG, rep_tag)
         .header(header::VARY, "Accept-Encoding");
-    let out = if accepts_gzip(h) {
+    let out = if gz_req {
         r = r.header(header::CONTENT_ENCODING, "gzip");
         gz.to_vec()
     } else {
@@ -1892,6 +1914,59 @@ mod byte_range_tests {
             None,
             "a date is not strong enough"
         );
+    }
+
+    #[cfg(feature = "wide-world-experimental")]
+    #[test]
+    fn etag_answer_distinct_gzip_tag_and_vary_on_304() {
+        use super::{etag_answer, StatusCode};
+        let body = br#"{"ok":true}"#;
+        let gz = crate::files::gzip(body);
+        let plain = r#""abcdef0123456789""#;
+        let gz_tag = gzip_etag(plain);
+
+        // Identity 200 -> plain ETag + Vary
+        let r_id = etag_answer(&HeaderMap::new(), &gz, body, plain);
+        assert_eq!(r_id.status(), StatusCode::OK);
+        assert_eq!(r_id.headers()[header::ETAG], plain);
+        assert_eq!(r_id.headers()[header::VARY], "Accept-Encoding");
+        assert!(r_id.headers().get(header::CONTENT_ENCODING).is_none());
+
+        // Gzip 200 -> -gzip ETag + Vary + Content-Encoding: gzip
+        let mut h_gz = HeaderMap::new();
+        h_gz.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        let r_gz = etag_answer(&h_gz, &gz, body, plain);
+        assert_eq!(r_gz.status(), StatusCode::OK);
+        assert_eq!(r_gz.headers()[header::ETAG], gz_tag.as_str());
+        assert_eq!(r_gz.headers()[header::VARY], "Accept-Encoding");
+        assert_eq!(r_gz.headers()[header::CONTENT_ENCODING], "gzip");
+
+        // Identity client sending -gzip tag must NOT get 304 (gets 200 identity)
+        let mut h_id_gz_inm = HeaderMap::new();
+        h_id_gz_inm.insert(header::IF_NONE_MATCH, gz_tag.parse().unwrap());
+        let r_miss = etag_answer(&h_id_gz_inm, &gz, body, plain);
+        assert_eq!(r_miss.status(), StatusCode::OK);
+        assert_eq!(r_miss.headers()[header::ETAG], plain);
+
+        // Gzip client sending W/<gz_tag> gets 304 with gz_tag + Vary
+        let mut h_gz_weak = HeaderMap::new();
+        h_gz_weak.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        h_gz_weak.insert(
+            header::IF_NONE_MATCH,
+            format!("W/{gz_tag}").parse().unwrap(),
+        );
+        let r_304_gz = etag_answer(&h_gz_weak, &gz, body, plain);
+        assert_eq!(r_304_gz.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(r_304_gz.headers()[header::ETAG], gz_tag.as_str());
+        assert_eq!(r_304_gz.headers()[header::VARY], "Accept-Encoding");
+
+        // Identity client sending * gets 304 with plain tag + Vary
+        let mut h_star = HeaderMap::new();
+        h_star.insert(header::IF_NONE_MATCH, "*".parse().unwrap());
+        let r_304_star = etag_answer(&h_star, &gz, body, plain);
+        assert_eq!(r_304_star.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(r_304_star.headers()[header::ETAG], plain);
+        assert_eq!(r_304_star.headers()[header::VARY], "Accept-Encoding");
     }
 
     #[test]
