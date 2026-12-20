@@ -13,7 +13,9 @@ import { parseTransaction } from '../../../permutation-server/web/sdk/solana-tx.
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { sponsoredActMessage } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { localActIntent, localActMessage } from '../../../permutation-gateway/src/frontier/local-play-act.mjs';
-import { createDevnetTransport, discoverDevnet, createBudget, createSigMap, worstOf, operatorDay, heraldGetJson, WORST_LAMPORTS, DEVNET_INFO_SCHEMA, OPERATOR_WAIT_MS } from '../resident/devnet/transport.mjs';
+import { createDevnetTransport, discoverDevnet, createBudget, createSigMap, worstOf, operatorDay, heraldGetJson, WORST_LAMPORTS, DEVNET_INFO_SCHEMA, OPERATOR_WAIT_MS, RELAY_PENDING_WAIT_MS } from '../resident/devnet/transport.mjs';
+import { localStep } from '../resident/local/runner.mjs';
+import { openState } from '../resident/local/journal.mjs';
 import { main, parseArgs, HARD_LIMITS } from '../resident/devnet/client.mjs';
 import { createKeyFile } from '../../03-composability/mcp/examples/external-resident/key.mjs';
 import { settled, storesAt } from '../resident/local/brain.mjs';
@@ -62,6 +64,10 @@ function scriptedGateway(opts = {}) {
     if (g === '/f/sponsor/join') return json(200, { on: true, day: '2026-12-07', resetsAt: 1, available: true, requireGuest: false });
     if (g === '/f/relay' && method === 'GET') return json(200, { feePayer: pool.address, blockhash: BLOCKHASH, lastValidBlockHeight: 100, programId: PROGRAM, quota: { left: 20 } });
     if ((g === '/f/join' || g === '/f/relay') && method === 'POST') {
+      // (relay-pending-backoff: the gateway's 503 RelayPending, `pendingOther` times naming another send's signature,
+      //  `pendingOurs` naming this very transaction's fee payer signature — its own submission record failed)
+      if (o.pendingOther > 0) { o.pendingOther--; seen.pending = (seen.pending ?? 0) + 1; return json(503, { code: 'RelayPending', error: 'a prior relay send has no finalized outcome; new writes are paused', signature: encode(testKey().signMessage(Buffer.from('another tx'))) }); }
+      if (o.pendingOurs) { const wire = Buffer.from(body.tx, 'base64'); (g === '/f/join' ? seen.joins : seen.relays).push({ t: parseTransaction(wire), body }); return json(503, { code: 'RelayPending', error: 'cannot durably record relay submission', signature: cosign(wire, pool) }); }
       if (g === '/f/join' && o.joinRefusal) return json(o.joinRefusal.status, { code: o.joinRefusal.code, error: 'refused', ...(o.joinRefusal.retryAt ? { retryAt: o.joinRefusal.retryAt } : {}) });
       const wire = Buffer.from(body.tx, 'base64'), t = parseTransaction(wire);
       (g === '/f/join' ? seen.joins : seen.relays).push({ t, body });
@@ -276,5 +282,101 @@ test('DR-LL devnet-relay-loaded-limit: Join / PlaceHome / FileTicket go out at 6
       // the same transaction at the release L(kind) is what failed on World 4; the devnet gateway refuses it before simulating
       await assert.rejects(parseAndClassify({ ...ctx, cfg: { cluster: 'mainnet-beta' } }, body), e => e.code === 'RelayRejected');
     }
+  } finally { w.done(); }
+});
+
+// relay-pending-backoff (World 4, 2026-12-20 turn 45): w4-nation-3/4 sent Join ~2 s after nation-0's landed and got 503
+// RelayPending — nothing of theirs was sent — and the runner held Join until turn 61 as a refusal.
+const JOIN = { name: 'Join', v: { faction: 2 }, fields: { faction: 2, session_expiry: 1_802_000_000n } };
+
+test('RP1 RelayPending naming ANOTHER send: not sent, no hold, the budget gives the send back and waits a short while (not 30 min)', async () => {
+  const w = tmp(); const gw = scriptedGateway({ pendingOther: 1 });
+  try {
+    await withFetch(gw.fetch, async () => {
+      const budget = createBudget({ dir: w.d, minGapMs: 0 });
+      const { t, log } = await transportFor(gw, w.d, { budget });
+      const r = await t.send(JOIN, signedLog());
+      assert.equal(r.outcome, 'refused'); assert.equal(r.code, 'RelayPending'); assert.equal(r.passing, true); assert.equal(r.notSent, true);
+      assert.equal(budget.view().sends, 0, 'the send is given back');
+      const wait = budget.check(WORST_LAMPORTS.Join);
+      assert.ok(wait && wait.untilMs - Date.now() <= RELAY_PENDING_WAIT_MS && wait.untilMs - Date.now() > RELAY_PENDING_WAIT_MS - 5_000, 'a short wait, not the operator wait');
+      assert.ok(log.some(l => l.step === 'budget' && l.code === 'RelayPending'));
+      assert.equal(gw.seen.joins.length, 0); assert.equal(gw.seen.tx.length, 0, 'never followed: nothing was sent');
+      assert.equal(await t.follow(r.signature), null);
+    });
+  } finally { w.done(); }
+});
+
+test('RP2 RelayPending naming OUR transaction (the gateway signed and may have sent it): unknown, followed by that signature, never "not sent"', async () => {
+  const w = tmp(); const gw = scriptedGateway({ pendingOurs: true });
+  try {
+    await withFetch(gw.fetch, async () => {
+      const budget = createBudget({ dir: w.d, minGapMs: 0 });
+      const { t } = await transportFor(gw, w.d, { budget });
+      const r = await t.send(JOIN, signedLog());
+      assert.equal(r.outcome, 'unknown'); assert.equal(r.code, 'RelayPending'); assert.equal(r.passing, undefined); assert.equal(r.notSent, undefined);
+      assert.equal(budget.view().sends, 1, 'the send stays counted');
+      assert.equal(budget.check(WORST_LAMPORTS.Join), null, 'no RelayPending pause for our own send');
+      const { t: tx } = gw.seen.joins[0];
+      assert.ok(verifies(gw.pool.address, tx.message, decode(r.txSignature)), 'the named signature is the pool payer\'s of our message');
+      assert.equal(await t.follow(r.signature), 'landed', 'followed through the provisional → transaction map');
+    });
+  } finally { w.done(); }
+});
+
+test('RP3 RelayPending without a named signature keeps the old answer (refused, no passing): only a proof makes it "not sent"', async () => {
+  const w = tmp(); const gw = scriptedGateway({ joinRefusal: { status: 503, code: 'RelayPending' } });
+  try {
+    await withFetch(gw.fetch, async () => {
+      const { t } = await transportFor(gw, w.d);
+      const r = await t.send(JOIN, signedLog());
+      assert.equal(r.outcome, 'refused'); assert.equal(r.code, 'RelayPending'); assert.equal(r.passing, undefined);
+    });
+  } finally { w.done(); }
+});
+
+test('RP4 the runner: a passing RelayPending leaves the turn open and holds nothing; the next look sends the Join and it lands', async () => {
+  const w = tmp(); const gw = scriptedGateway({ pendingOther: 1 });
+  try {
+    await withFetch(gw.fetch, async () => {
+      const { t } = await transportFor(gw, w.d, { budget: createBudget({ dir: w.d, minGapMs: 0 }) });
+      const store = openState({ dir: path.join(w.d, 'st'), wallet: 'W', goal: 'village-first', nation: 2 });
+      const NOW = 1_800_000_000, bell = 45;
+      const observe = async () => ({ bell, nowSecs: NOW, genesisTs: NOW - bell * 600, seasonId: SEASON_ID, programVersion: 3, joined: gw.seen.joins.length > 0, faction: gw.seen.joins.length ? 2 : null });
+      const step = () => localStep({ store, observe, send: (o, x) => t.send(o, x), follow: s => t.follow(s), bellNow: async () => bell, halted: () => false, log: () => {} });
+      const a = await step();
+      assert.equal(a.outcome, 'not-sent', JSON.stringify(a));
+      assert.deepEqual(store.state.failures ?? {}, {}, 'no failure counted for Join');
+      assert.equal(store.state.nextDecisionBell, bell, 'asked again in the same turn');
+      // (the client loop waits the short pause out before its next look: here the budget pause is lifted by a new budget)
+      const t2 = (await transportFor(gw, w.d, { budget: createBudget({ dir: null, minGapMs: 0 }) })).t;
+      const b = await localStep({ store, observe, send: (o, x) => t2.send(o, x), follow: s => t2.follow(s), bellNow: async () => bell, halted: () => false, log: () => {} });
+      assert.equal(gw.seen.pending, 1);
+      assert.equal(gw.seen.joins.length, 1, JSON.stringify(b));
+      assert.equal(b.outcome, 'landed');
+    });
+  } finally { w.done(); }
+});
+
+test('RP5 the client end to end: RelayPending on the first Join, then the min gap shorter than two cadences — the Join is asked again in the same turn and lands, with no failure hold and no ResidentBudget refusal', async () => {
+  const w = tmp(); const gw = scriptedGateway({ pendingOther: 1 });
+  try {
+    const key = path.join(w.d, 'wallet.json'), sk = path.join(w.d, 'session.json'), dir = path.join(w.d, 'run');
+    createKeyFile(key); createKeyFile(sk);
+    const NOW = 1_800_000_000, bell = 45;
+    const createObserver = () => async () => ({ bell, nowSecs: NOW, genesisTs: NOW - bell * 600, seasonId: SEASON_ID, programVersion: 3, joined: gw.seen.joins.length > 0, faction: gw.seen.joins.length ? 2 : null });
+    const lines = [];
+    // (gap 5 s, cadence 3 s: the look after the refusal comes with 2 s of the gap left — before this fix it was sent into
+    //  ResidentBudget, a refusal that held Join for 4 turns)
+    const code = await withFetch(gw.fetch, () => main(['--gateway', GW, '--herald', HERALD, '--key', key, '--session-key', sk, '--dir', dir, '--nation', '2', '--rounds', '4', '--cadence-ms', '3000', '--min-gap-ms', '5000'],
+      { print: s => lines.push(JSON.parse(s)), deps: { createObserver, stop: new AbortController(), followTries: 1, relayPendingWaitMs: 200 } }));
+    assert.equal(code, 0);
+    const sends = lines.filter(l => l.step === 'send').map(l => l.code);
+    assert.deepEqual(sends, ['RelayPending'], JSON.stringify(sends));
+    const acts = lines.filter(l => l.step === 'act').map(l => `${l.order}:${l.outcome}`);
+    assert.deepEqual(acts, ['Join:not-sent', 'Join:landed'], JSON.stringify(lines.filter(l => ['act', 'send', 'quiet', 'budget'].includes(l.step))));
+    assert.equal(gw.seen.joins.length, 1);
+    const st = JSON.parse(readFileSync(path.join(dir, 'state.json'), 'utf8'));
+    assert.deepEqual(st.failures ?? {}, {}, 'no failure counted');
   } finally { w.done(); }
 });

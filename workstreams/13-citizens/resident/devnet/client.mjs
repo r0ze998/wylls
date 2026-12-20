@@ -107,7 +107,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const observe = async () => { const x = await observeRaw(); if (!x.unreadable) lastObs = x; return x; };
   let stopWhy = null;
   const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, log: out, fetch: deps.fetch,
-    ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}) });
+    ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
   const send = async (order, opts) => { const r = await transport.send(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
   const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${o.herald}/h/status`)));
   const halted = () => existsSync(path.join(o.dir, 'HALT'));
@@ -121,6 +121,9 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
       if (pausedSaid !== wait.why) { pausedSaid = wait.why; out('budget', { what: 'waiting', until: new Date(wait.untilMs).toISOString(), why: wait.why, today: budget.view() }); }
       await delay(Math.min(wait.untilMs - Date.now(), 600_000), stop.signal); continue;
     }
+    // (relay-pending-backoff: a wait shorter than the cadence — the min gap after a send the relay answered without
+    //  sending — is waited out here, not met inside the send, where ResidentBudget would hold the order as a refusal)
+    if (wait && wait.untilMs > Date.now()) { await delay(wait.untilMs - Date.now(), stop.signal); continue; }
     let r;
     try { r = await localStep({ store, observe, send, follow: sig => transport.follow(sig), bellNow, halted, log: out, limits }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
     if (stopWhy) { out('stop', { why: stopWhy }); break; }
