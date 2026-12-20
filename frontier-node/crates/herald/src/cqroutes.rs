@@ -83,16 +83,10 @@ fn body(bytes: Vec<u8>, ctype: &str, cache: &str) -> Response {
         .into_response()
 }
 
-fn accepts_gzip(h: &HeaderMap) -> bool {
-    h.get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim().starts_with("gzip")))
-}
-
 /// A file of the output directory with its `.gz` sibling (as `server.rs`).
 fn file(app: &Shared, rel: &str, ctype: &str, cache: &str, h: &HeaderMap) -> Option<Response> {
     // (files.rs `Out::serve`: the default output as before; compact output decompressed for a client without gzip)
-    let (bytes, gz) = app.out.serve(rel, accepts_gzip(h))?;
+    let (bytes, gz) = app.out.serve(rel, crate::server::accepts_gzip(h))?;
     let enc = gz.then_some("gzip");
     let mut r = Response::builder()
         .status(StatusCode::OK)
