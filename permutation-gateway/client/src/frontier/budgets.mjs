@@ -3,6 +3,9 @@
 //
 //   [SetComputeUnitLimit(cu_limit), SetComputeUnitPrice(price), SetLoadedAccountsDataSizeLimit(L(kind))]
 //
+// (devnet-relay-loaded-limit, #827: a relayed shape on devnet carries LOADED_MAX, 64 MiB, in place of L(kind);
+// relayLoadedLimit below)
+//
 // in that order (fclient `TxBudget::instructions`), then the heap frame when
 // a keeper retries (I-50; never on a sponsored shape). The numbers come from
 // frontier-abi's budgets vector (abi-budgets.mjs, generated): the CU limit to

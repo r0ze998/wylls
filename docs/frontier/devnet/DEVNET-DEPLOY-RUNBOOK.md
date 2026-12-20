@@ -422,7 +422,7 @@ program, with its own address). Its address and the authority's go into `program
 `scripts/devnet/devnet-playable-profile.json` (not `devnet-profile.json`).
 The deploy command is the one below with `permutation-frontier/target/deploy-devnet-playable-sbf/permutation_frontier.so`
 and `--max-len 4308992` (P14 b's `.so`; it was 4575232 for `da3dc1aa…`); the authority signs about 4,056 Writes. The L(kind) cap of 1,441,792 B below is the S1
-profile's; the playable profile's cap is 8,388,608 B.
+profile's; the playable profile's cap is 8,388,608 B. Since devnet-relay-loaded-limit (#827) the relayed shapes (`POST /f/relay`, `POST /f/join`) do not use either cap on devnet: with `--cluster devnet` the page, the ⑬ devnet residents and the gateway's relay use `LOADED_MAX` = 67,108,864 (64 MiB; `relayLoadedLimit`, `client/src/frontier/budgets.mjs`) for every relayed shape. The page and the gateway must run the same code for a world, or every relayed shape is refused 400 `RelayRejected`.
 
 The script runs these and stops at the first failure: `solana --version` (4.0.0 or newer), `solana address` on both
 key files (they must match the profile), `solana program show <programId>` (the existence probe: an existing program —
@@ -491,7 +491,7 @@ and creation steps: NEW-WORLD-RUNBOOK.md.
 A larger `.so` than `--max-len` needs the ProgramData extended first. `solana program deploy` does that by itself
 unless `--no-auto-extend` is given; `solana program extend <PROGRAM_ID> <bytes>` is the manual form [not checked
 beyond its arguments]. The L(kind) loaded-data table is computed for a `.so` of at most 1,441,792 B
-(`PLACEHOLDER_SO_LEN_S1`), and the dry run refuses anything larger. The §1 build (1,413,240 B) leaves 28,552 B of headroom.
+(`PLACEHOLDER_SO_LEN_S1`), and the dry run refuses anything larger. The §1 build (1,413,240 B) leaves 28,552 B of headroom. On devnet the relayed shapes ignore this table and ask for the 64 MiB `LOADED_MAX` (#827, above); the `--max-len` and dry-run rule are unchanged.
 
 **⚠ 2026-12-03: world 3 is live on this program and never ends, so no close of the world's or the players' accounts runs
 first. Closing the program ends the world for every player, strands their rent and cannot be undone — only on r0ze's
