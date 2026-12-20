@@ -480,6 +480,27 @@ fn json_answer(v: &Value, cache: &str) -> Response {
 
 /// RFC 9110 §12.5.3 Accept-Encoding check for gzip (case-insensitive exact token;
 /// rejects q=0 / q=0.000 and non-gzip prefixes such as gzip2).
+/// RFC 9110 §12.4.2 `qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )`.
+/// Returns scaled thousandths (`0..=1000`), or `None` if malformed.
+fn parse_qvalue(s: &str) -> Option<u16> {
+    let b = s.as_bytes();
+    match b {
+        [b'1'] => Some(1000),
+        [b'1', b'.', frac @ ..] if frac.len() <= 3 && frac.iter().all(|&c| c == b'0') => Some(1000),
+        [b'0'] => Some(0),
+        [b'0', b'.', frac @ ..] if frac.len() <= 3 && frac.iter().all(u8::is_ascii_digit) => {
+            let mut v = 0u16;
+            let mut mul = 100u16;
+            for &c in frac {
+                v += u16::from(c - b'0') * mul;
+                mul /= 10;
+            }
+            Some(v)
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn accepts_gzip(h: &HeaderMap) -> bool {
     h.get_all(header::ACCEPT_ENCODING).iter().any(|val| {
         val.to_str().ok().is_some_and(|v| {
@@ -491,10 +512,13 @@ pub(crate) fn accepts_gzip(h: &HeaderMap) -> bool {
                 }
                 for param in parts {
                     let Some((k, q)) = param.split_once('=') else {
+                        if param.trim().eq_ignore_ascii_case("q") {
+                            return false;
+                        }
                         continue;
                     };
                     if k.trim().eq_ignore_ascii_case("q") {
-                        return q.trim().parse::<f32>().ok().is_some_and(|n| n > 0.0);
+                        return parse_qvalue(q.trim()).is_some_and(|n| n > 0);
                     }
                 }
                 true
@@ -2024,6 +2048,19 @@ mod byte_range_tests {
         assert!(!check(&["*"]));
         assert!(!check(&["identity"]));
         assert!(!check(&[""]));
+        // (verify-pr834 O1/O2) strict RFC 9110 §12.4.2 qvalue grammar and bare `;q`.
+        assert!(!check(&["gzip;q=2"]));
+        assert!(!check(&["gzip;q=1.1"]));
+        assert!(!check(&["gzip;q=1.0000"]));
+        assert!(!check(&["gzip;q=1e3"]));
+        assert!(!check(&["gzip;q=inf"]));
+        assert!(!check(&["gzip;q=0.0001"]));
+        assert!(!check(&["gzip;q=+0.5"]));
+        assert!(!check(&["gzip;q"]));
+        assert!(!check(&["gzip; Q"]));
+        assert!(check(&["gzip;q=1."]));
+        assert!(check(&["gzip;q=1.000"]));
+        assert!(!check(&["gzip;q=0."]));
     }
 
     #[test]
