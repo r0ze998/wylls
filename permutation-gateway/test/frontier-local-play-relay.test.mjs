@@ -467,3 +467,44 @@ test('fetchRpc retries HTTP 429 on read methods with bounded backoff, and never 
     await new Promise(r => srv.close(r));
   }
 });
+
+test('fetchRpc 429 retry: Retry-After is honoured only inside the timeoutMs budget, and the whole call never outlasts it (verify-pr836)', async () => {
+  const calls = {};
+  const retryAfter = { '/ra-short': '0.05', '/ra-over': '10', '/ra-huge': '1e300', '/ra-date': 'Wed, 21 Oct 2026 07:28:00 GMT', '/ra-neg': '-5' };
+  const srv = http.createServer((req, res) => {
+    const n = calls[req.url] = (calls[req.url] ?? 0) + 1;
+    if (req.url === '/ra-short' && n > 1) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"jsonrpc":"2.0","id":1,"result":7}'); }
+    if (req.url === '/open-body') { res.writeHead(429); return void res.write('x'.repeat(1 << 16)); } // a 429 whose body never ends
+    const ra = retryAfter[req.url];
+    res.writeHead(429, ra === undefined ? {} : { 'retry-after': ra }); res.end('Too Many Requests');
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + srv.address().port;
+  const unavailable = e => e.code === 'LocalPlayRpcUnavailable';
+  const timed = async f => { const t = Date.now(); await f(); return Date.now() - t; };
+  try {
+    // A numeric Retry-After longer than the backoff step is waited for (50 ms > 1 ms), then the read succeeds.
+    let ms = await timed(async () => assert.deepEqual(await fetchRpc(base + '/ra-short', 'getBalance', ['a'], { base429DelayMs: 1 }), { result: 7 }));
+    assert.equal(calls['/ra-short'], 2); assert.ok(ms >= 45, `waited ${ms} ms`);
+    // A Retry-After at or beyond the budget (public devnet answers `Retry-After: 10`; the default budget is 10 s): no
+    // sleep, no second call, an immediate LocalPlayRpcUnavailable.
+    for (const p of ['/ra-over', '/ra-huge']) {
+      ms = await timed(() => assert.rejects(fetchRpc(base + p, 'getBalance', ['a']), unavailable));
+      assert.equal(calls[p], 1, p); assert.ok(ms < 1000, `${p} took ${ms} ms`);
+    }
+    // Not a positive number of seconds (an HTTP date, a negative): the plain backoff steps are used.
+    for (const p of ['/ra-date', '/ra-neg']) {
+      await assert.rejects(fetchRpc(base + p, 'getBalance', ['a'], { max429Retries: 2, base429DelayMs: 5 }), unavailable);
+      assert.equal(calls[p], 3, p);
+    }
+    // The budget cuts the retries short: steps 40, 80, 160 ms do not all fit in 150 ms.
+    ms = await timed(() => assert.rejects(fetchRpc(base + '/budget', 'getBalance', ['a'], { timeoutMs: 150, base429DelayMs: 40 }), unavailable));
+    assert.ok(calls['/budget'] >= 2 && calls['/budget'] <= 3, `calls ${calls['/budget']}`); assert.ok(ms <= 400, `took ${ms} ms`);
+    // A 429 whose body never ends is dropped before the sleep, not read.
+    ms = await timed(() => assert.rejects(fetchRpc(base + '/open-body', 'getBalance', ['a'], { timeoutMs: 300, base429DelayMs: 20 }), unavailable));
+    assert.ok(calls['/open-body'] >= 2, `calls ${calls['/open-body']}`); assert.ok(ms <= 600, `took ${ms} ms`);
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise(r => srv.close(r));
+  }
+});
