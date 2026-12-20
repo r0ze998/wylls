@@ -1,6 +1,5 @@
 # doc-links baseline: broken repository links in Markdown that predate scripts/ci/doc-links.mjs (test-gaps-23).
 # One "file<TAB>target" per line. Fix a link → remove its line (a stale line fails the check). Never add lines by hand.
-docs/frontier/ai-citizens/RESULTS-2026-10.md	docs/frontier/ai-citizens/AI-CITIZENS-CONTRACT.md#102-gates
 docs/pitch/PITCH-2026-10-04.md	docs/DESIGN-OVERVIEW.ja.md
 docs/pitch/PITCH-2026-10-04.md	docs/DESIGN-OVERVIEW.md
 docs/pitch/PITCH-2026-10-04.md	docs/GAME-DESIGN.ja.md
