@@ -440,3 +440,30 @@ test('the RPC client follows no redirect, bounds the response and times out', as
     await new Promise(r => srv.close(r));
   }
 });
+
+test('fetchRpc retries HTTP 429 on read methods with bounded backoff, and never retries sendTransaction', async () => {
+  let readCalls = 0, sendCalls = 0, always429Calls = 0;
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/flaky429') {
+      readCalls++;
+      if (readCalls <= 2) { res.writeHead(429); return res.end('Too Many Requests'); }
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"jsonrpc":"2.0","id":1,"result":42}');
+    }
+    if (req.url === '/send429') { sendCalls++; res.writeHead(429); return res.end('Too Many Requests'); }
+    if (req.url === '/always429') { always429Calls++; res.writeHead(429); return res.end('Too Many Requests'); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    assert.deepEqual(await fetchRpc(base + '/flaky429', 'getLatestBlockhash', [], { base429DelayMs: 10 }), { result: 42 });
+    assert.equal(readCalls, 3);
+    await assert.rejects(fetchRpc(base + '/send429', 'sendTransaction', ['tx'], { base429DelayMs: 10 }), e => e.code === 'LocalPlayRpcUnavailable');
+    assert.equal(sendCalls, 1);
+    await assert.rejects(fetchRpc(base + '/always429', 'getBalance', ['a'], { max429Retries: 2, base429DelayMs: 10 }), e => e.code === 'LocalPlayRpcUnavailable');
+    assert.equal(always429Calls, 3);
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise(r => srv.close(r));
+  }
+});
