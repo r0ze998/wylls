@@ -1,5 +1,5 @@
 // (v1-herald-harden) The public MCP listener's request timeouts (src/public-timeouts.mjs), over real loopback TCP on
-// 127.0.0.1:41826 (the v1 range 41826–41829), with shorter values so the test is quick:
+// 127.0.0.1, on a port the OS assigns (listen(0); was fixed 41826 in the v1 range 41826–41829), with shorter values so the test is quick:
 //   T1 the documented defaults (header 10 s, request 15 s, checked every 1 s) and bin/wylls-mcp-public.mjs uses them
 //   T2 a half-sent head is answered 408 and closed after headersTimeout; a whole request is answered
 //   T3 a head sent whole but a body that never ends: 408 after requestTimeout
@@ -10,7 +10,7 @@ import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { createPublicServer, PUBLIC_TIMEOUTS } from '../src/public-timeouts.mjs';
 
-const PORT = 41826;
+let PORT = 0;   // (the OS assigns it: listen(0) below; a fixed 41826 is inside Linux's ephemeral range)
 
 test('T1 defaults, and the public bin listens with them', () => {
   assert.deepEqual({ ...PUBLIC_TIMEOUTS }, { headersTimeout: 10_000, requestTimeout: 15_000, connectionsCheckingInterval: 1_000 });
@@ -37,7 +37,7 @@ function exchange(parts) {
 test('T2 T3 a slow head or a slow body is cut; a whole request is answered', async () => {
   const srv = createPublicServer((req, res) => { req.resume(); req.on('end', () => res.end('ok')); },
     { headersTimeout: 600, requestTimeout: 1_200, connectionsCheckingInterval: 100 });
-  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(PORT, '127.0.0.1', resolve); });
+  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', () => { PORT = srv.address().port; resolve(); }); });
   try {
     const half = await exchange(['POST /public/mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n']);
     assert.match(half.got, /^HTTP\/1\.1 408 /, JSON.stringify(half.got));

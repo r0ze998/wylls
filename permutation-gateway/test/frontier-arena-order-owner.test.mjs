@@ -3,7 +3,8 @@
 // timeouts" share) only AFTER it has verified the body is that General's own signed order — and keeps the day's count
 // only when the route accepted it. Another process cannot spend, time out or flag another General's budget.
 // Key-free: fixed signed vectors (test/fixtures/arena-orders.mjs) are only VERIFIED. The real relay server with a
-// stand-in act route on loopback 41829 only (the brief's range 41825–41829); temp dirs.
+// stand-in act route on a loopback port the OS assigns (port 0; was fixed 41829 in the brief's range 41825–41829,
+// which is inside Linux's ephemeral range); temp dirs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -141,9 +142,9 @@ test('F-D2 relay server (41829): forged / unsigned / garbage bodies never reach 
   };
   const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
   const gate = createRelayArenaGate(capsFor({ id: 'G-S', ledgerKey: 'G-S', limits: { ...ARENA_FAIRPLAY, actsPerDay: 2 }, ledger, dir: d }), { wallet: GENERAL });
-  const s = await serveLocalPlayRelay(relay, 41829, { act, arena: gate });
+  const s = await serveLocalPlayRelay(relay, 0, { act, arena: gate });
   t.after(() => s.close());
-  const post = (route, body) => fetch(`http://127.0.0.1:41829${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: body === undefined ? '{}' : JSON.stringify(body) });
+  const post = (route, body) => fetch(`http://127.0.0.1:${s.port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: body === undefined ? '{}' : JSON.stringify(body) });
   assert.equal((await post(CTX)).status, 200);
   for (const [name, body] of Object.entries(FORGED)) {
     if (body === null) continue;
@@ -169,6 +170,6 @@ test('F-D2 relay server (41829): forged / unsigned / garbage bodies never reach 
   assert.deepEqual([cap.status, (await cap.json()).code], [429, 'ArenaDailyCap']);
   const by = readCounts(d, 'G-S').byType;
   assert.deepEqual([by.act, by.cap, by.timeout ?? 0, by['no-context'] ?? 0], [2, 1, 0, 0]);
-  assert.equal((await fetch('http://127.0.0.1:41829/f/local-play/info')).status, 200, 'reads are not gated');
+  assert.equal((await fetch(`http://127.0.0.1:${s.port}/f/local-play/info`)).status, 200, 'reads are not gated');
 });
 const DAY_NOW = () => Math.floor(Date.now() / 86_400_000);

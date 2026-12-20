@@ -8,7 +8,8 @@
 //      each allowed one is fogged by its rule (in sight / own key → passed, else 404 FoggedOut);
 //   3. leak attempts (events, another player's /h/me, a clash in sight, path tricks, sockets, a POST read whose
 //      answer names a province out of sight) are refused.
-// Loopback 41825 (proxy), 41826 (herald stand-in), 41827 (relay stand-in) only; 41828 is the launcher's Origin (never bound).
+// Loopback only, on ports the OS assigns (were fixed 41825 proxy, 41826 herald stand-in, 41827 relay stand-in);
+// 41828 is the launcher's Origin (never bound).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -19,7 +20,28 @@ import { createWorldProxy, WORLD_CHAT_POST_ROUTES, WORLD_FOG_ANSWER_MAX, WORLD_G
 
 const ME = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
 const OTHER = 'Huo2c3sYvHa3b3Y55qaiZGGL7UKCr8R9nTQpqSoRnJxJ';
-const PROXY = 41825, HERALD = 41826, RELAY = 41827, LAUNCHER = 41828;
+const LAUNCHER = 41828;   // (the launcher's Origin only, never bound)
+let PROXY = 0, HERALD = 0, RELAY = 0;   // (assigned by listenAny below)
+
+// (fixed-port flake: a fixed loopback port in 32768–60999 can already be held by a port-0 socket of a parallel test
+//  file on Linux, whose ephemeral range is 32768–60999, which gives EADDRINUSE.) Stand-ins listen on port 0. The proxy
+//  checks the Host header against the port it was made with (local-play-launcher.mjs createWorldProxy), so it is made
+//  with port 0, listens on port 0, and every request carries Host 127.0.0.1:0.
+const listenAny = server => new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', () => res(server.address().port)); });
+const PROXY_HOST = { host: '127.0.0.1:0' };
+/** Request through the proxy at port, with the Host header the proxy expects. */
+async function pfetch(port, p, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: p, agent: false, headers: { ...PROXY_HOST, ...headers } }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, text: async () => buf.toString('utf8'), json: async () => JSON.parse(buf.toString('utf8')) }); });
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
 const ORIGIN = `http://127.0.0.1:${LAUNCHER}`;
 /** The General (nation 2): a village at (3,0); its nation also holds (7,-2); nation 4 holds (-9,9), far away. */
 const heraldReads = { me: async w => (w === ME ? { ok: true, citizen: { faction: 2 }, holdings: [{ p: 3, q: 0, tile: 12, tier: 0 }], record: { hosts: [] } } : { ok: true, citizen: null, holdings: [] }),
@@ -68,15 +90,15 @@ test('F-D1: the proxy walk — every herald route, through the real proxy with t
   let relayAnswer = { status: 200, body: '{}', headers: {} };
   const up = http.createServer((req, res) => { upSeen.push(`${req.method} ${req.url}`); req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"herald":true}'); });
   const rl = http.createServer((req, res) => { relaySeen.push(`${req.method} ${req.url}`); req.resume(); req.on('end', () => { res.writeHead(relayAnswer.status, { 'content-type': 'application/json', ...relayAnswer.headers }); res.end(relayAnswer.body); }); });
-  await new Promise(r => up.listen(HERALD, '127.0.0.1', r));
-  await new Promise(r => rl.listen(RELAY, '127.0.0.1', r));
+  HERALD = await listenAny(up);
+  RELAY = await listenAny(rl);
   t.after(() => new Promise(r => { up.closeAllConnections(); up.close(() => { rl.closeAllConnections(); rl.close(r); }); }));
   const fog = createGeneralSight({ wallet: ME, herald: heraldReads });
-  const x = createWorldProxy({ port: PROXY, targetPort: HERALD, launcherPort: LAUNCHER, relayPort: RELAY, fog });
-  await new Promise(r => x.listen(PROXY, '127.0.0.1', r));
+  const x = createWorldProxy({ port: 0, targetPort: HERALD, launcherPort: LAUNCHER, relayPort: RELAY, fog });
+  PROXY = await listenAny(x);
   t.after(() => x.closeNow());
-  const get = (p, method = 'GET') => fetch(`http://127.0.0.1:${PROXY}${p}`, { method, headers: { connection: 'close' } });
-  const post = (p, body = '{}') => fetch(`http://127.0.0.1:${PROXY}${p}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', connection: 'close' }, body });
+  const get = (p, method = 'GET') => pfetch(PROXY, p, { method, headers: { connection: 'close' } });
+  const post = (p, body = '{}') => pfetch(PROXY, p, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', connection: 'close' }, body });
   const code = async r => { const b = await r.text(); try { return JSON.parse(b).error ?? null; } catch { return null; } };
 
   // 1. every GET herald route with its sample path
@@ -122,12 +144,12 @@ test('F-D1: the proxy walk — every herald route, through the real proxy with t
     const r = await get(p); assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`); await r.text();
   }
   for (const p of ['/h/events', '/h/season', '/h/me/' + ME]) { const r = await post(p); assert.equal(r.status, 404, `POST ${p}`); await r.text(); }
-  const pre = await fetch(`http://127.0.0.1:${PROXY}/h/events`, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'POST', connection: 'close' } });
+  const pre = await pfetch(PROXY, '/h/events', { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'POST', connection: 'close' } });
   assert.equal(pre.status, 404); await pre.text();
   assert.equal(upSeen.length, before, 'not one leak attempt reached the herald');
   for (const route of ['/h/ws', '/h/chat/ws']) {
     const status = await new Promise(resolve => {
-      const req = http.request({ host: '127.0.0.1', port: PROXY, path: route, headers: { connection: 'Upgrade', upgrade: 'websocket', origin: ORIGIN, 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13' } });
+      const req = http.request({ host: '127.0.0.1', port: PROXY, path: route, headers: { ...PROXY_HOST, connection: 'Upgrade', upgrade: 'websocket', origin: ORIGIN, 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13' } });
       req.on('response', res => { resolve(res.statusCode); res.resume(); });
       req.on('upgrade', (res, sock) => { sock.destroy(); resolve(101); });
       req.on('error', () => resolve('error'));
@@ -163,12 +185,12 @@ test('F-D1: the proxy walk — every herald route, through the real proxy with t
 test('F-D1: without a fog (the person, operator residents) the proxy is as before — /h/events and the others pass', async t => {
   const seen = [];
   const up = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); });
-  await new Promise(r => up.listen(HERALD, '127.0.0.1', r));
+  HERALD = await listenAny(up);
   t.after(() => new Promise(r => { up.closeAllConnections(); up.close(r); }));
-  const x = createWorldProxy({ port: PROXY, targetPort: HERALD, launcherPort: LAUNCHER });
-  await new Promise(r => x.listen(PROXY, '127.0.0.1', r));
+  const x = createWorldProxy({ port: 0, targetPort: HERALD, launcherPort: LAUNCHER });
+  PROXY = await listenAny(x);
   t.after(() => x.closeNow());
-  for (const p of ['/h/events', `/h/me/${OTHER}`, '/h/clash/-9,9/latest']) assert.equal((await fetch(`http://127.0.0.1:${PROXY}${p}`, { headers: { connection: 'close' } })).status, 200, p);
+  for (const p of ['/h/events', `/h/me/${OTHER}`, '/h/clash/-9,9/latest']) assert.equal((await pfetch(PROXY, p, { headers: { connection: 'close' } })).status, 200, p);
   assert.deepEqual(seen, ['/h/events', `/h/me/${OTHER}`, '/h/clash/-9,9/latest']);
 });
 

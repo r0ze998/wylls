@@ -2,7 +2,7 @@
 // operator AI uses for its own view (own villages + its nation's held provinces, hosts left out, the page's survey),
 // applied per province: reads of a province out of sight are 404 FoggedOut, the diff socket is refused, aggregate reads
 // pass. BUILT, NOT LIVE-VERIFIED: a herald stand-in here (fake `me`/`control` for the sight; a loopback stand-in server
-// for the proxy, 41534–41535 only). No key, no chain.
+// for the proxy, on ports the OS assigns). No key, no chain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -10,6 +10,26 @@ import { readFileSync } from 'node:fs';
 import { createGeneralSight, FOG_RINGS_OPEN, provinceOfPath, SIGHT_TTL_MS } from '../src/frontier/arena/fog-sight.mjs';
 import { homeNation, ringProvinces } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { createWorldProxy } from '../src/frontier/local-play-launcher.mjs';
+
+// (fixed-port flake: a fixed loopback port in 32768–60999 can already be held by a port-0 socket of a parallel test
+//  file on Linux, whose ephemeral range is 32768–60999, which gives EADDRINUSE.) Stand-ins listen on port 0. The proxy
+//  checks the Host header against the port it was made with (local-play-launcher.mjs createWorldProxy), so it is made
+//  with port 0, listens on port 0, and every request carries Host 127.0.0.1:0.
+const listenAny = server => new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', () => res(server.address().port)); });
+const PROXY_HOST = { host: '127.0.0.1:0' };
+/** Request through the proxy at port, with the Host header the proxy expects. */
+async function pfetch(port, p, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: p, agent: false, headers: { ...PROXY_HOST, ...headers } }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, text: async () => buf.toString('utf8'), json: async () => JSON.parse(buf.toString('utf8')) }); });
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
 
 const WALLET = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
 /** A herald stand-in: the General (nation 2) has one village at (3,0) tile 12; its nation also holds (7,-2). */
@@ -125,14 +145,14 @@ test('the fog ring constant is the operator AI\'s (local-play-operator-march.mjs
 test('the proxy with a fog: an out-of-sight province read is 404 FoggedOut (never reaches the herald), in sight and aggregates pass, the socket is refused', async t => {
   const seen = [];
   const up = http.createServer((req, res) => { seen.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"herald":true}'); });
-  await new Promise(r => up.listen(41535, '127.0.0.1', r));
+  const UP = await listenAny(up);
   t.after(() => new Promise(r => { up.closeAllConnections(); up.close(r); }));
   // (F-D1, fix-703-fd: the proxy asks the sight per province — `has(p, q)` — and the General's own key — `wallet`)
   const fog = { wallet: WALLET, has: async (p, q) => !(p === 9 && q === 9) };
-  const x = createWorldProxy({ port: 41534, targetPort: 41535, launcherPort: 41502, fog });
-  await new Promise(r => x.listen(41534, '127.0.0.1', r));
+  const x = createWorldProxy({ port: 0, targetPort: UP, launcherPort: 41502, fog });
+  const PROXY = await listenAny(x);
   t.after(() => x.closeNow());
-  const get = p => fetch(`http://127.0.0.1:41534${p}`);
+  const get = p => pfetch(PROXY, p);
   const r1 = await get('/h/province/9,9/latest');
   assert.deepEqual([r1.status, (await r1.json()).error], [404, 'FoggedOut']);
   assert.equal((await get('/h/keep/9,9.json')).status, 404);
@@ -140,7 +160,7 @@ test('the proxy with a fog: an out-of-sight province read is 404 FoggedOut (neve
   assert.equal((await get('/h/status')).status, 200);
   assert.deepEqual(seen, ['/h/province/3,0/latest', '/h/status'], 'the fogged reads never reached the herald');
   const status = await new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port: 41534, path: '/h/ws', headers: { connection: 'Upgrade', upgrade: 'websocket', origin: 'http://localhost:41502', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13' } });
+    const req = http.request({ host: '127.0.0.1', port: PROXY, path: '/h/ws', headers: { ...PROXY_HOST, connection: 'Upgrade', upgrade: 'websocket', origin: 'http://localhost:41502', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13' } });
     req.on('response', res => { resolve(res.statusCode); res.resume(); });
     req.on('upgrade', () => resolve(101));
     req.on('error', () => resolve('error'));
