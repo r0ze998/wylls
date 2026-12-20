@@ -508,6 +508,139 @@ async fn frontier_static_and_gw_proxy() {
         (200, 1000),
         "a changed file: the whole new one"
     );
+    // herald-206-vary-etag (D-verify-pr808-4): a compressible file's gzip body and the file itself carry two entity
+    // tags and name `Vary: Accept-Encoding` on 200, 206 and 304 alike (RFC 9110 §8.8.3.3, §12.5.5, §15.4.5).
+    let js = "/frontier/app.mjs";
+    let z = req(a, "GET", js, &[("Accept-Encoding", "gzip, br")], &[]).await;
+    let p = get(a, js).await;
+    assert_eq!((z.status, z.h("content-encoding")), (200, Some("gzip")));
+    assert_eq!((p.status, p.h("content-encoding")), (200, None));
+    let (ztag, ptag) = (
+        z.h("etag").unwrap().to_string(),
+        p.h("etag").unwrap().to_string(),
+    );
+    assert_eq!(
+        ztag,
+        format!("{}-gzip\"", ptag.strip_suffix('"').unwrap()),
+        "gzip tag = file tag + -gzip"
+    );
+    assert!(
+        !ztag.starts_with("W/") && !ptag.starts_with("W/"),
+        "both strong"
+    );
+    assert_eq!(z.h("vary"), Some("Accept-Encoding"));
+    assert_eq!(p.h("vary"), Some("Accept-Encoding"));
+    let g = ["export const x = 1;\n"; 50].concat().into_bytes();
+    assert_eq!(p.body, g);
+    // a range is of the file itself: identity bytes, the file's tag, and Vary (before: no Vary, the gzip 200's tag)
+    for ae in [Some("gzip"), None] {
+        let mut hs = vec![("Range", "bytes=0-5")];
+        if let Some(v) = ae {
+            hs.push(("Accept-Encoding", v));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        assert_eq!(
+            (r.status, r.h("content-range")),
+            (206, Some("bytes 0-5/1000")),
+            "{ae:?}"
+        );
+        assert_eq!(r.h("content-encoding"), None);
+        assert_eq!(r.body, g[..6].to_vec());
+        assert_eq!(r.h("etag"), Some(ptag.as_str()));
+        assert_eq!(r.h("vary"), Some("Accept-Encoding"));
+    }
+    // If-Range (strong, §13.1.5): the file's tag gives the range; the gzip tag or a weakened tag gives the whole answer
+    let ok = req(
+        a,
+        "GET",
+        js,
+        &[
+            ("Range", "bytes=6-9"),
+            ("If-Range", &ptag),
+            ("Accept-Encoding", "gzip"),
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!((ok.status, ok.body), (206, g[6..10].to_vec()));
+    let weak = format!("W/{ptag}");
+    for (ir, gz) in [
+        (ztag.as_str(), true),
+        (weak.as_str(), true),
+        (ztag.as_str(), false),
+    ] {
+        let mut hs = vec![("Range", "bytes=6-9"), ("If-Range", ir)];
+        if gz {
+            hs.push(("Accept-Encoding", "gzip"));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        assert_eq!(r.status, 200, "If-Range {ir} gzip={gz}: the whole file");
+        assert_eq!(r.h("content-encoding"), gz.then_some("gzip"));
+        assert_eq!(
+            r.h("etag"),
+            Some(if gz { ztag.as_str() } else { ptag.as_str() })
+        );
+    }
+    // If-None-Match (weak comparison, §13.1.2): 304 under the tag the client named, with Vary
+    for (inm, gz, want) in [
+        (ztag.clone(), true, Some(ztag.as_str())),
+        (ptag.clone(), true, Some(ptag.as_str())),
+        (ptag.clone(), false, Some(ptag.as_str())),
+        (format!("W/{ztag}"), true, Some(ztag.as_str())),
+        (format!("\"nope\", {ztag}"), true, Some(ztag.as_str())),
+        ("*".to_string(), true, Some(ztag.as_str())),
+        ("*".to_string(), false, Some(ptag.as_str())),
+        // the gzip tag from a client that no longer takes gzip: the file it can read, not a 304
+        (ztag.clone(), false, None),
+        ("\"nope\"".to_string(), true, None),
+    ] {
+        let mut hs = vec![("If-None-Match", inm.as_str())];
+        if gz {
+            hs.push(("Accept-Encoding", "gzip"));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        match want {
+            Some(t) => {
+                assert_eq!(r.status, 304, "{inm} gzip={gz}");
+                assert_eq!(r.h("etag"), Some(t), "{inm} gzip={gz}");
+                assert_eq!(r.h("vary"), Some("Accept-Encoding"));
+                assert_eq!(r.h("cache-control"), Some("no-cache"));
+                assert!(r.body.is_empty());
+            }
+            None => {
+                assert_eq!(r.status, 200, "{inm} gzip={gz}");
+                assert_eq!(r.h("content-encoding"), gz.then_some("gzip"));
+                let tag = if gz { ztag.as_str() } else { ptag.as_str() };
+                assert_eq!(r.h("etag"), Some(tag));
+            }
+        }
+    }
+    // If-None-Match is evaluated before Range (§13.2.2)
+    let nr = req(
+        a,
+        "GET",
+        js,
+        &[("Range", "bytes=0-5"), ("If-None-Match", &ptag)],
+        &[],
+    )
+    .await;
+    assert_eq!(nr.status, 304);
+    // a file with no gzip body is one representation: one tag, no Vary on 200, 206 or 304
+    assert_eq!(mp.h("vary"), None);
+    assert_eq!(r0.h("vary"), None);
+    assert_eq!(r0.h("etag"), Some(mtag.as_str()));
+    let m304 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("If-None-Match", &mtag), ("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (m304.status, m304.h("etag"), m304.h("vary")),
+        (304, Some(mtag.as_str()), None)
+    );
     for bad in [
         "/frontier/../secret.txt",
         "/frontier/%2e%2e/secret.txt",
