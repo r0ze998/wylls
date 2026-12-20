@@ -17,6 +17,8 @@
 // other key and no other writability (v1.3); the program recomputes every
 // address itself, so the relay does not.
 import { budgetOf, budgetPrefix, COMPUTE_BUDGET_PROGRAM, PACKET_BYTES, parseComputeBudgetIx } from './budgets.mjs';
+/** devnet-relay-loaded-limit: the cluster's relay loaded-data limit (budgets.mjs), here for the relay's and the page's classifiers. */
+export { LOADED_MAX, relayLoadedLimit } from './budgets.mjs';
 import { accountSpec, decodeIxData, encodeIxData, ixOf, TAGS } from './codec.mjs';
 import { TAGS as TAGS_V2 } from './abi-v2-tags.mjs';
 import { SYSTEM_PROGRAM } from './addresses.mjs';
