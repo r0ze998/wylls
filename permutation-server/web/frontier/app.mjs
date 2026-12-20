@@ -862,7 +862,16 @@ export function keepState(el, render, scroller = el) {
   //  ×60, put the storehouse's back while the field showed the village: food max 0, wood max 20)
   for (const x of picked.size ? el.querySelectorAll('form[data-form="s1-caravan"] select[name="src"]') : []) capCaravanAmounts(x);
   if (focusAct && !el.contains(globalThis.document?.activeElement)) [...el.querySelectorAll(focusAct.tag)].filter(y => actOf(y) === focusAct.key)[Math.max(0, focusAct.nth)]?.focus?.({ preventScroll: true });
-  if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
+  if (scroller && scroller.scrollTop !== top) {
+    scroller.scrollTop = top;
+    // (fix-picker-scroll-restore) A MutationObserver decorator (e.g. demo goalhud.mjs pickLine) restores its node in the
+    // microtask checkpoint right after render(): until then scroller.scrollTop can clamp below top. Restore once after
+    // that checkpoint (before paint) if nothing else moved the scroll.
+    if (top > 0 && scroller.scrollTop < top && typeof queueMicrotask === 'function') {
+      const clamped = scroller.scrollTop;
+      queueMicrotask(() => { if (scroller.isConnected !== false && scroller.scrollTop === clamped) scroller.scrollTop = top; });
+    }
+  }
   for (const x of inner.size ? el.querySelectorAll('[data-scroll]') : []) { const y = inner.get(x.dataset.scroll); if (y && x.scrollTop !== y) x.scrollTop = y; }
 }
 
@@ -1060,7 +1069,7 @@ function renderDrawer(markupOf) {
     //  nodes on the page — kbfocus.morphHtml — so the focused node stays the same node: no focus event each second)
     const act = globalThis.document?.activeElement;
     const morph = !!kbWas && same && !!act && act !== body && body.contains(act);
-    if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same ? scroller : null);
+    if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same && !head.toHead ? scroller : null);
     // desktop, closed: the content leaves once the drawer has slid away (at once without motion)
     else if (calm()) setHtml(body, '');
     else drawerClear = setTimeout(() => { if (!drawerOf(FS)) { setHtml(body, ''); setText('panel-title', drawerTitle(null)); } }, 200);
