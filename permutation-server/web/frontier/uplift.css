@@ -91,7 +91,10 @@
 .send-track li.done { color: var(--st-done); }
 
 /* ---- the notices never lie under a milestone's banner (found on the local chain at 1024 px with the first village's
-   drawer open: frontier.css moved them only between 1100 and 1399 px, and the banner covered the first notice) */
+   drawer open: frontier.css moved them only between 1100 and 1399 px, and the banner covered the first notice).
+   (v1-fix-li-2 D-2/D-3: on the live page this rule no longer decides where the right column and a phone held sideways
+   put them: hud/livehud.mjs writes their top inline there — under the top bar, under a banner only where it stands across
+   the column; under the dial sideways, over the line for the order's status. It still holds for the demo and the corner.) */
 @media (min-width: 760px) { body:has(#mile-banner:not([hidden])) .feed { top: calc(var(--strip) + var(--dial) + 104px); } }
 
 @media (max-width: 759px) {
