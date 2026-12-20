@@ -478,10 +478,29 @@ fn json_answer(v: &Value, cache: &str) -> Response {
         .into_response()
 }
 
-fn accepts_gzip(h: &HeaderMap) -> bool {
-    h.get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim().starts_with("gzip")))
+/// RFC 9110 §12.5.3 Accept-Encoding check for gzip (case-insensitive exact token;
+/// rejects q=0 / q=0.000 and non-gzip prefixes such as gzip2).
+pub(crate) fn accepts_gzip(h: &HeaderMap) -> bool {
+    h.get_all(header::ACCEPT_ENCODING).iter().any(|val| {
+        val.to_str().ok().is_some_and(|v| {
+            v.split(',').any(|entry| {
+                let mut parts = entry.split(';');
+                let coding = parts.next().map(str::trim).unwrap_or("");
+                if !coding.eq_ignore_ascii_case("gzip") {
+                    return false;
+                }
+                for param in parts {
+                    let Some((k, q)) = param.split_once('=') else {
+                        continue;
+                    };
+                    if k.trim().eq_ignore_ascii_case("q") {
+                        return q.trim().parse::<f32>().ok().is_some_and(|n| n > 0.0);
+                    }
+                }
+                true
+            })
+        })
+    })
 }
 
 /// A file of the output directory (or `None` if absent).
@@ -1967,6 +1986,30 @@ mod byte_range_tests {
         assert_eq!(r_304_star.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(r_304_star.headers()[header::ETAG], plain);
         assert_eq!(r_304_star.headers()[header::VARY], "Accept-Encoding");
+    }
+
+    #[test]
+    fn accepts_gzip_respects_q_zero_and_token_boundary() {
+        let check = |vals: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in vals {
+                h.append(header::ACCEPT_ENCODING, v.parse().unwrap());
+            }
+            accepts_gzip(&h)
+        };
+        assert!(!check(&[]));
+        assert!(check(&["gzip"]));
+        assert!(check(&["GZIP"]));
+        assert!(check(&["deflate, gzip, br"]));
+        assert!(check(&["gzip;q=1.0"]));
+        assert!(check(&["gzip; q=0.5"]));
+        assert!(!check(&["gzip;q=0"]));
+        assert!(!check(&["gzip; q=0.000"]));
+        assert!(!check(&["deflate, gzip;q=0, br"]));
+        assert!(!check(&["gzip;q=abc"]));
+        assert!(!check(&["gzip2"]));
+        assert!(!check(&["x-gzip"]));
+        assert!(check(&["deflate", "gzip"]));
     }
 
     #[test]
