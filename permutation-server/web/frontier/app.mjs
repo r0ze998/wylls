@@ -975,7 +975,7 @@ let lastHeadSelection = null;
  * anywhere else (the map, the dock, a list of the HUD). Read in the capture phase and only read: no press is changed.
  */
 let inputInDrawer = false;
-for (const ev of ['pointerdown', 'keydown']) _G.document?.addEventListener?.(ev, e => { inputInDrawer = !!e.target?.closest?.('#panel-body'); }, true);
+for (const ev of ['pointerdown', 'keydown']) globalThis.document?.addEventListener?.(ev, e => { inputInDrawer = !!e.target?.closest?.('#panel-body'); }, true);
 
 /**
  * A press inside the drawer holds the drawer's redraws until it is released. The drawer is written again whenever a
@@ -1048,7 +1048,7 @@ function renderDrawer(markupOf) {
   //  recorded ×30 world showed the drawer's paper blank under its title; frontier.css [data-fresh])
   { const b = $('panel-body'); if (b) b.dataset.fresh = same ? '0' : '1'; }
   const head = drawerHeadFor(d, FS.selected, lastHeadSelection, inputInDrawer);
-  lastHeadSelection = head.selection; if (head.toHead) ++scrollGen;
+  lastHeadSelection = head.selection;
   clearTimeout(drawerClear); drawerClear = null;
   if (body) {
     const scroller = phone() ? $('panel') : body;
@@ -1070,7 +1070,7 @@ function renderDrawer(markupOf) {
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)
-    if (head.toHead && scroller && scroller.scrollTop !== 0) scroller.scrollTop = 0;
+    if (head.toHead && scroller && scroller.scrollTop !== 0) scroller.scrollTop = 0; if (head.toHead) ++scrollGen;
   }
   // (a part of the drawer that scrolls above a foot rests on a whole row: after this picture is laid out)
   settleSoon();
@@ -3483,12 +3483,12 @@ function resChanges(strip, tokens) {
  * and the live map since v1-live-bgm, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
  * turns both off, or both on again.
  */
-function mountSound() { try { _G.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
+function mountSound() { try { globalThis.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
 let soundMusicWired = null;
 function renderSound() {
   const b = $('sound-btn');
   if (!b) return;
-  const a = _G.__fxAudio;
+  const a = globalThis.__fxAudio;
   const has = !!a && typeof a.toggle === 'function';
   if (b.hidden === has) b.hidden = !has;
   if (!has) return;
@@ -4904,7 +4904,7 @@ export const HUD_ACTIONS = {
     mapRef?.setView({ x: c.x, y: c.y, zoom: Math.max(mapRef.view.zoom, 1.0) });
     invalidate('map', 'panel', 'rail');
   },
-  sound: () => { try { const a = _G.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
+  sound: () => { try { const a = globalThis.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
   'search-toggle': () => setSearch(!!$('map-search')?.hidden),
   'search-go': d => {
     const x = searchHits[num(d.i)];
