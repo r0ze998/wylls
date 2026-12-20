@@ -2,7 +2,7 @@
 // relay (local-play-relay-server.mjs `--arena-caps`, arena/relay-caps.mjs) — a General that calls its relay port
 // directly meets the same 20 s staleness window and daily allowance; the daily count is summed per General across all
 // worlds of the register (arena/act-ledger.mjs); the event log keeps per-type counts and caps its lines
-// (arena/event-log.mjs). The real relay server with a stand-in act object, on loopback 41530–41531 only; temp dirs; no key.
+// (arena/event-log.mjs). The real relay server with a stand-in act object, on a loopback port the OS assigns (port 0), not a fixed 41530/41531; temp dirs; no key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -166,9 +166,9 @@ test('the relay server: --arena-caps parses (absolute only); with a gate, a refu
   const seen = [];
   const act = { context: async () => { seen.push('context'); return { ok: 1 }; }, submit: async () => { seen.push('submit'); return { status: 'submitted' }; }, status: async () => ({}), close() {}, closed: () => false };
   const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
-  const s = await serveLocalPlayRelay(relay, 41530, { act, arena: createRelayArenaGate(readArenaCaps(capsFile), { wallet: GENERAL }) });
+  const s = await serveLocalPlayRelay(relay, 0, { act, arena: createRelayArenaGate(readArenaCaps(capsFile), { wallet: GENERAL }) });
   t.after(() => s.close());
-  const post = (route, body = {}) => fetch(`http://127.0.0.1:41530${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const post = (route, body = {}) => fetch(`http://127.0.0.1:${s.port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const r1 = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r1.status, (await r1.json()).code], [409, 'ArenaNoContext']);
   assert.equal((await post('/f/local-play/act/context')).status, 200);
@@ -177,7 +177,7 @@ test('the relay server: --arena-caps parses (absolute only); with a gate, a refu
   const r4 = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r4.status, (await r4.json()).code], [429, 'ArenaDailyCap']);
   assert.deepEqual(seen, ['context', 'submit', 'context'], 'refused submits never reached the act route');
-  assert.equal((await fetch('http://127.0.0.1:41530/f/local-play/info')).status, 200, 'reads are not gated');
+  assert.equal((await fetch(`http://127.0.0.1:${s.port}/f/local-play/info`)).status, 200, 'reads are not gated');
 });
 
 test('verify-703-delta: a ledger that cannot be written refuses the action (503, nothing sent) and the relay keeps serving', async t => {
@@ -191,9 +191,9 @@ test('verify-703-delta: a ledger that cannot be written refuses the action (503,
   const seen = [];
   const act = { context: async () => ({}), submit: async () => { seen.push('submit'); return {}; }, status: async () => ({}), close() {}, closed: () => false };
   const relay = { info: () => ({ localPlay: true }), prepare: async () => ({}), submit: async () => ({}), status: async () => ({}), close() {}, closed: () => false };
-  const s = await serveLocalPlayRelay(relay, 41531, { act, arena: gate });
+  const s = await serveLocalPlayRelay(relay, 0, { act, arena: gate });
   t.after(() => s.close());
-  const post = (route, body = {}) => fetch(`http://127.0.0.1:41531${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify(body) });
+  const post = (route, body = {}) => fetch(`http://127.0.0.1:${s.port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify(body) });
   await post('/f/local-play/act/context');
   const r = await post('/f/local-play/act/submit', own());
   assert.deepEqual([r.status, (await r.json()).code], [503, 'ArenaLedgerUnavailable']);
