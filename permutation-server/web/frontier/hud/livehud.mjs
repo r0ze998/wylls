@@ -116,6 +116,27 @@ export function topPlace(base, col, banners, floor, card) {
   const low = byCard ? Math.min(floor, card.top) : floor;
   return { top, cap: Math.max(ONE_NOTICE, Math.floor(low - GAP - top)), aside: over(card) && card.bottom > top && !byCard };
 }
+/**
+ * (D-3) The milestone's line (a body child, z 65) paints over every notice: the notices live in `main`, a fixed box —
+ * its own stacking context — so no z-index lifts one above the line. While the order's status stands over the line
+ * ('line'), the line is cut open where that notice is (`clip-path`, evenodd: the hole also lets taps through to the
+ * notice); the rest of the line — its title, its ✕ beside the notice — stays. `b` the line's box, `n` the notice's
+ * (client px); `''` when they do not meet. Pure.
+ */
+export function lineHole(b, n, pad = 4) {
+  const w = b.right - b.left, h = b.bottom - b.top;
+  const x1 = Math.max(0, Math.floor(n.left - b.left - pad)), x2 = Math.min(w, Math.ceil(n.right - b.left + pad));
+  const y1 = Math.max(0, Math.floor(n.top - b.top - pad)), y2 = Math.min(h, Math.ceil(n.bottom - b.top + pad));
+  if (x2 <= x1 || y2 <= y1) return '';
+  return `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
+}
+function holeLine(doc, feed, on) {
+  const line = doc.getElementById('mile-banner');
+  if (!line?.style) return;
+  const tx = on && feed ? [...(feed.children ?? [])].find(c => c.dataset?.key === 'tx' && shown(c)) : null;
+  const v = tx && shown(line) ? lineHole(line.getBoundingClientRect(), tx.getBoundingClientRect()) : '';
+  if (line.style.clipPath !== v) line.style.clipPath = v;
+}
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
 const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
@@ -156,8 +177,8 @@ export function fitLive(doc = globalThis.document) {
       // minimap in its columns (the World key stands under its right end at 844 × 390); it scrolls inside
       // (v1-fix-li-2 D-3, Q-FLI2-1 ★) while a milestone's line stands under the dial ('line'): there is no room for a
       // notice between the line and the village bar (59 px at 844 × 390) and the line's band (uplift.css) dropped the one
-      // notice to y 240, behind the bar. It keeps its place under the dial, over the line — the order's own status alone
-      // (a refusal says what to do again); the others wait for the line to leave (12 s), as behind a sheet
+      // notice to y 240, behind the bar. It keeps its place under the dial, over the line (holeLine) — the order's own
+      // status alone (a refusal says what to do again); the others wait for the line to leave (12 s), as behind a sheet
       const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open', boxes(doc, '#mile-banner').length > 0);
       setSpot(feed, spot);
       const here = spot === 'side' || spot === 'line';
@@ -175,11 +196,12 @@ export function fitLive(doc = globalThis.document) {
         const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
         setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
       } else setCap(feed, null);
-    } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); }
+      holeLine(doc, feed, spot === 'line');
+    } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); holeLine(doc, feed, false); }
     lineToasts(doc);
     return;
   }
-  setRight(feed, null);
+  setRight(feed, null); holeLine(doc, feed, false);
   const rail = doc.getElementById('rail');
   setVar(root, '--corner-rail', `${shown(rail) ? Math.ceil(rail.getBoundingClientRect().height) : 0}px`);
   const panel = doc.getElementById('panel');

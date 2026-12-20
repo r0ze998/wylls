@@ -3265,9 +3265,11 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   body.dpl-sideways-ok #feed[data-live-spot="away"] > :not([data-key="tx"]) { display: none; }
   /* (v1-fix-li-2 D-3, owner question Q-FLI2-1 ★) while a milestone's line stands under the dial ('line'): no room is left
      between the line and the village bar (59 px at 844 × 390; the line's band, uplift.css, dropped the notice behind the
-     bar). The order's own status keeps its place under the dial and stands over the line (whose title row stays above
-     it; the line leaves after 12 s and stays in More → the world's timeline); the other notices wait for it to leave */
-  body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; z-index: 66; }
+     bar). The order's own status keeps its place under the dial and stands over the line: hud/livehud.mjs holeLine cuts
+     the line open where it stands (the notices live in main, its own stacking context: no z-index lifts them over the
+     line). The line's title row and ✕ stay; it leaves after 12 s and stays in More → the world's timeline. The other
+     notices wait for it to leave */
+  body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; }
   body.dpl-sideways-ok #feed[data-live-spot="line"] > :not([data-key="tx"]) { display: none; }
 }
 

@@ -11,7 +11,7 @@ const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const css = src('../../permutation-server/web/frontier/frontier.css');
 const flat = t => t.replace(/\/\*[\s\S]*?\*\//g, '');
 
-const style = () => { const m = new Map(); return { getPropertyValue: k => m.get(k) ?? '', setProperty: (k, v) => m.set(k, v), removeProperty: k => m.delete(k), maxHeight: '', overflowY: '', top: '', right: '', width: '' }; };
+const style = () => { const m = new Map(); return { getPropertyValue: k => m.get(k) ?? '', setProperty: (k, v) => m.set(k, v), removeProperty: k => m.delete(k), maxHeight: '', overflowY: '', top: '', right: '', width: '', clipPath: '' }; };
 const el = (r, extra = {}) => ({ hidden: false, style: style(), dataset: {}, scrollHeight: r.height, getClientRects: () => [r], getBoundingClientRect: () => r, children: [], ...extra });
 const box = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
 const visible = fn => {
@@ -91,9 +91,25 @@ test('D-3: a fake 844 × 390 page with a milestone\'s line — the order\'s stat
     assert.equal(feed.style.top, `${52 + 84 + 12}px`, 'the same place (a line hidden behind a card no longer moves it)');
   });
   const c = flat(css);
-  assert.ok(c.includes('body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; z-index: 66; }'), 'over the line (z 65)');
+  assert.ok(c.includes('body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; }'), 'the side spot\'s place');
   assert.ok(c.includes('body.dpl-sideways-ok #feed[data-live-spot="line"] > :not([data-key="tx"]) { display: none; }'), 'the order\'s own status alone');
-  assert.match(c, /\.mile-banner \{ position: fixed; z-index: 65;/, 'the line\'s layer, as the notice\'s 66 assumes');
+  assert.match(c, /\.mile-banner \{ position: fixed; z-index: 65;/, 'the line is a fixed layer over main: hence the hole, not a z-index');
+  assert.match(c, /^main \{ position: fixed; inset: 0; overflow: hidden; \}/m, 'main (the notices\' box) is its own stacking context');
+  // the hole: where the notice stands on the line (844 × 390: line 162–682 × 112–203, notice 264–566 × 148–205)
+  assert.equal(LH.lineHole(box(162, 112, 682, 203), box(264, 148, 566, 205)), 'polygon(evenodd, 0 0, 520px 0, 520px 91px, 0 91px, 0 0, 98px 32px, 408px 32px, 408px 91px, 98px 91px, 98px 32px)');
+  assert.equal(LH.lineHole(box(162, 112, 682, 203), box(264, 240, 566, 297)), '', 'apart: no hole');
+  // fitLive cuts it while the order's status stands there, and takes it back when the line's spot ends
+  const tx = el(box(264, 148, 566, 205), { dataset: { key: 'tx' }, classList: { contains: () => false }, hasAttribute: () => false, getAttribute: () => null, setAttribute() {}, removeAttribute() {} });
+  feed.children = [tx];
+  doc.getElementById = id => ({ feed, 'mile-banner': line, panel: { dataset: { drawer: 'closed' } } })[id] ?? null;
+  doc.querySelectorAll = sel => (sel === '#mile-banner' ? [line] : sel.startsWith('.hand') ? [bar, tabs] : []);
+  visible(() => {
+    LH.fitLive(doc);
+    assert.match(line.style.clipPath, /^polygon\(evenodd, /);
+    doc.querySelectorAll = sel => (sel.startsWith('.hand') ? [bar, tabs] : []);
+    LH.fitLive(doc);
+    assert.equal(line.style.clipPath, '');
+  });
 });
 
 test('D-4: on a wide sideways phone the order\'s body keeps 96 px; the foot scrolls under its held keys', () => {
