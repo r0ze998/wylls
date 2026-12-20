@@ -38,8 +38,12 @@ name the URL's position, never the URL. Production template: `scripts/devnet/pro
 
 ## Not done here
 
-- Nothing is installed or started on devnet: world 4 is not deployed (SIMD-0500). Installing the judge beside the
-  world 4 herald/gateway is an operator step after the deploy, with r0ze's OK.
+- The judge is not installed yet. World 4 is deployed (#806) and its Season 4 was initialized on devnet on 2026-12-20
+  at 12:01 JST, but no judge runs beside the world 4 herald yet, so the page gets no answer for world 4. Off-chain
+  judging was decided for World 4 (Q-W4B-7 a; Q-W4RD-2, manager decision without objection). Installing the judge
+  beside the world 4 herald/gateway is an operator step with r0ze's OK (not asked yet): start the judge with the
+  world 4 herald, the RPC, a directory and `--program`, check one `--once` pass, and point the gateway's
+  `--world-goals-file` at `D/answer.json`. It reads only (no key, no transaction, 0 SOL).
 - The research records' V1 → V2 switch bell is not looked up (world 4 starts on V2, Q-W4RD-1); the research judge
   infers it as world-research.mjs does without a receipt.
 - The localnet end-to-end page session of the brief was not run in this change (no frontier-localnet binary on the
