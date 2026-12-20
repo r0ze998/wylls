@@ -18,6 +18,8 @@ import { main, parseArgs, HARD_LIMITS } from '../resident/devnet/client.mjs';
 import { createKeyFile } from '../../03-composability/mcp/examples/external-resident/key.mjs';
 import { settled, storesAt } from '../resident/local/brain.mjs';
 import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
+import { LOADED_MAX, parseComputeBudgetIx } from '../../../permutation-server/web/sdk/frontier/budgets.mjs';
+import { parseAndClassify } from '../../../permutation-gateway/src/frontier/routes/relay.mjs';
 
 const PROGRAM = 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr';
 const SEASON_ID = '3';
@@ -251,3 +253,28 @@ test('DR12 the relay out of money (503 OperatorLowFunds, as live on the empty de
   } finally { w.done(); }
 });
 
+
+test('DR-LL devnet-relay-loaded-limit: Join / PlaceHome / FileTicket go out at 64 MiB (LOADED_MAX), and the real gateway classifier on devnet accepts them', async () => {
+  const w = tmp(); const gw = scriptedGateway();
+  const ctx = { programId: PROGRAM, cfg: { cluster: 'devnet' }, chain: { season: async () => ({ RULESET_HASH: RULESET }) } };
+  const loaded = t => t.instructions.map(parseComputeBudgetIx).find(b => b?.kind === 'loaded').value;
+  try {
+    await withFetch(gw.fetch, async () => {
+      const a = await transportFor(gw, w.d);
+      assert.equal((await a.t.send({ name: 'Join', v: { faction: 2 }, fields: { faction: 2, session_expiry: 1_802_000_000n } }, signedLog())).outcome, 'landed');
+      assert.equal((await a.t.send({ name: 'PlaceHome', v: { holding: { p: 2, q: 0, site: 3 }, faction: 2 }, fields: { p: 2, q: 0, site: 3 } }, signedLog())).outcome, 'landed');
+      const b = await transportFor(gw, w.d);
+      const sites = [{ p: 68, q: 60, site: 1 }];
+      assert.equal((await b.t.send({ name: 'FileTicket', v: { sites }, fields: { sites } }, signedLog())).outcome, 'landed');
+    });
+    const sent = [...gw.seen.joins, ...gw.seen.relays];
+    assert.equal(sent.length, 3);
+    for (const { t, body } of sent) {
+      assert.equal(loaded(t), LOADED_MAX, 'the resident asks for 64 MiB on devnet');
+      const { shape } = await parseAndClassify(ctx, body);
+      assert.ok(['Join', 'PlaceHome', 'FileTicket'].includes(shape.name), shape.name);
+      // the same transaction at the release L(kind) is what failed on World 4; the devnet gateway refuses it before simulating
+      await assert.rejects(parseAndClassify({ ...ctx, cfg: { cluster: 'mainnet-beta' } }, body), e => e.code === 'RelayRejected');
+    }
+  } finally { w.done(); }
+});

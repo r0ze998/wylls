@@ -12,6 +12,7 @@ import { encode as base58 } from '../client/src/base58.mjs';
 import { CLOCK_SYSVAR, FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { encodeAccount } from '../client/src/frontier/codec.mjs';
 import { JOIN_TAG, shapeMessage } from '../client/src/frontier/shapes.mjs';
+import { relayLoadedLimit } from '../client/src/frontier/budgets.mjs';
 import { parseTransaction, wireTransaction } from '../client/src/solana-tx.mjs';
 import { signTalk, verifyTalk } from '../client/src/talk-node.mjs';
 import { createFrontierApps } from '../src/frontier/app.mjs';
@@ -125,15 +126,16 @@ function citizenOf(r, w, { holdings = 0, escrow = 0n } = {}) {
     SESSION_EXPIRY: BigInt(GENESIS + 86_400), FACTION: 2, HOLDINGS_N: holdings, TICKET_ESCROW: escrow }) });
 }
 /** A wallet-signed first village paid by `feePayer` (the devnet page's: the wallet is actor and session key). */
-function villageMessage(w, feePayer, name = 'PlaceHome', { blockhash = BLOCKHASH } = {}) {
+// (`cluster`: the relay's — devnet-relay-loaded-limit: a devnet relay takes the village at LOADED_MAX)
+function villageMessage(w, feePayer, name = 'PlaceHome', { blockhash = BLOCKHASH, cluster = 'localnet' } = {}) {
   const wk = w.publicKey.toBase58();
   const accounts = { actor: wk, season: A.season, citizen: A.citizen(wk), holding: A.holding(HOME.p, HOME.q, HOME.site), province: A.province(HOME.p, HOME.q),
     frontier: A.frontier, joinshard: A.joinShardFor(2, wk) };
   const fields = name === 'PlaceHome' ? { ...HOME } : { sites: [HOME] };
-  return shapeMessage({ programId: PROGRAM, name, recentBlockhash: blockhash, feePayer, accounts, fields });
+  return shapeMessage({ programId: PROGRAM, name, recentBlockhash: blockhash, feePayer, accounts, fields, loadedLimit: relayLoadedLimit(cluster) });
 }
-function villageBody(w, feePayer, { name = 'PlaceHome', guest = null, sigs = [w], blockhash } = {}) {
-  const message = villageMessage(w, feePayer, name, { blockhash });
+function villageBody(w, feePayer, { name = 'PlaceHome', guest = null, sigs = [w], blockhash, cluster } = {}) {
+  const message = villageMessage(w, feePayer, name, { blockhash, cluster });
   return { tx: signed(message, sigs), ...(guest ? { guest: guest.publicKey.toBase58(), guestSig: toBase64(signTalk(message, guest)) } : {}) };
 }
 const place = (r, body, ip = '203.0.113.9') => call(r.public, 'POST', '/f/relay', { body, ip: '127.0.0.1', headers: { 'x-forwarded-for': ip } });
@@ -354,17 +356,17 @@ test('FR403 composed (#554+#562+fix-relay-403) on DEVNET public: the sponsored f
   const r = relay({ chain: holdingChain(), cluster: 'devnet' });
   const w = Keypair.generate();
   citizenOf(r, w);
-  const first = await place(r, villageBody(w, await feePayerOf(r)));
+  const first = await place(r, villageBody(w, await feePayerOf(r), { cluster: 'devnet' }));
   assert.equal(first.status, 200, JSON.stringify(first.json));
   assert.equal(sponsorState(r).villages.count, 1);
   const w2 = Keypair.generate();
   citizenOf(r, w2, { holdings: 1 });
-  const second = await place(r, villageBody(w2, await feePayerOf(r)));
+  const second = await place(r, villageBody(w2, await feePayerOf(r), { cluster: 'devnet' }));
   assert.equal(second.status, 403, JSON.stringify(second.json));
   assert.equal(second.json.code, 'SponsorActOff');
   const j = relay({ chain: holdingChain(), cluster: 'devnet', limits: { sponsorFirstVillage: false } });
   citizenOf(j, w);
-  const off = await place(j, villageBody(w, await feePayerOf(j)));
+  const off = await place(j, villageBody(w, await feePayerOf(j), { cluster: 'devnet' }));
   assert.equal(off.json.code, 'SponsorActOff', '--sponsor-join without --sponsor-first-village: the first village is outside the caps too');
   assert.equal(r.chain.sent.length, 1, 'only the sponsored first village was sent');
   assert.equal(j.chain.sent.length, 0);

@@ -15,7 +15,7 @@
 // POST /gw/f/reveal. Every function answers `{ok, …}` and never rejects.
 import { frontierIx } from '../sdk/frontier/shapes.mjs';
 import { isV2 } from '../sdk/frontier/profile.mjs';
-import { budgetOf, budgetPrefix } from '../sdk/frontier/budgets.mjs';
+import { budgetOf, budgetPrefix, relayLoadedLimit } from '../sdk/frontier/budgets.mjs';
 import { compileMessage, wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode as fromBase58 } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
@@ -193,25 +193,29 @@ export function cargoBytes(cargo) {
 /**
  * The message a shape would be (no signature): `{message, expected, budget,
  * signers}` for `feePayer` and `blockhash`. `signers` are the instruction's
- * own signing keys besides the fee payer.
+ * own signing keys besides the fee payer. `loadedLimit` (relayLoadedLimit(cluster), budgets.mjs): the cluster's
+ * SetLoadedAccountsDataSizeLimit in place of L(kind) (devnet: 64 MiB); null keeps the release table.
  */
-export function buildShape({ programId, name, accounts, fields, feePayer, blockhash, profile = 1, resident = null }) {
+export function buildShape({ programId, name, accounts, fields, feePayer, blockhash, profile = 1, resident = null, loadedLimit = null }) {
   let expected, budget, prefix;
   if (name === 'JoinResident') {
     // ⑳: an NFT's first login (owner, payer, season, frontier, citizen, policy, link, asset, resident, gate?).
     expected = joinResidentIx({ programId, ...accounts, payer: feePayer, generation: fields.generation, faction: fields.faction });
     budget = residentBudget('JoinResident', profile);
+    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
     prefix = budgetPrefix('Join', { profile, cuLimit: budget.cuLimit, loadedLimit: budget.loadedLimit });
   } else if (resident) {
     // ⑳: the player instruction run for an NFT Citizen (ResidentAct), signed for its current generation.
     const inner = frontierIx(programId, name, { ...accounts, payer: feePayer }, fields, profile);
     expected = residentActIx(inner, { generation: resident.generation, ...resident.proof });
     budget = residentBudget(name, profile);
+    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
     prefix = budgetPrefix(name, { profile, cuLimit: budget.cuLimit, loadedLimit: budget.loadedLimit });
   } else {
     expected = frontierIx(programId, name, { ...accounts, payer: feePayer }, fields, profile);
     budget = budgetOf(name, profile);
-    prefix = budgetPrefix(name, { profile });
+    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
+    prefix = budgetPrefix(name, { profile, loadedLimit: budget.loadedLimit });
   }
   const message = compileMessage({ feePayer, recentBlockhash: blockhash, instructions: [...prefix, expected] });
   const signers = [];
@@ -237,7 +241,8 @@ export async function submit(req) {
     // A settle names the fee payer inside its accounts and data (its beneficiary): functions of it.
     const accounts = typeof req.accounts === 'function' ? req.accounts(feePayer) : req.accounts;
     const fields = typeof req.fields === 'function' ? req.fields(feePayer) : (req.fields ?? {});
-    built = buildShape({ programId: pin.programId, name: req.name, accounts, fields, feePayer, blockhash, profile: pin.profile, resident: req.resident ?? null });
+    built = buildShape({ programId: pin.programId, name: req.name, accounts, fields, feePayer, blockhash, profile: pin.profile, resident: req.resident ?? null,
+      loadedLimit: relayLoadedLimit(pin.cluster) });
   } catch (e) {
     return fail('BuildFailed', String(e.message ?? e));
   }

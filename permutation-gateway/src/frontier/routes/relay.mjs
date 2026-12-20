@@ -35,6 +35,7 @@ import { PublicKey } from '@solana/web3.js';
 import { encode as base58 } from '../../../client/src/base58.mjs';
 import { fromBase64 } from '../../../client/src/bytes.mjs';
 import { classify, FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG } from '../../../client/src/frontier/shapes.mjs';
+import { relayLoadedLimit } from '../../../client/src/frontier/budgets.mjs';
 import { pubkeyBytes, wireTransaction } from '../../../client/src/solana-tx.mjs';
 import { signTalk as signEd25519, verifyTalk as verifyEd25519 } from '../../../client/src/talk-node.mjs';
 import { parseWire, signatureOf, signedBy } from '../../cosign.mjs';
@@ -313,9 +314,12 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   return { ok: true, signature };
 }
 
-async function parseAndClassify(ctx, b) {
+// devnet-relay-loaded-limit: on devnet every relayed shape carries SetLoadedAccountsDataSizeLimit = LOADED_MAX (64 MiB,
+// relayLoadedLimit) — the page and the ⑬ residents build exactly that; any other cluster checks the release table's L(kind).
+export async function parseAndClassify(ctx, b) {
   const { wire, tx } = parseWire(b.tx);
-  const shape = classify(tx, { programId: ctx.programId, wireBytes: wire.length, profile: profileForSeason(await ctx.chain.season()) });
+  const shape = classify(tx, { programId: ctx.programId, wireBytes: wire.length, profile: profileForSeason(await ctx.chain.season()),
+    loadedLimit: relayLoadedLimit(ctx.cfg?.cluster) });
   if (!shape.ok) throw new RouteError(400, `relay refused: ${shape.problem}`, shape.code);
   return { wire, tx, shape };
 }
