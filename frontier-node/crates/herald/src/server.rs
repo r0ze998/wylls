@@ -478,8 +478,6 @@ fn json_answer(v: &Value, cache: &str) -> Response {
         .into_response()
 }
 
-/// RFC 9110 §12.5.3 Accept-Encoding check for gzip (case-insensitive exact token;
-/// rejects q=0 / q=0.000 and non-gzip prefixes such as gzip2).
 /// RFC 9110 §12.4.2 `qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )`.
 /// Returns scaled thousandths (`0..=1000`), or `None` if malformed.
 fn parse_qvalue(s: &str) -> Option<u16> {
@@ -501,6 +499,8 @@ fn parse_qvalue(s: &str) -> Option<u16> {
     }
 }
 
+/// RFC 9110 §12.5.3 Accept-Encoding check for gzip (case-insensitive exact token;
+/// rejects q=0 / q=0.000, malformed qvalues, and non-gzip prefixes such as gzip2).
 pub(crate) fn accepts_gzip(h: &HeaderMap) -> bool {
     h.get_all(header::ACCEPT_ENCODING).iter().any(|val| {
         val.to_str().ok().is_some_and(|v| {
