@@ -199,7 +199,7 @@ function exactMessage(tx, programId, keys, spec, feePayer, prefixPrograms) {
  * Returns the inner shape plus `resident: {generation, policy, link, asset,
  * resident}` (ResidentAct) or a `JoinResident` shape (`kind: 'join'`).
  */
-export function classifyResident(tx, { programId, wireBytes, profile = 1, prefix, prefixPrograms }, classify) {
+export function classifyResident(tx, { programId, wireBytes, profile = 1, loadedLimit = null, prefix, prefixPrograms }, classify) {
   const ix = tx.instructions[3];
   const tag = ix.data[0];
   if (tag === RESIDENT_ACT_TAG) {
@@ -229,7 +229,7 @@ export function classifyResident(tx, { programId, wireBytes, profile = 1, prefix
     };
     const budget = residentBudget(inner[0], profile);
     if (wireBytes !== undefined && wireBytes > budget.txCeiling) return refuse('RelayRejected', `${wireBytes} bytes is over ResidentAct(${budget.name})'s ceiling of ${budget.txCeiling}`);
-    const shape = classify(innerTx, { programId, profile, budget });
+    const shape = classify(innerTx, { programId, profile, budget, loadedLimit });
     if (!shape.ok) return shape;
     if (shape.kind !== 'player') return refuse('RelayRejected', 'ResidentAct wraps a player shape only');
     const [policy, link, asset, resident] = proofKeys;
@@ -237,7 +237,8 @@ export function classifyResident(tx, { programId, wireBytes, profile = 1, prefix
   }
   if (tag === JOIN_RESIDENT_TAG) {
     if (ix.data.length !== 6) return refuse('RelayRejected', 'JoinResident data: 0xE1, generation u32, faction u8');
-    const budget = residentBudget('JoinResident', profile);
+    let budget = residentBudget('JoinResident', profile);
+    if (loadedLimit !== null) budget = { ...budget, loadedLimit };
     const [limit, price, loaded] = prefix;
     if (price !== 0n) return refuse('RelayRejected', 'SetComputeUnitPrice must be 0 on a sponsored shape');
     if (limit !== budget.cuLimit) return refuse('RelayRejected', `SetComputeUnitLimit must be ${budget.cuLimit} for JoinResident`);

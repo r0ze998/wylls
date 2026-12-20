@@ -12,6 +12,7 @@ import { CLOCK_SYSVAR, FrontierAddresses } from '../client/src/frontier/addresse
 import { encodeAccount } from '../client/src/frontier/codec.mjs';
 import { commit, pack } from '../client/src/frontier/seal.mjs';
 import { shapeMessage } from '../client/src/frontier/shapes.mjs';
+import { relayLoadedLimit } from '../client/src/frontier/budgets.mjs';
 import { parseTransaction, wireTransaction } from '../client/src/solana-tx.mjs';
 import { signTalk, verifyTalk } from '../client/src/talk-node.mjs';
 import { createFrontierApps } from '../src/frontier/app.mjs';
@@ -83,26 +84,27 @@ function relay({ cluster = 'devnet', extra = {} } = {}) {
 }
 
 const wallet = Keypair.generate();
-function harvestTx(feePayer, signer = Keypair.generate()) {
+// (devnet-relay-loaded-limit: a devnet relay takes every shape at LOADED_MAX, so each builder carries its cluster's limit)
+function harvestTx(feePayer, signer = Keypair.generate(), cluster = 'devnet') {
   const accounts = { actor: signer.publicKey.toBase58(), season: A.season, citizen: A.citizen(wallet.publicKey.toBase58()), holding: A.holding(...HOLD),
     province: A.province(HOLD[0], HOLD[1]), frontier: A.frontier };
-  const message = shapeMessage({ programId: PROGRAM, name: 'Harvest', accounts, fields: {}, feePayer, recentBlockhash: Keypair.generate().publicKey.toBase58() });
+  const message = shapeMessage({ programId: PROGRAM, name: 'Harvest', accounts, fields: {}, feePayer, recentBlockhash: Keypair.generate().publicKey.toBase58(), loadedLimit: relayLoadedLimit(cluster) });
   return toBase64(wireTransaction(message, { [signer.publicKey.toBase58()]: signTalk(message, signer) }));
 }
-function settleTx(feePayer) {
+function settleTx(feePayer, cluster = 'devnet') {
   const pl = pack({ hostId: 1n, arriveBell: 147, destP: 0, destQ: 0, destTile: 0, stance: 0, retreatBps: 0, pathLen: 0, path: new Uint8Array(12) });
   const accounts = { payer: feePayer, season: A.season, holding: A.holding(...HOLD), dest_province: A.province(-2, 7), inputs: A.clashInputs(-2, 7, 147),
     slot: A.arrivalSlot(-2, 7, 147, 3, 0), home_province: A.province(-3, 7), anchor_or_archive: A.bellAnchor(147, 4), slot_beneficiary: feePayer, resolver: feePayer,
     holding_rent_payer: Keypair.generate().publicKey.toBase58(), settle_beneficiary: feePayer };
   const message = shapeMessage({ programId: PROGRAM, name: 'SettleTransit', accounts, fields: { transit_slot: 1, commit: commit(pl, new Uint8Array(32)), seal: new Uint8Array(165),
-    beneficiary: new PublicKey(feePayer).toBytes() }, feePayer, recentBlockhash: Keypair.generate().publicKey.toBase58() });
+    beneficiary: new PublicKey(feePayer).toBytes() }, feePayer, recentBlockhash: Keypair.generate().publicKey.toBase58(), loadedLimit: relayLoadedLimit(cluster) });
   return toBase64(wireTransaction(message));
 }
-function joinTx(feePayer, w = Keypair.generate()) {
+function joinTx(feePayer, w = Keypair.generate(), cluster = 'devnet') {
   const accounts = { actor: w.publicKey.toBase58(), wallet: w.publicKey.toBase58(), season: A.season, citizen: A.citizen(w.publicKey.toBase58()),
     joinshard: A.joinShardFor(2, w.publicKey.toBase58()), frontier: A.frontier };
   const message = shapeMessage({ programId: PROGRAM, name: 'Join', accounts, fields: { faction: 2, session: Keypair.generate().publicKey.toBytes(), session_expiry: BigInt(GENESIS + 86_400) },
-    feePayer, recentBlockhash: BLOCKHASH });
+    feePayer, recentBlockhash: BLOCKHASH, loadedLimit: relayLoadedLimit(cluster) });
   return toBase64(wireTransaction(message, { [w.publicKey.toBase58()]: signTalk(message, w) }));
 }
 
@@ -146,13 +148,13 @@ test('unchanged: the operator listener (keepers, operator tools) and localnet st
   // (A live cluster's public listener without --sponsor-join, or with item25-actions' --sponsor-acts, is not refused by
   // this gate — the rule test below; item25-actions (#561) itself refuses the former and books the latter.)
   const cases = [
-    ['operator listener, devnet + --sponsor-join', relay({ extra: { sponsorJoin: true } }), 'operator'],
-    ['localnet + --sponsor-join, public', relay({ cluster: 'localnet', extra: { sponsorJoin: true, publicProxy: undefined } }), 'public-local'],
+    ['operator listener, devnet + --sponsor-join', relay({ extra: { sponsorJoin: true } }), 'operator', 'devnet'],
+    ['localnet + --sponsor-join, public', relay({ cluster: 'localnet', extra: { sponsorJoin: true, publicProxy: undefined } }), 'public-local', 'localnet'],
   ];
-  for (const [what, r, surface] of cases) {
+  for (const [what, r, surface, cluster] of cases) {
     const app = surface === 'operator' ? r.operator : r.public;
     const opts = surface === 'operator' ? OP : { ip: '203.0.113.9' };
-    const res = await call(app, 'POST', '/f/relay', { body: { tx: harvestTx(await feePayerOf(app, opts)) }, ...opts });
+    const res = await call(app, 'POST', '/f/relay', { body: { tx: harvestTx(await feePayerOf(app, opts), undefined, cluster) }, ...opts });
     assert.equal(res.json.ok, true, `${what}: ${JSON.stringify(res.json)}`);
     assert.equal(r.chain.sent.length, 1, `${what}: one send`);
   }
