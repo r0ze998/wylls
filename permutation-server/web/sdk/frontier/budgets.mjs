@@ -54,6 +54,21 @@ export function budgetOf(which, profile = 1) {
   };
 }
 
+/**
+ * devnet-relay-loaded-limit (2026-12-20): the runtime's ceiling for SetLoadedAccountsDataSizeLimit, 64 MiB. A devnet
+ * world's program (World 3's programdata 4,309,037 B, World 4's 3,498,029 B) is far over the release table's L(kind)
+ * (Join at profile 3: 1,835,008), so a relayed Join / PlaceHome / FileTicket at L(kind) failed simulation with
+ * MaxLoadedAccountsDataSizeExceeded. The local lanes' builders already ask for this (flocalplay-act LOCAL_ACT_LOADED_LIMIT).
+ */
+export const LOADED_MAX = 67_108_864;
+
+/**
+ * The SetLoadedAccountsDataSizeLimit every relayed shape carries on `cluster`: LOADED_MAX on devnet, else null (the
+ * release table's L(kind), checked exactly — mainnet and the default stay strict). One answer for the page (fplay
+ * buildShape, fchainio messageProblems), the ⑬ devnet residents (they build through fplay) and the gateway's relay.
+ */
+export const relayLoadedLimit = cluster => (cluster === 'devnet' ? LOADED_MAX : null);
+
 /** Every instruction's budget row, in tag order. */
 export const allBudgets = () => [...byTag.keys()].sort((a, b) => a - b).map(tag => budgetOf(tag));
 

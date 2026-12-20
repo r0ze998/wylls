@@ -9,6 +9,7 @@ import { toBase64 } from '../client/src/bytes.mjs';
 import { encode as base58 } from '../client/src/base58.mjs';
 import { CLOCK_SYSVAR, FrontierAddresses } from '../client/src/frontier/addresses.mjs';
 import { encodeAccount } from '../client/src/frontier/codec.mjs';
+import { relayLoadedLimit } from '../client/src/frontier/budgets.mjs';
 import { shapeMessage } from '../client/src/frontier/shapes.mjs';
 import { parseTransaction, wireTransaction } from '../client/src/solana-tx.mjs';
 import { signTalk, verifyTalk } from '../client/src/talk-node.mjs';
@@ -98,16 +99,17 @@ async function feePayerOf(r) {
   return g.json.feePayer;
 }
 
-/** A wallet-signed Join paid by `feePayer` (the wallet is its own session key, as the devnet page's). */
-function joinMessage(w, feePayer, gate = null) {
+/** A wallet-signed Join paid by `feePayer` (the wallet is its own session key, as the devnet page's); `cluster`: the
+ *  relay's (devnet-relay-loaded-limit: a devnet relay takes the Join at LOADED_MAX). */
+function joinMessage(w, feePayer, gate = null, cluster = 'localnet') {
   const wk = w.publicKey.toBase58();
   return shapeMessage({ programId: PROGRAM, name: 'Join', recentBlockhash: BLOCKHASH, feePayer,
     accounts: { actor: wk, wallet: wk, season: A.season, frontier: A.frontier, citizen: A.citizen(wk), joinshard: A.joinShardFor(2, wk), ...(gate ? { join_gate: gate } : {}) },
-    fields: { faction: 2, session: w.publicKey.toBytes(), session_expiry: BigInt(GENESIS + 86_400) } });
+    fields: { faction: 2, session: w.publicKey.toBytes(), session_expiry: BigInt(GENESIS + 86_400) }, loadedLimit: relayLoadedLimit(cluster) });
 }
 const signed = (message, keys) => toBase64(wireTransaction(message, Object.fromEntries(keys.map(k => [k.publicKey.toBase58(), signTalk(message, k)]))));
-function joinBody(w, feePayer, { guest = null, sigs = [w] } = {}) {
-  const message = joinMessage(w, feePayer);
+function joinBody(w, feePayer, { guest = null, sigs = [w], cluster = 'localnet' } = {}) {
+  const message = joinMessage(w, feePayer, null, cluster);
   return { tx: signed(message, sigs), ...(guest ? { guest: guest.publicKey.toBase58(), guestSig: toBase64(signTalk(message, guest)) } : {}) };
 }
 const join = (r, body, ip = '203.0.113.9') => call(r.public, 'POST', '/f/join', { body, ip: '127.0.0.1', headers: { 'x-forwarded-for': ip } });
@@ -264,12 +266,12 @@ test('fail closed: when the state file cannot be written the Join is refused 503
 test('the off switch: a live cluster without --sponsor-join pays for no public Join; localnet and the operator listener as before', async () => {
   const dev = relay({ cluster: 'devnet', sponsor: false, limits: { sponsorJoinDailyCount: null, sponsorJoinDailySol: null } });
   const fp = await feePayerOf(dev);
-  const res = await join(dev, joinBody(Keypair.generate(), fp));
+  const res = await join(dev, joinBody(Keypair.generate(), fp, { cluster: 'devnet' }));
   assert.equal(res.status, 403);
   assert.equal(res.json.code, 'SponsorJoinOff');
   assert.equal(dev.chain.sent.length, 0);
   assert.deepEqual((await call(dev.public, 'GET', '/f/sponsor/join', { ip: '203.0.113.9' })).json, { on: false });
-  const viaOperator = await call(dev.operator, 'POST', '/f/join', { body: joinBody(Keypair.generate(), fp) });
+  const viaOperator = await call(dev.operator, 'POST', '/f/join', { body: joinBody(Keypair.generate(), fp, { cluster: 'devnet' }) });
   assert.equal(viaOperator.json.ok, true, JSON.stringify(viaOperator.json));
   const local = relay({ sponsor: false, limits: { sponsorJoinDailyCount: null, sponsorJoinDailySol: null } });
   const fpl = await feePayerOf(local);

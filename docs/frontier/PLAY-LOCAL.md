@@ -162,8 +162,8 @@ Q-LI-1 (a); ×, Esc or a press on the dimmed page closes it). On a phone
 held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
 the whole card. A refusal, an order's status and a warning with a deadline stay until you close them, and every notice
 stays in More → Notifications. A phone held sideways keeps the side layout (no corner). On a small one (667 × 375) the
-village bar's buttons are one row; once a host stands, its chip takes a row of its own above them, so the bar is two
-rows. The page never asks you to turn the phone.
+village bar has the village's name on its first row and the buttons on one row below it; once a host stands, its chip
+takes a row of its own between the name and the buttons. The page never asks you to turn the phone.
 (v1-fix-li) When the corner has no room for a notice (the village bar and "While you wait" up), the notices stand at the
 top right instead, under the top bar. A march order's sheet grows tall enough for "Send this order" and "Cancel", and its
 details scroll above them. On a phone held sideways 760 px wide or wider (844 × 390 …) the notices come one at a time

@@ -1154,10 +1154,11 @@ struct WebFile {
     gz: Option<Bytes>,
 }
 
-/// Files larger than this are read per request, as before (the web client's largest is the BGM pack's
-/// `bgm/night_ambient.mp3`, ~3.3 MB since #808; the whole pack, ~27 MB, is cached under this cap).
+/// Files larger than this (8 MiB) are read per request, as before (the web client's largest is the BGM pack's
+/// `bgm/night_ambient.mp3`, ~3.1 MiB since #808; the whole pack, ~27 MiB, is cached under this cap).
 const WEB_CACHE_FILE_MAX: u64 = 8 << 20;
-/// Entries kept; past it the cache starts over (the client has ~400 files).
+/// Entries kept; past it the cache starts over. Only files a client asked for are kept: a page load asks for far fewer,
+/// though the web tree itself now holds more files than this (4,925 under `frontier/` on 2026-12-20).
 const WEB_CACHE_ENTRIES: usize = 4096;
 
 /// herald-load-50 (the devnet 50-player load test): every `/frontier/*` request — a 304 revalidation too — used to
