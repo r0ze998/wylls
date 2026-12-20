@@ -1,0 +1,117 @@
+// act-context-rpc-reads (World 4's 429s on one public devnet RPC): the devnet play context routes share their READS —
+// a blockhash read for at most one slot (DEVNET_BLOCKHASH_SHARE_MS after it arrived), a rent read per size for
+// DEVNET_RENT_SHARE_MS, and any read in flight with every concurrent asker; a failed read is never kept. The RPC is a
+// stand-in function: no process, no chain, no network, no devnet; no key is made.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDevnetPlayAct, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_EXPEDITION_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA,
+  DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_BLOCKHASH_SHARE_MS, DEVNET_RENT_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
+import { RENT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/frent.mjs';
+import { encode } from '../../permutation-server/web/sdk/base58.mjs';
+import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
+
+const PROGRAM = encode(new Uint8Array(32).fill(0x61)), WALLET = encode(new Uint8Array(32).fill(7));
+const cfg = { cluster: 'devnet', rpc: 'https://rpc.devnet.example', programId: PROGRAM, seasonId: '3', devnetPlay: true, devnetPlayRulesetHash: rulesetFor(3) };
+const ACT = { schema: DEVNET_ACT_CONTEXT_SCHEMA, wallet: WALLET };
+
+function harness({ hold = false } = {}) {
+  const clock = { t: 1_000_000 }, calls = [], waiting = [];
+  let slot = 100, failNext = 0;
+  const answer = (method, params) => {
+    if (failNext > 0) { failNext--; return { error: { code: 429, message: 'Connection rate limits exceeded' } }; }
+    if (method === 'getLatestBlockhash') return { result: { context: { slot }, value: { blockhash: encode(new Uint8Array(32).fill(slot % 250 + 1)), lastValidBlockHeight: 300 + slot } } };
+    if (method === 'getMinimumBalanceForRentExemption') return { result: (params[0] + 128) * 5080 };
+    if (method === 'getMultipleAccounts') return { result: { context: { slot }, value: params[0].map(() => null) } };
+    return { error: { code: -1 } };
+  };
+  const rpc = async (method, params) => {
+    calls.push(method);
+    if (!hold) return answer(method, params);
+    return new Promise(res => waiting.push(() => res(answer(method, params))));
+  };
+  const flow = createDevnetPlayAct({ cfg, rpc, now: () => clock.t });
+  const count = m => calls.filter(c => c === m).length;
+  return { flow, calls, count, clock, release: () => { while (waiting.length) waiting.shift()(); },
+    setSlot: s => { slot = s; }, fail: n => { failNext = n; } };
+}
+
+test('ten concurrent act contexts ask the RPC for ONE blockhash, and all ten get that one', async () => {
+  const h = harness({ hold: true });
+  const all = Promise.all(Array.from({ length: 10 }, () => h.flow.context(ACT)));
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.count('getLatestBlockhash'), 1, 'one read in flight, shared');
+  h.release();
+  const got = await all;
+  assert.equal(new Set(got.map(g => g.blockhash.hash)).size, 1);
+  assert.equal(h.calls.length, 1);
+});
+
+test('a blockhash is shared for at most one slot after it ARRIVED; then it is asked again', async () => {
+  assert.ok(DEVNET_BLOCKHASH_SHARE_MS <= 400, 'no longer than one slot');
+  const h = harness();
+  const a = await h.flow.context(ACT);
+  h.setSlot(101);
+  h.clock.t += DEVNET_BLOCKHASH_SHARE_MS - 1;
+  assert.deepEqual((await h.flow.context(ACT)).blockhash, a.blockhash, 'inside the window: the same answer');
+  assert.equal(h.count('getLatestBlockhash'), 1);
+  h.clock.t += 1;
+  const b = await h.flow.context(ACT);
+  assert.equal(h.count('getLatestBlockhash'), 2, 'at the window: asked again');
+  assert.equal(b.blockhash.context_slot, '101');
+  // (a clock that went back never stretches the window: asked again)
+  h.clock.t -= 10_000;
+  await h.flow.context(ACT);
+  assert.equal(h.count('getLatestBlockhash'), 3);
+});
+
+test('the window starts when the answer arrives, not when it was asked (a slow read is not kept stale)', async () => {
+  const h = harness({ hold: true });
+  const first = h.flow.context(ACT);
+  await new Promise(r => setImmediate(r));
+  h.clock.t += 5_000;   // (the RPC took 5 s)
+  const second = h.flow.context(ACT);   // (in flight: shared)
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.count('getLatestBlockhash'), 1);
+  h.release(); await first; await second;
+  h.clock.t += DEVNET_BLOCKHASH_SHARE_MS - 1;
+  await h.flow.context(ACT);
+  assert.equal(h.count('getLatestBlockhash'), 1, 'still inside the window measured from the arrival');
+});
+
+test('a failed read is never kept: every asker of that read is refused, and the next ask reads again', async () => {
+  const h = harness();
+  h.fail(1);
+  await assert.rejects(h.flow.context(ACT), e => e.code === 'LocalActRpcUnavailable');
+  const ok = await h.flow.context(ACT);
+  assert.equal(h.count('getLatestBlockhash'), 2);
+  assert.equal(ok.blockhash.context_slot, '100');
+  // (a malformed answer is a failed read too)
+  const m = harness();
+  const flow = createDevnetPlayAct({ cfg, now: () => m.clock.t, rpc: async () => { m.calls.push('getLatestBlockhash'); return { result: { context: { slot: 5 }, value: { blockhash: 'x', lastValidBlockHeight: 1 } } }; } });
+  await assert.rejects(flow.context(ACT), e => e.code === 'LocalActRpcUnavailable');
+  await assert.rejects(flow.context(ACT), e => e.code === 'LocalActRpcUnavailable');
+  assert.equal(m.calls.length, 2);
+});
+
+test('rent is read once per size for DEVNET_RENT_SHARE_MS across every context that previews it; the figures are the cluster\'s', async () => {
+  const h = harness();
+  const ex = await h.flow.context({ schema: DEVNET_EXPEDITION_CONTEXT_SCHEMA, wallet: WALLET });
+  const ou = await h.flow.context({ schema: DEVNET_OUTPOST_CONTEXT_SCHEMA, wallet: WALLET });
+  const rent = await h.flow.context({ schema: RENT_CONTEXT_SCHEMA });
+  const te = await h.flow.context({ schema: DEVNET_TERRITORY_CONTEXT_SCHEMA, wallet: WALLET, target: { p: '130', q: '-60' } });
+  const wv = await h.flow.context({ schema: DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, wallet: WALLET, village: { p: '130', q: '-60', site: 2 } });
+  assert.equal(ex.transit_rent, String((336 + 128) * 5080));
+  assert.equal(ou.holding_rent, rent.holding_rent, 'the outpost\'s Holding and the rent route\'s Holding: one size, one read');
+  assert.equal(te.province_rent, String((672 + 128) * 5080)); assert.equal(te.player_rent, String((320 + 128) * 5080));
+  const sizes = h.count('getMinimumBalanceForRentExemption');
+  assert.equal(sizes, 5, 'transit, holding, territory province, territory player, wide roster');
+  for (let i = 0; i < 3; i++) {
+    await h.flow.context({ schema: DEVNET_TERRITORY_CONTEXT_SCHEMA, wallet: WALLET, target: { p: '130', q: '-60' } });
+    await h.flow.context({ schema: RENT_CONTEXT_SCHEMA });
+  }
+  assert.equal(h.count('getMinimumBalanceForRentExemption'), sizes, 'shared');
+  assert.equal(h.count('getMultipleAccounts'), 2 + 3, 'the account reads of a context are its own: never shared');
+  h.clock.t += DEVNET_RENT_SHARE_MS;
+  await h.flow.context({ schema: RENT_CONTEXT_SCHEMA });
+  assert.equal(h.count('getMinimumBalanceForRentExemption'), sizes + 1, 'after the window: asked again');
+});
