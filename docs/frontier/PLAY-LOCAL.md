@@ -154,7 +154,9 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
 **Screen layout** (v1-live-phone-hud: the walletless demo's layout, #800 corner HUD and #707 phone play, now on this
 page and the devnet page too): on a wide screen (760 px and wider) the village sheet, the village bar and the notices
 share the bottom-left corner. The village bar stands above the "While you wait" column, and the notices stand above
-both (a column taller than the room scrolls inside). The research pledge stays a large sheet in the middle. On a phone
+both (a column taller than the room scrolls inside). Research ("Contribute to research") is listed inside the village
+sheet, as on a phone; only a row's "Contribute" press opens the large confirm in the middle (v1-li5-research, owner
+Q-LI-1 (a); ×, Esc or a press on the dimmed page closes it). On a phone
 held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
 the whole card. A refusal, an order's status and a warning with a deadline stay until you close them, and every notice
 stays in More → Notifications. A phone held sideways keeps the side layout (no corner). On a small one (667 × 375) the

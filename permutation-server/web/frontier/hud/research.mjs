@@ -127,6 +127,13 @@ export const researchRefusalText = pc => (pc === 13 ? L`研究はまだ始まっ
   : null);
 
 /**
+ * (v1-li5-research, owner Q-LI-1 (a) / Q-CORNER-1 (a)) Whether the pledge's confirm is the large centred dialog: the
+ * wide-screen corner layout (frontier.css `@media (min-width: 760px)`, not a phone held sideways — <body
+ * class="dpl-sideways-ok">, hud/livehud.mjs). The research rows themselves are always listed in the village sheet.
+ */
+export const confirmCentred = () => !!globalThis.matchMedia?.('(min-width: 760px)').matches && !globalThis.document?.body?.classList.contains('dpl-sideways-ok');
+
+/**
  * The village card's research part: the techs the viewer's nation may pledge to (its totals, from the judge's answer
  * `b` = worldGoals.current()), the two-press pledge of the village's science, and the effects of the techs the nation
  * knows that have not reached this village yet. '' without research or a nation.
@@ -152,13 +159,17 @@ export function villageResearchCard(FS, h, { science, busy = false, answer = nul
   const off = busy || notFinal;
   const arm = FS.ui?.researchArm && FS.ui.researchArm.at === at ? FS.ui.researchArm : null;
   const open = v.techs.filter(t => t.mine && t.mine.refusal === null);
+  const dlg = !!arm && confirmCentred();
   const rows = open.map(t => {
     const amount = Math.min(sci, t.mine.left || 1);
     const armed = arm && arm.tech === t.id;
     // (fix-lp507, Q-LP507-3 (a): the goals card's cap note, here where the science is pledged)
     const capped = t.mine.capped ? html`<br><small class="muted" data-capped="1">${L`世界初にはなりません（あなたの国はこの時代の世界初をもう ${fmtNum(v.firstCap)} つ持っています。覚えることはできます）`}</small>` : '';
     const line = html`<span>${techName(t.key)} <small class="muted">${techEffectNoted(t)}</small><br><small>${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}（あと ${fmtNum(t.mine.left)}）`}</small>${capped}</span>`;
-    if (armed) return html`<li class="research-armed" data-tech="${t.key}">${line}<p class="warn">${L`科学 ${fmtNum(arm.amount)} を「${techName(t.key)}」に差し出します。差し出した科学は戻りません。`}</p>
+    // (v1-li5-research, owner Q-LI-1 (a): on a wide screen the press opens the confirm as the large centred dialog — a
+    //  modal of the WAI-ARIA dialog pattern: its title, × / Esc / the backdrop cancel, the focus kept in it and given back
+    //  to the row's button, hud/researchconfirm.mjs; a phone confirms in its row, as before)
+    if (armed) return html`<li class="research-armed" data-tech="${t.key}"${dlg ? raw(` role="dialog" aria-modal="true" aria-labelledby="${hid}-c" aria-describedby="${hid}-w"`) : ''}>${dlg ? html`<h4 id="${hid}-c">${L`研究に差し出す`}</h4><button type="button" class="research-x" data-act="research-cancel" aria-label="${L`閉じる`}">×</button>` : ''}${line}<p class="warn" id="${hid}-w">${L`科学 ${fmtNum(arm.amount)} を「${techName(t.key)}」に差し出します。差し出した科学は戻りません。`}</p>
       <div class="actions"><button type="button" class="btn small primary" data-act="research-pledge" data-tech="${t.id}" data-amount="${arm.amount}" ${vil} ${raw(off ? 'disabled' : '')}>${L`署名して差し出す`}</button>
       <button type="button" class="btn small ghost" data-act="research-cancel">${L`やめる`}</button></div></li>`;
     return html`<li data-tech="${t.key}">${line}<button type="button" class="btn small" data-act="research-arm" data-tech="${t.id}" data-amount="${amount}" ${vil} aria-label="${L`研究に差し出す`}: ${techName(t.key)}" ${raw(off || !started || amount < 1 ? 'disabled' : '')}>${L`差し出す（${fmtNum(amount)}）`}</button></li>`;
@@ -176,5 +187,5 @@ export function villageResearchCard(FS, h, { science, busy = false, answer = nul
     ${wide ? html`<p class="muted small">${L`この村の科学も、国の研究に差し出せます。国が覚えた技術の効果は、村ごとに届きます。`}</p>` : ''}${pending0}
     ${started ? '' : html`<p class="muted">${v.paused ? L`研究は止まっています（運営の安全弁）。` : L`研究はターン ${fmtNum(v.startBell)} に始まります。`}</p>`}
     ${open.length ? html`<ul class="build-list research-list">${rows}</ul>` : html`<p class="muted">${L`今の時代で、あなたの国が差し出せる技術はありません`}</p>`}
-    ${cut}${fx}${nums}</section>`;
+    ${cut}${fx}${nums}${dlg && open.some(t => t.id === arm.tech) ? html`<i class="research-scrim" data-act="research-cancel" aria-hidden="true"></i>` : ''}</section>`;
 }
