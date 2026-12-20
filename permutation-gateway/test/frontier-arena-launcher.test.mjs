@@ -45,11 +45,15 @@ http.createServer((req, res) => { fs.appendFileSync(seen, req.method + ' ' + req
 `);
   await fsp.mkdir(path.join(tmp, 'permutation-server/web'), { recursive: true });
   const so = path.join(tmp, 'bin/program.so'); await fsp.writeFile(so, 'x');
-  // the operator's register: two creators, one admitted General each (+ one registered, not admitted)
+  // the operator's register: two creators, one admitted General each (+ one registered, not admitted). ren's current
+  // version has passed its trial (smoke) match, so it is no trial candidate either: since owner Q-R703-2 (a)
+  // (2026-12-18) arenaLineup reserves one of the two slots for a General still waiting for its trial, and a
+  // smoke-waiting ren would take that slot ahead of mio (D-verify-pr823-8 — this was the local failure, not a date)
   const reg = emptyRegister();
   const g0 = registerGeneral(reg, { creator: 'kai', playKey: EXT[0], persona: { name: '風林' }, now: T0 });
   const g1 = registerGeneral(reg, { creator: 'mio', playKey: EXT[1], persona: { name: '火山' }, now: T0 });
-  registerGeneral(reg, { creator: 'ren', playKey: WALLET, persona: { name: '待機' }, now: T0 });
+  const g2 = registerGeneral(reg, { creator: 'ren', playKey: WALLET, persona: { name: '待機' }, now: T0 });
+  await passSmoke(reg, g2.id, T0);
   await admitAfterSmoke(reg, g0.id, { now: T0 + 1 }); await admitAfterSmoke(reg, g1.id, { now: T0 + 2 });
   const regFile = path.join(tmp, 'generals.json'); await fsp.writeFile(regFile, JSON.stringify(reg));
   const c = { root: tmp, data: path.join(tmp, 'data'), runner, naturalRunner: runner, herald, depart: runner, preview: runner, resident: runner, artifact: so, artifactSha: 'cd'.repeat(32),

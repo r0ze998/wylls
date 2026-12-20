@@ -109,10 +109,14 @@ export const sideSpot = (drawerOpen, lineUp = false) => (drawerOpen ? 'away' : l
  * stood clear left of them (uplift.css, the same specificity), and a wide card (Train, x 293–1073) lay over their first
  * 67–110 px. Pure.
  */
-export function topPlace(base, col, banners, floor, card) {
+//  (v1-polish-1220 A7) `need` the notices' own height: when it is more than the room above the card and the room right of
+//   the card holds the column (feedAside), they step aside, whole — at 1366 × 768 EN one notice of 102 px was cut to the
+//   80 px above the Train card, its third line half seen
+export function topPlace(base, col, banners, floor, card, need = 0) {
   const over = r => !!r && r.right > col.left && r.left < col.right;
   const top = Math.ceil(Math.max(base, ...banners.filter(over).map(r => r.bottom + GAP)));
-  const byCard = over(card) && card.bottom > top && Math.floor(card.top - GAP - top) >= ONE_NOTICE;
+  const room = Math.floor(card?.top - GAP - top);
+  const byCard = over(card) && card.bottom > top && room >= ONE_NOTICE && !(need > room && feedAside(col, card) !== null);
   const low = byCard ? Math.min(floor, card.top) : floor;
   return { top, cap: Math.max(ONE_NOTICE, Math.floor(low - GAP - top)), aside: over(card) && card.bottom > top && !byCard };
 }
@@ -123,12 +127,19 @@ export function topPlace(base, col, banners, floor, card) {
  * notice); the rest of the line — its title, its ✕ beside the notice — stays. `b` the line's box, `n` the notice's
  * (client px); `''` when they do not meet. No margin: a 4 px one showed slivers of what lies under the line. Pure.
  */
-export function lineHole(b, n, pad = 0) {
+//  (v1-polish-1220 A9) `rad` the notice's corner radius: the hole is rounded as the notice is (a square hole showed the
+//   map in its four corners), each corner only where the notice's own corner lies inside the line
+export function lineHole(b, n, pad = 0, rad = 0) {
   const w = b.right - b.left, h = b.bottom - b.top;
   const x1 = Math.max(0, Math.floor(n.left - b.left - pad)), x2 = Math.min(w, Math.ceil(n.right - b.left + pad));
   const y1 = Math.max(0, Math.floor(n.top - b.top - pad)), y2 = Math.min(h, Math.ceil(n.bottom - b.top + pad));
   if (x2 <= x1 || y2 <= y1) return '';
-  return `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
+  const r = Math.max(0, Math.min(Math.floor(rad), Math.floor((x2 - x1) / 2), Math.floor((y2 - y1) / 2)));
+  if (!r) return `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
+  const L = n.left - b.left - pad >= 0, R = n.right - b.left + pad <= w, T = n.top - b.top - pad >= 0, B = n.bottom - b.top + pad <= h;
+  const [tl, tr, br, bl] = [L && T, R && T, R && B, L && B].map(k => (k ? r : 0));
+  const arc = (k, x, y) => (k ? `A${k} ${k} 0 0 1 ${x} ${y}` : '');
+  return `path(evenodd, "M0 0H${w}V${h}H0Z M${x1 + tl} ${y1}H${x2 - tr}${arc(tr, x2, y1 + tr)}V${y2 - br}${arc(br, x2 - br, y2)}H${x1 + bl}${arc(bl, x1, y2 - bl)}V${y1 + tl}${arc(tl, x1 + tl, y1)}Z")`;
 }
 // (laid out, whatever its opacity: the line and a notice fade in — a pass during the fade took the hole away, and the
 //  line stood over the notice until the next)
@@ -138,8 +149,16 @@ function holeLine(doc, feed, on) {
   const line = doc.getElementById('mile-banner');
   if (!line?.style) return;
   const tx = on && feed ? [...(feed.children ?? [])].find(c => c.dataset?.key === 'tx' && laidOut(c)) : null;
-  const v = tx && laidOut(line) ? lineHole(line.getBoundingClientRect(), tx.getBoundingClientRect()) : '';
+  const n = tx && laidOut(line) ? tx.getBoundingClientRect() : null;
+  const v = n ? lineHole(line.getBoundingClientRect(), n, 0, parseFloat(globalThis.getComputedStyle?.(tx).borderTopLeftRadius) || 0) : '';
   if (line.style.clipPath !== v) line.style.clipPath = v;
+  // (v1-polish-1220 A9) the line's words under the notice step back while it is cut open: only the quote marks of its
+  //  saying peeked out at the notice's two sides. Its title and ✕ are never under the notice; the next pass gives them back
+  for (const el of line.querySelectorAll?.('.mile-line, .mile-text > .muted, .mile-next') ?? []) {
+    const r = v ? el.getBoundingClientRect() : null;
+    const h = r && r.right > n.left && r.left < n.right && r.bottom > n.top && r.top < n.bottom ? 'hidden' : '';
+    if (el.style && el.style.visibility !== h) el.style.visibility = h;
+  }
 }
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
@@ -222,7 +241,7 @@ export function fitLive(doc = globalThis.document) {
     setWidth(feed, null);
     const col = feed.getBoundingClientRect();
     const card = boxes(doc, '#hand-pop[data-mode="card"]')[0];
-    const p = topPlace(Math.ceil(cssPx(root, '--strip', 52) + cssPx(root, '--edge', 12)), col, boxes(doc, '#mile-banner, #stale-banner, #error-line'), keys, card);
+    const p = topPlace(Math.ceil(cssPx(root, '--strip', 52) + cssPx(root, '--edge', 12)), col, boxes(doc, '#mile-banner, #stale-banner, #error-line'), keys, card, feed.scrollHeight);
     setTop(feed, p.top);
     setCap(feed, p.cap);
     setWidth(feed, p.aside ? feedAside(col, card) : null);
@@ -264,8 +283,17 @@ export function startLiveHud(doc = globalThis.document) {
   let queued = false;
   // (v1-fix-li-2 D-3: the milestone's line — made by app.mjs on its first showing — is watched too, once it exists: the
   //  pass that cuts it open for the order's status comes with it, not up to a second later)
-  let mo = null, lineSeen = null;
-  const watchLine = () => { const l = doc.getElementById('mile-banner'); if (mo && l && l !== lineSeen) { lineSeen = l; mo.observe(l, { attributes: true, attributeFilter: ['hidden'] }); } };
+  // (v1-polish-1220 A8) …and what hides the line by its visibility (frontier.css): the turn's banner in #bell-toll
+  //  (fix-lp87 LP87-9, ~1.6 s) and an open card of the bar (#hand-pop). The line came back over the order's status and
+  //  stood there, uncut, up to a second (the slow pass) after the turn's banner ended
+  let mo = null;
+  const seen = new Map();
+  const watchLine = () => {
+    for (const [id, attributeFilter] of [['mile-banner', ['hidden']], ['bell-toll', ['hidden', 'class']], ['hand-pop', ['hidden', 'data-mode']]]) {
+      const el = doc.getElementById(id);
+      if (mo && el && seen.get(id) !== el) { seen.set(id, el); mo.observe(el, { attributes: true, attributeFilter }); }
+    }
+  };
   const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
@@ -274,6 +302,7 @@ export function startLiveHud(doc = globalThis.document) {
     mo.observe(doc.body, { attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
+  watchLine();
   if (globalThis.ResizeObserver) { const ro = new ResizeObserver(ask); for (const sel of ['#rail', '.hand', '#panel', '.tabs']) { const el = doc.querySelector(sel); if (el) ro.observe(el); } }
   // (a slow pass too: the village (dpl-play) comes with the viewer's record, which no element above announces)
   setInterval(ask, 1000);
