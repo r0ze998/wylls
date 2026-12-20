@@ -1,7 +1,16 @@
-# Wylls demo BGM defaults (2026-11-30 09:49 JST)
+# Wylls BGM defaults — the walletless demo and the live shared map (2026-11-30 09:49 JST; live since v1-live-bgm)
 
-Chosen takes, transcoded to 128k stereo mp3 (cover art stripped), for the public demo.
+Chosen takes, transcoded to 128k stereo mp3 (cover art stripped). One pack serves both the public walletless demo and the
+live shared map (local play, the devnet page).
 Source masters stay in `/workspace/wylls-audio/bgm/`. This folder is the staging copy for GitHub Pages (the walletless demo build copies the files `MANIFEST.json` lists) and, since v1-live-bgm, the live shared map's pack (the herald serves it with `--web`; moved here from `permutation-gateway/demo/bgm/`).
+
+- The demo build copies only the files `MANIFEST.json` lists (`permutation-gateway/demo/build.mjs`); its own player is
+  `demo/src/bgmhud.mjs`.
+- The live page plays `map_peace` and `war` only (`livemusic.mjs` `LIVE_WIRED`; the title scene stays silent, Q-LBGM-1),
+  after the first gesture and only while music is on. The herald serves this folder as it is in the tree, so every file
+  here — this README and the tracks the live page never asks for — can be fetched by URL.
+- Below, "the demo" in the playback and budget notes is the walletless demo; the live page follows the same rules for the
+  two states it wires.
 
 ## How a take was chosen
 

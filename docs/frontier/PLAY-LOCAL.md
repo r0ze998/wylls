@@ -153,19 +153,25 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
 
 **Screen layout** (v1-live-phone-hud: the walletless demo's layout, #800 corner HUD and #707 phone play, now on this
 page and the devnet page too): on a wide screen (760 px and wider) the village sheet, the village bar and the notices
-share the bottom-left corner. The village bar stands above the "While you wait" column, and the notices stand above
-both (a column taller than the room scrolls inside). Research ("Contribute to research") is listed inside the village
+share the bottom-left corner. With a village in hand and no sheet open, the village bar runs along the bottom and the
+"While you wait" column stands above it (the village's plate steps aside: the bar names the village); with the village
+sheet open, the bar stands above the sheet. The notices stand above all of them (a column taller than the room scrolls
+inside). Research ("Contribute to research") is listed inside the village
 sheet, as on a phone; only a row's "Contribute" press opens the large confirm in the middle (v1-li5-research, owner
 Q-LI-1 (a); ×, Esc or a press on the dimmed page closes it). On a phone
 held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
 the whole card. A refusal, an order's status and a warning with a deadline stay until you close them, and every notice
 stays in More → Notifications. A phone held sideways keeps the side layout (no corner). On a small one (667 × 375) the
-village bar is one row of buttons. The page never asks you to turn the phone.
+village bar's buttons are one row; once a host stands, its chip takes a row of its own above them, so the bar is two
+rows. The page never asks you to turn the phone.
 (v1-fix-li) When the corner has no room for a notice (the village bar and "While you wait" up), the notices stand at the
 top right instead, under the top bar. A march order's sheet grows tall enough for "Send this order" and "Cancel", and its
 details scroll above them. On a phone held sideways 760 px wide or wider (844 × 390 …) the notices come one at a time
 under the turn dial (the others are in More → Notifications) and wait behind an open sheet; an order's refusal still
-shows. On any screen 500 px tall or less, a card of the village bar (Train, Form a host, Build …) folds the bar away while
+shows. While a milestone's line stands under the dial (e.g. after the first village or the first host), the order's own
+status keeps its place under the dial and stands over the line: the line's title row stays visible above it, and the line
+still leaves after 12 seconds and stays in More → "World timeline". Every other notice waits until the line leaves, as
+behind an open sheet (v1-fix-li-2, owner Q-FLI2-1 (a)). On any screen 500 px tall or less, a card of the village bar (Train, Form a host, Build …) folds the bar away while
 it is open; its × or "Cancel" brings the bar back.
 
 1. **Join**: "Start the world (a kept world resumes)" (with `--demo`: "Start a new world") → "Choose a nation" → pick a flag, then

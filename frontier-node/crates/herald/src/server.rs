@@ -1154,7 +1154,8 @@ struct WebFile {
     gz: Option<Bytes>,
 }
 
-/// Files larger than this are read per request, as before (the web client's largest is ~0.4 MB).
+/// Files larger than this are read per request, as before (the web client's largest is the BGM pack's
+/// `bgm/night_ambient.mp3`, ~3.3 MB since #808; the whole pack, ~27 MB, is cached under this cap).
 const WEB_CACHE_FILE_MAX: u64 = 8 << 20;
 /// Entries kept; past it the cache starts over (the client has ~400 files).
 const WEB_CACHE_ENTRIES: usize = 4096;

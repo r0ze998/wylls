@@ -490,7 +490,7 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
 /* a touch screen zooms with two fingers: no plus and minus there (UX design 11.11) */
 @media (hover: none) and (pointer: coarse) { .map-btn[data-map="in"], .map-btn[data-map="out"] { display: none; } }
 
-/* ================================================================== over the map: toasts, the toll, the hover tip */
+/* ================================================================== over the map: toasts, the toll, the hover tip (their z-index counts inside main only: see .mile-banner) */
 .feed { position: absolute; top: calc(var(--strip) + var(--edge)); right: var(--edge); z-index: 35; display: grid; gap: 8px; width: min(348px, calc(100% - 2 * var(--edge))); pointer-events: none; transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s linear .22s; }
 .feed:empty { display: none; }
 .toast { pointer-events: auto; position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: start; padding: 10px 10px 10px 12px; border: 1px solid rgba(201,162,74,.45); border-radius: 11px;
@@ -1808,7 +1808,10 @@ button.rose-hex:focus-visible { outline: 0; background: #f3d58a; color: #1d1608;
 button.rose-d0:active { transform: translate(66px, 0) scale(.94); } button.rose-d1:active { transform: translate(33px, -56px) scale(.94); } button.rose-d2:active { transform: translate(-33px, -56px) scale(.94); }
 button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose-d4:active { transform: translate(-33px, 56px) scale(.94); } button.rose-d5:active { transform: translate(33px, 56px) scale(.94); }
 
-/* ---- milestone banners (UI plan F1, F2): the leader's line, not a modal; the season timeline in More */
+/* ---- milestone banners (UI plan F1, F2): the leader's line, not a modal; the season timeline in More
+   (its z-index 65 and the notices' 35 are not one scale: the line is a child of body, the notices stand inside main —
+   position: fixed, its own stacking context —, so main's place decides and no z-index of a notice lifts it over the
+   line; v1-fix-li-2 D-3 cuts the line open instead, hud/livehud.mjs holeLine) */
 .mile-banner { position: fixed; z-index: 65; top: calc(var(--strip) + var(--dial) - 24px); left: 50%; transform: translateX(-50%); width: min(520px, calc(100vw - 24px));
   padding: 10px 12px; border-radius: 14px; background: linear-gradient(180deg, #2a2418, #1d1910); color: #fbf3dc; border: 1px solid #d9b44a; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 .mile-inner { display: flex; gap: 12px; align-items: center; }
