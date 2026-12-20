@@ -786,7 +786,7 @@ function incomingStill(d) {
  * in hand, another plan pressed meanwhile) is left alone.
  */
 function landS1Plan(id, tries = 6) {
-  const card = _G.document?.getElementById?.('hp-trade'), note = card?.querySelector?.(`[data-plan-id="${id}"]`);
+  const card = globalThis.document?.getElementById?.('hp-trade'), note = card?.querySelector?.(`[data-plan-id="${id}"]`);
   if (!note) { if (tries > 0) requestAnimationFrame(() => landS1Plan(id, tries - 1)); return; }
   if (note.dataset.plan !== 'lost') {
     for (const x of card.querySelectorAll('select[data-plan]')) { const v = x.dataset.plan; if (v !== '' && [...x.options].some(o => o.value === v)) x.value = v; }
@@ -2057,7 +2057,7 @@ function renderHand() {
   // (a press on the card is under way: its write waits for the release, as the bar's)
   // (round 20: right after the card is written, the forts card's wait slot takes the tallest height it has had for this
   //  host at this width — keephand.steadySlot; it does nothing on any other card)
-  if (pop !== handLast.pop && !handPopPress.hold(() => renderHand())) { keepState(handPopEl, () => setHtml(handPopEl, pop ? hand.renderPop(FS, model) : '')); keephand.steadySlot(handPopEl, `${model.key}|${_G.innerWidth ?? 0}`); handLast.pop = pop; if (pop) handPopEl.setAttribute('aria-label', model.label); }
+  if (pop !== handLast.pop && !handPopPress.hold(() => renderHand())) { keepState(handPopEl, () => setHtml(handPopEl, pop ? hand.renderPop(FS, model) : '')); keephand.steadySlot(handPopEl, `${model.key}|${globalThis.innerWidth ?? 0}`); handLast.pop = pop; if (pop) handPopEl.setAttribute('aria-label', model.label); }
   if (model.pop === OUTBOUND_POP) scrollOutboundResult();
   placeHandPop(model);
   measureHand();
@@ -2169,7 +2169,7 @@ function placeBuildCard(on) {
   const r = handPopEl.getBoundingClientRect?.();
   const band = r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null, at = band ? { left: r.left, right: r.right } : null;
   // (clear of the map's buttons and minimap where the strip beside them is wide enough; else clear of the wait panel and the drawer only)
-  const span = band ? cardSpan(cardRoom(_G.document, band), at) ?? cardSpan(cardRoom(_G.document, band, { right: false }), at) : null;
+  const span = band ? cardSpan(cardRoom(globalThis.document, band), at) ?? cardSpan(cardRoom(globalThis.document, band, { right: false }), at) : null;
   if (!span) return;
   handPopEl.style.setProperty('--pop-l', `${span.left}px`);
   handPopEl.style.setProperty('--pop-w', `${span.width}px`);
@@ -3779,7 +3779,7 @@ function renderFeed() {
   // (the sheet put away: a map at rest draws no frame and so never read that the sheet left — the opening kept the village
   //  where the sheet's top had been, under the notices that now come (fix-opening, 430x932 JA). It is woken as the sheet
   //  goes and again once it has slid down, so the opening frames the village in the map the sheet left free)
-  if (openingWas && !opening) for (const ms of [0, 450, 1000]) setTimeout(() => { try { _G.__wyllsMap?.invalidate?.(); } catch { /* no map */ } }, ms);
+  if (openingWas && !opening) for (const ms of [0, 450, 1000]) setTimeout(() => { try { globalThis.__wyllsMap?.invalidate?.(); } catch { /* no map */ } }, ms);
   openingWas = opening;
   syncStack(el, items);
   sayFeed(el);
@@ -4001,7 +4001,7 @@ function publishNoGo() {
     try { m?.setNoGo?.(rects); } catch (e) { console.error('frontier no-go:', e); }
   });
 }
-if (_G.document) _G.__wyllsHud = { noGo: () => noGoRects() };
+if (_G.document) globalThis.__wyllsHud = { noGo: () => noGoRects() };
 
 /**
  * The hover tip (Civ's unit tooltip): who holds the tile and what is
@@ -4562,7 +4562,7 @@ function notifyTest() {
 function notifyMarkup(FS) {
   // (the browser's permission as it is now, not as it was at the press: a permission changed later in the site settings —
   //  denied → allowed — showed the old "refused" text while notices already went out; verify-pr262)
-  const st = typeof _G.Notification === 'function' ? _G.Notification.permission : (FS.notifyPermission ?? 'unsupported');
+  const st = typeof globalThis.Notification === 'function' ? globalThis.Notification.permission : (FS.notifyPermission ?? 'unsupported');
   const on = notifyPrefs.enabled, refused = st === 'unsupported' || st === 'denied';
   const evs = calendar.calendarEvents(FS), blocked = calendar.calendarBlocked(FS);
   // (fix-loop36, loop-play36 nit-6: the walletless demo's keeps are its flag castles — the settings say so there)
@@ -4650,7 +4650,7 @@ function shutDrawer({ focus = false } = {}) {
 /** (recs-a11y, owner Q-A11Y-4 (b), loop-play57 nit-2) The drawer closed by Escape or its "Close": the keyboard goes back
  *  to the control that opened it (APG dialog pattern, SC 2.4.3); the map when that control is not on the page any more. */
 function giveBackDrawerFocus() {
-  const doc = _G.document, to = kbfocus.findOpener(drawerOpener, $('panel'), doc);
+  const doc = globalThis.document, to = kbfocus.findOpener(drawerOpener, $('panel'), doc);
   drawerOpener = null;
   if (to) { to.focus({ preventScroll: true }); if (doc?.activeElement === to) return; }
   $('frontier-map')?.focus({ preventScroll: true });
@@ -4934,8 +4934,8 @@ export const HUD_ACTIONS = {
       const panel = $('hp-build');
       const b = panel?.querySelector?.('button:not(:disabled)');
       if (!b) { if (tries > 0) go(tries - 1); return; }
-      const a = _G.document?.activeElement;
-      if (a && a !== _G.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
+      const a = globalThis.document?.activeElement;
+      if (a && a !== globalThis.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
       // (fix-lp84b, LP84-5: the card heads the drawer, as a new choice's card does — renderPanel `head.toHead`. `nearest` put
       //  its foot on the drawer's foot, so the drawer opened at the land card's upkeep paragraph above "Choose your first
       //  building": 1440x900 scrollTop 1,031, the card's head at y 322 under that paragraph)
@@ -5266,7 +5266,7 @@ export function worldEnded() {
   if (FS.error?.source === 'season') FS.error = null;
   // B21: the "About this test world" box says so too (an earlier "services running" answer is dropped)
   FS.launcherLost = null;
-  try { sessionNoticeOf(_G.document)?.worldState('ended'); } catch { /* the box's own failure does not undo the end */ }
+  try { sessionNoticeOf(globalThis.document)?.worldState('ended'); } catch { /* the box's own failure does not undo the end */ }
   const m = FS.clock ? hud.bellModel(FS.clock, FS.chain?.now() ?? null) : null;
   if (m && Number.isInteger(m.bell)) FS.nowBell = m.bell;
   invalidate('chip', 'status', 'map', 'panel', 'tabs', 'rail');
@@ -6467,4 +6467,4 @@ export function capCaravanAmounts(select) {
   }
 }
 
-if (_G.document && !_G.process?.versions?.node) startPage().catch(e => console.error('frontier boot:', e));
+if (globalThis.document && !globalThis.process?.versions?.node) startPage().catch(e => console.error('frontier boot:', e));
