@@ -200,8 +200,9 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     },
   });
   let outcome = r.outcome;
-  // (refused before a signature existed, or for a passing reason: nothing reached the chain, no hold)
-  if (outcome === 'refused' && (!line.signature || PASSING.has(r.code))) outcome = 'not-sent';
+  // (refused before a signature existed, or for a passing reason: nothing reached the chain, no hold; `passing`: the
+  //  transport proved it for this one answer — devnet transport.mjs RelayPending naming another send)
+  if (outcome === 'refused' && (!line.signature || PASSING.has(r.code) || r.passing === true)) outcome = 'not-sent';
   line.state = outcome === 'unknown' ? (line.signature ? 'unknown' : 'not-sent') : outcome;
   line.code = r.code ?? null;
   if (r.code === 'ResidentAlreadyActed') { st.lastActBell = Math.max(st.lastActBell, obs.bell); line.state = 'refused'; outcome = 'refused-turn-used'; }

@@ -91,6 +91,8 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
   - the gap between sends;
   - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the operator's next day;
   - `OperatorLowFunds`, `RateLimited` or an unavailable book pauses it for 30 minutes;
+  - `RelayPending` (503: the gateway pauses every sponsored relay write until an earlier one is finalized, often another wallet's Join a few seconds old) that names another transaction's signature means nothing of this resident's was sent. It is not a refusal: no failure hold. The resident waits 30 s and asks again in the same turn. If the named signature is the fee payer's signature of the resident's own message, the gateway may have sent it, so the outcome is `unknown` and it is followed, never re-sent. A `RelayPending` that names no signature is still treated as a refusal;
+  - a wait shorter than the client's cadence (the gap after such a send) is waited out before the next look, so it never comes back as a `ResidentBudget` refusal;
   - an answer meaning "never for this wallet" stops it, and it never falls back to wallet-paid: `SponsorJoinOff`, `SponsorActOff`, `SponsorVillageUsed`, `SponsorActNotSession`, `SponsorActSessionExpired`, …;
   - one action a turn (runner).
 - The operator watches `GET /f/operator/sponsor-join` (operator token): residents appear there as ordinary wallets.

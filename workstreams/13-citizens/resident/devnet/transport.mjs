@@ -34,7 +34,8 @@ import { submit, accountsFor, track } from '../../../../permutation-server/web/f
 import { seasonAddresses } from '../../../../permutation-server/web/frontier/faddr.mjs';
 import { localActIntentOf, localActMessage, devnetLane } from '../../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, SPONSORED_ACT_FEE } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { wireTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
+import { wireTransaction, parseMessage } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
+import { verify } from '../../../../permutation-server/web/session.mjs';
 import { encode, decode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { toBase64 } from '../../../../permutation-server/web/sdk/bytes.mjs';
 
@@ -60,6 +61,19 @@ export const NEVER_PAID_CODES = Object.freeze(['SponsorJoinOff', 'SponsorActOff'
 /** The operator's relay is out of money or busy: nothing was sent; the resident waits `OPERATOR_WAIT_MS` before its next send. */
 export const OPERATOR_WAIT_CODES = Object.freeze(['OperatorLowFunds', 'RateLimited', 'SponsorBookUnavailable', 'SponsorActBookUnavailable', 'SponsorVillageBookUnavailable']);
 export const OPERATOR_WAIT_MS = 30 * 60_000;
+/**
+ * relay-pending-backoff: 503 RelayPending (permutation-gateway routes/relay.mjs requireNoUnfinalizedRelaySend) pauses
+ * EVERY sponsored relay write while any earlier one has no finalized outcome — usually another resident's or player's Join a
+ * few seconds old. When the signature it names is NOT the fee payer's signature of this resident's own message, nothing of
+ * this resident's was sent: no refusal, no hold; the next send waits `RELAY_PENDING_WAIT_MS` (a finality is ~15–30 s on
+ * devnet) and the order is asked again. When it IS ours (the gateway could not record its own submission, relay.mjs after
+ * sendRawTransaction), the transaction may be on its way: `unknown`, followed by that signature, never re-sent.
+ */
+export const RELAY_PENDING_WAIT_MS = 30_000;
+/** Whether `signature` (base58) is the fee payer's (the message's first key) signature of `message`. */
+export async function feePayerSigned(message, signature) {
+  try { const sig = decode(String(signature)); return sig.length === 64 && await verify(parseMessage(message).accountKeys[0], message, sig); } catch { return false; }
+}
 /** The JST operator day of the gateway's book (join-sponsor.mjs `operatorDay`, default offset +540 min). */
 export const DAY_OFFSET_MINUTES = 540;
 export function operatorDay(ms, offsetMinutes = DAY_OFFSET_MINUTES) {
@@ -183,7 +197,7 @@ export function worstOf(order, { holding = false } = {}) {
  * `session`: `{address, signMessage}` (the session key the Join names; signs every act).
  * `world`: discoverDevnet's answer. `hasHolding()`: whether the resident holds a village now (its first is sponsored once).
  */
-export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, log = () => {}, followTries = 12, followEveryMs = 2500, fetch: f = (...a) => globalThis.fetch(...a) }) {
+export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, fetch: f = (...a) => globalThis.fetch(...a) }) {
   if (wallet.address === session.address) throw new Error('the session key must not be the wallet (a sponsored act is signed by the session key)');
   const { identity, rulesetHash, lane } = world;
   io.setRelay(gateway);
@@ -194,8 +208,8 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
 
   /** The relay path (fplay.mjs `submit`): Join, first village. `onSigned` gets the wallet's signature first. */
   const viaRelay = async (order, onSigned) => {
-    let provisional = null;
-    const signer = { session: { publicKey: wallet.address, sign: async m => { const s = wallet.signMessage(m); provisional = encode(s); await onSigned(provisional); return s; } } };
+    let provisional = null, signedMessage = null;
+    const signer = { session: { publicKey: wallet.address, sign: async m => { const s = wallet.signMessage(m); signedMessage = m; provisional = encode(s); await onSigned(provisional); return s; } } };
     let req;
     if (order.name === 'Join') {
       const faction = order.fields.faction;
@@ -211,6 +225,16 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     }
     const r = await submit(req);
     if (!r.ok) {
+      // (relay-pending-backoff: another send's finality pauses the relay — ours was not sent, ask again soon; or the
+      //  gateway names OUR transaction — it may have left: unknown, followed by it; a RelayPending naming nothing: as before)
+      if (r.code === 'RelayPending' && provisional && signedMessage && typeof r.signature === 'string') {
+        if (await feePayerSigned(signedMessage, r.signature)) {
+          sigs.set(provisional, r.signature);
+          return { outcome: 'unknown', code: 'RelayPending', signature: provisional, txSignature: r.signature, detail: r.error ? String(r.error).slice(0, 300) : null };
+        }
+        return { outcome: 'refused', code: 'RelayPending', signature: provisional, notSent: true, passing: true, waitMs: relayPendingWaitMs,
+          detail: `another relay send (${String(r.signature).slice(0, 100)}) has no finalized outcome yet: nothing of mine was sent` };
+      }
       // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown)
       if (provisional && !r.httpStatus && !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code)) return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, detail: r.error ?? null };
       return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional, notSent: true, ...(Number.isSafeInteger(r.retryAt) ? { retryAt: r.retryAt } : {}) };
@@ -280,6 +304,11 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       const until = Date.now() + OPERATOR_WAIT_MS;
       budget.pause(until, `the operator's relay: ${r.code}`);
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s relay cannot pay now (nothing was sent): the next send waits' });
+    }
+    if (r.outcome === 'refused' && r.passing === true && Number.isSafeInteger(r.waitMs)) {
+      const until = Date.now() + r.waitMs;
+      budget.pause(until, `the operator's relay waits for another send's finality: ${r.code}`);
+      log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'another relay send is not finalized yet (nothing of mine was sent): the order is asked again after this short wait, no hold' });
     }
     if (r.outcome === 'refused' && NEVER_PAID_CODES.includes(r.code)) r.stop = `the operator does not pay this for my wallet (${r.code}); a devnet resident never pays from its own wallet`;
     if (r.outcome !== 'sent') return r;
