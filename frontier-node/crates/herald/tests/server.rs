@@ -234,6 +234,21 @@ async fn h_routes_caching_and_headers() {
     let etag = s.h("etag").unwrap().to_string();
     let n = req(a, "GET", "/h/season", &[("If-None-Match", &etag)], &[]).await;
     assert_eq!(n.status, 304);
+    let weak = format!("W/{etag}");
+    let nw = req(a, "GET", "/h/season", &[("If-None-Match", &weak)], &[]).await;
+    assert_eq!(nw.status, 304);
+    assert_eq!(nw.h("etag"), Some(etag.as_str()));
+    let ns = req(a, "GET", "/h/season", &[("If-None-Match", "*")], &[]).await;
+    assert_eq!(ns.status, 304);
+    assert_eq!(ns.h("etag"), Some(etag.as_str()));
+    let list = format!(r#""zz", {weak}"#);
+    let nl = req(a, "GET", "/h/season", &[("If-None-Match", &list)], &[]).await;
+    assert_eq!(nl.status, 304);
+    let nm = req(a, "GET", "/h/season", &[("If-None-Match", r#""zz""#)], &[]).await;
+    assert_eq!(nm.status, 200);
+    let unquoted = etag.trim_matches('"');
+    let nu = req(a, "GET", "/h/season", &[("If-None-Match", unquoted)], &[]).await;
+    assert_eq!(nu.status, 200);
     // Per-bell province file: immutable, gzip sibling on request.
     let p = get(a, "/h/province/2,0/0").await;
     assert_eq!(p.status, 200);

@@ -13,7 +13,7 @@
 //! present or gzips compressible files (≥ 512 B) in memory, cached per
 //! (path, size, mtime, ctime), and serves distinct strong ETags
 //! (`"<hash>-gzip"` for gzip, `"<hash>"` for identity/206) with
-//! `Vary: Accept-Encoding` on 200, 206, and 304. Wide `/h/*` ETag answers
+//! `Vary: Accept-Encoding` on 200, 206, and 304 for a file that has a gzip body. Wide `/h/*` ETag answers
 //! ([`etag_answer`]) likewise distinguish gzip and identity ETags and
 //! carry `Vary: Accept-Encoding` on 200 and 304.
 //!
