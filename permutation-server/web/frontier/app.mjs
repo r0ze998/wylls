@@ -60,7 +60,7 @@ import { setCentreLand, tileSea } from './map/sprites.mjs';
 // The world's extent as the map, the roster and the minimap read it: FS.world (map/world.mjs), never the length of
 // the record's `rings`. A sparse world (one far ring seeded alone) has `ringsOpen` = one past its outermost seeded
 // ring, its `seeded` rings, and no land on the others.
-const worldNow = () => FS.world ?? worldOf(FS.record);
+const _G = globalThis; const worldNow = () => FS.world ?? worldOf(FS.record);
 const ringsOpenNow = () => Math.max(1, worldNow().ringsOpen);
 const seededNow = () => seededRings(worldNow());
 // (local-perf, 2026-11-21: the rings whose roster is asked — only a seeded ring with a Province on chain has anyone to name.
@@ -135,10 +135,10 @@ import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
 
 // Sprite art is on by default (?art=0 turns it off); ?art=1 adds the preview helpers below.
-const ART_ON = new URLSearchParams(globalThis.location?.search ?? '').get('art') !== '0';
-const ART_PREVIEW = new URLSearchParams(globalThis.location?.search ?? '').get('art') === '1';
+const ART_ON = new URLSearchParams(_G.location?.search ?? '').get('art') !== '0';
+const ART_PREVIEW = new URLSearchParams(_G.location?.search ?? '').get('art') === '1';
 // ?art=1&roads=1 adds sample roads between sites where the account has none (presentation only).
-const ART_ROADS = ART_PREVIEW && new URLSearchParams(globalThis.location?.search ?? '').get('roads') === '1';
+const ART_ROADS = ART_PREVIEW && new URLSearchParams(_G.location?.search ?? '').get('roads') === '1';
 /**
  * Art mode: the ClashInputs of each province's last resolved clash (its /h/clash report), loaded once:
  * the resolve summary's bell, else the three bells before the envelope's.
@@ -167,7 +167,7 @@ function artClashOf(p, q) {
   return null;
 }
 // ?art=1&ringopen=1 replays the ring-open moment on the outermost open ring.
-const ART_Q = new URLSearchParams(globalThis.location?.search ?? '');
+const ART_Q = new URLSearchParams(_G.location?.search ?? '');
 const ART_RINGOPEN = ART_PREVIEW && ART_Q.get('ringopen') === '1';
 // ?art=1&relics=1 places sample Relic Sites and Waystones (M3 features, no accounts in M1; presentation only).
 const ART_RELICS = ART_PREVIEW && ART_Q.get('relics') === '1';
@@ -259,7 +259,7 @@ import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf,
 import * as kbfocus from './hud/kbfocus.mjs';
 import { matchChip, chipMatch, matchState, warTurnsLeftOf } from './matchturn.mjs';
 
-const $ = id => globalThis.document?.getElementById(id);
+const $ = id => _G.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
 /**
  * Save one UI preference and lay the saved preferences OVER `FS.ui` (as controller.mjs `saveUiPatch`): `FS.ui` also holds
@@ -816,7 +816,7 @@ export function keepState(el, render, scroller = el) {
     if (x.value !== (x.defaultValue ?? x.value)) typed.set(keyOf(x), x.value);
   }
   if (scroller) for (const d of el.querySelectorAll('details[data-fold]')) folds.set(d.dataset.fold, d.open);
-  const active = globalThis.document?.activeElement;
+  const active = _G.document?.activeElement;
   const inside = !!active && el.contains(active);
   const focusKey = inside && active.matches?.('input, select, textarea') ? keyOf(active) : null;
   // the caret of the focused field (a field without a selection API — a number — answers null and gets the end)
@@ -861,25 +861,25 @@ export function keepState(el, render, scroller = el) {
   //  picked in the field and restored just above takes its own bounds again, or the next redraw, about once a second at
   //  ×60, put the storehouse's back while the field showed the village: food max 0, wood max 20)
   for (const x of picked.size ? el.querySelectorAll('form[data-form="s1-caravan"] select[name="src"]') : []) capCaravanAmounts(x);
-  if (focusAct && !el.contains(globalThis.document?.activeElement)) [...el.querySelectorAll(focusAct.tag)].filter(y => actOf(y) === focusAct.key)[Math.max(0, focusAct.nth)]?.focus?.({ preventScroll: true });
-  if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top;
+  if (focusAct && !el.contains(_G.document?.activeElement)) [...el.querySelectorAll(focusAct.tag)].filter(y => actOf(y) === focusAct.key)[Math.max(0, focusAct.nth)]?.focus?.({ preventScroll: true });
+  if (scroller && scroller.scrollTop !== top) { scroller.scrollTop = top; if (top > 0 && scroller.scrollTop < top && typeof queueMicrotask === 'function') { const g = ++scrollGen, c = scroller.scrollTop; queueMicrotask(() => { if (g === scrollGen && scroller.isConnected !== false && scroller.scrollTop === c) scroller.scrollTop = top; }); } }
   for (const x of inner.size ? el.querySelectorAll('[data-scroll]') : []) { const y = inner.get(x.dataset.scroll); if (y && x.scrollTop !== y) x.scrollTop = y; }
 }
 
 // ------------------------------------------------------------------ the drawer (hud/drawer.mjs)
-let settleAt = null;
+let settleAt = null, scrollGen = 0;
 function settleSoon() {
-  if (settleAt !== null || !globalThis.requestAnimationFrame) return;
-  settleAt = globalThis.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
+  if (settleAt !== null || !_G.requestAnimationFrame) return;
+  settleAt = _G.requestAnimationFrame(() => { settleAt = null; try { settleRows(); paintVillagePics(); } catch { /* a page without the drawer */ } });
 }
-globalThis.addEventListener?.('resize', settleSoon);
+_G.addEventListener?.('resize', settleSoon);
 /** The phone sheet (screens/shell.mjs `mountSheet`): `{set, state}` or null. */
 let sheetRef = null;
 // (fix-wyl16-stack, owner Q-W16L-1 (a): the HUD steps back while a flown-to playback plays — hud/playquiet.mjs)
 const playbackQuiet = createPlaybackQuiet({ root: () => globalThis.document?.documentElement ?? null, phone: () => phone(), sheet: () => sheetRef });
-const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
+const phone = () => !!_G.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 /** (fix-opening, Q-FO-1 (a)) A phone held sideways (hud/drawer.mjs SIDEWAYS_PHONE). */
-const sideways = () => phone() && !!globalThis.matchMedia?.(SIDEWAYS_PHONE).matches;
+const sideways = () => phone() && !!_G.matchMedia?.(SIDEWAYS_PHONE).matches;
 /**
  * (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10) The first look after Join on a phone held sideways: the first village's
  * sheet stays at its peek (lowFirstLook) and the village bar is one row of buttons (frontier.css body.opening-low), so the
@@ -887,14 +887,14 @@ const sideways = () => phone() && !!globalThis.matchMedia?.(SIDEWAYS_PHONE).matc
  * map or of the sheet's handle (FS.openingLow false) — not at the welcome's own buttons (✕ puts the welcome away and the
  * bar stays one row); nothing else changes.
  */
-function openingLowSync() { globalThis.document?.body?.classList?.toggle?.('opening-low', !!FS.openingLow && sideways()); }
+function openingLowSync() { _G.document?.body?.classList?.toggle?.('opening-low', !!FS.openingLow && sideways()); }
 function openingLowEnd() { FS.openingLow = false; openingLowSync(); try { renderFeed(); } catch { /* before the page is built */ } }
-for (const ev of ['pointerdown', 'wheel', 'keydown']) globalThis.document?.addEventListener?.(ev, e => {
+for (const ev of ['pointerdown', 'wheel', 'keydown']) _G.document?.addEventListener?.(ev, e => {
   if (FS.openingLow && e.target?.closest?.('#frontier-map, [data-sheet-handle]')) openingLowEnd();
 }, { capture: true, passive: true });
 // (verify-pr691: Tab into the welcome's own words or its button — they stand under the 64 px peek's cut, the focus was on
 //  a button nobody could see — ends the first look as a touch of the handle does: the sheet's resting peek shows it)
-globalThis.document?.addEventListener?.('keyup', e => {
+_G.document?.addEventListener?.('keyup', e => {
   if (FS.openingLow && e.key === 'Tab' && e.target?.closest?.('#panel-body')) openingLowEnd();
 }, { capture: true, passive: true });
 /**
@@ -916,7 +916,7 @@ const calm = () => fxMotion() !== 'full';
  *  system's reduce-motion setting does: a class on <html> (frontier.css `html.motion-calm`, the same rule as its
  *  `prefers-reduced-motion: reduce` block) — WCAG 2.2 SC 2.2.2 Pause, Stop, Hide (the visiting traveler's bob loops). */
 function syncMotionClass() {
-  const root = globalThis.document?.documentElement;
+  const root = _G.document?.documentElement;
   const on = ['reduced', 'off'].includes(FS.ui?.effects);
   if (root && root.classList.contains('motion-calm') !== on) root.classList.toggle('motion-calm', on);
 }
@@ -931,7 +931,7 @@ const camKeep = createCamKeep(() => mapRef);
  * changes: closed rests at the peek, a panel that opens lifts it to half.
  */
 function applyDrawer(d) {
-  const panel = $('panel'), body = globalThis.document?.body;
+  const panel = $('panel'), body = _G.document?.body;
   const state = d ? 'open' : 'closed', kind = d?.kind ?? '';
   // a document over the map (the report, a practice battle) is wide and centred, not the side drawer
   const doc = d && WIDE.has(d.kind) ? 'wide' : d && STAGE.has(d.kind) ? 'stage' : '';
@@ -1001,13 +1001,13 @@ let drawerKb = null;
 const kbModality = kbfocus.trackModality();
 // (recs-a11y, owner Q-A11Y-4 (b)) the control that opened the drawer: Escape and "Close" give the keyboard back to it
 let drawerOpener = null;
-globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
-for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
+_G.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
+for (const ev of ['pointerup', 'pointercancel']) _G.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
 //  gate of its own, so a press on a fort's row or on the muster's gather is not lost to a write between down and up)
 const handPress = makePressGate(), handPopPress = makePressGate();
-globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#hand')) handPress.down(); if (e.target?.closest?.('#hand-pop')) handPopPress.down(); }, true);
-for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { for (const g of [handPress, handPopPress]) { const redraw = g.up(); if (redraw) setTimeout(redraw, 0); } }, true);
+_G.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#hand')) handPress.down(); if (e.target?.closest?.('#hand-pop')) handPopPress.down(); }, true);
+for (const ev of ['pointerup', 'pointercancel']) _G.document?.addEventListener?.(ev, () => { for (const g of [handPress, handPopPress]) { const redraw = g.up(); if (redraw) setTimeout(redraw, 0); } }, true);
 /**
  * Whether the drawer starts at its head again for this render (pure; exported for the tests): `{selection, toHead}`.
  * The selection's card heads the drawer on the spectator's panel and in the play page's inspector (`modePanel`,
@@ -1058,7 +1058,7 @@ function renderDrawer(markupOf) {
     const kbWas = d && kbModality() === 'key' ? kbfocus.carryName(body, drawerKb) : null;
     // (fix-462, verify-pr462 F2: with the keyboard's focus inside the drawer, a write of the same view is patched into the
     //  nodes on the page — kbfocus.morphHtml — so the focused node stays the same node: no focus event each second)
-    const act = globalThis.document?.activeElement;
+    const act = _G.document?.activeElement;
     const morph = !!kbWas && same && !!act && act !== body && body.contains(act);
     if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same ? scroller : null);
     // desktop, closed: the content leaves once the drawer has slid away (at once without motion)
@@ -1070,7 +1070,7 @@ function renderDrawer(markupOf) {
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)
-    if (head.toHead && scroller && scroller.scrollTop !== 0) scroller.scrollTop = 0;
+    if (head.toHead && scroller && scroller.scrollTop !== 0) scroller.scrollTop = 0; if (head.toHead) ++scrollGen;
   }
   // (a part of the drawer that scrolls above a foot rests on a whole row: after this picture is laid out)
   settleSoon();
@@ -1466,7 +1466,7 @@ function frameRoute() {
 function renderResPop(now) {
   let el = $('res-pop');
   if (!FS.resOpen || FS.mode !== 'play') { if (el) el.hidden = true; return; }
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!el && doc) {
     el = doc.createElement('div');
     el.id = 'res-pop'; el.className = 'res-pop'; el.setAttribute('role', 'dialog');
@@ -1485,7 +1485,7 @@ function renderResPop(now) {
 function renderTermPop() {
   let el = $('term-pop');
   if (!FS.term) { if (el) el.hidden = true; return; }
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!el && doc) { el = doc.createElement('div'); el.id = 'term-pop'; el.className = 'res-pop term-pop'; el.setAttribute('role', 'dialog'); doc.body.appendChild(el); }
   if (!el) return;
   el.hidden = false;
@@ -1503,7 +1503,7 @@ function closeTermPop({ focus = false } = {}) {
   if (!FS.term) return;
   FS.term = null; renderTermPop();
   const from = termFrom; termFrom = null;
-  if (focus && from) [...(globalThis.document?.querySelectorAll?.(`[data-act="term"][data-term="${String(from.term).replace(/[^\w-]/g, '')}"]`) ?? [])][from.nth]?.focus?.({ preventScroll: true });
+  if (focus && from) [...(_G.document?.querySelectorAll?.(`[data-act="term"][data-term="${String(from.term).replace(/[^\w-]/g, '')}"]`) ?? [])][from.nth]?.focus?.({ preventScroll: true });
 }
 /** The dial's card (hud/dialcard.mjs): the turn, the time to the next bell, what that bell brings; under the dial. */
 function renderDialPop(now = FS.chain?.now?.() ?? null) {
@@ -1511,7 +1511,7 @@ function renderDialPop(now = FS.chain?.now?.() ?? null) {
   const pill = $('bell-pill');
   if (pill && pill.getAttribute('aria-expanded') !== String(!!FS.dialOpen)) pill.setAttribute('aria-expanded', String(!!FS.dialOpen));
   if (!FS.dialOpen) { if (el) el.hidden = true; return; }
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!el && doc) { el = doc.createElement('div'); el.id = 'dial-pop'; el.className = 'dial-pop'; el.setAttribute('role', 'dialog'); doc.body.appendChild(el); }
   if (!el) return;
   el.hidden = false;
@@ -1554,7 +1554,7 @@ const mileShown = new Set();
 let mileNow = null;
 onLangChange(() => { const el = $('mile-banner'); if (el && !el.hidden && mileNow) setHtml(el, milestones.renderBanner(mileNow, FS.citizen?.faction)); });
 function showMilestone() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!doc || mileTimer || !(FS.mileQueue ?? []).length) return;
   const m = FS.mileQueue.shift();
   // (one banner per milestone on this page: the landing brings the first village's line itself)
@@ -1567,7 +1567,7 @@ function showMilestone() {
   el.hidden = false;
   // a phone: the line stands just above the sheet (never over the map's buttons) and leaves after about four seconds or at the first touch
   const small = phone();
-  if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((globalThis.innerHeight ?? 0) - top + 8))}px`); }
+  if (small) { const top = $('panel')?.getBoundingClientRect?.().top; if (Number.isFinite(top)) el.style.setProperty('--foot', `${Math.max(0, Math.round((_G.innerHeight ?? 0) - top + 8))}px`); }
   mileAt = Date.now();
   // (fix-lp87, LP87-9: while the turn's banner plays the milestone steps back — frontier.css —; one that opens under it
   //  gets that time back, so a phone's 4.2 s line is read whole)
@@ -1899,7 +1899,7 @@ function mapTap(hit) {
 let handEl = null, handPopEl = null;
 let handLast = { bar: '', pop: '', key: null, reserve: null }, handRing = null;
 function mountHand() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!doc?.createElement || handEl || FS.mode !== 'play') return;
   handEl = doc.createElement('div');
   handEl.id = 'hand'; handEl.className = 'hand'; handEl.setAttribute('role', 'toolbar'); handEl.hidden = true;
@@ -1915,7 +1915,7 @@ function mountHand() {
   handEl.addEventListener('keydown', e => {
     const keys = { ArrowRight: 1, ArrowLeft: -1 };
     if (keys[e.key]) {
-      const all = [...handEl.querySelectorAll('.hand-btn')], i = all.indexOf(globalThis.document.activeElement);
+      const all = [...handEl.querySelectorAll('.hand-btn')], i = all.indexOf(_G.document.activeElement);
       if (i >= 0) { e.preventDefault(); all[(i + keys[e.key] + all.length) % all.length].focus({ preventScroll: true }); }
     }
   });
@@ -1991,7 +1991,7 @@ let localRevealEl = null;
 export const localRevealCss = drawerOpen => (drawerOpen ? 'position:fixed;top:124px;left:12px;right:auto;bottom:auto;max-width:min(360px,calc(100vw - 24px));z-index:40'
   : 'position:fixed;top:72px;right:12px;left:auto;bottom:auto;max-width:min(360px,calc(100vw - 24px));z-index:40');
 function renderLocalRevealStrip() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   const strip = FS.localPlay && FS.hand?.pop !== OUTBOUND_POP ? hand.localRevealStrip(FS) : '', markup = String(strip);
   if (!markup && !localRevealEl) return;
   if (!localRevealEl) {
@@ -2017,7 +2017,7 @@ function renderHand() {
   syncRaisePreview(model);
   keepMarchBest(model);
   syncKeepLights(model);
-  const body = globalThis.document.body, kind = model?.kind ?? '';
+  const body = _G.document.body, kind = model?.kind ?? '';
   // the board rings the host that has the hand (map/fmap.mjs selectHost), whichever way it was chosen: its figures, its chip, 次の軍勢
   { const ring = model?.kind === 'host' ? String(hand.subjectOf(FS)?.host?.id ?? '') || null : null; if (ring !== handRing) { handRing = ring; try { mapRef?.selectHost?.(ring); } catch { /* the board's own */ } } }
   if ((body.dataset.hand ?? '') !== kind) { body.dataset.hand = kind; for (const ms of [0, 130, 260, 420]) setTimeout(() => { measureHand(); mapRef?.tick(); publishNoGo(); }, ms); }
@@ -2082,7 +2082,7 @@ function scrollOutboundResult() {
  * tiles have the map between the top row and the chip row; it comes back with the pick's end (picked or let go).
  */
 function pickFold(on) {
-  const body = globalThis.document?.body;
+  const body = _G.document?.body;
   if (!body || (body.dataset.pickFold === 'build') === on) return;
   if (on) body.dataset.pickFold = 'build'; else delete body.dataset.pickFold;
   measureHand(); mapRef?.tick?.(); publishNoGo();
@@ -2093,7 +2093,7 @@ function pickFold(on) {
  * the bar's "Form a host", or the build card's own Build (a second lens). That one click, outside the map, is let fall.
  */
 const GHOST_CLICK_MS = 450;
-function dropGhostClick(doc = globalThis.document) {
+function dropGhostClick(doc = _G.document) {
   if (!doc?.addEventListener) return;
   const until = Date.now() + GHOST_CLICK_MS;
   const drop = e => { doc.removeEventListener('click', drop, true); if (Date.now() <= until && e.target?.id !== 'frontier-map') { e.preventDefault(); e.stopPropagation(); } };
@@ -2103,13 +2103,13 @@ function dropGhostClick(doc = globalThis.document) {
 /** Where the bar stands, told to the stylesheet (`--hand-h`, `--hand-l`, `--hand-t` on the body): the cards stand above it, and the dock tucks behind its top left corner. */
 function measureHand() {
   if (!handEl || handEl.hidden) return;
-  const body = globalThis.document.body, r = handEl.getBoundingClientRect();
+  const body = _G.document.body, r = handEl.getBoundingClientRect();
   const set = (k, v) => { if (body.style.getPropertyValue(k) !== v) body.style.setProperty(k, v); };
   set('--hand-h', `${Math.round(handEl.offsetHeight || 0)}px`);
   set('--hand-l', `${Math.round(r.left)}px`);
   set('--hand-t', `${Math.round(r.top)}px`);
 }
-globalThis.addEventListener?.('resize', () => { measureHand(); setTimeout(measureHand, 260); });
+_G.addEventListener?.('resize', () => { measureHand(); setTimeout(measureHand, 260); });
 /** The fan's seven places on an arc over the village (degrees from the right, counter-clockwise; px from the village). */
 // (`ry`: tall enough that the token at the top of the arc stands clear of the village's own name plate, which it covered at 204)
 export const FAN = Object.freeze({ from: 205, to: -25, rx: 288, ry: 240, tok: { w: 116, h: 128 }, head: 96 });
@@ -2231,7 +2231,7 @@ function setPop(pop) {
 }
 /** Run `fn` once the map's camera rests (a few still frames), or after `max` ms at the latest. */
 function whenStill(fn, max = 1500) {
-  const raf = globalThis.requestAnimationFrame ?? (f => setTimeout(f, 16)), t0 = Date.now();
+  const raf = _G.requestAnimationFrame ?? (f => setTimeout(f, 16)), t0 = Date.now();
   let still = 0;
   const step = () => {
     still = mapRef?.cam?.moving || mapRef?.reachFly ? 0 : still + 1;
@@ -2497,7 +2497,7 @@ async function startBuildPick(item) {
     summary(() => L`建設をやめました`);
     if (back.tab && back.tab !== 'map') { FS.tab = back.tab; invalidate('panel', 'tabs', 'rail'); }
     renderHand();
-    setTimeout(() => { const b = globalThis.document?.querySelector?.(own) ?? globalThis.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); b.scrollIntoView?.({ block: 'nearest' }); } }, 60);
+    setTimeout(() => { const b = _G.document?.querySelector?.(own) ?? _G.document?.querySelector?.(`[data-act="build"][data-item="${item}"]:not([disabled])`); if (b) { const d = b.closest?.('details:not([open])'); if (d) d.open = true; b.focus({ preventScroll: true }); b.scrollIntoView?.({ block: 'nearest' }); } }, 60);
     return null;
   }
   return handOrder(() => ACTIONS.build({ item: String(item), plot: `${o.p},${o.q},${o.tile}` }));
@@ -2551,7 +2551,7 @@ function farChoice(how) {
 function renderProto() {
   const chip = $('proto-chip'), score = $('proto-score');
   const text = protoHud.chipText(FS);
-  const body = globalThis.document?.body;
+  const body = _G.document?.body;
   if (body?.dataset && (body.dataset.proto ?? '') !== (text ? 'banners' : '')) { if (text) body.dataset.proto = 'banners'; else delete body.dataset.proto; }
   if (chip) { if (chip.hidden !== !text) chip.hidden = !text; if (chip.textContent !== text) chip.textContent = text; }
   if (score) {
@@ -3259,7 +3259,7 @@ function checkMoments() {
 
 /** The waiting view's one clock (screens/join.mjs waitClock marks the nodes): its text and its ring, every second. */
 function tickTurn() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   const el = doc?.querySelector?.('[data-wait-clock]');
   if (!el) return;
   const c = joinScreen.waitClock(FS);
@@ -3306,7 +3306,7 @@ function renderHudTick(now) {
   if (FS.dialOpen) renderDialPop(now);
   if (instantHomeEnabled(FS.season)) {
     if (Number.isInteger(m.bell) && FS.nowBell !== m.bell) { FS.nowBell = m.bell; invalidate('panel'); }
-    for (const el of globalThis.document?.querySelectorAll?.('[data-home-deadline]') ?? []) {
+    for (const el of _G.document?.querySelectorAll?.('[data-home-deadline]') ?? []) {
       const left = Number(el.dataset.homeDeadline) - now;
       el.textContent = countdown(left);
       // (asked once for a deadline: an element that is not drawn again — a sheet that is put away keeps its last
@@ -3337,7 +3337,7 @@ function renderHudTick(now) {
     if ((pill.dataset.wait ?? '') !== (wait ? '1' : '')) pill.dataset.wait = wait ? '1' : '';
   }
   // The screen edge warns only while a march is being composed (the bell closes its arrival choice).
-  const body = globalThis.document?.body;
+  const body = _G.document?.body;
   const edge = FS.compose && !FS.compose.sending ? m.urgency : 'calm';
   if (body && body.dataset.urgency !== edge) body.dataset.urgency = edge;
   const strip = $('res-strip');
@@ -3345,7 +3345,7 @@ function renderHudTick(now) {
     const tokens = FS.mode === 'play' ? hud.resourceModel(settledHolding(hud.activeHolding(FS), now ?? 0), now ?? 0, { land: landUpkeepMilli(FS, hud.activeHolding(FS)) }) : [];
     strip.hidden = !tokens.length;
     // the room left of the dial: more tokens as the strip widens
-    const w = globalThis.innerWidth ?? 1440;
+    const w = _G.innerWidth ?? 1440;
     // (a phone's strip: the two most pressing and a chip for the rest, which opens them all; the second review:
     // a strip that scrolled sideways ended in half an icon at the plaque's point)
     const room0 = w < 380 ? 1 : w <= PHONE_MAX ? 2 : w < 900 ? 2 : w < 1040 ? 3 : w < 1280 ? 4 : w < 1600 ? 5 : 8;
@@ -3371,7 +3371,7 @@ function renderHudTick(now) {
     }
     resChanges(strip, tokens);
     let chip = $('land-chip-box');
-    if (landShown && !chip && strip.parentElement) { chip = globalThis.document.createElement('span'); chip.id = 'land-chip-box'; strip.after(chip); }
+    if (landShown && !chip && strip.parentElement) { chip = _G.document.createElement('span'); chip.id = 'land-chip-box'; strip.after(chip); }
     if (chip) { chip.hidden = !landShown; setHtmlIfChanged(chip, renderLandChip(ls, le)); }
   }
   renderSound();
@@ -3418,7 +3418,7 @@ function countUp(el, was, to) {
   el.classList.remove('res-bump', 'res-up', 'res-down'); void el.offsetWidth;
   el.classList.add('res-bump', to >= was ? 'res-up' : 'res-down');
   const val = el.querySelector('.res-val');
-  if (!val || calm() || !globalThis.requestAnimationFrame) { if (val) val.textContent = fmtNum(to); return; }
+  if (!val || calm() || !_G.requestAnimationFrame) { if (val) val.textContent = fmtNum(to); return; }
   const t0 = fxNow();
   const step = () => {
     const k = Math.min(1, (fxNow() - t0) / 450);
@@ -3507,7 +3507,7 @@ function renderSound() {
 // ------------------------------------------------------------------ notifications (hud/feed.mjs)
 let feedPrev = null;
 /** The player's own marks on this device (hud/returnsum.mjs): what they said they have seen, per season and wallet. */
-const awayStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+const awayStore = () => { try { return _G.localStorage ?? null; } catch { return null; } };
 const awayMe = () => ({ tag: (() => { try { return BigInt(ownTag(FS) ?? 0); } catch { return null; } })(), faction: FS.citizen?.faction, holdings: (FS.holdings ?? []).map(h => ({ p: h.p, q: h.q, site: h.site })),
   hostOf: id => { try { const h = hostParts(id); return h ? (FS.holdings ?? []).find(o => o.p === h.p && o.q === h.q && o.site === h.site) ?? null : null; } catch { return null; } } });
 /**
@@ -3590,7 +3590,7 @@ function awayPump() {
 const awayConfirmed = new Set();
 const awayHeadNow = () => { const sc = awayScopeNow(); return sc === null ? null : (FS.feed ?? []).find(x => x.kind === 'away' && x.away?.summary && x.scope === sc && !awayConfirmed.has(x.id)) ?? null; };
 function renderAwayEntry() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!doc?.body) return;
   const head = FS.mode === 'play' ? awayHeadNow() : null;
   let b = doc.getElementById('away-entry');
@@ -3723,7 +3723,7 @@ function statusNow() {
   const key = st?.state ?? null;
   if (key !== statusShown) {
     statusShown = key;
-    try { globalThis.dispatchEvent?.(new CustomEvent('wylls:status', { detail: { state: key, act: FS.lastAct?.name ?? null } })); } catch { /* no events here (tests) */ }
+    try { _G.dispatchEvent?.(new CustomEvent('wylls:status', { detail: { state: key, act: FS.lastAct?.name ?? null } })); } catch { /* no events here (tests) */ }
   }
   return st;
 }
@@ -3812,7 +3812,7 @@ function sayFeed(el) {
   for (const id of [...feedSaid.keys()]) if (!seen.has(id)) feedSaid.delete(id);
   // (each copy is a line ADDED to the region — a polite region says additions; a second notice in the same moment does not
   //  replace the first before it was said — and only the last few lines are kept)
-  for (const text of fresh) { const p = globalThis.document.createElement('p'); p.textContent = text; out.append(p); }
+  for (const text of fresh) { const p = _G.document.createElement('p'); p.textContent = text; out.append(p); }
   while (out.children.length > 4) out.firstElementChild.remove();
 }
 /** How long a notice of how a fight ended waits for that fight's battle to be told (ms), and the timer that shows it. */
@@ -3871,7 +3871,7 @@ function mountTurnStrip() {
 }
 const stackHtml = new WeakMap();
 function syncStack(el, items) {
-  if (!el.children || !globalThis.document?.createElement) { setHtml(el, items.map(x => x.markup)); return; }
+  if (!el.children || !_G.document?.createElement) { setHtml(el, items.map(x => x.markup)); return; }
   const want = new Map(items.map(x => [x.id, String([x.markup].flat(Infinity).map(String).join(''))]));
   for (const node of [...el.children]) {
     const id = node.dataset.key;
@@ -3886,7 +3886,7 @@ function syncStack(el, items) {
     let node = [...el.children].find(n => n.dataset.key === x.id && !n.classList.contains('leaving'));
     const markup = want.get(x.id);
     if (!node) {
-      const tpl = globalThis.document.createElement('template');
+      const tpl = _G.document.createElement('template');
       tpl.innerHTML = markup;
       node = tpl.content.firstElementChild;
       if (!node) continue;
@@ -3894,7 +3894,7 @@ function syncStack(el, items) {
       stackHtml.set(node, markup);
       el.insertBefore(node, before);
     } else if (stackHtml.get(node) !== markup) {
-      const tpl = globalThis.document.createElement('template');
+      const tpl = _G.document.createElement('template');
       tpl.innerHTML = markup;
       const next = tpl.content.firstElementChild;
       if (next) { node.className = `${next.className} shown`; if (next.hasAttribute('role')) node.setAttribute('role', next.getAttribute('role')); else node.removeAttribute('role'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
@@ -3920,13 +3920,13 @@ let waitRefocus = false;
  * so its markup is replaced while a keyboard user is on it; the focus must not fall to the page.
  */
 const waitFocusSel = () => {
-  const a = globalThis.document?.activeElement;
+  const a = _G.document?.activeElement;
   if (!a?.closest?.('.waitp')) return null;
   // (recs-lp45-46: an outlook line's press by its `data-wait-key`)
   if (a.dataset?.waitKey) return `[data-wait-key="${String(a.dataset.waitKey).replace(/[^\w-]/g, '')}"]`;
   return a.classList?.contains('waitp-tab') ? '.waitp-tab' : a.dataset?.waitSuggest ? `[data-wait-suggest="${String(a.dataset.waitSuggest).replace(/[^\w-]/g, '')}"]` : '.waitp-tab';
 };
-const waitRefocusTo = sel => { if (!sel) return; const d = globalThis.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };
+const waitRefocusTo = sel => { if (!sel) return; const d = _G.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };
 function renderRail() {
   const small = phone();
   const el = $('rail');
@@ -3936,7 +3936,7 @@ function renderRail() {
   // (pt-first-battle: the key the person was on — the fold's, or a suggestion — has the focus again in the new markup; on a
   //  phone the sheet is drawn by the panel's own pass, so the same is asked again on the next frame)
   waitRefocusTo(focusSel);
-  if (focusSel) globalThis.requestAnimationFrame?.(() => waitRefocusTo(focusSel));
+  if (focusSel) _G.requestAnimationFrame?.(() => waitRefocusTo(focusSel));
   const ob = $('objective');
   if (ob && !ob.hidden) ob.hidden = true;
   renderProvinces();
@@ -3950,7 +3950,7 @@ let provEl = null, provLast = null, seasonEndEl = null;
  * a new record answers with a beat.
  */
 function renderProvinces() {
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!doc?.createElement) return;
   const on = keephand.conquestOn(FS) && !territoryEnabled(FS) && !FS.sample && !titleUp() && !phone();
   let m = null, end = null;
@@ -3984,7 +3984,7 @@ function renderProvinces() {
 export const EDGE_TOP = 4;
 let noGoKey = '', noGoMap = null, noGoQueued = false;
 function publishNoGo() {
-  if (noGoQueued || !globalThis.requestAnimationFrame) return;
+  if (noGoQueued || !_G.requestAnimationFrame) return;
   noGoQueued = true;
   requestAnimationFrame(() => {
     noGoQueued = false;
@@ -3995,13 +3995,13 @@ function publishNoGo() {
     const cr = $('frontier-map')?.getBoundingClientRect?.();
     if (cr && cr.width > 0) rects.push({ id: 'edge-top', x: Math.round(cr.left), y: Math.round(cr.top) - 60, width: Math.round(cr.width), height: 60 + EDGE_TOP });
     const key = rects.map(r => `${r.id}:${r.x},${r.y},${r.width},${r.height}`).join('|');
-    const m = globalThis.__wyllsMap ?? null;
+    const m = _G.__wyllsMap ?? null;
     if (key === noGoKey && m === noGoMap) return;
     noGoKey = key; noGoMap = m;
     try { m?.setNoGo?.(rects); } catch (e) { console.error('frontier no-go:', e); }
   });
 }
-if (globalThis.document) globalThis.__wyllsHud = { noGo: () => noGoRects() };
+if (_G.document) globalThis.__wyllsHud = { noGo: () => noGoRects() };
 
 /**
  * The hover tip (Civ's unit tooltip): who holds the tile and what is
@@ -4013,7 +4013,7 @@ function showTip(hit, at) {
   if (!tip) return;
   // (mouse only, as said: a touch screen's tap also "hovers", and the tip then stood over the village and the lens's
   // words beside the open card that says the same: the design review of 2026-10-24)
-  if (globalThis.matchMedia?.('(hover: none)')?.matches) { tip.hidden = true; return; }
+  if (_G.matchMedia?.('(hover: none)')?.matches) { tip.hidden = true; return; }
   const acts = hit && Number.isInteger(hit.idx) ? mapRef?.art?.activities?.get(`${hit.p},${hit.q},${hit.idx}`) : null;
   const t = acts || hit ? mapRef?.art?.tiles?.find(u => u.p === hit?.p && u.pq === hit?.q && u.idx === hit?.idx) : null;
   const owner0 = t && t.state === 1 && t.site !== undefined ? rosterRef?.ownerOf(hit.p, hit.q, t.site) : null;
@@ -4252,7 +4252,7 @@ function renderMinimap() {
     miniQueued = false;
     const cv = $('minimap-canvas');
     if (!cv || !mapRef || !cv.getContext) return;
-    const px = minimap.MINIMAP_PX, dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+    const px = minimap.MINIMAP_PX, dpr = Math.min(_G.devicePixelRatio || 1, 2);
     if (cv.width !== px * dpr) { cv.width = px * dpr; cv.height = px * dpr; }
     // Herald adoption replaces overview envelopes. Camera movement and the
     // home pip keep the same envelopes and can reuse their flattened map.
@@ -4350,7 +4350,7 @@ function renderIntro() {
  */
 function markTitle(up) {
   FS.titleUp = up;
-  const doc = globalThis.document, body = doc?.body;
+  const doc = _G.document, body = doc?.body;
   if (!body?.dataset) return;
   if (up) body.dataset.title = 'up'; else delete body.dataset.title;
   for (const el of [$('frontier'), $('tabs')]) if (el) el.inert = up;
@@ -4375,9 +4375,9 @@ export function closeIntro() {
   el.hidden = true;
   markTitle(false);
   stopTitleScene?.(); stopTitleScene = null; titleCanvas = null;
-  title.markSeen(globalThis.localStorage);
+  title.markSeen(_G.localStorage);
   // the scene lifts like a curtain (visual only: the game is already there and usable under it)
-  const doc = globalThis.document;
+  const doc = _G.document;
   if (!calm() && doc?.createElement && doc.body) {
     const veil = doc.createElement('div');
     veil.className = 'intro-out'; veil.setAttribute('aria-hidden', 'true');
@@ -4492,7 +4492,7 @@ export function focusHome(state = FS, map = mapRef) {
   // A new grant or the player's explicit "begin" request may leave a view the
   // player panned. Ordinary polls cannot repeat it; an untouched camera keeps
   // the opening's responsive framing after the focus.
-  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.size?.().width ?? globalThis.innerWidth) }, null, { auto: !map.cam?.userMoved, seat: true });
+  map.flyTo({ p: h.p, q: h.q, tile: h.tile, zoom: heroZoom(map.size?.().width ?? _G.innerWidth) }, null, { auto: !map.cam?.userMoved, seat: true });
   return true;
 }
 
@@ -4551,7 +4551,7 @@ function notifyTick() {
 }
 /** The settings card's test: one notice by the channel a real one would take now (a system one needs the tab behind). */
 function notifyTest() {
-  const st = globalThis.Notification?.permission ?? 'unsupported';
+  const st = _G.Notification?.permission ?? 'unsupported';
   if (st === 'granted' && notifyPrefs.enabled) {
     try { notify.browserEnv().show(`${L`お知らせのテスト`} — Wylls`, { body: L`ブラウザ通知は届いています。`, tag: 'wylls:test', lang: lang() }, null); } catch (e) { console.error('notify test:', e); }
   }
@@ -4587,8 +4587,8 @@ function notifyMarkup(FS) {
 {
   // the tab in front again: the count in its title goes; a switch of language rewrites the title (data-i18n): the count comes back
   const front = () => { if (notify.browserEnv().focused()) notifier.clearBadge(); };
-  globalThis.document?.addEventListener?.('visibilitychange', front);
-  globalThis.addEventListener?.('focus', front);
+  _G.document?.addEventListener?.('visibilitychange', front);
+  _G.addEventListener?.('focus', front);
   onLangChange(() => { try { notifier.reapplyBadge(); } catch { /* before the page is built */ } });
   notifyBackgroundSync();
 }
@@ -4719,7 +4719,7 @@ export const HUD_ACTIONS = {
   // ---- a conquest season (hud/keephand.mjs, hud/provstrip.mjs): a signature to the clipboard, the season-end card put away
   'kh-copy': async (d, el) => {
     let ok = false;
-    try { await globalThis.navigator?.clipboard?.writeText?.(String(d.copy ?? '')); ok = !!globalThis.navigator?.clipboard?.writeText; } catch { ok = false; }
+    try { await _G.navigator?.clipboard?.writeText?.(String(d.copy ?? '')); ok = !!_G.navigator?.clipboard?.writeText; } catch { ok = false; }
     const t = el?.querySelector?.('.kh-copy-t');
     if (t) { t.textContent = ok ? L`コピーしました` : L`コピーできませんでした`; setTimeout(() => { if (t.isConnected) t.textContent = L`コピー`; }, 1600); }
   },
@@ -4959,7 +4959,7 @@ export const HUD_ACTIONS = {
     const tile = terrainRef?.(p, q)?.sites?.[site];
     const detail = { p, q, site, index: Number.isInteger(i) ? i : null, tile: Number.isInteger(tile) ? tile : null };
     let taken = false;
-    try { taken = !globalThis.dispatchEvent?.(new CustomEvent('wylls:fly-to', { detail, cancelable: true })); } catch { /* no events here (tests) */ }
+    try { taken = !_G.dispatchEvent?.(new CustomEvent('wylls:fly-to', { detail, cancelable: true })); } catch { /* no events here (tests) */ }
     if (!taken && mapRef) mapRef.flyTo(Number.isInteger(tile) ? { p, q, tile, zoom: 1.0 } : { p, q, zoom: 0.6 });
     if (phone() && sheetRef?.state() !== 'peek') sheetRef.set('peek');
   },
@@ -4998,7 +4998,7 @@ export const HUD_ACTIONS = {
     if (drawerOf(FS)?.kind !== 'more') HUD_ACTIONS.tab({ tab: 'more' });
     else invalidate('panel');
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const row = globalThis.document?.querySelector('.panel .feed-away, .panel li.feed-away');
+      const row = _G.document?.querySelector('.panel .feed-away, .panel li.feed-away');
       row?.scrollIntoView?.({ block: 'center' });
       (row?.querySelector('[data-act="away-seen"]') ?? row)?.focus?.({ preventScroll: true });
     }));
@@ -5051,7 +5051,7 @@ export const HUD_ACTIONS = {
   // the spectator (screens/spectate.mjs, UI plan G3): faction filter, bell timeline, the camera following battles
   'watch-faction': d => { FS.watch = { ...(FS.watch ?? {}), faction: d.f === '' ? null : num(d.f) }; invalidate('panel'); },
   'watch-bell': d => { FS.watch = { ...(FS.watch ?? {}), bell: d.bell === '' ? null : num(d.bell) }; invalidate('panel'); },
-  'watch-auto': () => { const v = (FS.watch?.auto ?? true) === false; FS.watch = { ...(FS.watch ?? {}), auto: v }; try { globalThis.localStorage?.setItem('ps-fwatch:v1', v ? '1' : '0'); } catch { /* none */ } invalidate('panel'); },
+  'watch-auto': () => { const v = (FS.watch?.auto ?? true) === false; FS.watch = { ...(FS.watch ?? {}), auto: v }; try { _G.localStorage?.setItem('ps-fwatch:v1', v ? '1' : '0'); } catch { /* none */ } invalidate('panel'); },
   'ob-go': () => guideGo(),
   'guide-level': d => { if (!guide.GUIDE_LEVELS.includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { guide: d.v }) : { ...(FS.ui ?? {}), guide: d.v }; guideCache.at = 0; invalidate('panel', 'map', 'rail'); renderHudTick(FS.chain?.now?.() ?? 0); },
   'mile-close': () => closeMilestone(),
@@ -5092,7 +5092,7 @@ export const HUD_ACTIONS = {
     requestAnimationFrame(() => {
       const again = keepStill(d);
       if (req !== keepAsk || !again || FS.tab !== 'marches' || !keepMarch(d, again, host)) return;
-      globalThis.document?.querySelector?.(`[data-march-host="${host}"]`)?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+      _G.document?.querySelector?.(`[data-march-host="${host}"]`)?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
     });
   },
   // from a march's row back to the keep it is bound for: the keep's tile on the map (its card stands there)
@@ -5121,7 +5121,7 @@ export const HUD_ACTIONS = {
     invalidate('rail');
     requestAnimationFrame(() => {
       if (req !== hostAsk || !hostStill(d) || FS.tab !== 'marches' || !/^\d+$/.test(String(d.host ?? ''))) return;
-      globalThis.document?.querySelector?.(`[data-march-host="${d.host}"]`)?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
+      _G.document?.querySelector?.(`[data-march-host="${d.host}"]`)?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
     });
   },
   // a host standing away from its village: the EXISTING plan of a march home (controller 'march-home' opens the draft
@@ -5184,12 +5184,12 @@ export const HUD_ACTIONS = {
   dial: () => { FS.dialOpen = !FS.dialOpen; closeTermPop(); renderDialPop(); if (FS.dialOpen) $('dial-pop')?.querySelector('button')?.focus?.({ preventScroll: true }); },
   'dial-close': () => closeDialPop({ focus: true }),
   // the plate's one key while the viewer's record cannot be read (hud/hud.mjs renderPlate): the page again, from the start
-  reload: () => globalThis.location?.reload?.(),
+  reload: () => _G.location?.reload?.(),
   term: d => {
     // (the key the keyboard is on when the popover opens: where it goes back to — closeTermPop)
-    const a = globalThis.document?.activeElement, opener = a?.matches?.('[data-act="term"]') && a.dataset.term === d.term ? a : null;
+    const a = _G.document?.activeElement, opener = a?.matches?.('[data-act="term"]') && a.dataset.term === d.term ? a : null;
     FS.term = FS.term === d.term || !glossary.TERMS[d.term] ? null : d.term; renderTermPop();
-    termFrom = FS.term && opener ? { term: d.term, nth: Math.max(0, [...globalThis.document.querySelectorAll(`[data-act="term"][data-term="${String(d.term).replace(/[^\w-]/g, '')}"]`)].indexOf(opener)) } : null;
+    termFrom = FS.term && opener ? { term: d.term, nth: Math.max(0, [..._G.document.querySelectorAll(`[data-act="term"][data-term="${String(d.term).replace(/[^\w-]/g, '')}"]`)].indexOf(opener)) } : null;
     $('term-pop')?.querySelector('button')?.focus?.();
   },
   'term-close': () => closeTermPop({ focus: true }),
@@ -5244,7 +5244,7 @@ function renderChips() {
   if (q) { q.hidden = !qc || !(Number(FS.quota?.left) <= QUOTA_LOW); q.textContent = qc ?? ''; }
   // the viewer's stage, for the stylesheet (what has no use before joining is not shown)
   // (`loading` until the viewer's record has answered: nothing that depends on the answer is offered, UX design 12.3)
-  const body = globalThis.document?.body, stage = FS.mode === 'play' ? (viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : 'loading') : '';
+  const body = _G.document?.body, stage = FS.mode === 'play' ? (viewerState(FS) === 'known' ? FS.land?.stage ?? 'none' : 'loading') : '';
   if (body?.dataset && body.dataset.stage !== stage) body.dataset.stage = stage;
 }
 
@@ -5277,7 +5277,7 @@ let launcherWatch = null;
 export function launcherLost(lost) {
   if (FS.worldEnded || !!FS.launcherLost === !!lost) return;
   FS.launcherLost = lost ? { at: Date.now() } : null;
-  try { sessionNoticeOf(globalThis.document)?.worldState(lost ? 'lost' : 'live'); } catch { /* the box's own failure */ }
+  try { sessionNoticeOf(_G.document)?.worldState(lost ? 'lost' : 'live'); } catch { /* the box's own failure */ }
   invalidate('chip', 'status');
 }
 const num = x => Number.parseInt(x, 10);
@@ -5398,7 +5398,7 @@ async function runPractice({ reroll = false } = {}) {
   }
   if (FS.pin) setFlag(FLAG.practice); else invalidate('panel');
   // a phone: the result stands first in the sheet, above the orders; it comes into view (on desktop it is beside them)
-  if (phone()) globalThis.requestAnimationFrame?.(() => $('panel-body')?.querySelector?.('.pr-result')?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }));
+  if (phone()) _G.requestAnimationFrame?.(() => $('panel-body')?.querySelector?.('.pr-result')?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }));
 }
 
 /** (pt-first-battle) Recompute the practice result in this browser (screens/practice.mjs recheckPractice): practice only. */
@@ -5507,7 +5507,7 @@ function nationFocus(faction, picked = chosenNation()) {
   const panel = $('panel'); if (panel?.dataset) panel.dataset.look = look === null ? '' : String(look);
   if (f === nationShown) return;
   nationShown = f;
-  try { globalThis.dispatchEvent?.(new CustomEvent('wylls:nation-focus', { detail: { faction: f } })); } catch { /* no events here (tests) */ }
+  try { _G.dispatchEvent?.(new CustomEvent('wylls:nation-focus', { detail: { faction: f } })); } catch { /* no events here (tests) */ }
 }
 function mountNationFocus(doc) {
   const chosen = () => (drawerOf(FS)?.kind === 'nation' && Number.isInteger(FS.joinDraft?.faction) ? FS.joinDraft.faction : null);
@@ -5531,7 +5531,7 @@ function stageFrame() {
   return Number.isInteger(nationLook) ? { nation: nationLook, ...(FS.homeChoice?.loading ? { wait: true } : {}) } : {};
 }
 function mountNationLook() {
-  globalThis.addEventListener?.('wylls:nation-focus', e => {
+  _G.addEventListener?.('wylls:nation-focus', e => {
     const f = e?.detail?.faction;
     nationLook = Number.isInteger(f) ? f : null;
     mapRef?.invalidate();
@@ -5718,12 +5718,12 @@ function followBattles() {
 
 function startSpectate(herald) {
   useHerald(herald);
-  try { FS.watch = { ...(FS.watch ?? {}), auto: globalThis.localStorage?.getItem('ps-fwatch:v1') !== '0' }; } catch { /* none */ }
+  try { FS.watch = { ...(FS.watch ?? {}), auto: _G.localStorage?.getItem('ps-fwatch:v1') !== '0' }; } catch { /* none */ }
   let errors = 0, first = true;
   const tick = async () => {
-    const wait = nextPoll({ kind: 'own', hidden: first ? false : globalThis.document?.hidden, errors });
+    const wait = nextPoll({ kind: 'own', hidden: first ? false : _G.document?.hidden, errors });
     first = false;
-    if (wait === null) { globalThis.setTimeout(tick, 5000); return; }
+    if (wait === null) { _G.setTimeout(tick, 5000); return; }
     try {
       await refreshPlay();
       FS.bellItems = spectateScreen.spectateBells(FS, FS.chain?.now() ?? 0);
@@ -5731,7 +5731,7 @@ function startSpectate(herald) {
       errors = 0;
     } catch (e) { errors++; console.error('frontier spectate:', e); }
     invalidate('panel');
-    globalThis.setTimeout(tick, wait * 1000);
+    _G.setTimeout(tick, wait * 1000);
   };
   tick();
 }
@@ -5956,7 +5956,7 @@ export function demoBridge(fs = FS) {
  * (item 25-2) A guest who came from the walletless demo (realworld.mjs readArrival): `FS.arrival`, the language the guest
  * played in, and the fragment removed from the address bar at once (a reload or a copied address carries nothing).
  */
-export function takeArrival(loc = globalThis.location, hist = globalThis.history) {
+export function takeArrival(loc = _G.location, hist = _G.history) {
   const a = readArrival(loc?.hash);
   if (!a) return null;
   FS.arrival = a;
@@ -6013,11 +6013,11 @@ export async function boot() {
   // The phone bottom sheet (W5-E; mounted here since W6-D, R3); the drawer state drives its height (applyDrawer).
   sheetRef = mountSheet();
   // a sheet that changes its height shows another part of an order: the row its foot would cut is settled again (hud/drawer.mjs settleRows), now and once the sheet has moved
-  { const sheetEl = $('panel'); if (sheetEl && globalThis.MutationObserver) new MutationObserver(() => { settleSoon(); setTimeout(settleSoon, 280); mapRef?.invalidate?.(); }).observe(sheetEl, { attributes: true, attributeFilter: ['data-sheet'] }); }
+  { const sheetEl = $('panel'); if (sheetEl && _G.MutationObserver) new MutationObserver(() => { settleSoon(); setTimeout(settleSoon, 280); mapRef?.invalidate?.(); }).observe(sheetEl, { attributes: true, attributeFilter: ['data-sheet'] }); }
   // (and once the reader scrolls such a part, the gap left at rest goes: hud/drawer.mjs releaseRows)
   $('panel')?.addEventListener('scroll', e => { releaseRows(e.target); }, { capture: true, passive: true });
   // the plate, the to-do lines and the objective stand in the sheet on phones and over the map on desktop
-  globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`)?.addEventListener?.('change', () => { drawerKind = undefined; invalidate('panel', 'tabs', 'rail'); });
+  _G.matchMedia?.(`(max-width: ${PHONE_MAX}px)`)?.addEventListener?.('change', () => { drawerKind = undefined; invalidate('panel', 'tabs', 'rail'); });
   // (B13, TEST-ONLY: in a launcher world ①'s co-op board is the launcher's, under that world's mount, and its records
   //  are signed with this page's memory-only key — hud/coopboard-local.mjs; elsewhere the board is looked for as before)
   const coopOptions = cfg.localPlay ? localCoopBoardOptions({ herald: cfg.herald, handle: currentEphemeralWallet(), launcher: localLauncherRequested(cfg) }) : null;
@@ -6035,8 +6035,8 @@ export async function boot() {
     ...(FS.mode === 'play' ? [['chips', renderChips], ['tabs', renderPlay], ['panel', renderPlay]] : [['panel', renderMode]]),
     ['rail', renderRail],
   ]);
-  delegate(globalThis.document);
-  mountNationFocus(globalThis.document);
+  delegate(_G.document);
+  mountNationFocus(_G.document);
   mountNationLook();
   mountLandingLine();
   mountHand();
@@ -6278,25 +6278,25 @@ export async function boot() {
       // the keeps are read again at once, so that the strip and the panels follow the same record)
       for (const ev of ['keep:captured', 'keep:contest']) { try { fxOn(ev, () => { if (keephand.conquestOn(FS)) refreshConquest().catch(() => {}); }); } catch { /* no bus */ } }
       canvas.addEventListener?.('keydown', e => { lastPress = null; if (/^(Arrow|[+\-=hHmM]$)/.test(e.key)) camKeep.touch(); }, true);
-      globalThis.document?.addEventListener?.('click', e => { if (e.target?.closest?.('.map-btn[data-map], #minimap-canvas')) camKeep.touch(); }, true);
+      _G.document?.addEventListener?.('click', e => { if (e.target?.closest?.('.map-btn[data-map], #minimap-canvas')) camKeep.touch(); }, true);
     }
     // the HUD's rectangles reach the map through this name (publishNoGo: `__wyllsMap.setNoGo`); the effects' set
     // pieces call the same map (`setPiece`, `hideLabelsAt`: fx/engine.mjs is mounted on it)
-    globalThis.__wyllsMap = map;
+    _G.__wyllsMap = map;
     publishNoGo();
     // a press on the dimmed map behind a document (the report, a practice battle) puts the document away, and is not a selection
     canvas.addEventListener?.('pointerdown', e => {
-      if (FS.mode !== 'play' || globalThis.document?.body?.dataset.doc !== 'wide') return;
+      if (FS.mode !== 'play' || _G.document?.body?.dataset.doc !== 'wide') return;
       e.stopImmediatePropagation(); e.preventDefault();
       shutDrawer();
     }, true);
     // the map buttons take their icons from the sprite (hud/icons.mjs)
-    iconizeMapTools(globalThis.document);
+    iconizeMapTools(_G.document);
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
     startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
-    try { const q = new URLSearchParams(globalThis.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
+    try { const q = new URLSearchParams(_G.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();
     const mini = $('minimap-canvas');
     mini?.addEventListener('pointerup', e => {
@@ -6325,7 +6325,7 @@ export async function boot() {
     }
   }
   invalidate('chip', 'status', 'panel', 'chips');
-  if (title.shouldOpen({ storage: globalThis.localStorage, search: globalThis.location?.search ?? '' })) openIntro();
+  if (title.shouldOpen({ storage: _G.localStorage, search: _G.location?.search ?? '' })) openIntro();
   // (2026-11-17, ⑦: what needs a season starts once, at the first good season read — at boot, or, when the season could
   //  not be read then, at the first good read of the season poll. It started only from boot's read, so a page opened
   //  while the herald was briefly unreachable showed the season once it came back but never started play, spectating
@@ -6396,7 +6396,7 @@ export async function boot() {
   // (only the turn is read in between, and the dial is drawn again when it changed: drawing the whole HUD four times a
   // second began the build fan's entrance again and again)
   let chipTick = 0;
-  globalThis.setInterval?.(() => {
+  _G.setInterval?.(() => {
     // (an order card that stands open follows the clock: the earliest turn it can name moves on with it)
     if (FS.compose && FS.mode === 'play') { try { composeTick(); } catch (e) { console.error('frontier compose:', e); } }
     // (local play's test march: the province an open order or card waits on, read again every half second — controller localSyncTick)
@@ -6412,7 +6412,7 @@ export async function boot() {
   // stale banner's re-read — otherwise a page shown again kept counting "behind" from its last read before it was
   // hidden, and the re-read button (which woke only the play loop) left that banner standing.
   let errors = 0;
-  const seasonHidden = () => !!globalThis.document?.hidden;
+  const seasonHidden = () => !!_G.document?.hidden;
   const seasonLoop = createPollLoop({
     tick: async () => {
       if (seasonHidden()) return;
@@ -6426,8 +6426,8 @@ export async function boot() {
     // (a clock that runs fast is read more often: a quarter of a turn at most, clock.mjs pollCap; hidden: look again in 5 s)
     delay: () => { const wait = nextPoll({ kind: 'own', hidden: seasonHidden(), errors }); return wait === null ? 5 : Math.min(wait, pollCap(FS.chain)); },
   });
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (!seasonHidden()) seasonLoop.wake(); });
-  globalThis.addEventListener?.('pageshow', e => { if (e?.persisted && !seasonHidden()) seasonLoop.wake(); });
+  _G.document?.addEventListener?.('visibilitychange', () => { if (!seasonHidden()) seasonLoop.wake(); });
+  _G.addEventListener?.('pageshow', e => { if (e?.persisted && !seasonHidden()) seasonLoop.wake(); });
   onReread(() => seasonLoop.wake());
   seasonLoop.start(Math.min(30, pollCap(FS.chain)));
 }
@@ -6439,7 +6439,7 @@ export async function boot() {
  * does not ask never loads that module. A diagnostic that cannot be loaded or installed is said in the console and
  * the game starts all the same.
  */
-export async function startPage({ loc = globalThis.location, load = () => import('./ftrace.mjs'), start = boot } = {}) {
+export async function startPage({ loc = _G.location, load = () => import('./ftrace.mjs'), start = boot } = {}) {
   if (/[?&]trace=title(?:&|$)/.test(String(loc?.search ?? ''))) {
     try { const trace = await load(); if (trace.traceRequested(loc)) await trace.install(); } catch (e) { console.error('frontier trace:', e); }
   }
