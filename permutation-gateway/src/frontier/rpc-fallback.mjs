@@ -155,7 +155,8 @@ export function readFallbackRpc({ urls, call, onFallback = () => {} }) {
   return async (method, params) => {
     if (urls.length === 1 || !mayFallBack(method)) return call(urls[0], method, params);
     for (let k = 0; ; k++) {
-      try { return await call(urls[k], method, params); } catch (e) {
+      const last = k === urls.length - 1;
+      try { return await (last ? call(urls[k], method, params) : call(urls[k], method, params, { max429Retries: 0 })); } catch (e) {
         if (k === urls.length - 1) throw e;
         onFallback({ from: k + 1, to: k + 2, reason: 'unavailable', method });
       }
