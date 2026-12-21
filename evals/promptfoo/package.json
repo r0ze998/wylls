@@ -1,0 +1,15 @@
+{
+  "name": "wylls-evals-promptfoo",
+  "private": true,
+  "type": "module",
+  "description": "Layer 2 promptfoo evals for Wylls MCP/agent schemas",
+  "scripts": {
+    "offline": "promptfoo eval -c promptfooconfig.offline.yaml --no-cache",
+    "live": "promptfoo eval -c promptfooconfig.live.yaml --no-cache",
+    "validate:offline": "promptfoo validate config -c promptfooconfig.offline.yaml",
+    "validate:live": "promptfoo validate config -c promptfooconfig.live.yaml"
+  },
+  "dependencies": {
+    "promptfoo": "0.118.17"
+  }
+}

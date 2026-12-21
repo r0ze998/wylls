@@ -74,6 +74,7 @@ cd permutation-server/web && python3 -m http.server 8000 --bind 127.0.0.1
 | `permutation-server/web/frontier/` | The web client (map, village, march composer, report, practice page) |
 | `permutation-gateway/demo/` | The browser demo: builds the web client plus an in-browser sample world into a static bundle for GitHub Pages |
 | `scripts/`, `docs/` | Build and run scripts; all documents |
+| `evals/` | Layer 2 promptfoo suite and eval notes; `scripts/run-evals.sh` runs Layer 1 (`frontier-sim`) and Layer 2 |
 
 **For developers: every browser a script or test starts must be muted** (`--mute-audio`; helper and rule in [scripts/browser/README.md](scripts/browser/README.md), checked in CI by a static scan and a runtime belt). Links between the repository's Markdown files are checked in CI too (`node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt`; a new broken link or `#fragment` fails).
 
