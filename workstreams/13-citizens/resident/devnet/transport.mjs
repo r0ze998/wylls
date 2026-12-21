@@ -297,12 +297,14 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     if (r.outcome === 'refused' && DAILY_CAP_CODES.includes(r.code)) {
       const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
       budget.pause(until, `the operator's cap: ${r.code}`);
+      r.passing = true;
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s daily cap answered: nothing is sent before it resets' });
     }
     if (r.notSent) budget.refund(worst);
     if (r.outcome === 'refused' && OPERATOR_WAIT_CODES.includes(r.code)) {
       const until = Date.now() + OPERATOR_WAIT_MS;
       budget.pause(until, `the operator's relay: ${r.code}`);
+      r.passing = true;
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s relay cannot pay now (nothing was sent): the next send waits' });
     }
     if (r.outcome === 'refused' && r.passing === true && Number.isSafeInteger(r.waitMs)) {

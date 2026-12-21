@@ -243,7 +243,7 @@ const CLIENT_TEXT = {
   RelayMessageChanged: () => L`中継サーバーが署名前の取引を書き換えました`,
   // ---- the relay's refusals (permutation-gateway src/frontier, §8.3; W3-F)
   RelayRejected: () => L`中継サーバーがこの取引の形を受け付けませんでした`,
-  RelayPending: () => L`前の取引の結果が確定していません。署名の結果を確認するまで、新しい操作を送れません。`,
+  RelayPending: () => L`中継先の別の取引が確定待ちです。結果が確認されるまで、新しい操作を送れません。`,
   RelayOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   SendOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,

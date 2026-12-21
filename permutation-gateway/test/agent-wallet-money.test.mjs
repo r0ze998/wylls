@@ -84,7 +84,7 @@ test('20 concurrent priced requests over a balance for 10: the Citizen lane send
   const chain = fakeChain();
   chain.getAccountInfo = slow(chain.getAccountInfo);
   chain.getBalance = slow(chain.getBalance);
-  const r = relay({ chain, prices: { game: { Harvest: '1000' } } });
+  const r = relay({ chain, prices: { game: { Harvest: '1000' } }, poolSize: 1 });
   const a = await ready(r, { balance: 10_000n });
   const results = await Promise.all(Array.from({ length: 20 }, (_, i) => a.act({ key: `c${i}` })));
   const sent = results.filter(x => x.status === 'sent');
@@ -118,7 +118,7 @@ test('a stop or a new policy while the action is being prepared refuses it right
   for (const [what, change, code] of [['manual', (r, a) => r.gateway.setMode(a.agentId, a.o, 'manual'), ERR.AGENT_STOPPED], ['policy', (r, a) => r.gateway.setPolicy(a.agentId, a.o, policy(['economy'])), ERR.STALE_POLICY]]) {
     const chain = fakeChain();
     chain.getBalance = slow(chain.getBalance, 10);
-    const r = relay({ chain, prices: { game: { Harvest: '1000' } } });
+    const r = relay({ chain, prices: { game: { Harvest: '1000' } }, poolSize: 1 });
     const a = await ready(r, { balance: 5_000n });
     const pending = a.act({ key: 's1' });
     await new Promise(res => setTimeout(res, 3));
@@ -139,7 +139,7 @@ test('a stop or a new policy while the action is being prepared refuses it right
 test('a send that throws after signing leaves the hold to the chain\'s answer: expired gives it back, landed spends it; a free action has nothing to keep', async () => {
   const chain = fakeChain();
   chain.sendRawTransaction = async () => { throw new Error('node down'); };
-  const r = relay({ chain, prices: { game: { Harvest: '1000' } } });
+  const r = relay({ chain, prices: { game: { Harvest: '1000' } }, poolSize: 1 });
   const a = await ready(r, { balance: 5_000n });
   const res = await a.act({ key: 'f1' });
   assert.equal(res.status, 'failed');
@@ -156,14 +156,17 @@ test('a send that throws after signing leaves the hold to the chain\'s answer: e
   chain.height = 151;
   assert.equal((await r.gateway.reconcile()).undecided, 1);
   assert.equal(Object.values(r.gateway.ledger.get(a.agentId).holds).filter(h => h.state === 'sending').length, 1, 'still reserved');
+  // Without history coverage, neither reconcile nor the relay can prove expiry: relay stays paused (RelayPending).
+  const blocked = await a.act({ key: 'blocked-no-history' });
+  assert.equal(blocked.error.code, 'RelayPending');
+  assert.equal(chain.sent.length, 0);
+  // Once the node proves history covers slotFloor and has no such tx, reconcile releases the hold and the relay
+  // reuses agent/fate.mjs (Q-RPB-2 ★(a)) to mark the dropped attempt expired and unblock the next write.
   chain.getFirstAvailableBlock = async () => 0;
   assert.equal((await r.gateway.reconcile()).released, 1);
   assert.equal(r.gateway.view(a.agentId).balance.available, '5000');
-  // The relay cannot use an expired agent hold as proof that its own durable
-  // send attempt was not accepted. It blocks the next write until finality.
-  const blocked = await a.act({ key: 'new-after-unknown' });
-  assert.equal(blocked.error.code, 'RelayPending');
-  assert.equal(chain.sent.length, 0);
+  const unblocked = await a.act({ key: 'new-after-unknown' });
+  assert.equal(unblocked.error.code, 'RelayOutcomeUnknown');
   // A separate transaction that did reach the chain: settled on reconcile.
   const landedChain = fakeChain();
   const landedSend = landedChain.sendRawTransaction;

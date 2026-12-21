@@ -45,6 +45,7 @@ import { dailyTxs, dayEnd, gameDay } from '../quota.mjs';
 import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING_RENT, lamportsPerDay, quotaKeyOf } from '../shapes.mjs';
 import { layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
+import { fateOf, slotFloorOf } from '../agent/fate.mjs';
 export { residentTurnOf };
 
 /** Per-signer limits (on top of the per-address ones and the quotas). */
@@ -139,21 +140,26 @@ const residentTurnRouteError = e => (e instanceof ResidentTurnError
   ? new RouteError(e.code === RESIDENT_ALREADY_ACTED ? 409 : 503, `relay refused: ${e.message}`, e.code, e.extra)
   : e);
 
+// (Q-RPB-1 ★(c)) scope pending-finality blocking per fee payer; legacy persisted entries without feePayer block any payer.
+const attemptMatchesPayer = (attempt, feePayer) => !attempt.feePayer || !feePayer || attempt.feePayer === feePayer;
+
 /** RPC acknowledgement is submission, not finality. Block another sponsor
- * write until every signed attempt has a finalized chain outcome. */
-async function requireNoUnfinalizedRelaySend(ctx) {
+ * write on the same fee payer until its signed attempts have a finalized or
+ * proven-expired chain outcome (Q-RPB-1 ★(c), Q-RPB-2 ★(a)). */
+async function requireNoUnfinalizedRelaySend(ctx, feePayer = null) {
   const attempts = ctx.store.state.relayPending ??= {};
   for (const attempt of Object.values(attempts)) {
-    if (attempt.status === 'finalized') continue;
-    let status = null;
-    try {
-      status = (await ctx.connection.getSignatureStatuses([attempt.signature], { searchTransactionHistory: true }))?.value?.[0] ?? null;
-    } catch { /* a failed status lookup is not proof that nothing was sent */ }
-    if (status?.confirmationStatus !== 'finalized') {
+    if (attempt.status === 'finalized' || !attemptMatchesPayer(attempt, feePayer)) continue;
+    const { fate } = await fateOf(ctx.connection, {
+      signature: attempt.signature,
+      lastValidBlockHeight: attempt.lastValidBlockHeight,
+      slotFloor: attempt.slotFloor ?? null,
+    }, { fullHistory: Boolean(ctx.fullHistory) });
+    if (fate !== 'landed' && fate !== 'failed' && fate !== 'expired') {
       throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: attempt.signature });
     }
     attempt.status = 'finalized';
-    attempt.outcome = status.err ? 'failed' : 'landed';
+    attempt.outcome = fate;
     try { ctx.store.save(); } catch {
       attempt.status = 'unknown';
       delete attempt.outcome;
@@ -162,8 +168,8 @@ async function requireNoUnfinalizedRelaySend(ctx) {
   }
 }
 
-function unfinalizedRelaySend(attempts) {
-  return Object.values(attempts).find(attempt => attempt.status !== 'finalized') ?? null;
+function unfinalizedRelaySend(attempts, feePayer = null) {
+  return Object.values(attempts).find(attempt => attempt.status !== 'finalized' && attemptMatchesPayer(attempt, feePayer)) ?? null;
 }
 
 /** The game day and the lamport cap for quotas, from the chain. */
@@ -197,7 +203,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // Signature first: a forged transaction naming someone's key costs that key nothing.
   if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
   const replayKey = shape.authority ? `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}` : `msg:${createHash('sha256').update(tx.message).digest('hex')}`;
-  await requireNoUnfinalizedRelaySend(ctx);
+  await requireNoUnfinalizedRelaySend(ctx, shape.feePayer);
   const attempts = ctx.store.state.relayPending;
   if (Object.hasOwn(attempts, replayKey)) {
     throw new RouteError(409, 'this exact transaction was already submitted or remains unresolved', 'Duplicate', { signature: attempts[replayKey].signature });
@@ -276,7 +282,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     expiry = await blockhashes.expiryOf(tx.recentBlockhash, lastValidBlockHeight);
     // Another request may have reached sendRawTransaction while this one
     // simulated. Check again immediately before the durable attempt write.
-    const pending = unfinalizedRelaySend(attempts);
+    const pending = unfinalizedRelaySend(attempts, shape.feePayer);
     if (pending) throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: pending.signature });
     beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry });
   } catch (e) {
@@ -285,10 +291,12 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     release();
     throw e;
   }
+  // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)).
+  const slotFloor = await slotFloorOf(connection);
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
   attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
-    kind: shape.name, quotaKey: key, day: frame.day, moved: String(moved) };
+    feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: key, day: frame.day, moved: String(moved) };
   try { ctx.store.save(); } catch {
     throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
   }

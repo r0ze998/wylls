@@ -844,3 +844,41 @@ test('⑱: no plaintext or salt reaches the RPC on the web\'s path (material to 
     await new Promise(r => keeper.close(r));
   }
 });
+
+test('Q-RPB-1 ★(c): pending relay finality is scoped per fee payer so another payer can still relay', async () => {
+  const chain = fakeChain({ finalizeOnSend: false });
+  const r = relay({ chain, poolSize: 2 });
+  const [fpA, fpB] = r.pool.publicKeys();
+  const firstA = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fpA }) }, ip: '203.0.113.9' });
+  assert.equal(firstA.status, 200, JSON.stringify(firstA.json));
+  // Same fee payer A is still blocked by its own unfinalized send.
+  const secondA = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fpA, fields: { tile: 1 } }) }, ip: '203.0.113.9' });
+  assert.equal(secondA.status, 503);
+  assert.equal(secondA.json.code, 'RelayPending');
+  // Different fee payer B is NOT blocked by fee payer A.
+  const firstB = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fpB, fields: { tile: 2 } }) }, ip: '203.0.113.10' });
+  assert.equal(firstB.status, 200, JSON.stringify(firstB.json));
+});
+
+test('Q-RPB-2 ★(a): dropped relay attempt unblocks once fateOf proves expiry (height > lastValidBlockHeight and history <= slotFloor)', async () => {
+  const chain = fakeChain({ finalizeOnSend: false });
+  chain.getTransaction = async () => null;
+  chain.getFirstAvailableBlock = async () => 999;
+  const r = relay({ chain, poolSize: 1 });
+  const fp = await feePayerOf(r);
+  const first = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fp }) }, ip: '203.0.113.9' });
+  assert.equal(first.status, 200);
+  // Simulate dropped tx: no status at all, past lastValidBlockHeight (150), but history starts after slotFloor (77).
+  chain.statuses.clear();
+  chain.height = 151;
+  const stillBlocked = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fp, recentBlockhash: Keypair.generate().publicKey.toBase58() }) }, ip: '203.0.113.9' });
+  assert.equal(stillBlocked.status, 503);
+  assert.equal(stillBlocked.json.code, 'RelayPending');
+  // Once node proves history covers slotFloor (first <= 77) and has no tx, fateOf proves expiry and unblocks.
+  chain.getFirstAvailableBlock = async () => 50;
+  const unblocked = await call(r.public, 'POST', '/f/relay', { body: { tx: playerTx({ name: 'Harvest', feePayer: fp, recentBlockhash: Keypair.generate().publicKey.toBase58() }) }, ip: '203.0.113.9' });
+  assert.equal(unblocked.status, 200, JSON.stringify(unblocked.json));
+  const expired = Object.values(r.ctx.store.state.relayPending).find(a => a.signature === first.json.signature);
+  assert.equal(expired.status, 'finalized');
+  assert.equal(expired.outcome, 'expired');
+});
