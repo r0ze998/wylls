@@ -2,8 +2,8 @@
 // Offline: the guard is started with a devnet upstream it never reaches,
 // because every request here is refused before forwarding. The guard only listens on
 // 41450-41499, all inside Linux's ephemeral range 32768-60999, so no fixed port there is safe
-// from a port-0 socket of a parallel test file (EADDRINUSE, then this test waits forever for the
-// guard's ready line). The test takes the first free port of 41450-41499 instead.
+// from a port-0 socket of a parallel test file (EADDRINUSE; the ready check matches the guard's
+// exact ready line so an EADDRINUSE line cannot satisfy it). The test takes the first free port of 41450-41499 instead.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -53,7 +53,7 @@ test('writes, airdrops and batches are refused without reaching the upstream', a
   const p = spawn(process.execPath, [GUARD, '--listen', PORT + '=https://api.devnet.solana.com', '--budget', '5', '--budget-file', budget, '--log', path.join(dir, 'log.jsonl')], { stdio: ['ignore', 'ignore', 'pipe'] });
   try {
     await new Promise((ok, bad) => {
-      p.stderr.on('data', (d) => String(d).includes('127.0.0.1:' + PORT) && ok());
+      p.stderr.on('data', (d) => String(d).includes('readonly-guard: 127.0.0.1:' + PORT + ' -> ') && ok());
       p.on('error', bad);
       p.on('exit', (c) => bad(new Error(`guard exited ${c}`)));
     });
