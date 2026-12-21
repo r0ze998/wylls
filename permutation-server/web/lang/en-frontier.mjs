@@ -559,7 +559,7 @@ export default {
   '世界の記録の宛先が、プログラムから導いたものと一致しません': 'The world record\'s address does not match the one derived from the program.',
   '中継サーバーが署名前の取引を書き換えました': 'The relay changed the transaction before signing.',
   '中継サーバーがこの取引の形を受け付けませんでした': 'The relay does not accept a transaction of this shape.',
-  '前の取引の結果が確定していません。署名の結果を確認するまで、新しい操作を送れません。': 'The previous transaction has no final outcome. Check its signature before sending another action.',
+  '中継先の別の取引が確定待ちです。結果が確認されるまで、新しい操作を送れません。': 'An earlier relayed transaction is still finalizing; wait until its outcome is known.',
   '取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。': 'The transaction may have been sent. Check its signature before sending it again.',
   'テストUSDCの配布結果がまだ確認できません。署名の結果を確認するまで再請求しないでください。': 'The test USDC grant has no verified outcome yet. Check its signature before requesting it again.',
   '賞金の受け取りを送信中です。結果を確認するまで再請求しないでください。': 'The prize claim is being sent. Do not submit another claim before its outcome is known.',

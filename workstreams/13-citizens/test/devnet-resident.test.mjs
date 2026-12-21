@@ -380,3 +380,26 @@ test('RP5 the client end to end: RelayPending on the first Join, then the min ga
     assert.deepEqual(st.failures ?? {}, {}, 'no failure counted');
   } finally { w.done(); }
 });
+
+test('Q-RPB-4 ★(a): OperatorLowFunds, RateLimited, and daily-cap refusals pause transport budget and set passing=true so runner adds no extra failure hold', async () => {
+  for (const code of ['OperatorLowFunds', 'RateLimited', 'SponsorDailyCount']) {
+    const w = tmp();
+    const gw = scriptedGateway();
+    const origFetch = gw.fetch;
+    gw.fetch = async (url, opts) => {
+      if (String(url).endsWith('/f/join')) return new Response(JSON.stringify({ code, error: code, ...(code === 'SponsorDailyCount' ? { retryAt: Math.floor(Date.now() / 1000) + 3600 } : {}) }), { status: code === 'SponsorDailyCount' ? 429 : 503, headers: { 'content-type': 'application/json' } });
+      return origFetch(url, opts);
+    };
+    try {
+      await withFetch(gw.fetch, async () => {
+        const budget = createBudget({ dir: w.d, minGapMs: 0 });
+        const { t } = await transportFor(gw, w.d, { budget });
+        const res = await t.send(JOIN, signedLog());
+        assert.equal(res.outcome, 'refused', code);
+        assert.equal(res.code, code);
+        assert.equal(res.passing, true, code + ' must set passing=true so runner adds no failure hold');
+        assert.ok(budget.view().pausedUntilMs > Date.now(), code + ' must pause transport budget');
+      });
+    } finally { w.done(); }
+  }
+});
