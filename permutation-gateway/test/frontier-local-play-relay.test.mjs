@@ -508,3 +508,44 @@ test('fetchRpc 429 retry: Retry-After is honoured only inside the timeoutMs budg
     await new Promise(r => srv.close(r));
   }
 });
+
+test('fetchRpc 429 retry allow-list: non-read methods are never retried, while isBlockhashValid is retried', async () => {
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits++;
+    req.resume();
+    req.on('end', () => {
+      if (hits === 1) { res.writeHead(429, { 'content-type': 'application/json' }); res.end('{"error":{"code":429}}'); return; }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { value: true } }));
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    for (const m of ['sendRawTransaction', 'requestAirdrop', 'simulateTransaction']) {
+      hits = 0;
+      await assert.rejects(() => fetchRpc(url, m, [], { timeoutMs: 1000, max429Retries: 3, base429DelayMs: 10 }), e => e.code === 'LocalPlayRpcUnavailable');
+      assert.equal(hits, 1, m + ' must not retry on 429');
+    }
+    hits = 0;
+    const ok = await fetchRpc(url, 'isBlockhashValid', ['1111'], { timeoutMs: 1000, max429Retries: 2, base429DelayMs: 10 });
+    assert.equal(hits, 2, 'isBlockhashValid retries once on 429');
+    assert.equal(ok.result.value, true);
+  } finally { srv.close(); }
+});
+
+test('fetchRpc 429 backoff shift does not wrap negative when max429Retries >= 31', async () => {
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits++;
+    req.resume();
+    req.on('end', () => { res.writeHead(429, { 'content-type': 'application/json' }); res.end('{}'); });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + srv.address().port;
+  try {
+    await assert.rejects(() => fetchRpc(url, 'getLatestBlockhash', [], { timeoutMs: 80, max429Retries: 35, base429DelayMs: 1 }), e => e.code === 'LocalPlayRpcUnavailable');
+    assert.ok(hits < 30, 'expected bounded retries within 80ms budget, got ' + hits);
+  } finally { srv.close(); }
+});

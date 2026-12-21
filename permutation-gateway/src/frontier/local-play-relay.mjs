@@ -168,7 +168,7 @@ const parseRetryAfterMs = h => {
 export async function fetchRpc(url, method, params, { timeoutMs = RPC_TIMEOUT_MS, maxBytes = RPC_MAX_RESPONSE_BYTES, max429Retries = RPC_429_MAX_RETRIES, base429DelayMs = RPC_429_BASE_DELAY_MS } = {}) {
   const deadline = Date.now() + timeoutMs;
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
-  const canRetry429 = method !== 'sendTransaction';
+  const canRetry429 = typeof method === 'string' && (/^get[A-Za-z]+$/.test(method) || method === 'isBlockhashValid');
   let res;
   for (let attempt = 0; ; attempt++) {
     const left = deadline - Date.now();
@@ -180,7 +180,7 @@ export async function fetchRpc(url, method, params, { timeoutMs = RPC_TIMEOUT_MS
     if (res.status === 429 && canRetry429 && attempt < max429Retries) {
       const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
       await res.body?.cancel().catch(() => {});
-      const delay = Math.max(base429DelayMs * (1 << attempt), retryAfter ?? 0);
+      const delay = Math.max(base429DelayMs * (1 << Math.min(attempt, 20)), retryAfter ?? 0);
       const remain = deadline - Date.now();
       if (remain <= delay) fail('LocalPlayRpcUnavailable');
       await new Promise(r => setTimeout(r, delay));

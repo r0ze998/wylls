@@ -170,3 +170,19 @@ test('the public listener: a slow but steady 64 KiB body inside the request limi
     assert.match(got.text, /got 65536$/);
   } finally { srv.closeAllConnections?.(); await new Promise(r => srv.close(r)); }
 });
+
+test('readFallbackRpc passes { max429Retries: 0 } to non-last URLs so a 429 primary fails over immediately', async () => {
+  const seen = [];
+  const rpc = readFallbackRpc({
+    urls: ['https://p.example', 'https://f.example'],
+    call: async (url, m, params, opts) => {
+      seen.push({ url, m, opts });
+      if (url === 'https://p.example') throw new Error('LocalPlayRpcUnavailable');
+      return { result: 42 };
+    },
+  });
+  const res = await rpc('getMultipleAccounts', [['1111']]);
+  assert.equal(res.result, 42);
+  assert.deepEqual(seen[0].opts, { max429Retries: 0 }, 'non-last URL skips 429 retries');
+  assert.equal(seen[1].opts, undefined, 'last URL keeps default 429 retries');
+});
