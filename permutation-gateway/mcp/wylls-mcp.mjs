@@ -27,6 +27,7 @@ import { pathToFileURL } from 'node:url';
 import { serveStdio } from './stdio.mjs';
 import { createHeadlessMatch } from './headless-match.mjs';
 import { TOOLS, NATION_NAMES, scanOutput, safeCode, validate } from '../screens/warport-schema.mjs';
+import { traceMcpTurn } from '../../scripts/observability/langfuse.mjs';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 export const SERVER_INFO = Object.freeze({ name: 'wylls-war-mcp', version: '0.1.0' });
@@ -64,8 +65,21 @@ export function createWyllsMcp({ match, log = () => {} }) {
 
   async function tool(name, args) {
     const m = await ready;
-    if (args === null || typeof args !== 'object' || Array.isArray(args)) return answer({ ok: false, isError: true, refused: [{ index: -1, code: 'BadRequest', hint: 'arguments' }] });
-    try { return answer(await call[name](m.port, args)); } catch (e) { log(`${name} threw: ${safeCode(e?.name)}`); return fail('InternalError'); }
+    const t0 = Date.now();
+    if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+      const bad = answer({ ok: false, isError: true, refused: [{ index: -1, code: 'BadRequest', hint: 'arguments' }] });
+      void traceMcpTurn({ server: 'wylls-war-mcp', tool: name, turn: args?.turn ?? null, latencyMs: Date.now() - t0, ok: false, error: 'BadRequest' });
+      return bad;
+    }
+    try {
+      const out = answer(await call[name](m.port, args));
+      void traceMcpTurn({ server: 'wylls-war-mcp', tool: name, turn: args?.turn ?? null, latencyMs: Date.now() - t0, metadata: { requestId: typeof args?.requestId === 'string' ? args.requestId : null }, ok: out.isError !== true });
+      return out;
+    } catch (e) {
+      log(`${name} threw: ${safeCode(e?.name)}`);
+      void traceMcpTurn({ server: 'wylls-war-mcp', tool: name, turn: args?.turn ?? null, latencyMs: Date.now() - t0, ok: false, error: safeCode(e?.name) });
+      return fail('InternalError');
+    }
   }
 
   async function handleOne(msg) {

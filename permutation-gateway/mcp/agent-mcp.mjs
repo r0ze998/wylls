@@ -23,6 +23,7 @@
 // transport); logs go to stderr only.
 import { serveStdio } from './stdio.mjs';
 import { pathToFileURL } from 'node:url';
+import { traceMcpTurn } from '../../scripts/observability/langfuse.mjs';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 export const SERVER_INFO = Object.freeze({ name: 'wylls-agent-wallet', version: '1.0.0' });
@@ -206,7 +207,15 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
         const name = msg.params?.name;
         const fn = typeof name === 'string' && Object.hasOwn(tools, name) ? tools[name] : null;
         if (!fn) return error(-32602, `unknown tool ${typeof name === 'string' ? name.slice(0, 40) : `(${typeof name})`}`);
-        try { return reply(await fn(msg.params?.arguments ?? {})); } catch (e) { return reply(fail('InternalError', scrub(e?.message ?? e))); }
+        const t0 = Date.now();
+        try {
+          const result = await fn(msg.params?.arguments ?? {});
+          void traceMcpTurn({ server: 'wylls-agent-wallet', tool: name, latencyMs: Date.now() - t0, metadata: { agentId }, ok: result?.isError !== true });
+          return reply(result);
+        } catch (e) {
+          void traceMcpTurn({ server: 'wylls-agent-wallet', tool: name, latencyMs: Date.now() - t0, metadata: { agentId }, ok: false, error: 'InternalError' });
+          return reply(fail('InternalError', scrub(e?.message ?? e)));
+        }
       }
       default: return notification ? null : error(-32601, `method not found: ${msg.method.slice(0, 40)}`);
     }

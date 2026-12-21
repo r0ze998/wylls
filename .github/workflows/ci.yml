@@ -263,6 +263,8 @@ jobs:
             permutation-chain/svm-tests/target
           key: ${{ steps.rust-cache-program.outputs.cache-primary-key }}
 
+  # Layer 1 eval gate: conservation, replay, doctrine_balance_gate (via cargo test --locked --release) and the
+  # held-out bot criterion. The CLI harness `doctrine-gate --controls` is the same gate; doctrine-balance.yml runs O5.
   frontier-sim:
     name: Frontier simulator (conservation, replay, doctrine balance gate) ${{ matrix.shard }}
     runs-on: ubuntu-24.04
@@ -338,6 +340,39 @@ jobs:
             ~/.cargo/git
             frontier-sim/target
           key: ${{ steps.rust-cache-frontier-sim.outputs.cache-primary-key }}
+
+  # Layer 2 of the eval foundation: promptfoo's 20-case offline suite (mock provider, no API keys) plus the
+  # Langfuse no-op tests. Layer 1 stays the frontier-sim job above. Live-model evals are not run on pull requests.
+  evals:
+    name: Layer 2 evals (promptfoo offline, Langfuse no-op)
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: evals/promptfoo/package-lock.json
+      - name: Install promptfoo (lockfile, ignore scripts)
+        working-directory: evals/promptfoo
+        run: |
+          npm ci --ignore-scripts
+          # promptfoo stores eval results in better-sqlite3; ignore-scripts skips its native build.
+          npm rebuild better-sqlite3
+      - name: Offline suite structure, schemas and metrics
+        run: node evals/promptfoo/check-suite.mjs
+      - name: promptfoo validate and offline eval
+        working-directory: evals/promptfoo
+        env:
+          PROMPTFOO_DISABLE_TELEMETRY: '1'
+        run: |
+          npx promptfoo validate config -c promptfooconfig.offline.yaml
+          npx promptfoo eval -c promptfooconfig.offline.yaml --no-cache --output /tmp/wylls-promptfoo-offline.json
+      - name: Langfuse hooks stay a no-op without keys
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh evals test/langfuse.test.mjs
 
   gateway:
     name: Gateway and web client tests

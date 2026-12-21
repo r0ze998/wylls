@@ -23,6 +23,7 @@
 // (live/decide.mjs decideLive: an offered, unheld id or `wait`; a charging provider only with allow.model).
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { COMMIT_LIMITS } from './commit.mjs';
+import { traceLlmCall } from '../../../../scripts/observability/langfuse.mjs';
 
 export const MODEL_SCHEMA = 'ws13-model-turn/1';
 /**
@@ -121,8 +122,17 @@ export function modelProvider({ complete, name, charges = true, maxCalls = 150 }
       if (calls >= maxCalls) return { choice: 'wait', why: `the model's call cap ${maxCalls} is used`, commit: [], drop: [] };
       calls += 1;
       const p = buildPrompt({ candidates, obs });
+      const t0 = Date.now();
       const r = await complete({ ...p, schema: ANSWER_SCHEMA, candidates });
       const u = r?.usage ?? {};
+      void traceLlmCall({
+        name: name ?? 'ws13.model',
+        model: u.model ?? null,
+        usage: u,
+        latencyMs: Date.now() - t0,
+        metadata: { archetype: 'ws13-resident', charges, call: calls, bell: obs?.bell ?? null },
+        error: r?.error ?? r?.limit ?? r?.refused ?? null,
+      });
       totals.inputTokens += u.inputTokens ?? 0; totals.outputTokens += u.outputTokens ?? 0; totals.cacheReadTokens += u.cacheReadTokens ?? 0; totals.cacheWriteTokens += u.cacheWriteTokens ?? 0;
       // (a transport's usage limit — claude-code.mjs — stops every later call of this process: owner t369u, no retry)
       if (r?.limit) limit = String(r.limit);
