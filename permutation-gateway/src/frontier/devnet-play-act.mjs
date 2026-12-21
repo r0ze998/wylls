@@ -512,7 +512,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       throw e;
     }
     let sent;
-    try { sent = await rpc('sendTransaction', [signed, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+    try { sent = await rpc('sendTransaction', [signed, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
     catch { return { status: 'unknown', name, signature, sponsored: true, ...answer }; }
     if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
     ticket.settle(Math.max(0, moved));
@@ -582,7 +582,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; synchronous from here to the send)
       remember(digest, Object.freeze({ signature: ok.signature, name: intent.name, at: now() }));
       let sent;
-      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
       catch { return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status }; }
       if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
@@ -749,7 +749,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       remember(digest, Object.freeze({ signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, at: now() }));
       const binding = sealBinding(ok.intent);
       let sent;
-      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
       catch { return { status: 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status }; }
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
@@ -808,7 +808,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       const signature = encode(signed.signature);
       remember(digest, Object.freeze({ signature, name: 'ExpeditionDepart', blockhash: body.blockhash, at: now() }));
       let sent;
-      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed' }]); }
+      try { sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
       catch { return { status: 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status }; }
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, signature));
       return { status: sent?.result === signature ? 'submitted' : 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
