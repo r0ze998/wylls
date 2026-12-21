@@ -70,15 +70,28 @@ export function railCap(h, bottom, under) {
   const room = Math.floor(bottom - under - GAP);
   return h > room ? Math.max(60, room) : 0;
 }
-// (verify-pr810) while the village bar is up the column itself is hidden and only its "While you wait" shows (frontier.css
-// body[data-hand="village"] .rail { visibility: hidden } / .rail .waitp { visibility: visible }), lifted above the bar. It is
-// capped too — at 844x390 it ran 94 px past the screen's top, over the top bar, its tab out of reach — but only where 60 px
-// of room is left under the search button: a 60 px window with less room would lie over that button (then: as before)
+// (verify-pr810, Q-PL823-1 ★(a)) while the village bar is up the column itself is hidden and only its "While you wait"
+// shows (frontier.css body[data-hand="village"] .rail { visibility: hidden } / .rail .waitp { visibility: visible }),
+// lifted above the bar. On a phone held sideways (844x390) when less than 60 px of room remains under the search button
+// — or while the More sheet is open — "While you wait" is hidden until the village bar / More sheet closes, instead of
+// extending uncapped past the top of the screen over the search button and provinces strip. Pure.
+export function waitHidden({ side, narrow, railShown, bottom, under, drawerOpen }) {
+  return Boolean(side && !narrow && (drawerOpen || (!railShown && bottom - under - GAP < 60)));
+}
 const partShown = rail => [...(rail.children ?? [])].some(shown);
-function railFit(rail, under, narrow) {
+function railFit(rail, under, narrow, side = false, drawerOpen = false) {
   if (!rail) return;
   const bottom = rail.getBoundingClientRect().bottom;
-  const on = !narrow && (shown(rail) || (partShown(rail) && bottom - under - GAP >= 60));
+  const rShown = shown(rail);
+  const hideWait = waitHidden({ side, narrow, railShown: rShown, bottom, under, drawerOpen });
+  const waitp = rail.querySelector?.('.waitp');
+  if (waitp?.style) {
+    const vis = hideWait ? 'hidden' : '';
+    const pe = hideWait ? 'none' : '';
+    if (waitp.style.visibility !== vis) waitp.style.visibility = vis;
+    if (waitp.style.pointerEvents !== pe) waitp.style.pointerEvents = pe;
+  }
+  const on = !narrow && (rShown || (!hideWait && partShown(rail) && bottom - under - GAP >= 60));
   const cap = on ? railCap(rail.scrollHeight, bottom, under) : 0;
   const v = cap ? `${cap}px` : '';
   if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
@@ -191,7 +204,8 @@ export function fitLive(doc = globalThis.document) {
   body.classList.toggle('dpl-play', narrow && joined());
   const feed = doc.getElementById('feed');
   const under = underOf(doc);
-  railFit(doc.getElementById('rail'), under, narrow);
+  const drawerOpen = body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open';
+  railFit(doc.getElementById('rail'), under, narrow, side, drawerOpen);
   const vh = win.innerHeight;
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
     setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null); setWidth(feed, null);
@@ -202,7 +216,7 @@ export function fitLive(doc = globalThis.document) {
       // notice between the line and the village bar (59 px at 844 × 390) and the line's band (uplift.css) dropped the one
       // notice to y 240, behind the bar. It keeps its place under the dial, over the line (holeLine) — the order's own
       // status alone (a refusal says what to do again); the others wait for the line to leave (12 s), as behind a sheet
-      const spot = sideSpot(body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open', laidOut(doc.getElementById('mile-banner')));
+      const spot = sideSpot(drawerOpen, laidOut(doc.getElementById('mile-banner')));
       setSpot(feed, spot);
       const here = spot === 'side' || spot === 'line';
       // (…and under the page's own banners — the stale read, an error line: frontier.css `.banner`, z 45 — which stand

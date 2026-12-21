@@ -61,9 +61,9 @@ test('the left column starts under the search button and scrolls inside (goalhud
   assert.equal(LH.railCap(344, 304, 104), 192, '844x390: the column ran 40 px above the screen');
   assert.equal(LH.railCap(150, 304, 104), 0, 'room enough: no cap');
   assert.equal(LH.railCap(500, 150, 104), 60, 'at least 60 px');
-  assert.match(lh, /railFit\(doc\.getElementById\('rail'\), under, narrow\);/);
-  // (verify-pr810) the village bar up: the column is hidden and only "While you wait" shows — capped too, where 60 px of room is left
-  assert.match(lh, /const on = !narrow && \(shown\(rail\) \|\| \(partShown\(rail\) && bottom - under - GAP >= 60\)\);/, 'a phone\'s column (the sheet layout) is the stylesheet\'s');
+  assert.match(lh, /railFit\(doc\.getElementById\('rail'\), under, narrow, side, drawerOpen\);/);
+  // (verify-pr810, Q-PL823-1 ★(a)) the village bar up: the column is hidden and only "While you wait" shows — capped where 60 px of room is left, or hidden on sideways mobile when room < 60 px or More is open
+  assert.match(lh, /const on = !narrow && \(rShown \|\| \(!hideWait && partShown\(rail\) && bottom - under - GAP >= 60\)\);/, 'a phone\'s column (the sheet layout) is the stylesheet\'s');
   assert.match(lh, /const cap = on \? railCap\(rail\.scrollHeight, bottom, under\) : 0;/);
   assert.match(lh, /const partShown = rail => \[\.\.\.\(rail\.children \?\? \[\]\)\]\.some\(shown\);/);
 });
@@ -126,4 +126,55 @@ test('a fake page: classes and lengths from what stands on it', () => {
 test('no player text (nothing translated, no string a player reads), so no wallet / connect / sign-up words either', () => {
   const code = (lh + lines).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/ \(.*$/gm, '');
   assert.doesNotMatch(code, /\bL`|lang\(\)|wallet|connect|sign[ -]?up/i);
+});
+
+test('Q-PL823-1 ★(a): sideways 844x390 hides "While you wait" when village bar leaves < 60 px or More is open, and restores it when closed', () => {
+  assert.equal(LH.waitHidden({ side: true, narrow: false, railShown: false, bottom: 140, under: 98, drawerOpen: false }), true, 'sideways + village bar + room 34 px (< 60) hides waitp');
+  assert.equal(LH.waitHidden({ side: true, narrow: false, railShown: false, bottom: 170, under: 98, drawerOpen: false }), false, 'sideways + village bar + room 64 px (>= 60) keeps waitp capped');
+  assert.equal(LH.waitHidden({ side: true, narrow: false, railShown: true, bottom: 304, under: 98, drawerOpen: false }), false, 'sideways + village bar closed shows waitp');
+  assert.equal(LH.waitHidden({ side: true, narrow: false, railShown: true, bottom: 304, under: 98, drawerOpen: true }), true, 'sideways + More open hides waitp');
+  assert.equal(LH.waitHidden({ side: false, narrow: false, railShown: false, bottom: 140, under: 98, drawerOpen: true }), false, 'desktop never hides waitp');
+  assert.equal(LH.waitHidden({ side: true, narrow: true, railShown: false, bottom: 140, under: 98, drawerOpen: true }), false, 'narrow portrait uses sheet layout');
+
+  const mkStyle = () => { const m = new Map(); return { getPropertyValue: k => m.get(k) ?? '', setProperty: (k, v) => m.set(k, v), removeProperty: k => m.delete(k), maxHeight: '', overflowY: '', visibility: '', pointerEvents: '' }; };
+  const waitp = { hidden: false, style: mkStyle(), getClientRects: () => [{ top: -54, bottom: 140, left: 12, width: 260, height: 194 }], getBoundingClientRect: () => ({ top: -54, bottom: 140, left: 12, width: 260, height: 194 }) };
+  let railBottom = 140, railVis = 'hidden', drawer = 'closed';
+  const rail = {
+    hidden: false, style: mkStyle(), dataset: {}, scrollHeight: 220, children: [waitp],
+    getClientRects: () => [{ top: railBottom - 220, bottom: railBottom, left: 12, width: 260, height: 220 }],
+    getBoundingClientRect: () => ({ top: railBottom - 220, bottom: railBottom, left: 12, width: 260, height: 220 }),
+    querySelector: sel => (sel === '.waitp' ? waitp : null),
+  };
+  const sb = { hidden: false, style: mkStyle(), getClientRects: () => [{ top: 66, bottom: 98, left: 12, width: 34, height: 32 }], getBoundingClientRect: () => ({ top: 66, bottom: 98, left: 12, width: 34, height: 32 }) };
+  const feed = { hidden: false, style: mkStyle(), dataset: {}, children: [], getClientRects: () => [], getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }) };
+  const cls = new Set();
+  const root = { style: mkStyle() };
+  const doc = {
+    defaultView: { innerWidth: 844, innerHeight: 390, matchMedia: q => ({ matches: q === LINES.SIDEWAYS }) },
+    body: { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), contains: c => cls.has(c) }, dataset: {} },
+    documentElement: root,
+    getElementById: id => ({ rail, 'search-btn': sb, feed, panel: { dataset: { drawer } } })[id] ?? null,
+    querySelectorAll: () => [],
+  };
+  const gcs = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = el => (el === rail ? { display: 'block', visibility: railVis, opacity: '1' } : { display: 'block', visibility: el?.style?.visibility || 'visible', opacity: '1' });
+  try {
+    LH.fitLive(doc);
+    assert.equal(waitp.style.visibility, 'hidden');
+    assert.equal(waitp.style.pointerEvents, 'none');
+    railVis = 'visible'; railBottom = 304;
+    LH.fitLive(doc);
+    assert.equal(waitp.style.visibility, '');
+    assert.equal(waitp.style.pointerEvents, '');
+    drawer = 'open';
+    LH.fitLive(doc);
+    assert.equal(waitp.style.visibility, 'hidden');
+    assert.equal(waitp.style.pointerEvents, 'none');
+    drawer = 'closed';
+    LH.fitLive(doc);
+    assert.equal(waitp.style.visibility, '');
+    assert.equal(waitp.style.pointerEvents, '');
+  } finally {
+    globalThis.getComputedStyle = gcs;
+  }
 });
