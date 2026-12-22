@@ -103,7 +103,7 @@
    var(--corner-feed-bottom)`; livehud / the demo's goalhud cap their height), and the line is 520 px wide in the middle:
    from 1256 px it ends right of their column (x 380–900 against 12–360 at 1280 px). The rule above still gave them a
    `top` — it is heavier than the corner's `top: auto`, and so is frontier.css's own for an open drawer at 1100–1399 px
-   (`+ 84px`) — so the column had both ends: one notice stood 11–67 px above its place and stepped down when the line
+   (`+ 84px`) — so the column had both ends: one notice stood 2–59 px above its place and stepped down when the line
    left, a stack was squeezed into 59–96 px (under livehud's ONE_NOTICE at 1366 × 768), and at 1024 × 768 into 2 px: no
    notice to be seen for the line's 12 s. The corner keeps its `top: auto` (two ids: heavier than both), and between
    1024 and 1255 px, where the line reaches into the column, the column ends 8 px left of the line (232 px at 1024)

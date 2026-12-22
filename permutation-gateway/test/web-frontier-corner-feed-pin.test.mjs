@@ -5,7 +5,7 @@
 //      can have both a `top` and a `bottom`; without it the grid stretched ONE notice over the whole box (57 px of words
 //      in a card of 59–96 px in the fixture, 145–207 px on a play-local world).
 //   2. D-fix-corner-notice-stretch-1222-1: uplift.css's rule for the line (`top: … + 104px` on every `.feed`) is heavier
-//      than the corner's `top: auto`, so the corner column was lifted (one notice 11–67 px above its place) and squeezed
+//      than the corner's `top: auto`, so the corner column was lifted (one notice 2–59 px above its place) and squeezed
 //      (a stack into 59–96 px at 1280–1366 px, into 2 px at 1024 × 768). uplift.css gives the corner its `top: auto`
 //      back from 1024 px and keeps the column left of the line instead.
 // Measured in a browser: wylls-grok-state/reports/fix-corner-uplift-pin-1222.md.
