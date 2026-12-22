@@ -14,12 +14,20 @@
 //      - the sheet is a top-level `const <NAME>CSS = \`` line … the next line that is exactly `\`;` (with no other
 //        backtick between them, so the whole block is that one string and nothing else);
 //      - the note stands where CSS allows any white space: after `{`, `}`, `;`, another note, or at the sheet's start;
-//      - the note has no `\` and no `${` in it (nothing of the script inside it).
+//      - that character is the sheet's own, not part of a `${…}` of the script, and the note has no `\`, `${` or
+//        backtick in it (nothing of the script inside it).
 //    Anything else is left as written (the build prints how many notes were kept). Where a note took whole lines, the
 //    lines go with it; white space between rules means nothing to a style sheet, so the rules read the same.
 //
 // 2. The white space of the JSON files the world bundle carries as text (build.mjs `embedded`): compactJson() writes
 //    the same value without it, and refuses a file whose value would not read back identical.
+//
+// 3. The parts of an embedded JSON file the world never reads. The fixture vectors (test/frontier-vectors.json, ~70 KiB
+//    without white space) hold the clash model's, the codec's and the seal's test cases; the world's one reader
+//    (test/fixtures/frontier/make-fixtures.mjs) takes three addresses from them. jsonKeysRead() reads from that module's
+//    own source which top-level parts it names (`vectors.addresses…`) and refuses any other use of the value (passing
+//    it on, indexing it by a variable); pickJson() writes the file with those parts only. A new read of another part
+//    is picked up by the next build with no list to keep; a use that cannot be read from the source stops the build.
 //
 // Node-only helpers for build.mjs (pure, no file access); key-free test: web-frontier-demo-bundle-headroom.test.mjs.
 import { isDeepStrictEqual } from 'node:util';
@@ -28,21 +36,35 @@ const OPEN = /^(?:export )?const (?:[A-Za-z_$][\w$]*)?CSS = `$/;
 const CLOSE = '`;';
 const NOTE = /\/\*[^]*?\*\//g;
 
+// the template's own `${…}` parts: [from the `$`, to the closing `}`] (to the end where none closes)
+function scriptParts(css) {
+  const parts = [];
+  for (let i = css.indexOf('${'); i >= 0; ) {
+    let depth = 0, j = i + 1;
+    for (; j < css.length; j++) { if (css[j] === '{') depth++; else if (css[j] === '}' && --depth === 0) break; }
+    parts.push([i, j]);
+    i = css.indexOf('${', j);
+  }
+  return parts;
+}
+
 /** One sheet's text (what stands between the opening and the closing line) without its notes. */
 export function stripNotes(css) {
+  const parts = scriptParts(css), inScript = k => parts.some(([a, b]) => k >= a && k <= b);
   let out = '', at = 0, dropped = 0, kept = 0, bytes = 0;
-  // (the text before a note, as the browser would read it: earlier notes are already out of `out`)
-  const before = () => { const t = out.trimEnd(); return t === '' ? '' : t[t.length - 1]; };
+  // where the last character before the note is that the browser would read (-1: none yet; notes taken out are skipped)
+  let last = -1;
   for (const m of css.matchAll(NOTE)) {
-    out += css.slice(at, m.index);
-    const note = m[0], prev = before();
-    const safe = (prev === '' || prev === '{' || prev === '}' || prev === ';') && !note.includes('\\') && !note.includes('${') && !note.includes('`');
-    if (!safe) { out += note; at = m.index + note.length; kept++; continue; }
-    at = m.index + note.length; dropped++; bytes += Buffer.byteLength(note);
+    const note = m[0], gap = css.slice(at, m.index), end = m.index + note.length;
+    if (gap.trim() !== '') last = at + gap.trimEnd().length - 1;
+    out += gap;
+    const safe = (last === -1 || ('{};'.includes(css[last]) && !inScript(last))) && !inScript(m.index) && !note.includes('\\') && !note.includes('${') && !note.includes('`');
+    if (!safe) { out += note; at = end; last = end - 1; kept++; continue; }
+    at = end; dropped++; bytes += Buffer.byteLength(note);
     // a note that stood on lines of its own takes them along: back to the line's start, on past its line break
     const lineStart = out.lastIndexOf('\n') + 1;
     if (out.slice(lineStart).trim() === '') {
-      const rest = css.slice(at), nl = rest.match(/^[ \t]*\n/);
+      const nl = css.slice(at).match(/^[ \t]*\n/);
       if (nl) { bytes += Buffer.byteLength(out.slice(lineStart)) + nl[0].length; out = out.slice(0, lineStart); at += nl[0].length; }
     }
   }
@@ -75,4 +97,31 @@ export function compactJson(text, name = 'JSON') {
   const value = JSON.parse(text), out = JSON.stringify(value);
   if (!isDeepStrictEqual(JSON.parse(out), value)) throw new Error(`walletless demo: ${name} does not read back the same without its white space`);
   return out;
+}
+
+/**
+ * The top-level keys a module reads from a parsed JSON value it holds as `ident` (`ident.key…`). Throws on any other
+ * use of `ident` but its own `ident = JSON.parse(` line: then what the module needs cannot be told from its source.
+ */
+export function jsonKeysRead(src, ident, name = 'the module') {
+  const keys = new Set(); let declared = 0;
+  for (const m of src.matchAll(new RegExp(`(?<![\\w$.'"\`/-])${ident}(?![\\w$'"\`/-])(?=([^]{0,40}))`, 'g'))) {
+    const k = m[1].match(/^\.([A-Za-z_][\w]*)(?![\w$])/);
+    if (k) keys.add(k[1]);
+    else if (/^ = JSON\.parse\(/.test(m[1])) declared++;
+    else throw new Error(`walletless demo: ${name} uses ${ident} other than as ${ident}.<part> (…${ident}${m[1].split('\n')[0]}…)`);
+  }
+  if (declared !== 1 || keys.size === 0) throw new Error(`walletless demo: ${name} does not hold ${ident} as one parsed JSON value with named parts (${declared} declarations, ${keys.size} parts)`);
+  return keys;
+}
+
+/** A JSON object's text with only the given top-level keys (in the file's own order), without white space. */
+export function pickJson(text, keys, name = 'JSON') {
+  const value = JSON.parse(text), want = new Set(keys), out = {};
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`walletless demo: ${name} is not a JSON object`);
+  for (const k of want) if (!Object.hasOwn(value, k)) throw new Error(`walletless demo: ${name} has no "${k}"`);
+  for (const k of Object.keys(value)) if (want.has(k)) out[k] = value[k];
+  const s = JSON.stringify(out);
+  if (!isDeepStrictEqual(JSON.parse(s), out)) throw new Error(`walletless demo: ${name} does not read back the same without its white space`);
+  return s;
 }
