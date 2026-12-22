@@ -24,7 +24,7 @@ muted; `--net relay` answers the tracker addresses inside the script, nothing le
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
-node build.mjs            # → dist/ (≈ 5,000 files, 51 MiB + the 27 MiB music pack; sizes below)
+node build.mjs            # → dist/ (≈ 5,100 files, 52 MiB + the 27 MiB music pack; sizes below)
 node check.mjs            # key-free checks of dist/ (CI runs these)
 node serve.mjs --port 41751 --prefix /play/ --gzip   # try it: http://127.0.0.1:41751/play/ (--gzip: as static hosts send text)
 node smoke.mjs --loop     # Playwright play-through (signs with the page's test Dev Wallet: manual key-tests job only)
@@ -40,14 +40,15 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
 - A copy of `permutation-server/web/` — the same HTML, JS modules, CSS, art, Japanese/English text and
   `frontier.wasm` rules kernel the live page uses.
 - `index.html` — the URL to share; it opens `frontier/index.html` by a relative link.
-- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 430 ES modules bundled by esbuild (minified,
+- `frontier/app.bundle.mjs` + `frontier/chunk-*.mjs` — the page's ≈ 480 ES modules bundled by esbuild (minified,
   split at the page's own dynamic imports; entry `src/page-app.mjs`, which runs the real `app.mjs` unchanged). Every
   game page loads `app.bundle.mjs` instead of `app.mjs`, so a cold load asks for a few dozen script files instead of
-  several hundred. Sizes on main 808b513c1 (2026-12-09, after merge train 11; the train's own build of the same tree;
-  `build.mjs` and `check.mjs` print them): 432 modules → 67 files, 4,240 KiB; first-load script 4,538 KiB of the
-  4,608 KiB budget (46 page-bundle files 3,911 KiB + the world bundle 611 KiB + the map changes' 2 files 16 KiB; the
-  train-4 figure was 4,576, lazy-budget-2 below took 68 off and the tile work of trains 9–11 put some back); style
-  sheets 499 → 348 KiB; `dist/` 5,067 files, 51.4 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.0 MiB of
+  several hundred. Sizes on main 56e003828 (2026-12-23; a fresh local build of that tree;
+  `build.mjs` and `check.mjs` print them): 481 modules → 100 files, 4,669 KiB; first-load script 4,607 KiB of the
+  4,608 KiB budget (4,717,838 bytes, 754 under it: 63 page-bundle files 3,955 KiB + the world bundle 636 KiB + the map
+  changes' 2 files 16 KiB; it was 4,538 in 46 files on 808b513c1, 2026-12-09 after merge train 11, and the train-4
+  figure was 4,576 before lazy-budget-2 below took 68 off); style
+  sheets 541 → 364 KiB; `dist/` 5,117 files, 52.3 MiB without the music pack (`check.mjs --max-mib`, 60) + 27.5 MiB of
   music. The copy GitHub Pages served on 7a15e15dc (train 9) measured 4,516.9 KiB of first-load script in 46 files
   (loop-play81). A cold load of the live page on 808b513c1 took 0.73 s, 250 requests, 2.1 MB transferred
   (loop-play83, one desktop run in headless Chromium; not a budget). Each module's `import.meta.url` is rebased at build time to where the module lives, so
@@ -121,7 +122,7 @@ node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --pre-join   
   Only this demo starts it: a local world and the devnet page draw the map as before. `node bigbld-check.mjs --shots DIR
   [--phone]` plays the default address, `?bigbld=off` and `?tiles=off` in muted headless Chromium.
 - `frontier/demo-world.js` — `src/boot.mjs` bundled by esbuild (the page's modules it borrows — keys, codecs, clash
-  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 611 KiB on 808b513c1 (640 before lazy-budget-2); `check.mjs` allows under 1,024): the screenshot suite's sample world
+  arguments, clock — are marked side-effect free there, so it carries no text tables or UI: ≈ 636 KiB on 56e003828 (611 on 808b513c1; 640 before lazy-budget-2); `check.mjs` allows under 1,024): the screenshot suite's sample world
   (`screens/liveworld.mjs`: M1 rules in the real herald/relay shapes, clashes by the same `frontier.wasm`, other
   nations by a seeded script) plus a `fetch` shim that answers the page's `/h/*`, `/gw/*` and `/coop/*` reads in
   the page. Any request to another origin is refused (`walletless demo: no network`). Each game page loads it
@@ -411,7 +412,7 @@ village (`src/freshstart.mjs`), so Play again with the same nation welcomes agai
 
 `permutation-server/web/frontier/bgm/` holds the pack (since v1-live-bgm; it was `demo/bgm/`): `MANIFEST.json` (each
 take's measurements and why it was picked: its `README.md`) and one file per state, named by the state (`map_peace.mp3`,
-…, 12 files, 27.0 MiB). The live shared map serves the same folder (the herald's `--web`, `web/frontier/livemusic.mjs`;
+…, 12 files, 27.5 MiB). The live shared map serves the same folder (the herald's `--web`, `web/frontier/livemusic.mjs`;
 this build drops that page's music start). `build.mjs` copies the manifest and the files it lists to
 `dist/frontier/bgm/`; `check.mjs` checks every file is there at its measured size and counts the pack apart from
 the bundle budget. **Swap a take**: replace `web/frontier/bgm/<state>.mp3` and update its manifest row (`take`, `enc_bytes`,
