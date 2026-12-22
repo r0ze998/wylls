@@ -3377,6 +3377,23 @@ export function joinFoldNext(on, { joinedNow = false, narrow = false, byHand = f
  * the judged one again ("You won — Play again", fix-goaltitle). Pure.
  */
 export const playFoldNext = ({ narrow = false, joined = false, result = false, folded = false } = {}) => !!narrow && !!joined && !result && !!folded;
+/**
+ * (fix-demo-village-bar-desktop-1223, D-fix-host-bar-desktop-overlap-1223-2) `--corner-rail`: how far the corner HUD
+ * (frontier.css, `.hand` at 760 px and wider) lifts the village bar so that it stands above the left column: the
+ * column's height. Under 1400 px, with a village in hand, it is 0: the stylesheet hides the column there
+ * (`visibility: hidden`, only "While you wait" stays; its box keeps its height) and another rule already stands the
+ * column above the bar's rows ("the corners stand above the bar's rows", 760-1399 px) - both lifted, and the bar lay
+ * on "While you wait" (1024x768: the bar at y 187-364 over the panel's 183-454, the strip of marks over the goal
+ * card). The live page's hud/livehud.mjs gives 0 for a hidden column too. From 1400 px the column keeps the screen's
+ * foot with "While you wait" at its top, so the bar still stands above it (0 there laid the bar 72 px over the panel
+ * at 1440x900).
+ */
+export function cornerRail(rail, view = globalThis) {
+  if (!rail?.getBoundingClientRect) return 0;
+  const h = Math.ceil(rail.getBoundingClientRect().height) || 0;
+  if (h && view.getComputedStyle?.(rail)?.visibility === 'hidden' && view.matchMedia?.('(max-width: 1399px)').matches) return 0;
+  return h;
+}
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
   setMatch(warMatch(null));   // (war-turn-dial: the war's page says no world turn before its record is read)
@@ -3940,7 +3957,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         const bottom = Math.max(12, Math.ceil(innerHeight - floor + 8));
         const bv = `${bottom}px`;
         if (card.style.getPropertyValue?.('--dg-corner-bottom') !== bv) card.style.setProperty?.('--dg-corner-bottom', bv);
-        if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${Math.ceil(rail0.getBoundingClientRect().height) || 0}px`);
+        if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${cornerRail(rail0)}px`);
         // span: how tall the corner card may grow before it meets the top bar (floor − 88), at most 360.
         // room: the same gap the desktop judged check prints (rail top − 112 − 8). A drafted march is tight under 420 of that.
         const span = Math.max(72, Math.floor(floor - 88));
