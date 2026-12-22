@@ -214,6 +214,9 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
     ${fcCell}</div>${fcRetry}`;
 }
 
+/** What a stance is strong against, under its picture (stanceCompare and stancePicks: one text). */
+const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
+
 /**
  * The four stances compared by the rules' forecast (hud/forecast.mjs compareStances): each row is the stance's
  * button, with what it is strong against, the range of troops left and the fate that came up most. The chosen
@@ -222,7 +225,6 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
 export function stanceCompare(value, cmp, { faction = null, estimate = false } = {}) {
   const rows = cmp?.rows;
   if (!rows?.length || !rows.some(r => r.ok)) return stancePicks(value, { faction });
-  const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
   // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
   const tag = i => (t => (t ? html` <span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
   // (the whole table is a forecast: the tag stands over it, not on one column, so 「戦場に残る」 is never read as a
@@ -243,7 +245,6 @@ export function stanceCompare(value, cmp, { faction = null, estimate = false } =
 
 /** The stances as pictures: `{act}` makes them buttons (the order), else radio buttons bound to `bind` (a form). */
 export function stancePicks(value, { act = 'mc-stance', bind = null, faction = null } = {}) {
-  const cap = s => (BEATS[s] ? L`${STANCE_TEXT[BEATS[s]]}に強い` : L`相性なし`);
   // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
   const tag = i => (t => (t ? html`<span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
   return html`<div class="picks picks-4" role="radiogroup" aria-label="${L`構え`}">${STANCES.map((s, i) => (bind
@@ -396,8 +397,9 @@ export function render(FS) {
   const nowB = FS.nowBell ?? 0, stam = c.host && Number.isFinite(c.host.staminaValue) ? staminaAt(c.host, nowB) : Number.isFinite(c.host?.stamina) ? c.host.stamina : null;
   // (the page moved the arrival turn on with the clock, controller.mjs `composeTick`: said where the turn is named,
   // until the player chooses a turn of their own)
-  const movedLine = w && c.moved && c.route && c.moved.to === w.value
-    ? html`<p class="mc-moved" role="status">${icon('hourglass')}<span>${L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。`}</span></p>` : '';
+  // (said twice, body and foot: one text — fix-demo-march-cutline-1223, first-load bytes)
+  const movedText = w && c.moved && c.route && c.moved.to === w.value ? L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。` : '';
+  const movedLine = movedText ? html`<p class="mc-moved" role="status">${icon('hourglass')}<span>${movedText}</span></p>` : '';
   // (the merge's play of 2026-10-11, on a phone: the page's own order cards open as the low sheet, which shows the
   // card's foot only. There the turn in the summary changed from 51 to 52 with nothing said: the line above was in
   // the folded part. The same sentence stands in the foot while the sheet is folded on a phone (frontier.css
@@ -408,7 +410,7 @@ export function render(FS) {
   //  reason was only in the problems list up in the scrolled body: the foot says the first reason beside the seal. The list
   //  above keeps saying it to assistive technology; this copy is hidden from it, as the moved line's foot copy is)
   const blockedFoot = !busy && c.route && problems.length && !taken ? html`<p class="order-irrev order-blocked" aria-hidden="true">${icon('alert')}<span>${failureText({ code: problems[0] })}</span></p>` : '';
-  const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${L`時間が進んだので、到着はターン ${fmtNum(c.moved.to)} になりました（さきほどまではターン ${fmtNum(c.moved.from)}）。`}</span></p>` : '';
+  const movedFoot = movedLine ? html`<p class="mc-moved mc-moved-foot" aria-hidden="true">${icon('hourglass')}<span>${movedText}</span></p>` : '';
   const fcNow = forecastNow(c);
   const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}">
     <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${icon('chevron', 'os-go')}</button>`;
