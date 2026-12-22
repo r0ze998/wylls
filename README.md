@@ -8,7 +8,7 @@
 
 The demo is free and runs entirely in your browser: no sign-up, no wallet, no install. Played alone, nothing is sent to a server. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the connection offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
 
-![A War in progress: your village and its host, the goal card folded to one row, the village card in the bottom-left corner, and the turn dial](docs/img/wylls-war-map.png)
+![A War in progress: your village and its host, the folded goal card and the village card in the bottom-left corner, and the turn dial](docs/img/wylls-war-map.png)
 
 **The War** is what the plain address opens: one match against five AI rulers (scripted personas that run in the page, not the Gemma citizens of [section 3](docs/HISTORY.md#3-the-ai-citizens)), 75 turns of 12 seconds (about 15 minutes).
 
