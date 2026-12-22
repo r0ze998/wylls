@@ -193,6 +193,19 @@ body[data-pick-fold="build"] #demo-rel-btn{visibility:hidden}
 #demo-rel-panel svg{flex:none}
 `;
 
+/**
+ * (fix-war-relations-btn-1223, D-fix-trav-label-shift-3) The Relations button ALONE on an upright phone — the War has no
+ * Travelers button, so relhud.mjs places it itself. Two things the group's finder (travelhud.mjs) has and this one lacked:
+ *   - the town plates (#demo-castles) are taken boxes there (owner Q-503B2-1 (b)): `onPlate` says whether a place stands on one;
+ *   - when the usual slots are all refused — the nation picker's sheet stood 10 px under the goal card (390x844 EN on main
+ *     901975b17) and the button had no place for as long as the sheet was up — the two more places of the compact
+ *     Travelers chip (travelhud.mjs pickCompact): right of the goal card, then the strip above it. `relPhoneSlots` adds them
+ *     after the usual ones, so nothing that had a place moves.
+ * `card`: the goal card's box {l, t, r, b} or null; `plates`: boxes {l, t, r, b}, met with pickSlot's own 4 px of air. Pure.
+ */
+export const relPhoneSlots = (slots, card, edge, h) => (card ? [...slots, { left: card.r + 8, top: card.t }, { left: edge, top: card.t - h - 8 }] : [...slots]);
+export const onPlate = (at, w, h, plates = []) => !!at && !pickSlot([at], w, h, { w: Infinity, h: Infinity }, plates);
+
 /** Start the button and the card (once; the page's document). */
 export function startRelationsHud(doc = globalThis.document, { FS = null } = {}) {
   if (!doc || doc.getElementById('demo-rel-style')) return;
@@ -225,10 +238,11 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
   function render() {
     model = read();
     const l = LANG(), t = TEXT[l];
-    const label = t.button(model.joined ? model.wars.filter(w => w.fighting).length : 0);
-    const inner = `${relationSvg('hostile', 16)}<span>${esc(label)}</span>`;
+    // (fix-war-relations-btn-1223: counted once — the first load had 759 B left of its 4608 KiB)
+    const fighting = model.joined ? model.wars.filter(w => w.fighting).length : 0;
+    const inner = `${relationSvg('hostile', 16)}<span>${esc(t.button(fighting))}</span>`;
     if (btnText !== inner) { btn.innerHTML = inner; btnText = inner; }
-    btn.dataset.fighting = String(model.joined ? model.wars.filter(w => w.fighting).length : 0);
+    btn.dataset.fighting = String(fighting);
     btn.hidden = false;
     panel.setAttribute('aria-label', t.title);
     if (!open) { if (!panel.hidden) { panel.hidden = true; html = ''; } return; }
@@ -293,6 +307,13 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       const wait = !!trav && !trav.hidden && !trav.classList.contains('placed');
       const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h, slots.slice(-9)) : null;
       at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
+      // (fix-war-relations-btn-1223) an upright phone: no place, or a place on a town plate → asked again with the town
+      //  plates taken and the two more places by the goal card (relPhoneSlots). A place clear of the plates is the same
+      //  place either way (the slots keep their order), so this second pass runs only when it can change the answer
+      if (uprightPhone({ w: innerWidth, h: innerHeight })) {
+        const towns = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box);
+        if (!at || onPlate(at, w, h, towns)) at = pickSlot(relPhoneSlots(slots, seen(card) ? box(card) : null, edge, h), w, h, { w: innerWidth, h: innerHeight }, [...taken, ...towns, ...(plate ? [plate] : [])], hit);
+      }
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
       // (fix-687-n4, verify-687-delta N-4: travelhud.mjs setFootTops) on a phone the map's foot inset reads the place this
