@@ -3960,8 +3960,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       if (card.classList.contains('dg-forced') && !wideSide) mh = '';
       if (card.classList.contains('dg-short') !== short) { card.classList.toggle('dg-short', short); render(true); }
       card.classList.toggle('dg-tight', tight);
-      clearFeed();
       if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+      clearFeed();   // (fix-goal-card-wide-cut-1223: after the max-height — placeNotices ends the open card under a whole line of it: snapWide)
       card.classList.toggle('dg-off', met); pickLine(); return;
     }
     card.classList.remove('dg-short', 'dg-forced', 'dg-tight');

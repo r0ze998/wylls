@@ -68,7 +68,10 @@ test('LP85-11: on a phone held sideways the opened goal card ends above the rest
   // applied on the sideways sheet layout only; the pinned lines unchanged. (Upright, `cap` still has the 90-px floor of
   //  fix-vfl59, but since #864 — fix-phone-goal-card-cut-1222 — it is no longer always what is set: snapCard may end the
   //  card under a whole line, and a card too short for a "more below" strip may end UNDER 90 px to finish on a whole box
-  //  — 320x568: 83 px — though never cutting its race line. That is tested in web-frontier-fix-phone-goal-card-cut.test.mjs.)
+  //  — 320x568: 83 px — though never cutting its race line. That is tested in web-frontier-fix-phone-goal-card-cut.test.mjs.
+  //  Sideways, since fix-goal-card-wide-cut-1223, this cap is still what placeNotices sets (--dpl-cap), but the card may end
+  //  under a whole line above it: placeNotices snaps it right after (snapWide: --dpl-fit, never taller than this cap —
+  //  667x375: 90 → 70 px). That is tested in web-frontier-fix-goal-card-wide-cut.test.mjs.)
   assert.match(pl, /const cap = Math\.max\(floor, Math\.floor\(foot - ct - 6 - reserve - 6\)\);/);
   // (optional calls: test-gaps-46's stand-in card has no querySelector)
   assert.match(pl, /const sr = side \? card\.querySelector\?\.\('\.dg-race'\) \?\? card\.querySelector\?\.\('\.dg-reopen'\) : null;/);
