@@ -3046,6 +3046,23 @@ html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { gri
 /* ------------------------------------------------------------------ nation chat (hud/nationchat.mjs; owner Q-PT-11 (a)) */
 .strip-r .nchat-toggle { position: relative; width: auto; min-width: 36px; padding: 0 6px; gap: 4px; display: inline-flex; align-items: center; color: var(--hud-ink); font: 650 var(--t1)/1 var(--ui); }
 .nchat-toggle-label { white-space: nowrap; }
+/* (fix-topbar-gap-1222, D-playlocal-823-main-5) The plaque's room is capped (.plaque max-width), and the chat key was squeezed
+   below its own word: at 844 x 390 "Chat" ran 11 px out of its key and ended 1 px before the language key's word; at 760-812
+   the two words lay over each other. The key keeps its word's width (flex: none). Where the plaque is short the keys give
+   up side padding instead, so the next-thing chip is no narrower than before: 760-1099 px the chat key and the language key
+   (the language key as on the phone); 760-899 px also the plaque's own padding, 1 px of each gap and the language key's
+   least width. Measured (screens/topbar-chat-gap.screen.mjs): 10-13 px between the two words up to 899 px, 12-19 px up to
+   1099 px, 19-22 px above (as before). */
+.strip-r .nchat-toggle { flex: none; }
+@media (min-width: 760px) and (max-width: 1099px) {
+  .strip-r .nchat-toggle { padding: 0 3px; gap: 3px; }
+  .lang-box [data-lang-toggle] { padding: 0 4px !important; letter-spacing: .02em; }
+}
+@media (min-width: 760px) and (max-width: 899px) {
+  .strip-r { padding: 0 6px 0 calc(var(--point) + 2px); gap: 3px; }
+  .strip-r .nchat-toggle { padding: 0 2px; }
+  .lang-box [data-lang-toggle] { min-width: 32px !important; }
+}
 .nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
 .nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
 .nchat-panel[hidden] { display: none; }
