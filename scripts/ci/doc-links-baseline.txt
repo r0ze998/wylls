@@ -1,7 +1,2 @@
 # doc-links baseline: broken repository links in Markdown that predate scripts/ci/doc-links.mjs (test-gaps-23).
 # One "file<TAB>target" per line. Fix a link → remove its line (a stale line fails the check). Never add lines by hand.
-workstreams/03-composability/12-device-runbook.ja.md	results/mcp-preflight.log
-workstreams/13-citizens/05-results.ja.md	results/restart-compare.log
-workstreams/13-citizens/05-results.ja.md	results/tests.log
-workstreams/15-coop-outcomes/docs/05-results.ja.md	../results/node-test.log
-workstreams/15-coop-outcomes/docs/05-results.ja.md	../results/play-browser.log
