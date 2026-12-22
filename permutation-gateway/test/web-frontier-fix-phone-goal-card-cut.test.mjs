@@ -3,7 +3,9 @@
 // scroll box (its rules run to ~2,800 px; placeNotices caps it at 346 px there), so the cut fell wherever the cap did.
 //   - snapCap / snapLimit / wholeFoot: the cap ends under a WHOLE line, with a 16-px strip of the card's colour under it;
 //   - the strip (`dpl-snap`, a sticky ::after) carries a "more below" mark, gone at the card's end (`dpl-end`);
-//   - only the upright phone's cap is snapped: a phone held sideways and the desktop keep their rules.
+//   - `dpl-snap` / `dpl-end` and the snapped `--dpl-cap` are the upright phone's alone. A phone held sideways and the desktop
+//     end under a whole line too, with the same strip, since fix-goal-card-wide-cut-1223 (#878) — by snapWide, under classes
+//     of their own (`dpl-fit`, `dpl-more` / `dpl-fin`): web-frontier-fix-goal-card-wide-cut.test.mjs holds that rule.
 // The real page is measured by the run's evidence script (reports/fix-phone-goal-card-cut-1222.md); this file holds the rule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,13 +53,15 @@ test('the strip: a sticky foot of the card\'s colour on a snapped, capped, open 
     assert.ok(rule.includes(d), `strip: ${d}`);
   assert.match(SRC, /^#demo-goal\.dpl-cap\.dpl-snap\.dpl-end:not\(\.folded\)::after\{content:"";background:none;box-shadow:none\}$/m, 'at the end: plain room');
   assert.match(SRC, /^#demo-goal\.dpl-cap\.dpl-snap:not\(\.folded\)\{scroll-padding-bottom:\$\{MORE_STRIP \+ 4\}px\}$/m, 'a row scrolled into view stands above the strip');
-  // every strip rule needs dpl-cap AND dpl-snap: nothing for a folded card, the desktop (never dpl-cap) or a card that fits
+  // every dpl-snap rule needs dpl-cap too, on an open card: nothing by this class for a folded card, a card that fits or the
+  // desktop (never dpl-cap). (The desktop's and a sideways phone's strip is the same rule under a selector of its own, `dpl-more`
+  // — #878; that line names no dpl-snap, and the wide-cut test reads it.)
   for (const line of SRC.split('\n').filter(l => l.startsWith('#demo-goal') && l.includes('dpl-snap'))) assert.match(line, /^#demo-goal\.dpl-cap\.dpl-snap(\.dpl-end)?:not\(\.folded\)/, line.slice(0, 80));
   // (bundled, a `const` below the stylesheet reads as undefined in it: the strip lost its height — "height:undefinedpx")
   assert.ok(SRC.indexOf('export const MORE_STRIP') < SRC.indexOf('const CSS = `'), 'MORE_STRIP is defined above the stylesheet that names it');
 });
 
-test('only the upright phone\'s cap is snapped: sideways keeps sideCardCap, without the strip', () => {
+test('placeNotices snaps --dpl-cap (dpl-snap) upright only: sideways keeps sideCardCap there and drops dpl-snap (its strip is snapWide\'s)', () => {
   assert.match(SRC, /const snapped = upright \? snapCard\(card, cap, floor\) : 0;/, 'placeNotices: upright → snapCard');
   assert.match(SRC, /const w = snapped \? `\$\{snapped\}px` : v;/, 'a card that is not snapped keeps the cap it had');
   // (the snap is read BEFORE the cap is set: a cap set twice a pass would clamp the scroll of a card scrolled to its end)
