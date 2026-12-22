@@ -3063,6 +3063,27 @@ html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { gri
   .strip-r .nchat-toggle { padding: 0 2px; }
   .lang-box [data-lang-toggle] { min-width: 32px !important; }
 }
+/* (fix-topbar-sound-guide-1222, verify-pr859's two notes) With the plaque's room capped, the sound key was the one key left
+   that gave way: 22-34 px wide from 760 to 1279 px (a 36 px key everywhere else), and at 760 px the next-thing chip was so
+   short that its "Guide 2/5" line ran 5 px onto the chip's arrow. The strip's round keys keep their 36 px (flex: none; the
+   next-thing chip is the one that gives way). The chip gets that room back from its own parts where it stands in two
+   rows (760-1099 px): a smaller arrow, 1 px less around its disc, between its parts and at its sides. Where the plaque is
+   shortest (760-899 px) the plaque gives the rest: it may stand 8 px nearer the dial (8 px clear of it, not 16), its row
+   starts at the point and ends 2 px nearer the edge; the chip's count line stands closer set, at the left over its
+   step (not in the middle, where it had half the spare room on each side), and its disc is 2 px smaller again. Measured (screens/topbar-sound-guide.screen.mjs): sound key 36 px at every width; 8 px or more between
+   the count and the arrow at 760 px; the chat word and the language word as before (10 px or more). 1280 px and wider:
+   unchanged. */
+.strip-r .hud-btn { flex: none; }
+@media (min-width: 760px) and (max-width: 1099px) {
+  .strip-r .next-btn:has(> .next-kicker) { column-gap: 4px; padding: 1px 4px 1px 2px; }
+  .strip-r .next-btn .next-ic { padding: 2px; }
+  .strip-r .next-btn .next-go { width: 14px; height: 14px; }
+}
+@media (min-width: 760px) and (max-width: 899px) {
+  .strip-r { max-width: calc(50% - var(--dial) / 2 - 14px); padding-left: var(--point); padding-right: 4px; }
+  .strip-r .next-btn:has(> .next-kicker) > .next-kicker { letter-spacing: .01em; text-align: left; }
+  .strip-r .next-btn .next-ic { padding: 1px; }
+}
 .nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
 .nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
 .nchat-panel[hidden] { display: none; }
