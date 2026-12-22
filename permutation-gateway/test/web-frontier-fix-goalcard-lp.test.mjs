@@ -68,9 +68,37 @@ test('LP85-11: on a phone held sideways the opened goal card ends above the rest
   // applied on the sideways sheet layout only; the pinned lines unchanged. (Upright, `cap` still has the 90-px floor of
   //  fix-vfl59, but since #864 — fix-phone-goal-card-cut-1222 — it is no longer always what is set: snapCard may end the
   //  card under a whole line, and a card too short for a "more below" strip may end UNDER 90 px to finish on a whole box
-  //  — 320x568: 83 px — though never cutting its race line. That is tested in web-frontier-fix-phone-goal-card-cut.test.mjs.)
+  //  — 320x568: 83 px — though never cutting its race line. That is tested in web-frontier-fix-phone-goal-card-cut.test.mjs.
+  //  Sideways, since fix-goal-card-wide-cut-1223, this cap is still what placeNotices sets (--dpl-cap), but the card may end
+  //  under a whole line above it: placeNotices snaps it right after (snapWide: --dpl-fit, never taller than this cap —
+  //  667x375: 90 → 70 px). That is tested in web-frontier-fix-goal-card-wide-cut.test.mjs.)
   assert.match(pl, /const cap = Math\.max\(floor, Math\.floor\(foot - ct - 6 - reserve - 6\)\);/);
   // (optional calls: test-gaps-46's stand-in card has no querySelector)
   assert.match(pl, /const sr = side \? card\.querySelector\?\.\('\.dg-race'\) \?\? card\.querySelector\?\.\('\.dg-reopen'\) : null;/);
   assert.match(pl, /const v = `\$\{side \? sideCardCap\(cap, sr\?\.getClientRects\?\.\(\)\.length \? Math\.ceil\(sr\.getBoundingClientRect\(\)\.bottom - ct \+ 2\) : 0, foot - ct\) : cap\}px`;/);
+});
+
+// fix-goal-card-wide-cut-1223: the "more below" strip (#864) now also stands at the foot of the sideways and desktop card
+// (web-frontier-fix-goal-card-wide-cut.test.mjs). A control that takes the keyboard focus was shown 8 px clear of the card's
+// edge — under the 16-px strip; it is shown clear of the strip's top. (Here, not in that file: this one already reads goalhud.mjs.)
+test('fix-goal-card-wide-cut: a control that takes the keyboard focus is shown above the strip, not under it (revealInGoal)', () => {
+  const classes = (...init) => { const set = new Set(init); return { contains: c => set.has(c) }; };
+  assert.equal(H.GOAL_STRIP, P.MORE_STRIP, 'goalhud.mjs names the strip\'s height as phonelayout.mjs has it');
+  // the 1280x800 card: top 113, 341 px (inner 114–453), header + race line 62 px stuck at its top; a button at 440–462
+  const box = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom, height: bottom - top }) });
+  const mk = (...cls) => {
+    const header = box(114, 154), race = box(154, 176), btn = { ...box(440, 462), closest: () => null };
+    const card = { classList: classes(...cls), clientTop: 1, clientHeight: 339, scrollTop: 0, contains: e => e === btn, getBoundingClientRect: () => ({ top: 113, bottom: 454 }),
+      querySelector: sel => (sel.includes('header') ? header : sel.includes('.dg-race') ? race : null) };
+    return { card, btn };
+  };
+  const plain = mk();
+  assert.equal(H.revealInGoal(plain.card, plain.btn), 462 + 8 - 453, 'no strip: 8 px clear of the card\'s edge, as before');
+  for (const k of ['dpl-more', 'dpl-snap']) {
+    const { card, btn } = mk(k);
+    assert.equal(H.revealInGoal(card, btn), 462 + 8 - (453 - 16), `${k}: 8 px clear of the strip's top`);
+  }
+  // revealInCard itself: the result card and every other caller are as they were (foot 0)
+  assert.equal(H.revealInCard(plain.card, plain.btn), 17);
+  assert.equal(H.revealInCard(plain.card, plain.btn, 8, 0, 16), 33);
 });
