@@ -48,12 +48,13 @@ function weight(sel) {
 const outranks = (a, b) => { const x = weight(a), y = weight(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 const selOf = rule => rule.slice(0, rule.indexOf('{')).trim();
 
-test('a host in hand under 1400 px: the bar keeps the corner, where the column already stands above the bar', () => {
+test('a host in hand: the bar keeps the corner, the column stands above it (every width from 760 px since Q-FHBD-1 (a))', () => {
   const NARROW = ['(min-width: 760px) and (max-width: 1399px)'];
-  assert.deepEqual(mediaOf(BAR), NARROW);
-  assert.deepEqual(mediaOf(COLUMN), NARROW);
-  // the same widths as the rule that stands the corners (the column, the minimap, the map's keys) above the bar's rows:
-  // from 1400 px the column keeps the screen's foot and the bar stands above it (`--corner-rail`), as before
+  // (fix-host-bar-desktop-1400-1223: the two rules stood in the 760–1399 px block; the owner's Q-FHBD-1 (a) made them
+  //  the rule at every width of the corner HUD — test/web-frontier-fix-host-bar-desktop-1400-1223.test.mjs)
+  assert.deepEqual(mediaOf(BAR), ['(min-width: 760px)']);
+  assert.deepEqual(mediaOf(COLUMN), ['(min-width: 760px)']);
+  // under 1400 px the corners (the column, the minimap, the map's keys) also stand above the bar's rows
   assert.deepEqual(mediaOf(CORNERS_UP), NARROW);
   // the corner HUD's own rule — the bar `--corner-rail` above the foot — is the weaker one for a host…
   assert.match(css, /body:not\(\.dpl-sideways-ok\) \.hand \{\s*left: var\(--edge\); translate: none;\s*bottom: calc\(var\(--edge\) \+ var\(--corner-rail, 0px\) \+ 8px\);/);
