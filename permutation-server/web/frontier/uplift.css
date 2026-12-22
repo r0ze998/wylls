@@ -98,6 +98,21 @@
    the demo, the corner, and the sideways 'away' spot (a sheet open): livehud clears the inline top there, and this rule
    has the same weight as frontier.css's 'away' rule and loads later, so it sets the top while a banner stands.) */
 @media (min-width: 760px) { body:has(#mile-banner:not([hidden])) .feed { top: calc(var(--strip) + var(--dial) + 104px); } }
+/* (fix-corner-uplift-pin-1222, D-fix-corner-notice-stretch-1222-1) …but not in the corner, 1024 px and wider. The notices
+   stand there at the left edge, bottom-anchored just above the corner stack (frontier.css corner-hud: `top: auto`, `bottom:
+   var(--corner-feed-bottom)`; livehud / the demo's goalhud cap their height), and the line is 520 px wide in the middle:
+   from 1256 px it ends right of their column (x 380–900 against 12–360 at 1280 px). The rule above still gave them a
+   `top` — it is heavier than the corner's `top: auto`, and so is frontier.css's own for an open drawer at 1100–1399 px
+   (`+ 84px`) — so the column had both ends: one notice stood 11–67 px above its place and stepped down when the line
+   left, a stack was squeezed into 59–96 px (under livehud's ONE_NOTICE at 1366 × 768), and at 1024 × 768 into 2 px: no
+   notice to be seen for the line's 12 s. The corner keeps its `top: auto` (two ids: heavier than both), and between
+   1024 and 1255 px, where the line reaches into the column, the column ends 8 px left of the line (232 px at 1024)
+   instead: it stays where it is, above the stack, and nothing lies under the line. Not the right column
+   (`data-live-spot="top"`: livehud writes its top inline), not a phone held sideways (`dpl-sideways-ok`), and not under
+   1024 px, where the room left of the line is too narrow for a notice: the rule above holds there as before. */
+@media (min-width: 1024px) {
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])) #feed:not([data-live-spot]) { top: auto; width: min(348px, calc(50vw - 260px - var(--edge) - 8px)); }
+}
 
 @media (max-width: 759px) {
   /* (the phone's sheet: the order's head on one short block, so the outlook comes into the open sheet; the unit's
