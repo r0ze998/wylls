@@ -2593,6 +2593,23 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 /* (fix-lp83, loop-play83 LP83-7) a wide desktop with a drawer open: the map's keys step left of the drawer and down to the
    bar's height, and the world chart key (World / 全体図, x 903–988 at 1440×900) lay under the village bar's Promote — the
    corners stand above the bar here too, as below 1400 px */
+/* (fix-sideways-bar-chips-1223, D-fix-sideways-wait-column-1223-6) wider than a phone the bar's head was one row that
+   could not wrap: where the bar is narrower than its head (a sheet open beside it on a sideways phone, 844 × 390; the
+   corner bar's 520 px in English) the name was cut and the last chip lay under the three keys ("100 Scouts" under the
+   list and the "i"). Now the three keys keep the head's top right corner (the head leaves their 114 px free: the
+   gap, the margin, 100 px of keys, the 2 px of padding — a head that fits is laid out as before, to the pixel), and
+   what does not fit beside the name takes a row of its own under it: the chips first, then the way back to the
+   village. The name is then whole (it was cut to make room: "Town of Ra…"); it is cut only when it does not fit a
+   row beside the keys by itself, and it stays beside its medal (34 px and the 8 px gap: 42). A chip longer than a
+   whole row is cut with "…". Phones (759 px and under) keep their own rows, below. */
+@media (min-width: 760px) {
+  .hand-head { position: relative; flex-wrap: wrap; row-gap: 4px; padding-right: 114px; }
+  .hand-tools { position: absolute; top: 2px; right: 2px; margin-left: 0; }
+  .hand-who { max-width: calc(100% - 42px); }
+  .hand-chips { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; }
+  .hand-chip { max-width: 100%; }
+  .hand-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 @media (min-width: 1400px) {
   body[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
 }
