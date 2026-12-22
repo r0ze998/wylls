@@ -18,7 +18,7 @@ const LINES = [0, 1, 2, 3].map(i => ({ t: 305.5 + 21 * i, b: 322.5 + 21 * i }));
 
 test('wholeFoot: the foot of the last whole line above the limit; a cut line and its neighbours on that line are not whole', () => {
   const { wholeFoot } = P;
-  assert.equal(wholeFoot(LINES, 327), 322.5, 'line 1 is whole, line 2 (326.5–343.5) is cut');
+  assert.equal(wholeFoot(LINES, 328), 322.5, 'line 1 is whole, line 2 (326.5–343.5) is cut');
   assert.equal(wholeFoot(LINES, 343.5), 343.5, 'a line that ends on the limit is whole');
   assert.equal(wholeFoot(LINES, 344), 343.5);
   assert.equal(wholeFoot(LINES, 300), 0, 'no whole line: 0');
@@ -29,25 +29,25 @@ test('wholeFoot: the foot of the last whole line above the limit; a cut line and
   assert.equal(wholeFoot([{ t: 310, b: 310 }], 327), 0);
 });
 
-test('snapCap: the cap ends strip + 2 px under the whole line (+ the border), within the old cap and the floor', () => {
+test('snapCap: the cap ends strip + 1 px under the whole line (+ the border), within the old cap and the floor', () => {
   const { snapCap, snapLimit, MORE_STRIP } = P;
   assert.equal(MORE_STRIP, 16);
-  assert.equal(snapLimit(346), 327, 'the lines end above the strip, 2 px clear, the border');
-  // 390x844: cap 346 cut line 2 at its foot; snapped under line 1 (322.5): 323 + 2 + 16 + 1
-  assert.equal(snapCap(346, 90, P.wholeFoot(LINES, snapLimit(346))), 342);
+  assert.equal(snapLimit(346), 328, 'the lines end above the strip, 1 px clear, the border');
+  // 390x844: cap 346 cut line 2 at its foot; snapped under line 1 (322.5): 323 + 1 + 16 + 1
+  assert.equal(snapCap(346, 90, P.wholeFoot(LINES, snapLimit(346))), 341);
   assert.equal(snapCap(346, 90, 0), 346, 'no whole line found: the cap as it was');
   assert.equal(snapCap(346, 340, 300), 340, 'never under the floor (the race line stays whole)');
   for (let cap = 100; cap <= 700; cap += 7) for (let whole = 1; whole <= snapLimit(cap); whole += 13.5) {
     const s = snapCap(cap, 90, whole);
     assert.ok(s <= cap, `never more room than the cap (${cap}, ${whole}: ${s})`);
-    assert.ok(s - 1 - MORE_STRIP >= whole + 1.5 || s === 90, `the whole line ends above the strip (${cap}, ${whole}: ${s})`);
+    assert.ok(s - 1 - MORE_STRIP >= whole + 1 || s === 90, `the whole line ends above the strip (${cap}, ${whole}: ${s})`);
   }
 });
 
 test('the strip: a sticky foot of the card\'s colour on a snapped, capped, open card only; taps pass; no mark at the end', () => {
   const rule = SRC.match(/^#demo-goal\.dpl-cap\.dpl-snap:not\(\.folded\)::after\{(.*)\}$/m)?.[1];
   assert.ok(rule, 'the strip rule');
-  for (const d of ['position:sticky', 'bottom:0', 'display:block', 'height:${MORE_STRIP}px', 'pointer-events:none', 'rgb(18,38,34) 2px', 'box-shadow:0 2px 0 rgb(18,38,34)'])
+  for (const d of ['position:sticky', 'bottom:0', 'display:block', 'height:${MORE_STRIP}px', 'pointer-events:none', 'rgb(18,38,34) 1px', 'box-shadow:0 2px 0 rgb(18,38,34)'])
     assert.ok(rule.includes(d), `strip: ${d}`);
   assert.match(SRC, /^#demo-goal\.dpl-cap\.dpl-snap\.dpl-end:not\(\.folded\)::after\{content:"";background:none;box-shadow:none\}$/m, 'at the end: plain room');
   assert.match(SRC, /^#demo-goal\.dpl-cap\.dpl-snap:not\(\.folded\)\{scroll-padding-bottom:\$\{MORE_STRIP \+ 4\}px\}$/m, 'a row scrolled into view stands above the strip');
@@ -90,7 +90,7 @@ test('wholeFootIn / the snapped cap over a card: blocks are walked, text is read
   for (const scrollTop of [0, 40, 900]) {
     const card = build(scrollTop, kids());
     assert.equal(P.wholeFootIn(card, P.snapLimit(346)), 322.5, `line 1 of the first rule (scrolled ${scrollTop}: the same line)`);
-    assert.equal(P.snapCap(346, 90, P.wholeFootIn(card, P.snapLimit(346))), 342);
+    assert.equal(P.snapCap(346, 90, P.wholeFootIn(card, P.snapLimit(346))), 341);
   }
   // a cap that falls inside the rulers' row (a flex row: not opened): the row above it is the last whole box
   assert.equal(P.wholeFootIn(build(0, kids()), 280), 247.5, 'the guards line\'s foot (413.5 − 166)');

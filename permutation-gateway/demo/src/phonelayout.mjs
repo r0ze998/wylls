@@ -153,7 +153,7 @@ export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 //   (fix-phone-goal-card-cut-1222, verify-pr858: the open card on an upright phone ended in the middle of its rules' paragraph —
 //   390x844: "…the flag castles, science, the great" hard against its lower edge, the sentence going on under it. The card is a
 //   scroll box (its rules run to ~2,800 px), so it cannot show them all: its cap now ends just under a WHOLE line (snapCap), and
-//   a strip at its foot — the card's own colour, solid under a 2-px fade (the next line's ink begins lower, also in a 17.5-px line: nothing of it
+//   a strip at its foot — the card's own colour, solid under a 1-px fade, 1 px under the line (the next line's ink begins lower, also in a 17.5-px line — 360x640 JA: nothing of it
 //   shows at rest), with a small "more below" mark — says that it scrolls. Lines that pass under it while scrolling go under
 //   the strip instead of being sliced at the border; at the end of the card the mark is gone and the strip is plain room
 //   under the last line. Taps go through it. Its 2-px shadow of the same colour closes the half pixel a sticky box can stand
@@ -295,7 +295,7 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
 /* fix-phone-goal-card-cut-1222: note above the stylesheet */
 #demo-goal.dpl-cap.dpl-snap:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}
-#demo-goal.dpl-cap.dpl-snap:not(.folded)::after{content:"\\25BE";position:sticky;bottom:0;z-index:1;display:block;box-sizing:border-box;height:${MORE_STRIP}px;padding-top:3px;font-size:14px;line-height:${MORE_STRIP - 5}px;text-align:center;color:#c9a24a;background:linear-gradient(to bottom,rgba(18,38,34,0),rgb(18,38,34) 2px);box-shadow:0 2px 0 rgb(18,38,34);border-radius:0 0 9px 9px;pointer-events:none}
+#demo-goal.dpl-cap.dpl-snap:not(.folded)::after{content:"\\25BE";position:sticky;bottom:0;z-index:1;display:block;box-sizing:border-box;height:${MORE_STRIP}px;padding-top:3px;font-size:14px;line-height:${MORE_STRIP - 5}px;text-align:center;color:#c9a24a;background:linear-gradient(to bottom,rgba(18,38,34,0),rgb(18,38,34) 1px);box-shadow:0 2px 0 rgb(18,38,34);border-radius:0 0 9px 9px;pointer-events:none}
 #demo-goal.dpl-cap.dpl-snap.dpl-end:not(.folded)::after{content:"";background:none;box-shadow:none}
 #feed[data-dpl-hold]{visibility:hidden!important}
 #panel.dpl-band #panel-body{margin-top:var(--dpl-band)}
@@ -637,13 +637,13 @@ export const wholeFoot = (rects, limit) => {
 };
 /**
  * (fix-phone-goal-card-cut-1222) The open card's max-height on an upright phone when its content does not fit in `cap`: it
- * ends `strip` px (the "more below" strip) + 2 px under `whole`, the foot of the last whole line that leaves that room
+ * ends `strip` px (the "more below" strip) + 1 px under `whole`, the foot of the last whole line that leaves that room
  * (px from the card's top edge, its 1-px border counted) — never more than `cap`, never less than `floor` (the race line). `whole` 0
  * (no such line): `cap` as it was. Pure.
  */
-export const snapCap = (cap, floor, whole, strip = MORE_STRIP) => (whole > 0 ? Math.max(floor, Math.min(cap, Math.ceil(whole) + 2 + strip + 1)) : cap);
-/** (fix-phone-goal-card-cut-1222) How far down a snapped card's lines may reach under `cap` (px from its top edge): above the strip, 2 px clear, the border. Pure. */
-export const snapLimit = (cap, strip = MORE_STRIP) => cap - 1 - strip - 2;
+export const snapCap = (cap, floor, whole, strip = MORE_STRIP) => (whole > 0 ? Math.max(floor, Math.min(cap, Math.ceil(whole) + 1 + strip + 1)) : cap);
+/** (fix-phone-goal-card-cut-1222) How far down a snapped card's lines may reach under `cap` (px from its top edge): above the strip, 1 px clear, the border. Pure. */
+export const snapLimit = (cap, strip = MORE_STRIP) => cap - 1 - strip - 1;
 const FLOW = new Set(['block', 'list-item', 'flow-root']);
 /**
  * (fix-phone-goal-card-cut-1222) wholeFoot over the card: the foot (px from the card's top edge, as with the card scrolled to
