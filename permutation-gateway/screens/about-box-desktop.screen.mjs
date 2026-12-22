@@ -146,11 +146,15 @@ for (const [w, h] of SIZES) for (const lang of ['en', 'ja']) test(`${w} × ${h} 
     assert.equal(over(band.note, band.line), false, `the note ${box(band.note)} is not under the line ${box(band.line)}`);
     if (band.line.l < 360) {
       assert.ok(band.note.r <= band.line.l - 8, `8 px or more between the note ${box(band.note)} and the line ${box(band.line)}`);
-      assert.equal(band.words, false, 'beside the line the note is its title and its key');
+      // (960 px and wider: narrower, its words wrapped; under that the room is too small for them — title and key, as high as before)
+      assert.equal(band.words, w >= 960, w >= 960 ? 'beside the line the note keeps its words' : 'beside the line the note is its title and its key');
+      assert.ok(band.note.b >= plain.note.b, `the note is no shorter than before (the left column starts under it): ${box(band.note)}`);
+      if (w < 960) assert.equal(band.note.b, plain.note.b, 'title and key: the same foot as before');
     } else {
       assert.deepEqual(band.note, plain.note, 'with room left of the line the note is as before');
       assert.equal(band.words, true, 'and keeps its words');
     }
+    if (band.wait) assert.equal(over(band.wait, band.line), false, `"While you wait" ${box(band.wait)} is not under the line ${box(band.line)}`);
     assert.equal(band.keyOnTop, true, 'Details is on top at its middle');
     assert.equal(band.lineXOnTop, true, 'the line\'s own close key is on top at its middle');
     assert.ok(band.title.l >= band.note.l && band.title.r <= band.note.r && band.key.r <= band.note.r, 'the title and the key are inside the note (nothing cut)');

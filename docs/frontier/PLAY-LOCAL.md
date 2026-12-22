@@ -992,11 +992,15 @@ Small ones (nothing blocks play):
   hand bar, LP13-7). Folded, it is not one line: it shows its title, the one sentence about the key (two to four lines)
   and a "Details" key that opens it again — about 340 px wide and 93 px high on a wide screen, about 240 px wide and
   77 px high on a phone held sideways (there "Details" stands on the title's row, #861). While something else needs
-  that place, the sentence is put away and only the title and "Details" stay, in one row (two when there is little
-  room); the sentence comes back when that thing leaves. That happens on a phone held sideways while a milestone's
-  line, an open card of the hand bar (Train, Form a host…), the order's status or the hand bar beside an open sheet
-  stands there (#861), and on a wide screen while a milestone's line stands (screens under 1240 px wide) or a card of
-  the hand bar is open (screens under 1660 px wide) (fix-about-box-desktop-1223).
+  that place, the box makes room, and is as before when that thing leaves:
+  - on a phone held sideways, while a milestone's line, an open card of the hand bar (Train, Form a host…), the order's
+    status or the hand bar beside an open sheet stands there, the sentence is put away and the title and "Details"
+    stay in one row (beside a milestone's line "Details" goes under the title) (#861);
+  - on a wide screen, while a card of the hand bar is open (screens under 1660 px wide), the same: the title and
+    "Details" in one row;
+  - on a wide screen, while a milestone's line stands (screens under 1240 px wide), the box is narrower — it ends left
+    of the line — and the sentence wraps to more lines; under 960 px wide the sentence is put away instead and the
+    title and "Details" stay (fix-about-box-desktop-1223).
 - For the first seconds of the ×60 nation picker the clock rate is not known yet: the intro says "10 minutes of game time" and
   the remaining time is not shown.
 - A siege line near the top edge of the map can still be cut or sit under the turn dial when it is not about your own nation's keep (your own "Holding the keep · n / 72 turns", or one between two other nations). The line "(nation) is holding your nation's keep · n / 72 turns" is whole since #208 (LP13-3).

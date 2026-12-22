@@ -21,27 +21,30 @@ const blockOf = head => {
   assert.ok(at >= 0 && lp.indexOf(head + ' {\n', at + 1) < 0, `one block: ${head}`);
   return lp.slice(at + head.length + 3, lp.indexOf('\n}', at)).split('\n').map(s => s.trim()).filter(Boolean);
 };
-const narrow = blockOf('@media (min-width: 760px) and (max-width: 1239px)'), mid = blockOf('@media (min-width: 1240px) and (max-width: 1659px)');
-/** The five rules that make the note its title and its key in one row, for one condition on body. */
-const row = when => [
-  `${when} ${NOTE} { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; box-sizing: border-box; padding: 3px 8px; }`,
+const narrow = blockOf('@media (min-width: 760px) and (max-width: 1239px)'), small = blockOf('@media (min-width: 760px) and (max-width: 959px)'), card = blockOf('@media (min-width: 760px) and (max-width: 1659px)');
+/** The five rules that make the note its title and its key, for one condition on body (`first`: the note's own declarations). */
+const row = (when, first) => [
+  `${when} ${NOTE} { ${first} }`,
   `${when} ${NOTE} > * { flex: 1 0 100%; }`,
   `${when} ${NOTE} > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }`,
   `${when} ${NOTE} > .local-play-session-fold { order: -1; flex: none; margin: 0; }`,
   `${when} ${NOTE} > .local-play-session-short { display: none; }`,
 ];
 
-test('under 1240 px: beside a milestone\'s line or an open card the note is its title and its key, and beside the line no wider than the room left of it', () => {
-  assert.deepEqual(narrow, [...row(`${WIDE}:is(${LINE}, ${CARD})`),
-    `${WIDE}${LINE} ${NOTE} { max-width: max(100px, calc((100vw - 520px) / 2 - var(--edge, 12px) - 8px)); }`]);
+test('under 1240 px: beside a milestone\'s line the note is no wider than the room left of it; under 960 px it is its title and its key, as high as before', () => {
+  assert.deepEqual(narrow, [`${WIDE}${LINE} ${NOTE} { max-width: max(100px, calc((100vw - 520px) / 2 - var(--edge, 12px) - 8px)); }`]);
   // the line is min(520px, …) wide in the middle (frontier.css): the note ends 8 px or more left of it from 760 px up
   assert.ok(css.includes('.mile-banner { position: fixed; z-index: 65; top: calc(var(--strip) + var(--dial) - 24px); left: 50%; transform: translateX(-50%); width: min(520px, calc(100vw - 24px));'));
   const room = vw => Math.max(100, (vw - 520) / 2 - 12 - 8), lineLeft = vw => (vw - 520) / 2;
   assert.equal(room(1024), 232);
-  for (const vw of [760, 800, 1024, 1100, 1239]) assert.ok(12 + room(vw) <= lineLeft(vw) - 8, `${vw}: the note ends 8 px left of the line`);
+  for (const vw of [760, 800, 960, 1024, 1100, 1239]) assert.ok(12 + room(vw) <= lineLeft(vw) - 8, `${vw}: the note ends 8 px left of the line`);
   // from 1240 px the whole note (12 + 340) and 8 px fit left of the line: nothing changes there
   assert.ok(12 + 340 + 8 <= lineLeft(1240));
   assert.ok(12 + 340 + 8 > lineLeft(1239));
+  // under 960 px the room is under 200 px: title and key alone, and the note's usual height (116 + 93 = 209, below the
+  // line's foot at 203: the "While you wait" panel starts under the note and must not rise under the line)
+  assert.equal(room(960), 200); assert.equal(room(800), 120);
+  assert.deepEqual(small, row(`${WIDE}${LINE}:not(${CARD})`, 'display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 2px 6px; box-sizing: border-box; min-height: 93px;'));
 });
 
 test('the room rule wins over the drawer\'s width rule of the same screens (1024–1279 px, en-ui-audit)', () => {
@@ -53,8 +56,10 @@ test('the room rule wins over the drawer\'s width rule of the same screens (1024
   assert.deepEqual([a, b], [[2, 3], [1, 4]]);
 });
 
-test('1240–1659 px: while a card of the bar is open the note is its title and its key in one row (it ends above y 148)', () => {
-  assert.deepEqual(mid, row(`${WIDE}${CARD}`));
+test('under 1660 px: while a card of the bar is open the note is its title and its key in one row (it ends above y 148)', () => {
+  // (its own width again: beside a line — hidden while a card is open, frontier.css — the room rule would wrap the row)
+  assert.deepEqual(card, row(`${WIDE}${CARD}`, 'display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; box-sizing: border-box; padding: 3px 8px; max-width: min(340px, calc(100vw - 24px));'));
+  assert.ok(css.includes('@media (min-width: 760px) { body:has(#hand-pop[data-mode="card"]:not([hidden])) .mile-banner { visibility: hidden; } }'));
   // the card: 780 px at the widest, in the middle, 73 px further left beside an open drawer (frontier.css); never higher than y 148
   assert.ok(css.includes('.hand-pop[data-mode="card"] { left: 50%; translate: -50% 0; bottom: calc(var(--edge) + var(--hand-h, 118px) + 8px); width: min(780px, calc(100vw - 2 * var(--edge))); max-height: calc(var(--vvh) - var(--strip) - var(--dial) - var(--hand-h, 118px) - 3 * var(--edge));'));
   const cardLeft = (vw, drawer) => vw / 2 - 390 - (drawer ? (384 + 38 + 12 - 288) / 2 : 0);
@@ -66,7 +71,7 @@ test('1240–1659 px: while a card of the bar is open the note is its title and 
 });
 
 test('nothing else of the note moved: every new rule is for a wide screen\'s folded note; the sideways phone keeps #861\'s block, last in the file', () => {
-  for (const r of [...narrow, ...mid]) assert.ok(r.startsWith(WIDE) && r.includes(NOTE), r);
+  for (const r of [...narrow, ...small, ...card]) assert.ok(r.startsWith(WIDE) && r.includes(NOTE), r);
   const last = lp.slice(lp.lastIndexOf('@media (min-width: 760px) {'));
   const rules = last.split('\n').map(s => s.trim()).filter(s => s.includes('{') && !s.startsWith('@media'));
   assert.equal(rules.length, 7);
