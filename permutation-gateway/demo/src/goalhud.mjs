@@ -3087,13 +3087,13 @@ export function standingsHtml(rows, t = T()) {
  * focus out of sight (y 493-532 of 375; Tab to "Play again" the same) — WCAG 2.2 SC 2.4.11 Focus Not Obscured. This scrolls
  * the card ITSELF, only as far as needed to show `el` (the `block: 'nearest'` of scrollIntoView, without its walk up the
  * ancestors: scrollTop of this one box, nothing else), `pad` px clear of its edge; an element taller than the box shows its top.
- * `inset`: px at the box's top covered by its own sticky part (the goal card's header + race line: revealInGoal).
+ * `inset`: px at the box's top covered by its own sticky part (the goal card's header + race line: revealInGoal); `foot`: px at its bottom so covered (the goal card's "more below" strip, fix-goal-card-wide-cut-1223).
  * → the scrollTop change asked (0: already in sight, or no layout — node, a fake page).
  */
-export function revealInCard(card, el, pad = 8, inset = 0) {
+export function revealInCard(card, el, pad = 8, inset = 0, foot = 0) {
   if (!card?.getBoundingClientRect || !el?.getBoundingClientRect || card === el || !card.contains?.(el)) return 0;
   const c = card.getBoundingClientRect(), r = el.getBoundingClientRect();
-  const bottom = c.top + (card.clientTop || 0) + card.clientHeight, top = c.top + (card.clientTop || 0) + inset;
+  const bottom = c.top + (card.clientTop || 0) + card.clientHeight - foot, top = c.top + (card.clientTop || 0) + inset;
   let d = 0;
   if (r.bottom + pad > bottom) d = r.bottom + pad - bottom;
   if (r.top - d - pad < top) d = r.top - pad - top;
@@ -3195,12 +3195,12 @@ export function titleRowWanted(card, doc = card?.ownerDocument) {
 export function keyFocus(el) {
   try { return typeof el?.matches === 'function' ? el.matches(':focus-visible') !== false : true; } catch { return true; }
 }
+export const GOAL_STRIP = 16;   // (phonelayout.mjs MORE_STRIP: the strip at a snapped card's foot — a focused control is shown above it)
 export function revealInGoal(card, el) {
-  // (lane-d-catchup-2: #503's fix-503e x fix-lp77's .dg-reopen) the race line and the reopen line stay stuck even when the
-  // header scrolls with the body (dg-unstick moves only the header), so their controls are always in sight
+  // (lane-d-catchup-2: #503's fix-503e x fix-lp77's .dg-reopen) the race line and the reopen line stay stuck even when the header scrolls with the body (dg-unstick moves only the header), so their controls are always in sight
   if (!card || !el) return 0;
   if (el.closest?.('#demo-goal > header') ? !card.classList?.contains?.('dg-unstick') : el.closest?.('#demo-goal > .dg-race, .dg-reopen')) return 0;
-  return revealInCard(card, el, 8, stuckOf(card).stuck);
+  return revealInCard(card, el, 8, stuckOf(card).stuck, card.classList?.contains?.('dpl-more') || card.classList?.contains?.('dpl-snap') ? GOAL_STRIP : 0);
 }
 /**
  * (item 25-2, r0ze 2026-12-07 Q1 b / Q2 a) The result screen's way into the real world: its address with the guest's
