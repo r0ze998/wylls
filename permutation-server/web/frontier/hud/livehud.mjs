@@ -337,7 +337,7 @@ export function startLiveHud(doc = globalThis.document) {
   // (v1-polish-1220 A8) …and what hides the line by its visibility (frontier.css): the turn's banner in #bell-toll
   //  (fix-lp87 LP87-9, ~1.6 s) and an open card of the bar (#hand-pop). The line came back over the order's status and
   //  stood there, uncut, up to a second (the slow pass) after the turn's banner ended
-  let mo = null, waitMo = null;
+  let mo = null, waitMo = null, noteRo = null;
   const seen = new Map();
   const watchLine = () => {
     for (const [id, attributeFilter] of [['mile-banner', ['hidden']], ['bell-toll', ['hidden', 'class']], ['hand-pop', ['hidden', 'data-mode']]]) {
@@ -354,6 +354,9 @@ export function startLiveHud(doc = globalThis.document) {
       const el = doc.getElementById(id);
       if (waitMo && el && seen.get(`wait:${id}`) !== el) { seen.set(`wait:${id}`, el); waitMo.observe(el, { attributes: true, attributeFilter }); }
     }
+    // (fix-local-note-tab-jump-1223) …and the note's own box (noteRo, below)
+    const note = doc.getElementById('local-play-session');
+    if (noteRo && note && seen.get('size:local-play-session') !== note) { seen.set('size:local-play-session', note); noteRo.observe(note); }
   };
   const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); watchWait(); }); };
   win.addEventListener?.('resize', ask);
@@ -375,6 +378,13 @@ export function startLiveHud(doc = globalThis.document) {
     waitMo.observe(doc.body, { attributes: true, attributeFilter: ['data-hand'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
+  // (fix-local-note-tab-jump-1223, D-fix-sideways-wait-column-1223-4) the local test world's folded note changes its height
+  //  with no mark of its own changing: at 1024 × 768 an opening sheet narrows it (flocalplay.css, 760–1279 px: 340 → 244
+  //  px wide) and its words wrap to one more line, 116–209 → 116–226. The column starts under it (underOf), but the pass
+  //  that measures it was only asked for the next frame (`data-drawer`, above): for one painted frame the "While you
+  //  wait" tab (218) stood 8 px into the note, and a frame late again when the sheet closed. An observer of the note's box
+  //  runs after the frame's layout and before its paint: the pass is made there, in the frame the note changes in
+  if (globalThis.ResizeObserver) noteRo = new ResizeObserver(() => { fitLive(doc); ask(); });
   watchWait();
   watchLine();
   if (globalThis.ResizeObserver) { const ro = new ResizeObserver(ask); for (const sel of ['#rail', '.hand', '#panel', '.tabs']) { const el = doc.querySelector(sel); if (el) ro.observe(el); } }
