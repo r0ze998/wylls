@@ -26,7 +26,7 @@ Integrated loudness was recorded, not used as a taste score. Playback gain is ap
 
 | state | take | dur s | I src / enc LUFS | TP enc dBTP | edge sil s | 128k mp3 |
 |---|---|---:|---:|---:|---:|---:|
-| title | main_theme_v2.mp3 | 164.8 | -15.1 / -15.5 | -2.9 | 0.15 | 2,637,133 (2.51 MiB) |
+| title | title_legend_march_v2a.wav | 198.2 | -15.9 / -16.3 | -2.6 | 0.17 | 3,172,268 (3.03 MiB) |
 | title_menu | title_menu_v1.mp3 | 184.8 | -16.7 / -17.1 | -4.3 | 0.00 | 2,957,383 (2.82 MiB) |
 | map_peace | map_peace_v1.mp3 | 179.6 | -15.2 / -15.7 | -3.6 | 0.85 | 2,874,828 (2.74 MiB) |
 | war | war_v1.mp3 | 61.2 | -15.5 / -16.0 | -2.7 | 0.00 | 979,014 (0.93 MiB) |
@@ -39,7 +39,7 @@ Integrated loudness was recorded, not used as a taste score. Playback gain is ap
 | victory | victory_v1.mp3 | 50.0 | -16.7 / -17.2 | -4.4 | 0.00 | 800,452 (0.76 MiB) |
 | defeat | defeat_v2.mp3 | 106.0 | -15.5 / -15.9 | -4.0 | 0.18 | 1,697,091 (1.62 MiB) |
 
-Totals: source 39.36 MiB → 128k mp3 **26.98 MiB** (28,292,829 bytes).
+Totals: source 71.85 MiB → 128k mp3 **27.49 MiB** (28,827,964 bytes).
 
 ## Size budget
 
