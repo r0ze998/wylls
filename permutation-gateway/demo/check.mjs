@@ -6,7 +6,8 @@
 // - the world bundle names no RPC / devnet / herald endpoint, and has the six-nation and demo switches
 // - every game page loads the esbuild page bundle (app.bundle.mjs), not the ~340 module files of app.mjs
 // - the size stays small enough for a cold load from a static host: the page bundle's eager part (the entry and the
-//   chunks it imports statically) plus the world bundle stay under a budget
+//   chunks it imports statically) plus the world bundle plus the map changes' files (the map overlay's chunks and
+//   demo-mapchanges.js) stay under a budget
 // - (demo-ogp) with --site-url (the Pages build): every page a link can land on carries the Open Graph + X card tags in
 //   its static HTML, with absolute https URLs under that site, and og:image names the 1200×630 PNG in the bundle
 import { readFile, readdir, stat } from 'node:fs/promises';
