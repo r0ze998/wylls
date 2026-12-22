@@ -268,7 +268,6 @@ const CLIENT_TEXT = {
   SponsorVillageGuestRequired: () => L`この世界で運営が最初の村を立て替えるには、このページの端末の鍵の証明が必要です。何も送っていません。`,
   SponsorVillageBookUnavailable: () => L`運営の記録が書けなかったため、村を送りませんでした。少し待ってからもう一度押してください。`,
   // (item25-actions: the operator-paid act fees' own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredSubmit)
-  SponsorActOff: () => L`今は運営が操作の手数料を立て替えていません。ウォレットで払って送れます。`,
   SponsorActDailyCount: () => L`今日、運営が手数料を立て替える操作の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
   SponsorActDailySol: () => L`今日、運営が手数料に使える分（参加と操作の合計）を使い切りました。運営の日付（日本時間の0時）が変わると戻ります。`,
   SponsorActWalletLimit: () => L`あなたの今日の手数料なしの操作は上限に達しました。ウォレットで払って送ることはできます。`,
@@ -288,7 +287,8 @@ const CLIENT_TEXT = {
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
   // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
   //  Its own wording, so the English table never names one key twice when both are merged)
-  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。ウォレットで払って送ってください。`,
+  // (Q-FI18N-1 (b), r0ze 2026-12-22: one definition, no 「ウォレット」)
+  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。手数料を自分で払って送ってください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
   AlreadyProcessed: () => L`同じ取引はすでに送られています`,
@@ -332,7 +332,8 @@ const CLIENT_TEXT = {
   AlreadyClaimed: () => L`この賞金は受け取り済みです`,
   X402TooExpensive: () => L`参加費が表示と違うため、支払いを止めました。`,
   X402Mismatch: () => L`支払い先がこの世界のものと一致しないため、支払いを止めました。`,
-  InsufficientFunds: () => L`残高が足りません`,
+  // (Q-FI18N-1 (b), r0ze 2026-12-22: the general shortage gets its own key; InsufficientFunds keeps the test-USDC text above)
+  InsufficientBalance: () => L`残高が足りません`,
   BodyTooLarge: () => L`送る内容が大きすぎます`,
   InvalidJson: () => L`送る内容が読めませんでした`,
   BadRequest: () => L`頼み方が正しくありません`,
