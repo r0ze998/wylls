@@ -106,3 +106,89 @@ test('the order card says the same things after the byte savings (one moved text
   assert.match(mc, /<p class="mc-moved mc-moved-foot" aria-hidden="true">\$\{icon\('hourglass'\)\}<span>\$\{movedText\}<\/span><\/p>/);
   assert.match(mc, /\nconst cap = s => \(BEATS\[s\] \? L`\$\{STANCE_TEXT\[BEATS\[s\]\]\}に強い` : L`相性なし`\);\n/, 'one helper for stanceCompare and stancePicks');
 });
+
+// fix-march-portrait-cut-1223 (D-fix-demo-march-cutline-1223-4): on an upright phone (390 × 844, EN and JA) the order's
+// body is 213 px and the outlook box (arrival / price cells) was cut through the second line of the price note
+// (202–217 px). settleRows now looks at the cells' own lines (a Range's client rects). Rows as measured in the demo.
+const OUTER = [{ top: 4, bottom: 51.3 }, { top: 63.3, bottom: 80.1, head: true }, { top: 84.1, bottom: 129.2, box: true }, { top: 84.1, bottom: 106.2 }, { top: 108.2, bottom: 129.2 }, { top: 137.2, bottom: 367.8, box: true }];
+const NOTE_EN = [185.2, 202, 218.8, 235.6, 252.4, 269.2].map(t => ({ top: t, bottom: t + 15 }));
+const cells = (note = NOTE_EN) => [
+  { k: 'mo-k', lines: [{ top: 145.2, bottom: 160.2 }] }, { k: 'mo-v', lines: [{ top: 165, bottom: 182 }] }, { k: 'mo-n', lines: [{ top: 185.2, bottom: 200.2 }] },
+  { k: 'mo-k', lines: [{ top: 145.2, bottom: 160.2 }] }, { k: 'mo-v', lines: [{ top: 165, bottom: 182 }] }, { k: 'mo-n', lines: note },
+  { k: 'mo-k', lines: [{ top: 302, bottom: 317 }] }, { k: 'mo-v', lines: [{ top: 321.8, bottom: 338.8 }] }, { k: 'mo-n', lines: [{ top: 342, bottom: 357 }] }];
+function order(height, floor, cs = cells(), { range = true } = {}) {
+  const p = part(height, floor, []);
+  const outer = OUTER.map(r => ({ getBoundingClientRect: () => box(0, r.top, 300, r.bottom), querySelector: () => (r.box ? {} : null),
+    matches: sel => sel === '.c-label' ? !!r.head : sel === '.mo-cell > *' || sel === '.mo-k' ? false : !r.box }));
+  const inner = cs.map(c => ({ lines: c.lines, getBoundingClientRect: () => box(0, c.lines[0].top, 150, c.lines.at(-1).bottom + 1.8), querySelector: () => null,
+    matches: sel => sel === '.mo-cell > *' ? true : sel === '.mo-k' ? c.k === 'mo-k' : false }));
+  p.rows = [...outer, ...inner];
+  let at = null;
+  p.doc = { querySelectorAll: () => [p], ...(range ? { createRange: () => ({ selectNodeContents: el => { at = el; }, getClientRects: () => at.lines.map(l => box(0, l.top, 150, l.bottom)) }) } : {}) };
+  return p;
+}
+function settleOrder(p) {
+  const gcs = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = e => ({ minHeight: e.style.minHeight || e.floor });
+  try { return settleRows(p.doc, () => p.rows); } finally { globalThis.getComputedStyle = gcs; }
+}
+
+test('upright phone (390 × 844): the outlook box ends on a whole line of its cells, not through the price note (213 → 200 px)', () => {
+  const p = order(213, '0px');
+  assert.equal(settleOrder(p), 1);
+  assert.equal(p.props.get('--row-gap'), '13px', 'down to the foot of the first line of the notes (200.2 px): the line at 202–217 px is under the fold');
+  assert.equal(p.style.minHeight, '', 'no floor is raised: the foot and its keys stay where they were');
+  assert.equal(p.dataset.gap, '', '13 px of paper is no hole: no "goes on below" mark');
+  // JA: the same first lines, a note one line shorter — the same rest
+  const ja = order(213, '0px', cells(NOTE_EN.slice(0, 5)));
+  settleOrder(ja);
+  assert.equal(ja.props.get('--row-gap'), '13px');
+  // a body that ends between two lines cuts nothing: no gap
+  const clean = order(201, '0px');
+  assert.equal(settleOrder(clean), 0);
+  assert.equal(clean.props.get('--row-gap'), '0px');
+});
+
+test('a cell\'s key is a heading: it is never left last with its figure under the fold', () => {
+  // the body ends under the keys ("Arrival", "Price": 145.2–160.2) and through the figures (165–182)
+  const p = order(170, '0px');
+  assert.equal(settleOrder(p), 1);
+  assert.equal(p.props.get('--row-gap'), '41px', 'back to the route line (129.2 px): the box starts below the fold');
+  assert.equal(p.dataset.gap, 'more');
+  // the second row of cells: its key whole, its figure cut — back to the last line of the first row's note
+  const low = order(320, '0px');
+  settleOrder(low);
+  assert.equal(low.props.get('--row-gap'), '36px', '320 − 284.2');
+  // the figures whole, the notes' first line cut: the figures are the last whole row
+  const fig = order(190, '0px');
+  settleOrder(fig);
+  assert.equal(fig.props.get('--row-gap'), '8px');
+});
+
+test('the sideways phone is as #874 left it: the cells start under the fold and change nothing', () => {
+  // 844 × 390 EN: the body at 100 px (floor 96) grows to the destination's name, 107 px
+  const en = order(100, '96px');
+  assert.equal(settleOrder(en), 0);
+  assert.equal(en.style.minHeight, '107px');
+  assert.equal(en.props.get('--row-gap'), '0px');
+  // 844 × 390 JA: 116 px gives 10 px up
+  const ja = order(116, '96px');
+  assert.equal(settleOrder(ja), 1);
+  assert.equal(ja.props.get('--row-gap'), '10px');
+  assert.equal(ja.style.minHeight, '');
+  // 932 × 430: 156 px, the box's first keys whole and its figures under the fold — 27 px, as before
+  const wide = order(156, '96px');
+  settleOrder(wide);
+  assert.equal(wide.props.get('--row-gap'), '27px');
+});
+
+test('a page without Range (the fakes of older tests) measures each cell part as one box and does not throw', () => {
+  const p = order(213, '0px', cells(), { range: false });
+  assert.equal(settleOrder(p), 1);
+  assert.equal(p.props.get('--row-gap'), '11px', 'the long note is one box (185.2–286), cut: back to the foot of the short note beside it (202 px)');
+  const drawer = src('../../permutation-server/web/frontier/hud/drawer.mjs');
+  assert.ok(drawer.includes(':scope .mo-cell > *'), 'the cells\' parts are among the rows looked at');
+  assert.ok(drawer.includes('doc.createRange?.()'));
+  const mc = src('../../permutation-server/web/frontier/hud/marchcard.mjs');
+  assert.match(mc, /<div class="mo-cell \$\{cls\}"><span class="mo-k">\$\{k\}<\/span><strong class="mo-v">\$\{v\}<\/strong>\$\{note \? html`<span class="mo-n">\$\{note\}<\/span>` : ''\}<\/div>/, 'the cell the selector stands on');
+});
