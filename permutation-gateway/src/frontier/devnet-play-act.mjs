@@ -152,10 +152,12 @@ export const DEVNET_RESEARCH_ACT_COMMANDS = Object.freeze([...DEVNET_ACT_COMMAND
 export const DEVNET_RESEARCH_CONTEXT_SCHEMA = 'frontier-devnet-play-research-context-v1';
 /** How long one research read is shared by every asker (ms of the injected `now`): the public devnet RPC's budget. */
 export const DEVNET_RESEARCH_CACHE_MS = 15_000;
-/** act-context-rpc-reads: how long one context blockhash read is shared (ms after it arrived): at most one slot (~400 ms),
- * so a context answers no older blockhash than the cluster would have a moment before (and two same-bytes signs within it
- * were already possible: the replay barrier answers them). Reads in flight are shared by every concurrent asker. */
-export const DEVNET_BLOCKHASH_SHARE_MS = 400;
+/** act-context-rpc-reads: how long one context blockhash read is shared (ms after it arrived). Q-ACR-1 (b), r0ze 2026-12-22
+ * 12:04 JST: 1.5 s, inside the approved 1-2 s, so under sustained load the context asks getLatestBlockhash at most about
+ * once per 1.5 s (within the public devnet RPC's ~1 request/s per method) and the shared blockhash is at most 1.5 s old,
+ * far inside its ~60 s validity (and two same-bytes signs within it were already possible: the replay barrier answers
+ * them). Reads in flight are shared by every concurrent asker. */
+export const DEVNET_BLOCKHASH_SHARE_MS = 1_500;
 /** act-context-rpc-reads: how long one context rent read (per size) is shared: a preview figure of a cluster constant (the
  * page itself keeps its rent answer RENT_FRESH_MS, 10 min); one minute, well inside a turn. */
 export const DEVNET_RENT_SHARE_MS = 60_000;
@@ -284,7 +286,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
   const ask = async (method, params) => { let r; try { r = await rpc(method, params); } catch { fail('LocalActRpcUnavailable'); } if (!r || r.error !== undefined) fail('LocalActRpcUnavailable'); return r; };
   const world = worldIdOf(A.season, cfg.programId);
   // (act-context-rpc-reads, World 4's 429s on one public RPC: the context routes' READS are shared. A read in flight is
-  //  shared by every concurrent asker, and its answer for DEVNET_BLOCKHASH_SHARE_MS (blockhash: at most one slot) or
+  //  shared by every concurrent asker, and its answer for DEVNET_BLOCKHASH_SHARE_MS (blockhash: 1.5 s, Q-ACR-1 (b)) or
   //  DEVNET_RENT_SHARE_MS (rent: a cluster constant moved only by a feature gate) after it arrived; a failed read is never
   //  kept. Only the PREVIEW reads of the context routes use them: submit's account reads, the sponsor's balance,
   //  simulation and rent figures, the status reads and sendTransaction are each asked afresh, as before.)
