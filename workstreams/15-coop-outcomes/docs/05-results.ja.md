@@ -6,8 +6,8 @@
 
 | 試験 | 件数 | 結果 | ログ |
 |---|---|---|---|
-| `node --test workstreams/15-coop-outcomes/test/*.test.mjs` | 53 | 53 通過、0 失敗 | [results/node-test.log](../results/node-test.log) |
-| `node workstreams/15-coop-outcomes/test/play.browser.mjs`（画面） | 5 | 5 通過 | [results/play-browser.log](../results/play-browser.log)、[results/play-phone.png](../results/play-phone.png) |
+| `node --test workstreams/15-coop-outcomes/test/*.test.mjs` | 53 | 53 通過、0 失敗 | `results/node-test.log`（実行ログ。リポジトリには入れていない） |
+| `node workstreams/15-coop-outcomes/test/play.browser.mjs`（画面） | 5 | 5 通過 | `results/play-browser.log`（実行ログ。リポジトリには入れていない）、[results/play-phone.png](../results/play-phone.png) |
 | `node workstreams/15-coop-outcomes/bin/compare.mjs` | 15 シナリオ × 3 案 | 表を生成 | [results/compare.ja.md](../results/compare.ja.md)、[results/compare.json](../results/compare.json) |
 
 画面の試験が示すのは、次の3点だけです。
