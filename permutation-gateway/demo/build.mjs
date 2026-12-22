@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
 import { forwardScript } from './src/rootpage.mjs';
 import { SPLIT_GROUPS, splitDictionaries, corpusText } from './src/langsplit.mjs';
+import { stripSheetNotes, compactJson } from './src/buildtrim.mjs';
 import { EN_GROUPS } from '../../permutation-server/web/lang.mjs';   // (node: the dictionaries as written; the page's language is not read here)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -86,6 +87,11 @@ const embedded = {
   'presets.json': await readFile(join(REPO, 'frontier-abi', 'vectors', 'presets.json'), 'utf8'),
   'frontier-vectors.json': await readFile(join(REPO, 'permutation-gateway', 'test', 'frontier-vectors.json'), 'utf8'),
 };
+// (demo-bundle-headroom-1223) the two files are JSON written for reading (two-space indent, a line per value), and the
+// world only ever JSON.parses them (screens/world.mjs, test/fixtures/frontier/make-fixtures.mjs): they ride in the world
+// bundle without that white space — the same values, about 24 KiB less first-load script (src/buildtrim.mjs)
+let jsonTrimmed = 0;
+for (const [name, text] of Object.entries(embedded)) { embedded[name] = compactJson(text, name); jsonTrimmed += Buffer.byteLength(text) - Buffer.byteLength(embedded[name]); }
 const virtual = {
   name: 'demo-virtual',
   setup(b) {
@@ -151,6 +157,9 @@ let configPatched = 0;
 const CONFIG = join(FRONTIER, 'config.mjs'), DEV_LINE = 'const dev = LOOPBACK(host);', DEMO_DEV_LINE = 'const dev = true; // walletless demo build: the Dev Wallet on any host';
 // (item25-1-village first-load trim) see the rebase plugin below
 let devnetTextTrimmed = 0;
+// (demo-bundle-headroom-1223) the notes written inside the modules' style-sheet strings (`const CSS = \`…/* why */…\``)
+// are not bundled: src/buildtrim.mjs. Only this bundle's copy — the sources keep their notes and their line numbers.
+const sheetNotes = { files: 0, dropped: 0, kept: 0, bytes: 0 };
 const DEMO_DEVNET_ONLY_TEXT = new Map([
   [join(FRONTIER, 'fi18n.mjs'), [
     [/^(\s*SponsorVillage\w+: \(\) => L`)[^`]*(`,)$/gm, '$1$2', 7],
@@ -174,6 +183,8 @@ const rebase = {
   setup(b) {
     b.onLoad({ filter: /\.mjs$/ }, async a => {
       let src = await readFile(a.path, 'utf8');
+      let noted = false;
+      { const r = stripSheetNotes(src); sheetNotes.kept += r.kept; if (r.dropped) { src = r.src; noted = true; sheetNotes.files++; sheetNotes.dropped += r.dropped; sheetNotes.bytes += r.bytes; } }
       // The demo's guest signs with the page's test Dev Wallet (screens/world.mjs storageFor: its fixed sample seed and
       // `ps-wallet`); the page offers that wallet only when `cfg.dev`, which config.mjs reads from a loopback hostname.
       // GitHub Pages is not loopback, so there the page found no wallet and asked for one (fix-demo-wallet-p0): the demo
@@ -198,7 +209,7 @@ const rebase = {
         devnetTextTrimmed++;
       }
       if (trim && !src.includes('import.meta.url')) return { loader: 'js', contents: src };
-      if (!a.path.startsWith(WEB + '/') || !src.includes('import.meta.url')) return undefined;
+      if (!a.path.startsWith(WEB + '/') || !src.includes('import.meta.url')) return noted ? { loader: 'js', contents: src } : undefined;
       const rel = relative(FRONTIER, a.path).split('\\').join('/');
       return { loader: 'js', contents: src.replaceAll('import.meta.url', `new URL(${JSON.stringify(rel)}, import.meta.url).href`) };
     });
@@ -391,6 +402,7 @@ const pageOut = Object.values(pageRes.metafile.outputs).reduce((n, o) => n + o.b
 console.log(`walletless demo → ${relative(process.cwd(), OUT) || '.'}: ${files} files, ${(bytes / 1048576).toFixed(1)} MiB (world bundle ${(world / 1024).toFixed(0)} KiB), ${Date.now() - t0} ms`);
 console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile.outputs).length} files, ${(pageOut / 1024).toFixed(0)} KiB; css ${(cssIn / 1024).toFixed(0)} → ${(cssOut / 1024).toFixed(0)} KiB`);
 { const c = Object.values(langSplit.counts); console.log(`  english split: ${c.reduce((n, x) => n + x.live, 0)} keys of the server pages' dictionaries in the first load, ${c.reduce((n, x) => n + x.rest, 0)} in the idle chunk (src/langsplit.mjs)`); }
+console.log(`  first-load trim: ${sheetNotes.dropped} style-sheet notes of ${sheetNotes.files} modules not bundled (${sheetNotes.bytes} B${sheetNotes.kept ? `; ${sheetNotes.kept} left as written` : ''}), embedded JSON without its white space (${jsonTrimmed} B) (src/buildtrim.mjs)`);
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
