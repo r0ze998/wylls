@@ -124,6 +124,16 @@ test('after joining: a plate passing under the button while the camera lands doe
   // not lifted, the same picture keeps where it stands (a place the first pick gave is the button's own)
   const own = place({ slots: [up.at, ...rest], taken, towns: [], card, hit, lifted: false });
   assert.deepEqual(own.at, up.at);
+  // the first-village sheet stands tall (y 405) while the camera lands: off the plate the button goes above THAT sheet,
+  // 8,365 — a usual slot there, and mid-map once the sheet is down at 639. It stays lifted while the usual answer is
+  // where it stands, and follows the usual slots when the sheet has gone (measured before this rule: 8,365 for good)
+  const tall = { l: 0, t: 405, r: 390, b: 786 }, takenTall = taken.map(x => (x === sheet ? tall : x)), restTall = usual(card, tall.t).slice(1);
+  const landing = place({ slots: [null, ...restTall], taken: takenTall, towns: [{ l: 20, t: 200, r: 50, b: 250 }], card });
+  assert.deepEqual([landing.first, landing.at, landing.lifted], [{ left: 8, top: 216 }, { left: 8, top: 365 }, true]);
+  const held = place({ slots: [landing.at, ...restTall], taken: takenTall, towns: [{ l: 20, t: 200, r: 50, b: 250 }], card, lifted: true });
+  assert.deepEqual([held.at, held.lifted], [{ left: 8, top: 365 }, true], 'the usual answer is where it stands: still lifted');
+  const settled = place({ slots: [held.at, ...rest], taken, towns: [], card, hit, lifted: true });
+  assert.deepEqual([settled.at, settled.lifted], [{ left: 8, top: 599 }, false], 'the sheet is down: above it, not mid-map');
 });
 
 test('a place clear of the town plates is kept as it is — the second pass does not run a search', () => {

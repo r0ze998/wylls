@@ -312,13 +312,15 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       //  plates taken and the two more places by the goal card (relPhoneSlots). A place clear of the plates is the same
       //  place either way (the slots keep their order), so this second pass runs only when it can change the answer.
       //  A place taken that way is not kept for its own sake (`lifted`): at each pass the usual slots are asked first
-      //  WITHOUT "where it stands now", and the button goes back as soon as one is free and off the plates — a plate
-      //  passing under it while the camera lands on the village had left it mid-map for the rest of the game
+      //  WITHOUT "where it stands now", and the button goes where they say as soon as one is free and off the plates — a
+      //  plate passing under it while the camera lands on the village had left it mid-map for the rest of the game.
+      //  `lifted` ends when the button has moved to such a slot (while the usual answer IS where it stands, it goes on:
+      //  "above the sheet" while the first-village sheet stands tall is mid-map too once the sheet has gone)
       const view = { w: innerWidth, h: innerHeight };
       if (uprightPhone(view)) {
         const towns = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box), own = plate ? [...taken, plate] : taken;
         const back = lifted ? pickSlot(slots.slice(1), w, h, view, own, hit) : null;
-        if (back && !onPlate(back, w, h, towns)) { at = back; lifted = false; }
+        if (back && !onPlate(back, w, h, towns)) { lifted = back.left === at?.left && back.top === at?.top; at = back; }
         if (!at || onPlate(at, w, h, towns)) { at = pickSlot(relPhoneSlots(slots, seen(card) ? box(card) : null, edge, h), w, h, view, [...own, ...towns], hit); lifted = !!at; }
       }
       btn.classList.toggle('placed', !!at);
