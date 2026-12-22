@@ -55,7 +55,21 @@ const shown = el => {
   const s = globalThis.getComputedStyle?.(el);
   return !s || (s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) >= 0.05);
 };
-const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect());
+/**
+ * (fix-notice-band-lag-1222, D-playlocal-823-main-1) The milestone's line where it will stand: it comes in faded, 12 px
+ * higher (frontier.css `mile-in`, .5 s). The pass that comes with its showing saw nothing (opacity 0 is not `shown`), or
+ * later a foot up to 12 px too high, and the notices stayed under its right part until the slow pass. `box` its box now,
+ * `transform` its computed transform now (`matrix(a, b, c, d, tx, ty)`), `moving` while an animation runs on it: the box
+ * less the rise still to go (at rest the line has no vertical shift). Pure.
+ */
+export function restBox(box, transform = '', moving = false) {
+  const dy = moving ? Number(/^matrix\(([^)]+)\)$/.exec(String(transform).trim())?.[1].split(',')[5]) : 0;
+  return Number.isFinite(dy) && dy !== 0 ? { left: box.left, right: box.right, top: box.top - dy, bottom: box.bottom - dy, width: box.width, height: box.height } : box;
+}
+const isLine = e => e?.id === 'mile-banner';
+const lineBox = e => { const r = e.getBoundingClientRect(); let moving = false; try { moving = (e.getAnimations?.().length ?? 0) > 0; } catch { moving = false; } return moving ? restBox(r, globalThis.getComputedStyle?.(e)?.transform, true) : r; };
+// (the line counts from its first frame, whatever its opacity, at its resting box: laidOut, below)
+const boxes = (doc, sel) => [...doc.querySelectorAll(sel)].filter(e => (isLine(e) ? laidOut(e) : shown(e))).map(e => (isLine(e) ? lineBox(e) : e.getBoundingClientRect()));
 // (FS.wideHoldings is fwide.mjs parseWideInventory's record — {status, slots: [{holding}]} —, not a list: verify-pr810)
 const joined = () => (FS.holdings?.length ?? 0) > 0 || (FS.wideHoldings?.slots ?? []).some(s => s?.holding);
 const setVar = (root, k, v) => { if (v === null) { if (root.style.getPropertyValue(k)) root.style.removeProperty(k); } else if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v); };
@@ -305,15 +319,25 @@ export function startLiveHud(doc = globalThis.document) {
   const watchLine = () => {
     for (const [id, attributeFilter] of [['mile-banner', ['hidden']], ['bell-toll', ['hidden', 'class']], ['hand-pop', ['hidden', 'data-mode']]]) {
       const el = doc.getElementById(id);
-      if (mo && el && seen.get(id) !== el) { seen.set(id, el); mo.observe(el, { attributes: true, attributeFilter }); }
+      if (mo && el && seen.get(id) !== el) {
+        seen.set(id, el); mo.observe(el, { attributes: true, attributeFilter });
+        // (fix-notice-band-lag-1222) …and a pass when the line's entrance ends: what was cut or placed during its rise
+        if (id === 'mile-banner') el.addEventListener?.('animationend', ask);
+      }
     }
   };
   const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
   if (globalThis.MutationObserver) {
-    mo = new MutationObserver(ask);
-    mo.observe(doc.body, { attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
+    // (fix-notice-band-lag-1222) what shows or hides the milestone's line — its own `hidden`, its making, the turn's
+    //  banner — is answered in the same frame, before it is painted (the page writes these inside an animation frame: a
+    //  pass asked for the next one left the line over the notices for a frame); a frame's pass follows as for the rest
+    const lineChange = r => r.target?.id === 'mile-banner' || r.target?.id === 'bell-toll' || (r.type === 'childList' && [...(r.addedNodes ?? [])].some(isLine));
+    mo = new MutationObserver(recs => { if (recs?.some?.(lineChange)) { watchLine(); fitLive(doc); } ask(); });
+    // (fix-notice-band-lag-1222: `childList` — the milestone's line is a body child app.mjs makes on its first showing;
+    //  nothing announced it, and the notices stood under it until the slow pass, up to a second)
+    mo.observe(doc.body, { childList: true, attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
   watchLine();
