@@ -2574,8 +2574,18 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   body[data-live-wait][data-hand="village"]:not([data-live-wait="fit"]) .rail .waitp,
   body[data-live-wait][data-drawer="open"] .rail .waitp,
   body[data-live-wait]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }
+  /* (fix-desktop-wait-under-card-1223, D-fix-sideways-wait-column-1223-5) a wide screen, the village bar up and a sheet
+     open in the corner: the bar is lifted above the sheet (the rule on `.hand` under "the corner sheet", x 12–532) and
+     lay over "While you wait" (1280 × 800: the bar at 267–444 over the panel's 135–424; 1440 × 900: over its tab too).
+     It is hidden while the bar stands there and comes back when the sheet closes, as on a phone held sideways */
+  body:not(.dpl-sideways-ok)[data-hand="village"][data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]) .rail .waitp { visibility: hidden; }
 }
 @media (min-width: 760px) and (max-width: 1399px) {
+  /* (fix-desktop-wait-under-card-1223, D-fix-about-box-desktop-1223-1) …and under 1400 px an open card of the bar (780 px
+     wide, centred) reaches into the left column: it lay over the right 178 / 50 / 7 px of "While you wait" at 1024 /
+     1280 / 1366 px. The rule further down that hides the column under a card was undone for this panel by the "stays"
+     rule above; while a card is open it is hidden with the rest of the column, and back when the card closes */
+  body[data-hand="village"]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }
   /* the corners stand above the bar's rows (it is taller than the dock) */
   body[data-hand="village"] :is(.rail, .minimap, .map-tools), body[data-hand="host"] :is(.rail, .minimap, .map-tools) { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
   .hand { max-width: calc(100vw - 2 * var(--edge)); }
