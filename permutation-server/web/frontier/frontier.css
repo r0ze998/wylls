@@ -2584,6 +2584,18 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
      387–502 over 363–653) with the rest of the column behind the bar and the sheet. The whole column steps back while
      the sheet is open and comes back when it closes */
   body:not(.dpl-sideways-ok)[data-hand="host"][data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]) .rail { visibility: hidden; }
+  /* (fix-host-bar-desktop-overlap-1223, D-fix-sideways-bar-chips-1223-2; fix-host-bar-desktop-1400-1223, Q-FHBD-1 (a)) a
+     host in hand in the corner HUD (further down): the column is not hidden as under a village's bar, and the corner's
+     rule lifts the bar over the column's height (`--corner-rail`). Under 1400 px, where another rule lifts the column
+     over the bar's rows, the bar stood at the top of the column (1024 × 768: y 112–227, its strip of marks at 77–114)
+     over the search button's corner and the head of "While you wait", and the corner under the column was empty. From
+     1400 px the bar stood above the whole column: at 1440 × 720 at y 48–163, over the search button and the top bar,
+     its strip of marks under the top bar; at 1440 × 900 the notices reached 27 px over the strip. One rule at every
+     width now: the bar keeps the corner as a village's does, and the column stands above it, its foot clear of the
+     strip of marks on the bar's corner; a column too tall for the room scrolls inside (hud/livehud.mjs railFit). (An
+     open sheet still lifts the bar above itself: that rule is the stronger one.) */
+  body:not(.dpl-sideways-ok)[data-hand="host"] .hand { bottom: var(--edge); }
+  body:not(.dpl-sideways-ok)[data-hand="host"] .rail { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge) + 34px); }
 }
 @media (min-width: 760px) and (max-width: 1399px) {
   /* (fix-desktop-wait-under-card-1223, D-fix-about-box-desktop-1223-1) …and under 1400 px an open card of the bar (780 px
@@ -2594,16 +2606,6 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   /* the corners stand above the bar's rows (it is taller than the dock) */
   body[data-hand="village"] :is(.rail, .minimap, .map-tools), body[data-hand="host"] :is(.rail, .minimap, .map-tools) { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
   .hand { max-width: calc(100vw - 2 * var(--edge)); }
-  /* (fix-host-bar-desktop-overlap-1223, D-fix-sideways-bar-chips-1223-2) a host in hand in the corner HUD (further down):
-     the column is not hidden as under a village's bar, and two rules each stood one piece above the other — the one
-     above lifts the column over the bar's rows, the corner's lifts the bar over the column's height (`--corner-rail`).
-     The bar stood at the top of the column (1024 × 768: y 112–227, its strip of marks at 77–114) over the search
-     button's corner and the head of "While you wait", and the corner under the column was empty. Under 1400 px, where
-     the column stands above the bar, the bar keeps the corner as a village's does, and the column's foot clears the
-     strip of marks on the bar's corner; a column too tall for the room scrolls inside (hud/livehud.mjs railFit). (An
-     open sheet still lifts the bar above itself: that rule is the stronger one.) */
-  body:not(.dpl-sideways-ok)[data-hand="host"] .hand { bottom: var(--edge); }
-  body:not(.dpl-sideways-ok)[data-hand="host"] .rail { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge) + 34px); }
 }
 /* (fix-lp83, loop-play83 LP83-7) a wide desktop with a drawer open: the map's keys step left of the drawer and down to the
    bar's height, and the world chart key (World / 全体図, x 903–988 at 1440×900) lay under the village bar's Promote — the
