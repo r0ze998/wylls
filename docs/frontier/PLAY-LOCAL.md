@@ -161,7 +161,11 @@ inside; so does a "While you wait" column taller than the room under the search 
 is left for it under the search button (under the folded "About this test world" box, when that stands there: at
 844 × 390 it then does not fit), while a card of the village bar (Train …) is open, and while More is open; it comes
 back when the card, the village bar or More closes — with the bar still up, only if it fits. It does not stand above
-the search button, not even for a moment as the bar goes up (Q-PL823-1, #852, #871). Research ("Contribute to research") is listed inside the village
+the search button, not even for a moment as the bar goes up (Q-PL823-1, #852, #871). On any wide screen, a desktop
+too, with a village in hand "While you wait" is also hidden while a card of the village bar is open on a screen under
+1400 px wide (the card reaches into the left column; from 1400 px the card is clear and the column stays), and while
+a sheet open in the corner (the village sheet, More …) lifts the village bar, at every width (the lifted bar would
+cover it, also at 1440 × 900); it comes back when the card or the sheet closes (#876). Research ("Contribute to research") is listed inside the village
 sheet, as on a phone; only a row's "Contribute" press opens the large confirm in the middle (v1-li5-research, owner
 Q-LI-1 (a); ×, Esc or a press on the dimmed page closes it). On a phone
 held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
