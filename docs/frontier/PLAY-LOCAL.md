@@ -156,7 +156,10 @@ page and the devnet page too): on a wide screen (760 px and wider) the village s
 share the bottom-left corner. With a village in hand and no sheet open, the village bar runs along the bottom and the
 "While you wait" column stands above it (the village's plate steps aside: the bar names the village); with the village
 sheet open, the bar stands above the sheet. The notices stand above all of them (a column taller than the room scrolls
-inside). Research ("Contribute to research") is listed inside the village
+inside; so does a "While you wait" column taller than the room under the search button). On a phone held sideways
+760 px wide or wider (844 × 390 …) "While you wait" is hidden while the village bar is up and less than 60 px of room
+is left for it under the search button, and while More is open; it comes back when the village bar or More closes
+(Q-PL823-1, #852). Research ("Contribute to research") is listed inside the village
 sheet, as on a phone; only a row's "Contribute" press opens the large confirm in the middle (v1-li5-research, owner
 Q-LI-1 (a); ×, Esc or a press on the dimmed page closes it). On a phone
 held upright, once you have a village, a notice is one line and goes by itself after about 4 seconds. Tap it to read
