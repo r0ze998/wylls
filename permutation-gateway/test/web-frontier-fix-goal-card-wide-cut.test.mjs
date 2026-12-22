@@ -13,6 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as P from '../demo/src/phonelayout.mjs';
+import { stripSheetNotes } from '../demo/src/buildtrim.mjs';
 
 const SRC = readFileSync(new URL('../demo/src/phonelayout.mjs', import.meta.url), 'utf8');
 const GOAL = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
@@ -185,8 +186,10 @@ test('the rules: #864\'s strip under a second selector; --dpl-fit over both caps
   assert.match(SRC, /\n  \} else card\.classList\.remove\('dpl-cap'\);\n  snapWide\(card, doc\);/);
   // goalhud.mjs fit(): the max-height is set BEFORE placeNotices (clearFeed) reads it
   assert.match(GOAL, /\n {6}if \(card\.style\.maxHeight !== mh\) card\.style\.maxHeight = mh;\n {6}clearFeed\(\);[^\n]*\n {6}card\.classList\.toggle\('dg-off', met\); pickLine\(\); return;\n/);
-  // (first-load budget: the notes inside the stylesheet string are JS comments — `${''/* … */}` — which the bundler drops)
-  const css = SRC.slice(SRC.indexOf('const CSS = `'), SRC.indexOf('\n`;', SRC.indexOf('const CSS = `')));
-  assert.equal(css.split('\n').filter(l => l.startsWith('/*')).length, 0, 'no CSS comment is shipped in the stylesheet');
-  assert.ok(css.split('\n').filter(l => l.startsWith("${''/*")).length >= 16);
+  // (first-load budget: the notes inside the stylesheet string are plain CSS notes between two rules, which the build takes
+  // out — demo/src/buildtrim.mjs stripSheetNotes, #870; web-frontier-demo-bundle-headroom.test.mjs holds that rule)
+  const built = stripSheetNotes(SRC);
+  assert.equal(built.kept, 0, 'no CSS comment is shipped in the stylesheet');
+  assert.ok(built.sheets >= 1 && built.dropped >= 16, `${built.dropped} notes taken out of ${built.sheets} sheet(s)`);
+  assert.equal(SRC.includes("${''/*"), false, 'no note is wrapped in a script part (the build could not take it out)');
 });
