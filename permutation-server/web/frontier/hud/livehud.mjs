@@ -19,6 +19,9 @@
 //      stack: the left column, the village bar, the dock tabs, an open village sheet). Without them the bar lay over the
 //      left column's plate and the notices stood at a fixed 420 px, over "While you wait" and, with the sheet open, over
 //      the village bar. A column too tall for the room under the search button scrolls inside.
+//      (fix-host-bar-desktop-overlap-1223: under 1400 px the stylesheet stands the column above the bar instead, and a
+//      host's bar — the one bar the column shows beside — keeps the corner there whatever `--corner-rail` says; the
+//      length places the bar from 1400 px only.)
 // Layout only: nothing is saved, nothing is sent.
 import { FS } from '../fstate.mjs';
 import { SIDEWAYS, startPhoneLines, lineToasts } from './phonelines.mjs';
@@ -207,8 +210,24 @@ function holeLine(doc, feed, on) {
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
 const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
-const setCap = (feed, cap) => {
+/**
+ * (fix-host-bar-desktop-overlap-1223, D-fix-notice-band-lag-1222-5) The notices' cap, brought up to the foot of the last
+ * notice that stands whole under it: `ends` each notice's foot from the column's top (px, in order). A cap between two
+ * feet cut the next notice where it fell — at 1024 × 768 with the bar up the third notice showed 75 of its 103 px, its
+ * last line a 3 px strip under the one above. The notices under the cap are still reached by scrolling the column and
+ * in More → Notifications. `cap` itself when not even the first stands whole (one notice, cut: it scrolls inside) or
+ * when all do. Pure.
+ */
+export function wholeCap(cap, ends) {
+  const whole = ends.filter(e => e <= cap);
+  return whole.length && whole.length < ends.length ? Math.ceil(Math.max(...whole)) : cap;
+}
+// (offsetTop / offsetHeight: the column is each notice's offset parent, and a notice sliding in or out — a transform —
+//  keeps its place in them)
+const noticeEnds = feed => [...(feed.children ?? [])].filter(c => Number.isFinite(c.offsetTop) && c.offsetHeight > 0).map(c => c.offsetTop + c.offsetHeight);
+const setCap = (feed, cap0) => {
   if (!feed) return;
+  const cap = cap0 === null ? null : wholeCap(cap0, noticeEnds(feed));
   if (cap === null) { if (feed.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; } return; }
   const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
 };
