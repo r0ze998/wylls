@@ -1,5 +1,5 @@
 // act-context-rpc-reads (World 4's 429s on one public devnet RPC): the devnet play context routes share their READS —
-// a blockhash read for at most one slot (DEVNET_BLOCKHASH_SHARE_MS after it arrived), a rent read per size for
+// a blockhash read for DEVNET_BLOCKHASH_SHARE_MS (1.5 s, Q-ACR-1 (b)) after it arrived, a rent read per size for
 // DEVNET_RENT_SHARE_MS, and any read in flight with every concurrent asker; a failed read is never kept. The RPC is a
 // stand-in function: no process, no chain, no network, no devnet; no key is made.
 import { test } from 'node:test';
@@ -46,8 +46,9 @@ test('ten concurrent act contexts ask the RPC for ONE blockhash, and all ten get
   assert.equal(h.calls.length, 1);
 });
 
-test('a blockhash is shared for at most one slot after it ARRIVED; then it is asked again', async () => {
-  assert.ok(DEVNET_BLOCKHASH_SHARE_MS <= 400, 'no longer than one slot');
+test('a blockhash is shared for DEVNET_BLOCKHASH_SHARE_MS after it ARRIVED; then it is asked again', async () => {
+  assert.equal(DEVNET_BLOCKHASH_SHARE_MS, 1_500, 'Q-ACR-1 (b): 1.5 s');
+  assert.ok(DEVNET_BLOCKHASH_SHARE_MS >= 1_000 && DEVNET_BLOCKHASH_SHARE_MS <= 2_000, 'inside the approved 1-2 s');
   const h = harness();
   const a = await h.flow.context(ACT);
   h.setSlot(101);
