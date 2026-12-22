@@ -126,6 +126,36 @@
    (verify-pr820: an upright phone only — on a short one held sideways, 667 × 375, the resting sheet begins at 238 px and
    one line lower put the note's Details key, 273–295, under it, out of reach; there the note keeps its place.) */
 @media (max-width: 759px) and (min-height: 501px) { body.dpl-play #local-play-session[data-fold="folded"] { top: calc(var(--strip) + var(--edge) + 100px + 56px); } }
+/* (fix-about-box-desktop-1223, D-fix-about-box-sideways-1222-2 / -3) a wide screen (760 px and wider, not a phone held
+   sideways — that one has its own rules below). The folded note is 340 px wide (12–352 × 116–209). Only the note moves:
+   - a milestone's line (.mile-banner, 520 px in the middle, y 102–203) begins at x 252 on a 1024 px screen: it lay over
+     the note's last 100 px. Under 1240 px (where 12 + 340 + 8 no longer fits left of the line) the note is no wider
+     than the room left of the line less 8 px while the line stands (232 px at 1024): its words wrap to more lines.
+     Under 960 px that room is under 200 px (120 at 800) and the words would take 6 lines and more: there the note is
+     its title and its Details key alone, and keeps its usual height (93 px) — the "While you wait" panel starts under
+     the note (hud/livehud.mjs underOf), and a shorter note let that panel rise under the line;
+   - an open card of the bar (#hand-pop, from y 148 at the highest; from x 293 at 1366, 250 at 1280, 122 at 1024, and
+     73 px further left beside an open drawer) lay over the note's right end. Under 1660 px (from there the card begins
+     right of x 360 even beside an open drawer) the note is its title and its key in one row that ends at y 147, above
+     any card, while a card is open (the line is hidden while a card is open, frontier.css).
+   The words return when the line or the card leaves; Details opens the whole note as before. */
+@media (min-width: 760px) and (max-width: 1239px) {
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])) #local-play-session[data-fold="folded"] { max-width: max(100px, calc((100vw - 520px) / 2 - var(--edge, 12px) - 8px)); }
+}
+@media (min-width: 760px) and (max-width: 959px) {
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 2px 6px; box-sizing: border-box; min-height: 93px; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > * { flex: 1 0 100%; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-fold { order: -1; flex: none; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#mile-banner:not([hidden])):not(:has(#hand-pop[data-mode="card"]:not([hidden]))) #local-play-session[data-fold="folded"] > .local-play-session-short { display: none; }
+}
+@media (min-width: 760px) and (max-width: 1659px) {
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; box-sizing: border-box; padding: 3px 8px; max-width: min(340px, calc(100vw - 24px)); }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > * { flex: 1 0 100%; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-title { order: -2; flex: 1 1 auto; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-fold { order: -1; flex: none; margin: 0; }
+  body:not(.dpl-sideways-ok):has(#hand-pop[data-mode="card"]:not([hidden])) #local-play-session[data-fold="folded"] > .local-play-session-short { display: none; }
+}
 /* (fix-about-box-sideways-1222, D-playlocal-823-main-3) a phone held sideways, 760 px and wider (844 × 390, 932 × 430),
    during play (body.dpl-sideways-ok: hud/livehud.mjs). The folded note was 340 px wide (12–352 × 116–209): the one notice
    under the dial (frontier.css LI-4: from x = plate + 2 edges = 264, y 148) lay over the end of its lines, and a
