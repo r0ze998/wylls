@@ -782,7 +782,25 @@ test('the source: six launcher routes and no other, no storage, no markup from a
   assert.equal(app.split('makeWallet').length - 1, 0); assert.equal(app.split('/local-play/').length - 1, 0);
   // the rows' styles: scoped to the panel, and a hidden row stays hidden
   const css = read('flocalplay.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const rule of css.split('}').map(r => r.split('{')[0].trim()).filter(r => r && !r.startsWith('@'))) for (const sel of rule.split(',')) assert.match(sel.trim(), /^#local-play-(gate|session)\b/, `scoped to the panel or the standing notice: ${sel.trim()}`);
+  // (v1-fix-li LI-8, 2026-12-20, and fix-about-box-sideways-1222: a rule may also begin with ONE `body…` compound — the page's
+  //  state: choosing a nation, a phone held sideways, a milestone's line or an open card on screen — and then the panel or
+  //  the notice as its descendant. What a rule STYLES is still only the panel, the notice or something inside them: the
+  //  game's own elements are named as a condition at most, never styled. Read by compound, at the top level of the
+  //  selector: a comma or a space inside `:is(…)` / `:has(…)` / `[…]` neither ends a selector nor begins a compound.
+  //  The same check as web-frontier-local-play.test.mjs, D-fix-local-play-test-185-1223-4.)
+  const topLevel = (text, isCut) => { const out = ['']; let depth = 0;
+    for (const ch of text) { if (ch === '(' || ch === '[') depth++; else if (ch === ')' || ch === ']') depth--;
+      if (depth === 0 && isCut(ch)) out.push(''); else out[out.length - 1] += ch; }
+    return out.map(x => x.trim()).filter(Boolean); };
+  const scoped = sel => { const [first, second] = topLevel(sel, ch => /\s/.test(ch)), own = /^#local-play-(gate|session)(?![\w-])/;
+    return own.test(first) || (/^body(?![\w-])/.test(first) && own.test(second ?? '')); };
+  // (@media blocks are flattened first — a nested block's first rule used to be passed over with its `@media` line)
+  const selectors = css.replace(/@[^{}]*\{/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean).flatMap(rule => topLevel(rule, ch => ch === ','));
+  assert.ok(selectors.length >= 70, 'the stylesheet was read');
+  for (const sel of selectors) assert.ok(scoped(sel), `scoped to the panel or the standing notice: ${sel}`);
+  assert.ok(selectors.some(sel => sel.startsWith('body.dpl-play #local-play-session')) && selectors.some(sel => /^body\.dpl-sideways-ok:is\(:has\(#mile-banner/.test(sel)), 'the page-state rules are among those read');
+  for (const bad of ['#panel .x', 'body #panel', 'body > #local-play-session', '#local-play-sessions', 'body.a, #feed', '.x #local-play-gate', 'body:has(#local-play-gate) #feed', 'bodyx #local-play-gate', '#local-play-gate-x'])
+    assert.ok(!topLevel(bad, ch => ch === ',').every(scoped), `the check refuses: ${bad}`);
   for (const rule of css.split('}').filter(r => /display:\s*(grid|flex|block)/.test(r.split('{')[1] ?? '') && /\.local-play-world(s)?\b(?!-)/.test(r.split('{')[0]))) assert.match(rule.split('{')[0], /:not\(\[hidden\]\)/, 'what sets display does not show a hidden row');
   assert.match(css, /\.local-play-end:focus-visible/); assert.match(css, /min-height: 44px/);
 });
