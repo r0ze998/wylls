@@ -200,7 +200,8 @@ body[data-pick-fold="build"] #demo-rel-btn{visibility:hidden}
  *   - when the usual slots are all refused — the nation picker's sheet stood 10 px under the goal card (390x844 EN on main
  *     901975b17) and the button had no place for as long as the sheet was up — the two more places of the compact
  *     Travelers chip (travelhud.mjs pickCompact): right of the goal card, then the strip above it. `relPhoneSlots` adds them
- *     after the usual ones, so nothing that had a place moves.
+ *     after the usual ones, so nothing that had a place moves. A place taken in that second pass is left again as soon
+ *     as a usual slot is free and off the plates (place(): `lifted`).
  * `card`: the goal card's box {l, t, r, b} or null; `plates`: boxes {l, t, r, b}, met with pickSlot's own 4 px of air. Pure.
  */
 export const relPhoneSlots = (slots, card, edge, h) => (card ? [...slots, { left: card.r + 8, top: card.t }, { left: edge, top: card.t - h - 8 }] : [...slots]);
@@ -263,7 +264,7 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel)) return false; } return true; };
-  let placedAt = 0;
+  let placedAt = 0, lifted = false;
   function place() {
     if (btn.hidden) return;
     // (fix-trav-label-shift: not under the load cover — each pass in the frame of the change it answers, as travelhud.mjs placeList)
@@ -309,10 +310,16 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       // (fix-war-relations-btn-1223) an upright phone: no place, or a place on a town plate → asked again with the town
       //  plates taken and the two more places by the goal card (relPhoneSlots). A place clear of the plates is the same
-      //  place either way (the slots keep their order), so this second pass runs only when it can change the answer
-      if (uprightPhone({ w: innerWidth, h: innerHeight })) {
-        const towns = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box);
-        if (!at || onPlate(at, w, h, towns)) at = pickSlot(relPhoneSlots(slots, seen(card) ? box(card) : null, edge, h), w, h, { w: innerWidth, h: innerHeight }, [...taken, ...towns, ...(plate ? [plate] : [])], hit);
+      //  place either way (the slots keep their order), so this second pass runs only when it can change the answer.
+      //  A place taken that way is not kept for its own sake (`lifted`): at each pass the usual slots are asked first
+      //  WITHOUT "where it stands now", and the button goes back as soon as one is free and off the plates — a plate
+      //  passing under it while the camera lands on the village had left it mid-map for the rest of the game
+      const view = { w: innerWidth, h: innerHeight };
+      if (uprightPhone(view)) {
+        const towns = [...doc.querySelectorAll('#demo-castles .demo-castle')].filter(seen).map(box), own = plate ? [...taken, plate] : taken;
+        const back = lifted ? pickSlot(slots.slice(1), w, h, view, own, hit) : null;
+        if (back && !onPlate(back, w, h, towns)) { at = back; lifted = false; }
+        if (!at || onPlate(at, w, h, towns)) { at = pickSlot(relPhoneSlots(slots, seen(card) ? box(card) : null, edge, h), w, h, view, [...own, ...towns], hit); lifted = !!at; }
       }
       btn.classList.toggle('placed', !!at);
       if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }

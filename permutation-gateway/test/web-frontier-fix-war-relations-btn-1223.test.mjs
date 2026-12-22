@@ -26,15 +26,17 @@ const usual = (card, low) => [null, null, null, null, null, { left: edge, top: c
 const topbar = { l: 0, t: 0, r: 390, b: 52 }, dial = { l: 190, t: 6, r: 278, b: 94 }, tabs = { l: 0, t: 785, r: 390, b: 844 };
 
 // the page's second pass, run as written (relhud.mjs place())
-const P_IF = lineOf(REL, 'if (uprightPhone({ w: innerWidth, h: innerHeight })) {'), P_TOWNS = lineOf(REL, "const towns = [...doc.querySelectorAll('#demo-castles .demo-castle')]"), P_PICK = lineOf(REL, 'if (!at || onPlate(at, w, h, towns)) at = pickSlot(relPhoneSlots(');
-const second = new Function('uprightPhone', 'onPlate', 'pickSlot', 'relPhoneSlots', 'innerWidth', 'innerHeight', 'doc', 'seen', 'box', 'card', 'slots', 'taken', 'plate', 'hit', 'w', 'h', 'edge', 'at', `${P_IF}\n${P_TOWNS}\n${P_PICK}\n}\nreturn at;`);
+const P_IF = lineOf(REL, 'const view = { w: innerWidth, h: innerHeight };'), P_END = "      btn.classList.toggle('placed', !!at);";
+const P_BLOCK = REL.slice(REL.indexOf(P_IF), REL.indexOf(P_END, REL.indexOf(P_IF)));
+assert.equal(P_BLOCK.trimEnd().split('\n').length, 7, 'the second pass: 7 lines, to the line that writes the place');
+const second = new Function('uprightPhone', 'onPlate', 'pickSlot', 'relPhoneSlots', 'innerWidth', 'innerHeight', 'doc', 'seen', 'box', 'card', 'slots', 'taken', 'plate', 'hit', 'w', 'h', 'edge', 'at', 'lifted', `${P_BLOCK}\nreturn { at, lifted };`);
 /** The page's whole answer: its first pick (the line of fix-chips-plate, unchanged), then the second pass. */
-function place({ vw = W, vh = H, slots, taken, towns = [], card = null, plate = null, w = wEn, hit = () => true }) {
+function place({ vw = W, vh = H, slots, taken, towns = [], card = null, plate = null, w = wEn, hit = () => true, lifted = false }) {
   let asked = 0;
   const doc = { querySelectorAll: sel => { asked++; assert.equal(sel, '#demo-castles .demo-castle'); return towns; } };
   const first = pickSlot(slots, w, h, { w: vw, h: vh }, plate ? [...taken, plate] : taken, hit);
-  const at = second(uprightPhone, onPlate, pickSlot, relPhoneSlots, vw, vh, doc, e => !!e, x => x, card, slots, taken, plate, hit, w, h, edge, first);
-  return { first, at, asked };
+  const r = second(uprightPhone, onPlate, pickSlot, relPhoneSlots, vw, vh, doc, e => !!e, x => x, card, slots, taken, plate, hit, w, h, edge, first, lifted);
+  return { first, at: r.at, lifted: r.lifted, asked };
 }
 
 test('relPhoneSlots: the usual slots first and unchanged, then right of the goal card, then the strip above it', () => {
@@ -86,14 +88,42 @@ test('main 74699b67c, 390x844 with the goal card opened: off the town plate, ont
   assert.ok(over(r.first, wEn, h, towns[2]), 'main: on the town plate');
   assert.deepEqual(r.at, { left: 8, top: 126 });
   for (const x of [...taken, ...towns]) assert.equal(over(r.at, wEn, h, x), false);
-  // where it stands now comes first while it is free (fix-relations2): it stays above the card when the plate has gone
-  const again = place({ slots: [r.at, ...usual(card, sheet.t).slice(1)], taken, towns: [], card });
-  assert.deepEqual(again.at, r.at);
+  assert.equal(r.lifted, true, 'a place of the second pass');
+  // while the plate is there it stays (where it stands now is asked first in the second pass: no hop between passes) …
+  const stay = place({ slots: [r.at, ...usual(card, sheet.t).slice(1)], taken, towns, card, lifted: true });
+  assert.deepEqual([stay.at, stay.lifted], [r.at, true]);
+  // … and goes back under the card once the plate has gone: a lifted place is not kept for its own sake
+  const back = place({ slots: [r.at, ...usual(card, sheet.t).slice(1)], taken, towns: [], card, lifted: true });
+  assert.deepEqual([back.at, back.lifted], [{ left: 8, top: 279 }, false]);
+  // then that place is its own again (fix-relations2: where it stands now first)
+  const kept = place({ slots: [back.at, ...usual(card, sheet.t).slice(1)], taken, towns: [], card, lifted: false });
+  assert.deepEqual([kept.at, kept.lifted], [back.at, false]);
   // the selected village's plate (Q-LP84B-1 (a)) is still taken in the second pass
   const sel = { l: 0, t: 120, r: 200, b: 160 };
   assert.equal(place({ slots: usual(card, sheet.t), taken, towns, card, plate: sel }).at, null, 'no free place at all: hidden, as before');
   // with nothing free the button stays hidden (the hit test refuses every place: no map under it)
   assert.equal(place({ slots: usual(card, sheet.t), taken, towns, card, hit: () => false }).at, null);
+});
+
+test('after joining: a plate passing under the button while the camera lands does not leave it mid-map', () => {
+  // 390x844 EN after joining, settled: the folded card, the village sheet at y 639; the usual place is above the sheet
+  const card = { l: 8, t: 166, r: 286, b: 208 }, sheet = { l: 0, t: 639, r: 390, b: 786 };
+  const taken = [topbar, dial, { l: 8, t: 60, r: 330, b: 104 }, { l: 8, t: 110, r: 52, b: 154 }, sheet, card, tabs];
+  // the goal card's slot is refused by the map's own pieces there (the hit test), as measured: 8,599 above the sheet
+  const hit = b => b.t > 300;
+  const rest = usual(card, sheet.t).slice(1);
+  const calm = place({ slots: [null, ...rest], taken, card, hit });
+  assert.deepEqual([calm.at, calm.lifted], [{ left: 8, top: 599 }, false], 'no plate: above the sheet');
+  // a town plate over the low left while the camera moves: the button steps up, off it
+  const passing = [{ l: 20, t: 420, r: 50, b: 640 }];
+  const up = place({ slots: [calm.at, ...rest], taken, towns: passing, card, hit });
+  assert.deepEqual([up.at, up.lifted], [{ left: 8, top: 378 }, true], 'mid-map, for now');
+  // the plate has gone: back above the sheet at the next pass (before: it stood at 8,378 for the rest of the game)
+  const down = place({ slots: [up.at, ...rest], taken, towns: [], card, hit, lifted: true });
+  assert.deepEqual([down.at, down.lifted], [{ left: 8, top: 599 }, false]);
+  // not lifted, the same picture keeps where it stands (a place the first pick gave is the button's own)
+  const own = place({ slots: [up.at, ...rest], taken, towns: [], card, hit, lifted: false });
+  assert.deepEqual(own.at, up.at);
 });
 
 test('a place clear of the town plates is kept as it is — the second pass does not run a search', () => {
@@ -130,4 +160,5 @@ test('the page: the second pass follows the first pick, before the place is writ
   // the foot inset still reads the plate-free place of the usual slots (fix-687-n4): not the two more places, not the towns
   assert.match(REL, /setFootTops\(btn, null, \[pickSlot\(slots\.slice\(1\), w, h, \{ w: innerWidth, h: innerHeight \}, footTaken, footHit\) \?\? 'none'\]\);/);
   assert.equal(REL.split('relPhoneSlots(').length - 1, 1, 'called once: only there');
+  assert.match(REL, /let placedAt = 0, lifted = false;/);
 });
