@@ -19,6 +19,9 @@
 //      stack: the left column, the village bar, the dock tabs, an open village sheet). Without them the bar lay over the
 //      left column's plate and the notices stood at a fixed 420 px, over "While you wait" and, with the sheet open, over
 //      the village bar. A column too tall for the room under the search button scrolls inside.
+//      (fix-host-bar-desktop-overlap-1223: under 1400 px the stylesheet stands the column above the bar instead, and a
+//      host's bar — the one bar the column shows beside — keeps the corner there whatever `--corner-rail` says; the
+//      length places the bar from 1400 px only.)
 // Layout only: nothing is saved, nothing is sent.
 import { FS } from '../fstate.mjs';
 import { SIDEWAYS, startPhoneLines, lineToasts } from './phonelines.mjs';
