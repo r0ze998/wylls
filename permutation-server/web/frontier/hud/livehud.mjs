@@ -109,6 +109,23 @@ function railFit(rail, under, narrow, side = false, drawerOpen = false) {
   const cap = on ? railCap(rail.scrollHeight, bottom, under) : 0;
   const v = cap ? `${cap}px` : '';
   if (rail.style.maxHeight !== v) { rail.style.maxHeight = v; rail.style.overflowY = cap ? 'auto' : ''; }
+  // (what the stylesheet's mark needs: the room itself — not `on`, which reads whether a part of the column shows, and
+  //  "While you wait" starts hidden by that mark until this says it fits)
+  return !narrow && !rShown && !hideWait && !!waitp && !waitp.hidden && (waitp.getClientRects?.().length ?? 0) > 0 && bottom - under - GAP >= 60;
+}
+/**
+ * (fix-sideways-wait-column-1223, D-playlocal-823-main-2) What a phone held sideways tells the stylesheet about "While you
+ * wait" (`<body data-live-wait>`, frontier.css): 'fit' — the village bar is up and this pass measured 60 px or more for
+ * it under the search button (`fits`, railFit) and no card of the bar is open (`card`: the room is then measured down to
+ * the card's foot, not the bar) —, 'fold' — the bar is up and it does not fit —, 'side' with no village in hand; `null`
+ * (no mark) off such a phone. The stylesheet shows it above the bar only under 'fit', and keeps its box
+ * under the search button by itself: every other state starts hidden. Hiding it after measuring (Q-PL823-1) came a frame
+ * or more late each time the bar went up — it stood at y −7…55, over the search button and under the top bar, for 1–3
+ * frames — and an open card of the bar or the More sheet left it behind them. Pure.
+ */
+export function waitMark({ side, narrow, hand, fits, card = false }) {
+  if (!side || narrow) return null;
+  return hand !== 'village' ? 'side' : fits && !card ? 'fit' : 'fold';
 }
 
 /**
@@ -219,7 +236,13 @@ export function fitLive(doc = globalThis.document) {
   const feed = doc.getElementById('feed');
   const under = underOf(doc);
   const drawerOpen = body.dataset.drawer === 'open' || doc.getElementById('panel')?.dataset.drawer === 'open';
-  railFit(doc.getElementById('rail'), under, narrow, side, drawerOpen);
+  // (fix-sideways-wait-column-1223: the column's top on a phone held sideways, for the stylesheet — set before the measuring,
+  //  which reads the column's foot — and what the measuring found)
+  setVar(root, '--live-under', side && !narrow ? `${Math.ceil(under + GAP)}px` : null);
+  const fits = railFit(doc.getElementById('rail'), under, narrow, side, drawerOpen);
+  const pop = doc.getElementById('hand-pop');
+  const mark = waitMark({ side, narrow, hand: body.dataset.hand, fits, card: pop?.dataset?.mode === 'card' && laidOut(pop) });
+  if (mark === null) { if (body.dataset.liveWait) delete body.dataset.liveWait; } else if (body.dataset.liveWait !== mark) body.dataset.liveWait = mark;
   const vh = win.innerHeight;
   if (side || (win.innerWidth ?? 0) < CORNER_MIN_W) {
     setVar(root, '--corner-rail', null); setVar(root, '--corner-feed-bottom', null); setWidth(feed, null);
@@ -314,7 +337,7 @@ export function startLiveHud(doc = globalThis.document) {
   // (v1-polish-1220 A8) …and what hides the line by its visibility (frontier.css): the turn's banner in #bell-toll
   //  (fix-lp87 LP87-9, ~1.6 s) and an open card of the bar (#hand-pop). The line came back over the order's status and
   //  stood there, uncut, up to a second (the slow pass) after the turn's banner ended
-  let mo = null;
+  let mo = null, waitMo = null;
   const seen = new Map();
   const watchLine = () => {
     for (const [id, attributeFilter] of [['mile-banner', ['hidden']], ['bell-toll', ['hidden', 'class']], ['hand-pop', ['hidden', 'data-mode']]]) {
@@ -326,7 +349,13 @@ export function startLiveHud(doc = globalThis.document) {
       }
     }
   };
-  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); }); };
+  const watchWait = () => {
+    for (const [id, attributeFilter] of [['hand-pop', ['hidden', 'data-mode']], ['local-play-session', ['hidden', 'data-fold']]]) {
+      const el = doc.getElementById(id);
+      if (waitMo && el && seen.get(`wait:${id}`) !== el) { seen.set(`wait:${id}`, el); waitMo.observe(el, { attributes: true, attributeFilter }); }
+    }
+  };
+  const ask = () => { if (queued) return; queued = true; (win.requestAnimationFrame ?? (f => setTimeout(f, 16)))(() => { queued = false; fitLive(doc); markPlayed(doc); watchLine(); watchWait(); }); };
   win.addEventListener?.('resize', ask);
   win.addEventListener?.('orientationchange', ask);
   if (globalThis.MutationObserver) {
@@ -334,12 +363,19 @@ export function startLiveHud(doc = globalThis.document) {
     //  banner — is answered in the same frame, before it is painted (the page writes these inside an animation frame: a
     //  pass asked for the next one left the line over the notices for a frame); a frame's pass follows as for the rest
     const lineChange = r => r.target?.id === 'mile-banner' || r.target?.id === 'bell-toll' || (r.type === 'childList' && [...(r.addedNodes ?? [])].some(isLine));
+    // (fix-sideways-wait-column-1223) "While you wait" on a phone held sideways (waitMark): the village bar going up or
+    //  down (`data-hand` on the body), a card of the bar opening or closing, and the local test world's note folding (the
+    //  column starts under it; it is mounted after this) are answered the same way, by an observer of their own — the
+    //  frame after the bar went up, or after a card closed, showed it where the last pass had measured it
+    waitMo = new MutationObserver(() => { fitLive(doc); ask(); });
     mo = new MutationObserver(recs => { if (recs?.some?.(lineChange)) { watchLine(); fitLive(doc); } ask(); });
     // (fix-notice-band-lag-1222: `childList` — the milestone's line is a body child app.mjs makes on its first showing;
     //  nothing announced it, and the notices stood under it until the slow pass, up to a second)
     mo.observe(doc.body, { childList: true, attributes: true, attributeFilter: ['data-drawer', 'data-doc', 'class'] });
+    waitMo.observe(doc.body, { attributes: true, attributeFilter: ['data-hand'] });
     for (const id of ['feed', 'panel', 'rail', 'hand']) { const el = doc.getElementById(id); if (el) mo.observe(el, { childList: true, attributes: true, attributeFilter: ['hidden', 'data-drawer', 'data-doc', 'data-sheet', 'class'] }); }
   }
+  watchWait();
   watchLine();
   if (globalThis.ResizeObserver) { const ro = new ResizeObserver(ask); for (const sel of ['#rail', '.hand', '#panel', '.tabs']) { const el = doc.querySelector(sel); if (el) ro.observe(el); } }
   // (a slow pass too: the village (dpl-play) comes with the viewer's record, which no element above announces)

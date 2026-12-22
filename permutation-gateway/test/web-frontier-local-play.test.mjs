@@ -182,8 +182,15 @@ test('the hooks: the page boots once, after the gate, only for local play; the c
   //  six economy commands in their plain form stops there. The decision itself, for every command the page can send
   //  and outside local play, is tested as behaviour in web-frontier-local-play-act.test.mjs.)
   // (devnet gap P1: the decision names the transport's identity and commands — in local play localPlay's and LOCAL_LANE's, refuse otherwise)
-  assert.equal(ctrl.split("const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'every order but the six stops before anything is built');
+  // (item25-1, 2026-12-07: the devnet Join the operator pays for goes round the decision with `via: 'relay'` — only on a
+  //  lane whose `otherwise` is 'general'. Local play's two lanes both say 'refuse' and no third lane exists, so in local
+  //  play the decision is still asked for every order, whatever `via` a caller passes.)
+  assert.equal(ctrl.split("const route = via === 'relay' && pl?.otherwise === 'general' ? 'general'\n    : localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'every order but the six stops before anything is built');
   assert.match(ctrl, /if \(localPlay\) return \{ lane: localAct\.LOCAL_LANE, identity: localPlay, gate: localDepartGate, deps: localActDeps\(\), otherwise: 'refuse' \};/);
+  assert.match(ctrl, /if \(localPlay && rightsLaneOn\(\)\) return \{ lane: localAct\.COEXIST_LOCAL_LANE, identity: localPlay, [^\n]*, otherwise: 'refuse' \};/, 'the coexist lane refuses the same way');
+  { const from = ctrl.indexOf('function playLane() {'), body = ctrl.slice(from, ctrl.indexOf('\n}\n', from));
+    assert.deepEqual(body.match(/otherwise: '[a-z]+'/g), ["otherwise: 'refuse'", "otherwise: 'refuse'", "otherwise: 'general'"], 'the two local-play lanes refuse; only the devnet lane is general');
+    assert.ok(body.indexOf("otherwise: 'general'") > body.lastIndexOf('if (localPlay'), 'and the general lane is reached only when the page is not in local play'); }
   assert.ok(ctrl.indexOf("if (route === 'refuse') return early(localPlayReadOnly());") < ctrl.indexOf('const key = sendKey(name, fields);'), 'and it is the first thing the order path does');
   const refused = /export const LOCAL_PLAY_REFUSED = Object\.freeze\(\[([^\]]*)\]\);/.exec(ctrl)[1].split(',').map(x => x.trim().replace(/'/g, ''));
   // (2026-11-12, the economy path: `join` and `home-confirm` left this list. They still make no key and pay nothing in
@@ -209,7 +216,24 @@ test('the hooks: the page boots once, after the gate, only for local play; the c
   assert.doesNotMatch(readFileSync(new URL('../../permutation-server/web/frontier/fdemofort.mjs', import.meta.url), 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n'), /\bimport\b|fetch\(|localStorage|sessionStorage|indexedDB|sign/);
   // the panel's own stylesheet: every rule scoped to the panel, nothing of the game's styles named
   const css = read('flocalplay.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const rule of css.split('}').map(r => r.split('{')[0].trim()).filter(r => r && !r.startsWith('@'))) for (const sel of rule.split(',')) assert.match(sel.trim(), /^#local-play-(gate|session)\b/, `scoped to the panel or the standing notice: ${sel.trim()}`);
+  // (v1-fix-li LI-8, 2026-12-20, and fix-about-box-sideways-1222: a rule may also begin with ONE `body…` compound — the page's
+  //  state: choosing a nation, a phone held sideways, a milestone's line or an open card on screen — and then the panel or
+  //  the notice as its descendant. What a rule STYLES is still only the panel, the notice or something inside them: the
+  //  game's own elements are named as a condition at most, never styled. Read by compound, at the top level of the
+  //  selector: a comma or a space inside `:is(…)` / `:has(…)` / `[…]` neither ends a selector nor begins a compound.)
+  const topLevel = (text, isCut) => { const out = ['']; let depth = 0;
+    for (const ch of text) { if (ch === '(' || ch === '[') depth++; else if (ch === ')' || ch === ']') depth--;
+      if (depth === 0 && isCut(ch)) out.push(''); else out[out.length - 1] += ch; }
+    return out.map(x => x.trim()).filter(Boolean); };
+  const scoped = sel => { const [first, second] = topLevel(sel, ch => /\s/.test(ch)), own = /^#local-play-(gate|session)(?![\w-])/;
+    return own.test(first) || (/^body(?![\w-])/.test(first) && own.test(second ?? '')); };
+  // (@media blocks are flattened first — a nested block's first rule used to be passed over with its `@media` line)
+  const selectors = css.replace(/@[^{}]*\{/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean).flatMap(rule => topLevel(rule, ch => ch === ','));
+  assert.ok(selectors.length >= 70, 'the stylesheet was read');
+  for (const sel of selectors) assert.ok(scoped(sel), `scoped to the panel or the standing notice: ${sel}`);
+  assert.ok(selectors.some(sel => sel.startsWith('body.dpl-play #local-play-session')) && selectors.some(sel => /^body\.dpl-sideways-ok:is\(:has\(#mile-banner/.test(sel)), 'the page-state rules are among those read');
+  for (const bad of ['#panel .x', 'body #panel', 'body > #local-play-session', '#local-play-sessions', 'body.a, #feed', '.x #local-play-gate', 'body:has(#local-play-gate) #feed', 'bodyx #local-play-gate', '#local-play-gate-x'])
+    assert.ok(!topLevel(bad, ch => ch === ',').every(scoped), `the check refuses: ${bad}`);
   assert.match(css, /#local-play-gate \{ position: fixed; inset: 0; z-index: \d+;/); assert.match(css, /overflow: auto/); assert.match(css, /@media \(max-width: 759px\)/); assert.match(css, /:focus-visible/);
 });
 

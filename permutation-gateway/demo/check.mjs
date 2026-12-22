@@ -16,6 +16,18 @@ import { parseArgs } from 'node:util';
 
 const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' }, 'arena-walk': { type: 'boolean', default: false } } });
 const D = opt.dir;
+// >>> firstLoadBudget (test/web-frontier-demo-check-bytes-1223.test.mjs reads the function between these two marks)
+// The first-load script against its budget, to the byte: the pass rule is `bytes <= maxKib * 1024` and nothing else. A
+// whole-KiB figure hid the headroom (4,607.26 KiB printed "4607 KiB", 4,607.6 KiB would print "4608 KiB" and pass), so
+// the line gives two decimals and the bytes left / over. The KiB figure is cut, never rounded, towards the passing side
+// under the budget and away from it over the budget: it shows the limit's own figure only at exactly the limit.
+function firstLoadBudget(bytes, maxKib) {
+  const maxBytes = Number(maxKib) * 1024;
+  const ok = bytes <= maxBytes;
+  const kib = ((ok ? Math.floor : Math.ceil)(bytes * 100 / 1024) / 100).toFixed(2);
+  return { ok, bytes, maxBytes, text: `${kib} KiB / ${maxKib} KiB, ${ok ? `${maxBytes - bytes} B left` : `${bytes - maxBytes} B over`}` };
+}
+// <<< firstLoadBudget
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
@@ -212,7 +224,8 @@ let mcBytes = 0; for (const f of mcFiles) mcBytes += (await stat(join(D, 'fronti
 const mcWorld = await stat(join(D, 'frontier', 'demo-mapchanges.js')).then(x => x.size, () => -1);
 check(mapHud.length === 1 && mcWorld > 0, `the map changes' two parts are in the bundle (overlay chunk ${mapHud.join(' ') || 'none'}, demo-mapchanges.js ${mcWorld} B)`);
 mcBytes += Math.max(0, mcWorld);
-check(eagerBytes + worldBytes + mcBytes <= Number(opt['max-js-kib']) * 1024, `first-load script ${((eagerBytes + worldBytes + mcBytes) / 1024).toFixed(0)} KiB: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world + map changes ${mcFiles.size + 1} files ${(mcBytes / 1024).toFixed(0)} KiB (≤ ${opt['max-js-kib']} KiB)`);
+const firstLoad = firstLoadBudget(eagerBytes + worldBytes + mcBytes, opt['max-js-kib']);
+check(firstLoad.ok, `first-load script ${firstLoad.text}: page bundle ${eager.size} files ${(eagerBytes / 1024).toFixed(0)} KiB + world + map changes ${mcFiles.size + 1} files ${(mcBytes / 1024).toFixed(0)} KiB (≤ ${opt['max-js-kib']} KiB)`);
 const endpoints = world.match(/https?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? [];
 const bad = [...new Set(endpoints)].filter(u => /devnet|mainnet|rpc|helius|solana\.com|localhost|127\.0\.0\.1/i.test(u));
 check(bad.length === 0, `the world bundle names no RPC / devnet / localhost endpoint${bad.length ? `: ${bad.join(' ')}` : ''}`);
