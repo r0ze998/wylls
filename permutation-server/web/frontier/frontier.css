@@ -3222,6 +3222,10 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
      stand at the top of the right column, under the top bar (they lay over the search button and the provinces-held
      strip). livehud caps their height down to the map's keys */
   body:not(.dpl-sideways-ok) #feed[data-live-spot="top"] { top: calc(var(--strip) + var(--edge)); bottom: auto; left: auto; right: var(--edge); }
+  /* (fix-notice-band-lag-1222, D-playlocal-823-main-1) …and move at once: there livehud writes their `top` (under a
+     milestone's line that reaches their column, back up when it leaves) and their `right` never slides with the drawer,
+     so `.feed`'s wait of .22 s for `right` (above) only left them under the line's right part — 1024 × 768 */
+  body:not(.dpl-sideways-ok) #feed[data-live-spot="top"] { transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s; }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .tabs { left: 50%; }
   /* (v1-fix-li LI-1) nothing in hand: the dock is centred in the free band between the corner sheet and the map's key
      column beside the minimap (left 50% laid its first tab 5–48 px over the sheet's right edge at 1280–1366 px, over
