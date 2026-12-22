@@ -156,7 +156,7 @@ export const GAP_MARK_MIN = 36;
  * (`--row-gap` on the part, its bottom margin: frontier.css `.order-body`). The second review: a strength bar lay half
  * under the order's summary line. Scrolling shows the rest as before. `rowsOf(part)` gives the rows to look at.
  */
-export function settleRows(doc = globalThis.document, rowsOf = part => part.querySelectorAll(':scope > *, :scope .versus > div, :scope .mc-odds > *, :scope .mc-def > li, :scope .mc-dest > *')) {
+export function settleRows(doc = globalThis.document, rowsOf = part => part.querySelectorAll(':scope > *, :scope .versus > div, :scope .mc-odds > *, :scope .mc-def > li, :scope .mo-cell > *, :scope .mc-dest > *')) {
   let n = 0;
   for (const part of doc?.querySelectorAll?.('[data-scroll]') ?? []) {
     part.style?.setProperty?.('--row-gap', '0px');
@@ -165,7 +165,15 @@ export function settleRows(doc = globalThis.document, rowsOf = part => part.quer
     if (part.dataset && part.dataset.gap) part.dataset.gap = '';
     const h = part.clientHeight;
     if (!(h > 0) || part.scrollTop > 0 || part.scrollHeight <= h + 1) continue;
-    const t = part.getBoundingClientRect().top, rows = [...rowsOf(part)].map(el => { const r = el.getBoundingClientRect(); return { top: r.top - t, bottom: r.bottom - t, leaf: !el.querySelector?.(':scope > *:not(span):not(strong):not(svg):not(input):not(small)') || el.matches?.('.versus > div, .picks, p, li, header, .stepper, .c-label, .mc-dest > *'), head: !!el.matches?.('.c-label') }; });
+    // (fix-march-portrait-cut-1223, D-fix-demo-march-cutline-1223-4) the outlook's cells (hud/marchcard.mjs outlook: a
+    // key, a figure, a note of several lines) are looked at line by line — on an upright phone (390 × 844) the body's
+    // foot cut the note's second line through its letters, and no row of the box was among those looked at. A key is
+    // a heading: never left last with its figure under the fold.
+    const t = part.getBoundingClientRect().top, range = doc.createRange?.(), rows = [...rowsOf(part)].flatMap(el => {
+      const line = !!range && !!el.matches?.('.mo-cell > *');
+      if (line) range.selectNodeContents(el);
+      return [...(line ? range.getClientRects() : [el.getBoundingClientRect()])].map(r => ({ top: r.top - t, bottom: r.bottom - t, leaf: line || !el.querySelector?.(':scope > *:not(span):not(strong):not(svg):not(input):not(small)') || el.matches?.('.versus > div, .picks, p, li, header, .stepper, .c-label, .mc-dest > *'), head: !!el.matches?.('.c-label') || line && el.matches('.mo-k') }));
+    });
     const gap = rowGap(h, rows);
     // (v1-polish-1220 A6) a part held at its min-height (frontier.css: an order's body keeps 96 px on a phone held
     // sideways) cannot give the gap up: the bare paper only pushed the foot down (49 px blank at 844 × 390 EN).
