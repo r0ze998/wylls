@@ -481,6 +481,49 @@ export function sideWideRoom(card, doc = globalThis.document) {
   const boxes = [...doc.querySelectorAll('.map-tools > *, #minimap, .minimap, #tabs')].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right }));
   return wideRoom(parseFloat(getComputedStyle(card).top) || c.top, c.left, c.right, boxes, globalThis.innerHeight);
 }
+/** (fix-demo-sideways-goal-card-overlap-1223) The narrowest the card is made beside an open sheet, and the lowest it is kept (its header), px. */
+export const WIDE_MIN_W = 180, WIDE_MIN_H = 40;
+/**
+ * (fix-demo-sideways-goal-card-overlap-1223) The card's room on a phone held sideways with the wide layout, among what stands
+ * in its place: `c` {l, t, r} the card at its own width, `boxes` {l, t, r, b} — the strip of marks, the village/host bar and
+ * its cards, an open sheet. A box beside the card's first rows (it begins above `c.t + minH` and ends
+ * under `c.t`) ends the card 6 px left of it, or sends it away when less than `minW` is left; the first box under the card
+ * ends it 8 px above (wideRoom's rule), and under `minH` of room the card is away too. Pure.
+ * → { off, w (the card's width when it is narrowed, else 0), room }
+ */
+export const wideClear = (c, boxes, vh, minW = WIDE_MIN_W, minH = WIDE_MIN_H) => {
+  let r = c.r;
+  for (const b of boxes) if (b.t < c.t + minH && b.b > c.t && b.l < r && b.r > c.l) r = Math.min(r, b.l - 6);
+  if (r - c.l < minW) return { off: true, w: 0, room: 0 };
+  const room = Math.floor(Math.min(vh, ...boxes.filter(b => b.t >= c.t + minH && b.l < r && b.r > c.l).map(b => b.t)) - c.t - 8);
+  return { off: room < minH, w: r < c.r ? Math.floor(r - c.l) : 0, room };
+};
+/** What wideClear keeps the card clear of (sideWideFit adds an open sheet; the map's own controls stay sideWideRoom's, for a card opened by hand). */
+export const WIDE_CLEAR = '#tabs, .hand, .hand-pop';
+/**
+ * (fix-demo-sideways-goal-card-overlap-1223) wideClear over the page, for goalhud.mjs fit(): on 812x375 / 844x390 / 896x414
+ * the strip of marks stood 6–7 px over the card's foot, and with More open the bar and the sheet lay over the card. The card
+ * is measured at its own width (an earlier narrowing taken off, a card that was away brought back and lifted first), then
+ * narrowed (inline max-width) or left. `mh`: fit()'s max-height — a card opened by hand (its sideWideRoom), '' at rest (the
+ * stylesheet's cap, WIDE_CAP_LESS): never more than the room. → { off: the card is away (fit(): dg-off), mh }
+ */
+export function sideWideFit(card, doc = globalThis.document, mh = '') {
+  if (card.style.maxWidth) card.style.maxWidth = '';
+  if (card.classList.contains('dg-off')) { card.classList.remove('dg-off'); sideLift(card, doc); }
+  const c = card.getBoundingClientRect(), vh = globalThis.innerHeight, panel = doc.getElementById('panel');
+  const els = [...doc.querySelectorAll(WIDE_CLEAR), ...(panel?.dataset?.drawer === 'open' ? [panel] : [])];
+  const boxes = els.filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
+  const fit = wideClear({ l: c.left, t: parseFloat(getComputedStyle(card).top) || c.top, r: c.right }, boxes, vh);
+  if (fit.off) return { off: true, mh };
+  if (fit.w) card.style.maxWidth = `${fit.w}px`;
+  const cap = parseFloat(mh) || vh - WIDE_CAP_LESS;
+  const room = Math.min(fit.room, cap);
+  if (room === cap && (mh || !fit.w)) return { off: false, mh };
+  // (the card at rest — its header and first rows, "Show" opens the rest —, shortened or narrowed here, ends under a whole
+  //  row of them, 2 px clear, not through the next one; a card opened by hand has snapWide's strip)
+  const whole = mh ? 0 : wholeFootIn(card, room - 2);
+  return { off: false, mh: `${whole >= WIDE_MIN_H ? Math.ceil(whole) + 2 : room}px` };
+}
 /**
  * (fix-432b) The card's top on a sideways phone with the wide layout: SIDE_TOP, or under the lowest of the top row's
  * controls above it (`boxes` {l, t, r, b}: "Start over", the dial, the lens row — it stands lower on a taller phone:

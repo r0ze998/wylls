@@ -24,7 +24,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { createLabelPass } from '../../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
-import { SIDEWAYS, ROOM_NOTICE } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted; room-notice-a11y: resultKeys)
+import { SIDEWAYS, ROOM_NOTICE, sideWideFit } from './phonelayout.mjs';   // (polish-vtp7: titleRowWanted; room-notice-a11y: resultKeys)
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 // (path-economy: the great work's tile states, carts, roads and moments — visual only, economyfx.mjs; lazy-pathfx,
@@ -3902,7 +3902,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-loop33: on a small phone the card of the hand — Build, Train, Form — reaches up to the goal card, which lay on its
     //  first buttons: while the two would meet, the goal card is away)
     const pop = narrow() ? doc.querySelector?.('.hand-pop') ?? null : null, pr = pop?.getClientRects?.().length ? pop.getBoundingClientRect() : null;
-    const met = !!pr && pr.height > 0 && pr.top < (parseFloat(getComputedStyle(card).top) || 150) + 56;   // (its own place: it has no box while it is away)
+    let met = !!pr && pr.height > 0 && pr.top < (parseFloat(getComputedStyle(card).top) || 150) + 56;   // (its own place: it has no box while it is away)
     sideLift(card, doc);   // (fix-loop48, loop-play48 BREAK-1: sideways, the race line ends above the resting sheet)
     if (!open) {
       // (loop-play32 BREAK-10: on a wide page the card ends above the left column — "While you wait", the to-do tab, the
@@ -3915,6 +3915,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (narrow() || sideWide(doc)) card.style.removeProperty?.('--dg-corner-bottom');
     const wideSide = !narrow() && sideWide(doc);
     if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
+    // (fix-demo-sideways-goal-card-overlap-1223: there the card ends above the strip of marks, left of an open sheet, and is
+    //  away while the bar or a sheet leaves it no room — phonelayout.mjs sideWideFit; `met`: it would meet them)
+    if (wideSide) { const w = sideWideFit(card, doc, mh); mh = w.mh; met = met || w.off; }
+    else if (!narrow() && card.style.maxWidth) card.style.maxWidth = '';
       else if (!narrow()) {
         // (corner-hud, owner r0ze 2026-12-18) The card sits in the bottom-left, above the rail, the village hand and an
         //  open village sheet. The rail is no longer capped from a card at the top (that cap is cleared). The card's
@@ -3943,7 +3947,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         if (rail0?.getBoundingClientRect) doc.documentElement?.style?.setProperty?.('--corner-rail', `${Math.ceil(rail0.getBoundingClientRect().height) || 0}px`);
         // span: how tall the corner card may grow before it meets the top bar (floor − 88), at most 360.
         // room: the same gap the desktop judged check prints (rail top − 112 − 8). A drafted march is tight under 420 of that.
-        const span = Math.max(72, Math.floor(floor - 88));
+        // (fix-demo-sideways-goal-card-overlap-1223: 1366x768 EN with the village bar up — 61 px of room above "While you
+        //  wait" — stood the card at y 69, 11 px above its place (80), over the row above it: where the room holds the
+        //  header and the race line whole, the card is that room, not 72 px)
+        const least = parseFloat(shortRoom(card, '0px')), span = Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88));
         const room = Math.max(72, Math.floor(floor - 112 - 8));
         const capPx = Math.min(360, span);
         short = capPx < 150;
