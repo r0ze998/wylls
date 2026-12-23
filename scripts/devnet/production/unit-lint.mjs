@@ -38,6 +38,10 @@
 //       (`--host mac|linux` is health.mjs's host type, not a binding)
 //   S10 writable paths only via StateDirectory=/LogsDirectory= (wylls/...) or ReadWritePaths= under /var/lib/wylls
 //   S11 no devnet-only exception slips to another cluster: no mainnet / testnet URL anywhere in the unit
+//   S12 a unit whose ExecStart passes an RPC URL of rpc.env (--rpc ${WYLLS_RPC_…}) names the chain: exactly one
+//       `--cluster devnet` (the herald's and the judges' genesis-hash guard, G-15; the gateway's devnet play), and an
+//       --expected-genesis-hash, when written, is devnet's. The keeper takes its URLs and `cluster = "devnet"` from
+//       keeper.toml, which vps-release.mjs preflight checks (keeper.cluster)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -80,6 +84,8 @@ const SECRET_NAME = /(TOKEN|SECRET|SEED|PASSW|PRIVATE|API_?KEY|AUTH|BEARER|CREDE
 const HEX64 = /\b[0-9a-f]{64}\b/i;
 const PEM = /-----BEGIN [A-Z ]+-----/;
 const BYTE_ARRAY = /\[\s*\d{1,3}\s*(,\s*\d{1,3}\s*){31,}\]/;
+/** Devnet's genesis hash (fclient::cluster DEVNET_GENESIS; vps-release.mjs DEVNET_GENESIS is the same string). */
+export const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const OTHER_CLUSTER = /mainnet|testnet\.solana|api\.testnet/i;
 const EXEC_KEYS = ['ExecStartPre', 'ExecStart', 'ExecStartPost', 'ExecReload', 'ExecStop', 'ExecStopPost'];
 
@@ -181,6 +187,12 @@ export function lintUnit(name, parsed) {
     if (!execPath(v).startsWith('/')) bad('S2', `${k}= is not an absolute path: ${v.slice(0, 60)}`);
   }
   if ((s.ExecStart ?? []).filter((v) => v !== '').length !== 1 && !oneshot) bad('S2', 'ExecStart must be exactly one command');
+  // S12: an RPC URL from rpc.env is read only as devnet
+  for (const v of (s.ExecStart ?? []).filter((x) => /--rpc(?:-fallback)?[=\s]+\$\{?WYLLS_RPC_/.test(x))) {
+    const clusters = [...v.matchAll(/--cluster[=\s]+(\S+)/g)].map((m) => m[1]);
+    if (clusters.length !== 1 || clusters[0] !== 'devnet') bad('S12', `ExecStart= passes an RPC URL but ${clusters.length ? `names --cluster ${clusters.join(', ').slice(0, 40)}` : 'no --cluster'}: exactly one --cluster devnet (the genesis-hash guard)`);
+    for (const m of v.matchAll(/--expected-genesis-hash[=\s]+(\S+)/g)) if (m[1] !== DEVNET_GENESIS_HASH) bad('S12', '--expected-genesis-hash is not devnet\'s genesis hash');
+  }
   const runsRelease = EXEC_KEYS.some((k) => (s[k] ?? []).some((v) => execPath(v).startsWith('/opt/wylls/') || v.includes(' /opt/wylls/')));
   if (runsRelease && !(s.ExecStartPre ?? []).some((v) => v.replace(/^[-@:+!]+/, '') === PIN_CHECK)) bad('S3', `runs release files but has no ExecStartPre=${PIN_CHECK}`);
   if (!runsRelease && !(template && oneshot)) bad('S3', 'a long-running service that runs no /opt/wylls release file: not a WYLLS unit?');

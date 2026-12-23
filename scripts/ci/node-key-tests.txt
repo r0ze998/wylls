@@ -158,6 +158,7 @@ workstreams/03-composability/mcp/test/local-play-territory.test.mjs
 workstreams/03-composability/mcp/test/local-play-world-goals.test.mjs
 workstreams/03-composability/mcp/test/lost-answer.test.mjs
 workstreams/03-composability/mcp/test/owner.test.mjs
+workstreams/03-composability/mcp/test/play-bridge-e2e.test.mjs
 workstreams/03-composability/mcp/test/play.test.mjs
 workstreams/03-composability/mcp/test/protocol-auth.test.mjs
 workstreams/03-composability/mcp/test/public-adversarial.test.mjs
@@ -209,6 +210,7 @@ permutation-gateway/test/frontier-local-play-operator-wide-march.test.mjs
 permutation-gateway/test/frontier-local-play-test-form-bounds.test.mjs
 permutation-gateway/test/frontier-local-play-wide-land.test.mjs
 permutation-gateway/test/frontier-relay-resume.test.mjs
+permutation-gateway/test/frontier-rpc-health.test.mjs
 permutation-gateway/test/frontier-world-goals-launcher.test.mjs
 permutation-gateway/test/package.test.mjs
 permutation-gateway/test/server.test.mjs
@@ -404,6 +406,8 @@ permutation-gateway/test/web-frontier-live-bgm-herald.test.mjs
 permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
+scripts/devnet/test/vps-release.test.mjs
+scripts/devnet/test/w4-load-cutover-harness.test.mjs
 workstreams/01-national-strategy/test/coop.entry-focus-world.test.mjs
 workstreams/03-composability/mcp/test/initialize-params.test.mjs
 workstreams/03-composability/mcp/test/public-recs-mcp.test.mjs

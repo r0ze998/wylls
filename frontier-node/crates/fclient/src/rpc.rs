@@ -54,8 +54,25 @@ pub struct RpcClient {
     /// After calls left `url`, how long until a read tries it again
     /// ([`PRIMARY_RETRY_EVERY`]).
     pub primary_retry_every: Duration,
+    /// The cluster guard ([`RpcClient::with_genesis_gate`], G-15); `None`
+    /// (default): no URL is asked its genesis hash, the client as before.
+    pub genesis: Option<Arc<crate::cluster::GenesisGate>>,
     /// Which URL calls start at, and since when it is not `url`.
     active: std::sync::Mutex<Active>,
+}
+
+/// What one URL of an [`RpcClient`] answered at start
+/// ([`RpcClient::genesis_checks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GenesisCheck {
+    /// Not asked (no gate, or a loopback URL without an explicit hash).
+    NotAsked,
+    /// The expected chain.
+    Verified,
+    /// Another chain: refused for the life of the process.
+    Refused(String),
+    /// No answer yet (URL-free kind): asked again before its first use.
+    Unanswered(String),
 }
 
 /// One fallback URL of an [`RpcClient`]: its own pacer (its own per-IP
@@ -120,16 +137,26 @@ fn no_answer(e: &PortError) -> bool {
 /// gateway's `--rpc-fallback`).
 pub const MAX_FALLBACKS: usize = 3;
 
-/// A `--rpc-fallback URL[,URL…]` value (herald): 1 ..= [`MAX_FALLBACKS`]
+/// A `--rpc-fallback URL[,URL…]` value (herald): 0 ..= [`MAX_FALLBACKS`]
 /// `http://` or checked `https://` URLs ([`crate::https::check_post_url`]),
 /// none repeating `primary` or another (two pacers on one endpoint would
-/// double its per-IP rate). Errors name a URL by position and
-/// [`crate::https::redact`] only.
+/// double its per-IP rate). Blank items are skipped (G-16): an empty,
+/// whitespace-only or comma-only value is "no fallback" (`Ok(vec![])`, as
+/// the gateway's `rpcFallbackList`: a systemd unit passes
+/// `--rpc-fallback ${WYLLS_RPC_FALLBACK}` with the variable empty), and a
+/// leading, trailing or doubled comma is not an error. Errors name a URL by
+/// its position among the non-blank items and [`crate::https::redact`] only.
 pub fn parse_fallbacks(primary: &str, list: &str) -> Result<Vec<String>, String> {
-    let urls: Vec<String> = list.split(',').map(|u| u.trim().to_string()).collect();
-    if urls.len() > MAX_FALLBACKS || urls.iter().any(|u| u.is_empty()) {
+    let urls: Vec<String> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+        .collect();
+    if urls.len() > MAX_FALLBACKS {
         return Err(format!(
-            "--rpc-fallback: 1..={MAX_FALLBACKS} comma-separated URLs"
+            "--rpc-fallback: at most {MAX_FALLBACKS} comma-separated URLs ({} given)",
+            urls.len()
         ));
     }
     for (i, u) in urls.iter().enumerate() {
@@ -159,6 +186,7 @@ fn failure_kind(e: &PortError) -> String {
         PortError::Http(c) => format!("HTTP {c}"),
         PortError::Decode(_) => "undecodable answer".into(),
         PortError::Unsupported(_) => "refused URL".into(),
+        PortError::Unavailable(_) => "another cluster's genesis hash".into(),
         _ => "error".into(),
     }
 }
@@ -526,8 +554,120 @@ impl RpcClient {
             retries: 0,
             fallbacks: Vec::new(),
             primary_retry_every: PRIMARY_RETRY_EVERY,
+            genesis: None,
             active: Default::default(),
         }
+    }
+
+    /// Every URL of this client answers `getGenesisHash` as `gate` expects
+    /// before its first use (`crate::cluster`, G-15): one extra call per
+    /// asked URL per process (the gate is shared), on that URL's own pacer.
+    /// A URL of another chain is never used: a read goes on to the next
+    /// URL, and so does a `sendTransaction` (nothing was sent to it).
+    pub fn with_genesis_gate(mut self, gate: Arc<crate::cluster::GenesisGate>) -> RpcClient {
+        self.genesis = Some(gate);
+        self
+    }
+
+    /// URL `i`'s endpoint (0: the primary; the primary's auth header never
+    /// goes to a fallback).
+    fn endpoint(&self, i: usize) -> (&str, &Option<Arc<Pacer>>, u32, crate::https::PostOpts) {
+        match i {
+            0 => (&self.url, &self.pacer, self.retries, self.https.clone()),
+            _ => {
+                let f = &self.fallbacks[i - 1];
+                let opts = crate::https::PostOpts {
+                    header: None,
+                    ..self.https.clone()
+                };
+                (&f.url, &f.pacer, f.retries, opts)
+            }
+        }
+    }
+
+    /// URL `i` may be used: it is not asked ([`crate::cluster::Rule::Skip`]),
+    /// or it answered the expected genesis hash (now, or before on any
+    /// client of the gate). `Unavailable`: another chain, for good. Any
+    /// other error: no answer, so nothing is remembered and it is asked
+    /// again. Errors name the URL by position and host only.
+    async fn gate(&self, i: usize) -> PortResult<()> {
+        use crate::cluster::Rule;
+        let Some(g) = &self.genesis else {
+            return Ok(());
+        };
+        let (url, pacer, retries, opts) = self.endpoint(i);
+        let rule = g.rule_for(url);
+        if rule == Rule::Skip {
+            return Ok(());
+        }
+        let refused = |why: String| {
+            PortError::Unavailable(format!(
+                "RPC #{i} ({}) refused: {why}",
+                crate::https::redact(url)
+            ))
+        };
+        if let Some(v) = g.verdict(url) {
+            return v.map_err(refused);
+        }
+        let id = self.id.fetch_add(1, Ordering::Relaxed);
+        let req = json!({"jsonrpc": "2.0", "id": id, "method": "getGenesisHash", "params": []});
+        match self
+            .call_at(url, pacer, retries, &opts, "getGenesisHash", &req, id)
+            .await
+        {
+            Ok(Value::String(h)) => g.record(url, &h).map_err(refused),
+            // No expectation: an endpoint without the method is used as
+            // before the guard.
+            Ok(_) | Err(PortError::Rpc { .. }) if rule == Rule::NotMainnet => {
+                g.pass(url);
+                Ok(())
+            }
+            Ok(_) => Err(PortError::Decode("getGenesisHash: not a hash".into())),
+            Err(PortError::Rpc { code, .. }) => Err(PortError::Decode(format!(
+                "getGenesisHash: JSON-RPC error {code}"
+            ))),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Asks every URL its genesis hash now (the start of a process), in
+    /// list order. Without a gate every entry is `NotAsked`.
+    pub async fn genesis_checks(&self) -> Vec<GenesisCheck> {
+        let mut out = Vec::new();
+        for i in 0..=self.fallbacks.len() {
+            let url = self.endpoint(i).0;
+            let asked = self
+                .genesis
+                .as_ref()
+                .is_some_and(|g| g.rule_for(url) != crate::cluster::Rule::Skip);
+            out.push(match self.gate(i).await {
+                Ok(()) if asked => GenesisCheck::Verified,
+                Ok(()) => GenesisCheck::NotAsked,
+                Err(PortError::Unavailable(why)) => GenesisCheck::Refused(why),
+                Err(e) => GenesisCheck::Unanswered(failure_kind(&e)),
+            });
+        }
+        out
+    }
+
+    /// The start-of-process guard of the herald and the keeper: `Err` (fail
+    /// fast, URLs by position and host only) when any URL answers another
+    /// chain; else the lines to log, one per URL that did not answer (it is
+    /// asked again before its first use, and not used until it answers).
+    pub async fn check_genesis_at_start(&self) -> Result<Vec<String>, String> {
+        let urls = self.redacted_urls();
+        let mut lines = Vec::new();
+        for (i, c) in self.genesis_checks().await.into_iter().enumerate() {
+            match c {
+                GenesisCheck::Refused(why) => return Err(why),
+                GenesisCheck::Unanswered(kind) => lines.push(format!(
+                    "RPC #{i} ({}): no genesis hash yet ({kind}); it is asked again before its first use and not used until it answers the expected one",
+                    urls[i]
+                )),
+                GenesisCheck::Verified | GenesisCheck::NotAsked => {}
+            }
+        }
+        Ok(lines)
     }
 
     /// Adds `url` after the URLs already set (v1-rpc-fallback), on its own
@@ -607,7 +747,9 @@ impl RpcClient {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if self.fallbacks.is_empty() {
-            // One URL: the client before v1-rpc-fallback, unchanged.
+            // One URL: the client before v1-rpc-fallback, unchanged (the
+            // cluster guard first, when one is set).
+            self.gate(0).await?;
             return self
                 .call_at(
                     &self.url,
@@ -625,39 +767,27 @@ impl RpcClient {
         let mut k = 0;
         loop {
             let i = (start + k) % n;
-            let r = match i {
-                0 => {
-                    self.call_at(
-                        &self.url,
-                        &self.pacer,
-                        self.retries,
-                        &self.https,
-                        method,
-                        &req,
-                        id,
-                    )
-                    .await
-                }
-                _ => {
-                    let f = &self.fallbacks[i - 1];
-                    // The primary's auth header never goes to a fallback.
-                    let opts = crate::https::PostOpts {
-                        header: None,
-                        ..self.https.clone()
-                    };
-                    self.call_at(&f.url, &f.pacer, f.retries, &opts, method, &req, id)
+            // A URL the cluster guard does not pass is not sent anything:
+            // any method may go on to the next URL.
+            let gated = self.gate(i).await;
+            let unsent = gated.is_err();
+            let r = match gated {
+                Err(e) => Err(e),
+                Ok(()) => {
+                    let (url, pacer, retries, opts) = self.endpoint(i);
+                    self.call_at(url, pacer, retries, &opts, method, &req, id)
                         .await
                 }
             };
             match r {
-                Err(e) if k + 1 < n && fails_over(method, &e) => {
+                Err(e) if k + 1 < n && (unsent || fails_over(method, &e)) => {
                     self.moved(i, (i + 1) % n, method, &e);
                     k += 1;
                 }
                 r => {
                     // An ambiguous `sendTransaction` failure is not sent on,
                     // and is no answer either: the state stays as it was.
-                    if !matches!(&r, Err(e) if no_answer(e)) {
+                    if !unsent && !matches!(&r, Err(e) if no_answer(e)) {
                         self.answered(i);
                     }
                     return r;

@@ -629,6 +629,9 @@ pub struct Endpoints {
     pub pacer: Option<Arc<Pacer>>,
     pub header: Option<fclient::https::RpcHeader>,
     pub fallbacks: Vec<(String, Option<Arc<Pacer>>)>,
+    /// The cluster guard every client carries (G-15, `fclient::cluster`;
+    /// `None`: no URL is asked its genesis hash).
+    pub gate: Option<Arc<fclient::cluster::GenesisGate>>,
 }
 
 impl Endpoints {
@@ -639,6 +642,7 @@ impl Endpoints {
             pacer: pacer.clone(),
             header: None,
             fallbacks: Vec::new(),
+            gate: None,
         }
     }
 
@@ -652,6 +656,7 @@ impl Endpoints {
         let primary = cfg.rpc.first().ok_or("`rpc` is empty")?;
         let mut e = Endpoints::single(primary, pacer);
         e.header = header;
+        e.gate = Some(Arc::new(cfg.genesis_gate()?));
         if cfg.feed == FeedSource::Rpc {
             e.fallbacks = cfg.rpc[1..]
                 .iter()
@@ -671,7 +676,36 @@ impl Endpoints {
         for (u, p) in &self.fallbacks {
             c = c.with_fallback(u.clone(), p.clone());
         }
-        c
+        self.gated(c)
+    }
+
+    /// `c` behind this keeper's cluster guard (also the feed witness: it
+    /// is another endpoint of the same chain).
+    fn gated(&self, c: RpcClient) -> RpcClient {
+        match &self.gate {
+            Some(g) => c.with_genesis_gate(g.clone()),
+            None => c,
+        }
+    }
+
+    /// The start-of-process cluster check (G-15): `Err` when a `rpc` URL
+    /// or the `feed_witness` answers another chain's genesis hash (the
+    /// keeper must not start); else the lines to log (a URL that did not
+    /// answer is asked again before its first use). One `getGenesisHash`
+    /// per asked URL; none without a gate or for loopback URLs without an
+    /// `expected_genesis_hash`.
+    pub async fn check_cluster(&self, cfg: &KeeperConfig) -> Result<Vec<String>, String> {
+        let mut lines = self.client().check_genesis_at_start().await?;
+        if let (FeedSource::Rpc, Some(w)) = (cfg.feed, &cfg.feed_witness) {
+            let wp = pacer_of(cfg.rpc_min_gap(), cfg.rpc_feed_gap());
+            let more = self
+                .gated(client(w, &wp))
+                .check_genesis_at_start()
+                .await
+                .map_err(|e| format!("`feed_witness`: {e}"))?;
+            lines.extend(more.into_iter().map(|l| format!("`feed_witness` {l}")));
+        }
+        Ok(lines)
     }
 
     /// Every URL as logs may show it, `a, fallback b, …`.
@@ -741,7 +775,7 @@ impl ClusterPort {
                 if let Some(w) = &cfg.feed_witness {
                     // Another endpoint: its own pacer (its own limit).
                     let wp = pacer_of(gap, cfg.rpc_feed_gap());
-                    poll.witness = Some(client(w, &wp));
+                    poll.witness = Some(ep.gated(client(w, &wp)));
                 }
                 if let Some(d) = &cfg.feed_shared_archive {
                     // keeper-herald-share (module note): off unless set.

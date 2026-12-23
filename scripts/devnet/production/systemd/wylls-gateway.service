@@ -6,6 +6,14 @@
 # (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
 # root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
 
+# (p1-vps-migration-blockers) $GATEWAY_EXTRA_ARGS (gateway.env; unbraced, so systemd splits it into words and an empty
+# value adds nothing): the per-world flags that are not the same for every world — world 4: --devnet-play-research
+# (env/world4/gateway.env.example). No secret and no URL belongs in it (lint S8 reads the unit, not the env file).
+# (p2-vps-gateway-sponsor-parity) $GATEWAY_SPONSOR_ARGS (gateway.env; unbraced, same rules): the operator-paid switches
+# and their caps as ONE group, because the gateway refuses a --sponsor-*-count / -sol / -per-* cap without its switch.
+# Empty = sponsorship off (the generic template, world 3). World 4 (env/world4/gateway.env.example) carries what the
+# live World 4 gateway runs: --sponsor-join --sponsor-first-village --sponsor-acts and the eight caps. DEVNET ONLY
+# (the gateway itself refuses --sponsor-join on any cluster but localnet / devnet).
 [Unit]
 Description=WYLLS devnet gateway (permutation-gateway)
 Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
@@ -37,7 +45,7 @@ ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA2
 # (G-9); --rpc-fallback: READS only (get* methods) after a transport failure of the primary, never a transaction (G-2;
 # an empty ${WYLLS_RPC_FALLBACK} = no fallback; the reads that settle a send stay on the primary, v1-ops-gaps-2).
 # Config errors name an RPC by scheme + host only.
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --operator-token-file %d/gateway-operator.token --data-dir /var/lib/wylls/gateway --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/permutation-gateway/src/frontier/server.mjs --cluster devnet --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --port ${GATEWAY_PORT} --public-port ${GATEWAY_PUBLIC_PORT} --herald http://127.0.0.1:${HERALD_PORT} --keeper http://127.0.0.1:${KEEPER_API_PORT} --keeper-token-file %d/keeper.token --pool-size ${GATEWAY_POOL_SIZE} --master-seed-file %d/relay-master.seed --operator-token-file %d/gateway-operator.token --data-dir /var/lib/wylls/gateway --devnet-play --devnet-play-ruleset-hash ${WYLLS_RULESET_HASH} --public-proxy xff --world-goals-file /var/lib/wylls/world-goals/answer.json $GATEWAY_SPONSOR_ARGS $GATEWAY_EXTRA_ARGS
 Restart=always
 RestartSec=5
 TimeoutStopSec=30

@@ -28,7 +28,7 @@ import { fromHex, utf8 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { parseTransaction } from '../../permutation-server/web/sdk/solana-tx.mjs';
 import { layoutOf, encodeAccount } from '../../permutation-server/web/sdk/frontier/codec.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
-import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_RESEARCH_CONTEXT_SCHEMA, DEVNET_RESEARCH_CACHE_MS, CLOCK_SYSVAR } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_RESEARCH_CONTEXT_SCHEMA, DEVNET_RESEARCH_CACHE_MS, DEVNET_RESEARCH_STALE_MS, CLOCK_SYSVAR } from '../src/frontier/devnet-play-act.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
 import { viewOf } from '../src/frontier/world-research.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
@@ -90,7 +90,7 @@ function joined({ cfgOver = {}, holding = row(holdingBytes()), wide = row(wideBy
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') {
       asked.push(params[0]);
-      return { result: { context: { slot: 91 }, value: rows ? rows(params[0]) : params[0].map(a => accounts.get(a) ?? null) } };
+      return { result: { context: { slot: 91 }, value: (rows ? rows(params[0]) : null) ?? params[0].map(a => accounts.get(a) ?? null) } };
     }
     if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
     if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [{ slot: 93, confirmationStatus: 'confirmed', err: null }] } };
@@ -199,6 +199,45 @@ test('the research context is one RPC read per 15 s for every asker; a failed re
   bad = false;
   await assert.rejects(f.flow.context(ctxBody()), e => e.code === 'LocalActRpcUnavailable', 'no Season: unusable');
   assert.equal(f.asked.length, 2, 'the failure was not cached');
+});
+
+// (p2-w4-console-noise-cleanup, 2026-12-23: World 4's page logged 503s at load with nobody joined — this read, failing
+//  whenever the public RPC throttled the gateway. `rows` → null: the harness's own accounts, i.e. a good read.)
+test('a research read the RPC refuses is bridged by the LAST GOOD answer for DEVNET_RESEARCH_STALE_MS — never longer, never from nothing, never for an order', async () => {
+  assert.equal(DEVNET_RESEARCH_STALE_MS, 120_000, 'two minutes: the page asks once a minute, a turn is ten');
+  let down = false;
+  const h = joined({ rows: keys => (down ? keys.slice(1) : null) });
+  const good = await h.flow.context(ctxBody());
+  assert.equal(good.context_slot, '91'); assert.equal(h.asked.length, 1);
+  down = true;
+  h.clockMs.t += DEVNET_RESEARCH_CACHE_MS;                       // (the shared read is over: the next ask reads, and fails)
+  const bridged = await h.flow.context(ctxBody());
+  assert.equal(h.asked.length, 2, 'the RPC WAS asked again: nothing is hidden from it');
+  assert.deepEqual(bridged, good, 'the last good answer, with the slot and the turn it was read at');
+  assert.deepEqual((await h.flow.context(ctxBody(null))).research.view.techs.some(t => t.mine), false, 'per asker, as a fresh read: a spectator gets no nation\'s totals');
+  // just inside the window it still stands; at the window the failure is answered as before
+  h.clockMs.t = 1_000 + DEVNET_RESEARCH_STALE_MS - 1;
+  assert.deepEqual(await h.flow.context(ctxBody()), good);
+  h.clockMs.t = 1_000 + DEVNET_RESEARCH_STALE_MS;
+  await assert.rejects(h.flow.context(ctxBody()), e => e.code === 'LocalActRpcUnavailable' && e.status === 503, 'too old: the real failure');
+  // a good read again is served and becomes the new last good
+  down = false;
+  assert.equal((await h.flow.context(ctxBody())).context_slot, '91');
+  // never from nothing: a gateway that has had no good read answers the failure
+  let cold = true;
+  const c = joined({ rows: keys => (cold ? keys.slice(1) : null) });
+  await assert.rejects(c.flow.context(ctxBody()), e => e.code === 'LocalActRpcUnavailable');
+  // never another refusal: a malformed ask is refused though a good answer is held
+  await assert.rejects(h.flow.context(ctxBody(6)), e => e.code === 'LocalActInvalid');
+  // never an order: with the RPC's account reads down, a pledge is refused before any send, as before
+  down = true;
+  const r = await submitLocalAct(pledge(), h.deps());
+  assert.equal(r.ok, false); assert.equal(r.code, 'LocalActRpcUnavailable'); assert.equal(h.sent.length, 0);
+});
+
+test('the gateway\'s info names its optional feeds from its own configuration: no prize pool → feeds.prize false', () => {
+  assert.deepEqual(joined().flow.info().feeds, { prize: false });
+  assert.deepEqual(joined({ cfgOver: { prizeProgram: PROGRAM } }).flow.info().feeds, { prize: true });
 });
 
 test('the research context refuses unusable rows: no Season, another Season id, a Clock not the sysvar\'s, a missing or misplaced nation record', async () => {

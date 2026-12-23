@@ -55,7 +55,7 @@ import { createExpeditionDepartPrepare, EXPEDITION_DEPART_PREPARE_ROUTE, DEPART_
 import { expeditionDepartPrepareRoutes } from './routes/expedition-depart-prepare.mjs';
 import { createDevnetPlayAct } from './devnet-play-act.mjs';
 import { fetchRpc } from './local-play-relay.mjs';
-import { fallbackLogger, readFallbackRpc } from './rpc-fallback.mjs';
+import { fallbackLogger, readFallbackRpc, rpcHealthOf } from './rpc-fallback.mjs';
 import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } from './routes/devnet-play.mjs';
 import { WORLD_GOALS_ROUTE } from './routes/world-goals.mjs';
 
@@ -243,7 +243,7 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
  */
 export function devnetPlayRpc(cfg, log = () => {}) {
   if (!cfg.rpcFallback?.length) return {};
-  return { rpc: readFallbackRpc({ urls: [cfg.rpc, ...cfg.rpcFallback], call: fetchRpc, onFallback: fallbackLogger(log) }) };
+  return { rpc: readFallbackRpc({ urls: [cfg.rpc, ...cfg.rpcFallback], call: fetchRpc, onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) };
 }
 
 export function sponsorOf(cfg, book, pool) {

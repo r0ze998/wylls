@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
+import { DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
 import os from 'node:os';
 import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
 import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
@@ -76,12 +76,44 @@ test('the lint catches each rule it claims (one mutation of a clean unit per rul
     ['S10', ok.replace('StateDirectory=wylls/herald', 'StateDirectory=herald')],
     ['S10', ok.replace('[Service]\n', '[Service]\nReadWritePaths=/opt/wylls\n')],
     ['S11', ok.replace('--cluster devnet', '--cluster devnet --witness https://api.mainnet-beta.solana.com')],
+    // (p2-vps-preflight-keeper-cluster) the genesis-hash guard of the herald hangs on --cluster devnet (G-15)
+    ['S12', ok.replace(' --cluster devnet', '')],
+    ['S12', ok.replace('--cluster devnet', '--cluster testnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster localnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster devnet --cluster localnet')],
+    ['S12', ok.replace('--cluster devnet', '--cluster devnet --expected-genesis-hash 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')],
     ['U2', ok.replace('[Service]\n', '[Service]\nStartLimitBurst=3\n')],
     ['U2', ok.replace(/StartLimitIntervalSec=.*\n/, '')],
     ['U1', ok.replace('[Install]\nWantedBy=multi-user.target\n', '')],
   ];
   for (const [rule, text] of cases) assert.ok(rules('wylls-herald.service', text).includes(rule), `${rule} not caught`);
   assert.deepEqual(rules('wylls-herald.service', ok.replace('--listen 127.0.0.1:${HERALD_PORT}', '--listen 127.0.0.1:${HERALD_PORT} --host linux')), [], '--host linux is a host type, not a binding');
+  // S12: devnet's own hash beside the name is fine; a unit that passes no rpc.env URL needs no --cluster
+  assert.deepEqual(rules('wylls-herald.service', ok.replace('--cluster devnet', `--cluster devnet --expected-genesis-hash ${DEVNET_GENESIS_HASH}`)), []);
+  assert.deepEqual(rules('wylls-keeper.service', fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8')), [], 'the keeper reads cluster from keeper.toml');
+});
+
+test('(G-15 / G-16) every unit that passes an rpc.env URL names --cluster devnet; the keeper template names it in keeper.toml; an empty fallback is documented as none', () => {
+  const withRpc = fs.readdirSync(UNITS).filter((f) => f.endsWith('.service')).filter((f) => /--rpc(?:-fallback)? \$\{WYLLS_RPC_/.test(fs.readFileSync(path.join(UNITS, f), 'utf8').split('\n').find((l) => l.startsWith('ExecStart=')) ?? ''));
+  assert.deepEqual(withRpc.sort(), ['wylls-gateway.service', 'wylls-herald.service', 'wylls-world4-judges.service']);
+  for (const f of withRpc) {
+    const text = fs.readFileSync(path.join(UNITS, f), 'utf8');
+    assert.equal([...text.split('\n').find((l) => l.startsWith('ExecStart=')).matchAll(/--cluster devnet(?= |$)/g)].length, 1, f);
+    assert.ok(rules(f, text.replace(/^(ExecStart=.*) --cluster devnet/m, '$1')).includes('S12'), `${f}: the lint notices a dropped --cluster devnet`);
+  }
+  const toml = fs.readFileSync(path.join(PROD, 'env/keeper.toml.example'), 'utf8');
+  assert.match(toml, /^cluster = "devnet"$/m);
+  assert.equal(toml.split('\n').filter((l) => /^\s*cluster\s*=/.test(l)).length, 1, 'once (a TOML key may not repeat)');
+  assert.ok(toml.indexOf('\ncluster = "devnet"') > toml.indexOf('\nrpc = ['), 'beside the rpc list it guards');
+  assert.ok(toml.includes(`# expected_genesis_hash = "${DEVNET_GENESIS_HASH}"`), 'the optional hash line stays a comment and is devnet\'s');
+  assert.match(fs.readFileSync(path.join(UNITS, 'wylls-keeper.service'), 'utf8'), /cluster = "devnet" \(G-15/);
+  // the shipped rpc.env keeps a fallback set; the text beside it says an empty one is allowed for every service
+  const rpcEnv = fs.readFileSync(path.join(PROD, 'env/rpc.env.example'), 'utf8');
+  assert.match(rpcEnv, /^WYLLS_RPC_FALLBACK=https:\/\/api\.devnet\.solana\.com$/m);
+  assert.match(rpcEnv, /= no fallback URL configured: the herald \(G-16\), the gateway\n# and the world-4 judges all start/);
+  const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
+  for (const svc of ['herald', 'keeper']) assert.match(rpc.services[svc].clusterGuard, /^G-15 \(fclient::cluster\)/, svc);
+  assert.match(rpc.services.keeper.use, /cluster = "devnet"/);
 });
 
 test('Node.js units leave MemoryDenyWriteExecute off (V8 JIT); native units set it', () => {
@@ -124,8 +156,10 @@ test('secrets reach services only as credentials: units name credential files, n
 
 test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
   const dirs = ['env', 'rpc', 'edge', 'logrotate'].map((d) => path.join(PROD, d));
-  const files = dirs.flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)));
-  assert.ok(files.length >= 10, `${files.length} templates`);
+  // (p1-vps-migration-blockers) recursive: env/world4/ holds the world-4 set
+  const files = dirs.flatMap((d) => fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, f)).filter((f) => fs.statSync(f).isFile()));
+  assert.ok(files.length >= 15, `${files.length} templates`);
+  assert.ok(files.some((f) => f.endsWith(path.join('env', 'world4', 'world.env.example'))), 'the world-4 set is read too');
   for (const f of files) {
     const t = fs.readFileSync(f, 'utf8');
     assert.doesNotMatch(t, /\b[0-9a-f]{64}\b/i, `${f}: 64-hex`);

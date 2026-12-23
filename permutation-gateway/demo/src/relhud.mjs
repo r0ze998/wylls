@@ -306,7 +306,10 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       //  has no place this one takes none; where Travelers stands alone, beside / under / above it first (relDeskSlots).
       //  (★ Q-FCP2-1, not an owner decision yet: the village bar covers the corner → the old places low on the left, the last 9 of `slots`)
       const wait = !!trav && !trav.hidden && !trav.classList.contains('placed');
-      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h, slots.slice(-9)) : null;
+      // (check-war-relations-wide-1223) the last 8 of `low` stand BESIDE the left column (travelhud.mjs `col`), not under it at
+      //  the screen's edge: in the War, with the village drawer open and a notice on the home (1280x800, 1440x900), every
+      //  place was refused and the button was hidden for as long as the notice stood (~30 s); the classic pair stood there
+      const desk = desktopHome({ w: innerWidth, h: innerHeight }, !!globalThis.matchMedia?.(SIDEWAYS)?.matches) ? relDeskSlots(wait ? 'wait' : tb, home?.[0] ?? null, { left: edge, top: innerHeight - h - 8 }, slots, h, slots.slice(-9).map((s, i) => (i ? { ...s, left: Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8 } : s))) : null;
       at = pickSlot(desk ?? slots, w, h, { w: innerWidth, h: innerHeight }, plate ? [...taken, plate] : taken, hit);
       // (fix-war-relations-btn-1223) an upright phone: no place, or a place on a town plate → asked again with the town
       //  plates taken and the two more places by the goal card (relPhoneSlots). A place clear of the plates is the same

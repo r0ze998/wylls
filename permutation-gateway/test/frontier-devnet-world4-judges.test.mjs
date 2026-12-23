@@ -153,3 +153,45 @@ test('the judge: flag keeps from the herald, research and marker from the reads;
     await assert.rejects(judge.tick(), /not W4Prog/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+// ---- p1-vps-migration-blockers: --cluster devnet (genesis guard) and an empty fallback value ----
+test('--cluster devnet: every URL is asked its genesis hash before its first read; another cluster is never read; hosts naming mainnet/testnet are refused', async () => {
+  const { DEVNET_GENESIS } = await import('../src/frontier/devnet-world4-judges.mjs');
+  const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+  const seen = [];
+  let primaryUp = false;
+  const fake = async (url, init) => {
+    const m = JSON.parse(init.body).method;
+    seen.push(`${new URL(url).hostname.split('.')[0]} ${m}`);
+    if (url.startsWith('https://primary.')) { if (!primaryUp) throw new TypeError('fetch failed'); return { ok: true, status: 200, json: async () => ({ result: m === 'getGenesisHash' ? DEVNET_GENESIS : 'p' }) }; }
+    if (url.startsWith('https://wrong.')) return { ok: true, status: 200, json: async () => ({ result: m === 'getGenesisHash' ? MAINNET : 'WRONG-CHAIN' }) };
+    return { ok: true, status: 200, json: async () => ({ result: m === 'getGenesisHash' ? DEVNET_GENESIS : 'f' }) };
+  };
+  const lines = [];
+  const call = rpcCaller(['https://primary.example/KEY-SECRETISH', 'https://wrong.example/KEY-SECRETISH', 'https://fallback.example'], fake, { expectGenesis: DEVNET_GENESIS, log: (m) => lines.push(m) });
+  assert.equal(await call('getSlot', []), 'f');
+  assert.deepEqual(seen, ['primary getGenesisHash', 'wrong getGenesisHash', 'fallback getGenesisHash', 'fallback getSlot'], 'no read reaches the other chain');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^rpc #2: REFUSED for the life of this process/);
+  assert.doesNotMatch(lines[0], /SECRETISH|example/);
+  seen.length = 0; primaryUp = true;
+  assert.equal(await call('getSlot', []), 'p');
+  assert.equal(await call('getSlot', []), 'p');
+  assert.deepEqual(seen, ['primary getGenesisHash', 'primary getSlot', 'primary getSlot'], 'the genesis is asked once per URL');
+  seen.length = 0; primaryUp = false;
+  assert.equal(await call('getSlot', []), 'f');
+  assert.deepEqual(seen, ['primary getSlot', 'fallback getSlot'], 'the refused URL is skipped without a call');
+  // only wrong-chain URLs: the read fails, naming positions
+  const err = await rpcCaller(['https://wrong.example/KEY-SECRETISH'], fake, { expectGenesis: DEVNET_GENESIS })('getSlot', []).catch((e) => e);
+  assert.match(err.message, /every RPC failed \(rpc #1 refused \(another cluster\)\)/);
+  // parseArgs
+  const base = ['--herald', 'http://127.0.0.1:41240', '--dir', '/tmp/x'];
+  assert.equal(parseArgs([...base, '--rpc', 'https://a.example', '--cluster', 'devnet']).cluster, 'devnet');
+  assert.equal(parseArgs([...base, '--rpc', 'https://a.example']).cluster, null);
+  assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--cluster', 'mainnet-beta']), /only devnet/);
+  assert.throws(() => parseArgs([...base, '--rpc', 'https://a.example', '--rpc', 'https://api.mainnet-beta.solana.com', '--cluster', 'devnet']), /--rpc #2: its host names another cluster/);
+  assert.throws(() => parseArgs([...base, '--rpc', 'https://api.testnet.solana.com', '--cluster', 'devnet']), /--rpc #1: its host names another cluster/);
+  // an empty FALLBACK value (the unit's ${WYLLS_RPC_FALLBACK} left empty) is "no fallback"; an empty first --rpc is still refused
+  assert.deepEqual(parseArgs([...base, '--rpc', 'https://a.example', '--rpc', '']).rpcs, ['https://a.example']);
+  assert.throws(() => parseArgs([...base, '--rpc', '']), /--rpc must be the RPC URL/);
+});

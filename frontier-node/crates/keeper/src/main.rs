@@ -290,6 +290,20 @@ async fn main() {
             eprintln!("keeper.toml: {e}");
             std::process::exit(2)
         });
+    // G-15: the chain the URLs serve, before anything is read from them
+    // or the journal is replayed against them. Another chain stops here.
+    if let Some(g) = &endpoints.gate {
+        eprintln!("frontier-keeper: cluster guard: {}", g.describe());
+    }
+    match endpoints.check_cluster(&cfg).await {
+        Ok(lines) => lines
+            .iter()
+            .for_each(|l| eprintln!("frontier-keeper: cluster guard: {l}")),
+        Err(e) => {
+            eprintln!("keeper.toml: {e}");
+            std::process::exit(2)
+        }
+    }
     let mut port = ClusterPort::from_endpoints(&cfg, &endpoints).unwrap_or_else(|e| {
         eprintln!("keeper.toml: {e}");
         std::process::exit(2)

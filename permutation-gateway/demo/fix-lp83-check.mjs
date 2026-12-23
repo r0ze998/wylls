@@ -8,6 +8,10 @@
 //   R1  (LP83-4) the result screen opens with its "Victory / Defeat" headline in the card's view; on a short window
 //       (667x375) the first focus is the headline (tabindex -1), elsewhere "Keep looking" as before; the focused
 //       element is in the card's view; Tab then goes to one of its buttons; Escape (after the grace) is "Keep looking"
+//       (fix-result-screen-tab-focus-1223: the default War plays the ~3 s victory moment over the screen first —
+//       #demo-result.dw-vm, warresult-hud.mjs — and while it stands any key is its skip and nothing else, by design
+//       (owner Q-V751-2 a). The Tab pressed ~2 s in was that skip, so the focus stayed where it was. R1 now waits the
+//       moment out, as timelapse-full-check.mjs does, and asks that the Tab MOVED the focus onto a button)
 //   J1  (LP83-9) the first village's own done text: after joining, the PlaceHome toast says "Your village is placed" /
 //       「あなたの村が決まりました」, not the generic "Done." / 「完了しました」
 //   G1  (LP83-5) right after joining as Aster (a lake village: Food 41/h over the Hamlet's 40), before anything is built,
@@ -124,9 +128,21 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       check(s.focusIn, `${TAG} R1 the first focus (${s.focus}) is inside the screen and in the card's view`);
       check(vw === 667 && vh === 375 ? s.focus === 'headline' && s.tab === '-1' : s.focus === 'look' || (s.over && s.focus === 'headline'), `${TAG} R1 first focus: ${s.focus} (tabindex ${s.tab}); a short window → the headline, else "Keep looking"`);
       await sleep(1300);
+      // (the victory moment over the screen takes every key as its skip: wait until it has ended on its own — ~3–4 s)
+      const v0 = Date.now(), vm = await page.evaluate(() => !!document.querySelector('#demo-result.dw-vm'));
+      for (let i = 0; i < 100 && await page.evaluate(() => !!document.querySelector('#demo-result.dw-vm')); i++) await sleep(100);
+      check(!(await page.evaluate(() => !!document.querySelector('#demo-result.dw-vm'))), `${TAG} R1 no victory moment over the screen any more (${vm ? `one stood, gone after ${Date.now() - v0} ms` : 'none stood'})`);
+      await sleep(300);
+      const mark = () => page.evaluate(() => { const a = document.activeElement; a?.setAttribute?.('data-flp83-was', '1'); });
+      const moved = () => page.evaluate(() => { const a = document.activeElement, was = document.querySelector('[data-flp83-was]'); was?.removeAttribute('data-flp83-was'); return { moved: !!a && a !== was, button: a?.tagName === 'BUTTON' && !!a.closest('#demo-result') }; });
+      const u = await look();
+      check(u.focusIn, `${TAG} R1 after the moment the focus (${u.focus}) is still inside the screen and in the card's view`);
+      await mark();
       await page.keyboard.press('Tab'); await sleep(250);
-      const t = await look();
-      check(['look', 'again'].includes(t.focus) || t.focus === 'BUTTON', `${TAG} R1 Tab goes to one of its buttons (${t.focus}), shown in the card (${t.focusIn})`);
+      const t = await look(), m = await moved();
+      await shot('r1-tab');
+      check(m.moved && m.button, `${TAG} R1 Tab moves the focus from ${u.focus} to one of its buttons (${t.focus}; moved ${m.moved}, a button of the screen ${m.button})`);
+      check(t.focusIn, `${TAG} R1 the button Tab went to is in the card's view`);
       await page.keyboard.press('Escape'); await sleep(400);
       check(!(await page.evaluate(() => !!document.getElementById('demo-result'))), `${TAG} R1 Escape closes it ("Keep looking")`);
     }

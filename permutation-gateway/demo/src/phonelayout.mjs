@@ -274,7 +274,7 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 #feed[data-dpl-hold]{visibility:hidden!important}
 #panel.dpl-band #panel-body{margin-top:var(--dpl-band)}
 #panel.dpl-band{scroll-padding-top:calc(var(--target, 44px) + var(--dpl-band))}
-#panel.dpl-band .sheet-handle::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--dpl-band);background:#19352f;box-shadow:0 1px 0 rgba(240,212,138,.25)}
+#panel.dpl-band .sheet-handle::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--dpl-band);background:#19352f;box-shadow:0 1px 0 rgba(240,212,138,.25)}/* p2-w4-console-noise-cleanup (on this line: the demo guide cites lines of this file): an open sheet's handle ends short of the close button (frontier.css, the end); the band under a two-line title still spans the sheet */#panel.dpl-band[data-drawer="open"] .sheet-handle::after{right:calc(-1 * (var(--target, 44px) + 12px))}
 #dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:var(--t2)/1.3 var(--ui)}
 #dpl-held p{margin:0;flex:1;min-width:0}
 #dpl-held button{flex:none;min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;cursor:pointer}
