@@ -414,7 +414,8 @@ test('★ Q-FCP2-1: home and corner both covered (the village bar is open) → t
   const low = [{ left: 12, top: 825 }];
   assert.deepEqual(relDeskSlots(null, { left: 345, top: 66 }, { left: 12, top: 984 }, [], 32, low), [{ left: 345, top: 66 }, { left: 12, top: 984 }, ...low]);
   assert.deepEqual(relDeskSlots('wait', { left: 345, top: 66 }, { left: 12, top: 984 }, [], 32, low), [], 'Travelers first holds there too');
-  assert.match(REL, /relDeskSlots\(wait \? 'wait' : tb, home\?\.\[0\] \?\? null, \{ left: edge, top: innerHeight - h - 8 \}, slots, h, slots\.slice\(-9\)\)/);
+  // (check-war-relations-wide-1223: the last 8 of them beside the left column, as `lowLeft` above — web-frontier-check-war-relations-wide-1223.test.mjs)
+  assert.match(REL, /relDeskSlots\(wait \? 'wait' : tb, home\?\.\[0\] \?\? null, \{ left: edge, top: innerHeight - h - 8 \}, slots, h, slots\.slice\(-9\)\.map\(/);
 });
 
 test('verify-pr687c D-verify-pr687c-2: the swinging turn dial counts by its box at rest (no hop of the top-row home at each bell)', () => {
@@ -458,4 +459,55 @@ test('Q-R687-3: the desktop fallback measures the whole bottom-left stack, and a
   assert.equal(cornerStackTop(cluster, edge, 900, 88), 400);
   // a top-row dial is not pulled into the stack
   assert.equal(cornerStackTop([{ l: 400, t: 3, r: 500, b: 110 }, { l: 12, t: 800, r: 300, b: 888 }], edge, 900, 88), 800);
+});
+
+// ---------------------------------------------------------------- check-war-relations-wide-1223: Relations ALONE on a wide screen
+// The War has no Travelers button, so relhud.mjs places Relations itself: the top row beside the tag, then the bottom-left
+// corner. Measured on main 8469a48e3 (muted headless Chromium, 1280x800 and 1440x900, EN + JA): with the village drawer open
+// the notices stand at the top left and lie on the home, the drawer covers the corner, and the last places — "low on the
+// left" — stood at the screen's edge UNDER the left column, so every place was refused and the button was hidden for as
+// long as a notice stood (~30 s). The classic pair stood BESIDE the left column then (`col` above: Travelers at 380,599).
+// Here: relhud.mjs's own lines run as written (`relAt`) on that measured picture.
+// 1280x800 EN, the War, joined, the village drawer open (evidence: probe-main3.json, stage "village")
+const wW = 1280, wH = 800, wEdge = 12, wh = 32, ww = 110;
+const wRow = { l: 12, t: 64, r: 337, b: 100 }, wTag = { l: 54, t: 66, r: 337, b: 98 };
+const wTagEl = { ...wTag, closest: () => wRow };
+const wNotice = { l: 12, t: 44, r: 360, b: 138 }, wCard = { l: 12, t: 147, r: 322, b: 444 }, wDrawer = { l: 12, t: 452, r: 372, b: 788 };
+const wFixed = [{ l: 0, t: 0, r: 1280, b: 52 }, { l: 592, t: 3, r: 688, b: 99 }, wRow, { l: 12, t: 64, r: 48, b: 100 }, wTag, { l: 12, t: 683, r: 300, b: 710 }, { l: 12, t: 710, r: 300, b: 788 },
+  { l: 1048, t: 590, r: 1084, b: 626 }, { l: 1010, t: 528, r: 1268, b: 564 }, { l: 1100, t: 620, r: 1268, b: 788 }, wCard, { l: 516, t: 726, r: 956, b: 788 }];
+// the slots as relhud.mjs place() lists them for the button alone (no Travelers button; not placed yet)
+const wSlots = taken => [null, null, null, null, { left: wTag.r + 8, top: (wTag.t + wTag.b - wh) / 2 }, { left: wCard.l, top: wCard.b + 8 }, { left: wEdge, top: cornerStackTop(taken, wEdge, wH, ww) - wh - 8 },
+  ...Array.from({ length: 8 }, (_, i) => ({ left: wEdge, top: wH - 170 - wh - i * 44 }))];
+const wPlace = taken => relAt(wW, wH, seenE, ident, wTagEl, mapWith(null), pickSlot, uprightPhone, wSlots(taken), taken, yes, ww, wh);
+
+test('the War on a wide screen: Relations alone keeps the top row beside the tag', () => {
+  assert.deepEqual(wPlace(wFixed), { left: 345, top: 66 }, 'right of the tag (EN: 337 + 8), on the tag\'s line');
+  // the drawer open, no notice on the home: still the home
+  assert.deepEqual(wPlace([...wFixed, wDrawer]), { left: 345, top: 66 });
+});
+
+test('the village drawer open and a notice on the home: beside the left column, not hidden', () => {
+  const taken = [...wFixed, wDrawer, wNotice];
+  // the home lies under the notice, the corner under the drawer, and the left column is full from the notice down
+  assert.equal(pickSlot([{ left: 345, top: 66 }], ww, wh, { w: wW, h: wH }, taken), null, 'the home is refused');
+  assert.equal(pickSlot([{ left: wEdge, top: wH - wh - 8 }], ww, wh, { w: wW, h: wH }, taken), null, 'the corner is refused');
+  assert.equal(pickSlot(wSlots(taken).slice(-9), ww, wh, { w: wW, h: wH }, taken), null, 'main: the nine places low on the left edge are all refused');
+  const at = wPlace(taken);
+  assert.deepEqual(at, { left: 380, top: 598 }, 'beside the column (the drawer ends at 372), the lowest place: where the classic Travelers button stood (380,599)');
+  for (const b of taken) assert.equal(over(at, ww, wh, b), false, `clear of ${JSON.stringify(b)}`);
+  // the notice gone: the home again (this finder never keeps "where it stands now" on a desktop with the tag up)
+  assert.deepEqual(wPlace([...wFixed, wDrawer]), { left: 345, top: 66 });
+});
+
+test('what must not change: a phone\'s slots, the desk list\'s order, Travelers first', () => {
+  // the 8 places of `slots` itself stay at the screen's edge (a phone, and a desktop before joining, ask them as before)
+  assert.match(REL, /\.\.\.Array\.from\(\{ length: 8 \}, \(_, i\) => \(\{ left: edge, top: innerHeight - 170 - h - i \* 44 \}\)\),/);
+  // only the desk list's `low` is moved: the place above the corner stack first (unchanged), then the 8 beside the column
+  assert.match(REL, /slots, h, slots\.slice\(-9\)\.map\(\(s, i\) => \(i \? \{ \.\.\.s, left: Math\.max\(edge, \.\.\.taken\.filter\(b => b\.l < edge \+ 4 && b\.r < innerWidth \/ 2\)\.map\(b => b\.r\)\) \+ 8 \} : s\)\)\) : null;/);
+  // an empty left column: beside it is the edge + 8
+  const bare = wFixed.filter(b => b.l >= 16 || b.r >= wW / 2);
+  const low = wSlots(bare).slice(-9).map((s, i) => (i ? { ...s, left: Math.max(wEdge, ...bare.filter(b => b.l < wEdge + 4 && b.r < wW / 2).map(b => b.r)) + 8 } : s));
+  assert.equal(low[1].left, 20);
+  // Travelers up but with no place: none for Relations either
+  assert.deepEqual(relDeskSlots('wait', { left: 345, top: 66 }, { left: 12, top: 760 }, [], wh, low), []);
 });
