@@ -58,6 +58,30 @@ test('LP83-4: resultKeys gives its first focus through resultFirstFocus (the hea
   assert.match(GOALHUD, /try \{ resultFirstFocus\(b, look\(b\)\)\?\.focus\(\{ preventScroll: true \}\); \} finally \{ pulling = false; \}/);
 });
 
+// fix-result-screen-tab-focus-1223 (D-fix-lp83-check-world-key-1223-3): the headline holds the first focus but is no Tab stop
+// (tabindex -1, not one of the ring's buttons) — Tab and Shift+Tab from it go to the ring's first button, then round. (The
+// browser check failed because it pressed Tab under the War's victory moment, whose skip takes every key: warresult-hud.mjs.)
+test('LP83-4: Tab from the headline goes to the first button of the screen, then round its buttons', () => {
+  const listeners = {};
+  const doc = { activeElement: null, body: {}, addEventListener: (t, fn) => { (listeners[t] ??= []).push(fn); }, defaultView: { getComputedStyle: () => ({ display: 'none' }), addEventListener() {} } };
+  const s = screen({ room: 343, lookAt: [470, 510] });
+  const btn = (name, extra = {}) => { const b = { name, dataset: {}, getBoundingClientRect: s.look.getBoundingClientRect, focus() { doc.activeElement = b; }, ...extra }; return b; };
+  const skip = btn('skip'), again = btn('again'), look = btn('look', { dataset: { dr: 'look' } });
+  const h = Object.assign(s.h, { focus() { doc.activeElement = h; } });
+  const all = [skip, again, look];
+  const result = { dataset: {}, contains: x => x === h || all.includes(x), querySelector: sel => (sel === '[data-dr="look"]' ? look : s.box.querySelector(sel)), querySelectorAll: sel => (sel === 'button:not([disabled])' ? all : []) };
+  doc.getElementById = id => (id === 'demo-result' ? result : null);
+  resultKeys(doc).pull();
+  assert.equal(doc.activeElement, h, 'the headline has the first focus');
+  const press = (key, shiftKey = false) => { const e = { key, shiftKey, prevented: false, preventDefault() { e.prevented = true; } }; for (const fn of listeners.keydown) fn(e); return e; };
+  assert.equal(press('Tab').prevented, true, 'the screen takes the Tab itself');
+  assert.equal(doc.activeElement, skip, 'Tab: the first button');
+  press('Tab'); assert.equal(doc.activeElement, again);
+  press('Tab'); press('Tab'); assert.equal(doc.activeElement, skip, 'round the ring');
+  press('Tab', true); assert.equal(doc.activeElement, look, 'Shift+Tab: back round');
+  h.focus(); press('Tab', true); assert.equal(doc.activeElement, skip, 'Shift+Tab from the headline: the first button too');
+});
+
 // LP83-9 (join half): right after joining, the first village's PlaceHome said only the generic 「完了しました」 / "Done."
 //         (controller.mjs DONE_TEXT had Join, SetSession and FileTicket, not PlaceHome) — it now has its own words.
 test('LP83-9: the first village\'s PlaceHome has its own done text, with its English', async () => {
