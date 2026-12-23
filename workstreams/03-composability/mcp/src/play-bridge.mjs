@@ -1,0 +1,162 @@
+// (2026-12-23, p1-mcp-world4-public) The LOCAL play bridge behind bin/wylls-mcp-play.mjs: how a desktop MCP client
+// (Claude Desktop, Cursor, OpenClaw, Claude Code) enters a devnet world and plays it as its own resident.
+//
+//   the MCP client ──stdio──▶ this bridge (the agent's OWN two TEST keys, on its own machine)
+//                               │ reads its own records: the world's public herald (/h/*), as a page does
+//                               └─https──▶ the public MCP server (/public/mcp): its read tools as they are, and the
+//                                          play tools — transactions this bridge already signed, forwarded by the server
+//                                          to the operator's sponsored relay inside the server's and the operator's caps
+//
+// Nothing new is invented here. The world's rules, the orders and their bytes are ⑬'s devnet resident
+// (workstreams/13-citizens/resident/devnet/transport.mjs: the page's own builders, checked and signed locally; the
+// journal that never sends the same transaction twice; the resident's own daily budget) and ⑬'s rule brain names what
+// may be asked this turn (resident/local/brain.mjs `localCandidates`). The MCP client only CHOOSES among those orders
+// (`play_act {choice}`), through the same fail-closed boundary an injected provider goes through (decideLive): something
+// not offered, or held, is not sent. Marches, wide claims and anything the operator does not pay are never offered.
+//
+// The only difference from ⑬'s client: its gateway requests are not sent to the gateway but to the public MCP server's
+// play tools (`gatewayShim`: one gateway route ↔ one tool), so the server's sessions, rates, day caps and halt apply.
+// The package-free plumbing (arguments, the server client, the shim, the tool texts, stdio) is src/play-remote.mjs.
+// KEY-FREE module: the two keys are `{address, signMessage}` objects made by the caller (bin: key files, mode 0600).
+import path from 'node:path';
+import { existsSync, appendFileSync } from 'node:fs';
+import { chainSecondsOf } from '../examples/external-resident/public.mjs';
+import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
+import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
+import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizens/resident/local/journal.mjs';
+import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
+import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
+import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, gatewayShim, heraldUrl } from './play-remote.mjs';
+
+export * from './play-remote.mjs';
+
+const plain = v => JSON.parse(JSON.stringify(v ?? null, (_, x) => (typeof x === 'bigint' ? x.toString() : x)));
+let liveBridge = false;
+
+/**
+ * The bridge. `remote`: createRemote(...). `keys`: `{wallet, session}` — two different `{address, signMessage}`.
+ * `dir`: an absolute directory of this player (state, journal, budget, decision log). `herald`: the world's public
+ * herald origin, or null to take the one the server names (`get_play_info.worldUrl`). → `{listTools(), callTool(name, args), close()}`.
+ * The transport's requests are made through `shim` (default: gatewayShim over `remote`), installed for SHIM_BASE on
+ * `globalThis.fetch` while the bridge lives (the page's own modules call the global fetch).
+ */
+export function createBridge({ remote, keys, dir, herald = null, nation = null, limits = {}, now = () => Date.now(), deps = {}, log = () => {} }) {
+  if (!keys?.wallet?.address || !keys?.session?.address || keys.wallet.address === keys.session.address) throw new Error('the bridge needs two different keys: the player\'s and its session key');
+  // (the page's own modules keep one relay and one world per process — fchainio.mjs setRelay / setPin — so one bridge too)
+  if (liveBridge) throw new Error('one play bridge per process: close the other one first');
+  liveBridge = true;
+  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; } });
+  let dryRuns = 0, up = null, busy = Promise.resolve();
+  const realFetch = globalThis.fetch;
+  const patched = (url, init) => (String(url instanceof Request ? url.url : url).startsWith(`${SHIM_BASE}/`) ? shim(url, init) : realFetch(url, init));
+  globalThis.fetch = patched;
+  const logFile = path.join(dir, 'decisions.jsonl');
+  const lines = [];
+  const out = (step, extra = {}) => { const l = plain({ at: new Date(now()).toISOString(), step, ...extra }); lines.push(l); try { appendFileSync(logFile, `${JSON.stringify(l)}\n`, { mode: 0o600 }); } catch { /* the answer still says it */ } log(step, l); };
+
+  /** Connect once (and again after a failure): the world, the state, the observer, the transport. */
+  function world() {
+    up ??= (async () => {
+      const w = await discoverDevnet({ gateway: SHIM_BASE, wallet: keys.wallet.address, fetch: shim });
+      const info = await remote.call('get_play_info', {});
+      const base = herald ?? (info.ok && info.value?.worldUrl ? heraldUrl(info.value.worldUrl, 'the server\'s world address') : null);
+      if (!base) throw Object.assign(new Error('the world\'s public address is not known: pass --herald https://<the world\'s host>'), { code: 'NoHerald' });
+      const n = Number.isInteger(nation) ? nation : Number(BigInt(`0x${Buffer.from(keys.wallet.address).toString('hex').slice(0, 12)}`) % 6n);
+      const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n });
+      settleIntendedOnOpen(store.state); store.save();
+      const budget = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
+      const getJson = deps.getJson ?? heraldGetJson(base);
+      let lastObs = null;
+      const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, deps: { getJson } });
+      const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) lastObs = x; return x; };
+      const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs: createSigMap(dir), hasHolding: () => !!lastObs?.holding, log: out, fetch: shim,
+        ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
+      const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${base}/h/status`)));
+      return { w, base, store, budget, observe, transport, bellNow, nation: n, server: info.ok ? info.value : null };
+    })();
+    up.catch(() => { up = null; });
+    return up;
+  }
+  const lim = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, limits.maxSendsDay ?? 48) };
+  const offer = c => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: c.why ?? null, ...(c.held ? { held: c.held } : {}) });
+  const journalTail = st => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([, l]) => ({ turn: l.bell, order: l.order, state: l.state, code: l.code ?? null }));
+
+  async function look() {
+    const W = await world();
+    const obs = await W.observe();
+    if (!obs || obs.unreadable) throw Object.assign(new Error(`the world could not be read now: ${obs?.unreadable ?? 'no answer'}`), { code: 'WorldUnreadable', retryable: true });
+    return { W, obs };
+  }
+  const status = async () => {
+    const { W, obs } = await look();
+    // (the server's own view — mode, paused, what is left today — is read again: it changes while the bridge lives)
+    const fresh = await remote.call('get_play_info', {}).catch(() => null);
+    if (fresh?.ok) W.server = fresh.value;
+    const st = W.store.state, sv = W.server?.server ?? null;
+    return { you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
+      stores: obs.stores ? obs.stores.map(s => ({ resource: s.resource, value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
+    world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
+    operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today } : null,
+    mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
+    notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
+  };
+  const options = async () => {
+    const { W, obs } = await look();
+    const st = W.store.state;
+    const c = localCandidates(obs, st, { limits: lim });
+    const blocked = blockedWhy(st, obs.bell, now());
+    const rule = localRule({ candidates: c.candidates });
+    const wait = W.budget.check(WORST_LAMPORTS.act);
+    return { turn: obs.bell, canActNow: !blocked && !(wait && wait.untilMs > now()), ...(blocked ? { blocked } : {}), ...(wait && wait.untilMs > now() ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}),
+      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: c.why ?? [], oneOrderPerTurn: true };
+  };
+  const act = async ({ choice }) => {
+    const W = await world();
+    const st = W.store.state;
+    const from = lines.length;
+    // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
+    st.nextDecisionBell = -1;
+    let offered = null, picked = null;
+    const provider = { name: 'mcp-client', charges: false, decide: ({ candidates }) => {
+      offered = candidates.map(offer);
+      picked = choice === 'suggested' ? localRule({ candidates }).choice : choice;
+      return { choice: picked, why: 'chosen by the MCP client' };
+    } };
+    const send = async (order, o) => W.transport.send(order, o);
+    const r = await localStep({ store: W.store, observe: W.observe, send, follow: sig => W.transport.follow(sig), bellNow: W.bellNow, log: out, limits: lim, provider, nowMs: now });
+    const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
+    const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
+    const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
+    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: acted?.code ?? null, detail: acted?.detail ?? null });
+    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
+    else Object.assign(res, { sent: false });
+    return { ...res, log: said };
+  };
+
+  // one tool call at a time: a second play_act never overlaps the first one's signing and journal
+  const serial = fn => { const p = busy.then(fn, fn); busy = p.catch(() => {}); return p; };
+  const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
+  const failed = e => { const o = { ok: false, error: { code: e?.code ?? 'BridgeError', message: String(e?.message ?? e).slice(0, 400), sent: false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
+  const own = { play_status: status, play_options: options, play_act: act };
+
+  return {
+    info: BRIDGE_INFO, instructions: BRIDGE_INSTRUCTIONS, dir,
+    async listTools() {
+      let remoteTools = [];
+      try { remoteTools = (await remote.tools()).filter(t => !SERVER_PLAY_TOOLS.includes(t.name) && !Object.hasOwn(own, t.name)); } catch { remoteTools = []; }
+      return [...BRIDGE_TOOLS, ...remoteTools];
+    },
+    async callTool(name, args) {
+      if (Object.hasOwn(own, name)) {
+        if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, or "suggested"'), { code: 'BadRequest' }));
+        if (name !== 'play_act' && args && Object.keys(args).length) return failed(Object.assign(new Error('this tool takes no arguments'), { code: 'BadRequest' }));
+        try { return text(await serial(() => own[name](args ?? {}))); } catch (e) { return failed(e); }
+      }
+      if (SERVER_PLAY_TOOLS.includes(name)) return failed(Object.assign(new Error('use play_act: this bridge signs and sends for you'), { code: 'BadRequest' }));
+      try { return await remote.passthrough(name, args ?? {}); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }
+    },
+    halted: () => existsSync(path.join(dir, 'HALT')),
+    close() { if (globalThis.fetch === patched) globalThis.fetch = realFetch; liveBridge = false; },
+  };
+}
