@@ -152,6 +152,12 @@ jobs:
           scripts/ci/node-keyfree.sh scripts/ci browser-mute.test.mjs
           # test-gaps-29: the runtime belt (scripts/browser/mute-belt.mjs) and its report, and every browser job loads it
           scripts/ci/node-keyfree.sh scripts/ci mute-belt.test.mjs
+      # p2-first-5min-playtest-harness: the first-5-minute playtest audit (scripts/ci/first5-audit.mjs) — its word
+      # detector (wallet / connect / sign-up), dead-control judgement, layout checks, scoring and report on literal data,
+      # and its loopback fixture server. This job has no browser: the audit's own run in Chromium is skipped here and is
+      # required in the walletless-demo job (FIRST5_REQUIRE_BROWSER=1).
+      - name: First-5-minute playtest audit, its scoring and fixture (no browser, no world, no key)
+        run: scripts/ci/node-keyfree.sh scripts/ci first5-audit.test.mjs
 
   receipt-tests:
     name: Solana receipt scaffold tests
@@ -1689,6 +1695,22 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-muted.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --pre-join
+      # p2-first-5min-playtest-harness: the first-5-minute playtest audit run for real, in the muted headless Chromium,
+      # against its own loopback fixture pages (ports 45210–45249; no live world, no demo build, no key): clean pages pass
+      # on desktop 1440×900 and phone 390×844 with 5 turns played; every planted defect (forbidden word, dead control,
+      # console / page error, sideways scroll, overlap, off-screen start button) is found by its selector; the sound button
+      # and a spectator's start button are never pressed; no write reaches the server; --mute-audio is read back over CDP.
+      # Started directly, with the no-keys guard preloaded, not through node-keyfree.sh: this job's tree is not the
+      # checked-out one by now (the flag-off step poisons sources, the build adds files), so that script's list check
+      # (`scan-node-key-tests.mjs --check`) reports stale reviews of unrelated tests here. The scan and this test file's
+      # review are checked on the clean tree by the job that runs it through node-keyfree.sh (the step above the receipt
+      # tests). One file, named: `node --test` discovers nothing.
+      - name: First-5-minute playtest audit, its run in the muted browser against the fixture (Playwright; nothing signs)
+        if: matrix.shard == '1/3'
+        env:
+          FIRST5_REQUIRE_BROWSER: '1'
+        timeout-minutes: 6
+        run: node --import "$GITHUB_WORKSPACE/scripts/ci/no-keys-guard.mjs" --test scripts/ci/first5-audit.test.mjs
       # test-gaps-29 (#418 fix-loop45, loop-play45 nit-1): a rival's race warning told the moment the turn changes, while the
       # page's copy of the player's own province is a turn behind (every host settling), gets "Your hosts can march again
       # from turn N." a moment later in the SAME toast — through the goal card's real 700 ms poll and the page's own toast

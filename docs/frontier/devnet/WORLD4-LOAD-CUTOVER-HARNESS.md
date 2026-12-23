@@ -151,33 +151,51 @@ moving the world stay r0ze's decisions.
 | plan | the §11 order as a step model: never two keepers or two gateways on one seed; the tunnel last | §11 |
 | health | `/h/season` names World 4; keeper API 401 without a token; the gateway through `/gw`; the genesis gate; a read survives a primary 429 storm; the status view says OK | §6, §9, §13 |
 
-`--inject NAME` breaks one thing on purpose. All 18 injections end NO-GO on their own check (tested): a placeholder
+`--inject NAME` breaks one thing on purpose. All 19 injections end NO-GO on their own check (tested): a placeholder
 left, world 3's program, port 41920, a keeper port mismatch, a mainnet RPC host, an undefined unit variable, a missing
-credential, a 0644 credential, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
+credential, a 0644 credential, an emptied sponsor line, `User=root`, a wrong start order, a corrupted release, a lost journal backup, two
 keepers, a mainnet or testnet genesis, a herald on the wrong world, a keeper that is down, a failed unit.
 
-### Result today: NO-GO on parity, GO with the overlay
+### Result today: GO with the templates as shipped
 
-With the templates as shipped the verdict is **NO-GO**, on two checks only:
+Since p2-vps-gateway-sponsor-parity-1223 the default run (no `--overlay`) is **GO** (27 pass, 3 info).
+
+The live World 4 gateway on the Mac runs with operator-paid Joins, first villages and act fees (60 a day, 0.3 SOL,
+per wallet 1, per network 3, per guest 1; acts 2,000 / 200 / 400) and with the research acts. The templates now carry
+the same flags:
 
 ```
-parity.gateway-switches-of-live-world4   --devnet-play-research, --sponsor-join, --sponsor-first-village, --sponsor-acts
+# wylls-gateway.service, the end of ExecStart=
+ … $GATEWAY_SPONSOR_ARGS $GATEWAY_EXTRA_ARGS
+# env/world4/gateway.env.example (each on ONE line)
+GATEWAY_EXTRA_ARGS=--devnet-play-research
+GATEWAY_SPONSOR_ARGS=--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3
+  --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000
+  --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400
+# env/gateway.env.example (the generic set, world 3): sponsorship off
+GATEWAY_SPONSOR_ARGS=
+```
+
+The switches and the caps are one variable, not eight, because the gateway refuses a cap without its switch
+(`sponsorJoinConfigProblems`: "--sponsor-join-* options need --sponsor-join"). One unit serves both worlds
+(`vps-release.mjs install --world 3|4`), so eight `${SPONSOR_…}` words in `ExecStart=` would stop a world-3 gateway
+or turn sponsorship on there. With one unbraced variable, an empty line is "off" and adds no word.
+
+Before that change the default verdict was **NO-GO**, on two checks only:
+
+```
+parity.gateway-switches-of-live-world4   --sponsor-join, --sponsor-first-village, --sponsor-acts
 parity.sponsor-caps-of-live-world4       the eight --sponsor-*-count / -sol / -per-* values
 ```
 
-The live World 4 gateway on the Mac runs with operator-paid Joins, first villages and act fees (60 a day, 0.3 SOL,
-per wallet 1, per network 3, per guest 1; acts 2,000 / 200 / 400) and with the research acts. `wylls-gateway.service`
-carries none of these flags, and `gateway.env.example` says sponsorship stays off. Started from the template, the VPS
-gateway would stop paying for newcomers and stop serving research acts, with no error anywhere.
+Started from such a template, the VPS gateway would stop paying for newcomers, with no error anywhere. The two checks
+stay: `--inject sponsor-flags-off` empties `GATEWAY_SPONSOR_ARGS` in the staging copy and the verdict is NO-GO on
+exactly these two.
 
-`--overlay world4` adds the flags **to the staging copy only** (the templates are not edited by this change): the
-verdict is then **GO** (27 pass, 3 info). The overlay is a proposal (Q-W4LC-1).
-
-Draft PR #900 changes the same templates (a `$GATEWAY_EXTRA_ARGS` in the unit, `env/world4/` copies with World 4's
-program and ports, a `wylls-world4-judges.service`). It ships `--devnet-play-research` and leaves the sponsor flags to
-r0ze (its Q-P1VPS-1, the same decision as Q-W4LC-1). Checked against #900's files in a temporary tree: the dry run
-uses the `env/world4/` copies, the default verdict is still NO-GO on the sponsor flags only, the overlay is GO, and
-all 16 tests pass on both trees. The overlay as written today:
+`--overlay world4` adds flags **to the staging copy only**, and only when the shipped templates lack a live switch or
+cap (`overlayNeeded`). On today's templates it adds nothing: the staged unit and `gateway.env` are byte for byte the
+shipped ones, no flag appears twice, and the result is the same GO (the first check's detail says "overlay world4
+adds nothing"). On a tree whose templates lack the flags it appends, as before:
 
 ```
 # wylls-gateway.service, appended to ExecStart=
@@ -222,7 +240,7 @@ header only (Q-W4LC-6).
 
 | # | Doc | Code / running system |
 |---|---|---|
-| D-p2-w4-load-cutover-harness-1223-1 | `production/env/gateway.env.example` ("Sponsored joins / acts stay OFF") and PRODUCTION-VPS-RUNBOOK §8.1 ("sponsor caps (off)") | the live World 4 gateway runs `--sponsor-join --sponsor-first-village --sponsor-acts` with eight caps, and `--devnet-play-research`; `wylls-gateway.service` has none of them |
+| D-p2-w4-load-cutover-harness-1223-1 | `production/env/gateway.env.example` ("Sponsored joins / acts stay OFF") and PRODUCTION-VPS-RUNBOOK §8.1 ("sponsor caps (off)") | the live World 4 gateway runs `--sponsor-join --sponsor-first-village --sponsor-acts` with eight caps, and `--devnet-play-research`; `wylls-gateway.service` has none of them. **Closed for World 4 by p2-vps-gateway-sponsor-parity-1223** (`$GATEWAY_SPONSOR_ARGS`; the generic template stays off, and runbook §8.1 now says which world has which) |
 | D-p2-w4-load-cutover-harness-1223-2 | SPONSORED-JOIN-RUNBOOK §2 lists `SponsorWalletLimit`, `SponsorIpLimit` and `SponsorGuestLimit` without `{retryAt}` | `join-sponsor.mjs` sends `retryAt` with all three for a Join (only the first village's "already used" answers have none) |
 | D-p2-w4-load-cutover-harness-1223-3 | `production/env/world.env.example`: "the live Mac uses these; keep them" (411xx) | `devnet-world4-profile.json` gives World 4 its own 412xx set; `keeper.toml.example` (`api = "127.0.0.1:41150"`) and `mcp-public.env.example` (herald 41140) hard-code world 3's ports and do not follow `world.env` |
 | D-p2-w4-load-cutover-harness-1223-4 | `production/rpc/rpc-endpoints.example.json` lists a `world4-judges` service with a failover configuration | no unit template runs `devnet-world4-judges.mjs` (F-2) |
@@ -235,14 +253,14 @@ one answer settles both.
 
 | # | Question | Recommended |
 |---|---|---|
-| Q-W4LC-1 (= Q-P1VPS-1) | Should the VPS gateway carry World 4's live sponsor flags? | ★ (a) yes, the live caps (§4 overlay); (b) sponsorship off on the VPS; (c) other caps |
+| Q-W4LC-1 (= Q-P1VPS-1) | Should the VPS gateway carry World 4's live sponsor flags? | **answered (a)** (r0ze's devnet approval, brief p2-vps-gateway-sponsor-parity-1223): `env/world4/gateway.env.example` ships the live caps |
 | Q-W4LC-2 | A genesis-hash check in the gateway for every RPC URL (F-1)? | answered in code by draft #900 if it merges; otherwise ★ (a) add it |
 | Q-W4LC-3 (= Q-P1VPS-2) | Should the VPS run World 4's judges? | as #900: ★ (a) with the first cut-over |
 | Q-W4LC-4 | Which ports on the VPS: World 4's 412xx (profile) or the template's 411xx? | ★ (a) 412xx, as the profile and #900's `env/world4/` |
 | Q-W4LC-5 | Should the page retry once when a sponsor cap refuses but `GET /f/sponsor/join` says `available` (F-3)? | ★ (a) yes, one retry after about a second |
 | Q-W4LC-6 | Should sponsor-cap 429s also send a `Retry-After` header? | ★ (a) yes, seconds until `retryAt` |
 
-Until Q-W4LC-1 is answered the dry run's default verdict stays NO-GO.
+Q-W4LC-1 is answered: the dry run's default verdict is GO.
 
 ## 8. Before a real cut-over (not done by this harness)
 
