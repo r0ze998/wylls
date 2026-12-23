@@ -116,6 +116,8 @@ import * as protoHud from './hud/proto.mjs';
 import * as pm from './proto/hand-model.mjs';
 import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace, setChainNow } from './screens/shell.mjs';
 import { cardHead, fold, label } from './screens/parts.mjs';
+import { joinOpen, joinKind } from './hud/drawer.mjs';
+import { withDevnetResearch } from './fdevnet-research.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows, lowFirstLook, SIDEWAYS_PHONE } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
 import { hudInsets, noGoRects, CARDS_OVER_BOARD } from './hud/insets.mjs';
@@ -6363,7 +6365,18 @@ export async function boot() {
         const goalsBase = cfg.localPlay ? worldGoals.localGoalsBase(cfg.herald) : null;
         // (fix-loop13, LP13-9: an achievement is also a feed line — a notice when it happens while the page is open)
         let goalsFirst = true;
-        const goalNews = b => { const items = worldGoals.achievementNews(FS, b, { first: goalsFirst }); if (!items) return; goalsFirst = false; if (items.length) { FS.feed = feed.pushFeed(FS.feed ?? [], items); renderFeed(); } };
+        // (p1-live-w4-audio: what the live page's music reads of the page — livemusic.mjs liveSources: the nation sheet standing
+        //  by itself, the judge's answer when it is a good read of THIS world, and of the devnet judge's flags only those the
+        //  viewer may see under the fog. Read at each look of the music, twice a second: nothing is fetched here)
+        FS.musicSources = () => {
+          let g = null;
+          try { const b = withDevnetResearch(worldGoals.current()); g = b?.read === 'ok' && worldGoals.sameWorld(FS, b.goals) ? b.goals : null; } catch { g = null; }
+          let flags = [];
+          try { if (g?.ruleset === worldGoals.WIDE_FLAGS_RULESET) flags = worldGoals.wideFlagRows(FS, g).rows; } catch { flags = []; }
+          return { picking: FS.mode === 'play' && joinOpen(FS) && joinKind(FS) === 'nation', goals: g, flags };
+        };
+        const goalsHeard = new Set();   // (p1-live-w4-audio: an achievement rings once on this page — fx/stage.mjs `goal:achieved`; every read lists them all again)
+        const goalNews = b => { const items = worldGoals.achievementNews(FS, b, { first: goalsFirst }); if (!items) return; goalsFirst = false; if (items.length) { FS.feed = feed.pushFeed(FS.feed ?? [], items); renderFeed(); for (const x of items) { if (!x.quiet && !goalsHeard.has(x.id)) fxEmit('goal:achieved', { id: x.id, bell: x.bell }); goalsHeard.add(x.id); } } };
         // (pt-world-goals-devnet: a devnet page reads its relay's off-chain judge, /gw/f/goals/state, once a minute; the card
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);

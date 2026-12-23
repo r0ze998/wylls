@@ -478,9 +478,13 @@ export function createAudio({ storage = null, now = () => globalThis.performance
   function play(name, { delay = 0, seed = 0, level = 1, tag = null } = {}) {
     if (muted || !unlocked || !ac || !BUILD[name]) return false;
     if (name === 'bell' && bellChoice && !bellOn) return false;
-    const t = now() + delay * 1000, last = lastAt.get(name) ?? -Infinity;
-    if (t - last < (MIN_GAP[name] ?? 60)) return false;
-    lastAt.set(name, t);
+    // (p1-live-w4-audio: the gap is kept round every time this sound is still to play or has just played — one "last"
+    //  time held a FUTURE time once a sound was scheduled with a delay (a result 3 s behind the toll's banner), and every
+    //  play of that sound asked for sooner was dropped until then: `t - last` was negative)
+    const t0ms = now(), t = t0ms + delay * 1000, gap = MIN_GAP[name] ?? 60;
+    const times = (lastAt.get(name) ?? []).filter(x => x > t0ms - gap);
+    if (times.some(x => Math.abs(t - x) < gap)) { lastAt.set(name, times); return false; }
+    times.push(t); lastAt.set(name, times);
     try {
       if (ac.state === 'suspended') ac.resume?.()?.catch?.(() => {});
       let into = nodes;

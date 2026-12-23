@@ -113,6 +113,7 @@ export default {
   '{0}へ：{1}': 'To {0}: {1}',
   '{0}（{1}）にいます': 'At {0} ({1})',
   '体力 {0}/{1}': 'Stamina {0}/{1}',
+  '行き先のマスを押します。体力を {0} 使い、着くのは次のターンからです': 'Press the destination tile. It takes {0} stamina and arrives next turn at the earliest',
   '行き先のマスを押します。体力を {0} 使い、着くのは 2 ターン先からです': 'Press the destination tile. It takes {0} stamina and arrives two turns later at the earliest',
   'となりのマスを 2 つまで調べます': 'Explore up to two tiles next to the Scouts',
   '村への進軍です（体力 {0}）。封をする前に確かめます': 'A march to the village ({0} stamina). You confirm it before the seal',
@@ -211,6 +212,7 @@ export default {
   // (chart-wording Q-CW-1: the same way under the demo's regional camera, which has no world chart)
   '引いて選ぶ': 'Zoom out to choose',
   '探して選ぶ': 'Choose by search',
+  'どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは次のターンから。山と水は通れません。': 'Every march takes {0} stamina wherever it goes (1 returns each turn). It arrives next turn at the earliest. Mountains and water cannot be crossed.',
   'どこへ行っても体力を {0} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。': 'Every march takes {0} stamina wherever it goes (1 returns each turn). It arrives two turns later at the earliest. Mountains and water cannot be crossed.',
 
   // ---- why an order cannot be given now (hud/orderparts.mjs whyText)
