@@ -52,7 +52,11 @@ test('Q-FHBD-1 (a): one rule at every width of the corner HUD — no bound at 14
   assert.deepEqual(mediasOf(CORNER_BAR), ALL, 'the same widths as the corner HUD\'s own rule for the bar');
   // no other rule places a host's bar or its column by width: the only host rules on `.hand` / `.rail` bottoms are these
   const hostBottoms = [...css.matchAll(/([^{}]*\[data-hand="host"\][^{}]*)\{([^}]*)\}/g)].filter(m => /(^|[\s,])[^,]*\.hand\s*(,|$)/.test(m[1].trim()) && /\bbottom:/.test(m[2])).map(m => m[1].trim());
-  assert.deepEqual(hostBottoms, [selOf(BAR)], 'one rule gives a host\'s bar its foot');
+  // (fix-desktop-strip-and-short-window-1223: …and one more, by the window's height, not its width — 760 px high or less
+  //  with a sheet open, a village's or a host's bar stands beside the sheet on the same foot, `var(--edge)`)
+  const BESIDE = 'body:not(.dpl-sideways-ok)[data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]):is([data-hand="village"], [data-hand="host"]) .hand';
+  assert.deepEqual(hostBottoms, [selOf(BAR), BESIDE], 'one rule gives a host\'s bar its foot; beside an open sheet in a short window it keeps that foot');
+  assert.deepEqual(mediasOf(`${BESIDE} {`), [['(min-width: 760px) and (max-height: 760px)']]);
   // the corner HUD's rule — the bar `--corner-rail` above the foot — is the weaker one for a host, wherever each stands…
   assert.ok(outranks(selOf(BAR), selOf(CORNER_BAR)));
   // …an open sheet still lifts the bar above itself, and the column steps back while it does

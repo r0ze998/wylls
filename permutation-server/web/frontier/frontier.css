@@ -3327,6 +3327,16 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
      so `.feed`'s wait of .22 s for `right` (above) only left them under the line's right part — 1024 × 768 */
   body:not(.dpl-sideways-ok) #feed[data-live-spot="top"] { transition: right .22s cubic-bezier(.2,.8,.2,1), top 0s; }
   body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""] .tabs { left: 50%; }
+  /* (fix-desktop-strip-and-short-window-1223, D-fix-host-bar-desktop-1400-1223-2 / D-fix-host-more-keys-lens-1223-4) …but
+     not the strip of five marks on a bar's corner: with a village or a host in hand the dock is that strip, placed by the
+     bar's own corner (`--hand-l`, `--hand-t`: the rule under "wide screens: the bar takes the dock's place"). The line
+     above took its `left` alone, so with a sheet open the strip kept the lifted bar's height and stood at the middle of
+     the screen, away from the bar (1440 × 900: x 720–910, the bar at x 12–532; 1280 × 800: x 347–537, past the bar's
+     right end — under 1400 px the rule "the drawer open, a bar up" further down centres it on that point too, hence
+     `translate` here). It stays on the bar's top left corner, sheet open or closed, and its marks keep their 36 px
+     there (between 760 and 1099 px the tablet's rule for an open drawer made them 48: a strip 250 px wide) */
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .tabs { left: calc(var(--hand-l, var(--edge)) + 12px); translate: none; }
+  body:not(.dpl-sideways-ok)[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .tab { min-width: 36px; }
   /* (v1-fix-li LI-1) nothing in hand: the dock is centred in the free band between the corner sheet and the map's key
      column beside the minimap (left 50% laid its first tab 5–48 px over the sheet's right edge at 1280–1366 px, over
      the march card's Cancel) */
@@ -3362,6 +3372,45 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
   }
   body:not(.dpl-sideways-ok) .research-armed[aria-modal] > h4 { margin: 0 40px 8px 0; font-size: var(--t3); }
   body:not(.dpl-sideways-ok) .research-armed[aria-modal] > .research-x { position: absolute; top: 8px; right: 8px; margin: 0; }
+}
+/* (fix-desktop-strip-and-short-window-1223, D-fix-sideways-bar-dial-overlap-1223-6, Q-FDSW-1 (a)) a short desktop window
+   (760 px high or less; not a phone held sideways), a village or a host in hand and a sheet open in the corner: the bar
+   was lifted above the sheet (the rule on `.hand` above), and there is no room for it there — the sheet takes 42 % of
+   the height, the bar is 115–271 px and its strip of marks 35 more. At 1280 × 480 with a village's bar and More open
+   the bar stood at y 49 (EN) / 81 (JA), over the search button and 3 px of the top bar, its strip under the top bar;
+   at 1280 × 600 and 1440 × 600 the strip, back on the bar's corner, would lie on the search button. In such a window
+   the bar stands BESIDE the sheet instead, on the screen's foot (the sheet at x 12–372, the bar from x 380), its
+   strip on its corner as at rest; it is as wide as the room to the screen's right edge allows, 520 px at most (the
+   minimap and the map's keys stand above the bar's rows under 1400 px, and right of x 900 from 1400 px). From 761 px
+   of height the bar is lifted as before: a three-row bar (271 px) with its strip then ends under the search button
+   (748 px is the least that holds it). The bar steps there at once, as it steps above the sheet in a taller window
+   (`.hand` slides its `left` in .22 s, for the side drawer of a page laid out sideways: the strip is placed from the
+   bar's measured corner — app.mjs measureHand — and would trail a sliding bar). */
+@media (min-width: 760px) and (max-height: 760px) {
+  body:not(.dpl-sideways-ok) #hand { transition: none; }
+  body:not(.dpl-sideways-ok)[data-drawer="open"]:not([data-doc="wide"]):not([data-doc="stage"]):is([data-hand="village"], [data-hand="host"]) .hand {
+    left: calc(var(--edge) + min(360px, calc(100vw - var(--mini) - 96px)) + 8px); bottom: var(--edge);
+    min-width: 0; max-width: min(520px, calc(100vw - 2 * var(--edge) - min(360px, calc(100vw - var(--mini) - 96px)) - 8px));
+  }
+}
+/* (fix-desktop-strip-and-short-window-1223, D-fix-sideways-bar-dial-overlap-1223-5, Q-FDSW-2 (a)) a village in hand in
+   the corner HUD, the bar on the screen's foot (the live page: hud/livehud.mjs gives `--corner-rail` 0 under a
+   village's bar): only "While you wait" of the left column shows (the rule under "a village in hand" above), and the
+   column's foot was not kept clear of the strip of marks on the bar's corner at every width. Between 1100 and 1399 px
+   it is (the +34 px of "the bar up" there). Under 1100 px it stood on the bar's top edge (1024 × 600 EN: the strip
+   over the panel's last 27 px). From 1400 px the column kept the screen's foot, and the panel ended wherever the
+   column's hidden parts under it left it — 18 px above a two-row bar (1440 × 900 EN: the panel's foot at y 653, the
+   bar at 671), so the strip (y 636–673) lay over its last 17 px, 27 px at 1440 × 600. There too the column now stands
+   above the bar and its strip, as between 1100 and 1399 px and beside a host's bar ("While you wait" at the column's
+   head, under the search button when the column is taller than the room).
+   Where the bar stands ABOVE the column instead (the demo: its goalhud.mjs gives `--corner-rail` the
+   column's height under a village's bar too) the column keeps the foot it had: `100 * --corner-rail` takes the lift
+   away whenever that length is not 0, and `max()` falls back to the foot of the rules above. */
+@media (min-width: 760px) and (max-width: 1099px) {
+  body:not(.dpl-sideways-ok)[data-hand="village"] .rail { bottom: max(calc(var(--hand-h, 118px) + 2 * var(--edge)), calc(var(--hand-h, 118px) + 2 * var(--edge) + 34px - 100 * var(--corner-rail, 0px))); }
+}
+@media (min-width: 1400px) {
+  body:not(.dpl-sideways-ok)[data-hand="village"] .rail { bottom: max(var(--edge), calc(var(--hand-h, 118px) + 2 * var(--edge) + 34px - 100 * var(--corner-rail, 0px))); }
 }
 
 /* (v1-fix-li LI-4, the live page: hud/livehud.mjs sideSpot) a phone held sideways, 760 px and wider (844 × 390, 932 × 430):
