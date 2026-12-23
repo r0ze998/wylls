@@ -6,6 +6,11 @@
 //   node src/frontier/devnet-world4-judges.mjs --herald http://127.0.0.1:H --rpc URL [--rpc FALLBACK_URL …] --dir D
 //        [--program <world 4 program id>]   refuse a herald of another program (a world 3 herald is refused)
 //        [--every-ms 300000] [--once]
+//        [--cluster devnet]                 (p1-vps-migration-blockers; the VPS unit passes it) every --rpc URL is asked
+//                                           getGenesisHash before its first read and is never read again when it is
+//                                           another chain (mainnet-beta, testnet, …); an --rpc host naming mainnet or
+//                                           testnet is refused at start. A later --rpc with an EMPTY value is "no
+//                                           fallback" (the unit's ${WYLLS_RPC_FALLBACK} may be empty).
 //   node src/frontier/devnet-world4-judges.mjs --replay D/archive-w4.jsonl [--print]
 //
 // Reads, all read only:
@@ -41,13 +46,18 @@ const PROVINCE_BYTES = 4736;
 const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
 
 export function parseArgs(argv) {
-  const o = { herald: null, rpc: null, dir: null, program: null, everyMs: DEFAULT_EVERY_MS, once: false, replay: null, print: false };
+  const o = { herald: null, rpc: null, dir: null, program: null, everyMs: DEFAULT_EVERY_MS, once: false, replay: null, print: false, cluster: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--once') o.once = true;
     else if (a === '--print') o.print = true;
     else if (a === '--herald') o.herald = String(argv[++i] ?? '').replace(/\/+$/, '');
-    else if (a === '--rpc') { const u = String(argv[++i] ?? '').replace(/\/+$/, ''); o.rpcs = [...(o.rpcs ?? []), u]; o.rpc ??= u; }
+    else if (a === '--rpc') {
+      const u = String(argv[++i] ?? '').replace(/\/+$/, '');
+      if (u === '' && o.rpcs?.length) continue; // an empty FALLBACK value: no fallback (never the first --rpc)
+      o.rpcs = [...(o.rpcs ?? []), u]; o.rpc ??= u;
+    }
+    else if (a === '--cluster') o.cluster = argv[++i];
     else if (a === '--dir') o.dir = argv[++i];
     else if (a === '--program') o.program = argv[++i];
     else if (a === '--replay') o.replay = argv[++i];
@@ -61,6 +71,11 @@ export function parseArgs(argv) {
   // (verify-pr809) the value is never printed: a mistyped provider URL may still carry its API key
   o.rpcs.forEach((u, k) => { if (!/^https?:\/\//.test(u)) throw new Error('--rpc #' + (k + 1) + ': every --rpc must be an http(s) URL'); });
   if (new Set(o.rpcs).size !== o.rpcs.length) throw new Error('--rpc: the same URL is given twice');
+  if (o.cluster !== null && o.cluster !== 'devnet') throw new Error('--cluster: only devnet is known here (omit it for a local chain)');
+  if (o.cluster === 'devnet') o.rpcs.forEach((u, k) => {
+    let host = ''; try { host = new URL(u).hostname.toLowerCase(); } catch { throw new Error('--rpc #' + (k + 1) + ' is not a URL'); }
+    if (/mainnet|testnet/.test(host)) throw new Error('--rpc #' + (k + 1) + ': its host names another cluster; devnet only');
+  });
   if (!o.dir) throw new Error('--dir is required');
   if (!Number.isInteger(o.everyMs) || o.everyMs < 10_000) throw new Error('--every-ms must be an integer >= 10000');
   return o;
@@ -76,19 +91,47 @@ const b64 = s => Uint8Array.from(Buffer.from(s, 'base64'));
  * retried elsewhere. Safe because every call is a read (nothing can be sent twice). The error names the HTTP status
  * of each URL but never the URL itself (a provider URL may carry an API key).
  */
-export const rpcCaller = (urls, fetchImpl = globalThis.fetch) => {
+/** Devnet's genesis hash (scripts/devnet/health.mjs DEVNET_GENESIS; rpc-fallback.mjs CLUSTER_GENESIS.devnet). */
+export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+/**
+ * (p1-vps-migration-blockers) `expectGenesis` (--cluster devnet → DEVNET_GENESIS): each URL is asked `getGenesisHash`
+ * before its first read. Another hash REFUSES the URL for the life of the process (`log` says so once, by position);
+ * a URL that cannot be asked now is skipped for this read and asked again at the next one. So a read never comes from
+ * another cluster, whichever URL the failover reaches.
+ */
+export const rpcCaller = (urls, fetchImpl = globalThis.fetch, { expectGenesis = null, log = () => {} } = {}) => {
   const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
   if (!list.length) throw new Error('rpcCaller needs at least one URL');
+  const chain = list.map(() => (expectGenesis === null ? true : null)); // true verified, false refused, null not asked yet
+  const post = (url, method, params) => fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
+  const why = e => (e?.name === 'TimeoutError' ? 'timeout' : e?.name === 'SyntaxError' ? 'not JSON' : 'unreachable');
+  /** null = usable; else why this URL is not asked for this read. */
+  const chainProblem = async k => {
+    if (chain[k] === true) return null;
+    if (chain[k] === false) return 'refused (another cluster)';
+    try {
+      const r = await post(list[k], 'getGenesisHash', []);
+      if (r.ok === false) return 'HTTP ' + r.status + ' (genesis check)';
+      const g = (await r.json())?.result;
+      if (typeof g !== 'string') return 'no genesis hash';
+      if (g === expectGenesis) { chain[k] = true; return null; }
+    } catch (e) { return why(e) + ' (genesis check)'; }
+    chain[k] = false;
+    log('rpc #' + (k + 1) + ': REFUSED for the life of this process: its genesis hash is not the expected cluster; fix --rpc');
+    return 'refused (another cluster)';
+  };
   return async (method, params) => {
     if (!/^get/.test(method)) throw new Error('the judge only reads (' + method + ' refused)');
     const fails = [];
     for (let k = 0; k < list.length; k++) {
       let j;
+      const bad = await chainProblem(k);
+      if (bad) { fails.push('rpc #' + (k + 1) + ' ' + bad); continue; }
       try {
-        const r = await fetchImpl(list[k], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
+        const r = await post(list[k], method, params);
         if (r.ok === false) { fails.push('rpc #' + (k + 1) + ' HTTP ' + r.status); continue; }
         j = await r.json();
-      } catch (e) { fails.push('rpc #' + (k + 1) + ' ' + (e?.name === 'TimeoutError' ? 'timeout' : e?.name === 'SyntaxError' ? 'not JSON' : 'unreachable')); continue; }
+      } catch (e) { fails.push('rpc #' + (k + 1) + ' ' + why(e)); continue; }
       if (j?.error) throw new Error('rpc ' + method + ': ' + (j.error.message ?? j.error.code));
       return j?.result;
     }
@@ -293,7 +336,7 @@ async function main(argv) {
     console.log(o.print ? JSON.stringify(r.answer, null, 2) : 'replayed ' + r.lines.length + ' readings: bell ' + r.answer?.bell + ', research firsts ' + (r.answer?.research?.history?.length ?? 0));
     return;
   }
-  const call = rpcCaller(o.rpcs ?? [o.rpc]);
+  const call = rpcCaller(o.rpcs ?? [o.rpc], globalThis.fetch, { expectGenesis: o.cluster === 'devnet' ? DEVNET_GENESIS : null, log: m => console.error(m) });
   let reads = null;
   const ready = async () => {
     if (reads) return reads;

@@ -6,9 +6,16 @@ Mac awake first, (b) small VPS). The domain/named-tunnel work is draft #506 (hel
 not replace it. **DEVNET ONLY**: no mainnet/testnet endpoint, no real-money prize. Code wins over this text.
 
 Templates (all placeholders, no key): [`scripts/devnet/production/`](../../../scripts/devnet/production/) —
-`systemd/` (10 units), `env/` (11 env/config templates), `rpc/rpc-endpoints.example.json`, `edge/` (cloudflared,
+`systemd/` (11 units), `env/` (11 env/config templates + `env/world4/`, the world-4 set), `rpc/rpc-endpoints.example.json`, `edge/` (cloudflared,
 nginx, Caddy, Cloudflare rule), `logrotate/`, `unit-lint.mjs` (the key-free unit lint), `status-view.mjs` (merged
-status). Tests: `scripts/devnet/test/production-ops.test.mjs` (CI job `devnet-dry-run`).
+status), `vps-release.mjs` (build / stage / install / preflight / activate / rollback, §4, §6, §12). Tests:
+`scripts/devnet/test/production-ops.test.mjs`, `scripts/devnet/test/vps-release.test.mjs` (CI job `devnet-dry-run`).
+
+2026-12-23 (p1-vps-migration-blockers, Phase 1 pillar 3): the remaining code blockers of the move are closed —
+`vps-release.mjs` scripts §4 / §6 / §12 and can be rehearsed in a temp `--root`; WORLD 4 has its own judge unit
+(`wylls-world4-judges.service`) and env set (`env/world4/`), and `health.mjs --host linux` knows that unit; the
+gateway's RPC list has a circuit breaker, a cluster (genesis) guard and `GET /f/operator/rpc`; `health.mjs
+--rpc-fallback-public`; the world-4 judges' `--cluster devnet` (§13, §14 G-11…G-16).
 
 2026-12-19 (v1-ops-gaps): the small JS gaps G-2, G-3, G-5, G-8, G-9 of §14 are closed in code and the templates follow
 (gateway `--rpc-fallback` for reads, `--operator-token-file`, `--data-dir`; `health.mjs --host linux`; MCP
@@ -28,6 +35,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 | gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` (`--data-dir`) | `keeper.token`, `relay-master.seed`, `gateway-operator.token`, `rpc.env` |
 | keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
+| world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | not installed on the Mac (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
 | AI supervisor (#807, merged 2026-12-19) | not running | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
 | tunnel | quick tunnel `cloudflared tunnel --url` | `wylls-tunnel.service` (named tunnel) | `wylls-tunnel` | metrics 41160 | — | the tunnel credential JSON |
@@ -123,6 +131,24 @@ Linux. A release is built for the VPS's target, then pinned:
    S3): a changed file stops the start and fires the alert. (`current` is a link; the sums name the release path.)
 6. The program `.so` is **not** part of this: program deploys stay `DEVNET-DEPLOY-RUNBOOK.md` / `WORLD4-DEPLOY-RUNBOOK.md`.
 
+**The same steps as one tool (p1-vps-migration-blockers)** — `node scripts/devnet/production/vps-release.mjs`:
+
+```
+vps-release.mjs build --commit <C>                      # on the Linux x86_64 host only (the Mac is refused); = the CI workflow's two commands
+vps-release.mjs stage --commit <C> --artefact <unpacked artefact or build output> \
+    --node-tarball node-v20.x.y-linux-x64.tar.xz --node-shasums SHASUMS256.txt \
+    [--cloudflared <binary> --cloudflared-sha256 <hex>]   # → /opt/wylls/releases/<C>/ {bin, node, src, COMMIT, SHA256SUMS}
+```
+
+`stage` checks the artefact against its own `SHA256SUMS` and `COMMIT`, the node tarball against `SHASUMS256.txt`
+(verify that file's GPG signature yourself), takes `src/` from `git archive <C>` (never the working tree), refuses a
+source whose entry points or relative imports are not all inside the archive, runs `npm ci --ignore-scripts` with the
+staged node, and writes `SHA256SUMS` over **every** file of `bin/`, `node/bin/node` and `src/` with the final absolute
+paths (stronger than the `find` of step 4: the page's `.html` / `.css` / `.wasm` are pinned too — a page hot-fix is
+therefore a new release, not a file copied into `current`). A release directory is never changed in place.
+`--root DIR` puts every path under DIR and `--dry-run` prints the steps: the whole cycle can be rehearsed on any
+machine (`scripts/devnet/test/vps-release.test.mjs` does, with stand-in binaries).
+
 ## 5. Keys and secrets (paths only — never a key in a repository, a PR, a log or a chat)
 
 | Credential file (root 0400) | Used by | How it reaches the process | Comes from |
@@ -161,6 +187,16 @@ for u in /etc/systemd/system/wylls-*; do systemd-analyze verify "$u"; done
 systemd-analyze security wylls-herald.service wylls-gateway.service wylls-keeper.service   # expect "OK"/low exposure
 systemctl daemon-reload
 ```
+
+**As one tool (p1-vps-migration-blockers)**: `vps-release.mjs install --world 4` copies the units (world 4: the
+world-4 judge unit, not `wylls-world-goals.service`) and the env templates (`env/world4/` over `env/`) to their targets
+with their modes, never over an existing env / credential file, a changed unit first copied to
+`/etc/wylls/backup/<stamp>/`; then `vps-release.mjs preflight --world 4 [--rpc-genesis]` — units lint, no `CHANGE-ME`
+left, `world.env` = the world's profile, every RPC URL of `rpc.env` and `keeper.toml` https / without credentials /
+never a mainnet or testnet host (with `--rpc-genesis`: one read-only `getGenesisHash` per URL, must be devnet's), the
+herald's non-empty fallback, owner-only credential files, the current release's sums, and every binary an **x86_64
+Linux ELF** (a Mach-O copied from the Mac is named). Exit 1 = do not start the services. Users, firewall, the tunnel
+config and journald / logrotate stay the hand steps of §2, §3 and the lines above.
 
 `node scripts/devnet/production/unit-lint.mjs` checks the templates offline (macOS/CI have no `systemd-analyze`);
 `systemd-analyze verify` + `security` on the VPS remain the real check. Lint rules: U1/U2 (sections, start limits in
@@ -300,6 +336,15 @@ see the other host; both would sign the same duties from the same payers.
   before an upgrade, restore that backup on rollback (and say so in the report).
 - Program (`.so`) upgrades/rollbacks are separate (DEVNET-DEPLOY-RUNBOOK); config-only changes (`/etc/wylls`) need
   only a restart.
+- **As one tool (p1-vps-migration-blockers)**: `vps-release.mjs activate --release <C2>` verifies the release's sums,
+  switches the link by rename, then restarts the **running** units one at a time in the order above (the tunnel and
+  the status timer are left alone); each must be active again within `--wait-s` (60 s) and still after a settle time.
+  The keeper is stopped, its journal files copied to `/var/lib/wylls/keeper/backup/<stamp>-<from>/`, then started.
+  A unit that does not come back → the link goes back and the units already restarted (the dead one included, after
+  `reset-failed`) are restarted on the old release, exit 1 (`--no-auto-rollback` keeps the failure for inspection).
+  `vps-release.mjs rollback [--to <C>]` goes back to the release before the last activate. Neither restores the keeper
+  journal: the backup's path is printed, restoring it stays the operator's decision (an old journal forgets what the
+  newer keeper sent). `vps-release.mjs status` shows current / previous and `/opt/wylls/releases/.history.jsonl`.
 
 ## 13. RPC primary + fallback (item 3)
 
@@ -327,6 +372,16 @@ see the other host; both would sign the same duties from the same payers.
   (routes/relay.mjs, agent/gateway.mjs, routes/prize.mjs, devnet-play-act.mjs sponsored send); a lagging fallback's
   balance made that a false refusal or an understated charge. Those paths need the primary for simulate and send
   anyway. Without `--rpc-fallback` nothing changes (every call goes to `--rpc`).
+  **Circuit breaker, health and cluster guard (p1-vps-migration-blockers, `createRpcHealth`)**: before, every read
+  asked the primary first, so a primary that hangs cost each read its whole 20 s before the fallback was asked. Now 3
+  failed reads in a row open a URL's circuit for 5 s (doubling per failed probe to 60 s; a 429's `Retry-After`
+  honoured up to 60 s); an open URL is asked only when every other URL failed or is open too (the breaker never
+  refuses a read by itself); after the time one read probes it and an answer closes the circuit. Only
+  fallback-eligible reads feed and follow the breaker — a transaction and a settling read go to the primary once, as
+  above. With `--cluster devnet` a fallback is asked `getGenesisHash` once before its first read: another chain
+  (mainnet-beta, testnet, anything else) is refused for the life of the process and logged by position, so a devnet
+  world never reads another cluster silently. `GET /f/operator/rpc` (operator listener, bearer token) shows per URL
+  its circuit, ok / fail counts, last failure and cluster check (scheme + host only).
 - **herald, keeper: primary + fallback since v1-rpc-fallback (G-1).** fclient's `RpcClient` takes a URL list: the
   herald's `--rpc-fallback URL[,URL]` (≤ 3, `--source rpc` only) and the keeper's `rpc = [primary, fallback, …]`
   (`feed = "rpc"` only; with `feed = "localnet"` the first URL alone, as before: a second local node is another
@@ -367,6 +422,13 @@ see the other host; both would sign the same duties from the same payers.
 | G-9 | ~~gateway defaults live under the SOURCE tree's `.local/frontier`~~ **DONE (v1-ops-gaps)** | `--data-dir D` / `FRONTIER_DATA_DIR` (absolute): `relay-state.json`, `invite.secret`, `relay-master.seed`, `agent-custody.json`, `agent-keys/` and `operator-token` default under D (`resident-turns/` follows the state file); explicit flags still win; absent = the old defaults | done | `frontier-ops-gaps.test.mjs`, `production-ops.test.mjs` |
 | G-10 | ~~herald `/gw`: the body is read with no time limit~~ **DONE (v1-herald-gw-body)**: `gw_body` (`frontier-node/crates/herald/src/server.rs`) must have the whole body (≤ 64 KiB) by one deadline counted from the parsed head: 30 s for a remote peer (the gateway's own whole-request limit, #819; 64 KiB arrives at ~20 kbit/s), 60 s for a loopback peer (behind cloudflared / nginx every visitor is loopback; 64 KiB at ~8.7 kbit/s, what the gateway let through before #819), else `408 RequestTimeout` (JSON, `Connection: close`) and the connection closes. One deadline for the whole body (Go `ReadTimeout`, Node `requestTimeout`), not an idle gap (nginx `client_body_timeout`), so a byte a second cannot hold it. `--body-timeout REMOTE[/LOOPBACK] \| off` (one number = remote, loopback the larger of it and 60). Layout B's nginx (`client_body_timeout 10s`, `proxy_request_buffering on`) still ends slow bodies first at the edge | — | done | herald `src/conn.rs` unit `body_timeout_values`, `tests/conn_limits.rs` C6 + C7 (stalled, trickled, off) |
 
+| G-11 | ~~no build / install / upgrade / rollback script (the steps of §4, §6, §12 were typed by hand)~~ **DONE (p1-vps-migration-blockers)** | `scripts/devnet/production/vps-release.mjs`: `build` (Linux x86_64 only), `stage` (checksums in, every file pinned), `install`, `preflight` (x86_64 ELF check, RPC URL rules, profile), `activate` (health-gated, automatic rollback, keeper journal backup), `rollback`, `status`; all under `--root` / `--dry-run` | done | `scripts/devnet/test/vps-release.test.mjs` |
+| G-12 | ~~WORLD 4 had no judge unit and no env set (the world-goals template said "add `EnvironmentFile=` to the unit")~~ **DONE (p1-vps-migration-blockers)** | `systemd/wylls-world4-judges.service` (`Conflicts=wylls-world-goals.service`), `env/world4/`, `$GATEWAY_EXTRA_ARGS` in `wylls-gateway.service` (world 4: `--devnet-play-research`), `health.mjs --host linux` knows the unit and reads `archive-w4.jsonl` | done | `production-ops.test.mjs`, `health-linux.test.mjs`, `vps-release.test.mjs` |
+| G-13 | ~~gateway: every read waits for a dead primary; nothing shows which URL answers; a fallback's cluster is never checked~~ **DONE (p1-vps-migration-blockers)** | §13: circuit breaker per URL, `GET /f/operator/rpc`, genesis guard with `--cluster devnet` | done | `permutation-gateway/test/frontier-rpc-health.test.mjs` |
+| G-14 | ~~health.mjs: a failed dedicated primary = nothing read~~ **DONE (p1-vps-migration-blockers)** | `--rpc-fallback-public` (with `--rpc-url-env`): the run continues on the fixed public devnet endpoint, genesis checked, WARN `rpc.failover` | done | `health-dedicated-rpc.test.mjs` |
+| G-15 | herald / keeper (Rust `fclient`): the URL list is never asked its genesis hash, and `parse_fallbacks` does not refuse a mainnet / testnet host | **open (Rust; not built in p1-vps-migration-blockers: disk floor)**. Config-time cover: `vps-release.mjs preflight` (host rule; `--rpc-genesis` asks every URL of `rpc.env` and `keeper.toml`) | `fclient::rpc`: one `getGenesisHash` per URL before its first read when the caller gives the expected hash (herald `--cluster devnet`; keeper needs a `cluster` key) | small | — |
+| G-16 | herald: an EMPTY `--rpc-fallback` value is refused, so `WYLLS_RPC_FALLBACK=` (documented as "no fallback") stops the herald unit | **open (Rust, one line in `herald/src/main.rs`)**; until then `rpc.env.example` says so and `preflight` FAILs on it | treat an empty value as absent | tiny | — |
+
 ## 15. References compared (read 2026-12-19)
 
 | Reference | What we took | What we did differently |
@@ -379,3 +441,4 @@ see the other host; both would sign the same duties from the same payers.
 
 Caveat: the systemd pages were partly read as summaries in this run; check every option against the live man page
 of the VPS's systemd version with `systemd-analyze verify` before relying on it.
+| Release layout and rollback (p1-vps-migration-blockers, compared 2026-12-23): Capistrano — <https://github.com/capistrano/capistrano> (`releases/<id>` + `current` symlink, `deploy:rollback`); Ansible `deploy_helper` — <https://github.com/ansible-collections/community.general/blob/main/plugins/modules/deploy_helper.py> (the same layout, `keep_releases`, an "unfinished" marker); systemd-sysupdate — <https://www.freedesktop.org/software/systemd/man/latest/systemd-sysupdate.html> (A/B versions, marks a version good only after it ran); Nix profiles — <https://nixos.org/manual/nix/stable/package-management/profiles> (generations, the switch is one atomic symlink rename, `--rollback`) | `vps-release.mjs`: the Capistrano layout §4 already used, the link switched by `rename` (Nix), a health gate with automatic rollback (sysupdate's "good" marking), a release never changed in place and staged under a temp name first (deploy_helper's unfinished marker). Not taken: an agent or inventory on the host (Ansible), a new package format (sysupdate, Nix) — one dependency-free Node file run by root |

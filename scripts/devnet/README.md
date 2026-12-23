@@ -33,6 +33,7 @@ its gate is open, and only r0ze opens it.
 | `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 test files, 24 tests) | The verifier watch that re-verifies the live world on a timer |
 | `keeper-journal-drop-expired.py` | A keeper-journal maintenance helper (see its header) |
 | `production/` (`systemd/`, `env/`, `rpc/`, `edge/`, `logrotate/`, `unit-lint.mjs`, `status-view.mjs`), `test/production-ops.test.mjs` | **Production VPS templates** (v1-ops-prep, PREPARE ONLY; placeholders, no key): hardened systemd units for herald / gateway / keeper / world-goals / public MCP / AI supervisor / tunnel / status, env and RPC-failover templates, edge (nginx / Caddy / Cloudflare) configs, the offline unit lint and the merged status view; runbook `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` |
+| `production/vps-release.mjs`, `production/env/world4/`, `production/systemd/wylls-world4-judges.service`, `test/vps-release.test.mjs` | **VPS release tool** (p1-vps-migration-blockers): `build` (Linux x86_64 only) / `stage` (checksums in, every file pinned) / `install` / `preflight` / `activate` (health-gated, automatic rollback) / `rollback` / `status`, rehearsable under `--root DIR` and `--dry-run`; the world-4 env set and judge unit. Runbook `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` §4, §6, §12 |
 | `readonly-guard.mjs`, `test/readonly-guard.test.mjs` | The loopback guard of the read-only devnet runs (B5, #123): a read-method allow-list, batches refused, devnet-only upstream with a genesis check, spacing, a hard request budget, a JSONL log; and its tests |
 
 ```sh
