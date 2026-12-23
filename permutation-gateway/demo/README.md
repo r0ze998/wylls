@@ -510,7 +510,8 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
   `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
-  on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
+  on a phone held sideways; it needs a classic build, `node build.mjs --out dist-pages --default-mode classic`, and on a
+  war-mode build it stops at the first page with that hint, exit 2), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
   ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
   `walletless-demo` job, nothing signs). Also in that job, nothing signs: `fix-loop59-check.mjs`,
   `fix-lp59-upright-check.mjs`, `fix-vfl59-check.mjs`, `fix-vfl59v-check.mjs` (tall notices and stacked warnings never
