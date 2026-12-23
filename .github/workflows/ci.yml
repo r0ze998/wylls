@@ -2096,9 +2096,34 @@ jobs:
           # (verify-pr332 F1, the start button under the tab bar) is gone with it.
           node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080,844x390,932x430 --pre-join
           node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
+      # wire-screen-checks-ci-1223 (D-fix-local-note-tab-jump-1223-5: these two ran by hand only, so only source pins in
+      # the unit tests stood between main and either bug coming back): the game page itself (permutation-server/web/frontier,
+      # not the demo bundle) on the keyless screens fixture, every PAINTED frame watched — a phone held sideways, 844x390 /
+      # 932x430: "While you wait" never above the search button or the test-world note, hidden behind a card and the More
+      # sheet (#861 / #871); 1024x768, 1280x800, 844x390: its tab never in the folded test-world note while sheets open and
+      # close (fix-local-note-tab-jump-1223). EN + JA, 14 tests, about 1 minute each file on a laptop. In this shard because
+      # it is the shortest of the three and already has the browser: screens/ and demo/ pin the same playwright-core, so the
+      # full Chromium installed above is the one ws07/nokey-page.mjs asks for (channel 'chromium'). Key-free: the fixture
+      # server is keyless (no seed in the page, its test wallet has no key, every key operation in the page is refused and
+      # counted — ws07/nokey-page.mjs), nothing is sent (every non-GET request is counted), and Node runs under the no-keys
+      # guard as node-keyfree.sh runs it. Not through node-keyfree.sh itself: its scan reads screens/logic.screen.mjs only.
+      # One file per command: the mute belt's report below reads `node … <file>.mjs`. Ports: the fixture takes a free one.
+      - name: Frontier page, "While you wait" never over the search button or the test-world note — sideways phone and desktop, every painted frame (Playwright on the keyless fixture; nothing signs)
+        if: matrix.shard == '1/3'
+        working-directory: permutation-gateway/screens
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+        timeout-minutes: 10
+        run: |
+          npm ci --ignore-scripts
+          node --import=../../scripts/ci/no-keys-guard.mjs --test sideways-wait-column.screen.mjs
+          node --import=../../scripts/ci/no-keys-guard.mjs --test local-note-tab-jump.screen.mjs
       # test-gaps-29: every browser script this job ran logged its launches, every browser muted (the belt above)
+      # (wire-screen-checks-ci-1223: the second line reads the same log for the screens/ scripts of this shard's steps)
       - name: Every browser this job started ran muted (the runtime belt's log)
-        run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo --shard "${{ matrix.shard }}"
+        run: |
+          node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo --shard "${{ matrix.shard }}"
+          node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/screens --shard "${{ matrix.shard }}"
 
   key-tests:
     name: Key-using tests (manual, owner-approved only)
