@@ -6,6 +6,11 @@
 //! rpc = ["http://127.0.0.1:41010"]
 //! # feed = "rpc": further URLs are fallbacks (reads; a transaction only after a 4xx)
 //! # rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header"  # `Name: value` for rpc[0]
+//! # the chain every non-loopback `rpc` / `feed_witness` URL must serve (its getGenesisHash, asked before
+//! # the URL's first use; another chain stops the keeper): "devnet", "testnet" or "mainnet-beta";
+//! # or the hash itself (then loopback URLs are asked too). Neither: only mainnet-beta is refused.
+//! # cluster = "devnet"
+//! # expected_genesis_hash = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
 //! drand = ["http://127.0.0.1:41020"]
 //! roles = ["beacon", "archive", "rings"]
 //! regions = "0-15"
@@ -263,6 +268,15 @@ pub struct KeeperConfig {
     /// `rpc[0]` only (a dedicated RPC's key without putting it in the URL;
     /// `fclient::https::RpcHeader`). Read at start; never logged.
     pub rpc_header_file: Option<PathBuf>,
+    /// The cluster the `rpc` URLs must serve (G-15, `fclient::cluster`):
+    /// `"devnet"`, `"testnet"`, `"mainnet-beta"` expect that cluster's
+    /// genesis hash from every non-loopback URL; any other name is a label
+    /// only. `None` (default) with no `expected_genesis_hash`: a
+    /// non-loopback URL is refused only when it answers mainnet-beta's.
+    pub cluster: Option<String>,
+    /// The genesis hash every `rpc` URL (loopback too) must answer;
+    /// must agree with a known `cluster`.
+    pub expected_genesis_hash: Option<String>,
     pub drand: Vec<String>,
     pub roles: Vec<String>,
     pub regions: Vec<u8>,
@@ -518,6 +532,17 @@ pub struct KeeperConfig {
     pub api_rpc_gap_ms: Option<u64>,
 }
 
+/// `rpc` without its blank fallbacks (G-16): `rpc = ["<primary>", ""]`, a
+/// template whose fallback was left empty, is the primary alone. A blank
+/// `rpc[0]` stays (and is refused: the keeper has no chain without it).
+fn fallbacks_without_blanks(rpc: Vec<String>) -> Vec<String> {
+    rpc.into_iter()
+        .enumerate()
+        .filter(|(i, u)| *i == 0 || !u.trim().is_empty())
+        .map(|(_, u)| u)
+        .collect()
+}
+
 /// `keeper.toml` `feed`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedSource {
@@ -544,6 +569,8 @@ impl KeeperConfig {
             season_id,
             rpc: vec![],
             rpc_header_file: None,
+            cluster: None,
+            expected_genesis_hash: None,
             drand: vec![],
             roles: vec!["beacon".into(), "rings".into(), "archive".into()],
             regions: (0..fclient::abi::REGIONS).collect(),
@@ -649,6 +676,16 @@ impl KeeperConfig {
             FeedSource::Localnet => 0,
             FeedSource::Rpc => 150,
         }))
+    }
+
+    /// The cluster guard of this keeper's RPC URLs (G-15; `Err`: a
+    /// malformed `expected_genesis_hash`, or one that is not `cluster`'s).
+    pub fn genesis_gate(&self) -> Result<fclient::cluster::GenesisGate, String> {
+        fclient::cluster::GenesisGate::new(
+            self.cluster.as_deref(),
+            self.expected_genesis_hash.as_deref(),
+        )
+        .map_err(|e| format!("`cluster` / `expected_genesis_hash`: {e}"))
     }
 
     /// The `rpc`/`feed` combination is one the keeper can run: every
@@ -814,8 +851,18 @@ impl KeeperConfig {
         )?;
         let mut c = KeeperConfig::new(program, season, beneficiary);
         if let Some(v) = take("rpc") {
-            c.rpc = strs(v, "rpc")?;
+            c.rpc = fallbacks_without_blanks(strs(v, "rpc")?);
         }
+        // Blank = not set (a templated file with the value left empty).
+        let mut label = |k: &str| -> Result<Option<String>, String> {
+            Ok(match take(k) {
+                Some(v) => Some(s(v, k)?.trim().to_string()).filter(|x| !x.is_empty()),
+                None => None,
+            })
+        };
+        c.cluster = label("cluster")?;
+        c.expected_genesis_hash = label("expected_genesis_hash")?;
+        c.genesis_gate()?;
         if let Some(v) = take("rpc_header_file") {
             let f = s(v, "rpc_header_file")?;
             if f.is_empty() {

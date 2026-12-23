@@ -396,6 +396,23 @@ see the other host; both would sign the same duties from the same payers.
   reconcile by signature) decides as before. A send made while calls are on the fallback goes to the fallback, once.
   Optional header auth for the primary: `--rpc-header-file FILE` / `rpc_header_file = "FILE"` (one `Name: value`
   line; sent to the primary only, in curl's stdin config, never on a command line or in a log).
+- **herald, keeper: cluster guard (G-15, p2-rust-rpc-genesis-fallback).** Every RPC URL is asked `getGenesisHash`
+  before its first use (`fclient::cluster`, once per URL per process, on that URL's own pacer). The herald's
+  `--cluster devnet` (already in the unit) and the keeper's new `cluster = "devnet"` key expect devnet's hash
+  (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`) from every **non-loopback** URL: primary, fallbacks, the herald's
+  `--witness` / the keeper's `feed_witness`. Another chain (mainnet-beta, testnet, anything else) on any of them **stops
+  the process at start** (herald exit 2, keeper exit 2; the line names the RPC by position and `scheme://host` only). A
+  URL that does not answer at start is logged and asked again before its first use; it is never used unverified (a read
+  goes on to the next URL). `--expected-genesis-hash B58` / `expected_genesis_hash = "B58"` names the hash itself: then
+  loopback URLs are asked too (a local proxy), and it must agree with a known cluster name. Loopback URLs are otherwise
+  not asked (the offline rehearsals run `--cluster devnet` against `frontier-localnet`). A keeper.toml **without**
+  `cluster` keeps starting as before, but a non-loopback URL that answers mainnet-beta's hash is refused: **add
+  `cluster = "devnet"` to the VPS keeper.toml** so testnet and every other chain are refused too.
+- **herald: an empty `--rpc-fallback` is "no fallback" (G-16).** `WYLLS_RPC_FALLBACK=` (empty, whitespace or only
+  commas) starts the herald on `--rpc` alone; stray commas in a list are skipped; `--rpc-fallback` followed directly by
+  the next `--flag` (an unquoted empty variable) is read the same way. In keeper.toml blank entries after `rpc[0]` are
+  dropped (a blank `rpc[0]` is still refused). `vps-release.mjs preflight` and the comments in `rpc.env.example` /
+  `wylls-herald.service` still call the empty value a failure (written before this fix; not changed here).
 - **health.mjs** reads the public endpoint by default (owner B5). **G-6 (v1-ops-gaps-2, owner Q-OPS-3 (a))**: with
   `--rpc-url-env WYLLS_RPC_PRIMARY` (in `HEALTH_EXTRA_ARGS`; `wylls-status.service` loads `rpc.env`) it reads the
   dedicated primary **instead**: the URL comes from the environment, never the command line, and is never printed
@@ -426,8 +443,8 @@ see the other host; both would sign the same duties from the same payers.
 | G-12 | ~~WORLD 4 had no judge unit and no env set (the world-goals template said "add `EnvironmentFile=` to the unit")~~ **DONE (p1-vps-migration-blockers)** | `systemd/wylls-world4-judges.service` (`Conflicts=wylls-world-goals.service`), `env/world4/`, `$GATEWAY_EXTRA_ARGS` in `wylls-gateway.service` (world 4: `--devnet-play-research`), `health.mjs --host linux` knows the unit and reads `archive-w4.jsonl` | done | `production-ops.test.mjs`, `health-linux.test.mjs`, `vps-release.test.mjs` |
 | G-13 | ~~gateway: every read waits for a dead primary; nothing shows which URL answers; a fallback's cluster is never checked~~ **DONE (p1-vps-migration-blockers)** | §13: circuit breaker per URL, `GET /f/operator/rpc`, genesis guard with `--cluster devnet` | done | `permutation-gateway/test/frontier-rpc-health.test.mjs` |
 | G-14 | ~~health.mjs: a failed dedicated primary = nothing read~~ **DONE (p1-vps-migration-blockers)** | `--rpc-fallback-public` (with `--rpc-url-env`): the run continues on the fixed public devnet endpoint, genesis checked, WARN `rpc.failover` | done | `health-dedicated-rpc.test.mjs` |
-| G-15 | herald / keeper (Rust `fclient`): the URL list is never asked its genesis hash, and `parse_fallbacks` does not refuse a mainnet / testnet host | **open (Rust; not built in p1-vps-migration-blockers: disk floor)**. Config-time cover: `vps-release.mjs preflight` (host rule; `--rpc-genesis` asks every URL of `rpc.env` and `keeper.toml`) | `fclient::rpc`: one `getGenesisHash` per URL before its first read when the caller gives the expected hash (herald `--cluster devnet`; keeper needs a `cluster` key) | small | — |
-| G-16 | herald: an EMPTY `--rpc-fallback` value is refused, so `WYLLS_RPC_FALLBACK=` (documented as "no fallback") stops the herald unit | **open (Rust, one line in `herald/src/main.rs`)**; until then `rpc.env.example` says so and `preflight` FAILs on it | treat an empty value as absent | tiny | — |
+| G-15 | ~~herald / keeper (Rust `fclient`): the URL list is never asked its genesis hash~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: `fclient::cluster` gate, one `getGenesisHash` per URL before its first use; herald `--cluster devnet` / `--expected-genesis-hash`, keeper `cluster` / `expected_genesis_hash`; another chain stops the process at start. `parse_fallbacks` still has no host-name rule (the hash is the check; `preflight` keeps the host rule at config time) | done | `fclient/src/cluster.rs`, `fclient/tests/rpc_genesis.rs`, `keeper/tests/rpc_genesis.rs`, `herald/tests/rpc_fallback.rs` H4 |
+| G-16 | ~~herald: an EMPTY `--rpc-fallback` value is refused, so `WYLLS_RPC_FALLBACK=` stops the herald unit~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: blank items skipped, an empty value = no fallback (herald flag, keeper `rpc[1..]`). Follow-up outside this change: `preflight` still FAILs on the empty value and `rpc.env.example` / the unit comment still say the herald refuses it | done | `fclient/tests/rpc_fallback.rs` R10, `herald/src/main.rs` F1–F3, `herald/tests/rpc_fallback.rs` H3 |
 
 ## 15. References compared (read 2026-12-19)
 
