@@ -93,6 +93,10 @@ test('install: a server without outcomes is asked once; one that answers is aske
     timers.setTimeout = f => { later.push(f); return 1; };
     const stop = T.installCoopOutcomes({ fetch: async (...a) => { asked++; return answer(status, status === 200 ? OUT() : { code: 'X' })(...a); }, timers });
     await new Promise(r => setTimeout(r, 0));
+    // (p2-w4-console-noise-cleanup: the read begins at the card's first draw — the page's render asks `current()` —, not at install)
+    assert.equal(asked, 0, 'nothing is asked before the card is drawn');
+    assert.equal(T.current(), null);
+    await new Promise(r => setTimeout(r, 0));
     assert.equal(asked, 1);
     assert.equal(later.length, again ? 1 : 0, `${status}`);
     assert.equal(T.installCoopOutcomes({ fetch: async () => { asked++; return answer(200, OUT())(); }, timers }), stop, 'installs once');

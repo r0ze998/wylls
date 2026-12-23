@@ -407,6 +407,7 @@ permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
 scripts/devnet/test/vps-release.test.mjs
+scripts/devnet/test/w4-load-cutover-harness.test.mjs
 workstreams/01-national-strategy/test/coop.entry-focus-world.test.mjs
 workstreams/03-composability/mcp/test/initialize-params.test.mjs
 workstreams/03-composability/mcp/test/public-recs-mcp.test.mjs

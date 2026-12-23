@@ -1331,7 +1331,14 @@ export class FrontierMap {
       b.append(toolIcon(doc, t));
       // (the world chart says what it is in a word: the folded-sheet glyph alone was not read; the second review)
       if (t.text) { const w = doc.createElement('span'); w.className = 'map-btn-text'; b.append(w); b.dataset.worded = ''; }
-      b.addEventListener('click', () => act[t.id]?.());
+      b.addEventListener('click', () => {
+        // (p2-w4-console-noise-cleanup: a press on World while the map already rests on the world view — nothing to go
+        //  back to — may move nothing at all (no village of one's own: `home()` aims at the view it stands on). The
+        //  button answers by itself then: `data-flash` for a moment, the brass ring of frontier.css)
+        const rest = t.id === 'chart' && this.worldRest();
+        act[t.id]?.();
+        if (rest) this.flashTool(b);
+      });
       box.append(b);
       return [b, t];
     });
@@ -1342,7 +1349,14 @@ export class FrontierMap {
         const on = t.id === 'chart' && this.chartOn();
         const x = on ? t.labelOn() : t.label();
         b.setAttribute('aria-label', x); b.title = x;
-        if (t.id === 'chart') b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        // (p2-w4-console-noise-cleanup: the World button is also "pressed" while the map simply rests on the world view
+        //  — `worldRest`, reached by the wheel, a pinch or the opening — and marks it (`data-at-world`): the first-5-minute
+        //  audit pressed it there, saw nothing change and took it for a dead control. Its words stay as they were.)
+        if (t.id === 'chart') {
+          const rest = this.worldRest();
+          b.setAttribute('aria-pressed', on || rest ? 'true' : 'false');
+          if (rest) b.dataset.atWorld = ''; else delete b.dataset.atWorld;
+        }
         const w = t.text ? b.querySelector?.('.map-btn-text') : null;
         if (w) { const say = on ? t.textOn() : t.text(); if (w.textContent !== say) w.textContent = say; }
       }
@@ -1354,12 +1368,24 @@ export class FrontierMap {
     this.tools = box;
   }
 
-  /** The world chart button says which way it goes. */
+  /** The world chart button says which way it goes, and whether the map rests on the world view already. */
   syncTools() {
-    const on = this.chartOn();
+    const on = `${this.chartOn()}|${this.worldRest()}`;
     if (on === this.toolsOn) return;
     this.toolsOn = on;
     this.relabel?.();
+  }
+
+  /** Whether the map rests on the world view with no way back (not the chart's own round trip: `chartOn`). */
+  worldRest() { return this.lod === 'world' && !this.back; }
+
+  /** Mark a map button as just pressed for a moment (`data-flash`; frontier.css draws the ring). */
+  flashTool(b, ms = 450) {
+    if (!b?.dataset) return;
+    const win = this.canvas?.ownerDocument?.defaultView ?? globalThis;
+    if (b._flash) win.clearTimeout?.(b._flash);
+    b.dataset.flash = '';
+    b._flash = win.setTimeout?.(() => { b._flash = null; delete b.dataset.flash; }, ms) ?? null;
   }
 
   /** A resize of the canvas repaints (and the backing store follows in draw). */

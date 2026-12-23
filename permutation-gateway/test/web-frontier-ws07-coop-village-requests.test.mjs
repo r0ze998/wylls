@@ -63,6 +63,8 @@ test('the card: the view is read when the card asks, said under the button, and 
   let changed = 0;
   const off = CB.installCoopBoard({ fetch, timers, changed: () => { changed++; } });
   try {
+    // (p2-w4-console-noise-cleanup: the board is read from the slot's first draw for a viewer with a village)
+    assert.equal(String(renderCoopSlot(FS())), '');
     await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
     assert.equal(changed, 1);
     assert.match(String(renderCoopSlot(FS())), /この村あての依頼を読み込んでいます…/, 'asked: loading, never "none"');

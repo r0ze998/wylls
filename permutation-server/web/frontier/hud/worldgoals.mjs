@@ -71,6 +71,8 @@ export function goodAnswer(j) {
     && Array.isArray(j.achievements) && j.achievements.every(goodAchievement);
 }
 
+/** The relay's word for "the judge has not written an answer yet" (permutation-gateway routes/world-goals.mjs). */
+export const GOALS_NOT_YET = 'WorldGoalsNotYet';
 /** Read the judge: `{read: 'ok', goals}` | `{read: 'absent'}` | `{read: 'unread', code}`. */
 export async function probeGoals({ fetch: f = (...a) => globalThis.fetch(...a), base = '', query = '' } = {}) {
   let r;
@@ -80,6 +82,10 @@ export async function probeGoals({ fetch: f = (...a) => globalThis.fetch(...a), 
   let j = null;
   try { j = await r.json(); } catch { j = null; }
   if (!r.ok) return { read: 'unread', code: `HTTP${r.status}` };
+  // (p2-w4-console-noise-cleanup: a relay whose judge has not written an answer yet says so in a 200 — `{ok: false, code:
+  //  'WorldGoalsNotYet'}`, routes/world-goals.mjs — instead of the 409 a browser logged as a failed request at every
+  //  read. Not read, by its own name: the devnet card stays "planned, not judged yet", and it is asked again next time)
+  if (j?.ok === false && j.code === GOALS_NOT_YET) return { read: 'unread', code: GOALS_NOT_YET };
   return goodAnswer(j) ? { read: 'ok', goals: j } : { read: 'unread', code: 'BadGoals' };
 }
 
