@@ -41,7 +41,7 @@ State on 2026-12-23 (`main` at `0d56971e8`). Re-read with `gh pr view <n>` befor
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
       play-through for anything that changes play or the page).
-- [ ] Every open owner question of those pull requests is answered (Q-P1MCP-1..5, Q-P1VPS-1, Q-W4LC-1, Q-P1AO-1..6).
+- [ ] Every open owner question of those pull requests is answered (Q-P1MCP-1..5, Q-P1AO-1..6; Q-P1VPS-1 / Q-W4LC-1 are answered, §4).
 - [ ] The release commit `<C>` is chosen **after** the last of them merged.
 
 Steps below that depend on a draft say so and name it. Until it merges, do the step's "on `main`" form only.
@@ -57,8 +57,8 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 - [ ] `node scripts/devnet/production/unit-lint.mjs` passes (the unit templates, offline).
 - [ ] `node --test scripts/devnet/test/vps-release.test.mjs scripts/devnet/test/production-ops.test.mjs` passes (the
       whole install → activate → rollback cycle in a temp directory, with stand-in binaries).
-- [ ] After #904: its cut-over dry run. On `main`'s templates alone it reports a difference from the live gateway
-      (the operator-paid switches, §4): decide Q-P1VPS-1 / Q-W4LC-1 before the real cut-over.
+- [ ] The cut-over dry run says GO: `node scripts/devnet/load/vps-cutover-dryrun.mjs` (the templates carry the live
+      gateway's operator-paid switches and caps, §4; GO is not permission to cut over).
 
 **On the VPS** (Ubuntu Server 24.04, x86_64; runbook §1–§3 done by hand: users, directories, firewall):
 
@@ -126,19 +126,24 @@ URL is a secret and lives in `rpc.env` only.
 Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2a first village, §3 the off switch, §5 and
 §7.5 turning it on, §8 marches).
 
-- [ ] **[r0ze] Decide whether the VPS gateway keeps them** (Q-P1VPS-1). `wylls-gateway.service` carries none of the
-      switches; `env/world4/gateway.env.example` records the values the live World 4 gateway on the Mac runs with:
+- [x] **The VPS gateway keeps them** (Q-P1VPS-1 / Q-W4LC-1, answered: r0ze's devnet approval).
+      `wylls-gateway.service` appends `$GATEWAY_SPONSOR_ARGS`, and `env/world4/gateway.env.example` sets it to the
+      values the live World 4 gateway on the Mac runs with:
       `--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3
       --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000
-      --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400`. To keep them, append them to `GATEWAY_EXTRA_ARGS` on
-      one line. **Started from the template alone, the gateway stops paying for newcomers with no error.**
+      --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400` (one line). The generic `env/gateway.env.example`
+      leaves it empty (off).
+- [ ] `/etc/wylls/gateway.env` on the VPS has that `GATEWAY_SPONSOR_ARGS` line (`install` never overwrites an
+      existing file: a `gateway.env` written before this change has no such line, and **the gateway then stops
+      paying for newcomers with no error**). `node scripts/devnet/load/vps-cutover-dryrun.mjs` says GO.
 - [ ] **[r0ze]** The relay pool is funded from World 4's own deployer (never World 3's keys); it pays nothing below
       `--min-pool-sol`.
 - [ ] The gateway's info shows what is paid: `POST <WORLD_URL>/gw/f/devnet-play/act/context` with
       `{"schema":"frontier-devnet-play-act-info-v1"}` → `join.sponsored`, `first_village.sponsored`,
       `actions.sponsored` (RESIDENT-DEVNET-RUNBOOK §2).
 - [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route).
-- [ ] The off switch is known: restart the gateway without the switches; the public listener then answers
+- [ ] The off switch is known: restart the gateway without the switches (on the VPS: empty `GATEWAY_SPONSOR_ARGS`
+      in `/etc/wylls/gateway.env`, then `systemctl restart wylls-gateway`); the public listener then answers
       `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.
 
 ## 5. Public MCP: read-only first, then play `dry-run`, then `on`
@@ -245,7 +250,7 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
 |---|---|---|---|
 | A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
 | The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
-| Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
+| Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches (VPS: empty `GATEWAY_SPONSOR_ARGS` in `gateway.env`) | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
 | MCP play (after #902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
 | MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
 | AI residents | `touch <stateRoot>/HALT` | RESIDENT-DEVNET-RUNBOOK §8 | their villages stay in the world |

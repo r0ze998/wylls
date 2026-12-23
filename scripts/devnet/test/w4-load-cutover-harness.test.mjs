@@ -11,7 +11,7 @@ import { loadGatewayCode, publicRouteLimits, REPO_ROOT, rpcFallback } from '../l
 import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
 import { MAX_AGENTS, MIN_AGENTS, parseArgs as soakArgs, plan, renderMarkdown as soakMarkdown, runSoak, SOAK_SCHEMA } from '../load/soak-harness.mjs';
 import { DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
-import { CUTOVER_STEPS, DRYRUN_SCHEMA, INJECTIONS, LIVE_W4_GATEWAY_FLAGS, OVERLAY_WORLD4, parseArgs as dryArgs, planProblems, renderMarkdown as dryMarkdown, runbookStartOrder, runDryRun, startOrderProblems, verifyPins } from '../load/vps-cutover-dryrun.mjs';
+import { CUTOVER_STEPS, DRYRUN_SCHEMA, INJECTIONS, LIVE_W4_GATEWAY_FLAGS, OVERLAY_WORLD4, overlayNeeded, parseArgs as dryArgs, planProblems, renderMarkdown as dryMarkdown, runbookStartOrder, runDryRun, startOrderProblems, verifyPins } from '../load/vps-cutover-dryrun.mjs';
 
 const LOAD = path.join(REPO_ROOT, 'scripts/devnet/load');
 const failedIds = s => s.checks.filter(c => c.ok === false || c.status === 'FAIL').map(c => c.id);
@@ -221,17 +221,32 @@ test('genesisGate: devnet passes; mainnet, testnet and an unreadable URL are ref
   } finally { await Promise.all([ok.close(), bad.close()]); closeClients(); }
 });
 
-test('cut-over dry run: the shipped templates are NO-GO for World 4 on parity only; the overlay is GO', async () => {
+test('cut-over dry run: the shipped World 4 templates are GO; without the sponsor flags NO-GO on parity only; the overlay adds no flag twice', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wylls-w4-harness-test-'));
   try {
-    const plain = await runDryRun({ tmpRoot });
-    assert.equal(plain.schema, DRYRUN_SCHEMA); assert.equal(plain.verdict, 'NO-GO');
-    assert.deepEqual(failedIds(plain), ['parity.gateway-switches-of-live-world4', 'parity.sponsor-caps-of-live-world4']);
-    assert.match(plain.blockers[0], /--sponsor-join is on the live World 4 gateway and absent.*--sponsor-first-village .*--sponsor-acts /);
-    assert.ok(!plain.blockers[0].includes('--devnet-play is on'), '--devnet-play itself is in the unit');
-    const go = await runDryRun({ overlay: 'world4', tmpRoot });
-    assert.deepEqual(failedIds(go), []);
+    // p2-vps-gateway-sponsor-parity-1223: env/world4/gateway.env.example carries the live gateway's switches and caps
+    const go = await runDryRun({ tmpRoot });
+    assert.equal(go.schema, DRYRUN_SCHEMA); assert.deepEqual(failedIds(go), []);
     assert.equal(go.verdict, 'GO'); assert.deepEqual(go.counts, { PASS: 27, FAIL: 0, WARN: 0, INFO: 3 });
+    assert.equal(go.overlay, null); assert.equal(go.overlayApplied, false);
+    // a gateway.env whose sponsor line is empty (the generic template's "off") is the old finding: NO-GO on parity only
+    const off = await runDryRun({ inject: 'sponsor-flags-off', tmpRoot });
+    assert.equal(off.verdict, 'NO-GO');
+    assert.deepEqual(failedIds(off), ['parity.gateway-switches-of-live-world4', 'parity.sponsor-caps-of-live-world4']);
+    assert.match(off.blockers[0], /--sponsor-join is on the live World 4 gateway and absent.*--sponsor-first-village .*--sponsor-acts /);
+    assert.ok(!off.blockers[0].includes('--devnet-play is on') && !off.blockers[0].includes('--devnet-play-research is on'), '--devnet-play is in the unit, --devnet-play-research in GATEWAY_EXTRA_ARGS');
+    assert.match(off.blockers[1], /--sponsor-join-daily-count \(absent\) \(live: 60\).*--sponsor-acts-per-ip \(absent\) \(live: 400\)/);
+    // --overlay world4 on templates that already carry the flags: the same GO, nothing appended
+    const over = await runDryRun({ overlay: 'world4', tmpRoot, keep: true });
+    assert.equal(over.verdict, 'GO'); assert.deepEqual(over.counts, go.counts); assert.equal(over.overlayApplied, false);
+    assert.match(over.checks[0].detail, /overlay world4 adds nothing/);
+    const stagedUnit = fs.readFileSync(path.join(over.staging, 'etc/systemd/system/wylls-gateway.service'), 'utf8');
+    const stagedEnv = fs.readFileSync(path.join(over.staging, 'etc/wylls/gateway.env'), 'utf8');
+    assert.equal(stagedUnit, fs.readFileSync(path.join(REPO_ROOT, 'scripts/devnet/production/systemd/wylls-gateway.service'), 'utf8'), 'the staged unit is the shipped one');
+    assert.equal(stagedEnv, fs.readFileSync(path.join(REPO_ROOT, 'scripts/devnet/production/env/world4/gateway.env.example'), 'utf8'), 'the staged gateway.env is the shipped World 4 one');
+    for (const f of [...LIVE_W4_GATEWAY_FLAGS.switches.filter(x => x !== '--devnet-play'), ...Object.keys(LIVE_W4_GATEWAY_FLAGS.caps)]) assert.equal(stagedEnv.split('\n').filter(l => !l.startsWith('#')).join(' ').split(/\s|=/).filter(w => w === f).length, 1, `${f} once`);
+    assert.ok(!/^SPONSOR_/m.test(stagedEnv));
+    fs.rmSync(over.staging, { recursive: true, force: true });
     assert.ok(go.findings.every(f => f.id === 'F-2') && go.findings.length <= 1, 'F-2 (no World 4 judges unit) until the templates ship one');
     assert.match(go.checks.find(c => c.id === 'parity.sponsor-budget-arithmetic').detail, /300000000 lamports = 30 full onboardings .* count cap 60 = 30 onboardings/);
     assert.match(go.checks.find(c => c.id === 'state.without-the-state-file-the-caps-reset').detail, /gives the same wallet a second free Join/);
@@ -243,13 +258,19 @@ test('cut-over dry run: the shipped templates are NO-GO for World 4 on parity on
     assert.ok(kept.staging.startsWith(tmpRoot) && fs.existsSync(path.join(kept.staging, 'etc/wylls/world.env')), '--keep leaves the tree and names it');
     assert.equal(fs.statSync(path.join(kept.staging, 'etc/wylls/credentials/keeper.seed')).mode & 0o777, 0o400);
   } finally { fs.rmSync(tmpRoot, { recursive: true, force: true }); }
+  // the overlay still has work only where a command line lacks a live switch or cap
+  const live = ['--devnet-play', '--devnet-play-research', '--sponsor-join', '--sponsor-first-village', '--sponsor-acts', ...Object.entries(LIVE_W4_GATEWAY_FLAGS.caps).flat()];
+  assert.equal(overlayNeeded(live), false);
+  assert.equal(overlayNeeded(live.filter(w => w !== '--sponsor-acts')), true);
+  assert.equal(overlayNeeded(live.map(w => (w === '2000' ? '100' : w))), true);
+  assert.equal(overlayNeeded(['--devnet-play']), true);
   // the overlay's values are the live gateway's, and the live caps are the ones SPONSORED-JOIN-RUNBOOK §5 proposes
   assert.deepEqual(Object.values(OVERLAY_WORLD4.env), Object.values(LIVE_W4_GATEWAY_FLAGS.caps));
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md'), 'utf8'), /--sponsor-first-village --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0\.3/);
 });
 
-test('cut-over dry run: each of the 18 injected faults is NO-GO on its own check', async () => {
-  assert.equal(Object.keys(INJECTIONS).length, 18);
+test('cut-over dry run: each of the 19 injected faults is NO-GO on its own check', async () => {
+  assert.equal(Object.keys(INJECTIONS).length, 19);
   for (const [name, want] of Object.entries(INJECTIONS)) {
     const s = await runDryRun({ overlay: 'world4', inject: name });
     assert.equal(s.verdict, 'NO-GO', name);
@@ -303,7 +324,9 @@ test('command lines: arguments are checked, exit codes are 0 / 1 / 2, --out writ
     assert.equal(go.status, 0, go.stderr); assert.match(go.stdout, /— GO\n/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'vps-cutover-dryrun-world4.json'), 'utf8')).verdict, 'GO');
     assert.ok(fs.existsSync(path.join(out, 'vps-cutover-dryrun-world4.md')));
-    assert.equal(node('vps-cutover-dryrun.mjs').status, 1, 'NO-GO exits 1');
+    const plain = node('vps-cutover-dryrun.mjs');
+    assert.equal(plain.status, 0, 'the shipped templates are GO'); assert.match(plain.stdout, /— GO\n\nOverlay: none \(templates as shipped\)/);
+    assert.equal(node('vps-cutover-dryrun.mjs', '--inject', 'sponsor-flags-off').status, 1, 'NO-GO exits 1');
     const bad = node('soak-harness.mjs', '--agents', '99');
     assert.equal(bad.status, 2); assert.match(bad.stderr, /--agents must be 12-24/);
     const drill = node('rpc-failover-drill.mjs', '--json', '--timeout-ms', '100', '--out', out);
