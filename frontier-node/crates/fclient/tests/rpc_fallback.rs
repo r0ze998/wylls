@@ -15,7 +15,7 @@
 //!      answering ends the failover
 //!   R8 header: sent to the primary only; Debug and errors never show it
 //!   R9 own pacer per URL: the primary's 429 penalises only its pacer
-//!   R10 parse_fallbacks / http::shown redaction
+//!   R10 parse_fallbacks (blank items skipped, G-16) / http::shown redaction
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -427,8 +427,33 @@ fn r10_fallback_list_and_redaction() {
         parse_fallbacks(p, "https://api.devnet.solana.com, http://127.0.0.1:41010").unwrap(),
         vec!["https://api.devnet.solana.com", "http://127.0.0.1:41010"]
     );
+    // G-16: blank items are skipped; an empty, whitespace-only or
+    // comma-only value is "no fallback" (an empty systemd variable).
+    for none in ["", " ", "\t\n", ",", ",,", " , , "] {
+        assert_eq!(parse_fallbacks(p, none), Ok(vec![]), "{none:?}");
+    }
+    for list in [
+        ",http://127.0.0.1:41010",
+        "http://127.0.0.1:41010,",
+        " ,, http://127.0.0.1:41010 , ,",
+    ] {
+        assert_eq!(
+            parse_fallbacks(p, list),
+            Ok(vec!["http://127.0.0.1:41010".to_string()]),
+            "{list:?}"
+        );
+    }
+    assert_eq!(
+        parse_fallbacks(
+            p,
+            "https://a.example/,,https://b.example/,https://c.example/,"
+        )
+        .unwrap()
+        .len(),
+        3,
+        "blanks do not count against the limit"
+    );
     for bad in [
-        "",
         "a,,b",
         "ftp://x",
         p,
