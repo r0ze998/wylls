@@ -3,7 +3,7 @@
 // at its place (y 80) where the room above "While you wait" holds its header (1366x768 EN with the village bar up).
 //   [W] phonelayout.mjs wideClear — pure, with the boxes measured in the built demo on origin/main 81247e351
 //   [F] phonelayout.mjs sideWideFit — on a stub page
-//   [G] goalhud.mjs fit() — the calls, and the desktop card's least height (the line itself, run on numbers)
+//   [G] goalhud.mjs fit() — the calls, and the desktop card's least height (the line pinned, its words worked on numbers)
 // Keyless: pure functions, a stub page, the sources. No world, no network, no process, no browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -135,8 +135,9 @@ test('[G2] the obstacles are the strip, the bar and its cards; the map\'s contro
 
 test('[G3] the desktop corner card\'s least height is its header and race line when that is under 72 px', () => {
   const m = GOAL.match(/\n\s*const least = parseFloat\(shortRoom\(card, '0px'\)\), span = (Math\.max\([^\n]*\));\n/);
-  assert.ok(m, 'the line');
-  const span = new Function('least', 'floor', `return ${m[1]};`);
+  // (the expression is pinned as text and worked here by the same words: no source text is run)
+  assert.equal(m?.[1], 'Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88))');
+  const span = (least, floor) => Math.max(least >= 34 ? Math.min(72, least) : 72, Math.floor(floor - 88));
   assert.equal(span(44, 149), 61, '1366x768 EN, village bar up: 61 px of room — the card is 80–141, it was 69–141');
   assert.equal(149 - 8 - span(44, 149), 80, 'its top at its place');
   assert.equal(span(44, 168), 80, '1366x768 JA: as before');
