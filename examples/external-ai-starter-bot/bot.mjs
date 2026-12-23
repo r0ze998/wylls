@@ -161,7 +161,8 @@ export function render(r) {
     if (p.error) L.push(`  play: ${p.error.code} — ${p.error.message}`);
     else if (p.choice === null) L.push(`  play: nothing asked — ${p.why}`);
     else if (p.dryRun) L.push(`  play (dry run): would ask for ${p.choice} — ${p.why}`);
-    else L.push(`  play: asked for ${p.choice} — ${p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}`);
+    // (a refusal's code — the leading word of the bridge's answer, e.g. SessionCap — is shown; its free text is not)
+    else L.push(`  play: asked for ${p.choice} — ${p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${!p.sent && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
   }
   return L;
 }

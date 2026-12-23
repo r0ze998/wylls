@@ -210,7 +210,9 @@ export class PublicReader {
       if (!r.ok) throw PublicReader.fail(r, `province ${p},${q}`);
       return { kind: 'province', p, q, ring, turn: r.bell ?? null, slot: plain(r.slot ?? null), province: plain(r.province ?? null), ...(r.land ? { land: plain(r.land) } : {}) };
     }
-    const r = await this.h.wideRoute({ places: [{ p, q }] });
+    // (p2-mcp-starter-bot-e2e: the herald client takes a wide place as canonical decimal STRINGS — map/wide.mjs parseWideInt —
+    //  and refuses numbers with RoutePlaces, which read here as BadRecord for every wide place)
+    const r = await this.h.wideRoute({ places: [{ p: String(p), q: String(q) }] });
     if (!r.ok) throw PublicReader.fail(r.code === 'WideWorldUnavailable' ? { code: 'NotFound' } : r, `wide land ${p},${q}`);
     return { kind: 'wide', p, q, ring, place: plain(r.json) };
   }

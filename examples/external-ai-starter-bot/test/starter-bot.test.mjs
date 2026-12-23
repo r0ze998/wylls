@@ -584,8 +584,9 @@ test('the kit\'s texts: the README and the help keep to the player-facing wordin
   // the README's commands name files that exist, and options the CLI knows
   const files = readdirSync(dir);
   // (wylls-mcp-public.mjs: the repository's own read-only server, named in the local recipe)
-  const known = new Set([...files, ...readdirSync(`${dir}test`), 'wylls-mcp-public.mjs']);
-  for (const f of new Set(readme.match(/[a-z][a-z.-]*\.mjs\b/g))) assert.ok(known.has(f), `README names ${f}`);
+  // (p2-mcp-starter-bot-e2e: the end-to-end smoke's command and the server files it runs, named in "End-to-end smoke")
+  const known = new Set([...files, ...readdirSync(`${dir}test`), 'wylls-mcp-public.mjs', 'mcp-starter-bot-e2e-smoke.mjs', 'public-mcp.mjs', 'public-play.mjs', 'play-bridge-e2e.test.mjs']);
+  for (const f of new Set(readme.match(/[a-z][a-z0-9.-]*\.mjs\b/g))) assert.ok(known.has(f), `README names ${f}`);
   for (const flag of new Set(readme.match(/--[a-z][a-z-]+/g))) assert.ok(HELP.includes(flag) || flag === '--test', `README names ${flag}, which --help does not`);
   // no dependency: the kit has no package file and imports only Node built-ins and its own files
   assert.ok(!files.includes('package.json') && !files.includes('node_modules'));
