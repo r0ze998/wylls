@@ -19,7 +19,7 @@
 // page's own start route and signs its own Join (live/candidates.mjs UNSUPPORTED.join is about the S1 live world).
 import { goalOf, applyWinWeights } from './winaware.mjs';
 import { goalWith, applyArchetype } from '../personality.mjs';
-import { DEFAULT_LIMITS } from '../resident.mjs';
+import { DEFAULT_LIMITS } from '../limits.mjs';
 import { decideLive } from '../live/decide.mjs';
 import { buildOffers, trainCost, maxTrain, settled, HOST_TROOPS, TRANSIT_SLOTS, duplicateCost, copyNumber } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { BUILD_ITEMS, storesAt, queueItem, TIER_BONUS_PCT } from '../../../../permutation-server/web/frontier/fland.mjs';

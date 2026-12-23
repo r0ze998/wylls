@@ -8,11 +8,13 @@
 //       things out of order and a network attempt each FAIL the run (exit 1), naming the check;
 //   S5  the mocked gateway reads an order strictly (the "valid orders" check rests on it);
 //       (S4g: an operator's own config never has its directories, key files or hosts used);
+//   S7  the script's whole static import closure names no npm package: it runs in a checkout with no node_modules
+//       (the key-free devnet CI job installs nothing);
 //   S6  the script names no key API, no model client and no environment.
 // No process, no port, no network, no key, no paid API: the world and the "model" are fixtures inside the script.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as SOAK from '../ai-residents-soak-dryrun.mjs';
@@ -215,4 +217,36 @@ test('S6 the script names no key API, no model client, no environment and no liv
   for (const never of [/process\.env/, /model\.mjs/, /anthropic/i, /keys\.mjs/, /Keypair|createKeyFile|loadKeyFile|fromSeed/, /api\.devnet|mainnet|wylls\.xyz/, /child_process|node:http|node:https|node:tls|node:dgram/, /devnet\/client\.mjs/]) assert.doesNotMatch(code, never);
   assert.deepEqual([...code.matchAll(/https?:\/\/[^'"`\s]+/g)].map(m => m[0]).filter(u => !u.startsWith('https://world4.invalid') && !u.startsWith('https://example.invalid')), [], 'only reserved .invalid names');
   assert.ok(SOAK.MODEL_SCRIPT.includes('ok') && SOAK.MODEL_SCRIPT.filter(x => x !== 'ok' && x !== 'no-usage').length >= 9);
+});
+
+test('S7 the script and this test need no node_modules: every file they load, however far, names node: builtins and relative files only', () => {
+  // (2026-12-23: the first version loaded local/brain.mjs, whose imports reached the gateway's key storage, agent ledger and
+  //  chain client — @solana/web3.js — through resident.mjs, goals.mjs and the gateway's config.mjs; the key-free devnet job,
+  //  which runs with no npm install, could not even start it. The three things read there now live in files with no such
+  //  import: resident/limits.mjs, resident/goal-table.mjs, permutation-gateway/src/state-store.mjs.)
+  const code = f => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const named = src => [...src.matchAll(/(?:^|[;\s])(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/gm)].map(m => m[1] ?? m[2]);
+  const seen = new Set(), packages = [], missing = [];
+  const walk = f => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const spec of named(code(f))) {
+      if (spec.startsWith('node:')) continue;
+      if (!spec.startsWith('.')) { packages.push(`${spec} <- ${path.relative(process.cwd(), f)}`); continue; }
+      const t = path.resolve(path.dirname(f), spec);
+      if (!existsSync(t)) { missing.push(`${spec} <- ${f}`); continue; }
+      if (/\.mjs$/.test(t)) walk(t);
+    }
+  };
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  walk(path.join(here, '../ai-residents-soak-dryrun.mjs'));
+  walk(new URL(import.meta.url).pathname);
+  assert.deepEqual(packages, [], 'an npm package in the closure');
+  assert.deepEqual(missing, []);
+  assert.ok(seen.size > 100, `the walk followed the closure (${seen.size} files)`);
+  for (const f of ['workstreams/13-citizens/resident/local/runner.mjs', 'workstreams/13-citizens/resident/local/brain.mjs', 'workstreams/13-citizens/resident/local/journal.mjs', 'workstreams/13-citizens/resident/narrator.mjs', 'permutation-server/web/frontier/screens/digest.mjs'])
+    assert.ok([...seen].some(x => x.endsWith(f)), `${f} is in the closure walked`);
+  // and the three files the fix made carry no import that could bring one back
+  for (const f of ['../../../workstreams/13-citizens/resident/limits.mjs', '../../../workstreams/13-citizens/resident/goal-table.mjs']) assert.deepEqual(named(code(path.join(here, f))), [], f);
+  assert.ok(named(code(path.join(here, '../../../permutation-gateway/src/state-store.mjs'))).every(x => x.startsWith('node:')));
 });
