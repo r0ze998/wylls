@@ -283,6 +283,9 @@ export class PublicReader {
       const r = await this.raw('/gw/f/goals/state');
       if (!r.ok) throw PublicReader.fail(r.httpStatus === 409 ? { code: 'NotFound' } : r.httpStatus === 429 ? { code: 'network' } : r, 'the world\'s goals');
       const g = r.json;
+      // (p2-w4-console-noise-cleanup: a relay whose judge has not written an answer says so with a 200 whose `ok` is
+      //  false — it was a 409 — : "not there yet", as before)
+      if (g.ok === false && g.code === 'WorldGoalsNotYet') throw PublicReader.fail({ code: 'NotFound' }, 'the world\'s goals');
       // (as the page's own check, hud/worldgoals.mjs goodWideAnswer: a goals answer of THIS world with no money and no chain effect)
       const fits = g.ok === true && g.v === 1 && g.kind === 'world-goals' && typeof g.ruleset === 'string' && g.effects?.money === 'none' && g.effects?.chain === 'none'
         && String(g.season?.seasonId ?? '') === String(this.season?.record?.season ?? '');

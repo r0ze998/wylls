@@ -146,6 +146,10 @@ test('R6 the goals: through the herald\'s public proxy, checked, cut and cached'
     }
     gw.o.goals = { ok: false, code: 'WorldGoalsNotYet' }; gw.o.goalsStatus = 409;
     assert.equal((await s.tool('get_world_goals', {})).out.error.code, 'NotFound');
+    // (p2-w4-console-noise-cleanup: the relay now says "not judged yet" in a 200 whose `ok` is false — the same answer)
+    s.clock.t += 31_000;
+    gw.o.goals = { ok: false, code: 'WorldGoalsNotYet', error: 'the world goals are not judged yet' }; gw.o.goalsStatus = 200;
+    assert.equal((await s.tool('get_world_goals', {})).out.error.code, 'NotFound', 'a 200 not-yet answer is "not there yet", never BadRecord');
   } finally { await s.close(); }
 });
 

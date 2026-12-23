@@ -62,7 +62,10 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
   //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
   const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage });
+  // (p2-w4-console-noise-cleanup: the gateway's OPTIONAL feeds, from its own configuration — `prize: false` only when it
+  //  says in so many words that it has no prize pool; null = it says nothing (an older gateway): the page asks as before)
+  const feeds = Object.freeze({ prize: object(v.feeds) && typeof v.feeds.prize === 'boolean' ? v.feeds.prize : null });
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, feeds });
 }
 
 /**
