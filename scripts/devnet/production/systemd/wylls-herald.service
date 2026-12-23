@@ -30,7 +30,10 @@ LogsDirectory=wylls/herald
 WorkingDirectory=/var/lib/wylls/herald
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST}
-# --rpc-fallback (v1-rpc-fallback): WYLLS_RPC_FALLBACK must be set in rpc.env (empty = the herald refuses to start).
+# --rpc-fallback (v1-rpc-fallback): up to 3 comma-separated URLs from rpc.env. An EMPTY WYLLS_RPC_FALLBACK = no fallback
+# (G-16): the herald starts and reads --rpc alone; keep the flag as written (${...} passes one empty argument).
+# --cluster devnet is also the cluster guard (G-15): every non-loopback --rpc / --rpc-fallback URL is asked
+# getGenesisHash before its first use; another chain stops the herald at start (exit 2). Lint rule S12 keeps it.
 # Built-in connection limits (no flag needed; src/conn.rs, runbook §8.1): --header-timeout 10/120 (remote/loopback s,
 # also the idle keep-alive time), --max-connections 16384, --body-timeout 30/60 (v1-herald-gw-body: a /gw body must
 # arrive within it after its head, else 408 RequestTimeout + close). Behind cloudflared / nginx every peer is loopback

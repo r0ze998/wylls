@@ -27,8 +27,12 @@
 //              judge unit and env/world4/). An existing env / credential file is NEVER overwritten; a unit that
 //              differs is first copied to <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`.
 //   preflight  read-only checks of the installed host: units lint, no CHANGE-ME left, world.env = the world's profile,
-//              RPC URL rules (https, no credentials, never a mainnet / testnet host, herald's non-empty fallback),
-//              credential file modes, the current release's sums and x86_64 ELF binaries. Exit 1 on any FAIL.
+//              RPC URL rules (https, no credentials, never a mainnet / testnet host; an EMPTY WYLLS_RPC_FALLBACK is
+//              "no fallback", a WARN, since the herald of G-16 reads it so), keeper.toml's cluster = "devnet" (G-15:
+//              the keeper then refuses every chain but devnet), credential file modes, the current release's sums and
+//              x86_64 ELF binaries. A current release from before G-15 / G-16 (its own keeper.toml template has no
+//              cluster line) FAILs on the two things its binaries refuse: the cluster key, an empty fallback.
+//              Exit 1 on any FAIL.
 //                --rpc-genesis       also ask every configured RPC URL its genesis hash (must be devnet's)
 //   activate   --release C: verify the release's sums, switch <root>/opt/wylls/current atomically, then restart the
 //              running services one at a time in start order, each must be active again within --wait-s (default 60).
@@ -157,6 +161,46 @@ export function rpcUrlProblems(url) {
   if (u.username || u.password) out.push('no user:pass in the URL');
   if (/mainnet|testnet/.test(u.hostname.toLowerCase())) out.push('its host names another cluster (mainnet / testnet): devnet only');
   return out;
+}
+
+/**
+ * A top-level string key of keeper.toml (the lines before the first [table]), read as the keeper reads `cluster` /
+ * `expected_genesis_hash` (frontier-node/crates/keeper/src/config.rs): trimmed, blank = not set → the value or null.
+ */
+export function tomlTopString(toml, key) {
+  const top = String(toml).split(/^[ \t]*\[\[?[A-Za-z0-9_."' -]+\]\]?[ \t]*(?:#.*)?$/m)[0];
+  const m = new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*(?:"([^"]*)"|'([^']*)')`, 'm').exec(top);
+  const v = (m?.[1] ?? m?.[2] ?? '').trim();
+  return v === '' ? null : v;
+}
+
+/**
+ * keeper.toml's cluster guard (G-15, fclient::cluster::GenesisGate) as the VPS needs it: devnet and nothing else.
+ * `cluster = "devnet"` (or expected_genesis_hash = devnet's hash) makes the keeper stop on any other chain; with
+ * neither key it refuses only mainnet-beta, so testnet or a private chain would be served. → { ok, problems }.
+ */
+export function keeperClusterProblems(toml) {
+  const cluster = tomlTopString(toml, 'cluster');
+  const hash = tomlTopString(toml, 'expected_genesis_hash');
+  const problems = [];
+  if (cluster !== null && cluster !== 'devnet') problems.push(`cluster = "${cluster.slice(0, 20)}": devnet only (write cluster = "devnet")`);
+  if (hash !== null && hash !== DEVNET_GENESIS) problems.push('expected_genesis_hash is not devnet\'s genesis hash: devnet only');
+  if (cluster === null && hash === null) problems.push('no cluster = "devnet" line: without it the keeper refuses only mainnet-beta (testnet or any other chain would be served); add cluster = "devnet" (env/keeper.toml.example)');
+  const ok = hash !== null ? 'expected_genesis_hash = devnet\'s: every rpc URL (loopback too) must answer it, or the keeper stops'
+    : 'cluster = "devnet": every non-loopback rpc URL must answer devnet\'s genesis hash, or the keeper stops';
+  return { ok, problems };
+}
+
+/**
+ * Is release `relDir` one whose herald / keeper have G-15 / G-16 (the keeper knows `cluster`, the herald reads an empty
+ * --rpc-fallback as none)? Read from the release's OWN keeper.toml template: stage takes src/ and the binaries from the
+ * same commit, and the template names the cluster since the change that followed those two. → true | false | null
+ * (the release has no such file: nothing can be said).
+ */
+export function releaseKnowsClusterGuard(relDir) {
+  let t;
+  try { t = fs.readFileSync(path.join(relDir, 'src/scripts/devnet/production/env/keeper.toml.example'), 'utf8'); } catch { return null; }
+  return tomlTopString(t, 'cluster') === 'devnet';
 }
 
 /** The first bytes of an executable → {kind: 'elf-x86_64' | 'elf-other' | 'mach-o' | 'script' | 'unknown'}. */
@@ -475,17 +519,34 @@ export async function preflight(ctx) {
   const fbs = String(rpcEnv.WYLLS_RPC_FALLBACK ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   fbs.forEach((u, i) => urls.push([`rpc.env WYLLS_RPC_FALLBACK #${i + 1}`, u]));
   const heraldUnit = units.includes('wylls-herald.service') ? fs.readFileSync(path.join(unitDir, 'wylls-herald.service'), 'utf8') : '';
-  if (!fbs.length && /--rpc-fallback \$\{WYLLS_RPC_FALLBACK\}/.test(heraldUnit)) bad('rpc.env', 'WYLLS_RPC_FALLBACK is empty but wylls-herald.service passes --rpc-fallback ${WYLLS_RPC_FALLBACK}: frontier-herald refuses an empty value and will not start (set a fallback, or remove the flag from the unit)');
+  // G-16: an empty (blank, comma-only) value is "no fallback" for the herald too, as it always was for the gateway and
+  // the world-4 judges. Only a release from BEFORE G-16 still has a herald that refuses the empty value.
+  const guard = relDir ? releaseKnowsClusterGuard(relDir) : null;
+  if (!fbs.length) {
+    if (guard === false && /--rpc-fallback \$\{?WYLLS_RPC_FALLBACK\}?/.test(heraldUnit)) bad('rpc.env', 'WYLLS_RPC_FALLBACK is empty but wylls-herald.service passes --rpc-fallback ${WYLLS_RPC_FALLBACK} and the current release is from before G-16: its frontier-herald refuses an empty value and will not start (activate a newer release, or set a fallback)');
+    else say('WARN', 'rpc.env', 'WYLLS_RPC_FALLBACK is empty: no fallback URL configured; the herald, the gateway and the world-4 judges read the primary alone');
+  }
   if (fbs.length > 3) bad('rpc.env', `WYLLS_RPC_FALLBACK has ${fbs.length} URLs: the herald takes at most 3`);
   if (new Set([rpcEnv.WYLLS_RPC_PRIMARY, ...fbs]).size !== 1 + fbs.length) bad('rpc.env', 'the same URL is given twice (primary / fallback)');
   const toml = read(`${ETC}/credentials/keeper.toml`);
   if (toml === null) bad('keeper.toml', `${ETC}/credentials/keeper.toml is missing`);
   else {
     const m = /^\s*rpc\s*=\s*\[([^\]]*)\]/m.exec(toml);
-    const list = m ? [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]) : [];
-    if (!list.length) bad('keeper.toml', 'no rpc = ["…"] line');
-    list.forEach((u, i) => urls.push([`keeper.toml rpc[${i}]`, u]));
-    if (list.length === 1) say('WARN', 'keeper.toml', 'rpc has one URL: the keeper runs without a fallback');
+    const raw = m ? [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]) : [];
+    // G-16: the keeper drops blank entries after rpc[0] (a template whose fallback was left empty); a blank rpc[0] is refused
+    const list = raw.map((u, i) => [i, u]).filter(([i, u]) => i === 0 || u.trim() !== '');
+    if (!raw.length) bad('keeper.toml', 'no rpc = ["…"] line');
+    else if (raw[0].trim() === '') bad('keeper.toml', 'rpc[0] is blank: the keeper has no chain without its primary');
+    list.filter(([, u]) => u.trim() !== '').forEach(([i, u]) => urls.push([`keeper.toml rpc[${i}]`, u]));
+    if (list.length < raw.length && guard === false) bad('keeper.toml', 'rpc has a blank fallback entry and the current release is from before G-16: its frontier-keeper does not drop it (remove the entry, or activate a newer release)');
+    if (list.length === 1) say('WARN', 'keeper.toml', `rpc has one URL${raw.length > 1 ? ' (blank entries are dropped)' : ''}: the keeper runs without a fallback`);
+    // G-15: devnet named in keeper.toml itself, so the keeper refuses every other chain (not only mainnet-beta)
+    const kc = keeperClusterProblems(toml);
+    for (const p of kc.problems) bad('keeper.cluster', p);
+    if (!kc.problems.length) {
+      if (guard === false) bad('keeper.cluster', 'keeper.toml names the cluster but the current release is from before G-15: its frontier-keeper refuses `cluster` / `expected_genesis_hash` as an unknown key and will not start (activate a newer release first)');
+      else say('OK', 'keeper.cluster', kc.ok);
+    }
     const prog = /^\s*program\s*=\s*"([^"]*)"/m.exec(toml)?.[1];
     const season = /^\s*season\s*=\s*(\d+)/m.exec(toml)?.[1];
     if (prog !== prof.programId || season !== want.WYLLS_SEASON) bad('keeper.toml', `program / season are not world ${worldNo}'s (profile: ${String(prof.programId).slice(0, 8)}…, season ${want.WYLLS_SEASON})`);

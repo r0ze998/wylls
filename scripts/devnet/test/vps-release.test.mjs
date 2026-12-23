@@ -12,8 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
-  context, currentRelease, importClosure, install, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, rollback, rpcUrlProblems, stage, status,
-  verifySums } from '../production/vps-release.mjs';
+  context, currentRelease, importClosure, install, keeperClusterProblems, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, releaseKnowsClusterGuard,
+  rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums } from '../production/vps-release.mjs';
+import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'production', 'vps-release.mjs');
 const PROD = path.dirname(TOOL);
@@ -273,8 +274,17 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   assert.deepEqual(fs.readdirSync(dry), []);
 });
 
-/** root with world-4 config filled and release c1 current (stand-in release: entry points and node_modules faked). */
-function readyHost() {
+const KEEPER_TEMPLATE = 'scripts/devnet/production/env/keeper.toml.example';
+/** The keeper.toml template as it was before p2-vps-preflight-keeper-cluster (no `cluster` line): what a release from before G-15 / G-16 ships. */
+const oldKeeperTemplate = () => fs.readFileSync(path.join(REPO, KEEPER_TEMPLATE), 'utf8').replace(/^cluster = .*\n/m, '');
+/** Rewrite a 0400 credential file of the installed host. */
+const editCred = (root, name, f) => { const p = path.join(root, 'etc/wylls/credentials', name); fs.chmodSync(p, 0o600); fs.writeFileSync(p, f(fs.readFileSync(p, 'utf8'))); fs.chmodSync(p, 0o400); };
+
+/**
+ * root with world-4 config filled and release c1 current (stand-in release: entry points and node_modules faked).
+ * `files`: more files of the release's source ({path: text}), e.g. its own keeper.toml template.
+ */
+function readyHost({ files = {} } = {}) {
   const r = makeRepo();
   const root = mk('root');
   install(ctxOf(root, { world: 4 }));
@@ -282,7 +292,8 @@ function readyHost() {
   // a release that satisfies preflight: the real entry-point names (empty files) + node_modules dirs, then pinned
   for (const e of ENTRY_POINTS) r.w(e, '// stand-in\n');
   for (const d of NPM_DIRS) r.w(`${d}/node_modules/.keep`, '');
-  r.git('add', '-f', ...ENTRY_POINTS, ...NPM_DIRS.map((d) => `${d}/node_modules/.keep`)); r.git('commit', '-q', '-m', 'three');
+  for (const [f, t] of Object.entries(files)) r.w(f, t);
+  r.git('add', '-f', ...ENTRY_POINTS, ...NPM_DIRS.map((d) => `${d}/node_modules/.keep`), ...Object.keys(files)); r.git('commit', '-q', '-m', 'three');
   const c3 = r.git('rev-parse', 'HEAD');
   const cf = path.join(mk('cf'), 'cloudflared'); fs.writeFileSync(cf, elf(62, 'cloudflared'));
   const paths = [...PATHS, ...SOURCE_PATHS.filter((p) => !PATHS.includes(p) && fs.existsSync(path.join(r.repo, p)))];
@@ -303,7 +314,7 @@ test('preflight: a filled world-4 host with an x86_64 release is ready; the line
   assert.ok(levels(ctx, 'NOTE').some((l) => /rpc\.genesis: not asked/.test(l)), 'no RPC call unless --rpc-genesis');
 });
 
-test('preflight catches each blocker: another cluster, an empty herald fallback, a Mac binary, a changed file, loose modes, the wrong world', async () => {
+test('preflight catches each blocker: another cluster, a repeated URL, a Mac binary, a changed file, loose modes, the wrong world', async () => {
   const run = async (mutate, o = {}) => { const h = readyHost(); await mutate(h); const ctx = ctxOf(h.root, { world: 4, ...o }); const res = await preflight(ctx); return { ctx, res, fails: levels(ctx, 'FAIL'), text: JSON.stringify(ctx.lines) }; };
   const rpcEnv = (root, f) => { const p = path.join(root, 'etc/wylls/credentials/rpc.env'); fs.chmodSync(p, 0o600); fs.writeFileSync(p, f(fs.readFileSync(p, 'utf8'))); fs.chmodSync(p, 0o400); };
   // a mainnet / testnet host anywhere
@@ -317,9 +328,6 @@ test('preflight catches each blocker: another cluster, an empty herald fallback,
   // http, credentials
   const http = await run(({ root }) => rpcEnv(root, (t) => t.replace(PRIMARY, `http://u:${SECRET}@devnet.provider.example`)));
   assert.ok(http.fails.some((l) => /WYLLS_RPC_PRIMARY: https only; no user:pass/.test(l))); assert.ok(!http.text.includes(SECRET));
-  // the herald refuses an empty --rpc-fallback
-  const empty = await run(({ root }) => rpcEnv(root, (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, 'WYLLS_RPC_FALLBACK=')));
-  assert.ok(empty.fails.some((l) => /WYLLS_RPC_FALLBACK is empty but wylls-herald\.service passes --rpc-fallback/.test(l)));
   const same = await run(({ root }) => rpcEnv(root, (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, `WYLLS_RPC_FALLBACK=${PRIMARY}`)));
   assert.ok(same.fails.some((l) => /the same URL is given twice/.test(l)));
   // a file of the release changed after staging; a Mac binary staged by mistake
@@ -341,6 +349,144 @@ test('preflight catches each blocker: another cluster, an empty herald fallback,
   const as3 = ctxOf(h.root, { world: 3 });
   assert.equal((await preflight(as3)).ok, false);
   assert.ok(levels(as3, 'FAIL').some((l) => /wylls-world4-judges\.service is the other world's judge/.test(l)));
+});
+
+// ---- p2-vps-preflight-keeper-cluster: the templates and preflight follow the Rust herald / keeper of G-15 / G-16 ----
+
+test('(G-16) preflight accepts an empty WYLLS_RPC_FALLBACK: no fallback configured is one WARN line, never a FAIL', async () => {
+  for (const value of ['', '   ', ',', ' , ,']) {
+    const { root } = readyHost();
+    editCred(root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, `WYLLS_RPC_FALLBACK=${value}`));
+    // the unit still passes the flag, as shipped: the herald reads the empty argument as "none"
+    assert.match(fs.readFileSync(path.join(root, 'etc/systemd/system/wylls-herald.service'), 'utf8'), /--rpc-fallback \$\{WYLLS_RPC_FALLBACK\}/);
+    const ctx = ctxOf(root, { world: 4 });
+    const res = await preflight(ctx);
+    assert.deepEqual(levels(ctx, 'FAIL'), [], JSON.stringify(value));
+    assert.equal(res.ok, true);
+    assert.deepEqual(levels(ctx, 'WARN').filter((l) => l.startsWith('rpc.env')), ['rpc.env: WYLLS_RPC_FALLBACK is empty: no fallback URL configured; the herald, the gateway and the world-4 judges read the primary alone']);
+    // the primary and the keeper's two URLs are still checked; no "fallback #1" is invented from the empty value
+    assert.ok(levels(ctx, 'OK').some((l) => /^rpc\.url: 3 URL\(s\)/.test(l)), levels(ctx, 'OK').join('\n'));
+    assert.ok(!JSON.stringify(ctx.lines).includes('WYLLS_RPC_FALLBACK #'));
+  }
+  // --rpc-genesis with no fallback asks the URLs that exist, nothing else
+  const { root } = readyHost();
+  editCred(root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, 'WYLLS_RPC_FALLBACK='));
+  const asked = [];
+  const ctx = ctxOf(root, { world: 4, rpcGenesis: true, fetch: async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ result: DEVNET_GENESIS }) }; } });
+  assert.equal((await preflight(ctx)).ok, true);
+  assert.deepEqual(asked, [PRIMARY, PUBLIC]);
+  // a set fallback still meets every rule (the limits did not move)
+  const many = readyHost();
+  editCred(many.root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, `WYLLS_RPC_FALLBACK=${[1, 2, 3, 4].map((i) => `https://f${i}.devnet.example`).join(',')}`));
+  const mc = ctxOf(many.root, { world: 4 });
+  await preflight(mc);
+  assert.ok(levels(mc, 'FAIL').some((l) => /WYLLS_RPC_FALLBACK has 4 URLs: the herald takes at most 3/.test(l)));
+});
+
+test('(G-15) the keeper.toml template names cluster = "devnet" and install puts it on the host; preflight says what the keeper will refuse', async () => {
+  const tpl = fs.readFileSync(path.join(PROD, 'env/keeper.toml.example'), 'utf8');
+  assert.match(tpl, /^cluster = "devnet"$/m);
+  assert.equal(tomlTopString(tpl, 'cluster'), 'devnet');
+  assert.equal(tomlTopString(tpl, 'expected_genesis_hash'), null, 'the hash line of the template is a comment');
+  assert.deepEqual(keeperClusterProblems(tpl).problems, []);
+  const { root } = readyHost();
+  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8'), /^cluster = "devnet"$/m, 'install copies the line; fillConfig leaves it');
+  const ctx = ctxOf(root, { world: 4 });
+  assert.equal((await preflight(ctx)).ok, true);
+  assert.ok(levels(ctx, 'OK').includes('keeper.cluster: cluster = "devnet": every non-loopback rpc URL must answer devnet\'s genesis hash, or the keeper stops'), levels(ctx, 'OK').join('\n'));
+});
+
+test('(G-15) preflight FAILs a keeper.toml that does not pin devnet: no cluster line, testnet / mainnet-beta / another name, a blank value, another hash', async () => {
+  const run = async (f) => { const { root } = readyHost(); editCred(root, 'keeper.toml', f); const ctx = ctxOf(root, { world: 4 }); const res = await preflight(ctx); return { res, fails: levels(ctx, 'FAIL'), oks: levels(ctx, 'OK'), text: JSON.stringify(ctx.lines) }; };
+  const line = /^cluster = "devnet"\n/m;
+  const cases = [
+    ['the line removed (a keeper.toml from before this change)', (t) => t.replace(line, ''), /keeper\.cluster: no cluster = "devnet" line: without it the keeper refuses only mainnet-beta/],
+    ['commented out', (t) => t.replace(line, '# cluster = "devnet"\n'), /keeper\.cluster: no cluster = "devnet" line/],
+    ['blank (the keeper reads a blank value as not set)', (t) => t.replace(line, 'cluster = "  "\n'), /keeper\.cluster: no cluster = "devnet" line/],
+    ['testnet', (t) => t.replace(line, 'cluster = "testnet"\n'), /keeper\.cluster: cluster = "testnet": devnet only/],
+    ['mainnet-beta', (t) => t.replace(line, 'cluster = "mainnet-beta"\n'), /keeper\.cluster: cluster = "mainnet-beta": devnet only/],
+    ['a label the keeper does not know (it would refuse only mainnet-beta)', (t) => t.replace(line, 'cluster = "Devnet"\n'), /keeper\.cluster: cluster = "Devnet": devnet only/],
+    ['only inside a [table]: not the top-level key', (t) => t.replace(line, '') + '\n[extra]\ncluster = "devnet"\n', /keeper\.cluster: no cluster = "devnet" line/],
+    ['devnet by name, another chain by hash', (t) => t.replace(line, `cluster = "devnet"\nexpected_genesis_hash = "${MAINNET_GENESIS}"\n`), /keeper\.cluster: expected_genesis_hash is not devnet's genesis hash/],
+    ['another chain by hash alone', (t) => t.replace(line, `expected_genesis_hash = '${MAINNET_GENESIS}'\n`), /keeper\.cluster: expected_genesis_hash is not devnet's genesis hash/],
+  ];
+  for (const [name, f, want] of cases) {
+    const a = await run(f);
+    assert.equal(a.res.ok, false, name);
+    assert.ok(a.fails.some((l) => want.test(l)), `${name}: ${a.fails.join(' | ')}`);
+    assert.ok(!a.oks.some((l) => l.startsWith('keeper.cluster')), name);
+    assert.ok(!a.text.includes(SECRET), name);
+  }
+  // the hash itself in place of the name is as strict (the keeper then asks loopback URLs too): accepted
+  for (const f of [(t) => t.replace(line, `expected_genesis_hash = "${DEVNET_GENESIS}"\n`), (t) => t.replace(line, `cluster = 'devnet'\nexpected_genesis_hash = "${DEVNET_GENESIS}"\n`)]) {
+    const a = await run(f);
+    assert.deepEqual(a.fails, []);
+    assert.ok(a.oks.some((l) => /^keeper\.cluster: expected_genesis_hash = devnet's/.test(l)));
+  }
+  assert.equal(DEVNET_GENESIS, DEVNET_GENESIS_HASH, 'one hash in the lint and the release tool');
+});
+
+test('(G-16) keeper.toml: a blank fallback entry is skipped like the keeper skips it; a blank rpc[0] is a FAIL', async () => {
+  const run = async (rpc) => { const { root } = readyHost(); editCred(root, 'keeper.toml', (t) => t.replace(/^rpc = .*$/m, `rpc = ${rpc}`)); const ctx = ctxOf(root, { world: 4 }); const res = await preflight(ctx); return { res, ctx }; };
+  const blank = await run(`["${PRIMARY}", ""]`);
+  assert.deepEqual(levels(blank.ctx, 'FAIL'), []);
+  assert.ok(levels(blank.ctx, 'WARN').includes('keeper.toml: rpc has one URL (blank entries are dropped): the keeper runs without a fallback'));
+  const mid = await run(`["${PRIMARY}", " ", "${PUBLIC}"]`);
+  assert.equal(mid.res.ok, true);
+  assert.ok(!levels(mid.ctx, 'WARN').some((l) => l.startsWith('keeper.toml')), 'two URLs are left');
+  const first = await run(`["", "${PUBLIC}"]`);
+  assert.ok(levels(first.ctx, 'FAIL').includes('keeper.toml: rpc[0] is blank: the keeper has no chain without its primary'));
+  // positions in the lines are the file's own (the blank one keeps its index)
+  const bad = await run(`["${PRIMARY}", "", "https://api.testnet.solana.com"]`);
+  assert.ok(levels(bad.ctx, 'FAIL').some((l) => /keeper\.toml rpc\[2\]: its host names another cluster/.test(l)), levels(bad.ctx, 'FAIL').join('\n'));
+});
+
+test('a release from before G-15 / G-16 (its own keeper.toml template has no cluster line): preflight FAILs on what its binaries refuse', async () => {
+  const older = { files: { [KEEPER_TEMPLATE]: oldKeeperTemplate() } };
+  const newer = { files: { [KEEPER_TEMPLATE]: fs.readFileSync(path.join(REPO, KEEPER_TEMPLATE), 'utf8') } };
+  const rel = (h) => path.join(h.root, 'opt/wylls/releases', h.c3);
+  assert.equal(releaseKnowsClusterGuard(rel(readyHost(older))), false);
+  assert.equal(releaseKnowsClusterGuard(rel(readyHost(newer))), true);
+  assert.equal(releaseKnowsClusterGuard(rel(readyHost())), null, 'no template in the release: nothing is claimed');
+  const run = async (opts, mutate = () => {}) => { const h = readyHost(opts); mutate(h.root); const ctx = ctxOf(h.root, { world: 4 }); const res = await preflight(ctx); return { res, fails: levels(ctx, 'FAIL'), warns: levels(ctx, 'WARN') }; };
+  const emptyFb = (root) => editCred(root, 'rpc.env', (t) => t.replace(/^WYLLS_RPC_FALLBACK=.*$/m, 'WYLLS_RPC_FALLBACK='));
+  // the new keeper.toml (cluster named) on an old keeper: an unknown key, the keeper would not start
+  const a = await run(older);
+  assert.deepEqual(a.fails.filter((l) => !l.startsWith('preflight')), ['keeper.cluster: keeper.toml names the cluster but the current release is from before G-15: its frontier-keeper refuses `cluster` / `expected_genesis_hash` as an unknown key and will not start (activate a newer release first)']);
+  // an empty fallback on an old herald: it would not start
+  const b = await run(older, emptyFb);
+  assert.ok(b.fails.some((l) => /^rpc\.env: WYLLS_RPC_FALLBACK is empty but wylls-herald\.service passes --rpc-fallback \$\{WYLLS_RPC_FALLBACK\} and the current release is from before G-16/.test(l)), b.fails.join('\n'));
+  assert.ok(!b.warns.some((l) => l.startsWith('rpc.env')));
+  // a blank keeper fallback entry on an old keeper
+  const c = await run(older, (root) => editCred(root, 'keeper.toml', (t) => t.replace(/^rpc = .*$/m, `rpc = ["${PRIMARY}", ""]`)));
+  assert.ok(c.fails.some((l) => /^keeper\.toml: rpc has a blank fallback entry and the current release is from before G-16/.test(l)));
+  // the same settings on a release that has both: ready
+  const d = await run(newer, emptyFb);
+  assert.deepEqual(d.fails, []);
+  assert.equal(d.res.ok, true);
+});
+
+test('the templates say what the Rust herald / keeper do (source pins: G-15 key names and hash, G-16 blank rule)', () => {
+  const src = (f) => fs.readFileSync(path.join(REPO, 'frontier-node/crates', f), 'utf8');
+  assert.ok(src('fclient/src/cluster.rs').includes(`"${DEVNET_GENESIS}"`), 'devnet\'s genesis hash is the one fclient::cluster expects');
+  const cfg = src('keeper/src/config.rs');
+  assert.ok(cfg.includes('c.cluster = label("cluster")?;') && cfg.includes('c.expected_genesis_hash = label("expected_genesis_hash")?;'), 'keeper.toml keys cluster / expected_genesis_hash');
+  assert.ok(cfg.includes('return Err(format!("unknown key `{k}`"));'), 'an older keeper refuses the key: why preflight looks at the release');
+  assert.ok(cfg.includes('.filter(|(i, u)| *i == 0 || !u.trim().is_empty())'), 'blank rpc[1..] dropped, rpc[0] kept');
+  assert.ok(src('herald/src/main.rs').includes('const BLANK_OK: [&str; 2] = ["rpc-fallback", "expected-genesis-hash"];'), 'the herald reads a blank --rpc-fallback as none');
+  assert.ok(src('fclient/src/rpc.rs').includes('.filter(|u| !u.is_empty())'), 'parse_fallbacks skips blank items');
+  // … and no template or unit comment still says the herald refuses the empty value
+  const herald = fs.readFileSync(path.join(PROD, 'systemd/wylls-herald.service'), 'utf8');
+  assert.match(herald, /An EMPTY WYLLS_RPC_FALLBACK = no fallback\s+# \(G-16\)/);
+  const rpcEnv = fs.readFileSync(path.join(PROD, 'env/rpc.env.example'), 'utf8');
+  assert.match(rpcEnv, /EMPTY \(`WYLLS_RPC_FALLBACK=`, also blank or only commas\) = no fallback URL configured/);
+  const rpcJson = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc/rpc-endpoints.example.json'), 'utf8'));
+  assert.match(rpcJson.services.herald.emptyFallback, /^G-16: an EMPTY WYLLS_RPC_FALLBACK .* is no fallback/);
+  assert.match(rpcJson.services.keeper.clusterGuard, /cluster = "devnet"/);
+  assert.equal(rpcJson.genesisHash, DEVNET_GENESIS);
+  for (const [name, t] of [['wylls-herald.service', herald], ['rpc.env.example', rpcEnv], ['rpc-endpoints.example.json', JSON.stringify(rpcJson)]]) {
+    assert.doesNotMatch(t, /refuses an (?:EMPTY|empty)\s+(?:# )?--rpc-fallback|herald refuses to start|none in the binary/, name);
+  }
 });
 
 test('preflight: a Mach-O (Mac) or aarch64 binary in the release is a FAIL — the Mac\'s binaries do not run on the VPS', async () => {
