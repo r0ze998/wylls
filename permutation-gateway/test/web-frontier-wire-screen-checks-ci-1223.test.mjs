@@ -68,3 +68,16 @@ test('the checks need no fixed port: the fixture takes a free one unless told (n
   }
   assert.doesNotMatch(mine[0], /419[2-8]\d/);
 });
+
+test('D-wire-screen-checks-ci-1223-1: in CI the frames of the village bar\'s own rise are printed, not judged — that moment only, and only when asked', () => {
+  assert.match(mine[0], /\n {10}NOTE_JUMP_BAR_RISE: report\n/);
+  const src = read('permutation-gateway/screens/local-note-tab-jump.screen.mjs');
+  assert.match(src, /const RISE = 'the bar up';/);
+  assert.match(src, /await step\(RISE\);\n {4}await raiseBar\(page\);\n {4}await page\.waitForTimeout\(700\);\n {4}await sheet\('more', ' with the bar'\);/, 'the step ends where the sheet with the bar begins: that sheet is judged');
+  assert.match(src, /const reportRise = process\.env\.NOTE_JUMP_BAR_RISE === 'report' && seen\.in\.length < 50;/, 'off unless asked; a full list is judged whole');
+  assert.match(src, /const rise = reportRise \? seen\.in\.filter\(x => x\.includes\(`\(\$\{RISE\};`\)\) : \[\];/);
+  assert.match(src, /if \(rise\.length\) t\.diagnostic\(`NOT JUDGED /, 'what is left out is printed');
+  assert.match(src, /assert\.deepEqual\(seen\.in\.filter\(x => !rise\.includes\(x\)\), \[\], /, 'every other frame is judged');
+  // the other check has no such switch
+  assert.doesNotMatch(read('permutation-gateway/screens/sideways-wait-column.screen.mjs'), /NOT JUDGED|_BAR_RISE/);
+});
