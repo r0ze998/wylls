@@ -74,6 +74,10 @@ import * as localReturn from './flocalplay-return.mjs';
 import * as localConquest from './flocalplay-conquest.mjs';
 import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
+// (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
+import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
+import { submitSponsoredAct } from './fguest-act.mjs';
+import { sponsorStatus } from './realworld.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -439,6 +443,9 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
   // village, its fields — for Join only the nation: its expiry is re-made from the clock at every press). The ordinary
   // `sendKey` is not used here: it would tell a Join pressed one second later apart from the one still being signed.
   if (route === 'local-act') {
+    // (p2-w4-guest-join-jp-audit: the browser key holds no SOL — an order whose fee or rent the operator does not pay is
+    //  refused here, in words, before anything is built, signed or sent)
+    if (browserKeyNow() && !browserKeyPays(name)) return early({ code: 'BrowserKeyNotPaid' });
     const g = pl.gate();
     if (!g?.ok) return early({ code: g?.code ?? 'LocalActNotAllowed' });
     const local = { scope: localAct.localActScope({ identity: pl.identity, relay: g.relay }), key: localAct.localActKey(name, v, fields), origin: g.relay,
@@ -643,6 +650,30 @@ function devnetGate() {
   return { ok: true, relay: devnetPlay.relay };
 }
 export const devnetPlayOn = () => devnetPlay !== null;
+/**
+ * (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a)) The BROWSER KEY this devnet page plays with (fbrowserkey.mjs:
+ * a visitor with no key app started with a key this browser made and keeps), or null — the connected wallet is not it.
+ * It holds no SOL: the operator's relay pays its Join, its first village and the fee of `devnetPlay.sponsoredActs`
+ * (signed by its session key, fguest-act.mjs); an order that would need SOL is refused before anything is built
+ * (`BrowserKeyNotPaid`).
+ */
+function browserKeyNow() {
+  const k = currentBrowserKey();
+  return k && !localPlay && devnetPlay && FS.wallet?.address === k.address && wallet.connected()?.address === k.address ? k : null;
+}
+const browserKeyPays = name => !!browserKeyNow() && devnetPlay.sponsoredActs.includes(name);
+/** The scope this page's browser key is kept under: this origin, the pinned devnet program and its Season account; null elsewhere. */
+function browserKeyScopeNow() {
+  const pin = io.pinned();
+  if (localPlay || pin?.cluster !== 'devnet') return null;
+  try { return browserKeyScope({ origin: globalThis.location?.origin, programId: pin.programId, seasonAddress: pin.addresses?.season }); } catch { return null; }
+}
+/** Whether the operator pays a Join and a first village now (realworld.mjs sponsorStatus): asked once, shown by the nation screen's guest entry. */
+function askSponsorOnce() {
+  if (FS.sponsor !== undefined || FS.wallet || devnetPlay?.sponsoredVillage !== true) return;
+  FS.sponsor = null;
+  sponsorStatus(io.request).then(r => { FS.sponsor = r; invalidate('panel'); }, () => { FS.sponsor = { open: false, left: null, code: 'network' }; invalidate('panel'); });
+}
 /** A wide devnet season the page plays itself (rim first villages, the wide claim). */
 const devnetWideNow = () => devnetPlayMod.devnetWide({ devnetPlay, record: FS.record, world: FS.world ?? (FS.record ? worldOf(FS.record) : null) });
 /** Whether first villages past the heartland go by the one-site village request (local wide worlds; wide devnet seasons). */
@@ -783,6 +814,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
       const late = typeof v === 'object' ? fwide.wideRefusal(name, v, null) : null;
       if (late) return { ok: false, code: late.code, error: late.text, text: late.text };
       // (a relay that does not serve the economy routes: said as it always was — local play is reads only there)
+      // (p2-w4-guest-join-jp-audit: the browser key's act — fee-paid, signed by its session key, fguest-act.mjs)
+      if (local && browserKeyPays(name)) return submitSponsoredAct({ name, v, fields }, { ...lo.deps, session: () => browserKeyNow()?.session ?? null, names: devnetPlay.sponsoredActs });
       if (local) return localAct.submitLocalAct({ name, v, fields }, lo.deps).then(x => { if (x.ok || x.code !== 'LocalActNotServed') return x; const ro = localPlayReadOnly(); return { ok: false, code: ro.code, error: ro.text, text: ro.text }; });
       return tx.submit({ name, accounts, fields, signer: sign, requester, citizen: requester ? viewerCitizen() : undefined, invite: v.invite, resident });
     };
@@ -1001,7 +1034,7 @@ export const inviteRequired = season => !!season?.joinGate?.some?.(x => x !== 0)
 // ------------------------------------------------------------------ refresh
 const Buffer2hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
 let herald = null, refreshTimer = null, cursor = 0, conquestRefresh = 0, homesRefresh = 0, viewerRefresh = 0;
-let walletSyncEpoch = 0, connectingWallet = false;
+let walletSyncEpoch = 0, connectingWallet = false, guestJoining = false;
 
 function refreshSoon(ms = 1500) {
   clearTimeout(refreshTimer);
@@ -1100,6 +1133,7 @@ export function adoptConnectedWallet(next = wallet.connected()) {
   FS.meStatus = next ? 'loading' : 'ready';
   FS.meError = null;
   invalidate('panel', 'tabs', 'chips', 'map');
+  if (!next) askSponsorOnce();   // (p2-w4-guest-join-jp-audit: the nation screen's guest entry is back — is the Join paid now?)
   return true;
 }
 
@@ -5010,6 +5044,38 @@ export const ACTIONS = {
   },
   'nft-logout': async () => { adoptResident(null); await refresh(); },
   'pick-faction': d => { FS.joinDraft = { ...(FS.joinDraft ?? {}), faction: num(d.f) }; invalidate('panel'); if (needsHomeChoice()) return refreshHomes({ force: true }); },
+  // (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6) START WITHOUT A KEY APP: this browser makes and
+  // keeps the player's key (fbrowserkey.mjs), it becomes the page's connected key through the ordinary Wallet Standard
+  // path, and the press goes on as the ordinary Start — the operator-paid Join and first village of this devnet world.
+  // Only on a verified devnet world whose gateway pays both; nothing is made, kept or sent anywhere else.
+  'guest-join': async () => {
+    if (guestJoining) return;
+    const faction = FS.joinDraft?.faction;
+    if (!Number.isInteger(faction)) return failed({ code: 'PickFaction' });
+    const start = () => (instantHomeEnabled(FS.season) ? confirmHome() : ACTIONS.join());
+    if (FS.wallet) return start();
+    const scopeNow = browserKeyScopeNow();
+    if (!scopeNow || devnetPlay?.sponsoredVillage !== true) return failed({ code: 'GuestJoinClosed' });
+    guestJoining = true;
+    busy(() => L`参加の準備をしています…`);
+    try {
+      let key;
+      try { key = await openBrowserKey({ cluster: 'devnet', scope: scopeNow }); key.announce(); }
+      catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
+      connectingWallet = true;
+      try { await wallet.connect(key.wallet, { chain: wallet.chainOf('devnet') }); }
+      catch { return failed({ code: 'BrowserKeyFailed' }); }
+      finally { connectingWallet = false; }
+      await syncConnectedWallet({ refreshUnchanged: true });
+      if (!browserKeyNow()) return failed({ code: 'BrowserKeyFailed' });
+      setNotice(null);
+      // (a kept key that has joined already: the page shows its village now — nothing is sent)
+      if (FS.citizen) return;
+      // (the change of viewer cleared the nation choice: the guest's own pick is made again, its land read as for a press)
+      if (!Number.isInteger(FS.joinDraft?.faction)) await ACTIONS['pick-faction']({ f: String(faction) });
+      return await start();
+    } finally { guestJoining = false; }
+  },
   join: async () => {
     const still = homeJoinStill; homeJoinStill = null;   // (asked by confirmHome: is that confirm still its own?)
     // LOCAL PLAY: no in-game key is derived, remembered or registered. The page's memory-only wallet signs the Join
@@ -5024,7 +5090,9 @@ export const ACTIONS = {
       if (!localPlay && devnetPlay?.sponsoredJoin === true) {
         const noteAt = FS.homeChoice?.busy ? homeNoteNow() : null, noteSent = new Set();
         return act('Join', { v: { faction: FS.joinDraft.faction }, via: 'relay',
-          fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },
+          // (p2-w4-guest-join-jp-audit: the browser key names its own SESSION key — the actor of its fee-paid acts,
+          //  which the relay refuses from the authority itself; every other wallet stays its own session key, as before)
+          fields: { faction: FS.joinDraft.faction, session: fromBase58(FS.wallet.address), session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600), ...(browserKeyNow() ? { session: fromBase58(browserKeyNow().session.address) } : {}) },
           onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature, via: 'relay' } }); } },
           onLost: () => dropHomeNote(noteAt, noteSent) });
       }
@@ -5678,6 +5746,11 @@ export async function startPlay({ herald: h, cfg }) {
   Object.defineProperty(FS, 'devnetWide', { configurable: true, enumerable: false, get: () => devnetWideNow() });
   // (devnet-territory-dev: a devnet territory world the page claims tiles in — screens/holding.mjs wideClaimModel)
   Object.defineProperty(FS, 'devnetTerritory', { configurable: true, enumerable: false, get: () => devnetTerritoryNow() });
+  // (p2-w4-guest-join-jp-audit: whether the connected key is this browser's own — screens/join.mjs words its note by it)
+  Object.defineProperty(FS, 'browserKey', { configurable: true, enumerable: false, get: () => !!browserKeyNow() });
+  // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
+  //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
+  Object.defineProperty(FS, 'devnetPlayPending', { configurable: true, enumerable: false, get: () => devnetFeedsPending && !localPlay && io.pinned()?.cluster === 'devnet' });
   Object.defineProperty(FS, 'devnetWideLand', { configurable: true, enumerable: false,
     get: () => (devnetWideNow() ? Object.freeze({ targets: devnetPlayMod.wideTargetsOf(typeof FS.wideLandNow === 'function' ? FS.wideLandNow() : null) }) : null) });
   Object.defineProperty(FS, 'localMarchFor', { configurable: true, enumerable: false, value: (holding, hostId) => localMarchFor(holding ? holdingByRef(FS.holdings, holding) : null, hostId) });
@@ -5724,6 +5797,11 @@ export async function startPlay({ herald: h, cfg }) {
   try {
     // A silent reconnect of the wallet used last time (no popup; nothing if it does not trust this page).
     const last = localPlay ? null : wallet.lastWalletName();
+    // (p2-w4-guest-join-jp-audit: a visitor who started here with the browser key — the key this browser KEPT for this
+    //  devnet world is offered again, so the reconnect below finds it; a browser that kept none makes nothing here)
+    if (last === BROWSER_KEY_NAME && browserKeyScopeNow()) {
+      try { (await openBrowserKey({ cluster: 'devnet', scope: browserKeyScopeNow(), create: false }))?.announce(); } catch (e) { console.error('frontier browser key:', e?.code ?? e); }
+    }
     const entry = last && (FS.walletList ?? []).find(w => w.name === last && !w.why);
     if (entry) {
       const c = await wallet.connect(entry, { chain: wallet.chainOf(pin?.cluster ?? 'localnet'), silent: true }).catch(() => null);
@@ -5746,6 +5824,7 @@ export async function startPlay({ herald: h, cfg }) {
     if (!localPlay && io.pinned()?.cluster === 'devnet') {
       try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash }); } finally { devnetFeedsPending = false; }
       FS.devnetPlay = devnetPlay;
+      askSponsorOnce();
       // (a gateway that does not say "no prize pool" — an older one, or none read — is asked now, as it was at the start)
       if (prizeFeedState() === 'ask' && !devnetPlay) refreshPrize().catch(() => null);
       // (rent-live-rest: the route is known now — ask the cluster's rent at once rather than after the model's retry)

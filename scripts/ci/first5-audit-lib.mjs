@@ -2,7 +2,8 @@
 // scripts/ci/first5-audit.mjs drives a muted headless Chromium and hands what it saw to these functions; the unit test
 // (first5-audit.test.mjs) checks them on literal data.
 //
-//   scanForbidden(chunks)          the words a player must never read: `wallet`, `connect`, `sign-up` (any case)
+//   scanForbidden(chunks)          the words a player must never read: `wallet`, `connect`, `sign-up` (any case) and
+//                                  their Japanese forms (ウォレット, サインアップ, 接続 as a wallet prompt)
 //   classifyControl(observation)   ok / noop-selected / dead / error / blocked / unverified for one clicked control
 //   layoutFindings(snapshot, …)    horizontal overflow, a key control outside the viewport, overlapping / covered controls
 //   buildFindings(run) / scoreRun  findings with a severity (S1 blocker … S3 minor), a 0–100 score and pass / fail
@@ -12,31 +13,39 @@
 /** The words no player-facing text may hold (owner rule). `wallet` and `connect` match inside longer words too
  *  ("walletless", "reconnecting"): the rule is zero occurrences. `sign-up` also as "sign up" / "signup" (whole words,
  *  so "design update" is not one). */
-export const FORBIDDEN = [
+const FORBIDDEN_EN = [
   { word: 'wallet', re: /wallet/gi },
   { word: 'connect', re: /connect/gi },
   { word: 'sign-up', re: /\bsign[\s\-_‐-―]?up\b/gi },
 ];
-/** The same words in Japanese text. Listed apart (`variant: true`): they are reported, and do not fail a run — whether
- *  the rule covers them is the owner's call (Q-P2F5-1). */
-export const FORBIDDEN_VARIANTS = [
-  { word: 'wallet', re: /ウォレット/g },
-  { word: 'sign-up', re: /サインアップ/g },
+/** The same words in Japanese text (r0ze 2026-12-24, Q-P2F5-2: they fail a run exactly as the English ones).
+ *  ウォレット and サインアップ: any occurrence. 接続 is an everyday word (「サーバーに接続できません」, 「接続を確認して再試行」,
+ *  「接続先」, 「接続用トークン」 are not the forbidden one), so `connect` is only its WALLET-CONNECT use: 接続 in one sentence
+ *  with ウォレット, a control or line that is nothing but 接続 / 接続する / 再接続 / 接続を切る / 接続を解除 / 接続済み, and the loan
+ *  word コネクト. */
+const FORBIDDEN_JA = [
+  { word: 'wallet', re: /ウォレット/g, lang: 'ja' },
+  { word: 'sign-up', re: /サインアップ/g, lang: 'ja' },
+  { word: 'connect', re: /ウォレット[^。．！？!?\n]{0,24}?接続|接続[^。．！？!?\n]{0,24}?ウォレット|^[ \t\u3000]*再?接続(?:する|を切る|を解除|解除|済み)?[ \t\u3000]*$|コネクト/gm, lang: 'ja' },
 ];
+export const FORBIDDEN = [...FORBIDDEN_EN, ...FORBIDDEN_JA];
+/** Forms that are listed and do NOT fail a run: none now (the Japanese forms were here until Q-P2F5-2; `variant` stays in
+ *  a hit and in the report so that a later non-failing form has a place). */
+export const FORBIDDEN_VARIANTS = [];
 
 const squeeze = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-/** Every forbidden word in `chunks` ([{text, selector?, where?}] or plain strings): [{word, match, context, selector, where, variant}]. */
+/** Every forbidden word in `chunks` ([{text, selector?, where?}] or plain strings): [{word, match, context, selector, where, variant, lang}]. */
 export function scanForbidden(chunks, { variants = true } = {}) {
   const hits = [];
   for (const c of chunks ?? []) {
     const text = typeof c === 'string' ? c : c?.text;
     if (!text) continue;
     const lists = variants ? [[FORBIDDEN, false], [FORBIDDEN_VARIANTS, true]] : [[FORBIDDEN, false]];
-    for (const [list, variant] of lists) for (const { word, re } of list) {
+    for (const [list, variant] of lists) for (const { word, re, lang = 'en' } of list) {
       for (const m of String(text).matchAll(new RegExp(re.source, re.flags))) {
         const whole = squeeze(text), a = Math.max(0, m.index - 40), b = Math.min(text.length, m.index + m[0].length + 40);
-        hits.push({ word, match: m[0], context: whole.length <= 200 ? whole : squeeze(text.slice(a, b)), selector: c?.selector ?? null, where: c?.where ?? 'text', variant });
+        hits.push({ word, match: m[0], context: whole.length <= 200 ? whole : squeeze(text.slice(a, b)), selector: c?.selector ?? null, where: c?.where ?? 'text', variant, lang });
       }
     }
   }
@@ -47,7 +56,7 @@ export function scanForbidden(chunks, { variants = true } = {}) {
 export function dedupeHits(hits) {
   const seen = new Map();
   for (const h of hits) {
-    const key = `${h.word}|${h.variant ? 'v' : ''}|${h.context.toLowerCase()}`;
+    const key = `${h.word}|${h.variant ? 'v' : ''}|${h.match}|${h.context.toLowerCase()}`;
     const old = seen.get(key);
     if (!old || (!old.selector && h.selector)) seen.set(key, h);
   }
@@ -127,7 +136,7 @@ export function buildFindings(run, budget = BUDGET) {
   for (const w of run.blockedWrites ?? []) f.push({ type: 'write-attempt', severity: 'S1', selector: null, step: w.step, detail: `the page tried a write while only looking: ${w.method} ${w.url} (stopped by the audit)` });
   for (const h of run.forbidden ?? []) {
     f.push({ type: h.variant ? 'forbidden-word-variant' : 'forbidden-word', severity: h.variant ? 'S3' : 'S1', selector: h.selector, step: h.step, shot: h.shot,
-      detail: `${h.variant ? 'Japanese form of a forbidden word' : 'forbidden word'} "${h.match}" (${h.word}) in ${h.where}: “${h.context}”`, word: h.word });
+      detail: `${h.variant ? 'listed form of a forbidden word' : 'forbidden word'} "${h.match}" (${h.word}) in ${h.where}: “${h.context}”`, word: h.word });
   }
   for (const s of run.steps ?? []) for (const l of s.layout ?? []) f.push({ ...l, step: s.name, shot: s.shot });
   for (const c of run.controls ?? []) {

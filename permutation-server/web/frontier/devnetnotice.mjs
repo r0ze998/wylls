@@ -28,6 +28,7 @@ import { FS } from './fstate.mjs';
 import { L, addEnglish, onLangChange, lang } from '../lang.mjs';
 import { html } from '../util.mjs';
 import { guestEntry } from './realworld.mjs';
+import { keyAppCount } from './realworld.mjs';
 import liveEn from '../lang/en-frontier-live.mjs';
 
 // the module's own words, merged as it loads (idempotent: a key the table already has keeps its English)
@@ -38,7 +39,7 @@ export const noticeOn = (fs = FS, g = globalThis) => !g.__wyllsDemo && fs?.pin?.
 
 /** Does a guest from the walletless demo read it (no crypto words)? */
 // (the same reading as screens/join.mjs guestOf: the nation screen shows the guest's confirm exactly then)
-const isGuest = (fs = FS) => { try { return !!guestEntry({ arrival: fs.arrival ?? null, mode: fs.mode, sample: fs.sample ?? null, localPlay: fs.localPlay ?? null, wallet: fs.wallet ?? null, joined: !!fs.citizen || !!fs.resident, sponsor: fs.sponsor ?? null, walletShown: !!fs.guestWallet }).show; } catch { return false; } };
+const isGuest = (fs = FS) => { try { return !!guestEntry({ arrival: fs.arrival ?? null, mode: fs.mode, sample: fs.sample ?? null, localPlay: fs.localPlay ?? null, wallet: fs.wallet ?? null, joined: !!fs.citizen || !!fs.resident, sponsor: fs.sponsor ?? null, walletShown: !!fs.guestWallet, sponsored: fs.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(fs.walletList) }).show; } catch { return false; } };
 
 /** The notice's sentence (the language now). `guest`: the same three facts without "Solana devnet" / "SOL". */
 export function noticeText({ guest = false } = {}) {

@@ -115,7 +115,7 @@ function noteCaptures(g) {
   if (lastGoal && lastGoal.posted === g.posted && !g.result) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
   lastGoal = g;
 }
-const WALLET_PROMPT = /connect a wallet|No wallet found|Install a Solana wallet|ウォレットをつな|ウォレットが見つかりません|ウォレットを入れて/;
+const WALLET_PROMPT = /connect a wallet|No wallet found|Install a Solana wallet|ウォレットをつな|ウォレットが見つかりません|ウォレットを入れて|choose your key first|Choose your key|自分の鍵を選/;   // (p2-w4-guest-join-jp-audit: with the reworded prompt — \"key\", Q-P1AO-5 — beside the earlier words)
 async function noWalletPrompt(step) {
   const text = await page.locator('body').innerText().catch(() => '');
   const hit = WALLET_PROMPT.exec(text)?.[0] ?? null, buttons = await page.locator('[data-act="connect"]').count();

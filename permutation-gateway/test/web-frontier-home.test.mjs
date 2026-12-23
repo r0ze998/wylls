@@ -176,6 +176,6 @@ test('LP8-2: a press whose wait ends in another context, or with no candidate re
   assert.equal((body.match(/if \(contextSeq !== pressed\) return;/g) ?? []).length, 0, 'no silent end after the wait');
   assert.ok(j.includes('data-home-dropped="${FS.homeDropped.why ?? \'context\'}"'));
   assert.match(j, /土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。/);
-  assert.match(j, /読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。/);
+  assert.match(j, /読み込みの間に世界か鍵の状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。/);
   assert.match(c, /FS\.homeChoice = null;\n  FS\.homeDropped = null;/, 'another viewer starts without the note');
 });

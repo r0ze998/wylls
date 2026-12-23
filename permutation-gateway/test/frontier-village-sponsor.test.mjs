@@ -214,11 +214,11 @@ test('every refusal of the first village has its own Japanese and English text; 
     setLang('ja');
     const ja = failureText({ code: c, httpStatus: 429 });
     assert.doesNotMatch(ja, /不明なエラー|今日送れる操作/, c);
-    assert.equal(/もう一度押すと、ウォレットから/.test(ja), used.includes(c), c);
+    assert.equal(/もう一度押すと、自分の鍵から/.test(ja), used.includes(c), c);   // (p2-w4-guest-join-jp-audit: the join copy says "key", Q-P1AO-5)
     setLang('en');
     const en = failureText({ code: c, httpStatus: 429 });
     assert.doesNotMatch(en, /[ぁ-んァ-ン一-龥]/, `${c}: English text has no Japanese left`);
-    assert.equal(/Press again to place your village with your wallet paying/.test(en), used.includes(c), c);
+    assert.equal(/Press again to place your village with your own key paying/.test(en), used.includes(c), c);
     assert.notEqual(en, ja);
   }
   // (r0ze Q-VPR562-1 b) the cap texts no longer promise a midnight wait; they say nothing was sent

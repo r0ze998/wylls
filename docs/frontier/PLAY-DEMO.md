@@ -1769,7 +1769,7 @@ cannot do it, the picker says "This browser can't start the demo" in place of th
 
 - "The demo uses your browser's signing feature (Ed25519 in WebCrypto), and this browser doesn't support it. Please open
   the demo in Chrome or Edge 137 or later, Firefox 129 or later, or Safari 17 or later."
-- "This page isn't open over a secure connection (https), so the browser's signing feature is turned off. Open the demo
+- "This page isn't open over https, so the browser's signing feature is turned off. Open the demo
   at its https address."
 
 Nothing is saved or replayed then.
@@ -1823,8 +1823,9 @@ seed, the same for every guest, and it never leaves the demo — nor the save, t
 
 On the real world's page you see your language, your nation already chosen on the nation screen ("Welcome from the demo.
 Cinder is chosen, as in the demo; press another banner to change it.") and **nothing to set up**. That join without any setup is
-paid by the operator (item 25-1) and is **not open yet**: the button "Join Cinder" stays off, and the real world's page
-says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with a wallet." The
-other way to join shows only after its button "Join with a wallet instead" (both lines are that page's, not the
-demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
+paid by the operator (item 25-1): on a world whose operator pays the Join and the first village (World 4) the button
+"Join Cinder" starts you with a key this browser makes and keeps (PLAY-DEVNET.md §1); on a world that does not, it stays
+off and the page says so in its own words: "Joining without any setup is not open yet. Until it opens, you can join with
+your own key." The other way to join shows only after its button "Join with your own key instead" (these lines are that
+page's, not the demo's). The fragment leaves the address bar at once, so a reload or a copied address is an ordinary visit.
 

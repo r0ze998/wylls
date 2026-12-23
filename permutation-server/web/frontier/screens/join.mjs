@@ -30,7 +30,7 @@ import { cardHead, stamp, fold, ring } from './parts.mjs';
 import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
-import { guestEntry } from '../realworld.mjs';
+import { guestEntry, keyAppCount } from '../realworld.mjs';
 import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
@@ -47,8 +47,8 @@ function walletButtons(FS) {
 }
 
 function renderWallets(FS) {
-  return html`<section class="vcard" aria-labelledby="join-wallet">${cardHead({ id: 'join-wallet', ic: 'seal', title: L`ウォレットをつなぐ` })}
-    <p>${L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}</p>
+  return html`<section class="vcard" aria-labelledby="join-wallet">${cardHead({ id: 'join-wallet', ic: 'seal', title: L`自分の鍵を選ぶ` })}
+    <p>${L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}</p>
     ${walletButtons(FS)}</section>`;
 }
 
@@ -153,17 +153,20 @@ export function renderNations(FS) {
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
       ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
         : guest.show ? guestJoin(FS, guest, pick, busy)
-        : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先にウォレットをつなぎます。`}</span>${walletButtons(FS)}</div>`}
+        // (p2-w4-guest-join-jp-audit: a devnet page that has not read its gateway's word yet, and no key app found — whether
+        //  this world starts a visitor without one is not known for a moment: a waiting line, not a prompt for a key)
+        : FS.devnetPlayPending && keyAppCount(FS.walletList) === 0 ? html`<p class="nc-early" role="status" data-guest-entry="pending">${L`参加の準備をしています…`}</p>`
+        : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先に自分の鍵を選びます。`}</span>${walletButtons(FS)}</div>`}
     </div>
     ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${instant ? ownWaitLine(FS, 'nc-early') : ''}
     ${instant && homesLoadingLine(FS.homeChoice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
       ? L`土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`
-      : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
+      : L`読み込みの間に世界か鍵の状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
     ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
-    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    <p class="nc-note">${FS.sample?.demo?.war === true ? '' : FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : guest.show || FS.browserKey ? L`国を選ぶだけで始められます。最初の村の場所は自動で決まります。` : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用の鍵が自分で署名します（確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay?.sponsoredVillage === true ? L`devnet では、参加と最初の村の手数料と家賃は運営が立て替えます（1回ずつ、1日の上限があります）。そのあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay?.sponsoredJoin === true ? L`devnet では、参加の手数料と家賃は運営が立て替えます（1日の上限があります）。参加のあとは、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.devnetPlay ? L`devnet では、あなたの鍵が命令ごとに1回だけ署名し、手数料と家賃もその鍵から払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`鍵アプリが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`自分の鍵を使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick && !FS.sample?.demo ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
     ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
@@ -177,26 +180,33 @@ export function renderNations(FS) {
 }
 
 /** The guest entry's state for this page (realworld.mjs guestEntry over FS). */
-export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet });
+// (p2-w4-guest-join-jp-audit: `sponsored` — this world's gateway pays the Join and the first village, fdevnetplay.mjs;
+//  `wallets` — the key apps found, null before the page listed them: a visitor with none gets the guest entry without the demo)
+export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.mode, sample: FS.sample ?? null, localPlay: FS.localPlay ?? null, wallet: FS.wallet ?? null, joined: !!FS.citizen || !!FS.resident, sponsor: FS.sponsor ?? null, walletShown: !!FS.guestWallet, sponsored: FS.devnetPlay?.sponsoredVillage === true, wallets: keyAppCount(FS.walletList) });
 
 /**
- * (item 25-2) The nation screen's confirm for a guest who came from the walletless demo (r0ze 2026-12-07 Q1 b, Q2 a):
- * a welcome line, "Join <nation>" — sent without a wallet once the operator-paid Join is open (item 25-1) — and the
- * wallet only behind "Join with a wallet instead". No crypto words in the guest's own lines.
+ * (item 25-2) The nation screen's confirm for a guest (r0ze 2026-12-07 Q1 b, Q2 a; 2026-12-24 Q-P2F5-1 (a), Q-P1AO-6): a
+ * visitor who came from the walletless demo (a welcome line), or one with no key app on a world whose operator pays the
+ * Join and the first village. "Start as <nation>" is sent with the browser's own key (fbrowserkey.mjs; controller.mjs
+ * `guest-join`) while the operator-paid Join is open; a key app the visitor already has is only behind "Join with your
+ * own key instead" (not offered when none was found). No crypto words in the guest's own lines.
  */
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
   const status = g.asking ? L`準備なしで参加できるか確かめています…`
     : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
-    : L`準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。`;
-  const hi = g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
+    : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
+  // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
+  const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;
   return html`<div class="nc-guest" data-guest-entry="${g.asking ? 'asking' : g.open ? 'open' : 'closed'}" data-guest-why="${g.why ?? ''}">
-    <p class="nc-guest-hi">${hi}</p>
+    ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
-    ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`ウォレットで参加する：`}</span>${walletButtons(FS)}</div>`
-      : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりにウォレットで参加する`}</button>`}
+    ${g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
+    ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
+      : g.wallets === 0 ? ''
+      : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}
   </div>`;
 }
 
@@ -204,7 +214,7 @@ export function guestJoin(FS, g, pick, busy = false) {
 export function demoCryptoNotice(code) {
   return html`<div class="notice error nc-crypto" role="alert" data-demo-crypto="${code}"><strong>${L`このブラウザでは体験版を始められません`}</strong>
     <p>${code === 'InsecureContext'
-    ? L`このページは安全な接続（https）で開かれていないため、ブラウザの署名の機能が使えません。体験版の https の住所で開いてください。`
+    ? L`このページは https で開かれていないため、ブラウザの署名の機能が使えません。体験版の https の住所で開いてください。`
     : L`体験版は、ブラウザの署名の機能（WebCrypto の Ed25519）を使います。このブラウザはそれに対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`}</p></div>`;
 }
 
@@ -229,7 +239,7 @@ function renderSessionFix(FS) {
   const held = delegationOf(FS);
   if (held) return renderDelegated(held, { kept: !!held.foreign && FS.keyKept === held.agentKey });
   return html`<section class="vcard" aria-labelledby="join-key">${cardHead({ id: 'join-key', ic: 'lock', title: L`ゲーム内の鍵` })}
-    <p>${L`この端末にはこの世界のゲーム内の鍵がありません。ウォレットで同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
+    <p>${L`この端末にはこの世界のゲーム内の鍵がありません。自分の鍵で同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
     ${registeredKey(FS.citizen) ? keyHint() : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="session">${L`鍵を作り直す`}</button></div></section>`;
 }
@@ -453,12 +463,12 @@ const shortKey = k => `${String(k).slice(0, 4)}…${String(k).slice(-4)}`;
 export function renderNfts(FS) {
   if (FS.resident) {
     return html`<section class="vcard" aria-labelledby="join-nft">${cardHead({ id: 'join-nft', ic: 'seal', title: L`NFTで遊んでいます` })}
-      <p>${L`住民NFT ${shortKey(FS.resident.asset)} の住民として遊んでいます。操作のたびにウォレットが署名を求めます。NFTを譲渡すると、この端末からは操作できなくなります。`}</p>
-      <div class="actions"><button type="button" class="btn" data-act="nft-logout">${L`ウォレットの住民に戻る`}</button></div></section>`;
+      <p>${L`住民NFT ${shortKey(FS.resident.asset)} の住民として遊んでいます。操作のたびに鍵アプリが署名を求めます。NFTを譲渡すると、この端末からは操作できなくなります。`}</p>
+      <div class="actions"><button type="button" class="btn" data-act="nft-logout">${L`自分の鍵の住民に戻る`}</button></div></section>`;
   }
   // (workstream 07: a list that could not be read is not an empty one: say so, and offer nothing from it)
   if (FS.wallet && FS.nftsRead && !FS.nftsRead.ok) return html`<section class="vcard" aria-labelledby="join-nft">${cardHead({ id: 'join-nft', ic: 'seal', title: L`住民NFTで入る` })}
-    <p class="blocked" role="status" data-read="unread">${L`このウォレットの住民NFTを読み込めませんでした（${FS.nftsRead.code ?? '?'}）。NFTが無いという意味ではありません。もう一度読み込むと、また確かめます`}</p></section>`;
+    <p class="blocked" role="status" data-read="unread">${L`この鍵の住民NFTを読み込めませんでした（${FS.nftsRead.code ?? '?'}）。NFTが無いという意味ではありません。もう一度読み込むと、また確かめます`}</p></section>`;
   const list = FS.nfts?.residents ?? [];
   if (!FS.wallet || !list.length) return '';
   const pick = Number.isInteger(FS.joinDraft?.faction);

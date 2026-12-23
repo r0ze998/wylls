@@ -23,11 +23,20 @@ announcement. That is why no address is written in this document.
 
 The address ends with `/frontier/frontier/`. You are in the right place when you see the title and the six nations.
 
-**Coming from the walletless demo** (item 25-2, not on the devnet page yet: it comes with a page update): the demo's
+**Coming from the walletless demo** (item 25-2): the demo's
 "Join the real world" opens this page with your language and the nation you played (nothing else; [PLAY-DEMO.md](PLAY-DEMO.md)
-§11). The nation screen then shows that nation chosen and no wallet. Joining without a wallet (the operator pays,
-item 25-1) is not open yet, so its button stays off; "Join with a wallet instead" shows the wallets, and from there
-everything below applies.
+§11). The nation screen then shows that nation chosen and no wallet. "Join with your own key instead" shows the wallets
+found in your browser, and from there everything below applies.
+
+**Starting without a wallet** (p2-w4-guest-join-jp-audit, 2026-12-24; in the page once it is updated, and only on a
+world whose operator pays the Join **and** the first village — World 4's gateway does): a visitor with no wallet in the
+browser, or one who came from the demo, gets a working "Join <nation>" at once. The browser makes your key itself and
+keeps it ("This browser makes your key and keeps it. Open this page in the same browser to carry on."): the same
+browser is the same village; clearing the site's data loses it (there is no backup: a devnet test world). That key
+holds no SOL: the operator pays your Join, your first village and the fee of harvesting, building, training and
+mustering, each inside its daily limits; an order that needs SOL (a march, a second village, a wide claim) is refused in
+words and nothing is sent. While today's free starts are used up the button waits and the page says "Today's joins
+without setup are all taken. Please come back tomorrow." Everything below is the wallet's own way.
 
 ## 2. Set your wallet to devnet
 
@@ -62,8 +71,8 @@ the nation card says “On devnet the operator pays the fee and rent of your Joi
 within a daily limit). …”. Once per wallet ever: if that village is lost later, the next one is paid by your wallet.
 When today's limit is used up the page says so and sends nothing; press again and your wallet pays the fee and rent
 (no wait for the operator's midnight).)
-The page says: “On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no
-value; no in-game key is made).”
+The page says: “On devnet your key signs each command once and pays its fees and rent itself (devnet SOL, of no
+value; no in-game key is made).” (the page calls your wallet “your key”)
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
@@ -92,7 +101,7 @@ value; no in-game key is made).”
 ## 5. How a game goes
 
 1. Open the page. The title page shows the six nations, the world's number (“World no. 3”) and one button: press
-   “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, connect a wallet first.” with one button per wallet, named by the wallet (for example
+   “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, choose your key first.” with one button per wallet, named by the wallet (for example
    “Phantom”): press yours. Then press a nation's card and “Join <nation>” (for example “Join Cinder”).
 2. That one press asks your wallet for **two signatures**: first the Join (your resident record, 0.0026 SOL), then
    your first village (a heartland village, or the request for a rim village; its record, 0.0072 SOL). They are two separate commands of the program, and on
