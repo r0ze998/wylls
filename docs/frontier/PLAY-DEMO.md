@@ -1601,10 +1601,10 @@ a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation 
 Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
 no nation's). In this world no nation makes a pact, so every other nation is hostile.
 
-The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
+The **"Relations"** button stands right beside "Travelers" and the two move together — the War has no Travelers button, so there Relations finds its own place — on open map only ("Relations · 2
 fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). On a wide screen both keep the top
 row beside the "Playable demo" tag (Relations under Travelers when the row is too long), or the bottom-left corner when that place cannot be used — Travelers first: Relations never stands there while Travelers is hidden; on an upright phone neither
-stands over the selected village's name plate (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a, Q-VPR687-1 a). It opens a card: your nation and
+stands over a town's name plate or the selected village's name plate, and in the War, where Relations stands alone, it may stand right of the goal card or just above it while its usual places are taken or lie on a town's name plate (back to a usual place once one is free; hidden while there is no place at all) (fix-chips-plate, owner Q-LP85-1 a, Q-LP84B-1 a, Q-VPR687-1 a; fix-war-relations-btn-1223, #883, Q-FWRB-1 a). It opens a card: your nation and
 always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
 of theirs the map shows now (nothing more when it shows none), then the neutral camps and
 travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
