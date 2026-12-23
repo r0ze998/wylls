@@ -280,7 +280,21 @@ let prizeReadAt = 0;
 //  same relay and world; another relay, world or wallet, or a forced read (the paid Join), asks at once as before.)
 export const PRIZE_ABSENT_MS = 600_000;
 let prizeAbsent = null;
+// (p2-w4-console-noise-cleanup, 2026-12-23: World 4's page asked GET /gw/f/prize at every load and got 404 NoPrizePool —
+//  a failed request in the console for a feed that gateway does not have. A devnet play gateway now says so in its info
+//  (`feeds.prize`, permutation-gateway devnet-play-act.mjs → fdevnetplay.mjs `feeds`): 'off' — it has no prize pool, the
+//  pool is not asked (FS.prize stays null, exactly what the 404 gave); 'wait' — a devnet page whose gateway info is not
+//  read yet (the first refresh of the start): not asked now, the refresh after the info asks; 'ask' — everywhere else,
+//  and for a gateway that says nothing of its feeds: as before. A FORCED read (the paid Join, the refresh button) always
+//  asks: a real refusal is still shown where something is attempted.)
+let devnetFeedsPending = false;
+export function prizeFeedState() {
+  if (localPlay) return 'ask';
+  if (devnetFeedsPending && io.pinned()?.cluster === 'devnet') return 'wait';
+  return devnetPlay?.feeds?.prize === false ? 'off' : 'ask';
+}
 export async function refreshPrize({ force = false, at = Date.now() } = {}) {
+  if (!force && prizeFeedState() !== 'ask') return;
   const absent = prizeAbsent !== null && prizeAbsent.relay === io.relay() && prizeAbsent.world === providerWorld() && prizeAbsent.wallet === (FS.wallet?.address ?? null);
   if (!io.relay() || (!force && at - prizeReadAt < (absent ? PRIZE_ABSENT_MS : PRIZE_REFRESH_MS))) return;
   prizeReadAt = at;
@@ -5643,6 +5657,7 @@ export async function startPlay({ herald: h, cfg }) {
   localPlay = cfg.localPlay ?? null;
   FS.localPlay = localPlay;
   useHerald(h);
+  devnetFeedsPending = !localPlay;   // (until this start has read the gateway's info, or failed to: prizeFeedState)
   Object.defineProperty(FS, 'localMarch', { configurable: true, enumerable: false, get: localMarchView });
   // (devnet-page-war-2) whether the march card offers the waiting send (local play's test entry, or a devnet page)
   Object.defineProperty(FS, 'marchWaitOn', { configurable: true, enumerable: false, get: marchWaitOn });
@@ -5722,12 +5737,17 @@ export async function startPlay({ herald: h, cfg }) {
     // frontier.wasm is tolerated (the page says what needs it).
     await kernelOrNull();
     if ((wallet.connected()?.address ?? null) !== (FS.wallet?.address ?? null)) await syncConnectedWallet();
+    // (p2-w4-console-noise-cleanup: on a devnet page the first refresh below does not ask the optional prize feed yet —
+    //  the gateway's info, read next, says whether it has one; `prizeFeedState`. The mark is set when the start begins
+    //  and cleared whatever happens.)
     await refresh();
     // DEVNET PLAY (devnet gap P1): one read of the gateway's devnet play info; on only for exactly the pinned devnet
     // world (fdevnetplay.mjs readDevnetPlay). Never in local play; elsewhere null and nothing changes.
     if (!localPlay && io.pinned()?.cluster === 'devnet') {
-      devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash });
+      try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash }); } finally { devnetFeedsPending = false; }
       FS.devnetPlay = devnetPlay;
+      // (a gateway that does not say "no prize pool" — an older one, or none read — is asked now, as it was at the start)
+      if (prizeFeedState() === 'ask' && !devnetPlay) refreshPrize().catch(() => null);
       // (rent-live-rest: the route is known now — ask the cluster's rent at once rather than after the model's retry)
       if (devnetPlay && FS.rent?.source !== 'cluster') FS.rent = null;
       if (devnetPlay) { invalidate('panel'); await refresh(); }
@@ -5737,7 +5757,7 @@ export async function startPlay({ herald: h, cfg }) {
         try { devnetResearch.installDevnetResearch({ dp: devnetPlay, post: localAct.postLocalAct, nation: () => FS.citizen?.faction ?? null, changed: () => invalidate('panel') }); } catch (e) { console.error('frontier devnet research:', e); }
       }
     }
-  } catch (e) { console.error('frontier first read:', e); }
+  } catch (e) { console.error('frontier first read:', e); } finally { devnetFeedsPending = false; }
   // Local play: the player this boot read must still be the gate's wallet's own Citizen; otherwise the page lets go
   // of the wallet and says so (sends stay refused either way).
   if (localPlay && FS.wallet && !localPlayIdentityOk(localPlay, io.pinned(), FS.season, FS.citizen)) {

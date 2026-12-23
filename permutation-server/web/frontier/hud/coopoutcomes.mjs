@@ -121,12 +121,16 @@ export function render(FS, b) {
 
 /** The latest read, for the page's render (null before the first). */
 let last = null;
-export const current = () => last;
+// (p2-w4-console-noise-cleanup, 2026-12-23: the read begins when the card is first DRAWN — the page's render asks
+//  `current()` — not when the page starts. A game served by the herald alone has no /coop/outcomes: read at the start,
+//  that was a 404 in the console of every page load, also of a visitor who never opens the drawer the card stands in.)
+let begin = null;
+export const current = () => { begin?.(); return last; };
 
 /**
- * Read now and every `every` ms while the board answers (or could not be read); a server with no outcomes is not
- * asked again. `changed()` after each read. Installs once: a second call while it runs returns the same stop.
- * → a function that stops it.
+ * Read at the card's first draw (`current()`) and then every `every` ms while the board answers (or could not be
+ * read); a server with no outcomes is not asked again. `changed()` after each read. Installs once: a second call
+ * while it runs returns the same stop. → a function that stops it.
  */
 let running = null;
 export function installCoopOutcomes({ fetch, base = '', every = 60_000, changed = () => {}, timers = globalThis } = {}) {
@@ -140,7 +144,8 @@ export function installCoopOutcomes({ fetch, base = '', every = 60_000, changed 
     changed();
     if (b.read !== 'absent') timer = timers.setTimeout?.(read, every) ?? null;
   };
-  read();
-  running = () => { stopped = true; last = null; running = null; if (timer !== null) timers.clearTimeout?.(timer); };
+  let begun = false;
+  begin = () => { if (begun || stopped) return; begun = true; read(); };
+  running = () => { stopped = true; last = null; running = null; begin = null; if (timer !== null) timers.clearTimeout?.(timer); };
   return running;
 }

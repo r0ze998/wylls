@@ -152,6 +152,13 @@ export const DEVNET_RESEARCH_ACT_COMMANDS = Object.freeze([...DEVNET_ACT_COMMAND
 export const DEVNET_RESEARCH_CONTEXT_SCHEMA = 'frontier-devnet-play-research-context-v1';
 /** How long one research read is shared by every asker (ms of the injected `now`): the public devnet RPC's budget. */
 export const DEVNET_RESEARCH_CACHE_MS = 15_000;
+/** p2-w4-console-noise-cleanup: how long the last GOOD research read may still be served when a fresh read fails (the
+ * public RPC answered 429). The card's page asks once a minute, so two minutes bridges one or two throttled reads; the
+ * answer carries its own `context_slot` and `bell`, and a turn is ten minutes. Past it the read fails as before (503). */
+export const DEVNET_RESEARCH_STALE_MS = 120_000;
+/** p2-w4-console-noise-cleanup: the same for the page's plain rent preview (`RENT_CONTEXT_SCHEMA`): a cluster constant the
+ * page itself keeps for ten minutes (frent.mjs RENT_FRESH_MS). Only that preview; an act's own context is read afresh. */
+export const DEVNET_RENT_STALE_MS = 600_000;
 /** act-context-rpc-reads: how long one context blockhash read is shared (ms after it arrived). Q-ACR-1 (b), r0ze 2026-12-22
  * 12:04 JST: 1.5 s, inside the approved 1-2 s, so under sustained load the context asks getLatestBlockhash at most about
  * once per 1.5 s (within the public devnet RPC's ~1 request/s per method) and the shared blockhash is at most 1.5 s old,
@@ -301,6 +308,22 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       return e.read;
     };
   };
+  // (p2-w4-console-noise-cleanup, 2026-12-23: World 4's page logged 503s at load with nobody joined — the research card's
+  //  read and the rent preview, both DISPLAY reads, failing whenever the public RPC throttled the gateway (429 →
+  //  LocalActRpcUnavailable). Such a read now falls back to its last good answer while that is younger than `staleMs`;
+  //  only an RPC failure is bridged (every other refusal passes), nothing is kept from a failed read, and with no good
+  //  answer young enough the failure is answered as before. NEVER used for a blockhash, an act's account reads, the
+  //  sponsor's figures, a status read or a send: an order that is attempted still gets the real error.)
+  const lastGood = staleMs => {
+    let last = null;   // {value, at}
+    return async read => {
+      try { const value = await read(); last = { value, at: now() }; return value; } catch (e) {
+        const t = now();
+        if (e?.code === 'LocalActRpcUnavailable' && last !== null && t >= last.at && t - last.at < staleMs) return last.value;
+        throw e;
+      }
+    };
+  };
   const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
   /** The cluster's latest blockhash at `confirmed`, checked → `{hash, lastValid, slot}` (shared: DEVNET_BLOCKHASH_SHARE_MS). */
   const latestBlockhash = () => blockhashShare(async () => {
@@ -309,6 +332,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
     if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
     return Object.freeze({ hash: v.blockhash, lastValid: v.lastValidBlockHeight, slot });
   });
+  const rentPreviewLastGood = lastGood(DEVNET_RENT_STALE_MS);
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
   /** The cluster's rent-exempt minimum of `bytes`, checked (shared per size: DEVNET_RENT_SHARE_MS). Context previews only. */
@@ -420,11 +444,12 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
     read.catch(() => { if (researchCache === entry) researchCache = null; });
     return read;
   };
+  const researchLastGood = lastGood(DEVNET_RESEARCH_STALE_MS);
   /** world4-research-driver: the research card's context (DEVNET_RESEARCH_CONTEXT_SCHEMA). */
   const researchContext = async body => {
     check(research, 'LocalActNotAllowed');
     check(exact(body, ['schema', 'nation']) && (body.nation === null || (Number.isInteger(body.nation) && body.nation >= 0 && body.nation < NATIONS)));
-    const r = await researchRead();
+    const r = await researchLastGood(() => researchRead());
     return { schema: DEVNET_RESEARCH_CONTEXT_SCHEMA, context_slot: String(r.slot), bell: r.bell,
       research: r.world === null ? null : { view: viewOf(r.world, r.nations, body.nation, { bell: r.bell }), history: [] } };
   };
@@ -545,7 +570,12 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       // (item25-depart, Q-I25-D-1: with --sponsor-marches the operator funds a march's fee AND escrow when the device
       //  session key signs it; the tip is the Season's minimum)
       marches: sponsor?.book?.limits?.acts?.marches ? { sponsored: true, route: DEVNET_SPONSORED_MARCH_ROUTE, commands: [...DEVNET_SPONSORED_MARCH_COMMANDS], tip: 'minimum' }
-        : { sponsored: false, route: 'march', commands: [] } }),
+        : { sponsored: false, route: 'march', commands: [] },
+      // (p2-w4-console-noise-cleanup: the OPTIONAL feeds of this relay, from its own configuration — the page asks an
+      //  optional feed only when it is there, instead of learning "not here" from a 404 on every load. `prize`: a prize
+      //  pool is configured (GET /f/prize answers; without one it is 404 NoPrizePool). A page that reads no `feeds` — an
+      //  older gateway — asks as before.)
+      feeds: { prize: !!cfg.prizeProgram } }),
 
     async context(body) {
       if (exact(body, ['schema']) && body.schema === DEVNET_ACT_INFO_SCHEMA) return this.info();
@@ -556,7 +586,7 @@ export function createDevnetPlayAct({ cfg, rpc = (m, p) => fetchRpc(cfg.rpc, m, 
       if (body?.schema === DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA) return sponsoredContext(body);
       // (rent-live-rest: the cluster's rent of one Holding — the village ticket's escrow — for the page's preview;
       //  one getMinimumBalanceForRentExemption, shared for DEVNET_RENT_SHARE_MS: web/frontier/frent.mjs)
-      if (exact(body, ['schema']) && body.schema === RENT_CONTEXT_SCHEMA) return clusterRentAnswer(async () => ({ result: await rentFor(RENT_HOLDING_BYTES) }), () => fail('LocalActRpcUnavailable'));
+      if (exact(body, ['schema']) && body.schema === RENT_CONTEXT_SCHEMA) return clusterRentAnswer(async () => ({ result: await rentPreviewLastGood(() => rentFor(RENT_HOLDING_BYTES)) }), () => fail('LocalActRpcUnavailable'));
       check(exact(body, ['schema', 'wallet']) && [DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_EXPEDITION_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA].includes(body.schema) && address(body.wallet));
       const bh = await latestBlockhash();
       const out = { wallet: body.wallet, blockhash: blockhashAnswer(bh) };

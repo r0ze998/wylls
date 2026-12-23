@@ -30,6 +30,15 @@ const snapshot=world=>({...world,ringProvinces:world.ringProvinces?.slice()??nul
 const refusals=new WeakMap();
 const refusedOf=FS=>{let m=refusals.get(FS);if(!m) {m=new Map();refusals.set(FS,m);}return m;};
 const refusedNow=(FS,world,ring)=>{const w=refusals.get(FS)?.get(ring);return !!w&&!!world&&sameExtent(world,w);};
+// (p2-w4-console-noise-cleanup, 2026-12-23: a ring the season record itself counts NO Province in — `ringProvinces[d]`
+//  is the integer 0 — has no overview at the herald: its fold lists a ring only once a Province of it is on chain, so
+//  the answer is 404 NoSuchRing every time. Seen on World 4: rings 6–15 are seeded and open with 0 Provinces, and every
+//  page load asked all ten and logged ten failed requests. Such a ring is not asked: it is noted as refused under this
+//  extent without a request, exactly the state the 404 left before. The first Province on chain changes the count, so
+//  the extent, and the ring is asked then; an explicit re-read asks nothing either while the count stands at 0. A
+//  record without counts (an older herald) says nothing of the ring: it is asked as before.)
+/** Whether the season record counts no Province at all in ring `ring` (so the herald holds no overview of it). */
+export const ringEmpty=(world,ring)=>world?.ringProvinces?.[ring]===0;
 /** Whether the herald refused ring `ring`'s overview (404) under the current world's extent, and no overview of it is held. */
 export function overviewRefused(FS,ring) {
   return !FS.overviews?.has?.(ring)&&refusedNow(FS,FS.world,ring);
@@ -195,6 +204,8 @@ export function readOverviews(FS,{herald,rings=overviewRings(FS.world,FS.overvie
     if(!validRing(world,ring)) continue;
     // (a ring the herald refused under this extent is not asked again: its caller is answered false, as for a failure)
     if(refusedNow(FS,world,ring)) {promises.push(Promise.resolve(false));continue;}
+    // (a ring with no Province on chain: the herald has nothing to serve — refused without a request)
+    if(ringEmpty(world,ring)&&!FS.overviews?.has?.(ring)) {refusedOf(FS).set(ring,snapshot(world));promises.push(Promise.resolve(false));continue;}
     let job=Q.jobs.get(ring);
     if(!job||job.world!==world||job.herald!==herald||job.method!==method||job.key!==Q.key) {
       let resolve;
