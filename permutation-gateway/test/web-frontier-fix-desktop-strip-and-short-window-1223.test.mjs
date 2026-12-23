@@ -132,8 +132,8 @@ test('3. a village\'s bar at rest on the screen\'s foot: "While you wait" stands
   assert.ok(outranks(selOf(COLUMN_NARROW), 'body[data-hand="village"] .rail'));
   assert.ok(css.includes('body[data-hand="village"] .rail { visibility: hidden; }') && css.includes('body[data-hand="village"] .rail .waitp { visibility: visible; }'), 'only "While you wait" of the column shows under a village\'s bar');
   // the rule as the browser reads it: `corner` is `--corner-rail` — 0 on the live page under a village's bar
-  // (hud/livehud.mjs: the hidden column counts for nothing), the column's height in the demo (its goalhud.mjs), where
-  // the bar stands above the column and the column keeps the foot it had
+  // (hud/livehud.mjs: the hidden column counts for nothing; the demo's goalhud.mjs cornerRail under 1400 px too), the
+  // column's height in the demo from 1400 px, where the bar stands above the column and the column keeps the foot it had
   const edge = 12, lift = (h, corner) => h + 2 * edge + 34 - 100 * corner;
   const narrow = (h, corner) => Math.max(h + 2 * edge, lift(h, corner)), wide = (h, corner) => Math.max(edge, lift(h, corner));
   const stripTop = (H, h) => H - edge - h - 35;

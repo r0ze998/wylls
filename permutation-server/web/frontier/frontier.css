@@ -3403,8 +3403,8 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
    bar at 671), so the strip (y 636–673) lay over its last 17 px, 27 px at 1440 × 600. There too the column now stands
    above the bar and its strip, as between 1100 and 1399 px and beside a host's bar ("While you wait" at the column's
    head, under the search button when the column is taller than the room).
-   Where the bar stands ABOVE the column instead (the demo: its goalhud.mjs gives `--corner-rail` the
-   column's height under a village's bar too) the column keeps the foot it had: `100 * --corner-rail` takes the lift
+   Where the bar stands ABOVE the column instead (the demo from 1400 px: its goalhud.mjs cornerRail gives
+   `--corner-rail` the column's height under a village's bar there) the column keeps the foot it had: `100 * --corner-rail` takes the lift
    away whenever that length is not 0, and `max()` falls back to the foot of the rules above. */
 @media (min-width: 760px) and (max-width: 1099px) {
   body:not(.dpl-sideways-ok)[data-hand="village"] .rail { bottom: max(calc(var(--hand-h, 118px) + 2 * var(--edge)), calc(var(--hand-h, 118px) + 2 * var(--edge) + 34px - 100 * var(--corner-rail, 0px))); }
