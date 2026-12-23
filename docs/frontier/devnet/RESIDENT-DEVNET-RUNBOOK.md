@@ -134,3 +134,14 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
      node scripts/devnet/ai-supervisor.mjs --config ~/wylls-devnet-run/world4-ai-residents.json
      ```
   4. Stop cleanly: `touch <stateRoot>/HALT` or send `SIGINT` / `SIGTERM`.
+- **Dry run before a start or after a change (p2-w4-ai-residents-live-soak, 2026-12-23) — no key, no network, no model, $0:**
+  ```sh
+  node scripts/devnet/ai-residents-soak-dryrun.mjs                 # the example config, 24 turns; a PASS / FAIL table, exit 0 / 1
+  node scripts/devnet/ai-residents-soak-dryrun.mjs --turns 144 --json   # a game day, machine-readable (12..288 turns)
+  node scripts/devnet/ai-residents-soak-dryrun.mjs --config ~/wylls-devnet-run/world4-ai-residents.json   # your own residents (placeholders are filled with dummies; the hosts in it are never called)
+  ```
+  - It plays the six residents of the config through the resident's real step (`local/runner.mjs` `localStep`, with the ports the devnet client gives it), the real narrator and inference budget, the supervisor's own config check and spend reading, and the page's own "Recent wars & expansions" digest and chronicle — against a mocked World 4 inside the script. `fetch` and sockets throw while it runs (counted; must be 0); its files live in a temporary directory that is removed.
+  - Checks, by group: `config` (six nations, every archetype used, $0 inference), `play` (valid orders only, one a turn, the day's send caps, a failed herald read / a busy relay / a refusal / a lost answer survived), `personality` (each profile alone on the same village against the same resident with no archetype, 24 turns), `voice` (templates, $0, both languages, no forbidden word), `voice-budget` (a scripted model that fails, times out and answers forbidden words, control characters, markup and links: the day's spend stays strictly under each cap, every such answer falls back to the template), `digest` (the mocked wars, raids, new villages and opened provinces against the digest's fights / changes / nations on the rise: counts, order, no repeat, both languages), `safety`.
+  - A `NOTE` line is not a failure: it says what the run saw that an operator should know (two nations with the same archetype and goal; a personality that barely differs from no archetype; an archetype that trains fewer troops over a game day than the same resident without it).
+  - What it is NOT: the mocked world's wars and expansions are scripted from the residents' numbers (a devnet resident sends no march), a building completes at once, and nothing is read from World 4. It checks the residents' code and the digest's reading — not the live relay, the keeper or the chain. The live checks stay §6 and `--check` above.
+  - Tests: `node --test scripts/devnet/test/ai-residents-soak-dryrun.test.mjs`.
