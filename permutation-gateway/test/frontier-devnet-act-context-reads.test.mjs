@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDevnetPlayAct, DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_EXPEDITION_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA,
-  DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_BLOCKHASH_SHARE_MS, DEVNET_RENT_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
+  DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_BLOCKHASH_SHARE_MS, DEVNET_RENT_SHARE_MS, DEVNET_RENT_STALE_MS } from '../src/frontier/devnet-play-act.mjs';
 import { RENT_CONTEXT_SCHEMA, RENT_HOLDING_BYTES } from '../../permutation-server/web/frontier/frent.mjs';
 import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
@@ -194,4 +194,38 @@ test('a malformed rent answer is never kept: the next ask reads again', async ()
   const ok = await flow.context({ schema: RENT_CONTEXT_SCHEMA });
   assert.equal(rentCalls, 2);
   assert.equal(ok.holding_rent, String((RENT_HOLDING_BYTES + 128) * 5080));
+});
+
+// (p2-w4-console-noise-cleanup, 2026-12-23: World 4's page logged 503s at load with nobody joined — the display reads
+//  failing whenever the public RPC throttled the gateway)
+test('the plain rent preview is bridged by its last good answer when the RPC refuses; a blockhash and an act\'s own context never are', async () => {
+  assert.equal(DEVNET_RENT_STALE_MS, 600_000, 'ten minutes: what the page itself keeps a rent answer');
+  const h = harness();
+  const RENT = { schema: RENT_CONTEXT_SCHEMA };
+  const good = await h.flow.context(RENT);
+  assert.equal(good.holding_rent, String((RENT_HOLDING_BYTES + 128) * 5080));
+  h.clock.t += DEVNET_RENT_SHARE_MS;                                // (the shared read is over)
+  h.fail(1);
+  assert.deepEqual(await h.flow.context(RENT), good, 'the RPC said 429: the last good figure, a cluster constant');
+  assert.equal(h.count('getMinimumBalanceForRentExemption'), 2, 'the RPC was asked: the failure is bridged, not skipped');
+  // past the window: the real failure
+  h.clock.t = 1_000_000 + DEVNET_RENT_STALE_MS;
+  h.fail(1);
+  await assert.rejects(h.flow.context(RENT), e => e.code === 'LocalActRpcUnavailable' && e.status === 503);
+  // never from nothing
+  const cold = harness(); cold.fail(1);
+  await assert.rejects(cold.flow.context(RENT), e => e.code === 'LocalActRpcUnavailable');
+  // a blockhash is never bridged: an order's context gets the real error at once, though a good one was read 2 s ago
+  const b = harness();
+  await b.flow.context(ACT);
+  b.clock.t += DEVNET_BLOCKHASH_SHARE_MS;
+  b.fail(1);
+  await assert.rejects(b.flow.context(ACT), e => e.code === 'LocalActRpcUnavailable' && e.status === 503);
+  // nor the rent inside an act's own context (the outpost's): read afresh, refused when the RPC refuses
+  const o = harness();
+  const OUTPOST = { schema: DEVNET_OUTPOST_CONTEXT_SCHEMA, wallet: WALLET };
+  await o.flow.context(OUTPOST);
+  o.clock.t += DEVNET_RENT_SHARE_MS;
+  o.fail(2);
+  await assert.rejects(o.flow.context(OUTPOST), e => e.code === 'LocalActRpcUnavailable');
 });

@@ -277,9 +277,9 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .sample-tag .ic { width: 14px; height: 14px; color: var(--brass-hi); flex: none; }
 .sample-tag .sample-pace { color: var(--brass-hi); font-variant-numeric: tabular-nums; }
 .sample-tag .sample-live { color: var(--brass-hi); text-decoration: underline; text-underline-offset: 2px; margin-left: 4px; }   /* walletless demo: the link to the live world */
-.sample-tag .sample-reset { margin-left: 4px; padding: 1px 8px; min-height: 22px; border-radius: 6px; border: 1px solid var(--brass-lo); background: transparent; color: var(--brass-hi); font: inherit; font-weight: 600; cursor: pointer; }   /* walletless demo: Start over (demo-polish-2) */
+.sample-tag .sample-reset { margin-left: 4px; padding: 3px 10px; min-height: 28px; border-radius: 6px; border: 1px solid var(--brass-lo); background: transparent; color: var(--brass-hi); font: inherit; font-weight: 600; cursor: pointer; }   /* walletless demo: Start over (demo-polish-2) */
 .sample-tag .sample-reset:hover, .sample-tag .sample-reset:focus-visible { background: var(--brass-lo); color: var(--ivory); }
-@media (max-width: 480px) { .sample-tag:has(.sample-reset) .sample-pace { display: none; } .sample-tag .sample-reset { margin-left: 2px; padding: 1px 6px; } }   /* (a phone: the tag keeps clear of the turn dial; the rate is in its title) */
+@media (max-width: 480px) { .sample-tag:has(.sample-reset) .sample-pace { display: none; } .sample-tag .sample-reset { margin-left: 2px; padding: 3px 8px; } }   /* (a phone: the tag keeps clear of the turn dial; the rate is in its title) */
 .nc-crypto strong { display: block; margin-bottom: 4px; }
 .nc-crypto p { margin: 0; font-weight: 500; }
 @media (max-width: 480px) { .sample-tag:has(.sample-live) { white-space: normal; max-width: 9em; flex-wrap: wrap; row-gap: 0; } .sample-tag:has(.sample-live) .sample-pace { display: none; } }   /* (a phone: the tag stays left of the turn dial) */
@@ -2122,6 +2122,24 @@ body[data-title="up"] .dial-pop { display: none; }
 .highlights li { padding: 5px 2px; border-radius: 0; background: none; border-bottom: 1px solid var(--ink-soft); }
 .highlights li:first-child { border-top: 1px solid var(--ink-soft); }
 .hl-go { border-radius: 4px; }
+
+/* ================================================================== p2-w4-console-noise-cleanup (2026-12-23)
+   Kept BELOW line 920 on purpose: the walletless demo's guide cites a line of this file by number
+   (scripts/ci/demo-doc-refs.mjs), and rules added above it would move it. */
+/* The World button while the map shows the world — its round trip, or simply resting there — reads as pressed; a press
+   that moves nothing answers with a brass ring for a moment (map/fmap.mjs worldRest, flashTool). */
+.map-btn[aria-pressed="true"] { border-color: var(--brass-hi); color: var(--brass-hi); }
+.map-btn[data-flash] { box-shadow: 0 0 0 3px rgba(230,197,110,.6); }
+/* The phone's bottom sheet (the first-5-minute audit): the close button lay wholly ON the full-width handle — a press a
+   few pixels beside the × expanded the sheet instead of closing it. While the sheet is open the handle ends 12px short
+   of the close button's column: between the two nothing is pressable (the head takes no presses itself, only its close
+   button does). The band they shared is drawn on in that corner by the head, and the grip stays in the middle of the
+   sheet. A closed sheet has no close button: its handle keeps the full width. */
+@media (max-width: 759px) {
+  .panel[data-drawer="open"] .sheet-handle { align-self: flex-start; width: calc(100% - var(--target) - 12px); border-radius: 16px 0 0 0; }
+  .panel[data-drawer="open"] .sheet-handle::before { left: calc(50% + (var(--target) + 12px) / 2); }
+  .panel[data-drawer="open"] .panel-head { background: linear-gradient(180deg, #19352f 86%, rgba(25,53,47,0)) right top / calc(var(--target) + 12px) 100% no-repeat; border-radius: 0 16px 0 0; }
+}
 
 /* ================================================================== wave 3 (hud-5): the finish (UX design section 12, items 3, 5 and 6) */
 /* ---- no false state at load: until the viewer's record has answered (body[data-stage="loading"], app.mjs renderChips)
