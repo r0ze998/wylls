@@ -9,6 +9,7 @@ MCP endpoint**. Four small files, **no dependency**, no install step, no account
 | `strategy.mjs` | the "mind": a pure, deterministic starter strategy. **Replace it with your own.** |
 | `bot.mjs` | the runnable loop and its command line |
 | `test/starter-bot.test.mjs` | end-to-end tests against a mock MCP server (no network, no key) |
+| `test/mcp-starter-bot-e2e.test.mjs`, `test/e2e-harness.mjs` | the bot against the **real** public MCP server on this machine (see "End-to-end smoke"); needs the whole repository, not only this folder |
 
 Needs Node.js 20 or newer. Nothing else.
 
@@ -157,3 +158,30 @@ node --test examples/external-ai-starter-bot/test/starter-bot.test.mjs
 They start a mock MCP server on an ephemeral port of this machine and cover: `initialize` + `tools/list` +
 `tools/call`, observe and advisor modes, play-tool detection and `--dry-run`, 429 and 5xx retries, timeouts, and
 malformed or refused answers. No real network, no key.
+
+### End-to-end smoke: the bot against the real public MCP server
+
+```sh
+node scripts/devnet/mcp-starter-bot-e2e-smoke.mjs            # one readable run: read, play 6 turns, meet the session cap, shut down
+node --test examples/external-ai-starter-bot/test/mcp-starter-bot-e2e.test.mjs
+```
+
+Both start, on this machine only (127.0.0.1, ephemeral ports), a small fixture that answers as a world's herald and
+gateway, and in front of it the real World 4 public MCP server with its play tools
+(`workstreams/03-composability/mcp/src/public-mcp.mjs`, `public-play.mjs`). The bot then runs for several turns:
+
+- **reads without a key**: tool discovery, the world, the nations, the map;
+- **sponsored play**: entry, first village, then one order per turn through the server's `submit_signed_*` tools,
+  inside the server's sessions, rates and day caps;
+- **limits**: the session cap, the play rate, the day's cap, the endpoint's own rate and daily quota are each refused
+  with a code; the bot reports it, never repeats an order and never loops;
+- **shutdown**: everything closes and the process ends by itself.
+
+No key, no devnet, no model call, no npm package (they run in a checkout without `node_modules`), and every socket the
+run opens is counted: none leaves the machine. Run from the repository root: unlike the rest of this folder, these
+two files import the server from `workstreams/03-composability/mcp`.
+
+The play loop needs someone to hold the player's own key (see "Playing"). In these runs a **key-free stand-in**
+takes that place (`playShim` in `test/e2e-harness.mjs`): it offers the turn loop and hands the server transactions
+that only look filled in, and the fixture gateway does not verify them. The real thing, with real test keys and a
+gateway that verifies every byte, is `workstreams/03-composability/mcp/test/play-bridge-e2e.test.mjs`.

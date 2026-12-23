@@ -37,7 +37,9 @@ export function fakeHerald(state) {
     standings: maybe('standings', v => ({ standings: v })), nations: maybe('nations', v => ({ nations: v })), sieges: maybe('sieges', v => ({ sieges: v })),
     final: async () => ({ ok: false, code: 'NotFound', httpStatus: 404 }), holding: async () => ({ ok: false, code: 'NotFound', httpStatus: 404 }),
     province: async (p, q) => (state.provinces?.[`${p},${q}`] ? { ok: true, bell: 30, slot: 1n, province: state.provinces[`${p},${q}`] } : { ok: false, code: 'NotFound', httpStatus: 404 }),
-    wideRoute: async ({ places }) => (state.wide ? { ok: true, json: { route: places.map(x => ({ ...x, state: 'settled', capture: { bytes_b64: 'AAAA', keepHolder: 2 } })) } } : { ok: false, code: 'WideWorldUnavailable' }),
+    // (as herald.mjs wideRoute: a place is two canonical decimal strings; anything else is refused before any request)
+    wideRoute: async ({ places }) => (!places.every(x => typeof x.p === 'string' && typeof x.q === 'string' && /^(0|-?[1-9][0-9]*)$/.test(x.p) && /^(0|-?[1-9][0-9]*)$/.test(x.q)) ? { ok: false, code: 'RoutePlaces' }
+      : state.wide ? { ok: true, json: { route: places.map(x => ({ p: Number(x.p), q: Number(x.q), state: 'settled', capture: { bytes_b64: 'AAAA', keepHolder: 2 } })) } } : { ok: false, code: 'WideWorldUnavailable' }),
     overview2: async ring => (state.rings?.[ring] ? { ok: true, ring, n: state.rings[ring].length, bell: 30, provinces: state.rings[ring] } : { ok: false, code: 'NotFound', httpStatus: 404 }),
     overview: async () => ({ ok: false, code: 'NotFound', httpStatus: 404 }),
     keep: async (p, q) => (state.keeps?.[`${p},${q}`] ? { ok: true, keep: state.keeps[`${p},${q}`] } : { ok: false, code: 'NotFound', httpStatus: 404 }),
