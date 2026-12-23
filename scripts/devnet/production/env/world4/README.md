@@ -9,7 +9,7 @@ same target path**; every file not listed here is used from `../` unchanged.
 | Template here | Installed as | What differs from `../` |
 |---|---|---|
 | `world.env.example` | `/etc/wylls/world.env` | program id and season of world 4; the profile's 412xx ports |
-| `gateway.env.example` | `/etc/wylls/gateway.env` | `GATEWAY_EXTRA_ARGS=--devnet-play-research` (the sponsor flags are r0ze's call: Q-P1VPS-1) |
+| `gateway.env.example` | `/etc/wylls/gateway.env` | `GATEWAY_EXTRA_ARGS=--devnet-play-research`; `GATEWAY_SPONSOR_ARGS=` the live world-4 gateway's three operator-paid switches and eight caps (`../` leaves it empty: off) |
 | `status.env.example` | `/etc/wylls/status.env` | `health.mjs --profile …/devnet-world4-profile.json --season <PDA>`; RPC primary + public fallback |
 | `mcp-public.env.example` | `/etc/wylls/mcp-public.env` | the world-4 herald port, program and world id |
 
