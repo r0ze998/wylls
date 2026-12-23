@@ -26,7 +26,7 @@ StateDirectoryMode=0750
 RuntimeDirectory=wylls/status
 WorkingDirectory=/var/lib/wylls/status
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
+ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-world4-judges.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
 # the supervisor's health JSON sits in its 0700 state dir (beside the residents' devnet keys): copy ONLY that file,
 # with full privileges (+), ignoring a missing file (-; status-view then reports it missing when it is asked for)
 ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/wylls/status/supervisor-health.json
