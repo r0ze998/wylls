@@ -403,6 +403,12 @@ jobs:
       - name: AI-player metrics tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
+      # The external AI starter bot (examples/external-ai-starter-bot, p2-external-ai-starter-bot-1223): a no-dependency MCP
+      # client, a pure strategy and a CLI, tested end to end against a mock MCP server on an ephemeral loopback port.
+      # No real network, no key, no npm package.
+      - name: External AI starter bot tests (key-free, mock MCP server)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh examples/external-ai-starter-bot 'test/*.test.mjs'
       # test-gaps-20 (#376 item ㉒, verify-pr376): workstream 13's local resident — no plan or promise of an order the village
       # cannot pay for (S1–S4, V1's 400 random villages run through the executor's checkStep), every win path in the turn's
       # block and the model's prompt (P1–P5), and a charging model provider never CALLED without allowModel (V2). No job ran
