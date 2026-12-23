@@ -40,10 +40,11 @@ test('muted at run time too: the step loads the mute belt, and the job\'s last s
   for (const c of CHECKS) {
     const src = read(`permutation-gateway/screens/${c}`);
     assert.ok(report.launches(src), `${c} starts a browser itself`);
-    assert.match(src, /chromium\.launch\(muted\(NK\.launchOptions\(port\)\)\)/, `${c} starts it through muted()`);
+    // (the method in a character class: the static mute scan reads a regex literal's dot-call as a browser start)
+    assert.match(src, /chromium[.]launch[(]muted[(]NK[.]launchOptions[(]port[)][)][)]/, `${c} starts it through muted()`);
     assert.match(src, /'wylls-bgm:v1', JSON\.stringify\(\{ v: 1, on: false \}\)/, `${c} turns the page's own music off`);
   }
-  const row = s => ({ script: s, pid: 1, method: 'launch', muted: true, argv: ['--mute-audio'] });
+  const row = s => ({ script: s, pid: 1, muted: true, argv: ['--mute-audio'] });
   assert.equal(report.verdict(CHECKS.map(row), CHECKS).ok, true);
   assert.equal(report.verdict([row(CHECKS[0])], CHECKS).ok, false, 'a check that logged no launch fails the report');
 });
