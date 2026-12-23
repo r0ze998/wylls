@@ -2628,7 +2628,14 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   .hand-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (min-width: 1400px) {
-  body[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
+  /* (fix-host-more-keys-lens-1223, D-fix-host-bar-desktop-1400-1223-1) …only where the drawer still opens at the right
+     and the bar stands in the middle (a page laid out sideways, `dpl-sideways-ok`). In the corner HUD (further down) the
+     sheet opens in the bottom left corner, the bar stands above it (x 12–532) and the map's keys stay beside the
+     minimap (from x 1115 at 1440 px): nothing of the bar is under them, and the lift put them into the lens row, which
+     does not rise with them from 1400 px — 1440 × 900 with More open: the World key (全体図, y 681–717) under the
+     row's lit key (国の色, y 669–703), "+" (y 637–673) above the row. There the keys keep the foot, as with the sheet
+     closed */
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""]:is([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge)); }
 }
 @media (min-width: 760px) and (max-width: 1099px) {
   body[data-drawer="open"][data-doc=""] .hand, body[data-drawer="open"][data-doc=""] .hand-pop[data-mode="card"] { left: calc((100% - var(--drawer-w) - var(--edge)) / 2); max-width: calc(100vw - var(--drawer-w) - 3 * var(--edge)); }
