@@ -14,6 +14,8 @@ import {
   buildResidentArgs,
   classifyExitReason,
   computeBackoffMs,
+  effectiveInferenceUsdDay,
+  readResidentVoice,
   evaluateSpendCaps,
   operatorDayJst,
   parseCliArgs,
@@ -279,4 +281,106 @@ test('parseCliArgs parses --config, --check, --summary-json and rejects unknown 
   });
   assert.throws(() => parseCliArgs(['--check']), /Missing required --config/);
   assert.throws(() => parseCliArgs(['--config', '/tmp/c.json', '--bogus']), /Unknown argument/);
+});
+
+// ---- p2-ai-residents-chronicle: personalities and the bounded-cost chronicle voice ----
+
+test('archetype: validated, off by default, and handed to the resident; the example gives World 4 four personalities at $0', () => {
+  const tmp = mkTmp();
+  try {
+    const plain = baseConfig(tmp.dir);
+    assert.deepEqual(plain.residents.map(r => r.archetype), [null, null]);
+    const before = buildResidentArgs(plain, plain.residents[0], '/fake/client.mjs');
+    assert.ok(!before.includes('--archetype') && !before.includes('--max-inference-usd-day') && !before.includes('--narrator-model'), 'no archetype: the arguments the resident always got');
+    assert.throws(() => baseConfig(tmp.dir, { residents: [{ id: 'x', nation: 0, archetype: 'berserker' }] }), /archetype must be one of expansionist, fortifier, scholar, raider/);
+    assert.throws(() => baseConfig(tmp.dir, { narratorModel: 'bad model!' }), /narratorModel/);
+
+    const raw = JSON.parse(readFileSync(EXAMPLE_CFG_PATH, 'utf8'));
+    const cfg = validateConfig({ ...raw, gateway: 'https://world.wylls.xyz/gw', herald: 'https://world.wylls.xyz', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ', stateRoot: tmp.dir });
+    assert.deepEqual(new Set(cfg.residents.map(r => r.archetype)), new Set(['expansionist', 'fortifier', 'scholar', 'raider']), 'all four personalities are in World 4');
+    assert.ok(cfg.residents.every(r => r.archetype), 'every nation has one');
+    assert.equal(cfg.fleetCaps.maxTotalInferenceUsdDay, 0, 'the template spends nothing on inference');
+    for (const r of cfg.residents) {
+      assert.equal(effectiveInferenceUsdDay(cfg, r), 0);
+      const args = buildResidentArgs(cfg, r, '/fake/client.mjs');
+      assert.equal(args[args.indexOf('--archetype') + 1], r.archetype);
+      assert.ok(!args.includes('--max-inference-usd-day'), '$0: the resident is not even told of a budget (template voice only)');
+    }
+  } finally {
+    tmp.done();
+  }
+});
+
+test('inference budget handed to a resident: its own cap, never more than its share of the fleet cap, 0 when either is 0', () => {
+  const tmp = mkTmp();
+  try {
+    const mk = (fleet, residents, extra = {}) => baseConfig(tmp.dir, { fleetCaps: { maxTotalSendsDay: 100, maxTotalSolDay: 0.05, maxTotalInferenceUsdDay: fleet }, residents, ...extra });
+    const three = [
+      { id: 'a', nation: 0, archetype: 'raider', maxInferenceUsdDay: 0.5 },
+      { id: 'b', nation: 1, archetype: 'scholar', maxInferenceUsdDay: 0.1 },
+      { id: 'c', nation: 2, archetype: 'fortifier', maxInferenceUsdDay: 0 },
+      { id: 'd', nation: 3, maxInferenceUsdDay: 0.5 },
+      { id: 'e', nation: 4, archetype: 'expansionist', maxInferenceUsdDay: 0.5, enabled: false },
+    ];
+    const cfg = mk(0.6, three, { narratorModel: 'claude-haiku-5-5' });
+    const eff = Object.fromEntries(cfg.residents.map(r => [r.id, effectiveInferenceUsdDay(cfg, r)]));
+    assert.deepEqual(eff, { a: 0.3, b: 0.1, c: 0, d: 0, e: 0.3 }, 'two enabled sharers: 0.6 / 2; a resident without an archetype or with a cap of 0 gets nothing');
+    const enabledSum = cfg.residents.filter(r => r.enabled).reduce((s, r) => s + effectiveInferenceUsdDay(cfg, r), 0);
+    assert.ok(enabledSum <= cfg.fleetCaps.maxTotalInferenceUsdDay, 'the shares never add up to more than the fleet cap');
+    const argsA = buildResidentArgs(cfg, cfg.residents[0], '/fake/client.mjs');
+    assert.equal(argsA[argsA.indexOf('--max-inference-usd-day') + 1], '0.3');
+    assert.equal(argsA[argsA.indexOf('--narrator-model') + 1], 'claude-haiku-5-5');
+    const argsC = buildResidentArgs(cfg, cfg.residents[2], '/fake/client.mjs');
+    assert.ok(argsC.includes('--archetype') && !argsC.includes('--max-inference-usd-day') && !argsC.includes('--narrator-model'));
+    // a fleet cap of 0 switches every model off, whatever the residents say
+    const off = mk(0, three);
+    for (const r of off.residents) assert.equal(effectiveInferenceUsdDay(off, r), 0, r.id);
+    // many residents under a small fleet cap: each gets an equal share
+    const six = mk(0.3, [0, 1, 2, 3, 4, 5].map(n => ({ id: `n${n}`, nation: n, archetype: 'scholar', maxInferenceUsdDay: 5 })));
+    const shares = six.residents.map(r => effectiveInferenceUsdDay(six, r));
+    assert.ok(shares.every(x => x > 0.0499 && x <= 0.05), JSON.stringify(shares));
+    assert.ok(shares.reduce((x, y) => x + y, 0) <= 0.3, 'rounded down: never above the fleet cap');
+  } finally {
+    tmp.done();
+  }
+});
+
+test('the supervisor still pauses a resident whose recorded inference spend reaches its cap, and shows each voice in the health summary', () => {
+  const tmp = mkTmp();
+  try {
+    let nowMs = Date.UTC(2026, 11, 23, 3, 0, 0);
+    const children = [];
+    const cfg = baseConfig(tmp.dir, {
+      fleetCaps: { maxTotalSendsDay: 100, maxTotalSolDay: 0.05, maxTotalInferenceUsdDay: 1 },
+      residents: [
+        { id: 'res-a', nation: 0, archetype: 'raider', maxInferenceUsdDay: 0.2 },
+        { id: 'res-b', nation: 1, archetype: 'scholar', maxInferenceUsdDay: 0.2 },
+        { id: 'res-c', nation: 2 },
+      ],
+    });
+    const sup = new AiSupervisor(cfg, { now: () => nowMs, spawnFn: () => { const c = makeFakeChild(1000 + children.length); children.push(c); return c; } });
+    const { day } = operatorDayJst(nowMs);
+    for (const r of cfg.residents) mkdirSync(r.dir, { recursive: true });
+    // res-a stayed under its cap (what its own narrator guarantees); res-b's file says the cap was reached
+    writeFileSync(path.join(cfg.residents[0].dir, 'inference-budget.json'), JSON.stringify({ schema: 'ws13-inference-budget-v1', day, usd: 0.19 }));
+    writeFileSync(path.join(cfg.residents[1].dir, 'inference-budget.json'), JSON.stringify({ schema: 'ws13-inference-budget-v1', day, usd: 0.2 }));
+    writeFileSync(path.join(cfg.residents[0].dir, 'voice-latest.json'), JSON.stringify({ schema: 'ws13-voice-v1', bell: 77, kind: 'train', by: 'template', en: 'Aster trains 100 more spearmen. It is not for defence.', ja: 'アステルが槍兵をさらに 100。守るためではない。', usd: 0 }));
+    writeFileSync(path.join(cfg.residents[2].dir, 'voice-latest.json'), '{broken');
+    const { summary } = sup.tick();
+    const by = Object.fromEntries(summary.residents.map(r => [r.id, r]));
+    assert.equal(by['res-a'].state, 'running');
+    assert.equal(by['res-b'].state, 'paused_cap');
+    assert.match(by['res-b'].capReason, /resident daily inference cap/);
+    assert.equal(existsSync(path.join(cfg.residents[1].dir, 'HALT')), true);
+    assert.deepEqual([by['res-a'].archetype, by['res-b'].archetype, by['res-c'].archetype], ['raider', 'scholar', null]);
+    assert.deepEqual(by['res-a'].voice, { bell: 77, kind: 'train', by: 'template', en: 'Aster trains 100 more spearmen. It is not for defence.', ja: 'アステルが槍兵をさらに 100。守るためではない。' });
+    assert.equal(by['res-b'].voice, null, 'no line yet');
+    assert.equal(by['res-c'].voice, null, 'a resident without an archetype has no voice');
+    assert.deepEqual([by['res-a'].inferenceBudgetUsdDay, by['res-c'].inferenceBudgetUsdDay], [0.2, 0]);
+    assert.equal(readResidentVoice(cfg.residents[2].dir), null, 'an unreadable voice file is no voice');
+    assert.equal(summary.schema, HEALTH_SCHEMA);
+    sup.stopAll();
+  } finally {
+    tmp.done();
+  }
 });

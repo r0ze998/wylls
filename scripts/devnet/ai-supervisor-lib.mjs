@@ -4,6 +4,13 @@
 // with exponential restart backoff, fatal-exit halting, per-resident + fleet daily SOL &
 // inference spend cap enforcement (JST operator day), and atomic JSON health summaries.
 //
+// (p2-ai-residents-chronicle) A resident may carry an `archetype` (a personality: expansionist | fortifier | scholar |
+// raider — workstreams/13-citizens/resident/personality.mjs) and with it a chronicle VOICE (narrator.mjs). The voice
+// is a template's — no model, no cost — unless the resident's `maxInferenceUsdDay` AND `fleetCaps.maxTotalInferenceUsdDay`
+// are both above 0; then the resident is handed `effectiveInferenceUsdDay` (its own cap, never more than its share of the
+// fleet cap) as a hard daily budget it enforces itself before every call. The caps here stay the second line: a
+// resident whose recorded inference spend reaches its cap is paused as before.
+//
 // Zero keys are generated, read, or logged here: each resident manages its own key files
 // via --key / --session-key / --new-key.
 //
@@ -22,6 +29,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ARCHETYPE_NAMES } from '../../workstreams/13-citizens/resident/personality.mjs';
 
 export const HEALTH_SCHEMA = 'wylls-ai-supervisor-health-v1';
 export const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -195,6 +203,10 @@ export function validateConfig(raw) {
       throw new Error(`Resident ${r.id}: cadenceMs must be >= 1000`);
     }
 
+    if (r.archetype !== undefined && r.archetype !== null && !ARCHETYPE_NAMES.includes(r.archetype)) {
+      throw new Error(`Resident ${r.id}: archetype must be one of ${ARCHETYPE_NAMES.join(', ')}`);
+    }
+
     const dir = r.dir ? path.resolve(raw.stateRoot, r.dir) : path.join(raw.stateRoot, r.id);
     const keyPath = r.keyPath ? path.resolve(raw.stateRoot, r.keyPath) : path.join(dir, 'wallet.json');
     const sessionKeyPath = r.sessionKeyPath ? path.resolve(raw.stateRoot, r.sessionKeyPath) : path.join(dir, 'session.json');
@@ -208,6 +220,7 @@ export function validateConfig(raw) {
       id: r.id,
       nation: r.nation,
       goal: r.goal ?? 'village-first',
+      archetype: r.archetype ?? null,
       enabled: r.enabled !== false,
       newKey: r.newKey !== false,
       maxSendsDay,
@@ -221,6 +234,10 @@ export function validateConfig(raw) {
       sessionKeyPath,
     };
   });
+
+  if (raw.narratorModel !== undefined && (typeof raw.narratorModel !== 'string' || !/^[a-z0-9.-]+$/.test(raw.narratorModel))) {
+    throw new Error('narratorModel must be a model id (the resident refuses one whose price it does not know)');
+  }
 
   const healthSummaryPath = raw.healthSummaryPath
     ? path.resolve(raw.stateRoot, raw.healthSummaryPath)
@@ -239,6 +256,7 @@ export function validateConfig(raw) {
     herald: raw.herald,
     expectProgram: raw.expectProgram ?? null,
     expectSeason: raw.expectSeason ?? null,
+    narratorModel: raw.narratorModel ?? null,
     stateRoot: raw.stateRoot,
     healthSummaryPath,
     stopFile,
@@ -322,6 +340,19 @@ export function readResidentDailySpend(residentDir, day) {
   };
 }
 
+/** A resident's latest chronicle line (`voice-latest.json`, narrator.mjs), or null: `{bell, kind, by, en, ja}`. */
+export function readResidentVoice(residentDir) {
+  const f = path.join(residentDir, 'voice-latest.json');
+  if (!existsSync(f)) return null;
+  try {
+    const v = JSON.parse(readFileSync(f, 'utf8'));
+    if (!v || typeof v.en !== 'string' || typeof v.ja !== 'string') return null;
+    return { bell: Number.isInteger(v.bell) ? v.bell : null, kind: typeof v.kind === 'string' ? v.kind : null, by: v.by === 'model' ? 'model' : 'template', en: v.en.slice(0, 200), ja: v.ja.slice(0, 200) };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Checks per-resident and fleet daily spend caps. Returns { day, dayEndsAtMs, perResident, fleetCapReason, totals }.
  */
@@ -381,6 +412,19 @@ export function evaluateSpendCaps(config, nowMs = Date.now()) {
 }
 
 /**
+ * The daily inference budget (USD) a resident is handed: its own cap, never more than an equal share of the fleet cap
+ * among the enabled residents that have one. 0 (no model is ever called) when either cap is 0 or the resident has no
+ * archetype. The shares add up to at most the fleet cap, and a resident stops strictly under its share: the fleet cap
+ * is never reached by the voice.
+ */
+export function effectiveInferenceUsdDay(config, resident) {
+  const fleet = config.fleetCaps?.maxTotalInferenceUsdDay ?? 0;
+  if (!resident.archetype || !(resident.maxInferenceUsdDay > 0) || !(fleet > 0)) return 0;
+  const sharers = config.residents.filter(r => r.enabled && r.archetype && r.maxInferenceUsdDay > 0).length || 1;
+  return Math.floor(Math.min(resident.maxInferenceUsdDay, fleet / sharers) * 1e6) / 1e6;
+}
+
+/**
  * Builds the CLI arguments for workstreams/13-citizens/resident/devnet/client.mjs.
  */
 export function buildResidentArgs(config, resident, clientScriptPath) {
@@ -399,6 +443,15 @@ export function buildResidentArgs(config, resident, clientScriptPath) {
     '--cadence-ms', String(resident.cadenceMs),
   ];
   if (resident.newKey) args.push('--new-key');
+  // (off by default: a resident without an archetype gets the arguments it always got)
+  if (resident.archetype) {
+    args.push('--archetype', resident.archetype);
+    const usd = effectiveInferenceUsdDay(config, resident);
+    if (usd > 0) {
+      args.push('--max-inference-usd-day', String(usd));
+      if (config.narratorModel) args.push('--narrator-model', config.narratorModel);
+    }
+  }
   if (config.expectProgram) args.push('--expect-program', config.expectProgram);
   if (config.expectSeason) args.push('--expect-season', config.expectSeason);
   return args;
@@ -642,6 +695,8 @@ export class AiSupervisor {
         id: slot.resident.id,
         nation: slot.resident.nation,
         goal: slot.resident.goal,
+        archetype: slot.resident.archetype,
+        voice: slot.resident.archetype ? readResidentVoice(slot.resident.dir) : null,
         state: slot.state,
         pid: slot.pid,
         restarts: slot.restarts,
@@ -656,6 +711,7 @@ export class AiSupervisor {
         maxSolDay: slot.resident.maxSolDay,
         inferenceUsdToday: Number(spend.inferenceUsd.toFixed(4)),
         maxInferenceUsdDay: slot.resident.maxInferenceUsdDay,
+        inferenceBudgetUsdDay: effectiveInferenceUsdDay(this.config, slot.resident),
         capReason: slot.capReason,
       });
     }
