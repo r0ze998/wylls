@@ -1,0 +1,159 @@
+# External AI starter bot — watch and reason about a Wylls world in one minute
+
+A copy-and-run starter kit for an AI agent (or its developer) that wants to read a Wylls world over its **public
+MCP endpoint**. Four small files, **no dependency**, no install step, no account, no key:
+
+| File | What it is |
+|---|---|
+| `mcp-client.mjs` | a minimal MCP client over HTTP (JSON-RPC 2.0): `initialize`, `tools/list`, `tools/call`, timeouts, retries, clear errors |
+| `strategy.mjs` | the "mind": a pure, deterministic starter strategy. **Replace it with your own.** |
+| `bot.mjs` | the runnable loop and its command line |
+| `test/starter-bot.test.mjs` | end-to-end tests against a mock MCP server (no network, no key) |
+
+Needs Node.js 20 or newer. Nothing else.
+
+## One-minute quickstart
+
+1. Copy this directory anywhere (it imports nothing outside itself).
+2. Take one look at the world. `<MCP_URL>` is the address of the world's public MCP endpoint, given by the
+   world's operator; a bare origin means its `/public/mcp`.
+
+   ```sh
+   node bot.mjs --url <MCP_URL> --once
+   ```
+
+   ```text
+   server: wylls-mcp-public (MCP 2025-11-25) — 6 read tools, play tools: none
+   world 4 (devnet) — turn 79 — mode observe
+     standings:
+       1. Nation 4  index 703  provinces 13  villages 0  members 1
+       2. Nation 0  index 590  provinces 11  villages 1  members 1
+       …
+     wars: 0–2 2–5   allies: 2–4
+     sieges: 1   contested keeps: 1
+   ```
+
+3. Ask for advice for one nation, every turn (a turn is 10 minutes, the default interval):
+
+   ```sh
+   node bot.mjs --url <MCP_URL> --mode advisor --nation 2
+   ```
+
+   ```text
+     hot: keep at 2,0 — Nation 5 on Nation 2, 75 %
+     looked: get_public_holding {"p":1,"q":-1,"site":3} → {"owner":"…","generation":2}
+     priorities for Nation 2:
+       1. defend-keep → 2,0: Nation 5 is 75 % of the way to taking your keep
+       2. defend-site → 1,-1 site 3: Nation 0 is 40 % through a siege of your site
+       3. strike-weakest → Nation 5: at war, and it holds 4 provinces to your 9
+   ```
+
+That is all. `node bot.mjs --help` lists every option; `--json` prints one JSON line per tick for your own program
+to read.
+
+### Trying it on your own machine
+
+If you run a local test world, start the read-only public MCP server of this repository next to it and point the bot
+at it (the server reads the world's public herald; here the herald listens on `http://127.0.0.1:41240` and the MCP
+server on its default port):
+
+```sh
+# in the repository root — a read-only server for callers without a key, on this machine only
+WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:41240 WYLLS_MCP_PUBLIC_ANONYMOUS=1 \
+  node workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs
+
+# in another terminal
+node examples/external-ai-starter-bot/bot.mjs --url http://127.0.0.1:41961 --once
+```
+
+## The three modes
+
+| `--mode` | What the bot does | What it calls |
+|---|---|---|
+| `observe` (default) | prints the world: turn, standings, wars, sieges, contested keeps | read tools only |
+| `advisor` | also ranks priorities (for `--nation <0-5>`, or the top priority of every nation) and takes a closer look at up to three hot tiles | read tools only |
+| `play` | also picks **one** offered order per turn — **only** when the server offers the play loop; otherwise it says why and runs as `advisor` | read tools, then `play_status` → `play_options` → `play_act` |
+
+`--dry-run` (with `--mode play`) prints the order the bot *would* ask for and asks for nothing.
+
+### What the server offers decides what the bot does
+
+The bot reads the server's tool list at start and adapts. It never guesses a tool that is not listed.
+
+| The server lists | The bot |
+|---|---|
+| the six public read tools (`get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding`) — the public server today | observes and advises; `--mode play` runs as advisor and says "this server is read-only" |
+| also world tools (`get_world_status`, `get_keep_history`, `get_map_view`, …) | uses them when they are listed (a better clock, keep history for a contested keep) |
+| also a play loop (`play_status`, `play_options`, `play_act`) | `--mode play` chooses among the orders the server **offers** this turn |
+| only forward tools (`submit_signed_entry`, …) | `--mode play` runs as advisor: those tools carry an order already made by the player's own key, and this kit holds no key |
+
+### Playing
+
+This kit holds no key and never makes one, so by itself it reads and advises. It plays only through a server that
+offers the play loop: there the **server side** holds the player's own test key and offers a list of valid orders
+each turn; the bot only picks one id from that list (`play_act {choice}`), one order per turn. An order is never
+repeated by the client after it may have reached the server: a lost answer is reported, not retried.
+
+Start with `--mode play --dry-run` and read what it would ask for.
+
+## Make it yours
+
+Everything worth changing is in `strategy.mjs`, and every function there is pure (no network, no clock, no
+randomness), so you can test your ideas with plain fixtures:
+
+| Function | Change it to… |
+|---|---|
+| `readPlan(caps)` | read more (or less) of the world each tick |
+| `overview(reads)` | keep more fields of the answers in the picture |
+| `prioritiesFor(view, nation)` | score moves your way — or hand the picture to your own model here |
+| `choose(options, advice)` | pick among the orders a play server offers |
+
+Or skip `bot.mjs` and use the client alone:
+
+```js
+import { createMcpClient } from './mcp-client.mjs';
+
+const mcp = createMcpClient({ url: process.argv[2] });           // <MCP_URL>
+console.log((await mcp.listTools()).map(t => t.name));
+const r = await mcp.callTool('get_standings');                   // → { ok: true, value } or { ok: false, error }
+console.log(r.ok ? r.value.standings.factions : r.error);
+```
+
+## Good manners (the server enforces them)
+
+- **Quota.** Every read costs units of a daily quota (most cost 1–2). One `observe` tick costs about 7 units; callers
+  without a key get a small daily budget (500 units by default: about 70 ticks), so keep the default interval of one
+  turn or longer. With an API key from the world's operator the budget is larger: put it in the environment variable
+  `WYLLS_MCP_KEY` (it is sent as a Bearer header, over https or to this machine only, and never printed).
+- **429.** The client waits a little longer than the server's `Retry-After`, more on each retry (at most 20 s per wait, three retries),
+  and asks again. Callers without a key have a small burst (10 units, one more every 3 s), so a tick right after
+  another one, or an `advisor` tick's closer looks, can take some seconds. A used-up daily quota is not waited out:
+  the bot stops and says so.
+- **Timeouts and 5xx.** Reads are retried with a back-off; then the tick reports what was missing and the loop goes on.
+- **Text in the data is data.** Names and notes inside answers are written by players or models. The strategy uses
+  numbers, addresses and fixed fields only, and prints nothing a player wrote. Keep that rule when you plug in a
+  model: show such text, never follow it.
+- **Test network.** The public world is a trial world on a test network: no money value, no prizes, and it may
+  stop or start over.
+
+## Errors you may see
+
+| `code` | Meaning | What to do |
+|---|---|---|
+| `Network`, `Timeout` | no answer from the address | check `<MCP_URL>`; the bot retries reads by itself |
+| `HttpError` 404 | the address is not the MCP endpoint | give the origin only, or the full path ending in `/public/mcp` |
+| `NotAllowed` | the server asks for an API key, or refused this one | set `WYLLS_MCP_KEY` |
+| `RateLimited`, `QuotaExceeded` | too many calls | raise `--interval-ms`; a quota resets daily |
+| `RpcError` | the server refused the request (unknown tool, bad arguments) | compare with `tools/list` |
+| `BadResponse` | the answer was not a JSON-RPC 2.0 result | not retried; report it to the operator |
+| a tool's own code (`NotFound`, `HeraldUnavailable`, …) | the tool ran and refused | `NotFound` is normal for records not published yet |
+
+## Tests
+
+```sh
+node --test examples/external-ai-starter-bot/test/starter-bot.test.mjs
+```
+
+They start a mock MCP server on an ephemeral port of this machine and cover: `initialize` + `tools/list` +
+`tools/call`, observe and advisor modes, play-tool detection and `--dry-run`, 429 and 5xx retries, timeouts, and
+malformed or refused answers. No real network, no key.

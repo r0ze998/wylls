@@ -32,7 +32,29 @@
 //   WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=<base58>  the program id (devnet World 3: GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr)
 //   WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=devnet    the record's cluster name
 //   WYLLS_MCP_PUBLIC_EXPECT_WORLD=3           the record's world id (the "season" field)
+// (2026-12-23, p1-mcp-world4-public) More public READ tools for a continuous wide-land world (src/public-tools.mjs
+// WORLD_TOOLS: the world now, a map view, wars, the chronicle, the event feed, the world's goals). Off unless set.
+//   WYLLS_MCP_PUBLIC_WORLD_TOOLS=1              also list the eight WORLD tools (reads of the same public herald)
+//   WYLLS_MCP_PUBLIC_WORLD_URL=https://…        the world's own public address (its herald and page), told to clients by
+//                                               get_play_info so that a local play bridge can read its own records there
+// (2026-12-23, p1-mcp-world4-public) The PLAY tools (src/public-play.mjs): forwards of player-signed transactions to the
+// world's gateway, through the operator's sponsored caps. OFF unless set; the server holds no key in any mode.
+//   WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on        off (default): read-only, no play tool is listed. dry-run: the play
+//                                               tools are listed, everything is checked and counted, NOTHING is forwarded.
+//   WYLLS_MCP_PUBLIC_GATEWAY=http://127.0.0.1:41233   the gateway's PUBLIC listener (required with dry-run / on): loopback
+//                                               http, or https. Never its operator listener.
+//   WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1           callers without a key may use the play WRITE tools too (needs
+//                                               WYLLS_MCP_PUBLIC_ANONYMOUS=1). Off: a write needs a key; reads do not
+//   WYLLS_MCP_PUBLIC_PLAY_HALT=<file>           while this file exists every play write answers WritesPaused (no restart)
+//   WYLLS_MCP_PUBLIC_PLAY_SESSION_WRITES=100    accepted writes per session      …_PLAY_SESSIONS_PER_ADDRESS=3
+//   WYLLS_MCP_PUBLIC_PLAY_MAX_SESSIONS=200      playing sessions at once         …_PLAY_SESSION_TTL_SECS=21600  …_PLAY_SESSION_IDLE_SECS=1800
+//   WYLLS_MCP_PUBLIC_PLAY_SESSION_RATE=4/10     per session   …_PLAY_ADDRESS_RATE=8/5   per client address   …_PLAY_RATE=20/1  whole server
+//   WYLLS_MCP_PUBLIC_PLAY_ADDRESS_PER_DAY=150   writes per client address per UTC day   …_PLAY_ADDRESS_ENTRIES_PER_DAY=2
+//   WYLLS_MCP_PUBLIC_PLAY_PER_DAY=600           writes of the whole server per UTC day  …_PLAY_ENTRIES_PER_DAY=20
+// Play needs the world pin (WYLLS_MCP_PUBLIC_EXPECT_PROGRAM and _CLUSTER), and the cluster must be devnet or localnet:
+// there is no play on any other cluster.
 import { mcpSettings } from './mcp-settings.mjs';
+import { PLAY_MODES, PLAY_DEFAULTS } from '../src/public-play.mjs';
 import { parseRate } from '../src/rate-limit.mjs';
 import { PUBLIC_DEFAULTS } from '../src/public-mcp.mjs';
 
@@ -69,10 +91,18 @@ export function publicSettings(env = {}) {
     if (env[name] !== '1') return null;
     return true;
   };
-  for (const [k, name] of [['anonymous', 'WYLLS_MCP_PUBLIC_ANONYMOUS'], ['trustProxy', 'WYLLS_MCP_PUBLIC_TRUST_PROXY']]) {
+  for (const [k, name] of [['anonymous', 'WYLLS_MCP_PUBLIC_ANONYMOUS'], ['trustProxy', 'WYLLS_MCP_PUBLIC_TRUST_PROXY'], ['worldTools', 'WYLLS_MCP_PUBLIC_WORLD_TOOLS']]) {
     const f = flag(name);
     if (f === null) return { error: `${name}: 1 or unset` };
     out[k] = f;
+  }
+  out.worldUrl = null;
+  if (given('WYLLS_MCP_PUBLIC_WORLD_URL')) {
+    let u = null;
+    try { u = new URL(String(env.WYLLS_MCP_PUBLIC_WORLD_URL)); } catch { /* refused below */ }
+    const local = u && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+    if (!u || u.search || u.hash || u.username || u.password || u.pathname !== '/' || !(u.protocol === 'https:' || (u.protocol === 'http:' && local))) return { error: 'WYLLS_MCP_PUBLIC_WORLD_URL: an https origin (or http on 127.0.0.1 / localhost / [::1]), no path' };
+    out.worldUrl = u.origin;
   }
   out.keys = given('WYLLS_MCP_PUBLIC_KEYS') ? String(env.WYLLS_MCP_PUBLIC_KEYS) : null;
   if (!out.keys && !out.anonymous) return { error: 'WYLLS_MCP_PUBLIC_KEYS: a key file is required unless WYLLS_MCP_PUBLIC_ANONYMOUS=1 (nobody could call the server)' };
@@ -112,5 +142,56 @@ export function publicSettings(env = {}) {
     ex.season = String(BigInt(v));
   }
   if (Object.keys(ex).length) out.expect = ex;
+  // (p1-mcp-world4-public) the play tools: off unless set
+  out.play = { mode: 'off', gateway: null, anonymous: false, halt: null, limits: {} };
+  const playNames = Object.keys(env).filter(k => k.startsWith('WYLLS_MCP_PUBLIC_PLAY_') && given(k));
+  if (given('WYLLS_MCP_PUBLIC_PLAY')) {
+    const m = String(env.WYLLS_MCP_PUBLIC_PLAY);
+    if (!PLAY_MODES.includes(m)) return { error: 'WYLLS_MCP_PUBLIC_PLAY: off, dry-run or on' };
+    out.play.mode = m;
+  }
+  if (out.play.mode === 'off') {
+    if (playNames.length) return { error: `${playNames[0]}: the play settings need WYLLS_MCP_PUBLIC_PLAY=dry-run or on` };
+    if (given('WYLLS_MCP_PUBLIC_GATEWAY')) return { error: 'WYLLS_MCP_PUBLIC_GATEWAY: only with WYLLS_MCP_PUBLIC_PLAY=dry-run or on (a read-only server asks no gateway)' };
+    return out;
+  }
+  if (!ex.programId || !ex.cluster) return { error: 'WYLLS_MCP_PUBLIC_PLAY: the world pin is required (WYLLS_MCP_PUBLIC_EXPECT_PROGRAM and WYLLS_MCP_PUBLIC_EXPECT_CLUSTER)' };
+  if (!['devnet', 'localnet'].includes(ex.cluster)) return { error: 'WYLLS_MCP_PUBLIC_PLAY: devnet or localnet only (WYLLS_MCP_PUBLIC_EXPECT_CLUSTER); there is no play on any other cluster' };
+  if (!given('WYLLS_MCP_PUBLIC_GATEWAY')) return { error: 'WYLLS_MCP_PUBLIC_GATEWAY: the gateway\'s public listener is required with WYLLS_MCP_PUBLIC_PLAY=dry-run or on' };
+  let gw = null;
+  try { gw = new URL(String(env.WYLLS_MCP_PUBLIC_GATEWAY)); } catch { /* refused below */ }
+  const gwLoopback = gw && ['127.0.0.1', 'localhost', '[::1]'].includes(gw.hostname);
+  if (!gw || gw.search || gw.hash || gw.username || gw.password || !(gw.protocol === 'https:' || (gw.protocol === 'http:' && gwLoopback))) {
+    return { error: 'WYLLS_MCP_PUBLIC_GATEWAY: an https URL, or http on 127.0.0.1 / localhost / [::1] (no query, no credentials)' };
+  }
+  out.play.gateway = `${gw.origin}${gw.pathname.replace(/\/+$/, '')}`;
+  const pf = flag('WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS');
+  if (pf === null) return { error: 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS: 1 or unset' };
+  if (pf && !out.anonymous) return { error: 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS: needs WYLLS_MCP_PUBLIC_ANONYMOUS=1 (no caller without a key reaches the server otherwise)' };
+  out.play.anonymous = pf;
+  if (given('WYLLS_MCP_PUBLIC_PLAY_HALT')) {
+    const h = String(env.WYLLS_MCP_PUBLIC_PLAY_HALT);
+    if (!h.startsWith('/')) return { error: 'WYLLS_MCP_PUBLIC_PLAY_HALT: an absolute file path' };
+    out.play.halt = h;
+  }
+  for (const [k, name] of [['sessionRate', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_RATE'], ['addressRate', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_RATE'], ['globalRate', 'WYLLS_MCP_PUBLIC_PLAY_RATE']]) {
+    if (!given(name)) continue;
+    const r = parseRate(env[name]);
+    if (!r) return { error: `${name}: burst/seconds, e.g. 4/10` };
+    out.play.limits[k] = r;
+  }
+  for (const [k, name, max] of [['sessionWrites', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_WRITES', 10_000], ['sessionsPerAddress', 'WYLLS_MCP_PUBLIC_PLAY_SESSIONS_PER_ADDRESS', 1_000],
+    ['maxSessions', 'WYLLS_MCP_PUBLIC_PLAY_MAX_SESSIONS', 10_000], ['sessionTtlSecs', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_TTL_SECS', 7 * 86_400], ['sessionIdleSecs', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_IDLE_SECS', 86_400],
+    ['addressWritesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_PER_DAY', 100_000], ['addressEntriesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_ENTRIES_PER_DAY', 1_000],
+    ['globalWritesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_PER_DAY', 100_000], ['globalEntriesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ENTRIES_PER_DAY', 10_000]]) {
+    if (!given(name)) continue;
+    if (!/^\d{1,7}$/.test(String(env[name])) || Number(env[name]) < 1 || Number(env[name]) > max) return { error: `${name}: a whole number from 1 to ${max}` };
+    out.play.limits[k] = Number(env[name]);
+  }
+  const known = ['ANONYMOUS', 'HALT', 'SESSION_RATE', 'ADDRESS_RATE', 'RATE', 'SESSION_WRITES', 'SESSIONS_PER_ADDRESS', 'MAX_SESSIONS', 'SESSION_TTL_SECS', 'SESSION_IDLE_SECS',
+    'ADDRESS_PER_DAY', 'ADDRESS_ENTRIES_PER_DAY', 'PER_DAY', 'ENTRIES_PER_DAY'].map(x => `WYLLS_MCP_PUBLIC_PLAY_${x}`);
+  const stray = playNames.find(k => !known.includes(k));
+  if (stray) return { error: `${stray}: not a play setting of this server` };
+  out.play.limits = { ...PLAY_DEFAULTS, ...out.play.limits, sessionAttempts: 4 * (out.play.limits.sessionWrites ?? PLAY_DEFAULTS.sessionWrites) };
   return out;
 }

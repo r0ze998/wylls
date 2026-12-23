@@ -4,6 +4,9 @@
 tunnel only for this devnet MCP; report the URL before announcing it anywhere"). Policy, threat model and the owner's
 earlier decisions (MCP-1..11): PUBLIC-EXPOSURE.md. Code wins over this text.
 
+*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, eight more read
+tools, play through the sponsored relay, each by its own env line — is §7.)*
+
 ## 0. What runs
 
 ```
@@ -116,3 +119,32 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
   independent review); no anonymous access; no CORS (browser pages on other origins cannot call it).
 - No fog: any key holder may read any Holding by coordinates, every siege, every nation's standings.
 - Limits live in memory: a restart starts every key's day again.
+
+## 7. World 4: open reads, world tools and sponsored play (p1-mcp-world4-public, 2026-12-23)
+
+Policy and limits: PUBLIC-EXPOSURE.md §12. World 3's deployment above is unchanged (its env file sets none of the new
+lines). World 4 gets its **own** server process, directory, port, audit log and (planned) host `mcp.wylls.xyz`.
+
+1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
+   edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
+   the halt file and audit paths).
+2. In the checkout the server runs from: `(cd permutation-gateway && npm ci)` is **not** needed by the server; the MCP
+   package's own `npm ci` is (as §1). The play bridge on a player's machine needs the gateway's (`README.md`).
+3. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp-w4/world4-mcp.env --check` → "… reads without a key: on; play: dry-run".
+   The script refuses: `WYLLS_MCP_PUBLIC_ANONYMOUS` without `WYLLS_MCP_DEVNET_OPEN_READS=1`; play without the gateway's
+   loopback public listener, a halt file or `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`; writes without a key without the open-reads line.
+4. Start it and the tunnel as §3–§4 (a second named tunnel or a second ingress rule for the new host and port; only
+   `/public/mcp`). `mcp.log` says `play: dry-run (nothing is forwarded); world gateway http://127.0.0.1:41233; …`.
+5. Check with any MCP client (README "Connect"), or by hand: `initialize` (keep the `Mcp-Session-Id`), `tools/call
+   get_play_info` → `operatorPays` all true, `server.mode` `dry-run`.
+6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
+   `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
+   set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.
+7. **Pause at once**: `touch <the halt file>` (every write answers `WritesPaused`, reads go on); `rm` it to resume.
+   **Stop play for good**: remove the `WYLLS_MCP_PUBLIC_PLAY*` and `WYLLS_MCP_PUBLIC_GATEWAY` lines and restart.
+8. **Watch**: the audit log per tool and outcome (`PlayDailyCap`, `PlayRateLimited`, `SessionCap`, `TooManySessions`,
+   `WritesPaused`); the gateway's sponsor book (`GET /f/sponsor/join` on its public listener: `available`), whose caps
+   are the money bound. This server's caps live in memory: a restart starts its UTC day again.
+9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
+   `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway
+   restart and no gateway file change.
