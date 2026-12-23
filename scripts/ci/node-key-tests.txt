@@ -158,6 +158,7 @@ workstreams/03-composability/mcp/test/local-play-territory.test.mjs
 workstreams/03-composability/mcp/test/local-play-world-goals.test.mjs
 workstreams/03-composability/mcp/test/lost-answer.test.mjs
 workstreams/03-composability/mcp/test/owner.test.mjs
+workstreams/03-composability/mcp/test/play-bridge-e2e.test.mjs
 workstreams/03-composability/mcp/test/play.test.mjs
 workstreams/03-composability/mcp/test/protocol-auth.test.mjs
 workstreams/03-composability/mcp/test/public-adversarial.test.mjs

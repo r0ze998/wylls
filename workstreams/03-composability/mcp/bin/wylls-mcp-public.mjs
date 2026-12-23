@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// (2026-11-20, ③ public exposure) Starts the PUBLIC read-only MCP server: `POST /public/mcp`, the public herald's
-// world data only (src/public-tools.mjs). No authorization server, no store, no relay, no capability, no write tool.
+// (2026-11-20, ③ public exposure) Starts the PUBLIC MCP server: `POST /public/mcp`, the public herald's world data
+// (src/public-tools.mjs). No authorization server, no store, no capability, no key. Read-only unless the operator sets
+// WYLLS_MCP_PUBLIC_PLAY (2026-12-23, src/public-play.mjs: player-signed transactions forwarded to the sponsored routes).
 // Loopback only unless WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1. Settings: bin/public-settings.mjs. Keys:
 // bin/wylls-mcp-key.mjs. Policy: PUBLIC-EXPOSURE.md.
 import { publicSettings } from './public-settings.mjs';
 import { KeyRing, KeyFileError } from '../src/api-keys.mjs';
 import { applyWorldRecord, checkWorldPin } from '../src/public-world.mjs';
-import { PublicReader } from '../src/public-tools.mjs';
+import { PublicReader, PUBLIC_TOOLS, WORLD_TOOLS } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
+import { PlayGate, createPlay, createGatewayClient, haltFile } from '../src/public-play.mjs';
 import { createAudit } from '../src/audit.mjs';
 import { listen } from '../src/listen.mjs';
 import { createPublicServer } from '../src/public-timeouts.mjs';
@@ -31,7 +33,15 @@ if (s.expect) {
 const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });
 let audit = null;
 try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
-const mcp = createPublicMcp({ reader, log });
+// (p1-mcp-world4-public) the play tools, only when the operator set WYLLS_MCP_PUBLIC_PLAY=dry-run|on: forwards of
+// player-signed transactions to the gateway's sponsored routes behind PlayGate; this process still holds no key
+let play = null;
+if (s.play.mode !== 'off') {
+  const gate = new PlayGate({ mode: s.play.mode, limits: s.play.limits, halted: haltFile(s.play.halt), anonymousWrites: s.play.anonymous });
+  play = createPlay({ reader, gate, gateway: createGatewayClient({ base: s.play.gateway }), worldUrl: s.worldUrl });
+  log(`play: ${s.play.mode}${s.play.mode === 'dry-run' ? ' (nothing is forwarded)' : ''}; world gateway ${s.play.gateway}; writes without a key: ${s.play.anonymous ? 'allowed' : 'refused'}; halt file: ${s.play.halt ?? 'none'}; per day ${s.play.limits.globalWritesPerDay} writes, ${s.play.limits.globalEntriesPerDay} entries`);
+} else log('play: off (read-only)');
+const mcp = createPublicMcp({ reader, tools: s.worldTools ? [...PUBLIC_TOOLS, ...WORLD_TOOLS] : PUBLIC_TOOLS, play, log });
 const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, log });
 log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? `on (${s.auditRetentionDays ? `lines older than ${s.auditRetentionDays} days are dropped` : 'no retention limit'}; salt ${saltSaid})` : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
 log(`tools: ${mcp.tools.join(', ')}`);
