@@ -1235,13 +1235,14 @@ loopback (verify-pr165).
 `127.0.0.1:41040`. Proxy these paths and nothing else: `/frontier/*` (the page), `/h/*` (reads; `WS /h/ws`),
 `/gw/*` (the gateway's public routes, which the herald itself forwards to `--relay 127.0.0.1:41033`), and `/`.
 
-**The page's address is `https://<host>/frontier/frontier/`.** The herald serves `--web DIR` under `/frontier/`
-and answers `/` and `/frontier` with a 302 to `/frontier/` (`herald/src/server.rs` `router`, `web`). With step 6's
-`--web permutation-server/web`, `/frontier/` is `permutation-server/web/index.html`, the old v9 lobby (it calls
-`/api/*`, which this stack does not serve); the game is `permutation-server/web/frontier/index.html`, one level
-down. Every offline page test opens `/frontier/frontier/` (`operator_playable/war_page.rs`, `expedition.rs`,
-`war_fog.rs`). Give players that address; to make the bare name work too, let the proxy answer exactly `/` and
-exactly `/frontier/` with a redirect to `/frontier/frontier/` (a proxy rule; the herald has no such redirect).
+**The page's address is `https://<host>/frontier/frontier/`.** The herald serves `--web DIR` under `/frontier/`.
+With step 6's `--web permutation-server/web`, the game is `permutation-server/web/frontier/index.html`, one level
+down; `permutation-server/web/index.html` is the old v9 lobby (it calls `/api/*`, which this stack does not serve).
+Every offline page test opens `/frontier/frontier/` (`operator_playable/war_page.rs`, `expedition.rs`,
+`war_fog.rs`). Give players that address; the bare name works too: a herald whose `--web` tree holds
+`frontier/index.html` answers `/`, `/frontier` and `/frontier/` with a 302 to `/frontier/frontier/`, the query kept
+(owner Q-P2F5-3, 2026-12-24; `herald/src/server.rs` `home`, `web_root`) — a herald built before that sent `/` to
+`/frontier/`, the old lobby, and needed a proxy rule for it. The old lobby stays at `/frontier/index.html`.
 
 **Client address: the proxy MUST set `X-Forwarded-For`, and its last entry must be the address the proxy itself saw.**
 
