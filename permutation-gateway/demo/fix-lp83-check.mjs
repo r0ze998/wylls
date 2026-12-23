@@ -17,8 +17,10 @@
 //   G1  (LP83-5) right after joining as Aster (a lake village: Food 41/h over the Hamlet's 40), before anything is built,
 //       the guide's pill counts no building: "Guide 1/6" / 「ガイド 1/6」, not 2/6 "Choose troops to train" (desktop:
 //       a phone shows no pill at join)
-//   W1  (LP83-7) a desktop with the First village drawer open and the village bar up: every map key (zoom, home, World /
-//       全体図) is the topmost element at its centre — World lay under the bar's Promote at 1440x900
+//   W1  (LP83-7) a desktop with the First village drawer open and the village bar up: every map key (zoom in, zoom out,
+//       home) is the topmost element at its centre — the World key lay under the bar's Promote at 1440x900. The demo's
+//       regional camera has since retired the World key (owner r0ze 2026-12-13 10:38: src/camera-start.mjs, fmap.mjs
+//       MAP_TOOLS filter; the minimap is the overview), so W1 asks for the three keys that remain and for NO World key
 // Always: no request off the host, no non-GET, no page error.
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -101,7 +103,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       }));
       const ctx = await page.evaluate(() => ({ drawer: document.body.dataset.drawer, hand: document.body.dataset.hand }));
       await shot('w1-map-keys');
-      check(keys.some(k => /World|全体図/.test(k.text)), `${TAG} W1 the World key is shown (drawer ${ctx.drawer}, hand ${ctx.hand})`);
+      const ids = keys.map(k => k.key).join(',');
+      check(['in', 'out', 'home'].every(id => keys.some(k => k.key === id)), `${TAG} W1 the map keys are shown: zoom in, zoom out, home (${ids}; drawer ${ctx.drawer}, hand ${ctx.hand})`);
+      check(!keys.some(k => k.key === 'chart' || /World|全体図/.test(k.text)), `${TAG} W1 no World key under the regional camera (${ids})`);
       check(keys.every(k => !k.over), `${TAG} W1 no map key under another element (${JSON.stringify(keys.filter(k => k.over))})`);
     }
     if (only.has('R1')) {
