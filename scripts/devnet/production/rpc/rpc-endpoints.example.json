@@ -1,6 +1,6 @@
 {
   "schema": "wylls-rpc-endpoints-v1",
-  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps, v1-ops-gaps-2 and v1-ops-gaps-3, health by v1-ops-gaps-2 and v1-ops-gaps-3). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5. 2026-12-23 (p1-vps-migration-blockers): gateway circuit breaker + cluster guard + GET /f/operator/rpc, health --rpc-fallback-public, world4-judges --cluster devnet and their own unit; vps-release.mjs preflight checks every URL of rpc.env / keeper.toml.",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps, v1-ops-gaps-2 and v1-ops-gaps-3, health by v1-ops-gaps-2 and v1-ops-gaps-3). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5. 2026-12-23 (p1-vps-migration-blockers): gateway circuit breaker + cluster guard + GET /f/operator/rpc, health --rpc-fallback-public, world4-judges --cluster devnet and their own unit; vps-release.mjs preflight checks every URL of rpc.env / keeper.toml. 2026-12-23 (p2-vps-preflight-keeper-cluster, after G-15 / G-16 in the Rust herald and keeper): both ask every URL its genesis hash; keeper.toml names cluster = \"devnet\"; an empty WYLLS_RPC_FALLBACK is no fallback for every service.",
   "cluster": "devnet",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "endpoints": {
@@ -23,17 +23,17 @@
       "on429": "per URL as before (per-method back-off, Retry-After honoured, 503 backs off every method, 6 retries on https); then a read goes to the next URL on transport failure / any non-200 / undecodable answer; a JSON-RPC error is an answer; calls stay on the URL that answered; one read per 60 s retries the primary (never a sendTransaction)",
       "never": "sendTransaction to a second URL after an ambiguous failure (I/O, 5xx, garbled): only after a 4xx refusal; the herald sends nothing",
       "errors": "log lines name an RPC by position and scheme://host; URLs with credentials are redacted; the header is never printed",
-      "clusterGuard": "none in the binary (remaining gap, Rust): the URL list is not asked its genesis hash. Covered at config time by vps-release.mjs preflight (no mainnet / testnet host; --rpc-genesis asks every URL of rpc.env and keeper.toml)",
-      "emptyFallback": "frontier-herald refuses an EMPTY --rpc-fallback value and does not start: keep WYLLS_RPC_FALLBACK set, or remove the flag from the unit (preflight names it)"
+      "clusterGuard": "G-15 (fclient::cluster): --cluster devnet (in the unit; lint rule S12) expects devnet's genesis hash from every non-loopback --rpc / --rpc-fallback / --witness URL, asked once per URL before its first use; another chain (mainnet-beta, testnet, any other) stops the herald at start (exit 2); a URL that does not answer is asked again later and never used unverified. --expected-genesis-hash B58 names the hash itself (then loopback URLs are asked too). vps-release.mjs preflight keeps the config-time checks (no mainnet / testnet host; --rpc-genesis asks every URL of rpc.env and keeper.toml)",
+      "emptyFallback": "G-16: an EMPTY WYLLS_RPC_FALLBACK (blank, only commas) is no fallback: the herald starts and reads --rpc alone; the unit keeps --rpc-fallback ${WYLLS_RPC_FALLBACK} as written. vps-release.mjs preflight: one WARN line, not a FAIL (a FAIL only when the current release is from before G-16)"
     },
     "keeper": {
       "failover": "reads; a send only after a 4xx",
-      "config": "keeper.toml rpc = [\"<primary>\", \"<fallback>\"] (feed = \"rpc\": rpc[1..] are fallbacks on their own pacers, no URL twice; feed = \"localnet\": the first alone) + optional rpc_header_file",
-      "use": "rpc = [\"<primary>\", \"https://api.devnet.solana.com\"]",
+      "config": "keeper.toml rpc = [\"<primary>\", \"<fallback>\"] (feed = \"rpc\": rpc[1..] are fallbacks on their own pacers, no URL twice, a blank entry after rpc[0] is dropped (G-16); feed = \"localnet\": the first alone) + cluster = \"devnet\" (G-15) + optional rpc_header_file, expected_genesis_hash",
+      "use": "rpc = [\"<primary>\", \"https://api.devnet.solana.com\"] and cluster = \"devnet\"",
       "on429": "as the herald (shared fclient); a failed feed poll doubles its wait up to feed_max_backoff_ms (60 s)",
       "never": "a transaction to a second URL in the same call after an ambiguous failure; the keeper journals each signature before sending and reconciles by signature, so a later version (its own resend ladder) may go to the URL calls are on",
       "caution": "a fallback with shorter history can look like a feed gap to findex (the poller's continuity check then re-reads)",
-      "clusterGuard": "none in the binary (remaining gap, Rust): the URL list is not asked its genesis hash. Covered at config time by vps-release.mjs preflight (no mainnet / testnet host; --rpc-genesis asks every URL of rpc.env and keeper.toml)"
+      "clusterGuard": "G-15 (fclient::cluster): keeper.toml cluster = \"devnet\" expects devnet's genesis hash from every non-loopback rpc / feed_witness URL before its first use; another chain stops the keeper at start (exit 2). WITHOUT the key only mainnet-beta is refused, so env/keeper.toml.example sets it and vps-release.mjs preflight FAILs when it is missing or names another cluster (keeper.cluster). expected_genesis_hash = \"<devnet's hash>\" is accepted in its place (then loopback URLs are asked too)"
     },
     "gateway": {
       "failover": "reads-only",
@@ -44,7 +44,8 @@
       "errors": "config errors and log lines name an RPC by position or by scheme + host (redactRpcUrl); the path / query / credentials of a URL are never printed",
       "breaker": "(p1-vps-migration-blockers, rpc-fallback.mjs createRpcHealth) per URL: 3 failed reads in a row open its circuit for 5 s, doubling per failed probe up to 60 s (a 429's Retry-After honoured up to 60 s); an open URL is asked only when every other URL failed or is open too; after the time one read probes it and an answer closes the circuit. Only fallback-eligible reads feed and follow the breaker: a transaction and a settling read still go to the primary once.",
       "clusterGuard": "with --cluster devnet a fallback is asked getGenesisHash once before its first read; another chain (mainnet-beta, testnet, any other) is refused for the life of the process and logged by position. The primary is not probed here (vps-release.mjs preflight --rpc-genesis asks every URL on the host).",
-      "health": "GET /f/operator/rpc (operator listener + bearer token): per URL its role, scheme + host, circuit state (closed / open / half-open / refused), ok / fail counts, failures in a row, last failure reason and time, cluster check"
+      "health": "GET /f/operator/rpc (operator listener + bearer token): per URL its role, scheme + host, circuit state (closed / open / half-open / refused), ok / fail counts, failures in a row, last failure reason and time, cluster check",
+      "emptyFallback": "an empty --rpc-fallback / WYLLS_RPC_FALLBACK = no fallback (every call goes to --rpc)"
     },
     "world4-judges": {
       "failover": "yes",
