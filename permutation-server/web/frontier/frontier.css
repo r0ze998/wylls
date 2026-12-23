@@ -2574,6 +2574,13 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
   body[data-live-wait][data-hand="village"]:not([data-live-wait="fit"]) .rail .waitp,
   body[data-live-wait][data-drawer="open"] .rail .waitp,
   body[data-live-wait]:has(#hand-pop[data-mode="card"]:not([hidden])) .rail .waitp { visibility: hidden; }
+  /* (fix-sideways-bar-dial-overlap-1223, D-fix-host-bar-desktop-1400-1223-5) …and its foot stands clear of the strip of
+     five marks on the bar's corner (34 px above the bar, x from the bar's left + 12 — inside the column's width on every
+     phone held sideways): the strip lay over the last 23 px of "While you wait", across its last row of words
+     (812 × 375: the strip at y 213–250 over the panel's 135–236). The column ends 4 px above the strip (the strip's
+     23 px over the bar's gap + 4: 27 px — not the 34 px of a wide screen's host bar, which would fold the panel away
+     at 932 × 430 under a test world's note); what does not fit scrolls inside, and under 60 px of room it folds as before */
+  body[data-live-wait][data-hand="village"] .rail { bottom: calc(var(--hand-h, 118px) + 2 * var(--edge) + 27px); }
   /* (fix-desktop-wait-under-card-1223, D-fix-sideways-wait-column-1223-5) a wide screen, the village bar up and a sheet
      open in the corner: the bar is lifted above the sheet (the rule on `.hand` under "the corner sheet", x 12–532) and
      lay over "While you wait" (1280 × 800: the bar at 267–444 over the panel's 135–424; 1440 × 900: over its tab too).
@@ -3376,6 +3383,29 @@ html[data-playback] :is(#demo-goal, #demo-trav-list, #demo-trav-panel, #demo-rel
      notices wait for it to leave */
   body.dpl-sideways-ok #feed[data-live-spot="line"] { top: calc(var(--strip) + var(--dial) + var(--edge)); bottom: auto; left: calc(var(--plate-w) + 2 * var(--edge)); right: calc(var(--mini) + 2 * var(--edge)); translate: none; width: auto; }
   body.dpl-sideways-ok #feed[data-live-spot="line"] > :not([data-key="tx"]) { display: none; }
+}
+/* (fix-sideways-bar-dial-overlap-1223, D-fix-sideways-bar-chips-1223-1, Q-FSBC-1 (c)) a phone held sideways, a village or
+   a host in hand and a sheet open (More, the village sheet): the bar keeps to what the sheet leaves free, and the
+   strip of five marks rides 35 px above it, across the middle — where the turn dial hangs (down to y 111 with its
+   bell). At 812 × 375 in English the bar's buttons took three rows (the bar 271 px of 375) and the strip stood at
+   y 57–94, under the dial and the top bar, the bar's corner over the search button. Three things, each on its own:
+   1. the room. Under 900 px wide and 480 px high the sheet is narrower than --drawer-w (uplift.css `.panel`: it clears
+      the dial — 340 px at 812, 314 px at 760) but the bar was still measured against --drawer-w: 44 px of free map
+      stood between the two at 812 px, and the third button of a row (376 px needed of 374) went to a row of its own.
+      The bar and its cards are measured against the sheet as it is;
+   2. the height. The buttons are 48 px there, not 56 (their two lines need 38; 44 is a finger's) — two rows of them
+      and a two-row head leave the strip clear of the dial's bell on a 360-px screen (780 × 360, 800 × 360) too;
+   3. the backstop. Whatever the bar holds, it is never taller than the room under the dial's bell less the strip:
+      the buttons scroll inside it (their box keeps 5 px each way for a pressed button's shadow and the focus ring).
+   Marked by <body class="dpl-sideways-ok"> (hud/livehud.mjs): a short desktop window keeps its corner sheet. */
+@media (min-width: 760px) and (max-width: 899px) and (max-height: 480px) {
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""] :is(.hand, .hand-pop[data-mode="card"]) { --sheet-w: min(var(--drawer-w), calc(50vw - var(--dial) / 2 - 2 * var(--edge))); left: calc((100% - var(--sheet-w) - var(--edge)) / 2); max-width: calc(100vw - var(--sheet-w) - 3 * var(--edge)); }
+}
+@media (min-width: 760px) and (max-height: 500px) {
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""] .hand .hand-btn { min-height: 48px; }
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""] .hand { display: flex; flex-direction: column; max-height: calc(100dvh - var(--strip) - var(--dial) - var(--edge) - 11px); }
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""] .hand > :not(.hand-acts) { flex: none; }
+  body.dpl-sideways-ok[data-drawer="open"][data-doc=""] .hand .hand-acts { flex: 0 1 auto; min-height: 58px; margin: -5px; padding: 5px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
 }
 
 /* ================================================================== a phone during play (phone-play, PR #707)

@@ -142,6 +142,16 @@ export function waitMark({ side, narrow, hand, fits, card = false }) {
 //   than the notice cut it there — at 1440 × 900 JA with a host in hand the room above the column was 83 px and the
 //   102 px notice lost its last line (11 of 17 px shown). Such a room does not hold one notice: 'top'
 export const ONE_NOTICE = 72;
+/**
+ * (fix-sideways-bar-dial-overlap-1223, D-fix-host-bar-desktop-1400-1223-5) A phone held sideways: the one notice's cap
+ * (px) in a room `room` px high, from the notice's top down to the top of what stands under it (the bar's strip of five
+ * marks, the bar, the dock). GAP less than the room when that holds one notice (ONE_NOTICE) or more; in a shorter room
+ * the notice gives up the gap first and then its own height, down to a finger's 44 px, and it scrolls inside. Before, it
+ * kept ONE_NOTICE whatever stood under it: at 812 × 375 with a host in hand the room is 65 px and the notice lay 7 px
+ * over the strip (22 px at 800 × 360). Pure.
+ */
+export const SIDE_NOTICE_MIN = 44;
+export const sideCap = room => Math.max(Math.floor(room - GAP), Math.min(ONE_NOTICE, Math.max(SIDE_NOTICE_MIN, Math.floor(room))));
 export const feedSpot = (top, vh, under, need = 0) => (Math.floor(top - GAP - under - GAP) >= Math.max(ONE_NOTICE, need) ? 'corner' : 'top');
 /**
  * (v1-fix-li LI-4) A phone held sideways, 760 px and wider (844 × 390, 932 × 430): where the notices stand — 'side', one
@@ -291,7 +301,7 @@ export function fitLive(doc = globalThis.document) {
       if (here && shown(feed)) {
         const f = feed.getBoundingClientRect();
         const below = boxes(doc, '.hand:not([hidden]), .tabs').filter(r => r.top >= f.top && r.left < f.right && r.right > f.left);
-        setCap(feed, Math.max(ONE_NOTICE, Math.floor(Math.min(vh - GAP, ...below.map(r => r.top)) - GAP - f.top)));
+        setCap(feed, sideCap(Math.min(vh - GAP, ...below.map(r => r.top)) - f.top));
       } else setCap(feed, null);
       holeLine(doc, feed, spot === 'line');
     } else { setSpot(feed, null); setCap(feed, null); setTop(feed, null); setRight(feed, null); holeLine(doc, feed, false); }
