@@ -6,7 +6,8 @@
 //   node workstreams/13-citizens/resident/devnet/client.mjs --gateway https://<host>/gw --herald https://<host> \
 //     --key <wallet key file> --session-key <session key file> --dir <abs dir> [--new-key] [--nation 0-5] \
 //     [--goal village-first|surplus-use] [--expect-program <id> --expect-season <address>] \
-//     [--max-sends-day 48] [--max-sol-day 0.02] [--min-gap-ms 20000] [--cadence-ms 15000] [--rounds 0]
+//     [--max-sends-day 48] [--max-sol-day 0.02] [--min-gap-ms 20000] [--cadence-ms 15000] [--rounds 0] \
+//     [--archetype expansionist|fortifier|scholar|raider] [--max-inference-usd-day 0] [--narrator-model claude-opus-5-5]
 //
 // What it does, and only that:
 //   1. keys: two TEST-only key files of its own (0600; ../../03-composability/…/external-resident/key.mjs): the WALLET
@@ -19,6 +20,12 @@
 //   5. sends through transport.mjs: only operator-paid orders, inside its OWN daily limits (sends, lamports at the
 //      operator's worst-case count, a gap between sends) AND the operator's caps; a cap answer pauses it until the
 //      operator's next day. Marches, WideClaim, outposts are refused before anything is signed (not operator-paid).
+//   7. (p2-ai-residents-chronicle, off by default) `--archetype`: a PERSONALITY — weights over the same candidates
+//      (../personality.mjs) — and a VOICE: after an order that landed, and now and then about another nation, one line
+//      in English and Japanese (`voice` in the log, <dir>/voice.jsonl, <dir>/voice-latest.json; ../narrator.mjs). The
+//      line is a template's (no model, no cost) unless `--max-inference-usd-day` is above 0 AND the operator's own
+//      Anthropic credentials are in the environment; then a model may write it, inside that day's hard budget
+//      (<dir>/inference-budget.json, which the supervisor reads). The voice never sends anything to the chain.
 //   6. HALT: `touch <dir>/HALT` stops it at the next look; SIGINT / SIGTERM stop it.
 // One JSON line per step on stdout and in <dir>/decisions.jsonl. Never prints key bytes.
 import { pathToFileURL } from 'node:url';
@@ -33,11 +40,14 @@ import { createObserver } from '../local/observe.mjs';
 import { openState, settleIntendedOnOpen } from '../local/journal.mjs';
 import { localStep } from '../local/runner.mjs';
 import { BRAIN_KIND, LOCAL_LIMITS } from '../local/brain.mjs';
+import { ARCHETYPE_NAMES, archetypeOf } from '../personality.mjs';
+import { createInferenceBudget, createNarrator, eventKindOf, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
+import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
-export const HARD_LIMITS = Object.freeze({ maxSendsDay: 200, maxSolDay: 0.1, minGapMs: 5_000 });
+export const HARD_LIMITS = Object.freeze({ maxSendsDay: 200, maxSolDay: 0.1, minGapMs: 5_000, maxInferenceUsdDay: 50 });
 
 const loopbackHttp = x => x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname);
 /** An https origin (+ optional path prefix such as /gw), or a loopback http one (an operator's own gateway / herald). */
@@ -48,7 +58,7 @@ function baseUrl(s, name) {
 }
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key']), keys = ['gateway', 'herald', 'key', 'session-key', 'dir', 'goal', 'nation', 'cadence-ms', 'rounds', 'max-sends-day', 'max-sol-day', 'min-gap-ms', 'expect-program', 'expect-season'];
+  const o = {}, flags = new Set(['new-key']), keys = ['gateway', 'herald', 'key', 'session-key', 'dir', 'goal', 'nation', 'cadence-ms', 'rounds', 'max-sends-day', 'max-sol-day', 'min-gap-ms', 'expect-program', 'expect-season', 'archetype', 'max-inference-usd-day', 'narrator-model'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -70,7 +80,20 @@ export function parseArgs(argv) {
     if (!/^[0-9]*\.?[0-9]+$/.test(o['max-sol-day']) || !(maxSolDay > 0) || maxSolDay > HARD_LIMITS.maxSolDay) throw new Error(`--max-sol-day: more than 0, at most ${HARD_LIMITS.maxSolDay}`);
   }
   for (const k of ['expect-program', 'expect-season']) if (o[k] !== undefined && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(o[k])) throw new Error(`--${k}: a base58 address`);
-  return { gateway, herald, key: o.key, sessionKey: o['session-key'], newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5),
+  // (p2-ai-residents-chronicle: all three off by default — a parse without them has no new key)
+  const extra = {};
+  if (o.archetype !== undefined) { if (!archetypeOf(o.archetype)) throw new Error(`--archetype: one of ${ARCHETYPE_NAMES.join(', ')}`); extra.archetype = o.archetype; }
+  if (o['max-inference-usd-day'] !== undefined) {
+    const usd = Number(o['max-inference-usd-day']);
+    if (!/^[0-9]*\.?[0-9]+$/.test(o['max-inference-usd-day']) || !(usd >= 0) || usd > HARD_LIMITS.maxInferenceUsdDay) throw new Error(`--max-inference-usd-day: 0..${HARD_LIMITS.maxInferenceUsdDay}`);
+    if (usd > 0 && !extra.archetype) throw new Error('--max-inference-usd-day goes with --archetype (the voice is the only thing a model writes)');
+    extra.maxInferenceUsdDay = usd;
+  }
+  if (o['narrator-model'] !== undefined) {
+    if (!Object.hasOwn(MODEL_PRICES, o['narrator-model'])) throw new Error(`--narrator-model: one of ${Object.keys(MODEL_PRICES).join(', ')} (a model with no known price is never called)`);
+    extra.narratorModel = o['narrator-model'];
+  }
+  return { ...extra, gateway, herald, key: o.key, sessionKey: o['session-key'], newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5),
     cadenceMs: num('cadence-ms', 15_000, 1_000, 3_600_000), rounds: num('rounds', 0, 0, 1e9),
     maxSendsDay: num('max-sends-day', 48, 1, HARD_LIMITS.maxSendsDay), maxLamportsDay: Math.round(maxSolDay * LAMPORTS_PER_SOL), minGapMs: num('min-gap-ms', 20_000, HARD_LIMITS.minGapMs, 3_600_000),
     expect: { program: o['expect-program'] ?? null, season: o['expect-season'] ?? null } };
@@ -99,6 +122,25 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   try { store = openState({ dir: o.dir, wallet: wallet.address, goal: o.goal, nation: o.nation }); } catch (e) { out('state', { outcome: 'refused', why: e.message }); return 2; }
   const settledOnOpen = settleIntendedOnOpen(store.state); store.save();
   const budget = createBudget({ dir: o.dir, maxSends: o.maxSendsDay, maxLamports: o.maxLamportsDay, minGapMs: o.minGapMs, now: deps.now });
+  // (p2-ai-residents-chronicle: the personality is the operator's setting of THIS run — set or cleared at every start)
+  if (o.archetype) store.state.archetype = o.archetype; else delete store.state.archetype;
+  store.save();
+  let narrator = null;
+  if (o.archetype) {
+    const inference = createInferenceBudget({ dir: o.dir, maxUsdDay: o.maxInferenceUsdDay ?? 0, now: deps.now });
+    const model = o.narratorModel ?? NARRATOR_DEFAULTS.model;
+    let complete = deps.narratorComplete ?? null, modelWhy = complete ? null : 'budget is 0';
+    if (!complete && inference.maxUsdDay > 0) {
+      // (no credentials in the environment: the template voice, and nothing is loaded or called)
+      if (!(deps.env ?? process.env).ANTHROPIC_API_KEY && !(deps.env ?? process.env).ANTHROPIC_AUTH_TOKEN) modelWhy = 'no model credentials in the environment';
+      else {
+        try { const { anthropicComplete } = await import('../local/model.mjs'); complete = await anthropicComplete({ model, effort: NARRATOR_DEFAULTS.effort, maxTokens: NARRATOR_DEFAULTS.maxTokens }); modelWhy = null; }
+        catch (e) { modelWhy = `the model client could not be loaded: ${String(e?.message ?? e).slice(0, 120)}`; }
+      }
+    }
+    narrator = createNarrator({ id: wallet.address, nation: o.nation, archetype: o.archetype, budget: inference, complete, model, dir: o.dir, now: deps.now });
+    out('voice', { what: 'on', archetype: o.archetype, archetypeWords: archetypeOf(o.archetype).words, writer: complete ? `model ${model} inside the budget, else template` : 'template', modelOff: modelWhy, inferenceToday: inference.view() });
+  }
   out('start', { brain: BRAIN_KIND, wallet: wallet.address, session: session.address, walletFunded: false, goal: o.goal, goalWords: goalOf(o.goal).words, nation: o.nation,
     limits: budget.limits, budgetToday: budget.view(), restartSettled: settledOnOpen });
   let lastObs = null;
@@ -114,6 +156,18 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   // (one decision a turn as locally; the day's actions also bounded by the resident's own send limit)
   const limits = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, o.maxSendsDay) };
   let misses = 0, quietSince = null, pausedSaid = null, round = 0;
+  // (the voice: what the last decision was, so a landed order can be told; a line never blocks or stops the play)
+  let lastDecide = null;
+  const heard = (step, extra) => { if (step === 'decide') lastDecide = extra; out(step, extra); };
+  const speak = async r => {
+    try {
+      const st = store.state, events = [];
+      const kind = r.did === 'act' && r.outcome === 'landed' ? eventKindOf(r.order) : null;
+      if (kind) { const f = lastDecide?.fields ?? {}; events.push({ kind, bell: r.bell, resource: BUILD_ITEMS[f.item]?.resource ?? null, n: f.n ?? f.troops ?? null }); }
+      if (st.world && narrator.stanceDue(r.bell, st.voiceStanceBell)) { st.voiceStanceBell = r.bell; store.save(); events.push(narrator.stanceEvent(r.bell)); }
+      for (const e of events) { const line = await narrator.say(e); if (line) out('voice', { bell: line.bell, kind: line.kind, by: line.by, en: line.en, ja: line.ja, usd: line.usd, why: line.why, inferenceToday: narrator.budget() }); }
+    } catch (e) { out('voice', { what: 'error', why: String(e?.message ?? e).slice(0, 200) }); }
+  };
   for (; !stop.signal.aborted && (o.rounds === 0 || round < o.rounds); round++) {
     if (halted()) { out('stop', { why: 'halted-by-operator' }); break; }
     const wait = budget.check(WORST_LAMPORTS.act);
@@ -125,7 +179,8 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     //  sending — is waited out here, not met inside the send, where ResidentBudget would hold the order as a refusal)
     if (wait && wait.untilMs > Date.now()) { await delay(wait.untilMs - Date.now(), stop.signal); continue; }
     let r;
-    try { r = await localStep({ store, observe, send, follow: sig => transport.follow(sig), bellNow, halted, log: out, limits }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow: sig => transport.follow(sig), bellNow, halted, log: narrator ? heard : out, limits }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    if (narrator) await speak(r);
     if (stopWhy) { out('stop', { why: stopWhy }); break; }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
     if (r.did === 'halted' || r.did === 'max-turns') break;
