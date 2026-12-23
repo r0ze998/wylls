@@ -26,8 +26,11 @@
 //             the gateway through /gw, the genesis gate on every RPC URL, a read survives a primary 429 storm,
 //             the status view (the repository's status-view.mjs) says OK
 //
-// `--overlay world4` applies, IN THE STAGING COPY ONLY, the gateway flags World 4 needs and the shipped template does
-// not carry (see OVERLAY_WORLD4). Without it the verdict is NO-GO on parity: that is the finding, not a harness bug.
+// The shipped World 4 templates carry the live gateway's flags (p2-vps-gateway-sponsor-parity-1223: the unit's
+// $GATEWAY_SPONSOR_ARGS / $GATEWAY_EXTRA_ARGS, filled by env/world4/gateway.env.example), so the default verdict is GO.
+// `--overlay world4` applies, IN THE STAGING COPY ONLY, the flags of OVERLAY_WORLD4 that a staged template does NOT
+// already carry: on today's templates it adds nothing (no flag twice), on a tree whose templates lack them it is the
+// old proposal. A template that loses the flags is NO-GO on parity (`--inject sponsor-flags-off` proves it).
 // `--inject NAME` breaks one thing on purpose (INJECTIONS) to prove the matching check says NO-GO.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,7 +58,10 @@ export const LIVE_W4_GATEWAY_FLAGS = Object.freeze({
   caps: Object.freeze({ '--sponsor-join-daily-count': '60', '--sponsor-join-daily-sol': '0.3', '--sponsor-join-per-wallet': '1', '--sponsor-join-per-ip': '3', '--sponsor-join-per-guest': '1',
     '--sponsor-acts-daily-count': '2000', '--sponsor-acts-per-wallet': '200', '--sponsor-acts-per-ip': '400' }),
 });
-/** What `--overlay world4` appends to the STAGED gateway unit's ExecStart and gateway.env (a proposal for r0ze, Q-W4LC-1). */
+/**
+ * What `--overlay world4` appends to the STAGED gateway unit's ExecStart and gateway.env when the staged templates do
+ * not already carry every live flag (Q-W4LC-1, answered: the templates ship them; see `overlayNeeded`).
+ */
 export const OVERLAY_WORLD4 = Object.freeze({
   env: Object.freeze({ SPONSOR_JOIN_DAILY_COUNT: '60', SPONSOR_JOIN_DAILY_SOL: '0.3', SPONSOR_JOIN_PER_WALLET: '1', SPONSOR_JOIN_PER_IP: '3', SPONSOR_JOIN_PER_GUEST: '1',
     SPONSOR_ACTS_DAILY_COUNT: '2000', SPONSOR_ACTS_PER_WALLET: '200', SPONSOR_ACTS_PER_IP: '400' }),
@@ -73,6 +79,7 @@ export const INJECTIONS = Object.freeze({
   'undefined-env-var': 'config.unit-variables-defined',
   'missing-credential': 'config.credentials-present-and-0400',
   'loose-credential-mode': 'config.credentials-present-and-0400',
+  'sponsor-flags-off': 'parity.gateway-switches-of-live-world4',
   'root-user-unit': 'config.unit-lint',
   'bad-start-order': 'config.start-order',
   'corrupt-release': 'release.pins-verify',
@@ -87,6 +94,12 @@ export const INJECTIONS = Object.freeze({
 
 const sha256 = b => createHash('sha256').update(b).digest('hex');
 const parseEnv = text => Object.fromEntries(String(text).split('\n').map(l => /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(l)).filter(Boolean).map(m => [m[1], m[2]]));
+/** A unit's ExecStart with its `$VAR` / `${VAR}` filled from `vars`, as words (an empty unbraced value adds no word). */
+const execWords = (execStart, vars) => String(execStart).replace(/\$\{?([A-Z][A-Z0-9_]+)\}?/g, (m, k) => vars[k] ?? m).split(/\s+/).filter(Boolean);
+/** Does a gateway command line (words) lack a switch or a cap of the live World 4 gateway? → the overlay still has work. */
+export function overlayNeeded(words) {
+  return LIVE_W4_GATEWAY_FLAGS.switches.some(f => !words.includes(f)) || Object.entries(LIVE_W4_GATEWAY_FLAGS.caps).some(([f, v]) => !words.includes(f) || words[words.indexOf(f) + 1] !== v);
+}
 const tomlValue = (text, key) => { const m = new RegExp(`^${key}\\s*=\\s*(.+)$`, 'm').exec(text); if (!m) return undefined; try { return JSON.parse(m[1]); } catch { return m[1].trim(); } };
 
 export function parseArgs(argv) {
@@ -194,6 +207,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
   const root = fs.mkdtempSync(path.join(tmpRoot, 'wylls-w4-cutover-'));
   const S = (...p) => path.join(root, ...p);
   const servers = [];
+  let applyOverlay = false;
   try {
     // ---- install (§5, §6): templates into the staging tree, filled for World 4 --------------------------------------
     for (const d of ['etc/wylls/credentials', 'etc/systemd/system', 'var/lib/wylls/keeper', 'var/lib/wylls/gateway/resident-turns', 'var/backups/wylls', 'opt/wylls/releases', 'mac/gateway', 'mac/keeper']) fs.mkdirSync(S(d), { recursive: true });
@@ -201,6 +215,10 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     const sv = profile.services;
     const ports = { HERALD_PORT: sv.herald.listen.split(':')[1], GATEWAY_PORT: String(sv.relay.port), GATEWAY_PUBLIC_PORT: String(sv.relay.publicPort), KEEPER_API_PORT: sv.keeperA.api.split(':')[1] };
     const stagingPrimary = 'https://devnet.rpc-provider.staging.invalid/v2/STAGING-NOT-A-KEY';
+    // the overlay only adds what the shipped templates lack: never a flag twice (a second --sponsor-* word, a second SPONSOR_* line)
+    const shippedGatewayEnv = fs.readFileSync(path.join(PROD, 'env', fs.existsSync(path.join(PROD, 'env/world4/gateway.env.example')) ? 'world4' : '', 'gateway.env.example'), 'utf8');
+    const shippedExec = (parseUnit(fs.readFileSync(path.join(PROD, 'systemd/wylls-gateway.service'), 'utf8')).sections.Service?.ExecStart ?? []).join(' ');
+    applyOverlay = overlay === 'world4' && overlayNeeded(execWords(shippedExec, parseEnv(shippedGatewayEnv)));
     const fill = {
       // (placeholders are filled from the profile; a value the template already ships is left as it is, so a wrong one is caught below)
       'world.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace(/^WYLLS_PROGRAM=.*$/m, l => (inject === 'world3-program' ? `WYLLS_PROGRAM=${world3.programId}` : l)).replace('CHANGE-ME-season-id', String(profile.operator.seasonId))
@@ -210,7 +228,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
       'status.env': t => t.replace('--public-host CHANGE-ME.example', '--public-host world.staging.invalid'),
       'mcp-public.env': t => t.replace('CHANGE-ME-program-id-from-the-profile', profile.programId).replace('CHANGE-ME-world-id', String(profile.operator.seasonId)).replace('https://mcp.CHANGE-ME.example', 'https://mcp.staging.invalid')
         .replace(/^WYLLS_MCP_PUBLIC_HERALD=.*$/m, `WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:${ports.HERALD_PORT}`),
-      'gateway.env': t => { let x = inject === 'undefined-env-var' ? t.replace(/^GATEWAY_POOL_SIZE=.*$/m, '') : t; if (overlay === 'world4') x += `${Object.entries(OVERLAY_WORLD4.env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`; return x; },
+      'gateway.env': t => { let x = inject === 'undefined-env-var' ? t.replace(/^GATEWAY_POOL_SIZE=.*$/m, '') : t; if (inject === 'sponsor-flags-off') x = x.replace(/^GATEWAY_SPONSOR_ARGS=.*$/m, 'GATEWAY_SPONSOR_ARGS='); if (applyOverlay) x += `${Object.entries(OVERLAY_WORLD4.env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`; return x; },
     };
     // a World 4 copy of a template (env/world4/<name>, when the repository ships one) replaces the shared one
     const envNames = fs.readdirSync(path.join(PROD, 'env'), { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
@@ -237,11 +255,11 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
     fs.writeFileSync(S('etc/wylls/ai-residents.json'), fs.readFileSync(path.join(REPO_ROOT, 'scripts/devnet/world4-ai-residents.example.json'), 'utf8'), { mode: 0o640 });
     for (const f of fs.readdirSync(path.join(PROD, 'systemd'))) {
       let t = fs.readFileSync(path.join(PROD, 'systemd', f), 'utf8');
-      if (f === 'wylls-gateway.service' && overlay === 'world4') t = t.replace(/^(ExecStart=.*)$/m, `$1${OVERLAY_WORLD4.execStartSuffix}`);
+      if (f === 'wylls-gateway.service' && applyOverlay) t = t.replace(/^(ExecStart=.*)$/m, `$1${OVERLAY_WORLD4.execStartSuffix}`);
       if (f === 'wylls-keeper.service' && inject === 'root-user-unit') t = t.replace(/^User=.*$/m, 'User=root');
       fs.writeFileSync(S('etc/systemd/system', f), t);
     }
-    add('install.templates-staged', 'MUST', '§6', [], `${envNames.length} env / config templates${world4Copies.length ? ` (${world4Copies.length} from env/world4/)` : ''}, ${fs.readdirSync(S('etc/systemd/system')).length} units`);
+    add('install.templates-staged', 'MUST', '§6', [], `${envNames.length} env / config templates${world4Copies.length ? ` (${world4Copies.length} from env/world4/)` : ''}, ${fs.readdirSync(S('etc/systemd/system')).length} units${overlay === 'world4' ? (applyOverlay ? '; overlay world4 applied to the staging copy' : '; overlay world4 adds nothing: the shipped templates already carry the live World 4 flags') : ''}`);
 
     // ---- config ------------------------------------------------------------------------------------------------------
     const etcFiles = [];
@@ -306,8 +324,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
 
     // ---- parity with the live World 4 gateway -------------------------------------------------------------------------
     const exec = (units['wylls-gateway.service'].sections.Service.ExecStart ?? []).join(' ');
-    const expand = s => s.replace(/\$\{?([A-Z][A-Z0-9_]+)\}?/g, (m, k) => ({ ...W, ...R, ...G })[k] ?? m);
-    const argv = expand(exec).split(/\s+/);
+    const argv = execWords(exec, { ...W, ...R, ...G });
     const has = f => argv.includes(f), valueOf = f => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
     const missing = LIVE_W4_GATEWAY_FLAGS.switches.filter(f => !has(f));
     const capDiff = Object.entries(LIVE_W4_GATEWAY_FLAGS.caps).filter(([f, v]) => valueOf(f) !== v).map(([f, v]) => `${f} ${valueOf(f) ?? '(absent)'} (live: ${v})`);
@@ -431,7 +448,7 @@ export async function runDryRun({ overlay = null, inject = null, keep = false, t
   const failed = checks.filter(c => c.status === 'FAIL');
   return { schema: DRYRUN_SCHEMA, verdict: failed.length ? 'NO-GO' : 'GO', world: 'World 4 (devnet)', overlay, inject, ...(keep ? { staging: root } : {}),
     counts: { PASS: checks.filter(c => c.status === 'PASS').length, FAIL: failed.length, WARN: checks.filter(c => c.status === 'WARN').length, INFO: checks.filter(c => c.status === 'INFO').length },
-    blockers: failed.map(c => `${c.id}: ${c.detail}`), checks, findings, liveGatewayFlags: LIVE_W4_GATEWAY_FLAGS, overlayWorld4: overlay ? OVERLAY_WORLD4 : null,
+    blockers: failed.map(c => `${c.id}: ${c.detail}`), checks, findings, liveGatewayFlags: LIVE_W4_GATEWAY_FLAGS, overlayWorld4: overlay ? OVERLAY_WORLD4 : null, overlayApplied: applyOverlay,
     notReal: ['no VPS and no systemd: `systemd-analyze verify` / `security`, users, firewall and the real unit start are not rehearsed (runbook §1-§3, §6)',
       'every secret is a stand-in file; the real seeds, tokens and tunnel credential are never read',
       'the binaries and releases are stand-in files: the Rust herald / keeper and cloudflared do not run; the keeper journal is a text file, not SQLite',

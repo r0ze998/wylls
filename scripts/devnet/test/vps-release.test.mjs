@@ -248,6 +248,10 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   const world = parseEnv(fs.readFileSync(path.join(root, 'etc/wylls/world.env'), 'utf8'));
   assert.equal(world.WYLLS_SEASON, '4'); assert.equal(world.HERALD_PORT, '41240'); assert.equal(world.WYLLS_PROGRAM, 'Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes');
   assert.equal(parseEnv(fs.readFileSync(path.join(root, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_EXTRA_ARGS, '--devnet-play-research');
+  // (p2-vps-gateway-sponsor-parity) world 4 keeps the live gateway's operator-paid switches and caps, on one line
+  assert.equal(parseEnv(fs.readFileSync(path.join(root, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_SPONSOR_ARGS,
+    '--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3 --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000 --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400');
+  assert.match(fs.readFileSync(path.join(unitDir, 'wylls-gateway.service'), 'utf8'), /^ExecStart=.* --cluster devnet .* \$GATEWAY_SPONSOR_ARGS \$GATEWAY_EXTRA_ARGS$/m);
   assert.match(fs.readFileSync(path.join(root, 'etc/wylls/status.env'), 'utf8'), /--profile \/opt\/wylls\/current\/src\/scripts\/devnet\/devnet-world4-profile\.json .*--rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public/);
   for (const f of ['rpc.env', 'keeper.toml']) assert.equal(fs.statSync(path.join(root, 'etc/wylls/credentials', f)).mode & 0o777, 0o400, f);
   assert.equal(fs.statSync(path.join(root, 'etc/wylls/world.env')).mode & 0o777, 0o640);
@@ -268,6 +272,7 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   install(ctxOf(r3, { world: 3 }));
   assert.ok(fs.existsSync(path.join(r3, 'etc/systemd/system/wylls-world-goals.service')) && !fs.existsSync(path.join(r3, 'etc/systemd/system/wylls-world4-judges.service')));
   assert.equal(parseEnv(fs.readFileSync(path.join(r3, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_EXTRA_ARGS, '');
+  assert.equal(parseEnv(fs.readFileSync(path.join(r3, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_SPONSOR_ARGS, '', 'world 3: sponsorship stays off');
   // --dry-run writes nothing
   const dry = mk('root');
   install(ctxOf(dry, { world: 4, dryRun: true }));
