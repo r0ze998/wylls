@@ -19,6 +19,9 @@ RPC (read only: Season, Clock, research records, inner Provinces) ────�
 `--rpc` may repeat (v1-ops-prep): primary first; the next URL is tried only on a transport failure (throw, 20 s
 timeout, a non-2xx answer such as 429/5xx, a non-JSON body), never on a JSON-RPC error; every call is a read. Errors
 name the URL's position, never the URL. Production template: `scripts/devnet/production/rpc/rpc-endpoints.example.json`.
+`--cluster devnet` (p1-vps-migration-blockers; the VPS unit `scripts/devnet/production/systemd/wylls-world4-judges.service`
+passes it): every `--rpc` URL is asked `getGenesisHash` before its first read and is never read when it is another
+chain; a host naming mainnet or testnet is refused at start. A later `--rpc` with an empty value is "no fallback".
 
 | Win path | Judge reused | Where it reads |
 |---|---|---|
