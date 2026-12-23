@@ -19,6 +19,10 @@
 //      stack: the left column, the village bar, the dock tabs, an open village sheet). Without them the bar lay over the
 //      left column's plate and the notices stood at a fixed 420 px, over "While you wait" and, with the sheet open, over
 //      the village bar. A column too tall for the room under the search button scrolls inside.
+//      (fix-host-bar-desktop-overlap-1223: under 1400 px the stylesheet stands the column above the bar instead, and a
+//      host's bar — the one bar the column shows beside — keeps the corner there whatever `--corner-rail` says.
+//      fix-host-bar-desktop-1400-1223, Q-FHBD-1 (a): from 1400 px too — a host's bar keeps the corner at every width
+//      and the column stands above it; `--corner-rail` is 0 under a village's bar and no longer places a host's.)
 // Layout only: nothing is saved, nothing is sent.
 import { FS } from '../fstate.mjs';
 import { SIDEWAYS, startPhoneLines, lineToasts } from './phonelines.mjs';
@@ -134,8 +138,11 @@ export function waitMark({ side, narrow, hand, fits, card = false }) {
  * (frontier.css `#feed[data-live-spot="top"]`). With the village bar and "While you wait" up at 1280 × 800 the room was
  * 0 and the 72 px column stood over the search button and the provinces-held strip. Pure.
  */
+//  (fix-host-bar-desktop-1400-1223) `need` the first notice's own height: a room of 72 px or more that is still shorter
+//   than the notice cut it there — at 1440 × 900 JA with a host in hand the room above the column was 83 px and the
+//   102 px notice lost its last line (11 of 17 px shown). Such a room does not hold one notice: 'top'
 export const ONE_NOTICE = 72;
-export const feedSpot = (top, vh, under) => (Math.floor(top - GAP - under - GAP) >= ONE_NOTICE ? 'corner' : 'top');
+export const feedSpot = (top, vh, under, need = 0) => (Math.floor(top - GAP - under - GAP) >= Math.max(ONE_NOTICE, need) ? 'corner' : 'top');
 /**
  * (v1-fix-li LI-4) A phone held sideways, 760 px and wider (844 × 390, 932 × 430): where the notices stand — 'side', one
  * at a time under the dial (a phone's rule: frontier.css `.feed .toast:nth-child(n + 2)`; More → Notifications lists them
@@ -207,8 +214,24 @@ function holeLine(doc, feed, on) {
 const cssPx = (root, k, d) => { const v = parseFloat(globalThis.getComputedStyle?.(root)?.getPropertyValue?.(k)); return Number.isFinite(v) ? v : d; };
 
 const setSpot = (feed, spot) => { if (!feed?.dataset) return; if (spot) { if (feed.dataset.liveSpot !== spot) feed.dataset.liveSpot = spot; } else if (feed.dataset.liveSpot) delete feed.dataset.liveSpot; };
-const setCap = (feed, cap) => {
+/**
+ * (fix-host-bar-desktop-overlap-1223, D-fix-notice-band-lag-1222-5) The notices' cap, brought up to the foot of the last
+ * notice that stands whole under it: `ends` each notice's foot from the column's top (px, in order). A cap between two
+ * feet cut the next notice where it fell — at 1024 × 768 with the bar up the third notice showed 75 of its 103 px, its
+ * last line a 3 px strip under the one above. The notices under the cap are still reached by scrolling the column and
+ * in More → Notifications. `cap` itself when not even the first stands whole (one notice, cut: it scrolls inside) or
+ * when all do. Pure.
+ */
+export function wholeCap(cap, ends) {
+  const whole = ends.filter(e => e <= cap);
+  return whole.length && whole.length < ends.length ? Math.ceil(Math.max(...whole)) : cap;
+}
+// (offsetTop / offsetHeight: the column is each notice's offset parent, and a notice sliding in or out — a transform —
+//  keeps its place in them)
+const noticeEnds = feed => [...(feed.children ?? [])].filter(c => Number.isFinite(c.offsetTop) && c.offsetHeight > 0).map(c => c.offsetTop + c.offsetHeight);
+const setCap = (feed, cap0) => {
   if (!feed) return;
+  const cap = cap0 === null ? null : wholeCap(cap0, noticeEnds(feed));
   if (cap === null) { if (feed.dataset.liveCap) { feed.style.maxHeight = ''; feed.style.overflowY = ''; delete feed.dataset.liveCap; } return; }
   const v = `${cap}px`; if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = 'auto'; } feed.dataset.liveCap = '1';
 };
@@ -283,7 +306,7 @@ export function fitLive(doc = globalThis.document) {
   const top = stackTop([...boxes(doc, '#rail, #rail > *, .hand:not([hidden]), .tabs'), ...(sheet ? boxes(doc, '#panel') : [])], vh);
   const { bottom, cap } = feedPlace(top, vh, under);
   setVar(root, '--corner-feed-bottom', `${bottom}px`);
-  const spot = feedSpot(top, vh, under);
+  const spot = feedSpot(top, vh, under, (feed && noticeEnds(feed)[0]) || 0);
   setSpot(feed, spot === 'top' ? 'top' : null);
   if (spot === 'top' && shown(feed)) {
     // (LI-6) the right column: from under the top bar down to the map's keys, the lens row and the minimap
