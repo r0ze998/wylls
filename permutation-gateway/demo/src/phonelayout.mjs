@@ -137,16 +137,16 @@ export const SIDE_SHORT = `${SIDEWAYS} and (max-height: 365px)`;
 export const MORE_STRIP = 16;
 const CSS = `
 #demo-upright{display:none}
-${''/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright, the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */}
+/* (fix-flp66, owner Q-FLP66-1 (a)) the castle-only nation's picker line (goalhud.mjs castlePick): the long line upright, the short one (castleOnlyPickSide) on a phone held sideways, where the line is clamped to two lines */
 .dg-castle-only>.dg-co-side{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:var(--t3)/1.45 var(--ui);text-align:center}
 #demo-upright .du-card{max-width:520px}
 #demo-upright :focus-visible,#dpl-held :focus-visible{outline-color:#f0d48a}
-${''/* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
+/* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
    banners a ~40 px strip between the sheet's head and the confirm line held to its foot, and the win rule needed a scroll.
    Sideways the six banners stand in one row, the confirm line is one short row beside its button, the head's lines are
-   short: the banners, the win rule and the start button are on screen together) */}
+   short: the banners, the win rule and the start button are on screen together) */
 @media ${SIDEWAYS}{
 body.dpl-sideways-ok .panel[data-kind="nation"] #panel-body{padding-top:2px}
 body.dpl-sideways-ok .nations-head{margin-bottom:2px}
@@ -162,24 +162,24 @@ body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-s
 body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-${''/* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */}
+/* (fix-lp70, Q-LP70-3 (a): sideways the doctrine's numbers take the flavour line's place, so the strip does not rise over the banners' names) */
 body.dpl-sideways-ok .nc-what .nc-pitch:has(+ .nc-bonus){display:none}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
 body.dpl-sideways-ok .dg-castle-only>.dg-co-full{display:none}body.dpl-sideways-ok .dg-castle-only>.dg-co-side{display:inline}
-${''/* typography-2: stylesheet notes */}
+/* typography-2: stylesheet notes */
 body.dpl-sideways-ok #panel .dg-pickline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .banners{padding-top:18px}
 body.dpl-sideways-ok .bn-name{position:relative;z-index:1;justify-self:center;margin:0 -4px;padding:0 4px;border-radius:4px;background:rgba(10,24,20,.86);text-shadow:none}
-${''/* (the leader's hex stood 7 px over the name's top — it paints above the banner's cloth: 36 px, not 44, ends above the name) */}
+/* (the leader's hex stood 7 px over the name's top — it paints above the banner's cloth: 36 px, not 44, ends above the name) */
 body.dpl-sideways-ok .bn-hex .leader-hex{width:36px;height:36px}
 }
 @media ${SIDE_SHEET}{
-${''/* fix-loop48: stylesheet notes */}
+/* fix-loop48: stylesheet notes */
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
 }
-${''/* (fix-432b, verify-pr432 HOLD: the rules above were for every phone held sideways; 844x390, 852x393, 896x414 have the
+/* (fix-432b, verify-pr432 HOLD: the rules above were for every phone held sideways; 844x390, 852x393, 896x414 have the
    wide layout — no sheet — and the card went to (58, 56) over "Start over". With the wide layout the card stands right of
-   the left column, under the top row, its header the same compact row and the race line under it) */}
+   the left column, under the top row, its header the same compact row and the race line under it) */
 @media ${SIDE_WIDE}{
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:calc(var(--edge) + var(--plate-w) + 6px);width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px);max-width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px)}
 }
@@ -189,24 +189,24 @@ body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-heigh
 body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px;flex:none;white-space:nowrap}
-${''/* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
-   「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */}
+/* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
+   「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */
 body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
 body.dpl-sideways-ok #demo-goal .dg-reopen{padding:1px 8px;font-size:11px;line-height:1.15}
 }
-${''/* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
+/* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
    header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never
    wraps — and the race line at most two lines, so it ends above the sheet without a lift; the lift stays as a fallback,
-   never above the top row's controls: sideTop's floor) */}
+   never above the top row's controls: sideTop's floor) */
 @media ${SIDE_SHEET}{
 body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-${''/* (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05; loop-play69 BREAK-1: a council race line needed three lines and its
-   turns left were cut) here the race line says the council in short words — goalhud.mjs raceHtml's .dg-race-side */}
+/* (fix-lp69, owner Q-LP69-1 (a), r0ze 2026-12-06 22:05; loop-play69 BREAK-1: a council race line needed three lines and its
+   turns left were cut) here the race line says the council in short words — goalhud.mjs raceHtml's .dg-race-side */
 body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-full{display:none}body.dpl-sideways-ok #demo-goal .dg-race>.dg-race-side{display:inline}
 }
-${''/* (typography-2, owner Q-TP-3 (b), 12-05: sideways the room is the limit, so these lines stay clamped — but a reader's own
+/* (typography-2, owner Q-TP-3 (b), 12-05: sideways the room is the limit, so these lines stay clamped — but a reader's own
    spacing (WCAG 1.4.12) cut their words. A tap on the line shows it whole (sideFull: a class on <body>, so the page's
-   redraws keep it; a second tap clamps it again); a keyboard's focus in its block shows it whole as well) */}
+   redraws keep it; a second tap clamps it again); a keyboard's focus in its block shows it whole as well) */
 @media ${SIDEWAYS}{
 body.dpl-sideways-ok #panel:is(.dpl-full-pick *) .dg-pickline,body.dpl-sideways-ok #panel:has(.banners :focus-visible) .dg-pickline{display:block;overflow:visible}
 body.dpl-sideways-ok .nc-what:is(.dpl-full-pitch *) .nc-pitch,body.dpl-sideways-ok .nation-confirm:has(:focus-visible) .nc-what .nc-pitch{display:block;overflow:visible}
@@ -215,14 +215,14 @@ body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header,body.dpl-sideways-ok
 body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header>span,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header>span{white-space:normal;overflow:visible}
 body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-race,#demo-goal header>span){cursor:pointer}
 }
-${''/* typography-2 #2: stylesheet notes */}
+/* typography-2 #2: stylesheet notes */
 @media ${UPRIGHT_SMALL}{
 #demo-goal.dg-auto-fold header>span:not(.dg-pill){display:none}
 #demo-goal.dg-auto-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
-${''/* (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58: after Join on a phone the folded card is its one-line strip —
+/* (fix-opening, owner Q-LP86-1 (a), r0ze 2026-12-10 17:58: after Join on a phone the folded card is its one-line strip —
    flag + progress + Show, the title dropped as above — until the player opens it or touches the map (goalhud.mjs
-   joinFoldNext); its title rows lay over the village the opening had just framed. The race line stays (Q-LP46-1 (a))) */}
+   joinFoldNext); its title rows lay over the village the opening had just framed. The race line stays (Q-LP46-1 (a))) */
 @media (max-width: 759px){
 #demo-goal.dg-join-fold header>span:not(.dg-pill){display:none}
 #demo-goal.dg-join-fold header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -234,15 +234,15 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded h
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header button{flex:none;white-space:nowrap}
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .dg-race{display:none}
 }
-${''/* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
+/* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
    as sideways (SIDE_TOP), its pill and the race line under it, a size smaller (whole: one line at 720 px,
-   two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */}
+   two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */
 @media ${SHORT_SHEET}{
 #demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
 #demo-goal.dg-high:not(.folded){width:calc(100vw - 153px)}
 body:has(#panel) #demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block;padding:1px 8px;font-size:11px;line-height:1.25}
 }
-${''/* fix-360h: stylesheet notes */}
+/* fix-360h: stylesheet notes */
 @media ${SIDE_SHORT}{
 body.dpl-sideways-ok #demo-goal header{padding-top:2px;padding-bottom:2px}
 body.dpl-sideways-ok #demo-goal header button{min-height:20px}
@@ -266,7 +266,7 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles button.dpl-fold[aria-expanded="true"]{margin-bottom:4px}
 .hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
-${''/* fix-phone-goal-card-cut-1222 / fix-goal-card-wide-cut-1223: stylesheet notes (dpl-snap: upright; dpl-fit, dpl-more / dpl-fin: sideways and wide, the same strip) */}#demo-goal.dpl-fit:not(.folded){max-height:var(--dpl-fit)!important}#demo-goal.dpl-more:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}#demo-goal.dpl-more.dpl-fin:not(.folded)::after{content:"";background:none;box-shadow:none}
+/* fix-phone-goal-card-cut-1222 / fix-goal-card-wide-cut-1223: stylesheet notes (dpl-snap: upright; dpl-fit, dpl-more / dpl-fin: sideways and wide, the same strip) */#demo-goal.dpl-fit:not(.folded){max-height:var(--dpl-fit)!important}#demo-goal.dpl-more:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}#demo-goal.dpl-more.dpl-fin:not(.folded)::after{content:"";background:none;box-shadow:none}
 #demo-goal.dpl-cap.dpl-snap:not(.folded){scroll-padding-bottom:${MORE_STRIP + 4}px}
 #demo-goal.dpl-more:not(.folded)::after,
 #demo-goal.dpl-cap.dpl-snap:not(.folded)::after{content:"\\25BE";position:sticky;bottom:0;z-index:1;display:block;box-sizing:border-box;height:${MORE_STRIP}px;padding-top:3px;font-size:14px;line-height:${MORE_STRIP - 5}px;text-align:center;color:#c9a24a;background:linear-gradient(to bottom,rgba(18,38,34,0),rgb(18,38,34) 1px);box-shadow:0 2px 0 rgb(18,38,34);border-radius:0 0 9px 9px;pointer-events:none}
