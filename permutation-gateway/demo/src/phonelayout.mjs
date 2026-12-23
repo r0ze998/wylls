@@ -505,7 +505,7 @@ export const WIDE_CLEAR = '#tabs, .hand, .hand-pop';
  * the strip of marks stood 6–7 px over the card's foot, and with More open the bar and the sheet lay over the card. The card
  * is measured at its own width (an earlier narrowing taken off, a card that was away brought back and lifted first), then
  * narrowed (inline max-width) or left. `mh`: fit()'s max-height — a card opened by hand (its sideWideRoom), '' at rest (the
- * stylesheet's cap, WIDE_CAP_LESS): never more than the room. → { off: the card is away (fit(): dg-off), mh }
+ * stylesheet's cap, WIDE_CAP_LESS): never more than the room, never less than the race line. → { off: the card is away (fit(): dg-off), mh }
  */
 export function sideWideFit(card, doc = globalThis.document, mh = '') {
   if (card.style.maxWidth) card.style.maxWidth = '';
@@ -516,13 +516,17 @@ export function sideWideFit(card, doc = globalThis.document, mh = '') {
   const fit = wideClear({ l: c.left, t: parseFloat(getComputedStyle(card).top) || c.top, r: c.right }, boxes, vh);
   if (fit.off) return { off: true, mh };
   if (fit.w) card.style.maxWidth = `${fit.w}px`;
+  // (Q-LP46-1 (a): the race line is never cut — measured after the narrowing, which wraps it; no room for it whole: away)
+  const race = card.querySelector('.dg-race') ?? card.querySelector('.dg-reopen');
+  const need = race?.getClientRects?.().length ? Math.ceil(race.getBoundingClientRect().bottom - card.getBoundingClientRect().top + 2) : 0;
+  if (need > fit.room) { if (fit.w) card.style.maxWidth = ''; return { off: true, mh }; }
   const cap = parseFloat(mh) || vh - WIDE_CAP_LESS;
   const room = Math.min(fit.room, cap);
   if (room === cap && (mh || !fit.w)) return { off: false, mh };
   // (the card at rest — its header and first rows, "Show" opens the rest —, shortened or narrowed here, ends under a whole
   //  row of them, 2 px clear, not through the next one; a card opened by hand has snapWide's strip)
   const whole = mh ? 0 : wholeFootIn(card, room - 2);
-  return { off: false, mh: `${whole >= WIDE_MIN_H ? Math.ceil(whole) + 2 : room}px` };
+  return { off: false, mh: `${Math.max(need, whole >= WIDE_MIN_H ? Math.ceil(whole) + 2 : room)}px` };
 }
 /**
  * (fix-432b) The card's top on a sideways phone with the wide layout: SIDE_TOP, or under the lowest of the top row's

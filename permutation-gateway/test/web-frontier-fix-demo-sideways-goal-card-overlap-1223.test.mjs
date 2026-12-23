@@ -60,9 +60,9 @@ test('[W6] a narrowed card is measured in its new columns: what stands under the
 const rect = b => ({ left: b.l, top: b.t, right: b.r, bottom: b.b, width: b.r - b.l, height: b.b - b.t });
 const classes = (...on) => { const s = new Set(on); return { contains: c => s.has(c), add: c => s.add(c), remove: c => s.delete(c), toggle: (c, f) => (f ? s.add(c) : s.delete(c)), has: c => s.has(c) }; };
 const el = (b, extra = {}) => ({ getBoundingClientRect: () => rect(b), getClientRects: () => [1], dataset: {}, style: {}, classList: classes(), ...extra });
-function page({ boxes = [], sheet = null, cls = [], maxWidth = '' } = {}) {
+function page({ boxes = [], sheet = null, cls = [], maxWidth = '', race = null } = {}) {
   const asked = [];
-  const card = el({ ...CARD, b: 219 }, { style: { maxWidth, top: '' }, classList: classes(...cls), children: [], scrollTop: 0, querySelector: () => null });
+  const card = el({ ...CARD, b: 219 }, { style: { maxWidth, top: '' }, classList: classes(...cls), children: [], scrollTop: 0, querySelector: q => (race && q === '.dg-race' ? el(race) : null) });
   const panel = sheet ? el(sheet, { dataset: { drawer: 'open' } }) : el({ l: 0, t: 0, r: 0, b: 0 }, { dataset: { drawer: 'closed' } });
   const doc = { body: { classList: classes('dpl-sideways-ok') }, getElementById: id => (id === 'panel' ? panel : null), querySelectorAll: s => { asked.push(s); return s === P.WIDE_CLEAR ? boxes.map(b => el(b)) : []; } };
   return { card, doc, asked };
@@ -109,6 +109,19 @@ test('[F5] the resting card ends under a whole row: 2 px under the last row that
   pg.card.children = rows;
   pg.card.ownerDocument = { defaultView: { getComputedStyle: () => ({ position: 'static', display: 'flex' }) } };
   assert.deepEqual(at812(() => P.sideWideFit(pg.card, pg.doc, '')), { off: false, mh: '80px' }, 'room 101: the castles row would end at 101 > 99, so the card ends under the war line (78 + 2)');
+});
+
+test('[F6] the race line is never cut (Q-LP46-1 (a)): the card keeps it whole, or is away when the room cannot hold it', () => {
+  const two = page({ boxes: REST, race: { l: 259, t: 134, r: 663, b: 160 } });
+  assert.deepEqual(at812(() => P.sideWideFit(two.card, two.doc, '')), { off: false, mh: '101px' }, 'header + a two-line race line = 58 px: fits the 101 px');
+  // the host bar with More open: 65 px of room beside the sheet, a race line that ends 80 px down
+  const host = [{ l: 208, t: 180, r: 506, b: 217 }, { l: 12, t: 215, r: 404, b: 363 }];
+  const tall = page({ boxes: host, sheet: MORE[2], race: { l: 259, t: 134, r: 453, b: 184 } });
+  const r = at812(() => P.sideWideFit(tall.card, tall.doc, ''));
+  assert.equal(r.off, true, 'need 82 > room 68');
+  assert.equal(tall.card.style.maxWidth, '', 'the narrowing is taken off again');
+  const fits = page({ boxes: host, sheet: MORE[2], race: { l: 259, t: 134, r: 453, b: 160 } });
+  assert.deepEqual(at812(() => P.sideWideFit(fits.card, fits.doc, '')), { off: false, mh: '68px' });
 });
 
 test('[F4] no room: away, and a card that was away is measured at its place first', () => {
