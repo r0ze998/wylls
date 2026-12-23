@@ -28,15 +28,23 @@ held).
 
 ## 1. Gate: what must be on `main` first
 
-State on 2026-12-23 (`main` at `0d56971e8`). Re-read with `gh pr view <n>` before using this table.
+State on 2026-12-23 (`main` at `2467887ae`). Re-read with `gh pr view <n>` before using this table.
 
 | What | Where | State |
 |---|---|---|
 | VPS release tool, World 4 unit and env set, gateway RPC breaker and cluster guard | #900 | merged |
-| Public MCP for World 4: reads without a key, eight more read tools, operator-paid play, the one-command bridge | #902 | **draft, not on `main`** |
-| AI resident archetypes, chronicle voice, "recent wars and expansions" digest | #903 | **draft, not on `main`** |
-| Live page music states and sound-effect fixes, first five minutes | #901 | **draft, not on `main`** |
-| Soak harness, RPC failover drill, cut-over dry run | #904 | **draft, not on `main`** |
+| Public MCP for World 4: reads without a key, eight more read tools, operator-paid play, the one-command bridge | #902 | merged |
+| AI resident archetypes, chronicle voice, "recent wars and expansions" digest | #903 | merged |
+| Soak harness, RPC failover drill, cut-over dry run | #904 | merged |
+| This checklist, the root README and the agent quick start for the public launch | #905 | merged |
+| External AI starter bot (`examples/external-ai-starter-bot/`) | #906 | merged |
+| Herald and keeper check each RPC URL's genesis hash; an empty `--rpc-fallback` means none | #907 | merged |
+| VPS templates and `preflight` follow #907 (keeper cluster = devnet, an empty `WYLLS_RPC_FALLBACK`) | #908 | merged |
+| First-five-minutes playtest harness | #909 | merged |
+| World 4 page: no failed-request noise on a healthy page (the goals "not yet" answer is a 200) | #910 | merged |
+| The VPS gateway keeps the live operator-paid switches and caps (`GATEWAY_SPONSOR_ARGS`) | #911 | merged |
+| Live page music states and sound-effect fixes, first five minutes | #901 | **draft, not on `main`** (waits for r0ze) |
+| AI residents soak dry run; MCP starter bot end to end | #912, #913 | draft (the preflight below runs them once they are in the checkout) |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -44,7 +52,27 @@ State on 2026-12-23 (`main` at `0d56971e8`). Re-read with `gh pr view <n>` befor
 - [ ] Every open owner question of those pull requests is answered (Q-P1MCP-1..5, Q-P1AO-1..6; Q-P1VPS-1 / Q-W4LC-1 are answered, §4).
 - [ ] The release commit `<C>` is chosen **after** the last of them merged.
 
-Steps below that depend on a draft say so and name it. Until it merges, do the step's "on `main`" form only.
+Steps below that name #902, #903 or #904 were first written while those were drafts: they are on `main` now. #901 is
+the one launch draft left; a step that depends on it says so.
+
+### One-command key-free preflight
+
+`node scripts/devnet/load/v1-launch-preflight.mjs` runs the key-free checks of this list in one go (about 20 s; no key,
+no model call, no devnet request, no `node_modules`) and prints one GO / NO-GO table (`--json` for a machine): the
+cut-over dry run (§2), the RPC failover drill (§3), the soak harness in its quick form, `unit-lint.mjs`, and the
+repository's key-test scan, browser-mute and demo-guide reference checks. The AI residents soak (#912) and the MCP
+starter bot run (#913) are added when the checkout has them, and shown as `INFO / not-present` when it does not.
+Exit 0 = GO, 1 = NO-GO, 64 = bad arguments.
+
+- [ ] `node scripts/devnet/load/v1-launch-preflight.mjs` says GO on the release commit `<C>`.
+- [ ] Once World 4 has an address: `node scripts/devnet/load/v1-launch-preflight.mjs --live-readonly <WORLD_URL>
+      [--mcp-url <MCP_URL>]` also says GO. It only reads: `GET /gw/f/season` (must name World 4's program on devnet),
+      `GET /gw/f/goals/state` (the judges' answer; "not yet" is a warning, NO-GO with `--strict`), `GET
+      /frontier/frontier/`, and MCP `initialize` + `tools/list` (no tool is called). It refuses a URL on port
+      41920–41989 (r0ze's local world / World 3) and stops at once if the origin serves World 3.
+
+GO here is not permission to launch or to cut over (§10). It does not replace `vps-release.mjs preflight` on the VPS
+(§2 step 5), which reads the real `/etc/wylls`.
 
 ## 2. VPS release and cut-over (`vps-release.mjs`)
 
@@ -116,8 +144,8 @@ URL is a secret and lives in `rpc.env` only.
       --rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public` (as `env/world4/status.env.example` sets it); the status
       view shows no `rpc` FAIL.
 - [ ] Judges: `--rpc` twice (primary, fallback) and `--cluster devnet` (the unit does).
-- [ ] After #904: its RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release
-      commit. On `main` the drill does not exist; the tests above are the check.
+- [ ] The RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release commit:
+      `node scripts/devnet/load/rpc-failover-drill.mjs` (also part of the one-command preflight, §1).
 - **Known limit**: the herald and keeper binaries do not ask their URLs for the genesis hash themselves; `preflight`
   covers it at configuration time (`rpc-endpoints.example.json`, `clusterGuard`).
 
@@ -168,13 +196,13 @@ Runbooks: `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md` (setup, keys, tun
       against loopback, then through the tunnel.
 - [ ] The MCP host forwards exactly one path (`^/public/mcp$`) and answers 404 for everything else.
 
-**Stage 2 — play in `dry-run` (after #902 merges; not on `main`).** The draft puts play behind
+**Stage 2 — play in `dry-run` (#902, on `main`).** It puts play behind
 `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`) and ships `deploy/devnet/world4-mcp.env.example`, which starts
-in `dry-run`. Re-read the draft's own runbook when it merges; in outline:
+in `dry-run`. Its own runbook holds the commands; in outline:
 
 - [ ] **[r0ze]** Q-P1MCP-1..5 answered (reads without a key, the MCP day caps, dry-run first, the host, the package).
 - [ ] The server runs beside the gateway with a halt file and `TRUST_PROXY=1`; its caps sit **in front of** the
-      gateway's (draft defaults: 20 entries and 600 writes a day through MCP).
+      gateway's (defaults: 20 entries and 600 writes a day through MCP).
 - [ ] In `dry-run` every check runs and every counter counts, and **nothing is forwarded**: run the bridge from a
       second machine, call `play_act`, and confirm 0 transaction POSTs reached the gateway.
 - [ ] Read the audit log and the counters for at least one operator day: sessions, entries, refusals by reason.
@@ -217,10 +245,10 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 - [ ] `node scripts/devnet/ai-supervisor.mjs --config <file> --check` prints the health summary and starts nothing.
 - [ ] Caps fit: 6 × 48 sends a day = 288, inside the fleet cap (300) and the gateway's per-network act cap (400);
       0.02 SOL a day each, 0.15 SOL a day for the fleet; inference `$0` (rule brain, no model).
-- [ ] **Archetypes.** On `main` a resident's character is its `goal`: `village-first` (four nations in the template)
-      or `surplus-use` (two). The four archetypes (`expansionist`, `fortifier`, `scholar`, `raider`) and the chronicle
-      voice are draft #903: after it merges, give each nation its archetype in the config and keep
-      `maxInferenceUsdDay` at 0 unless r0ze sets a budget.
+- [ ] **Archetypes.** A resident's `goal` is `village-first` (four nations in the template) or `surplus-use` (two).
+      The four archetypes (`expansionist`, `fortifier`, `scholar`, `raider`) and the chronicle voice came with #903
+      (on `main`): give each nation its archetype in the config and keep `maxInferenceUsdDay` at 0 unless r0ze sets
+      a budget.
 - [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
 - [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
       `haltedFatal` = FAIL.
@@ -251,7 +279,7 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
 | A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
 | The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
 | Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches (VPS: empty `GATEWAY_SPONSOR_ARGS` in `gateway.env`) | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
-| MCP play (after #902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
+| MCP play (#902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
 | MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
 | AI residents | `touch <stateRoot>/HALT` | RESIDENT-DEVNET-RUNBOOK §8 | their villages stay in the world |
 | Judges | stop the unit; the gateway keeps serving the last `answer.json`; `--replay` rebuilds it | WORLD4-JUDGES | — |
