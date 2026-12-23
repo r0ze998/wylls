@@ -17,6 +17,10 @@ status), `vps-release.mjs` (build / stage / install / preflight / activate / rol
 gateway's RPC list has a circuit breaker, a cluster (genesis) guard and `GET /f/operator/rpc`; `health.mjs
 --rpc-fallback-public`; the world-4 judges' `--cluster devnet` (§13, §14 G-11…G-16).
 
+2026-12-23 (p2-rust-rpc-genesis-fallback, then p2-vps-preflight-keeper-cluster): G-15 and G-16 are closed in the Rust
+herald / keeper, and the templates follow — `env/keeper.toml.example` names `cluster = "devnet"`, `preflight` requires
+it and takes an empty `WYLLS_RPC_FALLBACK` as "no fallback", unit lint S12 keeps `--cluster devnet` in the units (§13).
+
 2026-12-19 (v1-ops-gaps): the small JS gaps G-2, G-3, G-5, G-8, G-9 of §14 are closed in code and the templates follow
 (gateway `--rpc-fallback` for reads, `--operator-token-file`, `--data-dir`; `health.mjs --host linux`; MCP
 `TRUST_PROXY` IP check + IPv6 /64). Defaults without the new flags are unchanged, so the Mac's running stack is not
@@ -155,7 +159,7 @@ machine (`scripts/devnet/test/vps-release.test.mjs` does, with stand-in binaries
 |---|---|---|---|
 | `/etc/wylls/credentials/keeper.seed` | keeper | `LoadCredential=keeper.seed` → `/run/credentials/wylls-keeper.service/keeper.seed` (keeper.toml `master_seed_file`) | the Mac's `keeper-a/keeper.seed`, moved once (§11) |
 | `/etc/wylls/credentials/keeper.token` | keeper (API), gateway | `LoadCredential=` in both units | the Mac's `keeper-a/keeper.token`, or a new one for both |
-| `/etc/wylls/credentials/keeper.toml` | keeper | `LoadCredential=keeper.toml`, `--config %d/keeper.toml` | the live keeper.toml + `env/keeper.toml.example`'s path lines |
+| `/etc/wylls/credentials/keeper.toml` | keeper | `LoadCredential=keeper.toml`, `--config %d/keeper.toml` | the live keeper.toml + `env/keeper.toml.example`'s path lines and its `cluster = "devnet"` line (G-15) |
 | `/etc/wylls/credentials/relay-master.seed` | gateway | `LoadCredential=`, `--master-seed-file %d/relay-master.seed` | the Mac's `relay/relay-master.seed` (the 150 payers derive from it) |
 | `/etc/wylls/credentials/gateway-operator.token` | gateway | `LoadCredential=gateway-operator.token`, `--operator-token-file %d/gateway-operator.token` (G-3, v1-ops-gaps: one line, 16–512 printable characters; the gateway refuses it together with `FRONTIER_OPERATOR_TOKEN`) | generated on the VPS (`umask 077; openssl rand -hex 32 > …`), or the Mac gateway's token moved once (§11) |
 | `/etc/wylls/credentials/rpc.env` | herald, gateway, (world-4 judges) | root-read `EnvironmentFile=` → `${WYLLS_RPC_PRIMARY}` on the command line | the provider (Q-OPS-2) |
@@ -192,9 +196,9 @@ systemctl daemon-reload
 world-4 judge unit, not `wylls-world-goals.service`) and the env templates (`env/world4/` over `env/`) to their targets
 with their modes, never over an existing env / credential file, a changed unit first copied to
 `/etc/wylls/backup/<stamp>/`; then `vps-release.mjs preflight --world 4 [--rpc-genesis]` — units lint, no `CHANGE-ME`
-left, `world.env` = the world's profile, every RPC URL of `rpc.env` and `keeper.toml` https / without credentials /
-never a mainnet or testnet host (with `--rpc-genesis`: one read-only `getGenesisHash` per URL, must be devnet's), the
-herald's non-empty fallback, owner-only credential files, the current release's sums, and every binary an **x86_64
+left, `world.env` = the world's profile, keeper.toml's `cluster = "devnet"`, every RPC URL of `rpc.env` and `keeper.toml` https / without credentials /
+never a mainnet or testnet host (with `--rpc-genesis`: one read-only `getGenesisHash` per URL, must be devnet's; an
+empty `WYLLS_RPC_FALLBACK` = no fallback, a WARN), owner-only credential files, the current release's sums, and every binary an **x86_64
 Linux ELF** (a Mach-O copied from the Mac is named). Exit 1 = do not start the services. Users, firewall, the tunnel
 config and journald / logrotate stay the hand steps of §2, §3 and the lines above.
 
@@ -203,7 +207,8 @@ config and journald / logrotate stay the hand steps of §2, §3 and the lines ab
 `[Unit]`), S1 (non-root `wylls-*` user), S2 (absolute exec paths), S3 (sha256 pin check), S4 (restart policy), S5
 (hardening set, systemd.exec(5)), S6 (`MemoryDenyWriteExecute=yes` on native services, **off on Node.js** — V8's JIT
 needs W+X pages), S7 (LimitNOFILE / MemoryMax / TasksMax), S8 (no inline secret, env/credential paths under
-`/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet).
+`/etc/wylls`), S9 (loopback only), S10 (writable only under `/var/lib/wylls`), S11 (no other cluster than devnet), S12 (a unit that passes
+`--rpc ${WYLLS_RPC_…}` names exactly one `--cluster devnet`, the genesis-hash guard of §13).
 
 Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--check` refuses without the key file,
 and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
@@ -411,8 +416,19 @@ see the other host; both would sign the same duties from the same payers.
 - **herald: an empty `--rpc-fallback` is "no fallback" (G-16).** `WYLLS_RPC_FALLBACK=` (empty, whitespace or only
   commas) starts the herald on `--rpc` alone; stray commas in a list are skipped; `--rpc-fallback` followed directly by
   the next `--flag` (an unquoted empty variable) is read the same way. In keeper.toml blank entries after `rpc[0]` are
-  dropped (a blank `rpc[0]` is still refused). `vps-release.mjs preflight` and the comments in `rpc.env.example` /
-  `wylls-herald.service` still call the empty value a failure (written before this fix; not changed here).
+  dropped (a blank `rpc[0]` is still refused).
+- **The templates and `preflight` follow G-15 / G-16 (p2-vps-preflight-keeper-cluster).**
+  `env/keeper.toml.example` sets `cluster = "devnet"`; `vps-release.mjs preflight` FAILs (`keeper.cluster`) when the
+  installed keeper.toml has no `cluster = "devnet"` (nor `expected_genesis_hash` = devnet's), or names another cluster
+  or hash. `install` never overwrites an existing keeper.toml, so **a host installed before this change needs the line
+  added by hand**. An empty `WYLLS_RPC_FALLBACK` is one WARN line (`rpc.env`: no fallback configured), no longer a
+  FAIL; a blank `rpc[1..]` entry of keeper.toml is skipped the same way. Unit lint rule **S12**: a unit that passes
+  `--rpc ${WYLLS_RPC_…}` must carry exactly one `--cluster devnet` (herald, gateway, world-4 judges).
+  **Older releases:** a keeper built before G-15 refuses `cluster` as an unknown key and a herald built before G-16
+  refuses the empty fallback. `preflight` tells such a release by its own `src/…/env/keeper.toml.example` (no `cluster`
+  line) and FAILs on exactly those two settings. **Rolling back** to such a release (§12): first remove `cluster` /
+  `expected_genesis_hash` from keeper.toml and set a fallback again, or the keeper / herald will not come back
+  (`activate`'s health gate would undo the switch).
 - **health.mjs** reads the public endpoint by default (owner B5). **G-6 (v1-ops-gaps-2, owner Q-OPS-3 (a))**: with
   `--rpc-url-env WYLLS_RPC_PRIMARY` (in `HEALTH_EXTRA_ARGS`; `wylls-status.service` loads `rpc.env`) it reads the
   dedicated primary **instead**: the URL comes from the environment, never the command line, and is never printed
@@ -443,8 +459,8 @@ see the other host; both would sign the same duties from the same payers.
 | G-12 | ~~WORLD 4 had no judge unit and no env set (the world-goals template said "add `EnvironmentFile=` to the unit")~~ **DONE (p1-vps-migration-blockers)** | `systemd/wylls-world4-judges.service` (`Conflicts=wylls-world-goals.service`), `env/world4/`, `$GATEWAY_EXTRA_ARGS` in `wylls-gateway.service` (world 4: `--devnet-play-research`), `health.mjs --host linux` knows the unit and reads `archive-w4.jsonl` | done | `production-ops.test.mjs`, `health-linux.test.mjs`, `vps-release.test.mjs` |
 | G-13 | ~~gateway: every read waits for a dead primary; nothing shows which URL answers; a fallback's cluster is never checked~~ **DONE (p1-vps-migration-blockers)** | §13: circuit breaker per URL, `GET /f/operator/rpc`, genesis guard with `--cluster devnet` | done | `permutation-gateway/test/frontier-rpc-health.test.mjs` |
 | G-14 | ~~health.mjs: a failed dedicated primary = nothing read~~ **DONE (p1-vps-migration-blockers)** | `--rpc-fallback-public` (with `--rpc-url-env`): the run continues on the fixed public devnet endpoint, genesis checked, WARN `rpc.failover` | done | `health-dedicated-rpc.test.mjs` |
-| G-15 | ~~herald / keeper (Rust `fclient`): the URL list is never asked its genesis hash~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: `fclient::cluster` gate, one `getGenesisHash` per URL before its first use; herald `--cluster devnet` / `--expected-genesis-hash`, keeper `cluster` / `expected_genesis_hash`; another chain stops the process at start. `parse_fallbacks` still has no host-name rule (the hash is the check; `preflight` keeps the host rule at config time) | done | `fclient/src/cluster.rs`, `fclient/tests/rpc_genesis.rs`, `keeper/tests/rpc_genesis.rs`, `herald/tests/rpc_fallback.rs` H4 |
-| G-16 | ~~herald: an EMPTY `--rpc-fallback` value is refused, so `WYLLS_RPC_FALLBACK=` stops the herald unit~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: blank items skipped, an empty value = no fallback (herald flag, keeper `rpc[1..]`). Follow-up outside this change: `preflight` still FAILs on the empty value and `rpc.env.example` / the unit comment still say the herald refuses it | done | `fclient/tests/rpc_fallback.rs` R10, `herald/src/main.rs` F1–F3, `herald/tests/rpc_fallback.rs` H3 |
+| G-15 | ~~herald / keeper (Rust `fclient`): the URL list is never asked its genesis hash~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: `fclient::cluster` gate, one `getGenesisHash` per URL before its first use; herald `--cluster devnet` / `--expected-genesis-hash`, keeper `cluster` / `expected_genesis_hash`; another chain stops the process at start. `parse_fallbacks` still has no host-name rule (the hash is the check; `preflight` keeps the host rule at config time). `env/keeper.toml.example` sets `cluster = "devnet"`, `preflight` requires it (`keeper.cluster`), lint S12 keeps the units' `--cluster devnet` (p2-vps-preflight-keeper-cluster) | done | `fclient/src/cluster.rs`, `fclient/tests/rpc_genesis.rs`, `keeper/tests/rpc_genesis.rs`, `herald/tests/rpc_fallback.rs` H4 |
+| G-16 | ~~herald: an EMPTY `--rpc-fallback` value is refused, so `WYLLS_RPC_FALLBACK=` stops the herald unit~~ **DONE (p2-rust-rpc-genesis-fallback)** | §13: blank items skipped, an empty value = no fallback (herald flag, keeper `rpc[1..]`). Templates and `preflight` follow (p2-vps-preflight-keeper-cluster): the empty value is a WARN, `rpc.env.example` / the unit comment say "no fallback" | done | `fclient/tests/rpc_fallback.rs` R10, `herald/src/main.rs` F1–F3, `herald/tests/rpc_fallback.rs` H3 |
 
 ## 15. References compared (read 2026-12-19)
 

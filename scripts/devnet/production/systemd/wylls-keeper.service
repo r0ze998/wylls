@@ -34,7 +34,8 @@ ExecStart=/opt/wylls/current/bin/frontier-keeper --config %d/keeper.toml
 # keeper.toml is a credential too (its rpc = [...] may carry a provider key): token_file / master_seed_file = the
 # credential paths /run/credentials/wylls-keeper.service/keeper.{token,seed}, journal = /var/lib/wylls/keeper/keeper.journal.sqlite. A fatal journal error
 # exits 1 on purpose (RUN-A-KEEPER §6): StartLimitBurst stops the loop so a person looks.
-# rpc = [primary, fallback] (v1-rpc-fallback). Header-auth provider: add
+# rpc = [primary, fallback] (v1-rpc-fallback); cluster = "devnet" (G-15: another chain on any rpc URL stops the keeper
+# at start; vps-release.mjs preflight FAILs without the line). Header-auth provider: add
 # LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and rpc_header_file = "/run/credentials/wylls-keeper.service/rpc-header".
 KillSignal=SIGTERM
 Restart=always
