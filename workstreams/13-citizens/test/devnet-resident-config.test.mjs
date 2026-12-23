@@ -9,6 +9,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { discoverDevnet, createBudget, worstOf, operatorDay, heraldGetJson, WORST_LAMPORTS, DEVNET_INFO_SCHEMA } from '../resident/devnet/transport.mjs';
 import { parseArgs, HARD_LIMITS } from '../resident/devnet/client.mjs';
+import * as p2Brain from '../resident/local/brain.mjs';
+import { freshState as p2FreshState } from '../resident/local/journal.mjs';
+import { GOALS as P2_GOALS } from '../resident/goals.mjs';
+import { ARCHETYPES, ARCHETYPE_NAMES, archetypeOf, goalWith } from '../resident/personality.mjs';
+import { RESOURCE_ORDER as P2_RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
+import { BUILD_ITEMS as P2_BUILD_ITEMS } from '../../../permutation-server/web/frontier/fland.mjs';
 
 const PROGRAM = 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr';
 const SEASON_ID = '3';
@@ -99,4 +105,87 @@ test('DR13 the herald reads are pinned to the ONE herald base given (https or lo
   await assert.rejects(get('https://evil.example/h/status'), /not this resident's herald/);
   await assert.rejects(get('https://devnet.example.evil/h/status'), /not this resident's herald/);
   assert.equal(calls.length, 1);
+});
+
+// ---- p2-ai-residents-chronicle (2026-12-23): personalities over the brain's own candidates (resident/personality.mjs).
+// (the pure half — the weights on a candidate list, the voice and its hard inference budget — is in
+//  scripts/devnet/test/ai-residents-voice.test.mjs; the client end to end in devnet-resident.test.mjs DR14)
+const P2_NOW = 1_800_000_000, P2_PROD = [40, 30, 20, 15, 0, 15, 5, 0];
+function p2Village({ stores = [2000, 2000, 1500, 1500, 0, 1500, 0, 0], reserve = 200 } = {}) {
+  return { p: 2, q: 0, site: 3, tile: 7, tier: 0, flags: 0, walls: 0, hostSeq: 0, lastOwnerAction: P2_NOW,
+    stores: stores.map((v, i) => ({ value: BigInt(v * 1000), rate: BigInt(P2_PROD[i] * 1000), cap: 2_000_000n, t0: BigInt(P2_NOW), frac: 0n })),
+    production: P2_PROD.map(x => BigInt(x * 1000)), upkeep: Array(8).fill(0n), queue: [], reserve: [reserve, 0, 0, 0, 0, 0, 0, 0], transit: [] };
+}
+const obsOf = (raw, extra = {}) => ({ bell: 10, nowSecs: P2_NOW, genesisTs: P2_NOW - 6000, seasonId: '11', programVersion: 1, joined: true, faction: 3, holding: { p: 2, q: 0, site: 3, tile: 7 },
+  province: { resolvedNext: 9 }, settled: p2Brain.settled(raw, P2_NOW), stores: p2Brain.storesAt(raw, P2_NOW, P2_RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })), ...extra });
+const mem = (o = {}) => ({ ...p2FreshState({ wallet: 'W', goal: 'village-first', nation: 3 }), ...o });
+const village = p2Village;
+const { localCandidates, localRule } = p2Brain;
+const choiceOf = (obs, m) => localRule(localCandidates(obs, m)).choice;
+const resourceOfChoice = id => (id.startsWith('build:') ? P2_BUILD_ITEMS[Number(id.slice(6))].resource : id);
+
+test('DR15 (p2) four archetypes, four different decisions on the same village; no archetype decides as before', () => {
+  const rich = obsOf(village());
+  const plain = localCandidates(rich, mem());
+  assert.match(localRule(plain).choice, /^build:/, 'the default builds its plan');
+  const by = Object.fromEntries(ARCHETYPE_NAMES.map(a => [a, choiceOf(rich, mem({ archetype: a }))]));
+  assert.deepEqual(ARCHETYPE_NAMES, ['expansionist', 'fortifier', 'scholar', 'raider']);
+  assert.equal(new Set(Object.values(by)).size, 4, `four different choices: ${JSON.stringify(by)}`);
+  assert.equal(by.fortifier, 'muster:0', 'a fortifier forms its guard first');
+  assert.equal(by.raider, 'train:0', 'a raider trains before it builds');
+  assert.equal(resourceOfChoice(by.scholar), 'Gold', 'a scholar builds for gold first');
+  assert.match(by.expansionist, /^build:/, 'an expansionist grows its economy');
+  assert.notEqual(resourceOfChoice(by.expansionist), 'Gold');
+  // off by default: no archetype, null and an unknown name leave every candidate as it was
+  for (const off of [undefined, null, '', 'berserker']) assert.deepEqual(localCandidates(rich, mem(off === undefined ? {} : { archetype: off })), plain, `archetype ${JSON.stringify(off)}`);
+  assert.equal(goalWith(P2_GOALS['village-first'], null), P2_GOALS['village-first'], 'the same goal object without an archetype');
+  assert.equal(archetypeOf('berserker'), null);
+  // the log says which weights were applied
+  assert.ok(localCandidates(rich, mem({ archetype: 'raider' })).why.some(w => /^raider weights: .*train/.test(w)));
+});
+
+test('DR16 (p2) the same archetype is steady (pure), holds its own horizon and reserve, and never changes the owner\'s goal weights', () => {
+  const rich = obsOf(village());
+  for (const a of ARCHETYPE_NAMES) {
+    assert.deepEqual(localCandidates(rich, mem({ archetype: a })), localCandidates(rich, mem({ archetype: a })), a);
+    const g = goalWith(P2_GOALS['surplus-use'], a);
+    assert.deepEqual([g.growth, g.use], [P2_GOALS['surplus-use'].growth, P2_GOALS['surplus-use'].use], `${a}: growth / use stay the goal's`);
+    assert.equal(typeof ARCHETYPES[a].words, 'string');
+    assert.ok(Object.isFrozen(ARCHETYPES[a]) && Object.isFrozen(ARCHETYPES[a].weights));
+  }
+  assert.equal(goalWith(P2_GOALS['village-first'], 'expansionist').planDepth, 3);
+  assert.ok(goalWith(P2_GOALS['village-first'], 'fortifier').reserve > P2_GOALS['village-first'].reserve, 'a fortifier keeps a deeper reserve');
+  assert.ok(goalWith(P2_GOALS['village-first'], 'raider').reserve < P2_GOALS['village-first'].reserve, 'a raider a thinner one');
+  assert.equal(P2_GOALS['village-first'].planDepth, 2, 'the goal itself is not changed');
+  // the plan follows: an expansionist plans three builds ahead
+  assert.equal(localCandidates(rich, mem({ archetype: 'expansionist' })).assessment.plan.length, 3);
+  assert.equal(localCandidates(rich, mem()).assessment.plan.length, 2);
+});
+
+test('DR17 (p2) a weight never lifts a hold, and a poor village does not train or muster whatever its personality', () => {
+  const poor = obsOf(village({ stores: [10, 10, 10, 10, 0, 10, 0, 0], reserve: 0 }));
+  for (const a of ARCHETYPE_NAMES) {
+    const c = localCandidates(poor, mem({ archetype: a }));
+    for (const id of ['train:0', 'muster:0']) assert.ok(c.candidates.find(x => x.id === id).held, `${a}: ${id} stays held`);
+    const before = localCandidates(poor, mem());
+    assert.deepEqual(c.candidates.map(x => [x.id, !!x.held]), before.candidates.map(x => [x.id, !!x.held]), `${a}: the same candidates, the same holds`);
+    assert.notEqual(localRule(c).choice, 'train:0');
+    assert.notEqual(localRule(c).choice, 'muster:0');
+  }
+});
+
+test('DR18 (p2) the client\'s new arguments: off by default, its own ceiling on the inference budget, only a model with a known price', () => {
+  const base = ['--gateway', 'https://devnet.example/gw', '--herald', 'https://devnet.example', '--key', '/tmp/a.json', '--session-key', '/tmp/b.json', '--dir', '/tmp/r'];
+  const off = parseArgs(base);
+  assert.ok(!('archetype' in off) && !('maxInferenceUsdDay' in off) && !('narratorModel' in off), 'a parse without them has no new key');
+  for (const a of ARCHETYPE_NAMES) assert.equal(parseArgs([...base, '--archetype', a]).archetype, a);
+  assert.equal(parseArgs([...base, '--archetype', 'scholar', '--max-inference-usd-day', '0.25']).maxInferenceUsdDay, 0.25);
+  assert.equal(parseArgs([...base, '--archetype', 'scholar', '--max-inference-usd-day', '0']).maxInferenceUsdDay, 0);
+  assert.throws(() => parseArgs([...base, '--archetype', 'berserker']), /--archetype: one of expansionist, fortifier, scholar, raider/);
+  assert.throws(() => parseArgs([...base, '--max-inference-usd-day', '0.25']), /goes with --archetype/);
+  assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--max-inference-usd-day', String(HARD_LIMITS.maxInferenceUsdDay + 1)]), /--max-inference-usd-day: 0\.\./);
+  for (const bad of ['-1', 'abc', '1e3', '']) assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--max-inference-usd-day', bad]), /--max-inference-usd-day|bad argument/, bad);
+  assert.throws(() => parseArgs([...base, '--archetype', 'raider', '--narrator-model', 'gpt-9']), /a model with no known price is never called/);
+  assert.equal(parseArgs([...base, '--archetype', 'raider', '--narrator-model', 'claude-haiku-5-5']).narratorModel, 'claude-haiku-5-5');
+  assert.equal(HARD_LIMITS.maxInferenceUsdDay, 50);
 });
