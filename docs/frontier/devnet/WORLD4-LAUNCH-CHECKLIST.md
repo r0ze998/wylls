@@ -1,0 +1,271 @@
+# World 4 public launch: operator readiness checklist
+
+2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Nothing in this file has been bought, deployed, moved or
+announced, and writing it changed no running service. **DEVNET ONLY**: no mainnet or testnet endpoint, no real-money
+prize. Every step that spends devnet SOL, starts or restarts a live service, opens a public address or announces one
+needs r0ze's OK first; those steps are marked **[r0ze]**.
+
+This is one ordered list over the existing runbooks. It adds no new procedure: each step names the runbook section that
+holds the commands and the reasons. Code wins over this text, and a runbook wins over this list.
+
+Public addresses are placeholders here: `<WORLD_URL>` (World 4's page and data), `<MCP_URL>` (`https://<mcp
+host>/public/mcp`). No domain is bought and no address is announced (the domain and named-tunnel work is draft #506,
+held).
+
+## 0. What "ready" means
+
+| Area | Ready when | Section |
+|---|---|---|
+| Code on `main` | the launch pull requests are merged, CI is green, each was verified independently | §1 |
+| VPS | a pinned release is installed, `preflight` passes, a rehearsal of activate and rollback has run | §2 |
+| RPC | primary and fallback answer devnet's genesis; the fallback takes reads when the primary fails; sends stay on the primary | §3 |
+| Operator-paid joins and acts | the switches and daily caps are r0ze's decided values, the pool is funded, the off switch is known | §4 |
+| Public MCP | read-only passes its smoke test; play goes `dry-run` first, `on` only after its counters were read | §5 |
+| Judges | the World 4 judges write an answer and the gateway serves it | §6 |
+| AI residents | the supervisor's config passes `--check`, caps fit inside the operator's caps | §7 |
+| Edge and address | one public path per host, rate limits at the edge, the address reported to r0ze before anyone hears it | §8 |
+| Rollback | each layer's way back is written down and was rehearsed where it can be | §9 |
+
+## 1. Gate: what must be on `main` first
+
+State on 2026-12-23 (`main` at `0d56971e8`). Re-read with `gh pr view <n>` before using this table.
+
+| What | Where | State |
+|---|---|---|
+| VPS release tool, World 4 unit and env set, gateway RPC breaker and cluster guard | #900 | merged |
+| Public MCP for World 4: reads without a key, eight more read tools, operator-paid play, the one-command bridge | #902 | **draft, not on `main`** |
+| AI resident archetypes, chronicle voice, "recent wars and expansions" digest | #903 | **draft, not on `main`** |
+| Live page music states and sound-effect fixes, first five minutes | #901 | **draft, not on `main`** |
+| Soak harness, RPC failover drill, cut-over dry run | #904 | **draft, not on `main`** |
+| Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
+
+- [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
+      play-through for anything that changes play or the page).
+- [ ] Every open owner question of those pull requests is answered (Q-P1MCP-1..5, Q-P1VPS-1, Q-W4LC-1, Q-P1AO-1..6).
+- [ ] The release commit `<C>` is chosen **after** the last of them merged.
+
+Steps below that depend on a draft say so and name it. Until it merges, do the step's "on `main`" form only.
+
+## 2. VPS release and cut-over (`vps-release.mjs`)
+
+Runbook: [PRODUCTION-VPS-RUNBOOK.md](PRODUCTION-VPS-RUNBOOK.md) §1–§6 (machine, users, firewall, binaries, keys,
+install), §11 (first cut-over), §12 (upgrade and rollback). Tool: `scripts/devnet/production/vps-release.mjs`. World 4's
+templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what differs).
+
+**Rehearse first, on any machine** (no VPS, no key, nothing started): every command takes `--root DIR` and `--dry-run`.
+
+- [ ] `node scripts/devnet/production/unit-lint.mjs` passes (the unit templates, offline).
+- [ ] `node --test scripts/devnet/test/vps-release.test.mjs scripts/devnet/test/production-ops.test.mjs` passes (the
+      whole install → activate → rollback cycle in a temp directory, with stand-in binaries).
+- [ ] After #904: its cut-over dry run. On `main`'s templates alone it reports a difference from the live gateway
+      (the operator-paid switches, §4): decide Q-P1VPS-1 / Q-W4LC-1 before the real cut-over.
+
+**On the VPS** (Ubuntu Server 24.04, x86_64; runbook §1–§3 done by hand: users, directories, firewall):
+
+1. - [ ] **Build** the Linux binaries from `<C>`: the `linux-release.yml` workflow started by hand, or
+         `vps-release.mjs build --commit <C>` on the VPS. Check `SHA256SUMS` (runbook §4).
+2. - [ ] **Stage**: `vps-release.mjs stage --commit <C> --artefact <dir> --node-tarball <file> --node-shasums <file>
+         [--cloudflared <binary> --cloudflared-sha256 <hex>]` → `/opt/wylls/releases/<C>/`. Verify the GPG signature of
+         Node's `SHASUMS256.txt` yourself.
+3. - [ ] **Install**: `vps-release.mjs install --world 4` (the World 4 judge unit, `env/world4/` over `env/`; never over
+         an existing env or credential file).
+4. - [ ] Fill every `CHANGE-ME` under `/etc/wylls` (`world.env`'s ruleset hash, hosts, `rpc.env`). Credentials by path
+         only, mode 0400, never in a repository, a log or a chat (runbook §5).
+5. - [ ] **Preflight**: `vps-release.mjs preflight --world 4 --rpc-genesis` exits 0 (units lint, no placeholder left,
+         `world.env` equals World 4's profile, RPC URL rules, devnet's genesis from every URL, credential modes, the
+         release's sums, x86_64 ELF binaries). **Exit 1 = do not start anything.**
+6. - [ ] `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp` and its `keys.json` (0600) before the first
+         start of `wylls-mcp-public` (runbook §6).
+7. - [ ] **Activate**: `vps-release.mjs activate --release <C>`; then start in order: herald → keeper → judges →
+         gateway → mcp-public → ai-supervisor → tunnel → status timer. **The tunnel last.**
+8. - [ ] Checks before the tunnel (runbook §6): `curl -s http://127.0.0.1:41240/h/season` names World 4's program and
+         world; the keeper's `/v1/status` answers 401 on 41250; `curl -s http://127.0.0.1:41233/f/goals/state` serves
+         the judges' answer; the MCP smoke test against loopback (§5).
+
+**First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
+
+- [ ] **Never two keepers or two gateways on one seed.** Stop the Mac's supervisors, then its gateway and keeper (saved
+      PIDs only), before the VPS keeper or gateway starts.
+- [ ] Back up the keeper journal on the Mac (`sqlite3 … .backup`), copy seeds, tokens and the journal over SSH.
+- [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
+      on an empty state file gives a returning player a second free join that day).
+- [ ] Start keeper → gateway on the VPS, then the named tunnel; check the page, `/h/season` and one join.
+- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9).
+
+## 3. RPC primary + fallback: verify the failover
+
+Runbook: [PRODUCTION-VPS-RUNBOOK.md §13](PRODUCTION-VPS-RUNBOOK.md#13-rpc-primary--fallback-item-3). Matrix per service:
+`scripts/devnet/production/rpc/rpc-endpoints.example.json`. The provider of the primary is r0ze's choice (Q-OPS-2); its
+URL is a secret and lives in `rpc.env` only.
+
+- [ ] `rpc.env`: `WYLLS_RPC_PRIMARY` (dedicated devnet endpoint) and `WYLLS_RPC_FALLBACK` (non-empty: the herald
+      refuses an empty fallback value). Both https, no credentials in the URL's user part, never a mainnet or testnet
+      host.
+- [ ] `vps-release.mjs preflight --world 4 --rpc-genesis`: every configured URL answers devnet's genesis hash
+      `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`.
+- [ ] The gateway unit runs with `--cluster devnet --rpc … --rpc-fallback …` (the template does): a fallback serving
+      another chain is refused for the life of the process.
+- [ ] **Read the breaker**: `GET /f/operator/rpc` on the gateway's operator listener (loopback, port 41230, bearer =
+      the operator token file) shows each URL's circuit, ok and fail counts and cluster check, by scheme and host only.
+- [ ] **What must hold when the primary fails** (runbook §13; tests `permutation-gateway/test/frontier-rpc-health.test.mjs`,
+      `frontier-ops-gaps.test.mjs`, `frontier-ops-gaps-2.test.mjs`): reads move to the fallback after a transport
+      failure, 3 failed reads open a URL's circuit for 5 s (doubling to 60 s); `sendTransaction`,
+      `simulateTransaction`, the reads that settle a send and `getBalance` **stay on the primary** (a send is never
+      made twice); with the primary down, play answers "unavailable" and nothing is paid.
+- [ ] Health reads the same pair: `health.mjs --host linux --profile scripts/devnet/devnet-world4-profile.json
+      --rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public` (as `env/world4/status.env.example` sets it); the status
+      view shows no `rpc` FAIL.
+- [ ] Judges: `--rpc` twice (primary, fallback) and `--cluster devnet` (the unit does).
+- [ ] After #904: its RPC failover drill (injected 429 storm, timeout, 502, non-JSON, reset) passes on the release
+      commit. On `main` the drill does not exist; the tests above are the check.
+- **Known limit**: the herald and keeper binaries do not ask their URLs for the genesis hash themselves; `preflight`
+  covers it at configuration time (`rpc-endpoints.example.json`, `clusterGuard`).
+
+## 4. Operator-paid joins, first villages and acts
+
+Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2a first village, §3 the off switch, §5 and
+§7.5 turning it on, §8 marches).
+
+- [ ] **[r0ze] Decide whether the VPS gateway keeps them** (Q-P1VPS-1). `wylls-gateway.service` carries none of the
+      switches; `env/world4/gateway.env.example` records the values the live World 4 gateway on the Mac runs with:
+      `--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3
+      --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000
+      --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400`. To keep them, append them to `GATEWAY_EXTRA_ARGS` on
+      one line. **Started from the template alone, the gateway stops paying for newcomers with no error.**
+- [ ] **[r0ze]** The relay pool is funded from World 4's own deployer (never World 3's keys); it pays nothing below
+      `--min-pool-sol`.
+- [ ] The gateway's info shows what is paid: `POST <WORLD_URL>/gw/f/devnet-play/act/context` with
+      `{"schema":"frontier-devnet-play-act-info-v1"}` → `join.sponsored`, `first_village.sponsored`,
+      `actions.sponsored` (RESIDENT-DEVNET-RUNBOOK §2).
+- [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route).
+- [ ] The off switch is known: restart the gateway without the switches; the public listener then answers
+      `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.
+
+## 5. Public MCP: read-only first, then play `dry-run`, then `on`
+
+Runbooks: `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md` (setup, keys, tunnel, start, daily operation) and
+`workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md` (policy, limits, abuse cases). What agents are told:
+[QUICKSTART.md](../../wylls-mcp/QUICKSTART.md).
+
+**Stage 1 — read-only (on `main`).** Six read tools, keys only, pinned to World 4.
+
+- [ ] `/etc/wylls/mcp-public.env` from `env/world4/mcp-public.env.example`: herald `http://127.0.0.1:41240`,
+      `WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, `_EXPECT_CLUSTER=devnet`,
+      `_EXPECT_WORLD=4`, port 41146, loopback host, an https `WYLLS_MCP_PUBLIC_ORIGIN`, `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`,
+      the audit log with 14 days' retention.
+- [ ] `workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh /etc/wylls/mcp-public.env --check` → "is a
+      valid devnet setting" (it refuses a caller without a key, a bind that is not loopback, a missing pin, a missing
+      audit log, a key file that is not 0600).
+- [ ] Keys: `bin/wylls-mcp-key.mjs add --file … --label … --kind ai|human|service --operator …`; the token is shown
+      once and handed over privately; `revoke --id …` works without a restart.
+- [ ] Smoke test: `node workstreams/03-composability/mcp/e2e/devnet-smoke.mjs --url <origin> --token-file <file>
+      --expect-program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes --expect-cluster devnet` → 17 pass, 0 fail; first
+      against loopback, then through the tunnel.
+- [ ] The MCP host forwards exactly one path (`^/public/mcp$`) and answers 404 for everything else.
+
+**Stage 2 — play in `dry-run` (after #902 merges; not on `main`).** The draft puts play behind
+`WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`) and ships `deploy/devnet/world4-mcp.env.example`, which starts
+in `dry-run`. Re-read the draft's own runbook when it merges; in outline:
+
+- [ ] **[r0ze]** Q-P1MCP-1..5 answered (reads without a key, the MCP day caps, dry-run first, the host, the package).
+- [ ] The server runs beside the gateway with a halt file and `TRUST_PROXY=1`; its caps sit **in front of** the
+      gateway's (draft defaults: 20 entries and 600 writes a day through MCP).
+- [ ] In `dry-run` every check runs and every counter counts, and **nothing is forwarded**: run the bridge from a
+      second machine, call `play_act`, and confirm 0 transaction POSTs reached the gateway.
+- [ ] Read the audit log and the counters for at least one operator day: sessions, entries, refusals by reason.
+
+**Stage 3 — play `on` [r0ze].**
+
+- [ ] §4 is done (the gateway pays, the pool is funded) and §3 holds (sends on the primary only).
+- [ ] Switch `dry-run` → `on`, restart that one service, send one entry and one act from a test resident, and find
+      both on the world's page.
+- [ ] The halt file is tested: `touch` it → writes answer paused at once, reads go on; remove it → writes resume.
+- [ ] Way back: `on` → `dry-run` (or `off`) and a restart; the read tools are not affected.
+
+## 6. World 4 judges
+
+Runbook: [WORLD4-JUDGES.md](WORLD4-JUDGES.md). Flag keeps, science and the unexplored marker are judged off chain from
+the chain's records; a world first is a title and a chronicle line only (no prize row). Economy and council are not
+built.
+
+- [ ] `wylls-world4-judges.service` is installed **instead of** `wylls-world-goals.service` (they conflict: both write
+      `/var/lib/wylls/world-goals/answer.json`). `vps-release.mjs install --world 4` does this.
+- [ ] One `--once` pass against the World 4 herald with `--program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`
+      (a herald of another program is refused), `--rpc` primary and fallback, `--cluster devnet`.
+- [ ] The gateway is started with `--world-goals-file` pointing at that `answer.json`; `GET /f/goals/state` on 41233
+      serves it, and the page's goals card fills.
+- [ ] `--replay <dir>/archive-w4.jsonl --print` rebuilds the served answer from the archive alone (the judges' backup
+      is the archive: back it up, never rotate it away).
+- **State on 2026-12-23** (WORLD4-JUDGES "Not done here"): the judges are not installed beside the live World 4 herald
+  yet; installing them is an operator step with r0ze's OK. They only read: no key, no transaction, 0 SOL.
+
+## 7. AI residents
+
+Runbook: [RESIDENT-DEVNET-RUNBOOK.md](RESIDENT-DEVNET-RUNBOOK.md) (§2 before the first resident, §3 cost, §8 the
+supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/devnet/world4-ai-residents.example.json`
+(6 residents, nations 0–5).
+
+- [ ] §4 above is on: a resident starts only when join, first village and acts are all operator-paid
+      (`DevnetNotOperatorPaid` otherwise).
+- [ ] The config is a copy **outside the repository** (VPS: `/etc/wylls/ai-residents.json`) with `<WORLD4_HOST>`,
+      `<WORLD4_PROGRAM_ID>`, `<WORLD4_SEASON_ADDRESS>` and `<STATE_ROOT>` filled.
+- [ ] `node scripts/devnet/ai-supervisor.mjs --config <file> --check` prints the health summary and starts nothing.
+- [ ] Caps fit: 6 × 48 sends a day = 288, inside the fleet cap (300) and the gateway's per-network act cap (400);
+      0.02 SOL a day each, 0.15 SOL a day for the fleet; inference `$0` (rule brain, no model).
+- [ ] **Archetypes.** On `main` a resident's character is its `goal`: `village-first` (four nations in the template)
+      or `surplus-use` (two). The four archetypes (`expansionist`, `fortifier`, `scholar`, `raider`) and the chronicle
+      voice are draft #903: after it merges, give each nation its archetype in the config and keep
+      `maxInferenceUsdDay` at 0 unless r0ze sets a budget.
+- [ ] Its state directory (the residents' devnet keys, budgets) is in the encrypted daily backup (runbook §10).
+- [ ] The status view reads `supervisor-health.json` (`wylls-ai-supervisor-health-v1`): stale over 20 min or
+      `haltedFatal` = FAIL.
+- [ ] Stop: `touch <stateRoot>/HALT`, or SIGTERM to the supervisor's own saved PID.
+
+## 8. Edge, address and announcement
+
+Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel-and-the-public-edge-item-4-rate-limiting),
+§9 (logs, health, alerts). Templates: `scripts/devnet/production/edge/`.
+
+- [ ] Every service stays bound to loopback; the firewall admits SSH only; TLS ends at the tunnel or proxy.
+- [ ] A proxy in front of the herald **replaces** `X-Forwarded-For` with the one visitor address (appending puts every
+      visitor in one bucket).
+- [ ] An edge rate limit on `/gw/` is in place (layout A's one Cloudflare rule, or layout B's nginx zones).
+- [ ] `wylls-status.timer` runs; `status.jsonl` shows `overall` OK for a full day before the address is given out.
+- [ ] **[r0ze] Before anyone hears any address** (a page, a post, a README, a message to a tester): write it to r0ze's
+      inbox and wait for the OK (owner rule 2026-12-07, DEVNET-RUNBOOK §3). A quick tunnel's random host is for smoke
+      tests only and is never written into a document.
+- [ ] Only after that OK: replace `<WORLD_URL>` / `<MCP_URL>` in the root `README.md` and
+      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md` in one pull request, and issue the first agent keys.
+- [ ] The page and the MCP server both say it is a test network with no money value (the page's join card and More
+      sheet; the MCP server's `initialize` answer).
+
+## 9. Rollback, layer by layer
+
+| Layer | Way back | Where | Limits |
+|---|---|---|---|
+| A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
+| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
+| Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
+| MCP play (after #902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
+| MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
+| AI residents | `touch <stateRoot>/HALT` | RESIDENT-DEVNET-RUNBOOK §8 | their villages stay in the world |
+| Judges | stop the unit; the gateway keeps serving the last `answer.json`; `--replay` rebuilds it | WORLD4-JUDGES | — |
+| The public address | stop the tunnel unit: nothing is public, every service keeps running on loopback | runbook §6 | — |
+| The program | separate, and only with r0ze's OK | [WORLD4-DEPLOY-RUNBOOK.md §8](WORLD4-DEPLOY-RUNBOOK.md#8-rollback--stop) | a world that players joined is not undone by a rollback of services |
+
+- [ ] The release rollback was rehearsed (`--root <temp dir>`, or the test file of §2).
+- [ ] The keeper journal backup of the last `activate` exists and its path is noted.
+- [ ] Who decides a rollback, and how they are reached, is written in the operator's own notes (not in this repository).
+
+## 10. Go / no-go
+
+- [ ] §1–§9 are ticked, or each open box has a written reason.
+- [ ] Open owner questions are answered: none is decided here.
+- [ ] **[r0ze]** The go is r0ze's, in words, for this release commit and this address.
+
+## Related
+
+- [DEVNET-DEPLOY-RUNBOOK.md](DEVNET-DEPLOY-RUNBOOK.md) and [WORLD4-DEPLOY-RUNBOOK.md](WORLD4-DEPLOY-RUNBOOK.md): the
+  program and the world record (already done for World 4).
+- [WORLD4-DRYRUN.md](WORLD4-DRYRUN.md): the dry run before World 4's deploy.
+- `scripts/devnet/README.md`: the devnet tools (`health.mjs`, `preflight.mjs`, `dry-run.mjs`, `plan.mjs`).

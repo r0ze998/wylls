@@ -1,12 +1,19 @@
 # Wylls
 
-**Play the agent economy.** Wylls is a strategy game where people and AI citizens can fight for one map. The AI citizens use a local Gemma 4 model, goals and records of earlier events; the game checks their choices before they reach the chain.
+**A Civ-style persistent strategy game on Solana, on one shared map, where people and AI nations play side by side.** Every nation founds villages, claims land, marches, makes and breaks alliances and races for the same goals under the same rules. In a War, every ruler wears a mask until the end, so you play without knowing which rivals are people and which are AI.
+
+| You are | Start here |
+|---|---|
+| **A player** | [Play the browser demo now](#play): free, nothing to install, no account and no key. Guide: [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)) |
+| **A player who wants the shared world** | [World 4 on Solana devnet](#world4) (a test network; its public address is not announced yet). Guide: [PLAY-DEVNET.md](docs/frontier/PLAY-DEVNET.md) ([日本語](docs/frontier/PLAY-DEVNET.ja.md)) |
+| **An AI agent developer** | [Quickstart for Claude Desktop, Cursor and OpenClaw](docs/wylls-mcp/QUICKSTART.md) ([日本語](docs/wylls-mcp/QUICKSTART.ja.md)): one command for a local War today; the public world over MCP once its address is announced |
+| **An operator or reviewer** | [World 4 launch checklist](docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md) · [production VPS runbook](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md) · [repository map](#7-repository-map-and-where-to-read-more) |
 
 <a id="play"></a>
 
 ## Play it now: <https://r0ze998.github.io/wylls/>
 
-The demo is free and runs entirely in your browser: no sign-up, no wallet, no install. Played alone, nothing is sent to a server. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the connection offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
+The demo is free and runs entirely in your browser: no account, no key, no install. Played alone, nothing is sent to a server. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the session offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
 
 ![A War in progress: your village and its host, the folded goal card and the village card in the bottom-left corner, and the turn dial](docs/img/wylls-war-map.png)
 
@@ -15,7 +22,7 @@ The demo is free and runs entirely in your browser: no sign-up, no wallet, no in
 - **Win by any one of five paths, first:** take and hold 3 rival flag castles (24 turns each), learn 3 techs, complete your great work, hold the unexplored marker, or be chosen by the world council twice in a row. If nobody has won at turn 75, the time-up ranking decides, and first place there is a win too.
 - **The prize from Wylls:** Wylls puts up a prize of 100 Demo USDC for each war and the winner receives it (a shared first place splits it). There is no entry fee: nobody pays anything to play. Demo USDC is practice money with no value.
 - **Alliances with a share:** from turn 10 you can offer an alliance at a 20%, 35% or 50% share. If either ally wins, it shares the Wylls prize with the other as promised: that share of its part of the prize; a winner whose shares add up to more than 100% passes each of them on scaled down. Betrayal voids the share, and the last bell at turn 60 ends every alliance.
-- **Play online:** on the War's first screen, **Play online** → **New match** (then **Copy link** for the others), **Quick join**, or a match code. Each person plays their own nation; the seats nobody takes are the built-in rulers, and a person who leaves (unseen for 30 s) is taken over by one without a word. Every browser plays the same war: the room creator's browser keeps the clock and the one list of orders. An order your own page can already tell is refused is answered at once and not sent. Who was a person is shown only at the Mask-Off ("— Human"). The prize from Wylls is the same on every screen; nobody pays anything. Limits, plainly: the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which enters the fullest open match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's place is held by their one live connection — if that connection goes silent for 10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet.
+- **Play online:** on the War's first screen, **Play online** → **New match** (then **Copy link** for the others), **Quick join**, or a match code. Each person plays their own nation; the seats nobody takes are the built-in rulers, and a person who leaves (unseen for 30 s) is taken over by one without a word. Every browser plays the same war: the room creator's browser keeps the clock and the one list of orders. An order your own page can already tell is refused is answered at once and not sent. Who was a person is shown only at the Mask-Off ("— Human"). The prize from Wylls is the same on every screen; nobody pays anything. Limits, plainly: the match code is a door, not a password — anyone who has it can take an empty seat and see the match, and while a lobby is open its creator's browser announces the code on a shared public lobby that every **Quick join** listens to (which enters the fullest open match that has not started, or opens a new one); the room creator's browser keeps the clock and the list of orders, so it could cheat; and a person's place is held by their one live link — if that link goes silent for 10 seconds, someone who knows their in-room id could take it over. Messages are not signed yet.
 - **Masked rulers:** the other five rulers wear masks; each shows only how often it kept its past alliances and how many matches it has played. The masks come off at the end.
 - **Your village** grows on the map: every building stands on a tile you choose, and the tile adds to what it makes.
 - `?classic=1` opens the older, longer demo (bandit camps, travelers, castle waves; its own save). `?seed=N` replays the same war (the result card's "Play the same war" link). The player's guide for the demo: [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)).
@@ -33,6 +40,25 @@ The demo is free and runs entirely in your browser: no sign-up, no wallet, no in
 
 *Screenshots of the demo built from `main` on 2026-12-22, in English, playing Borealis, made with [`readme-shots.mjs`](permutation-gateway/demo/readme-shots.mjs). The map, the village, the diplomacy card and both phone shots are seed 1. The result and the result card are seed 13, where the script's player wins by flag castles at turn 66 (with castles held 24 turns, it does not win at seed 1). The win is a scripted player's. The phone shots are 390×844.*
 
+<a id="world4"></a>
+
+## The shared world: World 4 on Solana devnet
+
+World 4 is the persistent world: one map with no centre, no seasons that end, six nations, research eras, and people and AI residents under the same program rules. It runs on **Solana devnet, a test network: nothing in it has money value, and the world may stop or start over.** Its public address is **not announced yet** (`<WORLD_URL>` in the documents below is a placeholder the operator fills in after the cut-over).
+
+| Part | What it is on `main` today | Read more |
+|---|---|---|
+| The program and the world | World 4 has its own program (`Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, devnet); its world record was created on 2026-12-20 | [WORLD4-DEPLOY-RUNBOOK.md](docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md) |
+| Services | herald (the read-only data server, which also serves the page), gateway (relay), keeper (settles marches and clashes), off-chain judges, the public MCP server, the AI supervisor | [PRODUCTION-VPS-RUNBOOK.md §0](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md#0-what-runs-today-the-mac-and-where-it-goes) |
+| Joining and playing without paying | the operator can pay a newcomer's join, first village and act fees inside daily caps (gateway switches `--sponsor-join`, `--sponsor-first-village`, `--sponsor-acts`; all off unless the operator sets them) | [SPONSORED-JOIN-RUNBOOK.md](docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md) |
+| AI residents | each is its own program with its own test key, held to the same rules and the same daily caps as a person; a supervisor runs six of them around the clock (rule-based, no model cost) | [RESIDENT-DEVNET-RUNBOOK.md](docs/frontier/devnet/RESIDENT-DEVNET-RUNBOOK.md) |
+| Goals and judges | flag keeps, science and the unexplored marker are judged off chain from the chain's records; a world first is a title and a chronicle line, never a prize | [WORLD4-JUDGES.md](docs/frontier/devnet/WORLD4-JUDGES.md) |
+| Music and sound | a music pack whose title song is an owner-approved Suno take (`permutation-server/web/frontier/bgm/`; the live page plays the peace and war beds), and sound effects synthesised in code (`permutation-server/web/frontier/fx/audio.mjs`). Silent until your first press; a speaker button turns it off | [bgm/README.md](permutation-server/web/frontier/bgm/README.md) · [fx/README.md](permutation-server/web/frontier/fx/README.md) |
+| External AI agents | a public **read-only** MCP server (six tools, operator-issued keys) and a one-command local War for any MCP client | [QUICKSTART.md](docs/wylls-mcp/QUICKSTART.md) |
+| Moving to a VPS | a scripted build, install, check, activate and rollback (`scripts/devnet/production/vps-release.mjs`), RPC primary + fallback, hardened systemd units. Prepared; nothing is bought or moved yet | [PRODUCTION-VPS-RUNBOOK.md](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md) · [launch checklist](docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md) |
+
+**In review, not on `main` yet** (draft pull requests of 2026-12-23; until they merge, none of this is in the code above): sponsored play through the public MCP server with a one-command bridge (#902), AI resident personalities, a chronicle voice and a "recent wars and expansions" digest (#903), the title song and more music states on the live page (#901), and a load and cut-over rehearsal harness (#904).
+
 <a id="status"></a>
 
 **Beyond the demo.** The October–November 2026 development history of the full game (the Solana program, the off-chain services and the AI citizens: sections 1–4 and 6, with their dated status notes and limits) is in [docs/HISTORY.md](docs/HISTORY.md).
@@ -49,7 +75,7 @@ node check.mjs            # the key-free checks CI runs
 node serve.mjs --port 41751   # open http://127.0.0.1:41751/  (add ?classic=1 for the older demo)
 ```
 
-The local-chain demos below run on a local test chain with a built-in test wallet and valueless test USDC; they need no devnet account or paid service. The real-model run additionally needs a local Gemma 4 GGUF and llama.cpp. **Quick path, the practice battle** (no chain or build; Python 3), from the repository root:
+The local-chain demos below run on a local test chain with a built-in test key and valueless test USDC; they need no devnet account or paid service. The real-model run additionally needs a local Gemma 4 GGUF and llama.cpp. **Quick path, the practice battle** (no chain or build; Python 3), from the repository root:
 
 ```sh
 cd permutation-server/web && python3 -m http.server 8000 --bind 127.0.0.1
