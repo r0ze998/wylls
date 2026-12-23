@@ -32,6 +32,8 @@ pub mod blockhash_preflight;
 pub mod budgets;
 pub mod clash_model;
 pub mod clock;
+/// The cluster (genesis hash) guard of an RPC URL list (G-15).
+pub mod cluster;
 pub mod conquest;
 pub mod decode;
 /// Explicit unsigned messages for the separate host-only execution revision.
