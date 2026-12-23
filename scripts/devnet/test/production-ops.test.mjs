@@ -124,8 +124,10 @@ test('secrets reach services only as credentials: units name credential files, n
 
 test('env / config templates carry placeholders only: no key material, devnet only, no live tunnel host', () => {
   const dirs = ['env', 'rpc', 'edge', 'logrotate'].map((d) => path.join(PROD, d));
-  const files = dirs.flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)));
-  assert.ok(files.length >= 10, `${files.length} templates`);
+  // (p1-vps-migration-blockers) recursive: env/world4/ holds the world-4 set
+  const files = dirs.flatMap((d) => fs.readdirSync(d, { recursive: true }).map((f) => path.join(d, f)).filter((f) => fs.statSync(f).isFile()));
+  assert.ok(files.length >= 15, `${files.length} templates`);
+  assert.ok(files.some((f) => f.endsWith(path.join('env', 'world4', 'world.env.example'))), 'the world-4 set is read too');
   for (const f of files) {
     const t = fs.readFileSync(f, 'utf8');
     assert.doesNotMatch(t, /\b[0-9a-f]{64}\b/i, `${f}: 64-hex`);

@@ -1,6 +1,6 @@
 {
   "schema": "wylls-rpc-endpoints-v1",
-  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps, v1-ops-gaps-2 and v1-ops-gaps-3, health by v1-ops-gaps-2 and v1-ops-gaps-3). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5.",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep), CONFIG ONLY, placeholders only, no key. What each service can do with a primary + fallback RPC TODAY (code wins; checked 2026-12-19 on main 2487a2263; gateway updated by v1-ops-gaps, v1-ops-gaps-2 and v1-ops-gaps-3, health by v1-ops-gaps-2 and v1-ops-gaps-3). The live URLs go in /etc/wylls/credentials/rpc.env (root 0400), never in git. Runbook docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md section 5. 2026-12-23 (p1-vps-migration-blockers): gateway circuit breaker + cluster guard + GET /f/operator/rpc, health --rpc-fallback-public, world4-judges --cluster devnet and their own unit; vps-release.mjs preflight checks every URL of rpc.env / keeper.toml.",
   "cluster": "devnet",
   "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
   "endpoints": {
@@ -22,7 +22,9 @@
       "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
       "on429": "per URL as before (per-method back-off, Retry-After honoured, 503 backs off every method, 6 retries on https); then a read goes to the next URL on transport failure / any non-200 / undecodable answer; a JSON-RPC error is an answer; calls stay on the URL that answered; one read per 60 s retries the primary (never a sendTransaction)",
       "never": "sendTransaction to a second URL after an ambiguous failure (I/O, 5xx, garbled): only after a 4xx refusal; the herald sends nothing",
-      "errors": "log lines name an RPC by position and scheme://host; URLs with credentials are redacted; the header is never printed"
+      "errors": "log lines name an RPC by position and scheme://host; URLs with credentials are redacted; the header is never printed",
+      "clusterGuard": "none in the binary (remaining gap, Rust): the URL list is not asked its genesis hash. Covered at config time by vps-release.mjs preflight (no mainnet / testnet host; --rpc-genesis asks every URL of rpc.env and keeper.toml)",
+      "emptyFallback": "frontier-herald refuses an EMPTY --rpc-fallback value and does not start: keep WYLLS_RPC_FALLBACK set, or remove the flag from the unit (preflight names it)"
     },
     "keeper": {
       "failover": "reads; a send only after a 4xx",
@@ -30,7 +32,8 @@
       "use": "rpc = [\"<primary>\", \"https://api.devnet.solana.com\"]",
       "on429": "as the herald (shared fclient); a failed feed poll doubles its wait up to feed_max_backoff_ms (60 s)",
       "never": "a transaction to a second URL in the same call after an ambiguous failure; the keeper journals each signature before sending and reconciles by signature, so a later version (its own resend ladder) may go to the URL calls are on",
-      "caution": "a fallback with shorter history can look like a feed gap to findex (the poller's continuity check then re-reads)"
+      "caution": "a fallback with shorter history can look like a feed gap to findex (the poller's continuity check then re-reads)",
+      "clusterGuard": "none in the binary (remaining gap, Rust): the URL list is not asked its genesis hash. Covered at config time by vps-release.mjs preflight (no mainnet / testnet host; --rpc-genesis asks every URL of rpc.env and keeper.toml)"
     },
     "gateway": {
       "failover": "reads-only",
@@ -38,12 +41,15 @@
       "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK}",
       "on429": "a get* read goes to the next URL on throw / timeout (20 s, with a fallback only) / non-2xx (429, 5xx) / non-JSON; a JSON-RPC error is an answer; the last URL's 429 still meets web3.js's own retry (500 ms doubling, Retry-After not read); devnet-play reads (fetchRpc, 10 s, no retry) go on to the next URL the same way",
       "never": "sendTransaction, simulateTransaction (it carries the signed bytes), any other non-get* method and any batch holding one: primary only, once (routes/relay.mjs and devnet-play-act.mjs: ONE sendTransaction; a timed-out send may have landed, a second URL would make 'unknown' into 'sent twice' and hand a co-signed transaction to a second provider); the reads that settle a send (getSignatureStatuses, getTransaction, getSignaturesForAddress, getBlockHeight, getFirstAvailableBlock, getLatestBlockhash; v1-ops-gaps-2 PRIMARY_ONLY_READS) also go to the primary only: a lagging fallback's 'not found' would turn a landed march into 'expired'; so does getBalance (v1-ops-gaps-3): the fee payer's balance before / after is compared with the primary's simulation to refuse a drain and to charge a quota",
-      "errors": "config errors and log lines name an RPC by position or by scheme + host (redactRpcUrl); the path / query / credentials of a URL are never printed"
+      "errors": "config errors and log lines name an RPC by position or by scheme + host (redactRpcUrl); the path / query / credentials of a URL are never printed",
+      "breaker": "(p1-vps-migration-blockers, rpc-fallback.mjs createRpcHealth) per URL: 3 failed reads in a row open its circuit for 5 s, doubling per failed probe up to 60 s (a 429's Retry-After honoured up to 60 s); an open URL is asked only when every other URL failed or is open too; after the time one read probes it and an answer closes the circuit. Only fallback-eligible reads feed and follow the breaker: a transaction and a settling read still go to the primary once.",
+      "clusterGuard": "with --cluster devnet a fallback is asked getGenesisHash once before its first read; another chain (mainnet-beta, testnet, any other) is refused for the life of the process and logged by position. The primary is not probed here (vps-release.mjs preflight --rpc-genesis asks every URL on the host).",
+      "health": "GET /f/operator/rpc (operator listener + bearer token): per URL its role, scheme + host, circuit state (closed / open / half-open / refused), ok / fail counts, failures in a row, last failure reason and time, cluster check"
     },
     "world4-judges": {
       "failover": "yes",
-      "config": "--rpc URL repeated: primary first (v1-ops-prep, permutation-gateway/src/frontier/devnet-world4-judges.mjs rpcCaller)",
-      "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc ${WYLLS_RPC_FALLBACK}",
+      "config": "--rpc URL repeated: primary first (v1-ops-prep, permutation-gateway/src/frontier/devnet-world4-judges.mjs rpcCaller); unit wylls-world4-judges.service (p1-vps-migration-blockers) passes --cluster devnet: every URL is asked getGenesisHash before its first read and never read when it is another chain; hosts naming mainnet / testnet refused at start; an empty later --rpc value = no fallback",
+      "use": "--rpc ${WYLLS_RPC_PRIMARY} --rpc ${WYLLS_RPC_FALLBACK} --cluster devnet",
       "on429": "next URL on throw / timeout (20 s) / non-2xx / non-JSON; a JSON-RPC error is not retried elsewhere; reads only (get*), so nothing is sent twice; errors name the URL's position, never the URL"
     },
     "world-goals": {
@@ -59,10 +65,10 @@
       "config": "no RPC (#807): residents get --gateway / --herald only"
     },
     "health": {
-      "failover": "no",
-      "config": "scripts/devnet/health.mjs reads https://api.devnet.solana.com (DEVNET_RPC) by default; --rpc-url-env WYLLS_RPC_PRIMARY (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a)) reads the dedicated primary instead, its URL from the environment (wylls-status.service loads rpc.env), never printed; https only, no user:pass, mainnet/testnet hosts refused, genesis hash checked first; a redirect from it is not followed (v1-ops-gaps-3: a failed call, its Location never read); optional --rpc-header-file FILE; --no-rpc falls back to the herald's slot",
-      "use": "HEALTH_EXTRA_ARGS=... --rpc-url-env WYLLS_RPC_PRIMARY",
-      "on429": "no retry, no fallback: a failed read is one WARN line (rpc) and the next timer run reads again"
+      "failover": "public devnet only (opt-in)",
+      "config": "scripts/devnet/health.mjs reads https://api.devnet.solana.com (DEVNET_RPC) by default; --rpc-url-env WYLLS_RPC_PRIMARY (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a)) reads the dedicated primary instead, its URL from the environment (wylls-status.service loads rpc.env), never printed; https only, no user:pass, mainnet/testnet hosts refused, genesis hash checked first; a redirect from it is not followed (v1-ops-gaps-3: a failed call, its Location never read); optional --rpc-header-file FILE; --no-rpc falls back to the herald's slot; (p1-vps-migration-blockers) --rpc-fallback-public (with --rpc-url-env only): a transport failure of the dedicated primary moves the rest of that run to the fixed public endpoint https://api.devnet.solana.com, genesis checked first, the provider header not sent; one WARN line rpc.failover; the next run asks the primary again",
+      "use": "HEALTH_EXTRA_ARGS=... --rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public",
+      "on429": "without --rpc-fallback-public: no retry, no fallback: a failed read is one WARN line (rpc) and the next timer run reads again; with it: the run continues on the public endpoint (WARN rpc.failover)"
     }
   }
 }
