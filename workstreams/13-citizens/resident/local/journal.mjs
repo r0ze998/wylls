@@ -11,7 +11,7 @@
 // A `signed` / `sent` / `unknown` line is followed by its signature; while it is open (and younger than
 // OPEN_LINE_MS) no new order is made at all. One line per turn that got further than `not-sent`: a second is never
 // made in that turn (the world's rule, owner Q16-2; the relay's ResidentAlreadyActed is the world's own guard on top).
-import { createStateStore } from '../../../../permutation-gateway/src/config.mjs';
+import { createStateStore } from '../../../../permutation-gateway/src/state-store.mjs';
 import path from 'node:path';
 
 export const STATE_SCHEMA = 'ws13-local-resident-state/1';
