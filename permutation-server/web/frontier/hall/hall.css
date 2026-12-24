@@ -16,7 +16,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 syst
 h2 { font-size: 1.15rem; margin: 28px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 .hall-small { color: var(--mute); font-size: .86rem; }
 /* wider than its box: it scrolls, the General's name stays, and a light edge shows that there is more to the right */
-.hall-table-wrap { overflow-x: auto; background: linear-gradient(270deg, var(--bg) 50%, transparent) right / 48px 100% no-repeat local, linear-gradient(270deg, rgba(232,223,200,.32), transparent) right / 22px 100% no-repeat scroll; }
+.hall-table-wrap { overflow-x: auto; background: linear-gradient(270deg, var(--bg) 50%, transparent) right / 48px 100% no-repeat local, linear-gradient(270deg, rgba(232,223,200,.16), transparent) right / 22px 100% no-repeat scroll; }
 .hall-board { border-collapse: collapse; width: 100%; min-width: 560px; }
 .hall-board th, .hall-board td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .hall-board th, .hall-board .num, .hall-board td:last-child { white-space: nowrap; }

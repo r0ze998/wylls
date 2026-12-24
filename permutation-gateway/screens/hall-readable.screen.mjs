@@ -89,6 +89,7 @@ describe('the Hall of Records', { concurrency: 4 }, () => { for (const [name, wi
         if (state === 'walk' || state === 'edited') { await page.locator('.hall-steps summary').click(); assert.ok(await page.locator('.hall-steps details[open] li').count() > 10); }
         if (state === 'edited') { await page.locator('#hall-try').click(); await page.waitForSelector('.hall-id.is-bad'); }
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}.png` });
+        if (SHOTS && phone && state === 'long') { const b = page.locator('.hall-table-wrap'); await b.evaluate(e => { e.scrollLeft = 1e4; }); await b.screenshot({ path: `${SHOTS}/${name}-${lang}-board-end.png` }); await b.evaluate(e => { e.scrollLeft = 0; }); }
         if (SHOTS && phone && state !== 'edited') await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}-long.png`, clip: { x: 0, y: 0, width, height: Math.min(3400, await page.evaluate(() => document.documentElement.scrollHeight)) }, fullPage: true });
         const m = log[state] = await page.evaluate(measure, min);
         found.push(...m.out.map(x => `${state}: ${x}`), ...errors); broken.push(...m.broken.map(x => `${state}: ${x}`)); await page.close();

@@ -32,6 +32,8 @@ test('lines break between Japanese phrases, and a long name breaks inside its ca
 
 test('the leaderboard shows that it scrolls, and keeps the General\'s name in sight', () => {
   assert.match(css, /\.hall-table-wrap \{ overflow-x: auto; background: [^;]*\blocal, [^;]*\bscroll; \}/);
+  const [r, g, b, o] = /rgba\(([\d.,]+)\), transparent\) right \/ 22px/.exec(css)[1].split(',').map(Number);
+  assert.ok(contrast(token('mute'), mix([r, g, b], token('bg'), o)) >= 4.5, 'the words can be read on the light edge');
   assert.match(css, /\.hall-board :is\(th, td\):nth-child\(2\) \{ position: sticky; left: 0; background: var\(--bg\); \}/);
   assert.match(page, /\[\[T\.rank, 1\], \[T\.general\],/, 'the name is the second column');
 });
