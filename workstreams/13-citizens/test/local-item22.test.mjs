@@ -3,12 +3,12 @@
 // (a fake transport and the dry one; no network, no key, no charge anywhere in this file).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localCandidates, localRule, LOCAL_ORDERS, settled, storesAt, missingOf } from '../resident/local/brain.mjs';
+import { localCandidates, localRule, LOCAL_ORDERS, ORDER_KINDS, WIDE_HOME_ORDER, settled, storesAt, missingOf } from '../resident/local/brain.mjs';
 import { makePlan, makePlanSteps, checkStep, PLAN_LIMITS } from '../resident/local/plan.mjs';
 import { freshState } from '../resident/local/journal.mjs';
 import { localStep } from '../resident/local/runner.mjs';
 import { take, affordCheck, ruleCommitProvider, COMMIT_LIMITS } from '../resident/local/commit.mjs';
-import { buildPrompt, parseAnswer, modelProvider, dryComplete, SYSTEM, ANSWER_SCHEMA } from '../resident/local/model.mjs';
+import { buildPrompt, parseAnswer, modelProvider, dryComplete, mockComplete, openaiChatBody, openaiCompatComplete, modelEndpoint, SYSTEM, ANSWER_SCHEMA, OPENAI_TEMPERATURE, COMMIT_ORDER_NAMES } from '../resident/local/model.mjs';
 import { winPathsDigest } from '../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 import { GOALS } from '../resident/goals.mjs';
 import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
@@ -203,9 +203,102 @@ test('P3 a model provider through the runner: its answer passes the fail-closed 
   assert.ok(d.usage.estimated && d.usage.inputTokens > 50);
 });
 
+test('P3b openai-compat and mock share the prompt, the schema and the call cap; a paid call is not sent', async () => {
+  assert.match(SYSTEM, /speak only as a resident/);
+  assert.ok(!/\d{13}|turn \d/.test(SYSTEM));
+  assert.equal(modelEndpoint('http://127.0.0.1:11434/v1')?.paid, false);
+  assert.equal(modelEndpoint('https://api.openai.com/v1')?.paid, true);
+  assert.equal(modelEndpoint('http://api.openai.com/v1'), null);
+  assert.equal(modelEndpoint('https://user:k@api.openai.com/v1'), null);
+  const body = openaiChatBody({ system: SYSTEM, user: 'TURN 1', schema: ANSWER_SCHEMA, model: 'gpt-4o' });
+  assert.equal(body.temperature, OPENAI_TEMPERATURE);
+  assert.equal(body.messages[0].content, SYSTEM);
+  assert.equal(body.response_format.json_schema.schema, ANSWER_SCHEMA);
+  let fetched = 0;
+  const paid = openaiCompatComplete({ baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', paid: true, allowPaid: false, fetch: async () => { fetched += 1; throw new Error('network'); } });
+  await assert.rejects(() => paid({ system: SYSTEM, user: 'x', schema: ANSWER_SCHEMA }), /allow-paid-model/);
+  assert.equal(fetched, 0);
+  const calls = [];
+  const free = openaiCompatComplete({ baseUrl: 'http://127.0.0.1:9/v1', model: 'local', paid: false, allowPaid: false, fetch: async (_u, init) => { calls.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"choice":"wait","why":"w","commit":[],"drop":[]}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }) }; } });
+  const r = await free({ system: SYSTEM, user: 'TURN 2', schema: ANSWER_SCHEMA });
+  assert.equal(r.text.includes('"choice":"wait"'), true);
+  assert.equal(r.usage.inputTokens, 3);
+  assert.equal(calls[0].temperature, 0);
+  assert.equal(calls[0].model, 'local');
+  const mock = modelProvider({ complete: mockComplete(), name: 'mock', charges: false, maxCalls: 2 });
+  const cand = [{ id: 'train:0', held: false, score: 1, order: { name: 'Train', fields: {} } }];
+  const a = await mock.ask({ candidates: cand, obs: { bell: 4 } });
+  assert.equal(a.choice, 'wait');
+  assert.equal(a.why, 'save Ore for walls');
+  assert.equal(a.commit[0].order, 'Harvest');
+  assert.equal(a.commit[0].dueTurn, 6);
+  const b = await mock.ask({ candidates: cand, obs: { bell: 5 } });
+  assert.equal(b.choice, 'train:0');
+  const capped = await mock.ask({ candidates: [], obs: { bell: 6 } });
+  assert.match(capped.why, /call cap 2/);
+});
+
 test('P4 parseAnswer (the client\'s flags: local-item22-client.test.mjs)', () => {
   assert.deepEqual(parseAnswer('```json\n{"choice":"build:1","why":"w","commit":[{"order":"Build","item":1,"dueTurn":20}],"drop":[]}\n```'), { choice: 'build:1', why: 'w', commit: [{ order: 'Build', dueTurn: 20, target: { item: 1 } }], drop: [] });
   assert.equal(parseAnswer('{"why":"no choice"}').choice, 'wait');
+});
+
+test('P6 (Q-I22M-1 a, D-item22-measure-2) the prompt requires the exact order name, and a commitment written that way is kept within 10 turns', async () => {
+  // The order names the resident actually accepts (client.mjs --commit-log). The prompt and the answer schema must name each one.
+  const orders = [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])];
+  assert.deepEqual([...COMMIT_ORDER_NAMES].sort(), [...orders].sort());
+  assert.match(SYSTEM, /"order" must be the exact order name/);
+  assert.match(SYSTEM, /never a candidate id/);
+  const orderDesc = ANSWER_SCHEMA.properties.commit.items.properties.order.description ?? '';
+  assert.match(orderDesc, /exact order name/);
+  for (const name of orders) {
+    assert.match(SYSTEM, new RegExp(`\\b${name}\\b`), `system prompt names ${name}`);
+    assert.match(orderDesc, new RegExp(`\\b${name}\\b`), `schema names ${name}`);
+  }
+  const bell0 = 10, due = bell0 + COMMIT_LIMITS.dueTurns;
+  // Every exact name the prompt lists is accepted. A candidate id, a lower-case kind, and a description are still refused.
+  for (const order of orders) {
+    const one = take(mem(), { commit: [{ order, dueTurn: due }] }, { bell: bell0, orders });
+    assert.deepEqual(one.refused, [], order);
+    assert.equal(one.made[0].order, order);
+  }
+  for (const bad of ['build:2', 'build', 'the next of my plan']) {
+    const refused = take(mem(), { commit: [{ order: bad, dueTurn: due }] }, { bell: bell0, orders });
+    assert.match(refused.refused[0].why, new RegExp(`^order ${bad.slice(0, 40)} is not one of mine$`), bad);
+  }
+  // Through the runner, with a fake transport (no network, no key): commit Build by its exact name, then land that Build inside the window.
+  const raw = village({ stores: [3000, 3000, 3000, 3000, 0, 3000, 0, 0] });
+  const st = mem(); const store = memStore(st); const lines = []; const systems = []; let bell = bell0; let item = null; let buildId = null;
+  const complete = async ({ system, candidates }) => {
+    systems.push(system);
+    const build = (candidates ?? []).find(c => c.order?.name === 'Build' && !c.held && Number.isInteger(c.order.fields?.item));
+    if (!build) return { text: JSON.stringify({ choice: 'wait', why: 'no free build', commit: [], drop: [] }) };
+    if (item === null) { item = build.order.fields.item; buildId = build.id; }
+    const first = systems.length === 1;
+    const text = first
+      ? { choice: 'wait', why: 'commit the next build by its exact order name', commit: [{ order: 'Build', item, dueTurn: due }], drop: [] }
+      : { choice: buildId, why: 'land the build I committed to', commit: [], drop: [] };
+    return { text: JSON.stringify(text), usage: { inputTokens: 10, outputTokens: 5 } };
+  };
+  const step = () => localStep({ store, observe: async () => obsOf(raw, { bell }), send: async (order, { onSigned }) => { onSigned(fakeSig(bell)); return { outcome: 'landed', signature: fakeSig(bell) }; }, follow: async () => 'landed', bellNow: async () => bell, log: (s, f) => lines.push([s, f]), provider: modelProvider({ complete, name: 'm', charges: false }), commits: { orders } });
+  const first = await step();
+  assert.equal(first.did, 'wait', JSON.stringify(lines.filter(([s]) => s === 'decide' || s === 'commit')));
+  assert.equal(systems[0], SYSTEM);
+  assert.deepEqual(parseAnswer(JSON.stringify({ choice: 'wait', why: 'w', commit: [{ order: 'Build', item, dueTurn: due }], drop: [] })).commit, [{ order: 'Build', dueTurn: due, target: { item } }]);
+  const made = lines.filter(([s, f]) => s === 'commit' && f.what === 'made');
+  assert.equal(made.length, 1, JSON.stringify(lines.filter(([s]) => s === 'commit')));
+  assert.deepEqual([made[0][1].order, made[0][1].target, made[0][1].dueTurn], ['Build', { item }, due]);
+  bell = st.nextDecisionBell;
+  assert.ok(bell > bell0 && bell <= due, `the next turn ${bell} is inside the commitment's due window`);
+  const second = await step();
+  assert.equal(second.did, 'act', JSON.stringify(lines.filter(([s]) => s === 'decide' || s === 'commit')));
+  assert.equal(second.order, 'Build');
+  const kept = lines.filter(([s, f]) => s === 'commit' && f.what === 'kept');
+  assert.equal(kept.length, 1, JSON.stringify(lines.filter(([s]) => s === 'commit')));
+  assert.equal(kept[0][1].order, 'Build');
+  assert.equal(kept[0][1].lag, bell - bell0);
+  assert.ok(kept[0][1].lag <= COMMIT_LIMITS.dueTurns && kept[0][1].stats.keptWithinN === 1);
+  assert.equal(lines.filter(([s, f]) => s === 'commit' && f.what === 'refused').length, 0);
 });
 
 test('P5 the win-paths block from a judge answer (main\'s: territory only) → the prompt shows territory live and science "not in this world"', () => {

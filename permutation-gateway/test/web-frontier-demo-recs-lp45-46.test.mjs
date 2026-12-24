@@ -42,7 +42,7 @@ const world = ({ h = home(), entries = [], nowBell = 119, digest = null } = {}) 
   mode: 'play', sample: { territory: { mode: 'arrival-control', authority: 'local-preview' }, landClaim: true, camps: [], demo: {}, goal: { kind: 'flag-castles', need: 3, holdBells: 20, castles: PCASTLES } },
   season: { programVersion: 2 }, citizen: { faction: 0, explores: 0, arrivals: 1 }, holdings: [h], land: { stage: 'final' },
   provinces: new Map([['2,0', { province: { p: 2, q: 0, entries, resolvedNext: nowBell } }]]),
-  nowBell, chain: { now: () => 1000 }, ui: { dismissed: [] }, ownLand: { player: { tiles: 0 } }, demoOutlook: digest,
+  nowBell, chain: { now: () => 1000 }, ui: { dismissed: ['onboarding'] /* the guide put away: the panel's own outlook and suggestions (fix-lp85-advice) */ }, ownLand: { player: { tiles: 0 } }, demoOutlook: digest,
 });
 
 // ------------------------------------------------------------------ goal records
@@ -63,7 +63,7 @@ const goalRec = ({ turn = 120, result = null, progress = null, science = SCIENCE
 test('Q-LP45-1 (a) outlookActs: the lever line builds its building, idle stores one press a use, science within reach Contributes', () => {
   setLang('en');
   const lever = { kind: 'troops', unit: 0, n: 200, parts: [], secs: 9000, lever: { item: 0, resource: 'Food', perHour: 12, secs: 5000 }, turn: 135, leverTurn: 128 };
-  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0 }, label: 'Build: Farm' }]);
+  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0, best: 1 }, label: 'Build: Farm' }]);
   assert.deepEqual(outlookActs({ ...lever, lever: null }), [], 'no lever: no press');
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [0, 3, 5], caravan: true, train: null };
   assert.deepEqual(outlookActs(idle).map(a => [a.act ?? `dg:${a.dg}`, a.data.item ?? '', a.label]), [['build', 0, 'Build: Farm'], ['build', 3, 'Build: Mine'], ['build', 5, 'Build: Library'], ['dg:eco', '', 'Send a caravan']]);
@@ -85,7 +85,8 @@ test('Q-LP45-1 (a) the wait panel renders the presses: page orders as data-act (
     setLang(l);
     const html = String(renderWaitPanel(fs, wm, { open: true }));
     assert.match(html, /<button type="button" class="btn small waitp-do-b" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
-    assert.match(html, /data-act="build" data-item="3" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
+    // (bld-impl-1, owner Q-BLD-11 (a): the quick buttons carry `best` — in a world with buildings on tiles they build on the best tile)
+    assert.match(html, /data-act="build" data-item="3" data-best="1" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
     assert.doesNotMatch(html, /data-act="build" data-item="0"/, `${l}: no Farm while food is the idle store (Q-LP45-2 (a))`);
     assert.doesNotMatch(html, BANNED);
   }
@@ -105,7 +106,7 @@ test('Q-LP45-1 (a) on a phone the guide row stuck on "Open the build list" carri
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [3], caravan: false, train: null };
   const n = outlookNext(next, [sci, idle]);
   // (the science press is the goal card's own — not a page action — so the row takes the first PAGE action: Build: Mine)
-  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
+  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3, best: 1 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
   assert.equal(n.outlook, 'idle');
   assert.match(n.title, /^Idle in your village: Wood 640\./);
   // other guide steps, a to-do item, nothing to act on: as it was
@@ -171,17 +172,27 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   setLang('ja');
   assert.equal(raceLine(r, TEXT.ja), '競争：ダンマール（旗の城 2/3 を取った）あと1つで、そこから20ターン · あなた：科学 1/3（約19ターン）');
   assert.equal(raceLine(noCastle, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約19ターン）');
-  // Borealis learned its tech at 76 (36 turns after research opened at 40): sciLeft — 120 science for its 2 cheapest open
-  // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns to its learn, and the judge posts it on that turn
-  // (Q-VP436-1 (b); one turn before under fix-sci-estimate's old judge: 27); a timed rival comes before an untimed great work
-  const at = [[70, null, null, null], [null, 76, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
-  // (recs-race, owner Q-LP51-1 (a): 28 turns is beyond the hold (20), so Dunmar's 2/3 castles are named first; without
-  //  them, Borealis)
-  assert.deepEqual([raceModel(goalRec({ science: { ...SCIENCE, at } })).rival.nation, raceModel(goalRec({ science: { ...SCIENCE, at } })).rival.path], [3, 'territory']);
-  const g0 = goalRec({ science: { ...SCIENCE, at } }), timed = { ...g0, progress: g0.progress.filter(x => x.nation !== 3) };
-  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 28]);
+  // Borealis learned its first tech at 76 (36 turns after research opened at 40: 10 science an hour): sciLeft (fix-race-sci, a
+  // replay of the world's research) — its next two techs at 112 and 148: at turn 100, 48 turns to the stamp, and the judge posts
+  // it on that turn (Q-VP436-1 (b); one turn before under fix-sci-estimate's old judge: 47); a timed rival comes
+  // before an untimed great work. (#427's pace said 28 at turn 120 — a turn by which this rival would already have had its
+  // second tech: that record gives no count now.) Here the player has not begun research (no tech, nothing given).
+  // (its first tech is agriculture, id 0: the world's AI takes the open tech with the least left, the lowest id on a tie)
+  const at = [[null, null, null, null], [76, null, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
+  const idle = { ...SCIENCE, at, known: [0, 1, 0, 0, 0, 0], techs: SCIENCE.techs.map(x => ({ ...x, known: false, pledged: 0 })) };
+  // (recs-race, owner Q-LP51-1 (a): at turn 100 Dunmar holds 1/3 castles — its second came at 110 — so the one-more rule
+  //  does not name it; at turn 120 (2/3) it would, so the last case below leaves Dunmar out)
+  const noDunmar = rec => ({ ...rec, progress: rec.progress.filter(x => x.nation !== 3) });
+  const timed = goalRec({ turn: 100, science: idle });
+  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 48]);
   setLang('en');
-  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 28 turns to win · /);
+  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 48 turns to win · /);
+  // the player researching (agriculture known) could learn a tech Borealis lacks first (20 % cheaper for it): no count —
+  // it is named by the soonest it may win (sciRange lo), still before the untimed great work (fix-race-sci)
+  const cut = goalRec({ turn: 100, science: { ...SCIENCE, at: [[70, null, null, null], ...at.slice(1)] } });
+  assert.deepEqual([raceModel(cut).rival.nation, raceModel(cut).rival.path, raceModel(cut).rival.left], [1, 'science', null]);
+  assert.match(raceLine(raceModel(cut), TEXT.en), /^Closest rival: Borealis \(science 1\/3\) · /);
+  assert.equal(raceModel(noDunmar(goalRec({ science: idle }))).rival.path, 'economy', 'turn 120: no replay fits (no second tech by 112) — no count, no soonest');
   // a castle rival at the need wins at its reachAt: sooner than the science
   const full = goalRec({ science: { ...SCIENCE, at }, progress: [{ nation: 3, captured: 3, capturedLong: 1, reachAt: 138, castles: [castle(1, 80, 100), castle(2, 110, 130), castle(4, 118, 138)] }] });
   assert.deepEqual([raceModel(full).rival.nation, raceModel(full).rival.path, raceModel(full).rival.left], [3, 'territory', 18]);
@@ -242,13 +253,14 @@ test('Q-LP46-2 (a) Final standings: every nation\'s best path at the result, win
   assert.match(ja, /最終順位/); assert.match(ja, /大建造物：100% 完成 · <b>勝ち<\/b>/); assert.match(ja, /旗の城：2\/3 守り切った/);
   assert.doesNotMatch(en + ja, BANNED);
   assert.deepEqual(standingsModel(goalRec()), [], 'no result: no standings');
-  // the result screen shows them, with the Keep-looking note
+  // the result screen shows them; (ui-trim-1217, owner r0ze 2026-12-17: no Keep-looking note under them — the button says it)
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /\$\{standingsHtml\(standingsModel\(g\), t\)\}<p class="dr-note" data-dr-note="1">\$\{esc\(t\.lookNote\)\}<\/p>/);
+  assert.match(s, /\$\{standingsHtml\(standingsModel\(g\), t\)\}<div class="dr-acts">/);
+  assert.doesNotMatch(s, /data-dr-note|lookNote/);
 });
 
 // ================================================================== Q-LP46-3 (a)
-test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s turn, and it says the rival nations have stopped (EN + JA)', () => {
+test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s turn; no "the game is over … the rival nations have stopped" line since game-over-trim (EN + JA)', () => {
   const result = { state: 'won', bell: 130, nations: [0] };
   const progress = [{ nation: 0, captured: 2, capturedLong: 2, reachAt: null, castles: [{ p: 0, q: 1, tile: 30, since: 100, from: 100, longAt: 120 }, { p: -1, q: 1, tile: 30, since: 115, from: 115, longAt: 135 }] }];
   const castles = PCASTLES.map(c => ({ ...c, since: c.nation === 0 ? 0 : 100, holder: c.nation === 0 ? 0 : 0 }));
@@ -264,11 +276,12 @@ test('Q-LP46-3 (a) after the result the card\'s counts stand at the result\'s tu
   for (const l of ['en', 'ja']) {
     setLang(l);
     const t = TEXT[l], html = cardHtml(m, t);
-    assert.ok(html.includes(t.stopped), `${l}: "${t.stopped}"`);
-    assert.doesNotMatch(t.ended('lost', 'X') + t.lookNote, BANNED);
+    // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: the card's "The game is over: … The rival nations have
+    //  stopped … Orders still go through, but they no longer change the result." line is gone; the counts above still stand)
+    assert.doesNotMatch(html, /data-dg-ended=/, `${l}: no ended line`);
+    assert.doesNotMatch(html, l === 'en' ? /rival nations have stopped|Orders still go through/ : /ライバルの国々は止まり|命令はまだ通ります/, `${l}: none of its words`);
+    assert.equal(t.ended, undefined); assert.equal(t.stopped, undefined);
   }
-  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
-  assert.equal(TEXT.ja.ended('won'), 'ゲームは終わりました：あなたの勝ちです。ライバルの国々は止まり、数はすべて結果が出たときのままです。命令はまだ通りますが、結果は変わりません。');
 });
 
 // ================================================================== Q-FL46-1 (b)

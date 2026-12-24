@@ -154,6 +154,7 @@ pub fn open_wide(
 /// host or destination bytes do not decode is code 5, as an invalid
 /// plaintext.
 #[cfg(feature = "wide-world-experimental")]
+#[inline(never)]
 pub fn judge_wide(
     s_aff: &[u8; 96],
     seal: &[u8; wseal::WIDE_SEAL_LEN],

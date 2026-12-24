@@ -9,6 +9,8 @@
 //   W4 mute is this browser's own, per world
 //   W5 every refusal code the herald sends has words in Japanese and English; every key of the module has English
 //   W6 the page mounts it once, from the play start, with the page's own world and nation
+//   W7 (Q-P2W4N-2) a herald whose chat is off answers `/h/chat/info` 200 `{ok:false, code:"ChatOff"}` (it was 404, an
+//      error in the console of every page load): the page draws no chat, opens no socket, logs nothing — as for the 404
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign as edSign, verify as edVerify, createPublicKey } from 'node:crypto';
@@ -107,6 +109,10 @@ test('W3 the client signs the read token and each post with the wallet', async (
   // chat off: said as such
   const off = C.createChatClient({ fetch: async () => ({ status: 404, ok: false, json: async () => ({ ok: false, code: 'ChatOff' }) }), wallet: () => wallet, nation: () => 3 });
   assert.deepEqual(await off.info(), { ok: false, code: 'ChatOff', off: true });
+  // (Q-P2W4N-2) a herald now says a chat that is off in a 200 with the same body — no error in the console of a page
+  // load. Not ok, so not "on" (W7: nothing is drawn); the code is kept.
+  const quiet = C.createChatClient({ fetch: async () => ({ status: 200, ok: true, json: async () => ({ ok: false, code: 'ChatOff' }) }), wallet: () => wallet, nation: () => 3 });
+  assert.deepEqual(await quiet.info(), { ok: false, code: 'ChatOff', status: 200 });
   // no nation: no token is asked for
   const none = C.createChatClient({ fetch: h.fetch, wallet: () => wallet, nation: () => null });
   await assert.rejects(none.open(info), e => e.code === 'NoNation');
@@ -160,9 +166,58 @@ test('W6 the page mounts the chat once, from the play start, with its own world 
   assert.equal([...app.matchAll(/installNationChat\(/g)].length, 1);
   const at = app.indexOf('installNationChat(');
   assert.ok(at > app.indexOf("if (FS.mode === 'play') {", app.indexOf('const startWithSeason')), 'inside the play start');
+  // (demo-crypto-leftovers, owner Q-CNW-2 (a)) never in the demo's world (`sample.demo`): the one install sits behind that
+  // test, so the demo's page holds none of the chat's markup; every other play page installs it as before
+  assert.ok(app.includes("if (!nationChatRef && !FS.sample?.demo) { try { nationChatRef = installNationChat({ base: cfg.herald ?? '', anchor: $('lang-box'), host: document.body, state: nationChatState, onOpen: nationChatOpening, focusDrawer: focusDrawerHead }); }"));
+  assert.ok(!/installNationChat\(/.test(app.replace("if (!nationChatRef && !FS.sample?.demo) { try { nationChatRef = installNationChat(", '')), 'no other install');
   assert.ok(app.includes("const nationChatState = () => ({ wallet: FS.wallet, nation: Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : null, world: FS.season?.seasonId ?? null, program: FS.pin?.programId ?? null });"));
   // the page's text never goes in as markup: player text is set with textContent only
   const src = await readFile(new URL('frontier/hud/nationchat.mjs', WEB), 'utf8');
   assert.deepEqual([...src.matchAll(/innerHTML = (.*);/g)].map(m => m[1].startsWith("'<svg class=\"ic\" aria-hidden=\"true\"")), [true, true]);
   assert.ok(!/insertAdjacentHTML|outerHTML|document\.write/.test(src));
+});
+
+test('W7 a chat that is off — the herald\'s quiet 200 ChatOff, an older herald\'s 404, a 204 — draws nothing and logs nothing', async () => {
+  const mk = tag => ({ tagName: tag.toUpperCase(), attrs: new Map(), children: [], parentNode: null, dataset: {}, listeners: {}, textContent: '', value: '', disabled: false,
+    get hidden() { return this.attrs.has('hidden'); }, set hidden(v) { if (v) this.attrs.set('hidden', ''); else this.attrs.delete('hidden'); },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }, getAttribute(k) { return this.attrs.get(k) ?? null; }, hasAttribute(k) { return this.attrs.has(k); },
+    append(...c) { for (const x of c) { if (typeof x !== 'object') continue; x.parentNode = this; this.children.push(x); } },
+    replaceChildren(...c) { this.children = []; this.append(...c); },
+    insertBefore(x, ref) { x.parentNode = this; const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, x); },
+    remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(y => y !== this); },
+    contains(x) { for (let n = x; n; n = n.parentNode) if (n === this) return true; return false; },
+    addEventListener(t, f) { (this.listeners[t] ??= []).push(f); }, focus() {}, blur() {}, querySelector() { return null; }, classList: { toggle() {}, add() {}, remove() {} } });
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const answers = {
+    'herald, chat off (200 ChatOff)': { status: 200, ok: true, json: async () => ({ ok: false, code: 'ChatOff' }) },
+    'older herald (404 ChatOff)': { status: 404, ok: false, json: async () => ({ ok: false, code: 'ChatOff' }) },
+    'no content (204)': { status: 204, ok: true, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } },
+  };
+  const logged = [], was = { error: console.error, warn: console.warn };
+  console.error = (...a) => logged.push(a); console.warn = (...a) => logged.push(a);
+  try {
+    for (const [name, answer] of Object.entries(answers)) {
+      const doc = { createElement: mk, body: mk('body'), getElementById: () => null, defaultView: { innerWidth: 1280, addEventListener() {}, removeEventListener() {} } };
+      doc.activeElement = doc.body;
+      const anchor = mk('div'); doc.body.append(anchor);
+      const asked = []; let sockets = 0;
+      const ref = C.installNationChat({ anchor, host: doc.body, doc, fetch: async (url, init) => { asked.push([url, init?.method ?? 'GET']); return answer; },
+        storage: { getItem: () => null, setItem() {} }, WebSocket: function () { sockets++; },
+        timers: { setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {} },
+        state: () => ({ wallet: { address: 'MeWallet1111' }, nation: 1, world: 4, program: 'P' }) });
+      await tick(); await tick();
+      const toggle = anchor.parentNode.children.find(x => x.attrs.get('id') === 'nchat-toggle');
+      const panel = doc.body.children.find(x => x.attrs.get('id') === 'nchat-panel');
+      assert.ok(toggle && panel, name);
+      assert.equal(toggle.hidden, true, `${name}: no chat button`);
+      assert.equal(panel.hidden, true, `${name}: no chat panel`);
+      assert.equal(ref.isOpen, false, name);
+      assert.deepEqual(asked, [['/h/chat/info', 'GET']], `${name}: asked once, nothing else`);
+      assert.equal(sockets, 0, `${name}: no socket`);
+      assert.equal((await ref.refresh()).ok, false, name);
+      assert.equal(toggle.hidden, true, name);
+      ref.stop();
+    }
+    assert.deepEqual(logged, [], 'nothing in the console');
+  } finally { console.error = was.error; console.warn = was.warn; }
 });

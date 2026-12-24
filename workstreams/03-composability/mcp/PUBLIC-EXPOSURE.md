@@ -1,6 +1,9 @@
 # ③ MCP public exposure for a devnet season (policy + what is implemented)
 
 2026-11-20. Status: **design + implementation behind settings, default OFF, loopback only. Nothing is exposed.**
+(2026-12-23: §12 adds what the Phase 1 pillar asks for World 4 — reads without a key, eight more read tools, and play
+through the operator's sponsored relay — each behind its own setting, all off by default. Where §1–§11 say "no write
+tool" or "keys only", they describe the server with those settings unset, which is still the default.)
 The decisions only r0ze can take are listed at the end (§9) with recommendations; all were approved on 2026-12-02
 and §10 says what of them is in code. The defaults stay the safest choice (keys only, no anonymous access, public scope only, loopback bind).
 
@@ -71,6 +74,12 @@ The public server checks each tool's scopes before it runs; a missing one is HTT
 as the TypeScript SDK's `requireBearerAuth({requiredScopes})` answers). A key's tool list hides the other tools from
 `tools/list` and answers them as unknown tools. Not included yet (§9 Q9): any wallet's `/h/me/{wallet}`, the event
 feed, province envelopes, overview/roster binaries (whole-map reads: scraping cost).
+
+What every client is told at `initialize` (v1-devnet-notice, owner Q-OPS-1 (a) 2026-12-19): the instructions end with the
+short test-network notice, and `serverInfo.description` (an MCP 2025-11-25 `Implementation` field) is the same line —
+"Data from a Wylls trial world on Solana devnet, a test network: no money value, no prizes; the world may stop or start
+over without notice." (`src/public-tools.mjs` `PUBLIC_NOTICE`; tests W3, E4). The tool names, schemas and descriptions
+are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 
 ## 4. Rate limits and quotas
 
@@ -150,7 +159,9 @@ salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked i
   start with an **http** `WYLLS_MCP_PUBLIC_ORIGIN` on a host that is not loopback (§9 Q11's https rule, the public
   server's part); http stays accepted on `127.0.0.1`, `localhost` and `[::1]`.
 - `WYLLS_MCP_PUBLIC_TRUST_PROXY=1` / `WYLLS_MCP_TRUST_PROXY=1` only when the proxy **appends** the client address to
-  `X-Forwarded-For`; the server trusts only the right-most entry. Without it every caller is the proxy's address.
+  `X-Forwarded-For`; the server trusts only the right-most entry, and only when it is an IP address (anything else
+  is the proxy's address; v1-ops-gaps G-8). Per-address limits group an IPv6 caller by its /64, like the gateway.
+  Without it every caller is the proxy's address.
 - The proxy also caps body size and time, adds HSTS, and rate-limits `/h/*` itself.
 - The owner server, if it is ever exposed (a write path needs a non-localnet agent wallet first), gets its own https
   origin (the OAuth issuer must be https; ChatGPT/Claude connectors require it).
@@ -214,3 +225,150 @@ Owner 2026-12-02: every recommendation above is approved. In code and tested (`t
   (`bin/mcp-settings.mjs` still decides no scheme policy: it is the local TEST authorization server, loopback unless
   opted in), and the DCR caps are not re-sized: both wait for the independent review Q11 names.
 - 10 (hosting) is not code.
+
+## 11. Devnet deployment (mcp-devnet, owner OK 2026-12-07 18:55)
+
+r0ze approved the public read server for devnet (§9 Q1 "yes, after the first playable devnet"). What was added for it,
+with the operator's steps in **DEVNET-RUNBOOK.md**:
+
+- **World pin** (`WYLLS_MCP_PUBLIC_EXPECT_PROGRAM`, `_CLUSTER`, `_WORLD`; `bin/public-settings.mjs`, `src/public-tools.mjs`
+  `PublicReader` `expect`, `src/public-world.mjs` `checkWorldPin`): a pinned server starts only when the herald's world
+  record matches (fail closed: herald down at start → exit 2), and while it runs every tool answers `WrongWorld`
+  (not retryable) whenever the herald serves another world. Unset = not pinned (local worlds as before). Test
+  `test/public-devnet-pin.test.mjs`.
+- **Start script with the devnet policy** (`deploy/devnet/run-devnet-mcp.sh`): refuses anonymous access, a non-loopback
+  bind, a missing pin or a cluster other than devnet, a missing audit log, a key file not 0600; parses its env file
+  (never sources it); supervises and restarts the server.
+- **Tunnel** (`deploy/devnet/run-devnet-mcp-tunnel.sh`, `cloudflared-mcp.yml.example`): a cloudflared named tunnel that
+  forwards only `/public/mcp` (the herald keeps its own quick tunnel; §7's "same proxy as the herald" does not apply to
+  the current devnet host, which has no reverse proxy); a quick tunnel for smoke tests only.
+- **Smoke test** (`e2e/devnet-smoke.mjs`): 17 read-only checks that are safe against the live server (no revoke, no
+  rate-limit drive).
+- **Write tools: none.** The public server has no write tool; acting through MCP on devnet stays off until a write path
+  goes through the item-25 sponsored caps (not built). *(2026-12-23: built, behind `WYLLS_MCP_PUBLIC_PLAY`, off by
+  default — §12. World 3's deployment sets none of it.)*
+
+## 12. World 4: open reads and sponsored play (p1-mcp-world4-public, 2026-12-23)
+
+Phase 1 pillar 1, approved by r0ze 2026-12-23 13:26: "public MCP for World 4 + external AI play". What was built, what
+each part changes of §1–§11, and what is still r0ze's to decide (Q-P1MCP-1..5 at the end). Code: `src/public-tools.mjs`
+(`WORLD_TOOLS`), `src/public-play.mjs`, `src/play-bridge.mjs`, `bin/wylls-mcp-play.mjs`, `bin/public-settings.mjs`,
+`deploy/devnet/run-devnet-mcp.sh`, `deploy/devnet/world4-mcp.env.example`. Code wins over this text.
+
+### 12.1 Three switches, all off by default
+
+| Switch | What it turns on | Changes which earlier decision |
+|---|---|---|
+| `WYLLS_MCP_PUBLIC_ANONYMOUS=1` (existing) + on devnet the start script's own `WYLLS_MCP_DEVNET_OPEN_READS=1` | callers without a key may read, per client address, inside the anonymous limits (§4) | MCP-5 "anonymous off for the first season" (§9 Q5). The script still refuses one line without the other |
+| `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` | eight more read tools: `get_world_status`, `get_map_view`, `get_map_ring`, `get_keep_history`, `get_war_report`, `get_chronicle`, `get_events`, `get_world_goals` | §9 Q9 "more public tools: not in the first season; the event feed first". Still not included: any wallet's `/h/me`, whole-map files (control, roster, the whole territory answer) |
+| `WYLLS_MCP_PUBLIC_PLAY=dry-run\|on` (+ `WYLLS_MCP_PUBLIC_GATEWAY`) | the seven play tools of §12.3 | §11 "Write tools: none", runbook §0/§6. **§1's rule is kept**: nothing is signed with a player's key by any server, and no `NEVER_DELEGATED` action is delegated — the player's own key signs on the player's own machine |
+
+A key (§2) is still accepted everywhere and still carries only `wylls.public` (§9 Q2 unchanged: a key is never
+authority to act; with play it is a rate-limit identity, the authority is the player's signature).
+
+### 12.2 The world tools
+
+All are GETs of the public herald (`/h/status`, `/h/province/…`, `/h/world/wide/route`, `/h/overview2/…`, `/h/keep/…`,
+`/h/nations.json`, `/h/sieges/latest.json`, `/h/conquest/{day}.json`, `/h/events`), but `get_world_goals`: the herald's own
+public proxy of the gateway's public goals answer (`GET <herald>/gw/f/goals/state`, the read the game page makes; cached
+30 s here because every caller of this server is one address there). It is checked as the page checks it (a
+`world-goals` answer of this world with `effects.money` and `effects.chain` = `none`) and refused otherwise.
+No fog (as §1). Each answer is filtered and bounded: byte fields are dropped, lists are cut and say so (`more`, `cut`),
+and the 64 KB cap still fails an answer rather than cutting it silently. Costs: 1 (`get_world_status`,
+`get_keep_history`), 2 (`get_map_view`, `get_chronicle`, `get_world_goals`), 3 (`get_map_ring`, `get_war_report`,
+`get_events`). The turn in `get_world_status` comes from the chain clock the herald read (`/h/status`), never from this
+machine's clock; no clock → `turn: null`.
+
+### 12.3 The play tools: what the server does and does not do
+
+```
+MCP client ──stdio──▶ bin/wylls-mcp-play.mjs (the agent's OWN two TEST keys; builds, checks, signs; journal; own budget)
+                        │ reads its own records: the world's public herald
+                        └─https──▶ /public/mcp  play tools ──loopback──▶ the gateway's PUBLIC listener
+                                   (sessions, rates, day caps,           POST /f/join, POST /f/relay,
+                                    halt file, dry-run; NO key)          POST /f/devnet-play/act/sponsored
+                                                                         (signature verified, replay barrier,
+                                                                          the operator's daily caps, pool co-signs)
+```
+
+| Tool | Gateway route | Kind |
+|---|---|---|
+| `get_play_info` | `POST /f/devnet-play/act/context` (info) + `GET /f/sponsor/join` | read |
+| `get_play_relay` | `GET /f/relay` | read |
+| `get_play_act_context {wallet}` | `POST /f/devnet-play/act/context` (sponsored context) | read |
+| `get_play_transaction {signature}` | `GET /f/tx/{signature}` | read |
+| `submit_signed_entry {tx}` | `POST /f/join` (`--sponsor-join`) | write |
+| `submit_signed_village {tx}` | `POST /f/relay` (`--sponsor-first-village`) | write |
+| `submit_signed_act {wallet, name, subject, fields, transaction_b64}` | `POST /f/devnet-play/act/sponsored` (`--sponsor-acts`) | write |
+
+No other gateway route is ever requested (test W2), never the operator listener, never with a credential. The caller's
+address is sent as the single `X-Forwarded-For` value (overwritten, never appended), which the gateway trusts from its
+loopback peer (`--herald-peer`, `--public-proxy xff`), so **the operator's per-network sponsor limits count the real
+caller**, not this server. The server parses a transaction only to check its shape (legacy, ≤ 1,232 bytes, a player
+slot filled, the fee payer's slot empty, at most three signers); it verifies no signature — the gateway does, before it
+pays — and stores no transaction. A gateway refusal (a `Sponsor…` cap, `RelayPending`, a bad signature) is passed on as
+an answer (`{status, body}`), not as an error.
+
+Never through these tools: marches, wide claims, outposts, `SetSession`, anything wallet-paid (the gateway's sponsored
+routes do not carry them, and the bridge never offers them); any transaction the server would have to sign.
+
+### 12.4 Limits in front of the gateway's own (PlayGate, `src/public-play.mjs`)
+
+| Limit | Default | Setting |
+|---|---|---|
+| mode | `off` | `WYLLS_MCP_PUBLIC_PLAY` (`dry-run`: checked and counted, nothing forwarded) |
+| halt | none | `WYLLS_MCP_PUBLIC_PLAY_HALT=<file>`: while it exists every write answers `WritesPaused` (no restart; required by the devnet start script) |
+| writes without a key | refused (`KeyRequired`) | `WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1` |
+| session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
+| per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
+| playing sessions | 3 per client address, 200 in all | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
+| per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
+| whole server | 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
+| world | the gateway must serve the program, cluster and world id of the herald this server is pinned to, else `WrongWorld` | the pin (§11) is required with play; devnet or localnet only |
+
+Rate tokens and a session's tries are never given back. A day unit is given back only when the gateway answered a
+refusal before sending anything (a 4xx, or a 5xx carrying its own code); a lost answer or an uncoded 5xx stays counted
+(it may have left). The day here is the UTC day; the gateway's book uses the operator's day (JST). All of it lives in
+memory: a restart starts the day again — the gateway's book, which is durable, is the money bound.
+
+**Why the server's own day caps are below the gateway's.** World 4's gateway pays for 60 Joins + first villages and
+0.3 SOL a day, 2,000 acts, 200 per player, 400 per network (`run-gateway-w4.sh`). Those are shared with every person
+playing on the page and the six operator residents. 600 writes and 20 entries a day through MCP leaves most of the day
+to them (Q-P1MCP-2).
+
+### 12.5 Abuse cases added by §12
+
+| Case | What stops it |
+|---|---|
+| Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
+| One network farming entries with fresh keys | 2 entries per address per day here; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player |
+| Many sessions from one address | 3 playing sessions per address; a session's cap and age; day caps are per address, not per session |
+| Garbage "transactions" to burn gateway time | shape check before any forward; session + address + server buckets; a session's 400 tries |
+| A forged `X-Forwarded-For` to dodge per-network limits | the server sends one value, taken from the right-most entry its own trusted proxy appended (§7), or the peer; a client-written entry is never forwarded |
+| Replaying a signed transaction | the gateway's replay barrier (durable `relayPending` + claim): 409 `Duplicate`, passed on as an answer |
+| A swapped herald or gateway | the world pin on the herald (§11) and the same-world check on the gateway before every write |
+| Asking an agent to paste its key into a tool | no tool takes a key; tool texts and the instructions say never to; the bridge shows none (test B5) |
+| Prompt injection through player text in world data | as §5; the bridge's only acting tool takes a closed id from `play_options`, never free text |
+
+### 12.6 Compared approaches (OSS references) for "an external agent acts through a public MCP server"
+
+| Reference | Pattern | Taken / not |
+|---|---|---|
+| Coinbase AgentKit, MCP extension — https://github.com/coinbase/agentkit (`typescript/framework-extensions/model-context-protocol`) | the MCP server process is given the agent's wallet provider and signs inside the server | **not taken**: a public server holding player keys is custody; §9 Q2 |
+| Solana Agent Kit, MCP adapter — https://github.com/sendaifun/solana-agent-kit (`packages/adapter-mcp`, `examples/mcp/agent-kit-mcp-server`) | a LOCAL stdio server holds the key from an env var and sends to an RPC | half taken: local signing; but a key file made by the bridge (0600, test-only), never an env var or argv, and sends go to the sponsored relay, not an RPC |
+| MCP spec, Streamable HTTP sessions — https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-06-18/basic/transports.mdx | `Mcp-Session-Id` issued at `initialize`, required afterwards, 404 → re-initialize | taken for writes only (reads stay sessionless so plain clients keep working): `SessionRequired` / `SessionUnknown` → the bridge re-initializes once |
+| OpenZeppelin Relayer / Gelato-style sponsored relays — https://github.com/OpenZeppelin/openzeppelin-relayer | the user signs, a relayer pays inside policies (allow-lists, per-user and global spend caps) | this is the gateway's existing item-25 design; the MCP layer adds caps in front and never weakens them |
+
+### 12.7 Questions only r0ze can decide (recommendations ★)
+
+- **Q-P1MCP-1 Reads without a key on World 4** (reverses MCP-5 for this world). ★ (a) yes, with `ANON_RATE=30/1`,
+  `ANON_PER_DAY=3000` per address (the profile's values); (b) keys only as World 3.
+- **Q-P1MCP-2 Writes without a key, and the server's day caps.** ★ (a) yes, inside 20 entries / 600 writes a day and
+  2 entries / 150 writes per address (about a third of the gateway's act budget; the rest stays for people on the page);
+  (b) writes need an operator-issued key; (c) other numbers.
+- **Q-P1MCP-3 Going from `dry-run` to `on`.** ★ (a) deploy `dry-run` first, read the audit log for a day, then `on`
+  with the halt file ready; (b) `on` at once.
+- **Q-P1MCP-4 The host name `mcp.wylls.xyz`** needs the domain on r0ze's Cloudflare account and a named tunnel
+  (runbook §3); the docs name it as planned. ★ (a) create it and announce after the smoke passes; nothing is announced before.
+- **Q-P1MCP-5 "1 command" without a checkout** (`npx …`) means publishing the bridge and the game's client modules as an
+  npm package: an outward-facing release. ★ (a) later, after the first external agents have played from a checkout; (b) now.

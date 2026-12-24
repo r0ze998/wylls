@@ -152,17 +152,42 @@ const edKey = raw => createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.
 
 export const RPC_TIMEOUT_MS = 10_000;
 export const RPC_MAX_RESPONSE_BYTES = 256 * 1024;
+export const RPC_429_MAX_RETRIES = 3;
+export const RPC_429_BASE_DELAY_MS = 250;
+const parseRetryAfterMs = h => {
+  if (!h) return null;
+  const sec = Number(String(h).trim());
+  return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : null;
+};
 /**
  * A JSON-RPC call to `url` (the relay's only network use): no redirect is
  * followed (a loopback POST is never forwarded elsewhere), a timeout, and a
- * bounded response read.
+ * bounded response read. Non-send calls retry HTTP 429 with bounded backoff
+ * inside the same `timeoutMs` budget; `sendTransaction` is never retried.
  */
-export async function fetchRpc(url, method, params, { timeoutMs = RPC_TIMEOUT_MS, maxBytes = RPC_MAX_RESPONSE_BYTES } = {}) {
+export async function fetchRpc(url, method, params, { timeoutMs = RPC_TIMEOUT_MS, maxBytes = RPC_MAX_RESPONSE_BYTES, max429Retries = RPC_429_MAX_RETRIES, base429DelayMs = RPC_429_BASE_DELAY_MS } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+  const canRetry429 = typeof method === 'string' && (/^get[A-Za-z]+$/.test(method) || method === 'isBlockhashValid');
   let res;
-  try {
-    res = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-  } catch { fail('LocalPlayRpcUnavailable'); }
+  for (let attempt = 0; ; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 0) fail('LocalPlayRpcUnavailable');
+    try {
+      res = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(left),
+        headers: { 'content-type': 'application/json' }, body });
+    } catch { fail('LocalPlayRpcUnavailable'); }
+    if (res.status === 429 && canRetry429 && attempt < max429Retries) {
+      const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
+      await res.body?.cancel().catch(() => {});
+      const delay = Math.max(base429DelayMs * (1 << Math.min(attempt, 20)), retryAfter ?? 0);
+      const remain = deadline - Date.now();
+      if (remain <= delay) fail('LocalPlayRpcUnavailable');
+      await new Promise(r => setTimeout(r, delay));
+      continue;
+    }
+    break;
+  }
   if (res.status !== 200 || Number(res.headers.get('content-length') ?? 0) > maxBytes) { await res.body?.cancel().catch(() => {}); fail('LocalPlayRpcUnavailable'); }
   const chunks = []; let size = 0;
   try {

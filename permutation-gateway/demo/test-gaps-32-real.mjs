@@ -113,6 +113,10 @@ async function run(browser, { name, lang, w, h, touch }) {
   const tidy = async () => {
     await page.keyboard.press('Escape').catch(() => {});
     for (let i = 0; i < 3; i++) { const b = page.locator('[data-act="drawer-close"]:visible').first(); if (await b.count()) await b.click({ timeout: 1500 }).catch(() => {}); await sleep(150); }
+    // (fix-ci-demo-flakes-1222: a drawer still sliding in when the three presses above were made stayed open — the press
+    //  timed out, unseen. While the page still says the drawer is open, its × is pressed again: ≤ 8 more real presses)
+    for (let i = 0; i < 8 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.locator('[data-act="drawer-close"]:visible').first().click({ timeout: 1500 }).catch(() => {}); await sleep(300); }
+    if (await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open')) say('tidy: the drawer is still open after 11 presses on its ×');
     for (let i = 0; i < 4; i++) await page.locator('[data-act="mile-close"]:visible').first().click({ timeout: 400 }).catch(() => {});
   };
   // the map at rest (the camera not moving for 10 frames)
@@ -130,12 +134,14 @@ async function run(browser, { name, lang, w, h, touch }) {
     const a = m.project(t.x, t.y), at = String(t.character.at).split(',').map(Number), r = m.canvas.getBoundingClientRect();
     // up the figure from its feet: the first point that is the figure's (lordAt) while the board's own hit there — the
     // tile a press selected before #389 — is another tile than its village's
+    const seen = [];   // (what each point failed on, for the log: no figure there / no tile / what lies over the board / its village's own tile)
     for (const dy of [14, 22, 30, 40, 52, 66, 80, 96]) {
       const x = a.x, y = a.y - dy, lord = m.lordAt(x, y), hit = M.pick(m.cam.drawn, m.size(), x - r.left, y - r.top), top = document.elementFromPoint(x, y);
-      if (!lord || !hit || !Number.isInteger(hit.idx) || top !== m.canvas) continue;
+      if (!lord || !hit || !Number.isInteger(hit.idx) || top !== m.canvas) { seen.push(!lord ? 'no figure' : top !== m.canvas ? `under ${top?.id || (typeof top?.className === 'string' && top.className.split(' ')[0]) || top?.tagName}` : 'no tile'); continue; }
       if ([hit.p, hit.q, hit.idx].join() !== at.join()) return { x, y, dy, under: [hit.p, hit.q, hit.idx], village: at, lord, host: !!m.hostAt?.(x, y) };
+      seen.push('its village');
     }
-    return { x: null, village: at, why: 'no point of the figure lies over another tile than its village\'s', zoom: m.cam.drawn.zoom };
+    return { x: null, village: at, why: 'no point of the figure lies over another tile than its village\'s', zoom: m.cam.drawn.zoom, at: [Math.round(a.x), Math.round(a.y)], points: seen.join('|') };
   }, own);
   try {
     await page.goto(`${o}${pre}?lang=${lang}`);
@@ -146,6 +152,15 @@ async function run(browser, { name, lang, w, h, touch }) {
     check(j?.ok === true, `joined nation ${NATION} by the world's keyless test join (${JSON.stringify(j)?.slice(0, 80)})`);
     await turns(24);
     await sleep(2500);
+    // (fix-ci-demo-flakes-1222: the first village's welcome drawer comes 24–689 ms after the join here and up to 9.3 s with
+    //  the page slowed 6x (checks-hygiene-2, fix-lp66-check.mjs). One that came after the tidy below stayed up for the rest of
+    //  the run: on the phone the camera then centres above the sheet and the rival's figure lies under the goal card
+    //  (seen in 2 of 24 runs with 15 browsers at once). Wait for it — the drawer OPEN with the welcome in it, not only
+    //  named: the panel is named 'home' before its drawer opens — (≤ 10 s; a world where it never comes goes on as before)
+    //  so that the tidy puts it away: the order is certain, not observed.)
+    const welcomed = await page.waitForFunction(() => { const p = document.getElementById('panel'); return p?.dataset.kind === 'home' && p.dataset.drawer === 'open'; }, null, { timeout: 10_000 }).then(() => true, () => false);
+    say(`the first village's welcome ${welcomed ? 'came' : 'did not come in 10 s'}`);
+    await sleep(600);
     await tidy();
     const me = await world(x => x.summary().me);
     check(me?.nation === NATION, `the page's world has the player in nation ${NATION} (village ${me?.village})`);
@@ -175,13 +190,30 @@ async function run(browser, { name, lang, w, h, touch }) {
         mir.forEach((m, k) => { if (m && m.state === 1 && Number.isInteger(m.faction) && m.faction !== mine && Number.isInteger(sites[k])) out.push({ p: pv.p, q: pv.q, tile: sites[k], faction: m.faction, d: Math.abs(pv.p - h.p) + Math.abs(pv.q - h.q) }); }); }
       return out.sort((a, b) => a.d - b.d).slice(0, 12);
     });
+    // (small-start, owner r0ze 2026-12-10 11:15: a Hamlet sees 1 tile, so no rival village is in sight at the start and the
+    //  page draws no rival figure there. A host of the player's own stands beside the nearest rival — it sees 2, as a march
+    //  there would — so that village is in sight; testPlay.standHost, nothing paid or signed)
+    if (rivals[0]) {
+      const stood = await page.evaluate(async v => { const G = globalThis.__wyllsDemo.modules['fgeo.mjs'], FS = globalThis.__wyllsDemo.modules['fstate.mjs'].FS, h = G.tileHex(v.p, v.q, v.tile), l = G.locate(h.q + 1, h.r);
+        return (await globalThis.__wyllsDemo.world()).testPlay.standHost({ faction: FS.citizen.faction, unit: 0, troops: 50, p: l.p, q: l.q, tile: l.idx }); }, rivals[0]);
+      say(`a host of the player's beside ${JSON.stringify(rivals[0])}: ${JSON.stringify(stood)}`);
+      await turns(1); await sleep(2500);
+    }
     let done = false;
     for (const v of rivals) {
-      await page.keyboard.press('Escape').catch(() => {});
+      // (fix-ci-demo-flakes-1222, PR #861 job 157453727271: only the village the player's host stands by draws a figure, and
+      //  the first read of it was final — a milestone card over it for 2.3 s (seen in 1 of the same 24 loaded runs), or a drawer that
+      //  came late and moved the camera, and no rival was pressed at all. As a player would: what lies over the board is put
+      //  away before the village is selected, and a figure that is there but covered is looked at again (≤ 8 s, a milestone
+      //  card over it closed) before the next village is tried. A figure that never shows is given the same 3.2 s as before.)
+      await tidy();
       await fly(v);
       await page.evaluate(({ p, q, tile }) => { const hx = globalThis.__wyllsDemo.modules['fgeo.mjs'].tileHex(p, q, tile); globalThis.__tgMap.tap({ tileQ: hx.q, tileR: hx.r, p, q, idx: tile }); }, v);
       let rf = null;
-      for (let i = 0; i < 8 && !(rf = await figure(false)); i++) await sleep(400);
+      for (let i = 0; i < 20 && (!(rf = await figure(false)) ? i < 8 : rf.x === null); i++) {
+        if (rf) await page.locator('[data-act="mile-close"]:visible').first().click({ timeout: 300 }).catch(() => {});
+        await sleep(400);
+      }
       say(`rival village ${JSON.stringify(v)}: figure ${JSON.stringify(rf)}; selected ${JSON.stringify((await sel()).sel)}`);
       if (!rf || rf.x === null || rf.village.join() !== [v.p, v.q, v.tile].join()) continue;
       await press(rf); await sleep(1500);

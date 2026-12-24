@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createClock } from '../../permutation-server/web/frontier/fx/clock.mjs';
 import { createBus } from '../../permutation-server/web/frontier/fx/bus.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
+import { createAudio } from '../../permutation-server/web/frontier/fx/audio.mjs';
 import { installEffects, bannerGone, POP_SECS, POP_FROM } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { installStage, playSealed, playReveal, TOLL_BANNER_AT, TOLL_BANNER_SECS, TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
 import { COLUMN_SECS, COLUMN_REACH, FORMING_SECS } from '../../permutation-server/web/frontier/fx/pieces.mjs';
@@ -446,6 +447,12 @@ test('seal and depart: the column is seen: a file of figures walks a good two ti
     s.run(3000);
     assert.deepEqual(s.fx.playing(), ['sealed'], 'the ribbon rests');
     // at rest: the ribbon, its seal and its caption on a tag (canvas: it lies on the land for minutes and wakes nothing)
+    // (fix-maplabels, owner Q-FLP67-3 (a): its seal off the map on screen — the caption is not moved onto the screen; it was)
+    const away = recCtx(1.3);
+    s.fx.paintGround(away, { zoom: 1.3 });
+    assert.ok(!away.texts.some(x => x.text === '封印済み · あなたにだけ見えます'), 'seal off screen: no caption moved aside onto the map');
+    const end = project(tileHex(2, 0, 32).q, tileHex(2, 0, 32).r);
+    s.map.view = { x: end.x, y: end.y, zoom: 1.3 };
     const ground = recCtx(1.3);
     s.fx.paintGround(ground, { zoom: 1.3 });
     assert.ok(ground.texts.some(x => x.text === '封印済み · あなたにだけ見えます' && /Mincho|serif/.test(String(ground.font))), 'the caption, in the serif');
@@ -473,7 +480,8 @@ test('captions are tags (bell metal, the serif, a leader to the tile); words and
   for (const level of ['full', 'reduced', 'off']) {
     const s = staged({ motion: level, page: fakePage({ hud: DESKTOP }) });
     try {
-      // a tile under the village plate (bottom left): the tag moves off the plate, the leader still starts at the tile
+      // a tile under the village plate (bottom left): (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a)) the tag
+      // is never moved aside off the plate onto the HUD — over and under the tile are on the plate: it is not shown
       const w = s.fx.unanchor(150, 800);
       const made = s.fx.play('tag', { x: w.x, y: w.y, text: '伐採場が完成', icon: 'hammer' });
       assert.equal(made.length, 1, `${level}: a caption is information`);
@@ -483,18 +491,30 @@ test('captions are tags (bell metal, the serif, a leader to the tile); words and
       assert.ok(tag.children.some(k => k.classes.has('fx-tag-lead')) && tag.children.some(k => k.classes.has('fx-tag-dot')));
       assert.equal(plate.children.at(-1).textContent, '伐採場が完成');
       assert.equal(plate.children[0].children[0].getAttribute('href'), 'art/ui/icons.svg#hammer', 'the HUD\'s own icon');
-      const x = px(tag.vars.get('--fx-x')), y = px(tag.vars.get('--fx-y'));
-      assert.ok(!(x > 12 - 60 && x < 300 + 60 && y > 702 - 13 && y < 888 + 13), `${level}: off the plate (${x}, ${y})`);
-      assert.equal(px(tag.vars.get('--fx-ax')), 150);
-      assert.ok(px(tag.vars.get('--fx-len')) > 10, 'a leader of some length');
-      assert.ok(Number(tag.vars.get('--fx-o')) > 0.9, `${level}: visible`);
-      // a word over a tile near the top strip stays under it
+      assert.equal(tag.hidden, true, `${level}: on the plate's tile — not shown, not moved aside`);
+      assert.equal(Number(tag.vars.get('--fx-o')), 0);
+      // a tile in the open map: over its tile, the leader from the tile, visible
+      const open = s.fx.unanchor(700, 450);
+      s.fx.play('tag', { x: open.x, y: open.y, text: '伐採場が完成', icon: 'hammer' });
+      s.run(400);
+      const tag2 = hudNodes(s, 'fx-tag').at(-1);
+      const x = px(tag2.vars.get('--fx-x')), y = px(tag2.vars.get('--fx-y'));
+      assert.ok(Math.abs(x - 700) < 1 && y < 450, `${level}: over its own tile (${x}, ${y})`);
+      assert.equal(px(tag2.vars.get('--fx-ax')), 700);
+      assert.ok(px(tag2.vars.get('--fx-len')) > 10, 'a leader of some length');
+      assert.ok(Number(tag2.vars.get('--fx-o')) > 0.9, `${level}: visible`);
+      // a word over a tile right under the top strip: never moved down off it — not shown; in the open map: where it is
       const top = s.fx.unanchor(700, 60);
       s.fx.play('label', { x: top.x, y: top.y, text: '−120', lift: 0 });
       s.run(100);
       const word = hudNodes(s, 'fx-word')[0];
-      assert.ok(px(word.vars.get('--fx-y')) - 14 >= 48, `${level}: never over the strip`);
-      if (level === 'full') assert.ok(Number(word.vars.get('--fx-o')) === 1 && Number(word.vars.get('--fx-s')) > 1, 'there at once, larger, settling');
+      assert.ok(word.hidden === true && Number(word.vars.get('--fx-o')) === 0, `${level}: never over the strip, never moved aside`);
+      const mid = s.fx.unanchor(700, 500);
+      s.fx.play('label', { x: mid.x, y: mid.y, text: '−120', lift: 0 });
+      s.run(100);
+      const word2 = hudNodes(s, 'fx-word').at(-1);
+      assert.ok(!word2.hidden && Math.abs(px(word2.vars.get('--fx-x')) - 700) < 1, `${level}: a word in the open map stands where it rises`);
+      if (level === 'full') assert.ok(Number(word2.vars.get('--fx-o')) === 1 && Number(word2.vars.get('--fx-s')) > 1, 'there at once, larger, settling');
       // a caption whose tile is not on the map on screen is not shown
       const away = s.fx.unanchor(-400, 400);
       s.fx.play('tag', { x: away.x, y: away.y, text: 'x' });
@@ -605,4 +625,84 @@ test('every ordinary action has a demo sample; a muster forms up large beside it
     e.run(600);
     assert.equal(hudNodes(e, 'fx-tag')[0].children.at(-1).children.at(-1).textContent, 'Surveyed 3 new tiles');
   } finally { e.done(); setLang('ja'); }
+});
+
+// ================================================================== p1-live-w4-audio: the live page's dead sound hooks
+// (p1-live-w4-audio-onboarding-1223, Phase 1 pillar 2 — the audit of the live path. fx/audio.mjs: a sound scheduled with a
+//  delay no longer silences every sooner play of the same sound. fx/stage.mjs: the lost village's second drum (it was
+//  inside the drum's own gap), a keep taken or lost by the viewer's nation, a tile lost, a world goal achieved.
+//  fx/battle.mjs: the viewer's lost battle has a sound; a battle with effects off is still heard. The music's states:
+//  web-frontier-live-bgm.test.mjs.)
+const p1Src = f => readFileSync(new URL(`../../permutation-server/web/frontier/${f}`, import.meta.url), 'utf8');
+function p1FakeAC(fn) {
+  const AC = globalThis.AudioContext;
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+  const nodeOf = extra => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param(), Q: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), ...extra });
+  globalThis.AudioContext = class {
+    constructor() { this.state = 'running'; this.currentTime = 0; this.sampleRate = 8000; this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    createGain() { return nodeOf(); } createOscillator() { return nodeOf({ type: 'sine' }); }
+    createBiquadFilter() { return nodeOf({ type: '' }); } createDynamicsCompressor() { return nodeOf(); } createConvolver() { return nodeOf({ buffer: null }); }
+    createBufferSource() { return nodeOf({ buffer: null }); }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+  };
+  try { return fn(); } finally { if (AC) globalThis.AudioContext = AC; else delete globalThis.AudioContext; }
+}
+
+test('p1-live-w4-audio: a sound scheduled ahead (a result behind the toll) does not drop a sooner play; the gap still holds round each time', () => p1FakeAC(() => {
+  let ms = 10_000;
+  const a = createAudio({ storage: { getItem: () => null, setItem() {} }, now: () => ms });
+  assert.equal(a.play('drum'), false, 'nothing before the first gesture');
+  a.unlock();
+  assert.equal(a.play('drum', { delay: 3 }), true, 'scheduled 3 s ahead');
+  assert.equal(a.play('drum'), true, 'a drum now is not silenced by the one still to come (was: dropped)');
+  assert.equal(a.play('drum', { delay: 0.3 }), false, 'inside the 600 ms gap of the one that just played');
+  assert.equal(a.play('drum', { delay: 2.7 }), false, 'inside the gap of the scheduled one');
+  assert.equal(a.play('drum', { delay: 3.5 }), false);
+  assert.equal(a.play('drum', { delay: 1.5 }), true, 'clear of both');
+  // four clashes of a battle 0.27 s apart, then a second tile's (the same times): each time sounds once
+  ms += 60_000;
+  for (const d of [0.1, 0.37, 0.64, 0.91]) assert.equal(a.play('clash', { delay: d }), true, `clash at ${d}`);
+  for (const d of [0.1, 0.37]) assert.equal(a.play('clash', { delay: d }), false, 'the same instant: one clash');
+  a.setMuted(true);
+  ms += 60_000;
+  assert.equal(a.play('drum'), false, 'muted');
+  a.setMuted(false);
+  assert.equal(a.play('drum'), true);
+}));
+
+test('p1-live-w4-audio: a keep taken by the viewer\'s nation, a keep lost, a tile lost and a world goal are heard; others\' captures are silent', () => {
+  const s = staged();
+  try {
+    const names = () => s.sounds.map(x => x[0]);
+    s.bus.emit('keep:captured', { p: 1, q: 2, tile: 30, from: 0, to: 3, turn: 9, mine: false, lost: false });
+    assert.deepEqual(names(), [], 'another nation\'s capture');
+    s.bus.emit('keep:captured', { p: 1, q: 2, tile: 30, from: 0, to: 2, turn: 10, mine: true, lost: false });
+    assert.deepEqual(names(), ['drum', 'shimmer']);
+    s.sounds.length = 0;
+    s.bus.emit('keep:captured', { p: 1, q: 2, tile: 30, from: 2, to: 0, turn: 11, mine: false, lost: true });
+    assert.deepEqual(names(), ['drum']);
+    s.sounds.length = 0;
+    s.bus.emit('goal:achieved', { id: 'goal:4:wide:keep:1,2', bell: 12 });
+    assert.deepEqual(names(), ['shimmer']);
+    s.sounds.length = 0;
+    s.bus.emit('feed', { turn: 12, fresh: [{ id: 'tr:1,2,5@12', kind: 'territory', bell: 12, p: 1, q: 2, tile: 5, lost: true }, { id: 'tr:1,2,6@12', kind: 'territory', bell: 12, p: 1, q: 2, tile: 6 }] });
+    assert.deepEqual(names(), ['drum'], 'the lost tile only (a gained one follows the order\'s own sound)');
+  } finally { s.done(); }
+});
+
+test('p1-live-w4-audio: the lost village\'s two drums are further apart than the drum\'s own gap; a lost battle and an effects-off battle sound; a goal rings once', () => {
+  const stage = p1Src('fx/stage.mjs'), audio = p1Src('fx/audio.mjs'), b = p1Src('fx/battle.mjs'), app = p1Src('app.mjs');
+  const gap = Number(/const MIN_GAP = \{[^}]*drum: (\d+)/.exec(audio)[1]);
+  const lost = stage.slice(stage.indexOf('if (m.lost) {'), stage.indexOf('} else if (m.taken) {'));
+  const delays = [...lost.matchAll(/fx\.sound\('drum', \{ delay: ([\d.]+)/g)].map(m => Number(m[1]));
+  assert.equal(delays.length, 2);
+  assert.ok((delays[1] - delays[0]) * 1000 >= gap, `${delays} vs ${gap} ms`);
+  assert.match(b, /if \(title\.won\) fx\.sound\('shimmer', \{ delay: at\(PHASE\.fates \+ 0\.3\), seed: id, tag \}\);\n(?:\s*\/\/[^\n]*\n)*\s*else if \(title\.won === false\) fx\.sound\('drum', \{ delay: Math\.max\(at\(PHASE\.fates \+ 0\.75\), at\(PHASE\.fates\) \+ 0\.66\)/);
+  const off = b.slice(b.indexOf("if (level === 'off') {"), b.indexOf('staged.set(key, h);'));
+  assert.match(off, /fx\.sound\('clash', \{ seed: id, tag \}\);/);
+  assert.match(off, /if \(title\?\.won\) fx\.sound\('shimmer'/);
+  assert.match(off, /else if \(title\?\.won === false\) fx\.sound\('drum'/);
+  assert.match(app, /const goalsHeard = new Set\(\);/);
+  assert.match(app, /for \(const x of items\) \{ if \(!x\.quiet && !goalsHeard\.has\(x\.id\)\) fxEmit\('goal:achieved', \{ id: x\.id, bell: x\.bell \}\); goalsHeard\.add\(x\.id\); \}/);
 });

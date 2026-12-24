@@ -235,7 +235,8 @@ test('a sealed march names its owner; the seal is one sentence; the inspector ke
   assert.equal(sealLine(), '行き先と構えは封印され、到着のターンが終わるまで、ほかの人には開けられません。');
   // (workstream 07: when the device opens its own seal follows the march book's rule — workstream 18's
   // REVEAL_PUBLISH_MARGIN waits for the key; without it, from the start of the arrival turn: hud/glossary.mjs selfOpenLine)
-  assert.match(TERMS.seal.text(), typeof marchbook.REVEAL_PUBLISH_MARGIN === 'number' ? /封を開ける鍵が出たあと、あなたの端末が自分の封を開けます。/ : /到着のターンが始まると、あなたの端末が先に封を開けることがあります。/);
+  // (ui-trim-1217, owner r0ze 2026-12-17: the glossary's 「封」 is the one sentence itself — the own-reveal rule is no longer added there)
+  assert.equal(TERMS.seal.text(), sealLine());
   for (const f of ['hud/marchcard.mjs', 'map/legend.mjs', 'screens/onboarding.mjs']) assert.match(readFileSync(join(WEB, f), 'utf8'), /sealLine\(\)/, `${f} says the one sentence`);
   setLang('en');
   assert.equal(sealLine(), 'The destination and the stance are sealed: nobody else can open the seal until the arrival turn ends.');

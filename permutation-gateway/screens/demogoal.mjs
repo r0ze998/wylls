@@ -51,6 +51,11 @@ export const DEMO_GOAL = Object.freeze({
   waveActing: 1,
   /** The leader (the rival nation to beat: it marches every wave) gets this much more troops. */
   leaderBonusBps: 2_000,
+  /** Q-RI21-1 (d), owner r0ze 2026-12-05 10:03 (research-i21 §B.1 `bor1`): an AI nation's whole wave schedule starts this
+   *  many turns later, in every game it marches in (as the leader or as the acting nation): `{nation index: turns}`.
+   *  Borealis (1) +1 — Fjordal's science ties Borealis's castles at 91 (a tie is the player's win) instead of losing at 90;
+   *  Dunmar's economy player drops 92 → 30 % (its leader Fjordal's castles come at 92, not 105). Was none. */
+  waveDelay: Object.freeze({ 1: 1 }),
 });
 
 /** The rival leader for a player of nation `player`: two nations along (a neighbour's neighbour), never the player's own. */

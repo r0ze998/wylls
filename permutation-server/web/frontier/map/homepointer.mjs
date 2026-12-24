@@ -4,7 +4,9 @@
 // name when it appears, then how far the village is, as a distance (「5 マス先」).
 // Pressing it flies home. A real button (focusable, 44 px high, named for a
 // screen reader), on phones too. It keeps out of the HUD's columns by sliding
-// along its edge, and it is put away while a set piece plays.
+// along its edge; with no place clear of them, where it would stand under
+// one, it is put away (owner Q-THP-2 (a)), and it is put away while a set
+// piece plays.
 //
 // The geometry is pure (`edgePointer`, `tabBox`, `slideClear`); the button is
 // placed with custom properties (the page's CSP allows no inline style).
@@ -105,6 +107,25 @@ export function clearOfLand(place, box, avoid = [], land = [], opts = {}) {
   return land.some(a => b.x + b.w + air > a.x && b.x - air < a.x + a.w && b.y + b.h + air > a.y && b.y - air < a.y + a.h) ? null : b;
 }
 
+/**
+ * (triage-hit-postjoin, owner Q-THP-2 (a), r0ze 2026-12-10 23:27) Whether `box` lies ON one of the HUD's boxes `avoid` (a
+ * real overlap, not the room the tab likes to keep): slideClear found no clear place and gave the box where it was. Pure.
+ */
+export const onHud = (box, avoid = []) => !!box && avoid.some(a => box.x + box.w > a.x && box.x < a.x + a.w && box.y + box.h > a.y && box.y < a.y + a.h);
+/**
+ * (Q-THP-2 (a)) The points of a tab the browser is asked about, across its middle line (client px for a box at client
+ * `{x, y, w, h}`): the left end, the middle, the right end — a tab is to be pressed along its whole length. Pure.
+ */
+export const pressPoints = b => [0.1, 0.5, 0.9].map(f => ({ x: b.x + b.w * f, y: b.y + b.h / 2 }));
+/**
+ * (Q-THP-2 (a)) Whether a tab is under the HUD, from what the browser answered at pressPoints (`other`: true where the
+ * point is not the tab's own): its middle is, or two of the three are. One end alone under something — an unseen box
+ * round the map's buttons lay on the right end of a tab that answered everywhere else (768x1024) — leaves it up. Pure.
+ */
+export const underHud = other => !!other[1] || other.filter(Boolean).length >= 2;
+/** (Q-THP-2 (a)) How long an answer of the browser about a tab's place is kept (ms): the HUD is read a few times a second. */
+export const POINTER_UNDER_MS = 250;
+
 /** The pointer's name for a screen reader, and its hover title; and what the tab itself says once the name has been read. */
 export const pointerLabel = tiles => L`自分の村へ移動（${fmtNum(tiles)} マス先）`;
 // (fix-loop15, LP15-6: 「13 マス」 / "13 tiles" beside a house read like a count of one's land in a world where land is
@@ -158,7 +179,7 @@ export function mountHomePointer(canvas, { onPress = () => {}, clock = () => glo
     el: b,
     /** Its box on the canvas while it shows (CSS px), else null: the map's labels keep clear of it. */
     box: () => (shown?.box && !b.hidden ? shown.box : null),
-    /** Whether it is put away because every place on its edge lies on the viewer's own land. */
+    /** Whether it is put away: every place on its edge lies on the viewer's own land, or it would stand under the HUD (Q-THP-2 (a)). */
     away: () => !!shown && !shown.box,
     update(at, { name: n = '', avoid = [], land = [] } = {}) {
       if (!at) { if (!b.hidden) { b.hidden = true; shown = null; if (timer) { clearTimeout(timer); timer = null; } } return; }
@@ -176,13 +197,41 @@ export function mountHomePointer(canvas, { onPress = () => {}, clock = () => glo
     },
     remove() { off?.(); if (timer) clearTimeout(timer); b.remove(); },
   };
+  /**
+   * (Q-THP-2 (a)) Whether the tab standing at `box` (canvas px) would be under something: the browser's own hit test at
+   * its left end, middle and right end (pressPoints) answers an element that is not the tab, at its middle or at two of
+   * the three (underHud). Asked with the tab shown at
+   * that place (no frame is drawn in between: the class and the place are put back or kept by place() at once), and
+   * kept POINTER_UNDER_MS for the same place. False where the page cannot be asked (no elementFromPoint: a test's page).
+   */
+  function under(box) {
+    if (typeof doc.elementFromPoint !== 'function' || !canvas.getBoundingClientRect) return false;
+    const x = Math.round(box.x + (canvas.offsetLeft ?? 0)), y = Math.round(box.y + (canvas.offsetTop ?? 0)), key = `${x},${y},${box.w}`, now = clock();
+    if (shown.under?.key === key && now - shown.under.at < POINTER_UNDER_MS) return shown.under.is;
+    b.classList?.remove('hp-away');
+    b.style.setProperty('--x', `${x}px`);
+    b.style.setProperty('--y', `${y}px`);
+    shown.key = null;
+    const r = canvas.getBoundingClientRect();
+    const other = pressPoints({ x: r.left + box.x, y: r.top + box.y, w: box.w, h: box.h }).map(p => { const top = doc.elementFromPoint(p.x, p.y); return !!top && top !== b && !b.contains?.(top); });
+    const is = underHud(other);
+    shown.under = { key, at: now, is };
+    return is;
+  }
   function place() {
     if (!shown?.at) return;
     const at = shown.at;
     if (b.dataset.edge !== at.edge) { b.dataset.edge = at.edge; shown.w = null; }
     // (its length follows its words: read once per change of words or edge)
     shown.w ??= Math.max(POINTER_MIN, b.offsetWidth || POINTER_MIN);
-    const box = shown.box = clearOfLand(at, tabBox(at, { w: shown.w, h: POINTER_SIZE }), shown.avoid ?? [], shown.land ?? []);
+    let box = clearOfLand(at, tabBox(at, { w: shown.w, h: POINTER_SIZE }), shown.avoid ?? [], shown.land ?? []);
+    // (owner Q-THP-2 (a), r0ze 2026-12-10 23:27) no place clear of the HUD, and the tab would stand UNDER one of its things
+    //  (the walletless demo's open goal card at 768x1024 beside an open drawer: 131 of its 181 px, not to be pressed there):
+    //  it is put away as on the viewer's own land, and comes back when a place is clear. A box on the HUD's list is only
+    //  where to look — the list's boxes are wider than what is seen (the tabs' row) —: the browser says whether the tab's
+    //  own points would answer something else (under: its middle, or two of left end / middle / right end)
+    if (box && onHud(box, shown.avoid ?? []) && under(box)) box = null;
+    shown.box = box;
     // (no place off the viewer's own land: it is not shown; it comes back when the camera moves)
     b.classList?.toggle('hp-away', !box);
     if (!box) { shown.key = null; return; }

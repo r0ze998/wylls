@@ -36,7 +36,8 @@ export const chainErrorStatus = code => CHAIN_ERROR_STATUS[code] ?? (code ? 400 
 
 /** The response for a thrown error, and whether it is worth logging. */
 export function errorResponse(e) {
-  if (e instanceof RouteError) return { status: e.status, body: { error: e.message, code: e.code, ...e.extra }, log: e.status >= 500 };
+  // (v1-herald-harden: a RouteError's `headers`, e.g. RateLimited's Retry-After, go on the answer; both listeners spread `out.headers`)
+  if (e instanceof RouteError) return { status: e.status, body: { error: e.message, code: e.code, ...e.extra }, log: e.status >= 500, ...(e.headers ? { headers: e.headers } : {}) };
   const code = chainError(e.message);
   const status = chainErrorStatus(code);
   return {

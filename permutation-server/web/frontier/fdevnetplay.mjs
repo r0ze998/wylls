@@ -4,8 +4,9 @@
 //
 // The page SENDS ONLY ITS OWN PLAYER COMMANDS, signed by the player's connected wallet (Wallet Standard
 // `solana:signTransaction`, chain `solana:devnet`), with that wallet as fee payer AND actor: it pays its own fees and
-// rent; no relay key co-signs and the operator pays nothing (owner question O11 — whether a sponsor pays instead — is
-// still r0ze's; this path needs no answer to it). The Join registers the wallet itself as the session key (no in-game
+// rent; no relay key co-signs and the operator pays nothing. (item25-1, r0ze 2026-12-07 Q1 b: the operator pays the JOIN — a
+// gateway running --sponsor-join says so in its info, `sponsoredJoin`, and the page then sends that one command through the
+// relay's POST /f/join, inside the operator's daily caps; every other command stays wallet-paid here.) The Join registers the wallet itself as the session key (no in-game
 // key is made), so every command is one wallet signature. Everything a turn needs besides — the bell's anchor and
 // seed, SettleTicket (#104 `tickets`), the rim and the wide rings (#104 `rim_per_wedge`, #107 `wide_rings`),
 // WideSettleTicket / WideFinalize (#107 `wide-tickets`), the feed guard (#108) — is keeper A's, not the page's.
@@ -55,7 +56,20 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   if (!Array.isArray(v.commands) || !DEVNET_ACT_NAMES.every(n => v.commands.includes(n))) return null;
   // (devnet-page-outpost: an optional command — FileOutpost — joins the lane only when the gateway lists it)
   let lane; try { lane = devnetLane(seasonId, { extra: v.commands }); } catch { return null; }
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane });
+  // (item25-1, r0ze Q1 b: the gateway runs --sponsor-join — the Join goes to the relay's POST /f/join and a pool payer pays
+  //  its fee and the Citizen's rent; every other command stays wallet-paid on this lane)
+  const sponsoredJoin = object(v.join) && v.join.sponsored === true;
+  // (item25-1-village, r0ze Q-I25-1-2 b: and the player's FIRST village — PlaceHome, or the rim FileTicket — once per
+  //  wallet, through the relay's POST /f/relay in the same daily caps; only with the sponsored Join)
+  const sponsoredVillage = sponsoredJoin && object(v.first_village) && v.first_village.sponsored === true;
+  // (p2-w4-console-noise-cleanup: the gateway's OPTIONAL feeds, from its own configuration — `prize: false` only when it
+  //  says in so many words that it has no prize pool; null = it says nothing (an older gateway): the page asks as before)
+  const feeds = Object.freeze({ prize: object(v.feeds) && typeof v.feeds.prize === 'boolean' ? v.feeds.prize : null });
+  // (p2-w4-guest-join-jp-audit, item25-actions: the acts whose FEE the operator pays when the Citizen's session key signs
+  //  them — what a player who started with the browser key, fbrowserkey.mjs, can send; empty without --sponsor-acts)
+  const sponsoredActs = Object.freeze(sponsoredJoin && object(v.actions) && v.actions.sponsored === true && Array.isArray(v.actions.commands)
+    ? v.actions.commands.filter(n => typeof n === 'string' && lane.names.includes(n)) : []);
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, feeds });
 }
 
 /**
@@ -93,3 +107,9 @@ export const devnetWideVillageOn = dp => ['WideHarvest', 'WideBuild', 'WideTrain
  * TerritoryClaim: its world runs the program of #206/#209 — tiles, villages on own tiles, the nation-land reach witness).
  */
 export const devnetTerritoryOn = dp => !!dp?.lane?.names?.includes?.('TerritoryClaim');
+/**
+ * (world4-research-driver) Whether this devnet play carries world goal ②'s pledge and apply — ResearchPledge and
+ * ResearchApply, both (the gateway listed them; flocalplay-act.mjs devnetLane takes them only together). The research
+ * card itself shows only once the gateway's research context reads a started world (fdevnet-research.mjs).
+ */
+export const devnetResearchOn = dp => ['ResearchPledge', 'ResearchApply'].every(n => !!dp?.lane?.names?.includes?.(n));

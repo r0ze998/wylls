@@ -376,11 +376,21 @@ async fn territory_player_handler_answers_one_citizen_with_etag_and_gzip_without
     let v: Value = serde_json::from_slice(&plain).unwrap();
     assert_eq!(v["player"]["tiles"], 1);
     assert_eq!(v["player"]["upkeepMilliPerHour"], "990");
-    // the same answer again: the same ETag (304 with it)
+    // identity client sending the -gzip ETag gets 200 identity (never 304 onto unreadable gzip)
+    let mut id_with_gz_tag = HeaderMap::new();
+    id_with_gz_tag.insert(header::IF_NONE_MATCH, h[header::ETAG].clone());
+    let (s_id, h_id, _) = body(call(&app, &cit, &id_with_gz_tag).await).await;
+    assert_eq!(s_id, StatusCode::OK);
+    assert!(h_id.get(header::CONTENT_ENCODING).is_none());
+    assert_ne!(h_id[header::ETAG], h[header::ETAG]);
+    // the same gzip answer again: the same -gzip ETag (304 with Vary: Accept-Encoding)
     let mut same = HeaderMap::new();
+    same.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
     same.insert(header::IF_NONE_MATCH, h[header::ETAG].clone());
-    let (s, _, _) = body(call(&app, &cit, &same).await).await;
+    let (s, h304, _) = body(call(&app, &cit, &same).await).await;
     assert_eq!(s, StatusCode::NOT_MODIFIED);
+    assert_eq!(h304[header::ETAG], h[header::ETAG]);
+    assert_eq!(h304[header::VARY], "Accept-Encoding");
 }
 
 #[cfg(feature = "wide-world-experimental")]

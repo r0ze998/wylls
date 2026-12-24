@@ -14,8 +14,10 @@
 // answers 401 without a token" plus its log, and by `keeper.landed`: its journal
 // read with `sqlite3 -readonly` (newest landed write vs the RPC slot, or the herald
 // live slot without RPC; WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min at devnet's ≈ 0.24 s/slot;
-// keeper-stall-investigate, 11-26 21:04 → 11-27 nothing landed). Devnet RPC (owner approval B5): only
-// getGenesisHash / getSlot / getBalance / getAccountInfo, only to
+// keeper-stall-investigate, 11-26 21:04 → 11-27 nothing landed), and by `keeper.resolve`: the provinces'
+// resolved_next must keep advancing (keeper-skip-fix, D-keeper-w3-2). Devnet RPC (owner approval B5): only
+// getGenesisHash / getSlot / getBalance / getAccountInfo / getProgramAccounts (Province resolved_next, a 4-byte
+// slice, once per run), only to
 // https://api.devnet.solana.com (never mainnet), one call per --rpc-gap-ms
 // (default 1100), the genesis hash checked before any other call.
 //
@@ -25,6 +27,36 @@
 //          [--rpc-gap-ms N (>= 1000, default 1100)] [--timeline] [--no-world-yet]
 //          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)] [--goals-dir DIR]
 //          [--profile FILE] [--season ADDRESS] [--create-at UNIX]
+//          [--host mac|linux] [--units FILE] [--public-host HOST] [--keeper-journal FILE]
+//          [--rpc-url-env NAME [--rpc-header-file FILE] [--rpc-fallback-public]]
+//   --rpc-url-env NAME  (v1-ops-gaps-2 G-6, owner Q-OPS-3 (a); runbook §13) read the DEDICATED primary devnet RPC
+//                  instead of the public endpoint: its URL is taken from the environment variable NAME (e.g.
+//                  WYLLS_RPC_PRIMARY from /etc/wylls/credentials/rpc.env), never from the command line, and never
+//                  printed (lines say "dedicated RPC from NAME"). The same read-only methods, pacing and genesis check
+//                  first; the URL must be https, without user:pass, its host never naming mainnet or testnet; a
+//                  missing / bad value is a config error (exit 2), never a silent fall back to the public endpoint.
+//                  A redirect from the dedicated RPC is not followed (a failed call, v1-ops-gaps-3). With --no-rpc only
+//                  the NAME's spelling is checked (nothing is read, so the variable's value is not looked at).
+//                  Absent (the default): https://api.devnet.solana.com exactly as before.
+//   --rpc-header-file FILE  (with --rpc-url-env only) one `Name: value` line sent with every call to the dedicated RPC
+//                  (a header-auth provider, as the herald's / keeper's --rpc-header-file); never printed.
+//   --rpc-fallback-public  (p1-vps-migration-blockers; with --rpc-url-env only) when a read of the dedicated primary
+//                  fails in transport (unreachable, timeout, a non-2xx answer such as 429 / 5xx, a redirect, not JSON;
+//                  never on a JSON-RPC error, which is an answer, and never after a wrong genesis hash), the rest of
+//                  this run reads the public endpoint https://api.devnet.solana.com instead: its genesis hash is
+//                  checked first, the primary's header is not sent to it, and the run says so in one WARN line
+//                  (`rpc.failover`, naming the variable and the kind of failure, never the URL). The fallback is that
+//                  one fixed devnet URL (owner approval B5), so it can never be another cluster. The next run asks the
+//                  primary again (one failed read per timer run is the whole cost of a dead primary). Absent: a failed
+//                  primary is the `rpc` WARN and nothing else is read, as before.
+//   --host linux   (v1-ops-gaps G-5; runbook §9) the systemd VPS: the default `mac` is unchanged. In linux mode the
+//                  processes are the wylls-*.service units (LINUX_UNITS: `systemctl show`, or --units FILE with its
+//                  output), not `ps` patterns; no caffeinate; the world counts as set up (no season-driver / join-check
+//                  logs: those are the Mac's setup steps); the public host is --public-host (a named tunnel has no
+//                  log line to compare with); disk is `df -Pk /`; logs are journald (one `log.journald` line);
+//                  keeper.landed reads --keeper-journal only (the keeper's state dir is 0700, not readable by the
+//                  status user: without the flag the line says "not checked"); the world-goals dir defaults to
+//                  /var/lib/wylls/world-goals; --run-dir / --logs are read only when given. RPC is as on the Mac.
 //   --profile FILE the devnet profile naming the world to check (default: devnet-new-world-profile.json beside this
 //                  file = the live world 3). Read from it: programId, operator.seasonId / seasonAddress (the Season PDA)
 //                  and the service ports (services.herald.listen, services.relay.port / publicPort,
@@ -97,7 +129,64 @@ import { pathToFileURL } from 'node:url';
 
 export const DEVNET_RPC = 'https://api.devnet.solana.com';
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
-export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo']);
+export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo', 'getProgramAccounts']);
+/** Hosts a dedicated RPC URL may never name (as the gateway's devnet play rule): devnet only. */
+const REFUSED_RPC_HOSTS = ['mainnet', 'testnet'];
+const configError = (msg) => Object.assign(new Error(msg), { code: 'HEALTH_CONFIG' });
+/** A failed call that never got a JSON-RPC answer (the only kind --rpc-fallback-public moves on from). */
+const transportError = (msg) => Object.assign(new Error(msg), { transport: true });
+
+/**
+ * (G-6) Problems with a dedicated RPC URL (empty when fine). Never quotes the URL (a provider key may be in its path
+ * or query): only what is wrong with it.
+ */
+export function dedicatedRpcProblems(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return ['not a URL']; }
+  const out = [];
+  if (u.protocol !== 'https:') out.push('https only');
+  if (u.username || u.password) out.push('no user:pass in the URL');
+  const host = u.hostname.toLowerCase();
+  for (const bad of REFUSED_RPC_HOSTS) if (host.includes(bad)) out.push(`its host names ${bad}; devnet only`);
+  return out;
+}
+
+/** (G-6) One `Name: value` header line (a header-auth RPC provider); the value is never printed. */
+export function parseRpcHeader(text) {
+  const lines = String(text ?? '').replace(/\r?\n$/, '').split(/\r?\n/);
+  if (lines.length !== 1) return { error: 'one `Name: value` line' };
+  const m = /^([A-Za-z0-9-]+):[ \t]*(\S(?:.*\S)?)[ \t]*$/.exec(lines[0]);
+  if (!m) return { error: 'one `Name: value` line' };
+  if (['host', 'content-type', 'content-length', 'connection', 'transfer-encoding'].includes(m[1].toLowerCase())) return { error: `header ${m[1]} is not allowed` };
+  return { name: m[1], value: m[2] };
+}
+
+/**
+ * (G-6) The RPC health.mjs reads: null = the public endpoint (DEVNET_RPC, the default); with `--rpc-url-env NAME` the
+ * dedicated primary `{url, label, headers}` from `env[NAME]` (+ `--rpc-header-file`). Throws a config error (exit 2)
+ * that names the variable / file, never the URL or the header value.
+ */
+export function rpcEndpointOf(o, { env = process.env, readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+  if (o.rpcUrlEnv == null) {
+    if (o.rpcHeaderFile != null) throw configError('--rpc-header-file needs --rpc-url-env (the public endpoint takes no header)');
+    if (o.rpcFallbackPublic) throw configError('--rpc-fallback-public needs --rpc-url-env (without it the public endpoint is already what is read)');
+    return null;
+  }
+  const name = o.rpcUrlEnv;
+  const url = env[name];
+  if (url == null || url === '') throw configError(`--rpc-url-env ${name}: the variable is not set (or empty)`);
+  const bad = dedicatedRpcProblems(url);
+  if (bad.length) throw configError(`--rpc-url-env ${name}: ${bad.join('; ')}`);
+  const headers = {};
+  if (o.rpcHeaderFile != null) {
+    let text;
+    try { text = readFile(o.rpcHeaderFile); } catch { throw configError(`--rpc-header-file ${o.rpcHeaderFile}: cannot be read`); }
+    const h = parseRpcHeader(text);
+    if (h.error) throw configError(`--rpc-header-file ${o.rpcHeaderFile}: ${h.error}`);
+    headers[h.name] = h.value;
+  }
+  return { url, label: `dedicated RPC from ${name}`, headers };
+}
 
 // The operator's wallets, public addresses only (reports/devnet-deploy-2.md). Thresholds in SOL: below warn = WARN,
 // below fail = FAIL. The program, the season and the ports are the profile's (loadWorld).
@@ -236,6 +325,50 @@ export function readKeeperJournal(file, run = (args) => execFileSync('sqlite3', 
   } catch { return null; }
 }
 
+/**
+ * keeper.resolve (keeper-skip-fix, D-keeper-w3-2): do the world's provinces get resolved? keeper.landed said OK for 9
+ * days (11-28 → 12-07) while no World 3 province was resolved: any landed write (archive, payer care) counted. This reads
+ * every Province's `resolved_next` (one getProgramAccounts, 4-byte slice) and compares the sum with the previous run's.
+ * `rns` = resolved_next of each province, `chainBell` = the bell now, `prev` = the previous run's record
+ * {sum, advancedAt} (unix s), `now` unix s. → {level, detail, rec}. Not advancing for `stallMin.warn`/`fail` minutes
+ * while some province is more than `KEEPER_RESOLVE.caughtUpBells` behind is WARN/FAIL; so is a province more than
+ * `behindBells` behind whatever the trend. Nothing to resolve (all within `caughtUpBells`) is OK.
+ */
+export const KEEPER_RESOLVE = Object.freeze({ caughtUpBells: 6, behindBells: { warn: 24, fail: 144 }, stallMin: { warn: 20, fail: 60 } });
+export function keeperResolveCheck(rns, chainBell, prev, now) {
+  if (!Array.isArray(rns) || rns.length === 0) return { level: 'WARN', detail: 'no Province of this world found', rec: prev ?? null };
+  if (!Number.isFinite(chainBell)) return { level: 'WARN', detail: `${rns.length} provinces; no chain bell to compare`, rec: prev ?? null };
+  const sum = rns.reduce((a, b) => a + b, 0);
+  const min = Math.min(...rns);
+  const max = Math.max(...rns);
+  const gap = chainBell - min;
+  const known = prev && Number.isFinite(prev.sum) && Number.isFinite(prev.advancedAt);
+  const advanced = known && sum > prev.sum;
+  const advancedAt = !known || advanced ? now : prev.advancedAt;
+  const rec = { sum, min, max, chainBell, advancedAt };
+  const head = `${rns.length} provinces resolved_next ${min}..${max}, chain bell ${chainBell}, furthest behind ${gap} bells`;
+  if (gap <= KEEPER_RESOLVE.caughtUpBells) return { level: 'OK', detail: `${head}; all caught up`, rec };
+  const stalled = Math.round((now - advancedAt) / 60);
+  const trend = !known ? 'no previous run to compare' : advanced ? `advanced ${sum - prev.sum} province-bells since the last run` : `NOT advanced for ${stalled} min`;
+  let level = 'OK';
+  if (known && !advanced && stalled >= KEEPER_RESOLVE.stallMin.fail) level = 'FAIL';
+  else if (gap > KEEPER_RESOLVE.behindBells.fail) level = 'FAIL';
+  else if ((known && !advanced && stalled >= KEEPER_RESOLVE.stallMin.warn) || gap > KEEPER_RESOLVE.behindBells.warn) level = 'WARN';
+  return { level, detail: `${head}; ${trend}`, rec };
+}
+
+/** Province `resolved_next` values of season `seasonId` (one read-only getProgramAccounts; PSF1PROV magic, u32 at 72). */
+export async function readResolvedNext(rpc, program, seasonId) {
+  const id = Buffer.alloc(8);
+  id.writeBigUInt64LE(BigInt(seasonId));
+  const r = await rpc.call('getProgramAccounts', [program, {
+    encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 72, length: 4 },
+    filters: [{ memcmp: { offset: 0, bytes: Buffer.from('PSF1PROV').toString('base64'), encoding: 'base64' } },
+      { memcmp: { offset: 8, bytes: id.toString('base64'), encoding: 'base64' } }],
+  }]);
+  return (r ?? []).map((a) => Buffer.from(a.account.data[0], 'base64').readUInt32LE(0));
+}
+
 /** A slot (or slot count) for a note: the number, or "?" when it is not a finite number (never "NaN"). */
 export const slotText = (x) => (Number.isFinite(x) ? String(x) : '?');
 
@@ -312,12 +445,12 @@ export function judgeArgs(cmd) {
  * it aside). `dir`: the judge's state dir or null; `archiveMtime`: archive.jsonl's mtime in unix seconds or null;
  * `answer`: answer.json parsed (or null); `everyMs`: the judge's interval.
  */
-export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs = JUDGE_EVERY_MS_DEFAULT }) {
+export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs = JUDGE_EVERY_MS_DEFAULT, archive = 'archive.jsonl' }) {
   if (!installed) return { level: 'OK', detail: `not installed (no <run-dir>/${JUDGE_SCRIPT})` };
   if (!dir) return { level: 'FAIL', detail: `${JUDGE_SCRIPT} is installed but no world-goals-<n> state dir was found (judge --dir, --goals-dir, <run-dir>/world-goals-*)` };
   const iv = everyMs / 60_000;
   const lim = `WARN > ${JUDGE_STALE_READS.warn * iv} min, FAIL > ${JUDGE_STALE_READS.fail * iv} min at one read every ${iv} min`;
-  if (!Number.isFinite(archiveMtime)) return { level: 'FAIL', detail: `${dir}: no archive.jsonl (the judge has never read the herald) (${lim})` };
+  if (!Number.isFinite(archiveMtime)) return { level: 'FAIL', detail: `${dir}: no ${archive} (the judge has never read the herald) (${lim})` };
   const ageS = now - archiveMtime;
   const ageMin = Math.max(0, Math.round(ageS / 60));
   const a = answer && typeof answer === 'object' ? answer : null;
@@ -327,7 +460,7 @@ export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs 
   else if (ageS > JUDGE_STALE_READS.warn * everyMs / 1000) level = 'WARN';
   if (level === 'OK' && !a) level = 'WARN';
   const stale = ageS > JUDGE_STALE_READS.warn * everyMs / 1000 ? ' — the gateway keeps serving this old answer and the page cannot tell' : '';
-  return { level, detail: `newest read ${ageMin} min ago (${path.basename(dir)}/archive.jsonl); ${ans} (${lim})${stale}` };
+  return { level, detail: `newest read ${ageMin} min ago (${path.basename(dir)}/${archive}); ${ans} (${lim})${stale}` };
 }
 
 /**
@@ -479,6 +612,57 @@ export function expectedProcs(ms, joinDone, postponed = null, goals = false, por
     { key: 'proc.world-goals', re: JUDGE_RE, want: Boolean(goals), notYet: `not installed (no <run-dir>/${JUDGE_SCRIPT})` },
   ];
 }
+
+/**
+ * (G-5) The systemd units health.mjs --host linux reads (runbook §0, scripts/devnet/production/systemd/). `want`:
+ * true = must be active; 'if-installed' = checked only when systemd knows the unit (LoadState not not-found).
+ */
+export const LINUX_UNITS = Object.freeze([
+  { key: 'unit.herald', id: 'wylls-herald.service', want: true },
+  { key: 'unit.gateway', id: 'wylls-gateway.service', want: true },
+  { key: 'unit.keeper', id: 'wylls-keeper.service', want: true },
+  { key: 'unit.tunnel', id: 'wylls-tunnel.service', want: true },
+  { key: 'unit.world-goals', id: 'wylls-world-goals.service', want: 'if-installed' },
+  // (p1-vps-migration-blockers) WORLD 4's judge (devnet-world4-judges.mjs): the same state dir and answer.json, its
+  // own archive file. The two judge units conflict (one world per host), so at most one is installed and running.
+  { key: 'unit.world4-judges', id: 'wylls-world4-judges.service', want: 'if-installed' },
+]);
+/** The archive each judge unit appends to in the goals dir (goals.judge reads its mtime). */
+export const LINUX_JUDGE_ARCHIVES = Object.freeze({ 'wylls-world-goals.service': 'archive.jsonl', 'wylls-world4-judges.service': 'archive-w4.jsonl' });
+export const LINUX_UNIT_PROPS = 'Id,LoadState,ActiveState,SubState,Result,NRestarts';
+/** Linux-mode defaults (the units' StateDirectory=). */
+export const LINUX_PATHS = Object.freeze({ goalsDir: '/var/lib/wylls/world-goals', df: '/' });
+
+/** `systemctl show --property=…` text (blocks split by a blank line) → {Id: {Id, LoadState, ActiveState, …}}. */
+export function parseUnits(text) {
+  const out = {};
+  for (const block of String(text ?? '').split(/\n\s*\n/)) {
+    const u = Object.fromEntries(block.split('\n').map((l) => /^([A-Za-z]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]));
+    if (u.Id) out[u.Id] = u;
+  }
+  return out;
+}
+
+/** Is a unit known to systemd (in the output and not LoadState=not-found)? */
+export const unitInstalled = (u) => Boolean(u) && u.LoadState !== 'not-found';
+
+/** One unit's state → {level, detail}. Not installed: FAIL when wanted, OK when 'if-installed'. */
+export function unitCheck(spec, u) {
+  if (!unitInstalled(u)) return spec.want === true ? { level: 'FAIL', detail: `${spec.id} not installed (or not in the units output)` } : { level: 'OK', detail: `${spec.id} not installed` };
+  const sub = u.SubState ? `/${u.SubState}` : '';
+  if (u.Result === 'start-limit-hit') return { level: 'FAIL', detail: `${spec.id} start limit hit: crash loop stopped, needs a person` };
+  if (u.ActiveState === 'failed') return { level: 'FAIL', detail: `${spec.id} failed (${u.Result ?? '?'})` };
+  if (u.ActiveState !== 'active') return { level: 'FAIL', detail: `${spec.id} ${u.ActiveState ?? '?'}${sub}` };
+  if (Number(u.NRestarts) > 0) return { level: 'WARN', detail: `${spec.id} active${sub}, ${u.NRestarts} restart(s) since the unit was started` };
+  return { level: 'OK', detail: `${spec.id} active${sub}` };
+}
+
+/** Milestones on a systemd host (G-5): no driver logs; the world exists once the units run (or none with --no-world-yet). */
+export const LINUX_MILESTONES = Object.freeze({
+  setupComplete: { at: null, line: 'systemd host (--host linux): the world is set up before the units are installed' },
+  gatewayStarted: { at: null, line: 'systemd host: wylls-gateway.service' },
+  keeperStarted: { at: null, line: 'systemd host: wylls-keeper.service' },
+});
 
 /** `ps -axo pid=,etime=,command=` text → [{pid, etime, cmd}]. */
 export function parsePs(text) {
@@ -662,16 +846,48 @@ function parseArgs(argv) {
     else if (k === '--profile') o.profile = path.resolve(v());
     else if (k === '--season') o.season = v();
     else if (k === '--create-at') { o.createAt = Number(v()); if (!(Number.isInteger(o.createAt) && o.createAt > 0)) throw new Error('--create-at needs a unix time'); }
+    else if (k === '--host') { o.host = v(); if (!['mac', 'linux'].includes(o.host)) throw new Error('--host needs mac or linux'); }
+    else if (k === '--units') o.units = v();
+    else if (k === '--public-host') { o.publicHost = v(); if (!/^[a-z0-9.-]+(:\d+)?$/i.test(o.publicHost)) throw new Error('--public-host needs a host name (no scheme, no path)'); }
+    else if (k === '--keeper-journal') o.keeperJournalFile = path.resolve(v());
+    else if (k === '--rpc-url-env') { o.rpcUrlEnv = v(); if (!/^[A-Z_][A-Z0-9_]*$/.test(o.rpcUrlEnv)) throw new Error('--rpc-url-env needs an environment variable NAME (A-Z, 0-9, _), not a URL'); }
+    else if (k === '--rpc-fallback-public') o.rpcFallbackPublic = true;
+    else if (k === '--rpc-header-file') { o.rpcHeaderFile = v(); if (!path.isAbsolute(o.rpcHeaderFile)) throw new Error('--rpc-header-file needs an absolute path'); }
     else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
     else throw new Error(`unknown option ${k}`);
   }
+  // (G-5) a systemd host has no ~/wylls-devnet-run or Mac log dir: read them only when given
+  if (o.host === 'linux') {
+    if (!argv.includes('--run-dir')) o.runDir = null;
+    if (!argv.includes('--logs')) o.logs = null;
+  }
   return o;
 }
 
-/** A devnet-only, read-only, rate-limited JSON-RPC caller (fetchFn: tests only; the URL stays devnet). */
-export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch } = {}) {
-  if (url !== DEVNET_RPC) throw new Error('health.mjs reads only https://api.devnet.solana.com');
+/**
+ * A devnet-only, read-only, rate-limited JSON-RPC caller (fetchFn: tests only; the URL stays devnet). `dedicated`
+ * (G-6, rpcEndpointOf): the operator's own devnet primary instead of the public endpoint; the same methods and pacing,
+ * its URL checked again here and never in an error (a failed call says HTTP n / unreachable / timeout).
+ */
+export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch, dedicated = null } = {}) {
+  let headers = { 'content-type': 'application/json' };
+  if (dedicated) {
+    const bad = dedicatedRpcProblems(dedicated.url);
+    if (bad.length) throw configError(`dedicated RPC: ${bad.join('; ')}`);
+    url = dedicated.url;
+    headers = { ...(dedicated.headers ?? {}), ...headers };
+  } else if (url !== DEVNET_RPC) throw new Error('health.mjs reads only https://api.devnet.solana.com');
+  const hide = dedicated ? (msg) => {
+    let t = String(msg);
+    for (const part of [dedicated.url, ...Object.values(dedicated.headers ?? {})]) if (part && part.length >= 4) t = t.split(part).join('…');
+    // and every path segment / query value on its own (a provider key is usually one of them)
+    try {
+      const u = new URL(dedicated.url);
+      for (const part of [u.pathname, u.search, ...u.pathname.split('/'), ...u.searchParams.values()]) if (part && part.length >= 4) t = t.split(part).join('…');
+    } catch { /* checked above */ }
+    return t;
+  } : (msg) => msg;
   let last = 0;
   let calls = 0;
   const call = async (method, params = []) => {
@@ -680,16 +896,52 @@ export function makeRpc({ url = DEVNET_RPC, gapMs = 1100, fetchFn = fetch } = {}
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last = Date.now();
     calls++;
-    const r = await fetchFn(url, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: calls, method, params }), signal: AbortSignal.timeout(15000),
-    });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const j = await r.json();
-    if (j.error) throw new Error(`${j.error.code} ${j.error.message}`);
+    let r;
+    const init = { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: calls, method, params }), signal: AbortSignal.timeout(15000) };
+    // (v1-ops-gaps-3, D-verify-pr818-3) the dedicated RPC's redirect is not followed: it could lead to an http or
+    // mainnet-named host the URL rules refuse, and fetch would carry the provider header (x-api-key) across origins.
+    // A 3xx answer is then a failed call (`HTTP 3xx, redirect not followed`); its Location is never read or printed.
+    if (dedicated) init.redirect = 'manual';
+    if (!dedicated) r = await fetchFn(url, init);
+    else {
+      // a fetch error can carry the URL in its cause: say only what kind of failure it was
+      try { r = await fetchFn(url, init); } catch (e) { throw transportError(e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'); }
+    }
+    if (dedicated && (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400))) throw transportError(`HTTP ${r.status || '3xx'}, redirect not followed`);
+    if (!r.ok) throw transportError(`HTTP ${r.status}`);
+    let j;
+    try { j = await r.json(); } catch (e) { if (dedicated) throw transportError('not JSON'); throw e; }
+    if (j.error) throw new Error(hide(`${j.error.code} ${j.error.message}`));
     return j.result;
   };
-  return { call, count: () => calls };
+  return { call, count: () => calls, hide };
+}
+
+/**
+ * (p1-vps-migration-blockers, --rpc-fallback-public) `primary` (the dedicated RPC's makeRpc) with the public devnet
+ * endpoint behind it: the first read that fails in TRANSPORT (e.transport: unreachable / timeout / non-2xx / redirect /
+ * not JSON — never a JSON-RPC error, never the caller's own 'stop') moves this run to `makeFallback()` (makeRpc of the
+ * public endpoint): its genesis hash is checked first, then the failed read and every later one go there. One way per
+ * run (no flapping inside a run; the next run starts on the primary again). → `{call, count(), hide, failover()}`;
+ * `failover()` = null or `{reason, calls: {primary, fallback}}`.
+ */
+export function withPublicFallback(primary, makeFallback) {
+  let fb = null;
+  let reason = null;
+  const call = async (method, params = []) => {
+    if (fb) return fb.call(method, params);
+    try { return await primary.call(method, params); } catch (e) {
+      if (!e?.transport) throw e;
+      const next = makeFallback();
+      const g = await next.call('getGenesisHash');
+      if (g !== DEVNET_GENESIS) throw new Error(`${e.message}; and the public fallback's genesis is not devnet: no further RPC`);
+      reason = e.message;
+      fb = next;
+      return method === 'getGenesisHash' ? g : fb.call(method, params);
+    }
+  };
+  return { call, count: () => primary.count() + (fb ? fb.count() : 0), hide: primary.hide,
+    failover: () => (fb ? { reason, calls: { primary: primary.count(), fallback: fb.count() } } : null) };
 }
 
 async function getJson(url, ms = 8000) {
@@ -730,12 +982,17 @@ export async function runChecks(o) {
   const W = o.world ?? loadWorld(o);
   const P = o.ports ?? W.ports;
 
+  // (G-5) --host linux: the systemd VPS (see the usage); the default (mac) runs exactly as before
+  const linux = o.host === 'linux';
+  // (G-6) the RPC to read, resolved before anything is read: a bad --rpc-url-env is a config error (exit 2) at once
+  const endpoint = o.rpc ? rpcEndpointOf(o, { ...(o.env ? { env: o.env } : {}), ...(o.readHeaderFile ? { readFile: o.readHeaderFile } : {}) }) : null;
+
   // logs and milestones (head of the small driver logs, so the first line wins)
   const texts = {};
-  for (const m of MILESTONES) if (!(m.file in texts)) texts[m.file] = readText(path.join(o.logs, m.file));
-  const ms = milestonesFrom(texts);
-  const joinResult = readText(o.joinResult ?? path.join(os.homedir(), 'Projects/wylls-grok-state/evidence/devnet-deploy-2/join-check/result.json'));
-  const joinDone = Boolean(ms.joinCheckDone) || Boolean(joinResult);
+  if (!linux) for (const m of MILESTONES) if (!(m.file in texts)) texts[m.file] = readText(path.join(o.logs, m.file));
+  const ms = linux ? (o.noWorldYet ? {} : { ...LINUX_MILESTONES }) : milestonesFrom(texts);
+  const joinResult = linux ? null : readText(o.joinResult ?? path.join(os.homedir(), 'Projects/wylls-grok-state/evidence/devnet-deploy-2/join-check/result.json'));
+  const joinDone = linux || Boolean(ms.joinCheckDone) || Boolean(joinResult);
 
   // "world creation postponed / no world yet": flag or marker; stale once the driver log shows the world being made
   const marked = postponedFrom(o, readText);
@@ -746,29 +1003,57 @@ export async function runChecks(o) {
 
   // processes
   let procs = [];
-  try { procs = parsePs(o.psText ?? execFileSync('ps', ['-axo', 'pid=,etime=,command='], { encoding: 'utf8', maxBuffer: 16 << 20 })); }
-  catch (e) { add('FAIL', 'proc.ps', `ps failed: ${e.message}`); }
   // "restarted" is judged against the previous run (--state) or the process's age, never a PID written in this file
   const prevState = o.prevState ?? (o.state ? JSON.parse(readText(o.state) ?? '{}') : null);
+  const procState = {};
+  let goalsInstalled;
+  let judgeUnit = null; // linux: the installed judge unit (LINUX_JUDGE_ARCHIVES)
+  if (linux) {
+    // (G-5) the units, not ps (a hardened status unit cannot see other processes: ProtectProc=invisible)
+    let units = null;
+    try {
+      units = parseUnits(o.unitsText ?? (o.units ? fs.readFileSync(o.units, 'utf8')
+        : execFileSync('systemctl', ['show', `--property=${LINUX_UNIT_PROPS}`, ...LINUX_UNITS.map((u) => u.id)], { encoding: 'utf8', timeout: 10_000 })));
+    } catch (e) { add('FAIL', 'unit.systemctl', `${o.units ? `--units ${o.units}` : 'systemctl show'} failed: ${e.message}`); }
+    // world 3's judge or world 4's (LINUX_JUDGE_ARCHIVES): whichever unit is installed
+    // (the units conflict; if both are installed the running one is the judge, else the first)
+    const judges = Object.keys(LINUX_JUDGE_ARCHIVES).filter((id) => unitInstalled(units?.[id]));
+    judgeUnit = judges.find((id) => units[id].ActiveState === 'active') ?? judges[0] ?? null;
+    goalsInstalled = judgeUnit !== null;
+    if (units) {
+      for (const spec of LINUX_UNITS) {
+        // gateway / keeper are not expected while the world is postponed (--no-world-yet), as on the Mac
+        const off = postponed && (spec.key === 'unit.gateway' || spec.key === 'unit.keeper');
+        const r = off && !unitInstalled(units[spec.id]) ? { level: 'OK', detail: `${spec.id} not expected: world creation postponed` } : unitCheck(spec, units[spec.id]);
+        add(r.level, spec.key, r.detail);
+      }
+    }
+  } else {
+  try { procs = parsePs(o.psText ?? execFileSync('ps', ['-axo', 'pid=,etime=,command='], { encoding: 'utf8', maxBuffer: 16 << 20 })); }
+  catch (e) { add('FAIL', 'proc.ps', `ps failed: ${e.message}`); }
   const ov = procOverrides(o.runDir, readText);
   if (ov.problems.length) add('WARN', 'proc.overrides', ov.problems.join('; '));
   const warnMin = o.restartWarnMin ?? ov.restartWarnMin ?? RESTART_WARN_MIN;
-  const procState = {};
-  const goalsInstalled = readText(path.join(o.runDir, JUDGE_SCRIPT)) != null;
+  goalsInstalled = readText(path.join(o.runDir, JUDGE_SCRIPT)) != null;
   for (const spec of expectedProcs(ms, joinDone, postponed, goalsInstalled, W.ports)) {
     const r = procCheck(spec, procs, { expect: ov.expect[spec.key], tracked: prevState != null, prev: prevState?.procs?.[spec.key], warnMin });
     add(r.level, spec.key, r.detail);
     if (r.rec) procState[spec.key] = r.rec;
   }
+  }
 
-  // RPC (read-only): genesis first, then slot, season account, balances
+  // RPC (read-only): genesis first, then slot, season account, balances. (G-6) --rpc-url-env: the dedicated primary.
   let rpcSlot = null;
   let season = null;
+  let resolveRec = null;
   if (o.rpc) {
-    const rpc = makeRpc({ gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}) });
+    const rpcOpts = { gapMs: o.rpcGapMs ?? 1100, ...(o.rpcFetch ? { fetchFn: o.rpcFetch } : {}) };
+    const primaryRpc = makeRpc({ ...rpcOpts, ...(endpoint ? { dedicated: endpoint } : {}) });
+    // (--rpc-fallback-public) a dedicated primary that fails in transport: the rest of the run reads the public endpoint
+    const rpc = endpoint && o.rpcFallbackPublic ? withPublicFallback(primaryRpc, () => makeRpc(rpcOpts)) : primaryRpc;
     try {
       const g = await rpc.call('getGenesisHash');
-      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${g} is not devnet: no further RPC`); throw new Error('stop'); }
+      if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${rpc.hide(String(g)).slice(0, 64)} is not devnet: no further RPC`); throw new Error('stop'); }
       add('OK', 'rpc.genesis', 'devnet');
       rpcSlot = await rpc.call('getSlot', [{ commitment: 'confirmed' }]);
       const a = await rpc.call('getAccountInfo', [W.season, { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 384 } }]);
@@ -776,6 +1061,20 @@ export async function runChecks(o) {
       else {
         season = decodeSeason(Buffer.from(a.value.data[0], 'base64'), now);
         if (a.value.owner !== W.program) add('FAIL', 'season.account', `owner ${a.value.owner} is not the program`);
+      }
+      // keeper.resolve (D-keeper-w3-2): only once the world runs
+      if (season && season.status >= 3 && Number.isFinite(season.genesisTs) && season.bellSecs > 0) {
+        try {
+          const rns = await readResolvedNext(rpc, W.program, W.seasonId);
+          const chainBell = Math.floor((now - season.genesisTs) / season.bellSecs);
+          const kr = keeperResolveCheck(rns, chainBell, prevState?.resolve ?? null, now);
+          add(kr.level, 'keeper.resolve', kr.detail);
+          resolveRec = kr.rec;
+        } catch (e) {
+          if (e.message === 'stop') throw e;
+          add('WARN', 'keeper.resolve', `province read failed: ${e.message}`);
+          resolveRec = prevState?.resolve ?? null;
+        }
       }
       const pre = !season || season.status === 0;
       for (const w of DEPLOY.wallets) {
@@ -791,7 +1090,9 @@ export async function runChecks(o) {
     } catch (e) {
       if (e.message !== 'stop') add('WARN', 'rpc', `devnet RPC read failed: ${e.message}`);
     }
-    add('OK', 'rpc.calls', `${rpc.count()} read-only calls`);
+    const fo = rpc.failover?.() ?? null;
+    if (fo) add('WARN', 'rpc.failover', `${endpoint.label} failed (${rpc.hide(fo.reason)}); this run read the public devnet endpoint instead (genesis checked). The next run asks the primary again`);
+    add('OK', 'rpc.calls', `${rpc.count()} read-only calls${endpoint ? ` (${endpoint.label}${fo ? `: ${fo.calls.primary}; public fallback: ${fo.calls.fallback}` : ''})` : ''}`);
     const ph = phaseCheck(season, now, ms, postponed);
     add(ph.level, 'season.phase', ph.detail);
   }
@@ -842,19 +1143,21 @@ export async function runChecks(o) {
     const jp = procs.find((p) => JUDGE_RE.test(p.cmd));
     const ja = judgeArgs(jp?.cmd);
     const newest = () => {
+      if (linux && !o.runDir) return LINUX_PATHS.goalsDir;
       try {
         const n = fs.readdirSync(o.runDir).map((f) => /^world-goals-(\d+)$/.exec(f)).filter(Boolean).sort((a, b) => Number(b[1]) - Number(a[1]))[0];
         return n ? path.join(o.runDir, n[0]) : null;
       } catch { return null; }
     };
     const dir = goalsInstalled ? (ja.dir ?? o.goalsDir ?? newest()) : null;
+    const judgeArchive = LINUX_JUDGE_ARCHIVES[judgeUnit] ?? 'archive.jsonl';
     let archiveMtime = null;
     let answer = null;
     if (dir) {
-      try { archiveMtime = fs.statSync(path.join(dir, 'archive.jsonl')).mtimeMs / 1000; } catch { /* none */ }
+      try { archiveMtime = fs.statSync(path.join(dir, judgeArchive)).mtimeMs / 1000; } catch { /* none */ }
       try { answer = JSON.parse(readText(path.join(dir, 'answer.json')) ?? 'null'); } catch { answer = null; }
     }
-    const jc = judgeCheck({ installed: goalsInstalled, dir, archiveMtime, answer, now, everyMs: ja.everyMs ?? JUDGE_EVERY_MS_DEFAULT });
+    const jc = judgeCheck({ installed: goalsInstalled, dir, archiveMtime, answer, now, everyMs: ja.everyMs ?? JUDGE_EVERY_MS_DEFAULT, archive: judgeArchive });
     add(jc.level, 'goals.judge', jc.detail);
     if (goalsInstalled && ms.gatewayStarted) {
       let g = null;
@@ -870,18 +1173,23 @@ export async function runChecks(o) {
       const k = await getJson(`http://127.0.0.1:${P.keeper}/v1/status`, 5000);
       add(k.status === 401 ? 'OK' : 'WARN', 'keeper.api', `/v1/status without token → HTTP ${k.status}${k.status === 401 ? ' (API up; duties/rent/lag need the token, read from the log below)' : ''}`);
     } catch (e) { add('FAIL', 'keeper.api', `no answer on :${P.keeper}: ${e.message}`); }
-    const kl = keeperLandedCheck(o.keeperJournal !== undefined ? o.keeperJournal : readKeeperJournal(path.join(o.runDir, 'keeper-a', 'keeper.journal.sqlite')), { rpc: rpcSlot, herald: heraldLive });
-    add(kl.level, 'keeper.landed', kl.detail);
+    if (linux && o.keeperJournal === undefined && !o.keeperJournalFile) add('OK', 'keeper.landed', 'not checked: pass --keeper-journal FILE (the keeper\'s state dir is 0700, not the status user\'s; keeper.resolve still reads the chain)');
+    else {
+      const kl = keeperLandedCheck(o.keeperJournal !== undefined ? o.keeperJournal : readKeeperJournal(o.keeperJournalFile ?? path.join(o.runDir, 'keeper-a', 'keeper.journal.sqlite')), { rpc: rpcSlot, herald: heraldLive });
+      add(kl.level, 'keeper.landed', kl.detail);
+    }
   } else {
     add('OK', 'keeper.api', postponed ? 'not started: world creation postponed' : 'not started yet (the driver starts it after CreateSeason)');
     add('OK', 'keeper.landed', postponed ? 'not expected: world creation postponed' : 'not started yet (the driver starts keeper A after CreateSeason)');
   }
 
   // tunnel name vs the herald's public host, and the public URL from outside (Cloudflare edge)
-  const host = (readText(path.join(o.runDir, 'public-host')) ?? '').trim();
-  const tlog = tailText(path.join(o.logs, 'devnet-tunnel.log')) ?? '';
+  // (G-5) a named tunnel keeps its host: on linux it is --public-host, with no quick-tunnel log line to compare
+  const host = linux ? (o.publicHost ?? '') : (readText(path.join(o.runDir, 'public-host')) ?? '').trim();
+  const tlog = linux ? '' : tailText(path.join(o.logs, 'devnet-tunnel.log')) ?? '';
   const th = tunnelHost(tlog);
-  if (!host) add('FAIL', 'tunnel.host', 'no public-host file');
+  if (!host && linux) add('WARN', 'tunnel.host', 'no --public-host: the public page is not checked');
+  else if (!host) add('FAIL', 'tunnel.host', 'no public-host file');
   else if (th && th !== host) add('FAIL', 'tunnel.host', `tunnel now serves ${th} but the herald allows ${host}: the tunnel restarted, the public URL changed`);
   else add('OK', 'tunnel.host', `${host}`);
   if (o.public && host) {
@@ -898,7 +1206,8 @@ export async function runChecks(o) {
   }
 
   // join check outcome
-  if (joinResult) {
+  if (linux) add('OK', 'join.check', 'not checked on a systemd host (the join driver is a Mac setup step)');
+  else if (joinResult) {
     let j = null;
     try { j = JSON.parse(joinResult); } catch { /* keep null */ }
     const ok = j && (j.ok === true || j.pass === true || j.result === 'PASS' || j.joined === true);
@@ -908,13 +1217,14 @@ export async function runChecks(o) {
 
   // disk
   try {
-    const df = (o.dfText ?? execFileSync('df', ['-k', '/System/Volumes/Data'], { encoding: 'utf8' })).trim().split('\n').pop().split(/\s+/);
+    const df = (o.dfText ?? execFileSync('df', linux ? ['-Pk', LINUX_PATHS.df] : ['-k', '/System/Volumes/Data'], { encoding: 'utf8' })).trim().split('\n').pop().split(/\s+/);
     const gib = Number(df[3]) / (1024 * 1024);
     add(gib < 10 ? 'FAIL' : gib < 40 ? 'WARN' : 'OK', 'disk.free', `${gib.toFixed(1)} GiB free (< 40 WARN, < 10 FAIL)`);
   } catch (e) { add('WARN', 'disk.free', `df failed: ${e.message}`); }
 
-  // log error rates (last N lines)
-  for (const f of ['devnet-season-driver.log', 'devnet-herald.log', 'devnet-gateway.log', 'devnet-keeper-a.log', 'devnet-join-check.log', 'devnet-tunnel.log', 'devnet-world-goals.log']) {
+  // log error rates (last N lines); on a systemd host the services log to journald (runbook §9)
+  if (linux && !o.logs) add('OK', 'log.journald', "the services log to journald (journalctl -u 'wylls-*'); unit states above");
+  else for (const f of ['devnet-season-driver.log', 'devnet-herald.log', 'devnet-gateway.log', 'devnet-keeper-a.log', 'devnet-join-check.log', 'devnet-tunnel.log', 'devnet-world-goals.log']) {
     const t = tailText(path.join(o.logs, f));
     if (t == null) { add('OK', `log.${f.replace(/^devnet-|\.log$/g, '')}`, 'no log yet'); continue; }
     const c = scanLog(t, o.logLines);
@@ -923,7 +1233,7 @@ export async function runChecks(o) {
     add(lv, `log.${f.replace(/^devnet-|\.log$/g, '')}`, `last ${c.lines} lines: ${c.error} error, ${c.restart} restart, ${c.fatal} fatal${last ? ` | ${last.slice(0, 140)}` : ''}`);
   }
 
-  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec, world: W };
+  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec, world: W, resolve: resolveRec };
 }
 
 export function overallOf(out) {
@@ -933,7 +1243,7 @@ export function overallOf(out) {
 }
 
 /** Merge first-seen milestone times into the state file. */
-export function mergeState(state, { at, ms, season, procs, postponed, herald, world }) {
+export function mergeState(state, { at, ms, season, procs, postponed, herald, world, resolve }) {
   const s = { ...state, firstSeen: { ...(state.firstSeen ?? {}) }, fromLogs: { ...(state.fromLogs ?? {}) } };
   // the world this state describes, and its CreateSeason time as the chain stores it (timelineText quotes it)
   if (world) s.world = { seasonId: world.seasonId, season: world.season, ...(world.createAt ? { createAt: world.createAt } : {}) };
@@ -941,6 +1251,8 @@ export function mergeState(state, { at, ms, season, procs, postponed, herald, wo
   if (procs) s.procs = { ...(state.procs ?? {}), ...procs };
   // herald-pull-chunk: the archive's newest slot, so the next run can tell "progressing" from "stuck"
   if (herald) s.herald = { ...herald, at: jst(at) };
+  // keeper-skip-fix: the provinces' resolved_next sum and when it last grew (keeper.resolve's "not advanced for")
+  if (resolve) s.resolve = resolve;
   const seen = (k) => { if (!s.firstSeen[k]) s.firstSeen[k] = jst(at); };
   if (season) {
     seen(`status:${season.statusName}`);

@@ -135,10 +135,20 @@ export const WIDE = Object.freeze(new Set(['practice', 'report']));
 export const STAGE = Object.freeze(new Set(['nation']));
 
 /** The kinds that lift the phone sheet from its peek (a selection or an order stays low: the map is being used). */
+/** A phone held sideways (the demo's phonelayout.mjs SIDEWAYS; frontier.css's sideways rules). */
+export const SIDEWAYS_PHONE = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
+/**
+ * (fix-opening, owner Q-FO-1 (a), r0ze 2026-12-10) Whether drawer `kind` opening on a phone stays at the sheet's peek
+ * instead of lifting it (LIFTS): the first village's welcome on a phone held sideways, for the first look only (`low`:
+ * FS.openingLow, until the player first touches the map or the sheet). At 667x375 the lifted sheet left no map at all.
+ */
+export const lowFirstLook = (kind, { sideways = false, low = false } = {}) => kind === 'home' && !!sideways && !!low;
 export const LIFTS = Object.freeze(new Set(['practice', 'report', 'holding', 'hosts', 'marches', 'more', 'guide', 'join', 'nation', 'territory', 'home', 'wait', 'spectate']));
 
 /** A part of the drawer that scrolls by itself above a foot that stays (the order's body above its seal: `data-scroll`) never rests with a row cut by the foot. */
 export const ROW_GAP_MAX = 160;
+/** A part held at its min-height grows by this many px at most to show the row at its foot whole (the clear paper between an order's foot lines and its keys: frontier.css `.order-foot` gap 8 px + the keys' own 10 px, less the fade). */
+export const ROW_GROW_MAX = 12;
 /** A gap of this many px or more carries the "goes on below" mark. */
 export const GAP_MARK_MIN = 36;
 /**
@@ -150,11 +160,24 @@ export function settleRows(doc = globalThis.document, rowsOf = part => part.quer
   let n = 0;
   for (const part of doc?.querySelectorAll?.('[data-scroll]') ?? []) {
     part.style?.setProperty?.('--row-gap', '0px');
+    part.style?.removeProperty?.('min-height');
     // (a gap tall enough to read as a hole carries a small mark that the page goes on below: frontier.css `[data-gap="more"]`)
     if (part.dataset && part.dataset.gap) part.dataset.gap = '';
-    if (!(part.clientHeight > 0) || part.scrollTop > 0 || part.scrollHeight <= part.clientHeight + 1) continue;
-    const gap = rowGap(part.clientHeight, [...rowsOf(part)].map(el => { const r = el.getBoundingClientRect(), t = part.getBoundingClientRect().top; return { top: r.top - t, bottom: r.bottom - t, leaf: !el.querySelector?.(':scope > *:not(span):not(strong):not(svg):not(input):not(small)') || el.matches?.('.versus > div, .picks, p, li, header, .stepper, .c-label, .mc-dest > *'), head: !!el.matches?.('.c-label') }; }));
-    if (gap > 0) { part.style.setProperty('--row-gap', `${gap}px`); if (part.dataset && gap >= GAP_MARK_MIN) part.dataset.gap = 'more'; n++; }
+    const h = part.clientHeight;
+    if (!(h > 0) || part.scrollTop > 0 || part.scrollHeight <= h + 1) continue;
+    const t = part.getBoundingClientRect().top, rows = [...rowsOf(part)].map(el => { const r = el.getBoundingClientRect(); return { top: r.top - t, bottom: r.bottom - t, leaf: !el.querySelector?.(':scope > *:not(span):not(strong):not(svg):not(input):not(small)') || el.matches?.('.versus > div, .picks, p, li, header, .stepper, .c-label, .mc-dest > *'), head: !!el.matches?.('.c-label') }; });
+    const gap = rowGap(h, rows);
+    // (v1-polish-1220 A6) a part held at its min-height (frontier.css: an order's body keeps 96 px on a phone held
+    // sideways) cannot give the gap up: the bare paper only pushed the foot down (49 px blank at 844 × 390 EN).
+    // (fix-demo-march-cutline-1223, D-v1-polish-1220-1) There the row cut by the foot was left cut — the destination's
+    // name, 6 px short at 844 × 390 EN. When ROW_GROW_MAX px or less would show it whole, the part's floor rises to that
+    // row's foot instead (an inline min-height, taken away again at each settle): the foot under it gives the clear
+    // paper above its keys, no line of it
+    if (!(gap > 0)) continue;
+    if (h - gap < (parseFloat(globalThis.getComputedStyle?.(part).minHeight) || 0) - 0.5) {
+      const to = Math.ceil(Math.min(...rows.filter(r => r.leaf && !r.head && r.top < h - 0.5 && r.bottom > h + 0.5).map(r => r.bottom)));
+      if (to - h <= ROW_GROW_MAX) part.style.minHeight = `${to}px`;
+    } else { part.style.setProperty('--row-gap', `${gap}px`); if (part.dataset && gap >= GAP_MARK_MIN) part.dataset.gap = 'more'; n++; }
   }
   return n;
 }

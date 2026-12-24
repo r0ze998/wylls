@@ -101,7 +101,11 @@ fn stage_legacy_home(
         .ok_or(OVERFLOW)?
         .max(from);
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let dealt = hold::bps16(doctrine.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): the home village it returns to
+    let dealt = hold::dealt_with(
+        hold::defending_techs(hd, t.faction)?,
+        doctrine.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     let host = permutation_rules::frontier::host::Host {
         id,
         owner: frontier_abi::addr::holding_key_of_host(id),
@@ -142,6 +146,7 @@ fn reserve_credit(hd: &mut [u8], unit: u8, troops: u32) -> R<u32> {
 /// recipient, optionally the mandatory captured PREV_HOME holding.
 /// No caller-supplied outcome, survivor count, owner or seal verdict is accepted.
 /// Non-member routing/bad-seal forfeiture require separate proof-bound staging.
+#[inline(never)]
 pub(super) fn stage_resolved_return(
     p: &Pubkey,
     a: &[AccountInfo],

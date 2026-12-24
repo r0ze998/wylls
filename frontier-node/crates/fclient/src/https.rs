@@ -300,6 +300,9 @@ pub struct PostOpts {
     pub timeout_secs: u64,
     /// Replaces curl's trust store (tests with their own CA).
     pub cacert: Option<std::path::PathBuf>,
+    /// One extra request header (a dedicated RPC's auth, v1-rpc-fallback):
+    /// sent in curl's stdin config, never on its command line or in a log.
+    pub header: Option<RpcHeader>,
 }
 
 impl Default for PostOpts {
@@ -308,7 +311,104 @@ impl Default for PostOpts {
             max_response_bytes: POST_MAX_RESPONSE,
             timeout_secs: POST_TIMEOUT_SECS,
             cacert: None,
+            header: None,
         }
+    }
+}
+
+/// Longest `Name: value` line [`RpcHeader::parse`] accepts.
+pub const MAX_HEADER: usize = 1024;
+
+/// One `Name: value` request header that may carry a secret (an RPC
+/// provider's key): `Debug` shows the name only, and no error of
+/// [`RpcHeader::parse`] / [`RpcHeader::from_file`] quotes the value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RpcHeader {
+    name: String,
+    value: String,
+}
+
+impl std::fmt::Debug for RpcHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "RpcHeader({}: <redacted>)", self.name)
+    }
+}
+
+impl RpcHeader {
+    /// `Name: value`: a name of letters, digits and `-` (not one curl or
+    /// the HTTP framing owns: Host, Content-Type/-Length, Accept, Expect,
+    /// Connection, Transfer-Encoding), then a value of printable ASCII
+    /// (1 ..= [`MAX_HEADER`] bytes in all, no CR/LF; surrounding blanks
+    /// dropped).
+    pub fn parse(line: &str) -> Result<RpcHeader, String> {
+        let line = line.trim_matches([' ', '\t']);
+        if line.is_empty() || line.len() > MAX_HEADER {
+            return Err(format!(
+                "RPC header: 1..={MAX_HEADER} bytes of `Name: value`"
+            ));
+        }
+        let (name, value) = line
+            .split_once(':')
+            .ok_or("RPC header: `Name: value` (no `:`)")?;
+        let (name, value) = (
+            name.trim_matches([' ', '\t']),
+            value.trim_matches([' ', '\t']),
+        );
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err("RPC header: the name is letters, digits and `-` only".into());
+        }
+        const OWNED: [&str; 7] = [
+            "host",
+            "content-type",
+            "content-length",
+            "accept",
+            "expect",
+            "connection",
+            "transfer-encoding",
+        ];
+        if OWNED.iter().any(|o| o.eq_ignore_ascii_case(name)) {
+            return Err(format!("RPC header: {name} is set by the client itself"));
+        }
+        if value.is_empty() || !value.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+            return Err(format!(
+                "RPC header {name}: the value is printable ASCII, non-empty"
+            ));
+        }
+        Ok(RpcHeader {
+            name: name.into(),
+            value: value.into(),
+        })
+    }
+
+    /// [`RpcHeader::parse`] of a file's one line (a trailing newline is
+    /// fine; a second non-empty line is refused). Errors name the path,
+    /// never the contents.
+    pub fn from_file(path: &std::path::Path) -> Result<RpcHeader, String> {
+        let p = path.display();
+        let meta = std::fs::metadata(path).map_err(|e| format!("{p}: {}", e.kind()))?;
+        if !meta.is_file() || meta.len() > (MAX_HEADER + 2) as u64 {
+            return Err(format!(
+                "{p}: not a file of at most {} bytes",
+                MAX_HEADER + 2
+            ));
+        }
+        let raw = std::fs::read(path).map_err(|e| format!("{p}: {}", e.kind()))?;
+        let text = std::str::from_utf8(&raw).map_err(|_| format!("{p}: not UTF-8"))?;
+        let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+        let line = lines.next().ok_or(format!("{p}: empty"))?;
+        if lines.next().is_some() {
+            return Err(format!("{p}: one `Name: value` line only"));
+        }
+        RpcHeader::parse(line).map_err(|e| format!("{p}: {e}"))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The value (to send; never log it).
+    pub fn value(&self) -> &str {
+        &self.value
     }
 }
 
@@ -422,7 +522,24 @@ fn config_quote(out: &mut Vec<u8>, s: &[u8]) -> Result<(), PortError> {
 /// The body goes as `data-raw`, never `data-binary`/`data`: those read a
 /// value starting with `@` as a file name and would upload that local file.
 pub fn post_config(url: &str, body: &[u8]) -> Result<Vec<u8>, PortError> {
+    post_config_with(url, body, None)
+}
+
+/// [`post_config`] with an optional extra header (`header = "Name: value"`
+/// before the URL; a parsed [`RpcHeader`] never starts with `@`, which
+/// curl would read as a file name).
+pub fn post_config_with(
+    url: &str,
+    body: &[u8],
+    header: Option<&RpcHeader>,
+) -> Result<Vec<u8>, PortError> {
     let mut c = Vec::with_capacity(body.len() + url.len() + 32);
+    if let Some(h) = header {
+        c.extend_from_slice(b"header = ");
+        config_quote(&mut c, format!("{}: {}", h.name, h.value).as_bytes())
+            .map_err(|_| PortError::Decode("RPC header has a control byte".into()))?;
+        c.push(b'\n');
+    }
     c.extend_from_slice(b"url = ");
     config_quote(&mut c, url.as_bytes())?;
     c.extend_from_slice(b"\ndata-raw = ");
@@ -446,7 +563,7 @@ pub async fn post(url: &str, body: Vec<u8>, opts: &PostOpts) -> PortResult<Respo
     }
     let https = url.starts_with("https://");
     let args = post_args(https, opts);
-    let stdin = post_config(url, &body)?;
+    let stdin = post_config_with(url, &body, opts.header.as_ref())?;
     let cap = opts.max_response_bytes;
     let timeout = Duration::from_secs(opts.timeout_secs + 1);
     let host = redact(url);

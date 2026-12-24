@@ -14,6 +14,7 @@ import { bellAt } from '../clock.mjs';
 import * as bellScreen from './bell.mjs';
 import * as chronicleScreen from './chronicle.mjs';
 import * as reportScreen from './report.mjs';
+import { renderDigest } from './digest.mjs';
 import { highlights, renderHighlights, provinceFactions } from '../people/ui.mjs';
 import { factionName } from '../fi18n.mjs';
 import { swatch } from './shell.mjs';
@@ -95,13 +96,16 @@ export function render(FS, { ownerOf = null, standings = '' } = {}) {
   // (workstream 07: with no record page read, "nothing yet" would be a guess — the read state is said instead)
   const known = ['ok', 'stale'].includes(chronicleScreen.chronicleState(FS).state), why = chronicleScreen.readLine(FS);
   return [
-    html`<p class="muted how-line">${icon('eye')}${L`ウォレットなしで、地図とターンの進み具合を見られます。`}</p>`,
+    html`<p class="muted how-line">${icon('eye')}${L`地図とターンの進み具合を見られます。`}</p>`,
+    // (p2-ai-residents-chronicle: first, who fights whom, what changed hands and who is surging — screens/digest.mjs;
+    //  with no record page read it says nothing: the highlights card under it says why)
+    known ? renderDigest(FS, { faction: f, bell: b, showEmpty: true, scope }) : '',
     html`<section class="vcard" aria-labelledby="watch-hl-title">${cardHead({ id: 'watch-hl-title', ic: 'flag', title: scope ? L`見どころ（${scope}）` : L`見どころ` })}${known ? renderHighlights(items, { go: true }) : why}</section>`,
     renderWatch(FS),
     standings ? html`<details class="watch-mini"><summary>${L`国の順位`}</summary>${standings}</details>` : '',
     FS.chain && FS.clock ? bellScreen.render(FS) : '',
     reportScreen.renderLinks(clashes, L`最近の衝突`, { FS }) || (known ? html`<p class="muted">${L`まだ衝突はありません`}</p>` : chronicleScreen.chronicleState(FS).state === 'unread' ? html`<p class="muted">${L`記録を読めていないため、衝突があったかは分かりません`}</p>` : ''),
-    chronicleScreen.render(FS),
+    chronicleScreen.render(FS, { digest: false }),
     // (when the page's view of the world dates from, in the game's own unit: a chain slot is a word for the builders.
     // The design review of 2026-10-24; the slot stays in the element's title for whoever checks the record)
     FS.record ? html`<p class="as-of" title="${`slot ${FS.record.latestSlot ?? 0}`}">${Number.isInteger(FS.nowBell) ? L`ターン ${fmtNum(FS.nowBell)} の時点の世界です` : L`スロット ${fmtNum(FS.record.latestSlot ?? 0)} 時点`}</p>` : '',

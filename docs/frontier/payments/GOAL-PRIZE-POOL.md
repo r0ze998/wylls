@@ -28,7 +28,7 @@ a new kind of pool, not a new kind of epoch.
 | P9 | `NO_OPERATOR_AI` refuses Pay/Claim | The same ExcludeWallet mark refuses `BuyPass` and `GoalClaim`. The ledger leaves AI points out of the totals (Q17 b). |
 | P10 | `VOID_AFTER_CLOSE` | Not used. |
 | P11 | Feature `epochs` | Feature **`goals`**, OFF by default, with the marker `PRZ_GOALS_TEST_USDC_BUILD`. |
-| P12 | Ledger at the season's end | The ledger is computed at the achievement (PR #198 `pointsOf`). See `goalShares` in `client/src/frontier/goal-prize.mjs`. |
+| P12 | Ledger at the season's end | The ledger is computed at the achievement (PR #198 `pointsOf`). See `goalShares` in `permutation-gateway/client/src/frontier/goal-prize.mjs`. |
 
 ## 2. Instructions (tags 13–23)
 

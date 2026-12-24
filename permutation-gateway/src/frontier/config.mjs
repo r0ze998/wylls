@@ -13,6 +13,8 @@ import { expeditionPreviewConfigProblems } from './expedition-preview.mjs';
 import { expeditionPrepareConfigProblems } from './expedition-prepare.mjs';
 import { expeditionDepartPrepareConfigProblems } from './expedition-depart-prepare.mjs';
 import { devnetPlayConfigProblems } from './devnet-play-act.mjs';
+import { sponsorJoinConfigProblems } from './join-sponsor.mjs';
+import { redactRpcUrl, rpcFallbackList, rpcFallbackProblems } from './rpc-fallback.mjs';
 
 export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 
@@ -20,6 +22,17 @@ export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 export const RESERVED_PORTS = Object.freeze([4185, 4190, 4191, 4194, 18899, 17799, 28899, 27799, 26699, 5185, 5191]);
 export const M1_PORT_MIN = 41000;
 export const M1_PORT_MAX = 41999;
+
+/**
+ * The files FRONTIER_DEFAULTS keeps under FRONTIER_DIR (the source tree's .local/frontier), by config key. With
+ * `--data-dir D` (v1-ops-gaps G-9) their defaults move to D; an explicit flag or FRONTIER_* variable still wins.
+ * `operator-token` (server.mjs) follows the same directory.
+ */
+export const DATA_DIR_FILES = Object.freeze({
+  masterSeedFile: 'relay-master.seed', inviteSecretFile: 'invite.secret', stateFile: 'relay-state.json',
+  agentCustodyKeyFile: 'agent-custody.json', agentKeysDir: 'agent-keys',
+});
+export const OPERATOR_TOKEN_FILE = 'operator-token';
 
 export const FRONTIER_DEFAULTS = Object.freeze({
   cluster: 'localnet',
@@ -94,6 +107,30 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   /** Devnet gap P1: the page's own wallet-paid first-village and wide-land commands (devnet-play-act.mjs). Off by default. */
   devnetPlay: false,
   devnetPlayRulesetHash: null,
+  /** world4-research-driver: with --devnet-play, world goal ②'s pledge/apply acts and the research card's read
+   * (devnet-play-act.mjs) — for a world whose authority starts research (world 4). Off by default: world 3's gateway
+   * lists no research act and reads no research record. */
+  devnetPlayResearch: false,
+  /** item25-1: the relay pays for Joins inside the operator's daily caps (join-sponsor.mjs). Off by default. */
+  sponsorJoin: false,
+  sponsorJoinDailyCount: null,
+  sponsorJoinDailySol: null,
+  sponsorJoinPerWallet: null,
+  sponsorJoinPerIp: null,
+  sponsorJoinPerGuest: null,
+  sponsorJoinRequireGuest: false,
+  sponsorJoinDayOffsetMinutes: null,
+  /** item25-1-village: the player's first village too, once per wallet / guest key, in the same daily caps. Needs --sponsor-join. */
+  sponsorFirstVillage: false,
+  /** item25-actions: the relay also pays the FEE of the device session key's acts (same book and SOL cap). Off by default. */
+  sponsorActs: false,
+  sponsorActsDailyCount: null,
+  sponsorActsPerWallet: null,
+  sponsorActsPerIp: null,
+  // (item25-depart: the operator-paid march — fee AND escrow; needs --sponsor-acts; Q-I25-D-1)
+  sponsorMarches: false,
+  sponsorMarchesDailyCount: null,
+  sponsorMarchesPerWallet: null,
   /** TEST ONLY: the devnet play routes over the in-process localnet on loopback (the offline proof of the devnet .so). */
   devnetPlayOfflineRpc: false,
   /** (pt-world-goals-devnet) The off-chain world-goals judge's answer file (devnet-world-goals.mjs `--dir`/answer.json): served read only as
@@ -134,7 +171,7 @@ export function portProblem(port, what = 'port') {
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc' });
+const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc', 'devnet-play-research': 'devnetPlayResearch', 'sponsor-join': 'sponsorJoin', 'sponsor-join-require-guest': 'sponsorJoinRequireGuest', 'sponsor-first-village': 'sponsorFirstVillage', 'sponsor-acts': 'sponsorActs', 'sponsor-marches': 'sponsorMarches' });
 
 /**
  * The relay's configuration from flags (`--rpc URL --program ID --season N
@@ -149,7 +186,8 @@ export function loadFrontierConfig(argv = [], env = {}) {
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (!a.startsWith('--')) throw new Error(`unexpected argument ${a}`);
+    // (G-2) a stray word may be a provider URL with its key: name it without the key
+    if (!a.startsWith('--')) throw new Error(`unexpected argument ${/^[a-z][a-z0-9+.-]*:/i.test(a) ? redactRpcUrl(a) : a}`);
     const name = a.slice(2);
     if (BOOLEAN_FLAGS[name]) { flags[BOOLEAN_FLAGS[name]] = true; continue; }
     if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
@@ -161,10 +199,19 @@ export function loadFrontierConfig(argv = [], env = {}) {
     if (!Number.isInteger(n) || n < 0) throw new Error(`${what}: ${v} is not a non-negative integer`);
     return n;
   };
-  const d = FRONTIER_DEFAULTS;
+  // G-9: one directory for the relay's own files (absent: FRONTIER_DIR, exactly as before).
+  const dataDirRaw = pick('data-dir', 'FRONTIER_DATA_DIR', null);
+  const dataDir = dataDirRaw === null || dataDirRaw === '' ? null : String(dataDirRaw);
+  const d = dataDir === null ? FRONTIER_DEFAULTS
+    : { ...FRONTIER_DEFAULTS, ...Object.fromEntries(Object.entries(DATA_DIR_FILES).map(([k, f]) => [k, path.join(dataDir, f)])) };
+  // (item25-1) an optional number: absent → null; anything else → Number (sponsorJoinConfigProblems judges it)
+  const optNum = v => (v === null || v === undefined || v === '' ? null : Number(v));
   const cfg = {
     cluster: pick('cluster', 'FRONTIER_CLUSTER', d.cluster),
     rpc: pick('rpc', 'FRONTIER_RPC', d.rpc),
+    // G-2: read-only fallback URLs (rpc-fallback.mjs); [] = none, the relay behaves exactly as with one URL.
+    rpcFallback: rpcFallbackList(pick('rpc-fallback', 'FRONTIER_RPC_FALLBACK', null)),
+    dataDir,
     programId: pick('program', 'FRONTIER_PROGRAM_ID', d.programId),
     seasonId: pick('season', 'FRONTIER_SEASON_ID', d.seasonId),
     port: int(pick('port', 'FRONTIER_RELAY_PORT', d.port), '--port'),
@@ -215,6 +262,23 @@ export function loadFrontierConfig(argv = [], env = {}) {
     devnetPlay: flags.devnetPlay === true || d.devnetPlay,
     devnetPlayRulesetHash: pick('devnet-play-ruleset-hash', 'FRONTIER_DEVNET_PLAY_RULESET_HASH', d.devnetPlayRulesetHash),
     devnetPlayOfflineRpc: flags.devnetPlayOfflineRpc === true || d.devnetPlayOfflineRpc,
+    devnetPlayResearch: flags.devnetPlayResearch === true || d.devnetPlayResearch,
+    sponsorJoin: flags.sponsorJoin === true || env.FRONTIER_SPONSOR_JOIN === '1' || d.sponsorJoin,
+    sponsorJoinDailyCount: optNum(pick('sponsor-join-daily-count', 'FRONTIER_SPONSOR_JOIN_DAILY_COUNT', d.sponsorJoinDailyCount)),
+    sponsorJoinDailySol: optNum(pick('sponsor-join-daily-sol', 'FRONTIER_SPONSOR_JOIN_DAILY_SOL', d.sponsorJoinDailySol)),
+    sponsorJoinPerWallet: optNum(pick('sponsor-join-per-wallet', 'FRONTIER_SPONSOR_JOIN_PER_WALLET', d.sponsorJoinPerWallet)),
+    sponsorJoinPerIp: optNum(pick('sponsor-join-per-ip', 'FRONTIER_SPONSOR_JOIN_PER_IP', d.sponsorJoinPerIp)),
+    sponsorJoinPerGuest: optNum(pick('sponsor-join-per-guest', 'FRONTIER_SPONSOR_JOIN_PER_GUEST', d.sponsorJoinPerGuest)),
+    sponsorJoinRequireGuest: flags.sponsorJoinRequireGuest === true || env.FRONTIER_SPONSOR_JOIN_REQUIRE_GUEST === '1' || d.sponsorJoinRequireGuest,
+    sponsorJoinDayOffsetMinutes: optNum(pick('sponsor-join-day-offset-min', 'FRONTIER_SPONSOR_JOIN_DAY_OFFSET_MIN', d.sponsorJoinDayOffsetMinutes)),
+    sponsorFirstVillage: flags.sponsorFirstVillage === true || env.FRONTIER_SPONSOR_FIRST_VILLAGE === '1' || d.sponsorFirstVillage,
+    sponsorActs: flags.sponsorActs === true || env.FRONTIER_SPONSOR_ACTS === '1' || d.sponsorActs,
+    sponsorActsDailyCount: optNum(pick('sponsor-acts-daily-count', 'FRONTIER_SPONSOR_ACTS_DAILY_COUNT', d.sponsorActsDailyCount)),
+    sponsorActsPerWallet: optNum(pick('sponsor-acts-per-wallet', 'FRONTIER_SPONSOR_ACTS_PER_WALLET', d.sponsorActsPerWallet)),
+    sponsorActsPerIp: optNum(pick('sponsor-acts-per-ip', 'FRONTIER_SPONSOR_ACTS_PER_IP', d.sponsorActsPerIp)),
+    sponsorMarches: flags.sponsorMarches === true || env.FRONTIER_SPONSOR_MARCHES === '1' || d.sponsorMarches,
+    sponsorMarchesDailyCount: optNum(pick('sponsor-marches-daily-count', 'FRONTIER_SPONSOR_MARCHES_DAILY_COUNT', d.sponsorMarchesDailyCount)),
+    sponsorMarchesPerWallet: optNum(pick('sponsor-marches-per-wallet', 'FRONTIER_SPONSOR_MARCHES_PER_WALLET', d.sponsorMarchesPerWallet)),
     worldGoalsFile: pick('world-goals-file', 'FRONTIER_WORLD_GOALS_FILE', d.worldGoalsFile),
     agentInferencePrice: int(pick('agent-inference-price', 'FRONTIER_AGENT_INFERENCE_PRICE', d.agentInferencePrice), '--agent-inference-price'),
     agentGamePricesFile: pick('agent-game-prices-file', 'FRONTIER_AGENT_GAME_PRICES_FILE', d.agentGamePricesFile),
@@ -229,16 +293,23 @@ export function loadFrontierConfig(argv = [], env = {}) {
     agentMaxCallsPerDay: int(pick('agent-max-calls-per-day', 'FRONTIER_AGENT_MAX_CALLS_PER_DAY', d.agentMaxCallsPerDay), '--agent-max-calls-per-day'),
     agentUnresolvedReleaseMs: (v => (v === null || v === undefined || v === '' ? null : int(v, '--agent-unresolved-release-ms')))(pick('agent-unresolved-release-ms', 'FRONTIER_AGENT_UNRESOLVED_RELEASE_MS', d.agentUnresolvedReleaseMs)),
     operatorToken: env.FRONTIER_OPERATOR_TOKEN ?? null,
+    // G-3: the operator token from a file (a systemd LoadCredential=), read once here; never together with the variable.
+    operatorTokenFile: pick('operator-token-file', 'FRONTIER_OPERATOR_TOKEN_FILE', null),
   };
   const bad = checkFrontierConfig(cfg);
   if (bad.length) throw new Error(`frontier relay config: ${bad.join('; ')}`);
+  if (cfg.operatorTokenFile) cfg.operatorToken = readOperatorTokenFile(cfg.operatorTokenFile);
   return cfg;
 }
 
 /** Problems with a configuration (empty when it may run). */
 export function checkFrontierConfig(cfg) {
-  const out = [...expeditionPreviewConfigProblems(cfg), ...expeditionPrepareConfigProblems(cfg), ...expeditionDepartPrepareConfigProblems(cfg), ...devnetPlayConfigProblems(cfg)];
+  const out = [...expeditionPreviewConfigProblems(cfg), ...expeditionPrepareConfigProblems(cfg), ...expeditionDepartPrepareConfigProblems(cfg), ...devnetPlayConfigProblems(cfg), ...sponsorJoinConfigProblems(cfg)];
   if (cfg.devnetPlayOfflineRpc && !cfg.devnetPlay) out.push('--devnet-play-offline-rpc needs --devnet-play');
+  out.push(...rpcFallbackProblems(cfg));
+  if (cfg.dataDir !== null && cfg.dataDir !== undefined && !path.isAbsolute(cfg.dataDir)) out.push('--data-dir must be an absolute path');
+  if (cfg.operatorTokenFile && cfg.operatorToken !== null && cfg.operatorToken !== undefined) out.push('--operator-token-file and FRONTIER_OPERATOR_TOKEN: give one, not both');
+  if (cfg.operatorTokenFile && !path.isAbsolute(String(cfg.operatorTokenFile))) out.push('--operator-token-file must be an absolute path');
   for (const [p, what] of [[cfg.port, '--port'], [cfg.publicPort, '--public-port']]) {
     const e = portProblem(p, what);
     if (e) out.push(e);
@@ -283,6 +354,17 @@ export function checkFrontierConfig(cfg) {
   return out;
 }
 
+/**
+ * The operator token in `file` (G-3): one line, at least 16 printable non-space characters. Never created (a
+ * LoadCredential= file is read-only); errors name the file, never its content.
+ */
+export function readOperatorTokenFile(file) {
+  let t;
+  try { t = readFileSync(file, 'utf8').trim(); } catch (e) { throw new Error(`--operator-token-file ${file}: cannot read it (${e.code ?? 'error'})`); }
+  if (!/^[\x21-\x7e]{16,512}$/.test(t)) throw new Error(`--operator-token-file ${file}: not a token (one line, 16–512 printable characters, no spaces)`);
+  return t;
+}
+
 /** A 32-byte secret kept in `file` (created with mode 0600 the first time). */
 export function secretFile(file, { create = true } = {}) {
   if (existsSync(file)) {
@@ -316,6 +398,30 @@ export function validateRelayRecords(state, { prize = false } = {}) {
       || (state.faucet != null && !isObject(state.faucet))
       || (state.claimPending != null && !isObject(state.claimPending))) {
     throw new Error('relay quota/invite/faucet records or claim records are invalid; refusing resume');
+  }
+  // item25-1: the sponsored-Join day ledger (optional; join-sponsor.mjs)
+  if (state.sponsorJoin != null) {
+    const j = state.sponsorJoin;
+    const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
+    if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
+        || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
+        // (item25-1-village: the day's first villages, optional)
+        || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
+      throw new Error('relay sponsored-Join record is invalid; refusing resume');
+    }
+    // (item25-actions: the day's fee-paid acts, absent until the first one)
+    const a = j.acts;
+    // (item25-depart: and, among them, the day's operator-paid marches, absent until the first one)
+    if (a !== undefined && (!isObject(a) || !nonnegative(a.count) || !nonnegative(a.lamports) || !counts(a.wallets) || !counts(a.ips)
+        || (a.marches !== undefined && (!isObject(a.marches) || !nonnegative(a.marches.count) || !counts(a.marches.wallets))))) {
+      throw new Error('relay sponsored-act record is invalid; refusing resume');
+    }
+  }
+  // item25-1-village: the wallets and guest keys that ever had their one operator-paid first village (key → the day)
+  if (state.sponsorVillageDone != null) {
+    const v = state.sponsorVillageDone;
+    const days = o => isObject(o) && Object.entries(o).every(([k, d]) => k.length >= 1 && k.length <= 64 && typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+    if (!isObject(v) || !days(v.wallets) || !days(v.guests)) throw new Error('relay sponsored first-village record is invalid; refusing resume');
   }
   for (const [key, attempt] of Object.entries(state.relayPending)) {
     const validReplayKey = key.startsWith('sig:') ? signature64(key.slice(4)) : /^msg:[0-9a-f]{64}$/.test(key);

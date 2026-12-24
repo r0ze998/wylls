@@ -17,6 +17,8 @@ import * as O from '../../permutation-server/web/frontier/people/onboard.mjs';
 import { provinceTokens, paintPennon } from '../../permutation-server/web/frontier/people/units.mjs';
 import { surveyInput } from '../../permutation-server/web/frontier/map/viewer.mjs';
 import { FrontierMap } from '../../permutation-server/web/frontier/map/fmap.mjs';
+import { hostSize, hostTop } from '../../permutation-server/web/frontier/people/hoststage.mjs';
+import { MINI_KINDS } from '../../permutation-server/web/frontier/people/minis.mjs';
 import { HOST_LEGEND, renderSurveyHelp } from '../../permutation-server/web/frontier/map/legend.mjs';
 import { paintVillage, ANNEX_AT, VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
 import { LANDING, landingAt } from '../../permutation-server/web/frontier/map/ownland.mjs';
@@ -498,4 +500,33 @@ test('the map says once what its records show: the survey\'s gain, an arrival, a
   m.setSample(null);
   assert.equal(m.source(), page0);
   m.destroy();
+});
+
+// (verify-pr575 / verify-pr575b F-1) The pill sits at `tok.top` over the feet (map/plates.mjs: its lower edge there, 18 px
+// tall on the screen). A rider's `top` is higher than 1.5 × its token size, the reach `hostAt` had: its pill was drawn
+// outside its own press area, so pressing the troop number did not take the host (on main every pill is inside).
+test('wyl16-units F-1: every kind\'s troop pill is inside its host\'s press area (riders too), at every zoom, by mouse and by touch', () => {
+  assert.match(readFileSync(new URL('map/plates.mjs', WEB), 'utf8'), /const cy = tok\.y - \(tok\.top \?\? s \* 1\.08\) \* rowScale\(g, tok\.x, tok\.y\);/, 'the pill\'s lower edge is tok.top over the feet');
+  assert.match(readFileSync(new URL('people/units.mjs', WEB), 'utf8'), /return \{ label, w, h: 18 \* k \};/, 'the pill is 18 px tall');
+  const PILL_H = 18, had = globalThis.matchMedia;
+  const pressAt = (tok, zoom, k, x, y) => FrontierMap.prototype.hostAt.call({
+    drawnLod: 'tile', art: { tokens: [tok] }, cam: { drawn: { zoom } }, standAt: () => ({ k }), project: (wx, wy) => ({ x: wx, y: wy }),
+  }, x, y);
+  try {
+    for (const coarse of [false, true]) {
+      globalThis.matchMedia = q => ({ matches: coarse && /pointer: coarse/.test(q) });
+      for (const zoom of [1, 1.4, 2.2]) for (const k of [0.85, 1, 1.2]) for (const village of [false, true]) for (const kind of MINI_KINDS) {
+        const size = hostSize(kind, { village }), top = hostTop(kind, size), tok = { x: 0, y: 0, hosts: ['7'], kind, size, top, p: 1, q: 1, tile: 5 };
+        const base = -top * zoom * k, at = `${kind} zoom ${zoom} k ${k}${village ? ' by a village' : ''}${coarse ? ' touch' : ''}`;
+        // the pill's lower edge, its middle and its upper edge (it is drawn `k` times larger on a near row)
+        for (const dy of [base - 1, base - PILL_H * k / 2, base - PILL_H * k + 1]) assert.equal(pressAt(tok, zoom, k, 0, dy)?.id, '7', `${at}: ${dy.toFixed(1)} px`);
+        // the figure itself, as before; and well over the pill nothing is taken
+        assert.equal(pressAt(tok, zoom, k, 0, -size * zoom * k * 0.5)?.id, '7', `${at}: the figure`);
+        assert.equal(pressAt(tok, zoom, k, 0, -Math.max(size * 1.5, top) * zoom * k - 80), null, `${at}: far over the figure and the pill`);
+      }
+    }
+    // a token with no `top` (a player's character's host, an older picture) keeps the earlier reach
+    const old = { x: 0, y: 0, hosts: ['9'], kind: 'spearman', size: 30, p: 1, q: 1, tile: 5 };
+    assert.equal(pressAt(old, 1, 1, 0, -44)?.id, '9'); assert.equal(pressAt(old, 1, 1, 0, -46), null);
+  } finally { if (had === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = had; }
 });

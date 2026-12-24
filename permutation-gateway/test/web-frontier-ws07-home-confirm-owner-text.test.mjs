@@ -88,7 +88,8 @@ test('K5 sent is kept; the rest only while it is its own', () => {
     "if (typeof patch?.pending?.signature === 'string') { run.sent.add(patch.pending.signature); return saveHomeAt(run.note, patch); }",
     'return mine() ? saveHomeAt(run.note, patch) : null;', '};');
   // (the PlaceHome note is written through it — the line itself is what it was)
-  assert.ok(chc.includes("onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'PlaceHome', signature: r.signature, ...(typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),"));
+  // (item25-1-village: a first village the operator paid for is noted as relay-sent instead of with a local scope)
+  assert.ok(chc.includes("onSent: (r, sentUnder) => saveHomePatch({ pending: { kind: 'PlaceHome', signature: r.signature, ...(fv ? { via: 'relay' } : typeof sentUnder?.scope === 'string' ? { scope: sentUnder.scope } : {}) } }),"));
   // (and the Join's, in the ordinary path, with no condition read when the send answers)
   assert.ok(joinOrdinary.includes("const lifecycle = { onSent: r => { if (noteAt) { noteSent.add(r.signature); saveHomeAt(noteAt, { pending: { kind: 'Join', signature: r.signature } }); } },"));
   assert.doesNotMatch(joinOrdinary, /FS\.homeChoice\?\.busy\) saveHomePatch/, 'no longer decided by the page as it is when the send answers');
@@ -140,16 +141,18 @@ test('K9 unchanged, word for word', () => {
   assert.doesNotMatch(local, /fsession|FS\.session|SetSession|publicKeyBytes|faucet|payAndJoin|remember\(/);
   assert.match(ch, /const s = await localAct\.recheckLocalPending\(localActLedger, lscope, saved\.pending, \{ origin: g\.relay, still, lane: pl\.lane \}\);\n\s+if \(s\.state === 'left' \|\| !still\(\)\) return;\n\s+if \(s\.state === 'other-scope'\) return error\('PendingHome',/);
   // (fix-devnet-join-wait: between the read and the note's clearing, the wait for a landed Join / PlaceHome not shown yet)
-  assert.match(ch, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n[\s\S]{0,900}?\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
+  assert.match(ch, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n[\s\S]{0,1500}?\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
   assert.match(ch, /if \(!localPlay && !devnetPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{\n\s+await ACTIONS\.session\(\);/);
-  assert.ok(ch.includes("const placed = await act('PlaceHome', { v: { holding: site, faction: FS.citizen.faction }, fields: { p: site.p, q: site.q, site: site.site },"));
+  // (item25-1-village: the wallet is the actor of a first village the operator pays for)
+  assert.ok(ch.includes("const placed = await act('PlaceHome', { v: { holding: site, faction: FS.citizen.faction, ...(fv ? { actor: fv.actor } : {}) }, fields: { p: site.p, q: site.q, site: site.site },"));
   assert.ok(joinOrdinary.includes("fields: { faction: FS.joinDraft.faction, session: s.publicKeyBytes, session_expiry: BigInt(Math.floor(now()) + SESSION_DAYS - 600) },"));
 });
 
 test('K10 an unknown outcome is never a leave to send again', () => {
   // (fix-devnet-join-wait adds two, both on what the page SEES: a rim village request's ticket or village shown — on the
   //  re-check of its note, and after this confirm's own request; a landed send not shown yet is waited for, never cleared)
-  assert.equal(chc.split('saveHomePatch({ pending: null })').length - 1, 7, 'local: landed-and-seen, request-seen, failed; ordinary: the same two; after this confirm\'s own Join is seen; after its own request is seen');
+  // (item25-1-village: + the ordinary re-check of a relay-sent rim request whose ticket is seen)
+  assert.equal(chc.split('saveHomePatch({ pending: null })').length - 1, 8, 'local: landed-and-seen, request-seen, failed; ordinary: the same two + a relay-sent request seen; after this confirm\'s own Join is seen; after its own request is seen');
   assert.equal(chc.split("return error('PendingHome', L`参加の結果を確認しています。土地を重ねて申請せず、しばらくしてから再確認してください。`);").length - 1, 4);
   assert.doesNotMatch(chc.slice(chc.indexOf('const run = {')), /saveHomeAt\(run\.note, \{ pending: null \}\)|storage\.set|localHomeMemory/);
   // (one Join and one PlaceHome asked for per confirm, as before)

@@ -2,10 +2,10 @@
 
 Completed deck and spoken script supplied by r0ze on 2026-10-10. Pitch recording is pending. The script below is preserved as supplied.
 
-- [Pitch deck v28](docs/pitch/Wylls-Pitch-v28.pdf)
+- [Pitch deck v28](Wylls-Pitch-v28.pdf)
 - [Matching project details](SUBMISSION.md)
 - [Implementation status and run instructions](README.md)
-- [Claim sources and measurement scope](docs/pitch/CLAIMS.md)
+- [Claim sources and measurement scope](CLAIMS.md)
 
 ## Spoken script
 
@@ -29,6 +29,6 @@ Completed deck and spoken script supplied by r0ze on 2026-10-10. Pitch recording
 
 The completed script describes the product direction and the first version's devnet result. The first version used test USDC. The current main branch is a local rebuild; MagicBlock, x402 and USDC are being carried over, and AI citizens and conquest are not merged into main yet. The [README](README.md) keeps these implementation states explicit.
 
-The [claim notes](docs/pitch/CLAIMS.md) distinguish recorded test results, founder background and external market figures. The x402 figure is displayed on its official site, but the script's August date is not yet supported by that source. The GameFi percentage uses ChainPlay's 2024 project-health definition; the mobile strategy figure refers to 2025 in-app purchase revenue.
+The [claim notes](CLAIMS.md) distinguish recorded test results, founder background and external market figures. The x402 figure is displayed on its official site, but the script's August date is not yet supported by that source. The GameFi percentage uses ChainPlay's 2024 project-health definition; the mobile strategy figure refers to 2025 in-app purchase revenue.
 
 The previous development pitch is preserved in [PITCH-2026-10-04.md](PITCH-2026-10-04.md).

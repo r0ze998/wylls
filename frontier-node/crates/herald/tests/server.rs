@@ -107,6 +107,13 @@ async fn stack(name: &str, bells: u32, fold_first: usize, diffs_cap: usize) -> S
     // The painted sprite sheets live under "@1x" / "@2x" folders (art/units/@1x/units_a.webp).
     std::fs::create_dir_all(web.join("art/units/@1x")).unwrap();
     std::fs::write(web.join("art/units/@1x/units_a.webp"), b"RIFFxxxxWEBP").unwrap();
+    // v1-live-bgm: a music file of the pack (bgm/<state>.mp3), 1000 bytes 0, 1, 2, …
+    std::fs::create_dir_all(web.join("bgm")).unwrap();
+    std::fs::write(
+        web.join("bgm/map_peace.mp3"),
+        (0..1000u32).map(|i| i as u8).collect::<Vec<u8>>(),
+    )
+    .unwrap();
     std::fs::write(dir.join("secret.txt"), "no").unwrap();
     let (relay, relay_seen) = fake_relay().await;
     let mut app = App::new(
@@ -227,6 +234,21 @@ async fn h_routes_caching_and_headers() {
     let etag = s.h("etag").unwrap().to_string();
     let n = req(a, "GET", "/h/season", &[("If-None-Match", &etag)], &[]).await;
     assert_eq!(n.status, 304);
+    let weak = format!("W/{etag}");
+    let nw = req(a, "GET", "/h/season", &[("If-None-Match", &weak)], &[]).await;
+    assert_eq!(nw.status, 304);
+    assert_eq!(nw.h("etag"), Some(etag.as_str()));
+    let ns = req(a, "GET", "/h/season", &[("If-None-Match", "*")], &[]).await;
+    assert_eq!(ns.status, 304);
+    assert_eq!(ns.h("etag"), Some(etag.as_str()));
+    let list = format!(r#""zz", {weak}"#);
+    let nl = req(a, "GET", "/h/season", &[("If-None-Match", &list)], &[]).await;
+    assert_eq!(nl.status, 304);
+    let nm = req(a, "GET", "/h/season", &[("If-None-Match", r#""zz""#)], &[]).await;
+    assert_eq!(nm.status, 200);
+    let unquoted = etag.trim_matches('"');
+    let nu = req(a, "GET", "/h/season", &[("If-None-Match", unquoted)], &[]).await;
+    assert_eq!(nu.status, 200);
     // Per-bell province file: immutable, gzip sibling on request.
     let p = get(a, "/h/province/2,0/0").await;
     assert_eq!(p.status, 200);
@@ -365,11 +387,92 @@ async fn h_routes_caching_and_headers() {
     let _ = std::fs::remove_dir_all(&st.dir);
 }
 
+/// Q-P2F5-3: with the game one directory down (`--web permutation-server/web`), `/`, `/frontier` and `/frontier/`
+/// all lead to `/frontier/frontier/`; Q-P2W4N-2: the optional surfaces a herald does not have answer quietly.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn home_redirects_and_quiet_absent_answers() {
+    let st = stack("home", 2, usize::MAX, 64).await;
+    let a = st.addr;
+    let loc = |r: &Answer| (r.status, r.h("location").map(str::to_string));
+    let to = |s: &str| (302, Some(s.to_string()));
+    // a `--web` that is the game's own directory (no frontier/ in it): `/frontier/` is the page, as before
+    for p in ["/", "/frontier"] {
+        assert_eq!(loc(&get(a, p).await), to("/frontier/"), "{p}");
+    }
+    assert_eq!(get(a, "/frontier/").await.status, 200);
+    // the production tree: an older page at the root, the game in frontier/
+    let web = st.dir.join("web");
+    std::fs::create_dir_all(web.join("frontier")).unwrap();
+    std::fs::write(
+        web.join("frontier/index.html"),
+        "<!doctype html><title>GAME</title>",
+    )
+    .unwrap();
+    std::fs::write(web.join("frontier/app.mjs"), "export const g = 1;").unwrap();
+    for p in ["/", "/frontier", "/frontier/"] {
+        let r = get(a, p).await;
+        assert_eq!(loc(&r), to("/frontier/frontier/"), "{p}");
+        assert!(r.body.is_empty(), "{p}");
+    }
+    // the query goes with it
+    for (p, want) in [
+        ("/?lang=en", "/frontier/frontier/?lang=en"),
+        ("/frontier?lang=en", "/frontier/frontier/?lang=en"),
+        (
+            "/frontier/?war=1&seed=5&lang=ja",
+            "/frontier/frontier/?war=1&seed=5&lang=ja",
+        ),
+        ("/?", "/frontier/frontier/"),
+    ] {
+        assert_eq!(loc(&get(a, p).await), to(want), "{p}");
+    }
+    // the game page and every file under /frontier/ are served as before (the old page too, by its name)
+    let g = get(a, "/frontier/frontier/").await;
+    assert_eq!(g.status, 200);
+    assert!(String::from_utf8_lossy(&g.body).contains("GAME"));
+    assert_eq!(g.h("content-type"), Some("text/html; charset=utf-8"));
+    security(&g, WEB_CSP);
+    assert_eq!(get(a, "/frontier/frontier/index.html").await.body, g.body);
+    assert_eq!(get(a, "/frontier/frontier/app.mjs").await.status, 200);
+    let old = get(a, "/frontier/index.html").await;
+    assert_eq!(old.status, 200);
+    assert!(String::from_utf8_lossy(&old.body).contains("<title>F</title>"));
+    assert_eq!(get(a, "/frontier/app.mjs").await.status, 200);
+    assert_eq!(get(a, "/frontier/map/fmap.1a2b3c4d.mjs").await.status, 200);
+
+    // Q-P2W4N-2: no co-op board on a herald — the page's two reads are 204 No Content (hud/coopboard.mjs and
+    // hud/coopoutcomes.mjs read that as "not here"), nothing else under /coop/ exists
+    for p in ["/coop/config", "/coop/outcomes", "/coop/outcomes?x=1"] {
+        let r = get(a, p).await;
+        assert_eq!(r.status, 204, "{p}");
+        assert!(r.body.is_empty(), "{p}");
+        assert_eq!(r.h("cache-control"), Some("no-store"), "{p}");
+        security(&r, API_CSP);
+    }
+    for p in ["/coop", "/coop/", "/coop/view", "/coop/config/x"] {
+        assert_eq!(get(a, p).await.status, 404, "{p}");
+    }
+    // (no body sent: an answer given before an unread body closes the socket with a reset on loopback)
+    assert_eq!(req(a, "POST", "/coop/config", &[], &[]).await.status, 405);
+    // … and the chat that is off says so in a 200 (hud/nationchat.mjs: `ChatOff`), its other paths 404 as before
+    let c = get(a, "/h/chat/info").await;
+    assert_eq!(c.status, 200);
+    assert_eq!(c.json(), json!({"ok": false, "code": "ChatOff"}));
+    assert_eq!(c.h("access-control-allow-origin"), None);
+    let p = req(a, "POST", "/h/chat/read", &[], &[]).await;
+    assert_eq!(
+        (p.status, p.json()["code"].as_str()),
+        (404, Some("ChatOff"))
+    );
+    let _ = std::fs::remove_dir_all(&st.dir);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn frontier_static_and_gw_proxy() {
     let st = stack("static", 2, usize::MAX, 64).await;
     let a = st.addr;
     let r = get(a, "/").await;
+    // (this tree is the game's own directory, no frontier/ in it: see home_redirects_and_quiet_absent_answers)
     assert_eq!((r.status, r.h("location")), (302, Some("/frontier/")));
     let i = get(a, "/frontier/").await;
     assert_eq!(i.status, 200);
@@ -424,6 +527,216 @@ async fn frontier_static_and_gw_proxy() {
         "an '@' in a folder name is a legal static path"
     );
     assert_eq!(w.h("content-type"), Some("image/webp"));
+    // v1-live-bgm: the music pack is audio/mpeg, never gzipped, and streamed by byte ranges (RFC 9110 §14)
+    let mp = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(mp.status, 200);
+    assert_eq!(mp.h("content-type"), Some("audio/mpeg"));
+    assert_eq!(mp.h("content-encoding"), None, "an mp3 is not gzipped");
+    assert_eq!(mp.h("accept-ranges"), Some("bytes"));
+    assert_eq!(mp.body.len(), 1000);
+    security(&mp, WEB_CSP);
+    let mtag = mp.h("etag").unwrap().to_string();
+    let r0 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=0-"), ("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(r0.status, 206, "Chromium's first ask of a media file");
+    assert_eq!(r0.h("content-range"), Some("bytes 0-999/1000"));
+    assert_eq!(r0.h("content-type"), Some("audio/mpeg"));
+    assert_eq!(r0.h("content-encoding"), None);
+    assert_eq!(r0.body.len(), 1000);
+    let r1 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=500-509"), ("If-Range", &mtag)],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r1.status, r1.h("content-range")),
+        (206, Some("bytes 500-509/1000"))
+    );
+    assert_eq!(r1.body, (500..510u32).map(|i| i as u8).collect::<Vec<u8>>());
+    assert_eq!(r1.h("etag"), Some(mtag.as_str()));
+    let r2 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=-4")],
+        &[],
+    )
+    .await;
+    assert_eq!((r2.status, r2.body.len()), (206, 4));
+    let r3 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=1000-")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r3.status, r3.h("content-range")),
+        (416, Some("bytes */1000"))
+    );
+    let r4 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("Range", "bytes=0-9"), ("If-Range", "\"other\"")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (r4.status, r4.body.len()),
+        (200, 1000),
+        "a changed file: the whole new one"
+    );
+    // herald-206-vary-etag (D-verify-pr808-4): a compressible file's gzip body and the file itself carry two entity
+    // tags and name `Vary: Accept-Encoding` on 200, 206 and 304 alike (RFC 9110 §8.8.3.3, §12.5.5, §15.4.5).
+    let js = "/frontier/app.mjs";
+    let z = req(a, "GET", js, &[("Accept-Encoding", "gzip, br")], &[]).await;
+    let p = get(a, js).await;
+    assert_eq!((z.status, z.h("content-encoding")), (200, Some("gzip")));
+    assert_eq!((p.status, p.h("content-encoding")), (200, None));
+    let (ztag, ptag) = (
+        z.h("etag").unwrap().to_string(),
+        p.h("etag").unwrap().to_string(),
+    );
+    assert_eq!(
+        ztag,
+        format!("{}-gzip\"", ptag.strip_suffix('"').unwrap()),
+        "gzip tag = file tag + -gzip"
+    );
+    assert!(
+        !ztag.starts_with("W/") && !ptag.starts_with("W/"),
+        "both strong"
+    );
+    assert_eq!(z.h("vary"), Some("Accept-Encoding"));
+    assert_eq!(p.h("vary"), Some("Accept-Encoding"));
+    let g = ["export const x = 1;\n"; 50].concat().into_bytes();
+    assert_eq!(p.body, g);
+    // a range is of the file itself: identity bytes, the file's tag, and Vary (before: no Vary, the gzip 200's tag)
+    for ae in [Some("gzip"), None] {
+        let mut hs = vec![("Range", "bytes=0-5")];
+        if let Some(v) = ae {
+            hs.push(("Accept-Encoding", v));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        assert_eq!(
+            (r.status, r.h("content-range")),
+            (206, Some("bytes 0-5/1000")),
+            "{ae:?}"
+        );
+        assert_eq!(r.h("content-encoding"), None);
+        assert_eq!(r.body, g[..6].to_vec());
+        assert_eq!(r.h("etag"), Some(ptag.as_str()));
+        assert_eq!(r.h("vary"), Some("Accept-Encoding"));
+    }
+    // If-Range (strong, §13.1.5): the file's tag gives the range; the gzip tag or a weakened tag gives the whole answer
+    let ok = req(
+        a,
+        "GET",
+        js,
+        &[
+            ("Range", "bytes=6-9"),
+            ("If-Range", &ptag),
+            ("Accept-Encoding", "gzip"),
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!((ok.status, ok.body), (206, g[6..10].to_vec()));
+    let weak = format!("W/{ptag}");
+    for (ir, gz) in [
+        (ztag.as_str(), true),
+        (weak.as_str(), true),
+        (ztag.as_str(), false),
+    ] {
+        let mut hs = vec![("Range", "bytes=6-9"), ("If-Range", ir)];
+        if gz {
+            hs.push(("Accept-Encoding", "gzip"));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        assert_eq!(r.status, 200, "If-Range {ir} gzip={gz}: the whole file");
+        assert_eq!(r.h("content-encoding"), gz.then_some("gzip"));
+        assert_eq!(
+            r.h("etag"),
+            Some(if gz { ztag.as_str() } else { ptag.as_str() })
+        );
+    }
+    // If-None-Match (weak comparison, §13.1.2): 304 under the tag the client named, with Vary
+    for (inm, gz, want) in [
+        (ztag.clone(), true, Some(ztag.as_str())),
+        (ptag.clone(), true, Some(ptag.as_str())),
+        (ptag.clone(), false, Some(ptag.as_str())),
+        (format!("W/{ztag}"), true, Some(ztag.as_str())),
+        (format!("\"nope\", {ztag}"), true, Some(ztag.as_str())),
+        ("*".to_string(), true, Some(ztag.as_str())),
+        ("*".to_string(), false, Some(ptag.as_str())),
+        // the gzip tag from a client that no longer takes gzip: the file it can read, not a 304
+        (ztag.clone(), false, None),
+        ("\"nope\"".to_string(), true, None),
+    ] {
+        let mut hs = vec![("If-None-Match", inm.as_str())];
+        if gz {
+            hs.push(("Accept-Encoding", "gzip"));
+        }
+        let r = req(a, "GET", js, &hs, &[]).await;
+        match want {
+            Some(t) => {
+                assert_eq!(r.status, 304, "{inm} gzip={gz}");
+                assert_eq!(r.h("etag"), Some(t), "{inm} gzip={gz}");
+                assert_eq!(r.h("vary"), Some("Accept-Encoding"));
+                assert_eq!(r.h("cache-control"), Some("no-cache"));
+                assert!(r.body.is_empty());
+            }
+            None => {
+                assert_eq!(r.status, 200, "{inm} gzip={gz}");
+                assert_eq!(r.h("content-encoding"), gz.then_some("gzip"));
+                let tag = if gz { ztag.as_str() } else { ptag.as_str() };
+                assert_eq!(r.h("etag"), Some(tag));
+            }
+        }
+    }
+    // If-None-Match is evaluated before Range (§13.2.2)
+    let nr = req(
+        a,
+        "GET",
+        js,
+        &[("Range", "bytes=0-5"), ("If-None-Match", &ptag)],
+        &[],
+    )
+    .await;
+    assert_eq!(nr.status, 304);
+    // a file with no gzip body is one representation: one tag, no Vary on 200, 206 or 304
+    assert_eq!(mp.h("vary"), None);
+    assert_eq!(r0.h("vary"), None);
+    assert_eq!(r0.h("etag"), Some(mtag.as_str()));
+    let m304 = req(
+        a,
+        "GET",
+        "/frontier/bgm/map_peace.mp3",
+        &[("If-None-Match", &mtag), ("Accept-Encoding", "gzip")],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (m304.status, m304.h("etag"), m304.h("vary")),
+        (304, Some(mtag.as_str()), None)
+    );
     for bad in [
         "/frontier/../secret.txt",
         "/frontier/%2e%2e/secret.txt",

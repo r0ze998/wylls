@@ -3,8 +3,9 @@
 The playable version of Wylls (villages, marches, keep capture, the wide land) went out on Solana **devnet** on
 2026-11-23. **Its world was created on 2026-11-26 and you can join it now** (the title page says “World no. 3”).
 Devnet is a test network: the SOL used here has no value and no real money is involved.
+The page says so too (v1-devnet-notice): a short test-network notice on the nation choice and at the foot of **More** — the world runs on a test network, nothing in it has money value and there are no prizes, and it may stop or start over without notice.
 Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
-The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page.
+The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page; that includes the demo's new looks of the land (regional ground, big props, edges, water, land effects, regional village fields, the sea and the river, weather, buildings drawn over 2–3 hexes: started only by the demo's own entry script, `permutation-gateway/demo/src/page-app.mjs`), and the demo's water rules (food from lakes; `permutation-gateway/demo/src/boot.mjs` alone turns them on). The devnet page's map and rules are unchanged by them.
 
 | | |
 |---|---|
@@ -21,6 +22,21 @@ behind a temporary `….trycloudflare.com` entrance whose name changed whenever 
 page does not open, the world may be down for maintenance: look for the operator's announcement.
 
 The address ends with `/frontier/frontier/`. You are in the right place when you see the title and the six nations.
+
+**Coming from the walletless demo** (item 25-2): the demo's
+"Join the real world" opens this page with your language and the nation you played (nothing else; [PLAY-DEMO.md](PLAY-DEMO.md)
+§11). The nation screen then shows that nation chosen and no wallet. "Join with your own key instead" shows the wallets
+found in your browser, and from there everything below applies.
+
+**Starting without a wallet** (p2-w4-guest-join-jp-audit, 2026-12-24; in the page once it is updated, and only on a
+world whose operator pays the Join **and** the first village — World 4's gateway does): a visitor with no wallet in the
+browser, or one who came from the demo, gets a working "Join <nation>" at once. The browser makes your key itself and
+keeps it ("This browser makes your key and keeps it. Open this page in the same browser to carry on."): the same
+browser is the same village; clearing the site's data loses it (there is no backup: a devnet test world). That key
+holds no SOL: the operator pays your Join, your first village and the fee of harvesting, building, training and
+mustering, each inside its daily limits; an order that needs SOL (a march, a second village, a wide claim) is refused in
+words and nothing is sent. While today's free starts are used up the button waits and the page says "Today's joins
+without setup are all taken. Please come back tomorrow." Everything below is the wallet's own way.
 
 ## 2. Set your wallet to devnet
 
@@ -45,13 +61,23 @@ address. Faucets limit how often they pay and may refuse; wait a while and try a
 ## 4. What each act costs
 
 On devnet your wallet signs each command once and pays its fees and rent (a deposit for keeping a record) itself.
-The page says: “On devnet your wallet signs each command once and pays its fees and rent itself (devnet SOL, of no
-value; no in-game key is made).”
+(item 25 slice 1. The code is on main since 2026-12-09 but is **off by default and not switched on in the live devnet world** (owner, 2026-12-08: not enabled), so today you pay everything yourself, as the table says. If the operator ever runs its gateway with `--sponsor-join`, the operator pays the
+**Join's** fee and rent instead, within a daily limit, and the nation card says “On devnet the operator pays the fee and
+rent of your Join (within a daily limit). …”. Everything after the Join is still paid by your wallet. Operator side:
+[devnet/SPONSORED-JOIN-RUNBOOK.md](devnet/SPONSORED-JOIN-RUNBOOK.md).)
+(item 25, first-village slice, not switched on yet: with `--sponsor-first-village` as well, the operator also pays your
+**first village** once — the heartland village, or the request for a rim village — inside the same daily limit, and
+the nation card says “On devnet the operator pays the fee and rent of your Join and of your first village (once each,
+within a daily limit). …”. Once per wallet ever: if that village is lost later, the next one is paid by your wallet.
+When today's limit is used up the page says so and sends nothing; press again and your wallet pays the fee and rent
+(no wait for the operator's midnight).)
+The page says: “On devnet your key signs each command once and pays its fees and rent itself (devnet SOL, of no
+value; no in-game key is made).” (the page calls your wallet “your key”)
 
 | Act | Devnet SOL | What it is |
 |---|---|---|
-| Join | 0.0026 | the fee and the rent of your resident record |
-| First village (a heartland village, or the request for a rim village) | 0.0072 | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
+| Join | 0.0026 (0 when the operator pays: above) | the fee and the rent of your resident record |
+| First village (a heartland village, or the request for a rim village) | 0.0072 (0 once when the operator pays: above) | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
 | Harvest, build, train, muster | 0.000005 each | the fee only |
 | One march (the march back home counts as one more) | 0.00005 | the fee and the seal's deposit |
 | A second or third village | 0.0072 | the fee and the rent of the village's record |
@@ -75,7 +101,7 @@ value; no in-game key is made).”
 ## 5. How a game goes
 
 1. Open the page. The title page shows the six nations, the world's number (“World no. 3”) and one button: press
-   “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, connect a wallet first.” with one button per wallet, named by the wallet (for example
+   “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, choose your key first.” with one button per wallet, named by the wallet (for example
    “Phantom”): press yours. Then press a nation's card and “Join <nation>” (for example “Join Cinder”).
 2. That one press asks your wallet for **two signatures**: first the Join (your resident record, 0.0026 SOL), then
    your first village (a heartland village, or the request for a rim village; its record, 0.0072 SOL). They are two separate commands of the program, and on
@@ -176,6 +202,18 @@ Good to know:
   runs off chain (no money, nothing written to the chain), from what the chain already records about each keep, and it
   is checked every 5 minutes, so the card can lag a few minutes. No money is paid for a goal. (From 2026-11-27 to
   2026-11-29 the card said “Planned — not judged yet”.)
+
+- **Music (v1-live-bgm, once the page is updated from it).** The page plays the walletless demo's background music:
+  the map's piece while you look at the map, the war piece for about 19 s after the page lists a battle of yours (the
+  siege piece when that battle is on a flag keep you can see), and — since p1-live-w4-audio, once the page is updated
+  from it — the title song while the title scene stands (it starts a moment after your first tap or key press there; a
+  press on the start button goes straight to the map's piece), the menu piece while you choose a nation, the exploration
+  piece while your nation holds the unexplored marker, the research piece while your nation leads in science or has just
+  pledged, and a short victory piece when your nation achieves a world goal while the page is open. Nothing of it loads
+  before your first tap or key press, nor while it is off. Settings → **Music** on / off is remembered on this device; the speaker in the
+  top bar turns the sounds and the music off together, or on again. The page keeps no list of battles it has already
+  played for, so a battle of yours from the last few turns counts as new once the page has read the map twice after
+  it opens: the war piece may play for about 19 s just after you open the page.
 
 ## 6. When something goes wrong
 

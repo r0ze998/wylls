@@ -20,6 +20,7 @@ import { wideProvinceAddress } from './flocalplay-wide.mjs';
 import { fromHex, toHex } from '../sdk/bytes.mjs';
 import { storesAt, trainingCost } from './fland.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
+import { villageMaskOf, effectiveTechs } from './fresearch-effects.mjs';
 import { ACCOUNTS, RECORDS } from './abi.mjs';
 
 export const WIDE_HOST_SCHEMA = 'frontier-local-play-wide-host-v1';
@@ -58,7 +59,10 @@ export function wideTrainShort(holdingBytes, { n = 100, nowTs, programVersion = 
     // (a record with no store at all — every cap 0 — is not a village's stores: not read, nothing is guessed)
     if (stores.every(x => x.cap === 0n)) return null;
     const have = storesAt({ stores, production: i64s('PRODUCTION'), upkeep: i64s('UPKEEP'), queue: [] }, nowTs, RESOURCE_ORDER).map(x => x.value);
-    const cost = trainingCost(0, n, programVersion);
+    // (Q-FPK507-2 (a): the village's own bronze takes 10 % off the ore, as the program's research::train_cost does —
+    //  the record's research mask gated by the record's own nation)
+    const techs = effectiveTechs(villageMaskOf(holdingBytes), holdingBytes[HOLDING_FIELD('FACTION')]);
+    const cost = trainingCost(0, n, programVersion, techs);
     if (!Array.isArray(cost) || have.length < cost.length || have.some(x => !Number.isFinite(x))) return null;
     const short = {};
     cost.forEach((c, r) => { if (c > have[r]) short[RESOURCE_ORDER[r]] = Math.ceil(c - have[r]); });

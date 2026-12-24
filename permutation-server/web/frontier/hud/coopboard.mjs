@@ -168,8 +168,12 @@ export function boardHref(FS, b, requestId = null) {
 }
 
 /**
- * Register the entry and read the board now and every `every` ms while it is there or could not be read; a server
- * that says it has no board is not asked again (each ask would be one more 404 in the console every minute).
+ * Register the entry and read the board — from the first time the slot is asked for a viewer WITH a village (the slot
+ * stands in the village card, and the board's `to` is a village: `villageTo`) — and then every `every` ms while it is
+ * there or could not be read; a server that says it has no board is not asked again (each ask would be one more 404
+ * in the console every minute).
+ * (p2-w4-console-noise-cleanup, 2026-12-23: it was read when the page started. A game served by the herald alone has no
+ *  /coop/config: that was a 404 in the console of every page load, also of a visitor with no village, who has no slot.)
  * `changed()` is called after each read (the page draws the card again). → a function that stops it and removes the entry.
  */
 export const COOP_VIEW_FRESH_MS = 15_000;
@@ -196,10 +200,12 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
     changed();
     if (b.read !== 'absent') timer = timers.setTimeout?.(read, every) ?? null;
   };
+  let begun = false;
+  const begin = () => { if (begun || stopped) return; begun = true; read(); };
   const off = registerCoopEntry({
     id: 'ws01-coop',
     title: () => L`国をまたぐ依頼を開く`,
-    state: FS => boardState(FS, board),
+    state: FS => { if (!begun && villageTo(FS)) begin(); return boardState(FS, board); },
     open: FS => open(boardHref(FS, board)),
     detail: FS => {
       if (!boardState(FS, board).available) return null;
@@ -209,6 +215,7 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
     },
     // (fix-loop8, LP8-3: the caravan form's destinations — the requests this wallet accepted; read with the same view)
     destinations: FS => {
+      if (!begun && villageTo(FS)) begin();
       if (!boardState(FS, board).available) return [];
       const key = worldKeyOf(board);
       // (an answer given on the board a moment ago should reach the form soon: the view is read again when 15 s old)
@@ -216,6 +223,5 @@ export function installCoopBoard({ fetch, base = '', every = 60_000, changed = (
       return acceptedDestinations(FS, board, view && view.key === key ? view : null, FS?.wallet?.address ?? null);
     },
   });
-  read();
   return () => { stopped = true; if (timer !== null) timers.clearTimeout?.(timer); off(); };
 }

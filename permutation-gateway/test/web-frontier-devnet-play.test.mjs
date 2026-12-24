@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // Devnet gap P1 (B7 client side): the page's devnet play path (permutation-server/web/frontier/fdevnetplay.mjs and the
 // devnet lane of flocalplay-act.mjs) joined, in this process, to the gateway's devnet play flow
 // (src/frontier/devnet-play-act.mjs): what the page builds, its wallet signs and it posts is what the gateway rebuilds
@@ -14,7 +15,7 @@ import { createEphemeralWallet } from '../../permutation-server/web/frontier/fep
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { decode, encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { parseTransaction } from '../../permutation-server/web/sdk/solana-tx.mjs';
-import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayRoutes } from '../src/frontier/routes/devnet-play.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
 import { loadFrontierConfig } from '../src/frontier/config.mjs';
@@ -39,12 +40,12 @@ const sign = async wire => {
 };
 /** The gateway's flow over a stand-in RPC, and the page's `post` handing it each request (its refusals as HTTP ones). */
 function joined({ citizen = row(citizenBytes()), holding = row(holdingBytes()) } = {}) {
-  const rpc = [], sent = [];
+  const rpc = [], sent = [], sentOpts = [];
   const flow = createDevnetPlayAct({ cfg, rpc: async (method, params) => {
     rpc.push(method);
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? citizen : holding)) } };
-    if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
+    if (method === 'sendTransaction') { sent.push(params[0]); sentOpts.push(params[1]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
     if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [{ slot: 93, confirmationStatus: 'confirmed', err: null }] } };
     return { error: { code: -1 } };
   } });
@@ -56,7 +57,7 @@ function joined({ citizen = row(citizenBytes()), holding = row(holdingBytes()) }
     catch (e) { if (e instanceof LocalActError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   const deps = (over = {}) => ({ allowed: () => ({ ok: true, relay: ORIGIN }), identity: () => IDENTITY, rulesetHash: () => HASH, signer: () => SIGNER, post, lane: LANE, sign, ...over });
-  return { flow, rpc, sent, posts, post, deps };
+  return { flow, rpc, sent, sentOpts, posts, post, deps };
 }
 
 test('the configuration: off by default; on only for a devnet season over an https RPC (never mainnet or testnet), or the offline TEST form on loopback', () => {
@@ -81,7 +82,9 @@ test('the configuration: off by default; on only for a devnet season over an htt
 
 test('one list and one set of routes on both sides; the wide -> wide host acts are not carried on devnet', () => {
   // (devnet-page-outpost: the gateway also carries the optional FileOutpost; the page takes it only when listed)
-  assert.deepEqual([...DEVNET_ACT_NAMES, ...DEVNET_ACT_OPTIONAL], [...DEVNET_ACT_COMMANDS]);
+  // (world4-research-driver: and the research pledge/apply, which a gateway lists only with --devnet-play-research)
+  assert.deepEqual([...DEVNET_ACT_NAMES, ...DEVNET_ACT_OPTIONAL], [...DEVNET_RESEARCH_ACT_COMMANDS]);
+  assert.deepEqual(DEVNET_RESEARCH_ACT_COMMANDS.slice(0, DEVNET_ACT_COMMANDS.length), [...DEVNET_ACT_COMMANDS]);
   assert.deepEqual([DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_SUBMIT_PATH, DEVNET_ACT_STATUS_PATH].map(p => `POST ${p.slice(3)}`), Object.values(DEVNET_ACT_ROUTES));
   for (const n of ['WideTrain', 'WideMuster', 'WideDepart']) { assert.ok(LOCAL_ACT_NAMES.includes(n)); assert.ok(!DEVNET_ACT_NAMES.includes(n), n); }
   // where an order goes on devnet: the lane's commands in their plain form; anything else keeps the ORDINARY path (never refused here)
@@ -201,4 +204,18 @@ test('the gateway\'s routes: 404 unless it runs with --devnet-play; refusals car
   const out = await devnetPlayRoutes[DEVNET_ACT_ROUTES.context]({ devnetPlay: h.flow }, req({ schema: DEVNET_ACT_INFO_SCHEMA }));
   assert.equal(out.status, 200); assert.equal(out.body.cluster, 'devnet');
   await assert.rejects(devnetPlayRoutes[DEVNET_ACT_ROUTES.submit]({ devnetPlay: h.flow }, req({ schema: 'nope' })), e => e.status === 400 && e.code === 'LocalActInvalid');
+});
+
+test('Q-W4TX-1: sendTransaction passes maxRetries: 5 on all devnet-play-act sendTransaction calls (parity with relay.mjs)', async () => {
+  const h = joined({ citizen: null, holding: null });
+  const r = await submitLocalAct({ name: 'Join', v: { faction: 2 }, fields: { faction: 2, session_expiry: 1785600000n } }, h.deps());
+  assert.equal(r.ok, true);
+  assert.equal(h.sentOpts.length, 1);
+  assert.deepEqual(h.sentOpts[0], { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 });
+  const actSrc = fs.readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8');
+  const sendLines = actSrc.split(String.fromCharCode(10)).filter(l => l.includes("rpc('sendTransaction'"));
+  assert.equal(sendLines.length, 4, 'expected 4 sendTransaction call sites in devnet-play-act.mjs');
+  for (const line of sendLines) {
+    assert.ok(line.includes('maxRetries: 5'), 'missing maxRetries: 5 in: ' + line);
+  }
 });

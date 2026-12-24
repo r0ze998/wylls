@@ -1,7 +1,8 @@
 //! Nation chat (owner Q-PT-11 (a), 2026-11-26: the in-page nation chat is the production shape; Q-PT-12: operators
 //! review reports, personal mute, 3 messages per turn and 40 per day per player, no links, 7-day expiry, operators can
 //! delete). Off unless the herald is started with `--chat-dir DIR`: without it every `/h/chat/*` path answers
-//! `404 ChatOff` and nothing is stored.
+//! `404 ChatOff` and nothing is stored — but for `GET /h/chat/info`, the page's "is it on?" read, which answers
+//! `200 {"ok":false,"code":"ChatOff"}` (owner Q-P2W4N-2: no error in a visitor's console for a chat that is off).
 //!
 //! **Who may write.** A message is signed by the player's WALLET (Ed25519, the Wallet Standard's `signMessage`) over a
 //! domain-separated text naming this world (Season id and program), the nation, the turn (bell), a fresh nonce, the
@@ -42,7 +43,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -723,6 +724,17 @@ fn refuse(status: StatusCode, code: &str) -> Response {
     answer(status, json!({"ok": false, "code": code}))
 }
 
+/// v1-herald-harden: `429 SlowDown` with `Retry-After`: the per-IP bucket was below one token,
+/// and it refills `IP_PER_SEC` per second, so one is back within `1 / IP_PER_SEC` seconds.
+fn slow_down() -> Response {
+    let mut r = refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+    let secs = (1.0 / IP_PER_SEC).ceil() as u64;
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+        r.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    r
+}
+
 fn chat_of(app: &Shared) -> Result<&Arc<Chat>, Response> {
     app.chat
         .as_ref()
@@ -853,8 +865,10 @@ fn limits_json() -> Value {
 }
 
 async fn info(State(app): State<Shared>) -> Response {
-    if let Err(r) = chat_of(&app) {
-        return r;
+    // (Q-P2W4N-2) "is the chat on?" is the one chat path every page asks on every load: off is a plain answer to
+    // that question (200, the same body as the 404 of the other paths), not an error in each visitor's console
+    if app.chat.is_none() {
+        return refuse(StatusCode::OK, "ChatOff");
     }
     let f = app.fold.read().unwrap_or_else(|e| e.into_inner());
     let w = world_of(&f);
@@ -879,7 +893,7 @@ async fn post_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -991,7 +1005,7 @@ async fn read_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -1043,7 +1057,7 @@ async fn report_route(State(app): State<Shared>, req: Request) -> Response {
         return refuse(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     if !chat.ip_allows(ip) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "SlowDown");
+        return slow_down();
     }
     let b = match axum::body::to_bytes(req.into_body(), BODY_MAX).await {
         Ok(b) => b,
@@ -1292,7 +1306,12 @@ async fn ws_route(State(app): State<Shared>, req: Request) -> Response {
         }
         let n = m.entry(ip).or_insert(0);
         if *n >= SOCKETS_PER_CLIENT && !ip.is_loopback() {
-            return refuse(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+            let mut r = refuse(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+            r.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from_static(crate::server::SOCKET_RETRY_AFTER),
+            );
+            return r;
         }
         *n += 1;
         chat.sockets.fetch_add(1, Ordering::SeqCst);

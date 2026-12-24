@@ -1,6 +1,6 @@
 # Wylls: Crypto World's Fair submission draft
 
-Updated 2026-10-10 to match the completed [v28 deck](docs/pitch/Wylls-Pitch-v28.pdf) and [spoken script](PITCH.md). This is a preparation draft; the project has not been finally submitted.
+Updated 2026-10-10 to match the completed [v28 deck](Wylls-Pitch-v28.pdf) and [spoken script](PITCH.md). This is a preparation draft; the project has not been finally submitted.
 
 An account read on 2026-10-10 still showed the earlier Brief description and empty detail fields. The revised values below are prepared here and have not been saved to the submission portal.
 
@@ -87,10 +87,10 @@ The project website is a landing-page link; a public playable rebuild is the nex
 ## Supporting records
 
 - [Colosseum's official judging criteria](https://colosseum.com/hackathon#h-faq-12), checked alongside the account draft through Copilot on 2026-10-10
-- [First-version devnet verification](docs/earlier-prototype/devnet-season-1790355636798-verification.txt)
-- [First-version setup and payout record](docs/earlier-prototype/README-V5-game.md)
-- [Rebuild M1 verification](docs/frontier/m1/runs/m1-exit/verify.md)
-- [Rebuild tamper checks](docs/frontier/m1/runs/m1-exit/tamper.md)
-- [Pitch claims and sources](docs/pitch/CLAIMS.md)
+- [First-version devnet verification](../earlier-prototype/devnet-season-1790355636798-verification.txt)
+- [First-version setup and payout record](../earlier-prototype/README-V5-game.md)
+- [Rebuild M1 verification](../frontier/m1/runs/m1-exit/verify.md)
+- [Rebuild tamper checks](../frontier/m1/runs/m1-exit/tamper.md)
+- [Pitch claims and sources](CLAIMS.md)
 - [Implementation status and running instructions](README.md)
 - [Historical development submission record](SUBMISSION-2026-10-04.md)

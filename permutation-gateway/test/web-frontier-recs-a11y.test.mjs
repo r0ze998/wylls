@@ -65,10 +65,12 @@ test('Q-LP56-1 (b), loop-play56 nit-2: the result screen closed ("Keep looking" 
   assert.match(g, /if \(b\.dataset\.dr === 'look'\) \{ dismissed = last\?\.result\?\.bell \?\? true; doc\.getElementById\('demo-result'\)\?\.remove\(\); resultClosedFocus\(card, doc\); \}/);
   assert.match(g, /export function resultClosedFocus\(card, doc = card\?\.ownerDocument\) \{\n  const again = card && !card\.hidden \? card\.querySelector\?\.\('header \.dg-again\[data-demo-reset\]'\) : null;/);
   // (verify-pr475: a goal card scrolled by the player keeps its scrollTop under the result screen — the button is brought into
-  //  the card's own view, not left focused out of sight at y −1466 of 900)
-  assert.match(g, /again\.focus\(\{ preventScroll: true \}\); revealInCard\(card, again\);\n  return doc\?\.activeElement === again;/);
+  //  the card's own view, not left focused out of sight at y −1466 of 900; fix-loop60: the header is sticky now, so
+  //  revealInGoal leaves it — always in sight — where it is)
+  assert.match(g, /again\.focus\(\{ preventScroll: true \}\); revealInGoal\(card, again\);\n  return doc\?\.activeElement === again;/);
   // (Escape is "Keep looking": the same click — resultKeys)
-  assert.match(g, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); look\(b\)\?\.click\(\); return; \}/);
+  // (fix-rwp, owner Q-RWP-1 (a): not in the screen's first RESULT_GRACE_MS — inResultGrace, test web-frontier-fix-rwp)
+  assert.match(g, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); if \(!inResultGrace\(b\)\) look\(b\)\?\.click\(\); return; \}/);
   // the button it focuses is the card's own result button, named by the result
   assert.match(g, /class="dg-pill dg-again" data-demo-reset="now">\$\{esc\(t\.result\(m\.result\.state\)\)\}<\/button>/);
   assert.match(g, /result: s => \(s === 'won' \? 'You won — Play again' : 'You lost — Play again'\),/);

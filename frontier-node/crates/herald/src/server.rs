@@ -8,10 +8,14 @@
 //! (archived and resolved everywhere), `max-age=5` before; `/h/season` is
 //! `max-age=30` with an ETag; `/h/me` is `no-store`; a full `/h/events`
 //! page (500) is `immutable`. Precompressed `.gz` siblings are sent to
-//! clients that accept gzip (`Vary: Accept-Encoding`). The web client
-//! (`/frontier/*`) has no siblings: each file is read, hashed (ETag) and
-//! gzipped once per (path, size, mtime, ctime) and kept in memory
-//! (herald-load-50, [`web_file`]).
+//! clients that accept gzip (`Vary: Accept-Encoding`). For the web client
+//! (`/frontier/*`), [`web_file`] reads a precompressed `.gz` sibling when
+//! present or gzips compressible files (≥ 512 B) in memory, cached per
+//! (path, size, mtime, ctime), and serves distinct strong ETags
+//! (`"<hash>-gzip"` for gzip, `"<hash>"` for identity/206) with
+//! `Vary: Accept-Encoding` on 200, 206, and 304 for a file that has a gzip body. Wide `/h/*` ETag answers
+//! ([`etag_answer`]) likewise distinguish gzip and identity ETags and
+//! carry `Vary: Accept-Encoding` on 200 and 304.
 //!
 //! **Security headers** (as `permutation-server/src/play/http.rs`) on
 //! every answer: `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
@@ -24,13 +28,16 @@
 //!
 //! **`/gw/*`** is the relay's public listener (§8.3) on this origin, as
 //! `permutation-server/src/play/proxy.rs`: GET/POST/OPTIONS only, a safe
-//! path and query, a body ≤ 64 KiB (checked after axum buffered it, up to
-//! its 2 MiB default; audit L-11); of the browser's headers only
+//! path and query, a body ≤ 64 KiB (since v1-herald-harden never more is
+//! kept: a larger body is read and dropped up to 1 MiB, then `413`, a
+//! larger `Content-Length` refused at once; before, axum buffered up to
+//! 2 MiB first, audit L-11);
+//! of the browser's headers only
 //! `Content-Type` goes on; `X-Forwarded-For` is set to the browser's
 //! address (the peer, or — when the peer is this machine, a reverse proxy
 //! in front — the last address in its `X-Forwarded-For`), which the relay
 //! trusts only from this loopback peer; only the relay's status, content
-//! type and body come back.
+//! type, `Retry-After` (whole seconds; v1-herald-harden) and body come back.
 //!
 //! **Host allow-list and WS Origin** (devnet-readiness B13, 2026-11-18; the
 //! pattern of PR #28's ③ MCP server). DNS rebinding: a page whose name was
@@ -90,6 +97,9 @@ pub const EVENTS_PAGE: usize = 500;
 pub const WS_PER_CLIENT: usize = 64;
 /// Largest `/gw/*` request body.
 pub const GW_MAX_BODY: usize = 64 * 1024;
+/// v1-herald-harden: `Retry-After` (seconds) on a socket cap's `429 TooManySocketsFromClient`
+/// (here and in `crate::chat`): a place frees only when another socket of that address closes.
+pub const SOCKET_RETRY_AFTER: &str = "5";
 const GW_MAX_ANSWER: u64 = 16 << 20;
 const GW_TIMEOUT: Duration = Duration::from_secs(90);
 const GW_CONNECT: Duration = Duration::from_secs(5);
@@ -115,11 +125,17 @@ pub struct App {
     pub local_play: Option<Value>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
-    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: every `/h/chat/*` path answers 404 ChatOff.
+    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: `GET /h/chat/info` answers 200 `{ok:false, code:"ChatOff"}`, every
+    /// other `/h/chat/*` path 404 ChatOff.
     pub chat: Option<Arc<crate::chat::Chat>>,
     cache: Mutex<LiveCache>,
     /// Open sockets per client address ([`WS_PER_CLIENT`]).
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
+    /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
+    pub reads: crate::readlimit::ReadLimiter,
+    /// v1-herald-harden: the accept loop's header timeout and connection cap (`crate::conn`;
+    /// `--header-timeout`, `--max-connections`).
+    pub conn: crate::conn::ConnCfg,
 }
 
 /// One client's hold on a socket of [`WS_PER_CLIENT`]; given back on drop.
@@ -301,6 +317,8 @@ impl App {
             chat: None,
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
+            reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
+            conn: crate::conn::ConnCfg::default(),
         }
     }
 }
@@ -310,6 +328,7 @@ pub type Shared = Arc<App>;
 /// The router (callers serve it with `into_make_service_with_connect_info`).
 pub fn router(app: Shared) -> Router {
     let guard = app.clone();
+    let reads = app.clone();
     let r = Router::new()
         .route("/h/season", get(season))
         .route("/h/status", get(status))
@@ -339,19 +358,24 @@ pub fn router(app: Shared) -> Router {
         // MC hook: the conquest read paths (CONQUEST-CONTRACT §4.5, §8.4)
         .merge(crate::cqroutes::mount())
         // MC hook end
-        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
+        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff, info a quiet 200 ChatOff)
         .merge(crate::chat::mount());
     // ⑥ creation records + manifests (`creation.rs`; feature `creation-records`, TEST-ONLY):
     // without the feature nothing is added, so those paths answer 404 NotFound as before.
     #[cfg(feature = "creation-records")]
     let r = r.merge(crate::creation::mount());
-    r.route("/", get(|| async { redirect("/frontier/") }))
-        .route("/frontier", get(|| async { redirect("/frontier/") }))
-        .route("/frontier/", get(web))
+    r.route("/", get(home))
+        .route("/frontier", get(home))
+        .route("/frontier/", get(web_root))
         .route("/frontier/{*path}", get(web))
+        // ① the co-op board is the launcher's / the board server's, never this herald's: its two page reads are
+        // "not here" (Q-P2W4N-2), every other `/coop/*` path 404 NotFound as before
+        .route("/coop/config", get(|| async { absent() }))
+        .route("/coop/outcomes", get(|| async { absent() }))
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
+        .layer(middleware::from_fn_with_state(reads, read_guard))
         .layer(middleware::from_fn_with_state(guard, host_guard))
         .layer(middleware::from_fn(security_headers))
         .with_state(app)
@@ -374,13 +398,29 @@ async fn host_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
     next.run(req).await
 }
 
-/// Serves `router(app)` on `listener` until the future is dropped.
+/// v1-load-test: `429 TooManyReads` (with `Retry-After`) once a client
+/// address has spent its `/h/*` read bucket (`crate::readlimit`). Runs after
+/// the Host check. A server without connect info (some tests) has no address.
+async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    if crate::readlimit::limited_path(req.uri().path()) {
+        if let Some(c) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+            if let Err(wait) = app.reads.take(client_ip(c.0.ip(), req.headers())) {
+                let mut r = err(StatusCode::TOO_MANY_REQUESTS, "TooManyReads");
+                if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+                    r.headers_mut().insert(header::RETRY_AFTER, v);
+                }
+                return r;
+            }
+        }
+    }
+    next.run(req).await
+}
+
+/// Serves `router(app)` on `listener` until the future is dropped, with
+/// `app.conn`'s header timeout and connection cap (`crate::conn`).
 pub async fn serve(listener: tokio::net::TcpListener, app: Shared) -> std::io::Result<()> {
-    axum::serve(
-        listener,
-        router(app).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
+    let cfg = app.conn;
+    crate::conn::serve(listener, router(app), cfg).await
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -427,8 +467,57 @@ fn err(status: StatusCode, code: &str) -> Response {
         .into_response()
 }
 
-fn redirect(to: &'static str) -> Response {
-    (StatusCode::FOUND, [(header::LOCATION, to)]).into_response()
+/// Where the game page is (owner Q-P2F5-3): `--web permutation-server/web` holds the game in its `frontier/`
+/// directory, beside an older page at its root that no herald serves a game for — so the home is
+/// `/frontier/frontier/`. A `--web` that is the game's own directory (no `frontier/index.html` in it; the load
+/// stack, the tests' small trees) keeps `/frontier/`, as does a herald with no `--web` (404 NoWebClient there).
+const GAME_HOME: &str = "/frontier/frontier/";
+const FLAT_HOME: &str = "/frontier/";
+
+fn nested_game(app: &App) -> bool {
+    app.web
+        .as_ref()
+        .is_some_and(|w| w.join("frontier/index.html").is_file())
+}
+
+/// `302` to `to`, with the request's query kept (`?lang=en` and the like; a fragment never reaches a server and
+/// a browser carries it over a redirect by itself).
+fn redirect(to: &'static str, uri: &Uri) -> Response {
+    let with_query = uri
+        .query()
+        .filter(|q| !q.is_empty())
+        .and_then(|q| HeaderValue::from_str(&format!("{to}?{q}")).ok());
+    let loc = with_query.unwrap_or(HeaderValue::from_static(to));
+    (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response()
+}
+
+/// `/` and `/frontier`: to the game page.
+async fn home(State(app): State<Shared>, uri: Uri) -> Response {
+    let to = if nested_game(&app) {
+        GAME_HOME
+    } else {
+        FLAT_HOME
+    };
+    redirect(to, &uri)
+}
+
+/// `/frontier/`: to the game page when it is one directory down (Q-P2F5-3), else this directory's own page.
+async fn web_root(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
+    if nested_game(&app) {
+        return redirect(GAME_HOME, &uri);
+    }
+    web(State(app), uri, h).await
+}
+
+/// Q-P2W4N-2: an optional surface this herald does not have, answered `204 No Content` — the page reads that
+/// as "not here" (hud/coopboard.mjs, hud/coopoutcomes.mjs) and a browser logs no error for it, as it does for
+/// a 404 on every page load.
+fn absent() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [(header::CACHE_CONTROL, "no-store")],
+    )
+        .into_response()
 }
 
 fn json_answer(v: &Value, cache: &str) -> Response {
@@ -443,10 +532,53 @@ fn json_answer(v: &Value, cache: &str) -> Response {
         .into_response()
 }
 
-fn accepts_gzip(h: &HeaderMap) -> bool {
-    h.get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim().starts_with("gzip")))
+/// RFC 9110 §12.4.2 `qvalue = ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] )`.
+/// Returns scaled thousandths (`0..=1000`), or `None` if malformed.
+fn parse_qvalue(s: &str) -> Option<u16> {
+    let b = s.as_bytes();
+    match b {
+        [b'1'] => Some(1000),
+        [b'1', b'.', frac @ ..] if frac.len() <= 3 && frac.iter().all(|&c| c == b'0') => Some(1000),
+        [b'0'] => Some(0),
+        [b'0', b'.', frac @ ..] if frac.len() <= 3 && frac.iter().all(u8::is_ascii_digit) => {
+            let mut v = 0u16;
+            let mut mul = 100u16;
+            for &c in frac {
+                v += u16::from(c - b'0') * mul;
+                mul /= 10;
+            }
+            Some(v)
+        }
+        _ => None,
+    }
+}
+
+/// RFC 9110 §12.5.3 Accept-Encoding check for gzip (case-insensitive exact token;
+/// rejects q=0 / q=0.000, malformed qvalues, and non-gzip prefixes such as gzip2).
+pub(crate) fn accepts_gzip(h: &HeaderMap) -> bool {
+    h.get_all(header::ACCEPT_ENCODING).iter().any(|val| {
+        val.to_str().ok().is_some_and(|v| {
+            v.split(',').any(|entry| {
+                let mut parts = entry.split(';');
+                let coding = parts.next().map(str::trim).unwrap_or("");
+                if !coding.eq_ignore_ascii_case("gzip") {
+                    return false;
+                }
+                for param in parts {
+                    let Some((k, q)) = param.split_once('=') else {
+                        if param.trim().eq_ignore_ascii_case("q") {
+                            return false;
+                        }
+                        continue;
+                    };
+                    if k.trim().eq_ignore_ascii_case("q") {
+                        return parse_qvalue(q.trim()).is_some_and(|n| n > 0);
+                    }
+                }
+                true
+            })
+        })
+    })
 }
 
 /// A file of the output directory (or `None` if absent).
@@ -496,7 +628,11 @@ async fn season(State(app): State<Shared>, h: HeaderMap) -> Response {
     let cache = "public, max-age=30";
     if h.get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|t| t == "*" || weak_eq(t, etag))
+        })
     {
         return (
             StatusCode::NOT_MODIFIED,
@@ -696,31 +832,45 @@ async fn world_wide_territory_player(
     etag_answer(&h, &gz, &body, &etag)
 }
 
-/// A shared public JSON answer with its ETag (`max-age=5`): 304 when
-/// `If-None-Match` names it, else the gzip body when the client takes gzip.
+/// A shared public JSON answer with its ETag (`max-age=5`): distinct strong
+/// ETags for gzip (`"<hash>-gzip"`) vs identity (`"<hash>"`), RFC 9110 weak
+/// `If-None-Match` comparison (plus `*`), and `Vary: Accept-Encoding` on both
+/// 200 and 304.
 #[cfg(feature = "wide-world-experimental")]
 fn etag_answer(h: &HeaderMap, gz: &[u8], body: &[u8], etag: &str) -> Response {
     let cache = "public, max-age=5";
-    if h.get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
-    {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [
-                (header::ETAG, etag.to_string()),
-                (header::CACHE_CONTROL, cache.into()),
-            ],
-        )
-            .into_response();
+    let gz_req = accepts_gzip(h);
+    let gz_tag = gzip_etag(etag);
+    let rep_tag = if gz_req { gz_tag.as_str() } else { etag };
+    if let Some(inm) = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        let matched = if inm.split(',').map(str::trim).any(|t| t == "*") {
+            Some(rep_tag)
+        } else if gz_req && inm.split(',').map(str::trim).any(|t| weak_eq(t, &gz_tag)) {
+            Some(gz_tag.as_str())
+        } else if inm.split(',').map(str::trim).any(|t| weak_eq(t, etag)) {
+            Some(etag)
+        } else {
+            None
+        };
+        if let Some(tag) = matched {
+            return (
+                StatusCode::NOT_MODIFIED,
+                [
+                    (header::ETAG, tag.to_string()),
+                    (header::CACHE_CONTROL, cache.into()),
+                    (header::VARY, "Accept-Encoding".to_string()),
+                ],
+            )
+                .into_response();
+        }
     }
     let mut r = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CACHE_CONTROL, cache)
-        .header(header::ETAG, etag)
+        .header(header::ETAG, rep_tag)
         .header(header::VARY, "Accept-Encoding");
-    let out = if accepts_gzip(h) {
+    let out = if gz_req {
         r = r.header(header::CONTENT_ENCODING, "gzip");
         gz.to_vec()
     } else {
@@ -1050,7 +1200,14 @@ async fn ws_route(State(app): State<Shared>, req: Request) -> Response {
     {
         Some(ip) => match WsClientSlot::take(&app, ip) {
             Some(s) => Some(s),
-            None => return err(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient"),
+            None => {
+                let mut r = err(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient");
+                r.headers_mut().insert(
+                    header::RETRY_AFTER,
+                    HeaderValue::from_static(SOCKET_RETRY_AFTER),
+                );
+                return r;
+            }
         },
         None => None,
     };
@@ -1087,6 +1244,11 @@ fn content_type(name: &str) -> &'static str {
         "webp" => "image/webp",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
+        // v1-live-bgm: the music pack (web/frontier/bgm/, fx/music.mjs) — an <audio> element is given its real type
+        // (with `nosniff` on every answer a wrong one is not guessed past)
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg",
+        "m4a" => "audio/mp4",
         "txt" | "sha256" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -1111,9 +1273,11 @@ struct WebFile {
     gz: Option<Bytes>,
 }
 
-/// Files larger than this are read per request, as before (the web client's largest is ~0.4 MB).
+/// Files larger than this (8 MiB) are read per request, as before (the web client's largest is the BGM pack's
+/// `bgm/night_ambient.mp3`, ~3.1 MiB since #808; the whole pack, ~27 MiB, is cached under this cap).
 const WEB_CACHE_FILE_MAX: u64 = 8 << 20;
-/// Entries kept; past it the cache starts over (the client has ~400 files).
+/// Entries kept; past it the cache starts over. Only files a client asked for are kept: a page load asks for far fewer,
+/// though the web tree itself now holds more files than this (4,925 under `frontier/` on 2026-12-20).
 const WEB_CACHE_ENTRIES: usize = 4096;
 
 /// herald-load-50 (the devnet 50-player load test): every `/frontier/*` request — a 304 revalidation too — used to
@@ -1135,7 +1299,7 @@ fn web_file(p: &std::path::Path) -> Option<Arc<WebFile>> {
     let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
     let compressible = !matches!(
         p.extension().and_then(|e| e.to_str()),
-        Some("webp" | "png" | "woff2" | "ico" | "gz")
+        Some("webp" | "png" | "woff2" | "ico" | "gz" | "mp3" | "ogg" | "opus" | "m4a")
     );
     let gz = match std::fs::read(gz_path(p)) {
         Ok(z) => Some(Bytes::from(z)),
@@ -1200,33 +1364,150 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         return err(StatusCode::NOT_FOUND, "NotFound");
     };
     let name = rel.rsplit('/').next().unwrap_or(&rel);
-    let etag = f.etag.clone();
     let cache = if hashed(name) { IMMUTABLE } else { "no-cache" };
-    if h.get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
-    {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [(header::ETAG, etag), (header::CACHE_CONTROL, cache.into())],
-        )
-            .into_response();
+    // herald-206-vary-etag (D-verify-pr808-4): the gzip body and the file itself are two representations of one URL, so
+    // they carry two entity tags (RFC 9110 §8.8.3.3: a content-coding changes the tag; as Apache mod_deflate's
+    // `DeflateAlterETag AddSuffix`): the file's tag as before, `"<hash>-gzip"` for the gzip body. Every answer for a
+    // file that has a gzip body names `Vary: Accept-Encoding` (§12.5.5) — 200, 206 and 304 alike (§15.4.5).
+    let gz = f.gz.as_ref().filter(|_| accepts_gzip(&h));
+    let gz_tag = f.gz.as_ref().map(|_| gzip_etag(&f.etag));
+    let vary = f.gz.is_some();
+    // If-None-Match (§13.1.2, weak comparison; evaluated before Range, §13.2.2): a tag of either representation the
+    // client may be sent answers 304 under the tag it named — the cache freshens the stored response that tag
+    // belongs to (RFC 9111 §4.3.4). The gzip tag counts only for a client that takes gzip.
+    if let Some(inm) = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        let ours = std::iter::once(f.etag.as_str()).chain(gz.and(gz_tag.as_deref()));
+        let hit = if inm.trim() == "*" {
+            Some(gz.and(gz_tag.as_deref()).unwrap_or(f.etag.as_str()))
+        } else {
+            ours.into_iter()
+                .find(|t| inm.split(',').any(|c| weak_eq(c.trim(), t)))
+        };
+        if let Some(tag) = hit {
+            let mut r = Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(header::ETAG, tag)
+                .header(header::CACHE_CONTROL, cache);
+            if vary {
+                r = r.header(header::VARY, "Accept-Encoding");
+            }
+            return r
+                .body(Body::empty())
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
     }
-    let (body, enc) = match (accepts_gzip(&h), &f.gz) {
-        (true, Some(z)) => (z.clone(), Some("gzip")),
-        _ => (f.body.clone(), None),
+    // v1-live-bgm: a byte range of the file (RFC 9110 §14), as an <audio> element streams and seeks a music file
+    // (Chromium asks `Range: bytes=0-` and plays on from 206 answers; Safari will not play media without them).
+    // A range is always of the file itself (identity), so it carries the file's tag and If-Range is compared with that
+    // tag (strong comparison, §13.1.5): an If-Range naming the gzip tag gets the whole answer, never a mixed range.
+    match byte_range(&h, f.len, &f.etag) {
+        Some(Ok((start, end))) => {
+            let mut r = Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_TYPE, content_type(name))
+                .header(header::CACHE_CONTROL, cache)
+                .header(header::ETAG, f.etag.as_str())
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{end}/{}", f.len),
+                );
+            if vary {
+                r = r.header(header::VARY, "Accept-Encoding");
+            }
+            return r
+                .body(Body::from(f.body.slice(start as usize..=end as usize)))
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
+        Some(Err(())) => {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{}", f.len))
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::empty())
+                .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"));
+        }
+        None => {}
+    }
+    let (body, enc, etag) = match (gz, &gz_tag) {
+        (Some(z), Some(t)) => (z.clone(), Some("gzip"), t.clone()),
+        _ => (f.body.clone(), None, f.etag.clone()),
     };
     let mut r = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type(name))
         .header(header::CACHE_CONTROL, cache)
         .header(header::ETAG, etag)
-        .header(header::VARY, "Accept-Encoding");
+        .header(header::ACCEPT_RANGES, "bytes");
+    // (before: `Vary` on every 200, none on 206/304; a file with no gzip body — an mp3, a webp, a file under 512 B —
+    //  is the same for every Accept-Encoding, so it names no Vary on any answer)
+    if vary {
+        r = r.header(header::VARY, "Accept-Encoding");
+    }
     if let Some(e) = enc {
         r = r.header(header::CONTENT_ENCODING, e);
     }
     r.body(Body::from(body))
         .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Body"))
+}
+
+/// herald-206-vary-etag: the entity tag of a file's gzip body — the file's own tag with `-gzip` inside the quotes
+/// (`"<32 hex>"` → `"<32 hex>-gzip"`), so the two representations never share a tag (RFC 9110 §8.8.3.3).
+pub(crate) fn gzip_etag(etag: &str) -> String {
+    match etag.strip_suffix('"') {
+        Some(head) => format!("{head}-gzip\""),
+        None => format!("{etag}-gzip"),
+    }
+}
+
+/// RFC 9110 §8.8.3.2 weak comparison: two entity tags match when their opaque tags are equal, either or both may be
+/// weak (`W/`). (A proxy that compresses may weaken a tag; the client then sends it back as `W/"…"`.)
+pub(crate) fn weak_eq(a: &str, b: &str) -> bool {
+    let opaque = |t: &str| t.strip_prefix("W/").unwrap_or(t).to_string();
+    let (a, b) = (opaque(a), opaque(b));
+    a.len() >= 2 && a.starts_with('"') && a.ends_with('"') && a == b
+}
+
+/// v1-live-bgm: the one byte range a request asks of a file of `len` bytes (RFC 9110 §14.1.2 `bytes=` ranges).
+/// `Some(Ok((first, last)))` inclusive; `Some(Err(()))` when none of it is in the file (416); `None` to send the whole
+/// file: no `Range`, an `If-Range` that is not this file's ETag (§13.1.5: a date is never strong enough here), several
+/// ranges, or a header that does not parse (§14.2: a server MAY ignore Range).
+pub(crate) fn byte_range(h: &HeaderMap, len: u64, etag: &str) -> Option<Result<(u64, u64), ()>> {
+    let v = h.get(header::RANGE)?.to_str().ok()?.trim();
+    if let Some(ir) = h.get(header::IF_RANGE) {
+        if ir.to_str().ok().map(str::trim) != Some(etag) {
+            return None;
+        }
+    }
+    let spec = v.strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let num = |s: &str| -> Option<u64> {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok()
+    };
+    if a.is_empty() {
+        // a suffix: the last n bytes
+        let n = num(b)?;
+        if n == 0 || len == 0 {
+            return Some(Err(()));
+        }
+        return Some(Ok((len.saturating_sub(n), len - 1)));
+    }
+    let first = num(a)?;
+    let last = if b.is_empty() { None } else { Some(num(b)?) };
+    if last.is_some_and(|l| l < first) {
+        return None;
+    }
+    if first >= len {
+        return Some(Err(()));
+    }
+    Some(Ok((first, last.map_or(len - 1, |l| l.min(len - 1)))))
 }
 
 // ------------------------------------------------------------------ /gw
@@ -1338,13 +1619,95 @@ fn complete_answer(buf: &[u8]) -> Option<fclient::http::Response> {
     fclient::http::parse_response(buf).ok()
 }
 
+/// Bytes of a too-large `/gw` body read and dropped before the `413` ([`gw_body`]).
+const GW_DRAIN_MAX: u64 = 1 << 20;
+const GW_DRAIN_TIME: Duration = Duration::from_secs(5);
+
+/// v1-herald-harden (audit L-11): a `/gw` body of at most [`GW_MAX_BODY`]
+/// bytes; `413 BodyTooLarge` for a larger one, `400 BadBody` when the body
+/// breaks off. Never more than the limit is kept: before, axum buffered up
+/// to 2 MiB first. v1-herald-gw-body (runbook G-10): reading up to the limit
+/// must end by `deadline` ([`crate::conn::ConnCfg::body_timeout`], 30 s remote /
+/// 60 s loopback from the parsed head; `None` = no limit), else
+/// `408 RequestTimeout` and the connection closes. The herald reads the whole
+/// body before it opens the relay connection, so the gateway never sees a slow
+/// body and its own 30 s limit cannot bound this one. A larger body is still read on and
+/// dropped, up to [`GW_DRAIN_MAX`] within [`GW_DRAIN_TIME`] (as nginx's
+/// lingering close): a socket closed with unread bytes sends a reset, and a
+/// client still writing then sees the reset instead of the `413`. A declared
+/// length above [`GW_DRAIN_MAX`] is refused at once.
+async fn next_frame(body: &mut Body) -> Option<Result<hyper::body::Frame<Bytes>, axum::Error>> {
+    use axum::body::HttpBody;
+    std::future::poll_fn(|cx| std::pin::Pin::new(&mut *body).poll_frame(cx)).await
+}
+
+/// `408 RequestTimeout` for a `/gw` body that missed its deadline; the
+/// connection closes after it (the rest of the body is never read).
+fn body_timed_out() -> Response {
+    let mut r = err(StatusCode::REQUEST_TIMEOUT, "RequestTimeout");
+    r.headers_mut().insert(
+        header::CONNECTION,
+        header::HeaderValue::from_static("close"),
+    );
+    r
+}
+
+async fn gw_body(
+    mut body: Body,
+    declared: Option<u64>,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Bytes, Response> {
+    let too_large = || err(StatusCode::PAYLOAD_TOO_LARGE, "BodyTooLarge");
+    if declared.is_some_and(|n| n > GW_DRAIN_MAX) {
+        return Err(too_large());
+    }
+    let mut kept: Vec<u8> = vec![];
+    let mut seen: u64 = 0;
+    while seen <= GW_MAX_BODY as u64 {
+        let frame = match deadline {
+            Some(d) => match tokio::time::timeout_at(d, next_frame(&mut body)).await {
+                Ok(f) => f,
+                Err(_) => return Err(body_timed_out()),
+            },
+            None => next_frame(&mut body).await,
+        };
+        match frame {
+            None => return Ok(Bytes::from(kept)),
+            Some(Err(_)) => return Err(err(StatusCode::BAD_REQUEST, "BadBody")),
+            Some(Ok(frame)) => {
+                if let Ok(data) = frame.into_data() {
+                    seen += data.len() as u64;
+                    if seen <= GW_MAX_BODY as u64 {
+                        kept.extend_from_slice(&data);
+                    }
+                }
+            }
+        }
+    }
+    drop(kept);
+    let drain = async {
+        while seen <= GW_DRAIN_MAX {
+            match next_frame(&mut body).await {
+                Some(Ok(frame)) => {
+                    if let Ok(data) = frame.into_data() {
+                        seen += data.len() as u64;
+                    }
+                }
+                _ => break,
+            }
+        }
+    };
+    let _ = tokio::time::timeout(GW_DRAIN_TIME, drain).await;
+    Err(too_large())
+}
+
 async fn gw(
     State(app): State<Shared>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     method: Method,
     uri: Uri,
     h: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     let Some(relay) = &app.relay else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "NoRelay");
@@ -1365,9 +1728,19 @@ async fn gw(
     if !safe_path || !plain(query) || query.contains(' ') {
         return err(StatusCode::BAD_REQUEST, "BadGatewayPath");
     }
-    if body.len() > GW_MAX_BODY {
-        return err(StatusCode::PAYLOAD_TOO_LARGE, "BodyTooLarge");
-    }
+    let declared = h
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    // (from here: the head is parsed; the TCP peer, so behind the proxy it is loopback)
+    let deadline = app
+        .conn
+        .body_timeout(peer.ip())
+        .map(|t| tokio::time::Instant::now() + t);
+    let body = match gw_body(body, declared, deadline).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
     let body: &[u8] = if method == Method::POST { &body } else { &[] };
     let mut head = format!(
         "{method} {path}{}{query} HTTP/1.1\r\nHost: {relay}\r\nConnection: close\r\nContent-Length: {}\r\n",
@@ -1409,6 +1782,12 @@ async fn gw(
             b = b.header(header::CONTENT_TYPE, ct);
         }
     }
+    // v1-herald-harden: the gateway's `429 RateLimited` says when its bucket has a token again
+    if let Some(ra) = r.header("retry-after") {
+        if !ra.is_empty() && ra.len() <= 6 && ra.bytes().all(|b| b.is_ascii_digit()) {
+            b = b.header(header::RETRY_AFTER, ra);
+        }
+    }
     if let Some(pr) = r.header("x-payment-response") {
         if base64_text(pr) && pr.len() <= GW_MAX_PAYMENT {
             b = b.header("X-PAYMENT-RESPONSE", pr);
@@ -1447,6 +1826,10 @@ async fn wide_index_events(State(_app): State<Shared>) -> Response {
 #[cfg(test)]
 #[path = "wide_route_http_tests.rs"]
 mod wide_route_http_tests;
+
+#[cfg(test)]
+#[path = "quiet_home_tests.rs"]
+mod quiet_home_tests;
 
 /// herald-load-50: the web client's file cache (read, hashed and gzipped once per path, size and modification time).
 #[cfg(test)]
@@ -1558,5 +1941,211 @@ mod client_ip_tests {
         // a non-loopback peer: its own address, whatever it wrote
         let peer: IpAddr = "203.0.113.5".parse().unwrap();
         assert_eq!(client_ip(peer, &h), peer);
+    }
+}
+
+/// v1-live-bgm: the byte ranges an <audio> element asks of a music file (RFC 9110 §14).
+#[cfg(test)]
+mod byte_range_tests {
+    use super::{accepts_gzip, byte_range, content_type, gzip_etag, weak_eq};
+    use axum::http::{header, HeaderMap, HeaderValue};
+
+    fn ask(range: &str, if_range: Option<&str>, len: u64) -> Option<Result<(u64, u64), ()>> {
+        let mut h = HeaderMap::new();
+        h.insert(header::RANGE, HeaderValue::from_str(range).unwrap());
+        if let Some(v) = if_range {
+            h.insert(header::IF_RANGE, HeaderValue::from_str(v).unwrap());
+        }
+        byte_range(&h, len, "\"abc\"")
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(
+            byte_range(&HeaderMap::new(), 10, "\"abc\""),
+            None,
+            "no Range: the whole file"
+        );
+        assert_eq!(
+            ask("bytes=0-", None, 10),
+            Some(Ok((0, 9))),
+            "Chromium's first ask"
+        );
+        assert_eq!(ask("bytes=2-5", None, 10), Some(Ok((2, 5))));
+        assert_eq!(
+            ask("bytes=4-99", None, 10),
+            Some(Ok((4, 9))),
+            "a last past the end is the end"
+        );
+        assert_eq!(ask("bytes=-3", None, 10), Some(Ok((7, 9))), "a suffix");
+        assert_eq!(ask("bytes=-30", None, 10), Some(Ok((0, 9))));
+        assert_eq!(
+            ask("bytes=10-", None, 10),
+            Some(Err(())),
+            "nothing of it in the file: 416"
+        );
+        assert_eq!(ask("bytes=-0", None, 10), Some(Err(())));
+        assert_eq!(ask("bytes=0-", None, 0), Some(Err(())));
+        for whole in [
+            "bytes=5-2",
+            "bytes=0-1,4-5",
+            "items=0-1",
+            "bytes=a-",
+            "bytes=-",
+            "bytes=+1-2",
+        ] {
+            assert_eq!(
+                ask(whole, None, 10),
+                None,
+                "{whole}: ignored, the whole file"
+            );
+        }
+        assert_eq!(
+            ask("bytes=2-5", Some("\"abc\""), 10),
+            Some(Ok((2, 5))),
+            "If-Range of this file"
+        );
+        assert_eq!(
+            ask("bytes=2-5", Some("\"old\""), 10),
+            None,
+            "If-Range of another version: the whole file"
+        );
+        assert_eq!(
+            ask("bytes=2-5", Some("Sat, 19 Dec 2026 00:00:00 GMT"), 10),
+            None,
+            "a date is not strong enough"
+        );
+    }
+
+    #[cfg(feature = "wide-world-experimental")]
+    #[test]
+    fn etag_answer_distinct_gzip_tag_and_vary_on_304() {
+        use super::{etag_answer, StatusCode};
+        let body = br#"{"ok":true}"#;
+        let gz = crate::files::gzip(body);
+        let plain = r#""abcdef0123456789""#;
+        let gz_tag = gzip_etag(plain);
+
+        // Identity 200 -> plain ETag + Vary
+        let r_id = etag_answer(&HeaderMap::new(), &gz, body, plain);
+        assert_eq!(r_id.status(), StatusCode::OK);
+        assert_eq!(r_id.headers()[header::ETAG], plain);
+        assert_eq!(r_id.headers()[header::VARY], "Accept-Encoding");
+        assert!(r_id.headers().get(header::CONTENT_ENCODING).is_none());
+
+        // Gzip 200 -> -gzip ETag + Vary + Content-Encoding: gzip
+        let mut h_gz = HeaderMap::new();
+        h_gz.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        let r_gz = etag_answer(&h_gz, &gz, body, plain);
+        assert_eq!(r_gz.status(), StatusCode::OK);
+        assert_eq!(r_gz.headers()[header::ETAG], gz_tag.as_str());
+        assert_eq!(r_gz.headers()[header::VARY], "Accept-Encoding");
+        assert_eq!(r_gz.headers()[header::CONTENT_ENCODING], "gzip");
+
+        // Identity client sending -gzip tag must NOT get 304 (gets 200 identity)
+        let mut h_id_gz_inm = HeaderMap::new();
+        h_id_gz_inm.insert(header::IF_NONE_MATCH, gz_tag.parse().unwrap());
+        let r_miss = etag_answer(&h_id_gz_inm, &gz, body, plain);
+        assert_eq!(r_miss.status(), StatusCode::OK);
+        assert_eq!(r_miss.headers()[header::ETAG], plain);
+
+        // Gzip client sending W/<gz_tag> gets 304 with gz_tag + Vary
+        let mut h_gz_weak = HeaderMap::new();
+        h_gz_weak.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        h_gz_weak.insert(
+            header::IF_NONE_MATCH,
+            format!("W/{gz_tag}").parse().unwrap(),
+        );
+        let r_304_gz = etag_answer(&h_gz_weak, &gz, body, plain);
+        assert_eq!(r_304_gz.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(r_304_gz.headers()[header::ETAG], gz_tag.as_str());
+        assert_eq!(r_304_gz.headers()[header::VARY], "Accept-Encoding");
+
+        // Identity client sending * gets 304 with plain tag + Vary
+        let mut h_star = HeaderMap::new();
+        h_star.insert(header::IF_NONE_MATCH, "*".parse().unwrap());
+        let r_304_star = etag_answer(&h_star, &gz, body, plain);
+        assert_eq!(r_304_star.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(r_304_star.headers()[header::ETAG], plain);
+        assert_eq!(r_304_star.headers()[header::VARY], "Accept-Encoding");
+    }
+
+    #[test]
+    fn accepts_gzip_respects_q_zero_and_token_boundary() {
+        let check = |vals: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in vals {
+                h.append(header::ACCEPT_ENCODING, v.parse().unwrap());
+            }
+            accepts_gzip(&h)
+        };
+        assert!(!check(&[]));
+        assert!(check(&["gzip"]));
+        assert!(check(&["GZIP"]));
+        assert!(check(&["deflate, gzip, br"]));
+        assert!(check(&["gzip;q=1.0"]));
+        assert!(check(&["gzip; q=0.5"]));
+        assert!(!check(&["gzip;q=0"]));
+        assert!(!check(&["gzip; q=0.000"]));
+        assert!(!check(&["deflate, gzip;q=0, br"]));
+        assert!(!check(&["gzip;q=abc"]));
+        assert!(!check(&["gzip2"]));
+        assert!(!check(&["x-gzip"]));
+        assert!(check(&["deflate", "gzip"]));
+        // (verify-pr834) edges: a later parameter still decides, `q` is case-insensitive,
+        // any acceptable gzip entry wins, and `*` alone is not read as gzip (identity is served).
+        assert!(!check(&["gzip; foo=bar; q=0"]));
+        assert!(!check(&["gzip;Q=0"]));
+        assert!(!check(&["gzip ; q = 0"]));
+        assert!(!check(&["gzip;q="]));
+        assert!(!check(&["gzip;q=NaN"]));
+        assert!(!check(&["gzip;q=-1"]));
+        assert!(check(&["gzip;q=0, gzip;q=1"]));
+        assert!(check(&["gzip;q=0", "gzip"]));
+        assert!(check(&["br;q=1.0, GZip;q=0.001"]));
+        assert!(!check(&["*"]));
+        assert!(!check(&["identity"]));
+        assert!(!check(&[""]));
+        // (verify-pr834 O1/O2) strict RFC 9110 §12.4.2 qvalue grammar and bare `;q`.
+        assert!(!check(&["gzip;q=2"]));
+        assert!(!check(&["gzip;q=1.1"]));
+        assert!(!check(&["gzip;q=1.0000"]));
+        assert!(!check(&["gzip;q=1e3"]));
+        assert!(!check(&["gzip;q=inf"]));
+        assert!(!check(&["gzip;q=0.0001"]));
+        assert!(!check(&["gzip;q=+0.5"]));
+        assert!(!check(&["gzip;q"]));
+        assert!(!check(&["gzip; Q"]));
+        assert!(check(&["gzip;q=1."]));
+        assert!(check(&["gzip;q=1.000"]));
+        assert!(!check(&["gzip;q=0."]));
+    }
+
+    #[test]
+    fn gzip_tags_and_weak_comparison() {
+        assert_eq!(gzip_etag("\"abc\""), "\"abc-gzip\"");
+        assert_ne!(gzip_etag("\"abc\""), "\"abc\"");
+        assert!(weak_eq("\"abc\"", "\"abc\""));
+        assert!(
+            weak_eq("W/\"abc\"", "\"abc\""),
+            "a proxy's weakened tag still matches (§13.1.2)"
+        );
+        assert!(weak_eq("\"abc\"", "W/\"abc\""));
+        assert!(!weak_eq("\"abc-gzip\"", "\"abc\""));
+        assert!(!weak_eq("abc", "abc"), "not a quoted tag");
+        assert!(!weak_eq("", ""));
+        // If-Range stays strong (§13.1.5): a weak tag never selects a range
+        let mut h = HeaderMap::new();
+        h.insert(header::RANGE, HeaderValue::from_static("bytes=2-5"));
+        h.insert(header::IF_RANGE, HeaderValue::from_static("W/\"abc\""));
+        assert_eq!(byte_range(&h, 10, "\"abc\""), None);
+    }
+
+    #[test]
+    fn music_types() {
+        assert_eq!(content_type("map_peace.mp3"), "audio/mpeg");
+        assert_eq!(content_type("x.ogg"), "audio/ogg");
+        assert_eq!(content_type("x.opus"), "audio/ogg");
+        assert_eq!(content_type("x.m4a"), "audio/mp4");
     }
 }

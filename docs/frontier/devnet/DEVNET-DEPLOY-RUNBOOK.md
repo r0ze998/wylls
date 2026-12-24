@@ -272,8 +272,9 @@ payer **before** the payer pays for the ProgramData (agave v3.1.9 `cli/src/progr
 peak is ProgramData + Program + fees. Fees: about 1,660 Write transactions with two signatures each (fee payer and
 authority) at 5,000 lamports.
 
-A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.81 SOL at 6,960 (7.16
-at 5,080), returned when the upgrade lands.
+A later **upgrade** holds a second sum for a while: a buffer funded with `rent(45 + so_len)`, 9.84 SOL at 6,960 (7.18
+at 5,080) for §1's 1,413,240-B build (`plan.mjs` `upgradeFloat`; 9.81 / 7.16 were the 1,409,560-B build's), returned when
+the upgrade lands.
 
 `node scripts/devnet/dry-run.mjs [--rate N]` prints this for the `.so` on disk, and per-season costs too. The devnet
 faucet gives at most 5 SOL per request and is rate-limited (solana.com docs), so an S1 deploy alone takes 3 requests at
@@ -352,7 +353,7 @@ not returned in practice (2026-12-01).
 | — SkipQuiet for those provinces | about 0.3–2.9 per 7-day season | — | spent (fees); **not in §4a's total** | verify-pr138: 0.00067 (idle) to 0.0070 (busy) SOL a province × 413 |
 | Keeper A `wide-resolve` (#129): the quiet wide Resolve of every known wide province, every bell | about 0.065 per known wide province per 7-day season; at most about 7.0 (all 108) | same | spent (fees): 64,331 lamports a bell and province (5,000 + the class-D starting bid on the role's 600,000 CU limit; a quiet Resolve uses about 84,000 CU) | verify-pr129; **not in §4a's total** |
 | Fees and tips over 7 days, 50 players | 0.625 | 0.625 | spent [model] | §4a |
-| Keeper B's pools (5.7) and the relay pool (7.5) | 13.2 | 13.2 | float, **optional**: a first devnet season runs keeper A alone, and the wallet-paid devnet routes are not funded routes (`app.mjs`: "wallet-paid, so not a funded route") | §4a |
+| Keeper B's pools (5.7) and the relay pool (7.5) | 13.2 | 13.2 | float, **optional**: a first devnet season runs keeper A alone, and the wallet-paid devnet routes are not funded routes (`app.mjs`: "wallet-paid, so not a funded route"). A funded relay pool pays the public `POST /f/relay` (any player or settle shape, within the per-Citizen quota only); with `--sponsor-join` (item25-1) that route answers 403 `SponsorActOff` instead, so a pool funded for the capped sponsored Joins pays nothing outside those caps (fix-relay-403, r0ze Q-I25-1V-1 (a); `relay.mjs` `refusePublicRelayOutsideCap`) | §4a |
 | Herald, gateway, page | 0 | 0 | they sign nothing on the devnet play path | |
 
 §4a's **120.15 SOL (136.28 at 6,960)** (P14 b's `.so`; 121.50 / 138.13 for `da3dc1aa…`) stays the figure to hold for the deploy and one season. It includes the
@@ -421,7 +422,7 @@ program, with its own address). Its address and the authority's go into `program
 `scripts/devnet/devnet-playable-profile.json` (not `devnet-profile.json`).
 The deploy command is the one below with `permutation-frontier/target/deploy-devnet-playable-sbf/permutation_frontier.so`
 and `--max-len 4308992` (P14 b's `.so`; it was 4575232 for `da3dc1aa…`); the authority signs about 4,056 Writes. The L(kind) cap of 1,441,792 B below is the S1
-profile's; the playable profile's cap is 8,388,608 B.
+profile's; the playable profile's cap is 8,388,608 B. Since devnet-relay-loaded-limit (#827) the relayed shapes (`POST /f/relay`, `POST /f/join`) do not use either cap on devnet: on devnet (the gateway and the herald run `--cluster devnet`; the page learns it from its pinned season, `pin.cluster`) the page, the ⑬ devnet residents and the gateway's relay use `LOADED_MAX` = 67,108,864 (64 MiB; `relayLoadedLimit`, `permutation-gateway/client/src/frontier/budgets.mjs`) for every relayed shape. The page and the gateway must run the same code for a world, or every relayed shape is refused 400 `RelayRejected`.
 
 The script runs these and stops at the first failure: `solana --version` (4.0.0 or newer), `solana address` on both
 key files (they must match the profile), `solana program show <programId>` (the existence probe: an existing program —
@@ -490,7 +491,7 @@ and creation steps: NEW-WORLD-RUNBOOK.md.
 A larger `.so` than `--max-len` needs the ProgramData extended first. `solana program deploy` does that by itself
 unless `--no-auto-extend` is given; `solana program extend <PROGRAM_ID> <bytes>` is the manual form [not checked
 beyond its arguments]. The L(kind) loaded-data table is computed for a `.so` of at most 1,441,792 B
-(`PLACEHOLDER_SO_LEN_S1`), and the dry run refuses anything larger. The §1 build (1,413,240 B) leaves 28,552 B of headroom.
+(`PLACEHOLDER_SO_LEN_S1`), and the dry run refuses anything larger. The §1 build (1,413,240 B) leaves 28,552 B of headroom. On devnet the relayed shapes ignore this table and ask for the 64 MiB `LOADED_MAX` (#827, above); the `--max-len` and dry-run rule are unchanged.
 
 **⚠ 2026-12-03: world 3 is live on this program and never ends, so no close of the world's or the players' accounts runs
 first. Closing the program ends the world for every player, strands their rent and cannot be undone — only on r0ze's
@@ -950,7 +951,7 @@ are merged). What r0ze still has to do is the deploy-day list below; W1 matters 
 | P13 | **The rim → wide expedition's own steps (devnet-expedition-keeper).** After the player's ExpeditionDepart (0x4804 wrapper, kind 0; the only step the player pays) keeper A's new role **`expeditions`** (`--features playable-lane`; needs `beacon`, `gather`, `resolve`) sends every later step, permissionless, from its own pools: the origin's departure bell is handed to the play duty (its skip run stops before it; GatherClash with no arrivals and ResolveFromInputs, since the Depart's pending Spend makes it NotQuiet), **ExpeditionSettleOrigin**, the wide **ExpeditionReveal** opened from the PUBLIC round T(arrive) (never at or after `A + W − 2` slots of THE anchor; a seal that does not open, a closed window or four taken slots are given up, the settlement judges them), the destination's catch-up wide **Resolve**s bell by bell (≤ 1,008), **ExpeditionGather** in packet-sized batches, the arrival's **Resolve**, **SettleMember** once `close + 600 s` passed (fates Stays, Withdrew, Bounced, Retreated, Destroyed; the camp winner and the failure / forfeit / terminal settlements are not driven). Anchors and seeds stay the `beacon` role's. One copy of the instructions and checks: `keeper/src/expedition_steps.rs`, also the local runner's drivers. Every step is planned from fresh chain reads, keyed by its object (restarts re-plan what is due); a refused step stops that transit for the process. Offline proof: `operator_playable` P11 (ports 41500+) | closed (code), loopback only | `keeper/src/expeditions.rs`, `keeper/src/expedition_steps.rs`, `stack/tests/operator_playable/expedition.rs` |
 | P15 | **The page's devnet ExpeditionDepart (devnet-p15-p9).** On a devnet wide season the page's 「境界への道を準備」 card (a rim village's resident host; the route check reads the herald's captures) sends the expedition's Depart itself, wallet-paid, in two presses: 「送る内容を確認」 seals to T(arrive), keeps the reveal half in the ENCRYPTED devnet book (`fdevnetbook.mjs`, non-extractable AES-GCM key in IndexedDB, as P12), builds the unsigned message (`fexpedition-depart-message.mjs`, byte-equal to the keyless Rust CLI's) on the gateway's blockhash and shows the transaction preview (payer, fee, tip, march fee, bond, total, arrival turn, destination, accounts, digest); 「ウォレットで署名して送る」 has the connected wallet sign that exact message and posts it once to `POST /f/devnet-play/expedition/submit` (the gateway rebuilds the canonical request and the message, byte-compares, verifies the one signature, reads the Citizen, home village and origin province, replay barrier, ONE send; `/status` as the march's). No CLI is spawned on devnet; the reveal half is never posted (keeper A's `expeditions` role reveals from the public round). Local play unchanged (its relay path). Offline proof: `operator_playable` P12 (`DEVNET_PAGE_DRIVER=1`, `page_expedition_driver.mjs`) | closed (code), loopback test only (devnet-p15-p9) | `permutation-server/web/frontier/fdevnet-depart.mjs`, `permutation-gateway/src/frontier/devnet-play-act.mjs` |
 | P14 | **Free City conquest (dispatch kinds 12–18) is NOT reachable in the devnet build since P14 (b)** (owner decision 2026-11-22 01:12 JST: P14 = (a) + (b)). Before, `CONQUEST_LIFECYCLE_ENABLED = false` (`proc/wide.rs`) closed only the RAW conquest commands while `devnet-playable-sbf` included `conquest-dispatch-experimental`, so the version-2 wrapper (`proc/wide_expedition_dispatch.rs`) reached the conquest bodies on a 0x4804 Season (the committed recordings of `da3dc1aa…` land DeclareSiege, ResolveWithConquest, SettleCapture, SettleSiege, CloseConquest, CloseCaptureEscrow and SettleReservation), and their records (PSW1 18–24 with PS2 145, PSWR, PSWC) LATCHED keeper A's feed guard. Now `devnet-playable-sbf` = `expedition-dispatch-experimental` + `land-preview`; `lib.rs` refuses to compile it with `conquest-dispatch-experimental` (any target), and the SBF conquest guard admits only `localnet-conquest-sbf`. `expedition_dispatch_ix::Kind::from_byte` has no kinds 12–18 in this build, so the wrapper answers `BadData` (custom 1) before it reads an account: no record, no account written, and keeper A's indexes skip the failed transaction (cursor advanced, not latched). Proof: `verify/tests/p14b_devnet_no_conquest.rs` re-executes all 101 recorded kind 12–18 transactions on the new `.so` (12: 4, 13: 88, 14: 2, 15: 1, 16: 2, 17: 3, 18: 1), each refused `BadData` with no `Program data:` line and fed to `LandIndex` / `PlayIndex` unlatched, while the old `.so` still lands them (control) and every recorded expedition kind 0–11 lands on the new `.so` with the recorded account states; `svm-tests/tests/devnet_playable.rs` sends kinds 12–18 to the fresh build on a seeded 0x4804 season. The local land lane keeps the conquest kinds. **Option (a), MERGED (PR #124, devnet-guard-conquest):** a `playable-lane` keeper A READS every conquest record exactly instead of latching (`feedguard.rs` P14; anything unpaired, forged, truncated or foreign still latches), loopback-tested by `operator_playable` P14 on the previous devnet `.so` `da3dc1aa…` (which still lands the kinds); on the new devnet `.so` it stays as defence in depth. The keep of a legacy province is still taken by an ordinary march (P12) | closed (code); the new `.so` (`67a33c92…`) was deployed 2026-11-23 (2026-12-03: replaced since by `245ce1ab…`; never approve 67a33c92 again) | `permutation-frontier/Cargo.toml` `devnet-playable-sbf`, `src/lib.rs`, `verify/tests/p14b_devnet_no_conquest.rs` |
-| P11 | Who pays a devnet player's fees and rent (O11): the devnet play routes are wallet-paid, so each player needs devnet SOL in their wallet (about 0.02 SOL for Join, rim request and one wide claim, plus fees). A relay-sponsored path (the gateway's pool, as `POST /f/relay` sponsors S1 shapes) is not wired for the lane's wide claim | open, **r0ze** (O11) | `devnet-play-act.mjs` header |
+| P11 | Who pays a devnet player's fees and rent (O11): the devnet play routes are wallet-paid, so each player needs devnet SOL in their wallet (about 0.02 SOL for Join, rim request and one wide claim, plus fees). A relay-sponsored path (the gateway's pool, as `POST /f/relay` sponsors S1 shapes) is not wired for the lane's wide claim. **r0ze 2026-12-07 Q1 b: the operator pays the Join, with a daily cap** — item25-1: the gateway's `--sponsor-join` (daily count + SOL caps, per-wallet / per-network / per-guest-key limits; [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md)); without it a devnet gateway's public `POST /f/join` now answers 403 `SponsorJoinOff`. Turning it on needs r0ze's OK (Q-I25-1-1). **r0ze 2026-12-07 Q-I25-1-2 b: the first village once too** — item25-1-village: `--sponsor-first-village` (with `--sponsor-join`): the first PlaceHome / rim FileTicket of a Citizen with no village, through `POST /f/relay`, once per wallet and per guest key ever, in the same daily caps (proposed `--sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3`, SPONSORED-JOIN-RUNBOOK.md §2a). Everything else stays wallet-paid | Join and first village: closed (code), off until switched on; the rest open, **r0ze** (O11) | `devnet-play-act.mjs` header |
 | P2 | First homes at the rim (owner decision Q-W1, 2026-11-20: allowed on wide devnet seasons, as in local play): PlaceHome is capped at the season's base `r_max` 16, so a rim home is a one-site FileTicket, settled by keeper A's `tickets` role, on the rim provinces its `rim_per_wedge` duty opens; `S1_DEVNET_WIDE_7D` has `outpost_tier_min` 0, so that Hamlet anchors a wide claim. The page offers it on a wide devnet season (P1, P7 test) | closed (code), loopback test only | `keeper/src/rings.rs` `rim_plan`, `stack/tests/operator_playable.rs` P4 |
 | P3 | Wide → wide marches (WideDepart) answer `NotImplemented` in the devnet build by design (§1a), so a wide keep, which only such a march can reach, cannot be captured there; local TEST only (`localnet-wide-depart`) | closed gate | `proc/wide.rs` `DEPART_DEBIT_ENABLED` |
 | P4 | Operator AI residents (`--agent-wallet`, `--agent-runner`) and the test-token faucet are localnet-only | open | `permutation-gateway/src/frontier/config.mjs` |
@@ -1080,6 +1081,10 @@ FRONTIER_OPERATOR_TOKEN=<secret> node permutation-gateway/src/frontier/server.mj
   --invite-secret-file relay/invite.secret --state-file relay/relay-state.json \
   --devnet-play --devnet-play-ruleset-hash $R \
   --public-proxy xff        # required off localnet without --dev: a herald-forwarded loopback client is then limited, not exempt
+#   (item25-1, only with r0ze's OK: add --sponsor-join --sponsor-join-daily-count N --sponsor-join-daily-sol X for the
+#    operator-paid Join, SPONSORED-JOIN-RUNBOOK.md; without it the public POST /f/join answers 403 SponsorJoinOff)
+#   (item25-1-village: and --sponsor-first-village for the operator-paid first village, with the daily caps raised to
+#    --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3: SPONSORED-JOIN-RUNBOOK.md §2a)
 
 # ── 8. The page ──────────────────────────────────────────────────────────────────────────────────────────────
 #   players open https://<the public host name>/frontier/frontier/ (NOT /frontier/ and not the bare name: with step 6's
@@ -1223,20 +1228,21 @@ When this was written no TLS proxy was configured anywhere; the `nginx` settings
 file. (Since then the dress rehearsal ran the 15-nudge check through a TLS stand-in proxy, below; how the live host is
 reached today: check with the operator.) Each line names the code it was read from. The `nginx` words are examples of the setting meant, not a
 tested file. What the herald itself does (the redirects, the two pages, `HostNotAllowed` / `OriginNotAllowed`, the
-headers, no header-read timeout, the 64 KiB and 2 MiB body limits) was re-checked against a running herald on
+headers, no header-read timeout — since v1-herald-harden there is one, below —, the 64 KiB and 2 MiB body limits) was re-checked against a running herald on
 loopback (verify-pr165).
 
 **The one public address.** TLS port 443 on the proxy (80 only to redirect to https) → the herald on
 `127.0.0.1:41040`. Proxy these paths and nothing else: `/frontier/*` (the page), `/h/*` (reads; `WS /h/ws`),
 `/gw/*` (the gateway's public routes, which the herald itself forwards to `--relay 127.0.0.1:41033`), and `/`.
 
-**The page's address is `https://<host>/frontier/frontier/`.** The herald serves `--web DIR` under `/frontier/`
-and answers `/` and `/frontier` with a 302 to `/frontier/` (`herald/src/server.rs` `router`, `web`). With step 6's
-`--web permutation-server/web`, `/frontier/` is `permutation-server/web/index.html`, the old v9 lobby (it calls
-`/api/*`, which this stack does not serve); the game is `permutation-server/web/frontier/index.html`, one level
-down. Every offline page test opens `/frontier/frontier/` (`operator_playable/war_page.rs`, `expedition.rs`,
-`war_fog.rs`). Give players that address; to make the bare name work too, let the proxy answer exactly `/` and
-exactly `/frontier/` with a redirect to `/frontier/frontier/` (a proxy rule; the herald has no such redirect).
+**The page's address is `https://<host>/frontier/frontier/`.** The herald serves `--web DIR` under `/frontier/`.
+With step 6's `--web permutation-server/web`, the game is `permutation-server/web/frontier/index.html`, one level
+down; `permutation-server/web/index.html` is the old v9 lobby (it calls `/api/*`, which this stack does not serve).
+Every offline page test opens `/frontier/frontier/` (`operator_playable/war_page.rs`, `expedition.rs`,
+`war_fog.rs`). Give players that address; the bare name works too: a herald whose `--web` tree holds
+`frontier/index.html` answers `/`, `/frontier` and `/frontier/` with a 302 to `/frontier/frontier/`, the query kept
+(owner Q-P2F5-3, 2026-12-24; `herald/src/server.rs` `home`, `web_root`) — a herald built before that sent `/` to
+`/frontier/`, the old lobby, and needed a proxy rule for it. The old lobby stays at `/frontier/index.html`.
 
 **Client address: the proxy MUST set `X-Forwarded-For`, and its last entry must be the address the proxy itself saw.**
 
@@ -1293,20 +1299,47 @@ holds an API key: it stays in the service command lines on the host and is never
 
 **Timeouts and connection limits (the herald has none of its own for these; audit M-4).**
 
-- The herald has no header-read timeout and no connection cap (`axum::serve` defaults): 300 connections sending
-  one header line every 5 s all stayed open. The proxy must end slow requests and buffer them:
+- Since v1-herald-harden (2026-12-19) the herald has a header-read timeout and a connection cap (`src/conn.rs`; before,
+  `axum::serve`'s defaults had neither: 300 connections sending one header line every 5 s all stayed open). A request
+  head must arrive whole within 10 s from a remote peer and 120 s from a loopback peer (the proxy, the AI supervisor,
+  the MCP, the judges); it is also the idle keep-alive time, and 120 s stays above cloudflared's 90 s
+  `keepAliveTimeout` and nginx's 60 s upstream `keepalive_timeout`, so the herald never closes an idle upstream
+  connection first. At most 16,384 HTTP connections at once (the next waits in the backlog; upgraded WS sockets are
+  not counted, `WS /h/ws` and the chat have their own 8,192 / 4,096). `--header-timeout REMOTE[/LOOPBACK] | off`,
+  `--max-connections N | off`. Since v1-herald-gw-body (2026-12-20) a `/gw` body must also arrive whole within 30 s
+  (remote) / 60 s (loopback) of its parsed head, else `408 RequestTimeout` (JSON) and the connection closes
+  (`--body-timeout REMOTE[/LOOPBACK] | off`; a 64 KiB body still arrives at ~20 / ~8.7 kbit/s; before, a stalled body
+  stayed open as long as the client kept the socket). Behind the proxy every peer is loopback, so the proxy still has to end slow requests
+  and buffer them:
   `client_header_timeout 10s; client_body_timeout 10s; proxy_request_buffering on;` and a per-address connection
   limit (`limit_conn`). Never expose the herald's port without such a proxy.
 - A `/gw/*` answer may take up to 90 s (`server.rs` `GW_TIMEOUT`; connect 5 s): set the proxy's read timeout for
   `/gw/` above that (nginx `proxy_read_timeout 95s;`; its 60 s default would cut a slow answer the herald is still
   waiting for).
-- `/h/*` is public and has no rate limit in the herald: limit it per address at the proxy (`limit_req`). `WS /h/ws`
+- `/h/*` is public. Since v1-load-test (2026-12-19) the herald limits its reads per client address (`src/readlimit.rs`,
+  `--read-limit BURST/PER_SECOND`, default `600/60`, `off` to disable; IPv6 per /64; loopback exempt; `WS /h/ws`,
+  `/h/chat/*` and `/frontier/*` not counted): over it `429 TooManyReads` with `Retry-After`. A page asks ~125 reads
+  when it loads and ~1.3/s after, so one address holds ~45 playing pages — but only ~5 pages OPENING in the same
+  second (5 × 125 > 600; then about one more every 2 s): for a room of visitors behind one address (a venue's Wi-Fi,
+  one NAT) raise it (e.g. `--read-limit 3000/300`) or pass `off` (verify-pr811). Behind cloudflared with no proxy
+  between (the quick tunnel today) Cloudflare's edge appends the visitor's address as the last `X-Forwarded-For`
+  entry and cloudflared passes it on unchanged, so each visitor has its own bucket; with no `X-Forwarded-For` at
+  all the client is loopback and the limit never applies. Still limit per address at the proxy
+  (`limit_req`): the herald's limit counts the last `X-Forwarded-For` entry, so the header rule above applies. `WS /h/ws`
   has 8,192 places in all (`ws.rs` `max_sockets`) and, since #164, at most 64 per client address (audit M-3); 128
   addresses can still fill it, so limit connections per address at the proxy too.
 
 **Body size.** Every public request with a body is a `/gw/*` POST of at most 64 KiB (`server.rs` `GW_MAX_BODY`;
-the gateway's own `FRONTIER_MAX_BODY_BYTES` is the same). The herald checks that only after axum has buffered the
-body, up to axum's 2 MiB default (audit L-11). Set `client_max_body_size 64k;` at the proxy.
+the gateway's own `FRONTIER_MAX_BODY_BYTES` is the same). Since v1-herald-harden the herald keeps no more than that:
+a larger body is read and dropped up to 1 MiB, then `413 BodyTooLarge` (JSON; reading it on avoids a reset that would
+hide the answer), and a larger `Content-Length` is refused at once (before, axum buffered up to its 2 MiB default
+first and answered a plain-text 413, audit L-11). Set `client_max_body_size 64k;` at the proxy.
+
+**`Retry-After`.** The herald's rate and socket-cap `429`s now carry it: `TooManyReads` (the bucket's wait), WS / chat
+`TooManySocketsFromClient` (5), chat `SlowDown` (1), and the gateway's `RateLimited` (the route bucket's wait, whole
+seconds) also when it comes through `/gw`. Not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`, nor the
+gateway's quota, sponsor and `…Busy` 429s (verify-pr814). The page does not read it (it keys on the body's `code`);
+bots and tools may.
 
 **Ports that must NOT be public** (firewall: inbound 443 and 80 only; everything below stays on loopback):
 

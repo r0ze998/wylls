@@ -23,6 +23,9 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { tileHex, hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { createClock, createRecorder, readSave, replay } from '../demo/src/save.mjs';
+// (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
+//  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
+import '../demo/src/pathfx-lazy.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const TURN = 12, MS = TURN * 1000;
@@ -148,7 +151,11 @@ test('1 #325 the late phase in the page\'s world: waves from turn 120 every 5 tu
     const late = waves.filter(w => w.wave >= L);
     assert.ok(late.length >= 10, `${tag}: the late phase was played (${late.length} late wave hosts)`);
     // the schedule, from the goal's posting (D-verify-pr325-2: "from turn 120" is the first wave at or after 120)
-    const bells = [...new Set(waves.map(w => w.bell - posted))];
+    // (Q-RI21-1 (d): a nation in waveDelay — Borealis — marches on the same schedule `waveDelay[n]` turns later)
+    const delay = n => R.waveDelay?.[n] ?? 0;
+    for (const w of waves) assert.equal(G.waveAt(w.bell - posted - delay(w.nation)), w.wave, `${tag}: nation ${w.nation}'s wave ${w.wave} at turn ${w.bell - posted}`);
+    assert.ok(waves.some(w => delay(w.nation)), `${tag}: a delayed nation marched`);
+    const bells = [...new Set(waves.filter(w => !delay(w.nation)).map(w => w.bell - posted))];
     const early = Array.from({ length: L + 1 }, (_, k) => R.graceBells + k * R.waveEvery);
     assert.deepEqual(bells.slice(0, L + 1), early, `${tag}: every 10 turns to the first late wave`);
     assert.equal(bells[L], 128, 'the first late-spaced wave is at turn 128 (wave 10; 118 is the last 10-turn one)');
@@ -325,11 +332,11 @@ function fakeDocument() {
   return doc;
 }
 
-/** goalhud.mjs started on the stand-in document, the page world as its world, a phone (≤ 700 px) or a desktop. */
+/** goalhud.mjs started on the stand-in document, the page world as its world, a phone (≤ 759 px) or a desktop. */
 async function goalCard({ narrow = true, language = 'en' } = {}) {
   const frames = [], timers = [];
   let pollFn = null;
-  globalThis.matchMedia = q => ({ matches: narrow && /max-width: 700px/.test(q) });
+  globalThis.matchMedia = q => ({ matches: narrow && /max-width: 759px/.test(q) });
   globalThis.requestAnimationFrame = f => { frames.push(f); return frames.length; };
   globalThis.innerWidth = narrow ? 390 : 1280; globalThis.innerHeight = 844;
   const realInterval = globalThis.setInterval, realTimeout = globalThis.setTimeout;
@@ -424,7 +431,7 @@ test('8 #321 the card is not rebuilt under a finger (a tap on "March here" is no
 
 test('9 #321 the guide\'s goal sentence: the English text is the new one (verify-pr321 D-3: only the Japanese was pinned), and it is true: AI hosts stand on the player\'s land, it stays the player\'s', async () => {
   const EN = (await import('../../permutation-server/web/lang/en-frontier-play.mjs')).default;
-  const ja = 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。';
+  const ja = 'ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。目標カードに、城と保持の時間が出ています。';
   assert.ok(src('../../permutation-server/web/frontier/screens/onboarding.mjs').includes(ja.replace('{0}', '${goal.need}').replace('{1}', '${goal.holdBells}')), 'the guide says it');
   const en = EN[ja];
   assert.equal(typeof en, 'string');

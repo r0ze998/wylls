@@ -25,7 +25,7 @@ import { L, fmtNum, onLangChange } from '../../lang.mjs';
 import { project, RADIUS as R } from '../../map.mjs';
 import { tileHex, hexDistance, locate } from '../fgeo.mjs';
 import { keyHex } from '../map/survey.mjs';
-import { factionName, TIERS } from '../fi18n.mjs';
+import { factionName, TIERS, RESOURCES } from '../fi18n.mjs';
 import { FACTION_FILL, FACTION_DARK, FACTION_LIGHT } from '../people/avatar.mjs';
 import { UNIT_KINDS, routePoints } from '../people/units.mjs';
 import { bus as defaultBus } from './bus.mjs';
@@ -34,6 +34,7 @@ import { installPieces, FLY_LANDS, SEAL_PX, COLUMN_SECS, FORMING_SECS } from './
 import { stageBattle, cancelStagedPlay } from './battle.mjs';
 import { endBattle } from '../people/battle.mjs';
 import { installIdle } from './idle.mjs';
+import { installAftermathLazy } from './aftermath-load.mjs';
 import { NARROW } from './safe.mjs';
 
 const fill = f => FACTION_FILL[f] ?? TONE.brassHi;
@@ -41,6 +42,18 @@ const light = f => FACTION_LIGHT[f] ?? TONE.ivory;
 const dark = f => FACTION_DARK[f] ?? TONE.brassLo;
 /** A position argument for effects from an event's `{p, q, tile}` (null when it names no tile). */
 const spot = a => (a && [a.p, a.q, a.tile].every(Number.isInteger) ? { p: a.p, q: a.q, tile: a.tile } : a && Number.isInteger(a.q) && Number.isInteger(a.r) && !Number.isInteger(a.p) ? { q: a.q, r: a.r } : null);
+/**
+ * (fix-lp87, LP87-4) Whether `at` is the tile of the viewer's OWN village as the map draws it now (map/fmap.mjs villageAt:
+ * its tile model's `hero`). A caption over it does not put its label pile away: the own name plate stays drawn and the
+ * caption stands above it (fx/effects.mjs tag: `pileRise`). "Farm built" / "Host formed" hid 「Mibourne」 for ~2.5 s,
+ * exactly while the player acted on it (loop-play87). Any other tile is hushed as before.
+ */
+export function ownVillageAt(fx, at) {
+  if (!at || ![at.p, at.q, at.tile].every(Number.isInteger)) return false;
+  try { return !!fx?.map?.villageAt?.(at.p, at.q, at.tile)?.hero; } catch { return false; }
+}
+/** (fix-lp87, LP87-4) `fx.hush(at, dur, delay)` unless `at` is the viewer's own village (ownVillageAt). */
+const hushNotOwn = (fx, at, dur, delay = 0) => (ownVillageAt(fx, at) ? null : fx.hush(at, dur, delay));
 const worldOf = at => { if (!at) return null; const h = Number.isInteger(at.tile) ? tileHex(at.p, at.q, at.tile) : at; return h ? project(h.q, h.r) : null; };
 
 /** When the toll's banner comes after the stroke and how long it stays (s), and the gap between two results played one after another. */
@@ -83,26 +96,113 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
-export const tollBanner = FS => FS?.land?.stage !== 'none';
 /**
- * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
- * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
- * ~1.2 s every turn, loop-play43).
+ * Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Nor while
+ * the demo's result screen stands (fix-rwp, owner Q-RWP-6 (a), inbox 2026-12-07-2240: the world ticks on behind the dimmed
+ * Victory / Defeat card, and 「ターン 125 / 新しいターン」 played over it every turn — `FS.resultScreen`, kept by the demo's
+ * goal card, demo/src/goalhud.mjs). Pure.
  */
-export function playToll(fx, { turn, home = null, wait = 0, banner = true } = {}) {
+export const tollBanner = FS => FS?.land?.stage !== 'none' && FS?.resultScreen !== true;
+/**
+ * The bell tolls: `{turn, home: {p, q, tile} | null, banner, quiet}`. `banner` false: the ripple, the chip and the bell only, no
+ * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
+ * ~1.2 s every turn, loop-play43). `quiet` true: the ripple on the map alone — no banner, no burst on the dial, no bell
+ * (fix-vpr604, owner Q-VPR604-1 (a): once the demo's game has its result the dial stands at that turn, and "A new turn"
+ * with the chime every turn said the game went on; the world itself still turns underneath). `ended()` (fix-lp86, LP86-5):
+ * asked when the banner would start and on each of its frames — true once the result is there, and the banner does not
+ * show (or goes at once): the result is judged on the toll's own turn and its screen comes up a moment after the toll.
+ */
+export function playToll(fx, { turn, home = null, wait = 0, banner = true, quiet = false, ended = null } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
   const o = engineInView ? { x: 0, y: 0 } : h ?? { x: v.x, y: v.y };
   const seed = `bell|${turn}`;
   fx.play('toll', { ...o, seed });
-  fx.play('chip', { el: '#bell-chip', delay: 0.2, seed });
+  if (quiet === true) return;
+  // (fix-goalcard-lp, LP85-9: the round dial face — its text span #bell-chip is square, and the burst drew a pale square round the dial)
+  fx.play('chip', { el: '#bell-pill', delay: 0.2, seed });
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
-  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
+  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed, gone: typeof ended === 'function' ? ended : null });
   fx.sound('bell', { delay: 0.2, seed });
+}
+
+// ------------------------------------------------------------------ the turn floater (buildings on tiles, slice 2)
+/** (Q-BLD-9) How long each caption stands (s), the most shown one by one (more fold into one at the village), the least zoom (tile zoom). */
+export const PLOT_FLOAT_SECS = 1.2, PLOT_FLOAT_MAX = 6, PLOT_FLOAT_ZOOM = 0.75;
+/** (fix-lp67, Q-LP67-2 (a)) Below this height of the map (a phone held sideways: 667×375, 740×360) the captions fold too, as below NARROW wide. */
+export const PLOT_FOLD_HEIGHT = 500;
+const PLOT_ICON = Object.freeze({ Food: 'grain', Wood: 'wood', Stone: 'stone', Ore: 'ore', Gold: 'coin', Science: 'tome' });
+/** (fix-lp67, Q-LP67-2 unit) One resource's gain of the turn in words: "Food +3" (「食料 +3」) — never a bare "+17", never an hourly rate. */
+export const plotGainWords = (resource, n) => L`${RESOURCES[resource] ?? resource} +${fmtNum(n)}`;
+/**
+ * The chips the turn floater shows (pure): one a tile `{p, q, tile, text, icon}` — "Food +3" over each own building tile
+ * (`n`: what that building brought into the stores this turn, hud/plots.mjs plotTurnGains) —, or, folded (`fold`, or past
+ * PLOT_FLOAT_MAX tiles), ONE at the village with every resource's sum, largest first ("Food +3 · Gold +1"). Its icon
+ * carries the first resource.
+ */
+export function plotFloatChips(chips, home = null, { fold = false } = {}) {
+  const list = (chips ?? []).filter(c => c && c.n > 0 && [c.p, c.q, c.tile].every(Number.isInteger));
+  if (!list.length) return [];
+  if ((!fold && list.length <= PLOT_FLOAT_MAX) || !home || ![home.p, home.q, home.tile].every(Number.isInteger)) return list.map(c => ({ p: c.p, q: c.q, tile: c.tile, text: plotGainWords(c.resource, c.n), icon: PLOT_ICON[c.resource] ?? 'crate' }));
+  const by = new Map();
+  for (const c of list) by.set(c.resource, (by.get(c.resource) ?? 0) + c.n);
+  const top = [...by.entries()].sort((a, b) => b[1] - a[1]);
+  return [{ p: home.p, q: home.q, tile: home.tile, text: top.map(([r, n]) => plotGainWords(r, n)).join(' · '), icon: PLOT_ICON[top[0][0]] ?? 'crate' }];
+}
+/** (fix-lp67) Whether the map on screen is a small one (a phone, upright or sideways): its captions fold into one a village. */
+export function plotSmallStage(size) {
+  const w = Number(size?.width), h = Number(size?.height);
+  return (Number.isFinite(w) && w > 0 && w < NARROW) || (Number.isFinite(h) && h > 0 && h < PLOT_FOLD_HEIGHT);
+}
+/** (fix-lp67) The screen box a plot caption would take (its tag stands `lift` tiles over its tile: effects.mjs tag), or null off a map. */
+function plotBox(fx, c, lift) {
+  if (typeof fx.anchor !== 'function') return null;
+  const at = spot(c.tile !== undefined ? { p: c.p, q: c.q, tile: c.tile } : c), w = worldOf(at);
+  if (!w) return null;
+  const A = fx.anchor(w.x, w.y - 0.3 * R), P = fx.anchor(w.x, w.y - lift * R);
+  if (![A?.x, A?.y, P?.x, P?.y].every(Number.isFinite)) return null;
+  // (the plate: 14 px serif, an icon and its padding; a wide character is a full em)
+  const width = 40 + [...String(c.text)].reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 14 : 8), 0);
+  // (a village's tile: the tag stands above its name plate — effects.mjs tag `pileRise`)
+  const pile = fx.pileRise?.({ p: c.p, q: c.q, tile: c.tile }), C = pile > 0 ? fx.anchor(w.x, w.y) : null;
+  return { x: P.x, y: Math.min(P.y, A.y - 20, C && Number.isFinite(C.y) ? C.y - pile - 6 : Infinity) - 15, w: width, h: 30 };
+}
+/** (fix-lp67) Whether any two of the captions would stand on each other where they are drawn (4 px of air). */
+function plotCollide(fx, shown, lift) {
+  const boxes = shown.map(c => plotBox(fx, c, lift));
+  if (boxes.some(b => !b)) return false;
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 4) return true;
+  }
+  return false;
+}
+/**
+ * (Q-BLD-9) At the turn's toll (as its banner clears) each own building tile shows what it brought this turn, "Food +3",
+ * for about 1.2 s, then fades: only in full motion (never under prefers-reduced-motion or the player's calmer setting),
+ * only at tile zoom. The captions stand on the effects' own aria-hidden layer: a screen reader hears none of them (no
+ * live region).
+ * (fix-lp67, owner r0ze 2026-12-06 15:06, Q-LP67-2 (a)) On a small screen (a phone upright or sideways) they fold into ONE
+ * caption at the village; on a larger one they fold too when two would stand on each other. Every one is `strict`: it is
+ * never moved aside onto the HUD's rows or the goal card (fx/effects.mjs tag) — it stands over its tile, or under it, or
+ * not at all.
+ */
+export function playPlotYields(fx, { chips = [], home = null, turn = null } = {}) {
+  if ((fx.motionLevel?.() ?? 'full') !== 'full') return 0;
+  const zoom = fx.view?.()?.zoom ?? 1;
+  if (!(zoom >= PLOT_FLOAT_ZOOM)) return 0;
+  const LIFT = 0.9;
+  let size = null;
+  try { size = fx.size?.() ?? null; } catch { size = null; }
+  let shown = plotFloatChips(chips, home, { fold: plotSmallStage(size) });
+  if (shown.length > 1 && plotCollide(fx, shown, LIFT)) shown = plotFloatChips(chips, home, { fold: true });
+  // (after the toll's banner has cleared — TOLL_CLEAR —: on a short phone a caption pushed aside by the village sheet
+  //  stood over 「Turn N / A new turn」; the smoke's 667×375 shot of 2026-12-05)
+  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: LIFT, rise: 18, strict: true, dur: PLOT_FLOAT_SECS, delay: TOLL_CLEAR + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
+  return shown.length;
 }
 
 /** One own result on the map: `{result: 'arrival' | 'battle' | 'incoming', p, q, tile, faction}`. */
@@ -163,7 +263,7 @@ export function playLanded(fx, a) {
   fx.play('burst', { ...at, kind: 'spark', n: 28, height: 0.3, power: 1.0, delay: 0.08, seed, colors: [light(a.faction), fill(a.faction), '#fff6dc'] });
   fx.play('mark', { ...at, kind: 'ok', color: fill(a.faction), delay: 0.1, seed });
   fx.play('pip', { ...at, color: fill(a.faction), seed });
-  fx.hush(at, 1.6);
+  hushNotOwn(fx, at, 1.6);
 }
 /** It was refused: the tile beats red. */
 export function playRefused(fx, a) {
@@ -271,7 +371,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
   const caption = (text, extra = {}) => {
     const delay = extra.delay ?? 0.25, dur = extra.dur ?? 2.1;
     fx.play('tag', { ...at, text, icon: MOMENT_ICON[m.kind], lift: 1.5, seed, ...extra, delay, dur });
-    fx.hush(at, delay + dur + 0.1);
+    hushNotOwn(fx, at, delay + dur + 0.1);
   };
   switch (m.kind) {
     case 'built':
@@ -294,7 +394,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
       fx.play('ripple', { ...at, color: '#e8c35a', radius: 2.1, delay: 0.07, seed });
       fx.play('pip', { ...at, color: '#e0bd52', seed });
       if (!m.own) break;
-      fx.hush(at, 1.4);
+      hushNotOwn(fx, at, 1.4);
       // where nothing may fly (reduced motion, effects off) a word says it instead of the tokens
       if (fx.motionLevel() !== 'full') caption(L`収穫しました`, { icon: 'grain', tone: 'gold', delay: 0, dur: 1.8 });
       const gain = () => bus.emit('res:gain', { p: m.p, q: m.q, site: m.site ?? null, tile: m.tile });
@@ -362,7 +462,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
         fx.play('banner', { title: L`村を失いました`, sub: to !== null ? L`${factionName(to)}の村になりました` : L`村は残っていません`, tone: 'loss', y: 0.05, dur: 3.2, delay: 0.5, seed: `${seed}|lost` });
         fx.shake(3, 180, { seed });
         fx.sound('drum', { delay: 0.1, seed, level: 1 });
-        fx.sound('drum', { delay: 0.55, seed: `${seed}|2`, level: 0.8 });
+        fx.sound('drum', { delay: 0.75, seed: `${seed}|2`, level: 0.8 });   // (p1-live-w4-audio: 0.55 was inside the drum's own 600 ms gap after the first — it never sounded)
       } else if (m.taken) {
         fx.play('banner', { title: L`村を奪いました`, sub: L`${factionName(m.from)}から`, tone: 'win', color: fill(to), y: 0.05, dur: 3.0, delay: 0.5, seed: `${seed}|taken` });
         fx.play('burst', { ...at, kind: 'spark', n: 26, height: 0.6, power: 1.1, delay: 0.15, seed: `${seed}|s`, colors: ['#fff6dc', TONE.you, fill(to)] });
@@ -408,8 +508,10 @@ export function playReveal(fx, { tiles = [], seed = 'reveal', caption = true } =
     const last = list.reduce((a, t) => Math.max(a, t.at), 0);
     const delay = Math.max(0.3, last * 0.5);
     fx.play('tag', { q: mid.q, r: mid.r, text: L`新しく ${fmtNum(list.length)} マスを測量しました`, icon: 'chart', tone: 'ivory', lift: 1.2, delay, dur: 2.4, seed });
-    // (the caption's own tile: what the map says there makes way for as long as the caption stands)
-    try { const at = locate(mid.q, mid.r); if (at) fx.hush({ p: at.p, q: at.q, tile: at.idx }, 2.4, delay); } catch { /* a tile outside the opened world */ }
+    // (the caption's own tile: what the map says there makes way for as long as the caption stands — but for the viewer's own
+    //  village, whose plate stays and has the caption above it: fix-lp87 LP87-4 hushNotOwn; fix-lp89 / D-merge-train-16 — the
+    //  survey caption still hushed it for a frame, 2 of 11 fix-lp87-check runs on train 23)
+    try { const at = locate(mid.q, mid.r); if (at) hushNotOwn(fx, { p: at.p, q: at.q, tile: at.idx }, 2.4, delay); } catch { /* a tile outside the opened world */ }
   }
 }
 
@@ -488,6 +590,9 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   if (fx.staged) return fx.staged;
   installPieces(fx);
   installIdle(fx);
+  // battle aftermath on the tiles (WYL-16): scorch, debris, riderless mounts, damaged walls, fading over AFTERMATH_TURNS
+  // (lazy-budget: fx/aftermath.mjs comes in its own chunk — at the first aftermath or battle, or when the page is idle)
+  fx.aftermath = installAftermathLazy(fx, { bus });
   const offs = [];
   const on = (type, fn) => offs.push(bus.on(type, p => { if (fx.mounted) fn(p ?? {}); }));
 
@@ -525,6 +630,9 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     return level === 'off' ? 3 : level === 'reduced' ? Math.min(4.2, Math.max(2.4, x.scene)) : x.scene;
   };
   on('feed', p => {
+    // (p1-live-w4-audio: a tile of the viewer's nation taken by another — hud/feed.mjs `tr:` with `lost` — is heard; a tile
+    //  gained follows the viewer's own order, whose landing already sounded)
+    for (const x of p.fresh ?? []) if (x?.kind === 'territory' && x.lost) fx.sound('drum', { delay: 0.1, seed: `lost|${x.id}`, level: 0.6 });
     const fresh = (p.fresh ?? []).map(x => ({ ...x, result: resultKind(x) })).filter(x => x.result && !results.some(r => r.id === x.id));
     if (!fresh.length) return;
     if (p.turn !== undefined && p.turn !== turn) { turn = p.turn; results = []; }
@@ -557,8 +665,11 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     results = orderResults([...results, ...ordered]);
     bus.emit('turn:results', { turn, items: results.map(pubResult), fresh: ordered.map(pubResult), startsIn: wait, gap: RESULT_GAP });
   });
-  on('turn:urgent', () => {
-    fx.play('chip', { el: '#bell-chip', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
+  on('plots:yield', a => playPlotYields(fx, a));
+  on('turn:urgent', p => {
+    // (fix-vpr604, Q-VPR604-1 (a): no tick of the last 30 s once the game has its result — the dial no longer counts)
+    if (p?.quiet === true) return;
+    fx.play('chip', { el: '#bell-pill', color: TONE.ember, fill: 0.4, seed: `urgent|${turn}` });
     fx.sound('tick', { seed: 'urgent' });
   });
 
@@ -624,6 +735,15 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   // A departure from a keep's own tile waits a moment for that word, and is not played when the capture comes.
   const captured = new Map();   // "p,q" → clock time
   on('keep:captured', k => { captured.set(`${k.p},${k.q}`, fx.clock.now()); });
+  // (p1-live-w4-audio: a keep the viewer's nation took or lost is heard, as a village taken or lost is — the capture's
+  //  picture, fx/sheetfx.mjs playCapture, was silent; another nation's capture stays silent)
+  on('keep:captured', k => {
+    const seed = `keep|${k.p},${k.q}@${k.turn ?? ''}`;
+    if (k.mine) { fx.sound('drum', { delay: 0.1, seed, level: 0.9 }); fx.sound('shimmer', { delay: 0.5, seed }); }
+    else if (k.lost) fx.sound('drum', { delay: 0.1, seed, level: 1 });
+  });
+  // (p1-live-w4-audio: a world goal achieved while the page is open — app.mjs goalNews — rings once)
+  on('goal:achieved', g => { fx.sound('shimmer', { delay: 0.1, seed: `goal|${g?.id ?? ''}` }); });
   const keepTile = m => { try { const row = fx.map?.keeps?.on ? fx.map.keeps.rows.get(`${m.p},${m.q}`) : null; return !!row && row.tile === m.tile; } catch { return false; } };
   const taken = m => { const t = captured.get(`${m.p},${m.q}`); return t !== undefined && Math.abs(fx.clock.now() - t) < 4; };
   on('moment', m => {

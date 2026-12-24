@@ -104,7 +104,11 @@ export function deadlineLine(FS) {
   if (!d) return '';
   // (a join close at the no-end turn is no deadline: nothing is said of it)
   // (a time left not known yet — a fast clock's pace still being measured — is not said: fix-loop8, LP8-10)
-  const join = d.join.bell >= NO_END_BELL ? '' : d.join.closed ? L`参加の受付は第${fmtNum(d.join.bell)}ターンで締め切られました。` : d.join.realLeft === null ? '' : L`参加の受付は第${fmtNum(d.join.bell)}ターンまで（あと約 ${spanFine(d.join.realLeft, `join:${d.join.bell}`)}）。`;
+  // (Q-LP64-2 (a), owner r0ze 2026-12-06 00:01: the walletless demo's game is decided in minutes, so its picker does not say
+  //  the join close, about two hours away, which a newcomer reads as the game's length — it says how long a game takes; a
+  //  closed join is still said, and every wallet / devnet / test world keeps the join line)
+  // (solo-war-p6, Q-VSW6-1: the war's match is 75 turns of 12 s — wylls-solo-mvp-handoff.md §1 "12秒×75＝15分")
+  const join = FS?.sample?.demo?.war === true && !d.join.closed ? L`1 試合は75ターン（約15分）です。` : FS?.sample?.demo && !d.join.closed ? L`1 ゲームは約 15〜25 分です。` : d.join.bell >= NO_END_BELL ? '' : d.join.closed ? L`参加の受付は第${fmtNum(d.join.bell)}ターンで締め切られました。` : d.join.realLeft === null ? '' : L`参加の受付は第${fmtNum(d.join.bell)}ターンまで（あと約 ${spanFine(d.join.realLeft, `join:${d.join.bell}`)}）。`;
   // (walletless demo: a world made fresh at every page load says nothing of the test-world end turn while it is ahead)
   const end = worldContinues(FS) || (FS?.sample?.demo && !d.end.ended) ? '' : d.end.ended ? L`この試しの世界は第${fmtNum(d.end.bell)}ターンで新しい命令の受付を終えました（試しの世界の上限です）。`
     : d.end.realLeft === null ? '' : L`この試しの世界が新しい命令を受け付けるのは第${fmtNum(d.end.bell)}ターンまでです（あと約 ${spanFine(d.end.realLeft, `end:${d.end.bell}`)}。試しの世界の上限です）。`;

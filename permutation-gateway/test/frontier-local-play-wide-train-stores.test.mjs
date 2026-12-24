@@ -73,3 +73,14 @@ test('Q-RES2-5 the page: the card says the stores wait in its own words, with th
   assert.match(ja, /槍兵 100 の訓練の費用（.*60.*20.*10.*）にまだ足りません/);
   assert.ok(RESOURCE_ORDER.length === 8);
 });
+
+test('Q-FPK507-2 (a) wideTrainShort: the village\'s own bronze (its record\'s research mask, gated by its nation) takes 10 % off the ore', () => {
+  const withMask = (nation, techs) => { const hb = holdingBytes({ have: [60, 0, 0, 18, 0, 10, 0, 0] }); const m = techs | ((nation + 1) << 12); hb[1258] = m & 0xff; hb[1259] = m >> 8; return hb; };
+  assert.deepEqual(wideTrainShort(holdingBytes({ have: [60, 0, 0, 18, 0, 10, 0, 0] }), { n: 100, nowTs: NOW, programVersion: 1 }).short, { Ore: 2 }, 'no research: 20 ore');
+  assert.equal(wideTrainShort(withMask(3, 0b100), { n: 100, nowTs: NOW, programVersion: 1 }), null, 'bronze, own nation (3): 18 ore pays');
+  assert.deepEqual(wideTrainShort(withMask(2, 0b100), { n: 100, nowTs: NOW, programVersion: 1 }).short, { Ore: 2 }, 'a mask stamped for another nation: none in effect');
+  assert.deepEqual(wideTrainShort(withMask(3, 0b010), { n: 100, nowTs: NOW, programVersion: 1 }).short, { Ore: 2 }, 'masonry moves no ore');
+  const sh = wideTrainShort(holdingBytes({ have: [60, 0, 0, 4, 0, 10, 0, 0] }).map((x, i) => (i === 1258 ? 0x04 : i === 1259 ? 0x40 : x)), { n: 100, nowTs: NOW, programVersion: 1 });
+  assert.deepEqual(sh.cost.slice(0, 6), [60, 0, 0, 18, 0, 10], 'the card\'s cost (wait: stores) is the bronze price');
+  assert.deepEqual(sh.short, { Ore: 14 });
+});

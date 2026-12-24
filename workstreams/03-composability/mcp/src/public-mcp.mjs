@@ -18,17 +18,25 @@
 //      tool's scopes → 403 insufficient_scope with a `WWW-Authenticate … scope=` challenge (MCP 2025-11-25 step-up);
 //      the tool's extra cost against the bucket and the daily quota → 429; the arguments → -32602.
 // Then the tool runs: one public herald GET. Its answer is plain JSON, ≤ MAX_RESULT_BYTES.
+//
+// (2026-12-23, p1-mcp-world4-public) With the operator's WYLLS_MCP_PUBLIC_PLAY=dry-run|on the server also lists the PLAY
+// tools of src/public-play.mjs: typed forwards of transactions the PLAYER's own key already signed to the gateway's
+// sponsored routes, behind that module's gate (sessions, rates, day caps, halt file). The server still holds no key and
+// signs nothing. Unset / off: no play tool exists, and everything above is exactly as before (read-only).
 import { randomBytes } from 'node:crypto';
+import { isIP } from 'node:net';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { toolNamed, unknownToolText } from './dispatch.mjs';
-import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
+import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PUBLIC_NOTICE, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
 import { PUBLIC_SCOPE, TOKEN } from './api-keys.mjs';
 import { hostChecker, originChecker } from './exposure.mjs';
-import { audited, clientAddress } from './audit.mjs';
+import { audited, clientAddress, clientBucket } from './audit.mjs';
 import { TokenBuckets, DailyQuota } from './rate-limit.mjs';
 
 export const PUBLIC_PATH = '/public/mcp';
-export const PUBLIC_SERVER_INFO = Object.freeze({ name: 'wylls-mcp-public', title: 'Wylls public world data (read-only)', version: '0.1.0' });
+// (v1-devnet-notice) `description`: the MCP 2025-11-25 Implementation field; older clients ignore it, the instructions say it too
+export const PUBLIC_SERVER_INFO = Object.freeze({ name: 'wylls-mcp-public', title: 'Wylls public world data (read-only)', version: '0.1.0', description: PUBLIC_NOTICE });
+export const PUBLIC_PLAY_TITLE = 'Wylls public world data and sponsored play (test network)';
 const MAX_BODY = 16 * 1024;
 export const PUBLIC_DEFAULTS = Object.freeze({
   keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000,
@@ -44,13 +52,19 @@ const fail = (code, message, extra = {}) => { const e = { ok: false, error: { co
  * The JSON-RPC side (transport-free). `principal` = {kind: 'key'|'anonymous', id?, scopes, tools: null | string[]}.
  * `charge(principal, tool)` spends the tool's extra cost and the daily quota: null, or a refusal {status, reason, retryAfterSecs}.
  */
-export function createPublicMcp({ reader, tools = PUBLIC_TOOLS, log = () => {} }) {
+export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play = null, log = () => {} }) {
+  // (p1-mcp-world4-public) `play`: src/public-play.mjs createPlay(...) when the operator turned the play tools on
+  // (dry-run or on); null = the read tools only, exactly as before. A play tool runs with the request's context.
+  const playNames = new Set(play ? play.tools.map(t => t.name) : []);
+  const tools = play ? [...readTools, ...play.tools] : readTools;
   const byName = Object.fromEntries(tools.map(t => [t.name, t]));
   const listedFor = p => tools.filter(t => !p.tools || p.tools.includes(t.name)).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations }));
-  const runners = Object.fromEntries(tools.map(t => [t.name, args => reader[t.name](args)]));
+  const runners = Object.fromEntries(tools.map(t => [t.name, playNames.has(t.name) ? (args, ctx) => play.runners[t.name](args, ctx) : args => reader[t.name](args)]));
+  const serverInfo = play ? { ...PUBLIC_SERVER_INFO, title: PUBLIC_PLAY_TITLE } : PUBLIC_SERVER_INFO;
+  const instructions = play ? `${PUBLIC_INSTRUCTIONS} ${play.instructions}` : PUBLIC_INSTRUCTIONS;
 
   /** @returns {Promise<{rpc: object|null, challenge?: {scopes: string[]}, refusal?: object}>} */
-  async function handle(msg, principal, { charge = () => null } = {}) {
+  async function handle(msg, principal, { charge = () => null, ctx = {} } = {}) {
     const badId = msg !== null && typeof msg === 'object' && msg.id !== undefined && typeof msg.id !== 'string' && !Number.isInteger(msg.id);
     if (badId) return { rpc: { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request: id must be a string or an integer' } } };
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return { rpc: { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } } };
@@ -62,7 +76,7 @@ export function createPublicMcp({ reader, tools = PUBLIC_TOOLS, log = () => {} }
         const p = msg.params;
         const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
         if (!isObj(p) || typeof p.protocolVersion !== 'string' || !isObj(p.capabilities) || !isObj(p.clientInfo)) return error(-32602, 'invalid params: initialize needs protocolVersion, capabilities and clientInfo');
-        return reply({ protocolVersion: PROTOCOL_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOL_VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: PUBLIC_SERVER_INFO, instructions: PUBLIC_INSTRUCTIONS });
+        return reply({ protocolVersion: PROTOCOL_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : PROTOCOL_VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo, instructions });
       }
       case 'notifications/initialized': case 'notifications/cancelled': return { rpc: null };
       case 'ping': return reply({});
@@ -75,12 +89,12 @@ export function createPublicMcp({ reader, tools = PUBLIC_TOOLS, log = () => {} }
         const tool = byName[name];
         const missing = tool.scopes.filter(s => !principal.scopes.includes(s));
         if (missing.length) return { ...error(-32001, `insufficient scope: ${tool.scopes.join(' ')}`), challenge: { scopes: tool.scopes } };
-        const bad = argsError(tool, msg.params?.arguments);
+        const bad = (playNames.has(name) ? play.argsError : argsError)(tool, msg.params?.arguments);
         if (bad) return error(-32602, `invalid arguments: ${bad}`);
         const refusal = charge(principal, tool);
         if (refusal) return { ...error(-32000, refusal.reason === 'quota' ? 'daily quota used up' : 'rate limited'), refusal };
         let out;
-        try { out = await run(msg.params?.arguments ?? {}); } catch (e) {
+        try { out = await run(msg.params?.arguments ?? {}, { ...ctx, principal }); } catch (e) {
           if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code };
           log(`public-mcp: ${name} threw ${String(e?.message ?? e).slice(0, 120)}`);
           return { ...reply(fail('InternalError', 'internal error')), outcome: 'InternalError' };
@@ -93,7 +107,7 @@ export function createPublicMcp({ reader, tools = PUBLIC_TOOLS, log = () => {} }
     }
   }
 
-  return { handle, tools: tools.map(t => t.name) };
+  return { handle, tools: tools.map(t => t.name), play };
 }
 
 /**
@@ -133,7 +147,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
 
   function who(req) {
     const h = req.headers.authorization;
-    if (h === undefined) return anonymous ? { principal: { kind: 'anonymous', addr: clientAddress(req, trustProxy), scopes: [PUBLIC_SCOPE], tools: null } } : { error: null, message: 'a Wylls public key is required (Authorization: Bearer wylls_pk_…)' };
+    if (h === undefined) return anonymous ? { principal: { kind: 'anonymous', addr: clientBucket(req, trustProxy), scopes: [PUBLIC_SCOPE], tools: null } } : { error: null, message: 'a Wylls public key is required (Authorization: Bearer wylls_pk_…)' };
     const m = /^Bearer (\S{1,300})$/.exec(String(h));
     if (!m) return { error: 'invalid_request', message: 'Authorization: Bearer <key> expected' };
     if (!TOKEN.test(m[1])) return { error: 'invalid_token', message: 'not a Wylls public key: this endpoint accepts no other token (an owner connection belongs to the owner server)' };
@@ -189,7 +203,12 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
         const q = quota.take(bucketKey(pr), tool.cost, perDayOf(pr));
         return q.ok ? null : { status: 429, reason: 'quota', retryAfterSecs: q.retryAfterSecs, resetAt: q.resetAt };
       };
-      const out = await mcp.handle(msg, p, { charge });
+      // (p1-mcp-world4-public) the play tools' context: the session this server issued, the caller's limit bucket, and its
+      // address for the gateway's own per-network sponsor limits (X-Forwarded-For; only an IP address is ever forwarded)
+      const sid = req.headers['mcp-session-id'];
+      const from = clientAddress(req, trustProxy);
+      const ctx = { sessionId: typeof sid === 'string' ? sid : null, addr: clientBucket(req, trustProxy), forward: isIP(from) ? from : null };
+      const out = await mcp.handle(msg, p, { charge, ctx });
       if (out.challenge) {
         note(req, { outcome: 'InsufficientScope' });
         return send(res, 403, out.rpc, { 'www-authenticate': challenge('insufficient_scope', `, scope="${out.challenge.scopes.join(' ')}"`) });
@@ -201,7 +220,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       }
       note(req, { outcome: out.outcome ?? (out.rpc?.error ? `rpc${-out.rpc.error.code}` : 'ok') });
       if (out.rpc === null) { res.writeHead(202); return res.end(); }
-      const headers = msg.method === 'initialize' && out.rpc.result !== undefined ? { 'mcp-session-id': randomBytes(16).toString('hex') } : {};
+      const headers = msg.method === 'initialize' && out.rpc.result !== undefined ? { 'mcp-session-id': mcp.play ? mcp.play.gate.open(clientBucket(req, trustProxy)) : randomBytes(16).toString('hex') } : {};
       return send(res, 200, out.rpc, headers);
     } catch (e) {
       log(`public-mcp: ${req.method} ${url.pathname} failed: ${String(e?.message ?? e).slice(0, 200)}`);

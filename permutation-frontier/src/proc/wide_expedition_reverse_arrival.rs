@@ -267,12 +267,13 @@ fn prepare(p: &Pubkey, a: &[AccountInfo], bell: u32, index: u8) -> R<Prepared> {
         return Err(BAD_ACCOUNT);
     }
     let stance = Stance::from_u8(sr.u8(AS::STANCE)?).ok_or(BAD_ACCOUNT)?;
-    let dealt = hold::bps16(
-        of_faction_v3(t.faction)
-            .ok_or(BAD_ACCOUNT)?
-            .dealt_bps(Posture::Stance(stance), true),
-    )?;
-    if sr.u16(AS::DEALT_BPS)? != dealt {
+    // iron (Q-ERA-I1 (b)): the Reveal stored the doctrine's number with or
+    // without iron's +5 % (`hold::dealt_matches`)
+    let base = of_faction_v3(t.faction)
+        .ok_or(BAD_ACCOUNT)?
+        .dealt_bps(Posture::Stance(stance), true);
+    let dealt = sr.u16(AS::DEALT_BPS)?;
+    if !hold::dealt_matches(dealt, base)? {
         return Err(BAD_ACCOUNT);
     }
     let worn = sr.u16(frontier_abi::v2::layout::s1::arrival::WORN_BPS)?;

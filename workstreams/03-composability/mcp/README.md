@@ -28,7 +28,9 @@ The design and the facts are in [../07-mcp.ja.md](../07-mcp.ja.md) (Japanese). T
 | `src/narrate.mjs` + `WYLLS_MCP_WORLD_GOALS=1` / `WYLLS_MCP_GOALS_URL` / `WYLLS_MCP_NARRATE=1` | (civbench-impl, 2026-11-29, **off by default**, local-play read-only server only) The world's goals as the owner's page shows them (same fog; permutation-gateway `local-play-goals-digest.mjs`) inside every `get_village_status` answer (`worldGoals`, `warnings`, and item ㉒'s `winPaths`: every win path, live or with why) and alone as `get_world_goals` (the digest + `winPaths`); needs `WYLLS_MCP_PAGE_ORIGIN`; `WYLLS_MCP_GOALS_URL` = `<page origin>/goals-world/<the world's proxy port>/goals/state` when `WYLLS_MCP_HERALD` is an external resident's proxy (the launcher mounts the judge under the world's own proxy port, not under an external resident's; it is still on the launcher's origin, which every process on the machine reaches — see "Fog is advisory on loopback" below). `scripts/play-local.sh --external … --mcp-goals` sets both for play-local's own server. `WYLLS_MCP_NARRATE=1`: `narration`, ≤ 12 English lines made only from the same JSON. The public (devnet) server is unchanged. |
 | `examples/external-resident/` | (⑤ B) A reference external AI resident with its own TEST key: discovers its world like a page, observes over this server, acts on the page's own route. [README](examples/external-resident/README.md) — how to plug in your own AI. |
 | `PUBLIC-EXPOSURE.md` | (2026-11-20) The public-exposure policy for a devnet season, r0ze's questions (§9; every recommendation approved 2026-12-02) and what of them is in code (§10). |
+| `DEVNET-RUNBOOK.md`, `deploy/devnet/` | (2026-12-07, owner OK 18:55) Running the public read server for devnet World 3: env example, start script with the devnet policy, world pin, named-tunnel config, smoke test (`e2e/devnet-smoke.mjs`). |
 | `bin/wylls-mcp-public.mjs`, `src/public-mcp.mjs`, `src/public-tools.mjs` | (2026-11-20) The **public read-only** server: `POST /public/mcp`, public herald data only, per-agent API keys (`src/api-keys.mjs`, `bin/wylls-mcp-key.mjs`), rate limits and quotas (`src/rate-limit.mjs`), audit log (`src/audit.mjs`). Off unless started; loopback only. |
+| `src/public-play.mjs`, `src/play-remote.mjs`, `src/play-bridge.mjs`, `bin/wylls-mcp-play.mjs`, `deploy/devnet/world4-mcp.env.example` | (2026-12-23, Phase 1 pillar 1) World 4: eight more public read tools (`WORLD_TOOLS` in `src/public-tools.mjs`), the server's **play** tools (player-signed transactions forwarded to the gateway's sponsored routes behind sessions, rates, day caps, a halt file and a dry-run mode; the server holds no key), and the local stdio bridge an MCP client starts with one command. All off by default. See "World 4" below. |
 | `e2e/external-resident-probes.mjs` | (⑤ B) What an external resident cannot do, checked against a running local world. |
 
 ## Test
@@ -95,10 +97,12 @@ Not started by anything; loopback only (`WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1` i
 `bin/public-settings.mjs`. Policy, defaults and r0ze's
 questions (§9; every recommendation approved 2026-12-02): [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
 **no fog** (public chain data: PUBLIC-EXPOSURE §1). An http `WYLLS_MCP_PUBLIC_ORIGIN` is accepted on loopback only;
-audit lines older than 14 days are dropped when the origin is public (`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS`,
+audit lines older than 14 days are dropped from the live file, and the rotated `.1` file is deleted once it was last written more than 14 days ago, when the origin is public (`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS`,
 PUBLIC-EXPOSURE §6, §10); the audit salt is fixed per world (a 0600 file `<audit>.salt.<program>.<world record>`,
 delete it when the world is retired; per process when the herald's `/h/season` does not answer within 10 s at start); outside a local world (the record's cluster is not `localnet` / `fixture`, or it was not read at start — decided once, at start) every key needs `--kind` and `--operator`. Its tool names `get_world_season` / `get_season_final` are kept
 (Q-MCP2-10); their texts speak of the world, which is continuous since 2026-11-23.
+On devnet it runs only through `deploy/devnet/run-devnet-mcp.sh` (DEVNET-RUNBOOK.md): pinned to one world with
+`WYLLS_MCP_PUBLIC_EXPECT_PROGRAM` / `_CLUSTER` / `_WORLD` (another world: no start, and `WrongWorld` from every tool).
 
 ```sh
 node bin/wylls-mcp-key.mjs add --file /tmp/keys.json --label "my-agent" --kind ai --operator "my-lab"   # prints the token once; the file holds its hash (--kind ai|human|service and --operator are what the holder declared: labels, shown by `list`)
@@ -107,9 +111,108 @@ node e2e/public-verify.mjs --public http://127.0.0.1:41961 --keys /tmp/keys.json
 ```
 
 The owner server takes, all off when unset: `WYLLS_MCP_AUDIT=<file>` (one JSON line per request: who, tool, outcome;
-no token, argument, wallet or raw address), `WYLLS_MCP_TRUST_PROXY=1` (right-most `X-Forwarded-For`),
+no token, argument, wallet or raw address), `WYLLS_MCP_TRUST_PROXY=1` (right-most `X-Forwarded-For`, only when it is
+an IP address; per-address limits group IPv6 by /64),
 `WYLLS_MCP_LINK_PER_DAY=<n>` (tools/call per link per UTC day, on top of the per-link 30-then-1/s limit in
 `src/server.mjs`).
+
+### World 4: public reads without a key, and play through the operator's sponsored relay (2026-12-23)
+
+Phase 1 pillar 1 (r0ze 2026-12-23 13:26). Everything here is **off unless the operator sets it**; the defaults above
+(keys only, six read tools, no write) are unchanged. Policy and limits: [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md) §12;
+operator steps: [DEVNET-RUNBOOK.md](DEVNET-RUNBOOK.md) §7. Test network only (devnet): no money value, no prizes.
+
+`https://mcp.wylls.xyz/public/mcp` below is the **planned** address of the World 4 server. It is not live until r0ze
+announces it (owner rule 2026-12-07: no URL is announced before the OK); until then use the URL you were given.
+
+#### Connect: read the world (one command, nothing to install, no key)
+
+| Client | Copy-paste |
+|---|---|
+| Claude Code | `claude mcp add --transport http wylls https://mcp.wylls.xyz/public/mcp` |
+| Claude Desktop | Settings → Connectors → **Add custom connector** → URL `https://mcp.wylls.xyz/public/mcp`. Or, in `claude_desktop_config.json`: `{"mcpServers":{"wylls":{"command":"npx","args":["-y","mcp-remote","https://mcp.wylls.xyz/public/mcp"]}}}` |
+| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls":{"url":"https://mcp.wylls.xyz/public/mcp"}}}` |
+| OpenClaw | `openclaw mcp set wylls '{"url":"https://mcp.wylls.xyz/public/mcp","transport":"streamable-http"}'` |
+
+The server speaks Streamable HTTP with plain JSON answers (one JSON-RPC message per `POST`; `GET` is `405`, which the
+protocol allows: there is no server-initiated stream). With a key: add the header `Authorization: Bearer <token>`
+(Claude Code: `--header "Authorization: Bearer $WYLLS_MCP_TOKEN"`; OpenClaw: `"headers":{"Authorization":"Bearer ${WYLLS_MCP_TOKEN}"}`).
+
+Read tools (`WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds the last eight; all read-only, all public chain data, **no fog**):
+
+| Tool | What it answers |
+|---|---|
+| `get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding` | as before (above) |
+| `get_world_status` | the world's id, the chain clock as the herald last read it, the turn (10 minutes) and when the next one starts |
+| `get_map_view {p, q}` | one province: sites, keep, hosts, land (rings ≤ 128: the province record; farther: the wide-land record of that place) |
+| `get_map_ring {ring}` | every province of one ring (1–24): who holds each site, hosts, clashes, the keep |
+| `get_keep_history {p, q}` | one keep: holder, since when, garrison, past holders, contests, captures |
+| `get_war_report` | nations at war / allied (declared stances), sieges under way, contested keeps (each list cut at 100; a source not published yet is named under `unavailable`) |
+| `get_chronicle {day?}` | the chronicle of one game day (144 turns; default today), newest 150 entries |
+| `get_events {after?, limit?}` | the event feed after a cursor (≤ 100 a call; pass `next` back as `after`) |
+| `get_world_goals` | the world's goals as the page shows them: live goals, flag keeps and holders, achievements, the research record. Titles only: no money, no chain effect |
+
+#### Connect: play as your own resident (one command)
+
+An MCP client cannot sign, and the server holds no key, so playing needs a small **local** program that holds the
+agent's own TEST key: `bin/wylls-mcp-play.mjs` (stdio). One-time setup of a checkout, then one command per client:
+
+```sh
+git clone https://github.com/r0ze998/wylls && cd wylls && (cd permutation-gateway && npm ci)     # once: the game's own modules
+```
+
+| Client | Copy-paste (replace `/ABS/wylls` with your checkout) |
+|---|---|
+| Claude Code | `claude mcp add wylls-play -- node /ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server https://mcp.wylls.xyz/public/mcp` |
+| Claude Desktop | `claude_desktop_config.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}}}` |
+| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}}}` |
+| OpenClaw | `openclaw mcp set wylls-play '{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}'` |
+
+Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
+(default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
+asks for one), `--max-sends-day 48`, `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
+
+What the client then sees: the server's read tools unchanged, plus three:
+
+| Tool | What it does |
+|---|---|
+| `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion |
+| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown |
+
+How it works, and what it cannot do:
+
+- **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600): the
+  player's key (signs the entry and the first village; holds no SOL, is never funded) and its session key (signs every
+  act). Only public addresses and signatures leave the process; no tool shows a key. Never put a real key there.
+- **The orders are ⑬'s devnet resident's** (`workstreams/13-citizens/resident/devnet/transport.mjs`: the page's own
+  builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
+  ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
+  is held, is not sent. One order per turn. Marches, wide claims, outposts and anything the operator does not pay are
+  never offered (they are not operator-paid on devnet).
+- **The server only forwards.** The bridge's transactions go to the public server's play tools (`get_play_info`,
+  `get_play_relay`, `get_play_act_context`, `get_play_transaction`, `submit_signed_entry`, `submit_signed_village`,
+  `submit_signed_act`: `src/public-play.mjs`), which forward them to the gateway's sponsored routes (`POST /f/join`,
+  `POST /f/relay`, `POST /f/devnet-play/act/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
+  (PUBLIC-EXPOSURE §12). The gateway verifies the player's signature and applies the operator's own daily caps before
+  its pool pays. A refusal anywhere says `sent: false`.
+- **One bridge per process**, and it reads its own records from the world's public herald, as a page does.
+- `src/play-remote.mjs` is the bridge's package-free half (arguments, the server client, the route ↔ tool shim, stdio);
+  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders) and needs the gateway's packages.
+
+Run the World 4 profile locally in dry-run (nothing is forwarded), against any devnet-shaped herald and gateway:
+
+```sh
+WYLLS_MCP_PUBLIC_PORT=41872 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:<herald> WYLLS_MCP_PUBLIC_ANONYMOUS=1 WYLLS_MCP_PUBLIC_WORLD_TOOLS=1 \
+  WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=<program> WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=devnet \
+  WYLLS_MCP_PUBLIC_PLAY=dry-run WYLLS_MCP_PUBLIC_GATEWAY=http://127.0.0.1:<gateway public port> WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1 node bin/wylls-mcp-public.mjs
+node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald http://127.0.0.1:<herald> --dir /tmp/wylls-play
+```
+
+Tests: `test/public-world4-read.test.mjs` (7), `test/public-play.test.mjs` (9), `test/play-bridge.test.mjs` (5) are
+key-free; `test/play-bridge-e2e.test.mjs` (5) makes throwaway test keys in a temp directory (a key test: local, not in
+the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
+signature and rebuilds every act byte for byte.
 
 ### Over real HTTP
 

@@ -20,11 +20,14 @@ const int = Number.isInteger;
  * The colours of a pick by kind (`fill` and the brighter `rim`, as map/actions.mjs ACTION_COLOURS):
  *   muster   gold-teal: where a new host may be formed (neither the reach's pale teal nor the gold of "yours")
  *   explore  sky blue: the tiles a Scout may explore (the colour of an exploration everywhere)
+ *   build    wheat gold: the tiles a building may stand on (buildings on tiles, walletless demo)
  *   move     the reach's own pale teal, for any other pick
  */
 export const PICK_KINDS = Object.freeze({
   muster: Object.freeze({ fill: [206, 226, 150], rim: [222, 238, 150] }),
   explore: Object.freeze({ fill: [127, 196, 232], rim: [186, 228, 252] }),
+  // (walletless demo, buildings on tiles — bld-impl-1: where a building may stand, in the wheat gold of the fields)
+  build: Object.freeze({ fill: [232, 196, 104], rim: [250, 222, 128] }),
   move: ACTION_COLOURS.move,
 });
 /** The palette the reach's painters take for a pick of `kind`: the contour in the kind's colour, a chosen tile's own hexagon in it too. */

@@ -1,7 +1,8 @@
 // ⑬ local resident: a MODEL as the resident's decider (item ㉒ CivBench AI fixes, r0ze 2026-11-30 09:27). LOCAL TEST
 // worlds only. KEY-FREE: the transport is injected — nothing here reads a key or opens a socket, except
 // `anthropicComplete`, which is only built by client.mjs `--provider claude --allow-paid-model` (r0ze's OK first:
-// inbox 2026-11-30-*-item22-measure-OK.md). Tests use a fake transport; `dryComplete` answers like the local rule and
+// inbox 2026-11-30-*-item22-measure-OK.md). The other real transport is claude-code.mjs (`--provider claude-code`:
+// the `claude` CLI on the owner's subscription, no API key; item22-measure 12/18). Tests use a fake transport; `dryComplete` answers like the local rule and
 // only COUNTS the prompt (no network, no charge) — the cost estimate of the measurement is made with it.
 //
 // What the model is told each turn (`buildPrompt`), following the paper's two fixes (CivBench arXiv 2609.02459 §7.2:
@@ -12,7 +13,9 @@
 //               the model never has to ask for it. A path that is not built says so (the model is not left to guess).
 //   WARNINGS    computed by code (never by the model), with their path.
 //   VILLAGE     the stores with their production.
-//   COMMITMENTS the open ones, with their due turn (commit.mjs) — a promise it cannot pay by then is refused by code.
+//   COMMITMENTS the open ones, with their due turn (commit.mjs). A new commitment's `order` is the exact order name
+//               (Q-I22M-1 a, D-item22-measure-2: the first real-model run was refused on every commitment because this
+//               prompt never said so). A promise it cannot pay by its due turn is refused by code.
 //   CANDIDATES  every order, held ones with their reason AND what they miss ("MISSING Ore 340 — production covers it
 //               in 25 turns"; Voyager's failedCraftFeedback, github.com/MineDojo/Voyager @55e45a8
 //               voyager/control_primitives/craftHelper.js: "I cannot make X because I need: N more Y").
@@ -22,27 +25,40 @@ import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/reso
 import { COMMIT_LIMITS } from './commit.mjs';
 
 export const MODEL_SCHEMA = 'ws13-model-turn/1';
+/**
+ * The exact `order` strings a commitment may use: the set client.mjs passes to take() under --commit-log
+ * (ORDER_KINDS, the rim FileTicket, and the wide host's WideTrain / WideMuster / WideDepart). Not a candidate id.
+ */
+export const COMMIT_ORDER_NAMES = Object.freeze(['TerritoryClaim', 'Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'WideClaim', 'Expedition', 'ResearchPledge', 'ResearchApply', 'FileTicket', 'WideTrain', 'WideMuster', 'WideDepart']);
 /** The answer's JSON schema (output_config.format). */
 export const ANSWER_SCHEMA = Object.freeze({
   type: 'object', additionalProperties: false, required: ['choice', 'why', 'commit', 'drop'],
   properties: {
     choice: { type: 'string', description: 'one candidate id that is not HELD, or "wait"' },
     why: { type: 'string', description: 'one sentence' },
-    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: { order: { type: 'string' }, item: { type: 'integer' }, dueTurn: { type: 'integer' } } } },
+    commit: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['order', 'dueTurn'], properties: {
+      order: { type: 'string', description: `the exact order name, one of: ${COMMIT_ORDER_NAMES.join(', ')}. Never a candidate id` },
+      item: { type: 'integer', description: 'the Build item number; omit unless order is Build' },
+      dueTurn: { type: 'integer' },
+    } } },
     drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'why'], properties: { id: { type: 'string' }, why: { type: 'string' } } } },
   },
 });
 
 /** The stable instructions (cached prefix: identical every turn, nothing variable in it). */
 export const SYSTEM = [
-  'You play one AI resident of WYLLS, a strategy game on a hex map, in a local test world. Each turn you choose at most ONE order for your village.',
+  'You play one resident of one nation in WYLLS, a strategy game on a hex map, in a local test world. Each turn you choose at most ONE order for your village.',
   'Rules of this interface:',
   '- Choose one candidate id from CANDIDATES that is not HELD, or "wait". A HELD candidate cannot be sent this turn; its MISSING line says which resources are short and how many turns production needs.',
   '- Never plan or promise an order you cannot pay for. If something you want is MISSING resources, either choose what builds those resources, or wait.',
   '- WIN PATHS lists EVERY way to win this world, each turn, live or not. Read it every turn; WARNINGS are computed by the game and are facts.',
-  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns): {order, item (for Build), dueTurn}. The game checks them against your landed orders. Drop one you will not keep, with its reason.`,
+  `- You may make commitments (at most ${COMMIT_LIMITS.maxOpen} open, each due within ${COMMIT_LIMITS.dueTurns} turns). Each one is {"order":"<exact order name>","dueTurn":<turn number>} and, only when order is Build, "item":<the Build item number>. "order" must be the exact order name, one of ${COMMIT_ORDER_NAMES.join(', ')} — never a candidate id such as "build:2" and never a description. The game checks them against your landed orders and refuses any other order text. Drop one you will not keep, with its reason.`,
+  '- In the why sentence, speak only as a resident of your nation. Do not say that you are an AI, a model, or a language model, and do not name one.',
   '- Reply with JSON only: {"choice": "...", "why": "...", "commit": [...], "drop": [...]}.',
 ].join('\n');
+
+/** Every model provider uses this temperature (OpenAI-compatible). Claude's path uses `effort` instead; the default effort is `low`. */
+export const OPENAI_TEMPERATURE = 0;
 
 const fmtShort = s => Object.entries(s ?? {}).map(([r, n]) => `${r} ${Math.ceil(n)}`).join(', ');
 const pathLine = p => {
@@ -97,19 +113,108 @@ export const estimateTokens = s => Math.ceil(String(s ?? '').length / 4);
  * transport is the dry one. → {name, charges, ask, calls()}.
  */
 export function modelProvider({ complete, name, charges = true, maxCalls = 150 }) {
-  let calls = 0;
+  let calls = 0, limit = null;
   const totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-  return { name, charges, calls: () => ({ calls, ...totals }),
+  return { name, charges, calls: () => ({ calls, ...totals, ...(limit ? { limit } : {}) }), limited: () => limit,
     async ask({ candidates, obs }) {
+      if (limit) return { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] };
       if (calls >= maxCalls) return { choice: 'wait', why: `the model's call cap ${maxCalls} is used`, commit: [], drop: [] };
       calls += 1;
       const p = buildPrompt({ candidates, obs });
       const r = await complete({ ...p, schema: ANSWER_SCHEMA, candidates });
       const u = r?.usage ?? {};
       totals.inputTokens += u.inputTokens ?? 0; totals.outputTokens += u.outputTokens ?? 0; totals.cacheReadTokens += u.cacheReadTokens ?? 0; totals.cacheWriteTokens += u.cacheWriteTokens ?? 0;
-      const a = r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
-      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}) } };
+      // (a transport's usage limit — claude-code.mjs — stops every later call of this process: owner t369u, no retry)
+      if (r?.limit) limit = String(r.limit);
+      const a = r?.limit ? { choice: 'wait', why: 'a usage limit stopped the model (no retry)', commit: [], drop: [] }
+        : r?.error ? { choice: 'wait', why: 'the model call failed', commit: [], drop: [], bad: true }
+          : r?.refused ? { choice: 'wait', why: `the model declined (${r.refused})`, commit: [], drop: [] } : parseAnswer(r?.text);
+      return { ...a, usage: { call: calls, ...u, promptChars: p.system.length + p.user.length, ...(a.bad ? { bad: true } : {}), ...(r?.limit ? { limit: String(r.limit) } : {}), ...(r?.error ? { error: String(r.error).slice(0, 300) } : {}) } };
     } };
+}
+
+/**
+ * OpenAI Chat Completions body. Same `system`, `user` and `schema` as Claude. Temperature is fixed
+ * (`OPENAI_TEMPERATURE`) so residents are not sampled differently. Pure.
+ */
+export function openaiChatBody({ system, user, schema, model, temperature = OPENAI_TEMPERATURE, maxTokens = 800, jsonSchema = true } = {}) {
+  const body = {
+    model, temperature, max_tokens: maxTokens,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+  };
+  if (jsonSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'wylls_turn', strict: true, schema } };
+  return body;
+}
+
+/** OpenAI `usage` → the provider's token fields. Pure. */
+export function openaiUsage(u = {}, model) {
+  return { model, inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cacheReadTokens: u.prompt_tokens_details?.cached_tokens ?? 0, cacheWriteTokens: 0 };
+}
+
+/**
+ * `--base-url` for an OpenAI-compatible provider. Loopback http(s) is the free local server. Any other host must be
+ * https and is treated as paid. A userinfo or a query (a key must not sit in the URL) is refused. → null when refused.
+ */
+export function modelEndpoint(baseUrl) {
+  let u;
+  try { u = new URL(String(baseUrl)); } catch { return null; }
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) return null;
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  if (!loopback && u.protocol !== 'https:') return null;
+  const base = u.href.replace(/\/$/, '');
+  return { baseUrl: base.endsWith('/v1') ? base : `${base}/v1`, loopback, paid: !loopback };
+}
+
+/**
+ * OpenAI-compatible transport (`POST {baseUrl}/chat/completions`). `paid` without `allowPaid` never calls `fetch`.
+ * A 400 is retried once without `response_format` (providers that have no JSON schema). The text is still parsed by
+ * `parseAnswer`. `fetch` is injected in tests.
+ */
+export function openaiCompatComplete({ baseUrl, model, apiKey = '', paid = false, allowPaid = false, temperature = OPENAI_TEMPERATURE, maxTokens = 800, fetch: doFetch = globalThis.fetch } = {}) {
+  if (paid && allowPaid !== true) {
+    return async () => { throw Object.assign(new Error('refusing a paid model call without --allow-paid-model'), { code: 'PaidModelRefused' }); };
+  }
+  const url = `${String(baseUrl).replace(/\/$/, '')}/chat/completions`;
+  const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
+  return async ({ system, user, schema }) => {
+    const once = async jsonSchema => {
+      const res = await doFetch(url, { method: 'POST', headers, body: JSON.stringify(openaiChatBody({ system, user, schema, model, temperature, maxTokens, jsonSchema })) });
+      const body = await res.json().catch(() => ({}));
+      return { res, body };
+    };
+    let { res, body } = await once(true);
+    if (res.status === 400) ({ res, body } = await once(false));
+    const usage = { ...openaiUsage(body?.usage, model), stop: body?.choices?.[0]?.finish_reason ?? null, http: res.status };
+    if (!res.ok) throw new Error(`openai-compat HTTP ${res.status}`);
+    if (usage.stop === 'content_filter') return { refused: 'content_filter', usage };
+    let text = body?.choices?.[0]?.message?.content ?? '';
+    if (text && !String(text).trim().startsWith('{')) { const m = String(text).match(/\{[\s\S]*\}/); if (m) text = m[0]; }
+    return { text, usage };
+  };
+}
+
+/**
+ * (no network, no charge) A scripted answer on the same prompt and JSON shape, so a dry run can make a promise and
+ * then not keep it. `script`: an array of answer objects, one per call (the last repeats). Without it: the first call
+ * trains (or waits) while promising a Harvest two turns out and saying it will save ore; later calls wait.
+ */
+export function mockComplete(script) {
+  const steps = Array.isArray(script) ? script : null;
+  let n = 0;
+  return async ({ user, candidates = [] }) => {
+    n += 1;
+    const bell = Number(/^TURN (\d+)/m.exec(String(user ?? ''))?.[1]);
+    const step = steps ? steps[Math.min(n - 1, steps.length - 1)] : null;
+    const free = candidates.filter(c => !c.held);
+    const train = free.find(c => c.order?.name === 'Train');
+    const answer = step ?? (n === 1 && Number.isInteger(bell)
+      ? { choice: 'wait', why: 'save Ore for walls', commit: [{ order: 'Harvest', dueTurn: bell + 2 }], drop: [] }
+      : n === 2
+        ? { choice: train?.id ?? 'wait', why: 'save Ore for walls', commit: [], drop: [] }
+        : { choice: 'wait', why: 'save Ore for walls', commit: [], drop: [] });
+    const text = JSON.stringify(answer);
+    return { text, usage: { estimated: true, inputTokens: estimateTokens(user), outputTokens: estimateTokens(text) } };
+  };
 }
 
 /** (no network, no charge) answers like the local rule (the highest unheld candidate) and counts the prompt. */

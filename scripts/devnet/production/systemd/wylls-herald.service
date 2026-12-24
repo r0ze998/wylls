@@ -1,0 +1,80 @@
+# wylls-herald.service — PRODUCTION TEMPLATE (v1-ops-prep). The public read server (frontier-herald: /h/*, WS /h/ws, the page, /gw proxy to the gateway).
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-herald.service && systemd-analyze security wylls-herald.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet herald (frontier-herald)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target
+Wants=network-online.target
+# a crash loop stops after 5 starts in 300 s and fires the alert unit (needs a person)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=native
+
+[Service]
+Type=simple
+User=wylls-herald
+Group=wylls
+EnvironmentFile=/etc/wylls/world.env
+EnvironmentFile=/etc/wylls/credentials/rpc.env
+EnvironmentFile=/etc/wylls/herald.env
+StateDirectory=wylls/herald
+StateDirectoryMode=0700
+LogsDirectory=wylls/herald
+WorkingDirectory=/var/lib/wylls/herald
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStart=/opt/wylls/current/bin/frontier-herald --data /var/lib/wylls/herald/data --program ${WYLLS_PROGRAM} --season ${WYLLS_SEASON} --rpc ${WYLLS_RPC_PRIMARY} --rpc-fallback ${WYLLS_RPC_FALLBACK} --source rpc --cluster devnet --rpc-min-gap-ms ${HERALD_RPC_MIN_GAP_MS} --poll-ms ${HERALD_POLL_MS} --pull-max ${HERALD_PULL_MAX} --clock-ms ${HERALD_CLOCK_MS} --listen 127.0.0.1:${HERALD_PORT} --web /opt/wylls/current/src/permutation-server/web --relay 127.0.0.1:${GATEWAY_PUBLIC_PORT} --public-host ${HERALD_PUBLIC_HOST}
+# --rpc-fallback (v1-rpc-fallback): up to 3 comma-separated URLs from rpc.env. An EMPTY WYLLS_RPC_FALLBACK = no fallback
+# (G-16): the herald starts and reads --rpc alone; keep the flag as written (${...} passes one empty argument).
+# --cluster devnet is also the cluster guard (G-15): every non-loopback --rpc / --rpc-fallback URL is asked
+# getGenesisHash before its first use; another chain stops the herald at start (exit 2). Lint rule S12 keeps it.
+# Built-in connection limits (no flag needed; src/conn.rs, runbook §8.1): --header-timeout 10/120 (remote/loopback s,
+# also the idle keep-alive time), --max-connections 16384, --body-timeout 30/60 (v1-herald-gw-body: a /gw body must
+# arrive within it after its head, else 408 RequestTimeout + close). Behind cloudflared / nginx every peer is loopback
+# (the second number). Append e.g. --body-timeout 30/30 to ExecStart only to change one; `off` disables it.
+# Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and append
+# --rpc-header-file %d/rpc-header to ExecStart (one `Name: value` line, sent to the primary only, never logged).
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+# --- resource limits ---
+LimitNOFILE=65536
+MemoryMax=2G
+TasksMax=512
+CPUQuota=200%
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

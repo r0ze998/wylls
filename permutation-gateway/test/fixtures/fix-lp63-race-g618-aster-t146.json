@@ -1,0 +1,910 @@
+{
+ "game": {
+  "i": 618,
+  "nation": 0,
+  "strategy": "turtle",
+  "seed": 18,
+  "research": true
+ },
+ "look": {
+  "v": 1,
+  "kind": "demo-goal",
+  "rules": {
+   "perNation": 1,
+   "need": null,
+   "holdBells": 20,
+   "guardTroops": 110,
+   "graceBells": 28,
+   "waveEvery": 10,
+   "waveBase": 100,
+   "waveGrowthBps": 1200,
+   "lateFromBells": 120,
+   "lateEvery": 5,
+   "lateGrowthBps": 2000,
+   "waveCap": 30000,
+   "waveActing": 1,
+   "leaderBonusBps": 2000
+  },
+  "need": 3,
+  "turn": 146,
+  "turnSecs": 12,
+  "posted": 43,
+  "player": 0,
+  "judgeNext": 145,
+  "castles": [
+   {
+    "nation": 0,
+    "p": 1,
+    "q": 0,
+    "tile": 30,
+    "holder": 2,
+    "since": 84
+   },
+   {
+    "nation": 1,
+    "p": 0,
+    "q": 1,
+    "tile": 30,
+    "holder": 2,
+    "since": 136
+   },
+   {
+    "nation": 2,
+    "p": -1,
+    "q": 1,
+    "tile": 30,
+    "holder": 2,
+    "since": 40
+   },
+   {
+    "nation": 3,
+    "p": -1,
+    "q": 0,
+    "tile": 30,
+    "holder": 3,
+    "since": 40
+   },
+   {
+    "nation": 4,
+    "p": 0,
+    "q": -1,
+    "tile": 30,
+    "holder": 4,
+    "since": 40
+   },
+   {
+    "nation": 5,
+    "p": 1,
+    "q": -1,
+    "tile": 30,
+    "holder": 2,
+    "since": 115
+   }
+  ],
+  "progress": [
+   {
+    "nation": 0,
+    "held": 0,
+    "own": 0,
+    "captured": 0,
+    "capturedLong": 0,
+    "reachAt": null,
+    "castles": []
+   },
+   {
+    "nation": 1,
+    "held": 0,
+    "own": 0,
+    "captured": 0,
+    "capturedLong": 0,
+    "reachAt": null,
+    "castles": []
+   },
+   {
+    "nation": 2,
+    "held": 4,
+    "own": 1,
+    "captured": 3,
+    "capturedLong": 2,
+    "reachAt": 156,
+    "castles": [
+     {
+      "p": 1,
+      "q": 0,
+      "tile": 30,
+      "since": 84,
+      "from": 84,
+      "longAt": 104
+     },
+     {
+      "p": 1,
+      "q": -1,
+      "tile": 30,
+      "since": 115,
+      "from": 115,
+      "longAt": 135
+     },
+     {
+      "p": 0,
+      "q": 1,
+      "tile": 30,
+      "since": 136,
+      "from": 136,
+      "longAt": 156
+     }
+    ]
+   },
+   {
+    "nation": 3,
+    "held": 1,
+    "own": 1,
+    "captured": 0,
+    "capturedLong": 0,
+    "reachAt": null,
+    "castles": []
+   },
+   {
+    "nation": 4,
+    "held": 1,
+    "own": 1,
+    "captured": 0,
+    "capturedLong": 0,
+    "reachAt": null,
+    "castles": []
+   },
+   {
+    "nation": 5,
+    "held": 0,
+    "own": 0,
+    "captured": 0,
+    "capturedLong": 0,
+    "reachAt": null,
+    "castles": []
+   }
+  ],
+  "wave": 7,
+  "nextWave": 151,
+  "waveTroops": 248,
+  "late": false,
+  "leader": 2,
+  "result": null,
+  "paths": [
+   "territory",
+   "science",
+   "economy",
+   "exploration",
+   "diplomacy"
+  ],
+  "favours": [
+   "diplomacy",
+   "science",
+   "economy",
+   "exploration",
+   "science",
+   "economy"
+  ],
+  "diplomacy": {
+   "rules": {
+    "firstSession": 50,
+    "sessionEvery": 30,
+    "needVotes": 3,
+    "needStreak": 2,
+    "favourPerVote": 20,
+    "maxSpend": 2,
+    "requestEvery": 8,
+    "requestLife": 30,
+    "requestMin": 60,
+    "requestMax": 120,
+    "capacity": 120,
+    "speed": 3,
+    "maxOnRoad": 2,
+    "aidPerFavour": 6,
+    "favourCap": 15,
+    "opinionWindow": 60,
+    "aidPerOpinion": 10,
+    "lossPerOpinion": 25,
+    "castleOpinion": 12,
+    "minOpinion": 6,
+    "rivalShunsPlayer": true,
+    "chosenAgainX": 2,
+    "opinionNet": false,
+    "favourRecheck": true,
+    "warLoss": 80,
+    "warWindow": 40,
+    "truceBells": 20,
+    "mediationFavour": 25,
+    "mediationOpinion": 8,
+    "pairGap": 40,
+    "aiFromBells": 50,
+    "aiAidEvery": 5,
+    "rivalAidEvery": 6,
+    "aiShareBps": 6000
+   },
+   "start": 43,
+   "reach": null,
+   "nextSession": 153,
+   "streak": null,
+   "favour": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "earned": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "opinions": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0
+   },
+   "leaning": {
+    "0": null,
+    "1": null,
+    "2": null,
+    "3": null,
+    "4": null,
+    "5": null
+   },
+   "pledge": {
+    "vote": null,
+    "buy": 0,
+    "counter": {}
+   },
+   "requests": [
+    {
+     "id": 16,
+     "nation": 1,
+     "mat": 1,
+     "amount": 80,
+     "filled": 0,
+     "lack": 80,
+     "until": 165,
+     "turns": 10
+    },
+    {
+     "id": 17,
+     "nation": 2,
+     "mat": 2,
+     "amount": 80,
+     "filled": 0,
+     "lack": 80,
+     "until": 166,
+     "turns": 2
+    },
+    {
+     "id": 18,
+     "nation": 3,
+     "mat": 0,
+     "amount": 80,
+     "filled": 0,
+     "lack": 80,
+     "until": 167,
+     "turns": 6
+    },
+    {
+     "id": 19,
+     "nation": 4,
+     "mat": 1,
+     "amount": 80,
+     "filled": 0,
+     "lack": 80,
+     "until": 168,
+     "turns": 4
+    },
+    {
+     "id": 20,
+     "nation": 5,
+     "mat": 2,
+     "amount": 80,
+     "filled": 0,
+     "lack": 80,
+     "until": 169,
+     "turns": 6
+    }
+   ],
+   "caravans": [],
+   "wars": [],
+   "truces": [],
+   "sessions": [
+    {
+     "bell": 93,
+     "no": 1,
+     "base": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "total": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "chosen": null,
+     "streak": 0,
+     "votes": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "spend": {}
+    },
+    {
+     "bell": 123,
+     "no": 2,
+     "base": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "total": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "chosen": null,
+     "streak": 0,
+     "votes": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "spend": {}
+    }
+   ],
+   "recent": [
+    {
+     "bell": 93,
+     "kind": "session",
+     "chosen": null,
+     "base": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "total": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "streak": 0,
+     "votes": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "spend": {}
+    },
+    {
+     "bell": 123,
+     "kind": "session",
+     "chosen": null,
+     "base": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "total": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "streak": 0,
+     "votes": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null,
+      "5": null
+     },
+     "spend": {}
+    }
+   ],
+   "village": [
+    59,
+    387,
+    275
+   ]
+  },
+  "exploration": {
+   "rules": {
+    "ring": 2,
+    "walkSteps": 24,
+    "minTroops": 100,
+    "holdBells": 65,
+    "aiFromBells": 50,
+    "aiEvery": 20,
+    "aiTroops": 300,
+    "contestFrom": 8,
+    "contestEvery": 8,
+    "contestBps": 30000
+   },
+   "start": 43,
+   "marker": {
+    "p": 1,
+    "q": -2,
+    "tile": 37,
+    "hex": {
+     "q": 2,
+     "r": -16
+    }
+   },
+   "holder": 3,
+   "held": 47,
+   "since": 99,
+   "reach": null,
+   "mine": {
+    "planted": 0,
+    "lost": 0,
+    "best": 0
+   },
+   "recent": [
+    {
+     "bell": 43,
+     "kind": "posted",
+     "marker": {
+      "p": 1,
+      "q": -2,
+      "tile": 37,
+      "hex": {
+       "q": 2,
+       "r": -16
+      }
+     },
+     "spread": 20,
+     "distances": {
+      "0": 16,
+      "1": 20,
+      "2": 20,
+      "3": 11,
+      "4": 29,
+      "5": 9
+     }
+    },
+    {
+     "bell": 93,
+     "kind": "expedition",
+     "nation": 3,
+     "troops": 300,
+     "ok": true
+    },
+    {
+     "bell": 99,
+     "kind": "planted",
+     "nation": 3
+    }
+   ],
+   "legs": [
+    {
+     "p": 1,
+     "q": -2,
+     "tile": 37,
+     "last": true,
+     "steps": 24,
+     "total": 24
+    }
+   ],
+   "inbound": [],
+   "guard": 0
+  },
+  "economy": {
+   "rules": {
+    "cost": [
+     700,
+     525,
+     175
+    ],
+    "capacity": 240,
+    "maxOnRoad": 2,
+    "speed": 3,
+    "reach": 1,
+    "raidMinTroops": 50,
+    "aiMinLoad": 120,
+    "aiShareBps": 5000,
+    "quarries": 1,
+    "lootBps": 5000,
+    "raidFrom": 0.5,
+    "raidEvery": 10,
+    "raidTroops": 150
+   },
+   "start": 43,
+   "materials": [
+    "wood",
+    "stone",
+    "gold"
+   ],
+   "sites": [
+    {
+     "nation": 0,
+     "p": 1,
+     "q": 0,
+     "tile": 6,
+     "share": 0,
+     "done": null
+    },
+    {
+     "nation": 1,
+     "p": 0,
+     "q": 1,
+     "tile": 6,
+     "share": 0,
+     "done": null
+    },
+    {
+     "nation": 2,
+     "p": -1,
+     "q": 1,
+     "tile": 7,
+     "share": 0.859,
+     "done": null
+    },
+    {
+     "nation": 3,
+     "p": -1,
+     "q": 0,
+     "tile": 9,
+     "share": 0,
+     "done": null
+    },
+    {
+     "nation": 4,
+     "p": 0,
+     "q": -1,
+     "tile": 6,
+     "share": 0,
+     "done": null
+    },
+    {
+     "nation": 5,
+     "p": 1,
+     "q": -1,
+     "tile": 6,
+     "share": 0.914,
+     "done": null
+    }
+   ],
+   "delivered": [
+    0,
+    0,
+    0
+   ],
+   "lack": [
+    700,
+    525,
+    175
+   ],
+   "onRoad": 0,
+   "sent": 0,
+   "taken": 0,
+   "raided": 0,
+   "caravans": [
+    {
+     "id": 16,
+     "nation": 2,
+     "hex": {
+      "q": -8,
+      "r": 10
+     },
+     "load": 124,
+     "cargo": null,
+     "arrive": 145,
+     "dest": {
+      "q": -8,
+      "r": 10
+     }
+    }
+   ],
+   "recent": [],
+   "reach": null,
+   "village": [
+    387,
+    275,
+    108
+   ],
+   "roads": [
+    {
+     "nation": 2,
+     "own": false,
+     "mid": {
+      "p": 1,
+      "q": 0,
+      "tile": 1
+     },
+     "length": 27,
+     "turns": 9,
+     "blocked": []
+    },
+    {
+     "nation": 4,
+     "own": false,
+     "mid": {
+      "p": 0,
+      "q": 0,
+      "tile": 52
+     },
+     "length": 28,
+     "turns": 9,
+     "blocked": []
+    },
+    {
+     "nation": 5,
+     "own": false,
+     "mid": {
+      "p": 2,
+      "q": -2,
+      "tile": 4
+     },
+     "length": 11,
+     "turns": 4,
+     "blocked": []
+    },
+    {
+     "nation": 3,
+     "own": false,
+     "mid": {
+      "p": -1,
+      "q": 0,
+      "tile": 51
+     },
+     "length": 13,
+     "turns": 4,
+     "blocked": []
+    },
+    {
+     "nation": 1,
+     "own": false,
+     "mid": {
+      "p": -1,
+      "q": 0,
+      "tile": 49
+     },
+     "length": 17,
+     "turns": 6,
+     "blocked": []
+    },
+    {
+     "nation": 0,
+     "own": true,
+     "mid": {
+      "p": 1,
+      "q": 0,
+      "tile": 44
+     },
+     "length": 12,
+     "turns": 4,
+     "blocked": [
+      {
+       "nation": 3,
+       "troops": 112,
+       "p": 2,
+       "q": 0,
+       "tile": 14
+      },
+      {
+       "nation": 4,
+       "troops": 125,
+       "p": 2,
+       "q": 0,
+       "tile": 15
+      },
+      {
+       "nation": 3,
+       "troops": 176,
+       "p": 2,
+       "q": 0,
+       "tile": 21
+      },
+      {
+       "nation": 4,
+       "troops": 197,
+       "p": 2,
+       "q": 0,
+       "tile": 23
+      }
+     ],
+     "risk": [
+      {
+       "nation": 2,
+       "troops": 168,
+       "arrive": null
+      },
+      {
+       "nation": 2,
+       "troops": 114,
+       "arrive": null
+      }
+     ]
+    }
+   ]
+  },
+  "science": {
+   "rules": {
+    "cost": 60,
+    "need": 3,
+    "discountBpsPerNation": 2000,
+    "discountMaxNations": 3,
+    "aiMinPledge": 5
+   },
+   "start": 43,
+   "techs": [
+    {
+     "id": 0,
+     "key": "agriculture",
+     "first": {
+      "bell": 79,
+      "nations": [
+       1,
+       4
+      ]
+     },
+     "knownBy": [
+      0,
+      1,
+      4
+     ],
+     "cost": 36,
+     "pledged": 52,
+     "known": true
+    },
+    {
+     "id": 1,
+     "key": "masonry",
+     "first": {
+      "bell": 110,
+      "nations": [
+       0
+      ]
+     },
+     "knownBy": [
+      0,
+      1,
+      4
+     ],
+     "cost": 36,
+     "pledged": 60,
+     "known": true
+    },
+    {
+     "id": 2,
+     "key": "bronze",
+     "first": {
+      "bell": 145,
+      "nations": [
+       1,
+       4
+      ]
+     },
+     "knownBy": [
+      0,
+      1,
+      4
+     ],
+     "cost": 36,
+     "pledged": 55,
+     "known": true
+    },
+    {
+     "id": 3,
+     "key": "roads",
+     "first": null,
+     "knownBy": [],
+     "cost": 60,
+     "pledged": 0,
+     "known": false
+    }
+   ],
+   "known": [
+    3,
+    3,
+    0,
+    0,
+    3,
+    0
+   ],
+   "at": [
+    [
+     80,
+     110,
+     146,
+     null
+    ],
+    [
+     79,
+     111,
+     145,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     79,
+     111,
+     145,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null
+    ]
+   ],
+   "reach": null,
+   "village": 11,
+   "villageEnd": 12.41,
+   "perHour": 11
+  }
+ },
+ "result": {
+  "state": "lost",
+  "bell": 145,
+  "nations": [
+   1,
+   4
+  ],
+  "paths": [
+   {
+    "path": "science",
+    "nations": [
+     1,
+     4
+    ]
+   }
+  ],
+  "judgedBell": 145,
+  "judgedAt": 1800088264
+ }
+}

@@ -33,9 +33,20 @@ export class RateLimiter {
     return true;
   }
 
-  /** Throw 429 RateLimited unless `key` has a token. */
+  /** Whole seconds until `key`'s bucket has a token again (0: it has one now). */
+  wait(key, { perSecond }) {
+    const b = this.buckets.get(key);
+    if (!b || b.tokens >= 1) return 0;
+    return Math.max(1, Math.ceil((1 - b.tokens) / perSecond));
+  }
+
+  /** Throw 429 RateLimited unless `key` has a token (v1-herald-harden: with `Retry-After`). */
   check(key, limit, what = 'requests') {
-    if (!this.take(key, limit)) throw new RouteError(429, `too many ${what}; slow down`, 'RateLimited');
+    if (!this.take(key, limit)) {
+      const e = new RouteError(429, `too many ${what}; slow down`, 'RateLimited');
+      e.headers = { 'Retry-After': String(this.wait(key, limit)) };
+      throw e;
+    }
   }
 
   prune(t = this.now()) {

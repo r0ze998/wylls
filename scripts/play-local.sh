@@ -872,6 +872,8 @@ if [ "$EXTERNAL_SET" = 1 ]; then
   if [ "$MCP" = 1 ]; then
     say "   読み取り専用の MCP (③): http://127.0.0.1:$MCP_PORT/mcp (この機械だけ、読むツールだけ、つなぐのは住民自身の財布の署名)。" \
         "   Read-only MCP (③): http://127.0.0.1:$MCP_PORT/mcp (this machine only, read tools only, linked by the resident's own wallet signature)."
+    say "   Claude Code を住民の頭にするなら (リポジトリのいちばん上で、住民の鍵でつなぐブリッジをプロジェクトに登録): claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs --mcp http://127.0.0.1:$MCP_PORT/mcp --key <鍵ファイル> (--transport http では同意ページが試験用の鍵を持つブラウザの財布を求めるのでつながりません。PLAY-LOCAL §11)" \
+        "   Claude Code as the resident's mind (from the repository root; a bridge linked by the resident's key, in the project): claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs --mcp http://127.0.0.1:$MCP_PORT/mcp --key <key file> (not --transport http: its sign-in page needs a browser wallet holding the TEST key; PLAY-LOCAL §11)"
   fi
 fi
 if [ "$TWO" = 1 ]; then

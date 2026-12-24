@@ -18,7 +18,7 @@ import { isResidentTag } from '../sdk/frontier/resident.mjs';
 import { equal, toBase64 } from '../sdk/bytes.mjs';
 import { COMPUTE_BUDGET_PROGRAM, messageOf, parseMessage, pubkeyString } from '../sdk/solana-tx.mjs';
 import { profileForHash } from '../sdk/frontier/profile.mjs';
-import { classify, REVEAL_TAG } from '../sdk/frontier/shapes.mjs';
+import { classify, REVEAL_TAG, relayLoadedLimit } from '../sdk/frontier/shapes.mjs';
 import { TAGS as TAGS_V2 } from '../sdk/frontier/abi-v2-tags.mjs';
 import { seasonAddresses } from './faddr.mjs';
 import { L } from '../lang.mjs';
@@ -171,7 +171,7 @@ export function messageProblems(message, { feePayer, blockhash, tag, signers = [
   }
   for (const i of ix) if (i.programId !== COMPUTE_BUDGET_PROGRAM && i.programId !== pin.programId) out.push(`unexpected program ${i.programId}`);
   if (f && f.programId === pin.programId && f.data[0] !== REVEAL_TAG) {
-    const c = classify(m, { programId: pin.programId, profile: pin.profile });
+    const c = classify(m, { programId: pin.programId, profile: pin.profile, loadedLimit: relayLoadedLimit(pin.cluster) });
     if (!c.ok) out.push(`not a relay shape: ${c.problem}`);
     else if (c.accounts.payer !== feePayer) out.push('the instruction\'s payer account is not the fee payer');
     if (!expected) out.push('no expected instruction to compare (build it from recomputed addresses)');

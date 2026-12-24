@@ -27,13 +27,17 @@ import { L, fmtNum } from '../../lang.mjs';
 import { RADIUS, FLATTEN } from '../../map.mjs';
 import { factionName, FATES, VERDICTS } from '../fi18n.mjs';
 import { sideOutcome, verdictKey } from '../people/outcome.mjs';
-import { PHASE, BATTLE_HITS, HIT_POWER, BATTLE_ABOVE, battlePlan, battleStage, battleFit, battleLayout, battleVerdict, paintBattle, preloadBattle, characterStandUnit, sideColors, crossedSwords } from '../people/battle.mjs';
+import { PHASE, PLAYBACK, BATTLE_HITS, HIT_POWER, BATTLE_ABOVE, battlePlan, battleStage, battleFit, battleLayout, battleVerdict, paintBattle, preloadBattle, characterStandUnit, characterSpot, sideColors, crossedSwords } from '../people/battle.mjs';
+import { doctrineBursts } from './doctrine.mjs';
 import { span, lerp, inQuad, outCubic, outExpo, outBack, envelope } from './ease.mjs';
 import { REDUCED_FADE } from './motion.mjs';
 import { noise1, hashSeed } from './rand.mjs';
-import { TONE, rgba } from './effects.mjs';
+import { TONE, rgba, pageCovers } from './effects.mjs';
 import { NARROW } from './safe.mjs';
 import { hexMix } from './draw.mjs';
+import { warpScene, warpReal, warpEnd } from '../people/warp.mjs';
+import { skipControl } from './playback.mjs';
+import { emit as busEmit } from './bus.mjs';
 
 const TAU = Math.PI * 2;
 /** Below this many screen px of hex radius the figures give way to the far view's mark. */
@@ -53,15 +57,67 @@ const NEUTRAL_DUST = Object.freeze({ of: sideColors(-1).fill, colors: Object.fre
 const standOf = () => { const map = globalThis.__wyllsMap; return typeof map?.standAt === 'function' ? (x, y) => map.standAt(x, y) : null; };
 
 /**
+ * (fix-fml1b — owner r0ze 2026-12-06 22:05, Q-VPR541-1 (a)) The pieces of the page a battle the camera flies to is framed
+ * clear of on a wide screen: the walletless demo's goal card. It is on no list of the HUD's (the effects ask the page what
+ * lies at a word's place and never move it: #541), so the fight was framed in the middle of the map and the attacker's
+ * final number and result tag ("−58 troops", "Bounced home"), wider than the running numbers, fell on the open card's
+ * right edge and were not drawn (1440 × 900, verify-pr541 play-battle2). A phone, upright or held sideways, is left as
+ * it was decided (Q-FML-2 (a)): a page under NARROW wide, and one under BATTLE_CLEAR_HEIGHT high (a large phone held
+ * sideways, 844 × 390 or 932 × 430, has the wide layout with the card at the left: it is a phone all the same).
+ */
+export const BATTLE_CLEAR = Object.freeze(['#demo-goal']);
+/** The air between such a piece and the stage cut clear of it, and the least width of a stage that is cut (screen px). */
+export const BATTLE_CLEAR_GAP = 12, BATTLE_CLEAR_MIN = 520;
+/** Below this height a page is a phone held sideways (the same line as fx/stage.mjs PLOT_FOLD_HEIGHT and the page's own SIDEWAYS rule, max-height 500 px). */
+export const BATTLE_CLEAR_HEIGHT = 500;
+
+/**
+ * Stage `st` without the side columns that `boxes` (rectangles, client px) stand in, where a box reaches into the band
+ * of heights `top`..`bottom` (the scene's numbers, figures and bars): a box left of the stage's middle cuts the left off,
+ * one right of it the right. The stage itself when nothing reaches in, or when less than `min` px would be left.
+ */
+export function stageClearOf(st, boxes, { top, bottom, gap = BATTLE_CLEAR_GAP, min = BATTLE_CLEAR_MIN } = {}) {
+  let left = st.left, right = st.left + st.width;
+  const mid = (left + right) / 2;
+  for (const b of boxes ?? []) {
+    if (!b || !(b.right > st.left && b.left < st.left + st.width && b.bottom > top && b.top < bottom)) continue;
+    if ((b.left + b.right) / 2 < mid) left = Math.max(left, b.right + gap); else right = Math.min(right, b.left - gap);
+  }
+  if ((left === st.left && right === st.left + st.width) || right - left < min) return st;
+  return { ...st, left, right, width: right - left };
+}
+
+/** The shown boxes of BATTLE_CLEAR on a wide page (client px); none on a phone (narrow, or held sideways: short) or without a page. */
+function clearBoxes(doc) {
+  const view = doc?.defaultView;
+  if (!doc?.querySelectorAll || !view || !((view.innerWidth ?? 0) >= NARROW) || !((view.innerHeight ?? 0) >= BATTLE_CLEAR_HEIGHT)) return [];
+  const out = [];
+  for (const sel of BATTLE_CLEAR) {
+    let els = [];
+    try { els = [...doc.querySelectorAll(sel)]; } catch { els = []; }
+    for (const el of els) {
+      if (!el || el.hidden) continue;
+      let cs = null;
+      try { cs = view.getComputedStyle?.(el) ?? null; } catch { cs = null; }
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      const r = el.getBoundingClientRect?.();
+      if (r && r.width > 2 && r.height > 2) out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+  }
+  return out;
+}
+
+/**
  * The stage a focused battle is sized to and where its tile's centre belongs on it (client px): the part of
  * the map the HUD leaves free while a set piece plays (its corner pieces step back: fx.css), with room for
- * the title over the scene and the strength bars under it. Null without a page.
+ * the title over the scene and the strength bars under it — and, on a wide screen, beside the demo's open goal
+ * card (`stageClearOf`; `clear`: that part's `{left, right}` when it was cut, for the title). Null without a page.
  */
 export function battleFrame(fx) {
-  const free = fx.free?.();
-  const st = free?.stage ?? free?.centre;
-  if (!st || !(st.width > 40) || !(st.height > 40)) return null;
-  const title = st.width < 520 ? TITLE_ROOM.narrow : TITLE_ROOM.wide;
+  // (measured now, not the quarter-second-old answer: the page may have just changed, e.g. a report left for the replay)
+  const free = fx.free?.(true);
+  const whole = free?.stage ?? free?.centre;
+  if (!whole || !(whole.width > 40) || !(whole.height > 40)) return null;
   // (a tilted board draws what lies under a point of the picture larger than the layout's flat count: on the film's
   // frame, 1280 × 720, where the block fills the stage, the strength bars' names ran 15 px under the tab bar. Measured
   // there on the local test chain, 2026-10-11: 100 world px under the scene's centre were 229 screen px at zoom 2.1,
@@ -69,13 +125,26 @@ export function battleFrame(fx) {
   // of the room is under it, where the board stretches it)
   let tilted = false;
   try { const v = fx.view?.(); tilted = !!(v && fx.map?.standAt?.(v.x, v.y)); } catch { tilted = false; }
-  const room = tilted ? Math.min(TILT_ROOM, st.height / 8) : 0;
-  const layout = battleLayout(room > 0 ? { width: st.width, height: st.height - room } : st, { title });
-  if (!layout) return null;
-  const used = title + layout.above + layout.below;
-  // the whole block (title, numbers, figures, bars) in the middle of the stage
-  const top = st.top + Math.max(0, (st.height - used) / 2);
-  return { stage: st, layout, title, x: (st.left + st.right) / 2, y: top + title + layout.above - room / 4, titleY: top + title / 2 };
+  const frameIn = st => {
+    const title = st.width < 520 ? TITLE_ROOM.narrow : TITLE_ROOM.wide;
+    const room = tilted ? Math.min(TILT_ROOM, st.height / 8) : 0;
+    const layout = battleLayout(room > 0 ? { width: st.width, height: st.height - room } : st, { title });
+    if (!layout) return null;
+    const used = title + layout.above + layout.below;
+    // the whole block (title, numbers, figures, bars) in the middle of the stage
+    const top = st.top + Math.max(0, (st.height - used) / 2);
+    return { stage: st, layout, title, x: st.left + st.width / 2, y: top + title + layout.above - room / 4, titleY: top + title / 2 };
+  };
+  const frame = frameIn(whole);
+  if (!frame) return null;
+  let boxes = [];
+  try { boxes = clearBoxes(fx.doc ?? fx.map?.canvas?.ownerDocument ?? globalThis.document); } catch { boxes = []; }
+  if (!boxes.length) return frame;
+  // (the band the scene's own words and figures stand in: from the tops of the numbers to the names under the bars)
+  const st = stageClearOf(whole, boxes, { top: frame.y - frame.layout.above, bottom: frame.y + frame.layout.below });
+  if (st === whole) return frame;
+  const cut = frameIn(st);
+  return cut ? { ...cut, clear: { left: st.left, right: st.left + st.width } } : frame;
 }
 /** How dark the rest of the map goes: when the camera was sent there, and when the scene plays where the viewer already looks. */
 export const BATTLE_DIM = Object.freeze({ focus: 0.66, passing: 0.42 });
@@ -108,6 +177,8 @@ const sideName = side => {
  * under a title that says 勝利.
  */
 export function verdictTitle(scene, viewerFaction = null) {
+  // (live-playtest-1215, owner Q-LPT-5 (a): a clash between two other nations is 「シンダーが制す」 / "Cinder takes the field" —
+  //  "Cinder wins" in the banner's large type read as the war's result; "wins" is kept for the war)
   const v = battleVerdict(scene);
   if (!['taken', 'cleared', 'held', 'ruin'].includes(v.kind)) return null;
   const plan = battlePlan(scene);
@@ -133,20 +204,66 @@ export function verdictTitle(scene, viewerFaction = null) {
   }
   if (v.kind === 'ruin') return { title: VERDICTS.ruin, key: 'ruin', sub, color: TONE.brass, tone: 'loss', won: false, verdict: v };
   const name = v.winner !== null ? factionName(v.winner) : '';
-  return { title: v.kind === 'cleared' ? VERDICTS.cleared : v.kind === 'held' ? L`${name}が守り切った` : L`${name}の勝利`, key: v.kind, sub, color, tone: 'brass', won: null, verdict: v };
+  return { title: v.kind === 'cleared' ? VERDICTS.cleared : v.kind === 'held' ? L`${name}が守り切った` : L`${name}が制す`, key: v.kind, sub, color, tone: 'brass', won: null, verdict: v };
 }
 
 /** The spotlight: everything darkens but a soft disc around (x, y). */
 function paintDim(ctx, s, x, y, radius, alpha) {
   if (alpha <= 0.004) return;
   const hw = s.size.width / 2 / s.zoom, hh = s.size.height / 2 / s.zoom;
+  const rect = [s.view.x - hw - 8, s.view.y - hh - 8, hw * 2 + 16, hh * 2 + 16];
+  // (the same picture from a still of it: wyl16-perf. A radial gradient over the whole stage is the costliest thing a
+  // software rasteriser is asked for in a frame — 15–17 ms at 1440×900, measured — and the dim does not change while
+  // the camera rests; its strength does, and that is the still's opacity, for every stop is a multiple of it)
+  if (dimStill(ctx, x, y, radius, rect, alpha)) return;
   const g = ctx.createRadialGradient?.(x, y, radius * 0.62, x, y, radius * 1.75);
   if (g?.addColorStop) {
     g.addColorStop(0, rgba('#081210', 0)); g.addColorStop(0.5, rgba('#081210', alpha * 0.72)); g.addColorStop(1, rgba('#081210', alpha));
     ctx.fillStyle = g;
   } else ctx.fillStyle = rgba('#081210', alpha * 0.5);
-  ctx.fillRect(s.view.x - hw - 8, s.view.y - hh - 8, hw * 2 + 16, hh * 2 + 16);
+  ctx.fillRect(rect[0], rect[1], rect[2], rect[3]);
 }
+
+/**
+ * The dim at full strength, painted once into a canvas of the target's size through the target's own transform, then
+ * laid over it at `alpha` (`globalAlpha`): the gradient's stops are 0, 0.72·a and a, so the still at a = 1 drawn at
+ * opacity a is the same picture (to the rounding of one 8-bit step). Kept while the geometry is the same; a geometry
+ * that changed in the last frame too (the camera flying in) is drawn directly, so a flight makes no stills.
+ * Returns false where it cannot help (a context without a transform or canvas: the node tests' proxies).
+ */
+const DIM_STILL = { key: '', cv: null, seen: '' };
+export function dimStill(ctx, x, y, radius, rect, alpha) {
+  const m = ctx?.getTransform?.(), cv = ctx?.canvas;
+  // (`globalThis.__wyllsPerf.dimStill = false`: the A/B seam of the performance checks)
+  if (globalThis.__wyllsPerf?.dimStill === false) return false;
+  if (!m || !cv || !(cv.width > 0) || !(cv.height > 0) || typeof ctx.drawImage !== 'function') return false;
+  const key = [cv.width, cv.height, m.a, m.b, m.c, m.d, m.e, m.f, x, y, radius, ...rect].join(',');
+  if (DIM_STILL.key !== key) {
+    // (asked for twice in a row with the same geometry before a still is made)
+    if (DIM_STILL.seen !== key) { DIM_STILL.seen = key; return false; }
+    let c = DIM_STILL.cv;
+    if (!c || c.width !== cv.width || c.height !== cv.height) {
+      c = typeof globalThis.OffscreenCanvas === 'function' ? new globalThis.OffscreenCanvas(cv.width, cv.height) : globalThis.document?.createElement?.('canvas') ?? null;
+      if (!c) return false;
+      c.width = cv.width; c.height = cv.height;
+    }
+    const g = c.getContext?.('2d'), grad = g?.createRadialGradient?.(x, y, radius * 0.62, x, y, radius * 1.75);
+    if (!g || !grad?.addColorStop) return false;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    g.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    grad.addColorStop(0, rgba('#081210', 0)); grad.addColorStop(0.5, rgba('#081210', 0.72)); grad.addColorStop(1, rgba('#081210', 1));
+    g.fillStyle = grad; g.fillRect(rect[0], rect[1], rect[2], rect[3]);
+    DIM_STILL.cv = c; DIM_STILL.key = key;
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(DIM_STILL.cv, 0, 0);
+  ctx.restore();
+  return true;
+}
+/** Let the dim's still go (the scene is over): its canvas is as large as the stage. */
+export function dropDimStill() { if (DIM_STILL.cv) { DIM_STILL.cv.width = 0; DIM_STILL.cv.height = 0; } DIM_STILL.cv = null; DIM_STILL.key = ''; DIM_STILL.seen = ''; }
 
 /** The far view's mark: crossed swords on a dark disc, a ring beating in the two sides' colours at each contact. */
 function paintFar(ctx, s, T, ts, win) {
@@ -267,15 +384,22 @@ export function cancelStagedPlay(play) {
  * `staged` so the map's own painter leaves it to this layer. Returns
  * `{cancel()}` or null when there is no mounted engine.
  */
-export function stageBattle(fx, play, { focus = false, zoom = null, viewerFaction = null, lossText, fateText, numText, seed = null, mode = null } = {}) {
+export function stageBattle(fx, play, opts = {}) {
+  const { focus = false, zoom = null, viewerFaction = null, lossText, fateText, numText, seed = null, mode = null, fly = true } = opts;
   const scene = play?.scene;
   if (!scene || !fx?.mounted) return null;
   const texts = { ...defaultTexts(), ...(lossText ? { lossText } : {}), ...(fateText ? { fateText } : {}), ...(numText ? { numText } : {}) };
   const plan = battlePlan(scene);
-  const speed = play.speed > 0 ? play.speed : 1;
-  const t0 = plan.residents ? PHASE.deploy : 0;
-  const dur = (PHASE.end - t0) / speed;
-  const at = ts => Math.max(0, (ts - t0) / speed);
+  // (wyl16-playback: a play on a bent clock — the notice's short playback, people/battle.mjs PLAYBACK — is drawn and
+  //  cued through its warp; `speed` then only paces what is not the scene's own (the dim's fades, the title's stay))
+  const warp = Array.isArray(play.warp) && play.warp.length ? play.warp : null;
+  const speed = warp ? 2 : play.speed > 0 ? play.speed : 1;
+  const t0 = warp ? warp[0][1] : plan.residents ? PHASE.deploy : 0;
+  const dur = warp ? warpEnd(warp) : (PHASE.end - t0) / speed;
+  const at = ts => (warp ? warpReal(warp, ts) : Math.max(0, (ts - t0) / speed));
+  const sceneAt = t => (warp ? warpScene(warp, t) : t0 + t * speed);
+  // (what this staging launched — particles, shakes — carries its tag: a skip takes it all off, fx/engine.mjs cut)
+  const tag = `stage|${seed ?? `battle|${scene.p},${scene.q}@${scene.bell}`}|${(fx.clock?.now?.() ?? 0).toFixed(3)}`;
   const id = seed ?? `battle|${scene.p},${scene.q}@${scene.bell}`;
   const key = `${scene.p},${scene.q}`;
   staged.get(key)?.cancel();
@@ -307,7 +431,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   const zAim = zoom ?? aimZoom(fx) ?? z, aim = zAim === z ? stage : battleStage(main, zAim, fit, layout);
   preloadBattle(scene, characterStandUnit(aim.s, aim.rest, layout?.half > 0 ? layout.half / Math.max(0.05, zAim) : 0) * zAim);
   // the camera: the tile's centre where the whole block (title, numbers, figures, bars) sits in the middle of the stage
-  if (frame && fx.map?.flyTo && level !== 'off') {
+  if (frame && fly && fx.map?.flyTo && level !== 'off') {
     // (a tilted board says itself which view shows a point at a place on screen: map.viewShowing; a flat one is plain arithmetic)
     let to = null;
     try { to = fx.map.viewShowing?.({ x: stage.cx, y: stage.cy }, frame.x, frame.y, z) ?? null; } catch { to = null; }
@@ -329,7 +453,9 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   // a number keeps on the free part of the screen (people/battle.mjs paintLosses asks)
   // (a scene that has the stage keeps off what stays, not off the pieces that stepped back for it: on a phone the
   // numbers were pushed under the figures by the hidden card of the turn)
-  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, hw * 2 * s.zoom, hh * 2 * s.zoom, 4); return at.moved ? s.unanchor(at.x, at.y) : { x, y }; };
+  // (fix-maplabels — owner r0ze 2026-12-06 16:31, Q-FLP67-3 (a): a number is never moved aside onto the HUD's rows, the
+  //  goal card, a notice or the drawer: it stands where it is struck, or is not drawn (null: people/battle.mjs paintLosses))
+  const placer = s => (x, y, hw, hh) => { const a = s.anchor(x, y), w = hw * 2 * s.zoom, h = hh * 2 * s.zoom, put = takes && s.free.placeStage ? s.free.placeStage : s.free.place, at = put(a.x, a.y, w, h, 4); return at.moved || numberCovered(fx.doc, a, w, h, takes) ? null : { x, y }; };
   // the map's labels on the fight's tiles make way for as long as it plays; a battle the camera was sent to has the whole
   // stage (every other label goes and the HUD's corner pieces step back), one that plays in passing does not take it
   const tiles = plan.tiles.map(T => `${scene.p},${scene.q},${T.idx}`);
@@ -339,6 +465,9 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
     play.t0 = -1e9;
     for (const T of fights) for (const side of T.sides) if (side.loss) keep(fx.play('label', { x: T.c.x + side.sgn * RADIUS * 1.1, y: T.c.y, text: texts.lossText(side.loss), color: '#ffb7a3', size: 24, lift: 0.9, dur: 3, seed: `${id}|loss|${side.sgn}`, mode: level }));
     if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, y: 0, dur: 2.8, seed: `${id}|title`, mode: level }));
+    // (p1-live-w4-audio: effects off is not sound off — the battle is heard once, and its verdict; it was silent)
+    fx.sound('clash', { seed: id, tag });
+    if (title?.won) fx.sound('shimmer', { delay: 0.3, seed: id, tag }); else if (title?.won === false) fx.sound('drum', { delay: 0.3, seed: `${id}|lost`, level: 0.6, tag });
     const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); } };
     staged.set(key, h);
     return h;
@@ -347,7 +476,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   if (level === 'reduced') {
     // the field as the fates left it, shown at once
     const hold = Math.min(4.2, Math.max(2.4, dur));
-    keep(fx.add({ name: 'battle', layer: 'top', dur: hold, seed: id, mode: level, info: true, draw(ctx, s) {
+    keep(fx.add({ name: 'battle', layer: 'top', dur: hold, seed: id, mode: level, info: true, onEnd: dropDimStill, draw(ctx, s) {
       const o = envelope(s.t, hold, REDUCED_FADE, REDUCED_FADE);
       if (fights.length) paintDim(ctx, s, stage.cx, stage.cy, stage.s * (layout ? 3.3 : 2.4), (focus ? BATTLE_DIM.focus : BATTLE_DIM.passing) * o);
       ctx.globalAlpha = o;
@@ -355,7 +484,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
       else paintBattle(ctx, play, { zoom: s.zoom, at: PHASE.fates + 1.5, top: true, fit: battleFit(s.stage?.width ?? s.size.width), layout, place: placer(s), up: standOf(), live: onStageFor(hold), ...texts });
     } }));
     keep(fx.piece('battle', { dur: hold, tiles, stage: takes }));
-    if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, dur: Math.min(hold, 2.8), seed: `${id}|title`, mode: level }));
+    if (title) keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, within: frame?.clear ?? null, dur: Math.min(hold, 2.8), seed: `${id}|title`, mode: level }));
     const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); } };
     staged.set(key, h);
     return h;
@@ -364,11 +493,11 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   const now = fx.clock.now();
   const dim = fights.length ? (focus ? BATTLE_DIM.focus : BATTLE_DIM.passing) : 0;
   // 1. the rest of the map dims (first, so everything of the scene is drawn over it)
-  if (dim > 0) keep(fx.add({ name: 'battle-dim', layer: 'top', dur, seed: id, draw(ctx, s) {
+  if (dim > 0) keep(fx.add({ name: 'battle-dim', layer: 'top', dur, seed: id, onEnd: dropDimStill, draw(ctx, s) {
     if (s.zoom * RADIUS < BATTLE_FAR_R) return;
     const a = outCubic(span(s.t, 0, 0.5 / speed)) * (1 - inQuad(span(s.t, dur - 0.75 / speed, dur)));
     // a breath darker at each contact
-    const ts = t0 + s.t * speed;
+    const ts = sceneAt(s.t);
     let punch = 0;
     for (const h of BATTLE_HITS) { const u = ts - h; if (u >= 0 && u < 0.3) punch = Math.max(punch, 1 - u / 0.3); }
     const st = battleStage(main, s.zoom, battleFit(s.stage?.width ?? s.size.width), layout);
@@ -377,7 +506,7 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
   keep(fx.piece('battle', { dur, tiles, stage: takes }));
   // 2. the scene itself
   keep(fx.add({ name: 'battle', layer: 'top', dur, seed: id, draw(ctx, s) {
-    const ts = t0 + s.t * speed;
+    const ts = sceneAt(s.t);
     if (s.zoom * RADIUS < BATTLE_FAR_R) { for (const T of plan.tiles) if (T.fight) paintFar(ctx, s, T, ts, title?.color ?? null); return; }
     paintBattle(ctx, play, { zoom: s.zoom, at: ts, top: true, fit: battleFit(s.stage?.width ?? s.size.width), layout, place: placer(s), up: standOf(), live: onStageFor(dur), ...texts });
   } }));
@@ -387,28 +516,52 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
     const colA = sideColors(T.sides[0].faction), colB = sideColors(T.sides[1].faction);
     const dustA = dustColors(colA), dustB = dustColors(colB);
     BATTLE_HITS.forEach((h, j) => {
+      // (a skipped playback starts at its result: the contacts before it are not thrown again)
+      if (warp && h < t0) return;
       const p = HIT_POWER[j], t = now + at(h), sd = `${id}|${T.idx}|${j}`, last = j === BATTLE_HITS.length - 1;
-      fx.emit('spark', { x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(16 * p), seed: `${sd}|a`, t, power: 0.85 * p, dir: 0, spread: Math.PI * 1.3, life: 1.05, colors: [colA.light, colA.fill, '#fff6dc'] });
-      fx.emit('spark', { x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(16 * p), seed: `${sd}|b`, t, power: 0.85 * p, dir: Math.PI, spread: Math.PI * 1.3, life: 1.05, colors: [colB.light, colB.fill, '#fff6dc'] });
-      fx.emit('spark', { x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(8 * p), seed: `${sd}|w`, t: t + 0.02, power: 1.5 * p, size: 0.6, life: 0.55, up: 0.5, colors: ['#fff6dc', '#ffe2a0'] });
+      fx.emit('spark', { tag, x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(16 * p), seed: `${sd}|a`, t, power: 0.85 * p, dir: 0, spread: Math.PI * 1.3, life: 1.05, colors: [colA.light, colA.fill, '#fff6dc'] });
+      fx.emit('spark', { tag, x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(16 * p), seed: `${sd}|b`, t, power: 0.85 * p, dir: Math.PI, spread: Math.PI * 1.3, life: 1.05, colors: [colB.light, colB.fill, '#fff6dc'] });
+      fx.emit('spark', { tag, x: st.cx, y: st.feet.y, z: s * 0.5, n: Math.round(8 * p), seed: `${sd}|w`, t: t + 0.02, power: 1.5 * p, size: 0.6, life: 0.55, up: 0.5, colors: ['#fff6dc', '#ffe2a0'] });
       // dust at both lines, each in its own nation's colour: a skirt thrown back along the ground and a little hanging over the line
       for (const [side, dir, colors] of [[st.left, Math.PI, dustA], [st.right, 0, dustB]]) {
-        fx.emit('dust', { x: side.x, y: side.y + s * 0.16, n: Math.round(8 * p), seed: `${sd}|d${dir ? 1 : 0}`, t, radius: s * 0.4, power: 0.9 * p * (s / 46), up: 0.35, dir, spread: Math.PI * 1.1, size: s / 40, alpha: 0.85, colors });
-        fx.emit('dust', { x: side.x, y: side.y + s * 0.1, n: Math.round(2 * p), seed: `${sd}|h${dir ? 1 : 0}`, t: t + 0.04, radius: s * 0.45, power: 0.3 * p, up: 1.1, size: s / 36, alpha: 0.5, life: 1.2, stagger: 0.12, colors });
+        fx.emit('dust', { tag, x: side.x, y: side.y + s * 0.16, n: Math.round(8 * p), seed: `${sd}|d${dir ? 1 : 0}`, t, radius: s * 0.4, power: 0.9 * p * (s / 46), up: 0.35, dir, spread: Math.PI * 1.1, size: s / 40, alpha: 0.85, colors });
+        fx.emit('dust', { tag, x: side.x, y: side.y + s * 0.1, n: Math.round(2 * p), seed: `${sd}|h${dir ? 1 : 0}`, t: t + 0.04, radius: s * 0.45, power: 0.3 * p, up: 1.1, size: s / 36, alpha: 0.5, life: 1.2, stagger: 0.12, colors });
       }
       if (last) {
-        fx.emit('shard', { x: st.cx, y: st.feet.y, n: 9, seed: sd, t, radius: s * 0.2, power: 0.9, up: 0.8, size: 0.7 });
-        fx.emit('ember', { x: st.cx, y: st.feet.y, z: s * 0.4, n: 12, seed: sd, t: t + 0.03, radius: s * 0.3, power: 1.3, stagger: 0.2 });
+        fx.emit('shard', { tag, x: st.cx, y: st.feet.y, n: 9, seed: sd, t, radius: s * 0.2, power: 0.9, up: 0.8, size: 0.7 });
+        fx.emit('ember', { tag, x: st.cx, y: st.feet.y, z: s * 0.4, n: 12, seed: sd, t: t + 0.03, radius: s * 0.3, power: 1.3, stagger: 0.2 });
       }
-      fx.shake([3, 4, 5, 7.5][j] ?? 4, [150, 160, 180, 240][j] ?? 160, { seed: sd, delay: at(h) });
-      fx.sound('clash', { delay: at(h), seed: sd, level: 0.7 + 0.3 * (p / 1.4) });
-      if (last) fx.sound('drum', { delay: at(h) + 0.02, seed: sd, level: 0.8 });
+      // (WYL-16 roster, Q-W16R-2 a) each nation's line throws a little of its doctrine's material (fx/doctrine.mjs)
+      for (const [side, line, dir] of [[T.sides[0], st.left, Math.PI], [T.sides[1], st.right, 0]]) {
+        if (!(side.faction >= 0 && side.faction < 6)) continue;
+        for (const b of doctrineBursts(side.faction, { x: line.x, y: line.y, z: s * 0.45, s, dir, t: t + 0.01, seed: `${sd}|${dir ? 'b' : 'a'}`, tag }, { power: p })) fx.emit(b.kind, b.opts);
+      }
+      // (WYL-16 roster, Q-W16R-5 a: the six leaders are the heroes) on the deciding blow the hero of the side that lands it
+      // — its leader, behind its line (people/battle.mjs characterSpot) — throws a burst of its material and a ring of dust
+      const heroSide = last && T.wins[j] ? T.sides[T.wins[j] < 0 ? 0 : 1] : null;
+      const hero = heroSide?.character && heroSide.faction >= 0 && heroSide.faction < 6 ? characterSpot(st, heroSide.sgn, layout?.half > 0 ? layout.half / Math.max(0.05, z) : 0) : null;
+      if (hero) {
+        for (const b of doctrineBursts(heroSide.faction, { x: hero.x, y: hero.y, z: s * 0.7, s, dir: heroSide.sgn < 0 ? 0 : Math.PI, t: t + 0.04, seed: `${sd}|hero`, tag }, { power: 1.4, scale: 4 })) fx.emit(b.kind, b.opts);
+        fx.emit('dust', { tag, x: hero.x, y: hero.y, n: 8, seed: `${sd}|hero|ring`, t: t + 0.04, radius: s * 0.5, ring: true, power: 0.8 * (s / 46), up: 0.25, size: s / 56, alpha: 0.45, colors: dustColors(sideColors(heroSide.faction)) });
+      }
+      // (the short playback: the exchanges come 0.27 s apart, so they only nudge (2 px, the engine's least) and the
+      //  deciding blow is the one big shake — Nijman 2013: shake the impact that matters, not everything; Eiserloh 2016:
+      //  amplitude falling with the square of what is left, on noise (fx/engine.mjs shakeAt). The full scene keeps its own)
+      // (the hero's deciding blow is the strongest: the engine's cap, 8 px / 250 ms — still scaled by the player's setting.
+      //  The short playback keeps its own tuned kill, wyl16-playback: one big shake of 6 px at 2.3 s)
+      const shk = hero && !warp ? [8, 250] : warp ? [[2, 120], [2, 120], [2.5, 130], [6, 220]][j] : [[3, 150], [4, 160], [5, 180], [7.5, 240]][j];
+      fx.shake(shk?.[0] ?? 4, shk?.[1] ?? 160, { seed: sd, delay: at(h), tag });
+      fx.sound('clash', { delay: at(h), seed: sd, level: 0.7 + 0.3 * (p / 1.4), tag });
+      if (last) fx.sound('drum', { delay: at(h) + 0.02, seed: sd, level: 0.8, tag });
     });
   }
   // 4. the verdict across the map, in the holder's colour
   if (title) {
-    keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
-    if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id });
+    keep(fx.play('banner', { title: title.title, sub: title.sub, color: title.color, tone: title.tone, vy: titleY, room: takes ? 'stage' : null, within: frame?.clear ?? null, dur: Math.max(1.6, 2.5 / speed), delay: at(PHASE.fates + 0.3), seed: `${id}|title` }));
+    if (title.won) fx.sound('shimmer', { delay: at(PHASE.fates + 0.3), seed: id, tag });
+    // (p1-live-w4-audio: the viewer's own loss has its sound too — a second, lower drum after the deciding blow's, clear
+    //  of the drum's own 600 ms gap at every playback speed)
+    else if (title.won === false) fx.sound('drum', { delay: Math.max(at(PHASE.fates + 0.75), at(PHASE.fates) + 0.66), seed: `${id}|lost`, level: 0.6, tag });
     // 5. the aftermath: the tile and the land around it pulse in that colour
     if (title.verdict.winner !== null) {
       keep(fx.play('glow', { q: main.q, r: main.r, radius: 1, color: title.color, hold: 1.5 / speed + 0.3, delay: at(PHASE.fates + 0.75), seed: `${id}|after` }));
@@ -422,7 +575,37 @@ export function stageBattle(fx, play, { focus = false, zoom = null, viewerFactio
     const st = battleStage(T, z, fit, layout);
     keep(fx.play('burn', { x: st.right.x + st.s * 0.45, y: st.cy + st.s * 0.1, size: st.s * 1.7, dur: 3.3 / speed + 0.4, delay: at(PHASE.fates + 0.12), seed: `${id}|burn|${T.idx}` }));
   }
-  const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); staged.delete(key); }, title, dur };
+  const h = { play, cancel() { off = true; handles.forEach(x => x.cancel?.()); fx.cut?.(tag); staged.delete(key); }, title, dur };
+  // (wyl16-playback: the short playback can be skipped — a press of its Skip, Escape, or a press on the map —: what is
+  //  still to come of it is taken off and the result stands at once, then leaves; the same record, the same numbers)
+  if (warp && play.warp !== PLAYBACK.skipped) {
+    h.skip = () => {
+      if (off) return null;
+      h.cancel();
+      play.t0 = (globalThis.performance?.now?.() ?? Date.now()) / 1000;
+      play.warp = PLAYBACK.skipped;
+      busEmit('battle:skip', { play });
+      return stageBattle(fx, play, { ...opts, fly: false });
+    };
+    keep(skipControl(fx, { dur: warpReal(warp, PHASE.fates + 1.5), skip: () => h.skip?.(), stage: takes }));
+  }
   staged.set(key, h);
   return h;
+}
+
+/**
+ * (fix-maplabels, Q-FLP67-3 (a)) Whether anything of the page but the map stands under a battle number's box (client px,
+ * middle `a`, `w` × `h`): its corners, edges and middle. `stage`: the scene has the stage (the stepped-back pieces do not count).
+ */
+export function numberCovered(doc, a, w, h, stage = false) {
+  if (!doc?.elementsFromPoint || !a) return false;
+  const xs = [a.x - w / 2 + 2, a.x, a.x + w / 2 - 2], ys = [a.y - h / 2 + 2, a.y, a.y + h / 2 - 2];
+  return xs.some(x => ys.some(y => pageCovers(doc, x, y, { stage })));
+}
+
+/** (wyl16-playback) Skip every short playback on stage now: its result at once. True when one was skipped. */
+export function skipStaged() {
+  let n = 0;
+  for (const h of [...staged.values()]) if (typeof h.skip === 'function' && h.skip()) n++;
+  return n > 0;
 }

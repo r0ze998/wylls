@@ -28,6 +28,7 @@ import { termButton } from './glossary.mjs';
 import { placeName, placeWhere } from '../map/names.mjs';
 import { PLACE, placeNow, ringText, wideRingText, ringSeeded } from '../map/world.mjs';
 import { TERRAIN_TEXT, villageDrawn, provinceName, provinceCoords, tileName } from './place.mjs';
+import { turnTermsOn, rateShown } from '../clock.mjs';
 import { unpack } from '../seal.mjs';
 import { materialBytes } from '../marchbook.mjs';
 import { cardHead, chip, fold, label } from '../screens/parts.mjs';
@@ -39,6 +40,7 @@ import { s1On } from '../fs1.mjs';
 import { campsOn, lootOf } from '../democamps.mjs';
 import { RELATION_TEXT, relationSvg } from '../map/relation.mjs';
 import { renderS1Tile, raidOffers } from '../screens/s1.mjs';
+import { rivalBuildingNames, rivalBuildingsLine } from './plots.mjs';
 
 /** Site states as the overview carries them (herald SITE_STATE) and the v2 mirror (3 = released, free again; 5 = a Free City). */
 const SITE_TEXT = { free: () => L`村を置ける場所`, holding: () => L`村`, camp: () => L`蛮族の野営地`, reserved: () => L`予約済みの場所`, freeCity: () => L`自由都市` };
@@ -233,6 +235,10 @@ export function inspectActions(FS, m) {
   const out = [];
   const t = m.tile;
   if (t?.site?.mine) out.push({ act: 'holding-pick', data: { i: t.site.holdingIndex }, text: L`この村を開く`, primary: true });
+  // (solo-war-p2: another nation's village in the demo's war — its pact buttons; the war's lazy chunk sets the hook, nothing elsewhere)
+  const pact = t?.site?.state === 'holding' && !t.site.mine && Number.isInteger(t.site.faction) ? globalThis.__wyllsPact?.inspectAction?.(t.site.faction) : null;
+  // (solo-war-p4, D-verify-solo-war-p2-3: the hook may give the pact's quickest buttons too — two presses from the map)
+  if (pact) out.push(...[pact].flat());
   // (B14: never a centre place without a Province — the march would be sealed for land the program cannot reveal it on)
   if (FS.compose && t && !FS.compose.sending && m.place !== PLACE.centre) out.push({ act: 'dest-from-map', data: {}, text: L`ここを進軍の行き先にする`, primary: true });
   // the viewer's own ready hosts on this tile can be sent from here (the march card then opens on the map)
@@ -299,10 +305,21 @@ export function render(FS, terrainOf, activities = null) {
   const chips = [];
   if ((held || site?.state === 'freeCity') && site.garrison !== null) chips.push(chip(L`守備隊 ${fmtNum(site.garrison)}`, '', 'shield'));
   if (site?.shield) chips.push(html`${chip(L`保護中（攻撃されません）`, 'info', 'shield')}`);
+  // (fix-lp67, owner r0ze 2026-12-06 15:06 Q-LP67-3 (a): another nation's village in sight names what it has built —
+  //  「建物：図書館」 / "Buildings: Library"; a village seen before or never seen says nothing of it: Q-BLD3-5 (a))
+  const rivalBuilt = held && !site.mine && m.level === 3 ? rivalBuildingsLine(rivalBuildingNames(FS, { p: m.p, q: m.q, site: site.index })) : '';
+  if (rivalBuilt) chips.push(html`<span data-rival-buildings>${chip(rivalBuilt, '', 'hammer')}</span>`);
   if (m.clash) chips.push(chip(L`このターンに衝突あり`, 'bad', 'swords'));
   // (walletless demo, demo-npc-camps: a bandit camp's loot, by the world record's rule — web/frontier/democamps.mjs)
   const campRule = t?.camp ? campsOn(FS) : null;
   if (campRule) { const x = lootOf(t.camp.troops, campRule); chips.push(chip(L`倒すと戦利品：食料 ${fmtNum(x.food)}・鉱石 ${fmtNum(x.ore)}・金 ${fmtNum(x.gold)}`, 'ok', 'check')); }
+  // (water-rules, owner Q-TW-1 (b): a lake tile in a world that plays the water rules — the sample world's record
+  //  `sample.water`, fplots.mjs WATER_RULES — says what it gives: fish to the villages near it, more to a Farm or a Mint beside it)
+  const waterRule = t?.terrain === 'Water' && Number.isFinite(FS?.sample?.water?.fish) ? FS.sample.water : null;
+  // (war-per-turn-rates, owner Q-LPT-8 (a): every figure of it is a rate — per turn in the War, clock.mjs rateShown)
+  const wr = n => fmtNum(rateShown(n));
+  if (waterRule) chips.push(chip(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
+    : L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`, 'ok', 'check'));
   // every chip explains itself (UX design 12.6; the second check: the viewer's own village carried 「シンダー 敵対」 with
   // nothing to say whose stance toward whom). On another nation's village the chip says how that nation stands toward
   // the viewer's; how the other nations of the province stand is a fact of the province and waits under "details".

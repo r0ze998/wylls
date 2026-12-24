@@ -23,7 +23,7 @@ export const factionName = f => (f === 6 ? L`中立` : CIV_NAMES[['Aster', 'Bore
 export const RESOURCES = lazyTable({
   Food: () => L`食料`, Wood: () => L`木材`, Stone: () => L`石材`, Ore: () => L`鉱石`,
   // S1: the Horses slot holds arms (fs1.mjs).
-  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`学術`, Influence: () => L`影響力`,
+  Horses: () => (s1On() ? L`兵器` : L`馬`), Gold: () => L`金`, Science: () => L`科学`, Influence: () => L`影響力`,
 });
 export { RESOURCE_ORDER };
 
@@ -243,13 +243,66 @@ const CLIENT_TEXT = {
   RelayMessageChanged: () => L`中継サーバーが署名前の取引を書き換えました`,
   // ---- the relay's refusals (permutation-gateway src/frontier, §8.3; W3-F)
   RelayRejected: () => L`中継サーバーがこの取引の形を受け付けませんでした`,
-  RelayPending: () => L`前の取引の結果が確定していません。署名の結果を確認するまで、新しい操作を送れません。`,
+  RelayPending: () => L`中継先の別の取引が確定待ちです。結果が確認されるまで、新しい操作を送れません。`,
   RelayOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   SendOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,
   QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
   InviteRequired: () => L`この世界に参加するには招待が必要です`,
+  // (item25-1: the operator-paid Join's own refusals, permutation-gateway src/frontier/join-sponsor.mjs)
+  SponsorJoinOff: () => L`今は運営が参加の手数料を立て替えていません。`,
+  SponsorDailyCount: () => L`今日、運営が手数料を立て替える参加の枠は埋まりました。運営の日付（日本時間の0時）が変わると、また参加できます。`,
+  SponsorDailySol: () => L`今日、運営が参加の手数料に使える分を使い切りました。運営の日付（日本時間の0時）が変わると、また参加できます。`,
+  SponsorWalletLimit: () => L`この鍵は今日すでに無料の参加を使いました。`,
+  SponsorIpLimit: () => L`同じネットワークから今日の無料の参加が上限に達しました。`,
+  SponsorGuestLimit: () => L`この端末は今日すでに無料の参加を使いました。`,
+  SponsorGuestRequired: () => L`この世界の無料の参加には、このページの端末の鍵の証明が必要です。`,
+  SponsorGuestProof: () => L`端末の鍵の証明を確認できませんでした。何も送っていません。`,
+  SponsorBookUnavailable: () => L`運営の記録が書けなかったため、参加を送りませんでした。少し待ってからもう一度押してください。`,
+  // (p2-w4-guest-join-jp-audit: a visitor with no key app — the browser's own key, fbrowserkey.mjs; controller.mjs `guest-join`)
+  GuestJoinClosed: () => L`この世界では、準備なしの参加は開いていません。`,
+  BrowserKeyNotPaid: () => L`この命令には devnet の SOL が要ります。このブラウザの鍵は SOL を持たないので、いまは送れません（何も送っていません）。収穫・建設・訓練・編成は、そのまま続けられます。`,
+  BrowserKeyNoIndexedDB: () => L`このブラウザは、ここに鍵を覚えておけません（プライベートウィンドウかもしれません）。ふつうのウィンドウで開き直してください。何も送っていません。`,
+  BrowserKeyNoEd25519: () => L`このブラウザは、参加に必要な署名の機能（Ed25519）に対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`,
+  BrowserKeyStoredKeyInvalid: () => L`このブラウザに残っている鍵を読めませんでした。何も送っていません。`,
+  BrowserKeyFailed: () => L`このブラウザの鍵を用意できませんでした。読み込み直してから、もう一度押してください。何も送っていません。`,
+  BrowserKeyScope: () => L`このブラウザの鍵は、この世界のものではありません。何も送っていません。`,
+  BrowserKeyCluster: () => L`このブラウザの鍵は、devnet の世界でだけ使えます。何も送っていません。`,
+  BrowserKeyAccount: () => L`このブラウザの鍵のものではない署名を求められたので、署名しませんでした。`,
+  BrowserKeyNotSigner: () => L`このブラウザの鍵が署名する取引ではなかったので、署名しませんでした。`,
+  BrowserKeyNoPage: () => CLIENT_TEXT.BrowserKeyFailed(),
+  SponsorClosed: () => L`準備なしの参加は、いま開いていません。`,
+  SponsoredActNoAnswer: () => L`命令を送りましたが、返事がありませんでした。届いたかどうかは、村の様子で確かめてください。同じ命令をすぐに押し直さないでください。`,
+  // (item25-1-village: the operator-paid FIRST village's own refusals — nothing was sent; only "already used" makes the next press wallet-paid)
+  SponsorVillageDailyCount: () => L`今日、運営が費用を立て替える枠（参加と最初の村）は埋まりました。何も送っていません。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。`,
+  SponsorVillageDailySol: () => L`今日、運営が参加と最初の村の費用に使える分を使い切りました。何も送っていません。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。`,
+  SponsorVillageUsed: () => L`この鍵は、運営が立て替える最初の村をすでに使いました。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。`,
+  SponsorVillageGuestUsed: () => L`この端末は、運営が立て替える最初の村をすでに使いました。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。`,
+  SponsorVillageIpLimit: () => L`同じネットワークから今日、運営が立て替える最初の村が上限に達しました。何も送っていません。もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。`,
+  SponsorVillageGuestRequired: () => L`この世界で運営が最初の村を立て替えるには、このページの端末の鍵の証明が必要です。何も送っていません。`,
+  SponsorVillageBookUnavailable: () => L`運営の記録が書けなかったため、村を送りませんでした。少し待ってからもう一度押してください。`,
+  // (item25-actions: the operator-paid act fees' own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredSubmit)
+  SponsorActDailyCount: () => L`今日、運営が手数料を立て替える操作の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
+  SponsorActDailySol: () => L`今日、運営が手数料に使える分（参加と操作の合計）を使い切りました。運営の日付（日本時間の0時）が変わると戻ります。`,
+  SponsorActWalletLimit: () => L`あなたの今日の手数料なしの操作は上限に達しました。ウォレットで払って送ることはできます。`,
+  SponsorActIpLimit: () => L`同じネットワークからの今日の手数料なしの操作が上限に達しました。`,
+  SponsorActNotAllowed: () => L`この命令の手数料は運営が立て替えません。ウォレットで払って送ってください。`,
+  SponsorActPaysRent: () => L`この命令は新しい記録の家賃がかかるため、運営は立て替えません。ウォレットで払って送ってください。`,
+  SponsorActPayer: () => L`この取引の手数料の払い手が、運営のものではありません。ページを読み直してから、もう一度押してください。`,
+  SponsorActNotSession: () => L`この端末の鍵は、いまこの住民の操作の鍵ではありません（別の端末で設定した可能性があります）。この端末で遊ぶには、ウォレットで鍵を設定し直してください。`,
+  SponsorActSessionExpired: () => L`この端末の操作の鍵は期限が切れました。ウォレットで鍵を設定し直してください。`,
+  SponsorActBookUnavailable: () => L`運営の記録が書けなかったため、操作を送りませんでした。少し待ってからもう一度押してください。`,
+  // (item25-depart: the operator-paid march's own refusals — join-sponsor.mjs reserveAct, devnet-play-act.mjs sponsoredMarchSubmit)
+  SponsorMarchOff: () => L`今は運営が行軍の費用を立て替えていません。ウォレットで払って送れます。`,
+  SponsorMarchDailyCount: () => L`今日、運営が費用を立て替える行軍の枠は埋まりました。運営の日付（日本時間の0時）が変わると戻ります。ウォレットで払って送ることはできます。`,
+  SponsorMarchWalletLimit: () => L`あなたの今日の費用なしの行軍は上限に達しました。ウォレットで払って送ることはできます。`,
+  SponsorMarchTip: () => L`運営が立て替えるのはチップが「標準」の行軍だけです。チップを「標準」にしてから、もう一度押してください。`,
+  SponsorMarchOverCost: () => L`この行軍は運営の上限より多くの費用がかかるため、送りませんでした。ウォレットで払って送ってください。`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
+  // (fix-relay-403: the public POST /f/relay with --sponsor-join on a live cluster; item25-actions answers the same code.
+  //  Its own wording, so the English table never names one key twice when both are merged)
+  // (Q-FI18N-1 (b), r0ze 2026-12-22: one definition, no 「ウォレット」)
+  SponsorActOff: () => L`今は運営がこの命令の手数料を立て替えていません。手数料を自分で払って送ってください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
   AlreadyProcessed: () => L`同じ取引はすでに送られています`,
@@ -293,7 +346,8 @@ const CLIENT_TEXT = {
   AlreadyClaimed: () => L`この賞金は受け取り済みです`,
   X402TooExpensive: () => L`参加費が表示と違うため、支払いを止めました。`,
   X402Mismatch: () => L`支払い先がこの世界のものと一致しないため、支払いを止めました。`,
-  InsufficientFunds: () => L`残高が足りません`,
+  // (Q-FI18N-1 (b), r0ze 2026-12-22: the general shortage gets its own key; InsufficientFunds keeps the test-USDC text above)
+  InsufficientBalance: () => L`残高が足りません`,
   BodyTooLarge: () => L`送る内容が大きすぎます`,
   InvalidJson: () => L`送る内容が読めませんでした`,
   BadRequest: () => L`頼み方が正しくありません`,
@@ -312,7 +366,7 @@ const CLIENT_TEXT = {
   WalletAlteredMessage: () => L`ウォレットが署名した文面が違います`,
   WalletRejected: () => L`ウォレットで取り消されました`,
   WalletError: () => L`ウォレットのエラーです`,
-  NoWallet: () => L`ウォレットが接続されていません`,
+  NoWallet: () => L`参加に使う鍵が、まだ選ばれていません`,
   NoSession: () => L`ゲーム内の鍵がありません。鍵を作ってください。`,
   // nation chat (hud/nationchat.mjs; its own codeText says these too)
   ChatOff: () => L`この世界では、国の話し合いは開いていません。`,
@@ -348,6 +402,15 @@ const CLIENT_TEXT = {
   NoFreeHome: () => L`この州には空いている村の場所がありません。`,
   NoTerritory: () => L`この州ではマスを取れません（自分の土地のない世界か、州が読めませんでした）。`,
   NoFreeTile: () => L`この州に取れるマスは残っていません。`,
+  // (walletless demo, buildings on tiles — bld-impl-1: the in-page world's plot rule, fplots.mjs plotJudge; nothing was built)
+  PlotRule: () => L`このマスには建てられません`,
+  NotPlotItem: () => L`城壁と昇格は村そのものに建ちます（マスは選びません）。`,
+  NotYourLand: () => L`建てられるのは、村の土地と、村から 3 マス以内の自分のマスだけです`,
+  PlotUnread: () => L`このマスはまだ読めていません。もう一度選んでください。`,
+  PlotBlocked: () => L`ほかの村の場所や野営地、旗の城には建てられません`,
+  PlotTerrain: () => L`水のマスには建てられません。山に建てられるのは鉱山だけです`,
+  PlotTaken: () => L`このマスには別の建物があります。1 マスに建てられるのは 1 種類だけです`,
+  PlotFull: () => L`このマスの建物は 3 段目です。次は別のマスに建てます。`,
   ExploreChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。探索の結果は受け取っていません。もう一度確かめてから受け取ってください。`,
   S1PrepChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。隊商は送っていません。もう一度確かめてから送ってください。`,
   // The code of a failure that named none (`e?.code ?? 'Error'`: a province read, a march reread, a thrown order).
@@ -364,6 +427,8 @@ const CLIENT_TEXT = {
   NoDestination: () => L`行き先を選んでください`,
   // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
   DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  // (fix-lp70, Q-LP70-1 (a): screens/march.mjs arrivalTaken — said before the seal; the card offers the next free turn)
+  ArrivalTaken: () => L`このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。`,
   RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
   // the S1 fort form's own reasons (screens/s1.mjs fortGarrisonProblem; FortFull says the room there)
   NoFort: () => L`要塞を選んでください`,
@@ -534,6 +599,11 @@ const CLIENT_TEXT = {
   ArriveBell: () => L`到着のターンが正しくありません。`,
   Random: () => L`封に使う乱数が正しくありません。`,
   WorkerPost: () => L`封の処理を始められませんでした。もう一度試してください。`,
+  // (room-order-checks, owner Q-OF-1 a) an online room's order past this turn's cap; `cap` comes with the refusal (the world's ORDER_CAP)
+  OrderCap: r => L`このターンの命令は上限（${r?.cap ?? '?'}）です。次のターンに送ってください。`,
+  // (room-polish, D-verify-pr780-2) an online room's order with no answer from the match within the wait (the room's own
+  // words, demo/src/matchroom.mjs said.NoReply): it may still land, so this does not ask for it again
+  NoReply: () => L`戦いから返事がまだありません。命令はあとで届くかもしれません。届いたら「あなたの命令」でお知らせします。`,
 };
 /** A client-side refusal's text (falls back to the program table, then the code). */
 export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : errorText(code));
@@ -551,7 +621,7 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
-  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code]();
+  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();

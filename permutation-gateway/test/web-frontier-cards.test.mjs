@@ -335,7 +335,7 @@ test('the Hosts tab: March opens while the province is only resolving the last t
   setLang('en');
   const behind = world(); behind.FS.nowBell = 44;   // the province resolved up to 41: two turns behind at 44
   const out = String(hostScreen.render(behind.FS));
-  assert.match(text(out), /still resolving the last turn/, 'the reason line still says so');
+  assert.match(text(out), /a little behind in this province\. It catches up automatically\./, 'the reason line still says so (fix-lp86 LP86-2: in plain words, not red)');
   assert.ok(marchButton(out, id7), 'the March button is there');
   assert.doesNotMatch(marchButton(out, id7), /disabled/, 'March opens while the province only catches up');
   // a host short of stamina, its province also behind: still closed
@@ -372,4 +372,39 @@ test('keepState: the caravan amounts follow the source picked in the field acros
   // the first-offered source untouched: its own markup bounds, nothing re-applied
   cur = build(); keepState(el, () => { cur = build(); }, el);
   assert.deepEqual(cur.inputs.map(x => x.max), ['0', '20', '0', '40', '0']);
+});
+
+test('keepState: scrollTop clamped during render() is restored after the microtask checkpoint once a decorator restores height (fix-picker-scroll-restore)', async () => {
+  let maxScroll = 90;
+  let scrollVal = 90;
+  const scroller = {
+    isConnected: true,
+    get scrollTop() { return scrollVal; },
+    set scrollTop(v) { scrollVal = Math.max(0, Math.min(v, maxScroll)); },
+  };
+  const el = { querySelectorAll: () => [], contains: () => false };
+  // Simulate setHtml dropping a MutationObserver-injected node (maxScroll drops to 0),
+  // then the MutationObserver microtask putting the node back (maxScroll returns to 90).
+  keepState(el, () => {
+    maxScroll = 0;
+    scrollVal = 0;
+    queueMicrotask(() => { maxScroll = 90; });
+  }, scroller);
+  // Synchronously clamped to 0 inside keepState, then restored in the next microtask.
+  assert.equal(scroller.scrollTop, 0);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(scroller.scrollTop, 90);
+
+  // If something else explicitly moved scrollTop before the microtask ran, do not clobber it.
+  maxScroll = 90;
+  scrollVal = 90;
+  keepState(el, () => {
+    maxScroll = 20;
+    scrollVal = 20;
+    queueMicrotask(() => { maxScroll = 90; scrollVal = 5; });
+  }, scroller);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(scroller.scrollTop, 5);
 });

@@ -1,0 +1,76 @@
+# wylls-status.service — PRODUCTION TEMPLATE (v1-ops-prep). One merged status (status-view.mjs): systemd states + the AI supervisor health JSON + health.mjs --host linux --json (v1-ops-gaps G-5).
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
+#   systemd-analyze verify /etc/systemd/system/wylls-status.service && systemd-analyze security wylls-status.service
+# DEVNET ONLY. Never put a key, token or seed in this file: secrets reach the process through LoadCredential=
+# (files under /etc/wylls/credentials/, root 0400) and appear read-only under %d = $CREDENTIALS_DIRECTORY;
+# root-only EnvironmentFile=/etc/wylls/credentials/*.env is read by systemd (as root) before the user switch.
+
+[Unit]
+Description=WYLLS devnet merged status (read-only)
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+# exit 2 (FAIL) fails the unit and fires the alert; exit 1 (WARN) is recorded in the journal and status.json only
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+
+[Service]
+Type=oneshot
+User=wylls-status
+Group=wylls
+# (v1-ops-gaps-2 G-6) the RPC URLs, read by systemd as root: health.mjs reads WYLLS_RPC_PRIMARY only when
+# HEALTH_EXTRA_ARGS has --rpc-url-env WYLLS_RPC_PRIMARY (owner Q-OPS-3 (a)); without it, the public endpoint as before
+EnvironmentFile=-/etc/wylls/credentials/rpc.env
+EnvironmentFile=-/etc/wylls/status.env
+StateDirectory=wylls/status
+StateDirectoryMode=0750
+RuntimeDirectory=wylls/status
+WorkingDirectory=/var/lib/wylls/status
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-world4-judges.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
+# the supervisor's health JSON sits in its 0700 state dir (beside the residents' devnet keys): copy ONLY that file,
+# with full privileges (+), ignoring a missing file (-; status-view then reports it missing when it is asked for)
+ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/wylls/status/supervisor-health.json
+ExecStartPre=-+/bin/chown wylls-status:wylls /run/wylls/status/supervisor-health.json
+# (v1-ops-gaps G-5) health.mjs in its systemd mode, read-only, over the units file above; '-': its exit 1/2 (WARN/FAIL) must
+# not stop the status run (status-view reads the JSON and judges it). Its RPC reads are the public devnet endpoint (B5),
+# or with --rpc-url-env WYLLS_RPC_PRIMARY in HEALTH_EXTRA_ARGS the dedicated primary (G-6; its URL comes from the
+# environment, never the command line). Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header
+# and append --rpc-header-file %d/rpc-header to the health.mjs command below (one `Name: value` line, never printed).
+# $$ = a literal $ for the shell (systemd would otherwise substitute it itself).
+ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/health.mjs --host linux --json --units /run/wylls/status/units.txt --state /var/lib/wylls/status/health-state.json $$HEALTH_EXTRA_ARGS > /run/wylls/status/health.json'
+ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
+StandardOutput=append:/var/lib/wylls/status/status.jsonl
+# (verify-pr809) StandardError= defaults to inherit = the same file: a missing supervisor-health.json (cp/chown above)
+# or a pin-check failure would write plain text lines into the JSONL. Errors go to the journal.
+StandardError=journal
+SuccessExitStatus=1
+# health.mjs (G-5): ≈ 11 s of paced devnet RPC plus loopback/public timeouts (8–15 s each) when things are down
+TimeoutStartSec=150
+MemoryMax=256M
+TasksMax=32
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.

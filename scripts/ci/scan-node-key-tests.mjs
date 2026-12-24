@@ -4,12 +4,13 @@
 // src is caught at run time by no-keys-guard.mjs, and such files are added
 // below `# seen by the guard` by hand). Read-only except the list (and --closure-report's out.json).
 //   node scripts/ci/scan-node-key-tests.mjs [--check]   (--check: fail if the list is not current)
+//     (exit 5: node-key-reviewed.txt has problem lines; the report on stderr ends `total: <lines> (<stale> stale review)`)
 //   node scripts/ci/scan-node-key-tests.mjs --digest <test> [targets...]
 //     (prints `closure=<sha256>[  targets=a,b]` for the test's line in node-key-reviewed.txt; writes nothing)
 //   node scripts/ci/scan-node-key-tests.mjs --covers <repo-relative file>...
 //     (exit 4 naming every file the scan does not examine: node-keyfree.sh runs only examined files)
-//   node scripts/ci/scan-node-key-tests.mjs --closure-report <out.json> <test[=t1,t2]>...  (JSON: per closure file sha256
-//     and key-API / unfollowed match counts, written to out.json; used by repin-node-key-reviewed.mjs)
+//   node scripts/ci/scan-node-key-tests.mjs --closure-report <out.json> <test[=t1,t2]>...  (JSON: per closure file sha256,
+//     key-API / unfollowed match counts and import edges, written to out.json; used by repin-node-key-reviewed.mjs)
 //   WS04_SCAN_ROOT=<dir>: scan another tree (the scan's own fixture test); the list is then neither read nor written there
 //     unless --check or the default mode is given.
 //
@@ -19,7 +20,7 @@
 //   - every other git-tracked `*.test.mjs` (workstreams/*, the other permutation-* packages): helpers are the files a
 //     test imports relatively from inside its own test directory (the nearest ancestor named test or tests, else its
 //     own directory), never src/.
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, writeSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -174,24 +175,69 @@ if (process.argv.includes('--digest')) {
   process.exit(0);
 }
 // --closure-report <out.json> <rel[=t1,t2]>...: for each test (and its targets=) the files closure= hashes, as JSON
-// {"<arg>": [{file, sha256, key, unfollowed}]} written to out.json (a file: stdout to a pipe is asynchronous on macOS
-// and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has. Writes nothing
-// else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
+// {"<arg>": [{file, sha256, key, unfollowed, imports, deny}]} written to out.json (a file: stdout to a pipe is asynchronous on
+// macOS and would be cut at process.exit); key / unfollowed = how many PAT / UNFOLLOWED matches the file has; imports =
+// every literal import / export-from / import() / require() specifier the file names, sorted: a relative one resolved to
+// a root-relative path (whether or not it exists or is followed), a backtick import(`…`) as `template:<text>` (neither
+// followed nor counted UNFOLLOWED by this scan, verify-pr552 C4), any other as `module:<specifier>` (fix-repin-r4: the
+// R4 auto re-pin needs "no new import edge", bare packages included, which the closure walk itself never follows);
+// deny = the names of the R4A_DENY patterns the file matches (fix-552).
+// Writes nothing else (repin-node-key-reviewed.mjs compares it across the merged tree and each reviewed side).
+// fix-552 (owner Q-VPR552B-1 (a), verify-pr552b class A): the R4a DENY LIST. Used ONLY by the R4 auto re-pin
+// (repin-node-key-reviewed.mjs), never by --check: a file reachable from a PR-changed file must match none of these, or
+// the R4 case stays NEEDS REVIEW. Each names a way to run code, load a module or start a process that the literal-import
+// walk, PAT and UNFOLLOWED do not see (verify-pr552b N3 N4 N4b N5 N6 N6b N14 N14b N14c N15 N20). Matched on the raw
+// source, comments and strings included (a false hit only costs a hand review). NOT covered, by owner decision (class B,
+// residual risk): data / callback / globalThis / process.env / prototype / JSON flow from PR bytes into key code the
+// closure already has, and computed lookups on globalThis (e.g. globalThis.crypto.subtle['generate' + 'Key']).
+export const R4A_DENY = [
+  // Q-VPR552C-1 (a), fix-552d: match the NAMES, not the call shapes, so aliases (const F = Function), destructuring
+  // ({ constructor: C }, { binding: b } = process), ?.( / .call( / tagged templates and Reflect.get do not slip through
+  // (verify-pr552c X1-X7, X9-X17, X19). Accepted residual risk (regex cannot close it): X8 a computed member name on any
+  // function (fn['constr' + 'uctor']), X18 node:fs rewriting a reviewed file before its lazy import.
+  ['eval', /\beval\b/],
+  ['Function constructor', /(?<![\w$])(?:Function|AsyncFunction|GeneratorFunction)(?![\w$-])/],
+  ['.constructor', /\bconstructor\b(?!\s*\([^)]*\)\s*\{)/],
+  ['import with space / comment before (', /\bimport(?:\s*\/[*\/]|\s+\()/],
+  ['require / createRequire', /\brequire\s*\(|\bcreateRequire\b/],
+  ['getBuiltinModule', /\bgetBuiltinModule\b/],
+  ['process binding / dlopen / execve', /\b_?linkedBinding\b|\bbinding\b|\bdlopen\b|\bexecve\b/],
+  ['computed member of process', /\bprocess\b(?!\s*\.\s*(?:env|argv|platform|exit|cwd|stdout|stderr|stdin|hrtime|nextTick|versions?|pid|on|off|once|memoryUsage|uptime|exitCode|execPath|arch|emitWarning)\b)/],
+  ['Reflect', /\bReflect\b/],
+  ['code-running / process-starting builtin', /['"\x60]node:(?:crypto|vm|module|inspector|wasi|repl|v8|cluster|child_process|worker_threads|process|test)['"\x60]/],
+];
 if (process.argv.includes('--closure-report')) {
   const count = (re, src) => [...src.matchAll(new RegExp(re.source, 'g'))].length;
+  const SPECS = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)|\bimport\(\s*`([^`]*)`/gm;
+  const edges = (f, src) => [...new Set([...src.matchAll(SPECS)].map(m => (m[5] !== undefined ? `template:${m[5]}` : m[1] ?? m[2] ?? m[3] ?? m[4]))
+    .map(s => (s.startsWith('template:') ? s : s.startsWith('.') ? relative(root, resolve(dirname(f), s)) : `module:${s}`)))].sort();
   const report = {};
   const [out, ...args] = process.argv.slice(process.argv.indexOf('--closure-report') + 1);
+  // (nits-1216, D-verify-pr753-750-7) the FIRST argument is the output: a test path given first was overwritten with {}
+  if (!/\.json$/.test(out ?? '')) fail(2, `--closure-report <out.json> <test>...: the first argument is the output file and must end in .json (got ${JSON.stringify(out ?? null)}); nothing was written`);
   for (const arg of args) {
     const [rel, ts] = arg.split('=');
     const all = new Set();
     for (const f of [rel, ...(ts ? ts.split(',') : [])]) closureFiles(join(root, f), all);
     report[arg] = [...all].map(f => {
       const buf = readFileSync(f), src = buf.toString('utf8');
-      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src) };
+      return { file: relative(root, f), sha256: createHash('sha256').update(buf).digest('hex'), key: count(PAT, src), unfollowed: count(UNFOLLOWED, src), imports: edges(f, src),
+        deny: R4A_DENY.filter(([, re]) => re.test(src)).map(([name]) => name) };
     }).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   }
   writeFileSync(out, JSON.stringify(report));
   process.exit(0);
+}
+// A report that ends the run is written to fd 2 synchronously, to the last byte, BEFORE process.exit: console.error to a
+// pipe is asynchronous on macOS and process.exit cut it at the pipe's 64 KiB (D-repin-557-1: 396 stale lines read as 346
+// by repin-node-key-reviewed.mjs). EAGAIN (a full non-blocking pipe) waits for the reader; any other error throws.
+function fail(code, text) {
+  const buf = Buffer.from(text.endsWith('\n') ? text : `${text}\n`);
+  for (let off = 0; off < buf.length;) {
+    try { off += writeSync(2, buf, off, buf.length - off); }
+    catch (e) { if (e.code !== 'EAGAIN') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); }
+  }
+  process.exit(code);
 }
 const reviewedPath = join(root, 'scripts/ci/node-key-reviewed.txt');
 const reviewed = new Map();
@@ -219,11 +265,13 @@ for (const f of [...examined].sort()) {
   (hit ? viaSrc : unfollowed).push(f);
 }
 for (const f of reviewed.keys()) if (!examined.has(f)) reviewBad.push(`reviewed but not examined: ${f}`);
-if (reviewBad.length) { console.error(`scripts/ci/node-key-reviewed.txt:\n${reviewBad.map(x => `  ${x}`).join('\n')}`); process.exit(5); }
+// The last line is the report's own count (`total: <lines> (<stale> stale review)`): a reader that parsed fewer lines than
+// it says was cut short and must not trust the list (repin-node-key-reviewed.mjs fails closed on a difference).
+if (reviewBad.length) fail(5, `scripts/ci/node-key-reviewed.txt:\n${reviewBad.map(x => `  ${x}`).join('\n')}\ntotal: ${reviewBad.length} (${reviewBad.filter(x => x.startsWith('stale review (')).length} stale review)`);
 if (process.argv.includes('--covers')) {
   const asked = process.argv.slice(process.argv.indexOf('--covers') + 1);
   const missing = asked.filter(f => !examined.has(f));
-  if (missing.length) { console.error(`not examined by scripts/ci/scan-node-key-tests.mjs (not run):\n${missing.map(f => `  ${f}`).join('\n')}`); process.exit(4); }
+  if (missing.length) fail(4, `not examined by scripts/ci/scan-node-key-tests.mjs (not run):\n${missing.map(f => `  ${f}`).join('\n')}`);
   process.exit(0);
 }
 const guardOnly = seenByGuard.filter(l => !out.includes(l) && !viaSrc.includes(l) && !unfollowed.includes(l));
@@ -242,6 +290,6 @@ const body = [
   ...guardOnly,
 ].join('\n') + '\n';
 if (process.argv.includes('--check')) {
-  if (body !== old) { console.error('scripts/ci/node-key-tests.txt is not current: run node scripts/ci/scan-node-key-tests.mjs'); process.exit(3); }
+  if (body !== old) fail(3, 'scripts/ci/node-key-tests.txt is not current: run node scripts/ci/scan-node-key-tests.mjs');
 } else writeFileSync(join(root, 'scripts/ci/node-key-tests.txt'), body);
 console.log(`${out.length} by the scan, ${viaSrc.length} through src/ (conservative), ${unfollowed.length} unfollowed (conservative), ${reviewed.size} reviewed and runnable, ${guardOnly.length} seen by the guard`);

@@ -1,5 +1,8 @@
 // B13 (loop-play2), TEST-ONLY `--coop-board`: workstream 01's co-op board served by the local-play launcher under a
-// world's mount. Loopback 41280–41283 only. THIS FILE MAKES NO KEY: records carry ①'s key-free test mark
+// world's mount. Loopback only: the launcher and the world's proxy stand-in listen on ports the OS assigns (port 0;
+// were fixed 41280/41282, inside Linux's ephemeral range 32768–60999, where a port-0 socket of a parallel test file
+// can already hold them: EADDRINUSE). The launcher checks Host/Origin against the port it was configured with, so it
+// is configured with 41280 (not bound) and every request carries Host 127.0.0.1:41280. THIS FILE MAKES NO KEY: records carry ①'s key-free test mark
 // (workstreams/01-national-strategy/test/nokey.mjs) and the board's signature check is that mark's. No chain.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,13 +16,16 @@ import { createBoard, fixedSigner, unsignedRecord } from '../../workstreams/01-n
 import { PAGE } from '../../workstreams/01-national-strategy/coop/board.mjs';
 import * as LP from '../../permutation-server/web/frontier/flocalplay.mjs';
 
-const LAUNCHER = 41280, WORLD = 41282, PAIR = 41283;
+const LAUNCHER_CFG = 41280;   // the launcher's configured port (Host/Origin checks); never bound
+let LAUNCHER = 0;            // where the launcher actually listens (assigned per world())
+let WORLD = 41282, PAIR = 41283;   // the proxy stand-in's port (assigned per world()) and the pair's second proxy port (a name, never bound)
+let NO_WORLD = 41289;        // a five-digit port with no live world behind it
 const PROGRAM = LP.LOCAL_PLAY_PROGRAM;
 const listen = (srv, port) => new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(port, '127.0.0.1', resolve); });
 const close = srv => new Promise(r => { srv.close(() => r()); srv.closeAllConnections?.(); });
 /** One raw request (fetch cannot set Host): → {status, headers, text}. */
 const raw = ({ port = LAUNCHER, method = 'GET', path: p, headers = {}, body = null }) => new Promise((resolve, reject) => {
-  const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host: `127.0.0.1:${port}`, ...headers, ...(body ? { 'content-length': Buffer.byteLength(body) } : {}) } }, res => {
+  const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: { host: `127.0.0.1:${LAUNCHER_CFG}`, ...headers, ...(body ? { 'content-length': Buffer.byteLength(body) } : {}) } }, res => {
     let text = ''; res.setEncoding('utf8'); res.on('data', d => { text += d; }); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
   });
   req.on('error', reject); req.end(body ?? undefined);
@@ -35,18 +41,22 @@ async function world(t, { coopBoard = true } = {}) {
     if (req.url === '/h/caravans.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ moving: [], ended: [], vaults: [] })); }
     res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ herald: req.url }));
   });
-  await listen(proxy, WORLD);
+  await listen(proxy, 0);
+  WORLD = proxy.address().port;
+  PAIR = WORLD === 41283 ? 41285 : 41283;
+  NO_WORLD = [41289, 41288, 41287].find(x => x !== WORLD && x !== PAIR);
   t.after(() => close(proxy));
   const board = createBoard({ herald: `http://127.0.0.1:${WORLD}`, programId: PROGRAM, seasonId: '11', dataDir: path.join(tmp, 'coop') });
   const entry = { board, ports: [WORLD, PAIR] };
   const manager = { coopFor: port => (entry.ports.includes(port) ? entry : null), close: () => {} };
-  const { server } = createLauncherServer({ port: LAUNCHER, worldPort: 41284, web: tmp, ...(coopBoard ? { coopBoard: true } : {}) }, manager);
-  await listen(server, LAUNCHER);
+  const { server } = createLauncherServer({ port: LAUNCHER_CFG, worldPort: 41284, web: tmp, ...(coopBoard ? { coopBoard: true } : {}) }, manager);
+  await listen(server, 0);
+  LAUNCHER = server.address().port;
   t.after(() => close(server));
   return { tmp, board, seen };
 }
 
-const ORIGIN = `http://127.0.0.1:${LAUNCHER}`;
+const ORIGIN = `http://127.0.0.1:${LAUNCHER_CFG}`;
 
 test('the mount: a five-digit proxy port, then the rest', () => {
   assert.equal(coopMount(41006), '/coop-world/41006');
@@ -132,7 +142,7 @@ test("the launcher serves ①'s board under the world's mount: config, page, rec
   assert.equal((await raw({ path: `${m}/coop/view`, headers: { origin: 'http://evil.localhost:1' } })).status, 403);
   assert.equal((await raw({ path: `${m}/coop/config`, headers: { host: 'evil.example:41280' } })).status, 403);
   // no live world behind that port: no board (the page hides its slot)
-  assert.equal((await raw({ path: `${coopMount(41289)}/coop/config` })).status, 404);
+  assert.equal((await raw({ path: `${coopMount(NO_WORLD)}/coop/config` })).status, 404);
 });
 
 test('a launcher started without --coop-board serves no board (the page hides its slot, as before)', { timeout: 30000 }, async t => {

@@ -30,7 +30,7 @@ const expRecord = (posted, result) => ({ posted, player: 0, turn: 50, need: 3, r
   nextWave: null, waveTroops: 0, late: false, leader: 1, turnSecs: 12, result,
   exploration: { rules: { holdBells: 20, minTroops: 100 }, start: 10, marker: { p: 3, q: 3, tile: 5 }, holder: result ? 2 : null, held: 0, legs: [], recent: [] } });
 
-test('#396 T-1: a world with the exploration path says the 4-path rule before Join (sheet line = card), and the end line sits under it', () => {
+test('#396 T-1: a world with the exploration path says the 4-path rule before Join (sheet line = card), and after a result no end line (game-over-trim)', () => {
   for (const l of ['en', 'ja']) {
     const t = TEXT[l];
     assert.ok(PATHS[l].every(p => t.anyRule4.includes(p)), `${l}: anyRule4 names all four paths`);
@@ -41,9 +41,10 @@ test('#396 T-1: a world with the exploration path says the 4-path rule before Jo
     assert.ok(cardHtml(m, t).includes(t.anyRule4), `${l}: the card says it too`);
     for (const st of ['won', 'lost']) {
       const h = cardHtml(cardModel(expRecord(10, { state: st, bell: 99, nations: [st === 'won' ? 0 : 2], paths: [{ path: 'exploration', nations: [st === 'won' ? 0 : 2] }] })), t);
-      const a = h.indexOf(t.anyRule4), e = h.indexOf('data-dg-ended='), f = h.indexOf(`<h3 class="dg-path">${t.pathName.territory}</h3>`);
-      assert.ok(a >= 0 && a < e && e < f, `${l} ${st}: rule ${a} < ended ${e} < Flag castles ${f}`);
-      assert.equal(h.split('data-dg-ended=').length, 2, 'once');
+      // (game-over-trim, owner r0ze 2026-12-17 02:05 Q-V785-1 ★: no "The game is over: …" line; the rule still above the paths)
+      const a = h.indexOf(t.anyRule4), f = h.indexOf(`<h3 class="dg-path">${t.pathName.territory}</h3>`);
+      assert.ok(a >= 0 && a < f, `${l} ${st}: rule ${a} < Flag castles ${f}`);
+      assert.equal(h.indexOf('data-dg-ended='), -1, 'no ended line');
       assert.doesNotMatch(h, /\bAI\b/);
     }
   }

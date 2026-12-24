@@ -1,6 +1,6 @@
 // Background music (item ㉓, r0ze 2026-11-30 09:44 Q-AUD-1): one bed per game state, from files, beside the
 // synthesised UI sounds of audio.mjs (which stay as they are). Only a page that ships a music pack makes one
-// (the walletless demo: permutation-gateway/demo/bgm/ → frontier/bgm/); the live page has none and shows no switch.
+// (frontier/bgm/: the walletless demo copies it, demo/src/bgmhud.mjs; the live map since v1-live-bgm, livemusic.mjs).
 //
 // How it plays, and where each choice comes from (no rule of our own; the report of the ㉓ slice cites them):
 //   - Clips per game state, one bed at a time, crossfaded when the state changes (Godot 4 AudioStreamInteractive:

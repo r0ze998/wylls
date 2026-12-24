@@ -22,7 +22,8 @@ const res = (state, paths) => ({ state, bell: 144, nations: [...new Set(paths.fl
 const m = (player, r) => ({ result: r, player, need: 3, hold: 20, science: { need: 3 } });
 // a nation's display name in `t`, read back from the page's own loss sentence (no second name table here)
 const nameOf = (n, t) => { const [a, b] = t.lostSci('\u0001', 3).split('\u0001'); const s = resultWords(m((n + 1) % 6, res('lost', [{ path: 'science', nations: [n] }])), t).text; return s.slice(a.length, s.length - b.length); };
-const names = (ns, t) => ns.map(n => nameOf(n, t)).join(' + ');
+// (fix-loop60, loop-play60 nit-2: co-winners are joined as the race line joins them — " + " in EN, 「と」 in JA)
+const names = (ns, t) => t.raceWith(ns.map(n => nameOf(n, t)));
 
 test('nit-1: a 3-nation science tie with two more winners on two other paths: one shared-win sentence, then one "also won" naming each once', () => {
   for (const lang of ['en', 'ja']) {

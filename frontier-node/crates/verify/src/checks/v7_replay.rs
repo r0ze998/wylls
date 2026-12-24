@@ -96,6 +96,49 @@ fn vwl_owns(cx: &Ctx, tx: &crate::world::Tx) -> bool {
     super::v0_coverage::playable(pv) && super::v0_coverage::vwl_tx(tx)
 }
 
+/// world4-research-driver: how many research instructions of `tx` (WidePledge 0xDA op 8, WideResearchSettle 0xDC op 15,
+/// WideResearchApply 0xDC op 16; V0 judges them `WideUnmodelled`) write an account the transaction left as a village
+/// (a legacy Holding or a wide one). Each logs one owner-action record (a HARVEST) of that village.
+fn research_holding_writes(tx: &crate::world::Tx) -> usize {
+    #[cfg(feature = "playable-lane")]
+    {
+        use frontier_abi::world_index::wide_ix::WideCommand as C;
+        let village = |k: &crate::world::Key| {
+            tx.post.iter().any(|(pk, a)| {
+                pk == k
+                    && a.as_ref().is_some_and(|a| {
+                        a.data.get(..8).is_some_and(|m| {
+                            m == H::MAGIC
+                                || m == frontier_abi::world_index::holding::wide_holding::MAGIC
+                        })
+                    })
+            })
+        };
+        tx.ixs
+            .iter()
+            .filter(|ix| {
+                matches!(
+                    C::decode(&ix.data),
+                    Ok(C::Pledge(_) | C::ResearchSettle(_) | C::ResearchApply(_))
+                ) && ix.accounts.iter().any(|(k, w)| *w && village(k))
+            })
+            .count()
+    }
+    #[cfg(not(feature = "playable-lane"))]
+    {
+        let _ = tx;
+        0
+    }
+}
+
+/// verify-pr799: whether the owner-action records of a transaction with `ixs` Harvest/Build/Train instructions and
+/// `recs` records are that many plus some logged by its `research` writes of a village (each logs at most one;
+/// WideResearchApply's re-registration-only form logs none). Never with no research write; never when records are
+/// missing for the modelled instructions (`recs < ixs`: a FAIL); never when they match (`recs == ixs`: replayed). Pure.
+fn research_records_only(ixs: usize, recs: usize, research: usize) -> bool {
+    research > 0 && recs > ixs && recs - ixs <= research
+}
+
 /// The instruction of `tx` outside ABI v2 that may write `k` and that V0
 /// judges UNVERIFIABLE (`judge_outside_v2`), if any.
 fn unmodelled_writer(cx: &Ctx, tx: &crate::world::Tx, k: &crate::world::Key) -> Option<String> {
@@ -1413,6 +1456,28 @@ fn owner_actions(cx: &mut Ctx) {
             );
             continue;
         }
+        // (world4-research-driver: the research ops — WidePledge 0xDA op 8, WideResearchApply 0xDC op 16 — write a legacy
+        //  Holding and log its owner-action record as a HARVEST (`proc/wide_research.rs write_village`); V0 judges them
+        //  outside ABI v2 and UNVERIFIABLE. A record of a Holding such an unmodelled instruction wrote is that
+        //  instruction's, not a forgery: not modelled, as the Holding-write check below rules)
+        // (verify-pr799: only the records BEYOND the Harvest/Build/Train instructions' own are the research ops'; a tx
+        //  with fewer records than those instructions is still a FAIL below, and one Harvest beside one pledge is not)
+        let unmodelled: Option<String> =
+            research_records_only(ixs.len(), recs.len(), research_holding_writes(tx)).then(|| {
+                "a research instruction (WidePledge / WideResearchSettle / WideResearchApply)"
+                    .to_string()
+            });
+        if let Some(why) = unmodelled {
+            cx.unverifiable(
+                V,
+                UNVERIFIED_INSTRUCTION,
+                what0,
+                first.bell,
+                Some(t),
+                format!("the owner-action record's Holding was written by {why}, which no check of this verifier models"),
+            );
+            continue;
+        }
         if ixs.len() != recs.len() {
             cx.fail(
                 V,
@@ -1686,5 +1751,27 @@ fn founded(cx: &mut Ctx) {
                 "the founded Holding is not the SETTLE's (owner, gen, score, cohort, final_ts)",
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::research_records_only as r;
+
+    /// verify-pr799: the research exemption covers only the records beyond the modelled instructions' own.
+    #[test]
+    fn research_records_only_the_extra_ones() {
+        // world 3 (no research write): never
+        assert!(!r(0, 1, 0) && !r(1, 2, 0) && !r(2, 1, 0));
+        // keeper A's lone apply / a page pledge: its record
+        assert!(r(0, 1, 1) && r(0, 1, 2) && r(0, 2, 2));
+        // one Harvest beside one pledge in one transaction: two records, not a FAIL
+        assert!(r(1, 2, 1));
+        // a modelled instruction's record missing: still the FAIL (not hidden by a research write)
+        assert!(!r(2, 1, 1) && !r(2, 0, 1));
+        // as many records as instructions: replayed as before
+        assert!(!r(1, 1, 1));
+        // more extra records than research writes: the FAIL
+        assert!(!r(0, 2, 1) && !r(1, 3, 1));
     }
 }

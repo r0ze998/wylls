@@ -238,10 +238,18 @@ async fn main() {
         eprintln!("{}: {e}", jpath.display());
         std::process::exit(1)
     });
-    let Some(rpc) = cfg.rpc.first().cloned() else {
+    if cfg.rpc.is_empty() {
         eprintln!("keeper.toml: `rpc` is empty");
         std::process::exit(2)
-    };
+    }
+    // v1-rpc-fallback: `rpc[0]`'s auth header (never printed: errors name
+    // the file only).
+    let rpc_header = cfg.rpc_header_file.as_ref().map(|f| {
+        fclient::https::RpcHeader::from_file(f).unwrap_or_else(|e| {
+            eprintln!("keeper.toml `rpc_header_file`: {e}");
+            std::process::exit(2)
+        })
+    });
     if cfg.drand.is_empty() {
         eprintln!("keeper.toml: `drand` is empty");
         std::process::exit(2)
@@ -276,7 +284,27 @@ async fn main() {
     // a public cluster polled through findex's RpcPoll (B2). One pacer for
     // every client of the RPC (`rpc_min_gap_ms`).
     let pacer = clusterfeed::pacer(&cfg);
-    let mut port = ClusterPort::from_config(&cfg, &rpc, &pacer).unwrap_or_else(|e| {
+    // `feed = "rpc"`: `rpc[1..]` are fallbacks, each on its own pacer.
+    let endpoints =
+        clusterfeed::Endpoints::from_config(&cfg, &pacer, rpc_header).unwrap_or_else(|e| {
+            eprintln!("keeper.toml: {e}");
+            std::process::exit(2)
+        });
+    // G-15: the chain the URLs serve, before anything is read from them
+    // or the journal is replayed against them. Another chain stops here.
+    if let Some(g) = &endpoints.gate {
+        eprintln!("frontier-keeper: cluster guard: {}", g.describe());
+    }
+    match endpoints.check_cluster(&cfg).await {
+        Ok(lines) => lines
+            .iter()
+            .for_each(|l| eprintln!("frontier-keeper: cluster guard: {l}")),
+        Err(e) => {
+            eprintln!("keeper.toml: {e}");
+            std::process::exit(2)
+        }
+    }
+    let mut port = ClusterPort::from_endpoints(&cfg, &endpoints).unwrap_or_else(|e| {
         eprintln!("keeper.toml: {e}");
         std::process::exit(2)
     });
@@ -297,7 +325,7 @@ async fn main() {
     }
     eprintln!(
         "frontier-keeper: rpc {} feed {:?}, {} ms between calls",
-        fclient::https::redact(&rpc),
+        endpoints.describe(),
         cfg.feed,
         cfg.rpc_min_gap().as_millis()
     );
@@ -313,7 +341,7 @@ async fn main() {
     let gate: std::sync::Arc<dyn keeper_core::reveal_accept::RevealGate> =
         std::sync::Arc::new(keeper_core::api_guard::BudgetedGate {
             inner: std::sync::Arc::new(keeper_core::reveal_accept::ChainGate {
-                port: clusterfeed::read_port(&cfg, &rpc, &pacer),
+                port: clusterfeed::read_port_of(&cfg, &endpoints),
                 addrs: fclient::addr::Addresses::new(cfg.program, cfg.season_id),
             }),
             budget,
