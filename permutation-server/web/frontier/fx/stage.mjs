@@ -462,7 +462,7 @@ export function playMoment(fx, m, { bus = defaultBus } = {}) {
         fx.play('banner', { title: L`村を失いました`, sub: to !== null ? L`${factionName(to)}の村になりました` : L`村は残っていません`, tone: 'loss', y: 0.05, dur: 3.2, delay: 0.5, seed: `${seed}|lost` });
         fx.shake(3, 180, { seed });
         fx.sound('drum', { delay: 0.1, seed, level: 1 });
-        fx.sound('drum', { delay: 0.55, seed: `${seed}|2`, level: 0.8 });
+        fx.sound('drum', { delay: 0.75, seed: `${seed}|2`, level: 0.8 });   // (p1-live-w4-audio: 0.55 was inside the drum's own 600 ms gap after the first — it never sounded)
       } else if (m.taken) {
         fx.play('banner', { title: L`村を奪いました`, sub: L`${factionName(m.from)}から`, tone: 'win', color: fill(to), y: 0.05, dur: 3.0, delay: 0.5, seed: `${seed}|taken` });
         fx.play('burst', { ...at, kind: 'spark', n: 26, height: 0.6, power: 1.1, delay: 0.15, seed: `${seed}|s`, colors: ['#fff6dc', TONE.you, fill(to)] });
@@ -630,6 +630,9 @@ export function installStage(fx, { bus = defaultBus } = {}) {
     return level === 'off' ? 3 : level === 'reduced' ? Math.min(4.2, Math.max(2.4, x.scene)) : x.scene;
   };
   on('feed', p => {
+    // (p1-live-w4-audio: a tile of the viewer's nation taken by another — hud/feed.mjs `tr:` with `lost` — is heard; a tile
+    //  gained follows the viewer's own order, whose landing already sounded)
+    for (const x of p.fresh ?? []) if (x?.kind === 'territory' && x.lost) fx.sound('drum', { delay: 0.1, seed: `lost|${x.id}`, level: 0.6 });
     const fresh = (p.fresh ?? []).map(x => ({ ...x, result: resultKind(x) })).filter(x => x.result && !results.some(r => r.id === x.id));
     if (!fresh.length) return;
     if (p.turn !== undefined && p.turn !== turn) { turn = p.turn; results = []; }
@@ -732,6 +735,15 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   // A departure from a keep's own tile waits a moment for that word, and is not played when the capture comes.
   const captured = new Map();   // "p,q" → clock time
   on('keep:captured', k => { captured.set(`${k.p},${k.q}`, fx.clock.now()); });
+  // (p1-live-w4-audio: a keep the viewer's nation took or lost is heard, as a village taken or lost is — the capture's
+  //  picture, fx/sheetfx.mjs playCapture, was silent; another nation's capture stays silent)
+  on('keep:captured', k => {
+    const seed = `keep|${k.p},${k.q}@${k.turn ?? ''}`;
+    if (k.mine) { fx.sound('drum', { delay: 0.1, seed, level: 0.9 }); fx.sound('shimmer', { delay: 0.5, seed }); }
+    else if (k.lost) fx.sound('drum', { delay: 0.1, seed, level: 1 });
+  });
+  // (p1-live-w4-audio: a world goal achieved while the page is open — app.mjs goalNews — rings once)
+  on('goal:achieved', g => { fx.sound('shimmer', { delay: 0.1, seed: `goal|${g?.id ?? ''}` }); });
   const keepTile = m => { try { const row = fx.map?.keeps?.on ? fx.map.keeps.rows.get(`${m.p},${m.q}`) : null; return !!row && row.tile === m.tile; } catch { return false; } };
   const taken = m => { const t = captured.get(`${m.p},${m.q}`); return t !== undefined && Math.abs(fx.clock.now() - t) < 4; };
   on('moment', m => {

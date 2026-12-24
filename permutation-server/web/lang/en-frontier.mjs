@@ -322,6 +322,7 @@ export default {
   "そのマスはありません": "That tile does not exist.",
   "まだ村がありません。": "No village yet.",
   "まだ記録はありません": "Nothing recorded yet",
+  "この世界では、最初の村に槍兵 {0} がはじめからついています。ふつうは次のターンから、軍勢として進軍できます。": "In this world your first village starts with {0} Spearmen. They can usually march as a host from the next turn.",
   "ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。": "No wallet found. Install a Solana wallet, then reload.",
   "ウォレットのエラーです": 'The wallet reported an error.',
   "自分の鍵を選ぶ": "Choose your key",

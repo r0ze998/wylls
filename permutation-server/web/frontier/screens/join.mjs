@@ -35,6 +35,8 @@ import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
 import { renderWorldLines } from '../hud/worldclock.mjs';
+import { INSTALL } from '../../wallet-install.mjs';
+import { pacingOf } from '../fpacing.mjs';
 
 const FACTIONS = [0, 1, 2, 3, 4, 5];
 /** A candidate place by the name a village there would carry, never by its number or its coordinates (the row flies there). */
@@ -43,7 +45,10 @@ const siteText = s => placeName(s.p, s.q, s.site)[lang() === 'en' ? 'en' : 'ja']
 function walletButtons(FS) {
   const list = FS.walletList ?? [];
   return list.length ? html`<ul class="wallet-list">${list.map((w, i) => html`<li><button type="button" class="btn" data-act="connect" data-i="${i}" ${raw(w.why ? 'disabled' : '')}>${w.name}</button>${w.why ? html` <span class="muted">${w.why}</span>` : ''}</li>`)}</ul>`
-    : html`<p class="muted">${L`ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。`}</p>`;
+    // (p1-live-w4-onboarding: the line named no place to get one — a visitor with none had nowhere to go from here. The
+    //  three the page knows (wallet.mjs INSTALL, as the v9 page lists them), by name, each opening in its own tab)
+    : html`<p class="muted">${L`ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。`}</p>
+      <p class="muted wallet-get" data-wallet-install="${INSTALL.length}">${INSTALL.map((w, i) => html`${i ? L`・` : ''}<a href="${w.url}" target="_blank" rel="noopener">${w.name}</a>`)}</p>`;
 }
 
 function renderWallets(FS) {
@@ -421,10 +426,14 @@ export function renderGrant(FS) {
   //  read as they are now, the store's accrual at the chain's time; with no clock or no accrual fields, as written)
   const now = FS.chain?.now?.() ?? null;
   const unitsOf = a => { const v = Number(a?.value ?? 0); try { return Number.isFinite(now) && now > 0 && a?.t0 !== undefined && a?.rate !== undefined && a?.cap !== undefined ? Number(accrualAt({ ...a, frac: a.frac ?? 0 }, now)) : v; } catch { return v; } };
+  // (p1-live-w4-onboarding: a world whose founding gives a starter host — world 4, permutation-frontier proc/host.rs
+  //  starter_host — says so here: the guide's next step spoke of Spearmen "forming" that the player never trained)
+  const starter = pacingOf(FS.season).starterHost;
   return html`<section class="vcard wait-card home-grant" aria-labelledby="join-sites">
     ${waitHead(FS, holdingName(h), 'granted')}
     ${stores.length ? html`<dl class="home-supplies">${kit.map(([i, name]) => html`<div><dt>${name}</dt><dd>${fmtNum(Math.floor(unitsOf(stores[i]) / 1000))}</dd></div>`)}</dl>` : ''}
     ${FS.prizePayment ? html`<p class="prize-receipt">${L`参加費 ${tokenUnits(FS.prizePayment.fee)} テストUSDC を支払いました（支払い前 ${tokenUnits(FS.prizePayment.before)} → 支払い後 ${tokenUnits(FS.prizePayment.after ?? 0)}）。`}</p>` : ''}
+    ${starter > 0 ? html`<p class="muted home-starter" data-starter-host="${starter}">${L`この世界では、最初の村に槍兵 ${fmtNum(starter)} がはじめからついています。ふつうは次のターンから、軍勢として進軍できます。`}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="home-begin">${icon('hammer')}${L`最初の建設を選ぶ`}</button></div>
   </section>`;
 }
