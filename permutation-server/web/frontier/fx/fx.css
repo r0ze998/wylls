@@ -222,3 +222,24 @@ body[data-fx-piece] #hud-tl > :not(.search-row):focus-within, body[data-fx-piece
   background: rgba(12, 22, 20, .86); border-color: #c9a24a; color: #f4efe0; letter-spacing: .04em; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
 .fx-skip:hover { border-color: #f0d48a; }
 .fx-skip[hidden] { display: none; }
+
+/* ---- not an effect: the practice screen's own layout (screens/practice.mjs; p3-practice-phone-readability). It stands here
+   because this sheet is on both pages that show the screen (practice.html, index.html), and frontier.css, its proper home,
+   was closed to that task; every rule names `.practice` alone, so the block can move there as it is. */
+/* the hosts' table was wider than its column (its cells never wrapped): opened, it pushed the whole sheet sideways, on a
+   phone and on a desktop. Its cells wrap between words */
+.practice .stores :is(th, td) { padding-left: 3px; padding-right: 3px; }
+.practice .stores td { white-space: normal; }
+/* (the troops before and after keep to one line for as long as the other columns' words leave the room) */
+.practice .stores td:nth-child(2) { width: 9em; }
+/* 「閉じる」 stands on one line beside the long heading */
+.practice .doc-head > .btn { flex: none; }
+/* Japanese breaks between phrases where the browser can (「城 / 壁」, 「到 / 着」) */
+:lang(ja) .practice, :lang(ja) .practice .stores th { word-break: auto-phrase; }
+@media (min-width: 760px) {
+  .practice .doc-cols-3 .stores { font-size: var(--t1); }
+  /* the page's notice (the state is old; an error) hangs over the head of the wide sheet: the title stood under it, where
+     no scrolling brought it out. The head leaves it the room */
+  body:has(#stale-banner:not([hidden])) .practice .doc-head { padding-top: 48px; }
+  body:has(#error-line:not([hidden])) .practice .doc-head { padding-top: 96px; }
+}
