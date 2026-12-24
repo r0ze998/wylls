@@ -18,9 +18,12 @@ const NFT = '.panel[data-kind="nation"] [aria-labelledby="join-nft"]';
 const PLATE = /\.nation-confirm \{ position: sticky;[^}]*background: (#[0-9a-f]{6})/.exec(base)?.[1];
 
 test('a Japanese line of every card of the screen breaks between phrases', () => {
-  const l = css.split('\n').filter(x => x.includes(':lang(ja)') && x.includes('word-break: auto-phrase'));
-  assert.equal(l.length, 1);
-  for (const card of ['.nations', '.wait-card', ...['wallet', 'key', 'agent', 'nft'].map(x => `[aria-labelledby="join-${x}"]`)]) assert.ok(l[0].includes(card), card);
+  const cards = ['.nations', '.wait-card', ...['wallet', 'key', 'agent', 'nft'].map(x => `[aria-labelledby="join-${x}"]`)];
+  const names = (line, card) => line.split(card).slice(1).some(after => !/^[\w-]/.test(after));
+  // leaders.css has other screens' phrase rules too (the village's): the join screen's is the one that names its cards.
+  const l = css.split('\n').filter(x => x.includes(':lang(ja)') && x.includes('word-break: auto-phrase') && cards.some(c => names(x, c)));
+  assert.equal(l.length, 1, 'one phrase rule names the join cards');
+  for (const card of cards) assert.ok(names(l[0], card), card);
   for (const x of ['class="nations"', 'class="vcard wait-card', 'aria-labelledby="join-wallet"', 'aria-labelledby="join-key"', 'aria-labelledby="join-nft"']) assert.ok(join.includes(x), x);
   assert.ok(keys.includes('aria-labelledby="join-agent"'));
 });
