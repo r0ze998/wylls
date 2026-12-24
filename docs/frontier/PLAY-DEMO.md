@@ -1463,6 +1463,24 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   the selected tile. Reduced motion: the hands stand still at their work, no chips, dust or sparks. Effects off: none.
   A phone gets one hand a building and a slower frame. Visual only (no rule, number or save changes). Loaded after the
   page (not in the first-load script). `?bldwork=off` (or `?tiles=off`) turns it off. Code: `map/bldwork.mjs`.
+  - **The buildings themselves move too** (bldwork-live-anim, 2026-12-24). A thin wisp of smoke rises from the Farm's
+    barn; the Lumber camp has a small fire behind the woodcutter, with a wisp; embers rise from the Mint's forge; the
+    Quarry's pick throws a second, wider cloud of stone dust; the Mine's cart jolts as it rolls; from tier 2 a reading
+    lamp stands at the end of the Library scholars' walk; a building going up throws chips and, just after each blow, a
+    spark. With the earlier code-drawn pictures (`?bld2=off`) the
+    painter also turns the tier-3 Farm's windmill sails, sends the Mint's smoke up from its chimney with embers in it,
+    lifts a block on the Quarry's hoist (tier 2+), lights a lantern in the Mine's mouth and makes the Library's tall
+    windows shimmer (tier 2+, not on a phone). With the bigger building art the pictures turn their own sails, smoke
+    their own chimneys and light their own lamps, so the painter adds none of those there. Every puff, ember and spark
+    is worked out from the clock and the tile alone (nothing is stored between frames). Reduced motion: the sails
+    stand at rest, the Mint's smoke is three still puffs, lamps and the camp's fire are steady, no wisp, ember or
+    spark. Effects off: none. A phone gets fewer puffs and embers and no halo round the camp's fire.
+  - **On the local and devnet pages too.** Those pages ask for the same painter once the map is up
+    (`map/bldwork-start.mjs`; never part of the first-load script). It is on by default and `?bldwork=off` or
+    `?tiles=off` turns it off. A chain world records how many of each building your village has, not a tile for each, so
+    there the hands work where the map already draws them: one hand on one of your fields for each Farm, and at your
+    timber yard, quarry and mine (when the land in sight has a fitting tile). Beside the village, one on each side, stand
+    the first two of: a builder while something is being built, the Mint's smith, the Library's scholars.
 - **Your standard makes room** (bot-standard-move, owner r0ze 2026-12-14 Q-BOT-4 (a)): your village's standard stands
   at its right-hand side. When one of your buildings (finished or going up) stands on the tile up-right of the village
   (where the pennon flies) or on the tile to its right (where the pole is planted) — on the demo's map Borealis's first

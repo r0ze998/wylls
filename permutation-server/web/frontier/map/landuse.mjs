@@ -27,7 +27,8 @@ const hash = (q, r, n = 0) => { const v = Math.sin(q * 127.1 + r * 311.7 + n * 7
 /**
  * The pictures of the land use on `tiles`: `[{t, kind, seed}]`. `villages` are the tiles of the villages that stand
  * (`{q, r, tier, own, built}`: `built` the viewer's own village's buildings by kind, else null); `tileAt(q, r)` the
- * painted tile of a hex (null where none: not surveyed, cloud); a tile carries one picture at most.
+ * painted tile of a hex (null where none: not surveyed, cloud); a tile carries one picture at most. `own`: it is the
+ * viewer's own village's (map/bldwork.mjs puts hands to work on those).
  */
 export function landUse(villages, tileAt) {
   const out = [], taken = new Set();
@@ -56,7 +57,7 @@ export function landUse(villages, tileAt) {
       const t = near.find(fits);
       if (!t) continue;
       taken.add(`${t.q},${t.r}`);
-      out.push({ t, kind, seed: Math.floor(hash(t.q, t.r, 9) * 1e6) });
+      out.push({ t, kind, seed: Math.floor(hash(t.q, t.r, 9) * 1e6), own: !!v.own });
     }
   }
   return out;
