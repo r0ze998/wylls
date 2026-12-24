@@ -15,6 +15,8 @@
 // viewer may see it — live where the site's tile is in sight now, the last-known record where it was seen before, and
 // not at all where it was never seen. The legality check (fconquest.mjs outpostOffer) reads the raw records, as every
 // order check of the page does.
+// (p3-outpost-card-phone-readability: `village-read` is borrowed for its one rule, no Japanese word broken over two lines,
+// people/leaders.css; a reason is a block, so its dashed frame is one box and is not drawn through the words.)
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER } from '../fi18n.mjs';
@@ -100,11 +102,11 @@ function rowHtml(r, busy) {
   const where = L`州 ${r.p},${r.q}`;
   const meta = html`<span class="muted">${L`第${r.ring}輪・最初の村から${r.d}州`}</span>`;
   if (r.state === 'unknown') return html`<li data-outpost="${r.p},${r.q}" data-state="unknown"><span>${where} ${meta}</span> <span class="muted">${L`まだ調べていません`}</span></li>`;
-  if (r.state === 'unopened') return html`<li data-outpost="${r.p},${r.q}" data-state="unopened"><span>${where} ${meta}</span> <span class="blocked">${L`この州はまだ開かれていません。開かれるまで村は出せません（人のいる州の近くから順に、自動で開かれます）。`}</span></li>`;
+  if (r.state === 'unopened') return html`<li data-outpost="${r.p},${r.q}" data-state="unopened"><span>${where} ${meta}</span> <div class="blocked">${L`この州はまだ開かれていません。開かれるまで村は出せません（人のいる州の近くから順に、自動で開かれます）。`}</div></li>`;
   if (r.site === null) return html`<li data-outpost="${r.p},${r.q}" data-state="nosite"><span>${where} ${meta}</span> <span class="muted">${L`見えている空きマスがありません（視界に入った場所だけ選べます）。`}</span></li>`;
   const ok = r.offer?.eligible === true;
-  return html`<li data-outpost="${r.p},${r.q}" data-state="${ok ? 'ready' : 'blocked'}"><span>${where} ${meta} <span class="muted">${L`村の場所 ${fmtNum(r.site + 1)}`}${r.seen === 'memory' ? L`（前に見たときの様子）` : ''}</span></span>
-    ${ok ? '' : html` <span class="blocked">${r.offer?.reason ?? L`いまは村を出せません。`}</span>`}
+  return html`<li data-outpost="${r.p},${r.q}" data-state="${ok ? 'ready' : 'blocked'}"><span>${where} ${meta} <span class="muted">· ${L`村の場所 ${fmtNum(r.site + 1)}`}${r.seen === 'memory' ? L`（前に見たときの様子）` : ''}</span></span>
+    ${ok ? '' : html` <div class="blocked">${r.offer?.reason ?? L`いまは村を出せません。`}</div>`}
     <button type="button" class="btn small" data-act="outpost-preview" data-p="${r.p}" data-q="${r.q}" data-site="${r.site}" aria-label="${L`ここに村を出す`}: ${L`州 ${r.p},${r.q}`} ${L`村の場所 ${fmtNum(r.site + 1)}`}" ${raw(busy || !ok ? 'disabled' : '')}>${L`ここに村を出す`}</button></li>`;
 }
 
@@ -131,7 +133,7 @@ export function outpostCard(FS, m, busy) {
     : pv?.step === 'preview' ? previewHtml(pv, busy)
     : html`<ul class="build-list">${o.rows.map(r => rowHtml(r, busy))}</ul>
       <div class="actions"><button type="button" class="btn small" data-act="outpost-scan" ${raw(busy ? 'disabled' : '')}>${L`近くの州を調べる`}</button></div>`;
-  return html`<section class="vcard" id="hp-outpost" aria-labelledby="hp-outpost-h">
+  return html`<section class="vcard village-read" id="hp-outpost" aria-labelledby="hp-outpost-h">
     ${cardHead({ id: 'hp-outpost-h', ic: 'flag', title: L`2つめ・3つめの村を出す` })}
     <p>${L`本国（第${o.heartland}輪まで）の外で、最初の村から${o.range}州以内の州に村を出せます。ウォレットが1回署名し、手数料と家賃の預け入れを払います。`}</p>
     ${ownLine}${sent}${body}</section>`;
