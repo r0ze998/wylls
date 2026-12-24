@@ -125,7 +125,8 @@ pub struct App {
     pub local_play: Option<Value>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
-    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: every `/h/chat/*` path answers 404 ChatOff.
+    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: `GET /h/chat/info` answers 200 `{ok:false, code:"ChatOff"}`, every
+    /// other `/h/chat/*` path 404 ChatOff.
     pub chat: Option<Arc<crate::chat::Chat>>,
     cache: Mutex<LiveCache>,
     /// Open sockets per client address ([`WS_PER_CLIENT`]).
@@ -357,16 +358,20 @@ pub fn router(app: Shared) -> Router {
         // MC hook: the conquest read paths (CONQUEST-CONTRACT §4.5, §8.4)
         .merge(crate::cqroutes::mount())
         // MC hook end
-        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
+        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff, info a quiet 200 ChatOff)
         .merge(crate::chat::mount());
     // ⑥ creation records + manifests (`creation.rs`; feature `creation-records`, TEST-ONLY):
     // without the feature nothing is added, so those paths answer 404 NotFound as before.
     #[cfg(feature = "creation-records")]
     let r = r.merge(crate::creation::mount());
-    r.route("/", get(|| async { redirect("/frontier/") }))
-        .route("/frontier", get(|| async { redirect("/frontier/") }))
-        .route("/frontier/", get(web))
+    r.route("/", get(home))
+        .route("/frontier", get(home))
+        .route("/frontier/", get(web_root))
         .route("/frontier/{*path}", get(web))
+        // ① the co-op board is the launcher's / the board server's, never this herald's: its two page reads are
+        // "not here" (Q-P2W4N-2), every other `/coop/*` path 404 NotFound as before
+        .route("/coop/config", get(|| async { absent() }))
+        .route("/coop/outcomes", get(|| async { absent() }))
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
@@ -462,8 +467,57 @@ fn err(status: StatusCode, code: &str) -> Response {
         .into_response()
 }
 
-fn redirect(to: &'static str) -> Response {
-    (StatusCode::FOUND, [(header::LOCATION, to)]).into_response()
+/// Where the game page is (owner Q-P2F5-3): `--web permutation-server/web` holds the game in its `frontier/`
+/// directory, beside an older page at its root that no herald serves a game for — so the home is
+/// `/frontier/frontier/`. A `--web` that is the game's own directory (no `frontier/index.html` in it; the load
+/// stack, the tests' small trees) keeps `/frontier/`, as does a herald with no `--web` (404 NoWebClient there).
+const GAME_HOME: &str = "/frontier/frontier/";
+const FLAT_HOME: &str = "/frontier/";
+
+fn nested_game(app: &App) -> bool {
+    app.web
+        .as_ref()
+        .is_some_and(|w| w.join("frontier/index.html").is_file())
+}
+
+/// `302` to `to`, with the request's query kept (`?lang=en` and the like; a fragment never reaches a server and
+/// a browser carries it over a redirect by itself).
+fn redirect(to: &'static str, uri: &Uri) -> Response {
+    let with_query = uri
+        .query()
+        .filter(|q| !q.is_empty())
+        .and_then(|q| HeaderValue::from_str(&format!("{to}?{q}")).ok());
+    let loc = with_query.unwrap_or(HeaderValue::from_static(to));
+    (StatusCode::FOUND, [(header::LOCATION, loc)]).into_response()
+}
+
+/// `/` and `/frontier`: to the game page.
+async fn home(State(app): State<Shared>, uri: Uri) -> Response {
+    let to = if nested_game(&app) {
+        GAME_HOME
+    } else {
+        FLAT_HOME
+    };
+    redirect(to, &uri)
+}
+
+/// `/frontier/`: to the game page when it is one directory down (Q-P2F5-3), else this directory's own page.
+async fn web_root(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
+    if nested_game(&app) {
+        return redirect(GAME_HOME, &uri);
+    }
+    web(State(app), uri, h).await
+}
+
+/// Q-P2W4N-2: an optional surface this herald does not have, answered `204 No Content` — the page reads that
+/// as "not here" (hud/coopboard.mjs, hud/coopoutcomes.mjs) and a browser logs no error for it, as it does for
+/// a 404 on every page load.
+fn absent() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [(header::CACHE_CONTROL, "no-store")],
+    )
+        .into_response()
 }
 
 fn json_answer(v: &Value, cache: &str) -> Response {
@@ -1772,6 +1826,10 @@ async fn wide_index_events(State(_app): State<Shared>) -> Response {
 #[cfg(test)]
 #[path = "wide_route_http_tests.rs"]
 mod wide_route_http_tests;
+
+#[cfg(test)]
+#[path = "quiet_home_tests.rs"]
+mod quiet_home_tests;
 
 /// herald-load-50: the web client's file cache (read, hashed and gzipped once per path, size and modification time).
 #[cfg(test)]
