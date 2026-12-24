@@ -66,6 +66,11 @@
 .rp-out { font-size: var(--t1); color: var(--st-fail); font-weight: 700; }
 .rp-note { margin: 4px 0 0 !important; font-size: var(--t1); }
 
+/* ---- the hosts drawer's lines (screens/host.mjs; p3-host-phone-readability-1225): a village's mark stands beside its name
+   (.ic is a block: it stood alone on the line above), and a Japanese word is not broken over two lines */
+.hosts-others .list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+:lang(ja) :is([aria-labelledby="hosts-title"], .hosts-of, .hosts-unread, .hosts-others, p[data-hosts]) { word-break: auto-phrase; }
+
 /* ---- the drawers' stamps speak the same states, by shape too (frontier.css .stamp-word keeps its look otherwise):
    a waiting word (進軍中, 建設中…) is round, a refusal or a lack (満杯, 体力が足りません) has a cut corner */
 .stamp-word.stamp-warn, .stamp-warn .stamp-ink { border-radius: 9px; }
