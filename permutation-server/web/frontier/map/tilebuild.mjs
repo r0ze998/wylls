@@ -48,27 +48,42 @@ function stage(things) { things.sort((a, b) => a.gy - b.gy).forEach(t => t.fn())
 
 // ------------------------------------------------------------------ the six buildings
 /** Farm: the tile is fields (more strips per level), a straw-roofed barn, stooks; level 3 adds a windmill. */
-function farm(g, x, y, u, { level, roof, K, lw }) {
+function farm(g, x, y, u, { level, roof, K, lw, live }) {
   ground(g, paintFields, x, y, u, 7100 + level);
   const T = [];
   T.push({ gy: -0.12, fn: () => K.house({ gx: -0.22, gy: -0.12, ha: 0.15, hb: 0.1, h: 0.1, rh: 0.12, along: 'a', roof: STRAW, wall: { ...WALL, lit: WOOD.lit, shade: WOOD.shade }, door: true }) });
   T.push({ gy: 0.18, fn: () => { K.hay(0.12, 0.18); K.hay(0.24, 0.24); if (level >= 2) { K.hay(-0.02, 0.28); K.hay(0.34, 0.12); } } });
   if (level >= 2) T.push({ gy: -0.02, fn: () => line(g, [K.P(-0.5, 0.05), K.P(-0.1, 0.32), K.P(0.42, 0.34)], WOOD.mid, lw * 1.6) });
-  if (level >= 3) T.push({ gy: -0.2, fn: () => windmill(g, K, 0.3, -0.2, u, lw, roof) });
+  if (level >= 3) T.push({ gy: -0.2, fn: () => windmill(g, K, 0.3, -0.2, u, lw, live) });
   T.push({ gy: -0.3, fn: () => K.banner(K.P(-0.34, -0.24, 0.12), roof, 0.6) });
   stage(T);
 }
-function windmill(g, K, gx, gy, u, lw, roof) {
+function windmill(g, K, gx, gy, u, lw, live) {
   K.tower({ gx, gy, r: 0.07, h: 0.26, roof: { ...STRAW, line: STRAW.line }, cone: 0.12 });
   const [hx, hy] = K.P(gx - 0.02, gy + 0.06, 0.25);
+  if (!live) sails(g, hx, hy, u, lw, Math.PI / 4);
+}
+/** A windmill's four sails round its hub (hx, hy), the first at angle `a0`; `u` the building scale (1.2 × the hex). */
+function sails(g, hx, hy, u, lw, a0) {
   for (let i = 0; i < 4; i++) {
-    const a = Math.PI / 4 + (i * Math.PI) / 2, ex = hx + Math.cos(a) * 0.22 * u, ey = hy + Math.sin(a) * 0.22 * u;
+    const a = a0 + (i * Math.PI) / 2, ex = hx + Math.cos(a) * 0.22 * u, ey = hy + Math.sin(a) * 0.22 * u;
     line(g, [[hx, hy], [ex, ey]], WOOD.dark, lw * 1.6);
     const nx = -Math.sin(a) * 0.04 * u, ny = Math.cos(a) * 0.04 * u, mx = hx + Math.cos(a) * 0.07 * u, my = hy + Math.sin(a) * 0.07 * u;
     poly(g, [[mx, my], [ex, ey], [ex + nx, ey + ny], [mx + nx, my + ny]], '#f4ead2', 'rgba(46,30,14,.7)', lw * 0.8);
   }
   g.fillStyle = BRASS.mid; g.beginPath(); g.arc(hx, hy, 0.02 * u, 0, Math.PI * 2); g.fill();
-  void roof;
+}
+// (bldwork-live-anim) While map/bldwork.mjs runs over the code art it draws an OWN tier-3 Farm's sails (turning) and an
+// OWN Mint's chimney smoke (rising) itself, so the still picture leaves them out: setLiveCues(true). Off (the default,
+// every page without it, Effects off, the far view): the still sails and smoke below, as before. VISUAL ONLY.
+let liveCues = false;
+export function setLiveCues(on) { if (liveCues !== !!on) { liveCues = !!on; artVersion++; } return liveCues; }
+/** The tier-3 Farm's sails alone, for the tile at (x, y) of hex radius u, the first sail at angle `a` (the still: π/4). */
+export function paintFarmSails(g, x, y, u, a = Math.PI / 4) {
+  const ku = u * 1.2;
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
+  sails(g, x + 0.28 * ku, y + (-0.14 * F - 0.25) * ku, ku, lwOf(ku), a);
+  g.restore();
 }
 /** Lumber camp: trees round a cleared yard, an open saw shed (plank roof), log stacks, stumps; level 3 a second shed and a cart. */
 function lumber(g, x, y, u, { level, roof, K, lw }) {
@@ -114,14 +129,14 @@ function mine(g, x, y, u, { level, roof, K, lw }) {
   stage(T);
 }
 /** Mint: a stone counting-house with a slate roof, a furnace chimney with smoke, a brass coin sign; levels add a strongroom and stalls. */
-function mint(g, x, y, u, { level, roof, K, lw }) {
+function mint(g, x, y, u, { level, roof, K, lw, live }) {
   yard(g, x, y, u, 0.56, '196,184,150', 0.65);
   const T = [];
   T.push({ gy: -0.06, fn: () => K.house({ gx: -0.04, gy: -0.06, ha: 0.2, hb: 0.14, h: 0.16, rh: 0.13, along: 'a', roof: SLATE, wall: { lit: STONE.lit, mid: STONE.mid, shade: STONE.shade, dark: STONE.dark, line: STONE.line }, door: true, chimney: true }) });
   // the coin sign: a brass disc on a bracket by the door
   T.push({ gy: 0.1, fn: () => { const [bx, by] = K.Q(-0.04, -0.06, -0.12, 0.14, 0.2); line(g, [[bx, by], [bx - 0.07 * u, by]], WOOD.dark, lw * 1.4); g.fillStyle = BRASS.mid; g.strokeStyle = BRASS.dark; g.lineWidth = lw; g.beginPath(); g.arc(bx - 0.07 * u, by + 0.045 * u, 0.04 * u, 0, Math.PI * 2); g.fill(); g.stroke(); g.fillStyle = BRASS.lit; g.beginPath(); g.arc(bx - 0.078 * u, by + 0.037 * u, 0.018 * u, 0, Math.PI * 2); g.fill(); } });
   // furnace smoke from the chimney
-  T.push({ gy: -0.2, fn: () => { const [cx, cy] = K.P(0.1, -0.2, 0.42); for (let i = 0; i < 3; i++) { g.fillStyle = `rgba(236,230,214,${0.5 - i * 0.13})`; g.beginPath(); g.arc(cx + i * 0.05 * u, cy - i * 0.07 * u, (0.035 + i * 0.015) * u, 0, Math.PI * 2); g.fill(); } } });
+  if (!live) T.push({ gy: -0.2, fn: () => { const [cx, cy] = K.P(0.1, -0.2, 0.42); for (let i = 0; i < 3; i++) { g.fillStyle = `rgba(236,230,214,${0.5 - i * 0.13})`; g.beginPath(); g.arc(cx + i * 0.05 * u, cy - i * 0.07 * u, (0.035 + i * 0.015) * u, 0, Math.PI * 2); g.fill(); } } });
   if (level >= 2) T.push({ gy: 0.2, fn: () => { K.stall(0.28, 0.2, roof.mid); } });
   if (level >= 3) T.push({ gy: 0.0, fn: () => K.tower({ gx: 0.34, gy: -0.04, r: 0.07, h: 0.24, roof: SLATE, cone: 0.12 }) });
   T.push({ gy: 0.16, fn: () => { const P = (a, b, z) => K.Q(-0.32, 0.18, a, b, z), s = 0.05; poly(g, [P(-s, s, 0), P(s, s, 0), P(s, s, s), P(-s, s, s)], WOOD.lit, INK, lw * 0.8); poly(g, [P(s, -s, 0), P(s, s, 0), P(s, s, s), P(s, -s, s)], WOOD.shade, INK, lw * 0.8); poly(g, [P(-s, -s, s), P(s, -s, s), P(s, s, s), P(-s, s, s)], '#d2b47e', INK, lw * 0.8); line(g, [P(-s, s, s * 0.5), P(s, s, s * 0.5)], IRON.mid, lw * 1.4); } });
@@ -196,6 +211,6 @@ export function paintBuildingCode(g, x, y, u, opts = {}) {
   const ku = u * 1.2, lw = lwOf(ku), K = villageKit(g, x, y, ku), roof = roofOf(faction);
   g.save(); g.lineJoin = 'round'; g.lineCap = 'round';
   if (own && kind !== 'plot') paintYoursRing(g, x, y + 0.34 * u * F, 0.2 * u);
-  fn(g, x, y, ku, { level: Math.max(1, Math.min(3, level | 0)), roof, K, lw, share });
+  fn(g, x, y, ku, { level: Math.max(1, Math.min(3, level | 0)), roof, K, lw, share, live: liveCues && own });
   g.restore();
 }
