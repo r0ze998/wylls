@@ -101,9 +101,9 @@ const costLine = cost => cost.map((n, i) => (n > 0 ? `${RESOURCES[RESOURCE_ORDER
 function rowHtml(r, busy) {
   const where = L`州 ${r.p},${r.q}`;
   const meta = html`<span class="muted">${L`第${r.ring}輪・最初の村から${r.d}州`}</span>`;
-  if (r.state === 'unknown') return html`<li data-outpost="${r.p},${r.q}" data-state="unknown"><span>${where} ${meta}</span> <span class="muted">${L`まだ調べていません`}</span></li>`;
+  if (r.state === 'unknown') return html`<li data-outpost="${r.p},${r.q}" data-state="unknown"><span>${where} ${meta}</span> <span class="muted">· ${L`まだ調べていません`}</span></li>`;
   if (r.state === 'unopened') return html`<li data-outpost="${r.p},${r.q}" data-state="unopened"><span>${where} ${meta}</span> <div class="blocked">${L`この州はまだ開かれていません。開かれるまで村は出せません（人のいる州の近くから順に、自動で開かれます）。`}</div></li>`;
-  if (r.site === null) return html`<li data-outpost="${r.p},${r.q}" data-state="nosite"><span>${where} ${meta}</span> <span class="muted">${L`見えている空きマスがありません（視界に入った場所だけ選べます）。`}</span></li>`;
+  if (r.site === null) return html`<li data-outpost="${r.p},${r.q}" data-state="nosite"><span>${where} ${meta}</span> <span class="muted">· ${L`見えている空きマスがありません（視界に入った場所だけ選べます）。`}</span></li>`;
   const ok = r.offer?.eligible === true;
   return html`<li data-outpost="${r.p},${r.q}" data-state="${ok ? 'ready' : 'blocked'}"><span>${where} ${meta} <span class="muted">· <span class="nowrap">${L`村の場所 ${fmtNum(r.site + 1)}`}</span>${r.seen === 'memory' ? L`（前に見たときの様子）` : ''}</span></span>
     ${ok ? '' : html` <div class="blocked">${r.offer?.reason ?? L`いまは村を出せません。`}</div>`}

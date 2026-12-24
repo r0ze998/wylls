@@ -25,6 +25,7 @@ test('a reason is a block: its dashed frame is one box, not drawn through the wo
 
 test('a row keeps the way to the province and the village site apart, and the site with its number', () => {
   assert.match(src, /\$\{meta\} <span class="muted">· <span class="nowrap">\$\{L`村の場所/);
+  for (const s of ['まだ調べていません', '見えている空きマスがありません']) assert.ok(src.includes(`<span class="muted">· \${L\`${s}`), s);
   assert.match(css, /\n\.nowrap \{ white-space: nowrap; \}/);
 });
 
