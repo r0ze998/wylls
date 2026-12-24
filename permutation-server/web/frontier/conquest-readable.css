@@ -1,5 +1,5 @@
 /* The conquest screen (screens/conquest.mjs) read on a 390 px phone and in the 350 px drawer beside the map
-   (p3-conquest-phone-readability). Linked last by index.html and spectate.html; layout only, every colour is conquest-hand.css's. */
+   (p3-conquest-phone-readability). Linked by index.html and spectate.html after the sheets it adjusts; layout only, every colour is conquest-hand.css's. */
 
 /* a held keep of the wide land has no nation's crest: its words take the crest's column too (they stood in it alone, and
    「そこへ移動」 was pushed off the sheet's edge) */
