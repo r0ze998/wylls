@@ -56,6 +56,8 @@ test('controller: the devnet Join takes the relay only when sponsored, keeps the
   assert.ok(branch.length > 0 && branch.length < 2_000, 'the sponsored branch sits before the wallet-paid Join');
   assert.match(branch, /via: 'relay'/);
   assert.match(branch, /session: fromBase58\(FS\.wallet\.address\)/, 'no in-game key: the wallet is the session key');
+  // (p2-w4-guest-join-jp-audit: only the browser key — a visitor with no key app — names its own session key instead)
+  assert.match(branch, /\.\.\.\(browserKeyNow\(\) \? \{ session: fromBase58\(browserKeyNow\(\)\.session\.address\) \} : \{\}\) \},/);
   assert.match(branch, /pending: \{ kind: 'Join', signature: r\.signature, via: 'relay' \}/);
   assert.doesNotMatch(branch, /fsession\.derive/);
   assert.match(src, /const route = via === 'relay' && pl\?\.otherwise === 'general' \? 'general'/, 'only a lane whose other orders take the ordinary path (devnet), never local play');

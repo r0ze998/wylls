@@ -84,7 +84,7 @@ export function discover(target = globalThis.window) {
 /** Why a wallet cannot be used on `chain` (in the current language), or null. */
 export function unsupported(w, chain) {
   const f = w?.features || {};
-  if (typeof f['standard:connect']?.connect !== 'function') return L`接続に対応していません`;
+  if (typeof f['standard:connect']?.connect !== 'function') return L`このページからは使えません`;
   const st = f['solana:signTransaction'];
   if (typeof st?.signTransaction !== 'function') return L`取引の署名に対応していません`;
   if (!(st.supportedTransactionVersions || []).includes('legacy')) return L`従来形式（legacy）の取引に対応していません`;

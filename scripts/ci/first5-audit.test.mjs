@@ -12,14 +12,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FORBIDDEN, scanForbidden, dedupeHits, classifyControl, layoutFindings, intersection, buildFindings, scoreRun, rankFriction, renderMarkdown, findingKey, BUDGET } from './first5-audit-lib.mjs';
+import { FORBIDDEN, FORBIDDEN_VARIANTS, scanForbidden, dedupeHits, classifyControl, layoutFindings, intersection, buildFindings, scoreRun, rankFriction, renderMarkdown, findingKey, BUDGET } from './first5-audit-lib.mjs';
 import { startFixture, fixturePage, PORTS } from './first5-audit-fixture.mjs';
 import { runAudit, browserAvailable, checkTarget, parseTarget, VIEWPORTS, SEL } from './first5-audit.mjs';
 
 const words = text => scanForbidden([{ text, selector: '#x' }]).filter(h => !h.variant).map(h => h.word);
 
 test('forbidden words: wallet, connect and sign-up in any case and form', () => {
-  assert.deepEqual(FORBIDDEN.map(f => f.word), ['wallet', 'connect', 'sign-up']);
+  assert.deepEqual(FORBIDDEN.filter(f => !f.lang).map(f => f.word), ['wallet', 'connect', 'sign-up']);
   assert.deepEqual(words('Connect a Wallet'), ['wallet', 'connect']);
   assert.deepEqual(words('WALLET'), ['wallet']);
   assert.deepEqual(words('walletless demo'), ['wallet'], 'inside a longer word too: the rule is zero occurrences');
@@ -32,12 +32,41 @@ test('forbidden words: wallet, connect and sign-up in any case and form', () => 
   assert.deepEqual(scanForbidden(['plain strings work: wallet']).map(x => x.word), ['wallet']);
 });
 
-test('forbidden words: the Japanese forms are listed apart and do not fail a run', () => {
+test('forbidden words: the Japanese forms fail a run like the English ones (Q-P2F5-2)', () => {
+  assert.deepEqual(FORBIDDEN.filter(f => f.lang === 'ja').map(f => f.word), ['wallet', 'sign-up', 'connect']);
+  assert.deepEqual(FORBIDDEN_VARIANTS, [], 'nothing is listed apart any more');
   const hits = scanForbidden([{ text: 'ウォレットをつなぐ', selector: '#j' }]);
-  assert.deepEqual(hits.map(h => [h.word, h.variant]), [['wallet', true]]);
-  assert.equal(scanForbidden([{ text: 'ウォレット' }], { variants: false }).length, 0);
+  assert.deepEqual(hits.map(h => [h.word, h.match, h.variant, h.lang, h.selector]), [['wallet', 'ウォレット', false, 'ja', '#j']]);
+  assert.deepEqual(scanForbidden([{ text: 'ウォレット' }], { variants: false }).map(h => h.word), ['wallet'], 'not a variant: the switch does not hide it');
   const res = scoreRun({ forbidden: hits.map(h => ({ ...h, step: 'picker' })) });
-  assert.equal(res.pass, true); assert.deepEqual(res.counts, { S1: 0, S2: 0, S3: 1 });
+  assert.equal(res.pass, false); assert.deepEqual(res.counts, { S1: 1, S2: 0, S3: 0 });
+  assert.deepEqual(res.findings.map(f => [f.type, f.severity, f.word]), [['forbidden-word', 'S1', 'wallet']]);
+  assert.match(res.findings[0].detail, /^forbidden word "ウォレット" \(wallet\) in text: “ウォレットをつなぐ”$/);
+  // サインアップ, and every text the page had before the rewording
+  assert.deepEqual(words('サインアップはこちら'), ['sign-up']);
+  assert.deepEqual(words('始めるには、先にウォレットをつなぎます。'), ['wallet']);
+  assert.deepEqual(words('ウォレットが見つかりません。Solana のウォレットを入れてから読み込み直してください。'), ['wallet', 'wallet']);
+  // 接続 only as the wallet-connect prompt: with ウォレット in one sentence, or a control that says nothing else
+  assert.deepEqual(words('ウォレットを接続'), ['wallet', 'connect']);
+  assert.deepEqual(words('ウォレットが接続されていません'), ['wallet', 'connect']);
+  assert.deepEqual(words('接続する前に、ウォレットをテストネットに切り替えてください。'), ['wallet', 'connect']);
+  for (const s of ['接続', '接続する', ' 再接続 ', '接続を切る', '接続済み', 'ウォレットコネクト', '設定\n接続する\n閉じる']) assert.ok(words(s).includes('connect'), s);
+  // … and not the everyday word: a server, a network, a destination, a token, another sentence
+  for (const s of ['ゲームサーバーに接続できません。', '接続を確認して再試行してください。', 'ローカルプレイの接続先が、確認したときと変わりました。', '接続用トークンを発行', '記録の配信元に接続できません。',
+    'ゲームサーバーに接続しています。', 'このページは https で開かれていないため、ブラウザの署名の機能が使えません。', '接続を待っています…', 'それを使って接続している外部の AI']) assert.deepEqual(words(s), [], s);
+  assert.deepEqual(words('ウォレットを入れます。サーバーに接続できません。'), ['wallet'], 'another sentence is not a wallet prompt');
+  // the reworded join screen (JA sources and their English) holds none of them
+  for (const s of ['始めるには、先に自分の鍵を選びます。', '代わりに自分の鍵で参加する',
+    'あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。', 'To begin, choose your key first.',
+    'Join with your own key instead', 'This browser makes your key and keeps it. Open this page in the same browser to carry on.']) assert.deepEqual(words(s), [], s);
+});
+
+test('forbidden words: a Japanese and an English hit in one text are two hits, and one finding of that word and text', () => {
+  const hits = dedupeHits(scanForbidden([{ text: 'Wallet / ウォレット', selector: '#m' }, { text: 'Wallet / ウォレット' }]));
+  assert.deepEqual(hits.map(h => [h.word, h.match, h.selector]), [['wallet', 'Wallet', '#m'], ['wallet', 'ウォレット', '#m']]);
+  const res = scoreRun({ forbidden: [...hits.map(h => ({ ...h, step: 'picker' })), ...hits.map(h => ({ ...h, step: 'picked' }))] });
+  assert.deepEqual(res.findings.map(f => [f.type, f.severity, f.word, f.count, f.steps]), [['forbidden-word', 'S1', 'wallet', 4, ['picker', 'picked']]]);
+  assert.equal(res.pass, false);
 });
 
 test('forbidden words: the same hit seen twice is one', () => {

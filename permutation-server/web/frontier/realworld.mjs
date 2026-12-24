@@ -86,48 +86,61 @@ export function withoutArrival(href) {
 }
 
 /**
- * The operator-paid Join's status on the relay (item 25-1, Q1 b). STUB of this slice: item 25-1 is not merged and its
- * endpoint is not fixed yet, so this is the one place to align with it (Q-I25-2-1). Expected answer:
- * `GET {relay}/f/join/sponsor` → `{ok: true, open: boolean, left?: number}` (left = Joins the operator still pays today).
+ * The operator-paid Join's status on the relay (item 25-1, Q1 b; permutation-gateway routes/relay.mjs, join-sponsor.mjs
+ * `publicView`): `GET {relay}/f/sponsor/join` → `{on: false}` or `{on: true, available, requireGuest, firstVillage?:
+ * {on, available}}` (available = today's caps still have room).
  */
-export const SPONSOR_PATH = '/f/join/sponsor';
+export const SPONSOR_PATH = '/f/sponsor/join';
+/** The browser key's name among the page's keys (fbrowserkey.mjs): the guest entry is its door, so it is not counted or listed as a key app. */
+export const BROWSER_KEY_NAME = 'WYLLS browser key';
+/** How many key apps the page found (`list`: its key list, web/wallet.mjs `list`), the browser key apart; null before the page listed them. */
+export const keyAppCount = list => (Array.isArray(list) ? list.filter(w => w?.name !== BROWSER_KEY_NAME).length : null);
 /**
- * Whether this page can send the walletless Join at all. false in this slice: the Join's signer (the device key, Q2 a)
- * and the relay's request shape come with item 25-1 / 25-3. While false the page does not ask SPONSOR_PATH and the
- * guest entry says the walletless Join is not open yet (the wallet stays one press away).
+ * Whether this page can send the walletless Join at all (p2-w4-guest-join-jp-audit, r0ze 2026-12-24 Q-P2F5-1 (a),
+ * Q-P1AO-6): true — the Join's signer is the browser key (fbrowserkey.mjs) and the relay's request is the page's
+ * ordinary operator-paid Join (controller.mjs `guest-join`). It is OPEN only on a world whose verified gateway pays the
+ * Join AND the first village (`guestEntry`'s `ready`, from fdevnetplay.mjs `sponsoredVillage`) and whose relay says
+ * today's caps have room (`sponsorStatus`).
  */
-export const GUEST_JOIN_READY = false;
+export const GUEST_JOIN_READY = true;
 
 /**
  * `{open, left, code}` from the relay. `request` is fchainio.mjs `request` (method, path) → its answer shape. Any
- * failure (no relay, 404 because the endpoint does not exist yet, network, a malformed answer) is "not open": the
- * guest is never sent into a Join that the operator would not pay.
+ * failure (no relay, 404, network, a malformed answer) is "not open": the guest is never sent into a Join that the
+ * operator would not pay. Open needs the Join AND the first village paid today (a player without SOL cannot place a
+ * village the operator does not pay), and no device proof asked that this page does not send.
  */
 export async function sponsorStatus(request) {
   let r;
   try { r = await request('GET', SPONSOR_PATH); } catch { return { open: false, left: null, code: 'network' }; }
   // (the relay's code is shown on the page as a data attribute only, and only as a plain word)
   if (!r || !r.ok) return { open: false, left: null, code: /^[A-Za-z0-9]{1,40}$/.test(String(r?.code ?? '')) ? String(r.code) : 'Unavailable' };
-  const left = Number.isInteger(r.left) && r.left >= 0 ? r.left : null;
-  const open = r.open === true && left !== 0;
-  return { open, left, code: open ? null : (left === 0 ? 'SponsorCapReached' : 'SponsorClosed') };
+  if (r.on !== true || r.requireGuest === true || r.firstVillage?.on !== true) return { open: false, left: null, code: 'SponsorClosed' };
+  const open = r.available === true && r.firstVillage.available === true;
+  return { open, left: null, code: open ? null : 'SponsorCapReached' };
 }
 
 /**
- * The nation screen's guest entry: shown to a viewer who arrived from the demo, on the play page of a real world
- * (not the demo, not local play), without a wallet, before joining. `sponsor` is sponsorStatus's last answer (null:
- * not asked yet). `walletShown`: the guest pressed "Join with a wallet instead".
- * → `{show, nation, open, asking, why, walletShown}`.
+ * The nation screen's guest entry: shown on the play page of a real world (not the demo, not local play), without a
+ * wallet, before joining — to a viewer who arrived from the demo, and (p2-w4-guest-join-jp-audit) to a viewer with no
+ * key app at all (`wallets` 0) on a world whose gateway pays the Join and the first village (`sponsored`): there the
+ * nation screen offers Start at once instead of a dead end. `sponsor` is sponsorStatus's last answer (null: not asked
+ * yet). `walletShown`: the guest pressed "Join with your own key instead". `ready`: this world's Join can be sent
+ * without a wallet (GUEST_JOIN_READY and the gateway's sponsorship; tests pass it).
+ * → `{show, nation, open, asking, why, walletShown, arrived, wallets}`.
  */
-export function guestEntry({ arrival = null, mode = 'play', sample = null, localPlay = null, wallet = null, joined = false, sponsor = null, walletShown = false, ready = GUEST_JOIN_READY } = {}) {
-  const show = !!arrival && arrival.from === ARRIVAL_FROM && mode === 'play' && !sample && !localPlay && !wallet && !joined;
+export function guestEntry({ arrival = null, mode = 'play', sample = null, localPlay = null, wallet = null, joined = false, sponsor = null, walletShown = false, sponsored = false, wallets = null, ready = GUEST_JOIN_READY && sponsored === true } = {}) {
+  const arrived = !!arrival && arrival.from === ARRIVAL_FROM;
+  const show = (arrived || (ready && wallets === 0)) && mode === 'play' && !sample && !localPlay && !wallet && !joined;
   if (!show) return { show: false };
   return {
     show: true,
-    nation: isNation(arrival.nation) ? arrival.nation : null,
+    nation: arrived && isNation(arrival.nation) ? arrival.nation : null,
     asking: ready && sponsor === null,
     open: ready && !!sponsor?.open,
     why: !ready ? 'NotYet' : sponsor && !sponsor.open ? sponsor.code : null,
     walletShown: !!walletShown,
+    arrived,
+    wallets: Number.isInteger(wallets) ? wallets : null,
   };
 }

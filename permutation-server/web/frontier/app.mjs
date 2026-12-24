@@ -4982,9 +4982,9 @@ export const HUD_ACTIONS = {
     requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
   },
   // (item 25-2: the guest from the demo asks for the wallet itself — it is not shown before; the walletless Join's press
-  //  is wired with item 25-1 / 25-3: until then its button stays disabled, realworld.mjs GUEST_JOIN_READY)
+  //  is the controller's `guest-join`: the browser key, fbrowserkey.mjs — p2-w4-guest-join-jp-audit. The empty stub
+  //  that stood here is gone, so the press reaches the controller's action)
   'guest-wallet': () => { FS.guestWallet = true; invalidate('panel'); },
-  'guest-join': () => {},
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },

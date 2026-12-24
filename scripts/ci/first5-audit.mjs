@@ -25,7 +25,8 @@
 //     page changes on its own, no address change, no change in the picture) is dead; one that throws is an error;
 //   - console errors and uncaught page errors (any fails the run);
 //   - layout: no sideways scroll, the key controls inside the viewport and not covered, no overlapping controls;
-//   - forbidden words in what a player can read (text, title / aria-label / placeholder): `wallet`, `connect`, `sign-up`.
+//   - forbidden words in what a player can read (text, title / aria-label / placeholder): `wallet`, `connect`, `sign-up`
+//     and their Japanese forms (ウォレット, サインアップ, 接続 as a wallet prompt) — all fail a run (S1; first5-audit-lib.mjs).
 // Scoring and the report text: first5-audit-lib.mjs. Exit 0 = every run passes, 1 = findings, 2 = the audit itself broke.
 //
 // Sound: the browser starts through scripts/browser/muted.mjs (`--mute-audio`, read back from its command line before any

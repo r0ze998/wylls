@@ -35,7 +35,7 @@ test('the NFT list not read: the card says so — not "no NFT" — and offers no
       assert.equal(FS.nfts, null);
       setLang('en');
       const t = text(renderNfts(FS));
-      assert.match(t, /The resident NFTs of this wallet could not be loaded \(.+\)\. This does not mean it has none/);
+      assert.match(t, /The resident NFTs of this key could not be loaded \(.+\)\. This does not mean it has none/);
       assert.match(t, code);
       assert.doesNotMatch(String(renderNfts(FS)), /data-act="nft-login"/);
       setLang('ja');

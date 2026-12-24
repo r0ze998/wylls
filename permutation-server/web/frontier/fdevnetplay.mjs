@@ -65,7 +65,11 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   // (p2-w4-console-noise-cleanup: the gateway's OPTIONAL feeds, from its own configuration — `prize: false` only when it
   //  says in so many words that it has no prize pool; null = it says nothing (an older gateway): the page asks as before)
   const feeds = Object.freeze({ prize: object(v.feeds) && typeof v.feeds.prize === 'boolean' ? v.feeds.prize : null });
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, feeds });
+  // (p2-w4-guest-join-jp-audit, item25-actions: the acts whose FEE the operator pays when the Citizen's session key signs
+  //  them — what a player who started with the browser key, fbrowserkey.mjs, can send; empty without --sponsor-acts)
+  const sponsoredActs = Object.freeze(sponsoredJoin && object(v.actions) && v.actions.sponsored === true && Array.isArray(v.actions.commands)
+    ? v.actions.commands.filter(n => typeof n === 'string' && lane.names.includes(n)) : []);
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, feeds });
 }
 
 /**

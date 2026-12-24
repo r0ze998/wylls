@@ -40,17 +40,19 @@ test('withoutArrival: an address that is not a URL is given back as it is (never
   assert.equal(RW.withoutArrival(undefined), '');
 });
 
-test('sponsorStatus: a negative or fractional `left` is no count (open with an unknown count, never a negative one)', async () => {
+test('sponsorStatus: no count is made up from the relay\'s answer (it gives none); a stray `left` or `open` field opens nothing', async () => {
   const req = answer => async () => answer;
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: -1 })), { open: true, left: null, code: null });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 2.5 })), { open: true, left: null, code: null });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: false, left: -3 })), { open: false, left: null, code: 'SponsorClosed' });
+  const on = { ok: true, on: true, available: true, requireGuest: false, firstVillage: { on: true, available: true } };
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, left: -1 })), { open: true, left: null, code: null });
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, left: 2.5, open: false })), { open: true, left: null, code: null });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 5 })), { open: false, left: null, code: 'SponsorClosed' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, on: 'yes' })), { open: false, left: null, code: 'SponsorClosed' });
 });
 
-test('guestEntry: while the walletless Join is not wired, an "open" relay answer opens nothing; a nation out of range is no nation', () => {
+test('guestEntry: on a world whose gateway does not pay the Join, an "open" relay answer opens nothing; a nation out of range is no nation', () => {
   const arrival = { from: 'demo', nation: 3, lang: 'en' };
   const e = RW.guestEntry({ arrival, sponsor: { open: true, left: 5, code: null } });
-  assert.equal(e.open, false, 'ready false: closed whatever the relay says');
+  assert.equal(e.open, false, 'not sponsored: closed whatever the relay says');
   assert.equal(e.asking, false);
   assert.equal(e.why, 'NotYet');
   assert.equal(RW.guestEntry({ arrival, ready: false, sponsor: { open: true } }).open, false);

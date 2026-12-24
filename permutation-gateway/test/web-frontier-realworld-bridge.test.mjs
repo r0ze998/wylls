@@ -54,32 +54,45 @@ test('readArrival: strict — the demo\'s own fragment only; any unknown, repeat
   assert.equal(RW.withoutArrival(`${LIVE}?a=1#wylls-from=demo&nation=1`), `${LIVE}?a=1`);
 });
 
-test('sponsorStatus (item 25-1 stub): only an answer that says open, with Joins left, is open; every failure is closed', async () => {
+test('sponsorStatus: the relay\'s own answer (GET /f/sponsor/join) — open only when the Join AND the first village are paid today and no device proof is asked; every failure is closed', async () => {
   const asked = [];
   const req = answer => async (m, p) => { asked.push([m, p]); if (answer instanceof Error) throw answer; return answer; };
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 12 })), { open: true, left: 12, code: null });
-  assert.deepEqual(asked[0], ['GET', RW.SPONSOR_PATH]);
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true })), { open: true, left: null, code: null });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 0 })), { open: false, left: 0, code: 'SponsorCapReached' });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: false, left: 5 })), { open: false, left: 5, code: 'SponsorClosed' });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: 'yes' })), { open: false, left: null, code: 'SponsorClosed' });
-  assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: 'HTTP404', httpStatus: 404 })), { open: false, left: null, code: 'HTTP404' }, 'the endpoint does not exist yet');
+  const on = { ok: true, on: true, day: '2026-12-24', available: true, requireGuest: false, firstVillage: { on: true, available: true } };
+  assert.deepEqual(await RW.sponsorStatus(req(on)), { open: true, left: null, code: null });
+  assert.deepEqual(asked[0], ['GET', '/f/sponsor/join']); assert.equal(RW.SPONSOR_PATH, '/f/sponsor/join');
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, available: false, firstVillage: { on: true, available: false } })), { open: false, left: null, code: 'SponsorCapReached' }, 'today\'s caps are used up');
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, firstVillage: { on: true, available: false } })), { open: false, left: null, code: 'SponsorCapReached' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, on: false })), { open: false, left: null, code: 'SponsorClosed' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, firstVillage: undefined })), { open: false, left: null, code: 'SponsorClosed' }, 'a Join without a paid first village is no start for a player without SOL');
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, requireGuest: true })), { open: false, left: null, code: 'SponsorClosed' }, 'a device proof this page does not send');
+  assert.deepEqual(await RW.sponsorStatus(req({ ...on, available: 'yes' })), { open: false, left: null, code: 'SponsorCapReached' });
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: true, open: true, left: 12 })), { open: false, left: null, code: 'SponsorClosed' }, 'the stub\'s old shape opens nothing');
+  assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: 'HTTP404', httpStatus: 404 })), { open: false, left: null, code: 'HTTP404' });
   assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: 'NoRelay' })), { open: false, left: null, code: 'NoRelay' });
   assert.deepEqual(await RW.sponsorStatus(req({ ok: false, code: '"><b>x' })), { open: false, left: null, code: 'Unavailable' }, 'a code that is not a plain word');
   assert.deepEqual(await RW.sponsorStatus(req(new Error('x'))), { open: false, left: null, code: 'network' });
   assert.deepEqual(await RW.sponsorStatus(req(null)), { open: false, left: null, code: 'Unavailable' });
 });
 
-test('guestEntry: only a demo arrival on a real world\'s play page, without a wallet, before joining; closed while the walletless Join is not wired', () => {
+test('guestEntry: a demo arrival, or a visitor with no key app on a world that pays the Join and the first village; open only there, by the relay\'s answer', () => {
   const arrival = { from: 'demo', nation: 3, lang: 'en' };
-  assert.equal(RW.GUEST_JOIN_READY, false, 'this slice does not send the walletless Join (item 25-1 / 25-3)');
-  assert.deepEqual(RW.guestEntry({ arrival }), { show: true, nation: 3, asking: false, open: false, why: 'NotYet', walletShown: false });
+  assert.equal(RW.GUEST_JOIN_READY, true, 'the walletless Join is wired: the browser key (fbrowserkey.mjs)');
+  // a world that does not pay (not a verified devnet play, or no sponsorship): the demo guest is welcomed, nothing opens
+  assert.deepEqual(RW.guestEntry({ arrival }), { show: true, nation: 3, asking: false, open: false, why: 'NotYet', walletShown: false, arrived: true, wallets: null });
+  assert.equal(RW.guestEntry({ arrival, sponsor: { open: true } }).open, false, 'an "open" answer opens nothing where the gateway does not pay');
   for (const not of [{ arrival: null }, { arrival, mode: 'spectate' }, { arrival, sample: { demo: {} } }, { arrival, localPlay: {} }, { arrival, wallet: { address: 'w' } }, { arrival, joined: true }, { arrival: { from: 'x', nation: 1 } }]) assert.equal(RW.guestEntry(not).show, false, JSON.stringify(not));
-  // once wired (ready): asking → open / closed by the relay's answer
-  assert.equal(RW.guestEntry({ arrival, ready: true }).asking, true);
-  assert.deepEqual(RW.guestEntry({ arrival, ready: true, sponsor: { open: true, left: 3 } }), { show: true, nation: 3, asking: false, open: true, why: null, walletShown: false });
-  assert.equal(RW.guestEntry({ arrival, ready: true, sponsor: { open: false, code: 'SponsorCapReached' } }).why, 'SponsorCapReached');
+  // a world that pays: asking → open / closed by the relay's answer
+  assert.equal(RW.guestEntry({ arrival, sponsored: true }).asking, true);
+  assert.deepEqual(RW.guestEntry({ arrival, sponsored: true, sponsor: { open: true, left: null } }), { show: true, nation: 3, asking: false, open: true, why: null, walletShown: false, arrived: true, wallets: null });
+  assert.equal(RW.guestEntry({ arrival, sponsored: true, sponsor: { open: false, code: 'SponsorCapReached' } }).why, 'SponsorCapReached');
   assert.equal(RW.guestEntry({ arrival: { from: 'demo', nation: null, lang: null } }).nation, null);
+  // NO KEY APP, no demo: the guest entry on a world that pays — and only there, only with none found, only before joining
+  assert.deepEqual(RW.guestEntry({ sponsored: true, wallets: 0, sponsor: { open: true } }), { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 });
+  assert.equal(RW.guestEntry({ sponsored: true, wallets: 0 }).asking, true);
+  for (const not of [{ sponsored: true, wallets: 1 }, { sponsored: true, wallets: null }, { sponsored: false, wallets: 0 }, { wallets: 0 }, { sponsored: true, wallets: 0, wallet: { address: 'w' } },
+    { sponsored: true, wallets: 0, joined: true }, { sponsored: true, wallets: 0, mode: 'spectate' }, { sponsored: true, wallets: 0, localPlay: {} }, { sponsored: true, wallets: 0, sample: {} }]) assert.equal(RW.guestEntry(not).show, false, JSON.stringify(not));
+  assert.equal(RW.keyAppCount(undefined), null); assert.equal(RW.keyAppCount([]), 0);
+  assert.equal(RW.keyAppCount([{ name: 'Phantom' }, { name: RW.BROWSER_KEY_NAME }]), 1, 'the browser\'s own key is not a key app');
 });
 
 const season = { programVersion: 3 };
@@ -93,10 +106,10 @@ test('the nation screen: a guest from the demo sees a welcome, the demo\'s natio
     assert.match(page, /data-guest-why="NotYet"/);
     assert.doesNotMatch(page, /data-act="connect"/, 'no wallet button before the guest asks');
     assert.doesNotMatch(page, /Phantom|Solflare/);
-    assert.match(page, /data-act="guest-join" disabled/, 'the walletless Join is not open in this slice');
+    assert.match(page, /data-act="guest-join" disabled/, 'this world\'s gateway does not pay the Join: not open');
     assert.match(page, /data-act="guest-wallet"/);
     assert.match(page, l === 'en' ? /Welcome from the demo\. Borealis is chosen, as in the demo/ : /体験版からようこそ。体験版と同じボレアリスを選んであります/);
-    assert.match(page, l === 'en' ? /Join with a wallet instead/ : /代わりにウォレットで参加する/);
+    assert.match(page, l === 'en' ? /Join with your own key instead/ : /代わりに自分の鍵で参加する/);
     assert.doesNotMatch(page, l === 'en' ? /signs each command|in-game key|SOL/ : /ゲーム内の鍵|SOL/, 'the guest\'s note says no wallet or fee words');
     const asked = String(renderNations({ ...base, arrival: { from: 'demo', nation: 1, lang: l }, joinDraft: { faction: 1 }, guestWallet: true }));
     assert.match(asked, /data-act="connect"/);
@@ -110,7 +123,7 @@ test('the nation screen: everyone else sees what they saw before (no arrival, a 
   setLang('ja');
   const plain = String(renderNations({ ...base, joinDraft: { faction: 1 } }));
   assert.doesNotMatch(plain, /data-guest-entry/);
-  assert.match(plain, /始めるには、先にウォレットをつなぎます。/);
+  assert.match(plain, /始めるには、先に自分の鍵を選びます。/);
   assert.match(plain, /data-act="connect"/);
   const withWallet = String(renderNations({ ...base, wallet: { address: 'w' }, arrival: { from: 'demo', nation: 1 }, joinDraft: { faction: 1 } }));
   assert.doesNotMatch(withWallet, /data-guest-entry/);
@@ -186,9 +199,10 @@ test('the demo\'s three places: the title (app renderIntro), the tag\'s live lin
 
 test('the words: EN for every new line; no crypto words for the guest, no "season", nobody called an AI', async () => {
   const keys = ['本物の世界に参加する', '体験版からようこそ。体験版と同じ{0}を選んであります。ほかの旗を押せば変えられます。', '体験版からようこそ。旗を一つ選んでください。', '体験版からようこそ。', '準備なしで参加できるか確かめています…',
-    'インストールもいりません。参加の手続きは運営が引き受けます。', '今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。', '国を選ぶだけで始められます。最初の村の場所は自動で決まります。'];
-  // (the wallet's own fallback lines say "wallet": they stand only after the guest asks for one, or say that they can)
-  const fallback = ['準備なしの参加は、まだ開いていません。開くまでは、ウォレットを使って参加できます。', '代わりにウォレットで参加する', 'ウォレットで参加する：'];
+    'インストールもいりません。参加の手続きは運営が引き受けます。', '今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。', '国を選ぶだけで始められます。最初の村の場所は自動で決まります。',
+    'あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。'];
+  // (the other way in — a key the guest already has — is said without the word "wallet" too: r0ze 2026-12-24 Q-P1AO-5, "key")
+  const fallback = ['準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。', '代わりに自分の鍵で参加する', '自分の鍵で参加する：'];
   for (const k of [...keys, ...fallback]) assert.ok(typeof EN[k] === 'string' && EN[k].length, `EN for ${k}`);
   const hud = await import('../demo/src/goalhud.mjs');
   setLang('en'); const en = hud.realWorldHtml('https://x.example/');
@@ -196,7 +210,8 @@ test('the words: EN for every new line; no crypto words for the guest, no "seaso
   const guestJa = [...keys, ja].join(' '), guestEn = [...keys.map(k => EN[k]), en].join(' ');
   assert.doesNotMatch(guestEn, /\b(season|AI|wallet|crypto|token|SOL|NFT|chain|devnet|blockchain)\b|\bsign(?!-up)(ed|ing)?\b/i);
   assert.doesNotMatch(guestJa, /ウォレット|シーズン|季|AI|ＡＩ|暗号|トークン|チェーン|SOL|NFT|署名|devnet/);
-  assert.doesNotMatch([...fallback.map(k => EN[k])].join(' '), /\b(season|AI|crypto|token|SOL|devnet)\b/i);
+  assert.doesNotMatch([...fallback.map(k => EN[k])].join(' '), /\b(season|AI|wallet|connect|crypto|token|SOL|devnet)\b/i);
+  assert.doesNotMatch(fallback.join(' '), /ウォレット|接続|サインアップ/);
 });
 
 test('the page code: arrival → language and nation; the wallet one press away; no network ask while the walletless Join is not wired', async () => {
