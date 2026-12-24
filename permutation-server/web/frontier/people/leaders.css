@@ -164,3 +164,14 @@
 .nation-creed { font-size: var(--t1); color: var(--ink-2); }
 .nation-note { margin: 0 0 8px; font-size: var(--t1); line-height: 1.6; color: var(--ink-2); }
 @media (max-width: 420px) { .nation-legend { grid-template-columns: 1fr; } }
+
+/* ---- the holding screen's lines (screens/holding.mjs, screens/sampleclaim.mjs; p3-holding-phone-readability-1225). Here
+   because this sheet follows frontier.css on every page that draws the screen; each rule names that screen's own parts */
+/* a Japanese word is not broken over two lines */
+:lang(ja) :is(.village-head, .village-read, .village-hosts, #hp-harvest, #hp-wide, #hp-land-claim, #hp-build, #hp-train, #hp-muster, .vcard-folds) { word-break: auto-phrase; }
+/* a reason inside a line is one framed block: over two lines its dashed frame was drawn through the words */
+:is(#hp-wide, #hp-land-claim) span.blocked { display: inline-block; max-width: 100%; box-sizing: border-box; }
+/* a quarter of the sheet is too narrow for "Crossbowman" (it ran over the next kind's card) and for 「探索できます。」 kept whole */
+:is(:lang(en) #hp-muster, :lang(ja) #hp-train) .unit-picks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* 30,000 is five figures, and a mouse page keeps room for the field's arrows: 29999 read "2999" */
+@media (min-width: 760px) { :is(#hp-train, #hp-muster, #hp-garrison) .count-row > input { width: 5.6em; } }
