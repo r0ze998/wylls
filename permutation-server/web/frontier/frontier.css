@@ -2141,6 +2141,11 @@ body[data-title="up"] .dial-pop { display: none; }
   .panel[data-drawer="open"] .panel-head { background: linear-gradient(180deg, #19352f 86%, rgba(25,53,47,0)) right top / calc(var(--target) + 12px) 100% no-repeat; border-radius: 0 16px 0 0; }
 }
 
+/* (p3-onboarding-phone-objective) The guide's card and its repeat in the village drawer: its presses keep a full 44 px on a wide
+   screen too (they were 32 and 28 px there), and the step's own button stands clear of the list under it (0 px between them). */
+:is(.onboarding, .ob-repeat) .actions .btn { min-height: 44px; }
+.onboarding > .actions + .checklist { margin-top: var(--s2); }
+
 /* ================================================================== wave 3 (hud-5): the finish (UX design section 12, items 3, 5 and 6) */
 /* ---- no false state at load: until the viewer's record has answered (body[data-stage="loading"], app.mjs renderChips)
    the HUD is the crest, the dial and one quiet line; what depends on the answer (the dock's tabs, the lenses, the way
