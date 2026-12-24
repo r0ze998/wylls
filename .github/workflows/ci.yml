@@ -470,6 +470,14 @@ jobs:
       - name: Workstream 13 devnet resident, operator-paid limits and discovery (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/devnet-resident-config.test.mjs'
+      # p3-ai-residents-diplomacy-polish: the AI residents' diplomatic memory (resident/diplomacy.mjs: incidents, a stance
+      # that fades, each archetype's own reaction), the chronicle voice that never repeats a template or an opening two
+      # lines running (EN and JA), the war digest's highlight lines, and the 60-turn simulation in the dry run's mocked
+      # world (four personalities on the same village, one raid; six nations fed by the public keep events). No network,
+      # no key, no model, no process; both files check that their import closure holds no npm package.
+      - name: Workstream 13 AI residents, diplomatic memory and chronicle voice (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens test/diplomacy.test.mjs test/diplomacy-sim.test.mjs
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse

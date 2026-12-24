@@ -37,6 +37,7 @@ import { noteCaravan, noteCaravanFeed } from './caravan.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
 import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
 import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { eventsFromWarnings, noteEvents, posture } from '../diplomacy.mjs';
 import { WIN_PATHS_SCHEMA, pathsLine } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 
 /** Relay codes that prove nothing reached the chain for a passing reason: no hold, the turn stays open. */
@@ -104,6 +105,25 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     if (st.goalsBell !== obs.bell) {
       st.goalsBell = obs.bell; log('goals', { bell: obs.bell, ...digestLine(obs.worldGoals) });
       if (obs.winPaths) log('paths', { bell: obs.bell, ...pathsLine(obs.winPaths) });
+    }
+  }
+  // (p3-ai-residents-diplomacy-polish: the diplomatic memory — diplomacy.mjs — of a resident with a personality: what this
+  //  turn's observation tells of the other nations (the page's own warnings; `obs.diplomacyEvents`, public incidents an
+  //  observer may carry) is counted once, and the memory fades by itself. No archetype: nothing is kept, as before.)
+  if (st.archetype && obs.joined && Number.isInteger(obs.faction)) {
+    const events = [...eventsFromWarnings(obs.worldGoals?.warnings, { me: obs.faction, bell: obs.bell }), ...(Array.isArray(obs.diplomacyEvents) ? obs.diplomacyEvents : [])];
+    if (events.length || st.diplomacy) {
+      st.diplomacy = noteEvents(st.diplomacy, { me: obs.faction, bell: obs.bell, world: st.world ?? null, archetype: st.archetype, events });
+      // (said once when the posture changes — a new rival, a grudge cooled, a friend — and kept as the voice's news: the
+      //  nation it is about, `st.diplomacy.news`, which the client's narrator tells in its next stance line)
+      const after = posture(st.diplomacy, { bell: obs.bell, archetype: st.archetype });
+      const now = [after.rivals, after.wary, after.friends], was = Array.isArray(st.diplomacy.said) ? st.diplomacy.said : [[], [], []];
+      if (JSON.stringify(now) !== JSON.stringify(was)) {
+        const moved = [...now.flat(), ...was.flat()].find(n => now.findIndex(l => l.includes(n)) !== was.findIndex(l => Array.isArray(l) && l.includes(n)));
+        st.diplomacy.said = now;
+        if (Number.isInteger(moved)) st.diplomacy.news = { bell: obs.bell, other: moved };
+        log('diplomacy', { bell: obs.bell, rivals: after.rivals, wary: after.wary, friends: after.friends, hurtBy: after.hurt?.by ?? null, about: Number.isInteger(moved) ? moved : null });
+      }
     }
   }
   store.save();

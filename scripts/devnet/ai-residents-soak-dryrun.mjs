@@ -437,6 +437,9 @@ export async function runSoak({ turns = TURNS.default, configPath = DEFAULT_CONF
         const nar = createNarrator({ id: p.r.id, nation: p.r.nation, archetype: p.r.archetype, budget, complete: scriptedModel(p.r.nation * 3, seen), dir: sr.dir, now: world.nowMs, timeoutMs: 15 });
         for (const e of p.events) {
           const before = seen.length;
+          // (a clean answer is the model's line; anything else — and no call at all — is the template's own line: the one
+          //  this narrator would say now, which is not the line it said last — p3-ai-residents-diplomacy-polish)
+          const base = nar.template?.(e) ?? N.templateLine({ id: p.r.id, nation: p.r.nation, archetype: p.r.archetype, event: e });
           let line; try { line = await nar.say(e); } catch (err) { v.wrong.push(`${p.r.id}: say threw ${err?.message}`); continue; }
           const view = budget.view(), disk = existsSync(path.join(sr.dir, 'inference-budget.json')) ? JSON.parse(readFileSync(path.join(sr.dir, 'inference-budget.json'), 'utf8')).usd : 0;
           v.maxUsd = Math.max(v.maxUsd, view.usd / cap);
@@ -444,8 +447,6 @@ export async function runSoak({ turns = TURNS.default, configPath = DEFAULT_CONF
           if (seen.length - before > 1) v.breaches.push(`${p.r.id} turn ${e.bell}: ${seen.length - before} calls for one line`);
           if (!line) { v.wrong.push(`${p.r.id}: no line for ${e.kind}`); continue; }
           const asked = seen.length > before ? seen.at(-1).what : null, good = asked === 'ok' || asked === 'no-usage';
-          // (a clean answer is the model's line; anything else — and no call at all — is the template's own line)
-          const base = N.templateLine({ id: p.r.id, nation: p.r.nation, archetype: p.r.archetype, event: e });
           if (good ? !(line.by === 'model' && line.en === GOOD.en && line.ja === GOOD.ja) : !(line.by === 'template' && line.en === base.en && line.ja === base.ja && typeof line.why === 'string')) v.wrong.push(`${p.r.id} turn ${e.bell} after ${asked ?? 'no call'}: by ${line.by} (${line.why})`);
           if (!lineOk(line.en) || !lineOk(line.ja)) v.dirty.push(JSON.stringify(line));
           v.lines++; if (line.by === 'model') v.model++; else { v.template++; const w = String(line.why).split(':')[0]; v.whys[w] = (v.whys[w] ?? 0) + 1; }

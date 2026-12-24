@@ -19,6 +19,7 @@
 // page's own start route and signs its own Join (live/candidates.mjs UNSUPPORTED.join is about the S1 live world).
 import { goalOf, applyWinWeights } from './winaware.mjs';
 import { goalWith, applyArchetype } from '../personality.mjs';
+import { goalUnder, applyDiplomacy } from '../diplomacy.mjs';
 import { DEFAULT_LIMITS } from '../limits.mjs';
 import { decideLive } from '../live/decide.mjs';
 import { buildOffers, trainCost, maxTrain, settled, HOST_TROOPS, TRANSIT_SLOTS, duplicateCost, copyNumber } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
@@ -373,7 +374,9 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   // (civbench-impl: goals.mjs's goals, or the local-only `flag-aware` — winaware.mjs; the same object for the first two)
   // (p2-ai-residents-chronicle: an archetype — personality.mjs, the operator's `--archetype`, off by default — holds the
   //  goal with its own horizon and reserve; without one this is goalOf's own object, as before)
-  const goal = goalWith(goalOf(mem.goal), mem.archetype);
+  // (p3-ai-residents-diplomacy-polish: with a diplomatic memory — diplomacy.mjs, `mem.diplomacy`, absent by default — an
+  //  archetype facing a rival may hold the goal with a spent reserve; without one this is the same object, as before)
+  const goal = goalUnder(goalWith(goalOf(mem.goal), mem.archetype), mem.diplomacy, { bell: obs?.bell, archetype: mem.archetype });
   if (!goal) return { candidates: [], assessment: null, why: [`unknown goal ${mem.goal}`] };
   const out = [], why = [];
   const bell = obs?.bell;
@@ -484,6 +487,10 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   // (p2-ai-residents-chronicle: the archetype's weights, after every other weight; none without an archetype)
   const pers = mem.archetype ? applyArchetype(out, mem.archetype, { resourceOf: item => BUILD_ITEMS[item]?.resource ?? null }) : [];
   if (pers.length) why.push(`${mem.archetype} weights: ${[...new Set(pers)].join(', ')}`);
+  // (p3-ai-residents-diplomacy-polish: the diplomatic memory's weights, last — a rival, a friend, a weakened neighbour;
+  //  none without a memory. A weight never lifts a hold.)
+  const dip = mem.diplomacy ? applyDiplomacy(out, mem.diplomacy, { bell, archetype: mem.archetype ?? null, resourceOf: item => BUILD_ITEMS[item]?.resource ?? null }) : [];
+  if (dip.length) why.push(`diplomacy weights: ${[...new Set(dip)].join(', ')}`);
   return { candidates: out, assessment: { plan: a.plan.map(p => `${BUILD_ITEMS[p.item].resource}#${p.n}`), next: a.next.item, affordable: a.affordable, shortfall: a.shortfall, waitBells: Number.isFinite(a.waitBells) ? a.waitBells : null, idle: Object.fromEntries(a.idle.map((x, r) => [RESOURCE_ORDER[r], x]).filter(([, x]) => x > 0)) }, why };
 }
 

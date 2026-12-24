@@ -224,7 +224,9 @@ test('S7 the script and this test need no node_modules: every file they load, ho
   //  chain client — @solana/web3.js — through resident.mjs, goals.mjs and the gateway's config.mjs; the key-free devnet job,
   //  which runs with no npm install, could not even start it. The three things read there now live in files with no such
   //  import: resident/limits.mjs, resident/goal-table.mjs, permutation-gateway/src/state-store.mjs.)
-  const code = f => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  // (p3-ai-residents-diplomacy-polish: line comments are taken out FIRST — a `/*` inside one, a path like /h/province/*,
+  //  opened a block that ran to the next `*/` and swallowed the imports between: 12 lines of devnet/client.mjs were never read)
+  const code = f => readFileSync(f, 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
   const named = src => [...src.matchAll(/(?:^|[;\s])(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/gm)].map(m => m[1] ?? m[2]);
   const seen = new Set(), packages = [], missing = [];
   const walk = f => {
