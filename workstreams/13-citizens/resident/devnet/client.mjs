@@ -41,7 +41,7 @@ import { openState, settleIntendedOnOpen } from '../local/journal.mjs';
 import { localStep } from '../local/runner.mjs';
 import { BRAIN_KIND, LOCAL_LIMITS } from '../local/brain.mjs';
 import { ARCHETYPE_NAMES, archetypeOf } from '../personality.mjs';
-import { createInferenceBudget, createNarrator, eventKindOf, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
+import { createInferenceBudget, createNarrator, voiceEvents, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
 import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
 
@@ -161,10 +161,11 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const heard = (step, extra) => { if (step === 'decide') lastDecide = extra; out(step, extra); };
   const speak = async r => {
     try {
-      const st = store.state, events = [];
-      const kind = r.did === 'act' && r.outcome === 'landed' ? eventKindOf(r.order) : null;
-      if (kind) { const f = lastDecide?.fields ?? {}; events.push({ kind, bell: r.bell, resource: BUILD_ITEMS[f.item]?.resource ?? null, n: f.n ?? f.troops ?? null }); }
-      if (st.world && narrator.stanceDue(r.bell, st.voiceStanceBell)) { st.voiceStanceBell = r.bell; store.save(); events.push(narrator.stanceEvent(r.bell)); }
+      // (p3-ai-residents-diplomacy-polish: with a diplomatic memory in the state — runner.mjs keeps it — the order's line
+      //  may carry its context, and news of the memory is told at once as that turn's stance line; no memory: as before)
+      const st = store.state, f = lastDecide?.fields ?? {}, stanceWas = st.voiceStanceBell;
+      const events = voiceEvents(narrator, st, r, { fields: f, resource: BUILD_ITEMS[f.item]?.resource ?? null, archetype: o.archetype });
+      if (st.voiceStanceBell !== stanceWas) store.save();
       for (const e of events) { const line = await narrator.say(e); if (line) out('voice', { bell: line.bell, kind: line.kind, by: line.by, en: line.en, ja: line.ja, usd: line.usd, why: line.why, inferenceToday: narrator.budget() }); }
     } catch (e) { out('voice', { what: 'error', why: String(e?.message ?? e).slice(0, 200) }); }
   };
