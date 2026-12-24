@@ -27,6 +27,7 @@ import { L, t, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
+import { minLeadOf } from '../fpacing.mjs';
 import { MAX_PATH_STEPS } from '../seal.mjs';
 import { tileHex, TILE_OFFSETS } from '../fgeo.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
@@ -206,7 +207,8 @@ function hostModel(FS, sub) {
   const where = r.home ? L`${holdingName(h)}にいます` : L`${tileName(FS, r.p, r.q, r.tile)}（${provinceName(FS, r.p, r.q)}）にいます`;
   const buttons = [
     { id: 'march', icon: 'march', word: MARCH_WORD(), act: 'hand-march', data: { host: r.id }, figure: L`体力 ${fmtNum(r.stamina)}/${fmtNum(RULES.STAMINA_CAP)}`, pressed: armed, why: mLocal ? localMarchWhy(FS, r) : mc.ok ? null : mc.text,
-      hint: L`行き先のマスを押します。体力を ${fmtNum(DEPART_STAMINA)} 使い、着くのは 2 ターン先からです` },
+      // (p1-live-w4-onboarding: a world whose marches may arrive the next turn — world 4, min lead 1 — says so; the card said 2)
+      hint: minLeadOf(FS.season) === 1 ? L`行き先のマスを押します。体力を ${fmtNum(DEPART_STAMINA)} 使い、着くのは次のターンからです` : L`行き先のマスを押します。体力を ${fmtNum(DEPART_STAMINA)} 使い、着くのは 2 ターン先からです` },
     // a conquest season: the keeps this host can reach, as a list (hud/keephand.mjs). A host that cannot depart yet may still
     // open it: the list then says from which turn it can go (never a dead end)
     // (not offered where no keep can be taken: a world opened only to the heartlands — noContestableKeep)
@@ -531,7 +533,7 @@ function marchPop(FS, model) {
     ${proto.stepLine(FS, 'march')}
     <div class="pop-foot pop-far"><button type="button" class="btn small" data-act="hand-far" data-how="chart">${icon('chart')}${farChartWord()}</button>
       <button type="button" class="btn small" data-act="hand-far" data-how="search">${icon('search')}${L`探して選ぶ`}</button></div>
-    <p class="pop-line pop-rule">${L`どこへ行っても体力を ${fmtNum(DEPART_STAMINA)} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。`}</p>`;
+    <p class="pop-line pop-rule">${minLeadOf(FS.season) === 1 ? L`どこへ行っても体力を ${fmtNum(DEPART_STAMINA)} 使います（1 ターンに 1 戻ります）。着くのは次のターンから。山と水は通れません。` : L`どこへ行っても体力を ${fmtNum(DEPART_STAMINA)} 使います（1 ターンに 1 戻ります）。着くのは 2 ターン先から。山と水は通れません。`}</p>`;
 }
 
 /**

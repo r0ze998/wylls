@@ -6,11 +6,14 @@ Source masters stay in `/workspace/wylls-audio/bgm/`. This folder is the staging
 
 - The demo build copies only the files `MANIFEST.json` lists (`permutation-gateway/demo/build.mjs`); its own player is
   `demo/src/bgmhud.mjs`.
-- The live page plays `map_peace` and `war` only (`livemusic.mjs` `LIVE_WIRED`; the title scene stays silent, Q-LBGM-1),
-  after the first gesture and only while music is on. The herald serves this folder as it is in the tree, so every file
+- The live page plays the states that have a live signal (`livemusic.mjs` `LIVE_WIRED`, p1-live-w4-audio): `title` (the
+  owner-approved title song, on the title scene), `title_menu` (the nation sheet), `map_peace`, `war`, `castle_siege` (a
+  clash on a flag keep the viewer may see), `exploration`, `research`, and the one-shots `victory` / `defeat`; never
+  `diplomacy`, `caravan_trade`, `night_ambient` (`LIVE_UNWIRED`: no live signal). A local world's start gate is silent.
+  All of it after the first gesture and only while music is on. The herald serves this folder as it is in the tree, so every file
   here — this README and the tracks the live page never asks for — can be fetched by URL.
 - Below, "the demo" in the playback and budget notes is the walletless demo; the live page follows the same rules for the
-  two states it wires.
+  states it wires.
 
 ## How a take was chosen
 

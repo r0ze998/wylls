@@ -195,9 +195,13 @@ Good to know:
   2026-11-29 the card said “Planned — not judged yet”.)
 
 - **Music (v1-live-bgm, once the page is updated from it).** The page plays the walletless demo's background music:
-  the map's piece while you look at the map, the war piece for about 19 s after the page lists a battle of yours, and
-  nothing while the title scene stands (the title song is not used on this page). Nothing of it loads before your first
-  tap or key press, nor while it is off. Settings → **Music** on / off is remembered on this device; the speaker in the
+  the map's piece while you look at the map, the war piece for about 19 s after the page lists a battle of yours (the
+  siege piece when that battle is on a flag keep you can see), and — since p1-live-w4-audio, once the page is updated
+  from it — the title song while the title scene stands (it starts a moment after your first tap or key press there; a
+  press on the start button goes straight to the map's piece), the menu piece while you choose a nation, the exploration
+  piece while your nation holds the unexplored marker, the research piece while your nation leads in science or has just
+  pledged, and a short victory piece when your nation achieves a world goal while the page is open. Nothing of it loads
+  before your first tap or key press, nor while it is off. Settings → **Music** on / off is remembered on this device; the speaker in the
   top bar turns the sounds and the music off together, or on again. The page keeps no list of battles it has already
   played for, so a battle of yours from the last few turns counts as new once the page has read the map twice after
   it opens: the war piece may play for about 19 s just after you open the page.
