@@ -23,8 +23,9 @@ test('a reason is a block: its dashed frame is one box, not drawn through the wo
   assert.deepEqual([...src.matchAll(/<(\w+) class="blocked"/g)].map(m => m[1]), ['div', 'div'], 'not opened yet; not possible now');
 });
 
-test('a row keeps the way to the province and the village site apart', () => {
-  assert.match(src, /\$\{meta\} <span class="muted">· \$\{L`村の場所/);
+test('a row keeps the way to the province and the village site apart, and the site with its number', () => {
+  assert.match(src, /\$\{meta\} <span class="muted">· <span class="nowrap">\$\{L`村の場所/);
+  assert.match(css, /\n\.nowrap \{ white-space: nowrap; \}/);
 });
 
 test('every key of the card is a .btn: 44 px high and wide on a phone', () => {

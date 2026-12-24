@@ -105,7 +105,7 @@ function rowHtml(r, busy) {
   if (r.state === 'unopened') return html`<li data-outpost="${r.p},${r.q}" data-state="unopened"><span>${where} ${meta}</span> <div class="blocked">${L`この州はまだ開かれていません。開かれるまで村は出せません（人のいる州の近くから順に、自動で開かれます）。`}</div></li>`;
   if (r.site === null) return html`<li data-outpost="${r.p},${r.q}" data-state="nosite"><span>${where} ${meta}</span> <span class="muted">${L`見えている空きマスがありません（視界に入った場所だけ選べます）。`}</span></li>`;
   const ok = r.offer?.eligible === true;
-  return html`<li data-outpost="${r.p},${r.q}" data-state="${ok ? 'ready' : 'blocked'}"><span>${where} ${meta} <span class="muted">· ${L`村の場所 ${fmtNum(r.site + 1)}`}${r.seen === 'memory' ? L`（前に見たときの様子）` : ''}</span></span>
+  return html`<li data-outpost="${r.p},${r.q}" data-state="${ok ? 'ready' : 'blocked'}"><span>${where} ${meta} <span class="muted">· <span class="nowrap">${L`村の場所 ${fmtNum(r.site + 1)}`}</span>${r.seen === 'memory' ? L`（前に見たときの様子）` : ''}</span></span>
     ${ok ? '' : html` <div class="blocked">${r.offer?.reason ?? L`いまは村を出せません。`}</div>`}
     <button type="button" class="btn small" data-act="outpost-preview" data-p="${r.p}" data-q="${r.q}" data-site="${r.site}" aria-label="${L`ここに村を出す`}: ${L`州 ${r.p},${r.q}`} ${L`村の場所 ${fmtNum(r.site + 1)}`}" ${raw(busy || !ok ? 'disabled' : '')}>${L`ここに村を出す`}</button></li>`;
 }

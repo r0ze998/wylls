@@ -85,6 +85,7 @@ function measure([sel, min]) {
     if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${say(e.textContent)}`);
     if (e.matches('.blocked') && e.getClientRects().length > 1) out.push(`a frame in ${e.getClientRects().length} pieces: ${say(e.textContent)}`);
   }
+  for (const li of card.querySelectorAll('li')) for (const m of li.innerText.matchAll(/(?:村の場所|Village site) \d+/g)) { const n = nodes.find(x => li.contains(x) && x.data.includes(m[0])); if (n && new Set(rects(n).map(r => Math.round(r.top / 6))).size > 1) out.push(`a site apart from its number: ${m[0]}`); }
   const keys = all.filter(e => e.matches('button, summary, a[href], input, select'));
   for (const k of keys) {
     const r = k.getBoundingClientRect(), name = say(k.getAttribute('aria-label') || k.textContent);
@@ -143,7 +144,7 @@ describe('the outpost card', { concurrency: 4 }, () => { for (const [i, [name, w
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     // (the held reads below end in a passing "could not reach" note, and the turn's card comes and goes: neither is the card's)
-    await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, .fx-hud { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
+    await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
     if (process.env.CSS) await page.evaluate(css => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; }, process.env.CSS);
     const press = async q => { const k = page.locator(q).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
     await page.locator('[data-tab="holding"]:visible').first().click();
