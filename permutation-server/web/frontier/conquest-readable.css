@@ -1,0 +1,25 @@
+/* The conquest screen (screens/conquest.mjs) read on a 390 px phone and in the 350 px drawer beside the map
+   (p3-conquest-phone-readability). Linked last by index.html and spectate.html; layout only, every colour is conquest-hand.css's. */
+
+/* a held keep of the wide land has no nation's crest: its words take the crest's column too (they stood in it alone, and
+   「そこへ移動」 was pushed off the sheet's edge) */
+.kr-row > .kr-main:first-child { grid-column: 1 / 3; }
+
+/* a nation's name in the record is whole ("Dunma / r"): the headings and the cells give it the room (the drawer's table, the
+   spectator's too; the corner plate's has its own widths, conquest-hand.css .plate-watch) */
+#panel-body .conquest-scores tbody th[scope="row"] { overflow-wrap: normal; }
+#panel-body .conquest-scores :is(th, td) { padding-left: 3px; padding-right: 3px; }
+#panel-body .conquest-scores thead th { letter-spacing: 0; }
+
+/* Japanese breaks between phrases where the browser can (「守備 / 兵」, 「到 / 着」) */
+:lang(ja) :is(.conquest-panel, .conquest-standings, .conquest-keep, .conquest-outpost) { word-break: auto-phrase; }
+
+/* the signature's "Copy" takes a finger */
+@media (max-width: 759px) { .conquest-keep .kh-copy { min-height: var(--target); min-width: var(--target); } }
+
+/* the spectator's corner plate, 266 px: the last column was 48 px of room for figures of 59 ("12,333.3" stood out of the plate)
+   and the English headings ran into each other; フィヨルダル still stands on one line */
+.plate-watch .conquest-scores th, .plate-watch .conquest-scores td { padding-left: 2px; padding-right: 2px; }
+.plate-watch .conquest-scores thead th:first-child { width: 36px; } .plate-watch .conquest-scores thead th:nth-child(4) { width: 66px; }
+:lang(en) .plate-watch .conquest-scores thead th:nth-child(3) { width: 58px; }
+.plate-watch .conquest-scores tbody td:last-child { font-size: var(--t1); vertical-align: middle; }
