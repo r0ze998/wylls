@@ -11,6 +11,8 @@
 //   ?tileweather=off  tile-weather: weather over the land — rain, snow, ash, sand, mist (map/tileweather.mjs; also off with Effects off)
 //   ?bigbld=off       multitile-bld: the headline buildings over 2–3 hexes (map/bigbld.mjs; the one-hex art instead) — demo/src/bigbld-hud.mjs
 //   ?tiles=off        all of the above at once (the map as on main before the tile work)
+//   (?bldwork=off — the own buildings at work, map/bldwork.mjs — is read through tileSwitchOff('bldwork') too, so
+//    ?tiles=off turns it off as well; it is not in TILE_SWITCHES: the walletless demo and the live page each start it)
 // …and ONE switch the other way round, OFF unless asked for (new work behind a switch until the owner has looked, Q-VLF-1):
 //   ?villagelife=on   village-life-fx: villagers, carts between own villages, hearth lights, market bustle (map/villagelife.mjs;
 //                     also off with Effects off; ?tiles=off wins over it)

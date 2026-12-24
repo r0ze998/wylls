@@ -126,7 +126,7 @@ import { fanRoom, fanFits, fanSpot, panToSpot, cardRoom, cardSpan } from './hud/
 import { mountTextures } from './hud/textures.mjs';
 import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
-import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
+import { startFx, motion as fxMotion, on as fxOn, fx as pageFx } from './fx/index.mjs'; import { startBuildingWork } from './map/bldwork-start.mjs';   // (one line: docs/frontier/PLAY-DEMO*.md name this file's lines)
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
@@ -6297,6 +6297,7 @@ export async function boot() {
     // (fix-loop5, B-13: an illustrated icon that failed to load — the server out of reach for a moment — is asked again)
     watchArtIcons(globalThis.document);
     startFx({ map, canvas, effects: () => FS.ui?.effects, shake: () => FS.ui?.shake });   // the effects layer and, with ?fx=, its demo switch (fx/index.mjs)
+    startBuildingWork({ FS, fx: pageFx });   // the own buildings at work on their tiles (map/bldwork.mjs, asked for on demand; ?bldwork=off / ?tiles=off: none)
     // `?fx=hand-…`: the conquest panels alone, from records of finished runs, under the demo tag (hud/handdemo.mjs; loaded on demand)
     try { const q = new URLSearchParams(_G.location?.search ?? ''); if (/(^|,)\s*hand-/.test(q.get('fx') ?? '')) import('./hud/handdemo.mjs').then(m => m.startHandDemo({ params: q })).catch(e => console.warn('hand demo:', e)); } catch { /* no address */ }
     renderLenses();
