@@ -17,7 +17,7 @@
 /* the signature's "Copy" takes a finger */
 @media (max-width: 759px) { .conquest-keep .kh-copy { min-height: var(--target); min-width: var(--target); } }
 
-/* the spectator's corner plate, 266 px: the last column was 48 px of room for figures of 59 ("12,333.3" stood out of the plate)
+/* the spectator's corner plate, 266 px: the last column was 48 px of room for figures of 59 ("12,333.3" ran past its row to the plate's edge)
    and the English headings ran into each other; フィヨルダル still stands on one line */
 .plate-watch .conquest-scores th, .plate-watch .conquest-scores td { padding-left: 2px; padding-right: 2px; }
 .plate-watch .conquest-scores thead th:first-child { width: 36px; } .plate-watch .conquest-scores thead th:nth-child(4) { width: 66px; }
