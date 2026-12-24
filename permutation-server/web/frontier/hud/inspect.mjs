@@ -264,9 +264,12 @@ export function renderBrief(FS, terrainOf) {
   // the place by its name (map/names.mjs, which follows the survey through the model); its coordinates are under the inspector's details
   const name = placeName(m);
   const what = html`${site?.state === 'holding' ? swatch(site.faction) : ''}<span>${name}</span>`;
-  return html`<div class="sel-brief" role="status">${icon('pin')}<span class="sel-what">${L`選択中`}: ${what}${t?.hosts?.length ? html` · ${L`軍勢 ${fmtNum(t.hosts.length)}`}` : ''}</span>
+  return html`<div class="sel-brief village-read" role="status">${icon('pin')}<span class="sel-what">${L`選択中`}: ${what}${t?.hosts?.length ? html` · ${L`軍勢 ${fmtNum(t.hosts.length)}`}` : ''}</span>
     <button type="button" class="btn small" data-act="sel-open">${L`詳しく見る`}</button><button type="button" class="btn small quiet" data-act="sel-clear" aria-label="${L`選択を外す`}">${icon('close')}</button></div>`;
 }
+
+/** (p3-inspect-phone-readability) Two Japanese words the browser's own phrase breaking still cuts (「と / なりの」, 「落と / して」), kept whole; any other text as it is. */
+const whole = text => String(text).split(/(となりの|落として)/).map((s, i) => (i % 2 ? html`<span class="nowrap">${s}</span>` : s));
 
 /**
  * The inspector: a compact card with the name first (the village, the camp or the land, then
@@ -275,7 +278,7 @@ export function renderBrief(FS, terrainOf) {
  */
 export function render(FS, terrainOf, activities = null) {
   const m = inspectModel(FS, terrainOf);
-  if (!m) return html`<section class="inspect" aria-labelledby="inspect-title">${cardHead({ id: 'inspect-title', ic: 'eye', title: L`選択` })}<p class="muted">${L`地図のマスを選ぶと、そこにあるものがここに出ます。`}</p></section>`;
+  if (!m) return html`<section class="inspect village-read" aria-labelledby="inspect-title">${cardHead({ id: 'inspect-title', ic: 'eye', title: L`選択` })}<p class="muted">${L`地図のマスを選ぶと、そこにあるものがここに出ます。`}</p></section>`;
   const t = m.tile, site = t?.site;
   // a name before coordinates (UX design 5.3): the village, the camp or the land, then where it is
   const terrain = t?.terrain ? (TERRAIN_TEXT[t.terrain]?.() ?? t.terrain) : null;
@@ -299,8 +302,10 @@ export function render(FS, terrainOf, activities = null) {
   //  and the viewer's nation known): otherwise the chip is as before)
   const relHere = held && !site.mine ? m.relation.find(r => r.faction === site.faction) ?? null : null;
   const relId = relHere ? (relHere.friendly ? 'ally' : 'hostile') : null;
-  const relTag = relId ? html` <span class="rel-tag rel-tag-${relId}" data-rel-tag="${relId}">${raw(relationSvg(relId, 14))}<b>${RELATION_TEXT[relId]()}</b></span>` : '';
-  const side = site?.mine ? chip(L`あなたの村`, 'you') : held ? chip(html`${raw(leaderHex(site.faction, { size: 30 }))}${swatch(site.faction)}${factionName(site.faction)}${relTag}`) : t?.camp ? chip(L`${fmtNum(t.camp.troops)} 兵`, 'bad')
+  // (p3-inspect-phone-readability: its own chip under the nation's, not a second half of it — side by side the two were as
+  //  wide as half the desktop's drawer and lay over the village's name, 「Stronghold of Rowell」)
+  const relTag = relId ? html`<br><span class="chip chip-${relId === 'ally' ? 'ok' : 'bad'}" data-rel-tag="${relId}">${raw(relationSvg(relId, 14))}${RELATION_TEXT[relId]()}</span>` : '';
+  const side = site?.mine ? chip(L`あなたの村`, 'you') : held ? html`<span>${chip(html`${raw(leaderHex(site.faction, { size: 30 }))}${swatch(site.faction)}${factionName(site.faction)}`)}${relTag}</span>` : t?.camp ? chip(L`${fmtNum(t.camp.troops)} 兵`, 'bad')
     : s1 ? (s1.own ? chip(L`あなたのもの`, 'you') : chip(html`${swatch(s1.faction)}${factionName(s1.faction)}`)) : '';
   const chips = [];
   if ((held || site?.state === 'freeCity') && site.garrison !== null) chips.push(chip(L`守備隊 ${fmtNum(site.garrison)}`, '', 'shield'));
@@ -318,8 +323,8 @@ export function render(FS, terrainOf, activities = null) {
   const waterRule = t?.terrain === 'Water' && Number.isFinite(FS?.sample?.water?.fish) ? FS.sample.water : null;
   // (war-per-turn-rates, owner Q-LPT-8 (a): every figure of it is a rate — per turn in the War, clock.mjs rateShown)
   const wr = n => fmtNum(rateShown(n));
-  if (waterRule) chips.push(chip(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
-    : L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`, 'ok', 'check'));
+  if (waterRule) chips.push(chip(whole(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
+    : L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`), 'ok', 'check'));
   // every chip explains itself (UX design 12.6; the second check: the viewer's own village carried 「シンダー 敵対」 with
   // nothing to say whose stance toward whom). On another nation's village the chip says how that nation stands toward
   // the viewer's; how the other nations of the province stand is a fact of the province and waits under "details".
@@ -350,11 +355,13 @@ export function render(FS, terrainOf, activities = null) {
   if (terrain) facts.push(html`<div class="row"><dt>${L`地形`}</dt><dd>${terrain}</dd></div>`);
   if (m.relation.length) facts.push(html`<div class="row"><dt>${L`この州に村を持つほかの国`}</dt><dd>${m.relation.map(r => html`<span class="nowrap">${swatch(r.faction)}${r.friendly ? L`${factionName(r.faction)}（あなたの国と友好）` : L`${factionName(r.faction)}（あなたの国と敵対）`}</span> `)}</dd></div>`);
   if (!t && m.owners.length) facts.push(html`<div class="row"><dt>${L`村を持つ国`}</dt><dd>${m.owners.map(f => html`<span class="nowrap">${swatch(f)}${factionName(f)}</span> `)}</dd></div>`);
-  return html`<section class="inspect" aria-labelledby="inspect-title">
+  // (p3-inspect-phone-readability: `village-read` is borrowed for its one rule, no Japanese word broken over two lines,
+  //  people/leaders.css)
+  return html`<section class="inspect village-read" aria-labelledby="inspect-title">
     ${cardHead({ id: 'inspect-title', ic: mark, pic: held ? villageDrawn(site.faction, site.tier ?? 0) : null, title: name ?? provinceName(FS, m.p, m.q), sub: name ? where : m.wide ? wideRingText(m.ring) : ringText(m.place, m.ring), side })}
     ${site?.owner ? html`<p class="inspect-owner">${personChip(site.owner, site.faction, { size: 44, full: true, own: !!site.mine, note: L`この村の領主` })}</p>` : ''}
     ${chips.length ? html`<p class="fact-chips">${chips}</p>` : ''}
-    ${m.opened && m.level < 3 ? html`<p class="insp-survey">${chip(m.level === 2 ? L`測量済み` : L`未測量`, '', 'chart')}<span class="muted">${m.level === 2 ? L`前に見た範囲です。土地と村を、色を落として描きます。` : L`まだ見ていない範囲です。地形だけを図にしています。`}</span></p>` : ''}
+    ${m.opened && m.level < 3 ? html`<p class="insp-survey">${chip(m.level === 2 ? L`測量済み` : L`未測量`, '', 'chart')} <span class="muted">${m.level === 2 ? whole(L`前に見た範囲です。土地と村を、色を落として描きます。`) : L`まだ見ていない範囲です。地形だけを図にしています。`}</span></p>` : ''}
     ${main.length ? html`<div class="actions insp-acts">${main.map((a, i) => btn({ ...a, primary: a.primary && i === main.findIndex(x => x.primary) }))}</div>` : ''}
     ${hosts}${doing}
     ${s1On() && FS.mode === 'play' && t && (m.level === 3 || ownHostsOn(FS, m.p, m.q, t.idx).length || raidOffers(FS).some(r => r.p === m.p && r.q === m.q && r.tile === t.idx)) ? renderS1Tile(FS, { p: m.p, q: m.q, idx: t.idx }) : ''}
