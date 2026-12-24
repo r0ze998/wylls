@@ -2610,7 +2610,6 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   //  window shows: pothud.mjs; '' in the classic card, which has no prize. `m.pot` is the record's `prize`)
   // (Pot PR 4: `m.potCourse`, set by render — the prize box's second line, who is on course to receive it: potbox-hud.mjs, the
   //  war's lazy chunk, `__wyllsPotBox.courseHtml`)
-  // (start screen: no nation joined yet — keep the prize / Demo USDC line off the player-facing card)
   const pot = m.pot && Number.isInteger(m.player) ? potLineHtml(m.pot, m.player, t === TEXT.en ? 'en' : 'ja', { name: nationName, course: m.potCourse ?? '' }) : '';
   return `${head}${pot}${warStripHtml(m.war, t, m.result)}${m.pactRow ?? ''}${race}${again}<div class="dg-body">${body}</div>`;
 }
