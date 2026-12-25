@@ -6,6 +6,7 @@
 //   node play.mjs --url <MCP_URL> --once --dry-run     what it would order now (the bridge makes its test keys, sends nothing)
 //   node play.mjs --url <MCP_URL> --nation 2           one order a turn, until Ctrl-C
 //   node play.mjs --url <MCP_URL> … -- --dir <dir> --max-sends-day 20     options after `--` are the bridge's own
+//                                                    (among them `--max-marches-day 0`: no marches)
 //
 // Outside the repository add --bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs.
 // It needs no npm package: a checkout and Node 20 or later are enough.

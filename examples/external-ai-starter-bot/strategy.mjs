@@ -210,7 +210,6 @@ export function choose(options, advice = null) {
   if (options.canActNow === false) return { choice: null, why: `no order this turn: ${text(typeof options.blocked === 'string' ? options.blocked : options.blocked?.why ?? options.myLimit?.why, 80) ?? 'wait for the next turn'}` };
   const free = list(options.options).filter(o => isObj(o) && typeof o.id === 'string' && CHOICE.test(o.id) && !o.held)
     .map(o => ({ id: o.id, kind: text(o.kind, 24) ?? '' }));
-  if (!free.length) return { choice: null, why: 'every offered order is held back this turn' };
   const first = kinds => kinds.map(k => free.filter(o => o.kind === k).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]).find(Boolean);
   // 1. the first steps always come first
   const start = first(['join', 'home']);
@@ -218,6 +217,7 @@ export function choose(options, advice = null) {
   // 2. a turn the server keeps for an army that can leave in some minutes: it is worth more than anything free now
   const again = options.suggested === 'wait' ? int(options.askAgainInSecs, 30, 600) : null;
   if (again !== null) return { choice: null, why: `this turn is kept for an army: looking again in ${again} s`, againSecs: again };
+  if (!free.length) return { choice: null, why: 'every offered order is held back this turn' };
   // 3. under threat: an army before the economy
   const top = advice?.priorities?.[0];
   if (top && (top.action === 'defend-keep' || top.action === 'defend-site' || top.action === 'hold-the-line')) {
