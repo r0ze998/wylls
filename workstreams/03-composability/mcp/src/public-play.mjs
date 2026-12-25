@@ -510,31 +510,31 @@ export const haltFile = file => (file ? () => { try { return existsSync(file); }
  * redirect, bounded answer, JSON only. `xff`: the caller's address, sent as X-Forwarded-For so that the gateway's
  * per-network sponsor limits count the real caller (the gateway trusts it from its herald peer, loopback: --public-proxy xff).
  * → `{status, body}` for every HTTP answer (a refusal is an answer); throws PublicError GatewayUnavailable when none came
- * (`sent`: false for a GET, null — not known — for a POST whose bytes may have left).
+ * (`sent`: false for a read, null — not known — for an order whose bytes may have left). `read`: the POSTs that only ask.
  */
 export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetch(...a), timeoutMs = 30_000 }) {
   const root = String(base).replace(/\/+$/, '');
-  async function call(method, path, { body, xff = null } = {}) {
+  async function call(method, path, { body, xff = null, read = method === 'GET' } = {}) {
     const headers = { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(xff ? { 'x-forwarded-for': xff } : {}) };
     let res, raw;
     try {
       res = await f(`${root}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
       raw = await res.text();
-    } catch { throw new PublicError('GatewayUnavailable', 'the world\'s gateway did not answer', { sent: method === 'GET' ? false : null, retryable: method === 'GET' }); }
-    if (raw.length > MAX_GATEWAY_ANSWER) throw new PublicError('GatewayUnavailable', 'the gateway\'s answer is too large', { sent: method === 'GET' ? false : null, retryable: false });
+    } catch { throw new PublicError('GatewayUnavailable', 'the world\'s gateway did not answer', { sent: read ? false : null, retryable: read }); }
+    if (raw.length > MAX_GATEWAY_ANSWER) throw new PublicError('GatewayUnavailable', 'the gateway\'s answer is too large', { sent: read ? false : null, retryable: false });
     let v = null;
     try { v = JSON.parse(raw); } catch { /* answered below */ }
     if (!v || typeof v !== 'object' || Array.isArray(v)) {
       // (a proxy's HTML error page, an empty 502: the gateway itself always answers JSON)
-      throw new PublicError('GatewayUnavailable', `the gateway answered HTTP ${res.status} without JSON`, { sent: method === 'GET' || res.status === 404 || res.status === 502 ? false : null, retryable: true });
+      throw new PublicError('GatewayUnavailable', `the gateway answered HTTP ${res.status} without JSON`, { sent: read || res.status === 404 || res.status === 502 ? false : null, retryable: true });
     }
     return { status: res.status, body: v };
   }
   return {
-    info: o => call('POST', '/f/devnet-play/act/context', { ...o, body: { schema: GATEWAY_SCHEMAS.info } }),
+    info: o => call('POST', '/f/devnet-play/act/context', { ...o, read: true, body: { schema: GATEWAY_SCHEMAS.info } }),
     sponsorView: o => call('GET', '/f/sponsor/join', o),
     relay: o => call('GET', '/f/relay', o),
-    actContext: (wallet, o) => call('POST', '/f/devnet-play/act/context', { ...o, body: { schema: GATEWAY_SCHEMAS.actContext, wallet } }),
+    actContext: (wallet, o) => call('POST', '/f/devnet-play/act/context', { ...o, read: true, body: { schema: GATEWAY_SCHEMAS.actContext, wallet } }),
     tx: (signature, o) => call('GET', `/f/tx/${encodeURIComponent(signature)}`, o),
     entry: (b, o) => call('POST', '/f/join', { ...o, body: b }),
     village: (b, o) => call('POST', '/f/relay', { ...o, body: b }),

@@ -292,7 +292,14 @@ test('W7 the gateway must serve the world this server reads', async () => {
   try { assert.equal((await s.tool('get_play_info', {}, { session: await s.init() })).out.error.code, 'PlayUnavailable'); } finally { await s.close(); }
   const down = scriptedGateway({ down: true });
   const d = await playServer(down);
-  try { const r = await d.tool('submit_signed_act', act(), { session: await d.init() }); assert.equal(r.out.error.code, 'GatewayUnavailable'); assert.equal(d.gate.day.used('w:all'), 0); } finally { await d.close(); }
+  try {
+    const session = await d.init();
+    for (const [name, args] of [['submit_signed_act', act()], ['get_play_info', {}], ['get_play_act_context', { wallet: act().wallet }]]) {
+      const { error } = (await d.tool(name, args, { session })).out;
+      assert.deepEqual([error.code, error.sent, error.retryable], ['GatewayUnavailable', false, true], `${name}: the server was still asking which world the gateway serves: no order left`);
+    }
+    assert.equal(d.gate.day.used('w:all'), 0);
+  } finally { await d.close(); }
 });
 
 test('W8 the audit line of a write: tool and outcome, never the transaction, the player, an argument or the address', async () => {
