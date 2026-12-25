@@ -11,8 +11,9 @@
 //
 // launch lane 2 (2026-12-25), the second part: WHAT THE RELAY WRITES MUST LET THE SAME GATEWAY START AGAIN. The restart
 // tests (frontier-relay-resume) are on the same list of tests CI leaves out, and with the fix of the dropped send undone
-// every CI list stayed green. Same rules here: the relay's own code closes a send that is already on file and stops at the
-// first thing after that; the "chain" is an object; the only file is the relay's state file in a temporary directory.
+// every CI list stayed green. Same rules here: the relay's own code runs, with an object as the chain and the state file in
+// a temporary directory. The third part takes one transaction through the whole send: the one thing only a key can do, the
+// fee payer's signature, is 64 fixed bytes given by the test (`sign` of sponsor()), which this chain does not check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +22,11 @@ import path from 'node:path';
 import { loadFrontierConfig, checkFrontierConfig, FRONTIER_DEFAULTS, validateRelayRecords } from '../src/frontier/config.mjs';
 import { sponsorJoinLimits, sponsorJoinConfigProblems } from '../src/frontier/join-sponsor.mjs';
 import { sponsorOf } from '../src/frontier/app.mjs';
-import { sponsor, withJoinSponsor, withActSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
+import { settleOpenSends, SETTLE_ASK_AFTER_MS, SETTLE_EVERY_MS, sponsor, withJoinSponsor, withActSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
+import { busyPayers } from '../src/frontier/relay-attempts.mjs';
+import { compileMessage, parseTransaction, wireTransaction } from '../client/src/solana-tx.mjs';
+import { signatureOf } from '../src/cosign.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 import { QUOTA, QuotaBook } from '../src/frontier/quota.mjs';
 import { RateLimiter, ReplayCache } from '../src/guards.mjs';
 import { createStateStore } from '../src/state-store.mjs';
@@ -218,4 +223,144 @@ test('restart: a record no relay writes is still refused', t => {
   refusedFile('no signature', a => { delete a.signature; });
   refusedFile('no lifetime', a => { a.lastValidBlockHeight = null; });
   refusedFile('a quota nobody can hold', (a, s) => { s.quota['addr:203.0.113.9'].left = 2 * QUOTA.burst + 1; });
+});
+
+// ---- launch lane 2: open sends are settled together, and a payer that waits is passed over --------------------------------
+const sigOf = i => String.fromCharCode(65 + i).repeat(87);   // (told apart by the stand-in chain only; nothing decodes them)
+const FINAL = { confirmationStatus: 'finalized', err: null };
+
+test('GET /f/relay passes over a payer whose last send is not final yet, and starts settling the open sends', async t => {
+  const { store } = savedRelay(t);
+  Object.assign(store.state.relayPending, { a: openSend({ feePayer: 'P0', signature: sigOf(0) }), b: openSend({ feePayer: 'P1', signature: sigOf(1), status: 'finalized', outcome: 'landed' }) });
+  let asked = null;
+  const pool = { draw: ({ avoid }) => ({ publicKey: { toBase58: () => ['P0', 'P1'].find(p => !avoid.has(p)) } }) };
+  const ctx = { store, pool, programId: 'p', blockhashes: { latest: async () => ({ blockhash: 'h', lastValidBlockHeight: 150 }) }, chain: { season: async () => { throw new RouteError(503, 'no season read here', 'WorldUnavailable'); } },
+    connection: { getSignatureStatuses: async s => { asked = s; return { value: [FINAL] }; } }, quota: {}, log: () => {} };
+  const get = async () => (await relayRoutes['GET /f/relay'](ctx, { url: new URL('http://x/f/relay') })).body.feePayer;
+  assert.equal(await get(), 'P1', 'P0 waits; P1\'s send is final');
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(asked, [sigOf(0)]); assert.equal(store.state.relayPending.a.outcome, 'landed');
+  assert.equal(await get(), 'P0', 'settled without a player having met it');
+});
+
+test('settling: one status read closes what is final; a send the chain does not know is closed on proof only; a failed save changes nothing', async t => {
+  const { store, startsAgain } = savedRelay(t);
+  const p = store.state.relayPending;
+  const keys = ['landed', 'failed', 'confirmed', 'lost'].map((_, i) => `msg:${String(i).repeat(64)}`);
+  keys.forEach((k, i) => { p[k] = openSend({ signature: sigOf(i), feePayer: `P${i}` }); });
+  let reads = 0, first = 999, down = false;
+  const rows = { [sigOf(0)]: FINAL, [sigOf(1)]: { confirmationStatus: 'finalized', err: { x: 1 } }, [sigOf(2)]: { confirmationStatus: 'confirmed', err: null } };
+  const lines = [];
+  const ctx = { store, log: l => lines.push(l), connection: { getSignatureStatuses: async s => { reads++; if (down) throw new Error('429'); return { value: s.map(x => rows[x] ?? null) }; }, getBlockHeight: async () => 151, getTransaction: async () => null, getFirstAvailableBlock: async () => first } };
+  const T = 1_000_000, state = () => keys.map(k => p[k].outcome ?? p[k].status);
+  const save = store.save; store.save = () => { throw new Error('disk full'); };
+  await assert.rejects(settleOpenSends(ctx, T), /disk full/);
+  assert.deepEqual(state(), ['submitted', 'submitted', 'submitted', 'submitted']);
+  store.save = save;
+  assert.equal(await settleOpenSends(ctx, T + 1), 0, 'not again at once'); assert.equal(reads, 1);
+  const both = await Promise.all([settleOpenSends(ctx, T + SETTLE_EVERY_MS), settleOpenSends(ctx, T + 2 * SETTLE_EVERY_MS)]);
+  assert.deepEqual(both, [2, 0], 'one at a time'); assert.equal(reads, 2);
+  assert.deepEqual(state(), ['landed', 'failed', 'submitted', 'submitted']);
+  assert.deepEqual([...busyPayers(p)], ['P2', 'P3']);
+  // past its lifetime but the node's history starts later: open, and said so once
+  await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS); await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS + SETTLE_EVERY_MS);
+  assert.equal(state()[3], 'submitted'); assert.equal(lines.length, 1); assert.match(lines[0], /P3/);
+  first = 50;
+  assert.equal(await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS + 700_000), 1); assert.equal(state()[3], 'expired');
+  down = true; await assert.rejects(settleOpenSends(ctx, T + 2_000_000), /429/); down = false;
+  rows[sigOf(2)] = FINAL; assert.equal(await settleOpenSends(ctx, T + 3_000_000), 1, 'a failed read does not stop the next round');
+  keys.forEach(k => { p[k].signature = SIG; p[k].feePayer = PAYER; }); store.save();
+  assert.doesNotThrow(startsAgain, 'what it wrote loads again');
+});
+
+test('a record without a slot (an old one, or its read failed) can still be proven dropped, from its lifetime; never from less history', async t => {
+  for (const [first, closes] of [[8_700, true], [8_701, false]]) {
+    const old = openSend({ lastValidBlockHeight: 9_000 }); delete old.feePayer; delete old.slotFloor;
+    const { store } = savedRelay(t, { relayPending: { [`sig:${SIG}`]: old } });
+    const node = { getSignatureStatuses: async () => ({ value: [null] }), getBlockHeight: async () => 9_001, getTransaction: async () => null, getFirstAvailableBlock: async () => first };
+    if (closes) { await relayClosesOpenSend(store, node); assert.equal(old.outcome, 'expired'); }
+    else await assert.rejects(relayClosesOpenSend(store, node), /no finalized outcome/);
+  }
+});
+
+// ---- launch lane 2: one transaction through the whole send -----------------------------------------------------------------
+const WORLD = { GENESIS_TS: 1_000n, MIN_REVEAL_PRIORITY_MILLI: 1n, REVEAL_CU_LIMIT: 200_000, REVEAL_LOADED_LIMIT: 65_536, MARCH_FEE: 0n, SEAL_BOND: 0n, LAYOUT_VERSION: 1 };
+/** `go()`: the relay's own sponsor() on settle transaction number `n` of PAYER; `chain` replaces answers of the stand-in chain. */
+function relaySend(store, chain = {}) {
+  const connection = {
+    getBalance: async () => 10_000_000, getSlot: async () => 4_242, sendRawTransaction: async wire => signatureOf(wire),
+    simulateTransaction: async () => ({ value: { err: null, logs: [], accounts: [{ lamports: 9_995_000 }] } }), getSignatureStatuses: async s => ({ value: s.map(() => null) }), getBlockHeight: async () => 1, ...chain,
+  };
+  const ctx = {
+    store, connection, addresses: { season: 'season' }, programId: W1, pool: { has: k => k === PAYER, keypair: () => null, note() {} }, sent: new Map(),
+    relayed: new ReplayCache(), limiter: new RateLimiter(), quota: new QuotaBook({ store }), blockhashes: { expiryOf: async (_, hint) => Math.min(hint ?? 1_000_000, 1_000_000) },
+    chain: { season: async () => WORLD, clock: async () => ({ unixTimestamp: 1_500 }) },
+  };
+  const shape = { name: 'Harvest', kind: 'settle', authority: null, feePayer: PAYER, signers: [PAYER], accounts: { season: 'season' } };
+  const go = (n = 1, more = {}) => {
+    const tx = parseTransaction(wireTransaction(compileMessage({ feePayer: PAYER, recentBlockhash: PAYER, instructions: [{ programId: W1, keys: [], data: [n] }] })));
+    return sponsor(ctx, { ip: '203.0.113.9' }, { tx, wire: null, shape, sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n)]), ...more });
+  };
+  return { ctx, go };
+}
+const newest = attempts => Object.values(attempts).at(-1);
+
+test('send: the record is on file before the bytes leave, closed records of the day before go with it, and the answer is written after it', async t => {
+  const other = extra => openSend({ feePayer: W1, ...extra }), closed = lastValidBlockHeight => other({ status: 'finalized', outcome: 'landed', lastValidBlockHeight });
+  const [old, fresh, open] = ['0', '1', '2'].map(c => `msg:${c.repeat(64)}`);
+  const { store, onFile, startsAgain } = savedRelay(t, { relayPending: { [old]: closed(1_000), [fresh]: closed(999_900), [open]: other({ lastValidBlockHeight: 1_000 }) } });
+  let atSend = null;
+  const { ctx, go } = relaySend(store, { sendRawTransaction: async wire => { atSend = onFile(); return signatureOf(wire); } });
+  // (a last block the client names itself never shortens the send's life: it would count as dropped while it can still land)
+  const { ok, signature } = await go(1, { lastValidBlockHeight: 5 });
+  assert.equal(ok, true);
+  assert.deepEqual(Object.keys(atSend.relayPending).slice(0, 2), [fresh, open], 'the open one stays, however old');
+  assert.equal(Object.keys(atSend.relayPending).length, 3);
+  assert.deepEqual(newest(atSend.relayPending), { status: 'unknown', signature, lastValidBlockHeight: 1_000_000, feePayer: PAYER, slotFloor: 4_242, kind: 'Harvest', quotaKey: newest(atSend.relayPending).quotaKey, day: 0, moved: '0' });
+  assert.deepEqual(newest(onFile().relayPending), { ...newest(atSend.relayPending), status: 'submitted' });
+  assert.equal(ctx.sent.get(signature).lastValidBlockHeight, 1_000_000);
+  assert.doesNotThrow(startsAgain);
+});
+
+test('send: an answer that comes after the send was closed leaves it closed, also when that cannot be saved', async t => {
+  for (const diskFull of [false, true]) {
+    const { store, onFile } = savedRelay(t);
+    const save = store.save;
+    const { ctx, go } = relaySend(store, {
+      getSignatureStatuses: async s => ({ value: s.map(() => FINAL) }),
+      sendRawTransaction: async wire => {   // the chain is final before the RPC answers, and another request sees that
+        assert.equal(await settleOpenSends(ctx), 1);
+        if (diskFull) store.save = () => { throw new Error('disk full'); };
+        return signatureOf(wire);
+      },
+    });
+    if (diskFull) await assert.rejects(go(), refused('RelayPending', 503)); else await go();
+    store.save = save;
+    for (const a of [newest(store.state.relayPending), newest(onFile().relayPending)]) assert.deepEqual([a.status, a.outcome], ['finalized', 'landed']);
+    assert.equal(busyPayers(store.state.relayPending).size, 0, 'its payer does not wait for it a second time');
+  }
+});
+
+test('send: without a record on file nothing leaves; without an answer the payer waits for proof; the same transaction never leaves twice', async t => {
+  const sent = [];
+  let answer = () => { throw new Error('timeout'); }, rows = null, height = 1;
+  const { store, onFile } = savedRelay(t);
+  const { go } = relaySend(store, { sendRawTransaction: async wire => { sent.push(signatureOf(wire)); return answer(wire); }, getSignatureStatuses: async s => ({ value: s.map(() => rows) }),
+    getBlockHeight: async () => height, getTransaction: async () => null, getFirstAvailableBlock: async () => 1 });
+  await assert.rejects(go(1), refused('RelayOutcomeUnknown', 504));
+  assert.equal(sent.length, 1); assert.equal(newest(onFile().relayPending).status, 'unknown');
+  await assert.rejects(go(2), refused('RelayPending', 503), 'the payer waits');
+  await assert.rejects(go(1), refused('RelayPending', 503));
+  assert.equal(sent.length, 1);
+  height = 1_000_001;   // past its last block, and the chain has no such transaction: proven dropped
+  await assert.rejects(go(1), refused('Duplicate', 409));
+  assert.equal(newest(onFile().relayPending).outcome, 'expired'); assert.equal(sent.length, 1);
+  // an RPC that answers with another signature is no answer
+  answer = () => SIG;
+  await assert.rejects(go(2), refused('RelayOutcomeUnknown', 504)); assert.equal(newest(onFile().relayPending).status, 'unknown');
+  // the record cannot be written: nothing leaves
+  rows = FINAL; answer = signatureOf;
+  const save = store.save; store.save = () => { if (Object.values(store.state.relayPending).some(a => a.status === 'unknown')) throw new Error('disk full'); return save.call(store); };
+  await assert.rejects(go(3), /cannot durably record a signed relay attempt/);
+  assert.equal(sent.length, 2);
 });

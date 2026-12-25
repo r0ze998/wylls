@@ -237,8 +237,9 @@ async function quotaFrame(ctx) {
  * such a permission remains used if the RPC outcome is ambiguous.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
+ * `sign`: puts the relay keys' signatures on the message (a test that may use no key passes its own; no route does).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -301,7 +302,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   let post;
   let signed;
   try {
-    signed = signAs(tx, [pool.keypair(shape.feePayer), ...extraSigners]);
+    signed = sign(tx, [pool.keypair(shape.feePayer), ...extraSigners]);
     // The fee payer's balance around the simulation: the larger reading, so a
     // top-up landing in between can never hide a drain (it can only refuse).
     const balance = async () => BigInt(await connection.getBalance(new PublicKey(shape.feePayer), 'confirmed'));
