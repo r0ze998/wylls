@@ -25,7 +25,7 @@ test('the host table fits the paper: names whole, the stance and the result may 
 });
 
 test('on a phone "Copy" is 44 px high', () => {
-  assert.match(css, /@media \(max-width: 759px\) \{ \.report \.rep-ref \.kh-copy \{ min-height: var\(--target\); \} \}/);
+  assert.match(css, /@media \(max-width: 759px\) \{ \.report \.rep-ref \.kh-copy \{ min-height: var\(--target\); min-width: var\(--target\); \} \}/);
   assert.match(web('frontier.css'), /--target: 44px/);
 });
 

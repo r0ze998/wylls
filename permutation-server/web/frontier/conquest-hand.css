@@ -17,7 +17,7 @@
 .kh-sig { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: var(--t1); }
 .kh-sig-k { opacity: .8; }
 .kh-sig code { padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.2); font: 600 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .02em; white-space: nowrap; }
-.kh-copy { min-height: 24px; padding: 1px 8px; border: 1px solid rgba(201,162,74,.75); border-radius: 6px; background: linear-gradient(180deg, #24463e, #152b26); color: var(--ivory); font: 650 11px/1.4 var(--ui); cursor: pointer; }
+.kh-copy { min-height: 24px; padding: 1px 8px; border: 1px solid rgba(201,162,74,.75); border-radius: 6px; background: linear-gradient(180deg, #24463e, #152b26); color: var(--ivory); font: 650 11px/1.4 var(--ui); white-space: nowrap; cursor: pointer; }
 .kh-copy:hover { border-color: var(--brass-hi); }
 .kh-copy:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 
@@ -260,7 +260,7 @@
 .report .stores .person { flex-wrap: wrap; gap: 2px 8px; }
 .report .stores .person-name { overflow-wrap: normal; word-break: keep-all; }
 :lang(ja) .report :is(p, li, td, .doc-place) { word-break: auto-phrase; }
-@media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); } }
+@media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); min-width: var(--target); } }
 /* the drawer beside the map: the two sides as on a phone, face over figures (they were printed over each other), the title on its own line */
 @media (min-width: 760px) {
   .panel:not([data-doc="wide"]) .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
