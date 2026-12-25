@@ -1,0 +1,12 @@
+{
+  "_": "Settings for mac-jobs.mjs: where World 4's programs and files are on this Mac. ~ is the home directory. Leave a part out (null) and its job is not written. No key, token or secret belongs in here.",
+  "world": 4,
+  "runDir": "~/CHANGE-ME/world4",
+  "logDir": "~/CHANGE-ME/logs",
+  "loops": { "herald": "run-herald-w4.sh", "keeper": "run-keeper-w4.sh", "world-goals": "run-world-goals-w4.sh", "gateway": "run-gateway-w4.sh" },
+  "quickTunnel": true,
+  "residents": { "config": "~/CHANGE-ME/world4-ai-residents.json", "checkout": "~/CHANGE-ME/the-checkout-it-runs-from" },
+  "mcp": { "env": "~/CHANGE-ME/world4-mcp.env", "checkout": "~/CHANGE-ME/the-checkout-it-runs-from" },
+  "watch": { "checkout": "~/CHANGE-ME/a-checkout-that-has-world-watch", "args": "--public-host-file ~/CHANGE-ME/world4/public-host --judges ~/CHANGE-ME/world4/world-goals-4/archive-w4.jsonl" },
+  "keepAwake": true
+}

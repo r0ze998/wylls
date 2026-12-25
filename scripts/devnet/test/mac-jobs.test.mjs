@@ -1,0 +1,90 @@
+// mac-jobs.mjs + mac-job.sh + mac-tunnel.sh: a made-up run directory, and what launchd would start. launchd itself is never asked.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { jobsOf, plist } from '../production/mac/mac-jobs.mjs';
+
+const MAC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../production/mac'), REPO = path.resolve(MAC, '../../../..');
+const skip = process.platform !== 'darwin' && 'launchd jobs are for a Mac';
+const T = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'wylls-mac-')), at = (...p) => path.join(T, ...p);
+const started = [];
+test.after(() => { for (const c of started) try { process.kill(-c.pid, 'SIGKILL'); } catch { /* it ended */ } fs.rmSync(T, { recursive: true, force: true }); });
+const put = (f, text, mode = 0o644) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), text, { mode }); };
+const until = async (what, ok) => { for (let i = 0; i < 150; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(`waited 15 s for: ${what}`); };
+const LOOPS = { herald: 'run-herald-w4.sh', keeper: 'run-keeper-w4.sh', 'world-goals': 'run-world-goals-w4.sh', gateway: 'run-gateway-w4.sh' };
+const settings = { world: 4, runDir: '~/run & more/world4', logDir: '~/logs', loops: LOOPS, quickTunnel: true, residents: { config: '~/res.json', checkout: '~/src' }, mcp: { env: '~/mcp.env', checkout: '~/src' }, watch: { checkout: REPO, args: '--public-host-file ~/ph' }, keepAwake: true };
+for (const [n, f] of Object.entries(LOOPS)) put(`run & more/world4/${f}`, `#!/bin/zsh\nprint "${n} \$\$" >> ${at('ups')}\nwhile true; do sleep 1; done\n`, 0o755);
+fs.mkdirSync(at('logs')); put('res.json', '{}'); put('mcp.env', ''); put('src/scripts/devnet/ai-supervisor.mjs', ''); put('src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh', '');
+// `ps`, but only what belongs to this test: the machine this runs on may run the real world
+put('ps', `#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "${T}" | grep -v "grep -F"\necho "1 launchd"\n`, 0o755);
+const env = { PATH: '/usr/bin:/bin', HOME: T, WYLLS_PS: at('ps'), MAC_JOB_PAUSE: '0.2' };
+const jobs = () => jobsOf(settings, { home: T });
+/** What launchd does with a job: its arguments, its directory, its own process group. Every --wait is a file here: no network. */
+const start = (j, over = {}) => {
+  const a = [...j.ProgramArguments]; for (let i = 0; i < a.length; i++) if (a[i - 1] === '--wait') a[i] = `file://${at('answers')}`;
+  const c = spawn(a[0], a.slice(1), { cwd: j.WorkingDirectory, env: { ...env, ...over }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  started.push(c); c.out = ''; c.stdout.on('data', (d) => { c.out += d; }); c.stderr.on('data', (d) => { c.out += d; }); c.done = new Promise((r) => c.on('close', (code) => { c.code = code; r(code); })); return c;
+};
+const ups = (n) => (fs.existsSync(at('ups')) ? fs.readFileSync(at('ups'), 'utf8') : '').split('\n').filter((l) => l.startsWith(`${n} `)).length;
+const byName = (n) => jobs().find((j) => j.Label.endsWith(`.${n}`));
+const kill = async (c) => { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* it ended */ } await c.done; };
+
+test('the jobs: every program, valid files, nothing installed, the keeper is not started again and again', { skip }, () => {
+  assert.deepEqual(jobs().map((j) => j.Label.split('.').pop()), ['herald', 'keeper', 'world-goals', 'gateway', 'tunnel', 'residents', 'mcp', 'awake', 'watch']);
+  assert.equal(byName('keeper').KeepAlive, undefined); assert.deepEqual(byName('herald').KeepAlive, { SuccessfulExit: false });
+  put('set.json', JSON.stringify({ ...settings, runDir: at('run & more/world4'), logDir: at('logs'), residents: null, mcp: null }));
+  const tool = (out) => spawnSync(process.execPath, [path.join(MAC, 'mac-jobs.mjs'), '--settings', at('set.json'), '--out', out], { encoding: 'utf8' });
+  const r = tool(at('jobs')); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Nothing is installed/);
+  const back = JSON.parse(spawnSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', at('jobs/local.wylls.w4.herald.plist')], { encoding: 'utf8' }).stdout);
+  assert.deepEqual(back, { ...byName('herald'), EnvironmentVariables: { ...byName('herald').EnvironmentVariables, HOME: os.homedir() } }, 'also with & in a path');
+  fs.mkdirSync(at('Library/LaunchAgents'), { recursive: true }); fs.symlinkSync(at('Library/LaunchAgents'), at('elsewhere'));
+  for (const d of ['Library/LaunchAgents', 'Library/LaunchAgents/x', 'elsewhere', 'elsewhere/y']) { const no = tool(at(d)); assert.equal(no.status, 1, d); assert.match(no.stderr, /installs nothing/); }
+  assert.deepEqual(fs.readdirSync(at('Library/LaunchAgents')), []);
+});
+test('settings: the example is refused until it is filled in; a file that is not there is named', { skip }, () => {
+  assert.throws(() => jobsOf(JSON.parse(fs.readFileSync(path.join(MAC, 'mac.example.json'), 'utf8')), { home: T }), /CHANGE-ME/);
+  assert.throws(() => jobsOf({ ...settings, loops: { ...LOOPS, keeper: 'no.sh' } }, { home: T }), /not there: .*no\.sh/);
+  assert.throws(() => jobsOf({ ...settings, world: 9 }, { home: T }), /worlds/); assert.throws(() => jobsOf({ ...settings, logDir: undefined }, { home: T }), /logDir/);
+  assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
+});
+test('a restart: everything waits for the herald, then runs once; a second start stays away; a killed one comes back', { skip }, async () => {
+  const names = Object.keys(LOOPS), first = Object.fromEntries(names.map((n) => [n, start(byName(n))]));
+  await until('the herald', () => ups('herald') === 1); await until('the keeper says that it waits', () => /keeper: waits for/.test(first.keeper.out));
+  assert.equal(ups('keeper') + ups('gateway') + ups('world-goals'), 0, 'not before the herald answers');
+  put('answers', 'x'); await until('all of them', () => names.every((n) => ups(n) === 1));
+  const second = names.map((n) => start(byName(n))); await Promise.all(second.map((c) => c.done));
+  for (const c of second) { assert.equal(c.code, 0); assert.match(c.out, /stays off: it runs already/); }
+  await kill(first.gateway); first.gateway = start(byName('gateway')); await until('the gateway again', () => ups('gateway') === 2);
+  assert.deepEqual(names.map(ups), [1, 1, 1, 2]);
+  for (const c of Object.values(first)) await kill(c);
+});
+test('two keepers never run: started by hand, two jobs at once, a list of programs that cannot be read', { skip }, async () => {
+  const n0 = ups('keeper'), k = byName('keeper');
+  const hand = spawn('/bin/zsh', [at('run & more/world4', LOOPS.keeper)], { env, detached: true, stdio: 'ignore' }); hand.done = new Promise((r) => hand.on('close', r)); started.push(hand);
+  await until('the keeper by hand', () => ups('keeper') === n0 + 1);
+  const job = start(k); assert.equal(await job.done, 0); assert.match(job.out, /it runs already/); await kill(hand);
+  const pair = [start(k), start(k)]; await new Promise((r) => setTimeout(r, 3000)); assert.ok(ups('keeper') - n0 - 1 <= 1, 'two at once: one at most'); for (const c of pair) await kill(c);
+  const talk = spawn('/bin/zsh', ['-c', `sleep 20; : ${at('run & more/world4', LOOPS.keeper)}`.replace(/&/g, '\\&')], { env, detached: true, stdio: 'ignore' }); talk.done = new Promise((r) => talk.on('close', r)); started.push(talk);
+  const m = ups('keeper'), sure = start(k); await until('the keeper, although a shell mentions its name', () => ups('keeper') === m + 1); await kill(sure); await kill(talk);
+  const blind = start(k, { WYLLS_PS: '/usr/bin/false' }); assert.equal(await blind.done, 0); assert.match(blind.out, /could not be listed/);
+});
+test('after the move nothing starts here, also when the world moves while a job waits', { skip }, async () => {
+  const run = at('run & more/world4'), n0 = ups('keeper'); fs.rmSync(at('answers'), { force: true });
+  const waits = start(byName('keeper')); await until('it waits', () => /waits for/.test(waits.out));
+  fs.writeFileSync(path.join(run, 'MOVED-TO-SERVER'), ''); put('answers', 'x'); assert.equal(await waits.done, 0); assert.match(waits.out, /runs on the server/);
+  for (const n of [...Object.keys(LOOPS), 'tunnel', 'residents', 'mcp']) { const c = start(byName(n)); assert.equal(await c.done, 0, n); assert.match(c.out, /runs on the server/, n); }
+  assert.equal(ups('keeper'), n0); fs.rmSync(path.join(run, 'MOVED-TO-SERVER'));
+});
+test('the tunnel: a new name reaches public-host and the herald once; an error line is no name', { skip }, () => {
+  const run = at('run & more/world4'); put('launchctl', `#!/bin/sh\necho "$@" >> ${at('kicks')}\n`, 0o755);
+  const go = (lines) => { put('cf', `#!/bin/sh\ncat <<'E'\n${lines}\nE\n`, 0o755); return spawnSync('/bin/zsh', [path.join(MAC, 'mac-tunnel.sh'), run, '41240', 'local.wylls.w4.herald', at('cf')], { encoding: 'utf8', env: { ...env, WYLLS_LAUNCHCTL: at('launchctl') } }); };
+  const kicks = () => (fs.existsSync(at('kicks')) ? fs.readFileSync(at('kicks'), 'utf8') : '').trim().split('\n').filter(Boolean);
+  assert.equal(go('ERR Post "https://api.trycloudflare.com/tunnel": no such host').status, 1); assert.ok(!fs.existsSync(path.join(run, 'public-host')) && !kicks().length);
+  const r = go('INF | https://made-up-name.trycloudflare.com |\nINF again https://made-up-name.trycloudflare.com'); assert.equal(r.status, 1, 'it ended, so launchd starts the next');
+  assert.equal(fs.readFileSync(path.join(run, 'public-host'), 'utf8'), 'made-up-name.trycloudflare.com\n'); assert.equal(kicks().length, 1); assert.match(kicks()[0], /^kickstart -k gui\/\d+\/local\.wylls\.w4\.herald$/);
+  go('INF | https://made-up-name.trycloudflare.com |'); assert.equal(kicks().length, 1, 'the same name: the herald is left alone');
+});

@@ -37,7 +37,7 @@ The move (players notice from here on):
       --recipient wylls-backup-recipient.pem --out <directory>
     ```
 
-    Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. **The key itself never goes to the server.** Delete the opened copies when the move is done.
+    Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
 12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other.
 13. Watch one turn being settled.

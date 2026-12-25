@@ -1,0 +1,35 @@
+# World 4 comes back by itself after this Mac restarts
+
+For the time until a server runs the world. These are templates: nothing here is installed, and `mac-jobs.mjs` installs nothing either.
+
+## What it does
+
+`mac-jobs.mjs` writes one launchd job for each program: herald, keeper, world-goals (the judges), gateway, tunnel, residents, mcp, awake (keeps the Mac from sleeping) and watch (looks every five minutes and tells you). Each job starts the loop script that you start by hand today, so the options stay in one place.
+
+In front of each program stands `mac-job.sh`:
+
+- **Never two.** If the program runs already, started by hand, the job stays away. Two keepers with the same keys would work against each other.
+- **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here.
+- **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer.
+
+## What it cannot do
+
+- **Somebody must log in.** With FileVault on, a Mac that restarts waits at the password screen, and nothing of the world runs until the password is typed. After a power cut at night the world stands still until morning. Only a server solves this.
+- **A closed lid is sleep.** The `awake` job stops the Mac from falling asleep when nobody uses it. It does not help when the lid is closed or the battery is empty.
+- **The public link changes.** A quick tunnel gets a new name at every start. The `tunnel` job writes the new name into `public-host` and starts the herald again with it, but the link that players had is dead. A fixed link needs a domain.
+- **An empty wallet stays empty.** The keeper's loop gives up after five quick deaths and then needs a person. The `keeper` job does not overrule that; the watch tells you.
+
+## Putting them in (a person does this)
+
+1. Copy `mac.example.json` to a place outside the repository, fill it in, then: `node scripts/devnet/production/mac/mac-jobs.mjs --settings <file> --out <directory>`. The jobs hold the path of this checkout and of the others you name: they must stay where they are.
+2. Read the files. Then `cp <directory>/*.plist ~/Library/LaunchAgents/`.
+3. They start at your next login. To load one now: `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/<label>.plist`. What runs already, started by hand, goes on; its job stays away until the next restart.
+4. Look: `launchctl print gui/$UID/<label>`, and the `launchd-w4-*.log` files in your log directory.
+
+A job starts its program again when it ends, also when you end it with `kill`. The keeper is the exception: if its loop ends, it stays off until `launchctl kickstart gui/$UID/local.wylls.w4.keeper` or the next login. To stop one on purpose: `launchctl bootout gui/$UID/<label>`; it comes back at the next login. To keep it off: `launchctl disable gui/$UID/<label>`.
+
+To take all of them out: `bootout` each, then delete the files from `~/Library/LaunchAgents`.
+
+## Test
+
+`test/mac-jobs.test.mjs` writes the jobs for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. launchd itself takes no part, and no real restart was made.

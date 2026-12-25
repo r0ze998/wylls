@@ -134,6 +134,8 @@ export async function pack(o) {
     if (o.away && !send) unsent = 'the backup is on this machine only and is lost with it: set WYLLS_BACKUP_SEND in /etc/wylls/backup.env (`none` if it may stay here)';
     // (also when it was not sent: a place that is away for weeks must not fill this disk)
     if (o.keep) { const drop = keepList(fs.readdirSync(o.out).filter((f) => NAME.test(f)), Number(o.keep)); for (const f of drop) fs.rmSync(path.join(o.out, f)); if (drop.length) console.log(`OK   tidied    ${drop.length} older files of this tool removed here`); }
+    // the old machine must not start the world again by itself after a restart (production/mac/mac-job.sh reads this)
+    if (o.last && o.oldMachine) { fs.writeFileSync(path.join(path.resolve(o.oldMachine), 'MOVED-TO-SERVER'), `the last copy was taken ${new Date().toISOString()}. Nothing of this world may start here; state-backup.mjs lay takes this file away\n`); console.log('OK   marked    MOVED-TO-SERVER in the run directory: the restart jobs of this machine stay off now. If you give the move up, delete that file'); }
     if (unsent) stop(unsent);
     return { file };
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); if (part) fs.rmSync(part, { force: true }); }
@@ -181,6 +183,7 @@ export async function lay(o) {
     if (!s.tree) fs.chmodSync(to, 0o600);
     console.log(`OK   in place  ${s.from}`);
   }
+  fs.rmSync(path.join(run, 'MOVED-TO-SERVER'), { force: true });
   console.log(`OK   laid      what was there is beside it, named …${stamp}. The old loops may start again, once the server's services are stopped (world-move.mjs back)`);
 }
 export async function check(o) {

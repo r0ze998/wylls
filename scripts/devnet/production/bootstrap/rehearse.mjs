@@ -266,7 +266,9 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     await step('… opened', ...backup('open', only(back2), '--key', key, '--to', path.join(T, 'back')), { says: /the last copy of a move/ });
     const laid = backup('lay', path.join(T, 'back'), ...was.args);
     ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('it is not put on the old machine while a loop runs there', ...laid, { want: 1, says: /still runs here/ });
+    const moved = () => fs.existsSync(path.join(was.run, 'MOVED-TO-SERVER')), wasOff = moved();
     ps('nothing'); await step('… and then it is', ...laid, { says: /OK +laid/ });
+    check('the restart jobs of the old machine were off since its last copy, and may start again now', wasOff && !moved());
     check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
 
     const old = madeUpBundle(path.join(T, 'old'), { about: { takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), writersStopped: false } });
