@@ -45,6 +45,7 @@ import { centreIsLand } from '../../../../permutation-server/web/frontier/map/wo
 import { seasonAddresses } from '../../../../permutation-server/web/frontier/faddr.mjs';
 import { devnetMarchLane } from '../../../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { createSponsoredMarchSender } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
+import { SPONSORED_MARCH_PARTS } from '../../../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetPlayOf } from '../../../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { SPONSORED_ACT_FEE, DEVNET_SPONSORED_MARCH_PATH } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { bookKey, loadBook, saveBook, mark } from '../../../../permutation-server/web/frontier/marchbook.mjs';
@@ -143,7 +144,7 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
     await onSignedNow(encode(sig));   // (the journal keeps the signature before anything leaves; a throw stops the send)
     return sig;
   } });
-  const sender = createSponsoredMarchSender({
+  const sender = createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS,
     allowed: () => ({ ok: true, relay: gateway }), on: () => open, identity: () => world.identity, rulesetHash: () => world.rulesetHash, signer: () => face, session: () => actor,
     lane, storage: memory.storage, bookKey: book, now, tries: deps.tries ?? 12, every: deps.every ?? 2500,
     // (the landing is asked of the chain, as for every other order of a resident; the rest is the gateway's)
