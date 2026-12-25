@@ -23,7 +23,8 @@
 // And what a test file leaves in the temp folder goes with it: each file of a run gets a temp folder of its own, removed when
 // its process ends, also after a failure. (One run of one file left 42,144 folders on a developer's Mac, 2026-12-25, and some
 // 90 test files remove nothing.) WYLLS_KEEP_TEST_TMP=1 keeps the folder and says where it is.
-// Limit: a run that is killed leaves the folders of the files it was at.
+// Not for the screen checks (*.screen.mjs): some write their pictures there. Limit: a run that is killed leaves the folders of the
+// files it was at.
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -42,7 +43,8 @@ if (testFile && process.argv[1]) {
   }
 }
 
-if (testFile && !process.env.WYLLS_TEST_TMP) {   // (what a test starts uses the test's)
+// (what a test starts uses the test's; a screen check is left alone: its pictures, that of a failure too, are for a person to look at)
+if (testFile && !process.env.WYLLS_TEST_TMP && !/\.screen\.mjs$/.test(process.argv[1] ?? '')) {
   // (a short name: a socket's whole path may have 103 letters on macOS, whose own temp folder takes 49 of them)
   const dir = process.env.TMPDIR = process.env.WYLLS_TEST_TMP = mkdtempSync(join(tmpdir(), 'wt-'));
   process.on('exit', () => {

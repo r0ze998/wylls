@@ -151,6 +151,15 @@ class NoList(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(kept, 'x')), kept)
         self.assertIn(os.path.dirname(kept), said, 'and the run says where')
 
+    def test_the_pictures_of_a_screen_check_stay(self):
+        # (conquest-press, first-session, world-not-open and ws08-home-fallback write theirs, of a failure too, into the temp folder)
+        tmp = self.leaver()
+        write(os.path.join(self.pkg, 'screens', 'page.screen.mjs'), "import { mkdirSync, writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nimport { test } from 'node:test';\n"
+              "const out = join(tmpdir(), 'pictures'); mkdirSync(out, { recursive: true });\ntest('p', () => { writeFileSync(join(out, 'failed.png'), 'x'); throw new Error('as asked'); });\n")
+        code, said, _ = self.run_in_pkg(NODE, '--import', self.guard, '--test', 'screens/page.screen.mjs', TMPDIR=tmp)
+        self.assertEqual(code, 1, said)
+        self.assertTrue(os.path.exists(os.path.join(tmp, 'pictures', 'failed.png')), 'the picture of the failure is where the check says it is')
+
     def test_what_a_test_starts_uses_the_folder_of_the_test_and_leaves_it_standing(self):
         tmp = self.leaver()
         write(os.path.join(self.pkg, 'test', 'child.mjs'), "import { writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nwriteFileSync(join(tmpdir(), 'by-child'), 'x');\n")
