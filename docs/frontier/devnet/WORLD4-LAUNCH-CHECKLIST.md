@@ -1,9 +1,9 @@
 # World 4 public launch: operator readiness checklist
 
 2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Writing this file bought, moved and
-announced nothing and changed no running service (what already runs is in the state paragraph below). **DEVNET ONLY**: no mainnet or testnet endpoint, no real-money
-prize. Every step that spends devnet SOL, starts or restarts a live service, opens a public address or announces one
-needs r0ze's OK first; those steps are marked **[r0ze]**.
+announced nothing and changed no running service (what already runs is in the state paragraph below). **DEVNET ONLY**: no
+mainnet or testnet endpoint, no real-money prize. Every step that spends devnet SOL, starts or restarts a live service,
+opens a public address or announces one needs r0ze's OK first; those steps are marked **[r0ze]**.
 
 This is one ordered list over the existing runbooks. It adds no new procedure: each step names the runbook section that
 holds the commands and the reasons. Code wins over this text, and a runbook wins over this list.
@@ -61,8 +61,8 @@ State on 2026-12-25 (`main` at `3fa0d2929`). Re-read with `gh pr view <n>` befor
 | The herald's `/` and `/frontier/` lead to the game; chat and co-op answer quietly while they are off | #915 | merged |
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
-| Fixes for the launch itself: keeper and herald, gateway, public MCP server, watching the world, public pages | drafts on 2026-12-25: #995, #996 · #987, #991, #997, #1001 · #985, #992–#994 · #999 · #986, #988–#990, #998, #1000 | **not on `main`** |
-| A march without SOL of one's own | no pull request yet (2026-12-25) | **missing** |
+| Fixes for the launch itself, as of the evening of 2026-12-25 (`gh pr list --draft` shows the current ones) | keeper and herald #995, #996; gateway #987, #991, #997, #1001, #1005; public MCP server #985, #992–#994, #1002, #1004; watching the world and the edge #999, #1003; public pages #986, #988–#990, #998, #1000 | drafts, **not on `main`** |
+| A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page cannot send one yet | none for the page (2026-12-25) | **missing** |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -209,8 +209,8 @@ widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds eight
 
 - [ ] `/etc/wylls/mcp-public.env` from `env/world4/mcp-public.env.example`: herald `http://127.0.0.1:41240`,
       `WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`, `_EXPECT_CLUSTER=devnet`,
-      `_EXPECT_WORLD=4`, port 41146, loopback host, an https `WYLLS_MCP_PUBLIC_ORIGIN`, `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`,
-      the audit log with 14 days' retention.
+      `_EXPECT_WORLD=4`, port **41246** (a template from before #1003 says 41146, World 3's), loopback host, an https
+      `WYLLS_MCP_PUBLIC_ORIGIN`, `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`, the audit log with 14 days' retention.
 - [ ] `workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh /etc/wylls/mcp-public.env --check` → "is a
       valid devnet setting" (it refuses reading without a key unless `WYLLS_MCP_DEVNET_OPEN_READS=1`, a bind that is not
       loopback, a missing pin, a missing audit log, a key file that is not 0600).
@@ -289,9 +289,11 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel-and-the-public-edge-item-4-rate-limiting),
 §9 (logs, health, alerts). Templates: `scripts/devnet/production/edge/`.
 
-- [ ] **The templates lead to World 3.** Every one of them (nginx, Caddy, cloudflared layout A) forwards to
-      `127.0.0.1:41140`, World 3's herald. For World 4 change each to **41240** before the edge starts, and check that the
-      page behind the address names World 4's program.
+- [ ] **Every forward leads to World 4**: its herald on `127.0.0.1:41240`, its public MCP on `127.0.0.1:41246`, the same two
+      numbers in the edge files and in `/etc/wylls/*.env`. The edge templates from before #1003 lead to World 3's herald
+      (41140), and they and `env/world4` say 41146 for the MCP: with those numbers a visitor reaches World 3 or nothing, and
+      an MCP whose port differs from the edge's answers 502. Check that the page behind the address names World 4's
+      program.
 - [ ] Every service stays bound to loopback; the firewall admits SSH only; TLS ends at the tunnel or proxy.
 - [ ] A proxy in front of the herald **replaces** `X-Forwarded-For` with the one visitor address (appending puts every
       visitor in one bucket).

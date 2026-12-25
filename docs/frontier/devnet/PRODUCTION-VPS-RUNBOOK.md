@@ -31,13 +31,13 @@ affected until it is restarted with them.
 **2026-12-25: two worlds run on the operator's Mac**, World 3 and World 4, each with its own herald, gateway, keeper,
 judge and quick tunnel, and neither has an address that opens from outside. The launch is about **World 4**. The table
 below was read on 2026-12-19 from World 3's stack; World 4's is built the same way with ports of its own, the ones
-`env/world4/world.env.example` names (herald 41240, gateway 41230 operator / 41233 public, keeper 41250). World 4's state is
-in [WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md).
+`env/world4/world.env.example` names (herald 41240, gateway 41230 operator / 41233 public, keeper 41250); its public MCP
+listens on 41246. World 4's state is in [WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md).
 
 The world-3 stack runs from the operator's run folder on the Mac as zsh `while true` supervisors (read 2026-12-19,
 nothing touched): `run-herald.sh`, `run-gateway.sh`, `run-keeper.sh`, `run-world-goals.sh`, `run-tunnel.sh` (quick
-tunnel), plus the health loop (`scripts/devnet/health-loop.sh`, the operator keeps a copy of it)
-and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh`, #567).
+tunnel), plus the health loop (a copy of `scripts/devnet/health-loop.sh`) and, separately, the ③ public MCP
+(`workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh`, #567).
 
 | Service | Mac today | VPS unit | User | Loopback port | State (VPS) | Secrets (VPS, by path) |
 |---|---|---|---|---|---|---|
@@ -46,7 +46,7 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 | keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
 | world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | runs beside World 4's herald since 2026-12-24 (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
-| public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
+| public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 (World 4: 41246) | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
 | AI supervisor (#807, merged 2026-12-19) | runs for World 4 (2026-12-25) | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
 | tunnel | quick tunnel `cloudflared tunnel --url` | `wylls-tunnel.service` (named tunnel) | `wylls-tunnel` | metrics 41160 | — | the tunnel credential JSON |
 | status | health-loop every 10 min | `wylls-status.timer` → `.service` every 5 min | `wylls-status` | — | `/var/lib/wylls/status/` | none |
@@ -258,16 +258,19 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 
 ### 8.2 Proposed edge (templates in `edge/`)
 
-**The templates lead to World 3**: each forwards to `127.0.0.1:41140`. For World 4 change every one of those to its
-herald, **41240** (nginx has five such lines, Caddy one, cloudflared one for layout A).
+**For World 4 every forward is 41240 (herald) or 41246 (public MCP).** The templates from before #1003 lead to World 3:
+41140 and 41146. #1003 changes them and adds `edge/edge-check.mjs`, which checks the filled files.
 
 - **Layout A (minimum, = the Mac today with a named tunnel)**: Cloudflare edge → cloudflared → herald. Cloudflare
   appends the visitor to `X-Forwarded-For`; the herald reads the last entry. Add **one Cloudflare rate limiting rule**
-  (`edge/cloudflare-rate-limit.example.json`; Free plan: 1 rule, 10 s period, IP only, path only) on `/gw/`.
+  (`edge/cloudflare-rate-limit.example.json`; Free plan: 1 rule, 10 s period, IP only, path only) on `/gw/`. HSTS and
+  "Always Use HTTPS" are then switched on in the Cloudflare dashboard.
 - **Layout B (recommended for (c) public launch)**: cloudflared → **nginx on 127.0.0.1:41170** → herald
-  (`edge/nginx-wylls.conf.example`): `real_ip_header CF-Connecting-IP` trusted from 127.0.0.1 only, `limit_req`
-  zones for reads (20 r/s), `/gw/` (4 r/s), chat (1 r/s), `limit_conn` 32 per IP, header/body timeouts — exactly the
-  gaps of §8.1. nginx has `limit_req` built in (no third-party module to pin).
+  (`edge/nginx-wylls.conf.example`): the visitor's address comes from `CF-Connecting-IP`, trusted from 127.0.0.1 only;
+  limits per visitor for reads, `/gw/` and chat, a connection cap and header/body timeouts — the gaps of §8.1. nginx has
+  `limit_req` built in (no third-party module to pin). **Take the template of #1003 or later**; its numbers and reasons
+  are in `edge/README.md` there. The first template allows 80 reads at once and then 20 a second, while one load of the
+  page asks for about 390 files (counted on 2026-12-25): spread over five seconds, about 180 of them get through.
 - **Layout C (no Cloudflare)**: Caddy with automatic TLS on 80/443 (`edge/Caddyfile.example`). Not recommended: stock
   Caddy has no rate limiter (`caddy-ratelimit` is a third-party module = another binary to build and pin), and the VPS
   IP is public.
@@ -331,9 +334,10 @@ see the other host; both would sign the same duties from the same payers.
    processes alone. World 4's servers name program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` or a
    412xx port on their command line. **Its supervisors do not**: they are the scripts whose names end in `-w4.sh`
    (`run-gateway-w4.sh`, `run-keeper-w4.sh`, `run-herald-w4.sh`, `run-world-goals-w4.sh`), and the AI residents' supervisor
-   shows only its config file. On the Mac: list both kinds and write down their PIDs, stop the supervisors first (a
-   supervisor left running starts its server again within seconds), then the servers: gateway, keeper. Stop by the saved
-   PIDs, never by a name pattern. Wait, then check that no World 4 keeper is left or has come back before step 3. Back up the keeper journal there (`sqlite3 … .backup`).
+   (`ai-supervisor.mjs`) shows only its config file. On the Mac: list both kinds and write down their PIDs; stop the
+   supervisors first (one left running starts its server again after 5 seconds), then the servers: gateway, keeper. Stop
+   by the saved PIDs, never by a name pattern. Wait half a minute, then check that no World 4 keeper is left or has come
+   back before step 3. Back up the keeper journal there (`sqlite3 … .backup`).
 3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
    `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
    `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its
