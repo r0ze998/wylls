@@ -42,6 +42,12 @@ export const PUBLIC_PATH = '/public/mcp';
 export const PUBLIC_SERVER_INFO = Object.freeze({ name: 'wylls-mcp-public', title: 'Wylls public world data (read-only)', version: '0.1.0', description: PUBLIC_NOTICE });
 export const PUBLIC_PLAY_TITLE = 'Wylls public world data and sponsored play (test network)';
 const MAX_BODY = 16 * 1024;
+/** What a limited caller is told, by the reason of the refusal. An AI reads this sentence; the `Retry-After` header stays with its client. */
+const LIMITED = {
+  rate: secs => `rate limited: wait ${secs} s, then ask again`,
+  global: secs => `the server is busy: wait ${secs} s, then ask again`,
+  quota: () => 'daily quota used up: the next day starts at 00:00 UTC',
+};
 export const PUBLIC_DEFAULTS = Object.freeze({
   keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000,
   anonRate: { burst: 10, everySecs: 3 }, anonPerDay: 500, anonWideFactor: 3,
@@ -100,7 +106,7 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
         const bad = (playNames.has(name) ? play.argsError : argsError)(tool, msg.params?.arguments);
         if (bad) return error(-32602, `invalid arguments: ${bad}`);
         const refusal = charge(principal, tool);
-        if (refusal) return { ...error(-32000, refusal.reason === 'quota' ? 'daily quota used up' : 'rate limited'), refusal };
+        if (refusal) return { ...error(-32000, LIMITED[refusal.reason](refusal.retryAfterSecs)), refusal };
         let out;
         try { out = await run(msg.params?.arguments ?? {}, { ...ctx, principal }); } catch (e) {
           if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code, full: play?.counted(name, null, e) === true };
@@ -215,10 +221,10 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       // (security-audit) The caller's own bucket first: a request it refuses spends no global token, so one key (or
       // address) flooding past its own rate can no longer empty the global bucket and lock every other key out.
       const b = spend(p, 1);
-      if (!b.ok) { note(req, { outcome: 'RateLimited' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'rate limited', data: { reason: 'rate' } } }, { 'retry-after': String(b.retryAfterSecs) }); }
+      if (!b.ok) { note(req, { outcome: 'RateLimited' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED.rate(b.retryAfterSecs), data: { reason: 'rate' } } }, { 'retry-after': String(b.retryAfterSecs) }); }
       const reserved = p.kind === 'anonymous' && forKeys ? global.wait('all', forKeys + 1) : 0;
       const g = reserved ? { ok: false, retryAfterSecs: reserved } : global.take('all', 1);
-      if (!g.ok) { note(req, { outcome: 'GlobalLimit' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'the server is busy', data: { reason: 'global' } } }, { 'retry-after': String(g.retryAfterSecs) }); }
+      if (!g.ok) { note(req, { outcome: 'GlobalLimit' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED.global(g.retryAfterSecs), data: { reason: 'global' } } }, { 'retry-after': String(g.retryAfterSecs) }); }
       const v = req.headers['mcp-protocol-version'];
       if (v && !PROTOCOL_VERSIONS.includes(v)) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `unsupported MCP-Protocol-Version ${String(v).slice(0, 20)}` } });
       const r = await body(req);

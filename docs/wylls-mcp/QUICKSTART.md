@@ -164,7 +164,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 | Whole server | 200 at once, then 50 a second |
 | Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut |
 | `401` | no key, a wrong key, an expired or revoked key |
-| `429` | over a limit: wait the `retry-after` seconds; `error.data.reason` is `rate`, `quota` or `global` |
+| `429` | over a limit: the message says how long to wait (`retry-after`: the same in seconds); `error.data.reason` is `rate`, `quota` or `global` |
 | `WrongWorld` | the server is pinned to one world and its data server is serving another: not retryable, tell the operator |
 | MCP versions | `2025-11-25`, `2025-06-18`, `2025-03-26` |
 

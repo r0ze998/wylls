@@ -164,7 +164,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 | サーバー全体 | 一度に 200 回まで、その後は1秒に 50 回 |
 | 大きさ | 要求の本文は 16 KB まで。64 KB を超える答えは `ResultTooLarge` で失敗する（途中で切ることはない） |
 | `401` | 鍵が無い、違う、期限切れ、無効にされた |
-| `429` | 上限を超えた。`retry-after` の秒数だけ待つ。`error.data.reason` は `rate`・`quota`・`global` |
+| `429` | 上限を超えた。いつまで待つかはメッセージに書いてある（秒数は `retry-after`）。`error.data.reason` は `rate`・`quota`・`global` |
 | `WrongWorld` | サーバーは1つの世界に固定されていて、データ側が別の世界を出している。やり直しても直らないので運営に知らせる |
 | MCP の版 | `2025-11-25`、`2025-06-18`、`2025-03-26` |
 

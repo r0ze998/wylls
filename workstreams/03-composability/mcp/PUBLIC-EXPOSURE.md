@@ -104,7 +104,8 @@ bucket. Before #164 the order was the other way round and one key over its rate 
 every other key (`429`, `reason: "global"`). Many anonymous addresses together, if anonymous access is on, can use it
 only down to the quarter kept for key holders (2026-12-25; tests R1, R2). Buckets and daily quotas live in memory: a restart of the server starts every key's day again.
 
-A refused call answers HTTP 429 with `retry-after` and `error.data.reason` (`rate`, `quota`, `global`). It is not
+A refused call answers HTTP 429 with `retry-after` and `error.data.reason` (`rate`, `quota`, `global`); its message names the
+wait too, because an AI reads the message and not the header. It is not
 always free (D-security-audit-4; the checks run in the order of `public-mcp.mjs`'s header): a call refused by the
 caller's bucket spends nothing; a call refused by the global bucket has spent one unit of the caller's bucket; a
 tool call refused by the daily quota has spent its global token and its bucket units — 1, or 2 for a

@@ -8,6 +8,7 @@
 //   R6 the file of shared ranges: both formats, what it refuses, and that it is followed while the server runs
 //   R7 its settings
 //   R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit
+//   R9 the sentence of a refusal says how long to wait: an AI reads the sentence, its client keeps the header
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -149,4 +150,27 @@ test('R8 a caller that waits exactly as long as it is told is let in, also by a 
     assert.equal(r.status, 200, `${name}: still refused after waiting ${waits.join(' + ')} s`);
     assert.ok(waits.length <= 2, `${waits.length} waits`);
   }
+});
+
+test('R9 a limited caller reads in the sentence itself how long to wait, and it is what the header says', async () => {
+  const told = r => ({ status: r.status, reason: r.body.error.data.reason, says: r.body.error.message, header: r.headers['retry-after'] });
+  // its own allowance, by a request and by a tool that costs more than one unit
+  const s = stage(), greedy = s.from('203.0.113.9');
+  await flood(s, 29, () => '203.0.113.9');
+  const dear = told(await greedy.tool('get_map_ring', { ring: 2 }));
+  assert.deepEqual([dear.status, dear.reason], [429, 'rate']);
+  assert.equal(dear.says, `rate limited: wait ${dear.header} s, then ask again`);
+  await flood(s, 30, () => '203.0.113.9');
+  const own = told(await greedy.rpc('ping'));
+  assert.deepEqual([own.status, own.reason, own.says], [429, 'rate', `rate limited: wait ${own.header} s, then ask again`]);
+  // the whole server's
+  const full = stage({ limits: { globalRate: { burst: 1, everySecs: 5 } } });
+  await full.from('203.0.113.1').rpc('ping');
+  const busy = told(await full.from('203.0.113.2').rpc('ping'));
+  assert.deepEqual([busy.status, busy.reason, busy.says], [429, 'global', `the server is busy: wait ${busy.header} s, then ask again`]);
+  // the day's: hours away, so it says when the next day starts
+  const day = stage({ limits: { anonPerDay: 1 } }), used = day.from('203.0.113.3');
+  await used.tool('get_world_status');
+  const over = told(await used.tool('get_world_status'));
+  assert.deepEqual([over.status, over.reason, over.says], [429, 'quota', 'daily quota used up: the next day starts at 00:00 UTC']);
 });
