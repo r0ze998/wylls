@@ -56,7 +56,7 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
   // (the player's own computer: the world's public address, the server on its port, and nothing else)
   globalThis.fetch = async (url, init) => { const { origin } = new URL(String(url)); if (origin === HOST) return op.fetch(url, init); if (origin === server.origin) return real(url, init); throw new TypeError(`${origin}: nothing else is asked`); };
   const root = mkdtempSync(path.join(tmpdir(), 'mcp-march-'));
-  let live = null;
+  let live = null, who = null;
   const ask = async (name, args = {}) => (await live.callTool(name, args)).structuredContent;
   const keysOf = name => ({ wallet: { address: address(`${name}: its wallet`), signMessage: b => standIn(`${name}: its wallet`, b) }, session: { address: address(`${name}: its session key`), signMessage: b => standIn(name, b) } });
   const me = {
@@ -78,9 +78,9 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
       const H = w.found({ wallet, ...at, ...village });
       return { name, nation, home: at, H, dir: path.join(root, name), keys };
     },
-    /** Its bridge, started (again, over the same directory: after a restart). One at a time. */
-    bridge(p, { limits: own = {}, deps = {} } = {}) {
-      live?.close();
+    /** Its bridge, started (again, over the same directory: after a restart; without `p`: the last player's). One at a time. */
+    bridge(p = who, { limits: own = {}, deps = {} } = {}) {
+      live?.close(); who = p;
       mkdirSync(p.dir, { recursive: true });
       live = createBridge({ remote: createRemote({ url: server.url, wait: async () => {} }), keys: p.keys, dir: p.dir, nation: p.nation, now: () => clock.t * 1000, limits: own,
         deps: { followTries: 2, relayPendingWaitMs: 0, marches: { tries: 2, every: 0 }, ...deps } });

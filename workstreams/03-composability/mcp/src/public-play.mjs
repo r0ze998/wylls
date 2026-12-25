@@ -419,11 +419,11 @@ export class PlayGate {
     // the day's caps: held now, counted when the gateway took the write (or may have), given back when it refused
     const holds = [];
     const back = () => { for (const h of holds) h.drop(); };
-    const hold = (key, cap, message, code = 'PlayDailyCap') => {
+    const hold = (key, cap, message, code = 'PlayDailyCap', more = '') => {
       const h = this.day.hold(key, cap);
       if (h.ok) { holds.push(h); return; }
       back();
-      if (h.full) throw this.#no(code, message, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true });
+      if (h.full) throw this.#no(code, `${message}; the next one can go from 00:00 UTC${more}`, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true });
       throw this.#wait('the rest of today\'s allowance is held by writes still in flight; try again in a moment', BUSY_SECS);
     };
     const wideCap = cap => cap * L.wideFactor;
@@ -438,10 +438,10 @@ export class PlayGate {
     }
     // (a code of their own: a player whose marches are used up goes on with everything else)
     if (tool.march) {
-      const none = '; every other order still goes';
-      hold(`m:a:${addr}`, L.addressMarchesPerDay, `${L.addressMarchesPerDay} marches came from this network today (UTC)${none}`, 'PlayMarchCap');
-      if (net !== addr) hold(`m:n:${net}`, wideCap(L.addressMarchesPerDay), `${wideCap(L.addressMarchesPerDay)} marches came from this wider network (IPv6 /48) today (UTC)${none}`, 'PlayMarchCap');
-      hold('m:all', shared(L.globalMarchesPerDay), `this server's marches for today (UTC) are used up${none}`, 'PlayMarchCap');
+      const code = 'PlayMarchCap', more = ', every other order goes on now';
+      hold(`m:a:${addr}`, L.addressMarchesPerDay, `${L.addressMarchesPerDay} marches came from this network today (UTC)`, code, more);
+      if (net !== addr) hold(`m:n:${net}`, wideCap(L.addressMarchesPerDay), `${wideCap(L.addressMarchesPerDay)} marches came from this wider network (IPv6 /48) today (UTC)`, code, more);
+      hold('m:all', shared(L.globalMarchesPerDay), 'this server\'s marches for today (UTC) are used up', code, more);
     }
     // the whole server's rate last: only a write that every other rule lets through takes from it, a refused one gives it back
     const rg = this.globalBucket.take('all', 1);

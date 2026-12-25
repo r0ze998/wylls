@@ -92,7 +92,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   // (the page's own modules keep one relay and one world per process — fchainio.mjs setRelay / setPin — so one bridge too)
   if (liveBridge) throw new Error('one play bridge per process: close the other one first');
   liveBridge = true;
-  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; } });
+  const shim = deps.shim ?? gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, now });
   let dryRuns = 0, refusal = null, up = null, busy = Promise.resolve();
   /** The marches this player was shown: `march:<army>` → where it would go (play-march.mjs aimOf). */
   const shown = new Map();
@@ -119,7 +119,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (kept && kept.nation !== n && kept.wallet === keys.wallet.address) { kept.nation = n; file.save(); }
       const store = openState({ dir, wallet: keys.wallet.address, goal: 'village-first', nation: n, store: file });
       settleIntendedOnOpen(store.state); store.save();
-      const budget = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
+      const mine = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
+      // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
+      const budget = { ...mine, pause: (untilMs, why) => mine.pause(untilMs, refusal?.message && why.endsWith(': RateLimited') ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
       const getJson = deps.getJson ?? heraldGetJson(base);
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
       const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;

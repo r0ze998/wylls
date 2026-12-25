@@ -405,11 +405,11 @@ test('W11 marches have day caps of their own inside the writes; a refused one is
     assert.deepEqual([(await one('submit_signed_march', march())).out.status, ...used()], [200, 2, 2]);
     const full = await one('submit_signed_march', march());
     assert.deepEqual([full.out.error.code, full.out.error.sent, full.out.error.retryAt], ['PlayMarchCap', false, Date.UTC(2026, 11, 24) / 1000]);
-    assert.match(full.out.error.message, /^2 marches came from this network today \(UTC\); every other order still goes$/);
+    assert.match(full.out.error.message, /^2 marches came from this network today \(UTC\); the next one can go from 00:00 UTC, every other order goes on now$/);
     assert.equal((await one('submit_signed_act', act())).out.status, 200);
     // another network has its own two, inside the three of the whole server
     assert.equal((await two('submit_signed_march', march({ wallet: OTHER_PLAYER }))).out.status, 200);
-    assert.match((await two('submit_signed_march', march({ wallet: OTHER_PLAYER }))).out.error.message, /^this server's marches for today \(UTC\) are used up; every other order still goes$/);
+    assert.match((await two('submit_signed_march', march({ wallet: OTHER_PLAYER }))).out.error.message, /^this server's marches for today \(UTC\) are used up; the next one can go from 00:00 UTC, every other order goes on now$/);
     assert.equal((await two('submit_signed_act', act({ wallet: OTHER_PLAYER }))).out.status, 200);
     assert.deepEqual(used(), [3, 5]);
   } finally { await s.close(); }

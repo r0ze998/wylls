@@ -67,6 +67,10 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual([s.mySendsToday.sends, s.mySendsToday.pausedUntilMs > g.clock.t * 1000, g.handed], [0, true, []], 'not counted against the player, and not asked again at once');
     const o = await g.ask('play_options');
     assert.deepEqual([o.canActNow, o.myLimit?.until], [false, new Date(s.mySendsToday.pausedUntilMs).toISOString()], JSON.stringify(o.myLimit));
+    // why it waits is told in the server's words, with the time there is room again; a client that starts again hears it too
+    const why = 'the last order was refused: PlayDailyCap: this server\'s play writes for today (UTC) are used up; the next one can go from 00:00 UTC';
+    assert.equal(o.myLimit.why, why);
+    g.bridge(); assert.equal((await g.ask('play_options')).myLimit?.why, why);
   }));
 
   test(`A3 ${what} that the operator's own cap refuses: the operator's word; meanwhile an order is a wait with its end`, () => run({}, async g => {
@@ -76,6 +80,7 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, cap], [route]], JSON.stringify(r));
     const again = await g.ask('play_act', { choice });
     assert.deepEqual([again.did, again.sent, again.until, g.handed.length], ['wait', false, new Date(retryAt * 1000).toISOString(), 1], JSON.stringify(again));
+    assert.equal((await g.ask('play_options')).myLimit?.why, `the operator's cap: ${cap}`);
   }));
 
   test(`A4b ${what} while the world's gateway starts again (a proxy's 502 page): nothing left, and half a minute later it goes`, () => run({}, async g => {

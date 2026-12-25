@@ -125,7 +125,17 @@ test('P3 the gateway shim: one route, one tool; refusals keep their meaning; not
   // a refusal of the SERVER that sent nothing
   answer = () => ({ ok: false, error: { code: 'PlayDailyCap', message: 'used up today', sent: false, retryAt: 1_900_000_000 } });
   const r = await post('/f/join', { tx: 'AAAA' });
-  assert.deepEqual([r.status, await r.json()], [429, { code: 'RateLimited', error: 'PlayDailyCap: used up today', retryAt: 1_900_000_000 }]);
+  assert.deepEqual([r.status, await r.json()], [429, { code: 'RateLimited', error: 'PlayDailyCap: used up today', retryIn: 1800 }]);
+  // how long the bridge rests after one: as long as the server says, and half an hour at most (the player may be on another network by then)
+  const at = 1_800_000_000, rests = gatewayShim(remote, { now: () => at * 1000 + 999, wait: async () => {} }), rest = async (error, p = '/f/join') => {
+    answer = () => ({ ok: false, error: { message: 'why', sent: false, ...error } });
+    const { retryIn, retryAt } = await (await rests(`${SHIM_BASE}${p}`, { method: 'POST', body: '{"tx":"AAAA"}' })).json(); return retryIn ?? (retryAt === undefined ? null : `at ${retryAt}`);
+  };
+  for (const [error, secs] of [[{ code: 'PlayDailyCap', retryAt: at + 600 }, 600], [{ code: 'PlayDailyCap', retryAt: at + 7200 }, 1800], [{ code: 'PlayDailyCap', retryAt: at - 5 }, 1], [{ code: 'TooManySessions', retryAfterSecs: 899.2 }, 900],
+    [{ code: 'TooManySessions', retryAfterSecs: 1801 }, 1800], [{ code: 'WritesPaused' }, 1800], [{ code: 'GatewayUnavailable' }, 30], [{ code: 'BadTransaction' }, null], [{ code: 'WrongWorld' }, null]]) assert.equal(await rest(error), secs, JSON.stringify(error));
+  const march = '/f/devnet-play/march/sponsored';
+  assert.deepEqual([await rest({ code: 'PlayMarchCap', retryAt: at + 7200 }, march), await rest({ code: 'TooManySessions', retryAfterSecs: 7200 }, march), await rest({ code: 'PlayUnavailable' }, march), await rest({ code: 'SponsorMarchOff' }, march)],
+    [`at ${at + 7200}`, 1800, 30, null], 'used-up marches stop nothing else: they wait for their day');
   answer = () => ({ ok: false, error: { code: 'KeyRequired', message: 'a key', sent: false } });
   assert.equal((await post('/f/join', { tx: 'AAAA' })).status, 403);
   answer = () => ({ ok: false, error: { code: 'BadTransaction', message: 'no', sent: false } });

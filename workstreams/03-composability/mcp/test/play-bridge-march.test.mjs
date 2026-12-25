@@ -143,7 +143,7 @@ test('M4 the server\'s marches of the day are used: said so, this march is not s
   g.bridge(b);
   const o = await g.until(mayMarch), r = await g.ask('play_act', { choice: armyOf(o).id });
   assert.deepEqual([r.outcome, r.sent, r.code], ['not-sent', false, 'PlayMarchCap'], JSON.stringify(r));
-  assert.match(r.detail, /marches for today \(UTC\) are used up; every other order still goes/);
+  assert.match(r.detail, /marches for today \(UTC\) are used up; the next one can go from 00:00 UTC, every other order goes on now/);
   const then = await afterGap(g);
   assert.deepEqual([then.canActNow, then.turn, armyOf(then), g.op.seen.marches.length], [true, o.turn, null, 1], JSON.stringify(then.notes));
   assert.ok(then.notes.some(n => /^Marches: none now \(the operator's limit on marches/.test(n)), JSON.stringify(then.notes));
