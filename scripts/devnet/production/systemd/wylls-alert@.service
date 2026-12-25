@@ -1,9 +1,11 @@
 # wylls-alert@.service — PRODUCTION TEMPLATE (v1-ops-prep): OnFailure= target of every WYLLS unit (%i = the failed unit).
-# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §9. Runs SYSTEM binaries only (no /opt/wylls release file),
-# so a corrupted release (sha256 pin check failing) can still raise its alert.
-# Default: one crit line in the journal. Sending the alert anywhere outside the host (mail, chat webhook, pager) is a
-# decision for r0ze (Q-OPS-5): add the operator's own command as a second ExecStart= then, with its URL/token in
-# /etc/wylls/credentials/alert.env (never in this file).
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §9. Runs no /opt/wylls release file, only system binaries and
+# /usr/local/lib/wylls/alert-send (production/alert-send.sh, a root-owned copy that vps-release.mjs install makes), so a
+# corrupted release (sha256 pin check failing) can still raise its alert.
+# 1. one crit line in the journal, always.
+# 2. alert-send: a message to the channel of /etc/wylls/credentials/alert.env (Q-OPS-5, the operator's choice), and only when
+#    the watch itself is dead. While wylls-status.service runs, alert.mjs tells what is wrong, once and in plain words; two
+#    senders for one failure would teach people to ignore both. No alert.env = nothing is sent.
 
 [Unit]
 Description=WYLLS alert for %i
@@ -13,7 +15,12 @@ X-Wylls-Runtime=native
 Type=oneshot
 User=wylls-status
 Group=wylls
+EnvironmentFile=-/etc/wylls/credentials/alert.env
+# the watch's state dir: how old alert.mjs's last run is, and when alert-send spoke last (at most every 6 hours a unit)
+StateDirectory=wylls/status
+StateDirectoryMode=0750
 ExecStart=/usr/bin/logger --priority daemon.crit --tag wylls-alert "unit %i failed or hit its start limit; journalctl -u %i -n 200"
+ExecStart=-/usr/local/lib/wylls/alert-send %i
 MemoryMax=64M
 TasksMax=8
 MemoryDenyWriteExecute=yes

@@ -24,8 +24,9 @@
 //              Every regular file of bin/, node/bin/node and src/ is pinned in SHA256SUMS with its final absolute path
 //              (/opt/wylls/releases/<C>/…), the list the units' ExecStartPre= checks (lint rule S3).
 //   install    the unit and env templates → <root>/etc/systemd/system/, <root>/etc/wylls/ (--world 3|4 picks the
-//              judge unit and env/world4/). An existing env / credential file is NEVER overwritten; a unit that
-//              differs is first copied to <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`.
+//              judge unit and env/world4/), alert-send.sh → <root>/usr/local/lib/wylls/. An existing env / credential
+//              file is NEVER overwritten; a unit (or alert-send) that differs is first copied to
+//              <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`.
 //   preflight  read-only checks of the installed host: units lint, no CHANGE-ME left, world.env = the world's profile,
 //              RPC URL rules (https, no credentials, never a mainnet / testnet host; an EMPTY WYLLS_RPC_FALLBACK is
 //              "no fallback", a WARN, since the herald of G-16 reads it so), keeper.toml's cluster = "devnet" (G-15:
@@ -60,6 +61,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { channelOf } from '../alert.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -83,7 +85,8 @@ export const SOURCE_PATHS = Object.freeze(['permutation-gateway', 'permutation-s
 export const NPM_DIRS = Object.freeze(['permutation-gateway', 'workstreams/03-composability/mcp']);
 /** Files the units execute from src/: each must exist in a staged release. */
 export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
-  'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/health.mjs', 'scripts/devnet/ai-supervisor.mjs',
+  'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs',
+  'scripts/devnet/worlds/world-3.json', 'scripts/devnet/worlds/world-4.json', 'scripts/devnet/ai-supervisor.mjs',
   'scripts/devnet/production/status-view.mjs', 'workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs',
   'workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh',
   // the page the herald serves (--web) and its devnet test-version notice (owner Q-OPS-1 (a)): the module, its own sheet
@@ -102,8 +105,12 @@ export const ENV_TARGETS = Object.freeze({
   'world.env.example': [`${ETC}/world.env`, 0o640], 'herald.env.example': [`${ETC}/herald.env`, 0o640], 'gateway.env.example': [`${ETC}/gateway.env`, 0o640],
   'world-goals.env.example': [`${ETC}/world-goals.env`, 0o640], 'mcp-public.env.example': [`${ETC}/mcp-public.env`, 0o640],
   'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640],
+  'watch-wallets.json.example': [`${ETC}/watch-wallets.json`, 0o640],
   'rpc.env.example': [`${ETC}/credentials/rpc.env`, 0o400], 'keeper.toml.example': [`${ETC}/credentials/keeper.toml`, 0o400],
+  'alert.env.example': [`${ETC}/credentials/alert.env`, 0o400],
 });
+/** Root's scripts outside the release: they must work when the release does not (wylls-alert@.service). */
+export const HOST_SCRIPTS = Object.freeze({ 'alert-send.sh': '/usr/local/lib/wylls/alert-send' });
 const HEX40 = /^[0-9a-f]{40}$/;
 const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'VPS_RELEASE' }); };
 
@@ -437,18 +444,24 @@ export function install(ctx) {
   const backupDir = ctx.p(`${ETC}/backup/${stamp}`);
   const done = { units: [], env: [], kept: [], backedUp: [] };
   const mkdir = (abs, mode) => { if (!ctx.dry) { fs.mkdirSync(ctx.p(abs), { recursive: true, mode }); } };
-  for (const [d, m] of [[UNIT_DIR, 0o755], [ETC, 0o750], [`${ETC}/credentials`, 0o700], [`${OPT}/releases`, 0o755]]) mkdir(d, m);
+  for (const [d, m] of [[UNIT_DIR, 0o755], [ETC, 0o750], [`${ETC}/credentials`, 0o700], [`${OPT}/releases`, 0o755], ...Object.values(HOST_SCRIPTS).map((t) => [path.dirname(t), 0o755])]) mkdir(d, m);
+  /** The repository's file in its place; one that differs is kept in the backup first → false when it was there already. */
+  const put = (from, target, mode, key) => {
+    const f = path.basename(target);
+    const src = fs.readFileSync(path.join(prod, from));
+    const dst = ctx.p(target);
+    const old = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
+    if (old && old.equals(src)) { done.kept.push(f); return false; }
+    if (old) { done.backedUp.push(f); if (!ctx.dry) { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(dst, path.join(backupDir, f)); } }
+    if (!ctx.dry) { fs.writeFileSync(dst, src, { mode }); fs.chmodSync(dst, mode); }
+    say(ctx.dry ? 'PLAN' : 'OK', key, `${f}${old ? ` (the old one → ${ETC}/backup/${stamp}/)` : ''}`);
+    return true;
+  };
   for (const f of fs.readdirSync(path.join(prod, 'systemd')).filter((x) => /^wylls-.*\.(service|timer)$/.test(x)).sort()) {
     if (world.skipUnits.includes(f)) { say('NOTE', 'install.unit', `${f} not installed for world ${o.world ?? 4}`); continue; }
-    const src = fs.readFileSync(path.join(prod, 'systemd', f));
-    const dst = ctx.p(`${UNIT_DIR}/${f}`);
-    const old = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
-    if (old && old.equals(src)) { done.kept.push(f); continue; }
-    if (old) { done.backedUp.push(f); if (!ctx.dry) { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(dst, path.join(backupDir, f)); } }
-    if (!ctx.dry) fs.writeFileSync(dst, src, { mode: 0o644 });
-    done.units.push(f);
-    say(ctx.dry ? 'PLAN' : 'OK', 'install.unit', `${f}${old ? ` (the old one → ${ETC}/backup/${stamp}/)` : ''}`);
+    if (put(path.join('systemd', f), `${UNIT_DIR}/${f}`, 0o644, 'install.unit')) done.units.push(f);
   }
+  for (const [f, target] of Object.entries(HOST_SCRIPTS)) put(f, target, 0o755, 'install.script');
   // a judge unit of the other world left from an earlier install would conflict: say so, never delete
   for (const f of world.skipUnits) if (fs.existsSync(ctx.p(`${UNIT_DIR}/${f}`))) say('WARN', 'install.unit', `${f} is installed from before: disable it (systemctl disable --now ${f}); it conflicts with this world's judge`);
   for (const [tpl, [target, mode]] of Object.entries(ENV_TARGETS)) {
@@ -456,7 +469,11 @@ export function install(ctx) {
     const src = worldTpl && fs.existsSync(worldTpl) ? worldTpl : path.join(prod, 'env', tpl);
     const dst = ctx.p(target);
     if (fs.existsSync(dst)) { done.kept.push(target); say('NOTE', 'install.env', `${target} exists: kept as it is (never overwritten)`); continue; }
-    if (!ctx.dry) { fs.writeFileSync(dst, fs.readFileSync(src), { mode }); fs.chmodSync(dst, mode); }
+    if (!ctx.dry) {
+      fs.writeFileSync(dst, fs.readFileSync(src), { mode }); fs.chmodSync(dst, mode);
+      // root:wylls, the group of /etc/wylls (runbook §2): the watch opens mcp-public.env and watch-wallets.json itself
+      if ((mode & 0o040) && (o.uid ?? process.getuid?.()) === 0) (o.chown ?? fs.chownSync)(dst, 0, fs.statSync(ctx.p(ETC)).gid);
+    }
     done.env.push(target);
     say(ctx.dry ? 'PLAN' : 'OK', 'install.env', `${target} (0${mode.toString(8)}) from ${path.relative(prod, src)}: fill the CHANGE-ME lines`);
   }
@@ -574,6 +591,21 @@ export async function preflight(ctx) {
   if (loose.length) bad('credentials.mode', `readable by group / others: ${loose.map((f) => `${ETC}/credentials/${f}`).join(', ')} (chmod 0400)`);
   else if (creds.length) say('OK', 'credentials.mode', `${creds.length} file(s), owner-only`);
   for (const need of ['keeper.token', 'keeper.seed', 'relay-master.seed', 'gateway-operator.token']) if (!creds.includes(need)) say('WARN', 'credentials', `${ETC}/credentials/${need} is not there yet (cut-over step, runbook §11)`);
+
+  // would anybody be told? (the channel is the operator's choice, Q-OPS-5: never a FAIL)
+  try {
+    const { format } = channelOf(parseEnv(read(`${ETC}/credentials/alert.env`) ?? ''));
+    if (format === 'none') say('WARN', 'alert', `nobody is told when the world stops: ${ETC}/credentials/alert.env names no channel`);
+    else say('OK', 'alert', `channel: ${format} (prove it: scripts/devnet/alert.mjs --test, see env/alert.env.example)`);
+  } catch (e) { bad('alert', `${ETC}/credentials/alert.env: ${e.message}`); } // (never the address itself)
+  let purses = null;
+  try { purses = JSON.parse(read(`${ETC}/watch-wallets.json`)); } catch { /* missing or broken: said below */ }
+  const unlisted = ['keeper', 'relay'].filter((k) => !purses?.[k]?.length);
+  if (unlisted.length) say('WARN', 'alert.wallets', `${ETC}/watch-wallets.json lists no address for: ${unlisted.join(', ')} (nobody is told when that purse runs dry)`);
+  for (const [f, target] of Object.entries(HOST_SCRIPTS)) {
+    const want = fs.readFileSync(relDir && fs.existsSync(path.join(relDir, 'src/scripts/devnet/production', f)) ? path.join(relDir, 'src/scripts/devnet/production', f) : path.join(HERE, f), 'utf8');
+    if (read(target) !== want) say('WARN', 'alert.script', `${target} is missing or not the release's: a release that fails its pin check could not raise its alert (run install)`);
+  }
 
   // the release
   if (!cur) bad('release', `${OPT}/current does not exist (stage + activate a release)`);

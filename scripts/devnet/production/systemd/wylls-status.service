@@ -1,4 +1,4 @@
-# wylls-status.service — PRODUCTION TEMPLATE (v1-ops-prep). One merged status (status-view.mjs): systemd states + the AI supervisor health JSON + health.mjs --host linux --json (v1-ops-gaps G-5).
+# wylls-status.service — PRODUCTION TEMPLATE (v1-ops-prep). Every 5 minutes: is the world of this host playable (world-watch.mjs), tell a person if not (alert.mjs), then one merged status (status-view.mjs): systemd states + the AI supervisor health JSON + the watch's report.
 # Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md. Lint: node scripts/devnet/production/unit-lint.mjs
 # Install: copy to /etc/systemd/system/, fill /etc/wylls/<svc>.env from scripts/devnet/production/env/, then
 #   systemd-analyze verify /etc/systemd/system/wylls-status.service && systemd-analyze security wylls-status.service
@@ -17,9 +17,11 @@ X-Wylls-Runtime=node
 Type=oneshot
 User=wylls-status
 Group=wylls
-# (v1-ops-gaps-2 G-6) the RPC URLs, read by systemd as root: health.mjs reads WYLLS_RPC_PRIMARY only when
-# HEALTH_EXTRA_ARGS has --rpc-url-env WYLLS_RPC_PRIMARY (owner Q-OPS-3 (a)); without it, the public endpoint as before
+# (v1-ops-gaps-2 G-6) the RPC URLs, read by systemd as root: world-watch.mjs reads WYLLS_RPC_PRIMARY only when
+# WATCH_EXTRA_ARGS has --rpc-url-env WYLLS_RPC_PRIMARY (owner Q-OPS-3 (a)); without it, the public endpoint
 EnvironmentFile=-/etc/wylls/credentials/rpc.env
+# the alert channel (Q-OPS-5, the operator's choice); missing = nobody is told, and every report says so
+EnvironmentFile=-/etc/wylls/credentials/alert.env
 EnvironmentFile=-/etc/wylls/status.env
 StateDirectory=wylls/status
 StateDirectoryMode=0750
@@ -31,21 +33,26 @@ ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveS
 # with full privileges (+), ignoring a missing file (-; status-view then reports it missing when it is asked for)
 ExecStartPre=-+/bin/cp /var/lib/wylls/ai-supervisor/supervisor-health.json /run/wylls/status/supervisor-health.json
 ExecStartPre=-+/bin/chown wylls-status:wylls /run/wylls/status/supervisor-health.json
-# (v1-ops-gaps G-5) health.mjs in its systemd mode, read-only, over the units file above; '-': its exit 1/2 (WARN/FAIL) must
-# not stop the status run (status-view reads the JSON and judges it). Its RPC reads are the public devnet endpoint (B5),
-# or with --rpc-url-env WYLLS_RPC_PRIMARY in HEALTH_EXTRA_ARGS the dedicated primary (G-6; its URL comes from the
-# environment, never the command line). Header-auth provider: add LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header
-# and append --rpc-header-file %d/rpc-header to the health.mjs command below (one `Name: value` line, never printed).
+# refused RPC calls (429) of the last 5 minutes: root takes only the words "429 Too Many" / "(429) x7" out of the journal, so
+# this service needs no right to read other services' logs. No "seconds" line = the journal could not be read (WARN)
+ExecStartPre=-+/bin/sh -c '(/usr/bin/journalctl --quiet --lines=1 > /dev/null && echo "seconds 300"; for s in herald gateway keeper world4-judges world-goals; do echo "$$s"; /usr/bin/journalctl --quiet --no-pager --output=cat --since=-5min --unit=wylls-$$s.service | /usr/bin/grep -oiE "[(]429[)]( x[0-9]+)?|429 too many|http 429" | /usr/bin/sed "s/^/$$s /"; done) > /run/wylls/status/refusals.txt; /bin/chown wylls-status:wylls /run/wylls/status/refusals.txt'
+# world-watch.mjs, read-only: do the turns of THIS world advance, how long can its wallets pay, does the public address open.
+# WATCH_EXTRA_ARGS (status.env) names the world; there is no default world. '-': its exit 1/2 (WARN/FAIL) must not stop the
+# run (alert.mjs and status-view.mjs judge the report). Header-auth RPC provider: add
+# LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and append --rpc-header-file %d/rpc-header to this command.
 # $$ = a literal $ for the shell (systemd would otherwise substitute it itself).
-ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/health.mjs --host linux --json --units /run/wylls/status/units.txt --state /var/lib/wylls/status/health-state.json $$HEALTH_EXTRA_ARGS > /run/wylls/status/health.json'
+ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/world-watch.mjs --json --units /run/wylls/status/units.txt --refusals /run/wylls/status/refusals.txt --state /var/lib/wylls/status/watch-state.json --alert-state /var/lib/wylls/status/alert-state.json $$WATCH_EXTRA_ARGS > /run/wylls/status/health.json'
+# before status-view.mjs, whose exit 2 ends the run. It runs only after the release passed its pin check; when that fails,
+# wylls-alert@ sends the message with system binaries alone
+ExecStartPre=-/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/alert.mjs --from /run/wylls/status/health.json --state /var/lib/wylls/status/alert-state.json
 ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
 StandardOutput=append:/var/lib/wylls/status/status.jsonl
 # (verify-pr809) StandardError= defaults to inherit = the same file: a missing supervisor-health.json (cp/chown above)
 # or a pin-check failure would write plain text lines into the JSONL. Errors go to the journal.
 StandardError=journal
 SuccessExitStatus=1
-# health.mjs (G-5): ≈ 11 s of paced devnet RPC plus loopback/public timeouts (8–15 s each) when things are down
-TimeoutStartSec=150
+# world-watch.mjs: ≈ 10 s of paced devnet RPC; when everything is down its timeouts add up to about 95 s, alert.mjs's to 25 s
+TimeoutStartSec=240
 MemoryMax=256M
 TasksMax=32
 # --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
