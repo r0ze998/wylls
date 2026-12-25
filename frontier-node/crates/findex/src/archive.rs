@@ -20,6 +20,19 @@
 //! (integ-W2 review of W2-F). A segment shorter than its manifest entry is
 //! corruption and refuses to open.
 //!
+//! **What `open` refuses.** Opening recovers: it truncates the open segment, removes segment files the manifest does
+//! not name and rewrites the manifest. A manifest this writer never wrote could aim those writes at anything, so it is
+//! checked first, and a refused archive is left exactly as it was:
+//! - names: segment k is `seg-{k:06}.log` and nothing else (no other number, no path, none twice);
+//! - numbers: the sequences run from 1 without a gap, each segment's `records` and `bytes` fit its range, `next_seq` is
+//!   one past the end, every segment but the last is sealed, and a `sha256` is a string, null or absent;
+//! - files: a named segment that is there is a regular file, and so is a leftover `manifest.json.tmp`. That one and the
+//!   open segment are written into, so neither may have a second name (a hard link; the count is read on Unix only).
+//!   A second name for a sealed segment is fine: it is only read.
+//!
+//! This is checked once, at open. Frames are not read there: damage inside one is found by the reads and by
+//! [`Archive::verify`].
+//!
 //! **Codec (round 13, TEST-ONLY, a new archive only).** [`Archive::open_with`] with [`Codec::GzipV1`] stores each
 //! frame's payload gzip-compressed (the frame's length and sha256 prefix are those of the STORED bytes, so the frame
 //! check, the torn-tail truncation and the sealed segments' sha256 work as before) and records `"codec": "gzip-v1"` in
@@ -106,32 +119,145 @@ impl Manifest {
             return Err(format!("manifest version {version}"));
         }
         let mut segments = vec![];
-        for s in v
+        for (i, s) in v
             .get("segments")
             .and_then(|x| x.as_array())
             .ok_or("manifest: segments")?
+            .iter()
+            .enumerate()
         {
+            // (never joined to a path before it is known to be the writer's own)
+            let name = s
+                .get("name")
+                .and_then(|x| x.as_str())
+                .ok_or("manifest: name")?;
+            let want = segment_name(i as u64 + 1);
+            if name != want {
+                let shown: String = name.chars().take(80).collect();
+                return Err(refused(format!(
+                    "segment {} is named {shown:?}, not {want}",
+                    i + 1
+                )));
+            }
             segments.push(SegmentMeta {
-                name: s
-                    .get("name")
-                    .and_then(|x| x.as_str())
-                    .ok_or("manifest: name")?
-                    .into(),
+                name: want,
                 first_seq: u(s, "first_seq")?,
                 last_seq: u(s, "last_seq")?,
                 records: u(s, "records")?,
                 bytes: u(s, "bytes")?,
-                sha256: s.get("sha256").and_then(|x| x.as_str()).map(String::from),
+                // (another type must not read as "not sealed": that segment would be truncated)
+                sha256: match s.get("sha256") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(h)) => Some(h.clone()),
+                    Some(_) => {
+                        return Err(refused(format!(
+                            "segment {}: its sha256 is neither null nor a string",
+                            i + 1
+                        )))
+                    }
+                },
             });
         }
+        let segment_bytes = u(v, "segment_bytes")?;
+        let next_seq = u(v, "next_seq")?;
+        check_structure(segment_bytes, &segments, next_seq)?;
         Ok(Manifest {
             version,
-            segment_bytes: u(v, "segment_bytes")?,
+            segment_bytes,
             segments,
-            next_seq: u(v, "next_seq")?,
+            next_seq,
             cursor: v.get("cursor").cloned().unwrap_or(Value::Null),
         })
     }
+}
+
+fn refused(why: String) -> String {
+    format!("manifest: {why}: refused, nothing changed")
+}
+
+/// The numbers of a manifest this writer wrote (module note).
+fn check_structure(
+    segment_bytes: u64,
+    segments: &[SegmentMeta],
+    next_seq: u64,
+) -> Result<(), String> {
+    if segment_bytes == 0 {
+        return Err(refused("segment_bytes is 0".into()));
+    }
+    // The sequence the next segment starts at.
+    let mut expect: u64 = 1;
+    for (i, s) in segments.iter().enumerate() {
+        if s.first_seq != expect {
+            return Err(refused(format!(
+                "{} starts at sequence {}, not {expect}",
+                s.name, s.first_seq
+            )));
+        }
+        // (an empty segment, as a roll makes it: last_seq = first_seq - 1)
+        let end = s.first_seq.checked_add(s.records);
+        if end.is_none() || s.last_seq.checked_add(1) != end {
+            return Err(refused(format!(
+                "{} names sequences {} to {} and {} records",
+                s.name, s.first_seq, s.last_seq, s.records
+            )));
+        }
+        let least = s.records.checked_mul(FRAME_HEAD as u64);
+        if (s.records == 0) != (s.bytes == 0) || least.is_none_or(|l| s.bytes < l) {
+            return Err(refused(format!(
+                "{} has {} records in {} B",
+                s.name, s.records, s.bytes
+            )));
+        }
+        if s.sha256.is_none() && i + 1 < segments.len() {
+            return Err(refused(format!(
+                "{} is not the last segment and has no sha256",
+                s.name
+            )));
+        }
+        expect = s.last_seq + 1;
+    }
+    if next_seq != expect {
+        return Err(refused(format!(
+            "next_seq is {next_seq}, the segments end before {expect}"
+        )));
+    }
+    Ok(())
+}
+
+/// Whether the file has a second name (Unix; not read elsewhere).
+#[cfg(unix)]
+fn has_other_name(m: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    m.nlink() > 1
+}
+#[cfg(not(unix))]
+fn has_other_name(_: &fs::Metadata) -> bool {
+    false
+}
+
+/// The file at `p`, when there is one, is a regular file; with `alone`, one without a second name (module note).
+fn check_file(p: &Path, alone: bool) -> io::Result<()> {
+    let m = match fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let why = if !m.file_type().is_file() {
+        "is not a regular file"
+    } else if alone && has_other_name(&m) {
+        "has another name (a hard link), which would be written through"
+    } else {
+        return Ok(());
+    };
+    Err(io_err(format!(
+        "{} {why}: refused, nothing changed",
+        p.display()
+    )))
+}
+
+/// The file name of the `k`-th segment, from 1.
+fn segment_name(k: u64) -> String {
+    format!("seg-{k:06}.log")
 }
 
 /// The JSON payload of one archived transaction.
@@ -299,6 +425,11 @@ impl Archive {
                 cursor: Value::Null,
             }
         };
+        // Before any write (module note). A segment that is missing is left to the rules below and to the reads.
+        for m in &manifest.segments {
+            check_file(&dir.join(&m.name), m.sha256.is_none())?;
+        }
+        check_file(&dir.join("manifest.json.tmp"), true)?;
         // Recover the open segment: drop bytes the manifest does not name.
         if let Some(last) = manifest.segments.last() {
             if last.sha256.is_none() {
@@ -458,7 +589,7 @@ impl Archive {
                 self.seal_open()?;
                 let n = self.manifest.segments.len() + 1;
                 self.manifest.segments.push(SegmentMeta {
-                    name: format!("seg-{n:06}.log"),
+                    name: segment_name(n as u64),
                     first_seq: r.seq,
                     last_seq: r.seq - 1,
                     records: 0,
@@ -751,6 +882,504 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&d);
         d
+    }
+
+    // ---- what `open` refuses (module note)
+
+    /// A new directory, removed with its owner, also when a test fails.
+    struct Root(PathBuf);
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn root(name: &str) -> Root {
+        let d = tmp(name);
+        fs::create_dir(&d).unwrap();
+        Root(d)
+    }
+    /// Every entry of `dir`, links not followed: name, kind, length, a file's bytes.
+    fn snapshot(dir: &Path) -> Vec<(String, &'static str, u64, Vec<u8>)> {
+        let mut out = vec![];
+        for e in fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let m = fs::symlink_metadata(e.path()).unwrap();
+            let t = m.file_type();
+            let kind = if t.is_symlink() {
+                "link"
+            } else if t.is_dir() {
+                "dir"
+            } else if t.is_file() {
+                "file"
+            } else {
+                "other"
+            };
+            let bytes = if t.is_file() {
+                fs::read(e.path()).unwrap()
+            } else {
+                vec![]
+            };
+            out.push((
+                e.file_name().to_string_lossy().into_owned(),
+                kind,
+                m.len(),
+                bytes,
+            ));
+        }
+        out.sort();
+        out
+    }
+    /// An archive with one open segment inside `root`, and a file beside it that a wrong path would reach.
+    fn one_segment(root: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+        let d = root.join("archive");
+        let mut a = Archive::open(&d, 600_000).unwrap();
+        a.append(&[rec(1), rec(2)], json!({"after": 2})).unwrap();
+        drop(a);
+        let outside = root.join("outside.txt");
+        let bytes = vec![7u8; 4096];
+        fs::write(&outside, &bytes).unwrap();
+        (d, outside, bytes)
+    }
+    fn set_names(d: &Path, names: &[&str]) {
+        let mp = d.join("manifest.json");
+        let mut m: Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+        let segs = m["segments"].as_array_mut().unwrap();
+        if names.len() > segs.len() {
+            let extra = segs[0].clone();
+            segs.push(extra); // a second entry, for the duplicate case
+        }
+        for (s, n) in segs.iter_mut().zip(names) {
+            s["name"] = json!(n);
+        }
+        fs::write(&mp, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_writers_own_names_still_open_and_large_numbers_keep_their_digits() {
+        assert_eq!(segment_name(1), "seg-000001.log");
+        assert_eq!(segment_name(999_999), "seg-999999.log");
+        assert_eq!(
+            segment_name(1_000_000),
+            "seg-1000000.log",
+            "six digits at least, not at most"
+        );
+        let r = root("ok");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        let names: Vec<String> = a.manifest.segments.iter().map(|s| s.name.clone()).collect();
+        assert!(names.len() >= 3, "600-B segments roll");
+        drop(a);
+        let b = Archive::open(&d, 600).unwrap();
+        assert_eq!(
+            b.manifest
+                .segments
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>(),
+            names
+        );
+        assert_eq!(b.verify(), Ok(9));
+    }
+
+    #[test]
+    fn a_name_the_writer_never_gives_is_refused_and_nothing_inside_or_outside_changes() {
+        let r = root("names");
+        let (d, outside, bytes) = one_segment(&r.0);
+        let abs = outside.to_string_lossy().into_owned();
+        for names in [
+            vec!["../outside.txt"],
+            vec![abs.as_str()],
+            vec!["./seg-000001.log"],
+            vec!["seg-1.log"],
+            vec!["seg-000002.log"],
+            vec!["seg-000001.log", "seg-000001.log"],
+            vec!["SEG-000001.LOG"],
+        ] {
+            let before_manifest = fs::read(d.join("manifest.json")).unwrap();
+            set_names(&d, &names);
+            let before = snapshot(&d);
+            let e = Archive::open(&d, 600_000)
+                .err()
+                .unwrap_or_else(|| panic!("{names:?} was opened"));
+            assert!(e.to_string().contains("refused"), "{names:?}: {e}");
+            assert_eq!(snapshot(&d), before, "{names:?}: nothing in the archive changed (no truncation, removal or manifest write)");
+            assert_eq!(
+                fs::read(&outside).unwrap(),
+                bytes,
+                "{names:?}: the file outside is untouched"
+            );
+            fs::write(d.join("manifest.json"), &before_manifest).unwrap(); // the test's own fixture, restored for the next case
+        }
+        // and the archive itself is still as the writer left it
+        assert_eq!(Archive::open(&d, 600_000).unwrap().verify(), Ok(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_segment_that_is_a_link_or_a_directory_is_refused_and_nothing_is_written_through_it()
+    {
+        let r = root("links");
+        let (d, outside, bytes) = one_segment(&r.0);
+        let seg = d.join("seg-000001.log");
+        let kept = fs::read(&seg).unwrap();
+        // the open segment replaced by a link to the bigger file outside: a recovery would truncate through it
+        fs::remove_file(&seg).unwrap();
+        std::os::unix::fs::symlink(&outside, &seg).unwrap();
+        let before = snapshot(&d);
+        let e = Archive::open(&d, 600_000)
+            .err()
+            .expect("a linked segment was opened");
+        assert!(e.to_string().contains("not a regular file"), "{e}");
+        assert_eq!(snapshot(&d), before);
+        assert_eq!(
+            fs::read(&outside).unwrap(),
+            bytes,
+            "nothing truncated through the link"
+        );
+        // a directory in its place
+        fs::remove_file(&seg).unwrap();
+        fs::create_dir(&seg).unwrap();
+        let before = snapshot(&d);
+        assert!(Archive::open(&d, 600_000)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("not a regular file"));
+        assert_eq!(snapshot(&d), before);
+        // the real segment back: it opens again
+        fs::remove_dir(&seg).unwrap();
+        fs::write(&seg, &kept).unwrap();
+        assert_eq!(Archive::open(&d, 600_000).unwrap().verify(), Ok(2));
+    }
+
+    fn edit_manifest(d: &Path, f: impl FnOnce(&mut Value)) {
+        let mp = d.join("manifest.json");
+        let mut m: Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+        f(&mut m);
+        fs::write(&mp, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    }
+
+    type Edit = Box<dyn Fn(&mut Value)>;
+    fn case(f: impl Fn(&mut Value) + 'static) -> Edit {
+        Box::new(f)
+    }
+
+    #[test]
+    fn every_state_the_writer_leaves_still_opens() {
+        let r = root("structure-ok");
+        // empty: opened and reopened with no record
+        let e = r.0.join("empty");
+        drop(Archive::open(&e, 600).unwrap());
+        assert_eq!(Archive::open(&e, 600).unwrap().last_seq(), 0);
+        // rolled into several segments, plus an empty batch (cursor only)
+        let d = r.0.join("rolled");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=12).map(rec).collect();
+        a.append(&recs[..9], json!({"after": 9})).unwrap();
+        a.append(&[], json!({"after": 9, "empty": true})).unwrap();
+        assert!(a.manifest.segments.len() >= 3);
+        drop(a);
+        // group commit pending, then a "crash": the durable manifest is the last committed one
+        let mut b = Archive::open(&d, 600).unwrap();
+        b.commit_every = std::time::Duration::from_secs(3_600);
+        b.append(&recs[9..], json!({"after": 12})).unwrap();
+        assert!(b.uncommitted());
+        drop(b);
+        let c = Archive::open(&d, 600).unwrap();
+        assert_eq!(c.verify(), Ok(9));
+        assert_eq!(c.manifest.next_seq, 10);
+    }
+
+    #[test]
+    fn a_manifest_whose_numbers_contradict_each_other_is_refused_and_nothing_changes() {
+        let r = root("structure-bad");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        let n = a.manifest.segments.len();
+        assert!(n >= 3, "600-B segments roll");
+        drop(a);
+        let good = fs::read(d.join("manifest.json")).unwrap();
+        let last = n - 1;
+        let cases: Vec<(&str, Edit)> = vec![
+            // the open segment says it has records but no bytes: open would have truncated it to 0
+            (
+                "records without bytes",
+                case(move |m: &mut Value| m["segments"][last]["bytes"] = json!(0)),
+            ),
+            (
+                "bytes without records",
+                case(move |m: &mut Value| {
+                    m["segments"][last]["records"] = json!(0);
+                    m["segments"][last]["last_seq"] = m["segments"][last]["first_seq"]
+                        .as_u64()
+                        .map(|f| json!(f - 1))
+                        .unwrap();
+                }),
+            ),
+            (
+                "fewer bytes than frame heads",
+                case(move |m: &mut Value| m["segments"][last]["bytes"] = json!(1)),
+            ),
+            (
+                "sequence 0",
+                case(|m: &mut Value| {
+                    m["segments"][0]["first_seq"] = json!(0);
+                }),
+            ),
+            (
+                "a range longer than its records",
+                case(|m: &mut Value| {
+                    let (f, r) = (
+                        m["segments"][0]["first_seq"].as_u64().unwrap(),
+                        m["segments"][0]["records"].as_u64().unwrap(),
+                    );
+                    m["segments"][0]["last_seq"] = json!(f + r + 3);
+                }),
+            ),
+            (
+                "a range turned round",
+                case(|m: &mut Value| m["segments"][0]["last_seq"] = json!(0)),
+            ),
+            (
+                "a gap between segments",
+                case(|m: &mut Value| {
+                    let f = m["segments"][1]["first_seq"].as_u64().unwrap();
+                    m["segments"][1]["first_seq"] = json!(f + 1);
+                }),
+            ),
+            (
+                "an overlap between segments",
+                case(|m: &mut Value| {
+                    let f = m["segments"][1]["first_seq"].as_u64().unwrap();
+                    m["segments"][1]["first_seq"] = json!(f - 1);
+                }),
+            ),
+            (
+                "next_seq behind",
+                case(|m: &mut Value| m["next_seq"] = json!(m["next_seq"].as_u64().unwrap() - 1)),
+            ),
+            (
+                "next_seq ahead",
+                case(|m: &mut Value| m["next_seq"] = json!(m["next_seq"].as_u64().unwrap() + 1)),
+            ),
+            (
+                "segment_bytes 0",
+                case(|m: &mut Value| m["segment_bytes"] = json!(0)),
+            ),
+            (
+                "an overflowing range",
+                case(move |m: &mut Value| {
+                    m["segments"][last]["records"] = json!(u64::MAX);
+                    m["segments"][last]["last_seq"] = json!(u64::MAX);
+                }),
+            ),
+        ];
+        for (what, f) in cases {
+            fs::write(d.join("manifest.json"), &good).unwrap();
+            edit_manifest(&d, |m| f(m));
+            let before = snapshot(&d);
+            let e = Archive::open(&d, 600)
+                .err()
+                .unwrap_or_else(|| panic!("{what}: opened"));
+            assert!(e.to_string().contains("refused"), "{what}: {e}");
+            assert_eq!(
+                snapshot(&d),
+                before,
+                "{what}: nothing truncated, removed or rewritten"
+            );
+        }
+        // the writer's own manifest back (the test's own fixture): it opens and verifies
+        fs::write(d.join("manifest.json"), &good).unwrap();
+        assert_eq!(Archive::open(&d, 600).unwrap().verify(), Ok(9));
+    }
+
+    #[test]
+    fn a_seal_of_another_type_or_an_unsealed_middle_segment_is_refused_and_nothing_changes() {
+        let r = root("seal-shape");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        let n = a.manifest.segments.len();
+        assert!(n >= 3, "600-B segments roll");
+        assert!(
+            a.manifest.segments[..n - 1]
+                .iter()
+                .all(|s| s.sha256.is_some()),
+            "the writer sealed every segment but the last"
+        );
+        drop(a);
+        let good = fs::read(d.join("manifest.json")).unwrap();
+        let last = n - 1;
+        let cases: Vec<(&str, Edit)> = vec![
+            (
+                "a number for a sealed segment's sha256",
+                case(|m: &mut Value| m["segments"][0]["sha256"] = json!(7)),
+            ),
+            (
+                "an object for a sealed segment's sha256",
+                case(|m: &mut Value| m["segments"][0]["sha256"] = json!({"hex": "00"})),
+            ),
+            (
+                "a bool for the open segment's sha256",
+                case(move |m: &mut Value| m["segments"][last]["sha256"] = json!(true)),
+            ),
+            (
+                "an unsealed segment before the last",
+                case(|m: &mut Value| m["segments"][1]["sha256"] = Value::Null),
+            ),
+            (
+                "a middle segment without the key",
+                case(|m: &mut Value| {
+                    m["segments"][0].as_object_mut().unwrap().remove("sha256");
+                }),
+            ),
+        ];
+        for (what, f) in cases {
+            fs::write(d.join("manifest.json"), &good).unwrap();
+            edit_manifest(&d, |m| f(m));
+            let before = snapshot(&d);
+            let e = Archive::open(&d, 600)
+                .err()
+                .unwrap_or_else(|| panic!("{what}: opened"));
+            assert!(e.to_string().contains("refused"), "{what}: {e}");
+            assert_eq!(
+                snapshot(&d),
+                before,
+                "{what}: nothing truncated, removed or rewritten"
+            );
+        }
+        // what the writer writes, or an older manifest without the key on the open segment, still opens
+        fs::write(d.join("manifest.json"), &good).unwrap();
+        edit_manifest(&d, |m| {
+            m["segments"][last]
+                .as_object_mut()
+                .unwrap()
+                .remove("sha256");
+        });
+        assert_eq!(Archive::open(&d, 600).unwrap().verify(), Ok(9));
+        fs::write(d.join("manifest.json"), &good).unwrap();
+        assert_eq!(Archive::open(&d, 600).unwrap().verify(), Ok(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_linked_open_segment_is_refused_and_neither_name_changes() {
+        let r = root("hardlink-open");
+        let (d, _outside, _) = one_segment(&r.0);
+        let seg = d.join("seg-000001.log");
+        let other = r.0.join("other-name.log"); // a second name for the open segment's inode, outside the archive
+        fs::hard_link(&seg, &other).unwrap();
+        // longer than the manifest names, so a recovery would truncate it (through both names)
+        let mut f = OpenOptions::new().append(true).open(&seg).unwrap();
+        f.write_all(b"unnamed tail").unwrap();
+        drop(f);
+        let (before, other_bytes) = (snapshot(&d), fs::read(&other).unwrap());
+        let e = Archive::open(&d, 600_000)
+            .err()
+            .expect("a hard-linked open segment was opened");
+        assert!(e.to_string().contains("hard link"), "{e}");
+        assert_eq!(snapshot(&d), before, "nothing in the archive changed");
+        assert_eq!(
+            fs::read(&other).unwrap(),
+            other_bytes,
+            "nothing written through the other name"
+        );
+        // the other name removed (the test's own fixture): the archive opens, and recovers its tail as before
+        fs::remove_file(&other).unwrap();
+        let b = Archive::open(&d, 600_000).unwrap();
+        assert_eq!(b.verify(), Ok(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_link_to_a_sealed_segment_is_allowed_and_never_written() {
+        let r = root("hardlink-sealed");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=12).map(rec).collect();
+        a.append(&recs[..9], json!({"after": 9})).unwrap();
+        assert!(
+            a.manifest.segments[0].sha256.is_some(),
+            "the first segment is sealed"
+        );
+        drop(a);
+        let other = r.0.join("sealed-copy.log");
+        fs::hard_link(d.join("seg-000001.log"), &other).unwrap();
+        let kept = fs::read(&other).unwrap();
+        let mut b = Archive::open(&d, 600).unwrap();
+        b.append(&recs[9..], json!({"after": 12})).unwrap();
+        assert_eq!(b.verify(), Ok(12));
+        assert_eq!(
+            fs::read(&other).unwrap(),
+            kept,
+            "a sealed segment is only read"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_temporary_manifest_with_another_name_or_a_link_is_refused() {
+        let r = root("tmp-manifest");
+        let (d, outside, bytes) = one_segment(&r.0);
+        let tmp = d.join("manifest.json.tmp");
+        // a hard link: the next manifest write would truncate the file outside
+        fs::hard_link(&outside, &tmp).unwrap();
+        let before = snapshot(&d);
+        assert!(Archive::open(&d, 600_000)
+            .err()
+            .expect("opened")
+            .to_string()
+            .contains("hard link"));
+        assert_eq!(snapshot(&d), before);
+        assert_eq!(fs::read(&outside).unwrap(), bytes);
+        // a symbolic link: the same, refused as not a regular file
+        fs::remove_file(&tmp).unwrap();
+        std::os::unix::fs::symlink(&outside, &tmp).unwrap();
+        let before = snapshot(&d);
+        assert!(Archive::open(&d, 600_000)
+            .err()
+            .expect("opened")
+            .to_string()
+            .contains("not a regular file"));
+        assert_eq!(snapshot(&d), before);
+        assert_eq!(fs::read(&outside).unwrap(), bytes);
+        // an ordinary leftover (a crash before the rename) still opens, as before
+        fs::remove_file(&tmp).unwrap();
+        fs::write(&tmp, b"{ partial").unwrap();
+        assert_eq!(Archive::open(&d, 600_000).unwrap().verify(), Ok(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sealed_segment_that_is_a_link_is_refused_too() {
+        let r = root("sealed");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        assert!(
+            a.manifest.segments[0].sha256.is_some(),
+            "the first segment is sealed"
+        );
+        drop(a);
+        let outside = r.0.join("outside.txt");
+        let first = d.join("seg-000001.log");
+        fs::rename(&first, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &first).unwrap();
+        let bytes = fs::read(&outside).unwrap();
+        let before = snapshot(&d);
+        assert!(Archive::open(&d, 600)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("not a regular file"));
+        assert_eq!(snapshot(&d), before);
+        assert_eq!(fs::read(&outside).unwrap(), bytes);
     }
 
     #[test]
