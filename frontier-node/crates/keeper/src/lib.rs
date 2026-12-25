@@ -1416,11 +1416,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.last_slot = Some(slot);
         // fix-keeper-backoff: refusal holds count passes too.
         self.engine.begin_pass(slot);
-        let mut t_phase = std::time::Instant::now();
+        let mut t_phase = crate::clock::now();
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
             rep.phases
                 .push((name, t_phase.elapsed().as_millis() as u64, reads));
-            t_phase = std::time::Instant::now();
+            t_phase = crate::clock::now();
         };
         // The season: every slot until it runs, then every 16 slots.
         let stale = !self.season_closed
@@ -1840,11 +1840,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     let looks = if r.sent > sent { ANCHOR_LOOKS } else { 0 };
                     for _ in 0..looks {
                         tokio::time::sleep(ANCHOR_LOOK_AFTER).await;
+                        // (a look that fails ends the looking, not the pass:
+                        // the reveals read for themselves)
                         let waits = self
                             .beacon
                             .see_landed(&t, &self.port, &mut self.engine)
                             .await
-                            .map_err(|e| e.to_string())?;
+                            .unwrap_or(false);
                         if !waits {
                             break;
                         }

@@ -930,6 +930,8 @@ struct Run {
     k: Keeper<ClusterPort, Drand, FakeSigner>,
     /// When each pass (a tick that was not idle) began and how long it took.
     passes: Vec<(Duration, Duration)>,
+    /// What the longest pass spent its time on ([`crate::TickReport`]).
+    longest: Vec<(&'static str, u64, u64)>,
     /// Ticks that ended in an error, by its first words.
     errors: BTreeMap<String, u64>,
 }
@@ -943,6 +945,7 @@ impl Run {
             node,
             k,
             passes: vec![],
+            longest: vec![],
             errors: BTreeMap::new(),
         }
     }
@@ -958,15 +961,20 @@ impl Run {
                 return;
             }
             self.node.chain().fed = false;
+            let mut phases = vec![];
             match self.k.tick().await {
                 Ok(r) if r.idle => continue,
-                Ok(_) => {}
+                Ok(r) => phases = r.phases,
                 Err(e) => {
                     let words: Vec<&str> = e.split_whitespace().take(4).collect();
                     *self.errors.entry(words.join(" ")).or_default() += 1;
                 }
             }
-            self.passes.push((began, self.node.now() - began));
+            let took = self.node.now() - began;
+            if self.passes.iter().all(|p| p.1 < took) {
+                self.longest = phases;
+            }
+            self.passes.push((began, took));
         }
     }
 
@@ -1013,6 +1021,13 @@ impl Run {
             passes.len(),
             spread(&passes)
         ));
+        let longest: Vec<String> = self
+            .longest
+            .iter()
+            .filter(|p| p.1 >= 1000)
+            .map(|(name, ms, _)| format!("{name} {} s", ms / 1000))
+            .collect();
+        say(&format!("  the longest pass: {}", longest.join(", ")));
         let calls: Vec<String> = c
             .calls
             .iter()
