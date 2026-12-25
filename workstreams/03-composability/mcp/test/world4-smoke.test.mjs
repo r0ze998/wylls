@@ -7,10 +7,13 @@
 //   S5 a world behind its clock: a warning, a failure over --max-behind
 //   S6 a limit is waited out; a key is never in the report
 //   S7 a whole pass fits a stranger's limits (no key): both the code's defaults and World 4's, waiting only as told
+//   S9 the server goes away half way: the pass ends with its report
+//   S10 a used-up day, a pause, a key wanted: a warning, not a fault; another world than expected: no order at all
+//   S11 the last line never says "nothing was sent" after an order that may have left
 //   S8 the command line: http only on this machine, one target, whole numbers
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { smoke, smokeUrl, standIn, main } from '../e2e/world4-smoke.mjs';
+import { smoke, smokeUrl, standIn, main, playLine } from '../e2e/world4-smoke.mjs';
 
 const real = (...a) => globalThis.fetch(...a);
 const failed = r => r.rows.filter(x => x.result === 'FAIL').map(x => x.id);
@@ -115,4 +118,37 @@ test('S8 the command line: http only on this machine, one target, whole numbers'
   const quiet = { out() {}, err() {} };
   for (const argv of [[], ['--url', 'http://mcp.example'], ['--url', 'http://127.0.0.1:9', '--stand-in'], ['--stand-in', '--max-behind', '-1'], ['--stand-in', '--max-behind', ''], ['--nope']]) assert.equal(await main(argv, quiet), 64, argv.join(' '));
   assert.equal(await main(['--stand-in'], quiet), 0);
+});
+
+test('S9 the server goes away half way: the pass ends with its report', async () => {
+  for (const from of ['tools/list', 'get_play_info', 'submit_signed_village']) {
+    let gone = false;
+    const r = await pass({}, { fetch: async (url, init) => { gone ||= init.body.includes(`"${from}"`); if (gone) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); return real(url, init); } });
+    assert.equal(r.ok, false, from);
+    assert.ok(r.rows.some(x => x.result === 'FAIL' && /ECONNREFUSED/.test(x.detail ?? '')), from);
+  }
+});
+
+test('S10 a used-up day, a pause or a key wanted is a warning; another world than expected gets no order', async () => {
+  const s = await standIn();
+  try {
+    const runs = [];
+    for (let i = 0; i < 3; i++) runs.push(await smoke({ url: s.url, wait: async ms => { s.server.clock.t += ms; } }));
+    assert.deepEqual(runs.map(r => [r.ok, row(r, 'C5').result]), [[true, 'PASS'], [true, 'PASS'], [true, 'WARN']], 'two entries a day from one address');
+    assert.match(row(runs[2], 'C5').detail, /PlayDailyCap/);
+  } finally { await s.close(); }
+  const refuse = code => ({ submit_signed_entry: b => { if (b.result) b.result = { isError: true, structuredContent: { ok: false, error: { code, message: 'x', sent: false } } }; } });
+  for (const code of ['WritesPaused', 'KeyRequired', 'TooManySessions']) assert.deepEqual([failed(await pass({}, { fetch: spy(refuse(code)).fetch })), code], [[], code]);
+  assert.deepEqual(failed(await pass({}, { fetch: spy(refuse('InternalError')).fetch })), ['C5']);
+  const w = spy(), other = await pass({}, { expect: { world: '999' }, fetch: w.fetch });
+  assert.deepEqual([failed(other), other.play.tested, w.tools.some(t => t.startsWith('submit_'))], [['W-world'], false, false]);
+  const noId = await pass({}, { fetch: spy({ get_world_status: b => { delete b.result.structuredContent.world.programId; }, get_play_info: b => { delete b.result.structuredContent.world.program; } }).fetch });
+  assert.deepEqual([failed(noId)[0], noId.play.tested], ['C2', false]);
+});
+
+test('S11 the last line never says "nothing was sent" after an order that may have left', async () => {
+  assert.match(playLine(await pass()), /nothing was sent/);
+  const lied = await pass({ mode: 'on' }, { fetch: spy({ get_play_info: b => { b.result.structuredContent.server.mode = 'dry-run'; } }).fetch });
+  assert.match(playLine(lied), /MAY HAVE LEFT/);
+  assert.match(playLine(await pass({ mode: 'off' })), /not tested/);
 });

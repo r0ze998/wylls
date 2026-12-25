@@ -29,6 +29,9 @@ const UNDATED = new Set(['get_world_guide', 'get_season_final']);
 /** Not published yet, or nothing there: an answer, not a fault. */
 const MAY_BE_ABSENT = new Set(['get_season_final', 'get_public_holding', 'get_keep_history', 'get_chronicle', 'get_world_goals', 'get_standings', 'get_sieges']);
 
+/** Refusals of an order that say how the server is set or how much of its day is used. */
+const SET_SO = new Set(['PlayDailyCap', 'TooManySessions', 'WritesPaused', 'KeyRequired']);
+
 /** `--url`: https anywhere, http on this machine only; the path is `/public/mcp` when none is given. */
 export function smokeUrl(text) {
   let u; try { u = new URL(String(text)); } catch { return null; }
@@ -58,9 +61,12 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   async function rpc(method, params, { notify = false } = {}) {
     for (let i = 0; ; i++) {
       const t0 = performance.now();
-      const res = await f(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000), body: JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id: ++id }), method, ...(params ? { params } : {}) }),
+      let res, text;
+      // (no answer is an answer of this pass: the check at this place fails, and the report is still written)
+      const lost = e => ({ status: 0, body: null, chars: 0, ms: Math.round(performance.now() - t0), session: null, lost: `no answer: ${e.cause?.code ?? e.name}` });
+      try { res = await f(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000), body: JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id: ++id }), method, ...(params ? { params } : {}) }),
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(version ? { 'mcp-protocol-version': version } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
-      const text = await res.text();
+        text = await res.text(); } catch (e) { return lost(e); }
       const retry = Number(res.headers.get('retry-after'));
       // (a limit is waited out as an honest client does, not reported as a fault)
       if (res.status === 429 && i < 4 && retry > 0 && retry <= 30) { await wait(retry * 1000); continue; }
@@ -68,25 +74,34 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
       return { status: res.status, body, chars: text.length, ms: Math.round(performance.now() - t0), session: res.headers.get('mcp-session-id') };
     }
   }
-  const tool = async (name, args = {}) => { const r = await rpc('tools/call', { name, arguments: args }); return { ...r, out: r.body?.result?.structuredContent ?? null, isError: r.body?.result ? r.body.result.isError === true : null, code: r.body?.result?.structuredContent?.error?.code ?? r.body?.error?.data?.code ?? null }; };
+  const tool = async (name, args = {}) => {
+    let r;
+    for (let i = 0; ; i++) {
+      r = await rpc('tools/call', { name, arguments: args });
+      // (the play tools say their own limit inside the answer: nothing was sent, and it names the wait)
+      const e = r.body?.result?.structuredContent?.error;
+      if (e?.code === 'PlayRateLimited' && e.sent === false && i < 4 && e.retryAfterSecs > 0 && e.retryAfterSecs <= 30) { await wait(e.retryAfterSecs * 1000); continue; }
+      break;
+    }
+    return { ...r, out: r.body?.result?.structuredContent ?? null, isError: r.body?.result ? r.body.result.isError === true : null, code: r.body?.result?.structuredContent?.error?.code ?? r.body?.error?.data?.code ?? null };
+  };
   /** Why a tool's answer is not the one hoped for, in the server's own words. */
-  const why = r => { const e = r.out?.error ?? r.body?.error; return `HTTP ${r.status}, ${[e?.code, e?.data?.reason, e?.message].filter(Boolean).join(': ').slice(0, 200) || JSON.stringify(r.out ?? r.body).slice(0, 200)}`; };
+  const why = r => { if (r.lost) return r.lost; const e = r.out?.error ?? r.body?.error; return `HTTP ${r.status}, ${[e?.code, e?.data?.reason, e?.message].filter(Boolean).join(': ').slice(0, 200) || JSON.stringify(r.out ?? r.body).slice(0, 200)}`; };
   const end = extra => ({ ok: !rows.some(r => r.result === 'FAIL'), rows, ...clean(extra) });
   let world = null, asOf = null, play = null;
 
   // ---- A: a stranger's client connects
-  let init;
-  try { init = await rpc('initialize', { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: 'wylls-world-smoke', version: '1' } }); }
-  catch (e) { check('A1', 'the server answers', false, { detail: e.cause?.code ?? e.name }); return end({ world, asOf, play }); }
+  const init = await rpc('initialize', { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: 'wylls-world-smoke', version: '1' } });
+  if (init.lost) { check('A1', 'the server answers', false, { detail: init.lost }); return end({ world, asOf, play }); }
   const hello = init.body?.result;
   if (!check('A1', 'initialize answers with the server\'s name and a version both sides speak', init.status === 200 && hello?.serverInfo?.name === 'wylls-mcp-public' && typeof hello.protocolVersion === 'string', { ms: init.ms, detail: `HTTP ${init.status}, ${hello?.serverInfo?.name ?? 'no name'}, ${hello?.protocolVersion ?? 'no version'}` })) return end({ world, asOf, play });
   session = init.session; version = hello.protocolVersion;
   await rpc('notifications/initialized', undefined, { notify: true });
   const first = String(hello.instructions ?? '').slice(0, 512);
   check('A2', 'the first 512 characters of the instructions say what this is, where to start, and that nothing here has money value', /get_world_guide/.test(first) && /read-only/.test(first) && /no money value/.test(first));
-  const listed = (await rpc('tools/list')).body?.result?.tools ?? [];
+  const list = await rpc('tools/list'), listed = list.body?.result?.tools ?? [];
   const names = listed.map(t => t.name), missing = READS.filter(n => !names.includes(n));
-  check('A3', 'every world read is listed', missing.length === 0, { detail: missing.length ? `missing: ${missing.join(', ')}` : `${names.length} tools` });
+  check('A3', 'every world read is listed', missing.length === 0, { detail: list.lost ?? (missing.length ? `missing: ${missing.join(', ')}` : `${names.length} tools`) });
   const plain = listed.filter(t => !(t.title && t.description && t.inputSchema?.type === 'object' && typeof t.annotations?.readOnlyHint === 'boolean' && t.name.length <= 64));
   check('A4', 'every tool has a title, a description, a schema and says whether it is read-only', listed.length > 0 && plain.length === 0, { detail: plain.map(t => t.name).join(', ') || undefined });
   const lying = listed.filter(t => t.annotations?.readOnlyHint !== t.name.startsWith('get_'));
@@ -98,9 +113,7 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   for (const [i, name] of READS.entries()) {
     if (!names.includes(name)) continue;
     const rid = `B${i + 1}`;
-    let r;
-    try { r = await tool(name, args[name] ?? (['get_map_view', 'get_keep_history'].includes(name) ? place : {})); }
-    catch (e) { check(rid, name, false, { detail: `no answer: ${e.name}` }); continue; }
+    const r = await tool(name, args[name] ?? (['get_map_view', 'get_keep_history'].includes(name) ? place : {}));
     const facts = { ms: r.ms, chars: r.chars };
     if (r.isError !== false) {
       const absent = r.isError === true && r.code === 'NotFound' && MAY_BE_ABSENT.has(name);
@@ -122,7 +135,7 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
     check('B16', 'the guide has the rules and the names too', topics.every(t => t.isError === false && t.chars < 12_000));
   }
   const wrong = await tool('get_map_view', { p: 'one', q: 0 });
-  check('B17', 'a wrong argument is refused with its reason', wrong.body?.error?.code === -32602 && /p must be/.test(wrong.body.error.message), { detail: wrong.body?.error?.message });
+  check('B17', 'a wrong argument is refused with its reason', wrong.body?.error?.code === -32602 && /p must be/.test(wrong.body.error.message), { detail: wrong.lost ?? wrong.body?.error?.message });
 
   // ---- how old the world is
   const b = asOf?.turnsBehind ?? null;
@@ -132,31 +145,42 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   // ---- C: the play tools, dry run only
   const skip = reason => { play = { tested: false, why: reason }; note('C0', 'play tools', 'SKIP', { detail: reason }); return end({ world, asOf, play }); };
   if (readsOnly) return skip('--reads-only');
+  if (rows.some(r => r.id.startsWith('W-') && r.result === 'FAIL')) return skip('this is not the world that was expected: nothing is submitted to it');
   if (!names.includes('get_play_info')) return skip('this server lists no play tools');
   const info = await tool('get_play_info'), mode = info.out?.server?.mode ?? null;
-  if (!check('C1', 'get_play_info answers', info.isError === false && mode !== null, { ms: info.ms, detail: info.code ?? `mode ${mode}` })) return end({ world, asOf, play });
+  if (!check('C1', 'get_play_info answers', info.isError === false && mode !== null, { ms: info.ms, detail: info.isError === false ? `mode ${mode}` : why(info) })) return end({ world, asOf, play });
   if (mode !== 'dry-run') return skip(`the server's mode is "${mode}", not "dry-run": nothing is submitted`);
   play = { tested: true, mode, operatorPays: info.out.operatorPays ?? null, today: info.out.server.today ?? null };
   if (info.out.server.paused) return skip('the operator has paused play');
-  check('C2', 'the gateway serves the world that is read here', String(info.out.world?.program) === String(world?.programId), { detail: String(info.out.world?.program) });
+  const program = info.out.world?.program;
+  if (!check('C2', 'the gateway serves the world that is read here', !!program && program === world?.programId, { detail: `${program ?? 'no program named'}` })) return skip('the gateway\'s world is not the one that is read here');
   const relay = await tool('get_play_relay');
   const pool = relay.out?.body?.feePayer, blockhash = relay.out?.body?.blockhash;
-  if (!check('C3', 'the relay names who pays and a fresh blockhash', relay.isError === false && relay.out.status === 200 && !!pool && !!blockhash, { ms: relay.ms, detail: relay.code ?? undefined })) return end({ world, asOf, play });
+  if (!check('C3', 'the relay names who pays and a fresh blockhash', relay.isError === false && relay.out.status === 200 && !!pool && !!blockhash, { ms: relay.ms, detail: relay.isError === false ? undefined : why(relay) })) return skip('no relay');
   const junk = await tool('submit_signed_entry', { tx: 'AAAA' });
-  check('C4', 'bytes that are no transaction are refused', junk.isError !== false && junk.out?.dryRun !== true, { detail: junk.code ?? junk.body?.error?.message });
-  const who = encode(randomBytes(32)), tx = lookalike({ payer: pool, who, program: info.out.world.program, blockhash });
+  check('C4', 'bytes that are no transaction are refused', !junk.lost && junk.isError !== false && junk.out?.dryRun !== true, { detail: junk.code ?? junk.lost ?? junk.body?.error?.message });
+  const who = encode(randomBytes(32)), tx = lookalike({ payer: pool, who, program, blockhash });
   const orders = [['C5', 'submit_signed_entry', { tx }, 'POST /f/join'], ['C6', 'submit_signed_village', { tx }, 'POST /f/relay'],
     ['C7', 'submit_signed_act', { wallet: who, name: 'Harvest', subject: {}, fields: {}, transaction_b64: tx }, 'POST /f/devnet-play/act/sponsored']];
+  play.sentNothing = true;
+  let counted = 0;
   for (const [rid, name, a, route] of orders) {
-    const r = await tool(name, a);
+    const r = await tool(name, a), e = r.isError === true ? r.out?.error : null;
+    // (a used-up day, a pause, a server that wants a key for orders: how it is set, not a fault; it says it sent nothing)
+    if (e?.sent === false && SET_SO.has(e.code)) { note(rid, `${name}: not taken now, not sent`, 'WARN', { ms: r.ms, detail: why(r) }); continue; }
     // (the one line that matters most: the server says it sent nothing)
     const good = r.isError === false && r.out?.dryRun === true && r.out.sent === false && JSON.stringify(r.out.wouldForward?.route ?? '').includes(route.split(' ')[1]);
-    if (!check(rid, `${name}: checked, counted, not sent`, good, { ms: r.ms, detail: good ? undefined : why(r) })) break;
+    if (!check(rid, `${name}: checked, counted, not sent`, good, { ms: r.ms, detail: good ? undefined : why(r) })) { play.sentNothing = e?.sent === false; break; }
+    counted++;
   }
+  if (!counted) return end({ world, asOf, play });
   const after = await tool('get_play_info'), left = [play.today?.writesLeft, after.out?.server?.today?.writesLeft];
   check('C8', 'the dry run was counted against the day', Number.isFinite(left[0]) && left[1] < left[0], { detail: `${left[0]} → ${left[1]} orders left today` });
   return end({ world, asOf, play });
 }
+
+/** What the pass can say about the play tools, in one line. */
+export const playLine = r => (!r.play?.tested ? 'Play: not tested.' : r.play.sentNothing ? 'Play: dry run only, nothing was sent.' : 'Play: THE DRY RUN FAILED, a trial order MAY HAVE LEFT the server: pause play and read its log.');
 
 /** A stand-in: the real MCP server over a scripted world (test helpers: no key, no chain, this machine only). */
 export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {} } = {}) {
@@ -187,7 +211,7 @@ export async function main(argv, { out = console.log, err = console.error } = {}
     const started = new Date().toISOString();
     const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, log: out });
     const n = k => r.rows.filter(x => x.result === k).length;
-    out(`\n${r.ok ? 'OK' : 'FAILED'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${r.play?.tested ? 'Play: dry run only, nothing was sent.' : 'Play: not tested.'}`);
+    out(`\n${r.ok ? 'OK' : 'FAILED'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${playLine(r)}`);
     if (r.asOf) out(r.asOf.says);
     if (v.out) writeFileSync(v.out, `${JSON.stringify({ started, target: local ? 'stand-in' : new URL(url).host, ...r }, null, 2)}\n`);
     return r.ok ? 0 : 1;
