@@ -35,11 +35,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadWorld } from '../world-watch.mjs';
-import { BUNDLE_SCHEMA, bundleProblems, forKeeping, keepList, ORDER, parseBundleSums, runningWriters, STATE, wholeLines } from './bootstrap/move-lib.mjs';
+import { BUNDLE_SCHEMA, bundleProblems, forKeeping, keepList, ORDER, parseBundleSums, runningWriters, STATE, storeProblem, wholeLines } from './bootstrap/move-lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const stop = (m) => { throw Object.assign(new Error(m), { code: 'BACKUP' }); };
-const sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+/** A file's digest, read piece by piece: a backup may be hundreds of MB, and on a server the open copy lies in the same memory. */
+function sha(f) {
+  const h = createHash('sha256'), b = Buffer.allocUnsafe(1 << 20), fd = fs.openSync(f, 'r');
+  try { for (let n; (n = fs.readSync(fd, b)) > 0;) h.update(b.subarray(0, n)); } finally { fs.closeSync(fd); }
+  return h.digest('hex');
+}
 const NAME = /^wylls-w4-(\d{8}T\d{6}Z)(-last)?\.tar\.cms$/;
 
 // --- told to stop: the program at work is ended, and what waits for it throws, so that every `finally` below takes away what was open
@@ -93,7 +98,7 @@ async function piped(from, to) {
 
 /** Where each thing is on the machine that ran World 4 by hand → {name in the bundle: path}. */
 function oldPlaces(run, o) {
-  const from = { 'keeper/keeper.seed': 'keeper-a/keeper.seed', 'keeper/keeper.token': 'keeper-a/keeper.token', 'keeper/keeper.toml': 'keeper-a/keeper.toml', 'keeper/keeper.journal.sqlite': 'keeper-a/keeper.journal.sqlite',
+  const from = { 'keeper/keeper.seed': 'keeper-a/keeper.seed', 'keeper/keeper.token': 'keeper-a/keeper.token', 'keeper/keeper.toml': 'keeper-a/keeper.toml', 'keeper/keeper.journal.sqlite': 'keeper-a/keeper.journal.sqlite', 'keeper/keeper.journal.sqlite.feed': 'keeper-a/keeper.journal.sqlite.feed',
     'gateway/relay-master.seed': 'relay/relay-master.seed', 'gateway/invite.secret': 'relay/invite.secret', 'gateway/relay-state.json': 'relay/relay-state.json', 'gateway/resident-turns': 'relay/resident-turns',
     'judges/archive-w4.jsonl': 'world-goals-4/archive-w4.jsonl', 'judges/answer.json': 'world-goals-4/answer.json' };
   const src = Object.fromEntries(Object.entries(from).map(([k, f]) => [k, path.join(run, f)]));
@@ -101,9 +106,14 @@ function oldPlaces(run, o) {
   if (o.mcpKeys) src['mcp/keys.json'] = path.resolve(o.mcpKeys);
   return src;
 }
-/** A directory that is in use: a file may vanish between listing and copying. Tried again; the last try's error stands. */
-function copyTree(f, t) {
-  for (let left = 4; ; left--) try { fs.rmSync(t, { recursive: true, force: true }); fs.cpSync(f, t, { recursive: true, filter: (x) => { const st = fs.lstatSync(x); return st.isFile() || st.isDirectory(); } }); return; } catch (e) { if (e.code !== 'ENOENT' || !left) throw e; }
+/**
+ * A directory that is in use: a file may vanish between listing and copying. Tried again; the last try's error stands. `list`: the file of it
+ * that names the others is written after them, so the copy keeps the list as it was BEFORE they were copied: all that it names is there.
+ */
+function copyTree(f, t, list) {
+  const first = list && fs.existsSync(path.join(f, list)) ? fs.readFileSync(path.join(f, list)) : null;
+  for (let left = 4; ; left--) try { fs.rmSync(t, { recursive: true, force: true }); fs.cpSync(f, t, { recursive: true, filter: (x) => { const st = fs.lstatSync(x); return st.isFile() || st.isDirectory(); } }); break; } catch (e) { if (e.code !== 'ENOENT' || !left) throw e; }
+  if (first) fs.writeFileSync(path.join(t, list), first);
 }
 async function gatherOld(run, o, to) {
   const src = oldPlaces(run, o);
@@ -115,7 +125,7 @@ async function gatherOld(run, o, to) {
       const r = await runs('sqlite3', [f, '.timeout 20000', `.backup '${t.replaceAll("'", "''")}'`]);
       if (r.status !== 0 || (await runs('sqlite3', [t, 'pragma journal_mode=delete; pragma quick_check;'])).out.trim() !== 'delete\nok') stop('the keeper\'s journal could not be copied whole (sqlite3)');
       for (const x of ['-wal', '-shm']) fs.rmSync(t + x, { force: true }); // (outside WAL mode they mean nothing; a Mac's sqlite3 leaves them)
-    } else if (s.tree) copyTree(f, t);
+    } else if (s.tree) copyTree(f, t, s.list);
     else fs.copyFileSync(f, t);
   }
 }
@@ -159,7 +169,7 @@ export async function pack(o) {
   const tmp = privateDir(); let part = null;
   try {
     let dir = o.gathered && path.resolve(o.gathered);
-    if (o.server) { const r = await runs(path.join(HERE, 'backup-gather.sh'), [tmp], { stdio: 'inherit', group: true }); if (r.status !== 0) stop('backup-gather failed'); dir = path.join(tmp, 'state'); }
+    if (o.server) { const r = await runs(path.join(HERE, 'backup-gather.sh'), [tmp, ...(o.last ? ['--whole'] : [])], { stdio: 'inherit', group: true }); if (r.status !== 0) stop('backup-gather failed (no room in memory? TMPDIR=<a directory that only root may read> in front of the command puts the open copy there)'); dir = path.join(tmp, 'state'); }
     if (o.oldMachine) { dir = path.join(tmp, 'state'); fs.mkdirSync(dir); await gatherOld(path.resolve(o.oldMachine), o, dir); }
     if (o.last) busy(); // (nothing may have come back while the files were read)
     // two files that are written to at any moment: the last line of the archive may be half, the state must be whole
@@ -168,6 +178,10 @@ export async function pack(o) {
     for (const f of ['gateway/relay-state.json', 'mcp/keys.json', 'judges/answer.json', 'residents/ai-residents.json']) if (fs.existsSync(path.join(dir, f))) try { JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { stop(`${f} is not whole JSON: run this again`); }
     const relay = path.join(dir, 'gateway/relay-state.json');
     if (fs.existsSync(relay)) { const k = forKeeping(fs.readFileSync(relay, 'utf8')); if (k.left.length) { fs.writeFileSync(relay, k.text); console.log(`NOTE left out  ${k.left.join(' and ')} of gateway/relay-state.json: with them the visitors' addresses of today could be worked back. A gateway makes new ones; today's counts by network begin again`); } }
+    for (const s of STATE.filter((x) => x.list && fs.existsSync(path.join(dir, x.from)))) {
+      const at = (f) => path.join(dir, s.from, f), bad = storeProblem(fs.existsSync(at(s.list)) ? fs.readFileSync(at(s.list), 'utf8') : '', (f) => fs.statSync(at(f), { throwIfNoEntry: false })?.size);
+      if (bad) { away(at('')); console.log(`NOTE not whole ${s.from}: ${bad}. The keeper would not use it`); }
+    }
     fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true });
     fs.writeFileSync(path.join(dir, 'BUNDLE.json'), `${JSON.stringify({ schema: BUNDLE_SCHEMA, world: world.world, program: world.program, season: world.world, takenAt: now.toISOString(), writersStopped: Boolean(o.last) }, null, 2)}\n`, { mode: 0o600 });
     const files = filesOf(dir);

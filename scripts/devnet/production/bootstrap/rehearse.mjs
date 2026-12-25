@@ -86,6 +86,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   const caughtUp = async (name) => { const says = /herald +has caught up with the chain/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
   const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** What the keeper has read of the chain, beside its journal `j` → [[file, digest], …]; and what the keeper on the server said of it at its last start. */
+  const store = (j) => listFiles(`${j}.feed`).map((f) => [f, sha(fs.readFileSync(path.join(`${j}.feed`, f)))]), keeperSaid = () => fs.readFileSync(path.join(root, '.log/wylls-keeper.service.log'), 'utf8').match(/^it (goes on|reads the whole).*$/gm)?.at(-1);
   let commit, inst, hosts, harden, go, byHand, backup, away, key, only; // (set below; used by the restore half)
   async function lostAndRebuilt() {
     const ready = async (which) => {
@@ -122,6 +124,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const after = held();
     check(`everything is back as it was (${Object.keys(before).length} files, and the later march)`, same(before, after), JSON.stringify([before, after]));
     await step('server 2: every service starts on it, but the residents stay halted', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the residents are halted[\s\S]*the world runs here/ });
+    check('… and the keeper goes on after what it had read of the chain', keeperSaid() === 'it goes on after record 2', keeperSaid());
     check('… and their supervisor is up all the same', (await run(...systemctl('is-active', 'wylls-ai-supervisor.service'))).status === 0);
     const now = fs.readFileSync(path.join(root, 'var/lib/wylls/world-goals/archive-w4.jsonl'));
     check('… and the judge took up its old history', sha(now.subarray(0, kept.length)) === sha(kept));
@@ -255,6 +258,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('cutover state', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /NOTE +state +keeper\.toml: without reveal_floor = 36000000\. This keeper/ });
     for (const s of STATE.filter((x) => !x.tree && !x.special && fs.existsSync(path.join(bundle, x.from)))) { const f = path.join(root, s.to); check(`… ${s.to} is the old machine's, mode 0${s.mode.toString(8)}`, sha(fs.readFileSync(f)) === sha(fs.readFileSync(path.join(bundle, s.from))) && (fs.statSync(f).mode & 0o777) === s.mode); }
     check('… the marches in the keeper\'s journal are the old machine\'s', marches(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite')) === marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')) && marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')).length > 5);
+    const [serverJ, oldJ] = [path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite'), path.join(was.run, 'keeper-a/keeper.journal.sqlite')];
+    check('… and so is what the keeper has read of the chain', store(oldJ).length === 2 && same(store(serverJ), store(oldJ)));
     await step('cutover state, twice', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /done already/ });
     fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
     await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
@@ -267,6 +272,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('… and nothing was started', starts() === soFar);
     setTimeout(() => fs.rmSync(reads), 3000); // (nearly done: that is waited for)
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ });
+    check('… and the keeper goes on after what it had read on the old machine', keeperSaid() === 'it goes on after record 2', keeperSaid());
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();
     await step('cutover writers, twice', ...node('cutover', 'writers', '--old-machine-stopped', '--go'));
@@ -311,6 +317,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('… and then it is', ...laid, { says: /OK +laid/ });
     check('the restart jobs of the old machine were off since its last copy, and may start again now', wasOff && !moved());
     check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
+
+    check('… and what the keeper has read of the chain since, on the server', same(store(oldJ), store(serverJ)) && JSON.parse(fs.readFileSync(`${oldJ}.feed/manifest.json`, 'utf8')).next_seq === 4);
 
     const old = madeUpBundle(path.join(T, 'old'), { about: { takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), writersStopped: false } });
     await step('another state over the one that is there is refused', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is there already and is not the bundle's|is left from another journal/ });

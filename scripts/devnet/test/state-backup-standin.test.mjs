@@ -7,10 +7,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { forKeeping, STATE } from '../production/bootstrap/move-lib.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { forKeeping, STATE, storeProblem } from '../production/bootstrap/move-lib.mjs';
 import { fakeOpenssl, madeUpPair } from '../production/bootstrap/rehearsal/fake-openssl.mjs';
-import { madeUpBundle, sums } from '../production/bootstrap/rehearsal/made-up-state.mjs';
+import { madeUpBundle, oldMachine, sums } from '../production/bootstrap/rehearsal/made-up-state.mjs';
 
 const PROD = path.join(path.dirname(fileURLToPath(import.meta.url)), '../production'), TOOL = path.join(PROD, 'state-backup.mjs');
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'state-backup-'))), at = (...p) => path.join(T, ...p);
@@ -46,6 +46,23 @@ test('while the services go on: the half last line of the judge stays out, and s
   assert.deepEqual(JSON.parse(fs.readFileSync(at('opened2/gateway/relay-state.json'), 'utf8')), { ...kept, sponsorJoin: join }, 'and nothing else is left out');
   // a gateway that has no such values (today's): not one byte is changed
   const plain = '{ "quota": {},\n  "sponsorJoin": { "day": "2026-12-26" } }\n'; assert.deepEqual([forKeeping(plain), forKeeping('{"quota":{}}'), forKeeping('null')], [{ text: plain, left: [] }, { text: '{"quota":{}}', left: [] }, { text: 'null', left: [] }]);
+});
+const FEED = 'keeper/keeper.journal.sqlite.feed', files = (d) => (fs.existsSync(d) ? fs.readdirSync(d).sort().map((f) => [f, fs.readFileSync(path.join(d, f), 'utf8')]) : null);
+test('what the keeper has read of the chain is in the backup, from a server and from the old machine; one that is not whole stays out, and what that costs is said', () => {
+  const opened = (out, to) => { const o = run(['open', path.join(out, fs.readdirSync(out)[0]), '--key', at('key.pem'), '--to', at(to)]); assert.equal(o.status, 0, o.out); return files(at(to, FEED)); };
+  const c = fresh(), r = c.pack(); assert.equal(r.status, 0, r.out); assert.doesNotMatch(r.out, /\.feed/); assert.equal(files(path.join(c.dir, FEED)).length, 2); assert.deepEqual(opened(c.out, 'opened-feed'), files(path.join(c.dir, FEED)));
+  const old = oldMachine(at('old-feed')), ps = at('ps-feed'), out = at('o-feed'); fs.writeFileSync(ps, '#!/bin/sh\necho nothing\n', { mode: 0o755 });
+  const l = run(['pack', '--last', ...old.args, '--recipient', at('pub.pem'), '--out', out], { WYLLS_PS: ps }); assert.equal(l.status, 0, l.out); assert.equal(files(path.join(old.run, 'keeper-a/keeper.journal.sqlite.feed')).length, 2); assert.deepEqual(opened(out, 'opened-old-feed'), files(path.join(old.run, 'keeper-a/keeper.journal.sqlite.feed')));
+  const says = /NOTE left out +keeper\/keeper\.journal\.sqlite\.feed: .*reads the whole history again/;
+  const hurt = fresh(); fs.truncateSync(path.join(hurt.dir, FEED, 'seg-000001.log'), 3); sums(hurt.dir); const h = hurt.pack(); assert.equal(h.status, 0, h.out); assert.match(h.out, /seg-000001\.log/); assert.match(h.out, says); assert.equal(opened(hurt.out, 'opened-hurt'), null);
+  const none = fresh({ leave: [FEED] }), n0 = none.pack(); assert.equal(n0.status, 0, n0.out); assert.match(n0.out, says);
+});
+test('a large file is read piece by piece: what the keeper has read may be 256 MB, and the unit has 768 MB for the open copy (it lies in memory) and the programs together', () => {
+  const c = fresh(), [records, list] = ['seg-000001.log', 'manifest.json'].map((f) => path.join(c.dir, FEED, f)), m = JSON.parse(fs.readFileSync(list, 'utf8')), big = 3 << 20;
+  fs.writeFileSync(records, 'r'.repeat(big)); m.segments[0].bytes = big; fs.writeFileSync(list, JSON.stringify(m)); sums(c.dir);
+  fs.writeFileSync(at('whole.mjs'), "import fs from 'node:fs';\nconst real = fs.readFileSync; if (process.argv[1]?.endsWith('state-backup.mjs')) fs.readFileSync = (f, ...a) => { const b = real(f, ...a); if (b.length > 2 << 20) throw new Error(`${f} was read whole`); return b; };\n");
+  const r = run(['pack', '--gathered', c.dir, '--recipient', at('pub.pem'), '--out', c.out], { NODE_OPTIONS: `--import=${pathToFileURL(at('whole.mjs')).href}` });
+  assert.equal(r.status, 0, r.out); assert.match(r.out, /OK   packed/); assert.doesNotMatch(r.out, /\.feed/);
 });
 test('what could not be restored from is not called a backup', () => {
   for (const s of STATE.filter((x) => x.need)) refused(fresh({ leave: [s.from] }).pack(), new RegExp(s.from.replaceAll('.', '\\.')));
@@ -157,6 +174,7 @@ test('lay --restore: the server is lost, and its hourly backup is put onto the o
   refused(lay(), /--restore/); assert.equal(fs.readFileSync(path.join(run1, 'keeper-a/keeper.journal.sqlite'), 'utf8'), 'older', 'refused: nothing was touched');
   const r = lay('--restore'); assert.equal(r.status, 0, r.out); assert.deepEqual(fs.readFileSync(path.join(run1, 'keeper-a/keeper.journal.sqlite')), fs.readFileSync(path.join(hourly, 'keeper/keeper.journal.sqlite')));
   assert.equal(fs.readFileSync(path.join(run1, 'keeper-a/keeper.toml'), 'utf8'), 'mine'); assert.ok(fs.readdirSync(path.join(run1, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
+  assert.deepEqual(files(path.join(run1, 'keeper-a/keeper.journal.sqlite.feed')), files(path.join(hourly, FEED)), 'and what the keeper had read of the chain');
   refused(run(['pack', '--restore', '--gathered', hourly, '--recipient', at('pub.pem'), '--out', at('o-no')]), /unknown argument/);
 });
 test('open never writes over a directory that is there, and a Mac\'s own LibreSSL is named', () => {
@@ -175,7 +193,20 @@ const server = (root) => { const b = madeUpBundle(`${root}-b`); for (const s of 
 test('backup-gather.sh takes everything that STATE names, from where STATE says', () => {
   const root = at('srv'); server(root); const r = gather(root, at('g1')); assert.equal(r.status, 0, r.out);
   for (const s of STATE) assert.ok(fs.existsSync(at('g1/state', s.from)), s.from);
-  const script = fs.readFileSync(path.join(PROD, 'backup-gather.sh'), 'utf8'); assert.equal((script.match(/^(file|tree) \S+ +\S+$/gm) ?? []).length, STATE.length - 1, 'and nothing else (the journal has its own lines)');
+  const script = fs.readFileSync(path.join(PROD, 'backup-gather.sh'), 'utf8'); assert.equal((script.match(/^ *(file|tree) \S+ +\S+( manifest\.json)?$/gm) ?? []).length, STATE.length - 1, 'and nothing else (the journal has its own lines)');
+});
+test('the keeper goes on reading while its store is copied: the copy holds all that its list names. A very large store stays out of the hourly copy, never out of a last one', () => {
+  const root = at('srv5'), bin = at('bin5'), feed = path.join(root, 'var/lib/wylls', FEED), grow = at('grow.mjs'); server(root); fs.mkdirSync(bin);
+  // one more record: into the file first, then into the list, as the keeper does it. And a `cp` that meets the worst moment: the files are copied, the keeper writes, the list is copied
+  fs.writeFileSync(grow, `import fs from 'node:fs';\nconst [, , d] = process.argv, m = JSON.parse(fs.readFileSync(d + '/manifest.json', 'utf8')), s = m.segments.at(-1);\nfs.appendFileSync(d + '/' + s.name, 'one more record\\n'); s.bytes = fs.statSync(d + '/' + s.name).size; s.last_seq = m.next_seq; s.records += 1; m.next_seq += 1; fs.writeFileSync(d + '/manifest.json', JSON.stringify(m));\n`);
+  fs.writeFileSync(path.join(bin, 'cp'), `#!/bin/sh\nif [ "$1" = -RP ] && [ "$2" = "${feed}" ]; then mkdir "$3"; for f in "$2"/seg-*; do /bin/cp "$f" "$3/"; done; "${process.execPath}" "${grow}" "$2"; exec /bin/cp "$2/manifest.json" "$3/"; fi\n/bin/cp "$@" || exit 1\ncase "$*" in *"${feed}"*) "${process.execPath}" "${grow}" "${feed}";; esac\n`, { mode: 0o755 });
+  const records = () => JSON.parse(fs.readFileSync(path.join(feed, 'manifest.json'), 'utf8')).next_seq, before = records(), g = spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), (fs.mkdirSync(at('g5')), at('g5'))], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
+  assert.equal(g.status, 0, g.stderr); assert.ok(records() > before, 'the keeper wrote meanwhile');
+  assert.equal(storeProblem(fs.readFileSync(at('g5/state', FEED, 'manifest.json'), 'utf8'), (f) => fs.statSync(at('g5/state', FEED, f)).size), '');
+  const env = { WYLLS_ROOT: root, WYLLS_BACKUP_FEED_MAX_MB: '0', WYLLS_SYSTEMCTL: at('idle') }, server5 = (...more) => run(['pack', '--server', '--recipient', at('pub.pem'), '--out', at(`o5${++n}`), ...more], env); fs.writeFileSync(at('idle'), '#!/bin/sh\necho inactive\nexit 3\n', { mode: 0o755 });
+  const hourly = server5(); assert.equal(hourly.status, 0, hourly.out); assert.match(hourly.out, /larger than 0 MB/); assert.match(hourly.out, /NOTE left out +keeper\/keeper\.journal\.sqlite\.feed/);
+  const last = server5('--last'); assert.equal(last.status, 0, last.out); assert.doesNotMatch(last.out, /\.feed|larger than/);
+  assert.notEqual(run(['pack', '--server', '--recipient', at('pub.pem'), '--out', at('o5x')], { ...env, WYLLS_BACKUP_FEED_MAX_MB: 'much' }).status, 0, 'a limit that is no number is said, not guessed');
 });
 test('a file that vanishes while a directory is copied: the copy is made again', () => {
   const root = at('srv4'), bin = at('bin4'); server(root); fs.mkdirSync(bin);

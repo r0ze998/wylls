@@ -9,13 +9,15 @@ const CRED = '/etc/wylls/credentials', LIB = '/var/lib/wylls';
 
 /**
  * Everything that must be carried over (runbook §10, §11). `from`: the name in the bundle; `to`: the place on the server, with its
- * owner and mode. `need`: without it the world would lose something for good. `tree`: a whole directory. `special`: rewritten.
+ * owner and mode. `need`: without it the world would lose something for good. `tree`: a whole directory (`list`: the file of it that names
+ * the others, written after them). `special`: rewritten.
  */
 export const STATE = Object.freeze([
   { from: 'keeper/keeper.seed', to: `${CRED}/keeper.seed`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the keeper\'s wallets come from it' },
   { from: 'keeper/keeper.token', to: `${CRED}/keeper.token`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the gateway shows it to the keeper' },
   { from: 'keeper/keeper.toml', to: `${CRED}/keeper.toml`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, special: 'keeper', what: 'the keeper\'s roles, pools and limits' },
   { from: 'keeper/keeper.journal.sqlite', to: `${LIB}/keeper/keeper.journal.sqlite`, user: 'wylls-keeper', group: 'wylls', mode: 0o600, need: true, secret: true, sqlite: true, what: 'marches accepted but not yet revealed' },
+  { from: 'keeper/keeper.journal.sqlite.feed', to: `${LIB}/keeper/keeper.journal.sqlite.feed`, user: 'wylls-keeper', group: 'wylls', tree: true, list: 'manifest.json', what: 'what the keeper has read of the chain. Without it the keeper reads the whole history again at its start, about one transaction a second, and settles nothing until it is through' },
   { from: 'gateway/relay-master.seed', to: `${CRED}/relay-master.seed`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the wallets that pay the players\' fees come from it' },
   { from: 'gateway/invite.secret', to: `${LIB}/gateway/invite.secret`, user: 'wylls-gateway', group: 'wylls', mode: 0o600, need: true, secret: true, what: 'the gateway refuses its state without it' },
   { from: 'gateway/relay-state.json', to: `${LIB}/gateway/relay-state.json`, user: 'wylls-gateway', group: 'wylls', mode: 0o600, need: true, secret: true, what: 'who had a free start today, the daily limits' },
@@ -84,6 +86,17 @@ export function forKeeping(text) {
   if (s?.quotaSecret !== undefined) { delete s.quotaSecret; left.push('quotaSecret'); }
   if (s?.sponsorJoin?.secret !== undefined) { delete s.sponsorJoin.secret; left.push('sponsorJoin.secret'); }
   return { text: left.length ? `${JSON.stringify(s)}\n` : text, left };
+}
+/**
+ * The keeper's store of what it has read (frontier-node/crates/findex/src/archive.rs): is every file there that its list names, and as long
+ * as the list says? → '' or what is wrong. A longer one is fine: it was written to meanwhile. One that is wrong the keeper would put aside,
+ * and read everything again. `list`: the text of its manifest.json; `size(name)`: the bytes of a file of it, or undefined.
+ */
+export function storeProblem(list, size) {
+  let m = null; try { m = JSON.parse(list); } catch { /* said in the next line */ }
+  if (!Array.isArray(m?.segments)) return 'its manifest.json is not whole';
+  const bad = m.segments.find((s) => !(size(s.name) >= s.bytes));
+  return bad ? `${bad.name} is missing, or shorter than its manifest.json says` : '';
 }
 /** A file of lines that was copied while it was written to → its whole lines. The last one may have been cut anywhere, also inside a letter. */
 export const wholeLines = (bytes) => bytes.subarray(0, bytes.lastIndexOf(10) + 1);

@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { KEEPER_REPORT } from '../../release-files.mjs';
+import { storeProblem } from '../move-lib.mjs';
 const [me, ...argv] = process.argv.slice(2);
 const arg = (k) => { const i = argv.indexOf(k); return i < 0 ? null : argv[i + 1]; };
 const need = (ok, why) => { if (!ok) { console.error(`${me}: ${why}`); process.exit(2); } };
@@ -43,6 +44,11 @@ if (me === 'frontier-herald') {
   const toml = fs.readFileSync(arg('--config'), 'utf8'), val = (k) => new RegExp(`^${k} = "?([^"\\n]*)"?$`, 'm').exec(toml)?.[1];
   for (const k of ['token_file', 'master_seed_file', 'journal']) { const f = path.join(ROOT, val(k)); need(fs.existsSync(f) && fs.statSync(f).size > 0, `${k} is not there`); if (k === 'journal') fs.accessSync(f, fs.constants.W_OK); }
   need(val('cluster') === 'devnet' && !/CHANGE-ME/.test(toml.replace(/^\s*#.*$/gm, '')), 'keeper.toml is not filled');
+  // what it has read of the chain lies beside its journal (config.rs, feed_store_dir): it goes on from there, and what is new it writes into the file first, then into the list
+  const store = `${path.join(ROOT, val('journal'))}.feed`, list = path.join(store, 'manifest.json'), text = fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : '';
+  const none = storeProblem(text, (f) => fs.statSync(path.join(store, f), { throwIfNoEntry: false })?.size);
+  if (none) console.log(`it reads the whole history again: ${none}`);
+  else { const m = JSON.parse(text), s = m.segments.at(-1), f = path.join(store, s.name); console.log(`it goes on after record ${m.next_seq - 1}`); fs.appendFileSync(f, 'one more record\n'); Object.assign(s, { bytes: fs.statSync(f).size, last_seq: m.next_seq, records: s.records + 1 }); m.next_seq += 1; fs.writeFileSync(`${list}.tmp`, JSON.stringify(m)); fs.renameSync(`${list}.tmp`, list); }
   // its report for the herald: into the directory that its unit makes, by rename, readable for everybody whatever the unit's UMask is (the
   // real one sets 0644 since lane 1's 3764ce16c, frontier-node/crates/keeper/src/health.rs; one that leaves it to the umask is unreadable)
   need(val('health_file') === KEEPER_REPORT, 'no health_file'); const file = path.join(ROOT, KEEPER_REPORT);

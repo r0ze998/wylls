@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, storeProblem, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -27,6 +27,18 @@ test('a backup may be old and taken while the world ran, but never of another wo
   assert.deepEqual(ask({ restore: true, about: old }), []);
   assert.equal(ask({ restore: true, about: { ...old, season: 3 } }).length, 1);
   assert.equal(ask({ restore: true, about: old, digest: () => 'x' }).length, names.length);
+});
+test('what the keeper has read of the chain moves with its journal, and only a whole one is of use', () => {
+  const j = STATE.find((s) => s.sqlite), feed = STATE.find((s) => s.from === `${j.from}.feed`), rust = (f) => readFileSync(new URL(`../../../frontier-node/crates/${f}`, import.meta.url), 'utf8');
+  assert.deepEqual([feed?.to, feed?.user, feed?.tree, Boolean(feed?.need)], [`${j.to}.feed`, j.user, true, false], 'beside the journal; an older backup without it can still be used');
+  // the keeper's own names: where it looks when keeper.toml says nothing, and the list that it writes after the files it names
+  assert.match(rust('keeper/src/config.rs'), /FeedStoreConf::BesideJournal => \{\s*let mut p = journal\.as_os_str\(\)\.to_owned\(\);\s*p\.push\("\.feed"\);/);
+  const archive = rust('findex/src/archive.rs'); assert.equal(feed.list, 'manifest.json'); assert.ok(archive.includes(`dir.join("${feed.list}")`)); assert.match(archive, /if len < last\.bytes \{\s*return Err/, 'a file shorter than the list says: the keeper does not open it');
+  const list = JSON.stringify({ version: 1, next_seq: 9, segments: [{ name: 'seg-000001.log', bytes: 10, sha256: 'x' }, { name: 'seg-000002.log', bytes: 4, sha256: null }] });
+  const is = (sizes, text = list) => storeProblem(text, (f) => sizes[f]);
+  assert.deepEqual([is({ 'seg-000001.log': 10, 'seg-000002.log': 4 }), is({ 'seg-000001.log': 10, 'seg-000002.log': 9, 'seg-000003.log': 1 }), is({}, '{"version":1,"segments":[]}')], ['', '', ''], 'longer than the list says: it was written to meanwhile');
+  for (const sizes of [{ 'seg-000001.log': 10, 'seg-000002.log': 3 }, { 'seg-000001.log': 10 }]) assert.match(is(sizes), /seg-000002\.log/);
+  for (const text of ['', '{"half', '{}', 'null', '{"segments":{}}']) assert.match(is({}, text), /manifest\.json is not whole/, text);
 });
 test('SHA256SUMS: a path that leaves the bundle, a name twice, a strange line are refused', () => {
   const d = 'a'.repeat(64);
