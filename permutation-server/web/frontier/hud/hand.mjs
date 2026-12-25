@@ -70,7 +70,9 @@ const nowOf = FS => FS.chain?.now?.() ?? 0;
 const bellOf = FS => FS.nowBell ?? 0;
 // The build fan's times and the units' strong points as those narrow columns draw them: held whole (lang/ja-lines.mjs). What is
 // spoken, and the promotion card's sentence, take the words as they are (tookSaid).
-const tookWords = secs => whole(tookSaid(secs)), unitGood = unit => whole(goodSaid(unit));
+// (lane6) `doneSaid`: until a thing ordered now is done, behind what is under way — 「9 ターン後」 (screens/holding.mjs doneWords).
+const doneSaid = o => (o.doneIn > o.secs ? (pastWar(o.doneIn) ? L`この戦争のあと` : L`${took(o.doneIn)}後`) : tookSaid(o.secs));
+const doneWords = o => whole(doneSaid(o)), unitGood = unit => whole(goodSaid(unit));
 
 /**
  * The order's own word, 進軍 (an empty value gives it a key of its own: the dock's tab is the same word in Japanese
@@ -382,19 +384,19 @@ function buildFan(model, FS = null) {
     const own = code === 'QueueFull' ? null : why;
     const gives = o.kind === 'walls' ? L`守り +100` : turnTermsOn() ? L`${RESOURCES[o.resource]} +${fmtNum(rateShown(o.perHour))}/ターン` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
-      aria-label="${L`${name}を建てる：${gives}、${tookSaid(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
+      aria-label="${L`${name}を建てる：${gives}、${doneSaid(o)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
-      <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
+      <span class="fan-time">${icon('hourglass')}${doneWords(o)}</span>
       ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
       ${own ? html`<span class="fan-why">${wholeSpans(own)}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
   const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${whole(q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`)}</span></li>`)}</ol>` : '';
   return html`${popHead(L`建てる`, L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}`)}
-    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : ''}
+    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : m.queue.length ? html`<p class="pop-line pop-rule fan-full" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}
     <div class="fan" role="group" aria-label="${L`建てるもの`}">${m.offers.map(tok)}</div>`;
 }
 
@@ -501,7 +503,7 @@ function promotePop(FS, model) {
   const small = !!smallStartOf(FS);
   // (a thing the promotion leaves as it is says so: "2 → 2" read as a gain)
   const row = (ic, k, a, b) => html`<li class="${a === b ? 'same' : ''}">${icon(ic)}<span class="gain-k">${k}</span><span class="gain-v">${a === b ? html`<span class="num">${L`${b}（変わりません）`}</span>` : html`<span class="num">${a}</span>${icon('next', 'gain-to')}<strong class="num">${b}</strong>`}</span></li>`;
-  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : tookSaid(p.secs))}
+  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : doneSaid(p))}
     <ul class="gains" aria-label="${L`昇格で変わること`}">
       ${row('grain', L`村の基本の産出`, `+${fmtNum(g.prodPct[0])}%`, `+${fmtNum(g.prodPct[1])}%`)}
       ${row('crate', L`蔵の上限（資源ごと）`, fmtNum(g.cap[0]), fmtNum(g.cap[1]))}

@@ -585,6 +585,8 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (lane6, 2026-12-26: a build's time behind the queue — screens/holding.mjs, hud/hand.mjs)
+  '時間は、先の建設が終わるのを待つ分も入れています。': 'Times include the wait for what is already being built.',
   // (lane6, 2026-12-26: what became of a march, where it is no battle — hud/feed.mjs)
   '{0}に入れませんでした。軍勢は村へ戻ります（ターン {1} の到着）': a => `Your host could not enter ${inText(a)} and is going home (arrivals of turn {1})`,
   '{0}へ向かった軍勢は、着く前に壊滅しました（ターン {1} に着く予定でした）': a => `The host you sent to ${inText(a)} was destroyed before it could arrive (it was due on turn {1})`,

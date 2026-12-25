@@ -503,7 +503,14 @@ export function renderLedger(stores) {
 }
 
 /**
- * One building as a row: what it gives, how long the next copy takes, what the next copy costs (the program's own
+ * (lane6, 2026-12-26: "1 turn" on the button was 8 to 17 turns in a match) How long until a thing ordered now is done. The
+ * queue is serial: behind other work it starts only when that is done, so its row says when it will be ready, 「9 ターン後」.
+ * With nothing before it, its own length. The hand's fan says the same (hud/hand.mjs doneSaid).
+ */
+const doneWords = c => (c.doneIn > c.secs ? (pastWar(c.doneIn) ? L`この戦争のあと` : L`${took(c.doneIn)}後`) : tookWords(c.secs));
+
+/**
+ * One building as a row: what it gives, how long until the next copy is done, what the next copy costs (the program's own
  * numbers: hud/rulebook.mjs), and the one button; `why` is the rule that stops it now, in words.
  */
 function buildRow(c, why, have, FS = null, queue = null) {
@@ -517,7 +524,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
     <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
-    <span class="br-meta">${icon('hourglass')}${wholeSpans(tookWords(c.secs))}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
+    <span class="br-meta">${icon('hourglass')}<span class="nowrap">${doneWords(c)}</span>${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${wholeSpans(shortWords(c.short))}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
 }
@@ -526,7 +533,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
 function promotionRow(p, why, have) {
   return html`<li class="build-row promo-row${p.short.length ? ' short' : ''}"><span class="res-coin">${icon('tierup')}</span>
     <span class="br-main"><strong>${L`${TIERS[p.to]}への昇格`}</strong><span class="br-yield">${L`産出 +${p.gives.prodPct[1]}% · 蔵 ${fmtNum(p.gives.cap[1])} · 建設 ${p.gives.slots[1]} つ · 村のまわり ${p.gives.radius[1]} マス`}</span></span>
-    <span class="br-meta">${icon('hourglass')}${wholeSpans(p.running ? leftWords(p.doneIn) : tookWords(p.secs))}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
+    <span class="br-meta">${icon('hourglass')}<span class="nowrap">${p.running ? leftWords(p.doneIn) : doneWords(p)}</span>${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
     ${p.short.length && !p.running ? html`<span class="br-short">${wholeSpans(shortWords(p.short))}</span>` : ''}
     ${p.running ? stamp(L`昇格中`, 'warn') : html`<button type="button" class="btn small br-go" data-act="build" data-item="${ITEM_TIER_UP}" aria-label="${L`${TIERS[p.to]}への昇格を始める`}" ${raw(why ? 'disabled' : '')}>${L`昇格`}</button>`}</li>`;
 }
@@ -744,6 +751,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
   const build = html`<section class="vcard${guideCard === 'build' ? ' guide-now' : ''}" id="hp-build" aria-labelledby="hp-build-h"${now('build')}>
     ${cardHead({ id: 'hp-build-h', ic: 'hammer', title: first ? L`最初の建設を選ぶ` : L`建設`, side: html`<span class="c-count${queueFull ? ' c-count-warn' : ''}">${L`建設中 ${fmtNum(building.length)}/${fmtNum(m.slots)}`}</span>` })}
     ${building.length ? html`<ul class="queue">${building.map(q => html`<li>${icon('hourglass')}<strong>${queueName(q)}</strong><span class="queue-t">${q.running ? (pastWar(q.doneIn) ? L`この戦争では終わりません` : L`あと ${span(q.doneIn)}`) : pastWar(q.doneIn) ? L`順番待ち（この戦争では終わりません）` : L`順番待ち（あと ${span(q.doneIn)}）`}</span></li>`)}</ul>` : html`<p class="muted">${L`建設の列は空です`}</p>`}
+    ${building.length && !queueFull ? html`<p class="muted" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}
     <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
     ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
     ${m.promotion ? html`<ul class="build-list">${promotionRow(m.promotion, whyOf(m.promotion), m.have)}</ul>` : ''}
