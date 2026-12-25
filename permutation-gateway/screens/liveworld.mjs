@@ -131,7 +131,7 @@ export const LIVE = Object.freeze({
 
 /** Where the sample world is simpler than the program (also in the season record: `sample.simpler`). */
 export const SIMPLER = Object.freeze([
-  'seals are not opened or judged: a seal is taken as valid, and a march of the viewer is revealed only by the page\'s own self-reveal (POST /f/reveal); a march nobody revealed is routed, as the program routes an unrevealed arrival',
+  'seals are not opened or judged: a seal is taken as valid, and a march of the viewer is revealed by the page\'s own self-reveal (POST /f/reveal) or, where the page left its material (POST /f/sample/keep), by the keeper; a march nobody revealed is routed, as the program routes an unrevealed arrival',
   'the arrival quota fills the first free of a nation\'s four slots; a fifth arrival, or a second of the same citizen, is refused (QuotaRefused) where the program ranks and displaces',
   'no lamports: tips, march fees, bonds, rent and the defence pool are recorded in the transit and the log as the program records them, nothing is paid',
   'one keeper that never lags and never fails: every keeper step lands at the first moment the program allows it',
@@ -2296,12 +2296,26 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       n.at = arrive + 30 + pick(6, 'npc-rest', n.id.toString(), b);
     }
   }
+  /**
+   * (lane6-asleep) What opens the player's own marches, left with the world by the page when each was sent (keepRoute):
+   * `[{slot, host, arrive, plain, salt, ctHash}]`. Kept apart from the villages' `plans`, which the other nations' script
+   * reads: nothing in the world looks at these before their arrival turn's anchor.
+   */
+  let KEPT = [];
   /** The keeper opens what the round of the arrival bell's end unlocks: the neighbours' marches (the world wrote their orders, so it can). */
   function npcReveals(b, t) {
     for (const H of all()) {
       for (const x of H.plans.filter(x => x.arrive === b)) { const r = reveal(H, x.slot, x.plain, x.salt, x.ctHash, t); reveals.push({ host: x.host, bell: bellOf(t), ok: r.ok, code: r.code ?? null, by: 'keeper' }); }
       H.plans = H.plans.filter(x => x.arrive !== b);
     }
+    // (lane6-asleep) the player's own marches the page did not open itself: hidden in a back tab, or its phone locked
+    for (const x of KEPT.filter(x => x.arrive === b)) {
+      const tr = ME?.transit[x.slot];
+      if (!tr || !same(tr.hostId, x.host) || tr.arriveBell !== b || [...st.slots.values()].some(l => l.some(s => same(s.hostId, x.host) && s.bell === b))) continue;
+      const r = reveal(ME, x.slot, x.plain, x.salt, x.ctHash, t);
+      reveals.push({ host: x.host, bell: bellOf(t), ok: r.ok, code: r.code ?? null, by: 'keeper' });
+    }
+    KEPT = KEPT.filter(x => x.arrive > b);
   }
   /** The tiles a march enters before its last, nearest the arrival first: `[{p, q, tile}]` (the prototype's trail is cut from it). */
   function routeTiles(start, dirs) {
@@ -2495,6 +2509,23 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { status: 202, body: { accepted: true, track: `live-${++st.tracks}` } };
   }
 
+  /**
+   * (lane6-asleep) POST /f/sample/keep: the page leaves the material of a march that is out with the world, which opens it
+   * at the arrival turn's anchor if the page has not — as a network's keeper opens a march whose owner is offline. A
+   * locked phone runs no code, and an arrival nobody opens is routed: half the troops gone without a fight. Only what
+   * opens a march under way is taken; no order, nothing else in the world changes.
+   */
+  function keepRoute(body) {
+    let plain, salt, ct;
+    try { plain = fromBase64(String(body?.plain_b64 ?? '')); salt = fromBase64(String(body?.salt_b64 ?? '')); ct = fromBase64(String(body?.ct_hash_b64 ?? '')); unpack(plain); } catch { return answer({ ok: false, code: 'BadPlaintext', error: 'plain_b64 must be base64 of 37 bytes' }); }
+    settle();
+    const tr = ME && body.holding === myHolding() ? ME.transit[body.transit_slot] : null;
+    if (!tr || !(tr.state >= 1 && tr.state <= 3)) return answer({ ok: false, code: 'TransitState', error: REFUSED_TEXT.TransitState });
+    if (toHex(sealRootOf(sealCommit(plain, salt), ct)) !== hexOf(tr.sealRoot)) return answer({ ok: false, code: 'CommitMismatch', error: 'the material is not what was sealed at departure' });
+    KEPT = [...KEPT.filter(x => x.slot !== body.transit_slot), { slot: body.transit_slot, host: tr.hostId, arrive: tr.arriveBell, plain, salt, ctHash: ct }];
+    return answer({ ok: true });
+  }
+
   // ------------------------------------------------------------------ the herald
   const live = pv => ({ v: 1, key: `pv:${pv.p},${pv.q}`, bell: bellOf(now()), slot: slotNow(), seq: String(pv.eventSeq), head: '7e'.repeat(32), bytes: toBase64(encodeProvince(pv)),
     slots: slotsOf(pv.p, pv.q, bellOf(now())).filter(s => !s.settled).map(slotJson), day: null, inputs: null, ...(territory ? { sampleTerritory: territoryOf(pv) } : {}) });
@@ -2624,6 +2655,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       }
       if (method === 'POST' && (path === '/gw/f/relay' || opening && path === '/gw/f/join')) return land || opening ? sponsor(body) : null;
       if (method === 'POST' && path === '/gw/f/reveal') return land ? revealRoute(body) : null;
+      if (method === 'POST' && path === '/gw/f/sample/keep') return land ? keepRoute(body) : null;
       if (method === 'POST' && path === '/gw/f/nudge') return answer({ queued: true, blocking: false });
       return null;
     },
