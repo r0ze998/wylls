@@ -222,18 +222,21 @@ const HARD_REFUSED_HOSTS = ['mainnet', 'testnet'];
  * launch lane 2: the RPC gave no usable answer and nothing was sent: the same 503 code as before, now with when to try again
  * (`Retry-After`, and `retryIn` seconds in the body). `e`: what the read failed with; rpc-pace.mjs RpcBusy knows the time.
  */
-const RETRY_IN_MS = 5_000;
+const RETRY_IN_MS = 5_000, MAX_RETRY_IN_S = 600;
 const noAnswer = (code, e = null) => {
   const known = code.startsWith('LocalMarch') ? new LocalMarchError(code) : new LocalActError(code);
-  const retryIn = Math.min(60, Math.max(1, Math.ceil((e?.retryInMs ?? RETRY_IN_MS) / 1000)));
-  return Object.assign(new RouteError(known.status, known.message, code, { retryIn }), { headers: { 'Retry-After': String(retryIn) } });
+  const retryIn = Math.min(MAX_RETRY_IN_S, Math.max(1, Math.ceil((e?.retryInMs ?? RETRY_IN_MS) / 1000)));
+  return Object.assign(new RouteError(known.status, known.message, code, { retryIn }), { headers: { 'Retry-After': String(retryIn) }, comeBackMs: retryIn * 1000 });
 };
 const fail = code => { throw code === 'LocalActRpcUnavailable' ? noAnswer(code) : new LocalActError(code); };
 const mfail = (code, detail) => { throw code === 'LocalMarchRpcUnavailable' ? noAnswer(code) : new LocalMarchError(code, detail); };
-/** How long an order (its reads, simulation and place to send, together) and any other read wait for a limited RPC. The page
- *  and the residents give an answer 30 s: the last call of an order must still fit. */
+/** How long an order waits for a limited RPC: until its place to send (its account read and the line, together), and until its
+ *  simulation is done. The page and the residents give an answer 30 s: the send itself must still fit. And any other read. */
+export const DEVNET_LINE_WAIT_MS = 12_000;
 export const DEVNET_ORDER_WAIT_MS = 18_000;
 export const DEVNET_READ_WAIT_MS = 12_000;
+/** A blockhash is good for this many blocks after its own. */
+const BLOCKHASH_BLOCKS = 150;
 /** How long a display read that has a kept good answer waits for a newer one. */
 export const DEVNET_DISPLAY_WAIT_MS = 2_500;
 const check = (ok, code = 'LocalActInvalid') => { if (!ok) fail(code); };
@@ -307,20 +310,43 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const base = Object.freeze({ program: cfg.programId, season: A.season, seasonId, rulesetHash: cfg.devnetPlayRulesetHash });
   const seen = new Map();   // digest → {signature, name, at}; also the status route's list
   const remember = (digest, e) => { seen.set(digest, e); while (seen.size > DEVNET_ACT_MAX_HISTORY) seen.delete(seen.keys().next().value); };
-  // (launch lane 2, rpc-pace.mjs: every call says until when it can wait, and an order goes before a preview; `rpc` may be a
-  //  plain (method, params) function — with --rpc-fallback, and in tests — which just ignores both)
+  // (launch lane 2, rpc-pace.mjs: every call says until when it can wait, and what goes first: 3 the rest of an order that has
+  //  its place to send, 2 what a player needs to order at all — a blockhash, the order's own accounts, what became of the
+  //  last one —, 1 the line of orders, 0 every preview. `rpc` may be a plain (method, params) function — with
+  //  --rpc-fallback, and in tests — which just ignores all of it)
   const clock = rpc.now ?? Date.now;
   const readWait = () => ({ deadline: clock() + DEVNET_READ_WAIT_MS, priority: 0 });   // (a context with several reads takes ONE for all)
-  const orderWait = () => ({ deadline: clock() + DEVNET_ORDER_WAIT_MS, priority: 1 });
+  const orderWait = () => { const t = clock(); return { start: { deadline: t + DEVNET_LINE_WAIT_MS, priority: 2, order: true }, line: { deadline: t + DEVNET_LINE_WAIT_MS, priority: 1 }, last: { deadline: t + DEVNET_ORDER_WAIT_MS, priority: 3 } }; };
   const ask = async (method, params, wait = readWait(), code = 'LocalActRpcUnavailable') => {
     let r; try { r = await rpc(method, params, wait); } catch (e) { throw noAnswer(code, e); }
     if (!r || r.error !== undefined) throw noAnswer(code);
     return r;
   };
-  /** The place of an order's ONE send, taken before anything is counted: a limited RPC refuses here, never the send. */
-  const sendPlace = async (wait, code = 'LocalActRpcUnavailable') => {
-    if (!rpc.permit) return { ok: () => true, send: params => rpc('sendTransaction', params) };
-    try { return await rpc.permit(wait); } catch (e) { throw noAnswer(code, e); }
+  /** The place of an order's ONE send, taken before anything is counted: a limited RPC refuses here, never the send. `who`: the
+   *  player, whose place in the line is kept when the answer is "come back in N seconds"; `needs`: what else the order asks for it. */
+  const sendPlace = async (wait, who, { needs, code = 'LocalActRpcUnavailable' } = {}) => {
+    if (!rpc.permit) return { keep: () => {}, send: async (params, before) => { before(); return rpc('sendTransaction', params); } };
+    try { return await rpc.permit({ ...wait.line, who, needs }); } catch (e) { throw noAnswer(code, e); }
+  };
+  /**
+   * The ONE send of an order, in its `place`: `tx` (base64) leaves, and in the same instant `entry` is what is known of these
+   * bytes (until then: `waiting`). → the RPC's answer, or null when it gave none: then nobody can say here whether they
+   * arrived. It throws only when nothing left, and leaves nothing behind then; the player's place stays the player's.
+   */
+  const sendOnce = async (place, { digest, entry, tx, wait, code = 'LocalActRpcUnavailable', before = () => {} }) => {
+    let left = false;
+    if (!seen.has(digest)) remember(digest, Object.freeze({ ...entry, waiting: true }));
+    try {
+      return await place.send([tx, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }],
+        () => { before(); remember(digest, Object.freeze(entry)); left = true; }, wait.last.deadline);
+    } catch (e) {
+      if (left) return null;
+      seen.delete(digest);
+      if (e?.code !== 'RpcBusy') throw e;
+      const told = noAnswer(code, e);
+      place.keep(told.comeBackMs);
+      throw told;
+    }
   };
   const world = worldIdOf(A.season, cfg.programId);
   // (act-context-rpc-reads, World 4's 429s on one public RPC: the context routes' READS are shared. A read in flight is
@@ -365,13 +391,21 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     };
   };
   const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
+  // (the blockhashes handed out → their last block, the latest thousand; and the height the chain had at the newest read)
+  const handed = new Map(); let height = 0;
   /** The cluster's latest blockhash at `confirmed`, checked → `{hash, lastValid, slot}` (shared: DEVNET_BLOCKHASH_SHARE_MS). */
-  const latestBlockhash = wait => blockhashShare(async () => {
-    const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }], wait);
+  const latestBlockhash = (wait = readWait()) => blockhashShare(async () => {
+    const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }], { ...wait, priority: 2 });
     const v = r.result?.value, slot = r.result?.context?.slot;
     if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
+    height = Math.max(height, v.lastValidBlockHeight - BLOCKHASH_BLOCKS);
+    handed.delete(v.blockhash); handed.set(v.blockhash, v.lastValidBlockHeight); if (handed.size > 1_000) handed.delete(handed.keys().next().value);
     return Object.freeze({ hash: v.blockhash, lastValid: v.lastValidBlockHeight, slot });
   });
+  /** An order signed on a blockhash the chain is past can never land: the answer its simulation would give (sign on a new one),
+   *  without asking, so an order that came back late keeps its place in the line for the one signed anew. */
+  const pastBlockhash = hash => handed.get(hash) < height;
+  const freshBlockhash = hash => { if (pastBlockhash(hash)) throw new LocalActError('LocalActRejected', { err: 'BlockhashNotFound', logs: [] }); };
   const rentPreviewLastGood = lastGood(DEVNET_RENT_STALE_MS);
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
@@ -532,6 +566,9 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     if (tileAt !== null) { const pv = localActAccountOf(rows[asked.length - 1]); check(pv !== null && pv.owner === pins.program, 'LocalActProvinceAbsent'); }
     return localActAccountOf(rows[0]);
   };
+  /** These bytes were posted before: their signature is named, so the sender can follow it. `sent: false`: that post still waits for
+   *  its place here; until it is answered nothing was sent, and it may yet be refused. */
+  const usedBefore = (digest, refusal) => { const e = seen.get(digest); if (e) throw refusal({ signature: e.signature, ...(e.waiting ? { sent: false } : {}) }); };
   /** item25-actions: the sponsor's refusal (an HTTP one, as the book's own). */
   const sponsorRefusal = (status, code, message, extra = {}) => new RouteError(status, `act refused: ${message}`, code, extra);
   const requireSponsor = () => { if (!sponsor) throw sponsorRefusal(403, 'SponsorActOff', 'this relay does not pay act fees (the operator has not turned on --sponsor-acts)'); };
@@ -559,15 +596,17 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     const ticket = sponsor.book.reserveAct({ wallet, ip, worstLamports: worst, march });
     let signature;
     try { signature = encode(sponsor.payers.cosign(feePayer, tx.message)); } catch (e) { ticket.release(); throw e; }
-    remember(digest, Object.freeze({ signature, name, at: now(), sponsored: true, ...entry }));
-    let signed, moved, place;
+    const mine = { signature, name, at: now(), sponsored: true, ...entry };
+    remember(digest, Object.freeze({ ...mine, waiting: true }));
+    let moved, place, sent;
     try {
-      signed = Buffer.from(wireTransaction(tx.message, [decode(signature), tx.signatures[1]])).toString('base64');
+      const signed = Buffer.from(wireTransaction(tx.message, [decode(signature), tx.signatures[1]])).toString('base64');
       // The payer's balance around ONE simulation (signatures verified): the larger reading, so a top-up landing in
       // between can never hide a drain (it can only refuse).
       // (the place to send comes first, so what the simulation measured is sent at once; from here on this order goes first)
-      place = await sendPlace(wait);
-      const last = { ...wait, priority: 2 };
+      place = await sendPlace(wait, wallet, { needs: ['simulateTransaction'] });
+      freshBlockhash(tx.recentBlockhash);
+      const last = wait.last;
       const before = await balanceOf(feePayer, last);
       const sim = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }], last)).result?.value;
       const after = await balanceOf(feePayer, last);
@@ -577,16 +616,15 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
       moved = Math.max(before, after) - post;
       if (moved > worst) throw over(moved);
-      if (!place.ok()) throw noAnswer('LocalActRpcUnavailable', { retryInMs: place.retryInMs() });   // (limited meanwhile: nothing was sent)
-      ticket.commit();
+      sent = await sendOnce(place, { digest, entry: mine, tx: signed, wait, before: () => ticket.commit() });
     } catch (e) {
+      // (told to come back, or to sign on a new blockhash: its place in the line stays its own)
+      if (e?.comeBackMs !== undefined || e?.detail?.err === 'BlockhashNotFound') place?.keep(e.comeBackMs ?? 0);
       ticket.release();
       seen.delete(digest);
       throw e;
     }
-    let sent;
-    try { sent = await place.send([signed, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
-    catch { return { status: 'unknown', name, signature, sponsored: true, ...answer }; }
+    if (sent === null) return { status: 'unknown', name, signature, sponsored: true, ...answer };
     if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, signature));
     ticket.settle(Math.max(0, moved));
     return { status: sent?.result === signature ? 'submitted' : 'unknown', name, signature, sponsored: true, ...answer };
@@ -658,13 +696,11 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       check(!seen.has(digest), 'LocalActMessageUsed');
       const { intent } = ok;
       const wait = orderWait();
-      await readChecked(intent, pins, wait);
-      const place = await sendPlace(wait);
-      check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; synchronous from here to the send)
-      remember(digest, Object.freeze({ signature: ok.signature, name: intent.name, at: now() }));
-      let sent;
-      try { sent = await place.send([body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
-      catch { return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status }; }
+      await readChecked(intent, pins, wait.start);
+      const place = await sendPlace(wait, signer);
+      check(!seen.has(digest), 'LocalActMessageUsed');   // (re-checked after the await; claimed at once)
+      const sent = await sendOnce(place, { digest, wait, tx: body.transaction_b64, entry: { signature: ok.signature, name: intent.name, at: now() } });
+      if (sent === null) return { status: 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
       if (sent?.error) throw new LocalActError(runnerRejection(sent.error) ? 'LocalActRejected' : 'LocalActSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: intent.name, signature: ok.signature, status_route: DEVNET_ACT_ROUTES.status };
     },
@@ -697,11 +733,11 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       try { verified = edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]); } catch { verified = false; }
       check(verified, 'LocalActSigner');
       const digest = sha(tx.message);
-      // (a message sent before: its signature is named, so the sender can follow that one)
-      const unused = () => { if (seen.has(digest)) throw new LocalActError('LocalActMessageUsed', { signature: seen.get(digest).signature }); };
+      const unused = () => usedBefore(digest, d => new LocalActError('LocalActMessageUsed', d));
       unused();
+      freshBlockhash(tx.recentBlockhash);
       const wait = orderWait();
-      const citizen = await readChecked(intent, pins, wait);
+      const citizen = await readChecked(intent, pins, wait.start);
       const cb = Buffer.from(citizen.bytes);
       if (cb.length < CITIZEN_SESSION.SESSION_EXPIRY + 8 || encode(cb.subarray(CITIZEN_SESSION.SESSION, CITIZEN_SESSION.SESSION + 32)) !== session) {
         throw sponsorRefusal(403, 'SponsorActNotSession', 'this key is not the Citizen\'s session key now (another device may have taken the session)');
@@ -762,11 +798,12 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       try { verified = edVerify(null, tx.message, edKey(decode(session)), tx.signatures[1]); } catch { verified = false; }
       if (!verified) mfail('LocalMarchSigner');
       const digest = sha(tx.message);
-      const unused = () => { if (seen.has(digest)) mfail('LocalMarchMessageUsed', { signature: seen.get(digest).signature }); };
+      const unused = () => usedBefore(digest, d => new LocalMarchError('LocalMarchMessageUsed', d));
       unused();
+      freshBlockhash(tx.recentBlockhash);
       const wait = orderWait();
       // ONE read: the Citizen, the village, the province, and the Season (its march fee, seal bond and tip floor).
-      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt, base.season], { encoding: 'base64', commitment: 'confirmed' }], wait, 'LocalMarchRpcUnavailable');
+      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt, base.season], { encoding: 'base64', commitment: 'confirmed' }], wait.start, 'LocalMarchRpcUnavailable');
       const slot = got?.result?.context?.slot, rows = got?.result?.value;
       if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 4) mfail('LocalMarchRpcUnavailable');
       const read = rows.map(localMarchAccountOf);
@@ -786,7 +823,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       }
       let transitRent = 0n;
       if (expedition) {
-        const r = (await ask('getMinimumBalanceForRentExemption', [DEVNET_EXPEDITION_TRANSIT_BYTES, { commitment: 'confirmed' }], wait)).result;
+        const r = (await ask('getMinimumBalanceForRentExemption', [DEVNET_EXPEDITION_TRANSIT_BYTES, { commitment: 'confirmed' }], wait.start)).result;
         if (!Number.isSafeInteger(r) || r < 0) mfail('LocalMarchRpcUnavailable');
         transitRent = BigInt(r);
       }
@@ -803,7 +840,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     async status(body) {
       check(exact(body, ['schema', 'signature']) && body.schema === DEVNET_ACT_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100);
       check([...seen.values()].some(e => e.signature === body.signature), 'LocalActUnknownSignature');
-      const r = await ask('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }]);
+      const r = await ask('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }], { ...readWait(), priority: 2 });
       const value = r.result?.value, slot = r.result?.context?.slot;
       if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1) fail('LocalActRpcUnavailable');
       const s = value[0];
@@ -826,17 +863,15 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const citizenAt = A.of('Citizen', { wallet: pins.wallet });
       const holdingAt = A.of('Holding', ok.intent.subject.holding), provinceAt = A.of('Province', ok.intent.subject.province);
       const wait = orderWait();
-      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt], { encoding: 'base64', commitment: 'confirmed' }], wait, 'LocalMarchRpcUnavailable');
+      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt], { encoding: 'base64', commitment: 'confirmed' }], wait.start, 'LocalMarchRpcUnavailable');
       const slot = got?.result?.context?.slot, rows = got?.result?.value;
       if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 3) mfail('LocalMarchRpcUnavailable');
       localMarchAccountsCheck(ok.intent, pins, { citizenAt, holdingAt }, rows.map(localMarchAccountOf));
-      const place = await sendPlace(wait, 'LocalMarchRpcUnavailable');
-      if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; synchronous from here to the send)
-      remember(digest, Object.freeze({ signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, at: now() }));
+      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
+      if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const binding = sealBinding(ok.intent);
-      let sent;
-      try { sent = await place.send([body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
-      catch { return { status: 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status }; }
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, at: now() } });
+      if (sent === null) return { status: 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
     },
@@ -846,7 +881,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_MARCH_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) mfail('LocalMarchInvalid');
       const entry = [...seen.values()].find(e => e.signature === body.signature && e.name === name);
       if (!entry) mfail('LocalMarchUnknownSignature');
-      const q = (m, p) => ask(m, p, undefined, 'LocalMarchRpcUnavailable');
+      const q = (m, p) => ask(m, p, { ...readWait(), priority: 2 }, 'LocalMarchRpcUnavailable');
       const v = await q('isBlockhashValid', [entry.blockhash, { commitment: 'processed' }]);
       const expired = v.result?.value === false;
       const r = await q('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }]);
@@ -884,18 +919,16 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       if (role('citizen') !== citizenAt) mfail('LocalMarchCitizen');
       const home = hostHome(request.host), holdingAt = role('holding'), provinceAt = role('province');
       const wait = orderWait();
-      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt], { encoding: 'base64', commitment: 'confirmed' }], wait, 'LocalMarchRpcUnavailable');
+      const got = await ask('getMultipleAccounts', [[citizenAt, holdingAt, provinceAt], { encoding: 'base64', commitment: 'confirmed' }], wait.start, 'LocalMarchRpcUnavailable');
       const slot = got?.result?.context?.slot, rows = got?.result?.value;
       if (got?.error !== undefined || !Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(rows) || rows.length !== 3) mfail('LocalMarchRpcUnavailable');
       localMarchAccountsCheck({ subject: { holding: home, province: { p: Number(request.standing.p), q: Number(request.standing.q) } } }, pins,
         { citizenAt, holdingAt }, rows.map(localMarchAccountOf));
-      const place = await sendPlace(wait, 'LocalMarchRpcUnavailable');
-      if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; synchronous from here to the send)
+      const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
+      if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const signature = encode(signed.signature);
-      remember(digest, Object.freeze({ signature, name: 'ExpeditionDepart', blockhash: body.blockhash, at: now() }));
-      let sent;
-      try { sent = await place.send([body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]); }
-      catch { return { status: 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status }; }
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature, name: 'ExpeditionDepart', blockhash: body.blockhash, at: now() } });
+      if (sent === null) return { status: 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, signature));
       return { status: sent?.result === signature ? 'submitted' : 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
     },

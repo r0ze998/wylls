@@ -592,14 +592,20 @@ export class JoinSponsorBook {
     this.actMetrics.reserved++;
     const day = L.day, book = this;
     let state = 'held';
-    let committedLamports = 0;
+    let committedLamports = 0, renewed = null;
     return {
       get committed() { return state === 'committed'; },
       /** Count the act durably (before its bytes leave). Throws 503 SponsorActBookUnavailable (still held) when the write fails. */
       commit() {
         if (state !== 'held') throw new Error(`sponsor act ticket is ${state}`);
         const { L: now } = book.ledger();
-        if (now.day !== day) throw refused(503, 'SponsorActBookUnavailable', 'act refused: the operator day changed while this act was checked; send it again');
+        if (now.day !== day) {
+          // (it waited for the RPC across the operator's midnight: it is one of the new day's acts then, inside that day's limits)
+          renewed = book.reserveAct({ wallet, ip, worstLamports, march });
+          try { renewed.commit(); } catch (e) { renewed.release(); throw e; }
+          state = 'committed';
+          return;
+        }
         const before = JSON.stringify(now);
         const a = now.acts ??= { count: 0, lamports: 0, wallets: {}, ips: {} };
         a.count += 1;
@@ -620,6 +626,7 @@ export class JoinSponsorBook {
       /** After the RPC accepted it: what the act really cost, never above the reserved worst case. */
       settle(actual) {
         if (state !== 'committed') return;
+        if (renewed) return renewed.settle(actual);
         const v = Math.min(Math.max(0, Number(actual)), committedLamports);
         const { L: now } = book.ledger();
         if (now.day === day && now.acts) {

@@ -348,8 +348,10 @@ function limited(busyAt) {
   const busy = () => Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 7_400 });
   const inner = h.rpc;
   const rpc = async (m, p, o) => { log.push([m, o?.priority]); assert.ok(o.deadline > Date.now()); if (busyAt === 'read' && m === 'getMultipleAccounts') throw busy(); return inner(m, p); };
-  rpc.permit = async o => { log.push(['place', o.priority]); if (busyAt === 'place') throw busy(); return { ok: () => busyAt !== 'late', retryInMs: () => 7_400, send: p => { log.push(['send', null]); return inner('sendTransaction', p); } }; };
-  return { ...h, log, flow: h.flowWith(rpc) };
+  const line = [], kept = [];
+  rpc.permit = async o => { log.push(['place', o.priority]); line.push([o.who, o.needs]); if (busyAt === 'place') throw busy();
+    let mine = false; return { keep: ms => { if (!mine) { mine = true; kept.push(ms); } }, send: async (p, before) => { if (busyAt === 'late') throw busy(); before(); log.push(['send', null]); return inner('sendTransaction', p); } }; };
+  return { ...h, log, line, kept, flow: h.flowWith(rpc) };
 }
 test('a limited RPC: the act is refused BEFORE its send with 503, Retry-After and retryIn; nothing is counted and the same bytes may be sent again', async () => {
   for (const at of ['read', 'place', 'late']) {
@@ -357,6 +359,8 @@ test('a limited RPC: the act is refused BEFORE its send with 503, Retry-After an
     const e = await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');
     assert.deepEqual([e.status, e.extra, e.headers], [503, { retryIn: 8 }, { 'Retry-After': '8' }], at);
     assert.equal(h.sent.length, 0, at); assert.equal(h.book.snapshot().acts.used.count, 0, at); assert.equal(h.book.snapshot().acts.inFlight.count, 0, at);
+    // (in the line it stands for the player, and a place it had but could not use stays the player's)
+    assert.deepEqual(h.line, at === 'read' ? [] : [[WALLET, ['simulateTransaction']]]); assert.deepEqual(h.kept, at === 'late' ? [8_000] : []);
     await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');   // (not LocalActMessageUsed: the claim was given back)
   }
   const ok = limited(null);
@@ -394,4 +398,51 @@ test('a context that needs several reads has ONE time to wait for all of them (t
     await createDevnetPlayAct({ cfg, rpc, now: () => NOW }).context(body);
     assert.ok(ends.length >= 2); assert.deepEqual(new Set(ends), new Set([12_000]), body.schema);
   }
+});
+
+test('an order signed on a blockhash the chain is past is told so at once, as its simulation would, and asks the RPC nothing; its place in the line stays', async () => {
+  const body = bodyOf('harvest-9'), hash = V.cases['harvest-9'].blockhash, ctx = { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: WALLET };
+  let t = NOW, last = 1_000, bh = hash;
+  const build = () => { const h = limited(null), inner = h.rpc;
+    const rpc = async (m, p, o) => (m === 'getLatestBlockhash' ? { result: { context: { slot: 90 }, value: { blockhash: bh, lastValidBlockHeight: last } } } : inner(m, p, o));
+    rpc.permit = async o => { h.line.push([o.who, o.needs]); await h.wait?.(); return { keep: ms => { h.kept.push(ms); }, send: async (q, before) => { before(); return inner('sendTransaction', q); } }; };
+    h.flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: true }, rpc, now: () => t, sponsor: { book: h.book, payers: { draw: () => PAYER, has: a => a === PAYER, cosign: (a, m) => standIn(m) } } }); return h; };
+  const h = build();
+  await h.flow.context(ctx);                                         // the blockhash is handed out: good up to block 1,000
+  bh = PAYER; last = 1_150; t += 2_000; await h.flow.context(ctx);   // block 1,000 now: still good
+  const calls = h.calls.length;
+  last = 1_151; t += 2_000; await h.flow.context(ctx);               // block 1,001: past
+  const e = await code(h.flow.sponsoredSubmit(body), 'LocalActRejected');
+  assert.deepEqual([e.status, e.detail], [422, { err: 'BlockhashNotFound', logs: [] }]);
+  assert.equal(h.calls.length, calls); assert.equal(h.sent.length, 0); assert.equal(h.line.length, 0); assert.equal(h.book.snapshot().acts.used.count, 0);
+  // past only while it stood in the line: not simulated, and the place is the player's for the order signed anew
+  t = NOW; last = 1_000; bh = hash; const g = build(); await g.flow.context(ctx);
+  g.wait = async () => { bh = PAYER; last = 1_200; t += 2_000; await g.flow.context(ctx); };
+  await code(g.flow.sponsoredSubmit(body), 'LocalActRejected');
+  assert.deepEqual(g.kept, [0]); assert.equal(g.sims.length, 0); assert.equal(g.book.snapshot().acts.inFlight.count, 0);
+});
+
+test('the same bytes while the first post still waits: 409 says nothing was sent yet; once they left, only the signature', async () => {
+  const h = chain(); let go; const held = new Promise(r => { go = r; });
+  const rpc = async (m, p) => h.rpc(m, p); rpc.permit = async () => { await held; return { keep: () => {}, send: async (q, before) => { before(); return h.rpc('sendTransaction', q); } }; };
+  const flow = h.flowWith(rpc), first = flow.sponsoredSubmit(bodyOf('harvest-9')); await new Promise(r => setImmediate(r));
+  const e = await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed'); assert.equal(e.detail.sent, false); assert.equal(typeof e.detail.signature, 'string');
+  go(); assert.equal((await first).signature, e.detail.signature);
+  const later = await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed'); assert.deepEqual(later.detail, { signature: e.detail.signature }); assert.equal(h.sent.length, 1);
+});
+
+test('an act that waited for the RPC across the operator\'s midnight is one of the new day\'s, inside that day\'s limits', () => {
+  let t = Date.UTC(2026, 11, 7, 14, 59, 50);   // 23:59:50 JST
+  const store = memStore(), book = new JoinSponsorBook({ limits: { ...limitsOf(), acts: { dailyCount: 5, perWallet: 1, perIp: 4 } }, store, now: () => t, log: () => {} });
+  const a = book.reserveAct({ wallet: 'w1', ip: '203.0.113.7', worstLamports: 10_000 }), b = book.reserveAct({ wallet: 'w2', ip: '203.0.113.7', worstLamports: 10_000 });
+  t += 20_000;
+  a.commit(); assert.equal(a.committed, true);
+  const now = store.state.sponsorJoin; assert.equal(now.day, '2026-12-08');
+  assert.deepEqual([now.acts.count, now.acts.lamports, now.acts.wallets], [1, 10_000, { w1: 1 }]); assert.equal(Object.values(now.acts.ips)[0], 1);
+  a.settle(5_000); assert.equal(now.acts.lamports, 5_000); assert.equal(book.snapshot().acts.inFlight.count, 0);
+  // the new day's own limit holds
+  assert.throws(() => book.reserveAct({ wallet: 'w1', worstLamports: 10_000 }), e => e.code === 'SponsorActWalletLimit');
+  const c = book.reserveAct({ wallet: 'w2', worstLamports: 10_000 }); c.commit();
+  assert.throws(() => b.commit(), e => e.code === 'SponsorActWalletLimit'); b.release();
+  assert.deepEqual([store.state.sponsorJoin.acts.count, book.snapshot().acts.inFlight.count], [2, 0]);
 });

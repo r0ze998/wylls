@@ -6,9 +6,12 @@ import assert from 'node:assert/strict';
 import { createPacedRpc, paceOf, rpcOnce, RpcBusy, RPC_PUBLIC_PACE } from '../src/frontier/rpc-pace.mjs';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-/** A clock moved by hand, and an RPC that answers after 100 ms and allows `allow` calls of one method per 10 s window. */
-function world({ allow = Infinity, all = false, pace = {} } = {}) {
-  const w = { t: 1_000_000, timers: [], calls: [], fail: null, seen: {}, win: -1 };
+/**
+ * A clock moved by hand, and an RPC that answers after 100 ms and allows `allow` calls of one method (and `allowAll` in all) per
+ * 10 s window. `all`: it says the whole address is over; `vague`: it does not say what is. `w.mute(method, params)`: no answer.
+ */
+function world({ allow = Infinity, allowAll = Infinity, all = false, vague = false, pace = {} } = {}) {
+  const w = { t: 1_000_000, timers: [], calls: [], fail: null, seen: {}, win: -1, refused: 0, mute: null };
   const later = (f, ms) => { const x = { at: w.t + ms, f }; w.timers.push(x); return () => { x.f = null; }; };
   w.pass = async ms => {
     const end = w.t + ms;
@@ -23,10 +26,11 @@ function world({ allow = Infinity, all = false, pace = {} } = {}) {
   const call = (method, params, opts) => {
     w.calls.push({ method, params, t: w.t, opts });
     const win = Math.floor(w.t / 10_000); if (win !== w.win) { w.win = win; w.seen = {}; }
-    const n = w.seen[method] = (w.seen[method] ?? 0) + 1;
+    if (w.mute?.(method, params)) return new Promise((ok, no) => later(() => no(new Error('timeout')), opts.timeoutMs));
+    const n = w.seen[method] = (w.seen[method] ?? 0) + 1, whole = (w.seen.all = (w.seen.all ?? 0) + 1) > allowAll;
     return new Promise((ok, no) => later(() => {
       if (w.fail) return no(w.fail);
-      if (n > allow) return no(Object.assign(new Error('429'), { limited: { ms: 10_000, all } }));
+      if (n > allow || whole) { w.refused++; return no(Object.assign(new Error('429'), { limited: { ms: 10_000, all: vague ? undefined : all || whole } })); }
       if (method === 'getMultipleAccounts') return ok({ result: { context: { slot: 7 }, value: params[0].map(a => (a === 'none' ? null : { owner: 'x', lamports: a.length, data: [a, 'base64'] })) } });
       if (method === 'getSignatureStatuses') return ok({ result: { context: { slot: 7 }, value: params[0].map(s => ({ slot: s.length })) } });
       return ok({ result: method });
@@ -35,6 +39,8 @@ function world({ allow = Infinity, all = false, pace = {} } = {}) {
   w.rpc = createPacedRpc({ call, now: () => w.t, later, pace });
   w.open = () => { allow = Infinity; };
   w.count = m => w.calls.filter(c => c.method === m).length;
+  /** The most calls (of `m`) in any 10 s. */
+  w.most = m => { const at = w.calls.filter(c => !m || c.method === m).map(c => c.t); let n = 0, i = 0; at.forEach((t, j) => { while (at[i] <= t - 10_000) i++; n = Math.max(n, j - i + 1); }); return n; };
   return w;
 }
 const accounts = (...a) => [a, { encoding: 'base64', commitment: 'confirmed' }];
@@ -56,13 +62,13 @@ test('the public limit is known by the host, and no window ever holds more', asy
   let ok = 0; for (let i = 0; i < 100; i++) w.rpc('simulateTransaction', [i], { deadline: w.t + 60_000 }).then(() => { ok++; });
   await w.pass(60_000);
   assert.equal(ok, 100); assert.equal(w.rpc.stats().limited, 0);
-  for (const c of w.calls) assert.ok(w.calls.filter(x => x.t >= c.t && x.t < c.t + 10_000).length <= 36);
+  assert.ok(w.most() <= RPC_PUBLIC_PACE.perMethod, `${w.most()}`);
   // all methods together
   const v = world({ pace: RPC_PUBLIC_PACE });
   for (let i = 0; i < 150; i++) v.rpc(['getSlot', 'getBlockHeight', 'getEpochInfo'][i % 3], [], { deadline: v.t + 60_000 }).catch(() => {});
   await v.pass(60_000);
   assert.equal(v.calls.length, 150);
-  for (const c of v.calls) assert.ok(v.calls.filter(x => x.t >= c.t && x.t < c.t + 10_000).length <= 90);
+  assert.ok(v.most() <= RPC_PUBLIC_PACE.perAll, `${v.most()}`);
 });
 
 test('a 429 closes the method for the time it names, the reads are asked again and all are answered; other methods go on', async () => {
@@ -135,13 +141,41 @@ test('a send: its place is paced and may be refused before anything happened; th
   await w.pass(30_000);
   assert.equal(w.count('sendTransaction'), 6, 'the sixth was refused with a 429 and is NOT sent again');
   assert.ok(out[5].limited);
-  assert.throws(() => places[0].send(['bytes']), /already used/);
-  // a 429 since the place was taken: it says so
-  const v = world({ allow: 1 });
-  const [a, b, c] = await Promise.all([v.rpc.permit(), v.rpc.permit(), v.rpc.permit()]);
-  a.send(['1']).catch(() => {}); b.send(['2']).catch(() => {}); await v.pass(150);
-  assert.equal(c.ok(), false); assert.ok(c.retryInMs() > 9_000);
-  await assert.rejects(v.rpc.permit({ deadline: v.t + 3_000 }), RpcBusy);
+  await assert.rejects(places[0].send(['bytes']), /already used/);
+  // what must be recorded first runs in the instant the bytes leave; when it fails they do not, and the place can still be used
+  const v = world(), seen = [], p = await v.rpc.permit();
+  await assert.rejects(p.send(['x'], () => { throw new Error('not saved'); }), /not saved/); assert.equal(v.calls.length, 0);
+  const sent = p.send(['x'], () => seen.push(v.calls.length)); await v.pass(200); await sent;
+  assert.deepEqual([seen, v.calls.length], [[0], 1]);
+  // a 429 since the place was taken: nothing leaves, nothing is recorded, and it says when to come back
+  const u = world({ allow: 1 }), [a, b, c] = await Promise.all([u.rpc.permit(), u.rpc.permit(), u.rpc.permit()]);
+  a.send(['1']).catch(() => {}); b.send(['2']).catch(() => {}); await u.pass(150);
+  await assert.rejects(c.send(['3'], () => assert.fail('recorded')), e => e instanceof RpcBusy && e.retryInMs > 9_000); assert.equal(u.count('sendTransaction'), 2);
+  await assert.rejects(u.rpc.permit({ deadline: u.t + 3_000 }), RpcBusy);
+});
+
+test('few sends are under way at once, fewer still once the provider refused something: a refusal is met by few, and the next ones hear of it before they leave', async () => {
+  const w = world({ allow: 10 }), out = [];
+  const go = n => Promise.all(Array.from({ length: n }, () => w.rpc.permit({ deadline: w.t + 60_000 }))).then(ps => { for (const p of ps) p.send(['x'], () => {}, w.t + 60_000).then(() => out.push('sent'), e => out.push(e instanceof RpcBusy ? 'told' : 'unknown')); });
+  go(16); await w.pass(50); assert.equal(w.calls.length, 4);
+  await w.pass(1_000);
+  const n = k => out.filter(x => x === k).length;
+  assert.ok(n('sent') === 10 && n('unknown') <= 4 && n('told') === 6 - n('unknown') && w.calls.length === 10 + n('unknown'), out.join());
+  w.open(); await w.pass(11_000); const from = w.calls.length;
+  go(6); await w.pass(50); assert.equal(w.calls.length - from, 2, 'two at once now');
+  await w.pass(30_000); assert.equal(w.calls.length - from, 6);
+  // sends that get no answer hold nobody up: their slot is free after 3 s; and nobody waits here longer than they said
+  const v = world(); v.mute = m => m === 'sendTransaction'; const at = v.t, told = [];
+  for (let i = 0; i < 9; i++) v.rpc.permit().then(p => p.send(['x'], () => {}, at + 5_000)).catch(e => { if (e instanceof RpcBusy) told.push(v.t - at); });
+  await v.pass(20_000);
+  assert.deepEqual([v.calls.map(c => c.t - at), told], [[0, 0, 0, 0, 3_000, 3_000, 3_000, 3_000], [5_000]]);
+});
+
+test('a send counts from when it left, not from when its place was taken', async () => {
+  const w = world({ pace: { perMethod: 10 } }), places = await Promise.all(Array.from({ length: 5 }, () => w.rpc.permit()));
+  await w.pass(9_900); for (const p of places) p.send(['x']);
+  await w.pass(300); for (let i = 0; i < 20; i++) w.rpc.permit({ deadline: w.t + 60_000 }).then(p => p.send(['y']));
+  await w.pass(60_000); assert.equal(w.count('sendTransaction'), 25); assert.ok(w.most('sendTransaction') <= 10, `${w.most('sendTransaction')} in one window`);
 });
 
 test('orders go before previews', async () => {
@@ -162,7 +196,8 @@ test('rpcOnce: one attempt; a 429 says how long and for what; no error names the
     answer(200, '{"error":{"code":-1}}'); assert.deepEqual(await rpcOnce(url, 'getSlot', []), { error: { code: -1 } });
     const thrown = async () => { try { await rpcOnce(url, 'getSlot', []); } catch (e) { assert.ok(!`${e.message}${e.stack}`.includes('secret')); return e; } assert.fail('no throw'); };
     answer(429, '{"error":{"message":"Too many requests for a specific RPC call"}}', { 'retry-after': '10' }); assert.deepEqual((await thrown()).limited, { ms: 10_000, all: false });
-    answer(429, 'slow down'); assert.deepEqual((await thrown()).limited, { ms: null, all: true });
+    answer(429, '{"error":{"message":"Too many requests from your IP"}}'); assert.deepEqual((await thrown()).limited, { ms: null, all: true });
+    answer(429, 'slow down'); assert.deepEqual((await thrown()).limited, { ms: null, all: undefined }, 'it does not say what is over');
     for (const [st, b] of [[500, ''], [200, 'not json'], [200, 'x'.repeat(2 * 1024 * 1024 + 1)]]) { answer(st, b); assert.equal((await thrown()).limited, null); }
     globalThis.fetch = async () => { throw new Error(`connect ${url}`); }; assert.equal((await thrown()).limited, null);
   } finally { globalThis.fetch = real; }
@@ -177,11 +212,123 @@ test('a 429 that others at the same address caused does not leave this queue cra
   const from = w.calls.length;
   for (let i = 0; i < 60; i++) w.rpc(['getSlot', 'getEpochInfo', 'getBlockHeight'][i % 3], [], { deadline: w.t + 60_000 }).catch(() => {});
   await w.pass(10_000);
-  assert.ok(w.calls.length - from >= 40, `${w.calls.length - from} calls in the next 10 s (of 90 allowed)`);
+  assert.ok(w.calls.length - from >= 40, `${w.calls.length - from} calls in the next 10 s (of ${RPC_PUBLIC_PACE.perAll} allowed)`);
   // a limit it does not know: the same
   const v = world({ allow: 0, all: true });
   const one = v.rpc('getSlot', [], { deadline: v.t + 60_000 }); await v.pass(150); v.open(); await v.pass(12_000); await one;
   const at = v.calls.length;
   for (let i = 0; i < 60; i++) v.rpc('getSlot', [], { deadline: v.t + 60_000 }).catch(() => {});
   await v.pass(10_000); assert.ok(v.calls.length - at >= 18, `${v.calls.length - at}`);
+});
+
+test('a refusal that does not say what is over closes everything, and teaches only what it can show', async () => {
+  // nearly all calls were of one method: that one has the limit; the others are not held back by it for good
+  const w = world({ allow: 30, vague: true }), ask = m => { w.rpc(m, [], { deadline: w.t + 60_000 }).catch(() => {}); };
+  for (let i = 0; i < 40; i++) ask('getSlot');
+  await w.pass(500); const n = w.calls.length; ask('getEpochInfo'); await w.pass(8_000); assert.equal(w.calls.length, n, 'closed for every method');
+  await w.pass(30_000); w.calls.length = 0;
+  for (let i = 0; i < 60; i++) ask(['getEpochInfo', 'getBlockHeight', 'getVersion'][i % 3]);
+  await w.pass(3_000); assert.equal(w.calls.length, 60, 'the others go on without a pace');
+});
+
+test('a learned limit is tried again step by step, and rarely once a try was refused: the provider is hardly ever over its limit', async () => {
+  const w = world({ allow: 40 }); let ok = 0;
+  const step = async () => { for (let i = 0; i < 6; i++) w.rpc('getSlot', [], { deadline: w.t + 60_000 }).then(() => { ok++; }, () => {}); await w.pass(1_000); };   // (6 a second; the RPC takes 4)
+  for (let i = 0; i < 300; i++) await step();
+  const refused = w.refused, had = ok; for (let i = 0; i < 600; i++) await step();
+  assert.ok(ok - had >= 600 * 4 * 0.6, `${ok - had} answers in ten minutes (of ${600 * 4})`);
+  assert.ok(w.refused - refused <= 60, `${w.refused - refused} refusals in ten minutes`);
+  // the limit is gone: the whole demand is served again after a while
+  w.open(); for (let i = 0; i < 600; i++) await step(); const now = ok; for (let i = 0; i < 60; i++) await step();
+  assert.ok(ok - now >= 60 * 6 - 12, `${ok - now} answers in the last minute`);
+});
+
+test('reads that get no answer do not hold up the reads after them', async () => {
+  const w = world(); let mute = 2; w.mute = m => m === 'getMultipleAccounts' && mute-- > 0;
+  const lost = []; for (const x of ['a', 'b']) { w.rpc('getMultipleAccounts', accounts(x)).catch(() => lost.push(w.t)); await flush(); }
+  const at = w.t; let got = null; w.rpc('getBalance', ['c', { commitment: 'confirmed' }], { deadline: w.t + 12_000 }).then(() => { got = w.t - at; });
+  await w.pass(15_000); assert.equal(got, 3_100, 'the third waits 3 s for one of the two, not 10'); assert.equal(lost.length, 2);
+});
+
+// ---- the line of orders: more orders than the RPC allows ---------------------------------------------------------------
+/** One order as devnet-play-act.mjs places it: its accounts, its place, the payer's balance around one simulation, the send. */
+async function order(w, who) {
+  const line = w.t + 12_000, last = { deadline: w.t + 18_000, priority: 3 }, payer = ['payer', { commitment: 'confirmed' }];
+  await w.rpc('getMultipleAccounts', accounts(who), { deadline: line, priority: 2, order: true });
+  const place = await w.rpc.permit({ deadline: line, priority: 1, who, needs: ['simulateTransaction'] });
+  try {
+    await w.rpc('getBalance', payer, last); await w.rpc('simulateTransaction', [who], last); await w.rpc('getBalance', payer, last);
+    await place.send([who], () => {}, last.deadline);
+  } catch (e) { if (e instanceof RpcBusy) place.keep(e.retryInMs); throw e; }
+  return w.t;
+}
+/** A player: orders, and when told to come back in N seconds does exactly that (`late`: this much later). → {at, waits, sent} */
+async function player(w, who, { late = 0, tries = 6, sleep }) {
+  const p = { at: w.t, waits: [], sent: null };
+  for (let k = 0; k < tries && p.sent === null; k++) {
+    try { p.sent = await order(w, who); } catch (e) { assert.ok(e instanceof RpcBusy, e.message); const secs = Math.ceil(e.retryInMs / 1000); p.waits.push(secs); await sleep(secs * 1000 + late); }
+  }
+  return p;
+}
+const sleeper = w => ms => new Promise(r => w.timers.push({ at: w.t + ms, f: r }));
+const PUBLIC = { allow: 40, allowAll: 100, pace: RPC_PUBLIC_PACE };
+
+test('more orders than the RPC allows: each is told when its turn comes, and has it then; first come, first served; the RPC never says 429', async () => {
+  const w = world(PUBLIC), sleep = sleeper(w), P = [];
+  for (let i = 0; i < 240; i++) { P.push(player(w, `p${i}`, { sleep })); await w.pass(125); }   // (8 a second for 30 s; the RPC allows about 3)
+  await w.pass(150_000);
+  const all = await Promise.all(P), told = all.filter(p => p.waits.length);
+  assert.equal(all.filter(p => p.sent !== null).length, 240); assert.equal(w.refused, 0); assert.equal(w.count('sendTransaction'), 240);
+  assert.ok(told.length > 100, `${told.length} told to come back`);
+  assert.ok(told.filter(p => p.waits.length === 1).length >= told.length * 0.95, `one wait was enough for ${told.filter(p => p.waits.length === 1).length} of ${told.length}`);
+  // each goes within the time an order may wait here after the time it was told
+  for (const p of told) assert.ok(p.sent - (p.at + p.waits.reduce((a, b) => a + b * 1000, 0)) <= 12_000 * (p.waits.length + 1) + 6_000);
+  // those who stand are served as they came, and so are those who were told; a place free while these are away goes to whoever is there
+  const late = l => { let top = -Infinity, m = 0; for (const p of l) { m = Math.max(m, top - p.sent); top = Math.max(top, p.sent); } return m; };
+  assert.equal(late(all.filter(p => !p.waits.length)), 0); assert.ok(late(told) <= 2_000, `${late(told)} ms`);
+  const last = Math.max(...all.map(p => p.sent)) - all[0].at;
+  assert.ok(last < 100_000, `240 orders in ${last / 1000} s: the time those who went away left free was used`);
+});
+
+test('a place is kept, never held open: who comes back late still goes first, and who never comes back costs nobody anything', async () => {
+  const w = world(PUBLIC), sleep = sleeper(w), P = [];
+  for (let i = 0; i < 100; i++) P.push(player(w, `a${i}`, { sleep, tries: i % 2 ? 1 : 6, late: 6_000 }));   // (half of them never come back, the others 6 s late)
+  await w.pass(100); for (let i = 0; i < 100; i++) P.push(player(w, `b${i}`, { sleep }));
+  await w.pass(150_000);
+  const all = await Promise.all(P), sent = (k, f) => all.filter((p, i) => (i < 100) === (k === 'a') && f(p, i));
+  assert.equal(sent('a', (p, i) => i % 2 === 0 && p.sent !== null).length, 50); assert.equal(sent('b', p => p.sent !== null).length, 100);
+  const mean = l => l.reduce((a, p) => a + p.sent, 0) / l.length;
+  assert.ok(mean(sent('a', p => p.sent !== null)) < mean(sent('b', () => true)) - 5_000);
+  // the sends never stopped while anybody was there to use them
+  const at = w.calls.filter(c => c.method === 'sendTransaction').map(c => c.t), end = at.at(-1);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] <= 12_000, `${at[i] - at[i - 1]} ms without a send, ${(end - at[i]) / 1000} s before the last`);
+  // and all of it is forgotten
+  await w.pass(130_000); assert.equal(w.rpc.stats().promised, 0);
+  const t = w.t; order(w, 'later').then(() => {}); await w.pass(2_000); assert.equal(w.calls.at(-1).method, 'sendTransaction'); assert.ok(w.t - t <= 2_000);
+});
+
+test('a place that could not be used stays the player\'s; one player keeps three at most', async () => {
+  const w = world({ allow: 0 }), P = [];
+  w.rpc('getSlot', []).catch(() => {});
+  for (let i = 0; i < 5; i++) P.push(await w.rpc.permit({ who: 'one' }));
+  for (const p of P) p.keep(1_000);
+  assert.equal(w.rpc.stats().promised, 3);
+  // (used: nothing to keep)
+  P[0].send(['x']).catch(() => {}); P[0].keep(1_000); assert.equal(w.rpc.stats().promised, 3);
+  // the RPC is closed for sends: two wait; `one` came later than `two`, but its place is older
+  P[1].send(['x']).catch(() => {}); await w.pass(200);
+  const got = []; for (const who of ['two', 'one']) w.rpc.permit({ deadline: w.t + 60_000, who }).then(() => got.push(who));
+  await w.pass(50); assert.deepEqual(got, []); await w.pass(15_000);
+  assert.deepEqual(got, ['one', 'two']);
+});
+
+test('what became of an order can be asked while the line is full', async () => {
+  const w = world(PUBLIC), sleep = sleeper(w); let seen = 0, refused = 0;
+  for (let i = 0; i < 160; i++) {
+    player(w, `p${i}`, { sleep }).catch(() => {});
+    w.rpc('getSignatureStatuses', [[`s${i}`], { searchTransactionHistory: true }], { deadline: w.t + 12_000, priority: 2 }).then(() => { seen++; }, () => { refused++; });
+    await w.pass(125);
+  }
+  await w.pass(12_000);
+  assert.deepEqual([seen, refused], [160, 0]); assert.ok(w.count('getSignatureStatuses') <= 20, `${w.count('getSignatureStatuses')} calls for 160 questions`);
 });

@@ -56,7 +56,7 @@ import { AgentKeyring } from './agent/keyring.mjs';
 import { AgentObserver, AgentScheduler, llmDecider, ruleDecider } from './agent/runner.mjs';
 import { createLlm } from '../../citizens/mind/llm.mjs';
 import { createFrontierApps } from './app.mjs';
-import { readFallbackFetch, fallbackLogger, rpcHealthOf } from './rpc-fallback.mjs';
+import { readFallbackFetch, fallbackLogger, rpcHealthOf, timedFetch } from './rpc-fallback.mjs';
 import { FRONTIER_DIR, OPERATOR_TOKEN_FILE, existingKeypair, loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, runIdentity, sameRun, secretFile,
   validateAgentDepositSends, validateRelayRecords } from './config.mjs';
 import { InviteBook } from './invites.mjs';
@@ -105,14 +105,16 @@ export function createPublicServer(handler, { requestTimeoutMs = PUBLIC_REQUEST_
 
 /** Build and start the relay; returns `{ctx, servers, ports, close()}`. */
 /**
- * The relay's Connection: without --rpc-fallback exactly `new Connection(cfg.rpc, 'confirmed')`; with it, reads that
- * fail in transport on one URL are asked of the next (rpc-fallback.mjs), every write goes to cfg.rpc only.
+ * The relay's Connection: `new Connection(cfg.rpc, 'confirmed')` whose every call gives up after a while (timedFetch);
+ * with --rpc-fallback, reads that fail in transport on one URL are asked of the next (rpc-fallback.mjs), every write goes
+ * to cfg.rpc only.
  * (p1-vps-migration-blockers) The URL list has one health object per cfg (rpcHealthOf): a circuit breaker per URL,
  * counters for GET /f/operator/rpc and, with --cluster devnet, a genesis check of each fallback before its first read.
  */
 export function relayConnection(cfg, { log = console.log, fetch: f } = {}) {
-  if (!cfg.rpcFallback?.length) return new Connection(cfg.rpc, 'confirmed');
-  return new Connection(cfg.rpc, { commitment: 'confirmed', fetch: readFallbackFetch({ urls: [cfg.rpc, ...cfg.rpcFallback], ...(f ? { fetch: f } : {}), onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) });
+  const timed = timedFetch(f);
+  return new Connection(cfg.rpc, { commitment: 'confirmed', fetch: !cfg.rpcFallback?.length ? timed
+    : readFallbackFetch({ urls: [cfg.rpc, ...cfg.rpcFallback], fetch: timed, onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) });
 }
 
 export async function startFrontierRelay(cfg, { log = console.log, connection = relayConnection(cfg, { log }) } = {}) {
