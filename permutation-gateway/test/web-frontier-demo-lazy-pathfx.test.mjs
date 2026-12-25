@@ -36,8 +36,8 @@ test('page-app and the goal card ask for the one chunk; ?pathtiles=off starts no
   // (merge train 3: #595 path-map-changes adds page-app's one other dynamic import, the map changes overlay maphud.mjs)
   // (solo-war-p2: and the war's pact chunk, fetched only with ?war=1 — no part of the first load either)
   assert.equal([...app.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]).join(), './maphud.mjs,./warresult-hud.mjs,./warpact-hud.mjs,./nextbtn.mjs,./seatbridge.mjs,./onlinebtn.mjs,./trailer/director.mjs', 'page-app: no chunk import of its own (only the map changes overlay, #595, and the war\'s pacts, its next-step button, its guess pins + result screen (solo-war-p5) and the seat button (seat-carve), ?war=1 only)');
-  // (lane 6: the goal card fetches the world's advice apart: no path effect, no part of the first load)
-  assert.equal([...g.matchAll(/import\(([^)]*)\)/g)].map(m => m[1]).join(), "'../../screens/demoadvice.mjs'", 'goalhud: the path effects only through the shared loader; its own dynamic imports are the world\'s advice');
+  // (lane 6: the goal card fetches the words a visitor cannot need in the first minute, and the world's advice apart: no path effect, no part of the first load)
+  assert.equal([...g.matchAll(/import\(([^)]*)\)/g)].map(m => m[1]).join(), "'./goalwords-late.mjs','../../screens/demoadvice.mjs'", 'goalhud: the path effects only through the shared loader; its own dynamic imports are the words of what happens later and the world\'s advice');
   for (const f of ['startPathTiles', 'startSciencePathFx', 'startExploreFx', 'startDiplomacyFx']) assert.match(app, new RegExp(`pathFxChunk\\(\\)\\.then\\(\\(\\{ ${f} \\}\\)`));
   assert.match(app, /if \(globalThis\.document && !pathTilesOff\) pathFxChunk\(\)\.then\(\(\{ startPathTiles \}\)/);
   // the poll: the chunk first, then the record (so a site, a cart or the marker is never drawn without it)
