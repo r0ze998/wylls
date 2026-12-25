@@ -15,13 +15,14 @@ import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { attachMapChanges } from '../screens/demomapchanges-world.mjs';
 import * as PA from '../screens/demopact.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as PACT from '../demo/src/warpact-hud.mjs';
 import { stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import * as WAR from '../demo/src/warvisuals.mjs';
 import { nextSteps } from '../demo/src/nextbtn.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 
-await GOAL.loadLateWords();   // (most of the words below come in a chunk of their own: -latewords.test.mjs)
+GOAL.takeLateWords(lateWords);   // (most of the words below come in the page's late chunk: -latewords.test.mjs)
 const EN = GOAL.TEXT.en, JA = GOAL.TEXT.ja;
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n];
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();

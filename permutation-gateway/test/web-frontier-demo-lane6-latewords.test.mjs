@@ -1,12 +1,12 @@
-// THE GOAL CARD'S LATER WORDS COME AFTER THE FIRST LOAD (lane 6, 2026-12-26: demo/src/goalwords-late.mjs, a chunk of its own).
+// THE GOAL CARD'S LATER WORDS COME AFTER THE FIRST LOAD (lane 6, 2026-12-26: demo/src/goalwords-late.mjs, in the page's late chunk).
 //   - before they are here, or when they cannot be had, the card is whole: what it said before there were such words, nothing false,
 //     no council that never comes, no "undefined"; a notice made of them is not told, every other one is;
-//   - they are asked for again half a minute after a failure, and from then on everything is said;
-//   - both languages have the same entries, and the page fetches them by import(), never with its first load.
+//   - that notice waits: once the words are here it is told, if it is still so, and told once;
+//   - both languages have the same entries, and the page has them from its one late chunk, never with its first load.
 // Keyless: no server, no browser. The first test starts without the words: keep it first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import * as GOAL from '../demo/src/goalhud.mjs';
 import { lateWords } from '../demo/src/goalwords-late.mjs';
@@ -29,6 +29,9 @@ async function moments() {
     return Object.assign(r, { arriving: [] });
   };
   for (const n of [ME, 4]) for (const T of [49, 50, 51]) out.push(holding(T, n));
+  // (a castle taken when it can no longer be held long enough)
+  const after = at(60), theirs = after.castles.find(x => x.nation !== ME && x.holder !== ME);
+  out.push(at(59), { ...after, castles: after.castles.map(x => (x === theirs ? { ...x, holder: ME, since: after.turn } : x)) });
   const g = at(50), c = g.castles[ME], place = { p: c.p, q: c.q, tile: c.tile }, e = g.exploration, road = (rules, own) => Array.from({ length: rules.maxOnRoad }, (_, k) => ({ id: 700 + k, ...own, hex: { q: 0, r: 0 }, load: 50, cargo: [50, 0, 0], mat: 0, units: 50, arrive: g.turn + 2 + k, route: [] }));
   out.push({ ...g, exploration: { ...e, holder: ME, since: g.turn - e.rules.holdBells } });
   out.push({ ...g, economy: { ...g.economy, onRoad: g.economy.rules.maxOnRoad, caravans: road(g.economy.rules, { nation: ME }) } });
@@ -39,23 +42,33 @@ async function moments() {
   return out;
 }
 
-test('without the late words the card is whole and says nothing false, and no notice made of them is told; half a minute later they are asked for again', async t => {
+test('without the late words the card is whole and says nothing false, and no notice made of them is told; with them everything is', async () => {
   const records = await moments(), broken = /undefined|NaN|\[object|null/;
   /** Every record's card and what is new in it since the one before (and since a record without its armies), in one language. */
   const look = l => inLang(l, () => records.map((g, i) => ({ card: plain(GOAL.cardHtml(GOAL.cardModel(g), WORDS[l])),
     alerts: [records[i - 1], { ...g, inbound: [], stood: [], routs: [] }].filter(Boolean).flatMap(prev => GOAL.goalAlerts(prev, g)).map(a => ({ a, told: GOAL.tellable(a), words: GOAL.tellable(a) ? GOAL.alertNotice(a).words[l] : null })) })));
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  assert.equal(await GOAL.loadLateWords(() => Promise.reject(new Error('offline'))), false);
   assert.equal(WORDS.en.warnInbound, undefined);
   const bare = { en: look('en'), ja: look('ja') };
   for (const x of [...bare.en, ...bare.ja]) {
     assert.doesNotMatch(x.card, broken);
     assert.doesNotMatch(x.card, /Not won yet|まだ勝ちは|No council meets again|会議はもう開かれません/);
-    for (const a of x.alerts) if (a.told) { assert.ok(a.words); assert.doesNotMatch(a.words, broken, a.a.kind); }
+    for (const a of x.alerts) if (a.told) { assert.ok(a.words); assert.doesNotMatch(a.words, broken, a.a.kind); assert.ok(!(a.a.kind === 'captured' && a.a.late), 'no promise that the castle will count'); }
   }
-  assert.equal(await GOAL.loadLateWords(async () => ({ lateWords })), false, 'not asked for again at once');
-  t.mock.timers.tick(30_000);
-  assert.equal(await GOAL.loadLateWords(async () => ({ lateWords })), true);
+  // the looks that missed something: an army sets out for the castle, and another host was turned away; then the words come
+  const base = records.find(g => g.turn - g.posted === 30), castle = { nation: ME, p: base.castles[ME].p, q: base.castles[ME].q, tile: base.castles[ME].tile }, none = { inbound: [], stood: [], routs: [] };
+  const later = (k, x) => ({ ...base, ...none, turn: base.turn + k, ...x }), army = arrive => ({ host: '5', castle, nation: 0, troops: 183, arrive, guard: 110 });
+  const rout = { host: '7', unit: 0, bell: base.turn, told: base.turn + 1, what: 'village', nation: 4, at: { p: 1, q: 1, tile: 3 }, sent: 300, left: 150, why: 'Shielded', until: null };
+  const g1 = later(1, { inbound: [army(base.turn + 4), { ...army(base.turn + 2), host: '6' }], routs: [rout] }), g2 = later(2, { inbound: g1.inbound, routs: [rout] }), g3 = later(3, { inbound: [g1.inbound[0]], routs: [rout] }), told = new Set();
+  const m1 = GOAL.newsOf(later(0), g1, [], {}, told), m2 = GOAL.newsOf(g1, g2, [], {}, told, m1.owed);
+  assert.deepEqual([m1.fresh.length, m2.fresh.length], [0, 0]);
+  assert.equal(m2.owed.turn, base.turn, 'the record they were missed at stands');
+  GOAL.takeLateWords(lateWords);
+  const m3 = GOAL.newsOf(g2, g3, [], {}, told, m2.owed), said = m3.fresh.map(a => inLang('en', () => GOAL.alertNotice(a).words.en));
+  assert.deepEqual(m3.fresh.map(a => a.kind).sort(), ['castleIn', 'routed'], said.join(' / '));
+  assert.ok(said.some(w => w.includes(`183 troops, arriving turn ${base.turn + 4}.`)) && !said.some(w => w.includes(`turn ${base.turn + 2}`)), `only the army that is still on its way: ${said.join(' / ')}`);
+  assert.equal(m3.owed, null);
+  for (const a of m3.fresh) told.add(a.key);
+  assert.deepEqual(GOAL.newsOf(g3, later(4, { inbound: g3.inbound, routs: [rout] }), [], {}, told, m3.owed), { fresh: [], owed: null }, 'told once');
   const full = { en: look('en'), ja: look('ja') }, kinds = new Set();
   let more = 0, closed = 0;
   for (const l of ['en', 'ja']) for (const [i, x] of full[l].entries()) {
@@ -64,10 +77,10 @@ test('without the late words the card is whole and says nothing false, and no no
     if (x.card.length > b.card.length) more++;
     if (/No council meets again|会議はもう開かれません/.test(x.card)) { closed++; assert.doesNotMatch(b.card, /Next council|次の会議/, 'without the words: no council that never comes'); }
     assert.equal(x.alerts.length, b.alerts.length, 'what is new is found either way');
-    for (const [k, a] of x.alerts.entries()) { assert.ok(a.told); assert.doesNotMatch(a.words, broken, a.a.kind); if (b.alerts[k].told) assert.ok(a.words.startsWith(b.alerts[k].words) || a.a.late, a.words); else kinds.add(a.a.kind); }
+    for (const [k, a] of x.alerts.entries()) { assert.ok(a.told); assert.doesNotMatch(a.words, broken, a.a.kind); if (b.alerts[k].told) assert.ok(a.words.startsWith(b.alerts[k].words), a.words); else kinds.add(a.a.kind); }
   }
   assert.ok(more > 10 && closed > 0, `${more} cards say more, ${closed} of them that no council comes`);
-  assert.deepEqual(['castleIn', 'decides', 'held', 'routed', 'stoodLost'].filter(k => k !== 'decides' && !kinds.has(k)), [], [...kinds].join(' '));
+  assert.deepEqual(['captured', 'castleIn', 'decides', 'held', 'routed', 'stoodLost'].filter(k => k !== 'decides' && !kinds.has(k)), [], [...kinds].join(' '));
   for (const [k, w] of [[-3, /Another can leave in 2 turns/], [-2, /Another can leave in 2 turns/], [-1, /Aster arrives turn \d+ \(183 troops\)/]]) assert.match(full.en.at(k).card, w);
 });
 
@@ -81,9 +94,13 @@ test('the late words: the same entries in both languages, no word the player nev
   assert.doesNotMatch(ja, /第[\d,]+鐘|秘密|ビーコン|精算|乱数|入植希望|キーパー|ランポート|区画|M1/);
 });
 
-test('the page fetches them, and the world\'s advice, by import(): neither is part of the first load', () => {
-  assert.match(src('goalhud.mjs'), /import\('\.\/goalwords-late\.mjs'\)/);
-  assert.match(src('goalhud.mjs'), /import\('\.\.\/\.\.\/screens\/demoadvice\.mjs'\)/);
-  for (const f of ['goalhud.mjs', 'page-app.mjs', 'boot.mjs']) assert.doesNotMatch(src(f), /from '[^']*(?:goalwords-late|demoadvice)\.mjs'/, f);
-  assert.doesNotMatch(readFileSync(new URL('../screens/liveworld.mjs', import.meta.url), 'utf8'), /from '[^']*demoadvice\.mjs'/);
+test('the page has them from its one late chunk: no part of the first load, there before the card\'s first record, asked for once more after a failed fetch', async () => {
+  assert.match(src('pathfx-lazy.mjs'), /^export \{ lateWords \} from '\.\/goalwords-late\.mjs';$/m);
+  assert.equal((await import('../demo/src/pathfx-lazy.mjs')).lateWords, lateWords);
+  for (const f of readdirSync(new URL('../demo/src/', import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'pathfx-lazy.mjs')) assert.doesNotMatch(src(f), /(?:from |import\()'[^']*goalwords-late\.mjs'/, f);
+  // (the card's first record waits for the chunk's first try, and its retry brings the words too: web-frontier-demo-lazy-pathfx and -fix-lp76)
+  const g = src('goalhud.mjs'), poll = g.slice(g.indexOf('async function pollOnce()'), g.indexOf('const end = last?.result', g.indexOf('async function pollOnce()')));
+  assert.match(g, /const pathModsOf = x => \{\n  if \(x\.lateWords\) takeLateWords\(x\.lateWords\);/);
+  assert.ok(poll.indexOf('await pathFxReady()') > 0 && poll.indexOf('await pathFxReady()') < poll.indexOf('last = live?.goal'), 'the chunk before the first record');
+  assert.match(poll, /\n      if \(last\) \{ await warn\(live, last\);/, 'every record is looked at, from the first');
 });

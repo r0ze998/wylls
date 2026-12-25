@@ -1,7 +1,7 @@
 // THE GOAL CARD'S WORDS THAT ARE ONLY NEEDED LATER IN A MATCH (lane 6 of the launch work, 2026-12-26: the page's first load has a limit that all
 // changes share): an army on its way to a castle, what became of troops that stood in a battle, a march that was not let in, a ruin's goods, "not
-// won yet", a caravan that can leave again, the rules of the last turns. A chunk of its own: goalhud.mjs `loadLateWords` fetches it as soon as the
-// page is up, puts these entries beside its own TEXT and asks the three functions below for the sentences made of them. When they are said, and what is
+// won yet", a caravan that can leave again, the rules of the last turns. Part of the page's late chunk (pathfx-lazy.mjs): goalhud.mjs
+// `takeLateWords` puts these entries beside its own TEXT and asks the three functions below for the sentences made of them. When they are said, and what is
 // said without them, is in goalhud.mjs.
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { turnNo } from '../../../permutation-server/web/frontier/matchturn.mjs';
@@ -105,6 +105,7 @@ export function lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }) 
     if (a.kind === 'held') return `${a.open.path === 'exploration' ? t.heldNow.marker(a.hold) : t.heldNow.castles(a.need)} ${notWon(a.open, t)}${gap}${t.heldNow.result(a.open.left)}`;
     if (a.kind === 'decides') return notWon(a.open, t);
     if (a.kind === 'endgame') return t.warnEndgame(a.left, a.hold, a.of);
+    if (a.kind === 'captured') return t.tookCastleLate(cn, a.bell, a.hold ?? 20);
     if (a.kind === 'ruin') return t.ruinDug(Object.entries(a.got).filter(([k, v]) => v > 0 && t.goods[k]).map(([k, v]) => t.goods[k](num(v))).join(lang() === 'ja' ? '・' : ', '), a.bell, a.full, a.k);
     if (a.kind === 'castleIn') return `${t.warnInbound(cn, a.hosts.map(x => t.inboundHost(nationName(x.nation), x.troops, x.arrive)).join(lang() === 'ja' ? '、' : '; '), a.guard, a.hosts.length > 1)}${a.help ? `${gap}${t.inboundHelp}` : ''}`;
     if (a.kind === 'stoodLost' || a.kind === 'stoodHeld') {

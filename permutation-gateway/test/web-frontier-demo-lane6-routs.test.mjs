@@ -8,9 +8,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
-import { goalAlerts, alertNotice, alertsNotice, loadLateWords, WARNING, toldRecord, restoredPrev } from '../demo/src/goalhud.mjs';
+import { goalAlerts, alertNotice, alertsNotice, takeLateWords, WARNING, toldRecord, restoredPrev } from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 
-await loadLateWords();   // (the words of these notices come in a chunk of their own)
+takeLateWords(lateWords);   // (the words of these notices come in the page's late chunk)
 
 const ROUTED = 6;
 let seq = 0;
