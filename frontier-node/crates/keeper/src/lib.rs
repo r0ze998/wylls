@@ -5035,6 +5035,23 @@ mod tests {
         assert_eq!(k.engine.unpaid(), BTreeMap::from([("skip", 2)]));
     }
 
+    /// A start that cannot read the cluster's rent leaves it to the passes. A
+    /// keeper that only reveals marches never read it there, and took a
+    /// Reveal's rent for 0 for as long as it ran.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_a_keeper_that_only_reveals_reads_the_rent() {
+        let mut k = reserve_keeper(1_000_000_000);
+        k.cfg.roles = vec!["reveal".into()];
+        let sysvar = fclient::rent::rent_sysvar();
+        k.port.inner.accounts.lock().unwrap().remove(&sysvar);
+        k.start().await.unwrap();
+        assert!(k.engine.rent.is_none());
+        put_rent(&k, 2_575);
+        k.port.inner.set_clock(fkc::SLOT + 1, 1_000_001);
+        k.tick().await.unwrap();
+        assert!(k.engine.rent.is_some());
+    }
+
     /// Each write keeps back what it creates itself: a wallet with little
     /// money still pays for a turn's skips and seeds, only the archive needs
     /// a full one, and what a version may take counts as taken at once.
