@@ -964,6 +964,13 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// last read (no RPC call), says what is new in the log and rewrites the
     /// health file. `fresh`: the balances were just read from the chain.
     fn beat(&mut self, fresh: bool) {
+        self.see_world();
+        self.health
+            .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
+    }
+
+    /// [`Self::beat`]'s world, from what the keeper last read.
+    fn see_world(&mut self) {
         let now = self.health.now();
         let turn = self
             .season
@@ -1000,6 +1007,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         #[cfg(not(feature = "playable-lane"))]
         let wide = std::iter::empty();
         let provinces = rings.chain(wide).collect();
+        let regions = self.cfg.regions.len().max(1);
+        let held = |a: &&beacon::AnchorInfo| !a.archived;
         self.health.world = health::World {
             genesis: self.season.as_ref().map(|s| s.genesis_ts),
             end: self
@@ -1007,6 +1016,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .as_ref()
                 .map(|s| s.end_bell)
                 .filter(|b| *b != u32::MAX),
+            archive_turns: self.season.as_ref().map_or(health::ARCHIVE_TURNS, |s| {
+                s.archive_after.div_ceil(abi::BELL_SECS as u32)
+            }),
+            locked: (self.beacon.anchors.values().filter(held).count() / regions) as u32,
+            archived: self.archive.archived_bells * 1_000 / regions as u64,
             regions: if self.cfg.has_role("beacon") {
                 self.cfg.regions.len() as u64
             } else {
@@ -1018,8 +1032,41 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
-        self.health
-            .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
+    }
+
+    /// What `--check-funding` has to know of the world besides its money,
+    /// in four reads: how far the first six rings are settled (at most 91
+    /// Provinces; the turns behind cost money too), and how many of the last
+    /// two days' turns are on chain, by the anchors of one region (what they
+    /// hold comes back, what is not there yet is still to be locked).
+    async fn look_at_world(&mut self, now: i64) -> fclient::ports::PortResult<()> {
+        use permutation_rules::frontier::geometry::{ring_provinces, ProvinceCoord};
+        let w = &mut self.health.world;
+        let (Some(turn), Some(&region)) = (w.turn(now), self.cfg.regions.first()) else {
+            return Ok(());
+        };
+        let ours = |a: Option<fclient::ports::Account>| a.filter(|a| a.owner == self.addrs.program);
+        let rings: Vec<_> = (0..=5).flat_map(ring_provinces).collect();
+        let place = |c: &ProvinceCoord| self.addrs.province(c.p, c.q);
+        let keys: Vec<_> = rings.iter().map(place).collect();
+        for (c, a) in rings.iter().zip(self.port.accounts(&keys, 0).await?) {
+            let read = ours(a).and_then(|a| fclient::decode::Province::decode(&a.data).ok());
+            if let Some(p) = read {
+                let at = health::Place {
+                    wide: false,
+                    p: c.p.into(),
+                    q: c.q.into(),
+                };
+                w.provinces.push((at, p.resolved_next));
+            }
+        }
+        let last = turn.saturating_sub(w.archive_turns)..turn;
+        let keys: Vec<_> = last.map(|b| self.addrs.anchor(b, region)).collect();
+        if !keys.is_empty() {
+            let got = self.port.accounts(&keys, 0).await?;
+            w.locked = got.into_iter().filter_map(ours).count() as u32;
+        }
+        Ok(())
     }
 
     /// `--check-funding`: reads the season, the rent and the wallets once
@@ -1047,7 +1094,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             .await
             .map_err(|e| e.to_string())?;
         self.set_reserve();
-        self.beat(true);
+        self.see_world();
+        self.look_at_world(clock.unix_timestamp)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.health
+            .beat_from(true, &self.engine, &self.payers, None);
         let f = self.health.funding.as_ref().ok_or("no reading")?;
         let mut lines = f.table();
         lines.extend(
@@ -4759,20 +4811,23 @@ mod tests {
         }
         k.start().await.unwrap();
         assert!(!k.health.funding.as_ref().unwrap().measured);
-        // 0.05 SOL every ten minutes: 7.2 SOL a day.
+        // 0.05 SOL a turn (the first one read is where the count begins).
         let first = k.payers.funders.keys[0].pubkey();
-        for i in 1..=12u64 {
+        for i in 0..=12u64 {
+            k.play.provinces.insert((0, 0), a_province(99 + i as u32));
             k.port
                 .inner
                 .put(first, fkc::CarePort::sys(10_000_000_000 - i * 50_000_000));
             k.port
                 .inner
-                .set_clock(fkc::SLOT + i * 1_500, 60_000 + i as i64 * 600);
+                .set_clock(fkc::SLOT + (i + 1) * 1_500, 60_600 + i as i64 * 600);
             k.tick().await.unwrap();
         }
         let f = k.health.funding.clone().unwrap();
         assert!(f.measured);
-        assert_eq!(f.per_day, 7_200_000_000);
+        // What the anchors and caches of those turns hold comes back.
+        let held = health::turn_cost(16, 1, 2_575).held;
+        assert_eq!(f.per_day, 144 * (50_000_000 - held));
         let journal = k.journal.take().unwrap();
         let k = fkc::keeper(
             fkc::CarePort::new(Duration::ZERO, None),
@@ -4780,7 +4835,8 @@ mod tests {
             1_000_000_000,
             0,
         );
-        assert_eq!(k.health.money_log.per_day(), Some(7_200_000_000));
+        let per_turn = k.health.money_log.per_turn(held);
+        assert_eq!(per_turn, Some(50_000_000 - held));
     }
 
     /// `--check-funding` reads and prints; it signs and sends nothing.
@@ -4808,8 +4864,71 @@ mod tests {
             assert!(calls
                 .iter()
                 .all(|(_, m)| ["clock", "getMultipleAccounts"].contains(m)));
-            assert!(calls.len() <= 6, "{calls:?}");
+            assert!(calls.len() <= 7, "{calls:?}");
         }
+    }
+
+    /// The turns a world is behind cost money too, and what its last two
+    /// days hold comes back: `--check-funding` looks at both before it says
+    /// what to add.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_check_funding_counts_the_turns_behind() {
+        use fclient::abi::layout::season as ls;
+        let mut asked = vec![];
+        for (next, anchors) in [(761, 288), (761, 0), (1, 0)] {
+            let mut k = devnet_keeper(10_000_000_000);
+            k.port.inner.set_clock(fkc::SLOT, 762 * 600);
+            let mut s = k.port.inner.accounts.lock().unwrap()[&k.addrs.season].clone();
+            crate::testkit::put(&mut s.data, ls::ARCHIVE_AFTER, &172_800u32.to_le_bytes());
+            k.port.inner.put(k.addrs.season, s);
+            let ours = |data| crate::testkit::acct(k.addrs.program, data);
+            for (p, q) in [(0, 0), (1, 0), (0, 1)] {
+                let data = crate::testkit::province_v2(p, q, next);
+                let at = k.addrs.province(p.into(), q.into());
+                k.port.inner.put(at, ours(data));
+            }
+            for b in 762 - anchors..762 {
+                k.port.inner.put(k.addrs.anchor(b, 0), ours(vec![0; 144]));
+            }
+            let (_, lines) = k.check_funding().await.unwrap();
+            let f = k.health.funding.clone().unwrap();
+            assert_eq!(
+                (f.behind, k.health.world.locked),
+                (761 - next, anchors),
+                "{lines:?}"
+            );
+            let behind = lines.iter().filter(|l| l.contains("760 turns behind"));
+            assert_eq!(behind.count(), usize::from(next == 1), "{lines:?}");
+            asked.push(f.to_add(60));
+        }
+        // Two days of rent, and what 760 turns cost.
+        let turn = health::turn_cost(16, 3, 2_575);
+        assert_eq!(asked[1] - asked[0], 288 * turn.held);
+        assert_eq!(asked[2] - asked[1], 760 * (turn.good + turn.held));
+    }
+
+    /// The rent a keeper's own anchors hold, and the turns it archived.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_the_rent_of_the_last_two_days_is_known() {
+        let mut k = devnet_keeper(1_000_000_000);
+        for (bell, archived) in [(4, true), (5, false), (6, false)] {
+            for region in 0..16 {
+                let info = beacon::AnchorInfo {
+                    a: 0,
+                    slot: 1,
+                    round: 1,
+                    rent_to: Address::new_from_array([1; 32]),
+                    cache: None,
+                    archived,
+                };
+                k.beacon.anchors.insert((bell, region), info);
+            }
+        }
+        k.archive.archived_bells = 40;
+        k.see_world();
+        let w = &k.health.world;
+        assert_eq!((w.locked, w.archived), (2, 2_500));
+        assert_eq!(w.archive_turns, health::ARCHIVE_TURNS, "no season read");
     }
 
     // --- keeper-reserve: a top-up reaches the writes that need it ---

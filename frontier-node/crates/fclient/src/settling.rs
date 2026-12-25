@@ -126,6 +126,8 @@ pub struct SettleLog {
     steps: VecDeque<(i64, u64)>,
     first: Option<i64>,
     last: Option<i64>,
+    /// Turns of the whole world ([`Self::note`] only).
+    turns: f64,
 }
 
 impl SettleLog {
@@ -159,7 +161,14 @@ impl SettleLog {
             turns += u64::from(rn.saturating_sub(*o));
             *o = rn.max(*o);
         }
+        self.turns += turns as f64 / provinces.len().max(1) as f64;
         self.advanced(now, turns);
+    }
+
+    /// Turns of the whole world settled since the watch began (one settled
+    /// in half of its Provinces counts half).
+    pub fn turns(&self) -> f64 {
+        self.turns
     }
 
     /// How the world stands at `now` in turn `turn` of a season that ends
@@ -277,6 +286,20 @@ mod tests {
             &[100, 90, 90],
         );
         assert_eq!((s.pace, s.lag(), s.late), (Pace::Behind, 10, 2));
+    }
+
+    /// The keeper prices a turn of the whole world by this count.
+    #[test]
+    fn counts_the_turns_of_the_whole_world() {
+        let mut l = SettleLog::default();
+        // The first read is where the count begins.
+        l.note(0, &provinces(&[100, 100]));
+        assert_eq!(l.turns(), 0.0);
+        l.note(600, &provinces(&[103, 100]));
+        assert_eq!(l.turns(), 1.5);
+        // Neither an older read nor a new Province settles a turn.
+        l.note(1_200, &provinces(&[101, 102, 900]));
+        assert!((l.turns() - 1.5 - 2.0 / 3.0).abs() < 1e-9, "{}", l.turns());
     }
 
     /// The herald's use: advances from folded records, no reads.
