@@ -15,6 +15,11 @@
 //   WYLLS_MCP_PUBLIC_RATE=30/1                per key: burst / seconds per call      WYLLS_MCP_PUBLIC_PER_DAY=5000
 //   WYLLS_MCP_PUBLIC_ANON_RATE=10/3           per anonymous address                  WYLLS_MCP_PUBLIC_ANON_PER_DAY=500
 //   WYLLS_MCP_PUBLIC_GLOBAL_RATE=200/0.02     the whole server (protects the herald)
+//   WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR=3       an IPv6 /48 may do this many times what one address without a key may
+//   WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>     addresses many people share (hosted AI connectors): one CIDR a line, or the
+//                                             provider's JSON list; read again when it changes. Each listed address may do
+//                                             WYLLS_MCP_PUBLIC_SHARED_RATE=60/0.1 and _SHARED_PER_DAY=50000, each session
+//                                             of it what one address without a key may
 //   WYLLS_MCP_PUBLIC_AUDIT=<file>             the audit log (JSON lines, 0600). Off when unset
 //   WYLLS_MCP_PUBLIC_AUDIT_IP=hash|off        client addresses as salted hashes (default) or not at all
 //   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default per WORLD: a 0600 file
@@ -76,13 +81,13 @@ export function publicSettings(env = {}) {
   const pub = new URL(s.issuer), publicLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(pub.hostname);
   if (!publicLoopback && pub.protocol !== 'https:') return { error: 'WYLLS_MCP_PUBLIC_ORIGIN: https is required for a host that is not loopback (an http public URL would carry the keys in plaintext); http is accepted on 127.0.0.1, localhost and [::1] only' };
   const out = { port: s.port, host: s.host, origin: s.issuer, endpoint: `${s.issuer}/public/mcp`, remoteBind: s.remoteBind, allowedHosts: s.allowedHosts, herald: s.herald, limits: {} };
-  for (const [k, name] of [['keyRate', 'WYLLS_MCP_PUBLIC_RATE'], ['anonRate', 'WYLLS_MCP_PUBLIC_ANON_RATE'], ['globalRate', 'WYLLS_MCP_PUBLIC_GLOBAL_RATE']]) {
+  for (const [k, name] of [['keyRate', 'WYLLS_MCP_PUBLIC_RATE'], ['anonRate', 'WYLLS_MCP_PUBLIC_ANON_RATE'], ['globalRate', 'WYLLS_MCP_PUBLIC_GLOBAL_RATE'], ['sharedRate', 'WYLLS_MCP_PUBLIC_SHARED_RATE']]) {
     if (!given(name)) { out.limits[k] = PUBLIC_DEFAULTS[k]; continue; }
     const r = parseRate(env[name]);
     if (!r) return { error: `${name}: burst/seconds, e.g. 30/1` };
     out.limits[k] = r;
   }
-  for (const [k, name] of [['keyPerDay', 'WYLLS_MCP_PUBLIC_PER_DAY'], ['anonPerDay', 'WYLLS_MCP_PUBLIC_ANON_PER_DAY']]) {
+  for (const [k, name] of [['keyPerDay', 'WYLLS_MCP_PUBLIC_PER_DAY'], ['anonPerDay', 'WYLLS_MCP_PUBLIC_ANON_PER_DAY'], ['sharedPerDay', 'WYLLS_MCP_PUBLIC_SHARED_PER_DAY'], ['anonWideFactor', 'WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR']]) {
     if (!given(name)) { out.limits[k] = PUBLIC_DEFAULTS[k]; continue; }
     if (!/^\d{1,9}$/.test(String(env[name])) || Number(env[name]) < 1) return { error: `${name}: a whole number ≥ 1` };
     out.limits[k] = Number(env[name]);
@@ -97,6 +102,11 @@ export function publicSettings(env = {}) {
     if (f === null) return { error: `${name}: 1 or unset` };
     out[k] = f;
   }
+  // (2026-12-25) addresses that many people share: the hosted AI connectors (src/shared-ranges.mjs)
+  out.sharedRanges = given('WYLLS_MCP_PUBLIC_SHARED_RANGES') ? String(env.WYLLS_MCP_PUBLIC_SHARED_RANGES) : null;
+  if (out.sharedRanges && !out.sharedRanges.startsWith('/')) return { error: 'WYLLS_MCP_PUBLIC_SHARED_RANGES: an absolute file path (one CIDR a line, or a provider\'s JSON list)' };
+  if (out.sharedRanges && !out.anonymous) return { error: 'WYLLS_MCP_PUBLIC_SHARED_RANGES: needs WYLLS_MCP_PUBLIC_ANONYMOUS=1 (it is about callers without a key)' };
+  if (!out.sharedRanges && (given('WYLLS_MCP_PUBLIC_SHARED_RATE') || given('WYLLS_MCP_PUBLIC_SHARED_PER_DAY'))) return { error: 'WYLLS_MCP_PUBLIC_SHARED_RATE / _SHARED_PER_DAY: only with WYLLS_MCP_PUBLIC_SHARED_RANGES' };
   out.worldUrl = null;
   if (given('WYLLS_MCP_PUBLIC_WORLD_URL')) {
     let u = null;

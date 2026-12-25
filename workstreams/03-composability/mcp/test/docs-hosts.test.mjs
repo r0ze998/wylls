@@ -17,7 +17,7 @@ import path from 'node:path';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 /** Third-party sites these files link to or name (each exists and belongs to its own project). */
-const KNOWN = new Set(['github.com', 'chatgpt.com', 'claude.ai']);
+const KNOWN = new Set(['github.com', 'chatgpt.com', 'claude.ai', 'platform.claude.com', 'openai.com', 'developers.openai.com']);
 const TEXT = /\.(md|mjs|js|sh|json|example|ya?ml)$/;
 
 function files() {

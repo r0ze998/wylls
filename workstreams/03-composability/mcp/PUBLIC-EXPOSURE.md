@@ -87,7 +87,9 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 |---|---|---|
 | public, per key | 30 at once, then 1 a second; 5 000 units / UTC day | `WYLLS_MCP_PUBLIC_RATE`, `_PER_DAY`, or per key (`--rate`, `--per-day`) |
 | public, per anonymous address (if on) | 10 at once, then 1 every 3 s; 500 units / day | `WYLLS_MCP_PUBLIC_ANON_RATE`, `_ANON_PER_DAY` |
-| public, whole server | 200 at once, then 50 a second (protects the herald) | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
+| public, IPv6 /48 around an anonymous address | 3 times the line above (an IPv6 address counts by its /64) | `WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR` |
+| public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
+| public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
 | public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
 | owner, tools/call per link | 30 at once, then 1 a second (existing, `server.mjs` `limited`) | — |
@@ -99,25 +101,39 @@ charged first). Nor can a flood by one valid key (security audit 2026-11-22, M-5
 the caller's own bucket is charged before the global one (`public-mcp.mjs` `handler`), and a request it refuses
 takes no global token, so one key spends at most its own rate (default 1 a second after a burst of 30) of the global
 bucket. Before #164 the order was the other way round and one key over its rate could empty the global bucket for
-every other key (`429`, `reason: "global"`). Many anonymous addresses together, if anonymous access is on, can still
-empty it. Buckets and daily quotas live in memory: a restart of the server starts every key's day again.
+every other key (`429`, `reason: "global"`). Many anonymous addresses together, if anonymous access is on, can use it
+only down to the quarter kept for key holders (2026-12-25; tests R1, R2). Buckets and daily quotas live in memory: a restart of the server starts every key's day again.
 
 A refused call answers HTTP 429 with `retry-after` and `error.data.reason` (`rate`, `quota`, `global`). It is not
 always free (D-security-audit-4; the checks run in the order of `public-mcp.mjs`'s header): a call refused by the
 caller's bucket spends nothing; a call refused by the global bucket has spent one unit of the caller's bucket; a
 tool call refused by the daily quota has spent its global token and its bucket units — 1, or 2 for a
 cost-2 tool, whose extra unit is taken before the quota is asked (`charge`) — and no quota units. Keys and
-anonymous addresses share one daily-quota table of 10,000 entries (least-recently-used forgotten), so a spray of
-anonymous addresses, if anonymous access is on, can push a key's count out and start its day again (audit L-10).
+anonymous addresses have a daily-quota table each, of 10,000 entries (least-recently-used forgotten), so a crowd of
+anonymous addresses cannot push a key's count out (audit L-10, closed 2026-12-25; test R3).
 Memory is bounded per table (least-recently-used key forgotten, never the whole table). The herald is
 public directly, so these limits do not protect it from direct scraping: the reverse proxy must limit `/h/*` too (§7).
+
+### 4.1 Addresses that many people share (hosted AI connectors)
+
+claude.ai and ChatGPT call a remote MCP server from their provider's own addresses, and every one of their users shares
+them ([Claude](https://platform.claude.com/docs/en/api/ip-addresses),
+[OpenAI](https://developers.openai.com/api/docs/guides/ip-addresses)). With one allowance per address, the first few users
+use up everybody's. `WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>` names those ranges: one CIDR a line, or the JSON list a provider
+publishes. The file is read again when it changes (the providers' ranges do change), a broken one keeps the last good list,
+and at the start it stops the server. A range wider than an IPv4 /16 or an IPv6 /32 is refused.
+
+A listed address gets the larger allowance of the table, and each of its sessions (`Mcp-Session-Id`) no more than one
+anonymous address has. Being listed is about numbers only: it is no proof of who calls, and it changes no scope, no tool
+and no limit of the play tools. Session ids count only there, where the provider's own client writes them; from any other
+address they buy nothing. Off unless the file is set (tests R4–R7).
 
 ## 5. Abuse cases
 
 | Case | What stops it |
 |---|---|
 | Request floods on one key | per-key bucket, daily quota, global bucket; revoke the key (live) |
-| Many keys / many addresses | keys are issued by the operator (§9 Q4), global bucket; anonymous off |
+| Many keys / many addresses | keys are issued by the operator (§9 Q4), global bucket with a quarter kept for key holders, /48 allowance; anonymous off |
 | Scraping the world | data is public by design (fog is client-side); per-tool cost; no whole-map tool; the herald's own limits at the proxy |
 | Enumerating villages by coordinates | public anyway; costs quota; audited per key |
 | Using an owner token on the public server, or a public key on the owner server | refused both ways (different token formats and resources; tests E3, B2, V5) |

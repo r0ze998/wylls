@@ -198,7 +198,7 @@ test('P4 the server\'s start hands the world\'s salt, the key ring and the reten
   const settings = at('const s = publicSettings(process.env);');
   const world = at('const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });');
   const audit = at('audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: \'public\', retentionDays: s.auditRetentionDays });');
-  const handler = at('const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, log });');
+  const handler = at('const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, shared, log });');
   // (v1-herald-harden: the listener has the public timeouts, src/public-timeouts.mjs)
   const listen = at('const srv = await listen(handler, { port: s.port, host: s.host, createServer: createPublicServer });');
   assert.ok(settings < world && world < audit && audit < handler && handler < listen, 'settings, the world record, the audit, the handler, then the socket');

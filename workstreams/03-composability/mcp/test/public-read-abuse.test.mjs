@@ -1,0 +1,127 @@
+// (2026-12-25, launch) Junk callers next to honest ones at the READ limits (src/public-mcp.mjs), in virtual time
+// (test/junk-sim.mjs). KEY-FREE: the "key" of these tests is a random public API key (src/api-keys.mjs), nothing that signs.
+//   R1 one IPv6 /48 with hundreds of /64 networks cannot empty the server's bucket: others go on reading
+//   R2 callers without a key, however many, leave a quarter of the server's bucket to key holders
+//   R3 a crowd of addresses does not start a key's day again (audit L-10)
+//   R4 forty people behind one hosted connector's address all read when the operator lists it; unlisted they share one
+//   R5 one greedy session of that address does not use up the others' share, and the address has an end of its own
+//   R6 the file of shared ranges: both formats, what it refuses, and that it is followed while the server runs
+//   R7 its settings
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { virtualTime, socketlessServer } from './junk-sim.mjs';
+import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
+import { publicSettings } from '../bin/public-settings.mjs';
+import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+
+const MIN = 60_000;
+/** World 4's values (deploy/devnet/world4-mcp.env.example). */
+const W4 = { anonRate: { burst: 30, everySecs: 1 }, anonPerDay: 3_000, keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000, globalRate: { burst: 200, everySecs: 0.02 } };
+const TOKEN = `wylls_pk_${'0'.repeat(16)}_${'a'.repeat(43)}`;
+/** A key ring of one key, in memory. */
+const ring = (o = {}) => ({ size: 1, verify: t => (t === TOKEN ? { key: { id: 'k1', scopes: [PUBLIC_SCOPE], tools: null, rate: null, perDay: null, ...o } } : { error: 'invalid_token', message: 'no' }) });
+const stage = (o = {}) => { const time = virtualTime(); return { time, ...socketlessServer({ time, ...o, limits: { ...W4, ...o.limits } }) }; };
+const status = async c => (await c.rpc('ping')).status;
+/** Sends `n` pings at once from `address(i)` and counts the answers by status. */
+async function flood(s, n, address) { const by = {}; for (let i = 0; i < n; i++) { const st = await status(s.from(address(i))); by[st] = (by[st] ?? 0) + 1; } return by; }
+
+test('R1 one IPv6 /48 cannot empty the server\'s bucket', async () => {
+  const s = stage();
+  const junk = await flood(s, 2_000, i => `2001:db8:5:${(i % 500).toString(16)}::1`);
+  assert.ok(junk[200] <= 90, `one /48 got ${junk[200]} answers at once`);
+  assert.equal(await status(s.from('203.0.113.5')), 200);
+  assert.equal(await status(s.from('2001:db8:77:1::9')), 200, 'nor is another /48 held back');
+});
+
+test('R2 callers without a key leave a quarter of the server\'s bucket to key holders', async () => {
+  const s = stage({ keys: ring() });
+  const junk = await flood(s, 1_000, i => `198.18.${i >> 8}.${i & 255}`);
+  assert.equal(junk[200], 150, 'a thousand addresses at once');
+  const holder = s.from('203.0.113.5', { token: TOKEN });
+  for (let i = 0; i < 20; i++) assert.equal(await status(holder), 200, `the key holder's call ${i}`);
+  // a server without keys keeps nothing back
+  assert.equal((await flood(stage(), 1_000, i => `198.18.${i >> 8}.${i & 255}`))[200], 200);
+});
+
+test('R3 a crowd of addresses does not start a key\'s day again', async () => {
+  const s = stage({ keys: ring({ perDay: 2 }), limits: { globalRate: { burst: 1_000_000, everySecs: 0.001 } } });
+  const holder = s.from('203.0.113.5', { token: TOKEN });
+  for (let i = 0; i < 2; i++) assert.equal((await holder.tool('get_world_status')).status, 200);
+  assert.equal((await holder.tool('get_world_status')).code, 'quota');
+  for (let i = 0; i < 10_050; i++) await s.from(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`).tool('get_world_status');
+  assert.equal((await holder.tool('get_world_status')).code, 'quota', 'the day is still used up');
+});
+
+const connector = rangeMatcher(parseRanges('192.0.2.0/24'));
+/** Forty people of one hosted connector open the world within a minute: initialize, the tool list, two reads each. */
+async function people(s, n = 40) {
+  let served = 0;
+  await Promise.all(Array.from({ length: n }, (_, i) => new Promise(done => s.time.at(i * 1_500, async () => {
+    const c = s.from('192.0.2.7');
+    const all = [(await c.open()).status, (await c.rpc('tools/list')).status, (await c.tool('get_world_status')).status, (await c.tool('get_world_status')).status];
+    if (all.every(x => x === 200)) served++;
+    done();
+  }))).concat(s.time.run(n * 1_500)));
+  return served;
+}
+test('R4 forty people behind one hosted connector all read when its range is listed', async () => {
+  assert.equal(await people(stage({ more: { shared: connector } })), 40);
+  assert.ok(await people(stage()) < 40, 'unlisted, they share one person\'s allowance');
+});
+
+test('R5 one greedy session does not use up the others\' share; the shared address has an end of its own', async () => {
+  const s = stage({ more: { shared: connector } });
+  const greedy = s.from('192.0.2.7'), other = s.from('192.0.2.7');
+  await greedy.open(); await other.open();
+  let got = 0;
+  for (let i = 0; i < 300; i++) if (await status(greedy) === 200) got++;
+  assert.equal(got, 30, 'one session: what one address without a key may do');
+  assert.equal(await status(other), 200);
+  // two hundred sessions at once: the address's own 60 at once, so the server's bucket is not theirs alone
+  await s.time.run(MIN);
+  const many = await flood(s, 400, () => '192.0.2.7');
+  assert.equal(many[200], 60);
+  assert.equal(await status(s.from('203.0.113.5')), 200);
+  // an unlisted address gains nothing from made-up session ids
+  let made = 0;
+  for (let i = 0; i < 200; i++) if (await status(s.from('203.0.113.6', { session: i.toString(16).padStart(32, '0') })) === 200) made++;
+  assert.equal(made, 30);
+});
+
+test('R6 the file of shared ranges: both formats, what it refuses, and that it is followed', () => {
+  const m = rangeMatcher(parseRanges('# a provider\n192.0.2.0/24   # one block\n\n2001:db8::/32\n'));
+  assert.deepEqual(['192.0.2.255', '192.0.3.0', '::ffff:192.0.2.9', '2001:db8:1::1', '2001:db9::1', 'unknown'].map(m), [true, false, true, true, false, false]);
+  assert.deepEqual(parseRanges('{"creationTime":"x","prefixes":[{"ipv4Prefix":"192.0.2.0/28"},{"ipv6Prefix":"2001:db8::/48"}]}').map(r => r.prefix), [28, 48]);
+  for (const bad of ['', '# only a comment', '0.0.0.0/0', '10.0.0.0/8', '::/0', '192.0.2.0', '192.0.2.0/33', 'host.example/24', '{"a":1}', '{', '{"prefixes":[{}]}']) assert.throws(() => parseRanges(bad), Error, bad);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'shared-ranges-')), file = path.join(dir, 'ranges.txt'), said = [];
+  try {
+    assert.throws(() => sharedRanges(path.join(dir, 'none')));
+    let t = 0;
+    writeFileSync(file, '192.0.2.0/24\n');
+    const f = sharedRanges(file, { now: () => t, log: x => said.push(x) });
+    assert.equal(f('192.0.2.1'), true);
+    writeFileSync(file, '198.51.100.0/24\n192.0.2.0/25\n');
+    assert.equal(f('198.51.100.1'), false, 'read again once a minute');
+    t += 60_000;
+    assert.deepEqual([f('198.51.100.1'), f('192.0.2.200')], [true, false]);
+    writeFileSync(file, 'everybody\n');
+    t += 60_000;
+    assert.equal(f('198.51.100.1'), true, 'a broken file: the last good list stays');
+    t += 60_000; f('198.51.100.1');
+    assert.equal(said.length, 1, 'and is complained about once');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('R7 the settings of the shared ranges', () => {
+  const env = { WYLLS_MCP_PUBLIC_HERALD: 'http://127.0.0.1:9', WYLLS_MCP_PUBLIC_ANONYMOUS: '1' };
+  const s = publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RANGES: '/etc/wylls/ranges.txt', WYLLS_MCP_PUBLIC_SHARED_RATE: '80/0.2', WYLLS_MCP_PUBLIC_SHARED_PER_DAY: '9000', WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR: '5' });
+  assert.deepEqual([s.sharedRanges, s.limits.sharedRate, s.limits.sharedPerDay, s.limits.anonWideFactor], ['/etc/wylls/ranges.txt', { burst: 80, everySecs: 0.2 }, 9_000, 5]);
+  assert.equal(publicSettings(env).sharedRanges, null, 'off unless set');
+  assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RANGES: 'ranges.txt' }).error, /absolute/);
+  assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RATE: '80/0.2' }).error, /only with/);
+  assert.match(publicSettings({ WYLLS_MCP_PUBLIC_HERALD: env.WYLLS_MCP_PUBLIC_HERALD, WYLLS_MCP_PUBLIC_KEYS: '/k', WYLLS_MCP_PUBLIC_SHARED_RANGES: '/r' }).error, /ANONYMOUS=1/);
+});
