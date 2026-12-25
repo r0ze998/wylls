@@ -8,8 +8,9 @@
 #   cloudflared tunnel create wylls-devnet-mcp                 # → ~/.cloudflared/<TUNNEL-UUID>.json (a credential: never commit/print)
 #   cloudflared tunnel route dns wylls-devnet-mcp mcp.<your domain>
 # Then copy this file outside the repository, fill the three CHANGE-ME values and run deploy/devnet/run-devnet-mcp-tunnel.sh named <file>.
-# (2026-12-23, World 4: the same shape with the World 4 server's own port — 41246 in world4-mcp.env.example — and host;
-# the planned host is mcp.wylls.xyz, announced only after r0ze's OK. One tunnel may carry both hosts as two ingress rules.)
+# (2026-12-23, World 4: the same shape with the World 4 server's own port — 41246 in world4-mcp.env.example — and its own
+# host under a domain the operator owns; none exists yet. It is announced only after r0ze's OK. One tunnel may carry both
+# hosts as two ingress rules.)
 tunnel: CHANGE-ME-TUNNEL-UUID
 credentials-file: /Users/CHANGE-ME/.cloudflared/CHANGE-ME-TUNNEL-UUID.json
 no-autoupdate: true
