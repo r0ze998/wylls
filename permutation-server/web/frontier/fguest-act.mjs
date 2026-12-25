@@ -15,7 +15,7 @@
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
 import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
-import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_MARCH_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
@@ -34,18 +34,25 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
 
+/** The marches the gateway pays for, by its own info answer (`marches`), that this page can send (fguest-march.mjs); none = off, or a gateway from before the switch. */
+export const sponsoredMarchNames = info => Object.freeze(object(info?.marches) && info.marches.sponsored === true && Array.isArray(info.marches.commands)
+  ? info.marches.commands.filter(n => n === 'Depart' && DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
+
 /** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true`. */
-export async function postSponsoredAct(origin, body, { fetch: fetcher = (...a) => globalThis.fetch(...a), timeoutMs = SPONSORED_ACT_TIMEOUT_MS } = {}) {
+export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);
+/** The same POST to `path` (the fee-paid march's route: fguest-march.mjs). */
+export async function postSponsored(origin, path, body, { fetch: fetcher = (...a) => globalThis.fetch(...a), timeoutMs = SPONSORED_ACT_TIMEOUT_MS } = {}) {
   const text = JSON.stringify(body); check(text.length <= SPONSORED_ACT_MAX_BYTES, 'LocalActTooLarge');
   const abort = new AbortController(), timer = setTimeout(() => abort.abort(), timeoutMs);
   let res, raw;
   try {
-    res = await fetcher(`${origin}${DEVNET_SPONSORED_ACT_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: abort.signal });
+    res = await fetcher(`${origin}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: abort.signal });
     raw = await res.text();
   } catch { fail('LocalActNoAnswer'); } finally { clearTimeout(timer); }
   check(typeof raw === 'string' && raw.length <= SPONSORED_ACT_MAX_BYTES, 'LocalActTooLarge');
   let value; try { value = JSON.parse(raw); } catch { fail('LocalActNoAnswer'); }
-  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail });
+  // (`retryAt`: when the day's limit is over, unix seconds — the operator's own words stand beside the code, not in `detail`)
+  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail, ...(Number.isSafeInteger(value?.retryAt) ? { retryAt: value.retryAt } : {}) });
   return value;
 }
 
