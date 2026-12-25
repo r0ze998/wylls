@@ -256,6 +256,7 @@ permutation-gateway/test/web-frontier-prep-503hit.test.mjs
 permutation-gateway/test/web-frontier-s1-fort-checks.test.mjs
 permutation-gateway/test/web-frontier-s1.test.mjs
 permutation-gateway/test/web-frontier-seal-wide.test.mjs
+permutation-gateway/test/web-frontier-search-readable.test.mjs
 permutation-gateway/test/web-frontier-shield-after-war.test.mjs
 permutation-gateway/test/web-frontier-territory.test.mjs
 permutation-gateway/test/web-frontier-trace.test.mjs
