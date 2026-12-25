@@ -4,7 +4,9 @@
 //! - [`settling`]: from the folded chain alone, so it stays true when the
 //!   keeper is dead: every Province's `resolved_next` against the turn the
 //!   clock is in (`/h/season` and `/h/status` `settling`). The words *late*,
-//!   *behind* and *stopped* are `fclient::settling`'s, the keeper's own.
+//!   *behind* and *stopped* are `fclient::settling`'s, the keeper's own. It
+//!   is judged at the time up to which the fold has everything (`asOf`): a
+//!   herald that is itself behind must not call a healthy world stopped.
 //! - [`keeper_json`]: what the keeper says about its money, from the small
 //!   file it writes (`--keeper-health PATH`, the keeper's `health_file`),
 //!   `/h/status` `keeper`. The file is read on request and copied field by
@@ -28,30 +30,53 @@ pub const SILENT_AFTER: i64 = 900;
 /// The health file is about 1 KB; more than this is not read.
 const FILE_MAX: u64 = 64 * 1024;
 
-/// The chain's time as last observed.
-fn now_of(f: &Fold) -> i64 {
-    f.live.map_or(f.st.last_time, |l| l.1)
+/// The chain time the fold can speak for: when its source last had nothing
+/// more for it, not the Clock's own (`None`: the Clock is read, and the fold
+/// has not caught up since the start). Without a Clock, the last block folded.
+fn known_at(f: &Fold) -> Option<i64> {
+    match f.live {
+        Some(_) => f.whole_at,
+        None => Some(f.st.last_time),
+    }
 }
 
 /// How the settled turns stand (`None` before the genesis, after the
-/// season was closed or aborted, and without a Province).
+/// season was closed or aborted, without a Province, and while a herald
+/// just started is still reading what it missed).
 pub fn settling(f: &Fold) -> Option<Settling> {
     let se = f.season.as_ref()?;
-    let now = now_of(f);
+    let now = known_at(f)?;
     if !matches!(se.effective_status(now), st::RUNNING | st::ENDED) {
         return None;
     }
     let turn = fclient::clock::bell_at(se.genesis_ts, now)?;
-    let provinces: Vec<(Place, u32)> = f
-        .provinces
-        .iter()
-        .filter_map(|((p, q), m)| {
+    let rings = f.provinces.iter().map(|((p, q), m)| {
+        let at = Place {
+            wide: false,
+            p: i64::from(*p),
+            q: i64::from(*q),
+        };
+        (at, m.addr)
+    });
+    // The wide Provinces are not in `f.provinces`; they settle turns too.
+    #[cfg(feature = "wide-world-experimental")]
+    let wide = f.wide.iter().flat_map(|w| {
+        w.captured_provinces().map(|(at, addr)| {
             let at = Place {
-                wide: false,
-                p: i64::from(*p),
-                q: i64::from(*q),
+                wide: true,
+                p: at.p(),
+                q: at.q(),
             };
-            let d = &f.st.accounts.get(&m.addr)?.data;
+            (at, addr)
+        })
+    });
+    #[cfg(not(feature = "wide-world-experimental"))]
+    let wide = std::iter::empty();
+    let provinces: Vec<(Place, u32)> = rings
+        .chain(wide)
+        .filter_map(|(at, addr)| {
+            // (`resolved_next`, at the same place in both records)
+            let d = &f.st.accounts.get(&addr)?.data;
             let rn = d.get(72..76)?.try_into().ok()?;
             Some((at, u32::from_le_bytes(rn)))
         })
@@ -76,6 +101,7 @@ pub fn settling_json(f: &Fold) -> Value {
             },
             "turnsPerHour": s.per_hour.map(|h| (h * 10.0).round() / 10.0),
             "lastSettledAt": s.last,
+            "asOf": known_at(f),
         })
     })
 }
@@ -183,6 +209,7 @@ mod tests {
         let genesis = f.season.as_ref().unwrap().genesis_ts;
         let at = |f: &mut Fold, turn: i64, secs: i64| {
             f.live = Some((1, genesis + turn * 600 + secs));
+            f.whole_at = f.live.map(|l| l.1);
             settling_json(f)
         };
         let last = f.settle.settling(0, 0, None, &[]).is_none();
@@ -202,10 +229,10 @@ mod tests {
         assert_eq!(v["lateProvinces"], v["provinces"]);
         assert_eq!(v["turnsPerHour"], 0.0);
         // Before the genesis there is no turn to settle.
-        f.live = Some((1, genesis - 1));
+        at(&mut f, 0, -1);
         assert!(settling_json(&f).is_null());
         // The same block in the season record every page reads.
-        f.live = Some((1, genesis + 90 * 600));
+        at(&mut f, 90, 0);
         let season = crate::views::season_json(
             &f,
             &crate::views::SeasonStatic {
@@ -216,6 +243,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(season["settling"], settling_json(&f));
+        assert_eq!(season["settling"]["state"], "stopped");
+    }
+
+    /// The herald is behind, not the world: its pulls fail for days, or it
+    /// was down and reads what it missed. The Clock goes on beside it.
+    #[test]
+    fn a_herald_that_is_behind_does_not_call_the_world_stopped() {
+        let mut f = folded(5);
+        let genesis = f.season.as_ref().unwrap().genesis_ts;
+        let time = |turn: i64| genesis + turn * 600 + 10;
+        // Just started: the Clock is read, the archive is not.
+        f.live = Some((1, time(900)));
+        assert!(settling_json(&f).is_null());
+        // Caught up at turn 4, then every pull fails.
+        f.whole_at = Some(time(4));
+        let v = settling_json(&f);
+        assert_eq!((&v["state"], &v["turn"]), (&json!("ok"), &json!(4)), "{v}");
+        assert_eq!(v["asOf"], time(4));
+        // It reads everything again, and nothing had been settled.
+        f.whole_at = Some(time(900));
+        assert_eq!(settling_json(&f)["state"], "stopped");
     }
 
     #[test]
