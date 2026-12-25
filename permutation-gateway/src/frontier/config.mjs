@@ -435,7 +435,7 @@ export function validateRelayRecords(state, { prize = false } = {}) {
     if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
         || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
         // (the fair shares: what networks and providers had, and the rooms kept for villages; absent in older files)
-        || (j.groups !== undefined && !counts(j.groups)) || (j.rooms !== undefined && (!isObject(j.rooms) || !Object.entries(j.rooms).every(([k, r]) => shortText(k) && sponsorRoom(r))))
+        || (j.groups !== undefined && !counts(j.groups)) || (j.returns !== undefined && !counts(j.returns)) || (j.rooms !== undefined && (!isObject(j.rooms) || !Object.entries(j.rooms).every(([k, r]) => shortText(k) && sponsorRoom(r))))
         // (item25-1-village: the day's first villages, optional)
         || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
       throw new Error('relay sponsored-Join record is invalid; refusing resume');
@@ -471,7 +471,7 @@ export function validateRelayRecords(state, { prize = false } = {}) {
         || !nonnegative(attempt.day)
         || typeof attempt.moved !== 'string' || attempt.moved.length > 20 || !/^(0|[1-9][0-9]*)$/.test(attempt.moved)
         || BigInt(attempt.moved) > 0xffff_ffff_ffff_ffffn
-        || (attempt.sponsored !== undefined && !sponsorReceipt(attempt.sponsored))) {
+        || (attempt.sponsored !== undefined && !sponsorReceipt(attempt.sponsored)) || !['undefined', 'boolean'].includes(typeof attempt.gaveBack)) {
       throw new Error('relay signed-attempt record is invalid; refusing resume');
     }
   }

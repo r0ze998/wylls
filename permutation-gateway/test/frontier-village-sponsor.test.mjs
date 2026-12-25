@@ -5,7 +5,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEVNET_WORST, giveBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { firstVillageOf } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
@@ -101,11 +101,14 @@ test('giveBack: after a send that never landed the book is what it would be with
     }
     const full = structuredClone(store.state), kept = structuredClone(receipts);
     const undo = receipts.map(r => giveBack(store.state, r));
+    // (how many came back to a network today is counted beside it: the two of 203.0.113.1, not the one without a network)
+    const returns = () => { const n = Object.values(store.state.sponsorJoin.returns ?? {}); delete store.state.sponsorJoin.returns; return n; };
+    assert.deepEqual(returns(), days ? [] : [2]);
     assert.deepEqual(store.state, never.store.state, `${days} days later`);
     undo.reverse().forEach(f => f());
     assert.deepEqual([store.state, receipts], [full, kept], 'the closing record could not be saved: all as before');
     for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);   // (as read back from the file)
-    assert.deepEqual(store.state, never.store.state);
+    returns(); assert.deepEqual(store.state, never.store.state);
   }
   // a dropped village gives its player the room back too, for as long as it was theirs
   const { b, store } = book({ limits: { shares: { from: 50, perNetwork: 1 }, dailyCount: 60, dailyLamports: 100_000_000 } });
@@ -117,6 +120,31 @@ test('giveBack: after a send that never landed the book is what it would be with
   const state = { sponsorVillageDone: { wallets: { [W1]: '2026-12-09' }, guests: {} } };
   giveBack(state, { kind: 'village', day: '2026-12-07', wallet: W1, lamports: 1 });
   assert.deepEqual(state.sponsorVillageDone.wallets, { [W1]: '2026-12-09' });
+});
+
+test('giveBack: a network gets `most` places of a day back; after that a Join stays used for the day, and a village is there again but the day keeps its count', () => {
+  const { b, store } = book({ limits: { dailyCount: 60, dailyLamports: 100_000_000, perIp: 9 } });
+  const send = (kind, wallet) => b.reserve({ kind, wallet, ip: '203.0.113.1', guest: wallet, worstLamports: 70_000 }).commit().sponsored;
+  const first = send('join', W1), join = send('join', W2), village = send('village', W2);
+  assert.equal(typeof giveBack(store.state, first, { most: 1 }), 'function');
+  const day = structuredClone(store.state.sponsorJoin);
+  assert.equal(giveBack(store.state, join, { most: 1 }), null, 'nothing came back');
+  assert.deepEqual([store.state.sponsorJoin, join.lamports], [day, 70_000]);
+  const undo = giveBack(store.state, village, { most: 1 });
+  assert.deepEqual([store.state.sponsorJoin, store.state.sponsorVillageDone], [day, { wallets: {}, guests: {} }]);
+  undo(); assert.deepEqual([store.state.sponsorVillageDone.wallets, village.lamports], [{ [W2]: '2026-12-07' }, 70_000]);
+  // (a place of an earlier day counts for no network of today, and one without a network never does)
+  giveBack(store.state, { ...village, day: '2026-12-06' }, { most: 0 }); assert.deepEqual(store.state.sponsorJoin, day);
+});
+
+test('giveOldVillageBack: only the marks of that wallet, and of its own key as the device when both were set together', () => {
+  const state = () => ({ sponsorJoin: { day: '2026-12-07', count: 3 }, sponsorVillageDone: { wallets: { [W1]: '2026-12-05', [W2]: '2026-12-05' }, guests: { [W1]: '2026-12-05', [W2]: '2026-12-06' } } });
+  const s = state(), undo = giveOldVillageBack(s, W1);
+  assert.deepEqual(s, { sponsorJoin: { day: '2026-12-07', count: 3 }, sponsorVillageDone: { wallets: { [W2]: '2026-12-05' }, guests: { [W2]: '2026-12-06' } } });
+  giveOldVillageBack(s, W2);
+  assert.deepEqual(s.sponsorVillageDone, { wallets: {}, guests: { [W2]: '2026-12-06' } });
+  undo(); assert.deepEqual(s, state());
+  for (const none of [{}, { sponsorVillageDone: { wallets: {}, guests: { [W1]: '2026-12-05' } } }]) assert.equal(giveOldVillageBack(none, W1), null);
 });
 
 test('per network per day: the first villages\' own count beside the Joins\'', () => {

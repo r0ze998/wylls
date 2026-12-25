@@ -16,9 +16,18 @@ export const TX_LIFETIME_BLOCKS = 150;
 /** How long a closed record is kept past the last block its transaction could land in: about a day of 0.4 s blocks. */
 export const CLOSED_KEEP_BLOCKS = 216_000;
 
-const isOpen = attempt => attempt.status !== 'finalized';
+export const isOpen = attempt => attempt.status !== 'finalized';
 /** The records whose outcome is not known yet. */
 export const openAttempts = attempts => Object.values(attempts ?? {}).filter(isOpen);
+/** A village whose rent this relay's payer paid (what a first village costs; an act moves nothing beyond its fee). */
+export const isPaidVillage = a => (a.kind === 'PlaceHome' || a.kind === 'FileTicket') && a.moved !== '0';
+/**
+ * Such a village, sent by a gateway that kept no receipt of it (before 2026-12-26): not closed yet, or closed as never landed
+ * with nothing given back. The operator pays a wallet's first village once, so its player had it paid zero times, for good.
+ * `gaveBack` says that somebody has looked (routes/relay.mjs `placeFree`); a newer record has it, or its receipt, from the start.
+ */
+export const isOldVillage = a => isPaidVillage(a) && String(a.quotaKey).startsWith('citizen:') && a.sponsored === undefined && a.gaveBack === undefined
+  && (isOpen(a) || a.outcome === 'expired');
 /** The fee payers that wait for such an outcome. A record from before the per-payer records names none (it blocks all). */
 export const busyPayers = attempts => new Set(openAttempts(attempts).map(a => a.feePayer).filter(Boolean));
 
@@ -34,13 +43,14 @@ export const landingFloor = attempt => (Number.isSafeInteger(attempt.slotFloor) 
 /**
  * Drop closed records whose transaction is long past its lifetime; an open one is never dropped. `expiry`: the last valid
  * height of a transaction being sent NOW, so the chain is at least at `expiry - TX_LIFETIME_BLOCKS`. The record's job was
- * to refuse the same bytes again, and the chain itself refuses them once their blockhash is that old. → how many went.
+ * to refuse the same bytes again, and the chain itself refuses them once their blockhash is that old. An old first village
+ * stays until somebody has looked whether its place is free. → how many went.
  */
 export function pruneClosed(attempts, expiry, keep = CLOSED_KEEP_BLOCKS) {
   if (!Number.isSafeInteger(expiry)) return 0;
   let n = 0;
   for (const [key, a] of Object.entries(attempts)) {
-    if (!isOpen(a) && Number.isSafeInteger(a.lastValidBlockHeight) && a.lastValidBlockHeight + keep < expiry - TX_LIFETIME_BLOCKS) { delete attempts[key]; n++; }
+    if (!isOpen(a) && !isOldVillage(a) && Number.isSafeInteger(a.lastValidBlockHeight) && a.lastValidBlockHeight + keep < expiry - TX_LIFETIME_BLOCKS) { delete attempts[key]; n++; }
   }
   return n;
 }

@@ -21,9 +21,13 @@
 // lamports from the reserved worst case to fee + moved). A refusal anywhere before the commit calls `ticket.release()`:
 // nothing is counted. After the commit an ambiguous RPC outcome stays counted (it may have landed), the safe direction for
 // money. Only a send that is PROVEN to have never landed gives its place back (`giveBack`; the proof is agent/fate.mjs
-// `expired`, never time alone): the operator paid nothing for it, and without that a player whose first village was
-// dropped had their one free village paid zero times, for good. What was counted is in the receipt `commit()` returns; it
-// is kept in the send's own record (routes/relay.mjs), so this works after a restart too. The fee-paid acts below have none.
+// `expired`, never time alone, and the wallet's own record on the chain, routes/relay.mjs `placeFree`): the operator paid
+// nothing for it, and without that a player whose first village was dropped had their one free village paid zero times, for
+// good (r0ze 2026-12-25). What was counted is in the receipt `commit()` returns; it is kept in the send's own record
+// (routes/relay.mjs), so this works after a restart too. The fee-paid acts below have none.
+// Letting sends expire on purpose gains nothing: a place comes back only after its payer is free again, so a network never
+// has more places or payers at a time than its share; it gets no more places a day back than it has; and a send leaves only
+// with a blockhash that has time left to land (routes/relay.mjs `requireFreshBlockhash`).
 //
 // item25-actions (r0ze Q-I25-3-3 (a), 2026-12-07 15:05: "the operator relay also pays in-game action fees under the SAME
 // daily cap"): with `--sponsor-acts` the same book also holds the fee-paid ACTS (devnet-play-act.mjs `sponsoredSubmit`
@@ -218,14 +222,15 @@ const firstYes = (passes, s, endsAt) => { let no = s, yes = endsAt; while (yes -
 /**
  * Count one sponsored Join or first village (`d` = 1), or take it back (−1), in every place it stands: the day's totals,
  * its wallet, network and device, the fair shares, and for a first village the wallets and devices that ever had one. One
- * function for both ways, so what is given back is exactly what was taken. `r`: the ticket's receipt.
+ * function for both ways, so what is given back is exactly what was taken. `r`: the ticket's receipt. `day` false: only
+ * what stands for good, not the day's counts.
  */
-function tally(state, r, d) {
+function tally(state, r, d, day = true) {
   const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village';
   const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) counts[k] = n; else delete counts[k]; };
   const mark = (days, k) => { if (k === undefined || !days) return; if (d > 0) days[k] = r.day; else if (days[k] === r.day) delete days[k]; };
   if (village) { mark(ever?.wallets, r.wallet); mark(ever?.guests, r.guest); }
-  if (L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
+  if (!day || L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
   L.count = Math.max(0, L.count + d);
   L.lamports = Math.max(0, L.lamports + d * r.lamports);
   for (const tag of r.shares ?? []) step(L.groups ??= {}, tag);
@@ -238,17 +243,38 @@ function tally(state, r, d) {
 }
 /**
  * Take back what the send with receipt `r` was counted as, in the relay's `state` (not saved here: routes/relay.mjs
- * `closeAttempts` writes it together with the closed record, so it happens once or not at all). → undo().
+ * `closeAttempts` writes it together with the closed record, so it happens once or not at all). Sends that are left to
+ * expire on purpose must not go round for ever: one network gets at most `most` places of a day back; after that the day
+ * keeps its count, and only the first village itself is there again. → undo(), or null when nothing came back.
  */
-export function giveBack(state, r) {
-  const before = JSON.stringify([state.sponsorJoin ?? null, state.sponsorVillageDone ?? null]), lamports = r.lamports;
-  tally(state, r, -1);
+export function giveBack(state, r, { most = Infinity } = {}) {
+  const undo = remembered(state), lamports = r.lamports, L = state.sponsorJoin;
+  const had = r.network === undefined || L?.day !== r.day ? null : L.returns?.[r.network] ?? 0, day = had === null || had < most;
+  if (!day && r.kind !== 'village') return null;
+  tally(state, r, -1, day);
+  if (day && had !== null) (L.returns ??= {})[r.network] = had + 1;
   r.lamports = 0;   // (an RPC answer that comes after this has nothing left to lower: `settle`)
+  return () => { undo(); r.lamports = lamports; };
+}
+/**
+ * The same for a first village sent before receipts were kept (relay-attempts.mjs `isOldVillage`): only what is certain, that
+ * `wallet` had its one village counted, and its own key as the device's (that is how a player without a wallet app plays).
+ * → undo(), or null when nothing was counted.
+ */
+export function giveOldVillageBack(state, wallet) {
+  const ever = state.sponsorVillageDone, day = ever?.wallets?.[wallet];
+  if (day === undefined) return null;
+  const undo = remembered(state);
+  tally(state, { kind: 'village', day, wallet, guest: wallet }, -1, false);
+  return undo;
+}
+/** → puts the book in `state` back to what it is now. */
+function remembered(state) {
+  const before = JSON.stringify([state.sponsorJoin ?? null, state.sponsorVillageDone ?? null]);
   return () => {
     const [day, ever] = JSON.parse(before);
     if (day) state.sponsorJoin = day;
     if (ever) state.sponsorVillageDone = ever;
-    r.lamports = lamports;
   };
 }
 

@@ -23,11 +23,13 @@ import path from 'node:path';
 import { loadFrontierConfig, checkFrontierConfig, FRONTIER_DEFAULTS, validateRelayRecords } from '../src/frontier/config.mjs';
 import { ipTag, JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems } from '../src/frontier/join-sponsor.mjs';
 import { sponsorOf } from '../src/frontier/app.mjs';
-import { settleOpenSends, SETTLE_ASK_AFTER_MS, SETTLE_ASK_AGAIN_MS, SETTLE_EVERY_MS, sponsor, UNREAD_MS, UNREAD_TRIES, withJoinSponsor, withActSponsor, withVillageSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
+import { LEAST_BLOCKS, settleOpenSends, SETTLE_ASK_AFTER_MS, SETTLE_ASK_AGAIN_MS, SETTLE_EVERY_MS, sponsor, UNREAD_MS, UNREAD_TRIES, withJoinSponsor, withActSponsor, withVillageSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { JOIN_TAG, PLACE_HOME_TAG } from '../client/src/frontier/shapes.mjs';
+import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
+import { encodeAccount } from '../client/src/frontier/codec.mjs';
 import { rulesetFor } from '../client/src/frontier/profile.mjs';
-import { busyPayers } from '../src/frontier/relay-attempts.mjs';
-import { compileMessage, parseTransaction, wireTransaction } from '../client/src/solana-tx.mjs';
+import { busyPayers, pruneClosed } from '../src/frontier/relay-attempts.mjs';
+import { compileMessage, parseTransaction, pubkeyBytes, wireTransaction } from '../client/src/solana-tx.mjs';
 import { signatureOf } from '../src/cosign.mjs';
 import { RouteError } from '../src/routes/errors.mjs';
 import { QUOTA, QuotaBook } from '../src/frontier/quota.mjs';
@@ -332,6 +334,17 @@ test('send: the record is on file before the bytes leave, closed records of the 
   assert.doesNotThrow(startsAgain);
 });
 
+test('after a restart the same bytes are refused by their record alone; hundreds of open sends are asked about 256 at a time, the chain\'s own limit', async t => {
+  const { store, onFile } = savedRelay(t), first = relaySend(store);
+  const { signature } = await first.go(1);
+  const next = relaySend(savedRelay(t, onFile()).store, { getSignatureStatuses: async s => ({ value: s.map(() => FINAL) }), sendRawTransaction: () => assert.fail('sent again') });
+  await assert.rejects(next.go(1), e => refused('Duplicate', 409)(e) && e.extra.signature === signature);
+  const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`msg:${String(i).padStart(64, '0')}`, openSend({ feePayer: W1 })])), asked = [];
+  const { ctx } = relaySend(savedRelay(t, { relayPending: many }).store, { getSignatureStatuses: async s => { asked.push(s.length); return { value: s.map(() => FINAL) }; } });
+  assert.equal(await settleOpenSends(ctx, 0), 256); assert.equal(await settleOpenSends(ctx, SETTLE_EVERY_MS), 44);
+  assert.deepEqual(asked, [256, 44]);
+});
+
 test('send: an answer that comes after the send was closed leaves it closed, also when that cannot be saved', async t => {
   for (const diskFull of [false, true]) {
     const { store, onFile } = savedRelay(t);
@@ -393,10 +406,17 @@ const OTHERS = () => ({ sponsorJoin: { day: '2026-12-25', count: 9, lamports: 40
 /** What each costs the operator (the simulation moves 1,000 lamports less than the worst case), and the answer once it is used. */
 const KINDS = [['join', 2_610_960 - 1_000, 'SponsorWalletLimit'], ['village', 7_162_640 - 1_000, 'SponsorVillageUsed']];
 
+/** A second player. */
+const OTHER = 'SysvarC1ock11111111111111111111111111111111';
+/** The wallet's own record on the chain, as the program writes it: joined (FLAGS 1), no village and no ticket unless `has` says so. */
+const ADDRESSES = new FrontierAddresses({ programId: W1, seasonId: '7' });
+const citizenOf = (wallet, has = {}) => encodeAccount('Citizen', { SEASON_ID: 7n, LAYOUT_VERSION: 2, WALLET: pubkeyBytes(wallet), FLAGS: 1, HOLDINGS_N: 0, TICKET_BELL: 0xffff_ffff, ...has }, { profile: 2 });
+
 /** The relay with World 4's book (60 a day, 0.3 SOL), over a chain that takes every send and lands none until the test says so. */
 function freeStart(t, saved = OTHERS(), caps = {}) {
   const { store, onFile, startsAgain } = savedRelay(t, saved), lines = [];
-  const world = { now: DAY_1, height: 1, first: 1, status: new Map(), sent: [], down: new Set(), moved: 0, onSend: () => {}, countedAtSlotRead: null };
+  // (`behind`: how many slots the node that answers for accounts is behind; slot = height + 1,000, as skipped slots make it)
+  const world = { now: DAY_1, height: 1, first: 1, status: new Map(), sent: [], down: new Set(), moved: 0, onSend: () => {}, countedAtSlotRead: null, citizens: new Map(), behind: 0, reads: [] };
   const read = (name, f) => async (...a) => { if (world.down.has(name)) throw new Error('429 Too Many Requests'); return f(...a); };
   const { ctx } = relaySend(store, {
     getBalance: async () => 50_000_000, simulateTransaction: async () => ({ value: { err: null, logs: [], accounts: [{ lamports: 50_000_000 - 10_000 - world.moved }] } }),
@@ -404,22 +424,34 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
     sendRawTransaction: async wire => { world.sent.push(signatureOf(wire)); await world.onSend(); return signatureOf(wire); },
     getSignatureStatuses: read('status', s => ({ value: s.map(x => world.status.get(x) ?? null) })), getBlockHeight: async () => world.height,
     getTransaction: read('transaction', () => null), getFirstAvailableBlock: async () => world.first,
+    getEpochInfo: read('epoch', level => { world.reads.push(['epoch', level]); return { absoluteSlot: world.height + 1_000, blockHeight: world.height }; }),
+    getAccountInfoAndContext: read('account', (k, o) => {
+      const slot = world.height + 1_000 - world.behind; world.reads.push(['account', k.toBase58(), o]);
+      if (o.minContextSlot > slot && !world.ignoresMinSlot) throw new Error('Minimum context slot has not been reached');
+      return { context: { slot }, value: world.citizens.get(k.toBase58()) ? { data: Buffer.from(world.citizens.get(k.toBase58())) } : null };
+    }),
   });
   const book = new JoinSponsorBook({ store, now: () => world.now, log: () => {},
     limits: sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.3, ...caps }) });
-  const counted = () => { const { L, done } = book.ledger(); return structuredClone({ L, done }); };
-  Object.assign(ctx, { joinSponsor: book, cfg: { cluster: 'devnet' }, log: l => lines.push(l), pool: { has: () => true, keypair: () => null, note() {} },
-    blockhashes: { expiryOf: async () => world.height + 150 }, chain: { season: async () => WORLD_4, clock: async () => ({ unixTimestamp: world.now / 1000 }) } });
-  /** Press number `n` (0 to 5): the wallet's signed bytes, through the wrapper their route uses. `guest`: with the device's proof. */
-  const press = (kind, n, { wallet = WALLET, guest = true } = {}) => {
-    const village = kind === 'village', [message, signature] = PRESSES[n], feePayer = n % 2 ? W1 : PAYER, req = { surface: 'public', ip: IP };
+  /** What the book counts. (How many places a network got back today is its own line: `returned`.) */
+  const counted = () => { const { L: { returns, ...L }, done } = book.ledger(); return structuredClone({ L, done }); }, returned = () => book.ledger().L.returns ?? {};
+  const known = new Map();
+  Object.assign(ctx, { joinSponsor: book, cfg: { cluster: 'devnet' }, log: l => lines.push(l), addresses: ADDRESSES, pool: { has: () => true, keypair: () => null, note() {} },
+    blockhashes: { known, latest: async () => ({ lastValidBlockHeight: world.height + 150 }), expiryOf: async hash => known.get(hash) ?? world.height + 150 },
+    chain: { season: async () => WORLD_4, clock: async () => ({ unixTimestamp: world.now / 1000 }) } });
+  /** Press number `n` (0 to 5): the wallet's signed bytes, through the wrapper their route uses. `guest`: with the device's proof. `age`: the blocks since this relay gave out its blockhash (null: it did not). */
+  const press = (kind, n, { wallet = WALLET, guest = true, age = 0, surface = 'public', ip = IP } = {}) => {
+    const village = kind === 'village', [message, signature] = PRESSES[n], feePayer = n % 2 ? W1 : PAYER, req = { surface, ip };
     world.moved = (village ? 7_152_640 : 2_600_960) - 1_000;
-    const tx = parseTransaction(wireTransaction(message, [null, signature])), b = guest ? { guest: WALLET, guestSig: Buffer.from(signature).toString('base64') } : {};
-    const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: 'season', citizen: 'citizen' } };
+    if (village && !world.citizens.has(ADDRESSES.citizen(wallet))) world.citizens.set(ADDRESSES.citizen(wallet), citizenOf(wallet));   // (it has joined)
+    const tx = parseTransaction(wireTransaction(message, [null, signature]));
+    if (age === null) known.delete(tx.recentBlockhash); else known.set(tx.recentBlockhash, world.height - age + 150);
+    const b = guest ? { guest: WALLET, guestSig: Buffer.from(signature).toString('base64') } : {};
+    const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: ADDRESSES.season, citizen: ADDRESSES.citizen(wallet) } };
     const send = hooks => sponsor(ctx, req, { tx, wire: null, shape, limitKind: village ? 'relay' : 'join', sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n + 1), signature]), ...hooks });
     return village ? withVillageSponsor(ctx, req, { b, tx, shape, first: { wallet, citizen: { TICKET_ESCROW: 0n } } }, send) : withJoinSponsor(ctx, req, { b, tx, shape, season: WORLD_4 }, send);
   };
-  return { ctx, store, onFile, startsAgain, lines, world, press, counted };
+  return { ctx, store, onFile, startsAgain, lines, world, press, counted, returned };
 }
 
 test('a free Join or first village that was dropped can be sent again, and is paid once', async t => {
@@ -470,7 +502,8 @@ test('the free first village of a dropped send is still there a day later, after
   const { world, press, counted, store, startsAgain } = freeStart(t, stopped.onFile());   // the next gateway starts from the first one's file
   assert.doesNotThrow(startsAgain);
   world.now += DAY; world.height += 151;
-  const other = 'SysvarC1ock11111111111111111111111111111111';
+  const other = OTHER;
+  world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET));
   await press('village', 1, { wallet: other });
   assert.equal(world.sent.length, 1);
   assert.deepEqual([counted().L.count, counted().L.villages.count], [1, 1], 'the new day counts the new one only');
@@ -517,7 +550,7 @@ test('a place that is free is never made to wait for an earlier send: a limit ab
 });
 
 test('"wait" ends when the node keeps failing to answer: then the limit\'s own answer, and a good read starts the count again', async t => {
-  for (const [kind, , used] of KINDS) for (const down of ['status', 'transaction']) {
+  for (const [kind, , used] of KINDS) for (const down of ['status', 'transaction', 'epoch', 'account']) {
     const { world, press, counted } = freeStart(t);
     await press(kind, 0);
     const one = counted(), wait = () => assert.rejects(press(kind, 1), refused('RelayPending', 503), `${kind}, ${down}`);
@@ -538,17 +571,17 @@ test('"wait" ends when the node keeps failing to answer: then the limit\'s own a
 
 test('the place comes back in the one write that closes the send, and once: a failed write changes nothing, two presses at once get one', async t => {
   const { ctx, store, onFile, world, press, counted } = freeStart(t);
-  const before = counted();
-  await press('join', 0); await press('village', 1);
+  const before = counted(), village = n => press('village', n, { wallet: OTHER });
+  await press('join', 0); await village(1);
   const both = counted();
   world.height += 151;
   const state = structuredClone(store.state), save = store.save;
   store.save = () => { throw new Error('disk full'); };
-  await assert.rejects(press('village', 2), refused('RelayPending', 503));
+  await assert.rejects(village(2), refused('RelayPending', 503));
   await assert.rejects(settleOpenSends(Object.assign(ctx, { relaySettle: { at: -Infinity, running: false, ask: new Map(world.sent.map(s => [s, 0])) } }), DAY_1), /disk full/);
   assert.deepEqual(store.state, state); assert.deepEqual(onFile(), state);
   store.save = save;
-  const got = await Promise.allSettled([press('village', 2), press('village', 3)]);
+  const got = await Promise.allSettled([village(2), village(3)]);
   assert.deepEqual(got.map(r => r.reason?.code ?? r.value.ok).sort(), ['SponsorVillageUsed', true]);
   assert.equal(world.sent.length, 3);
   world.status.set(world.sent[2], FINAL);
@@ -568,11 +601,152 @@ test('an RPC answer that comes after its send was settled as dropped takes nothi
   }
 });
 
-test('an open send from before the receipts gives nothing back, and does not stand in the way', async t => {
-  const { world, press, counted, store } = freeStart(t);
-  await press('village', 0);
-  const one = counted();
-  delete newest(store.state.relayPending).sponsored;
-  world.height += 151;
-  await assert.rejects(press('village', 1), refused('SponsorVillageUsed', 429)); assert.deepEqual(counted(), one);
+test('a place comes back only when the wallet itself is shown to have nothing: a node that is behind or fails proves nothing, and what the wallet has stays paid for', async t => {
+  const VILLAGE = ADDRESSES.citizen(WALLET), wait = refused('RelayPending', 503);
+  const theirs = has => w => w.citizens.set(VILLAGE, citizenOf(WALLET, has));
+  for (const [kind, what, change, answer] of [
+    ['village', 'the wallet has a village', theirs({ HOLDINGS_N: 1 }), 'used'],
+    // (the marks the program leaves on a wallet that ever had one, frontier-abi player.rs: first village final, provisional, refugee, home granted)
+    ...[4, 8, 16, 32].map(flag => ['village', `it had a village and lost it (mark ${flag})`, theirs({ FLAGS: 1 | flag }), 'used']),
+    ['village', 'it has a ticket for one', theirs({ TICKET_BELL: 12 }), 'used'],
+    ['village', 'its ticket lost, and this relay paid the rent it still holds', theirs({ TICKET_ESCROW: 7_152_640n, TICKET_FUNDER: pubkeyBytes(W1) }), 'used'],
+    ['join', 'the wallet has joined', theirs({}), 'used'],
+    ...KINDS.flatMap(([k]) => [
+      [k, 'the account cannot be read', w => w.down.add('account'), 'wait'],
+      [k, 'the slot cannot be read', w => w.down.add('epoch'), 'wait'],
+      [k, 'the node that answers is a slot behind', w => { w.behind = 1; }, 'wait'],
+      [k, 'and one that is behind and does not say so', w => { w.behind = 1; w.ignoresMinSlot = true; }, 'wait'],
+      [k, 'the record is not one of this season', w => w.citizens.set(VILLAGE, new Uint8Array(384)), 'wait'],
+    ]),
+    ['village', 'the wallet\'s record is not there', w => { w.citizens.set(VILLAGE, null); }, 'wait'],
+  ]) {
+    const { world, press, counted, returned, onFile, startsAgain } = freeStart(t);
+    await press(kind, 0);
+    const one = counted();
+    world.height += 151; change(world);
+    await assert.rejects(press(kind, 1), answer === 'wait' ? wait : refused(KINDS.find(([k]) => k === kind)[2], 429), `${kind}: ${what}`);
+    assert.deepEqual([world.sent.length, counted(), returned()], [1, one, {}], what);
+    const record = newest(onFile().relayPending);
+    assert.deepEqual([record.status, record.gaveBack, 'sponsored' in record], answer === 'wait' ? ['submitted', undefined, true] : ['finalized', false, false], what);
+    assert.doesNotThrow(startsAgain);
+    if (answer === 'wait') {   // looked at again later: then it is proven, and the place is there
+      world.down.clear(); world.behind = 0; world.citizens.clear();
+      if (kind === 'village') theirs({})(world);
+      await press(kind, 1);
+      assert.equal(world.sent.length, 2); assert.deepEqual(counted(), one);
+    }
+  }
+  // asked at finalized, by a node at least as far as the block that ended the send's life
+  const { world, press } = freeStart(t);
+  await press('village', 0); world.height += 151; await press('village', 1);
+  assert.deepEqual(world.reads, [['epoch', 'finalized'], ['account', VILLAGE, { commitment: 'finalized', minContextSlot: 1_152 }]]);
+});
+
+/** A saved gateway from before the receipts: the first village of WALLET (and of its own key as the device) is counted, and its send is on record as `status`, `outcome`. */
+const lostBefore = (extra = {}, state = {}) => {
+  const record = openSend({ kind: 'PlaceHome', quotaKey: `citizen:${ADDRESSES.citizen(WALLET)}`, moved: '7152640', status: 'finalized', outcome: 'expired', ...extra });
+  if (record.outcome === null) delete record.outcome;
+  return { ...OTHERS(), sponsorVillageDone: { wallets: { [W1]: '2026-12-25', [WALLET]: '2026-12-22' }, guests: { [W1]: '2026-12-25', [WALLET]: '2026-12-22' } }, relayPending: { [`sig:${SIG}`]: record }, ...state };
+};
+const lands = (world, i) => { world.status.set(world.sent[i], FINAL); world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET, { HOLDINGS_N: 1 })); };
+
+test('a first village an older gateway lost is there again too, by the same proof, once; the day keeps its counts', async t => {
+  for (const [what, extra] of [['closed as never landed', {}], ['not closed yet', { status: 'submitted', outcome: null }]]) {
+    const { world, press, counted, onFile, startsAgain, lines } = freeStart(t, lostBefore(extra)), before = counted();
+    assert.doesNotThrow(startsAgain);
+    world.height = 9_000; world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET));
+    await press('village', 0);
+    assert.equal(world.sent.length, 1, what);
+    assert.equal(lines.filter(l => l.includes(`${SIG} never landed`)).length, 1);
+    assert.deepEqual([counted().L.count, counted().L.villages.count], [before.L.count + 1, before.L.villages.count + 1]);
+    assert.deepEqual([onFile().relayPending[`sig:${SIG}`].gaveBack, onFile().relayPending[`sig:${SIG}`].outcome], [true, 'expired']);
+    assert.doesNotThrow(startsAgain);
+    lands(world, 0);
+    await assert.rejects(press('village', 1), refused('SponsorVillageUsed', 429), 'one, and not a second one');
+    // and after another restart
+    const next = freeStart(t, onFile());
+    next.world.height = 9_200; lands(next.world, 0); next.world.status.set(world.sent[0], FINAL);
+    await assert.rejects(next.press('village', 2), refused('SponsorVillageUsed', 429));
+    assert.equal(next.world.sent.length, 0);
+  }
+});
+
+test('an old village stays used while nothing is proven, when the wallet has one, and when another send of it may have landed', async t => {
+  const other = { ['sig:' + '2'.repeat(87)]: openSend({ kind: 'PlaceHome', quotaKey: `citizen:${ADDRESSES.citizen(WALLET)}`, moved: '7152640', status: 'finalized', outcome: 'landed', signature: '2'.repeat(87) }) };
+  for (const [what, change, answer, state] of [
+    ['the wallet\'s record cannot be read', w => w.down.add('account'), refused('RelayPending', 503)],
+    ['the wallet has a village', w => w.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET, { HOLDINGS_N: 1 })), refused('SponsorVillageUsed', 429)],
+    ['the wallet had one and lost it', w => w.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET, { FLAGS: 1 | 4 | 32 })), refused('SponsorVillageUsed', 429)],
+    ['the wallet\'s record is not there', w => w.citizens.set(ADDRESSES.citizen(WALLET), null), refused('RelayPending', 503)],
+    ['it is another wallet\'s', w => w.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(W1)), refused('SponsorVillageUsed', 429)],
+    ['another village of it went out', () => {}, refused('SponsorVillageUsed', 429), other],
+  ]) {
+    const saved = lostBefore(); Object.assign(saved.relayPending, state ?? {});
+    const { world, press, counted, store } = freeStart(t, saved), before = counted();
+    world.height = 9_000; world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET)); change(world);
+    await assert.rejects(press('village', 0), answer, what);
+    assert.equal(world.sent.length, 0); assert.deepEqual(counted(), before, what);
+    assert.equal(store.state.relayPending[`sig:${SIG}`].gaveBack, what.includes('record') ? undefined : false, what);
+  }
+  // a village that no gift was counted for (an act, or a relay without the book) is not looked at
+  for (const extra of [{ moved: '0' }, { gaveBack: false }]) {
+    const { ctx, world, press } = freeStart(t, lostBefore(extra));
+    world.height = 9_000; world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET));
+    assert.equal(await settleOpenSends(ctx, DAY_1), 0);
+    await assert.rejects(press('village', 0), refused('SponsorVillageUsed', 429)); assert.deepEqual(world.reads, []);
+  }
+});
+
+test('old villages are looked at without a press too, one a round; until then their record is not dropped', async t => {
+  const { ctx, world, store, onFile, counted } = freeStart(t, lostBefore());
+  world.height = 9_000; world.down.add('epoch');
+  assert.equal(await settleOpenSends(ctx, DAY_1), 0);
+  assert.equal(pruneClosed(store.state.relayPending, 10_000_000), 0, 'kept: its player is still owed one');
+  world.down.clear(); world.citizens.set(ADDRESSES.citizen(WALLET), citizenOf(WALLET));
+  assert.equal(await settleOpenSends(ctx, DAY_1 + SETTLE_EVERY_MS), 0, 'asked again after a while, not every round');
+  assert.equal(await settleOpenSends(ctx, DAY_1 + SETTLE_ASK_AGAIN_MS), 1);
+  assert.deepEqual(onFile().sponsorVillageDone, { wallets: { [W1]: '2026-12-25' }, guests: { [W1]: '2026-12-25' } });
+  assert.deepEqual(counted().L.count, 9);
+  assert.equal(await settleOpenSends(ctx, DAY_1 + 2 * SETTLE_ASK_AGAIN_MS), 0, 'once');
+  assert.equal(pruneClosed(store.state.relayPending, 10_000_000), 1);
+});
+
+test('sends left to expire do not go round for ever: a network gets as many places a day back as it has; the first village itself is never lost by that', async t => {
+  const tag = ipTag('2026-12-25', IP), saved = OTHERS(); saved.sponsorJoin.returns = { [tag]: 5 };
+  const { world, press, counted, returned, startsAgain } = freeStart(t, saved), before = counted(), next = () => { world.height += 151; };
+  assert.doesNotThrow(startsAgain);
+  await press('join', 0); next(); await press('join', 1); next();
+  assert.deepEqual([returned(), counted().L.count], [{ [tag]: 6 }, before.L.count + 1], 'the sixth came back');
+  await assert.rejects(press('join', 2), refused('SponsorWalletLimit', 429), 'the seventh does not: the day keeps it');
+  assert.equal(world.sent.length, 2); assert.deepEqual(counted().L.wallets[WALLET], 1);
+  await press('village', 2); next(); await press('village', 3);
+  assert.equal(world.sent.length, 4, 'the village is there again');
+  assert.deepEqual([counted().L.count, counted().L.villages.count, returned()], [before.L.count + 3, before.L.villages.count + 2, { [tag]: 6 }], 'and the day counts both of them');
+  assert.doesNotThrow(startsAgain);
+  world.now += DAY; next();
+  assert.deepEqual(returned(), {}, 'a new day');
+  await press('village', 4);
+  assert.deepEqual([world.sent.length, returned()], [5, {}], '(what was sent yesterday is no place of today)');
+});
+
+test('a send at the operator\'s cost needs a blockhash this relay gave out, with time left to land; then nothing can be left to expire by choice', async t => {
+  for (const [kind] of KINDS) {
+    const { world, press, counted } = freeStart(t), before = counted(); world.height = 5_000;
+    for (const age of [null, 150, 150 - LEAST_BLOCKS + 1]) await assert.rejects(press(kind, 0, { age }), refused('BlockhashExpired', 409), `${kind}, ${age}`);
+    assert.equal(world.sent.length, 0); assert.deepEqual(counted(), before);
+    await press(kind, 0, { age: 150 - LEAST_BLOCKS });
+    assert.equal(world.sent.length, 1);
+    await assert.rejects(press(kind, 0, { age: null }), refused('Duplicate', 409), 'a copy is still answered as one');
+  }
+  // the operator listener and localnet: as before
+  const own = freeStart(t); await own.press('join', 0, { age: null, surface: 'operator' });
+  const local = freeStart(t); local.ctx.cfg.cluster = 'localnet'; await local.press('join', 0, { age: null });
+  assert.deepEqual([own.world.sent.length, local.world.sent.length], [1, 1]);
+});
+
+test('an RPC answer that comes when the record is long gone is still an answer', async t => {
+  const { ctx, world, press, store } = freeStart(t);
+  world.onSend = async () => { world.status.set(world.sent[0], FINAL); await settleOpenSends(ctx, DAY_1); assert.equal(pruneClosed(store.state.relayPending, 10_000_000), 1); };
+  assert.equal((await press('join', 0)).ok, true);
+  assert.deepEqual(store.state.relayPending, {});
 });

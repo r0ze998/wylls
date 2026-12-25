@@ -363,10 +363,13 @@ test('POST /f/relay on a live public listener obeys the same book: off → 403 S
   const joinOnly = new JoinSponsorBook({ limits: limitsOf({ sponsorActs: false }), store: memStore(), now: () => NOW, log: () => {} });
   await assert.rejects(withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: joinOnly }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape }, run), e => e.code === 'SponsorActOff');
   const book = new JoinSponsorBook({ limits: limitsOf(), store: memStore(), now: () => NOW, log: () => {} });
-  const hooks = await withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: book }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape }, run);
+  // (a blockhash this relay gave out with time left to land: one that is about to expire would only hold a payer)
+  const tx = { recentBlockhash: 'fresh' }, ctx = { cfg: { cluster: 'devnet' }, joinSponsor: book, blockhashes: { latest: async () => ({ lastValidBlockHeight: 1_150 }), known: new Map([['fresh', 1_100], ['old', 1_010]]) } };
+  for (const recentBlockhash of ['old', 'unknown']) await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: { recentBlockhash }, shape }, run), e => e.status === 409 && e.code === 'BlockhashExpired');
+  const hooks = await withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx, shape }, run);
   assert.equal(hooks.feeOnly, true);
   assert.equal(book.snapshot().acts.used.count, 0, 'the run returned before beforeSend: given back');
-  const sent = await withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: book }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape },
+  const sent = await withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx, shape },
     async h => { h.beforeSend(); h.onSent({ moved: 0n }); return 'sent'; });
   assert.equal(sent, 'sent');
   assert.equal(book.snapshot().acts.used.count, 1); assert.equal(book.snapshot().acts.used.lamports, 5_000, 'one signature\'s fee');

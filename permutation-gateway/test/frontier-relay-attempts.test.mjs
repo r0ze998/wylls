@@ -4,7 +4,7 @@
 // frontier-test-gaps-61-sponsor-off.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { busyPayers, CLOSED_KEEP_BLOCKS, landingFloor, openAttempts, pruneClosed, RELAY_OUTCOMES, RELAY_STATUSES, TX_LIFETIME_BLOCKS } from '../src/frontier/relay-attempts.mjs';
+import { busyPayers, CLOSED_KEEP_BLOCKS, isOldVillage, landingFloor, openAttempts, pruneClosed, RELAY_OUTCOMES, RELAY_STATUSES, TX_LIFETIME_BLOCKS } from '../src/frontier/relay-attempts.mjs';
 
 const record = (status, extra = {}) => ({ status, ...(status === 'finalized' ? { outcome: 'landed' } : {}), signature: 's', lastValidBlockHeight: 9_000, feePayer: 'P0', slotFloor: 77, ...extra });
 
@@ -35,8 +35,18 @@ test('closed records go a day after their transaction could last land; an open o
   const make = () => ({ old: record('finalized', { lastValidBlockHeight: edge - 1 }), edge: record('finalized', { lastValidBlockHeight: edge }), fresh: record('finalized', { lastValidBlockHeight: now }),
     open: record('submitted', { lastValidBlockHeight: 1 }), lost: record('unknown', { lastValidBlockHeight: 1 }), late: record('submitted', { lastValidBlockHeight: 1, outcome: 'landed' }), odd: record('finalized', { lastValidBlockHeight: undefined }) });
   const p = make();
+  assert.equal(CLOSED_KEEP_BLOCKS, 216_000);   // (far longer than a transaction can live: until then the record is what refuses the same bytes)
   assert.equal(pruneClosed(p, now + TX_LIFETIME_BLOCKS), 1);
   assert.deepEqual(Object.keys(p), ['edge', 'fresh', 'open', 'lost', 'late', 'odd']);
   // without a known height nothing goes
   for (const bad of [undefined, null, NaN, 'x']) { const q = make(); assert.equal(pruneClosed(q, bad), 0); assert.equal(Object.keys(q).length, 7); }
+});
+
+test('a first village from before the receipts is told from every other record, and kept until somebody has looked at it', () => {
+  const village = extra => record('finalized', { outcome: 'expired', kind: 'PlaceHome', quotaKey: 'citizen:C', moved: '7152640', lastValidBlockHeight: 1, ...extra });
+  const old = { closed: village(), ticket: village({ kind: 'FileTicket' }), open: { ...village({ status: 'submitted' }), outcome: undefined } };
+  for (const [what, a] of Object.entries(old)) assert.equal(isOldVillage(a), true, what);
+  for (const extra of [{ outcome: 'landed' }, { outcome: 'failed' }, { gaveBack: false }, { gaveBack: true }, { sponsored: {} }, { moved: '0' }, { kind: 'Join' }, { kind: 'Harvest' }, { quotaKey: 'addr:203.0.113.9' }]) assert.equal(isOldVillage(village(extra)), false, JSON.stringify(extra));
+  const p = { ...old, looked: village({ gaveBack: false }) };
+  assert.equal(pruneClosed(p, 10_000_000), 1); assert.deepEqual(Object.keys(p), ['closed', 'ticket', 'open']);
 });
