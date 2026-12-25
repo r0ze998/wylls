@@ -263,7 +263,7 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 > World 4 は 12 月 21 日からターンの決着が止まっています。道は 2 つです。**おすすめは新しいワールド**です。
 >
 > - **直す**：止まったターンを 1 つも飛ばさず、順番に全部決着させます。待つほど重くなります。1 日待つごとに、消える分が
->   約 1.0 SOL、2 日後に戻る分が約 3.2 SOL 増えます。これだけ長い遅れを取り戻したことは、まだ一度もありません。
+>   約 1 SOL、2 日後に戻る分が約 3 SOL 増えます。これだけ長い遅れを取り戻したことは、まだ一度もありません。
 > - **新しいワールド**：ターン 1 から始めます。待っても高くなりません。ただし、作るときに預ける 57 SOL は戻りません
 >   （終わりのないワールドは閉じられないからです。World 4 に預けた 57 SOL も戻りません）。
 >
@@ -290,18 +290,19 @@ of the missing turns can be skipped.
 ### 10.2 What each costs
 
 SOL at devnet's 2,575 lamports per byte, with 67 provinces. Fees are the means of World 4's own landed keeper
-transactions. "Repair" counts the gap on that day, 09:00 JST.
+transactions; for the quiet turns of the gap, which are settled in packs, they are an upper bound. "Repair" counts the
+gap on that day, 09:00 JST.
 
 | | repair on 12-26 | repair on 01-02 | new world |
 |---|---|---|---|
 | turns to catch up | 761 | 1,769 | 0 |
-| keeper: wallets and the first two days | 12.4 | 12.4 | 12.4 |
-| the gap: spent (fees, archive accounts) | 5.2 | 12.2 | – |
-| the gap: held for 48 h, then back (anchors, seed caches) | 17.1 | 39.6 | – |
+| keeper: its wallets, and its first two days | 12.4 | 12.4 | 12.4 |
+| the gap: spent (fees, archive accounts) | 6 | 14 | – |
+| the gap: held for 48 h, then back (anchors, seed caches) | 17 | 40 | – |
 | program under its own id | – | – | 9.1 (9.0 back when it is closed) |
 | world setup | – | – | 57.1 (**never back** without an end, §10.4) |
 | relay pool of the gateway | as it is | as it is | 7.5 |
-| **on hand before the start** | **≈ 35** | **≈ 64** | **≈ 86** |
+| **on hand before the start** | **≈ 36** | **≈ 66** | **≈ 86** |
 | running afterwards | ≈ 1.2 a day | ≈ 1.2 a day | ≈ 1.2 a day |
 
 One turn of the gap: 16 anchors and 16 seed caches (0.0224 SOL, held), 0.0033 SOL of fees, 0.0036 SOL of archive
@@ -312,8 +313,8 @@ accounts. Read the rent rate again before using these numbers.
 1. §10.1, with World 4's keeper stopped. Keep its journal, master seed and token file: the wallets and the writes in
    flight are in them.
 2. Move the SOL of §10.2 to the keeper's **funders** (OK-2 of §9, a new amount).
-3. Start the keeper. It needs no special mode: it settles the newest turns as they come and fills the gap from the
-   oldest turn on beside them.
+3. Start the keeper. It needs no special mode: it posts the anchors of the newest turns as they come and fills the gap
+   from the oldest turn on beside them.
 4. Watch `settling` in `/h/status`: `settledThrough` must rise in every province and `turnsPerHour` must stay well
    above 6. If it does not within the first hour, stop and look. What is already held comes back only while the keeper
    runs, 48 h after it was posted.
@@ -321,8 +322,8 @@ accounts. Read the rent rate again before using these numbers.
 
 | risk | |
 |---|---|
-| never done on a real chain | the longest gap in a test is 100 turns, against a model of the public RPC: caught up in about 70 minutes there. At that pace 761 turns take about 9 hours |
-| the public RPC | about 27,500 transactions, at most one a second. World 3's and World 4's services share the same limit |
+| never done on a real chain | the longest gap in a test is 100 turns, on a fake RPC with the public one's limits. A model of the same case takes about 70 minutes; at that pace 761 turns take about 9 hours |
+| the public RPC | about 27,500 transactions for 761 turns, at most one a second, and about 3,000 more two days later to close the accounts. World 3's and World 4's services share the same limit |
 | it stops half-way | the world is as stuck as before, and the SOL is spent or held |
 
 ### 10.4 New world
@@ -335,7 +336,7 @@ later.
 | **who may join** (`join_gate`) | no gate: whoever pays for their own join is in | **a gate key**: every join must also be signed by that key (error 59 `JoinGate` without it), so the operator's server decides who comes in. One key for the life of the world: if it is lost, nobody can join any more; if it leaks, there is no gate. **No gate**: as World 4 |
 | **an end** | none | **none**: the world never ends, `EndSeason` is refused and the setup is never paid back. **An end** at most 4,032 turns (28 days) after the start: 72 h later the operator closes it and gets the setup back. World 4's rules exist only without an end; with one they need a new preset |
 | **the setup** | 57 = 36 (province funds) + 20 (defence pool) + 1 (bond) | 36 was sized for a rent of 5,080 to 6,960 lamports per byte. At 2,575 the check on the outermost ring needs 9.9 in all, but every province that opens is paid from it too. A smaller number needs a new preset |
-| start time | – | at least 24 h after the announcement, at most 7 days after the announced time |
+| the earliest creation | – | at least 24 h after the announcement. From then on the world must be created within 7 days |
 
 Fixed by the program, not a choice: 16 regions, 600-second turns, 48 hours before an anchor can be archived.
 
@@ -369,8 +370,8 @@ Steps, each with its own OK as in §9:
 
 ### 10.5 Recommendation: a new world
 
-- A repair costs 1.0 SOL and 3.2 held SOL more for every day it waits, and ends in the world as it is. Nothing a person
-  built is lost without it: only AI villages have joined, and there has been no march and no battle.
+- A repair costs about 1 SOL more and holds about 3 SOL more for every day it waits, and ends in the world as it is.
+  Nothing a person built is lost without it: only AI villages have joined, and there has been no march and no battle.
 - Catching up hundreds of turns would be a first, on the public RPC, in front of visitors.
 - Who may join, whether it ends and what it costs can only be chosen at the start.
 
