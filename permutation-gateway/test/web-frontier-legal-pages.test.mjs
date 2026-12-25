@@ -52,6 +52,7 @@ const RULES = {
     for (const m of blanks(ja)) assert.match(m[2], /^［未記入：.+］$/, `${m[1]}: an answer takes the place of the whole mark`);
     for (const m of blanks(en)) assert.match(m[2], /^\[to fill in: .+\]$/, `${m[1]}: an answer takes the place of the whole mark`);
     assert.equal((page.match(/<mark/g) ?? []).length, blanks(page).length, 'every mark is a named blank');
+    assert.equal(page.split('data-blank').length - 1, blanks(page).length, 'the word stands in the marks alone, so whoever looks for it finds none once all are filled in');
     assert.doesNotMatch(page.replace(MARK, ''), /［未記入：|\[to fill in:/, 'every blank has its mark');
     for (const [l, text] of [['ja', ja], ['en', en]]) assert.equal(text.includes(NOTE[l]), left(page).length > 0, `the note on top speaks of the coloured parts as long as there is one, and no longer (${l}: "${NOTE[l].trim()}")`);
   },
