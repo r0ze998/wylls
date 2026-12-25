@@ -25,6 +25,7 @@ import { PRESETS } from '../../../../permutation-gateway/client/src/frontier/abi
 import { chainFetch, freezeWorld, GENESIS } from '../../test/fixtures/freeze-world.mjs';
 import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../vps-release.mjs';
 import { ORDER, STATE } from './move-lib.mjs';
+import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
 const PROGRAM = 'Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes';
@@ -194,21 +195,12 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     fs.writeFileSync(path.join(stage, 'SHA256SUMS.tarball'), listed(wt)); fs.writeFileSync(path.join(stage, 'SHASUMS256.txt'), listed(nt)); fs.writeFileSync(path.join(stage, 'cloudflared.sha256'), listed('cloudflared-linux-amd64')); fs.writeFileSync(path.join(stage, 'ruleset-hash'), `${PRESETS.ruleset_hash_v3}\n`);
 
     // --- a fresh server: the system's commands are stand-ins that write down what they were asked
+    const sys = fakeSystem({ bin, dir: T }), { fake, asked } = sys;
     freshServer = (name) => {
     root = path.join(T, name); roots.push(root); fs.mkdirSync(root); env.WYLLS_ROOT = root; env.WYLLS_REHEARSAL_ROOT = root;
-    for (const f of fs.readdirSync(T)) if (/^(pkg-|group-|user-|ufw$|ufw-rules$)/.test(f)) fs.rmSync(path.join(T, f));
-    const fresh = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
-    fresh('etc/os-release', 'ID=ubuntu\nVERSION_ID="24.04"\n'); fresh('root/.ssh/authorized_keys', 'made up\n'); fresh('etc/nginx/nginx.conf', 'user www-data;\nevents {\n\tworker_connections 768;\n}\n'); fresh('etc/nginx/sites-enabled/default', 'server {}\n'); fresh('etc/ssh/sshd_config.d/50-cloud-init.conf', 'PasswordAuthentication yes\n');
+    sys.forget(); freshRoot(root);
     };
     freshServer('server');
-    const asked = path.join(T, 'asked');
-    const fake = (n, body) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\necho "${n} $*" >> "${asked}"\n${body}\n`, { mode: 0o755 });
-    fake('uname', 'if [ "$1" = -m ]; then echo x86_64; else /usr/bin/uname "$@"; fi'); fake('dpkg', `test -e "${T}/pkg-$2"`); fake('apt-get', `for p in "$@"; do touch "${T}/pkg-$p" 2>/dev/null; done; true`);
-    fake('ufw', `case "$1" in status) if [ -e "${T}/ufw" ]; then echo "Status: active"; else echo "Status: inactive"; fi ;; --force) touch "${T}/ufw" ;; show) cat "${T}/ufw-rules" 2>/dev/null ;; allow) echo "ufw $*" >> "${T}/ufw-rules" ;; esac`);
-    fake('getent', `test -e "${T}/group-$2"`); fake('groupadd', `touch "${T}/group-\${@: -1}"`); fake('id', `test -e "${T}/user-\${@: -1}"`); fake('useradd', `touch "${T}/user-\${@: -1}"`);
-    fake('install', 'a=(); m=755; while [ $# -gt 0 ]; do case "$1" in -d) shift ;; -o|-g) shift 2 ;; -m) m=$2; shift 2 ;; *) a+=("$1"); shift ;; esac; done; mkdir -p "${a[@]}"; chmod "$m" "${a[@]}"');
-    fake('ssh-keygen', 'true'); fake('sshd', `[ "$1" = -T ] || exit 0; echo "port 22"; echo "passwordauthentication $(cat "$WYLLS_ROOT"/etc/ssh/sshd_config.d/*.conf | awk '$1=="PasswordAuthentication"{print $2; exit}')"`);
-    for (const n of ['timedatectl', 'nginx', 'systemctl', 'sysctl']) fake(n, 'true');
 
     // --- the owner's backup key (made up, for this directory only), and a place away from the server
     const tool = path.join(repo, 'scripts/devnet/production/state-backup.mjs'), packed = path.join(T, 'packed');

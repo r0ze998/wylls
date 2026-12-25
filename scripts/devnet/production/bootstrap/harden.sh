@@ -6,8 +6,8 @@
 #   sudo bash harden.sh --go                             does it
 #   sudo ADMIN_SSH_CIDR=203.0.113.7/32 bash harden.sh --go    SSH from this address only
 #
-# Safe to run twice: each step looks first and does only what is missing. It deletes nothing; a file it changes is kept beside
-# /etc/wylls/backup first. It starts no WYLLS service and opens no port but SSH.
+# Safe to run twice, also after a run that was cut off: each step looks first and does only what is missing. It deletes nothing; a file it
+# changes is kept below /etc/wylls/backup first. It starts no WYLLS service and opens no port but SSH.
 # (Tests set WYLLS_ROOT=<directory> and put stand-ins for the system's commands first on PATH.)
 set -euo pipefail
 R=${WYLLS_ROOT:-}
@@ -18,14 +18,24 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 say() { echo "[harden] $*"; }
 stop() { echo "[harden] STOP: $*" >&2; exit 1; }
 run() { if [ $GO = 1 ]; then "$@"; else echo "WOULD: $*"; fi; }
-# put MODE TARGET: standard input becomes the file. The same content is left alone; other content is kept in the backup first.
+# A change that needs a restart is written down before it is made, and struck out after the restart: a run that is cut off in between
+# leaves the restart to the next one, which finds the file itself finished.
+OWED="$R/etc/wylls/backup/restart-owed-" NOW=" "
+owe() { NOW="$NOW$1 "; if [ $GO = 1 ]; then : > "$OWED$1" || stop "cannot write below /etc/wylls/backup (disk full?)"; fi; }
+owed() { case "$NOW" in *" $1 "*) return 0 ;; esac; [ -e "$OWED$1" ]; }
+paid() { if [ $GO = 1 ]; then rm -f "$OWED$1"; fi; }
+# put MODE TARGET [UNIT]: standard input becomes the file, and UNIT owes a restart. The same content is left alone; other content is kept in
+# the backup first. WROTE=1 = it was (or would be) written. What cannot be written ends this script: so never call it in an `if`, before
+# `||` or behind a pipe, where that would only look like "nothing to do". (`< <(…)` and not `<<`: an older bash keeps a `<<` in a file.)
 put() {
-  local mode=$1 target=$2 new; new=$(cat; echo x); new=${new%x}
-  if [ -f "$R$target" ] && [ "$(cat "$R$target"; echo x)" = "${new}x" ]; then say "$target is as it should be"; return 1; fi
-  if [ $GO = 0 ]; then echo "WOULD: write $target"; return 0; fi
-  if [ -f "$R$target" ]; then mkdir -p "$R/etc/wylls/backup/$STAMP"; cp -p "$R$target" "$R/etc/wylls/backup/$STAMP/"; fi
-  mkdir -p "$(dirname "$R$target")"
-  printf '%s' "$new" > "$R$target.new"; chmod "$mode" "$R$target.new"; mv "$R$target.new" "$R$target"; say "wrote $target"
+  local mode=$1 target=$2 new; new=$(cat; echo x); new=${new%x}; WROTE=0
+  if [ -f "$R$target" ] && [ "$(cat "$R$target"; echo x)" = "${new}x" ]; then say "$target is as it should be"; return 0; fi
+  WROTE=1; if [ $GO = 0 ]; then echo "WOULD: write $target"; [ -z "${3:-}" ] || owe "$3"; return 0; fi
+  if [ -f "$R$target" ]; then { mkdir -p "$R/etc/wylls/backup/$STAMP" && cp -p "$R$target" "$R/etc/wylls/backup/$STAMP/"; } || stop "$target: the old one cannot be kept below /etc/wylls/backup (disk full?). It is as it was"; fi
+  { mkdir -p "$(dirname "$R$target")" && printf '%s' "$new" > "$R$target.new" && chmod "$mode" "$R$target.new" && [ "$(cat "$R$target.new"; echo x)" = "${new}x" ]; } || { rm -f "$R$target.new"; stop "$target cannot be written (disk full?). It is as it was"; }
+  [ -z "${3:-}" ] || owe "$3"
+  mv "$R$target.new" "$R$target" || stop "$target cannot be written. It is as it was"
+  say "wrote $target"
 }
 [ $GO = 0 ] || [ -n "$R" ] || [ "$(id -u)" = 0 ] || stop "run it as root (sudo)"
 [ $GO = 1 ] || say "nothing is changed without --go"
@@ -71,10 +81,9 @@ run install -d -o root -g root  -m 0700 "$R/etc/wylls/credentials" "$R/etc/wylls
 
 # --- the services' ports. They lie in the range Linux takes a port from for every outgoing connection (32768-60999): without this, a
 # service that restarts can find its own port in use by a connection between two other programs here, for as long as that one lasts
-put 0644 /etc/sysctl.d/60-wylls-ports.conf <<'CONF' || true
-# WYLLS: never hand these ports out by yourself. A program that asks for one of them still gets it.
+put 0644 /etc/sysctl.d/60-wylls-ports.conf < <(printf '%s' '# WYLLS: never hand these ports out by yourself. A program that asks for one of them still gets it.
 net.ipv4.ip_local_reserved_ports = 41100-41299
-CONF
+')
 run sysctl -q -p "$R/etc/sysctl.d/60-wylls-ports.conf" || say "NOTE: this machine does not let me keep 41100-41299 for the services: after a restart one of them may have to try more than once"
 
 # --- SSH: keys only. Never without a key that somebody can log in with: that would lock everybody out.
@@ -82,29 +91,30 @@ KEYS=0
 for f in "$R"/root/.ssh/authorized_keys "$R"/home/*/.ssh/authorized_keys; do if [ -s "$f" ] && ssh-keygen -l -f "$f" >/dev/null 2>&1; then KEYS=1; fi; done
 if [ $KEYS = 0 ]; then say "SSH IS NOT CLOSED TO PASSWORDS: no usable authorized_keys was found. Add your key, log in with it once, run this again"
 else
-  NEW=0
   # sshd takes the FIRST value it reads and reads these files in order of name: cloud images ship 50-cloud-init.conf with
   # "PasswordAuthentication yes", so a file called 60-… would change nothing
-  if printf '%s\n' '# WYLLS (runbook §3): keys only' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' | put 0644 /etc/ssh/sshd_config.d/01-wylls.conf; then NEW=1; fi
+  put 0644 /etc/ssh/sshd_config.d/01-wylls.conf < <(printf '%s\n' '# WYLLS (runbook §3): keys only' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password')
   if [ $GO = 1 ]; then
     # always, not only when the file is new: `sshd -T` below reads the files, and an earlier run may have ended before the running sshd did
     if sshd -t; then systemctl try-reload-or-restart ssh
-    elif [ $NEW = 1 ]; then mv "$R/etc/ssh/sshd_config.d/01-wylls.conf" "$R/etc/wylls/backup/01-wylls.conf.refused"; stop "sshd refuses the new file: it is taken out again, SSH is as before"
+    elif [ $WROTE = 1 ]; then mv "$R/etc/ssh/sshd_config.d/01-wylls.conf" "$R/etc/wylls/backup/01-wylls.conf.refused"; stop "sshd refuses the new file: it is taken out again, SSH is as before"
     else stop "sshd refuses its settings (sshd -t): mend them before you close this window"; fi
   fi
   if [ $GO = 1 ]; then [ "$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication"{print $2}')" = no ] || stop "sshd still says it takes passwords: look at /etc/ssh/sshd_config and sshd_config.d"; say "SSH takes keys only (its settings read back, and reloaded)"; fi
 fi
 
 # --- nginx: its own welcome page off (it answers on every address), and room for sockets
-if [ -L "$R/etc/nginx/sites-enabled/default" ] || [ -f "$R/etc/nginx/sites-enabled/default" ]; then run mkdir -p "$R/etc/wylls/backup/$STAMP"; run mv "$R/etc/nginx/sites-enabled/default" "$R/etc/wylls/backup/$STAMP/nginx-sites-enabled-default"; NGINX=1; fi
+if [ -L "$R/etc/nginx/sites-enabled/default" ] || [ -f "$R/etc/nginx/sites-enabled/default" ]; then run mkdir -p "$R/etc/wylls/backup/$STAMP"; owe nginx; run mv "$R/etc/nginx/sites-enabled/default" "$R/etc/wylls/backup/$STAMP/nginx-sites-enabled-default"; fi
 if [ -f "$R/etc/nginx/nginx.conf" ]; then
-  if awk 'BEGIN{r=0} /^worker_rlimit_nofile/{r=1} {sub(/worker_connections +[0-9]+;/,"worker_connections 8192;"); a[NR]=$0} END{for(i=1;i<=NR;i++){ if(!r && a[i] ~ /^events/) print "worker_rlimit_nofile 32768;"; print a[i] }}' "$R/etc/nginx/nginx.conf" | put 0644 /etc/nginx/nginx.conf; then NGINX=1; fi
+  CONF=$(awk 'BEGIN{r=0} /^worker_rlimit_nofile/{r=1} {sub(/worker_connections +[0-9]+;/,"worker_connections 8192;"); a[NR]=$0} END{for(i=1;i<=NR;i++){ if(!r && a[i] ~ /^events/) print "worker_rlimit_nofile 32768;"; print a[i] }}' "$R/etc/nginx/nginx.conf") || stop "cannot read /etc/nginx/nginx.conf"
+  put 0644 /etc/nginx/nginx.conf nginx < <(printf '%s\n' "$CONF")
 fi
-if [ "${NGINX:-0}" = 1 ] && [ $GO = 1 ]; then nginx -t || stop "nginx refuses its settings; the old ones are in /etc/wylls/backup/$STAMP"; systemctl restart nginx; fi
+if owed nginx; then [ $GO = 0 ] || nginx -t || stop "nginx refuses its settings; the old ones are below /etc/wylls/backup"; run systemctl restart nginx; paid nginx; fi
 
 # --- logs: the journal's size, and the one file the status view writes
 P="$HERE/.."
-if put 0644 /etc/systemd/journald.conf.d/wylls.conf < "$P/logrotate/journald-wylls.conf.example"; then run systemctl restart systemd-journald; fi
-put 0644 /etc/logrotate.d/wylls < "$P/logrotate/wylls.example" || true
+put 0644 /etc/systemd/journald.conf.d/wylls.conf systemd-journald < "$P/logrotate/journald-wylls.conf.example"
+if owed systemd-journald; then run systemctl restart systemd-journald; paid systemd-journald; fi
+put 0644 /etc/logrotate.d/wylls < "$P/logrotate/wylls.example"
 
 say "done. Next: install.sh"
