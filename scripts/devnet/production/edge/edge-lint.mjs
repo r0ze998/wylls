@@ -119,7 +119,7 @@ export function lintNginx(text, ports) {
     for (const [k, v] of Object.entries(HEADERS)) if (r.headers[k] !== v) at(`${k} is ${r.headers[k] === undefined ? 'not set (a proxy_set_header of its own drops the server\'s)' : `"${r.headers[k]}"`}, must be "${v}"`);
     if (!r.limit?.rate || !zoneNames.includes(r.limit.zone)) at('no limit per visitor');
     else if (!r.limit.nodelay || r.limit.key !== '$wylls_visitor') at('its limit delays, or does not count one visitor');
-    if (!(r.body <= 65536)) at('no body size'); if (!(r.headerTimeout <= 15 && r.bodyTimeout <= 15)) at('a slow visitor is not timed out'); if (!(r.readTimeout > 0)) at('no proxy_read_timeout'); if (!(r.conn > 0)) at('no limit_conn');
+    if (!(r.body > 0 && r.body <= 65536)) at('no body size (0 = no limit)'); if (!(r.headerTimeout > 0 && r.headerTimeout <= 15 && r.bodyTimeout > 0 && r.bodyTimeout <= 15)) at('a slow visitor is not timed out'); if (!(r.readTimeout > 0)) at('no proxy_read_timeout'); if (!(r.conn > 0)) at('no limit_conn');
   }
   return bad;
 }
@@ -147,4 +147,12 @@ export function lintCloudflared(text, { edgePort }) {
   if (mcp?.path !== '^/public/mcp$') bad.push('the MCP host must open exactly one path, ^/public/mcp$');
   if (mcp?.httpHostHeader !== mcp?.hostname) bad.push('the MCP\'s httpHostHeader is not its own host name');
   return bad;
+}
+
+/** nginx answers 404 to a host name it does not know, so the tunnel and nginx must name the same hosts. */
+export function lintNames(nginxText, tunnelText) {
+  const inNginx = all(parseNginx(nginxText), 'server').filter((s) => all(s.body, 'location').length).flatMap((s) => all(s.body, 'server_name').flatMap((d) => d.args));
+  const inTunnel = parseIngress(tunnelText).map((r) => r.hostname).filter(Boolean);
+  return [...inTunnel.filter((h) => !inNginx.includes(h)).map((h) => `the tunnel sends ${h} to nginx, which has no server of that name: every visitor gets 404`),
+    ...inNginx.filter((h) => !inTunnel.includes(h)).map((h) => `nginx serves ${h}, which the tunnel does not send`)];
 }

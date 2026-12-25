@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { lintCloudflared, lintNginx, parseIngress } from './edge-lint.mjs';
+import { lintCloudflared, lintNames, lintNginx, parseIngress } from './edge-lint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILES = { nginx: 'nginx-wylls.conf.example', caddy: 'Caddyfile.example', cloudflared: 'cloudflared.yml.example' };
@@ -31,18 +31,23 @@ export function fill(text, world = 4) {
   return text.replaceAll('CHANGE-ME-TUNNEL-UUID', '00000000-0000-4000-8000-000000000000').replaceAll('CHANGE-ME.example', 'staging.example').replaceAll(`127.0.0.1:${from.herald}`, `127.0.0.1:${to.herald}`).replaceAll(`127.0.0.1:${from.mcp}`, `127.0.0.1:${to.mcp}`);
 }
 
-export function check({ world = 4, files = {}, require: need = [], env = process.env } = {}) {
+/** Where to look besides PATH: the release this file is part of keeps its own cloudflared, and /usr/sbin is not on a plain user's PATH. */
+export const programDirs = (here = HERE) => [...(/\/releases\/[0-9a-f]{40}\/src\/scripts\/devnet\/production\/edge$/.test(here) ? [path.resolve(here, '../../../../../bin')] : []), '/usr/sbin', '/usr/local/sbin'];
+
+export function check({ world = 4, files = {}, require: need = [], env = process.env, dirs = programDirs() } = {}) {
   const out = [], say = (level, key, detail) => out.push({ level, key, detail });
   const text = Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, files[k] ? fs.readFileSync(files[k], 'utf8') : fill(fs.readFileSync(path.join(HERE, f), 'utf8'), world)]));
   const list = (key, bad, good) => { if (bad.length) for (const b of bad) say('FAIL', key, b); else say('OK', key, good); };
   list('nginx.rules', lintNginx(text.nginx, portsOf(world)), 'loopback only, X-Forwarded-For replaced, HSTS, and a limit, a size and a time on every way in');
   list('cloudflared.rules', lintCloudflared(text.cloudflared, { edgePort: EDGE_PORT }), 'two hosts through the edge, one MCP path, 404 for all else');
+  if (!files.nginx !== !files.cloudflared) say('SKIP', 'names', 'host names NOT compared: give both --nginx and --cloudflared');
+  else { let bad; try { bad = lintNames(text.nginx, text.cloudflared); } catch (e) { bad = [e.message]; } list('names', bad, 'the tunnel and nginx name the same hosts'); }
   for (const [k, t] of Object.entries(text)) if (t.split('\n').some((l) => !/^\s*#/.test(l) && l.includes('CHANGE-ME'))) say('FAIL', `${k}.filled`, 'a CHANGE-ME is left');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-check-'));
   try {
     const put = (name, t) => { const f = path.join(dir, name); fs.writeFileSync(f, t, { mode: 0o600 }); return f; };
-    const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 20_000, env: { PATH: env.PATH, HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir } }); return { missing: r.error?.code === 'ENOENT', ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || String(r.error?.code ?? `exit ${r.status}`) }; };
+    const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 20_000, env: { PATH: [env.PATH, ...dirs].filter(Boolean).join(':'), HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir } }); return { missing: r.error?.code === 'ENOENT', ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || String(r.error?.code ?? `exit ${r.status}`) }; };
     const real = (key, r, good) => { if (r.missing) say(need.includes(key) ? 'FAIL' : 'SKIP', key, `${key} is not installed here: the real parser was NOT asked`); else say(r.ok ? 'OK' : 'FAIL', key, r.ok ? good : r.text.split('\n').slice(-6).join(' | ')); return r; };
     put('wylls.conf', text.nginx.replace(/listen 127\.0\.0\.1:\d+/g, `listen unix:${dir}/edge.sock`));
     const main = put('nginx.conf', `pid ${dir}/nginx.pid;\nerror_log stderr;\nevents { worker_connections 64; }\nhttp { access_log off; ${['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi'].map((t) => `${t}_temp_path ${dir}/${t};`).join(' ')} include ${dir}/wylls.conf; }\n`);
@@ -61,7 +66,8 @@ export function check({ world = 4, files = {}, require: need = [], env = process
   return out;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// realpath: on a server the tool is started through the link /opt/wylls/current
+if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const o = { files: {}, require: [] };
   try {
     for (let i = 2; i < process.argv.length; i += 2) {

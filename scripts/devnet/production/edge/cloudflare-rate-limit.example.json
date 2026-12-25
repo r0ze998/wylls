@@ -1,13 +1,10 @@
 {
-  "note": "PRODUCTION TEMPLATE (v1-ops-prep): one Cloudflare WAF rate limiting rule for the world host (Free plan: 1 rule, 10 s period, 10 s mitigation, IP only, fields Path + Verified Bot only: https://developers.cloudflare.com/waf/rate-limiting-rules/). The Free plan matches on the path only (not the host), so the rule covers every host of the zone: /gw/ exists only on the world host, /public/mcp only on the MCP host. A coarse flood guard in front of the tunnel; the per-route limits stay in the gateway (and nginx, layout B). Created in r0ze's Cloudflare dashboard (or Rulesets API, phase http_ratelimit) only after the domain exists (#506, held). Counters can lag a few seconds.",
-  "description": "wylls: per-IP flood guard on the orders (/gw/) and the public MCP",
-  "expression": "(starts_with(http.request.uri.path, \"/gw/\") or http.request.uri.path eq \"/public/mcp\")",
+  "note": "PRODUCTION TEMPLATE (v1-ops-prep): one Cloudflare WAF rate limiting rule for the world host (Free plan: 1 rule, 10 s period, 10 s mitigation, IP only, fields Path + Verified Bot only: https://developers.cloudflare.com/waf/rate-limiting-rules/). The Free plan matches on the path only (not the host), so the rule covers every host of the zone: /gw/ exists only on the world host. A coarse flood guard in front of the tunnel; the per-route limits stay in the gateway (and nginx, layout B). Created in r0ze's Cloudflare dashboard (or Rulesets API, phase http_ratelimit) only after the domain exists (#506, held). Counters can lag a few seconds.",
+  "description": "wylls world: per-IP flood guard on /gw/",
+  "expression": "(starts_with(http.request.uri.path, \"/gw/\"))",
   "action": "block",
   "ratelimit": {
-    "characteristics": [
-      "ip.src",
-      "cf.colo.id"
-    ],
+    "characteristics": ["ip.src", "cf.colo.id"],
     "period": 10,
     "requests_per_period": 100,
     "mitigation_timeout": 10

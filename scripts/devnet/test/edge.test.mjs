@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lintCloudflared, lintNginx, nginxRoutes, parseIngress, parseNginx, refused, routeFor } from '../production/edge/edge-lint.mjs';
+import { lintCloudflared, lintNames, lintNginx, nginxRoutes, parseIngress, parseNginx, refused, routeFor } from '../production/edge/edge-lint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../..');
@@ -41,7 +41,7 @@ test('each path gets its own size, time and limit: the numbers of the program be
   assert.deepEqual(got('/h/chat/post'), ['/h/chat/', 8, 30, 'wylls_chat']);
   assert.deepEqual(got('/h/chat/ws'), ['= /h/chat/ws', 1, 120, 'wylls_read']);
   assert.deepEqual(got('/gw/f/quota'), ['/gw/', 64, 95, 'wylls_gw']);
-  assert.deepEqual(got('/public/mcp', MCP), ['= /public/mcp', 16, 60, 'wylls_mcp']);
+  assert.deepEqual(got('/public/mcp', MCP), ['= /public/mcp', 16, 100, 'wylls_mcp']);
   for (const p of ['/', '/public/mcp/', '/public/mcpx', '/h/season', '/gw/f/quota']) assert.equal(at(p, MCP).returns, '404', `${p} on the MCP host`);
   // the caps behind it, where they are written
   assert.match(read(REPO, 'frontier-node/crates/herald/src/readlimit.rs'), /burst: 600\.0,\s+per_second: 60\.0/);
@@ -61,18 +61,27 @@ function pageFiles() {
   return seen.size;
 }
 
-test('a page load gets through, and so does a room of twenty behind one address; a flood does not', () => {
-  const files = pageFiles(), reads = 125; // readlimit.rs: "a page asks ~125 /h/* reads when it loads"
-  assert.ok(files > 300, `${files} files: did the page change its shape? then look at the limits again`);
+test('a page load gets through, and so do the files of a room of twenty behind one address; a flood does not', () => {
+  // a lighter page (bundled modules) is welcome: nothing here asks for a least number of files, only that the count works
+  const files = pageFiles(), pictures = 500, reads = 125; // reads: readlimit.rs, "a page asks ~125 /h/* reads when it loads"
+  assert.ok(files >= 10, `${files} files: the count no longer follows the page`);
   const spread = (n, s) => Array.from({ length: n }, (_, i) => (i * s) / n);
-  const page = at('/frontier/frontier/app.mjs').limit, read_ = at('/h/season').limit, gw = at('/gw/f/quota').limit;
-  assert.equal(refused(page, spread(files, 0.5)), 0, 'one visitor, all files in half a second');
-  assert.equal(refused(read_, spread(reads, 0.5)), 0);
-  assert.equal(refused(page, spread(20 * files, 10)), 0, 'twenty visitors in ten seconds');
+  const page = at('/frontier/frontier/app.mjs').limit, read_ = at('/h/season').limit, gw = at('/gw/f/quota').limit, mcp = at('/public/mcp', MCP);
+  assert.equal(refused(page, spread(files + pictures, 0.5)), 0, 'one visitor, everything in half a second');
+  assert.equal(refused(page, spread(20 * (files + pictures), 10)), 0, 'twenty visitors in ten seconds, pictures too');
   assert.equal(refused(gw, spread(100, 10)), 0);
-  assert.ok(at('/frontier/frontier/app.mjs').conn >= 1000 && refused(page, spread(60_000, 10)) > 40_000, 'and 6,000 a second is cut to about 500');
-  // what the template said before (20 a second, 80 at once, page and reads in one zone) refused most of ONE page load
-  assert.ok(refused({ rate: 20, burst: 80 }, spread(files + reads, 2)) > 300);
+  assert.ok(at('/frontier/frontier/app.mjs').conn >= 1000 && refused(page, spread(60_000, 10)) > 25_000, 'and 6,000 a second is cut');
+  // the reads: four pages at the same moment, or one every 2.1 seconds without end. More is refused by the herald's own limit (the same
+  // numbers), so a wider zone here would change nothing: README.md says so, and the herald's --read-limit is what to raise.
+  assert.equal(refused(read_, spread(4 * reads, 0.5)), 0);
+  assert.equal(refused(read_, spread(60 * reads, 60 * 2.1)), 0);
+  assert.ok(refused(read_, spread(20 * reads, 10)) > 1000, 'twenty page loads in ten seconds do not fit the herald\'s limit');
+  assert.match(read(EDGE, 'README.md'), /four pages at\s+the same moment/);
+  // people of one hosted AI service share its few addresses: the edge allows one address what the MCP allows everybody (200, then 50 a second)
+  assert.equal(envOf('world4/mcp-public.env.example').WYLLS_MCP_PUBLIC_GLOBAL_RATE, '200/0.02');
+  assert.deepEqual([mcp.limit.burst, mcp.limit.rate], [200, 50]); assert.ok(mcp.conn >= 200);
+  // what the template said before (20 a second, 80 at once) refused most of a page of 391 files and 125 reads
+  assert.ok(refused({ rate: 20, burst: 80 }, spread(391 + 125, 2)) > 300);
   // the algorithm itself: burst + 1 at once, then one per 1/rate
   assert.deepEqual([refused({ rate: 1, burst: 2 }, [0, 0, 0, 0, 0]), refused({ rate: 1, burst: 0 }, [0, 1, 2, 2.5, 3])], [2, 1]);
 });
@@ -97,9 +106,11 @@ test('every rule catches its mistake', () => {
     ['no realip header', (t) => t.replace('real_ip_header CF-Connecting-IP;', ''), /every visitor would be 127\.0\.0\.1/],
     ['a location with its own header loses HSTS', (t) => t.replace('location /gw/ {', 'location /gw/ {\n add_header X-A b;'), /\/gw\/: no HSTS/],
     ['no HSTS on errors', (t) => t.replaceAll('max-age=31536000" always', 'max-age=31536000"'), /no HSTS/],
-    ['no limit on the MCP', (t) => t.replace('limit_req zone=wylls_mcp burst=60 nodelay;', ''), /public\/mcp: no limit per visitor/],
+    ['no limit on the MCP', (t) => t.replace('limit_req zone=wylls_mcp burst=200 nodelay;', ''), /public\/mcp: no limit per visitor/],
     ['a limit that delays', (t) => t.replace('burst=100 nodelay', 'burst=100'), /\/gw\/: its limit delays/],
     ['no size', (t) => t.replace('client_max_body_size 64k;', 'client_max_body_size 0m0;'), /\/gw\/: no body size/],
+    ['size 0 = no limit in nginx', (t) => t.replace('client_max_body_size 64k;', 'client_max_body_size 0;'), /\/gw\/: no body size/],
+    ['time 0', (t) => t.replaceAll('client_body_timeout    10s;', 'client_body_timeout 0;'), /not timed out/],
     ['slow visitors', (t) => t.replace(/client_header_timeout {2}10s;/g, ''), /not timed out/],
     ['http stays http', (t) => t.replace('if ($http_x_forwarded_proto = http) { return 308 https://$host$request_uri; }', ''), /not sent on to https/],
     ['no default server', (t) => t.replace(' default_server', ''), /no default server/],
@@ -113,8 +124,14 @@ test('every rule catches its mistake', () => {
     [(t) => t.replace('  - service: http_status:404\n', ''), /404 for all else/], [(t) => t.replace('httpHostHeader: mcp', 'httpHostHeader: world'), /httpHostHeader/]]) { const t = f(TUNNEL); assert.notEqual(t, TUNNEL); assert.match(lintCloudflared(t, { edgePort: 41170 }).join('\n'), why); }
 });
 
-test('the Cloudflare rule covers the two dear paths, on the free plan\'s terms, and the edge behind it is not looser', () => {
-  assert.equal(RULE.expression, '(starts_with(http.request.uri.path, "/gw/") or http.request.uri.path eq "/public/mcp")');
+test('the tunnel and nginx must name the same two hosts: nginx answers 404 to a name it does not know', () => {
+  assert.deepEqual(lintNames(NGINX, TUNNEL), []);
+  assert.match(lintNames(NGINX.replace(`server_name ${WORLD}`, 'server_name play.CHANGE-ME.example'), TUNNEL).join('\n'), /world\.CHANGE-ME\.example.*404/);
+  assert.match(lintNames(NGINX, TUNNEL.replaceAll(MCP, 'mcp.other.example')).join('\n'), /mcp\.other\.example.*404/);
+});
+
+test('the Cloudflare rule covers the orders, on the free plan\'s terms, and the edge behind it is not looser', () => {
+  assert.equal(RULE.expression, '(starts_with(http.request.uri.path, "/gw/"))');
   assert.deepEqual([RULE.ratelimit.period, RULE.ratelimit.mitigation_timeout, RULE.action], [10, 10, 'block']);
   assert.ok(at('/gw/f/quota').limit.rate * RULE.ratelimit.period <= RULE.ratelimit.requests_per_period);
   assert.match(CADDY, /header >Strict-Transport-Security "max-age=31536000"/);
