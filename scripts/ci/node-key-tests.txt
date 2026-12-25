@@ -409,6 +409,7 @@ permutation-gateway/test/web-frontier-live-bgm-herald.test.mjs
 permutation-gateway/test/web-frontier-local-play-world-expiry.test.mjs
 permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
+scripts/devnet/test/edge-check.test.mjs
 scripts/devnet/test/vps-release.test.mjs
 scripts/devnet/test/w4-load-cutover-harness.test.mjs
 scripts/devnet/test/world-watch-run.test.mjs
