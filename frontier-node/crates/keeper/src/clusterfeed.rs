@@ -599,15 +599,16 @@ pub const MAX_PENALTY: Duration = Duration::from_secs(30);
 pub const FEED_METHODS: [&str; 2] = ["getTransaction", "getSignaturesForAddress"];
 
 /// The one pacer of `cfg`'s RPC calls (`None`: unpaced): `rpc_min_gap_ms`
-/// between any two calls, and `rpc_feed_gap_ms` between two calls of one
-/// of [`FEED_METHODS`].
+/// between any two calls, `rpc_feed_gap_ms` between two calls of one of
+/// [`FEED_METHODS`], and after a 429 what the node leaves this keeper (the
+/// herald and other worlds read through the same address, [`Pacer::learning`]).
 pub fn pacer(cfg: &KeeperConfig) -> Option<Arc<Pacer>> {
     pacer_of(cfg.rpc_min_gap(), cfg.rpc_feed_gap())
 }
 
 fn pacer_of(gap: Duration, feed_gap: Duration) -> Option<Arc<Pacer>> {
     let gaps: Vec<(&str, Duration)> = FEED_METHODS.iter().map(|m| (*m, feed_gap)).collect();
-    (!gap.is_zero() || !feed_gap.is_zero()).then(|| Pacer::new_with_gaps(gap, MAX_PENALTY, &gaps))
+    (!gap.is_zero() || !feed_gap.is_zero()).then(|| Pacer::learning(gap, MAX_PENALTY, &gaps))
 }
 
 fn client(url: &str, p: &Option<Arc<Pacer>>) -> RpcClient {

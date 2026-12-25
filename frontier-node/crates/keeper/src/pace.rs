@@ -1230,6 +1230,40 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     r.check();
 }
 
+/// Others take their part of the node's ten calls, and not always the same.
+/// The keeper makes nearly as many as they leave, and few in vain.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_the_keeper_finds_its_share_of_the_node() {
+    let cfg = config(Address::new_from_array([0x5f; 32]));
+    let pacer = clusterfeed::pacer(&cfg).expect("a public node");
+    let method = "sendTransaction";
+    let mut taken: VecDeque<Instant> = VecDeque::new();
+    for (others, least) in [(2, 85), (5, 85), (0, 75)] {
+        let (mut calls, mut busy) = (0, 0);
+        let end = Instant::now() + TURN * 2;
+        while Instant::now() < end {
+            pacer.turn_for(method).await;
+            let now = Instant::now();
+            taken.retain(|t| now - *t < LIMIT_FOR);
+            let takes = taken.len() + others < LIMIT;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if takes {
+                taken.push_back(now);
+                calls += 1;
+                pacer.ok_for(method).await;
+            } else {
+                busy += 1;
+                pacer.throttled_method(method, Some(LIMIT_FOR)).await;
+            }
+        }
+        let left = (LIMIT - others) * 120;
+        say(&format!(
+            "others take {others} of {LIMIT}: {calls} of {left} calls in 20 min, {busy} times 429"
+        ));
+        assert!(calls * 100 >= left * least && busy <= 15, "{calls} {busy}");
+    }
+}
+
 /// What World 4 came to: the wallets are empty, and hours later somebody
 /// pays. By then the anchors of all the turns in between are waiting. Sent
 /// at once, they opened their windows for minutes before the first march

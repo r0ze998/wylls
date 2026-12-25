@@ -241,6 +241,14 @@ pub const PUBLIC_RETRIES: u32 = 6;
 /// never exceeded in the first place: one `getTransaction` per 1,050 ms
 /// reads ≈ 0.95 tx/s with no 429, where the 400 ms process gap read ≈ 0.58
 /// tx/s (a 429 every ≈ 17 s, each costing `Retry-After: 10` + jitter).
+///
+/// Learned shares (keeper-pace, [`Pacer::learning`]): others behind the same
+/// address use up that budget, too, and no fixed gap fits what they leave. A
+/// method answered 429 makes from then on no more calls in [`SHARE_SPAN`]
+/// than the endpoint had just taken from it (at least [`SHARE_MIN`]), and
+/// tries one more every [`SHARE_GROWS`]. Without it a keeper with a long
+/// backlog met a 429 at about every tenth call and waited ten seconds or
+/// more each time.
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
@@ -248,6 +256,8 @@ pub struct Pacer {
     pub scope: PacerScope,
     /// Methods with their own minimum gap ([`Pacer::with_gaps`]).
     method_gaps: Vec<(String, Duration)>,
+    /// Whether a 429 teaches it the method's share ([`Pacer::learning`]).
+    learns: bool,
     /// The process-wide turn (FIFO: held across the gap wait).
     gap: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     /// Penalties by method ([`ALL_METHODS`]: every method); never held
@@ -286,6 +296,17 @@ pub const ALL_METHODS: &str = "*";
 /// At most one throttle log line per method per this long.
 pub const THROTTLE_LOG_EVERY: Duration = Duration::from_secs(60);
 
+/// What a learned share counts a method's calls over: the public devnet
+/// RPC's ten seconds and a margin for the way there.
+pub const SHARE_SPAN: Duration = Duration::from_millis(10_500);
+
+/// A learned share is never less: half of the public devnet RPC's budget. A
+/// neighbour's burst can leave nothing for a moment, and its 429 says that.
+pub const SHARE_MIN: usize = 5;
+
+/// A learned share grows by one call after this long without a 429.
+pub const SHARE_GROWS: Duration = Duration::from_secs(120);
+
 #[derive(Debug, Default, Clone)]
 struct MethodState {
     penalty: Duration,
@@ -297,6 +318,21 @@ struct MethodState {
     logged_at: Option<tokio::time::Instant>,
     /// The method's own gap is over at ([`Pacer::with_gaps`]).
     paced_until: Option<tokio::time::Instant>,
+    /// Its turns in the last [`SHARE_SPAN`], without the ones answered 429
+    /// ([`Pacer::learning`]).
+    turns: std::collections::VecDeque<tokio::time::Instant>,
+    /// Its learned share and since when.
+    share: Option<(usize, tokio::time::Instant)>,
+}
+
+impl MethodState {
+    /// When the learned share has room for one more turn.
+    fn share_until(&self, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
+        let (learned, since) = self.share?;
+        let grown = now.duration_since(since).as_secs() / SHARE_GROWS.as_secs();
+        let over = self.turns.len().checked_sub(learned + grown as usize)?;
+        self.turns.get(over).map(|t| *t + SHARE_SPAN)
+    }
 }
 
 /// One method's counters ([`Pacer::methods`]).
@@ -314,13 +350,17 @@ impl Pacer {
         Pacer::with_scope(min_gap, max_penalty, PacerScope::from_env())
     }
 
-    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]).
-    pub fn new_with_gaps(
+    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]) that also
+    /// learns each method's share of the endpoint's budget (type note).
+    pub fn learning(
         min_gap: Duration,
         max_penalty: Duration,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Pacer::with_gaps(min_gap, max_penalty, PacerScope::from_env(), gaps)
+        Arc::new(Pacer {
+            learns: true,
+            ..Pacer::build(min_gap, max_penalty, PacerScope::from_env(), gaps)
+        })
     }
 
     pub fn with_scope(min_gap: Duration, max_penalty: Duration, scope: PacerScope) -> Arc<Pacer> {
@@ -336,7 +376,16 @@ impl Pacer {
         scope: PacerScope,
         gaps: &[(&str, Duration)],
     ) -> Arc<Pacer> {
-        Arc::new(Pacer {
+        Arc::new(Pacer::build(min_gap, max_penalty, scope, gaps))
+    }
+
+    fn build(
+        min_gap: Duration,
+        max_penalty: Duration,
+        scope: PacerScope,
+        gaps: &[(&str, Duration)],
+    ) -> Pacer {
+        Pacer {
             min_gap,
             max_penalty: max_penalty.max(Duration::from_millis(1)),
             scope,
@@ -345,11 +394,12 @@ impl Pacer {
                 .filter(|(m, g)| *m != ALL_METHODS && *g > min_gap)
                 .map(|(m, g)| (m.to_string(), *g))
                 .collect(),
+            learns: false,
             gap: tokio::sync::Mutex::new(None),
             penalties: std::sync::Mutex::new(Default::default()),
             calls: AtomicU64::new(0),
             throttles: AtomicU64::new(0),
-        })
+        }
     }
 
     fn map(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, MethodState>> {
@@ -357,13 +407,15 @@ impl Pacer {
     }
 
     /// When `method` may go next because of penalties (its own or the
-    /// every-method one) or its own gap, if that is later than `now`.
+    /// every-method one), its own gap or its learned share, if that is later
+    /// than `now`.
     fn held_until(&self, method: &str, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
         let m = self.map();
         [method, ALL_METHODS]
             .iter()
             .filter_map(|k| m.get(*k).and_then(|s| s.until))
             .chain(m.get(method).and_then(|s| s.paced_until))
+            .chain(m.get(method).and_then(|s| s.share_until(now)))
             .filter(|u| *u > now)
             .max()
     }
@@ -417,6 +469,12 @@ impl Pacer {
             if !own.is_zero() {
                 st.paced_until = Some(at + own);
             }
+            if self.learns {
+                while st.turns.front().is_some_and(|t| at - *t >= SHARE_SPAN) {
+                    st.turns.pop_front();
+                }
+                st.turns.push_back(at);
+            }
             return;
         }
     }
@@ -441,6 +499,14 @@ impl Pacer {
             PacerScope::Process => ALL_METHODS,
         };
         self.penalize(key, retry_after);
+        if self.learns {
+            // What the endpoint took in the span before the turn it refused.
+            let mut m = self.map();
+            let st = m.entry(method.to_string()).or_default();
+            st.turns.pop_back();
+            let took = st.turns.len().max(SHARE_MIN);
+            st.share = Some((took, tokio::time::Instant::now()));
+        }
         self.note_throttle(method);
     }
 
@@ -483,10 +549,14 @@ impl Pacer {
                     PacerScope::Method => "it alone waits",
                     PacerScope::Process => "every method waits",
                 };
+                let share = st.share.map_or(String::new(), |(most, _)| {
+                    let span = SHARE_SPAN.as_secs();
+                    format!(", then makes at most {most} calls in {span} s")
+                });
                 format!(
                     "fclient rpc: {method} throttled (429) x{n} since the last line; {who} {} ms",
                     shown.as_millis()
-                )
+                ) + &share
             })
         };
         if let Some(l) = line {
