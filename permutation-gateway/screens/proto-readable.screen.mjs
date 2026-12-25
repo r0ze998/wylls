@@ -15,6 +15,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS = null, SCREEN_FILE } = process.env, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -194,7 +195,7 @@ describe('the prototype rule "banners"', { concurrency: 4 }, () => { for (const 
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
     if (SCREEN_FILE) await page.route('**/frontier/hud/proto.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(SCREEN_FILE) }));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.proto?.me && FS.proto.standings && FS.proto.lands.size >= 3 && FS.holdings?.length && FS.provinces.has('2,0') && FS.provinces.has('1,1'); }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.proto?.me && FS.proto.standings && FS.proto.lands.size >= 3 && FS.holdings?.length && FS.provinces.has('2,0') && FS.provinces.has('1,1'); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const states = Object.entries(STATES).filter(([s, [, , only]]) => (!ONLY || ONLY.includes(s)) && (!only || phone));
     const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };

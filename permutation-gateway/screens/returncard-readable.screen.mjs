@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { REPORT_SCHEMA, requestDigest } from '../../permutation-server/web/frontier/fexpedition.mjs';
 import { canonicalExpeditionAccounts, canonicalExpeditionRoles } from '../../permutation-server/web/frontier/fexpedition-identity.mjs';
@@ -143,7 +144,7 @@ describe('the expedition return card', { concurrency: 4 }, () => { for (const [n
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 30_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.holdings?.length > 0 && FS.overviews?.size; }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.holdings?.length > 0 && FS.overviews?.size; }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     // (the notices of a slow or lost read are not this card's; the check itself brings them on by holding the reads below)
     await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, #stale-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });

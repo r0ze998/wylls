@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel .inspect';
@@ -171,7 +172,7 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/${file}.html`, { timeout: 30_000 });
     if (file === 'index') await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.provinces?.get('2,0')?.province && FS.overviews?.size; }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.provinces?.get('2,0')?.province && FS.overviews?.size; }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, #stale-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
     // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)

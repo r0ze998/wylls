@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS = null, SCREEN_FILE, CSS_FILE } = process.env, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -186,7 +187,7 @@ describe('the card "March on a keep"', { concurrency: 4 }, () => { for (const [n
     for (const x of left) t.diagnostic(`left to a stylesheet: ${x}`);
     // a row pressed opens the order (which holds the seal: nothing is sent)
     await page.evaluate(put, 'one'); const row = page.locator('#hand-pop .kh-row').first(); await (phone ? row.tap() : row.click());
-    await page.waitForFunction(async () => !!(await import('/frontier/fstate.mjs')).FS.compose, null, { timeout: 8_000 });
+    await until(page, async () => !!(await import('/frontier/fstate.mjs')).FS.compose, null, { timeout: 8_000 });
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.json`, JSON.stringify({ found, left, log }, null, 1));
     assert.deepEqual([...new Set(found)], []);
     assert.deepEqual(errors, []);

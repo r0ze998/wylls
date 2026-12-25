@@ -16,6 +16,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const TRY = (process.env.TRY ?? '').split(',').filter(Boolean).map(x => x.split('=')), STRICT = process.env.STRICT === '1';
@@ -112,7 +113,7 @@ describe('the calendar of the player\'s own timers', { concurrency: 4 }, () => {
     for (const [f, by] of TRY) await page.route(u => u.pathname === `/frontier/${f}`, async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(by) }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && [...FS.provinces?.values() ?? []].some(v => v.province?.p === FS.holdings[0].p && v.province.q === FS.holdings[0].q && v.province.entries.length) && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && [...FS.provinces?.values() ?? []].some(v => v.province?.p === FS.holdings[0].p && v.province.q === FS.holdings[0].q && v.province.entries.length) && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="more"]:visible').first().click(); await page.locator(CARD).waitFor({ state: 'attached' });
     const look = async (label, evs) => {

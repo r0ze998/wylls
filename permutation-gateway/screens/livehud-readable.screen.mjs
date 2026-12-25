@@ -12,6 +12,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { LATEST_UNIX, HOME } from './world.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -103,7 +104,7 @@ describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/livehud.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.clock.setFixedTime(new Date(LATEST_UNIX * 1000 + 500));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`);
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.querySelector('.rail .waitp-tab'); }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && !!document.querySelector('.rail .waitp-tab'); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1000);
     const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
     // (the layout's slow pass comes once a second: what still stands after it is what a player sees)

@@ -16,6 +16,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { HOME } from './world.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#feed > .toast';
@@ -100,7 +101,7 @@ describe('the notices of a phone during play', { concurrency: 6 }, () => { for (
     page.on('request', r => { if (r.method() !== 'GET' && r.method() !== 'HEAD') posts.push(new URL(r.url()).pathname); });
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/phonelines.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`, { timeout: 60_000 });
-    await page.waitForFunction(async p => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell) && (!p || document.body.classList.contains('dpl-play')); }, phone, { timeout: 60_000 });
+    await until(page, async p => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell) && (!p || document.body.classList.contains('dpl-play')); }, phone, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const words = lang === 'ja' ? 'あなたの村に向かって、シンダーの軍勢 12,345 が来ています。第 1,234 ターンに着きます' : 'A host of 12,345 from Cinder is marching on your village. It arrives on turn 1,234';
     // (a line leaves after 4 s, sooner than a busy machine has measured it: the page's own hold — a march being composed sets it — stands while it is looked at)

@@ -19,6 +19,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -134,7 +135,7 @@ describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for 
     await NK.prepare(ctx, s.viewer, { lang }); await ctx.addInitScript(quiet); await ctx.addInitScript(hear); ctx.setDefaultTimeout(15_000);
     const page = await ctx.newPage(), errors = [], log = {}, found = [], left = [], tags = {};
     page.on('pageerror', e => errors.push(String(e)));
-    const open = async () => { await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`); await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await page.waitForFunction(async () => (await import('/frontier/fstate.mjs')).FS.plots?.v === 1); await page.waitForTimeout(1200); };
+    const open = async () => { await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`); await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 }); await until(page, async () => (await import('/frontier/fstate.mjs')).FS.plots?.v === 1); await page.waitForTimeout(1200); };
     const shot = async n => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${n}.png` }); };
     await open();
     // (while the states are looked at, the page's own next reads wait: they would draw the world's record over the state)

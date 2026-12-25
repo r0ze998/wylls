@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#dial-pop';
@@ -142,7 +143,7 @@ describe("this turn's list", { concurrency: 4 }, () => { for (const lang of ['ja
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/turnlist.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size; }, null, { timeout: 60_000 });
+    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size; }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const press = async q => { const e = page.locator(q).first(); await (phone ? e.tap() : e.click()); };
     await press('#bell-pill'); await page.locator(`${CARD} .turn-list`).waitFor();

@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#dial-pop';
@@ -159,7 +160,7 @@ describe("the turn dial's card", { concurrency: 8 }, () => { for (const place of
     if (process.env.CSS_FILE) await page.route('**/frontier/frontier.css*', async r => r.fulfill({ contentType: 'text/css', body: `${await readFile(new URL('../../permutation-server/web/frontier/frontier.css', import.meta.url), 'utf8')}\n${await readFile(process.env.CSS_FILE, 'utf8')}` }));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/${place}.html`, { timeout: 60_000 });
-    await page.waitForFunction(async play => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && (!play || (FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size)); }, place === 'index', { timeout: 60_000 });
+    await until(page, async play => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && Number.isInteger(FS.nowBell) && (!play || (FS.mode === 'play' && FS.holdings?.length && FS.provinces?.size)); }, place === 'index', { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const press = async q => { const e = page.locator(q); await (phone ? e.tap() : e.click()); };
     await press('#bell-pill'); await page.locator(CARD).waitFor();

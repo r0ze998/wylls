@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, PANEL = '#nchat-panel';
@@ -123,7 +124,7 @@ describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width,
     const open = async () => {
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 30_000 });
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-      await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.wallet && Number.isInteger(FS.citizen?.faction); }, null, { timeout: 60_000 });
+      await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return FS.playReady && FS.meStatus === 'ready' && FS.wallet && Number.isInteger(FS.citizen?.faction); }, null, { timeout: 60_000 });
     };
     await open();
     // (the chat's answer names the page's own world and program: read from the page, which is then opened again)
