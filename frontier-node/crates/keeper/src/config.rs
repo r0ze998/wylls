@@ -30,7 +30,8 @@
 //! # feed = "rpc" only: where the polled feed persists (default "<journal>.feed"; "off": in memory only)
 //! feed_store = "keeper.journal.sqlite.feed"
 //! # loud-keeper: the money and the pace in one small file without a secret, for the herald's
-//! # `--keeper-health` (default "<journal>.health.json"; "off": none)
+//! # `--keeper-health` (default "<journal>.health.json"; "off": none). Everybody may read the file;
+//! # a herald that runs as another user needs it in a directory that user can enter
 //! health_file = "keeper.journal.sqlite.health.json"
 //! funding_warn_days = 3                       # the log warns below this many days of money
 //! # feed = "rpc" only: transactions one poll fetches (the first read in chunks; 0 = all at once)
@@ -312,8 +313,8 @@ pub struct KeeperConfig {
     /// `/v1/status` `funding.level`, the health file). Default 3.
     pub funding_warn_days: u64,
     /// loud-keeper: where the keeper writes its money and its pace for the
-    /// herald ([`crate::health`]; no address, key or path in it). Default
-    /// `<journal>.health.json`; `"off"`: nowhere.
+    /// herald ([`crate::health`]; no address, key or path in it, and every
+    /// user may read it). Default `<journal>.health.json`; `"off"`: nowhere.
     pub health_file: HealthFileConf,
     pub daily_budget_lamports: u64,
     /// Most lamports the versions of one write may cost (§8.2 duplicates bound).
