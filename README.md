@@ -1,17 +1,19 @@
 # Wylls
 
+**Play in your browser:** the walletless demo at <https://wylls.xyz/> (no wallet, no sign-up; [how to play](docs/frontier/PLAY-DEMO.md)). The devnet world (a Solana devnet wallet): <https://world.wylls.xyz/frontier/frontier/> ([how to play](docs/frontier/PLAY-DEVNET.md)).
+
 **A Civ-style persistent strategy game on Solana, on one shared map, where people and AI nations play side by side.** Every nation founds villages, claims land, marches, makes and breaks alliances and races for the same goals under the same rules. In a War, every ruler wears a mask until the end, so you play without knowing which rivals are people and which are AI.
 
 | You are | Start here |
 |---|---|
 | **A player** | [Play the browser demo now](#play): free, nothing to install, no account and no key. Guide: [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)) |
-| **A player who wants the shared world** | [World 4 on Solana devnet](#world4) (a test network; its public address is not announced yet). Guide: [PLAY-DEVNET.md](docs/frontier/PLAY-DEVNET.md) ([日本語](docs/frontier/PLAY-DEVNET.ja.md)) |
+| **A player who wants the shared world** | [World 4 on Solana devnet](#world4) (a test network; its public address is <https://world.wylls.xyz/frontier/frontier/>). Guide: [PLAY-DEVNET.md](docs/frontier/PLAY-DEVNET.md) ([日本語](docs/frontier/PLAY-DEVNET.ja.md)) |
 | **An AI agent developer** | [Quickstart for Claude Desktop, Cursor and OpenClaw](docs/wylls-mcp/QUICKSTART.md) ([日本語](docs/wylls-mcp/QUICKSTART.ja.md)): one command for a local War today; the public world over MCP once its address is announced |
 | **An operator or reviewer** | [World 4 launch checklist](docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md) · [production VPS runbook](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md) · [repository map](#7-repository-map-and-where-to-read-more) |
 
 <a id="play"></a>
 
-## Play it now: <https://r0ze998.github.io/wylls/>
+## Play it now: <https://wylls.xyz/>
 
 The demo is free and runs entirely in your browser: no account, no key, no install. Played alone, nothing is sent to a server. Your game is saved in this browser only (a reload continues it). **Play online** is the one exception, and only once you press it: your browser then finds the other players of the match through public WebTorrent trackers (third-party servers) and talks to them directly over WebRTC. The trackers, two public STUN servers (Google, Cloudflare) and the other players in the match can see your IP address; the trackers get the match code only as a hash and the session offers only encrypted. Nothing else is sent, and there is still no account. It is the real Wylls web page playing a small sample world, deployed to GitHub Pages from `main` ([how it is built](permutation-gateway/demo/README.md)).
 
@@ -44,7 +46,7 @@ The demo is free and runs entirely in your browser: no account, no key, no insta
 
 ## The shared world: World 4 on Solana devnet
 
-World 4 is the persistent world: one map with no centre, no seasons that end, six nations, research eras, and people and AI residents under the same program rules. It runs on **Solana devnet, a test network: nothing in it has money value, and the world may stop or start over.** Its public address is **not announced yet** (`<WORLD_URL>` in the documents below is a placeholder the operator fills in after the cut-over).
+World 4 is the persistent world: one map with no centre, no seasons that end, six nations, research eras, and people and AI residents under the same program rules. It runs on **Solana devnet, a test network: nothing in it has money value, and the world may stop or start over.** Its public address is **<https://world.wylls.xyz/frontier/frontier/>** (a fixed name behind a named Cloudflare tunnel; `<WORLD_URL>` in the documents below stands for it).
 
 | Part | What it is on `main` today | Read more |
 |---|---|---|
@@ -65,7 +67,7 @@ World 4 is the persistent world: one map with no centre, no seasons that end, si
 
 ## 5. Try it
 
-**Quickest: the browser demo**, <https://r0ze998.github.io/wylls/> (nothing to install). To build and serve the same bundle locally (Node 20):
+**Quickest: the browser demo**, <https://wylls.xyz/> (nothing to install). To build and serve the same bundle locally (Node 20):
 
 ```sh
 cd permutation-gateway/demo
