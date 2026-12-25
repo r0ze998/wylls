@@ -8,6 +8,8 @@
 // nobody can say which address a count was, this gateway included.
 // The address itself is written nowhere, and no saved record and no line of the log has an address or its tag beside a
 // player's account; the tags do not even stand in the order in which they came (`put`), which would match the players'.
+// What this does not hide: while the day runs, the secret is in the same file, and a count that only one player and only one
+// tag have can tell whose tag it is. So that day's file is still to be kept private; when the day is over, both are gone.
 // (No import from this repository: scripts/devnet/load/gateway-code.mjs runs the book from its source text.)
 import { createHmac, randomBytes } from 'node:crypto';
 

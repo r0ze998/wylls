@@ -174,16 +174,18 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
   `tag`: the first 24 hex of an HMAC-SHA256 with a random secret of the day (`src/frontier/address-tags.mjs`), `sponsorJoin.secret`
   for the operator's day and `quotaSecret` for the game day (`quota["addr:<tag>"]`: sends of somebody who is not a confirmed
   citizen; their record and log line say `address`). The secret stands beside its counts, so the limits go on after a restart, and
-  goes from the file with them: the book's within a minute after the operator's midnight, the quota's with the first send of the
-  next game day and after 24 hours at most, also when nobody plays. From then on nobody can say which address a count was. No
+  goes from the file with them, **while the gateway runs**: the book's within a minute after the operator's midnight, the quota's
+  with the first send of the next game day and after 24 hours at most, also when nobody plays. From then on nobody can say which
+  address a count was. The file of a gateway that stays stopped or was moved keeps its last day: clean it as below, or delete it. No
   record and no log line has a tag beside a player's account. The request limits per address are kept in memory only, for minutes.
-  - While its day runs, whoever has the file can still try addresses against it. Keep it private (mode 0600), and leave the secrets
+  - While its day runs, whoever has the file can still try addresses against it, and a number that only one player and only one
+    tag have (say, 137 acts) tells whose tag it is. Keep the file private (mode 0600), and leave the secrets
     out of a copy that is kept (a backup would hold them past their day). A gateway that starts from such a copy makes new ones:
     only the day's counts by network begin again. A crash in the middle of a write can leave a `relay-state.json.<pid>.….tmp`
     beside the file: delete it.
 
     ```bash
-    node -e 's = JSON.parse(fs.readFileSync(0)); delete s.quotaSecret; delete s.sponsorJoin?.secret; console.log(JSON.stringify(s))' < relay-state.json > relay-state.backup.json
+    (umask 077; node -e 's = JSON.parse(fs.readFileSync(0)); delete s.quotaSecret; delete s.sponsorJoin?.secret; console.log(JSON.stringify(s))' < relay-state.json > relay-state.backup.json)
     ```
   - The file of an older gateway (addresses in `quota` and `relayPending`, plain hashes in `sponsorJoin`) loads and its counts go on;
     the start writes it anew without them. An older gateway loads the new file, but counts that day's networks from zero and writes
