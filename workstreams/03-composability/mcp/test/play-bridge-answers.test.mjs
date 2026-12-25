@@ -34,6 +34,8 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual(g.handed, []);
     const s = await g.ask('play_status');
     assert.deepEqual([s.server.mode, s.dryRunsSeen, s.you.entered], ['dry-run', 1, what !== 'an entry']);
+    // (the numbers all players share go down in a rehearsal too; the server's own note says that they stop nobody)
+    assert.match(s.server.note, /^dry run: .* only counted and stops nobody, also at 0 left/);
     // nowhere is it told as a refusal: not in the answer's own lines, not in the last orders, not in why it is not offered again at once
     assert.deepEqual([r.log.at(-1).step, r.log.at(-1).outcome, r.log.at(-1).code], ['act', 'dry-run', null]);
     assert.deepEqual([s.lastOrders[0].state, s.lastOrders[0].code], ['dry-run', null]);
@@ -65,6 +67,7 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual(said(r), ['act', 'not-sent', false, 'PlayDailyCap'], JSON.stringify(r)); assert.match(r.detail, /PlayDailyCap/);
     const s = await g.ask('play_status');
     assert.deepEqual([s.mySendsToday.sends, s.mySendsToday.pausedUntilMs > g.clock.t * 1000, g.handed], [0, true, []], 'not counted against the player, and not asked again at once');
+    assert.deepEqual([s.server.today.writesLeft, s.server.note], [0, undefined], 'here the number does stop everybody');
     const o = await g.ask('play_options');
     assert.deepEqual([o.canActNow, o.myLimit?.until], [false, new Date(s.mySendsToday.pausedUntilMs).toISOString()], JSON.stringify(o.myLimit));
     // why it waits is told in the server's words, with the time there is room again; a client that starts again hears it too

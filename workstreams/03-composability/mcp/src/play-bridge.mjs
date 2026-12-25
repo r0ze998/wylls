@@ -187,7 +187,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null,
       ...(obs.holding ? { ...(obs.settled ? villageNow(obs) : {}), armies: armiesOf(obs.me?.record, obs.bell, placesOf(W)) } : {}) },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
-    operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together' } : null,
+    operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together', ...(typeof sv.note === 'string' ? { note: sv.note.slice(0, 300) } : {}) } : null,
     ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
     mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
     notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
