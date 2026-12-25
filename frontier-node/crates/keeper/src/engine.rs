@@ -190,12 +190,12 @@ pub struct EngineParams {
 /// [`EngineParams::housekeeping_sends_per_call`].
 pub const HOUSEKEEPING_SENDS_PER_CALL: u32 = 48;
 
-/// keeper-skip-fix: the order one send call walks its writes in (stable by
-/// key inside a rank): window-closing and player writes, then the game's
-/// delay writes (beacon, gathers, resolves, skips, settles, …), then the
-/// archive (class D, but rent recovery) and class N housekeeping last.
-/// Before, the walk was by key alone: every `close-seed:*` and `archive:*`
-/// key went out before any `skip:*` one.
+/// keeper-skip-fix: the order one send call walks its writes in (inside a
+/// rank: [`Engine::send_candidates`]): window-closing and player writes,
+/// then the game's delay writes (beacon, gathers, resolves, skips, settles,
+/// …), then the archive (class D, but rent recovery) and class N
+/// housekeeping last. Before, the walk was by key alone: every
+/// `close-seed:*` and `archive:*` key went out before any `skip:*` one.
 pub fn send_rank(kind: &str, class: Class) -> u8 {
     match class {
         Class::W | Class::P => 0,
@@ -747,16 +747,23 @@ impl Engine {
     /// Feed/kind eligible queue entries; the send loop performs its usual
     /// timing, budget and payer checks only after this fail-safe filter.
     pub fn send_candidates(&self, kinds: Option<&[&str]>) -> Vec<String> {
-        let mut c: Vec<(u8, &String)> = self
+        let mut c: Vec<_> = self
             .pending
             .iter()
             .filter(|(_, p)| self.allows_write_kind(p.spec.kind))
             .filter(|(_, p)| kinds.is_none_or(|ks| ks.contains(&p.spec.kind)))
-            .map(|(k, p)| (send_rank(p.spec.kind, p.spec.class), k))
+            .map(|(k, p)| {
+                let duty = k.split_inclusive(':').next();
+                (send_rank(p.spec.kind, p.spec.class), duty, p.spec.bell, k)
+            })
             .collect();
-        // (stable: key order inside a rank, as before)
-        c.sort_by_key(|(r, _)| *r);
-        c.into_iter().map(|(_, k)| k.clone()).collect()
+        // keeper-pace: inside a rank duty by duty as before, and of one duty
+        // the oldest turn first. A long pass is cut off, and by key alone
+        // the same provinces' skips were left out each time: in a catch-up
+        // the last province stood still for an hour, until the others had
+        // nothing left to skip.
+        c.sort();
+        c.into_iter().map(|(.., k)| k.clone()).collect()
     }
 
     pub fn persist_feed_block(&self, journal: Option<&Journal>) -> Result<(), String> {
@@ -5012,6 +5019,41 @@ mod tests {
             EXPIRY_SLOTS + 3
         ));
         assert_eq!(j.in_flight().unwrap().len(), 1);
+    }
+
+    /// keeper-pace: a long pass is cut off, and by then the provinces that
+    /// are furthest behind have had their turn. By key alone the same ones
+    /// were left out each time.
+    #[test]
+    fn fkc_pace_the_oldest_turn_of_each_duty_goes_first() {
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        for (key, class, bell) in [
+            ("skip:-1,0:97:12", Class::D, 97),
+            ("skip:2,0:9:12", Class::D, 9),
+            ("skip:3,0:21:12", Class::D, 21),
+            ("seed:98:4", Class::D, 98),
+            ("seed:101:4", Class::D, 101),
+            ("close:slot:1,0:7", Class::N, 7),
+            ("reveal:5:12", Class::W, 12),
+            ("reveal:8:10", Class::W, 10),
+        ] {
+            let mut s = spec(key, class, abi::tag::SKIP_QUIET);
+            s.bell = Some(bell);
+            assert!(e.ensure(s, 10));
+        }
+        assert_eq!(
+            e.send_candidates(None),
+            [
+                "reveal:8:10",
+                "reveal:5:12",
+                "seed:98:4",
+                "seed:101:4",
+                "skip:2,0:9:12",
+                "skip:3,0:21:12",
+                "skip:-1,0:97:12",
+                "close:slot:1,0:7",
+            ]
+        );
     }
 
     /// keeper-pace: a write of much compute that is lost again and again
