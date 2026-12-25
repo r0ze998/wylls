@@ -9,4 +9,7 @@ export default {
   'この世界は、テスト用の試験運用版です。ゲームの中の物や記録にお金としての価値はなく、換金も賞金もありません。世界は予告なく止まったり、最初からやり直しになったりすることがあります。':
     'This world is a test trial. Things and records in it have no money value: nothing can be cashed out and there are no prizes. The world may stop or start over without notice.',
   'テスト用の世界について': 'About this test world',
+  // (launch lane 9: the two draft pages, terms.html and privacy.html)
+  '利用規約（下書き）': 'Terms (draft)',
+  'プライバシー（下書き）': 'Privacy (draft)',
 };

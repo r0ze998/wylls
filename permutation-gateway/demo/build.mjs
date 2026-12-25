@@ -317,6 +317,9 @@ await cssWalk(OUT);
 
 // ------------------------------------------------------------------ the pages
 const TAG = '<script type="module" src="demo-world.js"></script>\n';
+const legalLinks = (l, terms, privacy) => `<span lang="${l}"><a href="terms.html#${l}" target="_blank" rel="noopener">${terms}</a> <a href="privacy.html#${l}" target="_blank" rel="noopener">${privacy}</a></span>`;
+const LEGAL_LINKS = `    <p class="demo-legal">${legalLinks('ja', '利用規約（下書き）', 'プライバシー（下書き）')}${legalLinks('en', 'Terms (draft)', 'Privacy (draft)')}</p>\n`;
+const LEGAL_CSS = `<style>.demo-legal{display:none;flex:none;margin:0;padding:0 14px;font-size:var(--t1)}#panel[data-kind="more"][data-drawer="open"]>.demo-legal{display:block}html[lang="ja"] .demo-legal [lang="en"],html[lang="en"] .demo-legal [lang="ja"]{display:none}.demo-legal a{display:inline-flex;align-items:center;min-height:44px;margin-right:14px;color:var(--hud-ink)}@media (min-width:760px){.demo-legal{margin:0 5px;border-radius:0 0 6px 6px;background:var(--paper-sheet)}.demo-legal a{color:var(--ink)}}</style>\n`;
 const pages = (await readdir(join(OUT, 'frontier'))).filter(f => f.endsWith('.html'));
 for (const f of pages) {
   const p = join(OUT, 'frontier', f);
@@ -336,6 +339,11 @@ for (const f of pages) {
   //  demo is no test network world, and its first load is at budget: the tag goes, and the module, its sheet and its words
   //  are not copied (SKIP above); check.mjs holds it)
   { const DN = '<script type="module" src="devnetnotice.mjs"></script>\n'; if (f === 'index.html' && s.split(DN).length !== 2) throw new Error(`walletless demo: frontier/index.html has no one ${DN.trim()} line to drop`); s = s.replace(DN, ''); }
+  // (launch lane 9: the draft terms and privacy pages, frontier/terms.html + privacy.html, copied with the web tree — two
+  //  plain links under the More sheet, the place the live page has them (devnetnotice.mjs). Static markup and one rule
+  //  sheet of the page itself: no script, so nothing is added to the first-load script. Both languages stand in the page,
+  //  the one of <html lang> shows, and each link opens that language)
+  if (game) { const END = '    <div id="panel-body"></div>\n'; if (s.split(END).length !== 2) throw new Error(`walletless demo: frontier/${f} has no one ${END.trim()} line for the terms and privacy links`); s = s.replace(END, () => END + LEGAL_LINKS).replace('</head>', () => `${LEGAL_CSS}</head>`); }
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
