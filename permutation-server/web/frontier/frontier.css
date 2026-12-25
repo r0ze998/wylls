@@ -3038,6 +3038,31 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
   body:not([data-stage="none"]):not(:has(.plate-main[data-act="home"])):has(.banner:not([hidden])) .feed { top: calc(var(--strip) + 8px + 3 * var(--target) + 20px + 48px); }
   body:not([data-stage="none"]):not(:has(.plate-main[data-act="home"])):has(#stale-banner:not([hidden])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 8px + 3 * var(--target) + 20px + 96px); }
 }
+/* The page's own lines over the map had places meant for a banner of one line. It has two on a wide screen and two to six
+   on a phone, and it can stand for hours (turns resolved late, or not at all): the red line hid its last lines, and on a
+   play page a notice began under its foot, and under the red line. While the red line is up (on a phone: a notice too)
+   the banner keeps to one line; the whole sentence is back when they go. A banner with a button (local play's re-read)
+   stays whole. */
+body:has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 759px) {
+  body:has(.feed .toast) #stale-banner:not(:has(button)) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* two rows of map keys, or none (the nation choice): the banner stands right under the dial, whose bell hangs 16 px into
+     it and lay on its first line (the words begin under the bell); the red line stands under the second row, whose key it
+     touched on a narrow phone, and a notice under the red line */
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) #stale-banner { padding-top: 18px; }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) #error-line { top: calc(var(--strip) + 104px); }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 48px); }
+}
+/* (narrower than 360 px "Unknown error (HTTP503)" takes two lines) */
+@media (max-width: 359px) { body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 68px); } }
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
+  /* …held sideways the village's bar is 115 px under the strip: both lines are low, and the red one stands close under the
+     banner, or in its place, so that a notice keeps its own above the bar (it was behind it). A block of its own: the other
+     sideways block holds the nation picker's rules and nothing else (web-frontier-test-gaps-54-sideways-picker.test.mjs) */
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])) :is(#stale-banner, #error-line) { padding-block: 3px; }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):not(:has(#stale-banner button)) #error-line { top: calc(var(--strip) + 36px); }
+  body:is([data-stage="none"], :has(.plate-main[data-act="home"])):not(:has(#stale-banner button)):has(#stale-banner:not([hidden])) #error-line { top: calc(var(--strip) + 36px + 31px); }
+}
 
 /* (round 42: the boundary editor's rules stand before the film's frame, which closes the stylesheet — web-frontier-pretake-frame.test.mjs) */
 /* Boundary editing needs the original canvas and its next-step tiles in view. */
