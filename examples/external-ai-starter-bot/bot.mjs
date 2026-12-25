@@ -5,6 +5,7 @@
 //   node bot.mjs --url <MCP_URL> --once                      one look at the world
 //   node bot.mjs --url <MCP_URL> --mode advisor --nation 2   ranked priorities for one nation, every turn
 //   node bot.mjs --url <MCP_URL> --mode play --dry-run       what it would order, without ordering
+//   node play.mjs --url <MCP_URL>                            play, through the player's own local bridge (play.mjs)
 //
 // The loop of one tick is `tick()` below: read (strategy.readPlan) → picture (strategy.overview) → advice
 // (strategy.advise) → and only in play mode on a server that offers the play loop: status → options → choose → act.
@@ -101,7 +102,7 @@ export async function tick({ client, caps, opts, first = true }) {
   if (opts.mode === 'play' && caps.play !== 'loop') {
     mode.ran = 'advisor';
     mode.why = caps.play === 'forward'
-      ? 'this server only forwards orders already made by a player\'s own key; this kit holds no key, so it advises instead (see the README: "Playing")'
+      ? 'this server only forwards orders already made by a player\'s own key; this kit holds no key, so it advises instead (to play: play.mjs, see the README: "Playing")'
       : 'this server is read-only (it lists no play tools), so the bot advises instead';
   }
   // ---- 4. advice (a closer look at the hottest tiles first)
@@ -130,7 +131,7 @@ export async function tick({ client, caps, opts, first = true }) {
   const acted = await read('play_act', { choice: picked.choice }, { idempotent: false });
   if (!acted.ok) { play.error = acted.error; return report; }
   const v = acted.value ?? {};
-  Object.assign(play, { sent: v.sent === true, did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
+  Object.assign(play, { sent: v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
   return report;
 }
 
@@ -161,6 +162,7 @@ export function render(r) {
     if (p.error) L.push(`  play: ${p.error.code} — ${p.error.message}`);
     else if (p.choice === null) L.push(`  play: nothing asked — ${p.why}`);
     else if (p.dryRun) L.push(`  play (dry run): would ask for ${p.choice} — ${p.why}`);
+    else if (p.rehearsed && !p.sent) L.push(`  play: asked for ${p.choice} — checked, not sent: the server is in dry-run mode`);
     // (a refusal's code — the leading word of the bridge's answer, e.g. SessionCap — is shown; its free text is not)
     else L.push(`  play: asked for ${p.choice} — ${p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${!p.sent && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
   }
@@ -192,6 +194,8 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     else for (const line of render(last)) out(line);
     if (opts.once || (opts.maxTicks !== null && n + 1 >= opts.maxTicks)) break;
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
+    // (stopped during the tick: an abort that has already happened would not end the wait)
+    if (signal?.aborted) break;
     await sleep(opts.intervalMs, signal);
   }
   return last?.ok ? 0 : 1;

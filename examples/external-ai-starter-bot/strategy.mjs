@@ -17,7 +17,7 @@
 
 /** The read tools of the public server (always there), and the world tools some servers add. */
 export const BASE_READS = Object.freeze(['get_world_season', 'get_standings', 'get_nations', 'get_sieges', 'get_season_final', 'get_public_holding']);
-export const WORLD_READS = Object.freeze(['get_world_status', 'get_map_view', 'get_map_ring', 'get_keep_history', 'get_war_report', 'get_chronicle', 'get_events', 'get_world_goals']);
+export const WORLD_READS = Object.freeze(['get_world_guide', 'get_world_status', 'get_map_view', 'get_map_ring', 'get_keep_history', 'get_war_report', 'get_chronicle', 'get_events', 'get_world_goals']);
 /** Play tools a server may offer: a turn loop that picks among offered orders (status → options → act). */
 export const PLAY_LOOP = Object.freeze(['play_status', 'play_options', 'play_act']);
 /** Play tools that only FORWARD a transaction the player's own key already made. This kit holds no key, so it never calls them. */

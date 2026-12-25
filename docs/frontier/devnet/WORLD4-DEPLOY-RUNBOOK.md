@@ -34,11 +34,12 @@
 > authority-world4（`8e987ys…`、upgrade と season の authority）、program-world4（`Eei9CDj…`）、buffer-world4（`9ciFP6u…`）。
 > world 3 の `authority.json`・`deployer.json`・program id はどの手順にも出てきません。
 
-Status: **run.** World 4 is deployed (the SBPF v3 build of #806) and its Season 4 was initialized on devnet on
-2026-12-20 at 12:01 JST; its turns have not been settled since 2026-12-21 (§10). The steps below stand as they were
-written on 2026-12-18, before the run. Whoever repeats one (for a new world: §10.4) needs r0ze's go for that exact step
-again (deploy, announce, create, keeper start, public URL). Nothing here was sent to devnet by world4-build. Numbers
-are measured locally unless marked otherwise.
+Status on 2026-12-26: **World 4 exists, and its turns have not been settled since 2026-12-21; §10 is the choice this
+leaves.** Its world record was created on devnet on 2026-12-20; what runs today is in the state paragraph of
+[WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md). This page is the plan as it was written before that
+(2026-12-18; world4-build sent nothing to devnet), not a record of what was sent. To do a step again (for a new world:
+§10.4) needs r0ze's go for that exact step (deploy, announce, create, keeper start, public URL). Numbers are measured
+locally unless marked otherwise.
 Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WORLD4-DRYRUN.md` (dry run),
 `NEW-WORLD-RUNBOOK.md` (how world 3 was made; the same steps, a second time, on a second program).
 

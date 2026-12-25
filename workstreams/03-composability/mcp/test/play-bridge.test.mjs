@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS } from '../src/play-remote.mjs';
+import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName } from '../src/play-remote.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
 import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
 
@@ -188,4 +188,21 @@ test('P4 MCP over stdio by hand', async () => {
   assert.equal(JSON.parse(await handle('[]')).error.code, -32600);
   assert.equal(await handle(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })), null, 'a stray response is not answered');
   assert.match(BRIDGE_INSTRUCTIONS, /no money value/);
+});
+
+test('P5 what a player is told before anything is asked: dry run, the nation, a store by its name in the guide', () => {
+  assert.match(DRY_RUN_AHEAD, /nothing is sent/); assert.match(DRY_RUN_SAYS, /not an error/);
+  assert.doesNotMatch(DRY_RUN_SAYS, /next turn/, 'the bridge holds the order for a few turns after a dry run');
+  assert.equal(nationNote(2), 'You would enter Cinder (nation 2); this bridge has no order that changes it later. For another nation, start the bridge with --nation 0-5 before you enter: 0 Aster, 1 Borealis, 2 Cinder, 3 Dunmar, 4 Ember, 5 Fjordal.');
+  assert.deepEqual(['Food', 'Horses', 'Gold'].map(storeName), ['Food', 'Arms', 'Gold']);
+});
+
+test('P6 the nation: the first start keeps one, it can change until an entry may have left, and a restart needs no --nation', () => {
+  const at = (nation, ...lines) => ({ nation, journal: Object.fromEntries(lines.map(([kind, state], i) => [`b${i}`, { kind, state }])) });
+  assert.deepEqual([nationOf({ state: null, asked: null, own: 4 }), nationOf({ state: null, asked: 2, own: 4 })], [4, 2]);
+  assert.deepEqual([nationOf({ state: at(4), asked: 2, own: 4 }), nationOf({ state: at(2, ['join', 'landed']), asked: null, own: 4 }), nationOf({ state: at(2, ['join', 'landed']), asked: 2, own: 4 })], [2, 2, 2]);
+  for (const s of ['intended', 'refused', 'not-sent', 'failed']) assert.equal(nationOf({ state: at(4, ['join', s]), asked: 0, own: 4 }), 0, s);
+  for (const line of [['join', 'landed'], ['join', 'signed'], ['join', 'sent'], ['join', 'unknown'], ['join', 'expired-unknown'], ['home', 'refused'], ['harvest', 'landed']]) {
+    assert.throws(() => nationOf({ state: at(4, line), asked: 2, own: 4 }), e => e.code === 'NationFixed' && /already asked to enter Ember \(nation 4\)/.test(e.message), line.join());
+  }
 });
