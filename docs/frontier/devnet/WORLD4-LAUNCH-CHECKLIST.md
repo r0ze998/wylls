@@ -254,7 +254,9 @@ built.
 - [ ] `--replay <dir>/archive-w4.jsonl --print` rebuilds the served answer from the archive alone (the judges' backup
       is the archive: back it up, never rotate it away).
 - **State on 2026-12-25**: the judges run beside World 4's herald on the operator's Mac since 2026-12-24 (WORLD4-JUDGES,
-  "State"). They only read: no key, no transaction, 0 SOL. On the VPS they still have to be installed with the unit above.
+  "State"), but many of their chain reads are refused (HTTP 429 from their one RPC URL). They need a dedicated RPC (§3)
+  before the opening. They only read: no key, no transaction, 0 SOL. On the VPS they still have to be installed with the
+  unit above.
 
 ## 7. AI residents
 
@@ -290,8 +292,12 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       visitor in one bucket).
 - [ ] An edge rate limit on `/gw/` is in place (layout A's one Cloudflare rule, or layout B's nginx zones).
 - [ ] `wylls-status.timer` runs; `status.jsonl` shows `overall` OK for a full day before the address is given out.
-- [ ] **The world moves.** Read from the chain: every open province's next turn to settle is the current turn, or within a
-      few turns of it, and stays so for that same day. On 2026-12-25 it was about 700 turns behind.
+- [ ] **The world moves.** `node scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json --season
+      9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx` (on the VPS: `wylls-status.timer` with the arguments of
+      `env/world4/status.env.example`) reports `keeper.resolve` as OK with "all caught up": every province it reads is at
+      most 6 turns behind the chain's turn. It stays so for that same day. OK without those words is not enough (up to 24
+      turns behind is still OK), and more than 144 turns behind is FAIL. On 2026-12-25 the 67 inner provinces were about
+      700 turns behind; `keeper.resolve` does not read the wide provinces.
 - [ ] **Terms, privacy and contact [r0ze].** The owner decided on 2026-12-19 (Q-OPS-1 (a)): the short notice first, full
       terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
       filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and

@@ -10,10 +10,16 @@ World 4 is deployed (#806). Its record on devnet says it was created on 2026-12-
 began at 11:57 JST.
 
 The judges run beside its herald on the operator's Mac since 2026-12-24 (11:08 JST), started with that herald, the RPC, a
-directory, `--program` and `--cluster devnet`, and write `answer.json` there. Nothing has been judged as reached yet: no
-flag keep held for 24 hours, no world first in science, the marker not posted. World 4's turns stand still
-([WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md), "State"), so there is nothing new to judge until the keeper has
-caught up. They read only: no key, no transaction, 0 SOL.
+directory, `--program` and `--cluster devnet`, and write `answer.json` there.
+
+**Many of their chain reads fail.** They have one RPC URL and no fallback, and it often answers HTTP 429 (too many requests):
+181 of the last 400 log lines on 2026-12-25 at about 21:30 JST were such refusals, for the clock, the research records and
+the marker. A failed read keeps the last served answer, so a result can appear late. They need a dedicated RPC, and a
+fallback, before the opening.
+
+Nothing has been judged as reached yet: no flag keep held for 24 hours, no world first in science, the marker not posted.
+World 4's turns stand still ([WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md), "State"), so there is nothing new
+to judge until the keeper has caught up. They read only: no key, no transaction, 0 SOL.
 
 The VPS unit (`wylls-world4-judges.service`) is only a template so far.
 

@@ -324,8 +324,11 @@ see the other host; both would sign the same duties from the same payers.
 
 1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
    not gateway, not tunnel.
-2. Announce nothing. On the Mac: stop the supervisors first, then the processes (saved PIDs only; never by name):
-   gateway, keeper. Back up the keeper journal there (`sqlite3 … .backup`).
+2. Announce nothing. **Two worlds run on the Mac (§0): stop only the one that moves, World 4**, and leave World 3's
+   processes alone. World 4's are the ones whose command line or config file names program
+   `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` and the 412xx ports. On the Mac: stop its supervisors first, then its
+   processes (saved PIDs only; never by name): gateway, keeper. Check that no World 4 keeper is left before
+   step 3. Back up the keeper journal there (`sqlite3 … .backup`).
 3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
    `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
    `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its
