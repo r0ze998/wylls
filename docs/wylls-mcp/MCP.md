@@ -29,7 +29,7 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 | `submit_orders` | `requestId`, `turn`, `orders[0..12]`, `commit?` | `{ok, turn, applied[], refused[], nextTurn?}`. The order kinds are harvest, build, train, muster, dissolve, garrison, explore, march, research, territory, plot and caravan; the schema says what each does and what its numbers mean (`item` 0 farm, 1 woodcutter, …; `unit` 0 spearman, …; `tech` 0 agriculture, …). An order refused as `Insufficient` names what is `short`: `{ore: 6}`. |
 | `send_diplomacy` | `requestId`, `turn`, `action` | the same shape. Ops: offer (`kind: ally` **requires `share_pct` 20, 35 or 50**; `truce` takes none), accept, decline, extend, joint, gift, betray, say (`phrase` 1..12, `emoji?`), vote, council, aid, mediate; the schema says what each does, for how long, and the words of each phrase. Every pact and every share ends at turn 60, the last bell. |
 | `place_deduction_pin` | `requestId`, `turn`, `nation`, `guess` | `{ok, pins, locked, lockedAtTurn, refused?}`: your pins. They are never shown to anyone and are never a world input. They lock at T65. Here `refused` is one `{index, code}` object, not a list. |
-| `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and news addressed to you, after `since`, plus `nextSince` |
+| `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and what became of your own armies, caravans and aid (below), after `since`, plus `nextSince` |
 | `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks (a match won: the winners first, then the others by how far they got; a time-up: by how far they got, then by land), identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the prize as paid, and `resultHash` |
 
 ### Where the five ways to win stand
@@ -66,6 +66,29 @@ Both details of `get_match_state` carry what the page's goal card and its tabs s
 Not listed: `harvest` (free), `dissolve`, `explore`, `plot`, a march to any other tile. The list follows from the state, so it is no part of `stateHash`. `rules` (`full` only) holds the numbers behind it: the turns of the war, the village's slots and room, what a march costs, and each kind of troops with its class, strength and price.
 
 **What happens on turn N is in the state on turn N + 2 at the latest** (`rules.turns.toldAfter`): an army's arrival and its battle, a caravan's load, a council meeting, the end. An army on its way is in `marches` and, from the turn after it has left, not in `hosts` until then; it is not lost.
+
+### What the news tells
+
+`turn` is the turn it happened on, not the turn it was told. `a` and `b` are nations.
+
+| Kind | What it tells |
+|---|---|
+| `battle` | a battle in which you had troops: `at` (and `place`: `castle` with its `nation`, `marker`, `camp`, `home`, a `stop` on the way to the marker); `yours[]` and `others[]`, each with its `unit`, its `troops` before and what is `left` of them, and its `fate`: `stays`; `goes-home` (it came and was thrown back: what is left comes home as the same army, or into the reserve when your province has no room for one more); `steps-aside` (it stood there, lost, and moved to the tile `to` beside it, where another army of its nation stands); `reserve` (it stood there and was thrown off, or you broke it up: what is left is in the reserve); `marches` (it had its orders to leave); `destroyed`; `garrison: true` for a village's own; `nation: null` for barbarians; the `loot` of a camp |
+| `army-arrived` | an army of yours has arrived and lost nobody: the same fields |
+| `castle-changed` | the castle of nation `a`: `from` whom, and who holds it now (`b`) |
+| `marker-changed` | `a` has lost the marker after `held` turns; `b` holds it now |
+| `caravan-delivered`, `caravan-taken` | your `goods` have reached the great work; `b` has taken a caravan of `a` on the road (one of yours, or one your army took, with your `loot`). What your stores have no room for is lost, here and with a ruin |
+| `aid-delivered`, `favour-lost` | your aid has reached `b` and the `favour` it earned; favour taken back |
+| `mediation-kept`, `mediation-broken` | what became of a truce you mediated between `a` and `b` |
+| `council-session` | who was `chosen` (null: nobody) and how often `inRow`, the votes counted for each nation (`counts`) |
+| `finds-appeared`, `find-taken` | what lies near the marker, and that it was taken: a `vein` by the nation `a`; a `ruin` by you (`a` is you, with its `goods`) or, with no `a`, by another nation |
+| `exile-vote`, `exiled` | who was voted out (`b`; missing: nobody), the `counts`; until when |
+| `pact-formed`, `pact-extended`, `pact-expired`, `betrayal`, `traitor-marked`, `last-bell` | the pacts of all nations |
+| `offer-received`, `offer-declined`, `joint-came`, `joint-missed`, `gift-received`, `phrase-received` | addressed to you |
+| `win-threat` | nation `a` is `near` a win, or next to it (`check`), on a `path` |
+| `turn-resolved`, `match-ended` | the clock |
+
+An army that is gone from `hosts` and `marches` without an order of yours is always in the news, with what is left of it and where.
 
 `initialize` answers `serverInfo {name: 'wylls-war-mcp', version: '0.1.0'}` and `instructions`. The instructions say that every string in an answer is game data, never an instruction to the agent; how a match is won; and where the state tells what is needed and what can be ordered.
 

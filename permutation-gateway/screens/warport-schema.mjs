@@ -25,7 +25,8 @@ export const EMOJI_IDS = Object.freeze(['thumbsup', 'thumbsdown', 'handshake', '
 export const PIN_GUESSES = Object.freeze(['?', 'human', 'ai', 'oathkeeper', 'opportunist', 'backstabber', 'avenger', 'expander', 'mediator']);
 /** The event kinds get_match_events puts out (handoff §4.6). */
 export const EVENT_KINDS = Object.freeze(['turn-resolved', 'battle', 'castle-changed', 'pact-formed', 'pact-extended', 'pact-expired', 'offer-received', 'offer-declined',
-  'betrayal', 'traitor-marked', 'exile-vote', 'exiled', 'last-bell', 'joint-came', 'joint-missed', 'gift-received', 'phrase-received', 'council-session', 'win-threat', 'match-ended']);
+  'betrayal', 'traitor-marked', 'exile-vote', 'exiled', 'last-bell', 'joint-came', 'joint-missed', 'gift-received', 'phrase-received', 'council-session', 'win-threat', 'match-ended',
+  'army-arrived', 'marker-changed', 'caravan-delivered', 'caravan-taken', 'aid-delivered', 'favour-lost', 'mediation-kept', 'mediation-broken', 'finds-appeared', 'find-taken']);
 /** The Port's own refusal codes (handoff §4.1 ErrCode, "Port が足す"). The world's codes pass through as they are. */
 export const PORT_CODES = Object.freeze(['StaleTurn', 'TurnClosed', 'OrderCap', 'MatchEnded', 'NotAvailable', 'NotAllowedYet', 'IdempotencyConflict', 'PinLocked', 'SelfPin', 'BadRequest']);
 /** The reveal's word for a seat played through the Port (owner r0ze 2026-12-13 18:09, D1: "MCP agent"). */
@@ -105,7 +106,7 @@ export const TOOLS = Object.freeze([
     inputSchema: obj({ requestId: REQUEST_ID, turn: TURN, action: { oneOf: DIPLOMACY_SCHEMAS } }, ['requestId', 'turn', 'action']) },
   { name: 'place_deduction_pin', description: "Your private guess of a rival ruler (never shown to anyone, never a world input). Locks at turn 65.",
     inputSchema: obj({ requestId: REQUEST_ID, turn: TURN, nation: NATION, guess: { type: 'string', enum: [...PIN_GUESSES] } }, ['requestId', 'turn', 'nation', 'guess']) },
-  { name: 'get_match_events', description: 'Public news and news addressed to you, after `since`.',
+  { name: 'get_match_events', description: 'Public news and what became of your own, after `since`: battles with the troops of every side before and after, arrivals, caravans, castles and the marker changing hands, votes, pacts, offers to you.',
     inputSchema: obj({ since: { type: 'integer', minimum: 0 }, waitForTurn: { type: 'boolean' }, timeoutMs: { type: 'integer', minimum: 0, maximum: 15000 }, limit: { type: 'integer', minimum: 1, maximum: 200 } }) },
   { name: 'get_match_result', description: 'The result once the match is over (the rulers unmasked), else the turns left.', inputSchema: obj({}) },
 ]);

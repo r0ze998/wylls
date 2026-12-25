@@ -27,6 +27,7 @@ import { digest, ReplayMismatch } from '../demo/src/save.mjs';
 import { canonical, warRecord, warHash } from '../demo/src/warhash.mjs';
 import { seatRep } from '../demo/src/warmask.mjs';
 import { createGuess, setPin, shouldLock, score, allyOf, schemeOf } from '../demo/src/guesspin.mjs';
+import { createNews } from './warport-news.mjs';
 import { createOrders } from './warport-orders.mjs';
 import { createPaths } from './warport-paths.mjs';
 import { validate, safeCode, BUILD_NAMES, EMOJI_IDS, PATH_KEYS, NATION_NAMES, AGENT_LABEL, POT_CURRENCY } from './warport-schema.mjs';
@@ -67,10 +68,10 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   let guess = createGuess('persona');
   // the news: built as the Port looks at the world (every call; every lockstep turn)
   const news = [];
-  const seen = { T: null, pact: 0, dip: 0, holders: null, threat: new Map(), ended: false };
+  const seen = { T: null, pact: 0, holders: null, threat: new Map(), ended: false };
 
   const T = b => b - posted;
-  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways });
+  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways }), own = createNews({ live, seat, posted, ways });
   const wall = () => Math.floor(clock.now());
   const summary = () => live.summary();
   // (realtime) The Port drives the world's wall: `clock.now()` is what the world reads, `clock.real()` the running clock.
@@ -125,10 +126,10 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     seen.T = Math.max(seen.T, nowT);
     const log = live.pactLog();
     for (; seen.pact < log.length; seen.pact++) { const e = pactNews(log[seen.pact]); if (e) for (const x of [].concat(e)) push(x); }
-    const dl = live.diplomacyLog?.() ?? [];
-    for (; seen.dip < dl.length; seen.dip++) if (dl[seen.dip].kind === 'session') push({ turn: T(dl[seen.dip].bell ?? s.turn), kind: 'council-session' });
+    for (const e of own.since(s)) push(e);
     const holders = g.castles.map(c => c.holder);
-    if (seen.holders) g.castles.forEach((c, i) => { if (holders[i] !== seen.holders[i]) push({ turn: nowT, kind: 'castle-changed', a: c.nation, ...(c.holder !== null ? { b: c.holder } : {}), castle: { p: c.p, q: c.q, tile: c.tile } }); });
+    // (the turn it changed hands, as the page says it, not the turn the Port looked: the world judges a turn two turns later)
+    if (seen.holders) g.castles.forEach((c, i) => { if (holders[i] !== seen.holders[i]) push({ turn: Number.isInteger(c.since) && c.since > 0 ? T(c.since) : nowT, kind: 'castle-changed', a: c.nation, ...(isNation(seen.holders[i]) ? { from: seen.holders[i] } : {}), ...(c.holder !== null ? { b: c.holder } : {}), castle: { p: c.p, q: c.q, tile: c.tile } }); });
     seen.holders = holders;
     if (!g.result) for (const t of threatsOf(g, s.turn)) for (const x of t.paths) {
       if (x.level !== 'near' && x.level !== 'check') continue;
@@ -152,7 +153,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       case 'offer': return x.b === seat ? { turn: t, kind: 'offer-received', a: x.a, b: x.b, what: x.what, offer: String(x.offer), ...sh } : null;
       case 'decline': return x.b === seat ? { turn: t, kind: 'offer-declined', a: x.a, b: x.b, what: x.what, offer: String(x.offer) } : null;
       case 'betray': return [{ turn: t, kind: 'betrayal', a: x.a, b: x.b, what: x.what, pact: String(x.pact), ...sh }, ...(x.mark ? [{ turn: t, kind: 'traitor-marked', a: x.a, until: T(x.until) }] : [])];
-      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b } : {}) };
+      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b } : {}), counts: [...x.counts] };
       case 'exiled': return { turn: t, kind: 'exiled', a: x.a, until: T(x.until) };
       case 'last-bell': return { turn: t, kind: 'last-bell' };
       case 'joint-came': case 'joint-missed': return mine ? { turn: t, kind: x.kind, a: x.a, b: x.b, castle: { nation: x.castle } } : null;
