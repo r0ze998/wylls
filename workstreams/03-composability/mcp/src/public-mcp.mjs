@@ -52,8 +52,9 @@ const LIMITED = {
 };
 /** The messages of a connection; none of them reaches the herald. (Claude Code 2.1.333, refused here with a 429, went on without any tool.) */
 const CONNECTING = new Set(['initialize', 'notifications/initialized', 'tools/list']);
-/** At most this many callers that are over their allowance have their body read at the same time (somebody could send it very slowly). */
-const MAX_LOOKS = 64;
+/** How many requests that are over an allowance have their body read at the same time (somebody could send it very slowly): in all, of one
+ *  caller, of one listed shared address. */
+const LOOKS = { all: 256, caller: 8, shared: 64 };
 export const PUBLIC_DEFAULTS = Object.freeze({
   keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000,
   anonRate: { burst: 10, everySecs: 3 }, anonPerDay: 500, anonWideFactor: 3,
@@ -187,9 +188,21 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   const spend = (p, cost) => { for (const a of allowances(p)) { const r = a.bucket.take(a.key, cost); if (!r.ok) return r; } return { ok: true }; };
   /** The seconds until `cost` can be spent at once from every allowance (at least 1: something was refused just now). */
   const waitFor = (p, cost) => Math.max(1, ...allowances(p).map(a => a.bucket.wait(a.key, cost)));
-  let looks = 0;
-  /** The connection allowance of a caller: `[bucket, key]`. */
-  const connecting = p => (p.kind !== 'anonymous' ? [connects, `k:${p.id}`] : p.shared ? [sharedConnects, `a:${p.addr}`] : [connects, `n:${wideNetwork(p.addr)}`]);
+  /** The connection allowances of a caller, `{bucket, key, most}`, the narrowest first; `most`: how many bodies of it are read at once. */
+  const connecting = p => {
+    if (p.kind !== 'anonymous') return [{ bucket: connects, key: `k:${p.id}`, most: LOOKS.caller }];
+    if (!p.shared) return [{ bucket: connects, key: `n:${wideNetwork(p.addr)}`, most: LOOKS.caller }];
+    return [...(p.session ? [{ bucket: connects, key: `s:${p.addr}:${p.session}`, most: LOOKS.caller }] : []), { bucket: sharedConnects, key: `a:${p.addr}`, most: LOOKS.shared }];
+  };
+  let looking = 0;
+  const lookingAt = new Map(); // allowance key → bodies being read now
+  /** The body of a request that is over, while there is room to connect; else null. */
+  async function look(req, mine) {
+    if (looking >= LOOKS.all || allConnects.wait('all') || mine.some(a => a.bucket.wait(a.key) || (lookingAt.get(a.key) ?? 0) >= a.most)) return null;
+    const count = d => { looking += d; for (const { key } of mine) { const n = (lookingAt.get(key) ?? 0) + d; if (n) lookingAt.set(key, n); else lookingAt.delete(key); } };
+    count(1);
+    try { return await body(req); } catch { return null; } finally { count(-1); }
+  }
   const spendDay = (p, cost) => { for (const a of allowances(p)) { const r = a.quota.take(a.key, cost, a.perDay); if (!r.ok) return r; } return { ok: true }; };
 
   // (only from a listed shared address, whose requests the provider's own client writes; elsewhere a caller could make up ids)
@@ -241,9 +254,9 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       let r = null;
       if (over) {
         // (the body is read only while there is room to connect; every other message of a caller that is over stays refused)
-        const [own, key] = connecting(p);
-        if (looks < MAX_LOOKS && !own.wait(key) && !allConnects.wait('all')) { looks++; r = await body(req).catch(() => null); looks--; }
-        if (!(CONNECTING.has(r?.msg?.method) && own.take(key).ok && allConnects.take('all').ok)) {
+        const mine = connecting(p);
+        r = await look(req, mine);
+        if (!(CONNECTING.has(r?.msg?.method) && mine.every(a => a.bucket.take(a.key).ok) && allConnects.take('all').ok)) {
           note(req, { outcome: over.reason === 'rate' ? 'RateLimited' : 'GlobalLimit' });
           return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED[over.reason](over.secs), data: { reason: over.reason } } }, { 'retry-after': String(over.secs) });
         }

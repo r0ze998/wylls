@@ -12,7 +12,9 @@
 //   R10 a client can connect while its address, its key, a shared address or the whole server is over its reads: one that is
 //      refused then has no tools for as long as it runs
 //   R11 connecting has an end of its own for one address, one IPv6 /48 and the whole server, and takes nothing from readers
-//   R12 a caller that is over cannot pile up half-sent bodies, and an aborted one writes no line into the log
+//   R12 a caller that is over cannot pile up half-sent bodies or keep others from connecting with them, and an aborted one
+//      writes no line into the log
+//   R13 behind a shared address one session cannot use up what the others connect with
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -231,10 +233,24 @@ test('R12 a caller that is over cannot pile up half-sent bodies, and an aborted 
   const rest = new Promise(r => { finish = r; });
   const slow = Array.from({ length: 200 }, () => s.request({ address, body: async function* () { yield Buffer.from('{"method":'); await rest; } }).then(r => { answered++; return r.status; }));
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
-  assert.equal(answered, 200 - 64, 'all but 64 are refused at once');
+  assert.equal(answered, 200 - 8, 'all but 8 are refused at once');
+  // meanwhile: a newcomer behind another address that is over its reads
+  await flood(s, 40, () => '203.0.113.77');
+  assert.equal((await connect(s, '203.0.113.77')).tools, 15, 'somebody else still connects');
   finish();
   assert.deepEqual([...new Set(await Promise.all(slow))], [429]);
   assert.equal((await s.request({ address, body: async function* () { yield Buffer.from('{'); throw new Error('aborted'); } })).status, 429);
   assert.deepEqual(lines, []);
   assert.equal((await connect(s, address)).tools, 15, 'and connecting works again');
+});
+
+test('R13 behind a shared address one session cannot use up what the others connect with', async () => {
+  const s = stage({ more: { shared: connector } }), address = '192.0.2.7';
+  const greedy = s.from(address);
+  await greedy.open();
+  await flood(s, 100, () => address);   // the address is over its reads
+  let listed = 0;
+  for (let i = 0; i < 500; i++) if ((await greedy.rpc('tools/list')).status === 200) listed++;
+  assert.equal(listed, 15, 'what one connection allowance holds');
+  assert.equal((await connect(s, address)).tools, 15, 'a newcomer behind the same address');
 });
