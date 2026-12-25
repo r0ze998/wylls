@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Breaks one fix at a time and shows that the test made for it notices.
+
+  mutate.py <checkout> --check           every text to break is there exactly once
+  mutate.py <checkout> --list            the names
+  mutate.py <checkout> --run <i> <n>     part i of n: break, build, run the tests, put back
+  mutate.py <checkout> --break <name>    only break (for a look by hand)
+
+One build for each, so that no test fails because of another breakage. Every test named must FAIL, and the crate must build.
+(Never merged: a tool of the measurement branch.)
+"""
+import pathlib, re, subprocess, sys
+K = "frontier-node/crates/keeper/src/"
+PACE, HEALTH, LIB, ENG, EXP, READS, BEACON, ARCH, SEEDS, CARE, POOLS, PLAY = (
+    "pace::", "health::tests::", "tests::", "engine::tests::", "expeditions::tests::", "reads::tests::", "beacon::tests::",
+    "archive::tests::", "seeds::tests::", "care::tests::", "pools::tests::", "play::reveal_secrecy_keyfree_tests::")
+B = []
+def b(name, f, old, new, *tests, where="--lib"):
+    B.append((name, f if "/" in f else K + f, old, new, tests, where))
+
+# --- the money (reserve, loud) ---
+b("mode", "health.rs", "        .and_then(|()| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)))\n", "",
+  "fkc_health_another_user_can_read_the_file")
+b("claim", "pools.rs", "        v.extend(self.extra.iter().map(|k| k.pubkey()));\n", "", "fkc_loud_the_claim_key_pays_for_more_than_one_claim")
+b("retain", "engine.rs",
+  "        self.unpaid.retain(|k, need| {\n            self.pending\n                .get(k)\n                .is_some_and(|p| match p.spec.fixed_payer {\n                    Some(a) => !payers.can_pay(&a, *need),\n                    None => payers.draw_funded(p.spec.class, *need).is_none(),\n                })\n",
+  "        self.unpaid.retain(|k, _| {\n            self.pending.contains_key(k)\n", "fkc_loud_a_write_left_out_is_not_unpaid_once_a_wallet_can_pay")
+b("front", "archive.rs", "                engine.set_front(&key, 0);\n", "                let _ = &key;\n",
+  "fkc_reserve_only_the_first_archive_of_a_half_day_needs_a_full_wallet")
+b("rent", "lib.rs", "            self.follow_rent(slot).await;\n",
+  "            if cfg.has_role(\"rings\") || cfg.has_role(\"beacon\") {\n                self.follow_rent(slot).await;\n            }\n",
+  "fkc_reserve_a_keeper_that_only_reveals_reads_the_rent")
+b("sweeps", "care.rs", "            if self.engine.care_unsent() {\n", "            if false && self.engine.care_unsent() {\n",
+  "fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed")
+b("transfer", "care.rs", "        engine.set_transfer(&key, tr.to, tr.lamports);\n", "        engine.set_front(&key, tr.lamports);\n",
+  "fkc_reserve_money_on_its_way_is_not_missing")
+b("borrow", "pools.rs", "            if class != Class::W {\n                return None;\n            }\n            self.draw_from(&self.delay.keys",
+  "            if class != Class::W || true {\n                return None;\n            }\n            self.draw_from(&self.delay.keys",
+  "fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay")
+b("taken", "health.rs", "            if a.run == b.run && own {\n", "            if a.run == b.run && (own || fell > 0) {\n",
+  "fkc_reserve_money_taken_out_is_not_money_spent")
+b("by_hours", "health.rs", "                turns += b.turns.saturating_sub(a.turns);\n", "                turns += (b.at - a.at).max(0) as u64 * 1_000 / 600;\n",
+  "fkc_health_a_catch_up_does_not_look_cheap", "fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little")
+b("by_age", "health.rs", "        if self.samples.len() > SAMPLES {\n            self.samples.pop_front();\n        }\n",
+  "        while self.samples.front().is_some_and(|x| x.at < s.at - 86_400) {\n            self.samples.pop_front();\n        }\n",
+  "fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little")
+b("held", "health.rs", "        let locked = i128::from(held) * (i128::from(turns) - i128::from(archived));\n", "        let locked = i128::from(held) * 0 * i128::from(archived);\n",
+  "fkc_health_days_left_count_the_rent_a_young_world_still_locks")
+b("gap", "health.rs", "        let rest = r.money.usable().checked_sub(gap);\n", "        let rest = r.money.usable().checked_sub(0 * gap);\n",
+  "fkc_health_the_turns_behind_are_paid_first")
+b("restart", "health.rs", "            (0, UNCOUNTED)\n", "            (0, 0 * UNCOUNTED)\n", "fkc_health_a_catch_up_does_not_look_cheap")
+
+# --- the pace ---
+b("dear", "engine.rs", "                if all_old {\n                    self.end_exhausted(k, journal, slot, report);\n                }\n", "",
+  "fkc_pace_a_dear_write_that_never_lands_is_planned_again")
+b("waited", "seeds.rs", "        self.waited.entry(k).or_insert(slot);\n        Ok(None)\n", "        Ok(None)\n", "a_seed_behind_the_window_is_posted_once_it_is_asked_for")
+b("in_turns", "archive.rs", "        for batch in in_turns(due) {\n", "        for batch in due.into_values().flatten() {\n",
+  "fkc_pace_a_region_refused_for_good_takes_its_share_only")
+b("deadline", "play.rs", "            (\"reveal\", Outcome::Dead { reason, .. }) if reason == \"deadline\" => {}\n", "",
+  "fkc_pace_a_march_past_its_reckoned_deadline_is_sent_again")
+b("odd", "play.rs", "                self.odd = Some(x);\n", "                self.secs = Some(x);\n", "a_reveals_deadline_follows_the_slots_the_cluster_makes")
+b("minute", "lib.rs", "const ANCHORS_FOR: std::time::Duration = std::time::Duration::from_secs(60);",
+  "const ANCHORS_FOR: std::time::Duration = std::time::Duration::from_secs(3600);", "fkc_pace_wallets_filled_after_hours_open_no_window_in_vain")
+b("probe", "engine.rs", "                (often, member, last)\n", "                (0 * often, member, last)\n", "fkc_pace_a_region_refused_for_good_takes_its_share_only")
+b("oldest", "engine.rs", "                    p.spec.bell,\n                    first,\n", "                    p.spec.bell.map(|b| 0 * b),\n                    first,\n",
+  "fkc_pace_the_oldest_turn_of_each_duty_goes_first")
+b("share", "frontier-node/crates/fclient/src/rpc.rs", "            learns: true,\n", "            learns: false,\n", "fkc_pace_the_keeper_finds_its_share_of_the_node")
+
+# --- the marches ---
+b("last_send", "lib.rs", "            !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < send_for)\n",
+  "            w.class == Class::W || began.elapsed() < send_for\n", "fkc_pace_the_last_send_of_a_pass_posts_no_anchor")
+b("tries", "reads.rs", "pub(crate) const READ_TRIES: u32 = 3;", "pub(crate) const READ_TRIES: u32 = 1;",
+  "fkc_marches_a_failed_read_is_made_again", "fkc_marches_the_marches_of_a_turn_are_read_together")
+b("answered", "reads.rs", "(matches!(e, PortError::Rpc { .. }) || began.elapsed() < READ_HUNG)", "(matches!(e, PortError::Rpc { .. }) && began.elapsed() < READ_HUNG || began.elapsed() < READ_HUNG)",
+  "fkc_marches_a_failed_read_is_made_again")
+b("one_group", "reads.rs", "    for part in keys.chunks(100) {\n", "    for part in keys.chunks(6) {\n", "fkc_marches_the_marches_of_a_turn_are_read_together")
+b("all_windows", "play.rs", "            self.read_holdings(t, port, again, |k| open.contains(k))\n", "            self.read_holdings(t, port, again, |k| open.contains(k) || true)\n",
+  "fkc_marches_only_open_windows_are_looked_at")
+b("asked", "play.rs", "            last.is_some_and(|&s| t.polled() || t.slot < s + 2)\n", "            last.is_some_and(|&s| t.slot < s + 2)\n",
+  "fkc_marches_a_missing_anchor_is_asked_for_once_a_pass")
+b("nation", "play.rs", "                if t.polled() {\n                    break;\n                }\n", "", "fkc_marches_of_one_nation_go_one_by_one_on_a_public_node")
+b("village", "play.rs", "            if t.polled() && st.holding_read_slot > 0 && st.transit_slot.is_none() {\n", "            if false && st.holding_read_slot > 0 && st.transit_slot.is_none() {\n",
+  "fkc_marches_a_landing_the_village_shows_is_not_sent_again")
+b("sent_missed", "play.rs", "                        if sent(k) || self.transits.get(k).is_some_and(|s| s.stands) {\n", "                        if false && sent(k) {\n",
+  "fkc_marches_only_what_was_not_sent_is_missed_at_once")
+b("closes_first", "engine.rs", "                    Class::W => p.spec.deadline_slot.unwrap_or(u64::MAX),\n", "                    Class::W => 0 * p.spec.deadline_slot.unwrap_or(0),\n",
+  "fkc_marches_the_window_that_closes_first_goes_first")
+b("stands_again", "engine.rs", "        self.seen && self.versions.iter()", "        false && self.versions.iter()", "fkc_marches_what_stands_on_chain_is_not_sent_again")
+b("resend", "engine.rs", "        if w && self.params.w_resend_slots == 0 {\n            return false;\n        }\n", "        if w && self.params.w_resend_slots < 1_000 {\n            return false;\n        }\n",
+  "fkc_marches_a_reveal_is_repeated_when_it_could_have_landed")
+b("no_limit", "beacon.rs", "        let opens = self.opening == 0 || self.opening + self.marching(bell) <= OPEN_MARCHES;\n", "        let opens = self.opening == 0 || self.opening + self.marching(bell) <= 1_000 * OPEN_MARCHES;\n",
+  "no_more_windows_are_opened_than_can_be_served")
+b("turn_end", "lib.rs", "        let opens = ended.filter(|&b| self.opens_at_its_end(&season, b));\n", "        let opens = ended.filter(|&b| self.opens_at_its_end(&season, b) && b == u32::MAX);\n",
+  "fkc_marches_a_turn_opens_at_its_end_if_its_marches_are_known")
+b("unknown", "lib.rs", "            && self.feed_from.is_some_and(|at| at >= left + FEED_AFTER)\n", "            && self.feed_from.is_some_and(|at| at >= left - 1_000_000)\n",
+  "fkc_marches_a_turn_opens_at_its_end_if_its_marches_are_known")
+b("anchor_once", "lib.rs", "        for kinds in [&ANCHOR_KINDS[..], &ANCHOR_KINDS[1..]] {\n", "        for kinds in [&ANCHOR_KINDS[..]] {\n",
+  "fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass")
+b("one_round", "lib.rs", "                if !(polled && more && served) || began.elapsed() >= WINDOWS_FOR {\n", "                if !(polled && more && served) || began.elapsed() < WINDOWS_FOR {\n",
+  "fkc_pace_a_stop_of_100_turns_is_caught_up")
+b("one_look", "lib.rs", "            if !t.polled() || served || began.elapsed() >= MARCHES_FOR {\n", "            if !t.polled() || served || began.elapsed() < MARCHES_FOR {\n",
+  "fkc_pace_60_marches_a_turn_are_revealed_in_time")
+b("pass_reveals", "lib.rs", "        if self.waiting().keys().any(|&b| b < opens.unwrap_or(bell)) {\n", "        if self.waiting().keys().any(|&b| b < opens.unwrap_or(bell) && bell == 0) {\n",
+  "fkc_pace_a_catch_up_on_a_failing_node_loses_no_march")
+
+# --- the marches between the rings and the wide world (feature playable-lane) ---
+P = "--features playable-lane --lib"
+b("home_first", "expeditions.rs", "        if !matches!(tr.state, MarchState::Departed | MarchState::Settled) {\n", "        if !matches!(tr.state, MarchState::Settled) {\n",
+  "fkc_exp_a_march_is_revealed_while_its_home_is_behind", where=P)
+b("chain_places", "expeditions.rs", "                    places[slot as usize] = Some(m.me);\n                    Some(slot)\n", "                    let _ = &mut places;\n                    Some(slot)\n",
+  "fkc_exp_marches_of_one_nation_take_their_places_in_order", where=P)
+b("by_troops", "expeditions.rs", "                Reverse(m.me.troops),\n", "                Reverse(0 * m.me.troops),\n", "fkc_exp_the_four_places_go_to_the_four_largest", where=P)
+b("wide_nation", "expeditions.rs", "                            wait = t.polled();\n", "                            wait = false;\n", "fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node", where=P)
+b("destroyed", "expeditions.rs", "                if ev.reveal.is_some() {\n                    // (one destroyed", "                if ev.reveal.is_some() && tr.state != MarchState::DestroyedAtOrigin {\n                    // (one destroyed",
+  "fkc_exp_a_march_destroyed_at_its_origin_does_not_stop_its_destination", where=P)
+b("scan", "expeditions.rs", "        self.from = (live.len() > PER_SCAN).then(|| *live[(at + PER_SCAN) % live.len()].0);\n", "        self.from = (live.len() > 1_000_000).then(|| *live[(at + PER_SCAN) % live.len()].0);\n",
+  "fkc_exp_every_march_has_its_turn", where=P)
+b("landed", "expeditions.rs", "                x.revealed |= landed && !engine.is_pending(&m.key);\n", "                x.revealed |= false && !engine.is_pending(&m.key);\n",
+  "fkc_exp_a_reveal_that_landed_is_remembered", where=P)
+b("not_shown", "expeditions.rs", "            let late = t.clock.bell_at(t.now).is_some_and(|b| b > arrive + 1);\n", "            let late = t.clock.bell_at(t.now).is_some_and(|b| b > arrive);\n",
+  "fkc_exp_what_a_node_does_not_show_yet_is_waited_for", where=P)
+b("counted", "expeditions.rs", "                let _ = self.record(t, &seen, *x, e);\n", "                let _ = (t, &seen, *x, e);\n", "fkc_exp_marches_are_counted_before_their_windows_open", where=P)
+b("next_march", "expeditions.rs", "            .retain(|x, m| live(x).is_some_and(|e| e.depart_bell == m.depart_bell));\n", "            .retain(|x, m| live(x).is_some_and(|_| m.depart_bell < u32::MAX));\n",
+  "fkc_exp_the_next_march_from_a_village_starts_afresh", where=P)
+
+# --- it says why nothing happens (silent) ---
+b("said_sends", "engine.rs", "            Stuck::again(&mut self.stuck, failed.len() as u64, why);\n", "            let _ = why;\n", "fkc_loud_sends_that_fail_are_remembered_until_one_works")
+b("said_passes", "health.rs", "            Some(why) => Stuck::again(&mut self.passes, 1, why),\n", "            Some(_) => {}\n",
+  "fkc_health_a_keeper_that_gets_nothing_done_says_why", "fkc_loud_passes_that_all_fail_are_said")
+b("said_lost", "health.rs", "        *n += 1;\n", "        *n += 0;\n", "fkc_health_a_lost_march_is_said_once")
+b("lost_twice", "health.rs", "            self.said_lost = self.lost.all();\n", "", "fkc_health_a_lost_march_is_said_once")
+b("one_failure", "health.rs", "        let lasts = s.times >= STUCK_TIMES && s.since.elapsed() >= STUCK_AFTER;\n", "        let lasts = s.times >= 1 && s.since.elapsed() >= STUCK_AFTER;\n",
+  "fkc_health_a_keeper_that_gets_nothing_done_says_why")
+
+# --- the feed's store (findex branch) ---
+b("mend", "clusterfeed.rs", "        if !kept.is_empty() {\n            self.poll.restore", "        if false && !kept.is_empty() {\n            self.poll.restore",
+  "s8_a_batch_stored_by_a_write_that_failed_is_not_stored_twice", where="--test cluster_feed_store")
+b("aside", "clusterfeed.rs", "            Err(e) if e.kind() == io::ErrorKind::InvalidData => {\n                let (st, aside)",
+  "            Err(e) if e.kind() != io::ErrorKind::Other => {\n                let (st, aside)", "s9_a_healthy_store_that_cannot_be_opened_now_is_kept", where="--test cluster_feed_store")
+
+def breaks(root, one, check=False):
+    name, f, old, new, *_ = one
+    p = root / f; s = p.read_text(); c = s.count(old)
+    if c != 1:
+        print(f"{name}: the text is there {c} times in {f}"); return False
+    if not check: p.write_text(s.replace(old, new))
+    return True
+
+def run(root, one):
+    name, f, _, _, tests, where = one
+    if not breaks(root, one): return False
+    cmd = ["cargo", "test", "--locked", "-p", "keeper", *where.split(), "--", "--include-ignored", *tests]
+    out = subprocess.run(cmd, cwd=root / "frontier-node", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+    subprocess.run(["git", "checkout", "-q", "--", f], cwd=root, check=True)
+    failed = {m[1].split("::")[-1] for m in re.finditer(r"^test (\S+)(?: - should panic)? \.\.\. FAILED", out, re.M)}
+    # (with --nocapture off the name and the verdict stand on one line)
+    passed = {m[1].split("::")[-1] for m in re.finditer(r"^test (\S+) \.\.\. ok", out, re.M)}
+    good = failed == set(tests) and not passed
+    print(("noticed   " if good else "NOT NOTICED") + f" {name}: " + ", ".join(f"{t} {'fails' if t in failed else 'PASSES' if t in passed else 'DID NOT RUN'}" for t in tests), flush=True)
+    said = re.findall(r"panicked at [^\n]*\n([^\n]*)", out)
+    for s in said[:2]: print("      ", s[:200])
+    for e in re.findall(r"^error[^\n]*\n[^\n]*", out, re.M)[:3]:
+        if "test failed" not in e: print("      ", e[:300])
+    return good
+
+root = pathlib.Path(sys.argv[1]).resolve(); what = sys.argv[2:]
+assert len({x[0] for x in B}) == len(B)
+if what == ["--list"]: print(*(x[0] for x in B))
+elif what == ["--check"]:
+    ok = [breaks(root, x, True) for x in B]; print(f"{sum(ok)} of {len(B)} texts are there once"); sys.exit(not all(ok))
+elif what[0] == "--break": sys.exit(not breaks(root, next(x for x in B if x[0] == what[1])))
+elif what[0] == "--run":
+    i, n = map(int, what[1:]); ok = [run(root, x) for x in B[i::n]]
+    print(f"== {sum(ok)} of {len(ok)} breakages are noticed"); sys.exit(not all(ok))
