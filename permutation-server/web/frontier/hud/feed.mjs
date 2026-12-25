@@ -373,10 +373,12 @@ function diffFeedNow(prev, next) {
     out.push({ id: `in:${w}`, kind: 'incoming', bell, p, q, text: L`ターン ${fmtNum(b)} に、${villageIn(p, q)}へ敵が来るかもしれません` });
   }
   // A transaction can consume the completed queue before the next poll.
-  const completed = new Set([...next.builds, ...[...(prev.pendingBuilds ?? [])].filter(b => {
-    const parts = b.split(',');
-    return next.holdings.has(parts.slice(0, 3).join(',')) && Number(parts[4]) <= next.now;
-  })]);
+  // (lane6-buildtime, 2026-12-26: …and then the clock is not asked. A building under way at the last look that has left the
+  //  queue of a village still held is finished: no order takes one off. The page's clock may stand a moment behind the
+  //  world's in that look; asked as well, it kept the line back, and the look after it no longer knew the building: a
+  //  finished farm was never told)
+  const completed = new Set([...next.builds, ...[...(prev.pendingBuilds ?? [])].filter(b =>
+    next.holdings.has(b.split(',').slice(0, 3).join(',')) && !next.pendingBuilds?.has(b))]);
   for (const b of completed) {
     if (prev.builds.has(b)) continue;
     const [p, q, site, kind] = b.split(',').map(Number);

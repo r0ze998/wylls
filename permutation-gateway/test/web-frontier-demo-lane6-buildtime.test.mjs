@@ -14,6 +14,7 @@ import * as C from '../../permutation-server/web/frontier/clock.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as holdingScreen from '../../permutation-server/web/frontier/screens/holding.mjs';
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
+import { snapshot, diffFeed } from '../../permutation-server/web/frontier/hud/feed.mjs';
 
 const flat = x => [x].flat(Infinity).map(String).join('');
 const plain = m => flat(m).replace(/<[^>]*>/g, '').replace(/[\u2060]/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -108,4 +109,23 @@ test('a promotion waits in the same queue and says it too; one under way says wh
   assert.equal(promo(small([{ DONE_AT: BigInt(NOW + 600 * 5), KIND: 3, ARG: 0, DELTA: 0n }])), 'あと 5 ターン');
   const pop = plain(popOf({ ...small(under(8)), hand: { pop: 'promote' } }));
   assert.ok(pop.includes(`${8 + free} ターン後`), pop.slice(0, 200));
+});
+
+test('a finished building is told once, also when it has left the queue before the page\'s clock got there', () => {
+  // (seen on the built demo page: the world settled the village and took the farm off the queue; the page read the village
+  //  with its own clock still a moment before the farm's end, said nothing — and never knew of the farm again)
+  const done = NOW + 600, at = (queue, now, x) => snapshot({ ...pageOf(village(queue, x), now), nowBell: Math.floor(now / 600) }, now);
+  const told = (a, b) => diffFeed(a, b).filter(x => x.id.startsWith('bd:')).map(x => x.id), farm = under(1), id = [`bd:2,0,3,1,${done}`];
+  const start = at(farm, NOW);
+  assert.deepEqual(told(start, at(farm, done - 1)), [], 'still under way');
+  assert.deepEqual(told(start, at(farm, done)), id, 'finished, still in the queue');
+  assert.deepEqual(told(start, at([], done + 5)), id, 'finished and taken off');
+  const behind = at([], done - 5);
+  assert.deepEqual(told(start, behind), id, 'taken off, the page\'s clock five seconds behind');
+  assert.deepEqual(told(behind, at([], done + 5)), [], 'told once');
+  assert.deepEqual(told(at(farm, done), at([], done + 5)), [], 'told once');
+  // two under way, one finished: only that one
+  assert.deepEqual(told(at(under(1, 4), NOW), at(under(4), done - 5)), id);
+  // the village is not the viewer's any more: nothing is said of its queue
+  assert.deepEqual(told(start, { ...behind, holdings: new Map() }), []);
 });
