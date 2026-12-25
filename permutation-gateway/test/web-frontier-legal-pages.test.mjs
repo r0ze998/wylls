@@ -5,7 +5,7 @@
 // and the main facts on the pages are the ones in the code. Key-free, no DOM, no port.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as DN from '../../permutation-server/web/frontier/devnetnotice.mjs';
 
@@ -182,6 +182,19 @@ test('both pages say how a village started without a wallet can be lost', () => 
   assert.doesNotMatch(src(`${W}index.html`), /apple-mobile-web-app-capable|rel=["']?manifest/);
   assert.ok(part(PAGES.privacy, 'ja').includes('それより前の版では、ホーム画面から開いてもブラウザで開くので、この決まりがあります。'));
   assert.ok(part(PAGES.privacy, 'en').includes('On older versions the icon opens in the browser, and the rule stays.'));
+});
+
+test('nothing promises the recovery file before the game has it, and both pages tell of it from that day on', () => {
+  // r0ze said yes to a file for a village started without a wallet (2026-12-26). The game has it when the page says its name on the
+  // screen, and until then no key can leave the browser. When this fails because the file has come, its sentences belong here too.
+  const said = readdirSync(new URL(`../../${W}`, import.meta.url), { recursive: true }).filter(f => f.endsWith('.mjs') && /\bL`[^`]*復元ファイル/.test(src(W + f)));
+  const there = said.length > 0, why = there ? `the game has it (${said.join(', ')})` : 'the game does not have it';
+  if (!there) assert.match(src(`${W}fbrowserkey.mjs`), /generateKey\(ED25519, false, \['sign', 'verify'\]\)/, 'a key that can leave the browser, and no word of it on the screen');
+  for (const [name, page] of Object.entries(PAGES)) for (const [l, file, none] of [['ja', /復元ファイル/, /控え(?:は|も)ありません/], ['en', /recovery file/i, /there is no copy/i]]) {
+    assert.equal(file.test(part(page, l)), there, `${name}, ${l}: the recovery file; ${why}`);
+    assert.equal(none.test(part(page, l)), !there, `${name}, ${l}: "there is no copy"; ${why}`);
+  }
+  if (!there) for (const f of ['SECURITY.md', 'README.md', 'docs/frontier/PLAY-DEVNET.md', 'docs/frontier/PLAY-DEVNET.ja.md']) assert.doesNotMatch(src(f), /復元ファイル|recovery file/i, `${f}; ${why}`);
 });
 
 test('the live devnet notice links to both pages in the language of the page, in a tab of their own', () => {
