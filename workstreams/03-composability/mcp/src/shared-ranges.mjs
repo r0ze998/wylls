@@ -45,19 +45,26 @@ export function rangeMatcher(ranges) {
 
 /** The matcher of a file, followed while the server runs. Throws when the file cannot be used at the start. */
 export function sharedRanges(file, { now = Date.now, everyMs = 60_000, log = () => {} } = {}) {
-  let match, stamp, checkedAt;
+  let match, stamp, checkedAt, said = null;
   const load = () => {
     const st = statSync(file), next = `${st.mtimeMs}:${st.size}`;
     if (next === stamp) return;
-    stamp = next;   // (a broken file is complained about once, not every minute)
-    if (st.size > MAX_BYTES) throw new Error('the file is too large');
-    match = rangeMatcher(parseRanges(readFileSync(file, 'utf8')));
+    // (the stamp only after the read: a file that could not be read is tried again, wrong content is not until it changes)
+    const text = st.size > MAX_BYTES ? null : readFileSync(file, 'utf8');
+    stamp = next;
+    if (text === null) throw new Error('the file is too large');
+    match = rangeMatcher(parseRanges(text));
+    said = null;
   };
   load(); checkedAt = now();
   return ip => {
     if (now() - checkedAt >= everyMs) {
       checkedAt = now();
-      try { load(); } catch (e) { log(`shared ranges: ${String(e?.message ?? e).slice(0, 160)}; the last good list stays`); }
+      try { load(); } catch (e) {
+        const why = e?.code ? `the file could not be read (${e.code})` : String(e?.message ?? e).slice(0, 160);
+        if (why !== said) log(`shared ranges: ${why}; the last good list stays`);
+        said = why;
+      }
     }
     return match(ip);
   };

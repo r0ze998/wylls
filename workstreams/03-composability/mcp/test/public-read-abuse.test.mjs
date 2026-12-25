@@ -9,7 +9,7 @@
 //   R7 its settings
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { virtualTime, socketlessServer } from './junk-sim.mjs';
@@ -113,6 +113,16 @@ test('R6 the file of shared ranges: both formats, what it refuses, and that it i
     assert.equal(f('198.51.100.1'), true, 'a broken file: the last good list stays');
     t += 60_000; f('198.51.100.1');
     assert.equal(said.length, 1, 'and is complained about once');
+    // a file that cannot be read for a moment is tried again, also when its time and size are the same afterwards
+    writeFileSync(file, '203.0.113.0/24\n');
+    chmodSync(file, 0o000);
+    t += 60_000;
+    assert.equal(f('203.0.113.9'), false);
+    t += 60_000; f('203.0.113.9');
+    assert.equal(said.length, 2, 'said once more, not every minute');
+    chmodSync(file, 0o600);
+    t += 60_000;
+    assert.equal(f('203.0.113.9'), true, 'readable again: the new list counts');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
