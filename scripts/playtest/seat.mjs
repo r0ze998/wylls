@@ -128,7 +128,7 @@ async function ending(S, g) {
   const paths = S.live.goal().result?.paths ?? [];
   return [`===== THE MATCH IS OVER on turn ${r.turn} =====`, r.outcome === 'timeout' ? `Time ran out. Closest to a win: ${names}.` : `${names} won: ${[...new Set(paths.map(p => PATH[p.path]))].join(', ')}.`, won ? 'YOU WON.' : 'You lost.',
     ...(r.outcome === 'timeout' ? [`Places: ${r.ranks.map(x => `${x.rank} ${who(x.nation, g.seat)} (${x.bestPath ? `${PATH[x.bestPath]} ${Math.round(x.frac * 100)}%` : '—'})`).join(', ')}`] : []),
-    `The rulers unmasked: ${r.identities.filter(i => i.persona).map(i => `${N[i.nation]} — ${typeof i.persona === 'string' ? i.persona : i.persona.id ?? ''}`).join(', ')}. Your guesses: ${r.pin.right ?? r.pin.correct ?? 0} right.`].join('\n');
+    `The rulers unmasked: ${r.identities.filter(i => i.persona).map(i => `${N[i.nation]} — ${typeof i.persona === 'string' ? i.persona : i.persona.id ?? ''}`).join(', ')}.${g.said.some(x => x.ok && x.line.startsWith('guess')) ? ` Your guesses: ${r.pin.right ?? r.pin.correct ?? 0} right.` : ''}`].join('\n');
 }
 
 // ------------------------------------------------------------------ the commands
@@ -150,7 +150,7 @@ if (cmd === 'new') {
 if (cmd === 'do') {
   const g = load(at), text = rest.join(' ');
   if (g.view !== 'page') die('this game is played with the six tools: seat.mjs tool <game> <tool> \'<json>\'');
-  if (g.end) die('the match is over: seat.mjs finish <game> \'<answers>\'');
+  if (g.end) die('the match is over: answer with finish <game> \'<answers>\'');
   const M = await modules(g.tree.dir), S = await open(g, M), out = [];
   const send = async (tool, input, to = null) => {
     const call = { tool, input: { requestId: `playtest-${g.calls.length}`, turn: S.T(), ...input }, ...(to ? { to } : {}) }, r = await S.call(tool, call.input);
@@ -184,7 +184,7 @@ if (cmd === 'do') {
         if (S.T() < last && (own.length || page.some(x => x.stop) || told.some(({ x }) => x.b === g.seat || x.a === g.seat || x.kind === 'last-bell' || (x.kind === 'castle-changed' && held.get(x.a) === g.seat)))) { n++; stopped = n < c.end; break; }
       }
       g.said.push({ T: S.T(), line: `end ${n}`, ok: true });
-      out.push(g.end ? [...news.map(t => `  - ${t}`), await ending(S, g), 'Now answer: seat.mjs finish <game> \'{"fun":1-5,"again":"yes|no","stuck":"…","bored":"…","cheated":"…","best":"…","worst":"…","change":"…"}\''].join('\n') : `${stopped ? `(${n} of ${c.end} turns have passed: the news asks for you)\n` : ''}${S.view.glance(news)}`);
+      out.push(g.end ? [...news.map(t => `  - ${t}`), await ending(S, g), 'Now answer, with the program you played with: finish <game> \'{"fun":1-5,"again":"yes|no","stuck":"…","bored":"…","cheated":"…","best":"…","worst":"…","change":"…"}\''].join('\n') : `${stopped ? `(${n} of ${c.end} turns have passed: the news asks for you)\n` : ''}${S.view.glance(news)}`);
       if (g.end) break;
       continue;
     }

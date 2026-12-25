@@ -134,7 +134,7 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     for (const h of [...me.hosts].sort((a, b) => armies.get(a.id) - armies.get(b.id))) {
       if (away.some(m => m.host === h.id)) continue;
       const rest = restOf(h, x);
-      out.push(`  #${armies.get(h.id)} ${h.troops} ${UNIT[h.unit]} at ${place(h, x)}: ${h.state !== 1 || h.pending ? 'being formed, takes orders next turn' : settling(h, x) ? 'just arrived, takes orders next turn' : rest ? `resting (stamina ${h.stamina}, a march takes ${cost(x.g)}): can march from turn ${x.b + rest - posted}` : 'ready to march'}`);
+      out.push(`  #${armies.get(h.id)} ${h.troops} ${UNIT[h.unit]} at ${place(h, x)}: ${h.state === 2 ? `being formed, takes orders from turn ${h.fromBell + 1 - posted}` : h.pending === 5 ? 'dissolving: its soldiers go back to the reserve' : h.state !== 1 || h.pending ? 'busy, takes no order now' : settling(h, x) ? 'just arrived, takes orders next turn' : rest ? `resting (stamina ${h.stamina}, a march takes ${cost(x.g)}): can march from turn ${x.b + rest - posted}` : 'ready to march'}`);
     }
     for (const m of away) out.push(`  #${armies.get(m.host) ?? '?'} ${m.arriveBell >= x.b ? `on the way to ${dests.get(m.host) ?? '?'}, arrives on turn ${m.arriveBell - posted}` : `is arriving at ${dests.get(m.host) ?? '?'}`}`);
     return out.length ? out : ['  none'];

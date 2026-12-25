@@ -54,6 +54,12 @@ test('a set is written whole, read back, and a changed byte is found', t => {
   assert.deepEqual(badSums(d), ['set.json']);
   assert.throws(() => writeSet(d, [rec('builder', 0, 1, { T: -1 })], {}), /not whole.*T -1/s);
 });
+test('a summary is the same before and after its set was written: equal rows do not change places', t => {
+  const d = dirOf(t), of = (seat, refused) => rec('builder', seat, 1, { orders: { applied: { Harvest: 3 }, refused } });
+  // (as a match gives them: in the order the refusals came)
+  const list = [of(1, { 'march:NotResident': 2, 'Train:Insufficient': 2, 'aid:OnRoad': 2 }), of(0, { 'caravan:OnRoad': 2, 'Build:QueueFull': 2 })], meta = writeSet(d, list, { kind: 'scripted' });
+  const told = summarize(list, meta).text; assert.match(told, /march:NotResident/); assert.equal(told, summarize(readSet(d).records, meta).text);
+});
 test('an interrupted run is taken up again; only a torn LAST line is dropped', t => {
   const d = dirOf(t);
   assert.deepEqual(readPartial(d), []);

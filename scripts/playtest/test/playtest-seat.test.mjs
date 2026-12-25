@@ -67,6 +67,12 @@ test('an army is on the way until it is there: a march kept in the record after 
   assert.match(line(115, 114, there), /#3 90 spearmen at Ember castle: just arrived, takes orders next turn/, 'the world takes no order for it while its march is not settled');
   assert.match(sit({ turn: 116, me: { hosts: there } }).glance(), /#3 90 spearmen at Ember castle: ready to march/);
 });
+test('a new army says the turn from which it takes orders, a dissolving one that it goes', () => {
+  // (as the world has them: formed on turn 10 it stands in state 2 with fromBell 11 on turns 10 and 11, and takes orders on turn 12)
+  const line = (turn, x) => sit({ turn, me: { hosts: [{ id: 'a', unit: 0, troops: 200, province: [0, 0], tile: 7, state: 2, stamina: 120, readyBell: 110, fromBell: 111, pending: 0, ...x }] } }).glance().split('\n').find(l => l.includes('#1'));
+  for (const turn of [110, 111]) assert.match(line(turn), /#1 200 spearmen at home: being formed, takes orders from turn 12$/);
+  assert.match(line(112, { state: 1 }), /ready to march/); assert.match(line(112, { state: 1, pending: 5 }), /dissolving: its soldiers go back to the reserve/);
+});
 test('before a march the player is told what the page\'s march card tells: who stands there, how it would go, when it can march again', () => {
   asked.length = 0;
   // (a castle out of sight: its holder\'s troops, not the stranger\'s beside them; a camp out of sight: the number on its tent)

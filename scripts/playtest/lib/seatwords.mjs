@@ -14,7 +14,7 @@ export const NOTE = Object.freeze(['stuck', 'bored', 'cheated', 'confused', 'fun
 /** Why an order was refused, in the page's sense (liveworld REFUSED_TEXT, demopact WHY, the paths' own codes). */
 export const WHY = Object.freeze({
   Insufficient: 'your stores (or your reserve) do not hold that much', QueueFull: 'the building queue is full', Cooldown: 'that army is resting: it has not the stamina for a march yet',
-  HostBusy: 'that army is already doing something', HostInTransit: 'that army is on the march', NotResident: 'that army is not standing there (a new army is ready next turn)', TransitState: 'four armies are already on the march',
+  HostBusy: 'that army is already doing something', HostInTransit: 'that army is on the march', NotResident: 'that army is not standing there (a new army takes orders two turns after it was formed)', TransitState: 'four armies are already on the march',
   ArrivalBell: 'it cannot arrive in that time', Path: 'one march cannot reach that place (32 tiles and 4 provinces at most)', ArrivalTaken: 'only one army of yours can arrive in a province on a turn; send this one a turn later', ProvinceFull: 'no room for another army there',
   Shielded: 'that village is protected: no army can fight there', OwnShielded: 'while your own village is protected, it cannot march on another nation\'s village', Explored: 'explored already', PlotRule: 'it cannot stand there',
   NoPlot: 'no free tile for it', Kernel: 'the rules refuse it', BadData: 'that is not a choice here', NoVillage: 'you have no village', TooEarly: 'not open yet', LastBell: 'the last bell has rung: no more pacts', Traitor: 'you carry the traitor\'s mark',

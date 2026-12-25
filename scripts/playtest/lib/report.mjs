@@ -58,7 +58,8 @@ function onThePage(records) {
  * version its summary is written in (lib/stats.mjs TABLES): 1 for the sets of before 2026-12-26.
  */
 export function summarize(unsorted, meta = {}, { rounds = 2000 } = {}) {
-  const keyed = unsorted.map(r => [pairKey(r), r]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)), every = keyed.map(x => x[1]), tables = meta.tables ?? TABLES;
+  // (as a set's file gives them back: the order of a record's own fields decides which of two equal rows comes first)
+  const keyed = unsorted.map(r => [pairKey(r), JSON.parse(canonical(r))]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)), every = keyed.map(x => x[1]), tables = meta.tables ?? TABLES;
   const { cells, stats } = metricSet(every), numbers = estimate(every, cells, stats, { rounds, tables });
   // (an opening or an honest explorer has its own table: a rate over them says how strong a plan is, not how people fare)
   const records = every.filter(r => !isPlan(r.style)), plans = every.length - records.length, people = records.filter(r => isPerson(r.style)), styles = [...new Set(records.map(r => r.style))].sort(), seats = [...new Set(every.map(r => r.seat))].sort();
