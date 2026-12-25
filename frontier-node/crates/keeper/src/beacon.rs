@@ -34,11 +34,14 @@
 //!   the marches that arrive in its bell, and one not revealed in it loses
 //!   half its troops. A keeper that was away first has to read which
 //!   marches are in the air. So the anchors of older bells go out after the
-//!   pass has read the feed ([`BeaconDuty::plan_late`]), [`LATE_BELLS`] at a
-//!   time: as many as one pass can reveal and settle. Their seeds follow
+//!   pass has read the feed ([`BeaconDuty::plan_late`]), [`LATE_BELLS`] in a
+//!   pass, as many as it can settle, and no more of them together than
+//!   [`OPEN_MARCHES`] marches wait for. Their seeds follow
 //!   [`LATE_SEEDS`] at a time, those a duty waits for first. The newest
 //!   bells' go out at the start of a pass ([`BeaconDuty::plan_now`]) where
-//!   the feed is quick to read ([`BeaconDuty::hold`]).
+//!   the feed is quick to read ([`BeaconDuty::hold`]), elsewhere when the
+//!   bell ends, if the marches that arrive in it are known by then
+//!   ([`BeaconDuty::plan_ended`]).
 //!
 //! Every rule time comes from the chain's Clock (the `now` of the tick).
 //! No anchor is planned for a bell at or after the season's `end_bell`
@@ -46,7 +49,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Duration;
 
 use rand::seq::SliceRandom;
 use solana_address::Address;
@@ -55,10 +57,11 @@ use fclient::abi::{tag, Class, BELL_SECS};
 use fclient::addr::archive_part;
 use fclient::decode::{AnchorArchive, BeaconLog, BellAnchor, SeedCache};
 use fclient::ix;
-use fclient::ports::{Account, ChainPort, DrandPort, PortResult};
+use fclient::ports::{ChainPort, DrandPort, PortResult};
 
 use crate::engine::{BuildCtx, CancelReason, Engine, WriteSpec};
 use crate::journal::Journal;
+use crate::reads::fetch;
 use crate::rounds::Rounds;
 use crate::Tick;
 
@@ -100,18 +103,16 @@ pub const FRESH_BELLS: u32 = 2;
 /// RPC the anchors of 12 bells take a pass about 45 s, a small part of their
 /// reveal window; the pass then settles the 12 bells.
 pub const LATE_BELLS: usize = 12;
+/// keeper-marches: at most so many marches have their windows opened together
+/// (one bell's always go together); the next ones follow when these are
+/// revealed ([`BeaconDuty::more`]). With the reads around them a public RPC
+/// takes a Reveal in two to three seconds, and now and then none for ten: the
+/// last of these goes out within three minutes, of a hundred within five, when
+/// the window closes.
+pub const OPEN_MARCHES: usize = 48;
 /// keeper-pace: seeds of older bells in work at a time. Only contested
 /// provinces, tickets and (two days later) the archive need them.
 pub const LATE_SEEDS: usize = 16;
-/// keeper-pace: how often a read of this duty is tried. The client repeats
-/// one the node was too busy for, not one answered with an error or cut off,
-/// and old anchors go out only when every read before them has succeeded: on
-/// a node that failed one read in three, a keeper 30 turns behind did not
-/// settle another turn.
-const READ_TRIES: u32 = 3;
-/// A read that took this long is not tried again: the reveals of the same
-/// pass wait behind it.
-const READ_HUNG: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -166,24 +167,6 @@ fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
         Some(m) => Some(u16::from_str_radix(m.strip_prefix('m')?, 16).ok()?),
     };
     it.next().is_none().then_some((b, c, m))
-}
-
-/// The accounts at `keys`, 100 a call, a failed call tried again
-/// ([`READ_TRIES`]).
-async fn fetch<P: ChainPort>(port: &P, keys: &[Address]) -> PortResult<Vec<Option<Account>>> {
-    let mut found = Vec::with_capacity(keys.len());
-    for part in keys.chunks(100) {
-        let mut tries = 1;
-        let got = loop {
-            let began = crate::clock::now();
-            match port.accounts(part, 0).await {
-                Err(_) if tries < READ_TRIES && began.elapsed() < READ_HUNG => tries += 1,
-                got => break got?,
-            }
-        };
-        found.extend(got);
-    }
-    Ok(found)
 }
 
 /// One key per nonce, so the journal names the cache address each
@@ -261,6 +244,14 @@ pub struct BeaconDuty {
     /// keeper-pace: seeds a duty asked for in the last pass and nobody has
     /// posted yet ([`crate::seeds::SeedFinder::waited`]).
     pub seeds_waited: BTreeSet<(u32, u8)>,
+    /// keeper-marches: how many marches wait for the anchor of each bell, and
+    /// those of the bells in work: 0 again when they are revealed.
+    pub marches: BTreeMap<u32, usize>,
+    pub opening: usize,
+    /// How many older bells this pass still takes in work ([`LATE_BELLS`]).
+    room: usize,
+    /// Whether the last plan left a bell out because of [`Self::opening`].
+    pub more: bool,
 }
 
 impl BeaconDuty {
@@ -291,6 +282,10 @@ impl BeaconDuty {
             fresh: (0, 0),
             hold: false,
             found: 0,
+            marches: BTreeMap::new(),
+            opening: 0,
+            room: LATE_BELLS,
+            more: false,
             seeds_waited: BTreeSet::new(),
         }
     }
@@ -353,13 +348,9 @@ impl BeaconDuty {
         let Some(b_now) = t.clock.bell_at(t.now) else {
             return Ok(());
         };
-        let anchors = b_now.min(t.season.end_bell).saturating_sub(FRESH_BELLS);
-        // (a seed is public this much later than its anchor)
-        let later = (t.clock.window(b_now) + t.clock.seed_margin) / BELL_SECS as u32;
-        self.fresh = (anchors, anchors.saturating_sub(later));
+        (self.opening, self.room) = (0, LATE_BELLS);
         let skipped = self.skipped.len();
-        self.anchors_plan(t, b_now, port, drand, rounds, engine)
-            .await?;
+        self.plan_ended(t, port, drand, rounds, engine).await?;
         if let Some(j) = journal {
             for (from, to) in &self.skipped[skipped..] {
                 let _ = j.alert(
@@ -403,12 +394,34 @@ impl BeaconDuty {
         Ok(())
     }
 
+    /// Reads the anchors of the newest bells that have ended and, unless they
+    /// are held ([`Self::hold`]), plans those that are missing.
+    pub async fn plan_ended<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+    ) -> PortResult<()> {
+        let Some(b_now) = t.clock.bell_at(t.now) else {
+            return Ok(());
+        };
+        let anchors = b_now.min(t.season.end_bell).saturating_sub(FRESH_BELLS);
+        // (a seed is public this much later than its anchor)
+        let later = (t.clock.window(b_now) + t.clock.seed_margin) / BELL_SECS as u32;
+        self.fresh = (anchors, anchors.saturating_sub(later));
+        self.anchors_plan(t, b_now, port, drand, rounds, engine)
+            .await
+    }
+
     /// keeper-pace: the work of a catch-up, for after the pass has read the
     /// feed: the anchors of the oldest [`LATE_BELLS`] bells without one
     /// (first the ones behind the scan window that a province waits for),
     /// the newest anchors if they were held ([`Self::hold`]), and
     /// [`LATE_SEEDS`] seeds. A bell or seed whose writes the program refuses
-    /// takes no place of another.
+    /// takes no place of another. keeper-marches: a pass makes such a plan
+    /// again while it says [`Self::more`].
     pub async fn plan_late<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -417,6 +430,7 @@ impl BeaconDuty {
         rounds: &mut Rounds,
         engine: &mut Engine,
     ) -> PortResult<()> {
+        self.more = false;
         let Some(start) = self.next_bell else {
             return Ok(()); // `plan_now` has not looked yet
         };
@@ -432,14 +446,14 @@ impl BeaconDuty {
             .filter(|b| self.first_seen.contains_key(b))
             .collect();
         self.read_anchors(t, port, engine, &sent).await?;
-        let mut room = LATE_BELLS.saturating_sub(behind);
+        self.room = self.room.saturating_sub(behind);
         for b in late {
-            if room == 0 {
+            if self.room == 0 {
                 break;
             }
             match self.plan_anchors(t, b, drand, rounds, engine).await {
                 None => break,
-                Some(waits) => room -= usize::from(waits),
+                Some(waits) => self.room -= usize::from(waits),
             }
         }
         if self.hold {
@@ -518,8 +532,9 @@ impl BeaconDuty {
                 behind.extend(named.map(|r| t.addrs.anchor(b, r)));
             }
         }
-        let unseen = !behind.is_empty() && fetch(port, &behind).await?.iter().any(Option::is_none);
-        Ok(unseen || sent.iter().any(|&b| !self.missing(b).is_empty()))
+        let there = fetch(port, &behind).await?.iter().flatten().count();
+        self.found += there;
+        Ok(there < behind.len() || sent.iter().any(|&b| !self.missing(b).is_empty()))
     }
 
     /// The scan window: reads the anchors of its bells (each bell once; after
@@ -648,9 +663,24 @@ impl BeaconDuty {
         Ok(())
     }
 
+    /// How many marches wait for the anchor of `bell`.
+    fn marching(&self, bell: u32) -> usize {
+        self.marches.get(&bell).copied().unwrap_or(0)
+    }
+
+    /// Whether the windows of `bell` are opened with those in work (alone
+    /// they always are; [`OPEN_MARCHES`]). A bell whose anchors the program
+    /// refuses takes no place of another.
+    fn opens(&mut self, bell: u32) -> bool {
+        let opens = self.opening == 0 || self.opening + self.marching(bell) <= OPEN_MARCHES;
+        self.more |= !opens;
+        opens
+    }
+
     /// Plans the missing anchors of `bell`, the combined form and the
-    /// fallbacks. `None`: its round is not out yet (nor a later bell's);
-    /// else whether a write of the bell waits to land.
+    /// fallbacks. `None`: its round is not out yet, or windows enough are open
+    /// (so nor a later bell's); else whether a write of the bell waits to
+    /// land.
     async fn plan_anchors<D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -664,7 +694,7 @@ impl BeaconDuty {
             return Some(false);
         }
         let round = t.clock.tlock_round(b);
-        if t.clock.drand.round_time(round) > t.now {
+        if t.clock.drand.round_time(round) > t.now || !self.opens(b) {
             return None;
         }
         let arg = Arc::new(rounds.get(drand, round, t.slot).await?);
@@ -721,6 +751,9 @@ impl BeaconDuty {
             );
             waits |= engine.is_pending(&anchor_key(b, r));
         }
+        if waits {
+            self.opening += self.marching(b);
+        }
         Some(waits)
     }
 
@@ -733,8 +766,8 @@ impl BeaconDuty {
     /// `Archived`), one write per bell and region chunk. A region whose
     /// read finds nothing missing is done. Not kept in [`Self::anchors`]
     /// (the archive keep window prunes them; `rescan_bells` reaches them).
-    /// keeper-pace: the oldest [`LATE_BELLS`] bells with a hole; returns how
-    /// many of them wait for a write to land.
+    /// keeper-pace: the oldest bells with a hole, as many as the pass has
+    /// [`Self::room`] for; returns how many of them wait for a write to land.
     async fn backfill_plan<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -852,11 +885,11 @@ impl BeaconDuty {
         }
         let mut in_work = 0;
         for (b, (mut waits, writes)) in plan {
-            if in_work == LATE_BELLS {
+            if in_work >= self.room {
                 break;
             }
             let round = t.clock.tlock_round(b);
-            if t.clock.drand.round_time(round) > t.now {
+            if t.clock.drand.round_time(round) > t.now || !self.opens(b) {
                 break;
             }
             let Some(arg) = rounds.get(drand, round, t.slot).await else {
@@ -887,7 +920,10 @@ impl BeaconDuty {
                 }
                 waits |= engine.is_pending(&key);
             }
-            in_work += usize::from(waits);
+            if waits {
+                in_work += 1;
+                self.opening += self.marching(b);
+            }
         }
         Ok(in_work)
     }
@@ -1910,6 +1946,44 @@ mod tests {
             );
         }
 
+        /// keeper-marches: a late anchor opens the window of every march that
+        /// waits for it. No more are opened together than can be revealed in
+        /// time, the newest turns last; a turn with more goes alone. When they
+        /// are revealed the same pass opens the next, twelve turns in all.
+        #[tokio::test]
+        async fn no_more_windows_are_opened_than_can_be_served() {
+            let newest = [LATE_NOW - 2, LATE_NOW - 1];
+            let mut w = Late::new();
+            w.duty.hold = true;
+            w.duty.marches = (0..LATE_NOW).map(|b| (b, 10)).collect();
+            w.duty.marches.extend(newest.map(|b| (b, 40)));
+            w.duty.marches.insert(5, OPEN_MARCHES + 1);
+            w.plan(5_000, true).await;
+            for (landed, opens, more) in [
+                (0..0, vec![0, 1, 2, 3], true),
+                // (two of the last ones have not landed)
+                (0..2, vec![2, 3, 4], true),
+                (2..5, vec![5], true),
+                (5..6, vec![6, 7, 8, 9], true),
+                (6..10, vec![newest[0]], true),
+            ] {
+                w.post(landed);
+                w.duty.opening = 0;
+                w.plan(5_000, false).await;
+                assert_eq!(w.waiting(), opens);
+                assert_eq!(w.duty.more, more);
+            }
+            // The next pass. Where nobody marches: twelve turns at once, and
+            // the newest.
+            w.duty.marches.clear();
+            w.post([newest[0]]);
+            w.plan(5_150, true).await;
+            w.plan(5_150, false).await;
+            let all: Vec<u32> = (10..22).chain([newest[1]]).collect();
+            assert_eq!(w.waiting(), all);
+            assert!(!w.duty.more);
+        }
+
         /// keeper-pace: an anchor that landed after the pass that sent it had
         /// looked is said once: its window is running, and the next pass
         /// reveals before it opens others.
@@ -2032,6 +2106,8 @@ mod tests {
             }
             w.engine.poll(&w.port, None, 5_002).await;
             assert!(w.waiting().is_empty());
+            // (nor do the marches that wait for it)
+            w.duty.marches = (0..12).map(|b| (b, OPEN_MARCHES + 1)).collect();
             w.plan(5_003, true).await;
             w.plan(5_003, false).await;
             assert_eq!(w.waiting(), (12..24).collect::<Vec<u32>>());
