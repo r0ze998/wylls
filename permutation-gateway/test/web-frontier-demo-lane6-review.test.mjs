@@ -1,9 +1,10 @@
-// WHAT THE OWN REVIEW OF LANE 6 FOUND (2026-12-26): places where the new advice and the next-step button
+// WHAT THE OWN REVIEW OF LANE 6 FOUND (2026-12-26): places where the new advice, the next-step button and the castle warning
 // said something that was not so. Keyless: the keyless viewer, no server, no browser.
 //   - a refused order counted as following the suggestion; an attack on the village stood back like an idle hint;
 //   - the guide's prompt went away though the button passed nothing over, or was not on the screen itself;
 //   - an arrived host "arrives in 1 turn", a rested host "resting" while all four march records are in use, a scout's march
 //     told as the host's; a village out of orders for a moment told that it cannot build before the war ends;
+//   - a host that comes under a pact announced as an enemy; a host ordered away still counted as the castle's guard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -107,4 +108,44 @@ test('the guide\'s prompt goes only when the button passes its step over, and is
   assert.deepEqual([N.guideStoodDown({ ...G, posted: null }, page()), N.guideStoodDown({ ...G, result: { state: 'won' } }, page()), N.guideStoodDown(G, page({ advice: a(true) })), N.guideStoodDown(G, page({ advice: null })), N.guideStoodDown(G, page({ guide: null })), N.guideStoodDown(null, page())], Array(6).fill(false));
   const src = readFileSync(new URL('../demo/src/nextbtn.mjs', import.meta.url), 'utf8');
   assert.match(src, /body:has\(#war-next\[data-nb-guide="passed"\]:not\(\[hidden\]\):not\(\.nb-compact\)\)/);
+});
+
+test('a host that comes under a pact is not announced as an enemy', async () => {
+  let came = 0;
+  for (const [seed, nation] of [[1, 0], [1, 3], [2, 1], [4, 2], [6, 5], [9, 4], [3, 0], [5, 1]]) {
+    const { live, port } = await createHeadlessMatch({ seed, nation }), warned = new Map();
+    for (let k = 0; k < 60 && !live.goal().result; k++) {
+      const g = live.goal();
+      for (const x of g.inbound ?? []) {
+        warned.set(x.nation, x.arrive);
+        assert.ok(!g.pact.pacts.some(p => [p.a, p.b].includes(nation) && [p.a, p.b].includes(x.nation) && x.arrive < p.end), `seed ${seed}, turn ${g.turn}: ${JSON.stringify(x)} is a partner's`);
+        for (const kind of ['truce', 'ally']) await live.relay('POST', '/gw/f/sample/pact', { op: 'offer', to: x.nation, kind, ...(kind === 'ally' ? { share_pct: 50 } : {}) });
+      }
+      for (const p of g.pact.pacts) { const n = p.a === nation ? p.b : p.b === nation ? p.a : null; if (n !== null && warned.get(n) >= g.turn && warned.get(n) < p.end) { came++; warned.delete(n); } }
+      await step(port);
+    }
+  }
+  assert.ok(came > 0, 'no pact was made with a nation on its way');
+});
+
+test('a host ordered away does not count as the castle\'s guard', async () => {
+  let seen = 0;
+  for (const [seed, nation] of [[1, 0], [1, 3], [2, 1], [4, 2], [6, 5], [9, 4], [3, 0], [5, 1]]) {
+    const { live, port } = await createHeadlessMatch({ seed, nation }), own = () => live.goal().castles.find(c => c.nation === nation);
+    await step(port, [{ kind: 'train', unit: 0, n: 100 }]);
+    let there = false;
+    for (let k = 0; k < 70 && !live.goal().result && own().holder === nation; k++) {
+      const a = live.advice(), me = live.summary().me, c = own(), x = (live.goal().inbound ?? []).find(y => y.castle.nation === nation);
+      const host = me.hosts.find(y => y.unit === 0);
+      if (there && x && a.march.ok) {
+        assert.equal(live.testPlay.march(a.march.host, { p: me.village[0], q: me.village[1], tile: me.tile }).ok, true);
+        const y = live.goal().inbound.find(z => z.host === x.host);
+        assert.equal(y.guard, x.guard - host.troops, `seed ${seed}: ${JSON.stringify([x, y, host])}`);
+        seen++; break;
+      }
+      if (!there && a.march.ok) there = live.testPlay.march(a.march.host, { p: c.p, q: c.q, tile: c.tile }).ok;
+      await step(port, a.muster.ok && !host ? [{ kind: 'muster', unit: 0, troops: a.muster.n, tile: me.tile }] : []);
+    }
+  }
+  assert.ok(seen > 0, 'no host stood on a castle about to be attacked');
 });

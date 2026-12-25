@@ -2207,12 +2207,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    * an ally's villages, see (map/viewer.mjs, map/fog.mjs nationAnchors). A person's march (a room) is not listed: sealed.
    */
   function castleInbound(b) {
-    const n = GOAL.player, castles = castlesNow().filter(c => c.holder === n), allied = m => m === n || atPeace(m, n, b), hex = x => tileHex(x.p, x.q, x.tile);
+    // (a host that comes under a pact — a joint attack's, on a castle the player took first — is no enemy; `end`: at its arrival)
+    const n = GOAL.player, pacts = PACT?.record(b).pacts ?? [], friend = (m, at) => pacts.some(x => ((x.a === m && x.b === n) || (x.a === n && x.b === m)) && at < x.end);
+    const castles = castlesNow().filter(c => c.holder === n), allied = m => m === n || atPeace(m, n, b), hex = x => tileHex(x.p, x.q, x.tile);
     if (n === null || !castles.length) return [];
     const marches = [];
     for (const H of all()) if (H.faction !== n && aiNation(H.faction)) for (const x of H.plans) {
       const tr = H.transit[x.slot];
-      if (!tr || !same(tr.hostId, x.host) || x.arrive < b) continue;
+      if (!tr || !same(tr.hostId, x.host) || x.arrive < b || friend(H.faction, x.arrive)) continue;
       const d = unpack(x.plain), m = tr.state === TS.DEPARTED ? tr.depMass : tr.troopsAfter;
       marches.push({ nation: H.faction, host: String(x.host), troops: Math.floor(m / MILLI), arrive: x.arrive, from: { p: tr.originP, q: tr.originQ, tile: tr.originTile }, dest: { p: d.destP, q: d.destQ, tile: d.destTile } });
     }
@@ -2225,7 +2227,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const h = hex(at);
       return eyes.some(([x, far]) => hexDistance(x.q, x.r, h.q, h.r) <= far);
     };
-    const guard = c => Math.floor(provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === n).reduce((a, e) => a + e.troops, 0) / MILLI);
+    // (a host ordered away stays in the roster until its turn is resolved: it guards nothing any more)
+    const leaving = id => { const H = holdingOfHost(id); return !!H && inTransit(H, id); };
+    const guard = c => Math.floor(provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === n && !leaving(e.id)).reduce((a, e) => a + e.troops, 0) / MILLI);
     return inboundOf({ marches, castles, nation: n, now: b, turns: FOG_RULES.incomingTurns, sees, guard });
   }
   /** (lane6-routs) What stands on a tile, as every player may read it: another nation's flag castle or village (`nation`: whose), the unexplored marker, else land. */
