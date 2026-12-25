@@ -523,21 +523,21 @@ export function guestOf(tx, b) {
  */
 const CITIZEN_BYTES = layoutOf('Citizen').size;
 const HOLDING_BYTES = layoutOf('Holding').size;
-/** How much the cluster's rent of `bytes` exceeds the model's `model` (0n when it does not, or the read fails); cached 10 min per size. */
+/** How much the cluster's rent of `bytes` exceeds the model's `model` (0n when it does not); read at most every 10 min per size, or 10 s after a read that failed. */
 async function clusterRentExtra(ctx, bytes, model) {
   const now = Date.now();
   const cache = ctx.clusterRentCache ??= new Map();
   const c = cache.get(bytes);
   if (c && now - c.at < 600_000) return c.extra;
-  let extra = 0n;
+  let extra = c?.extra ?? 0n, at = now;
   try {
     const r = await ctx.connection.getMinimumBalanceForRentExemption?.(bytes, 'confirmed');
-    if (Number.isSafeInteger(r) && r > 0 && BigInt(r) > model) extra = BigInt(r) - model;
-  } catch { /* the model figure stands: a too-small allowance can only refuse, never overpay */ }
-  cache.set(bytes, { at: now, extra });
+    extra = Number.isSafeInteger(r) && r > 0 && BigInt(r) > model ? BigInt(r) - model : 0n;
+  } catch { at = now - 590_000; /* the last figure read, or the model's, stands: a too-small allowance can only refuse, never overpay */ }
+  cache.set(bytes, { at, extra });
   return extra;
 }
-/** How much the cluster's rent of a Citizen exceeds the model's (0n when it does not, or the read fails); cached 10 min. */
+/** How much the cluster's rent of a Citizen exceeds the model's. */
 export const clusterCitizenRentExtra = ctx => clusterRentExtra(ctx, CITIZEN_BYTES, CITIZEN_RENT);
 /** item25-1-village: the same for a Holding (the first village's record, or the FileTicket escrow that pays for it). */
 export const clusterHoldingRentExtra = ctx => clusterRentExtra(ctx, HOLDING_BYTES, HOLDING_RENT);
@@ -625,20 +625,27 @@ export async function withActSponsor(ctx, req, { tx, shape }, run) {
   }
 }
 
+/** When to ask again for a player whose record this relay could not see. */
+const RECORD_RETRY_SECS = 5;
 /**
  * item25-1-village: the player's FIRST village, when this relay sponsors it — `{citizen, wallet}` for a PlaceHome or
  * FileTicket (not wrapped: an NFT resident's keeps the ordinary path) whose Citizen is this season's canonical Citizen of
  * its stored wallet and holds no village yet (HOLDINGS_N 0); else null (the ordinary path, as before). The wallet read
  * from the chain — not the signing key, which may be a session key — is what "once per wallet" counts.
+ * A record that could not be read, or is not there yet (a node that has not seen the Join), says neither: the ordinary path
+ * pays no rent and would refuse an honest newcomer for good, as a wrong transaction. So "try again"; nothing is held or sent.
  */
 export async function firstVillageOf(ctx, shape) {
   if (!ctx.joinSponsor?.limits?.firstVillage || shape.wrapper) return null;
   if (shape.tag !== PLACE_HOME_TAG && shape.tag !== FILE_TICKET_TAG) return null;
   const addr = shape.accounts?.citizen;
   if (typeof addr !== 'string') return null;
-  let c;
-  try { c = await ctx.chain.citizen(addr); } catch { return null; }
-  if (!c) return null;
+  let c = null, why = 'is not there yet (a village comes after the Join)';
+  try { c = await ctx.chain.citizen(addr); } catch { why = 'could not be read'; }
+  if (!c) {
+    throw Object.assign(new RouteError(503, `the player's record ${why}; nothing was sent, try again shortly`, 'Unavailable', { retryIn: RECORD_RETRY_SECS }),
+      { headers: { 'Retry-After': String(RECORD_RETRY_SECS) } });
+  }
   const wallet = base58(c.WALLET);
   if (ctx.addresses.citizen(wallet) !== addr) return null;
   if (Number(c.HOLDINGS_N) !== 0) return null;

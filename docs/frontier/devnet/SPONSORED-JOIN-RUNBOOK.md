@@ -77,7 +77,7 @@ timeout (`RelayOutcomeUnknown`) stays counted, because the Join may have landed.
 landed gives its place back (§9).
 
 **Rent on devnet.** The relay's drain guard allows the MODEL rent of a Citizen (5,080 lamports a byte, `fees.mjs`). When the
-cluster's own figure (`getMinimumBalanceForRentExemption`, read at most every 10 min) is higher, the sponsored Join is
+cluster's own figure (`getMinimumBalanceForRentExemption`, read at most every 10 min, or 10 s after a read that failed) is higher, the sponsored Join is
 allowed the difference too (otherwise every Join would be refused `RelayRejected` on a cluster above the model).
 
 **What a transaction takes from its payer** is read around its simulation. When another one of the same payer lands in between, both
@@ -94,7 +94,9 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   the wallet signs as actor), only while it holds no village. Every later village is wallet-paid as before.
 - The relay counts it as a first village when the shape is PlaceHome or FileTicket (not an NFT resident's wrapper), its
   Citizen is this season's canonical Citizen of the wallet stored in it, and that Citizen holds no village
-  (`HOLDINGS_N` 0; `routes/relay.mjs` `firstVillageOf`). Anything else keeps the ordinary path, unchanged.
+  (`HOLDINGS_N` 0; `routes/relay.mjs` `firstVillageOf`). Anything else keeps the ordinary path, unchanged. A Citizen that
+  could not be read, or is not there yet (a node that has not seen the Join), says neither: 503 `Unavailable` with
+  `Retry-After`, nothing reserved or sent (the ordinary path pays no rent and would refuse it as `RelayRejected`).
 - **Same daily caps**: one unit of `--sponsor-join-daily-count` and its lamports in `--sponsor-join-daily-sol`. A player's
   start is two units (Join + first village).
 - **Once per wallet and once per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:

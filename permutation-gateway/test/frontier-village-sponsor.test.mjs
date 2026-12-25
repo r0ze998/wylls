@@ -7,12 +7,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
-import { firstVillageOf } from '../src/frontier/routes/relay.mjs';
+import { clusterCitizenRentExtra, clusterHoldingRentExtra, firstVillageOf, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
 import { baseFee, rentAt } from '../client/src/frontier/fees.mjs';
 import { layoutOf } from '../client/src/frontier/codec.mjs';
 import { encode as base58 } from '../client/src/base58.mjs';
-import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG } from '../client/src/frontier/shapes.mjs';
+import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG, relayLoadedLimit, shapeMessage } from '../client/src/frontier/shapes.mjs';
+import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
+import { toBase64 } from '../client/src/bytes.mjs';
+import { wireTransaction } from '../client/src/solana-tx.mjs';
 import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
@@ -227,7 +230,7 @@ test('resume: the day\'s first villages and the once-ever record are checked; a 
   ]) assert.match(v(bad) ?? '', /sponsored/);
 });
 
-test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else → null', async () => {
+test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else that is known → null', async () => {
   const wallet = new Uint8Array(32).fill(7), w58 = base58(wallet), cit = `CIT:${w58}`;
   const ctxOf = (c, firstVillage = true) => ({ joinSponsor: { limits: { firstVillage } }, addresses: { citizen: k => `CIT:${k}` }, chain: { citizen: async a => (a === cit ? c : null) } });
   const C = { WALLET: wallet, HOLDINGS_N: 0, TICKET_ESCROW: 0n };
@@ -240,7 +243,39 @@ test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen
   assert.equal(await firstVillageOf(ctxOf(C), shape(JOIN_TAG)), null);
   assert.equal(await firstVillageOf(ctxOf(C), shape(PLACE_HOME_TAG, { wrapper: 'ResidentAct' })), null, 'an NFT resident\'s keeps the ordinary path');
   assert.equal(await firstVillageOf(ctxOf({ ...C, WALLET: new Uint8Array(32).fill(8) }), shape(PLACE_HOME_TAG)), null, 'not the canonical Citizen of its wallet');
-  assert.equal(await firstVillageOf({ ...ctxOf(C), chain: { citizen: async () => { throw new Error('rpc down'); } } }, shape(PLACE_HOME_TAG)), null);
+});
+
+// launch lane 2: when the player's record could not be read, the relay went on as if this were no first village. The ordinary
+// path pays no rent, so an honest newcomer's village was refused for good, as a transaction the relay does not take.
+test('a first village whose player cannot be read, or is not there yet, is told to come back; nothing is reserved, simulated or sent', async () => {
+  const addresses = new FrontierAddresses({ programId: W1, seasonId: 7n }), asked = [], home = { p: -3, q: 7, site: 11 };
+  const { b, store } = book({ limits: { acts: { dailyCount: 9, dailyLamports: 100_000, perWallet: 9, perIp: 9 } } });
+  const order = (name, fields) => ({ tx: toBase64(wireTransaction(shapeMessage({ programId: W1, name, recentBlockhash: G1, feePayer: W2, fields, loadedLimit: relayLoadedLimit('devnet'),
+    accounts: { actor: G1, season: addresses.season, citizen: addresses.citizen(G1), holding: addresses.holding(home.p, home.q, home.site), province: addresses.province(home.p, home.q), frontier: addresses.frontier, joinshard: addresses.joinShardFor(2, G1) } }),
+  [null, null])) });
+  b.ledger(); const before = structuredClone(store.state);
+  for (const [name, fields] of [['PlaceHome', home], ['FileTicket', { sites: [home] }]]) for (const [read, says] of [[async () => { throw new Error('429 Too Many Requests'); }, /could not be read/], [async () => null, /is not there/]]) {
+    const ctx = { cfg: { cluster: 'devnet' }, programId: W1, addresses, joinSponsor: b, chain: { season: async () => ({ LAYOUT_VERSION: 1 }), citizen: async at => { asked.push(at); return read(); } },
+      connection: new Proxy({}, { get: (_, what) => { throw new Error(`asked for ${String(what)}`); } }) };
+    const e = await relayRoutes['POST /f/relay'](ctx, { surface: 'public', ip: '203.0.113.1', json: async () => order(name, fields) }).then(() => null, x => x);
+    assert.deepEqual([e?.status, e?.code, e?.extra, e?.headers], [503, 'Unavailable', { retryIn: 5 }, { 'Retry-After': '5' }], `${name}: ${e?.message}`);
+    assert.match(e.message, says); assert.match(e.message, /nothing was sent/);
+  }
+  assert.deepEqual(asked, Array(4).fill(addresses.citizen(G1)));
+  assert.deepEqual([store.state, b.snapshot().inFlight.count, b.snapshot().acts.inFlight.count], [before, 0, 0]);
+});
+
+test('the cluster\'s rent: a read that failed is no figure to keep for ten minutes; the last one read stands until the next', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  for (const [extraOf, model] of [[clusterCitizenRentExtra, CITIZEN_RENT], [clusterHoldingRentExtra, HOLDING_RENT]]) {
+    let more = null, reads = 0; const ctx = { connection: { getMinimumBalanceForRentExemption: async () => { reads++; if (more === null) throw new Error('429 Too Many Requests'); return Number(model) + more; } } };
+    const at = async (ms, n) => { t.mock.timers.tick(ms); const extra = await extraOf(ctx); assert.equal(reads, n); return extra; };
+    assert.equal(await at(0, 1), 0n, 'nothing read yet: the model\'s figure');
+    assert.equal(await at(9_000, 1), 0n, 'not asked at every order');
+    more = 500; assert.equal(await at(1_000, 2), 500n, 'asked again after 10 s: a cluster above the model refuses nobody for longer');
+    more = null; assert.equal(await at(599_000, 2), 500n); assert.equal(await at(1_000, 3), 500n, 'the last figure read stands');
+    more = -7; assert.equal(await at(10_000, 4), 0n, 'below the model: nothing on top');
+  }
 });
 
 test('the proposed cap\'s figures: the devnet worst case of a Join, a first village and one onboarding', () => {
