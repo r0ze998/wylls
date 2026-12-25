@@ -5,7 +5,7 @@
 //   node --import ./scripts/ci/no-keys-guard.mjs --test scripts/devnet/test/world-watch-run.test.mjs
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -247,4 +247,19 @@ esac
   fs.writeFileSync(path.join(dir, 'broken'), '');
   assert.equal((await go())[0], 'herald');
   assert.match((await look())[0], /^WARN the journal could not be read/);
+});
+
+test('started through a link, as on a server, each program runs: by the units\' flag, and by hand without it', () => {
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ww-link-')), 'current');
+  fs.symlinkSync(fileURLToPath(new URL('../../..', import.meta.url)), link);
+  try {
+    const run = (flags, f) => spawnSync(process.execPath, [...flags, path.join(link, f), '--nonsense'], { encoding: 'utf8' });
+    const flag = ['--preserve-symlinks-main'];
+    for (const f of ['scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs', 'scripts/devnet/production/status-view.mjs', 'scripts/devnet/production/vps-release.mjs']) {
+      const r = run(flag, f); assert.notEqual(r.status, 0, `${f} with the flag`); assert.match(r.stderr, /unknown|usage/, f);
+    }
+    for (const f of ['scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs', 'scripts/devnet/production/vps-release.mjs']) {
+      const r = run([], f); assert.notEqual(r.status, 0, `${f} by hand`); assert.match(r.stderr, /unknown|usage/, f);
+    }
+  } finally { fs.rmSync(path.dirname(link), { recursive: true, force: true }); }
 });

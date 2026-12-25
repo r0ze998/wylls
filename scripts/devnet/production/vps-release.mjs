@@ -799,7 +799,8 @@ export function parseArgs(argv) {
   return o;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
+if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   let ctx = null;
   try {
     const o = parseArgs(process.argv.slice(2));
@@ -813,3 +814,4 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     process.exit(e.code === 'VPS_RELEASE' ? 2 : 3);
   }
 }
+function realPath(p) { try { return fs.realpathSync(p); } catch { return p; } }

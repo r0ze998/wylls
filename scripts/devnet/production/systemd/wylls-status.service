@@ -41,11 +41,11 @@ ExecStartPre=-+/bin/sh -c '(/usr/bin/journalctl --quiet --lines=1 > /dev/null &&
 # run (alert.mjs and status-view.mjs judge the report). Header-auth RPC provider: add
 # LoadCredential=rpc-header:/etc/wylls/credentials/rpc-header and append --rpc-header-file %d/rpc-header to this command.
 # $$ = a literal $ for the shell (systemd would otherwise substitute it itself).
-ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/world-watch.mjs --json --units /run/wylls/status/units.txt --refusals /run/wylls/status/refusals.txt --state /var/lib/wylls/status/watch-state.json --alert-state /var/lib/wylls/status/alert-state.json $$WATCH_EXTRA_ARGS > /run/wylls/status/health.json'
+ExecStartPre=-/bin/sh -c '/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/world-watch.mjs --json --units /run/wylls/status/units.txt --refusals /run/wylls/status/refusals.txt --state /var/lib/wylls/status/watch-state.json --alert-state /var/lib/wylls/status/alert-state.json $$WATCH_EXTRA_ARGS > /run/wylls/status/health.json'
 # before status-view.mjs, whose exit 2 ends the run. It runs only after the release passed its pin check; when that fails,
 # wylls-alert@ sends the message with system binaries alone
-ExecStartPre=-/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/alert.mjs --from /run/wylls/status/health.json --state /var/lib/wylls/status/alert-state.json
-ExecStart=/opt/wylls/current/node/bin/node /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
+ExecStartPre=-/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/alert.mjs --from /run/wylls/status/health.json --state /var/lib/wylls/status/alert-state.json
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/status-view.mjs --units /run/wylls/status/units.txt --state /var/lib/wylls/status/last.json $STATUS_EXTRA_ARGS
 StandardOutput=append:/var/lib/wylls/status/status.jsonl
 # (verify-pr809) StandardError= defaults to inherit = the same file: a missing supervisor-health.json (cp/chown above)
 # or a pin-check failure would write plain text lines into the JSONL. Errors go to the journal.
