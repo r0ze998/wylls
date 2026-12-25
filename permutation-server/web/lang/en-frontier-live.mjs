@@ -12,4 +12,7 @@ export default {
   // (launch lane 9: the two draft pages, terms.html and privacy.html)
   '利用規約（下書き）': 'Terms (draft)',
   'プライバシー（下書き）': 'Privacy (draft)',
+  // (for screen readers: the words on the link, then what it does)
+  '利用規約（下書き）、新しいタブで開きます': 'Terms (draft), opens in a new tab',
+  'プライバシー（下書き）、新しいタブで開きます': 'Privacy (draft), opens in a new tab',
 };

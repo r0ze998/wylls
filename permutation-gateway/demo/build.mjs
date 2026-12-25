@@ -317,8 +317,8 @@ await cssWalk(OUT);
 
 // ------------------------------------------------------------------ the pages
 const TAG = '<script type="module" src="demo-world.js"></script>\n';
-const legalLinks = (l, terms, privacy) => `<span lang="${l}"><a href="terms.html#${l}" target="_blank" rel="noopener">${terms}</a> <a href="privacy.html#${l}" target="_blank" rel="noopener">${privacy}</a></span>`;
-const LEGAL_LINKS = `    <p class="demo-legal">${legalLinks('ja', '利用規約（下書き）', 'プライバシー（下書き）')}${legalLinks('en', 'Terms (draft)', 'Privacy (draft)')}</p>\n`;
+const legalLinks = (l, tab, pages) => `<span lang="${l}">${pages.map(([page, words]) => `<a href="${page}.html#${l}" target="_blank" rel="noopener" aria-label="${words}${tab}">${words}</a>`).join(' ')}</span>`;
+const LEGAL_LINKS = `    <p class="demo-legal">${legalLinks('ja', '、新しいタブで開きます', [['terms', '利用規約（下書き）'], ['privacy', 'プライバシー（下書き）']])}${legalLinks('en', ', opens in a new tab', [['terms', 'Terms (draft)'], ['privacy', 'Privacy (draft)']])}</p>\n`;
 const LEGAL_CSS = `<style>.demo-legal{display:none;flex:none;margin:0;padding:0 14px;font-size:var(--t1)}#panel[data-kind="more"][data-drawer="open"]>.demo-legal{display:block}html[lang="ja"] .demo-legal [lang="en"],html[lang="en"] .demo-legal [lang="ja"]{display:none}.demo-legal a{display:inline-flex;align-items:center;min-height:44px;margin-right:14px;color:var(--hud-ink)}@media (min-width:760px){.demo-legal{margin:0 5px;border-radius:0 0 6px 6px;background:var(--paper-sheet)}.demo-legal a{color:var(--ink)}}</style>\n`;
 const pages = (await readdir(join(OUT, 'frontier'))).filter(f => f.endsWith('.html'));
 for (const f of pages) {

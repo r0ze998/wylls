@@ -201,7 +201,9 @@ test('the live devnet notice links to both pages in the language of the page, in
   try {
     for (const [l, terms, privacy] of [['ja', '利用規約（下書き）', 'プライバシー（下書き）'], ['en', 'Terms (draft)', 'Privacy (draft)']]) {
       setLang(l);
-      const links = `<span class="dn-links"><a href="terms.html#${l}" target="_blank" rel="noopener">${terms}</a> <a href="privacy.html#${l}" target="_blank" rel="noopener">${privacy}</a></span>`;
+      // (a screen reader says the words on the link first, then that it opens a new tab)
+      const a = (page, words) => `<a href="${page}.html#${l}" target="_blank" rel="noopener" aria-label="${words}${l === 'ja' ? '、新しいタブで開きます' : ', opens in a new tab'}">${words}</a>`;
+      const links = `<span class="dn-links">${a('terms', terms)} ${a('privacy', privacy)}</span>`;
       for (const guest of [false, true]) {
         assert.ok(DN.joinNoteHtml({ guest }).toString().endsWith(` ${links}</p>`), 'the join card');
         assert.ok(DN.joinNoteHtml({ guest, at: 'head' }).toString().endsWith(` ${links}</p>`), 'the phone\'s copy');
@@ -214,8 +216,8 @@ test('the live devnet notice links to both pages in the language of the page, in
 test('the demo build puts the same links under its More sheet, without a script', () => {
   const build = src('permutation-gateway/demo/build.mjs');
   assert.equal(src(`${W}index.html`).split('    <div id="panel-body"></div>\n').length, 2, 'the line the build looks for');
-  assert.match(build, /legalLinks\('ja', '利用規約（下書き）', 'プライバシー（下書き）'\)/);
-  assert.match(build, /legalLinks\('en', 'Terms \(draft\)', 'Privacy \(draft\)'\)/);
+  const links = new Function(`${build.match(/const legalLinks = [^\n]*\nconst LEGAL_LINKS = [^\n]*\n/)[0]}return LEGAL_LINKS;`)();
+  assert.equal(links, `    <p class="demo-legal">${['ja', 'en'].map(l => { setLang(l); return DN.linksHtml().toString().replace('<span class="dn-links">', `<span lang="${l}">`); }).join('')}</p>\n`, 'the same links as the live page has, in both languages');
   for (const f of ['terms.html', 'privacy.html', 'legal.css']) assert.ok(!build.match(/const SKIP = \[.*/)[0].includes(f.split('.')[0]), `${f} is copied`);
 });
 
