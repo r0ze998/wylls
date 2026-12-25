@@ -11,7 +11,8 @@
 //! - a slot is 239 ms;
 //! - each method has 10 calls in 10 s for one IP address; the next one is
 //!   answered 429 with `Retry-After: 10`. Other processes behind the same
-//!   address take some of them ([`METHODS`]);
+//!   address take some of them ([`METHODS`]), and the herald reads every
+//!   transaction of the program, as the keeper does;
 //! - an answer takes 150 to 400 ms ([`METHODS`]);
 //! - a transaction lands 0.6 to 2.6 s after it was sent, one in 33 never.
 //!   Its status is `finalized` 13 s later, the status cache forgets it after
@@ -36,7 +37,7 @@
 //! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
 //! checks the beacons [`Drand`] serves (`Rounds::unchecked`).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -100,16 +101,17 @@ const LIMIT: usize = 10;
 const LIMIT_FOR: Duration = Duration::from_secs(10);
 
 /// `(method, round trip in ms, calls of the limit other processes take)`:
-/// the herald and another world's keeper on the same machine. With these a
-/// keeper of 37 provinces made about 28 passes an hour (as World 4's did in
-/// its quiet hours: 26 to 32) before keeper-pace.
+/// the herald and another world's keeper on the same machine, without the
+/// herald's `getTransaction`s ([`Chain::herald_reads`]). They were set so
+/// that a keeper of 37 provinces made about 28 passes an hour before
+/// keeper-pace, as World 4's did in its quiet hours (26 to 32).
 const METHODS: [(&str, u64, usize); 7] = [
     ("getAccountInfo", 150, 3),
     ("getMultipleAccounts", 350, 3),
     ("getLatestBlockhash", 150, 2),
     ("getSignatureStatuses", 250, 2),
     ("getSignaturesForAddress", 400, 2),
-    ("getTransaction", 250, 2),
+    ("getTransaction", 250, 1),
     ("sendTransaction", 200, 2),
 ];
 
@@ -201,10 +203,12 @@ struct Chain {
     hashes: HashMap<Hash, u64>,
     /// Calls answered within the last [`LIMIT_FOR`], per method.
     recent: HashMap<String, VecDeque<Duration>>,
+    /// How much of the history the herald has read, and when it reads on.
+    herald: (usize, Duration),
     /// `(calls, 429s)` per method.
     calls: BTreeMap<String, (u64, u64)>,
-    /// `(landed, failed)` per instruction.
-    writes: BTreeMap<Ix, (u64, u64)>,
+    /// `(landed, failed, transactions with one)` per instruction.
+    writes: BTreeMap<Ix, (u64, u64, u64)>,
     /// When every province had passed turn 0, 1, 2, …
     through: Vec<Duration>,
     /// Whether the keeper has read the history in this pass, and then the
@@ -323,6 +327,16 @@ impl Chain {
         if m.account_keys.contains(&self.program) {
             self.place.insert(sig, self.history.len());
             self.history.push(sig);
+            let ours = |i: u8| m.account_keys[i as usize] == self.program;
+            let kinds: BTreeSet<Ix> = m
+                .instructions
+                .iter()
+                .filter(|ix| ours(ix.program_id_index))
+                .filter_map(|ix| body::tag_of(&ix.data).ok())
+                .collect();
+            for kind in kinds {
+                self.writes.entry(kind).or_default().2 += 1;
+            }
         }
         self.landed.insert(
             sig,
@@ -547,28 +561,55 @@ impl Chain {
 
     // -------------------------------------------------------- the node
 
-    /// The node's answer to one request and how long it takes to arrive.
-    fn answer(&mut self, req: &Value) -> (Duration, Response) {
-        self.advance();
-        let now = self.t0.elapsed();
-        let method = req["method"].as_str().expect("method");
-        let &(_, ms, taken) = METHODS
+    /// Whether the node takes a call of `method` at `at`, and how long its
+    /// answer is on the way.
+    fn takes(&mut self, method: &str, at: Duration) -> (bool, Duration) {
+        let &(_, ms, others) = METHODS
             .iter()
             .find(|m| m.0 == method)
             .unwrap_or_else(|| panic!("a call no keeper on devnet makes: {method}"));
-        // (the herald reads the players' orders of these ten seconds, too)
-        let orders = match method {
-            "getTransaction" => self.orders as usize / 60,
-            _ => 0,
-        };
-        let trip = Duration::from_millis(ms).mul_f64(self.rng.gen_range(0.7..1.6));
         let recent = self.recent.entry(method.into()).or_default();
-        while recent.front().is_some_and(|t| now - *t >= LIMIT_FOR) {
+        while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
             recent.pop_front();
         }
+        let takes = recent.len() + others < LIMIT;
+        if takes {
+            recent.push_back(at);
+        }
+        let trip = Duration::from_millis(ms).mul_f64(self.rng.gen_range(0.7..1.6));
+        (takes, trip)
+    }
+
+    /// The herald reads the transactions of the program once they are final,
+    /// one after the other, and waits as the keeper does after a 429.
+    fn herald_reads(&mut self) {
+        let now = self.t0.elapsed();
+        while let Some(sig) = self.history.get(self.herald.0) {
+            let at = self.herald.1.max(self.landed[sig].at + FINAL);
+            if at > now {
+                break;
+            }
+            let (takes, trip) = self.takes("getTransaction", at);
+            let wait = if takes {
+                self.herald.0 += 1;
+                trip
+            } else {
+                LIMIT_FOR.mul_f64(self.rng.gen_range(1.0..1.25))
+            };
+            self.herald.1 = at + wait;
+        }
+    }
+
+    /// The node's answer to one request and how long it takes to arrive.
+    fn answer(&mut self, req: &Value) -> (Duration, Response) {
+        self.advance();
+        self.herald_reads();
+        let now = self.t0.elapsed();
+        let method = req["method"].as_str().expect("method");
+        let (takes, trip) = self.takes(method, now);
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
-        if recent.len() + taken + orders >= LIMIT {
+        if !takes {
             n.1 += 1;
             let wait = ("retry-after".to_string(), LIMIT_FOR.as_secs().to_string());
             let busy = Response {
@@ -578,7 +619,6 @@ impl Chain {
             };
             return (trip, busy);
         }
-        recent.push_back(now);
         let answer = match self.fault(method, &req["params"], now) {
             Some(why) => json!({"jsonrpc": "2.0", "id": req["id"],
                 "error": {"code": -32_005, "message": why}}),
@@ -932,6 +972,7 @@ fn chain(n: usize, orders: u32) -> Chain {
         place: HashMap::new(),
         hashes: HashMap::new(),
         recent: HashMap::new(),
+        herald: (0, Duration::ZERO),
         calls: BTreeMap::new(),
         writes: BTreeMap::new(),
         through: vec![],
@@ -1097,6 +1138,14 @@ impl Run {
         (at.as_secs() / TURN.as_secs()) as usize - settled
     }
 
+    /// Turns between the first and the last province.
+    fn apart(&self) -> u32 {
+        let c = self.node.chain();
+        let next = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
+        let first = c.provinces.iter().map(next).max().expect("provinces");
+        first - c.provinces.iter().map(next).min().expect("provinces")
+    }
+
     /// How long after its end each of `turns` was settled in every
     /// province, shortest first (still open: so far).
     fn settled_after(&self, turns: Range<usize>) -> Vec<Duration> {
@@ -1157,12 +1206,16 @@ impl Run {
             .writes
             .iter()
             .filter(|w| *w.0 != Ix::Harvest)
-            .map(|(ix, (n, bad))| format!("{ix:?} {} (refused: {})", a_turn(*n), a_turn(*bad)))
+            .map(|(ix, (n, bad, txs))| {
+                let (n, txs, bad) = (a_turn(*n), a_turn(*txs), a_turn(*bad));
+                format!("{ix:?} {n} in {txs} (refused: {bad})")
+            })
             .collect();
         say(&format!(
-            "  transactions a turn: {} sent, {} landed, and {} orders of players; instructions: {}",
+            "  transactions a turn: {} sent, {} landed ({} of them top-ups), and {} orders of players; instructions: {}",
             a_turn(c.sent),
             a_turn(c.landed.len() as u64 - u64::from(c.ordered)),
+            a_turn((c.landed.len() - c.history.len()) as u64),
             c.orders,
             writes.join(", ")
         ));
@@ -1214,19 +1267,25 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 100).await;
     let back = r.node.now();
-    let mut behind = vec![r.lag(back)];
+    let (mut behind, mut apart) = (vec![r.lag(back)], 0);
     assert!(behind[0] >= 100, "{behind:?}");
     while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
         let at = back + TURN * behind.len() as u32;
         r.until(at).await;
         behind.push(r.lag(at));
+        apart = apart.max(r.apart());
     }
     r.report("67 provinces, a stop of 100 turns");
     let took = behind.len() - 1;
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     say(&format!("  settled an hour: {}", (100 + took) * 6 / took));
+    say(&format!(
+        "  the first and the last province: at most {apart} turns apart"
+    ));
     // (four hours: five times the clock's pace)
     assert!(behind[took] <= 2 && took <= 24, "{behind:?}");
+    // (no province waits until the others are done)
+    assert!(apart <= 60, "{apart}");
     r.check();
 }
 
