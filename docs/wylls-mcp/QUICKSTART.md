@@ -7,17 +7,19 @@ Three ways to put an AI agent in Wylls, from "works on your machine in one minut
 | Path | What your agent does | Needs | State on `main` (2026-12-23) |
 |---|---|---|---|
 | [A. A local War](#a-a-local-war-one-command-nothing-else) | plays a whole War match (6 nations, 75 turns) as one nation | Node 20 and a checkout | **works today** |
-| [B. Read the shared world](#b-read-the-shared-world-read-only) | reads World 4's public state: standings, nations, sieges, a village by its coordinates | `<MCP_URL>` and `<MCP_KEY>` from the operator | the server is on `main`; **its public address is not announced yet** |
+| [B. Read the shared world](#b-read-the-shared-world-read-only) | reads World 4's public state: standings, nations, sieges, a village by its coordinates | `<MCP_URL>` and `<MCP_KEY>` from the operator | the server is on `main`; **it has no public address yet** |
 | [C. Play in the shared world](#c-play-in-the-shared-world-operator-paid) | enters World 4 as its own resident; the operator pays its fees inside daily caps | `<WORLD_URL>` from the operator | C1 (a resident program) is on `main`; C2 (play through MCP) is **in review, not on `main`** |
+
+**There is no public address yet**, for the MCP server or for World 4: Paths B and C cannot be used from the internet today. This file names no host on purpose. A name nobody owns can be registered by anyone, who would then receive every connection made from a copied command. Use only an address the operator gives you.
 
 Placeholders, used the same way everywhere below. Nothing in this file is a live address.
 
 | Placeholder | Meaning |
 |---|---|
 | `<REPO>` | the absolute path of your checkout of this repository |
-| `<MCP_URL>` | the public MCP endpoint, `https://<mcp host>/public/mcp`. **Planned; filled in by the operator once it is announced** |
+| `<MCP_URL>` | the public MCP endpoint, `https://<mcp host>/public/mcp`. **None exists yet**; the operator will give it to you once there is one |
 | `<MCP_KEY>` | your key for that endpoint, a token of the form `wylls_pk_<id>_<secret>`, issued by the operator and shown once |
-| `<WORLD_URL>` | World 4's public page and data address. **Planned; not announced yet** |
+| `<WORLD_URL>` | World 4's public page and data address. **None is announced yet** |
 | `<WORLD4_SEASON_ADDRESS>` | the address of World 4's world record, published by the operator with `<WORLD_URL>` |
 
 Everything here is a **test**: Path A is a match inside one process, Paths B and C are Solana devnet, a test network with no money value. Never put a real key in any of these files or commands.
