@@ -41,14 +41,17 @@ export function targetsTwo(a, b, { na, nb, found }) {
 }
 
 /** What the matches on the page left behind, by player and device: whether its suggestions led anywhere, and what became of the armies. */
-function onThePage(records) {
+export function onThePage(records) {
   const rs = records.filter(r => r.page?.stuckWhy), add = (list, f) => sum(list.map(r => f(r.page) ?? 0));
   if (!rs.length) return [];
+  // (a set from before 2026-12-26 does not hold these three: its table stays as it was written)
+  const more = rs.some(r => r.page.lateClock !== undefined);
+  const shut = q => { const n = {}; for (const r of q) for (const [k, x] of Object.entries(r.page.armies?.why ?? {})) n[k] = (n[k] ?? 0) + x; return `${add(q, p => p.armies?.refused)}${Object.keys(n).length ? ` (${Object.entries(n).sort().map(([k, x]) => `${k} ${x}`).join(', ')})` : ''}`; };
   const why = [...new Set(rs.flatMap(r => Object.keys(r.page.stuckWhy)))].sort(), groups = [...new Set(rs.map(r => `${r.style}, ${r.device}`))].sort(), stuck = new Map();
   for (const r of rs) for (const x of r.page.stuck) { const k = `${String(x.prompt).replace(/[0-9]+/g, '#')}|${x.why}`, q = stuck.get(k) ?? { prompt: String(x.prompt).replace(/[0-9]+/g, '#'), why: x.why, turns: 0, in: 0 }; q.turns += x.n; q.in++; stuck.set(k, q); }
-  return ['## On the page', '', table(['player, device', 'matches', 'turns', 'with a suggestion', 'it led nowhere', ...why.map(w => `… ${w}`), 'it was covered', 'presses', 'that did nothing', 'own armies that arrived', 'never opened by the page'], groups.map(g => {
+  return ['## On the page', '', table(['player, device', 'matches', 'turns', 'with a suggestion', 'it led nowhere', ...why.map(w => `… ${w}`), 'it was covered', 'presses', 'that did nothing', 'own armies that arrived', 'never opened by the page', ...(more ? ['turned back by the world', 'turns on a late clock', 'turns missed'] : [])], groups.map(g => {
     const q = rs.filter(r => `${r.style}, ${r.device}` === g), of = add(q, p => p.turns - p.watchOnly - p.noPrompt), no = add(q, p => p.stuckTurns);
-    return [g, q.length, add(q, p => p.turns), of, `${no} (${pct(no, of)} %)`, ...why.map(w => add(q, p => p.stuckWhy[w])), add(q, p => p.coveredTurns), add(q, p => p.presses), add(q, p => p.deadPresses), add(q, p => p.armies?.arrived), q.some(r => r.page.armies) ? add(q, p => p.armies?.unopened) : 'not written down'];
+    return [g, q.length, add(q, p => p.turns), of, `${no} (${pct(no, of)} %)`, ...why.map(w => add(q, p => p.stuckWhy[w])), add(q, p => p.coveredTurns), add(q, p => p.presses), add(q, p => p.deadPresses), add(q, p => p.armies?.arrived), q.some(r => r.page.armies) ? add(q, p => p.armies?.unopened) : 'not written down', ...(more ? [shut(q), add(q, p => p.lateClock), add(q, p => p.missed)] : [])];
   })), '', '`grey`: every button that would do it is greyed out; `hidden`: the choices are there and cannot be seen; `map`: the card asks for a place on the map and names none; `nothing`: there is no such button; `refused`: the game said no to the order. An army the page never opens loses half its troops without a battle.', '',
   table(['the suggestions that led nowhere (# = a number)', 'why', 'turns', 'matches'], [...stuck.values()].sort((a, b) => b.turns - a.turns).slice(0, 12).map(x => [x.prompt, x.why, x.turns, x.in])), ''];
 }

@@ -1,8 +1,10 @@
 // What a match on the page leaves behind (lib/pagenotes.mjs): which button a person presses for a suggestion, why a
-// followed suggestion led nowhere, and the counts of a match.
+// followed suggestion led nowhere, and the counts of a match; and two readings of the page itself (whole-match-eyes.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { playerEyes } from '../../../permutation-gateway/demo/whole-match-eyes.mjs';
 import { fits, pageNotes, pickOf, promptName, REPEAT_FROM, samePrompt, stuckWhy, wantsOf } from '../lib/pagenotes.mjs';
+import { onThePage } from '../lib/report.mjs';
 
 const first = (label, x = {}) => wantsOf({ kind: 'guide', label, ...x }).acts[0];
 test('one suggestion is one name, whatever number it carries', () => {
@@ -54,4 +56,33 @@ test('the counts of a match: dead presses, hidden choices, stuck turns by reason
   assert.deepEqual(n.stuck[0], { prompt: 'pact: Ally with Ember?', why: 'grey', T: 4, n: 3 });
   assert.deepEqual(n.repeats, [{ prompt: 'pact: Ally with Ember?', from: 2, n: 6, followed: 1 }], 'a missing turn ends a run'); assert.equal(REPEAT_FROM, 5);
   assert.deepEqual(pageNotes([]).repeats, []);
+});
+
+/** The player's eyes (whole-match-eyes.mjs) on a stand-in page that answers only what the tested reading asks. */
+function eyes(t, { toasts = [], requests = [], summary = () => ({}), modules = {} }) {
+  const was = ['document', '__wyllsDemo', '__wm'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => { for (const [k, d] of was) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } });
+  globalThis.document = { querySelectorAll: () => toasts, createRange: () => { let of = null; return { selectNodeContents: e => { of = e; }, getClientRects: () => of.words }; } };
+  globalThis.__wyllsDemo = { log: { requests }, world: async () => ({ summary }), modules };
+  playerEyes();
+  return globalThis.__wm;
+}
+test('a notice is read whether or not its text has a box of its own, and not when it is hidden', t => {
+  const toast = (box, words, innerText) => ({ getClientRects: () => (box ? [{}] : []), words: words ? [{}] : [], innerText });
+  const wm = eyes(t, { toasts: [toast(true, true, 'Sent to Ember'), toast(false, true, 'That did not work.\n The build queue is full.'), toast(false, false, 'an old one'), toast(true, true, ' ')] });
+  assert.deepEqual(wm.notices(), ['Sent to Ember', 'That did not work. The build queue is full.'], 'the phone draws a refusal\'s text without a box (display: contents)');
+});
+test('the page knows the turn once its own clock has read it, whatever else it asked for', async t => {
+  const s = { turn: 41, into: 180, turnSecs: 12 }, FS = { clock: { genesisTs: 1000 }, chain: { seen: () => null } }, wm = eyes(t, { summary: () => s, modules: { 'fstate.mjs': { FS } }, requests: [{ method: 'GET', path: '/h/season' }] });
+  assert.deepEqual(await wm.clock(), { turn: 41, left: 0.7, knows: false }, 'no reading yet: a request alone moves no clock');
+  FS.chain.seen = () => 1000 + 41 * 600 - 1; assert.equal((await wm.clock()).knows, false, 'read a second before the turn began');
+  FS.chain.seen = () => 1000 + 41 * 600 + 5; assert.equal((await wm.clock()).knows, true);
+});
+test('turns on a late clock and turns that went by are counted, and the table names why armies were turned back', () => {
+  const n = pageNotes([{ T: 1 }, { T: 2, clock: 2900 }, { T: 3, clock: 5400, late: true }, { T: 6 }]);
+  assert.deepEqual([n.lateClock, n.missed, pageNotes([]).missed], [1, 2, 0]);
+  const rec = (seat, armies) => ({ kind: 'browser', style: 'guided', device: 'phone', seat, seed: 1, result: 'lost', page: { ...n, armies } });
+  const row = onThePage([rec(0, { arrived: 3, opened: 1, refused: 2, why: { ArrivalBell: 1, Shielded: 1 }, unopened: 0 }), rec(1, { arrived: 1, opened: 0, refused: 1, why: { ArrivalBell: 1 }, unopened: 0 })]).join('\n');
+  assert.match(row, /turned back by the world/); assert.match(row, /3 \(ArrivalBell 2, Shielded 1\) \| 2 \| 4 \|/);
+  const old = { ...n }; delete old.lateClock; assert.doesNotMatch(onThePage([{ ...rec(0), page: { ...old, armies: { arrived: 1, unopened: 0 } } }]).join('\n'), /turned back/, 'an older set keeps its table');
 });

@@ -6,13 +6,16 @@
 //   node permutation-gateway/demo/build.mjs --out <built>
 //   node permutation-gateway/demo/whole-match-play.mjs --dir <built> --out <set>
 //        [--tree <checkout>]            the checkout <built> was made from (default: this repository)
-//        [--devices desktop,phone] [--seats 0,1,2,3,4,5] [--seeds 1] [--lang en|ja]
+//        [--devices desktop,phone] [--seats 0,1,2,3,4,5] [--seeds 1,2,3,4,5,6] [--lang en|ja]
+//        [--rotate]                     one nation a world (world 1 with the first, world 2 with the next, …) instead of all six in
+//                                       every world: a dozen matches then show six worlds, enough for a comparison with a range
 //        [--player guided|curious]      guided: does what the page's next-step button says, and nothing else;
 //                                       curious: the same, and on a few turns it presses every control it can see
 //        [--pace skip|real]             skip: on to the next turn when the player is done and the page has opened every
 //                                       army of theirs that arrived (a match in minutes);
 //                                       real: the game's own clock, 12 s a turn (to check that skipping changes nothing)
 //        [--turns 90] [--wait 700] [--limit 120] [--shots]     limit: seconds a page may take to answer
+//        [--most 2]                     play two of the missing matches and stop; the same command goes on with the next ones
 //
 // MUTED twice over: the browser's own --mute-audio (scripts/browser/muted.mjs) and the game's sound, music and bell off
 // before the page loads. No key is made or used (whole-match-page.mjs quietPage), nothing leaves the static host (any
@@ -20,6 +23,7 @@
 // match takes a few minutes, not fifteen. Records: scripts/playtest/lib/record.mjs, kind "browser"; the same watch as the
 // headless matches runs beside the page. → <set>/matches.jsonl.gz, set.json, summary.md, turns/<match>.jsonl, SHA256SUMS
 // A run that was interrupted, or in which a match failed, goes on with the missing matches when the command is given again.
+// (`armies` in a record: how many arrived, were opened, were refused and why (the first answer), and were never opened.)
 // Exit 1 when a match failed or its page stopped answering (it is played again next time), when a match's world stood still
 // (`frozen`: kept, it is a find) and when a page wrote an error (kept in the record).
 import { build } from 'esbuild';
@@ -34,13 +38,14 @@ import { summarize } from '../../scripts/playtest/lib/report.mjs';
 import { appendPartial, MATCHES, pageDigest, readPartial, writeSet, writeSums } from '../../scripts/playtest/lib/store.mjs';
 import { describeTree, REPO } from '../../scripts/playtest/lib/tree.mjs';
 import { fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
-import { withBeat } from '../../scripts/playtest/lib/jobs.mjs';
+import { pageJobs, withBeat } from '../../scripts/playtest/lib/jobs.mjs';
 import { serveStatic } from './serve.mjs';
-import { playerEyes, quietPage } from './whole-match-page.mjs';
+import { playerEyes } from './whole-match-eyes.mjs';
+import { quietPage } from './whole-match-page.mjs';
 
 const { values: o } = parseArgs({ options: {
   dir: { type: 'string' }, out: { type: 'string' }, tree: { type: 'string', default: REPO }, devices: { type: 'string', default: 'desktop,phone' }, seats: { type: 'string', default: '0,1,2,3,4,5' },
-  seeds: { type: 'string', default: '1' }, lang: { type: 'string', default: 'en' }, player: { type: 'string', default: 'guided' }, pace: { type: 'string', default: 'skip' }, turns: { type: 'string', default: '90' }, wait: { type: 'string', default: '700' }, limit: { type: 'string', default: '120' }, shots: { type: 'boolean', default: false },
+  seeds: { type: 'string', default: '1' }, rotate: { type: 'boolean', default: false }, lang: { type: 'string', default: 'en' }, player: { type: 'string', default: 'guided' }, pace: { type: 'string', default: 'skip' }, turns: { type: 'string', default: '90' }, wait: { type: 'string', default: '700' }, limit: { type: 'string', default: '120' }, most: { type: 'string' }, shots: { type: 'boolean', default: false },
 } });
 const die = text => { console.error(text); process.exit(64); };
 const DEVICES = Object.freeze({
@@ -56,12 +61,16 @@ if (seats.some(n => !(Number.isInteger(n) && n >= 0 && n < 6)) || seeds.some(n =
 if (!['guided', 'curious'].includes(o.player)) die('--player guided | curious');
 if (!['skip', 'real'].includes(o.pace)) die('--pace skip | real');
 if (!(LIMIT > 0)) die('--limit takes seconds');
+const MOST = o.most === undefined ? Infinity : Number(o.most);
+if (!(MOST >= 1)) die('--most takes a number of matches, 1 or more');
+const { jobs, refused } = pageJobs({ seeds, seats, devices, rotate: o.rotate });
+if (refused) die(refused);
 if (existsSync(join(out, MATCHES))) die(`${out} already holds a finished set: give another --out`);
 try { setPriority(10); } catch { /* a courtesy only */ }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tree = describeTree(o.tree);
 /** This player's own code: two sets are compared only when the same player played both. */
-const CODE = sha256(['permutation-gateway/demo/whole-match-play.mjs', 'permutation-gateway/demo/whole-match-page.mjs', 'scripts/playtest/lib/pagenotes.mjs'].map(f => readFileSync(join(REPO, f), 'utf8')).join('\n'));
+const CODE = sha256(['permutation-gateway/demo/whole-match-play.mjs', 'permutation-gateway/demo/whole-match-page.mjs', 'permutation-gateway/demo/whole-match-eyes.mjs', 'scripts/playtest/lib/pagenotes.mjs'].map(f => readFileSync(join(REPO, f), 'utf8')).join('\n'));
 
 /** The controls that send an order, and the ones that stand on the screen the whole match (not worth a line in a log). */
 const ORDERS = new Set(['march-send', 'plot-here', 'train', 'muster', 'build', 'harvest', 'dissolve', 'explore-send', 'research-pledge', 'wp:accept', 'wp:extend', 'wp:vote', 'wp:share', 'wp:gift', 'wp:truce', 'wp:decline', 'dg:sci', 'dg:eco', 'dg:aid', 'dg:med', 'dg:vote', 'dg:buy', 'dg:counter', '.village-build']);
@@ -96,7 +105,9 @@ async function watchScript() {
       },
       tally: async () => {
         const live = await globalThis.__wyllsDemo.world(), turn = live.goal().turn, came = [...sent.values()].filter(a => a.at <= turn - 2), tries = a => live.reveals.filter(r => String(r.host) === a.host && r.bell >= a.at && r.bell <= a.at + 2);
-        return { arrived: came.length, opened: came.filter(a => tries(a).some(r => r.ok)).length, refused: came.filter(a => tries(a).length && !tries(a).some(r => r.ok)).length, unopened: came.filter(a => !tries(a).length).length };
+        const shut = came.filter(a => tries(a).length && !tries(a).some(r => r.ok)), why = {};
+        for (const a of shut) { const c = String(tries(a)[0].code ?? '?'); why[c] = (why[c] ?? 0) + 1; }
+        return { arrived: came.length, opened: came.filter(a => tries(a).some(r => r.ok)).length, refused: shut.length, why, unopened: came.filter(a => !tries(a).length).length };
       },
     };`, resolveDir: REPO, loader: 'js' },
     bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022', logLevel: 'error', external: ['node:*'] });
@@ -159,13 +170,13 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
 
   // ---- the match
   const swept = new Set();
-  let end = null, frozen = false;
+  let end = null, frozen = false, clock = {};
   for (let k = 0; k < TURNS; k++) {
     const w = await world();
     at = `T${w.T}`;
     await page.evaluate(() => globalThis.__wmWatch.look());
     if (w.result) { end = w; break; }
-    const row = { T: w.T, prompts: [], presses: [], hidden: [], covered: null, sent: 0, me: w.me };
+    const row = { T: w.T, prompts: [], presses: [], hidden: [], covered: null, sent: 0, me: w.me, ...clock };
     for (let step = 0; step < 4; step++) {
       let p = await wm('prompt');
       // (the button waits behind an open card: a person puts the card away)
@@ -199,14 +210,25 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
     // the next turn: the match's clock is moved on to it, then the page is given time to draw it
     // (its own seconds passed while the player pressed: only what is left of the turn is skipped, so no turn is missed)
     // … and the first seconds of the next one, while the provinces are still settling the last (orders are refused then)
-    let on = false;
+    let on = false, jumped = false;
     for (let tries = 0; tries < 3 && !on; tries++) {
-      if (o.pace === 'skip' && (await world()).T === w.T) await page.evaluate(async () => { const s = (await globalThis.__wyllsDemo.world()).summary(); globalThis.__wyllsDemo.skip(Math.ceil(((600 - Math.min(600, s.into ?? 0)) / 600) * 12_000) + 3600); });
+      if (o.pace === 'skip' && (await world()).T === w.T) { jumped = true; await page.evaluate(async () => { const s = (await globalThis.__wyllsDemo.world()).summary(); globalThis.__wyllsDemo.skip(Math.ceil(((600 - Math.min(600, s.into ?? 0)) / 600) * 12_000) + 3600); }); }
       for (let i = 0; i < (o.pace === 'skip' ? 40 : 220) && !on; i++) { await sleep(o.pace === 'skip' ? 60 : 100); const q = await world(); on = q.T !== w.T || !!q.result; }
     }
     // (the same turn three times over: the world stands still, and a turn played again is not one more turn)
     if (!on) { frozen = true; problems.push(`the world stands still at T${w.T}`); break; }
     if (o.pace === 'real') await sleep(3600);
+    // (the page reads the clock every quarter of a turn and counts on from there. Until it has read it after a jump, it takes the
+    // turn before for now: it would send an army for a turn it cannot arrive on, and the world turns that army back)
+    // (… and it waits only while enough of the turn is left to play it: a page that is later than that is played as it stands, and told)
+    clock = {};
+    if (jumped) {
+      const from = Date.now(), first = await wm('clock');
+      let c = first;
+      while (!c.knows && c.turn === first.turn && c.left > 0.25) { await sleep(100); c = await wm('clock'); }
+      clock = { clock: Date.now() - from, ...(c.knows ? {} : { late: true }) };
+      if (clock.late) continue;
+    }
     await sleep(WAIT);
     // (the page reads the new turn in its own time: its suggestion is taken when it has stood still for a moment)
     for (let i = 0, was = null, still = 0; i < 14 && still < 3; i++) { const q = await wm('prompt'), k = `${q?.id}|${q?.label}|${q?.how}`; still = k === was ? still + 1 : 0; was = k; await sleep(180); }
@@ -344,7 +366,6 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat)
 }
 
 mkdirSync(join(out, 'turns'), { recursive: true });
-const jobs = seeds.flatMap(seed => seats.flatMap(seat => devices.map(device => ({ device, seat, seed }))));
 const records = readPartial(out), have = new Set(records.map(pairKey)), want = new Set(jobs.map(j => pairKey({ kind: 'browser', style: o.player, ...j })));
 // (what an unfinished set was played on: a match of another page, game or player must not slip in beside the first ones)
 const PLAYED = join(out, 'played-on.json'), played = { engine: tree.engine, harness: tree.harness, page: pageDigest(o.dir), code: CODE, pace: o.pace, lang: o.lang, turns: TURNS, wait: WAIT };
@@ -354,9 +375,9 @@ writeFileSync(PLAYED, JSON.stringify(played));
 /** Lets a browser go; one that does not answer that either ends the run (its process goes with this one). */
 const letGo = async browser => { if (await Promise.race([browser.close().then(() => true), new Promise(r => { setTimeout(r, 20_000).unref(); })]) !== true) { console.error('THE BROWSER DID NOT CLOSE: this run ends here. Give the same command again to go on.'); process.exit(1); } };
 const srv = await serveStatic({ dir: resolve(o.dir), port: 0, prefix: '/wylls/' }), watch = await watchScript();
-console.log(`${jobs.length} matches (${o.player}; ${devices.join(', ')}; seats ${seats.join(',')}; seeds ${seeds.join(',')}) on ${tree.commit?.slice(0, 12)}${tree.dirty ? ' + local changes' : ''}`);
-for (const j of jobs) {
-  if (have.has(pairKey({ kind: 'browser', style: o.player, ...j }))) continue;
+console.log(`${jobs.length} matches (${o.player}; ${devices.join(', ')}; seats ${seats.join(',')}${o.rotate ? ' in turn' : ''}; seeds ${seeds.join(',')}) on ${tree.commit?.slice(0, 12)}${tree.dirty ? ' + local changes' : ''}`);
+let failed = 0, poor = 0;
+for (const j of jobs.filter(j => !have.has(pairKey({ kind: 'browser', style: o.player, ...j }))).slice(0, MOST)) {
   const name = `${o.player}-${j.device}-${j.seat}-${j.seed}`, file = join(out, 'turns', `${name}.jsonl`);
   rmSync(file, { force: true });
   const browser = await chromium.launch(muted({ headless: true }));
@@ -365,17 +386,18 @@ for (const j of jobs) {
     const { record } = await withBeat(LIMIT, beat => playMatch(srv, browser, watch, j, row => appendFileSync(file, `${JSON.stringify(row)}\n`), beat));
     records.push(record); appendPartial(out, record);
     const P = record.page;
-    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} (${P.stuckButSent} with an order sent all the same) ${JSON.stringify(P.stuckWhy)}, armies ${P.armies.arrived} arrived, ${P.armies.unopened} never opened, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
-    if (record.frozen || record.errors.length) { console.log(`${name}: ${record.frozen ? 'THE WORLD STOOD STILL' : 'ERRORS'} — ${record.errors[0]}`); }
+    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} (${P.stuckButSent} with an order sent all the same) ${JSON.stringify(P.stuckWhy)}, armies ${P.armies.arrived} arrived, ${P.armies.refused} turned back ${JSON.stringify(P.armies.why)}, ${P.armies.unopened} never opened, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
+    if (record.frozen || record.errors.length) { poor++; console.log(`${name}: ${record.frozen ? 'THE WORLD STOOD STILL' : 'ERRORS'} — ${record.errors[0]}`); }
   } catch (e) {
     console.log(`${name}: NOT PLAYED TO THE END — ${String(e?.message ?? e).split('\n')[0]}`);
     writeFileSync(join(out, 'turns', `${name}.failed.txt`), `${e?.stack ?? e}\n`);
-    process.exitCode = 1;
+    process.exitCode = 1; failed++;
   } finally { await letGo(browser); }
 }
 await srv.close?.();
 const missing = [...want].filter(k => !records.some(r => pairKey(r) === k)), bad = records.filter(r => r.frozen || r.errors.length);
-// (over all of them: also what an earlier start of this run played)
-if (bad.length) { console.log(`${bad.length} of ${records.length} matches stood still or had errors on the page: ${bad.map(pairKey).join(', ')}`); process.exitCode = 1; }
-if (missing.length) { console.log(`NOT FINISHED: ${missing.length} of ${jobs.length} matches are missing (${missing.join(', ')}). Give the same command again to play them.`); process.exitCode = 1; }
-else { rmSync(PLAYED, { force: true }); const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, page: played.page, pace: o.pace, devices, seats, seeds: o.seeds, lang: o.lang }); writeFileSync(join(out, 'summary.md'), `${summarize(records, set).text}\n`); writeSums(out); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }
+// (over all of them: also what an earlier start of this run played; a part of --most answers for its own matches until the set is whole)
+if (bad.length) { if (poor || !missing.length || MOST === Infinity) process.exitCode = 1; console.log(`${bad.length} of ${records.length} matches stood still or had errors on the page: ${bad.map(pairKey).join(', ')}`); }
+// (stopped by --most with nothing gone wrong: a part that ended well)
+if (missing.length) { console.log(`${failed ? 'NOT FINISHED' : 'SO FAR'}: ${missing.length} of ${jobs.length} matches are missing (${missing.join(', ')}). Give the same command again to play them.`); if (failed || MOST === Infinity) process.exitCode = 1; }
+else { rmSync(PLAYED, { force: true }); const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, page: played.page, pace: o.pace, devices, seats, seeds: o.seeds, ...(o.rotate ? { rotate: true } : {}), lang: o.lang }); writeFileSync(join(out, 'summary.md'), `${summarize(records, set).text}\n`); writeSums(out); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }

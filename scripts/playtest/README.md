@@ -79,15 +79,20 @@ node permutation-gateway/demo/build.mjs --out <built>
 ```
 
 ```bash
-node permutation-gateway/demo/whole-match-play.mjs --dir <built> --out <set>
+node permutation-gateway/demo/whole-match-play.mjs --dir <built> --out <set> --seeds 1,2,3,4,5,6 --rotate
 ```
+
+`--rotate` plays world 1 with the first nation, world 2 with the next, and so on, each on both devices: twelve matches in six
+worlds, which is enough for a comparison with a range. Without it every nation is played in every world.
 
 `--player guided` does what the page's next-step button says and nothing else: a turn on which that leads nowhere is a
 *stuck turn*, with the reason (`grey`, `hidden`, `map`, `nothing`, `refused`). `--player curious` also presses every control
 it can see on a few turns. `turns/<match>.jsonl` keeps what was shown and pressed on every turn. `--pace real` plays at the
 page's own 12 seconds a turn; the default moves the match's clock on when the player is done and the page has opened every army of
 theirs that has arrived (the page does that itself, a few seconds into the turn; an army it never opens loses half its troops
-without a battle, and the record counts those). A page that does not answer for `--limit` seconds (120) ends its match; a world
+without a battle, and the record counts those), and presses nothing on the new turn before the page has read the clock again (it
+does so every quarter of a turn, and does not know of a jump; a turn it was too late for is counted). `--most 2` plays two of the missing matches and stops; the same
+command goes on with the rest. A page that does not answer for `--limit` seconds (120) ends its match; a world
 that stands still is kept as `frozen`; the command ends with 1 after either, and after an error on a page.
 
 ## Claude matches

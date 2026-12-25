@@ -9,13 +9,14 @@ import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { differs, everyone, playAgain, sampleOf } from '../lib/again.mjs';
 import { describe, engineDigest, engineFiles, harnessDigest, MODULES, plansDigest } from '../lib/describe.mjs';
-import { hungRecord, runJobs, withBeat } from '../lib/jobs.mjs';
+import { hungRecord, pageJobs, runJobs, withBeat } from '../lib/jobs.mjs';
 import { metricSet } from '../lib/metrics.mjs';
 import { createPlan, playAny } from '../lib/openings.mjs';
 import { byGroup, groupOf, isPerson, PLAN_NAMES, playedBy } from '../lib/players.mjs';
+import { pairUp } from '../lib/pairs.mjs';
 import { base, canonical, check, pairKey } from '../lib/record.mjs';
 import { compareText, otherChanges, summarize, targetsOne, targetsTwo } from '../lib/report.mjs';
-import { compare, estimate, means, tally, widening } from '../lib/stats.mjs';
+import { compare, estimate, means, MIN_SEEDS, tally, widening } from '../lib/stats.mjs';
 import { appendPartial, MATCHES, openSet, PARTIAL, readPartial, readSet, writeSet, writeSums } from '../lib/store.mjs';
 import { moved, off, standing, targetsOf, winsByPlayer, winsOf } from '../lib/targets.mjs';
 
@@ -247,4 +248,15 @@ test('a checkout is described with its commit, and local changes of the engine a
   assert.deepEqual([say('').dirty, say(` M ${deep}`).dirty, say(null).dirty, say('').commit], [false, true, null, 'e'.repeat(40)]);
   assert.ok(asked[0][0] === d && asked[0][1].includes(deep), 'git is asked about the engine\'s own files'); assert.equal(say('').engine, engineDigest(d)); assert.equal(say('').harness, harnessDigest()); assert.equal(say('').plans, plansDigest()); assert.notEqual(harnessDigest(), plansDigest());
   assert.throws(() => describe(dirOf(t), () => ''), /not a checkout of the game/);
+});
+
+test('the matches of a browser set: every nation in every world, or one nation a world in turn', () => {
+  const devices = ['desktop', 'phone'], nations = [0, 1, 2, 3, 4, 5], all = pageJobs({ seeds: [1, 2], seats: nations, devices }).jobs;
+  assert.equal(all.length, 24); assert.deepEqual(all[13], { device: 'phone', seat: 0, seed: 2 });
+  const { jobs } = pageJobs({ seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], seats: nations, devices, rotate: true }), six = jobs.slice(0, 12);
+  assert.equal(jobs.length, 24); assert.deepEqual(jobs.filter(j => j.device === 'phone').map(j => `${j.seed}:${j.seat}`).slice(4, 9), ['5:4', '6:5', '7:0', '8:1', '9:2']);
+  // (a comparison takes twelve of them, and they hold worlds enough for a range)
+  const set = six.map(j => ({ ...rec('guided', j.seat, j.seed), kind: 'browser', device: j.device })), p = pairUp(set, set);
+  assert.equal(p.refused, undefined); assert.equal(p.a.length, 12); assert.ok(new Set(p.a.map(r => r.seed)).size >= MIN_SEEDS);
+  assert.match(pageJobs({ seeds: [1, 2, 3, 4], seats: nations, devices, rotate: true }).refused, /4 worlds are no multiple of 6 nations/, 'a nation played more often than another');
 });

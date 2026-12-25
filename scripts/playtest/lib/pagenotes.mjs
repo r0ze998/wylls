@@ -77,6 +77,9 @@ export function pageNotes(turns) {
   return {
     turns: turns.length, presses, sent, putAway, dead: list(dead), hidden: list(hidden), covered: list(covered), stuck: list(stuck), refused: list(refused),
     deadPresses: list(dead).reduce((a, x) => a + x.n, 0), hiddenTurns: turns.filter(t => t.hidden?.length).length, coveredTurns: turns.filter(t => t.covered).length, stuckTurns: turns.filter(t => t.stuck).length, stuckButSent: turns.filter(t => t.stuck && (t.sent ?? 0) > (t.refused ?? []).reduce((a, r) => a + r.orders.length, 0)).length, stuckWhy: turns.reduce((a, t) => { if (t.stuck) { const k = t.stuck.why ?? '?'; a[k] = (a[k] ?? 0) + 1; } return a; }, {}),
+    // (`lateClock`: turns played though the page had not read the match's clock again after a jump, so on the clock of the turn before;
+    // `missed`: turns that went by without the player)
+    lateClock: turns.filter(t => t.late).length, missed: turns.reduce((a, t, i) => a + (i ? Math.max(0, t.T - turns[i - 1].T - 1) : 0), 0),
     noPrompt: turns.filter(t => t.prompts?.[0]?.how === 'none').length, watchOnly: turns.filter(t => t.prompts?.[0]?.kind === 'watch').length,
     repeats: runs.filter(r => r.k && r.n >= REPEAT_FROM).map(r => ({ prompt: r.k, from: r.from, n: r.n, followed: r.followed })),
   };

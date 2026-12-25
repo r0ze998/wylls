@@ -20,6 +20,16 @@ export function withBeat(ms, f) {
   });
 }
 
+/**
+ * The matches of a browser set: every nation in every world, or (`rotate`) one nation a world, the next world with the next nation.
+ * A dozen matches then show six worlds and not one, and every nation is still played equally often: so the number of worlds must
+ * be a multiple of the number of nations. → `{jobs}` or `{refused}`.
+ */
+export function pageJobs({ seeds, seats, devices, rotate = false }) {
+  if (rotate && seeds.length % seats.length) return { refused: `--rotate plays each world with one nation: ${seeds.length} worlds are no multiple of ${seats.length} nations` };
+  return { jobs: seeds.flatMap((seed, i) => (rotate ? [seats[i % seats.length]] : seats).flatMap(seat => devices.map(device => ({ device, seat, seed })))) };
+}
+
 /** The record of a match that never came back. */
 export const hungRecord = (tree, { style, seat, seed }, seconds) => ({ ...base({ kind: 'scripted', tree: playedBy(tree, style), style, seat, seed }), ...resultPart(null), frozen: 0, errors: [`no answer for ${seconds} s: the match hangs`], ms: seconds * 1000 });
 
