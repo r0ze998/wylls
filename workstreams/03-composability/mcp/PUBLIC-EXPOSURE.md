@@ -89,7 +89,7 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 | public, per anonymous address (if on) | 10 at once, then 1 every 3 s; 500 units / day | `WYLLS_MCP_PUBLIC_ANON_RATE`, `_ANON_PER_DAY` |
 | public, IPv6 /48 around an anonymous address | 3 times the line above (an IPv6 address counts by its /64) | `WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR` |
 | public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
-| public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
+| public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys. A caller without a key that asks without pause (more than 40 requests, then more than 3 a minute) leaves one more quarter to those who ask for little (test R15) | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
 | public, connecting (`initialize`, its notification, `tools/list`) once one of the lines above is used up | 15 messages at once (five clients), then 1 every 2 s, per key, address or IPv6 /48; for a shared address 60, then 5 a second, and each session of it no more than one address; for the whole server 150, then 20 a second | — |
 | public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
@@ -164,8 +164,10 @@ network: an IPv4 address, an IPv6 /48, or one session of a listed shared address
 minute; all key holders together 10,000, then one every 10 s; without a key, all refused requests together 2,000, then one
 every 30 s, and all others 20,000, then one every 5 s. What is over that is counted, and at most every ten minutes one line
 with `route: "(summary)"` says how many requests were left out (`leftOut`), their outcomes (`by`), from how many callers, and
-the five that sent most, hashed as above. So no caller can push the others' lines out. A play write that was taken, or may
-have been, always has its own line. `gone: true`: the caller hung up before its answer was sent (tests A1–A9). **Retention in days (public server, 2026-12-02, §9 Q6):**
+the five that sent most, hashed as above. Beyond its first 10 lines (then one every 10 minutes) a caller without a key
+leaves half of these to callers that wrote little (2026-12-26, test A10). A line that cannot be written (a full disk) is
+counted and said in the server's own log, at most every ten minutes (A11). So no caller can push the others' lines out. A play write that was taken, or may
+have been, always has its own line. `gone: true`: the caller hung up before its answer was sent (tests A1–A11). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted (each of them) and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
@@ -312,7 +314,7 @@ machine's clock; no clock → `turn: null`.
 (2026-12-25, launch) **`asOf` on every world answer**: the MCP layer (`src/public-mcp.mjs`, `PublicReader.dated`) puts the
 last settled turn, the clock's turn and the turns between in front of each answer. The settled turn is the turn of
 `/h/sieges/latest.json` (the herald writes it once every province is past that turn; a resting province counts through its
-proven rest), or the answer's own when that is further; the standings, the sieges and the war report say their own turn (the standings are counted once an hour, so up to 9 turns is usual there). It costs the herald one `/h/status` read per 5 s and one sieges read
+proven rest), or the answer's own when that is further; the standings, the sieges and the war report say their own turn. It costs the herald one `/h/status` read per 5 s and one sieges read
 per 15 s for all callers together, and is waited for at most 3 s: an answer never fails for it. This machine's clock is used
 for one thing only: to say that the herald's clock reading is over 30 minutes old. **Short answers:** `get_map_view` and
 `get_map_ring` give names and only what is there; `detail: "full"` gives the record as before.
@@ -396,7 +398,7 @@ to them (Q-P1MCP-2).
 |---|---|
 | Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
 | One network farming entries with fresh keys | 2 entries per address per day here, 6 per IPv6 /48; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player. The day's cap is a spending limit that everybody shares; it does not tell callers apart |
-| Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48; a session's cap and age; day caps are per address, not per session |
+| Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48 (a client that starts again takes its own player's earlier place, once the gateway took its first write); a session's cap and age; day caps are per address, not per session |
 | Garbage "transactions" to burn gateway time | shape check before any forward; session, address and /48 buckets; the server's bucket for all tries; the newcomers' small room and their wait after refused tries; a session's 400 tries |
 | Garbage "transactions" to keep others from playing | a refused try holds no place, no day unit and no server-wide token (above); newcomers from networks with no refused try keep half of the newcomers' room (test/public-play-abuse.test.mjs: a hundred junk networks next to honest players) |
 | A flood of `initialize` to push out other callers' sessions | 10,000 open sessions are kept; past that one older than a session may be goes first, then the oldest of the network that holds the most |

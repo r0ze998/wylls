@@ -42,17 +42,16 @@ export const STRUCTURE_NAMES = freeze([null, 'watchtower', 'palisade', 'fort']);
 export const TURNS_PER_DAY = 144;
 /** Turns settle a little after they end (the marches of a turn open, then its random draw is published): up to this many behind the clock is the usual state. */
 export const USUAL_LAG_TURNS = 3;
-const TURNS_PER_HOUR = 6;
 
 export const GUIDE_TOPICS = freeze(['start', 'rules', 'names']);
 
 const START = {
   topic: 'start',
   game: 'Wylls is a strategy game that many people and AIs play in one shared world on a test network. Six nations (Aster, Borealis, Cinder, Dunmar, Ember, Fjordal) share a map of hexagonal provinces. A player joins one nation, founds a village, gathers resources, builds, trains troops and marches. The world does not end; nations go for standing goals (get_world_goals). Nothing in it has money value and there are no prizes.',
-  turn: 'Time is real time in turns: a turn is 10 minutes, 144 turns are a day. What is ordered in a turn takes effect when that turn is settled, a little after it ends.',
+  turn: 'Time is real time in turns: a turn is 10 minutes, 144 turns are a day. Orders inside your village (build, train, harvest) take effect when they arrive; marches, battles and keeps are decided when their turn is settled, a little after it ends.',
   whatYouCanDo: {
     look: 'Every get_* tool only reads. Nothing you do with them changes the world.',
-    play: 'You can play only if play_status, play_options and play_act are in your tool list: they come from the local bridge (bin/wylls-mcp-play.mjs of the public repository), which holds a test key on the player\'s own machine. Without them you can look and explain, not act: say so plainly.',
+    play: 'You can play only if play_status, play_options and play_act are in your tool list: they come from the local bridge (bin/wylls-mcp-play.mjs of the public repository), which holds a test key on the player\'s own machine. Without them you can look and explain, not act: say so plainly. The bridge enters, founds a village, harvests, builds, trains and musters; it has no order to march or attack yet, so never promise one.',
     neverAskForAKey: 'Never ask anyone for a private key or seed phrase and never put one into a tool. The submit_signed_* tools, when listed, only forward what the bridge has already signed; you cannot use them by hand.',
   },
   firstLook: [
@@ -64,7 +63,7 @@ const START = {
   firstMoves: [
     'With the bridge: play_status, then play_options, then play_act with one id from the options. One order per turn; then wait for the next turn.',
     '1. Join (enter the world as a member of one nation). 2. Found your first village. Each takes a turn or more to show.',
-    '3. Build: the first building of a new village takes 60 seconds. Raise what you make least of; food and wood first is a safe start, then stone and ore.',
+    '3. Build: the first building of a new village takes 60 seconds. Raise what you make least of; food and wood first is a safe start, then stone and ore. (The bridge\'s own suggestion follows a plan for soldiers and may begin with the mine; you choose.)',
     '4. Train at least 100 troops (100 Spearmen: 60 food, 20 ore, 10 gold), then muster them into a host (an army on the map). It stands on the map once that turn is settled.',
     '5. Go on building. Harvest is only for when nothing better can be ordered: stores fill by themselves up to a cap.',
     'A held option says why it is held; a refusal means nothing was sent. Do not repeat a refused order: read why, wait a turn, choose again.',
@@ -79,11 +78,11 @@ const RULES = {
   map: 'The map is made of provinces, named by two whole numbers (p, q). Ring = distance from the centre (0,0). Each province is 61 hexagonal tiles, numbered 0 to 60, with 12 places for villages and one keep. Mountains and water cannot be crossed. First villages stand in ring 2 or farther out.',
   village: {
     stores: 'Eight stores: Food, Wood, Stone, Ore, Arms, Gold, Science, Influence. They fill by themselves each hour, up to a cap by tier.',
-    basePerHour: 'A new Hamlet makes per hour: Food 40, Wood 30, Stone 20, Ore (by its terrain, about 4 to 15), Gold 15, Science 5, before any building.',
+    basePerHour: 'A new Hamlet makes per hour: Food 40, Wood 30, Stone 20, Ore 4 to 34 (4, and more by the hills, mountains and iron near it), Gold 15, Science 5, before any building.',
     buildings: 'Farm +12 Food, Lumber camp +10 Wood, Quarry +8 Stone, Mine +6 Ore, Mint +6 Gold, Library +3 Science, Workshop +4 Arms (uses 2 Ore and 1 Wood per arm). First-copy costs: topic "names".',
-    copies: 'The n-th copy of the same building costs (1 + (n-1)^2 / 2) times the first and takes 60 + 30 n minutes. The first building of a new village takes 60 seconds. Works are done one after another.',
+    copies: 'The n-th copy of the same building costs (1 + (n-1)^2 / 2) times the first and takes 60 + 30 n minutes. The first building of a new village takes 60 seconds. Works wait in a queue and are done one after another.',
     walls: 'Walls: +100 for 300 Stone and 4 hours, 1,200 at most.',
-    tiers: 'Hamlet, Town, City, Stronghold. Works under way at once: 2, 3, 4, 4. Store cap: 2,000, 6,000, 15,000, 40,000. Going up: 1,000 Wood + 600 Stone + 300 Gold (6 h); 4,000 + 3,000 + 1,500 (12 h); 12,000 + 10,000 + 5,000 (24 h).',
+    tiers: 'Hamlet, Town, City, Stronghold. Works in the queue at most: 2, 3, 4, 4. Store cap: 2,000, 6,000, 15,000, 40,000. Going up: 1,000 Wood + 600 Stone + 300 Gold (6 h); 4,000 + 3,000 + 1,500 (12 h); 12,000 + 10,000 + 5,000 (24 h).',
     limit: 'At most 3 villages per player. A new village cannot be attacked for a while ("shieldedUntilTurn" on the map).',
   },
   troops: {
@@ -92,10 +91,10 @@ const RULES = {
     beats: 'Melee beats Mounted, Ranged beats Melee, Mounted beats Ranged (damage x1.5). Forest and hills help the defender.',
     stances: 'Assault beats Flank, Flank beats Brace, Brace beats Assault (+20 % damage). Hold neither wins nor loses. A march\'s stance is sealed until it arrives.',
   },
-  march: 'A march costs 10 stamina + 2 per tile; a host holds 120 at most and gains 1 per turn. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest.',
+  march: 'The bridge has no order for this yet; a player on the game\'s page has. A march costs 10 stamina + 2 per tile; a host holds 120 at most and gains 1 per turn. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest.',
   keep: 'A province belongs to the nation that holds its keep. To take a keep, stand on its tile with no defender left on it for "required" turns in a row (72 as standard). Half of the largest host stays as the garrison, and the keep is then safe for a while. Keeps in a nation\'s heartland cannot be taken.',
-  siege: 'A village is taken by a siege of 36 turns + 1 for every 50 walls.',
-  camp: 'A barbarian camp (100 to 400 troops, no walls) is a good first battle.',
+  siege: 'A siege takes 36 turns + 1 for every 50 walls. It takes a second or third village and a free city; a player\'s first village stays its owner\'s and is only occupied: the occupier gets a part of what it makes for as long as it keeps a host there.',
+  camp: 'A barbarian camp (100 to 400 troops, no walls) is a good first battle for a player who can march (the bridge cannot yet).',
   nations: 'Each nation declares war, pass or ally toward each other nation, one-sided. A new world starts with every nation at war with every other.',
   research: 'Technologies are learnt by a nation with the Science its players pledge. Era 1: Agriculture (food +10 %), Masonry (building time -10 %), Bronze Working (ore for training -10 %), Roads (march time -5 %).',
   goals: 'Standing goals without a deadline: hold keeps captured from other nations, be first to a technology, reach unexplored land. get_world_goals says which are live. They give titles and a line in the chronicle, no money.',
@@ -192,12 +191,12 @@ export function warsInWords(wars, alliances) {
  * How fresh an answer is. `settled`: the last turn the shown state is settled through; `clock`: the turn on the chain's
  * clock; `clockAgeSecs`: how much older the herald's clock reading is than this server's own clock (null: not known).
  */
-export function freshness({ settled, clock, clockAgeSecs = null, hourly = false }) {
+export function freshness({ settled, clock, clockAgeSecs = null }) {
   const old = clockAgeSecs !== null && clockAgeSecs > 1800;
   if (settled === null || clock === null) return { turn: settled, clockTurn: clock, turnsBehind: null, says: 'It is not known how old this is: the world\'s clock or its last settled turn could not be read. Do not present it as the present state.' };
   const turnsBehind = Math.max(0, clock - settled);
   const o = { turn: settled, clockTurn: clock, turnsBehind };
   if (old) return { ...o, clockReadMinutesAgo: Math.floor(clockAgeSecs / 60), says: `The world's data has not been refreshed for ${Math.floor(clockAgeSecs / 60)} minutes: this is an old picture. Tell the person so.` };
-  if (turnsBehind <= USUAL_LAG_TURNS + (hourly ? TURNS_PER_HOUR : 0)) return { ...o, says: `Up to date: turns settle a little after they end${hourly ? ', and this is counted once an hour (6 turns)' : ''}.` };
+  if (turnsBehind <= USUAL_LAG_TURNS) return { ...o, says: 'Up to date: turns settle a little after they end.' };
   return { ...o, says: `Behind: this shows the world as it stood after turn ${settled}; the clock is at turn ${clock}. What was ordered in the ${turnsBehind} turns since is not settled yet and may not be shown. Tell the person so before drawing conclusions.` };
 }

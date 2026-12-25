@@ -16,6 +16,7 @@
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
 //   J13 the whole server's day count outlives a crowd of networks
 //   J14 a book full of sessions that ended long ago costs no live session
+//   J17 a client that starts again takes its own earlier place; a full network is told when a place is free
 //   J16 a slow gateway: strangers whose tries were refused do not keep newcomers out, and few of their tries reach it
 //   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
 import test from 'node:test';
@@ -320,4 +321,25 @@ test('J16 a gateway that needs seconds to refuse: strangers do not keep newcomer
     const perMinute = (s.gw.counts.refused - from) / ((s.time.now() - Date.UTC(2026, 11, 25, 3, 5, 0)) / MIN);
     assert.ok(perMinute <= 40, `${strangers} strangers, ${latencyMs} ms: ${Math.round(perMinute)} of their tries a minute reached the gateway`);
   }
+});
+
+test('J17 a client that starts again takes its own earlier place; a full network is told how long it waits', async () => {
+  const s = stage(), home = '203.0.113.5';
+  const start = async wallet => { const c = s.from(home); await c.open(); return during(s, 5 * MIN, c.tool('submit_signed_act', act(wallet))); };
+  // the same player, six starts of its client within an hour's third: each one plays
+  for (let i = 0; i < 6; i++) { const r = await start(who(2, 1)); assert.equal(r.out?.status, 200, `start ${i + 1}: ${r.code}`); await s.time.run(3 * MIN); }
+  assert.equal(s.gate.view().sessions.playing, 1);
+  // two others of the house, then a fourth person: the network is full, and the wait is named
+  for (const n of [2, 3]) assert.equal((await start(who(2, n))).out?.status, 200);
+  const full = await start(who(2, 4));
+  assert.equal(full.code, 'TooManySessions');
+  const e = full.out.error;
+  assert.ok(e.retryAfterSecs > 0 && e.retryAfterSecs <= 1_800, JSON.stringify(e));
+  assert.match(e.message, new RegExp(`${Math.ceil(e.retryAfterSecs / 60)} minutes`));
+  await s.time.run(e.retryAfterSecs * 1000 + 1_000);
+  assert.equal((await start(who(2, 4))).out?.status, 200, 'after that wait it plays');
+  // a stranger that names somebody else's address does not take that player's place: the gateway refuses its signature
+  const before = s.gate.view().sessions.playing, j = s.from(home); await j.open();
+  await during(s, 5 * MIN, j.tool('submit_signed_act', act(who(2, 4), JUNK)));
+  assert.equal(s.gate.view().sessions.playing, before);
 });

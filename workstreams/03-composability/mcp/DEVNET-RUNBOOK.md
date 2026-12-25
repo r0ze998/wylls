@@ -155,13 +155,13 @@ needs a domain the operator owns (§3). Until then no document names one.
    server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
    (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
    limited, so a pass can take some tens of seconds: it waits as it is told.
-6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
+6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `dryRun: true`, `outcome: "dry-run"`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
    set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.
 7. **Pause at once**: `touch <the halt file>` (every write answers `WritesPaused`, reads go on); `rm` it to resume.
    **Stop play for good**: remove the `WYLLS_MCP_PUBLIC_PLAY*` and `WYLLS_MCP_PUBLIC_GATEWAY` lines and restart.
 8. **Watch**: the audit log per tool and outcome (`PlayDailyCap`, `PlayRateLimited`, `SessionCap`, `TooManySessions`,
-   `WritesPaused`); the gateway's sponsor book (`GET /f/sponsor/join` on its public listener: `available`), whose caps
+   `WritesPaused`), and `<state>/mcp.log` for `audit: … lines could not be written` (a full disk); the gateway's sponsor book (`GET /f/sponsor/join` on its public listener: `available`), whose caps
    are the money bound. This server's caps live in memory: a restart starts its UTC day again.
 9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
    `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway

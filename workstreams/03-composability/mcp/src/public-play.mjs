@@ -317,6 +317,9 @@ export class PlayGate {
   }
   #wait(message, retryAfterSecs) { return this.#no('PlayRateLimited', message, { retryAfterSecs, retryable: true }); }
 
+  /** Another session of the same player from the same address, with nothing in flight. */
+  #earlier(w, player, addr) { return w.accepted > 0 && !w.inFlight && w.player === player && w.addr === addr; }
+
   /** A play READ of the gateway: the play read bucket of the session (or the address when no session was sent). */
   admitRead({ sessionId = null, addr }) {
     const r = this.readBuckets.take(sessionId && (this.issued.has(sessionId) || this.writers.has(sessionId)) ? `s:${sessionId}` : `a:${addr}`, 1);
@@ -329,16 +332,24 @@ export class PlayGate {
    * ones a wait. What they hold while in flight is given back with the refusal. → `charged`: the refused-tries buckets to
    * charge; `leave`: how much of the server's tries it must leave to others.
    */
-  #newcomer({ sessionId, addr, net, needsPlace }) {
+  #newcomer({ sessionId, addr, net, player, needsPlace }) {
     const L = this.L, R = this.refusedTries;
     const charged = [[R.session, sessionId], [R.address, addr], ...(net === addr ? [] : [[R.wide, net]])];
     const [own, ...around] = charged.map(([b, k]) => b.wait(k));
     if (own) throw this.#wait('this session\'s last tries were all refused: read the refusals, then wait before the next one', own);
     if (Math.max(...around)) throw this.#wait('the last first tries from this network were all refused; wait before the next one (a session that already plays is not held back)', Math.max(...around));
     const scope = (of, places, tries, full) => {
-      let playing = 0, holding = 0, trying = 0;
-      for (const w of this.writers.values()) if (of(w)) { holding++; if (w.accepted) playing++; else trying += w.inFlight; }
-      if (needsPlace && playing >= places) throw this.#no('TooManySessions', full, { retryable: true });
+      let playing = 0, holding = 0, trying = 0, free = Infinity;
+      for (const w of this.writers.values()) if (of(w)) {
+        // (a client that started again: its player's earlier session gives its place up when this one is taken, `played`)
+        if (this.#earlier(w, player, addr)) continue;
+        holding++;
+        if (w.accepted) { playing++; free = Math.min(free, w.lastAt + L.sessionIdleSecs * 1000, w.firstAt + L.sessionTtlSecs * 1000); } else trying += w.inFlight;
+      }
+      if (needsPlace && playing >= places) {
+        const secs = Math.max(1, Math.ceil((free - this.now()) / 1000) + 1);
+        throw this.#no('TooManySessions', `${full}; a place is free in ${Math.ceil(secs / 60)} minutes if its session stays quiet`, { retryable: true, retryAfterSecs: secs });
+      }
       return { trying, busy: trying >= tries || (needsPlace && holding >= places) };
     };
     const network = n => `${n} playing sessions are already open from this network`;
@@ -367,7 +378,7 @@ export class PlayGate {
     if (w && w.player !== player) throw this.#no('SessionPlayer', 'this session already plays for another address: one session, one player');
     if (known.accepted >= L.sessionWrites) throw this.#no('SessionCap', `this session has used its ${L.sessionWrites} writes; \`initialize\` a new session later`, { retryable: true });
     if (known.attempts >= L.sessionAttempts) throw this.#no('SessionCap', `this session has used its ${L.sessionAttempts} tries`, { retryable: true });
-    const { charged, leave, clean = true } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, needsPlace: !w });
+    const { charged, leave, clean = true } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, player, needsPlace: !w });
     const crowded = this.rehearsal ? 0 : this.triesBucket.wait('all', leave + 1);
     if (crowded) throw this.#wait('the server is busy with play writes', crowded);
     // the caller's own rates (never given back): session, then address, then the IPv6 /48 around it
@@ -416,7 +427,11 @@ export class PlayGate {
     const played = metric => end(() => {
       for (const h of holds) h.keep();
       forgive();
-      if (w.accepted++ === 0) this.metrics.writers++;
+      if (w.accepted++ === 0) {
+        this.metrics.writers++;
+        // (only now: the gateway took it, so it is signed by that player)
+        if (metric !== 'unknown') for (const [id, o] of this.writers) if (o !== w && this.#earlier(o, player, addr)) this.writers.delete(id);
+      }
       this.metrics[metric]++;
     });
     return {
