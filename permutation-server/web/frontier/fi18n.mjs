@@ -13,6 +13,7 @@ import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
 import { ERRORS } from './abi.mjs';
 import { ERRORS as CQ_ERRORS } from '../sdk/frontier/abi-v2-errors.mjs';
+import { againTexts, waitNamed } from './fagain.mjs';
 
 /** The nations' colours: the Frontier's own table (palette.mjs: the colours of the six leaders' clothes), in v9's faction order. */
 export { NATION_FILL as FACTION_COLORS };
@@ -502,6 +503,8 @@ const CLIENT_TEXT = {
   LocalMarchShape: () => L`命令の内容の形が正しくありません。送っていません。`,
   LocalActNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
   LocalMarchNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  LocalActRpcUnavailable: () => CLIENT_TEXT.Unavailable(),   // (the gateway could not ask the chain: HTTP 503 too; with the wait it names, WHY_NOW)
+  LocalMarchRpcUnavailable: () => CLIENT_TEXT.Unavailable(),
   // (devnet gap P15, fdevnet-depart.mjs: the devnet boundary departure's own refusals; each before any send)
   DevnetDepartNotWide: () => L`境界の外への出発は、広い土地が開いた devnet の世界でだけ送れます。送っていません。`,
   DevnetDepartNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
@@ -611,7 +614,7 @@ export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : err
 export const CLIENT_CODES = Object.freeze(Object.keys(CLIENT_TEXT));
 
 /**
- * The text for a failed answer `{code, programCode?, httpStatus?}` from the
+ * The text for a failed answer `{code, programCode?, httpStatus?, retryAt?, retryIn?, guest?}` from the
  * relay, the herald, the keeper link or this page (§9.6): a program error
  * by its number first (the relay passes `programCode`), then by name, then
  * this page's and the relay's own codes; `HTTP429`-style codes by status.
@@ -621,6 +624,11 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
+  // (launch-lane3: a refusal that names when to ask again, and the operator's limits told to a player without a wallet, in the
+  //  words of fagain-text.mjs. Should that file not have come: no "today" beside another time, and no way to pay for a player who has none)
+  const now = againTexts.refusedNow ? againTexts.refusedNow(r, c => CLIENT_TEXT[c]())
+    : (r.guest ? /^Sponsor(Village|Act|March)(Daily|WalletL|IpL|Used|GuestU)/ : waitNamed(r) ? /^Sponsor(Daily|IpL|Act|March)/ : /^$/).test(code) ? L`いまは送れませんでした。` : null;
+  if (now) return now;
   if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;

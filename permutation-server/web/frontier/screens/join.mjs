@@ -31,6 +31,7 @@ import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
 import { guestEntry, keyAppCount } from '../realworld.mjs';
+import { againTexts, waitNamed } from '../fagain.mjs';
 import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
@@ -198,8 +199,12 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  */
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
-  const status = g.asking ? L`準備なしで参加できるか確かめています…`
+  // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
+  //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
+  const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
+  const status = g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
     : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
+    : later ? later(g)
     : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
     : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
   // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
@@ -358,7 +363,7 @@ function renderPlacing(FS) {
   const stuck = a?.state === 'failed' || a?.state === 'nofree';
   if (stuck) {
     const why = a.state === 'nofree' ? L`近くに空いた場所がありません` : L`受け付けられませんでした`;
-    const more = a.state === 'nofree' ? L`新しい輪がひらけば、そこも探します。` : failureText({ code: a.code });
+    const more = a.state === 'nofree' ? L`新しい輪がひらけば、そこも探します。` : failureText(a);
     return html`<section class="vcard wait-card wait-stuck" aria-labelledby="join-sites">
       ${waitHead(FS, L`村の申し込みが通っていません`, a.state)}
       ${heartlandFull(FS) ? fallbackLine() : ''}

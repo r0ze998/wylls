@@ -1,0 +1,19 @@
+// English for frontier/fguest-march.mjs, the march of a player who started with this browser's own key: that module merges it
+// at its own load (lang.mjs addEnglish) and is loaded for such a player only. Japanese is the source language, inline in the
+// module; no word of a wallet here. Not one of lang.mjs's eager groups: no first load holds it. (launch-lane3, 2026-12-26)
+export default {
+  'いまは送れませんでした。少し待ってから、もう一度押してください。': 'It could not be sent just now. Wait a little, then press again.',
+  'いまは送れませんでした。{0}': 'It could not be sent just now. {0}',
+  '進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。': 'Whether the march order reached the world is not known yet. This page keeps checking by itself; there is no need to send it again.',
+  'この村は、いまは別の鍵で動いています。このブラウザからは送れません。': 'This village is run with another key now, so this browser cannot send its orders.',
+  'この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。': 'The key that runs this village has expired, so this browser can no longer send its orders.',
+  '村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。': "The village's record did not match what this page shows. Wait a little, then check again.",
+  'このページが古くなっているようです。読み込み直してから、もう一度送ってください。': 'This page seems to be out of date. Reload it, then send again.',
+  'このブラウザに進軍の控えを残せなかったので、送りませんでした。読み込み直してから、もう一度押してください。': 'This browser could not keep a copy of the march, so it was not sent. Reload, then press again.',
+  'この軍勢に出した前の進軍の命令が、世界に届いたかどうかを確かめています。わかるまで、この軍勢の進軍は出せません。': "Checking whether this host's last march order reached the world. Until that is known, this host cannot march.",
+  'この軍勢は、別の命令でもう進軍しています。': 'This host is already on the march, on another order.',
+  '送った進軍の命令は、受け付けられませんでした。軍勢は動いていません。もう一度送れます。': 'The march order was not accepted. The host has not moved, and you can send it again.',
+  'さきほどの進軍の命令は、世界に届いていませんでした。軍勢は動いていません。もう一度送れます。': 'The last march order did not reach the world. The host has not moved, and you can send it again.',
+  'さきほどの進軍は、着くターンを過ぎても記録が見つかりません。軍勢がいまいる場所を確かめてください。': "The last march's arrival turn has passed and no record of it was found. Check where the host is now.",
+  '州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。': "If the province's turn is not resolved yet, pressing waits for it. The order is sent once, as soon as it can be. Nothing is sent while it waits.",
+};

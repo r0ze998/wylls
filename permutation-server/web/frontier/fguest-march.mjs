@@ -1,0 +1,337 @@
+// DEVNET PLAY, a player who started with the BROWSER KEY (fbrowserkey.mjs) — THE MARCH (launch-lane3 2026-12-25).
+//
+// The ordinary sealed march (Depart) of a player who holds no SOL: the operator pays its fee and its escrow behind its
+// own switch (item25-depart, r0ze Q-I25-A-4 (a), Q-I25-D-1 (a): `--sponsor-marches`, off by default; gateway
+// devnet-play-act.mjs `sponsoredMarchSubmit`). The page's march flow is unchanged (fmarch.mjs `sendMarch`: check, seal
+// once, KEEP, send, follow); only its transport is this one, in the fee-paid act's two-signer form (fguest-act.mjs):
+//
+//   * the SESSION key signs as the actor; the browser's own key signs nothing, and nobody is asked for anything
+//   * ONE POST for one press, never repeated by the page — not after a refusal, not after a silence
+//   * the transaction's name on the chain is the PAYER's signature, so it is not known before the relay answers. The
+//     sealed march is therefore marked `sent` in the encrypted book BEFORE the POST, with `posted` (this page's own
+//     signature as its name there, when, and until which block it can land) and no `signature` yet: a lost answer, a
+//     closed tab or a reload never loses it, and no new seal takes its place (marchbook.mjs addSealed)
+//   * no believable answer: the army is HELD (sent, or perhaps sent) and `look` finds out with reads only — the herald
+//     shows the army on its way under this very seal, or the message's blockhash is over and the herald, having read the
+//     chain past that moment, shows no such march: then it never left, and the player may press again. The relay's own
+//     "expired" is not enough for that: behind it stand two nodes that may not have read equally far
+// The program lets an army leave once (host.rs `depart_as`), so even a wrong guess here could not send two.
+// The boundary departure (ExpeditionDepart, from ring 128 outward) is not sent from here: it also costs a record's rent.
+//
+// Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file.
+// Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookText`, `guestOrderCard`), in the words of a
+// player who has no wallet and was never told of one.
+import { loadBook, saveBook, mark } from './marchbook.mjs';
+import { failureText } from './fi18n.mjs';
+import { againPart } from './fagain.mjs';
+import { againText, marchShut } from './fagain-text.mjs';
+import { L, addEnglish } from '../lang.mjs';
+import marchEn from '../lang/en-frontier-march.mjs';
+import { esc } from '../util.mjs';
+import { wireTransaction } from '../sdk/solana-tx.mjs';
+import { decode, encode } from '../sdk/base58.mjs';
+import { toBase64 } from '../sdk/bytes.mjs';
+
+addEnglish({ 'frontier-march': marchEn });
+
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+const check = (ok, code) => { if (!ok) fail(code); };
+const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const address = v => { try { const b = decode(v); return typeof v === 'string' && v.length <= 44 && b.length === 32 && encode(b) === v; } catch { return false; } };
+const signatureText = v => { try { return typeof v === 'string' && v.length <= 90 && decode(v).length === 64; } catch { return false; } };
+const uintText = v => typeof v === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(v);
+const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(e.code) ? e.code : fallback);
+
+/**
+ * The march route's refusals made BEFORE its one send: nothing reached the chain. Two are the ACT's names on this route
+ * (`LocalActRejected`, `LocalActRpcUnavailable`: the shared last part of the send). Every other answer — a code not named
+ * here, or none — is "perhaps sent".
+ */
+export const SPONSORED_MARCH_NOT_SENT = Object.freeze(['NotFound', 'RateLimited', 'OperatorLowFunds', 'SponsorActOff', 'SponsorMarchOff',
+  'LocalMarchInvalid', 'LocalMarchNotAllowed', 'LocalMarchWideHolding', 'LocalMarchNotYourHost', 'LocalMarchSeal', 'LocalMarchSigner', 'LocalMarchMessageMismatch',
+  'LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchRpcUnavailable', 'LocalActRejected', 'LocalActRpcUnavailable',
+  'SponsorActPayer', 'SponsorActNotSession', 'SponsorActSessionExpired', 'SponsorMarchTip', 'SponsorMarchOverCost', 'SponsorActBookUnavailable',
+  'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit']);
+
+/** A blockhash is valid for this many blocks: `last_valid_block_height` = the height of the block it names + 150. */
+const BLOCKHASH_BLOCKS = 150n;
+/** `look`: the least time between two looks; from when a silent send is asked about by its blockhash (one younger than that is not over yet, whatever is said); and how long after its end the herald's silence is believed though its record names no later slot. */
+export const GUEST_LOOK_EVERY_MS = 5_000, GUEST_OVER_FROM_MS = 45_000, GUEST_UNSEEN_MS = 90_000;
+const WIRE_MAX = 1232, B64_MAX = 1700;
+
+const custom = err => { const c = Array.isArray(err?.InstructionError) ? err.InstructionError[1]?.Custom : undefined; return Number.isInteger(c) && c >= 0 && c <= 0xffffffff ? c : null; };
+/** What a refusal carries beside its code: the program's own number (from the send, or read from the simulation's error), and when to ask again (fagain.mjs). */
+const extrasOf = e => {
+  const d = e?.detail, pc = Number.isInteger(d?.program_code) && d.program_code >= 0 && d.program_code <= 0xffffffff ? d.program_code : custom(d?.err);
+  return { ...(pc !== null ? { programCode: pc } : {}), ...againPart(e), ...(e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : {}) };
+};
+/** The relay's status answer → `'landed' | 'failed' | 'expired' | 'pending'`, or null for one that is not of its form. */
+function statusWord(v, signature) {
+  if (!object(v) || v.signature !== signature) return null;
+  if (v.status === 'confirmed' || v.status === 'finalized') return 'landed';
+  return ['failed', 'expired'].includes(v.status) ? v.status : ['pending', 'processed'].includes(v.status) ? 'pending' : null;
+}
+/** An entry whose march left this page, or may have, and is not answered yet; its name: the relay's, else this page's own. */
+const isHeld = e => e.state === 'sent';
+const ON_ITS_WAY = ['landed', 'revealing', 'revealed', 'settled'];
+const nameOf = e => (typeof e.signature === 'string' ? e.signature : e.posted?.by ?? '');
+
+/**
+ * The browser key's march sender, in the shape of flocalplay-march.mjs `createLocalMarchSender` as far as the march flow
+ * uses it (`{storage, bookKey, held(host), depsFor({holding, province}) → {storage, bookKey, submit, track}}`), with
+ * `look(record, …)` where that one has `ask(signature)`: here a march may be held without its name on the chain. `deps`:
+ *   allowed()      the devnet gate `{ok, relay}`;  on() whether the gateway pays marches now
+ *   identity(), rulesetHash(), signer(), session(), lane (devnetMarchLane)   as the fee-paid act's
+ *   storage, bookKey, flush()   the encrypted march book; `flush` resolves once every write so far is kept
+ *   parts          what this file uses of the first load (fguest-act.mjs SPONSORED_MARCH_PARTS, and why)
+ *   post, postMarch, wait, tries, every, now   (tests) the reads, the one POST, the clock
+ * Constructing it sends nothing. A march sealed here and not marked `sent` (the tab closed in between) never left: it is
+ * let go now, so it does not stand among the marches for good.
+ */
+export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash, signer, session, lane, storage, bookKey, flush = async () => {},
+  parts, post = parts.postLocalMarch, postMarch = parts.postSponsoredMarch, wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, now = () => Date.now() } = {}) {
+  const read = () => loadBook(storage, bookKey);
+  const patch = (e, p) => saveBook(storage, bookKey, mark(read(), e, p));
+  const relayNow = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalMarchGate'); return a.relay; };
+  const statusOf = async (relay, signature) => statusWord(await post(relay, lane.status, { schema: lane.statusSchema, signature }), signature);
+  /** A fresh blockhash and a pool payer (a read; the relay sends nothing for it). */
+  const contextOf = async (relay, wallet) => {
+    const c = await post(relay, lane.context, { schema: parts.contextSchema, wallet });
+    check(object(c) && c.wallet === wallet && object(c.blockhash) && address(c.blockhash.hash) && uintText(c.blockhash.last_valid_block_height) && address(c.fee_payer), 'BadLocalMarchContext');
+    return c;
+  };
+  for (const e of read()) if (e.state === 'sealed') patch(e, { state: 'failed', failure: 'NotSent' });
+  /** Marches being sent or followed by `sendMarch` right now, by name: that flow tells the player how it went, a look only writes the book. */
+  const inHand = new Set();
+
+  const held = host => read().filter(e => isHeld(e) && (host === null || host === undefined || e.host === String(host))).map(nameOf);
+  let looking = false, lookedAt = -Infinity;
+
+  return Object.freeze({
+    storage, bookKey, held,
+    depsFor({ holding, province }) {
+      return {
+        storage, bookKey,
+        async submit(req) {
+          const no = (code, extra = {}) => ({ ok: false, code, error: code, ...extra });
+          let at = null, posted = null;
+          try {
+            check(req?.name === 'Depart', 'LocalMarchNotAllowed');
+            const gate = () => { const relay = relayNow(); if (on() !== true) fail('SponsorMarchOff'); return relay; };
+            const origin = gate(), i = identity(), w = signer(), s = session();
+            check(object(i) && address(i.address) && address(i.programId) && address(i.seasonAddress) && i.cluster === 'devnet' && lane?.kind === 'devnet', 'LocalMarchIdentity');
+            check(!!w && w.destroyed === false && w.address === i.address, 'LocalMarchSigner');
+            check(object(s) && address(s.address) && s.address !== i.address && typeof s.sign === 'function', 'SponsorActNotSession');
+            const hash = rulesetHash(); check(typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash), 'LocalMarchIdentity');
+            const intent = parts.localMarchIntentOf(req.fields, holding, province), f = intent.fields;
+            at = { host: f.host_id, transitSlot: f.transit_slot, arriveBell: f.arrive_bell };
+            check(held(at.host).length === 0, 'LocalMarchHeld');
+            const ctx = await contextOf(origin, i.address), payer = ctx.fee_payer;
+            check(payer !== i.address && payer !== s.address, 'BadLocalMarchContext');
+            const walletMessage = parts.localMarchMessageOf(intent, i, hash, ctx.blockhash.hash, lane.seasonId);
+            let message; try { message = parts.sponsoredActMessage(walletMessage, { programId: i.programId, wallet: i.address, session: s.address, feePayer: payer }); } catch { fail('SponsorActNotSession'); }
+            // (asked again after every wait, and once more right before the POST: the page, the identity and the key are still these)
+            const still = () => check(gate() === origin && signer() === w && w.destroyed === false && identity() === i && session() === s, 'LocalMarchChanged');
+            still();
+            const sig = Uint8Array.from(await s.sign(message));
+            check(sig.length === 64, 'LocalMarchSigner');
+            // the payer's slot (the first signer) stays empty: the relay fills it
+            const wire = wireTransaction(message, { [s.address]: sig }), transaction_b64 = toBase64(wire);
+            check(wire.length <= WIRE_MAX && transaction_b64.length <= B64_MAX, 'LocalMarchTooLarge');
+            check(patch(at, { state: 'sent', posted: { by: encode(sig), at: now(), height: ctx.blockhash.last_valid_block_height } }), 'NotSaved');
+            posted = encode(sig); inHand.add(posted);
+            try { await flush(); still(); } catch (e) { patch(at, { state: 'sealed', posted: undefined }); inHand.delete(posted); posted = null; fail(codeOf(e, 'NoIndexedDB')); }
+            // from here the transaction may reach the chain: ONE POST
+            const answer = await postMarch(origin, { schema: parts.submitSchema, wallet: i.address, name: intent.name, subject: intent.subject, fields: f, transaction_b64 });
+            const binding = parts.localMarchBinding(intent);
+            check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && signatureText(answer.signature) && answer.name === 'Depart'
+              && answer.ct_hash === binding.ct_hash && answer.seal_root === binding.seal_root, 'SponsoredMarchNoAnswer');
+            inHand.add(answer.signature);   // (until `track` has its answer)
+            return { ok: true, signature: answer.signature, ...(answer.status === 'unknown' ? { outcome: 'unknown' } : {}) };
+          } catch (e) {
+            const code = codeOf(e, 'LocalMarchFailed');
+            if (posted === null) return no(code, extrasOf(e));
+            if (e?.refused === true && SPONSORED_MARCH_NOT_SENT.includes(code)) { patch(at, { state: 'sealed', posted: undefined }); return no(code, extrasOf(e)); }
+            // the relay named the transaction with its refusal — of the send, or of the same bytes posted twice (a proxy may
+            // repeat a POST; with `sent: false` the first one still waits in the relay's line) —: followed by that name
+            if (signatureText(e?.detail?.signature)) { inHand.add(e.detail.signature); return { ok: true, signature: e.detail.signature, outcome: 'unknown', relayCode: code }; }
+            // nobody knows: the entry stays `sent` with no name on the chain — held, and looked for. ('network' is fmarch.mjs
+            // sendMarch's own word for that: with any other code it would let the entry go)
+            // (unless the herald showed the army on its way while this answer was awaited — `look` wrote it in the book and
+            //  left the telling to this send —: `landed`)
+            const there = read().find(x => x.host === at.host && x.transitSlot === at.transitSlot && x.arriveBell === at.arriveBell);
+            return no('network', { sent: true, held: posted, relayCode: code, ...(there && !isHeld(there) ? { landed: ON_ITS_WAY.includes(there.state) ? 'landed' : 'other' } : {}) });
+          } finally { inHand.delete(posted); }
+        },
+        /**
+         * The march followed to its landing: the relay's word on it, or the herald's — the page's own reading of its marches
+         * marks this entry `landed` in the book the moment the herald shows the army on its way (`look`, marchbook.mjs
+         * reconcile). Either is enough, so a relay that does not know the name any more does not leave it unanswered.
+         * "expired" only ends the following, once the message is old enough for it: the march stays held, and `look` says
+         * what became of it.
+         */
+        async track(signature) {
+          const entry = () => read().find(e => e.signature === signature), landed = () => ON_ITS_WAY.includes(entry()?.state);
+          try {
+            for (let n = 0; n < tries; n++) {
+              let s = null;
+              try { s = await statusOf(relayNow(), signature); } catch { s = null; }
+              if (s === 'landed' || landed()) return { ok: true, slot: null };
+              if (s === 'failed') return { ok: false, state: 'failed', code: 'TransactionFailed' };
+              if (s === 'expired' && now() - (entry()?.posted?.at ?? 0) >= GUEST_OVER_FROM_MS) break;
+              if (n + 1 < tries) await wait(every);
+            }
+            return landed() ? { ok: true, slot: null } : { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
+          } finally { inHand.delete(signature); }
+        },
+      };
+    },
+    /**
+     * ONE look at every march held here, reads only. `record`: the herald's own answer for this player, just read
+     * (`/h/me`: `transits`, each army on its way with its seal root; `latestSlot`, the last slot the herald holds);
+     * `nowBell` the turn now; `behind`: this page knows the herald is behind the chain (then its silence proves nothing).
+     * → `[{name, host, state}]` of those that are answered now, each let go in the book:
+     *   'landed'            the army is on its way
+     *   'other'             the army is on its way under ANOTHER order's seal (another tab): this march never can be
+     *   'failed'            the chain ran the march and refused it
+     *   'never'             it was never recorded and never will be: the army is where it was
+     *   'past'              its arrival turn is over and nothing of it is left to see: not known, and nothing to wait for
+     * What the record itself shows is taken AT ONCE (before this returns its promise) and at every call: it costs no read,
+     * and the caller's next step — the page's list of marches — takes the same answer without telling anybody. The relay is
+     * asked at most every GUEST_LOOK_EVERY_MS, by one look at a time.
+     */
+    async look(record, { nowBell = null, behind = false } = {}) {
+      const out = [], transits = object(record) && Array.isArray(record.transits) ? record.transits : null;
+      // (the entry as the book holds it now: another look, or the page's list, may have answered it while this one waited)
+      const still = e => read().some(x => x.host === e.host && x.transitSlot === e.transitSlot && x.arriveBell === e.arriveBell && x.sealRoot_hex === e.sealRoot_hex && isHeld(x));
+      const settle = (e, state, p) => { if (!still(e)) return; patch(e, p); if (!inHand.has(nameOf(e))) out.push({ name: nameOf(e), host: e.host, state }); };
+      const waiting = () => read().filter(e => isHeld(e) && !inHand.has(nameOf(e)));
+      for (const e of transits ? read().filter(isHeld) : []) {
+        const t = transits.find(x => String(x?.host) === e.host);
+        const own = !!t && String(t.sealRoot).toLowerCase() === e.sealRoot_hex;
+        if (t) settle(e, own ? 'landed' : 'other', own ? { state: 'landed' } : { state: 'failed', mismatch: true });
+      }
+      if (looking || now() - lookedAt < GUEST_LOOK_EVERY_MS || !waiting().length) return out;
+      looking = true; lookedAt = now();
+      try {
+        const relay = relayNow(), wallet = identity()?.address;
+        let ctx;
+        for (const e of waiting()) {
+          if (typeof e.signature === 'string') {
+            // (a relay started again since the send does not know the name any more, and its "expired" may be two nodes that
+            //  have not read equally far: neither is an answer, the blockhash and the herald decide below)
+            const s = await statusOf(relay, e.signature).catch(() => null);
+            if (s === 'landed') { settle(e, 'landed', { state: 'landed' }); continue; }
+            if (s === 'failed') { settle(e, 'failed', { state: 'failed', failure: 'TransactionFailed' }); continue; }
+          }
+          const p = object(e.posted) && uintText(e.posted.height) ? e.posted : null;
+          if (!p?.over) {
+            if (p && now() - p.at < GUEST_OVER_FROM_MS) continue;
+            ctx ??= await contextOf(relay, wallet).catch(() => false);
+            if (!ctx || !still(e)) continue;
+            // (an entry that does not say until which block it can land — kept by an older page —: no later than a blockhash of now)
+            if (!p) patch(e, { posted: { by: nameOf(e), at: now(), height: ctx.blockhash.last_valid_block_height } });
+            else if (BigInt(ctx.blockhash.last_valid_block_height) - BLOCKHASH_BLOCKS > BigInt(p.height)) patch(e, { posted: { ...p, over: { at: now(), slot: Number(ctx.blockhash.context_slot) } } });
+            continue;   // (the herald is believed from the NEXT look on: a record read after this moment)
+          }
+          if (behind || !transits) continue;
+          if (!((Number.isSafeInteger(p.over.slot) && record.latestSlot >= p.over.slot) || now() - p.over.at >= GUEST_UNSEEN_MS)) continue;
+          const past = Number.isInteger(nowBell) && nowBell > e.arriveBell;
+          settle(e, past ? 'past' : 'never', { state: 'failed', failure: past ? 'SponsoredMarchPast' : 'SponsoredMarchNever' });
+        }
+      } catch { /* the gate closed meanwhile: nothing is known, the next look asks again */ } finally { looking = false; }
+      return out;
+    },
+  });
+}
+
+// ================================================================== WHAT THE PAGE SAYS
+// The toast already says that the march was not sent and where the host stands (hud/status.mjs UNSENT['march-send']), so
+// a refusal's own line is only why, and what to do. No word of a wallet, a signature or a chain: this player has none.
+
+const SAY = {
+  closed: marchShut,
+  // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
+  limit: r => failureText({ ...r, guest: true }),
+  later: r => { const again = againText(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
+  otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,
+  expired: () => L`この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。`,
+  village: () => L`村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。`,
+  reload: () => L`このページが古くなっているようです。読み込み直してから、もう一度送ってください。`,
+  keep: () => L`このブラウザに進軍の控えを残せなかったので、送りませんでした。読み込み直してから、もう一度押してください。`,
+  held: () => L`この軍勢に出した前の進軍の命令が、世界に届いたかどうかを確かめています。わかるまで、この軍勢の進軍は出せません。`,
+};
+const GROUPS = Object.freeze({
+  closed: ['SponsorMarchOff', 'SponsorActOff', 'NotFound'],
+  limit: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit'],
+  later: ['RateLimited', 'OperatorLowFunds', 'LocalMarchRpcUnavailable', 'LocalActRpcUnavailable', 'SponsorActBookUnavailable', 'SponsorActPayer', 'BadLocalMarchContext',
+    'LocalMarchNoAnswer', 'LocalActNoAnswer', 'LocalMarchChanged', 'LocalMarchRefused', 'LocalMarchFailed'],
+  otherKey: ['SponsorActNotSession'],
+  expired: ['SponsorActSessionExpired'],
+  village: ['LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchNotYourHost', 'LocalMarchWideHolding'],
+  reload: ['LocalMarchInvalid', 'LocalMarchNotAllowed', 'LocalMarchSeal', 'LocalMarchSigner', 'LocalMarchMessageMismatch', 'LocalMarchIdentity', 'LocalMarchShape', 'LocalMarchTooLarge',
+    'LocalMarchGate', 'SponsorMarchTip', 'SponsorMarchOverCost', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident'],
+  keep: ['NoIndexedDB', 'NotSaved'],
+  held: ['LocalMarchHeld', 'AlreadySent'],
+});
+const GROUP_OF = Object.freeze(Object.fromEntries(Object.entries(GROUPS).flatMap(([g, codes]) => codes.map(c => [c, g]))));
+
+/** The refusals that say the world pays no march now: the page asks its switch again. */
+export const GUEST_MARCH_CLOSED = Object.freeze([...GROUPS.closed]);
+
+/**
+ * Why a march was not sent, as a function of the language (a notice's `text`), or null for a reason that is not this
+ * transport's — the page's own checks (fmarch.mjs checkMarch: too soon, no road, …) already have their words. `r`:
+ * `sendMarch`'s refusal with what the submit said beside its code (`programCode`, `retryAt`, `retryIn`).
+ */
+export function guestMarchText(r) {
+  const code = r?.code ?? null;
+  if (code === 'LocalActRejected') {
+    if (r.programCode === 26) return () => L`送るあいだにターンが変わり、出発する州の前のターンの決着がまだでした。`;
+    if (r.programCode === 31) return () => L`送るあいだにターンが変わり、この到着ターンには着けなくなりました。`;
+    return Number.isInteger(r.programCode) ? () => failureText({ programCode: r.programCode }) : () => SAY.later(r);
+  }
+  const g = GROUP_OF[code];
+  return g ? () => SAY[g](r) : null;
+}
+/** Sent, perhaps sent, or still in the relay's line — not known which —: it is looked for on its own; nothing to press. */
+export const guestHeldText = () => L`進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。`;
+
+const LOOK_SAY = {
+  landed: () => L`送信済みだった進軍は記録されました。軍勢は進軍中です。`,
+  other: () => L`この軍勢は、別の命令でもう進軍しています。`,
+  failed: () => L`送った進軍の命令は、受け付けられませんでした。軍勢は動いていません。もう一度送れます。`,
+  never: () => L`さきほどの進軍の命令は、世界に届いていませんでした。軍勢は動いていません。もう一度送れます。`,
+  past: () => L`さきほどの進軍は、着くターンを過ぎても記録が見つかりません。軍勢がいまいる場所を確かめてください。`,
+};
+/** What a look found (`look`'s `state`), as a function of the language. */
+export const guestLookText = state => LOOK_SAY[state] ?? null;
+
+/**
+ * `sendMarch`'s answer `r` as the page tells it, with what the submit `said` beside its code (sendMarch passes on the
+ * code alone): `ok` also when the herald showed the army on its way while the answer was lost; a march that was sent, or
+ * perhaps was, carries its name here as `signature` (the relay's, else this page's own); `text` for everything but a
+ * success and the page's own checks.
+ */
+export function guestMarchAnswer(r, said = null) {
+  if (r.ok) return r;
+  if (r.step === 'sent' && r.code === 'network') {
+    if (said?.landed === 'landed') return { ...r, ok: true, step: 'onChain' };
+    if (said?.landed === 'other') return { ...r, code: 'LocalMarchHeld', text: LOOK_SAY.other };
+    return { ...r, code: 'LocalActUnconfirmed', signature: said?.held, text: guestHeldText };
+  }
+  if (typeof r.signature === 'string') return { ...r, text: r.code === 'TransactionFailed' ? LOOK_SAY.failed : guestHeldText };
+  const more = r.step === 'sent' ? { ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...againPart(said) } : {};
+  return { ...r, ...more, text: guestMarchText({ ...r, ...more }) };
+}
+
+/**
+ * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a
+ * wallet replaced, and only the tip the operator pays — the Season's minimum, "Standard" — left to choose. `card`: the
+ * card's markup as a string; anything it does not know is left as it was.
+ */
+export function guestOrderCard(card, { tip } = {}) {
+  return String(card)
+    .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${esc(L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`)}${b}`)
+    .replace(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"/g, (all, v) => (v === String(tip) ? all : `${all} disabled`));
+}
