@@ -204,7 +204,8 @@ const keepMarch = (pipeline, bell = 55) => ({ pipeline, revealed: true, settle: 
 
 test('LP22-4 a march whose row left the list as its turn was resolved is still told, once, with its report', () => {
   const prev = snap(56, [['h1', keepMarch('awaitingSeed')]]);
-  const next = snap(57, []);
+  // (lane6: a battle only where a record says that somebody fought — here the turn's CLASH record, as the page has it by then)
+  const next = { ...snap(57, []), fights: new Map([['1,0,55', 1]]) };
   const items = FD.diffFeed(prev, next);
   const it = items.find(x => x.id === 'rs:h1@55');
   assert.ok(it, JSON.stringify(items));
