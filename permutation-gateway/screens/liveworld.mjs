@@ -2681,10 +2681,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const t = Math.floor(settle()), b = bellOf(t);
       if (!ME || GOAL.posted === null || GOAL.result) return null;
       const at = provinces.get(key(ME.p, ME.q)), hosts = [];
+      // (the action bucket: the turns until it holds one more order)
+      const takes = s => R.debitBucket({ ...ME.citizen }, Math.floor(s) - GENESIS_TS, SEASON.bucketRatePerH, SEASON.bucketBurst);
+      let acts = 0;
+      while (acts < 72 && !takes(acts === 0 ? t : bs(b + acts))) acts++;
       for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && holdingOfHost(e.id) === ME) hosts.push({ id: String(e.id), unit: e.unit, troops: Math.floor(e.troops / MILLI), forming: e.state === ES.MUSTER_PENDING, busy: e.pendOp !== OP.NONE,
         stamina: R.staminaAt(e.staminaValue, e.staminaBell, b), readyBell: e.readyBell, fromBell: e.fromBell, open: R.residentOk(pv.resolvedNext, b) });
       return adviceOf({ R, village: ME, faction: ME.faction, now: t, bell: b, startOf: bs, left: Math.max(0, (WAR ? WAR.matchBells : Infinity) - (b - GOAL.posted)), order: (name, d) => ORDER[name](ME, { ...d, dry: true }, at, t),
-        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), arriveBell: x.arriveBell })), depart: DEPART_ST, free: ME.transit.some(x => !x) });
+        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), unit: x.unit, arriveBell: x.arriveBell, settles: bellOf(transitAt(x.arriveBell)) })), depart: DEPART_ST, free: ME.transit.some(x => !x), acts });
     } : null,
     /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
     nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },

@@ -417,7 +417,7 @@ export const TEXT = {
     //  tile at once — named as the "While you wait" quick buttons are, Q-BLD3-4 (a))
     sciStartGoBest: 'Build a Library (best tile)',
     ecoStartGo: 'Build a Lumber camp or Quarry',
-    startWait: (k, why, r) => (k === null ? 'not possible before the war ends' : `in ${num(k)} turn${k === 1 ? '' : 's'}: ${why === 'queue' ? 'the build queue is full' : `not enough ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r] ?? 'goods'}`}`),
+    startWait: (k, why, r) => (k === null ? (why === 'rule' ? 'not possible now' : 'not possible before the war ends') : `in ${num(k)} turn${k === 1 ? '' : 's'}: ${why === 'queue' ? 'the build queue is full' : why === 'orders' ? 'too many orders at once' : `not enough ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r] ?? 'goods'}`}`),
     // Q-LP41-3 (a): "risky" before a caravan goes (Nielsen: visibility of system status; §3)
     ecoRisky: list => `Risky: ${[].concat(list).join('; ')}. A caravan passing next to a rival host is taken unless a host of yours stands there too.`,
     ecoRiskMarch: (n, troops, turn) => `a ${n} host (${num(troops)} troops) marches on your road, arriving turn ${turnNo(turn)}`,
@@ -733,7 +733,7 @@ export const TEXT = {
     sciStartGo: '書庫を建てる',
     sciStartGoBest: '書庫を建てる（いちばん良いマスに）',
     ecoStartGo: '伐採場か石切り場を建てる',
-    startWait: (k, why, r) => (k === null ? 'この戦争のあいだは建てられません' : `あと${num(k)}ターン：${why === 'queue' ? '建設の列がいっぱいです' : `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r] ?? '材料'}が足りません`}`),
+    startWait: (k, why, r) => (k === null ? (why === 'rule' ? 'いまは建てられません' : 'この戦争のあいだは建てられません') : `あと${num(k)}ターン：${why === 'queue' ? '建設の列がいっぱいです' : why === 'orders' ? '一度に出せる命令を使い切りました' : `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r] ?? '材料'}が足りません`}`),
     ecoRisky: list => `危険：${[].concat(list).join('。')}。ライバルの軍勢の隣を通る隊商は、あなたの軍勢もそこにいないかぎり奪われます。`,
     ecoRiskMarch: (n, troops, turn) => `${n}の軍勢（${num(troops)}兵）があなたの道へ進軍中、ターン ${turnNo(turn)} に着きます`,
     ecoRiskNear: (n, troops) => `${n}の軍勢（${num(troops)}兵）があなたの道の近くにいます`,

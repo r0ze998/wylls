@@ -92,7 +92,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
     build: 'Build: a slot is free', train: n => `Train ${n} troops`,
     wait: (what, k, why) => (what === 'road' ? `Your host arrives in ${k} turn${k === 1 ? '' : 's'}` : `Next ${{ march: 'march', build: 'build', train: 'training' }[what]} in ${k} turn${k === 1 ? '' : 's'}${why ? ` (${why})` : ''}`),
-    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming' },
+    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' },
     more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
     label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
   },
@@ -104,7 +104,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
     build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
     wait: (what, k, why) => (what === 'road' ? `軍勢の到着まであと${k}ターン` : `次の${{ march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン${why ? `（${why}）` : ''}`),
-    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中' },
+    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' },
     more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
     label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
   },
@@ -146,6 +146,17 @@ export function canAsk(a, ask, host = null) {
     default: return true;
   }
 }
+/** The guide's step when its order would be refused now: `{ask, host}`; else null. Pure. */
+export function passedGuide(page) {
+  const guide = page?.guide;
+  if (!guide?.act) return null;
+  const ask = guideAsks(guide, page.guideKind ?? null), host = guide.act === 'compose' && guide.data?.host !== undefined ? String(guide.data.host) : null;
+  return canAsk(page.advice ?? null, ask, host) ? null : { ask, host };
+}
+/** Whether the button passes the guide's step over — only in a match under way: before it and after it the page's own prompt stands. Pure. */
+export const guideStoodDown = (g, page) => !!page?.joined && int(g?.posted) && !g.result && passedGuide(page) !== null;
+/** How many orders of the world's log (liveworld.mjs `orders`) the world TOOK: a refused one follows no suggestion, and the tile chosen for a building orders nothing by itself. Pure. */
+export const takenOrders = log => (log ?? []).filter(x => x.ok === true && x.name !== 'PlotChoose').length;
 /** When `ask` can be ordered and what holds it until then: `{what: 'march' | 'build' | 'train' | 'road', turns, why, res}`, or null (not before the end). Pure. */
 export function waitOf(a, ask, host = null) {
   const of = (what, xs) => {
@@ -201,7 +212,7 @@ export function nextSteps(g, page = {}) {
   const items = (page.items ?? []).map((x, i) => ({ ...x, i })).filter(x => canAsk(a, ITEM_ASKS[x.kind] ?? null, x.kind === 'draft' ? draft : x.host ?? null));
   /** What can be pressed in the pact card of nation n about it: `keys` among its buttons that are not greyed. */
   const canPact = (n, keys) => { try { return !!pactCardModel(g, n, { name })?.buttons.some(b => b.ok && keys.includes(b.key)); } catch { return false; } };
-  const item = x => ({ id: `item:${x.kind}:${x.p ?? ''},${x.q ?? ''}`, sub: x.kind, label: { en: x.short ?? x.text ?? x.kind, ja: x.short ?? x.text ?? x.kind }, target: { camera: int(x.p) && int(x.q) ? { p: x.p, q: x.q, ...(int(x.tile) ? { tile: x.tile } : {}) } : null }, open: { do: 'attn', kind: x.kind, p: x.p ?? null, q: x.q ?? null, i: x.i } });
+  const item = x => ({ id: `item:${x.kind}:${x.p ?? ''},${x.q ?? ''}${x.kind === 'incoming' && int(x.bell) ? `:${x.bell}` : ''}`, sub: x.kind, label: { en: x.short ?? x.text ?? x.kind, ja: x.short ?? x.text ?? x.kind }, target: { camera: int(x.p) && int(x.q) ? { p: x.p, q: x.q, ...(int(x.tile) ? { tile: x.tile } : {}) } : null }, open: { do: 'attn', kind: x.kind, p: x.p ?? null, q: x.q ?? null, i: x.i } });
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
   if (rec && int(me)) {
@@ -246,10 +257,8 @@ export function nextSteps(g, page = {}) {
   if (written) add('march', item(written));
 
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
-  const asks = guideAsks(page.guide, page.guideKind ?? null), guideHost = page.guide?.act === 'compose' && page.guide.data?.host !== undefined ? String(page.guide.data.host) : null;
-  let passed = null;
-  if (page.guide && page.guide.act && !canAsk(a, asks, guideHost)) passed = { ask: asks, host: guideHost };
-  else if (page.guide && page.guide.act) {
+  const asks = guideAsks(page.guide, page.guideKind ?? null), passed = passedGuide(page);
+  if (!passed && page.guide && page.guide.act) {
     const act = OPENERS.includes(page.guide.act) ? page.guide.act : 'guide-open';
     const lead = page.guide.short ?? '';
     add('guide', { id: `guide:${page.guide.act}:${lead}`, label: { en: lead, ja: lead }, target: { card: 'guide' }, open: { do: 'act', act, data: act === page.guide.act ? { ...(page.guide.data ?? {}) } : {} } });
@@ -316,8 +325,8 @@ export function secsToTurn(s) {
 /** The count of the OTHER things waiting (「ほか N」): every step but the first, without the "watch" line. */
 export const moreOf = steps => steps.slice(1).filter(s => s.kind !== 'watch').length;
 
-/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote). */
-const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote'].includes(s.sub);
+/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote, an attack on the village). */
+const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote', 'incoming'].includes(s.sub);
 /**
  * No suggestion stands for good (lane6, playtest 2026-12-26: 131 times in 24 matches the same one was first for 5 turns
  * and more, 61 of them without one order that the game took): one that was first on STAND_TURNS turns running and was not followed goes behind the others for REST_TURNS turns,
@@ -395,7 +404,7 @@ const CSS = `
 body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}
 /* (lane6: the guide's step cannot be ordered now — the button says when it can —: the strip's chip and a phone's line under the
    village plate do not go on asking for it; the steps list stays in the top strip) */
-body:has(#war-next[data-nb-guide="passed"]) :is(#attn-pill[data-next="guide"],#panel-body>.next-row.next-guide){display:none}
+body:has(#war-next[data-nb-guide="passed"]:not([hidden]):not(.nb-compact)) :is(#attn-pill[data-next="guide"],#panel-body>.next-row.next-guide){display:none}
 #war-next.nb-new{animation:nb-pop .5s ease-out 1}
 @keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#war-next.nb-new{animation:none}}
@@ -536,14 +545,14 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
       adviceNow = live?.advice ? live.advice() : null;
-      ordersNow = live?.orders?.length ?? 0;
+      ordersNow = takenOrders(live?.orders);
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }
     try {
       const page = snapshot(), turn = g?.turn ?? 0, followed = asked !== null && asked.id === mem.id && ordersNow > asked.orders;
       if (followed) asked = null;
       steps = standDown(nextSteps(g, page), mem, turn, followed);
-      guidePassed = !!page.guide && !steps.some(s => s.kind === 'guide');
+      guidePassed = guideStoodDown(g, page);
     } catch { steps = []; guidePassed = false; }
     render();
   }

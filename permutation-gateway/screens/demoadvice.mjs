@@ -18,14 +18,16 @@ const FIGHTS = unit => unit !== 6 && unit !== 7;
  * keeps it — it is copied, never written. `now` in seconds, `bell` the turn, `startOf(bell)` its first second, `left` the
  * turns the match still has. `order(name, data)` → the world's dry answer `{ok, code?}`. `hosts`: the seat's own,
  * `[{id, unit, troops, forming, busy, ready, stamina, open, fromBell, readyBell}]` (`open`: its province takes orders this
- * turn); `marches`: `[{host, arriveBell}]`; `depart`: the stamina a march needs; `free`: whether another march may leave.
+ * turn); `marches`: `[{host, unit, arriveBell, settles}]` (`settles`: the turn its record is free again — the
+ * arrival's battle is fought and counted first, about two turns after it); `depart`: the stamina a march needs; `free`: whether another march may leave; `acts`: the turns until the world takes another order (0: now).
  *
  * → `{turn, builds: [{item, ok, turns, why, res}], queue: {free, turns}, train: {ok, n, turns, why, res}, muster: {ok, n,
  *    unit}, march: {ok, host, turns, why, hosts}, hosts: {id: {ok, turns, why}}}`. `turns`: whole turns until it can be
  *    ordered (0: now), null when not before the match ends. `why`: 'queue' (every building slot is busy), 'stores' (`res`:
- *    the resource that is there last), 'forming', 'resting', 'stamina', 'road' (`turns`: until it arrives), 'none' (no host).
+ *    the resource that is there last), 'forming', 'resting', 'stamina', 'road' (`turns`: until it arrives), 'result' (arrived,
+ *    its turn not counted yet), 'slots' (every march record in use), 'orders' (too many orders at once), 'rule', 'none' (no host).
  */
-export function adviceOf({ R, village, faction, now, bell, startOf, left, order, hosts = [], marches = [], depart, free = true }) {
+export function adviceOf({ R, village, faction, now, bell, startOf, left, order, hosts = [], marches = [], depart, free = true, acts = 0 }) {
   const ahead = Math.max(0, Math.min(R.STAMINA_CAP, left)), seen = [];
   /** The village at the start of the turn `k` turns from now (0: now), when nothing more is ordered. */
   const at = k => (seen[k] ??= Object.assign(R.settledCopy(village, k === 0 ? now : startOf(bell + k)), { plots: village.plots }));
@@ -41,35 +43,44 @@ export function adviceOf({ R, village, faction, now, bell, startOf, left, order,
     }
     return { turns: null, why: last?.why ?? null, res: last?.res ?? null };
   }
+  const refused = acts > 0 ? { turns: acts, why: 'orders', res: null } : { turns: null, why: 'rule', res: null };
   const items = [...R.BUILDINGS.keys(), R.ITEM_WALLS, R.ITEM_TIER_UP];
   const builds = items.map(item => {
     const said = order('Build', { item }), w = said?.ok ? { turns: 0, why: null, res: null } : wait(v => R.buildOrder(v, item, faction).cost ?? null, true);
-    // (refused though the stores and the slots are there — no tile for it, a rule of its own —: no turn is promised)
-    return { item, ok: !!said?.ok, ...(said?.ok || w.turns !== 0 ? w : { turns: null, why: 'rule', res: null }), ...(said?.ok ? {} : { code: said?.code ?? null }) };
+    // (refused though the stores and the slots are there — too many orders at once: until the next is taken; no tile for it, a
+    //  rule of its own —: no turn is promised)
+    return { item, ok: !!said?.ok, ...(said?.ok || w.turns !== 0 ? w : refused), ...(said?.ok ? {} : { code: said?.code ?? null }) };
   });
   const slots = (() => { for (let k = 0; k <= ahead; k++) if (slotFree(at(k))) return { free: k === 0, turns: k }; return { free: false, turns: null }; })();
   // the troops a host is formed of are paid by the started hundred: as many hundreds as the stores pay for
   const hundred = R.trainCost(0, 100), have = at(0).stores.map(s => Math.max(0, s.value));
   let n = 100 * Math.max(0, Math.min(R.MAX_HOST_TROOPS / R.MIN_HOST_TROOPS, ...hundred.map((c, r) => (c > 0 ? Math.floor(have[r] / c) : Infinity))));
+  if (acts > 0) n = 0;
   while (n > 0 && !order('Train', { unit: 0, n })?.ok) n -= 100;
-  const train = n > 0 ? { ok: true, n, turns: 0, why: null, res: null } : { ok: false, n: 0, ...(w => (w.turns === 0 ? { turns: null, why: 'rule', res: null } : w))(wait(() => hundred, false)) };
+  const train = n > 0 ? { ok: true, n, turns: 0, why: null, res: null } : { ok: false, n: 0, ...(w => (w.turns === 0 ? refused : w))(wait(() => hundred, false)) };
   const units = (village.reserve ?? []).map((k, unit) => ({ unit, n: k })).filter(x => FIGHTS(x.unit) && x.n >= R.MIN_HOST_TROOPS / R.MILLI).sort((a, b) => b.n - a.n);
   const formed = units.find(x => order('Muster', { unit: x.unit, troops: Math.min(x.n, R.MAX_HOST_TROOPS / R.MILLI), tile: village.tile })?.ok) ?? null;
   // ---- the hosts
   const own = hosts.filter(h => FIGHTS(h.unit)), told = {};
+  /** A march: until it arrives; then until its arrival is counted — no order reaches the host before. */
+  const settled = m => Math.max(1, (m.settles ?? m.arriveBell) - bell);
+  const away = m => (m.arriveBell > bell ? { ok: false, turns: m.arriveBell - bell, why: 'road' } : { ok: false, turns: settled(m), why: 'result' });
+  // (every march record in use: a rested host waits for the first of them to be free)
+  const ready = h => !h.open ? { ok: false, turns: 1, why: 'result' } : !free ? { ok: false, turns: marches.length ? Math.min(...marches.map(settled)) : 1, why: 'slots' }
+    : acts > 0 ? { ok: false, turns: acts, why: 'orders' } : { ok: true, turns: 0, why: null };
   for (const h of own) {
     const m = marches.find(x => x.host === h.id);
-    if (m) told[h.id] = { ok: false, turns: Math.max(1, m.arriveBell - bell), why: 'road' };
+    if (m) told[h.id] = away(m);
     else if (h.forming) told[h.id] = { ok: false, turns: Math.max(1, h.fromBell - bell), why: 'forming' };
     else if (h.busy) told[h.id] = { ok: false, turns: 1, why: 'forming' };
     else {
       const rest = Math.max(0, h.readyBell - bell), tired = Math.max(0, depart - h.stamina), turns = Math.max(rest, tired);
-      told[h.id] = turns > 0 ? { ok: false, turns, why: tired > rest ? 'stamina' : 'resting' } : h.open && free ? { ok: true, turns: 0, why: null } : { ok: false, turns: 1, why: 'resting' };
+      told[h.id] = turns > 0 ? { ok: false, turns, why: tired > rest ? 'stamina' : 'resting' } : ready(h);
     }
     if (told[h.id].turns !== null && told[h.id].turns > left) told[h.id].turns = null;
   }
   // (marches that left with every troop of a host still show it in `marches` only: they are on their way, too)
-  for (const m of marches) if (!told[m.host]) told[m.host] = { ok: false, turns: Math.max(1, m.arriveBell - bell), why: 'road' };
+  for (const m of marches) if (!told[m.host] && FIGHTS(m.unit)) told[m.host] = away(m);
   const best = own.filter(h => told[h.id].ok).sort((a, b) => b.troops - a.troops)[0] ?? null;
   const soon = Object.entries(told).filter(([, x]) => !x.ok && x.turns !== null).sort((a, b) => a[1].turns - b[1].turns)[0] ?? null;
   const march = best ? { ok: true, host: best.id, turns: 0, why: null, hosts: own.length }
