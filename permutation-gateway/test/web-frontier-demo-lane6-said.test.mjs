@@ -21,6 +21,7 @@ import * as WAR from '../demo/src/warvisuals.mjs';
 import { nextSteps } from '../demo/src/nextbtn.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 
+await GOAL.loadLateWords();   // (most of the words below come in a chunk of their own: -latewords.test.mjs)
 const EN = GOAL.TEXT.en, JA = GOAL.TEXT.ja;
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n];
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
@@ -50,7 +51,7 @@ function holding(g, n, reach, x = {}) {
   const r = structuredClone(g), others = r.castles.filter(c => c.nation !== n).slice(0, 3), hold = r.rules.holdBells, longAt = r.posted + reach;
   for (const c of others) { c.holder = n; c.since = longAt - hold; }
   const p = r.progress.find(y => y.nation === n);
-  Object.assign(p, { captured: 3, capturedLong: r.turn >= longAt ? 3 : 0, reachAt: longAt, castles: others.map(c => ({ ...c, longAt, held: Math.min(hold, r.turn - c.since), long: r.turn >= longAt })) });
+  Object.assign(p, { captured: 3, capturedLong: r.turn >= longAt ? 3 : 0, reachAt: longAt, castles: others.map(c => ({ ...c, from: c.since, longAt, held: Math.min(hold, r.turn - c.since), long: r.turn >= longAt })) });
   return Object.assign(r, { arriving: [], ...x });
 }
 

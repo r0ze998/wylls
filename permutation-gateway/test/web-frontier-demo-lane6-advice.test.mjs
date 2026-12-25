@@ -17,7 +17,7 @@ test('over whole matches: what is called possible is accepted, what is called im
   for (const [seed, nation] of [[1, 0], [2, 3], [5, 5]]) {
     const { live, port } = await createHeadlessMatch({ seed, nation });
     for (let k = 0; k < 74 && !live.goal().result; k++) {
-      const a = live.advice(), me = live.summary().me, home = { p: me.village[0], q: me.village[1] };
+      const a = live.advice(adviceOf), me = live.summary().me, home = { p: me.village[0], q: me.village[1] };
       assert.equal(a.turn, live.summary().turn);
       // a different kind of order each turn, so that stores, slots and hosts are sometimes there and sometimes not
       if (k % 5 === 0) for (const x of a.builds) {
@@ -47,17 +47,17 @@ test('the turns it promises come true when nothing else is ordered, and the reas
   for (const [seed, nation] of [[1, 1], [3, 4]]) {
     const { live, port } = await createHeadlessMatch({ seed, nation });
     // spend: the first building (up within the turn), then as many as there are slots, and troops
-    const a0 = live.advice();
+    const a0 = live.advice(adviceOf);
     assert.ok(a0.builds.some(x => x.ok) && a0.train.ok);
     await step(port, [{ kind: 'build', item: 1 }]);
     await step(port, [{ kind: 'build', item: 2 }, { kind: 'build', item: 0 }, { kind: 'train', unit: 0, n: 100 }]);
-    const a = live.advice();
+    const a = live.advice(adviceOf);
     assert.equal(a.queue.free, false);
     const promised = a.builds.filter(x => !x.ok && x.turns !== null);
     assert.ok(promised.length >= 5 && promised.some(x => x.why === 'queue') && promised.every(x => x.turns >= 1), JSON.stringify(a.builds));
     const t0 = a.turn;
     for (let k = 0; k < 40; k++) {
-      const now = live.advice();
+      const now = live.advice(adviceOf);
       for (const p of promised) {
         // (a promise names the turn from whose first second on it can be ordered: what is ready in the middle of a turn can
         //  be ordered in the rest of that turn already, never later than promised)

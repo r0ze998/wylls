@@ -11,7 +11,9 @@ import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { inboundOf, stoodOf } from '../screens/demodefence.mjs';
-import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev, cardModel, castleRows, stoodGroups, TEXT } from '../demo/src/goalhud.mjs';
+import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev, cardModel, castleRows, loadLateWords, stoodGroups, TEXT } from '../demo/src/goalhud.mjs';
+
+await loadLateWords();   // (the words of these notices come in a chunk of their own)
 
 let seq = 0;
 const step = async (port, orders = []) => { const T = port.state().match.turn; return port.submit({ requestId: `lane6-castle-${String(++seq).padStart(6, '0')}`, turn: T, orders, commit: true }); };

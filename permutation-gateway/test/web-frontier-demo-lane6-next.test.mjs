@@ -11,6 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
+import { adviceOf } from '../screens/demoadvice.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
 import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
@@ -86,7 +87,7 @@ test('over whole matches: whatever the guide and the to-do list say, the first s
   for (const [seed, nation] of [[1, 0], [4, 2], [6, 5]]) {
     const { live, port } = await createHeadlessMatch({ seed, nation });
     for (let k = 0; k < 74 && !live.goal().result; k++) {
-      const g = live.goal(), a = live.advice(), me = live.summary().me, home = { p: me.village[0], q: me.village[1] }, host = me.hosts.find(h => h.unit < 6)?.id ?? null;
+      const g = live.goal(), a = live.advice(adviceOf), me = live.summary().me, home = { p: me.village[0], q: me.village[1] }, host = me.hosts.find(h => h.unit < 6)?.id ?? null;
       const dry = (n, d) => live.order(n, { ...d, dry: true }, home).ok === true;
       const takes = { build: () => [0, 1, 2, 3, 4, 5, 6, 7].some(item => dry('Build', { item })), train: () => dry('Train', { unit: 0, n: 100 }), muster: () => me.reserve.some((n, unit) => unit < 6 && n >= 100 && dry('Muster', { unit, troops: Math.min(n, 30000), tile: me.tile })), march: () => a.march.ok, library: () => dry('Build', { item: 5 }), works: () => dry('Build', { item: 1 }) || dry('Build', { item: 2 }) };
       for (const [gk, gx] of Object.entries(GUIDES)) {
@@ -111,7 +112,7 @@ test('"close to winning" and "betrayed you" only with an answer to give; from T6
   const { live, port } = await createHeadlessMatch({ seed: 1, nation: 2 });
   let near = null, late = null;
   for (let k = 0; k < 74 && !live.goal().result; k++) {
-    const g = live.goal(), steps = N.nextSteps(g, page({ advice: live.advice() })), t = steps.find(s => s.sub === 'threat');
+    const g = live.goal(), steps = N.nextSteps(g, page({ advice: live.advice(adviceOf) })), t = steps.find(s => s.sub === 'threat');
     if (t && !near) near = { g, t };
     if (g.war.T > 60) late = g;
     await step(port);
