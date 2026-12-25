@@ -92,8 +92,10 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 - **Resident side** (`transport.mjs`):
   - its own budget (above), counted before the bytes leave, and given back when the gateway refused before sending;
   - the gap between sends;
-  - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the operator's next day;
-  - `OperatorLowFunds`, `RateLimited` or an unavailable book pauses it for 30 minutes;
+  - a daily-cap answer (`Sponsor*DailyCount|DailySol|WalletLimit|IpLimit`, with `retryAt`) pauses it until the time it names (the operator's next day, or earlier when the gateway shares out what is left of the day), without a time until the operator's next day;
+  - `OperatorLowFunds`, `RateLimited` or an unavailable book pauses it for as long as the answer says (`retryAt`, `retryIn` or the header `Retry-After`), else for 30 minutes;
+  - the gateway's own chain node did not answer (503 `LocalActRpcUnavailable`, `LocalMarchRpcUnavailable`): nothing was sent. It pauses for as long as the answer says, else 10 seconds, and asks again with a new transaction; no failure hold, and nothing is counted. A march is asked again from the next turn on;
+  - 409 `LocalActMessageUsed` (the gateway knows these bytes from before) and 502 `LocalActSendRefused`: the outcome is `unknown`; it is followed by the signature the answer names, never re-sent;
   - `RelayPending` (503: the gateway pauses every sponsored relay write until an earlier one is finalized, often another wallet's Join a few seconds old) that names another transaction's signature means nothing of this resident's was sent. It is not a refusal: no failure hold. The resident waits 30 s and asks again in the same turn. If the named signature is the fee payer's signature of the resident's own message, the gateway may have sent it, so the outcome is `unknown` and it is followed, never re-sent. A `RelayPending` that names no signature is still treated as a refusal;
   - a wait shorter than the client's cadence (the gap after such a send) is waited out before the next look, so it never comes back as a `ResidentBudget` refusal;
   - an answer meaning "never for this wallet" stops it, and it never falls back to wallet-paid: `SponsorJoinOff`, `SponsorActOff`, `SponsorVillageUsed`, `SponsorActNotSession`, `SponsorActSessionExpired`, …;
@@ -165,7 +167,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 - **What it knows:** what a player's page of its nation would show, under the same fog of war. It never acts on a castle its page would not show.
 - **Limits:**
   - 4 marches a day of its own (`--max-marches-day`, never more than 10), 3 turns between two, the day's last one kept for a defence. Each also counts in `--max-sends-day` and `--max-sol-day`;
-  - the operator's own: 200 a day for all, 20 for one player (`SponsorMarchDailyCount`, `SponsorMarchWalletLimit`). An answer that one is used up stops its marches until the operator's next day, and nothing else it does;
+  - the operator's own: 200 a day for all, 20 for one player (`SponsorMarchDailyCount`, `SponsorMarchWalletLimit`). An answer that one is used up stops its marches until the time it names (the operator's next day, or earlier), and nothing else it does;
   - ONE request for a march, never repeated. When the answer is lost, no further march until the herald shows whether the army left;
   - the tip is exactly the least one. A march costs the operator 55,394 lamports with World 4's values (fees 10,000, tip 15,394, march fee 10,000, bond 20,000); the resident refuses to march where one would cost more than 60,000.
 - **Files:** `<dir>/devnet-marches.json` (mode 0600: the marches on their way, with their destinations, and today's count). It is not a key, but it tells where armies go before they arrive: do not publish it. Delete it only while no army is on its way.
