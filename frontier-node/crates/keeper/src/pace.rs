@@ -22,6 +22,10 @@
 //! panics at any other write. Anchors are archived one hour after they were
 //! posted instead of 48, so the long-run load of a world is in every run.
 //!
+//! Players send [`ORDERS`] orders a turn, also while the keeper stands
+//! still. It has nothing to do for them, but it reads every transaction of
+//! the program, one call each.
+//!
 //! Nobody marches in this world, but the node keeps the time a march would
 //! have: an anchor opens the reveal window of its turn, and the keeper can
 //! reveal once it has read the feed and looked at the provinces
@@ -42,6 +46,7 @@ use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde_json::{json, Value};
 use solana_address::Address;
 use solana_hash::Hash;
+use solana_instruction::{AccountMeta, Instruction};
 use solana_signer::Signer as _;
 use tokio::time::Instant;
 
@@ -86,6 +91,9 @@ const ARCHIVE_AFTER: i64 = 3_600;
 const WINDOW: Duration = Duration::from_secs(S1_DEVNET_WORLD4.base.reveal_window as u64);
 /// The keeper must be ready this long before: the reveals have to land.
 const TO_LAND: Duration = Duration::from_secs(30);
+
+/// Players' orders in a turn: 4,320 a day. (World 4 saw 193 in two days.)
+const ORDERS: u32 = 30;
 
 /// The node's limit: this many calls of one method in this long.
 const LIMIT: usize = 10;
@@ -180,8 +188,11 @@ struct Chain {
     provinces: Vec<Address>,
     /// Sent and not landed yet, by landing time.
     flying: BTreeMap<(Duration, u64), (Transaction, Vec<u8>)>,
-    /// Transactions that were not lost on their way.
+    /// The keeper's transactions that were not lost on their way.
     sent: u64,
+    /// Players' orders in a turn, evenly spread, and how many there were.
+    orders: u32,
+    ordered: u32,
     landed: HashMap<Signature, Landed>,
     /// The program's transactions, oldest first, and each one's place.
     history: Vec<Signature>,
@@ -217,6 +228,9 @@ impl Chain {
     /// Takes in every transaction whose time has come.
     fn advance(&mut self) {
         let now = self.t0.elapsed();
+        while TURN * self.ordered < now * self.orders {
+            self.order(TURN * self.ordered / self.orders);
+        }
         while let Some(e) = self.flying.first_entry() {
             if e.key().0 > now {
                 break;
@@ -224,6 +238,31 @@ impl Chain {
             let ((at, _), (t, wire)) = e.remove_entry();
             self.land(at, &t, wire);
         }
+    }
+
+    /// A player's order lands at `at`.
+    fn order(&mut self, at: Duration) {
+        let n = self.ordered;
+        self.ordered += 1;
+        let player = FakeSigner::payer("player", n);
+        let ix = Instruction {
+            program_id: self.program,
+            accounts: vec![AccountMeta::new(player.pubkey(), true)],
+            data: vec![Ix::Harvest.tag()],
+        };
+        let budget = tx::TxBudget {
+            cu_limit: 100_000,
+            cu_price: 0,
+            loaded_limit: 1 << 20,
+            heap: None,
+        };
+        let block = Hash::new_from_array(sha(&[b"order", &n.to_le_bytes()]));
+        let t = tx::build(&[ix], &budget, &[&player], &block).expect("an order");
+        self.hashes.insert(block, slot_at(at));
+        self.accounts.insert(player.pubkey(), wallet(1_000_000));
+        let wire = tx::wire(&t);
+        let key = (at, u64::MAX - u64::from(n));
+        self.flying.insert(key, (t, wire));
     }
 
     fn land(&mut self, at: Duration, t: &Transaction, wire: Vec<u8>) {
@@ -501,6 +540,7 @@ impl Chain {
                 self.close(a[2], a[4]);
                 Ok(())
             }
+            Ix::Harvest => Ok(()), // (a player's, see `order`)
             other => panic!("a write no quiet world needs: {other:?}"),
         }
     }
@@ -516,6 +556,11 @@ impl Chain {
             .iter()
             .find(|m| m.0 == method)
             .unwrap_or_else(|| panic!("a call no keeper on devnet makes: {method}"));
+        // (the herald reads the players' orders of these ten seconds, too)
+        let orders = match method {
+            "getTransaction" => self.orders as usize / 60,
+            _ => 0,
+        };
         let trip = Duration::from_millis(ms).mul_f64(self.rng.gen_range(0.7..1.6));
         let recent = self.recent.entry(method.into()).or_default();
         while recent.front().is_some_and(|t| now - *t >= LIMIT_FOR) {
@@ -523,7 +568,7 @@ impl Chain {
         }
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
-        if recent.len() + taken >= LIMIT {
+        if recent.len() + taken + orders >= LIMIT {
             n.1 += 1;
             let wait = ("retry-after".to_string(), LIMIT_FOR.as_secs().to_string());
             let busy = Response {
@@ -821,7 +866,7 @@ fn season(r_max: u16) -> Vec<u8> {
 /// the provinces up to three rings around a settled one. (One that somebody
 /// else opened further out it learns from the feed; this world's provinces
 /// were all there before the first transaction.)
-fn chain(n: usize) -> Chain {
+fn chain(n: usize, orders: u32) -> Chain {
     let program = Address::new_from_array([0x5f; 32]);
     let at = Addresses::new(program, SEASON);
     let mut accounts = HashMap::new();
@@ -880,6 +925,8 @@ fn chain(n: usize) -> Chain {
         provinces,
         flying: BTreeMap::new(),
         sent: 0,
+        orders,
+        ordered: 0,
         landed: HashMap::new(),
         history: vec![],
         place: HashMap::new(),
@@ -978,11 +1025,13 @@ struct Run {
     longest: Vec<(&'static str, u64, u64)>,
     /// Ticks that ended in an error, by its first words.
     errors: BTreeMap<String, u64>,
+    /// Ticks that read a part of a long history and settled nothing.
+    chunks: u64,
 }
 
 impl Run {
-    async fn start(provinces: usize) -> Run {
-        let node = Arc::new(Node(Mutex::new(chain(provinces))));
+    async fn start(provinces: usize, orders: u32) -> Run {
+        let node = Arc::new(Node(Mutex::new(chain(provinces, orders))));
         let mut k = keeper(&node);
         k.start().await.unwrap();
         Run {
@@ -991,6 +1040,7 @@ impl Run {
             passes: vec![],
             longest: vec![],
             errors: BTreeMap::new(),
+            chunks: 0,
         }
     }
 
@@ -1012,6 +1062,7 @@ impl Run {
             match self.k.tick().await {
                 Ok(r) if r.idle => continue,
                 Ok(r) => phases = r.phases,
+                Err(e) if e.contains("reading the history in chunks") => self.chunks += 1,
                 Err(e) => {
                     let words: Vec<&str> = e.split_whitespace().take(4).collect();
                     *self.errors.entry(words.join(" ")).or_default() += 1;
@@ -1105,17 +1156,19 @@ impl Run {
         let writes: Vec<String> = c
             .writes
             .iter()
+            .filter(|w| *w.0 != Ix::Harvest)
             .map(|(ix, (n, bad))| format!("{ix:?} {} (refused: {})", a_turn(*n), a_turn(*bad)))
             .collect();
         say(&format!(
-            "  transactions a turn: {} sent, {} landed; instructions: {}",
+            "  transactions a turn: {} sent, {} landed, and {} orders of players; instructions: {}",
             a_turn(c.sent),
-            a_turn(c.landed.len() as u64),
+            a_turn(c.landed.len() as u64 - u64::from(c.ordered)),
+            c.orders,
             writes.join(", ")
         ));
         say(&format!(
-            "  passes that ended in an error: {:?}",
-            self.errors
+            "  passes that only read the history: {}, that ended in an error: {:?}",
+            self.chunks, self.errors
         ));
         drop(c);
         say(&format!(
@@ -1143,7 +1196,7 @@ fn say(line: &str) {
 /// turn, each one well before the next has ended, with its archives.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_67_provinces_are_settled_every_turn() {
-    let mut r = Run::start(67).await;
+    let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 18).await;
     r.report("67 provinces for 3 h");
     let after = r.settled_after(1..16);
@@ -1152,17 +1205,18 @@ async fn fkc_pace_67_provinces_are_settled_every_turn() {
     r.check();
 }
 
-/// The keeper stops for 100 turns and goes on: it settles them many times
-/// faster than new ones come, and it opens no reveal window it could miss.
+/// The keeper stops for 100 turns and goes on. It reads the 3,000 orders of
+/// that time first, then it settles the turns many times faster than new ones
+/// come, and it opens no reveal window it could miss.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
-    let mut r = Run::start(67).await;
+    let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 100).await;
     let back = r.node.now();
     let mut behind = vec![r.lag(back)];
     assert!(behind[0] >= 100, "{behind:?}");
-    while behind[behind.len() - 1] > 2 && behind.len() <= 18 {
+    while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
         let at = back + TURN * behind.len() as u32;
         r.until(at).await;
         behind.push(r.lag(at));
@@ -1171,7 +1225,8 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     let took = behind.len() - 1;
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     say(&format!("  settled an hour: {}", (100 + took) * 6 / took));
-    assert!(behind[took] <= 2 && took <= 12, "{behind:?}");
+    // (four hours: five times the clock's pace)
+    assert!(behind[took] <= 2 && took <= 24, "{behind:?}");
     r.check();
 }
 
@@ -1181,7 +1236,7 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
 /// could be revealed.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
-    let mut r = Run::start(67).await;
+    let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     r.pay(0);
     let filled = TURN * 24;
@@ -1202,7 +1257,7 @@ async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
 /// march is lost.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
-    let mut r = Run::start(67).await;
+    let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 30).await;
     let back = r.node.now();
@@ -1215,10 +1270,10 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
             .map(|(b, r)| at.anchor(b, r))
             .collect();
     }
-    r.until(back + TURN * 9).await;
+    r.until(back + TURN * 12).await;
     r.report("67 provinces, a stop of 30 turns and a failing node");
-    let (now, reads) = (r.lag(back + TURN * 9), r.node.chain().reads);
-    say(&format!("  turns behind after 90 min: {now}"));
+    let (now, reads) = (r.lag(back + TURN * 12), r.node.chain().reads);
+    say(&format!("  turns behind after 2 h: {now}"));
     assert!(now <= 2 && reads > 3, "{now} {reads}");
     r.check();
 }
@@ -1229,8 +1284,8 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
 #[tokio::test(start_paused = true)]
 #[ignore = "a table to read, not a check"]
 async fn table_of_stops() {
-    for turns in [300, 761] {
-        let mut r = Run::start(67).await;
+    for (turns, orders) in [(300, 0), (761, 0), (300, ORDERS)] {
+        let mut r = Run::start(67, orders).await;
         r.until(TURN * 3).await;
         tokio::time::sleep(TURN * turns).await;
         let back = r.node.now();
@@ -1239,7 +1294,9 @@ async fn table_of_stops() {
             hours += 1;
             r.until(back + TURN * 6 * hours).await;
         }
-        r.report(&format!("67 provinces, a stop of {turns} turns"));
+        r.report(&format!(
+            "67 provinces, {orders} orders a turn, a stop of {turns} turns"
+        ));
         say(&format!("  caught up after {hours} hours"));
     }
 }
@@ -1250,9 +1307,24 @@ async fn table_of_stops() {
 #[ignore = "a table to read, not a check"]
 async fn table_of_world_sizes() {
     for provinces in [37, 67, 134, 200, 400] {
-        let mut r = Run::start(provinces).await;
+        let mut r = Run::start(provinces, ORDERS).await;
         r.until(TURN * 18).await;
         r.report(&format!("{provinces} provinces for 3 h"));
+        let after = r.settled_after(1..16);
+        say(&format!("  turns settled after {}", spread(&after)));
+        say(&format!("  turns behind at the end: {}", r.lag(TURN * 18)));
+    }
+}
+
+/// How many orders a turn a world of 67 provinces can take (a minute or
+/// two; run it by name with `--ignored`).
+#[tokio::test(start_paused = true)]
+#[ignore = "a table to read, not a check"]
+async fn table_of_orders() {
+    for orders in [0, 30, 60, 120, 240] {
+        let mut r = Run::start(67, orders).await;
+        r.until(TURN * 18).await;
+        r.report(&format!("67 provinces, {orders} orders a turn, for 3 h"));
         let after = r.settled_after(1..16);
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 18)));
