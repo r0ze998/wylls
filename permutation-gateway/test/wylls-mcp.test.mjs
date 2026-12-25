@@ -291,12 +291,13 @@ test('BadRequest is isError (share_pct missing / wrong, unknown field); a refusa
     // StaleTurn after a commit
     await srv.call('submit_orders', { requestId: 'commit-0001', turn: T1, orders: [], commit: true });
     assert.equal((await srv.call('submit_orders', { requestId: 'stale-00001', turn: T1, orders: [{ kind: 'harvest' }] })).out.refused[0].code, 'StaleTurn');
-    // (verify-mcp-pr7b) a commit with no orders: ok is false (nothing was applied), nothing is refused, and nextTurn says the turn ended
+    // (verify-mcp-pr7b) a commit with no orders: nothing is applied, nothing is refused, and nextTurn says the turn ended. `ok` was false here until
+    //  lane 5's playtest: every one of six players took it for a failed commit. It is false only when all that was sent was refused
     {
       const t = (await srv.call('get_match_state', {})).out.match.turn;
       const e = await srv.call('submit_orders', { requestId: 'empty-commit-1', turn: t, orders: [], commit: true });
       assert.equal(e.isError, false);
-      assert.deepEqual({ ok: e.out.ok, applied: e.out.applied, refused: e.out.refused, nextTurn: e.out.nextTurn }, { ok: false, applied: [], refused: [], nextTurn: t + 1 });
+      assert.deepEqual({ ok: e.out.ok, applied: e.out.applied, refused: e.out.refused, nextTurn: e.out.nextTurn }, { ok: true, applied: [], refused: [], nextTurn: t + 1 });
     }
     assert.equal((await srv.call('get_match_state', { detail: 'everything' })).isError, true);
     // framing: unknown tool, unknown method, a parse error, a bad request, arguments not an object

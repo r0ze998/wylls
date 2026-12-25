@@ -8,6 +8,7 @@
 import { MATERIALS as WORK_MATERIALS } from './demoeconomy.mjs';
 import { MATERIALS as AID_MATERIALS } from './demodiplo.mjs';
 import { MILLI } from './rules.mjs';
+import { safeCode } from './warport-schema.mjs';
 import { hexDistance, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { SCOUT_UNIT, SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
 import { SMALL_START } from '../../permutation-server/web/frontier/smallstart.mjs';
@@ -58,7 +59,7 @@ export function createPaths({ live, seat, posted }) {
     };
   }
 
-  /** The world council beyond its next meeting and the requests the Port gives already. */
+  /** The world council beyond its next meeting and the requests the Port gives already. (`wars`: `why` a mediation would be refused now, `again` the turn the pair may be mediated from.) */
   function council(s) {
     const d = s.goal.diplomacy;
     if (!d) return {};
@@ -68,7 +69,7 @@ export function createPaths({ live, seat, posted }) {
       ...(last ? { last: { turn: T(last.bell), chosen: last.chosen, votes: NATIONS.map(n => last.votes?.[n] ?? null) } } : {}),
       leaning: NATIONS.map(n => (n === seat ? null : d.leaning?.[n] ?? null)), opinions: NATIONS.map(n => (n === seat ? null : d.opinions?.[n] ?? 0)),
       favour: d.favour?.[seat] ?? 0, favourPerVote: r.favourPerVote, votesBoughtMax: r.maxSpend, vote: d.pledge?.vote ?? null, bought: d.pledge?.buy ?? 0,
-      wars: (d.wars ?? []).filter(w => w.a !== seat && w.b !== seat).map(w => ({ a: w.a, b: w.b })) };
+      wars: (d.wars ?? []).filter(w => w.a !== seat && w.b !== seat).map(w => ({ a: w.a, b: w.b, ...(w.why ? { why: safeCode(w.why) } : {}), ...(Number.isInteger(w.again) ? { again: T(w.again) } : {}) })) };
   }
   /** An aid request's material by name (the world gives its number). */
   const aidMaterial = mat => AID_MATERIALS[mat]?.key ?? null;
