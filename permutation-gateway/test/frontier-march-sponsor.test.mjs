@@ -229,6 +229,21 @@ test('configuration: --sponsor-marches needs --sponsor-acts; defaults (acts 2000
   assert.throws(() => validateRelayRecords(state(acts({ count: 1 }))), /sponsored-act record is invalid/);
 });
 
+test('through the ROUTES, as a page asks: a march this gateway sent has a status; each kind answers on its own route only', async () => {
+  // (the routes call every step as step(body, {ip}); the tests above call the steps themselves and cannot see that)
+  for (const [id, own, schema, other, otherSchema] of [
+    ['depart-9', DEVNET_MARCH_ROUTES.status, DEVNET_MARCH_STATUS_SCHEMA, DEVNET_EXPEDITION_ROUTES.status, DEVNET_EXPEDITION_STATUS_SCHEMA],
+    ['expedition-9', DEVNET_EXPEDITION_ROUTES.status, DEVNET_EXPEDITION_STATUS_SCHEMA, DEVNET_MARCH_ROUTES.status, DEVNET_MARCH_STATUS_SCHEMA]]) {
+    for (const surface of ['public', 'operator']) {
+      const ctx = { devnetPlay: chain().flow }, post = (route, body) => devnetPlayRoutes[route](ctx, { json: async () => body, surface, ip: '203.0.113.7' });
+      const { signature } = (await post(DEVNET_SPONSORED_MARCH_ROUTE, bodyOf(id))).body;
+      const s = await post(own, { schema, signature });
+      assert.equal(s.status, 200); assert.equal(s.body.status, 'confirmed'); assert.equal(s.body.signature, signature);
+      const e = await code(post(other, { schema: otherSchema, signature }), 'LocalMarchUnknownSignature'); assert.equal(e.status, 404);
+    }
+  }
+});
+
 test('the route: public on the devnet listener, a funded route, rate-limited; 404 without --devnet-play; every refusal code has a JA and an EN page text', async () => {
   assert.ok(DEVNET_PLAY_PUBLIC_ROUTES.includes(DEVNET_SPONSORED_MARCH_ROUTE) && FRONTIER_PUBLIC_ROUTES.includes(DEVNET_SPONSORED_MARCH_ROUTE));
   assert.ok(FRONTIER_FUNDED_ROUTES.includes(DEVNET_SPONSORED_MARCH_ROUTE));
