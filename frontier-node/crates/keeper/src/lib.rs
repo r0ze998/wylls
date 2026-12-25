@@ -4246,8 +4246,9 @@ mod tests {
         for i in 0..10u8 {
             k.engine.ensure(
                 WriteSpec {
-                    key: format!("anchor:{i}:0"),
-                    kind: "anchor",
+                    key: format!("beacon:{i}:0"),
+                    // (tried by every send pass; an anchor has its own time)
+                    kind: "beacon-log",
                     tag: tag::POST_BEACON,
                     class: Class::D,
                     bell: Some(i as u32),

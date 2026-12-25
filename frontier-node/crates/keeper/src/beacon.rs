@@ -46,6 +46,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rand::seq::SliceRandom;
 use solana_address::Address;
@@ -54,7 +55,7 @@ use fclient::abi::{tag, Class, BELL_SECS};
 use fclient::addr::archive_part;
 use fclient::decode::{AnchorArchive, BeaconLog, BellAnchor, SeedCache};
 use fclient::ix;
-use fclient::ports::{ChainPort, DrandPort, PortResult};
+use fclient::ports::{Account, ChainPort, DrandPort, PortResult};
 
 use crate::engine::{BuildCtx, CancelReason, Engine, WriteSpec};
 use crate::journal::Journal;
@@ -102,6 +103,15 @@ pub const LATE_BELLS: usize = 12;
 /// keeper-pace: seeds of older bells in work at a time. Only contested
 /// provinces, tickets and (two days later) the archive need them.
 pub const LATE_SEEDS: usize = 16;
+/// keeper-pace: how often a read of this duty is tried. The client repeats
+/// one the node was too busy for, not one answered with an error or cut off,
+/// and old anchors go out only when every read before them has succeeded: on
+/// a node that failed one read in three, a keeper 30 turns behind did not
+/// settle another turn.
+const READ_TRIES: u32 = 3;
+/// A read that took this long is not tried again: the reveals of the same
+/// pass wait behind it.
+const READ_HUNG: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -157,6 +167,25 @@ fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
     };
     it.next().is_none().then_some((b, c, m))
 }
+
+/// The accounts at `keys`, 100 a call, a failed call tried again
+/// ([`READ_TRIES`]).
+async fn fetch<P: ChainPort>(port: &P, keys: &[Address]) -> PortResult<Vec<Option<Account>>> {
+    let mut found = Vec::with_capacity(keys.len());
+    for part in keys.chunks(100) {
+        let mut tries = 1;
+        let got = loop {
+            let began = crate::clock::now();
+            match port.accounts(part, 0).await {
+                Err(_) if tries < READ_TRIES && began.elapsed() < READ_HUNG => tries += 1,
+                got => break got?,
+            }
+        };
+        found.extend(got);
+    }
+    Ok(found)
+}
+
 /// One key per nonce, so the journal names the cache address each
 /// version targeted (a restart finds its caches without probing).
 pub fn seed_key(b: u32, r: u8, nonce: u8) -> String {
@@ -451,7 +480,7 @@ impl BeaconDuty {
             return Ok(());
         }
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         for (&(b, r), acct) in want.iter().zip(got) {
             if let Some(info) = anchor_info(t, b, r, acct) {
                 self.anchors.insert((b, r), info);
@@ -489,8 +518,7 @@ impl BeaconDuty {
                 behind.extend(named.map(|r| t.addrs.anchor(b, r)));
             }
         }
-        let unseen =
-            !behind.is_empty() && port.accounts(&behind, 0).await?.iter().any(Option::is_none);
+        let unseen = !behind.is_empty() && fetch(port, &behind).await?.iter().any(Option::is_none);
         Ok(unseen || sent.iter().any(|&b| !self.missing(b).is_empty()))
     }
 
@@ -595,7 +623,7 @@ impl BeaconDuty {
             return Ok(());
         }
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         for (&(b, r), acct) in want.iter().zip(got) {
             let Some(info) = anchor_info(t, b, r, acct) else {
                 continue;
@@ -739,7 +767,7 @@ impl BeaconDuty {
                 .collect();
             let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, r)).collect();
             keys.extend(parts.iter().map(|&p| t.addrs.archive(r, p)));
-            let got = port.accounts(&keys, 0).await?;
+            let got = fetch(port, &keys).await?;
             self.backfill_read += keys.len() as u64;
             let (an_got, ar_got) = got.split_at(bells.len());
             let archives: BTreeMap<u32, AnchorArchive> = parts
@@ -888,7 +916,7 @@ impl BeaconDuty {
             .flat_map(|b| self.regions.iter().map(move |&r| (b, r)))
             .collect();
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         let found: Vec<((u32, u8), Option<AnchorInfo>)> = want
             .iter()
             .zip(got)
@@ -927,7 +955,7 @@ impl BeaconDuty {
         let got = if cache_keys.is_empty() {
             vec![]
         } else {
-            port.accounts(&cache_keys, 0).await?
+            fetch(port, &cache_keys).await?
         };
         for (&(b, r, n), acct) in caches.iter().zip(got) {
             let Some(c) = acct
@@ -1014,7 +1042,7 @@ impl BeaconDuty {
                 .iter()
                 .map(|&((b, r), n)| t.addrs.seed_cache(b, r, n))
                 .collect();
-            let got = port.accounts(&keys, 0).await?;
+            let got = fetch(port, &keys).await?;
             for (&((b, r), n), acct) in want.iter().zip(got) {
                 let Some(acct) = acct else { continue };
                 if acct.owner != t.addrs.program {
@@ -1199,7 +1227,7 @@ impl BeaconDuty {
             .iter()
             .map(|&r| t.addrs.beacon_log(r))
             .collect();
-        let got = port.accounts(&keys, 0).await?;
+        let got = fetch(port, &keys).await?;
         let arg = Arc::new(arg);
         for (&r, acct) in self.regions.iter().zip(got) {
             let log = acct.and_then(|a| BeaconLog::decode(&a.data).ok());
