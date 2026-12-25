@@ -195,16 +195,18 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
     the start writes it anew without them. An older gateway loads the new file, but counts that day's networks from zero and writes
     addresses again.
 - `playSent = {message digest: {signature, name, at, …}}`: the last 2,000 orders of the last 24 hours of the play routes (§7, §8,
-  and the wallet-paid ones). With it the same bytes are refused after a restart too (nothing leaves twice, the book counts it
+  and the wallet-paid ones); an older one goes with the next such order, or at a start. With it the same bytes are refused after a restart too (nothing leaves twice, the book counts it
   once), and `march/status` / `expedition/status` still know what was sent before it. No player or network address in it.
-- Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-07 4/30 Joins, 10400000/100000000 lamports)`;
+- Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-25 5/60 sponsored, 2 first villages, 22158160/300000000 lamports)`,
+  for a first village `f/relay first village sponsored (…)` with the same counts;
   refusals `f/join sponsor refused SponsorIpLimit (wallet AbCd…WxYz; refused so far N)`, at most one line per refusal code
   per minute; every send `f/relay <kind> <signature> (fee payer …, quota citizen:<account> or address, moved …)`. No keys, tokens,
   seeds, client addresses or their tags.
 - Metrics: `GET /f/operator/sponsor-join` on the operator listener (bearer operator token): limits, today's used
   count/lamports, how many distinct wallets/networks/guests, in flight, left, and counters since start (reserved,
   committed, settled, released, refused by code). `GET /gw/f/sponsor/join` (public): `{on, day, resetsAt, available,
-  requireGuest}`, and `retryAt` while nothing is available, only.
+  requireGuest}`; `retryAt` only while nothing is available; and, each only when it is switched on, `firstVillage`, `acts` and
+  `marches`, each `{on, available}`. Without `--sponsor-join`: `{on: false}`.
 
 ## 5. Turning it on (needs r0ze's OK: Q-I25-1-1)
 
@@ -250,7 +252,7 @@ falls back to the wallet-paid Join at its next load.
 2. 取引の署名者は2人：運営の payer（手数料を払う）＋ 住民の端末の session キー（操作する人）。ウォレットは署名しない。
 3. `--sponsor-acts`（`--sponsor-join` が前提）で有効。SOL の日次上限は Join と共有、操作の件数・ウォレットごと・ネットワークごとの上限は別。
 4. 運営が払うのは手数料だけ（1回 10,000 lamports）。家賃（新しい記録）がかかる命令は断り、ウォレット払いのまま。
-5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。コードは main にあり（既定はオフ）、今の devnet では有効にしていません。ページはまだこの道を使わない（端末キーは Privy 後半）。
+5. devnet で動かすこと・SOL を使うことは r0ze の別の OK が必要。コードは main にあり、既定はオフ。今の World 4 ではオンで、ウォレットのない人の操作に使っています（ページがブラウザーに作った鍵で署名。2026-12-25 時点）。
 
 ### 7.1 What it does
 
@@ -414,8 +416,8 @@ resume.
 
 ### 8.4 Turning it on (approved 2026-12-19 r0ze Q-I25-D-1 a)
 
-Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page does not call the route yet. Like §7's
-acts, it needs the Privy device session key first (Q-I25-3-1).
+Add `--sponsor-marches` (it needs `--sponsor-acts`) to the §7.5 command. The page on main does not call the route yet
+(2026-12-26). As with §7's acts, a player without a wallet signs with the session key the page keeps in the browser.
 
 ### 8.5 Tests
 
@@ -435,10 +437,12 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
 - A record from before 2026-12-21 names no payer and holds back **all** of them while it is open. It closes the same way.
 - If an outcome cannot be proven, the log says `the outcome of … stays unknown`, with the payer it holds back. Do not edit
   the state file: point `--rpc` at an endpoint with longer history, or ask r0ze.
-- Closed records go about a day after their transaction could last land (216,000 blocks). Open ones are never removed.
+- A closed record goes with the first send that comes about a day (216,000 blocks) after its transaction could last land; with no
+  further send it stays. Open ones are never removed.
 
 **A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
-counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came).
+counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came). The
+count and the record are ONE write, before the bytes leave: whenever the gateway dies (`kill -9`, a power cut), no place is lost.
 
 - **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
   time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
