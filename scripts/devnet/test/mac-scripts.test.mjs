@@ -46,6 +46,14 @@ test('mac-tunnel.sh: an error line is no name, and the same name again leaves th
   await go('INF | https://made-up-name.trycloudflare.com |'); assert.deepEqual([lines(kicks).length, asked], [1, 1]);
 });
 
+test('the guide\'s own command for alert.env, done a second time: what a person filled in stays', slow, async () => {
+  const home = mk('home'), f = path.join(home, '.wylls-watch/world-4/alert.env'), guide = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8');
+  const block = guide.split('```').find((b) => b.includes('mkdir -p') && b.includes('alert.env.example')); assert.ok(block, 'the guide has it');
+  put(path.join(home, 'guide.sh'), `cd "${path.resolve(DEVNET, '../..')}"\n${block}`); const go = async () => { const c = run(path.join(home, 'guide.sh'), [], { HOME: home }); await c.done; return c.out; };
+  await go(); assert.equal(fs.statSync(f).mode & 0o777, 0o600); assert.equal(fs.readFileSync(f, 'utf8'), fs.readFileSync(path.join(DEVNET, 'production/env/alert.env.example'), 'utf8'));
+  fs.writeFileSync(f, 'WYLLS_ALERT_FORMAT=slack\n'); await go(); assert.equal(fs.readFileSync(f, 'utf8'), 'WYLLS_ALERT_FORMAT=slack\n');
+});
+
 test('mac-job.sh: who only reads or edits a loop file does not keep its program from starting; one that runs it does', slow, async () => {
   const dir = mk('job'), loop = path.join(dir, 'run-keeper-w4.sh'), ps = path.join(dir, 'ps');
   const job = async (...list) => { put(ps, `#!/bin/sh\ncat <<'E'\n    1 launchd\n${list.map((l, i) => `${4000 + i} ${l}`).join('\n')}\nE\n`); const c = run(path.join(MAC, 'mac-job.sh'), ['keeper', dir, '--unless', 'run-keeper-w4.sh', '--', '/bin/echo', 'STARTED'], { WYLLS_PS: ps, MAC_JOB_PAUSE: '0.01' }); assert.equal(await c.done, 0); return c.out; };

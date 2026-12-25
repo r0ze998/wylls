@@ -32,10 +32,10 @@ The watch asks about the world, and also whether the MCP server answers and whet
 
     ```
     mkdir -p -m 700 ~/.wylls-watch/world-4
-    install -m 600 scripts/devnet/production/env/alert.env.example ~/.wylls-watch/world-4/alert.env
+    [ -e ~/.wylls-watch/world-4/alert.env ] || install -m 600 scripts/devnet/production/env/alert.env.example ~/.wylls-watch/world-4/alert.env
     ```
 
-    Fill in two things; the file says how. `WYLLS_ALERT_FORMAT` with `WYLLS_ALERT_URL` is your channel (Discord, Slack, ntfy). `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings from here stop: nothing else notices that this Mac sleeps, is off or has no network. Write `none` there if you do without it. Then send yourself a test, and look whether it arrives:
+    (A file that is there already stays as it is.) Fill in two things; the file says how. `WYLLS_ALERT_FORMAT` with `WYLLS_ALERT_URL` is your channel (Discord, Slack, ntfy). `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings from here stop: nothing else notices that this Mac sleeps, is off or has no network. Write `none` there if you do without it. Then send yourself a test, and look whether it arrives:
 
     ```
     node scripts/devnet/alert.mjs --test --env-file ~/.wylls-watch/world-4/alert.env
