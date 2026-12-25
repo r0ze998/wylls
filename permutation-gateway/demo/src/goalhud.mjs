@@ -171,6 +171,17 @@ export const TEXT = {
     warnLostOwn: (c, who, turn) => `${who} took ${c}, your nation's castle (turn ${turnNo(turn)}). It now counts for ${who}.`,
     // (lane6-routs, playtest problem 11: a march that was not let in fights nobody and comes home with half its troops —
     //  said with the numbers, and why, so that it is not sent the same way again)
+    // (lane6-castle) an army on its way to a castle the nation holds; what became of the troops that stood in a battle
+    inboundHost: (n, troops, turn) => `${n}, ${num(troops)} troops, arriving turn ${turnNo(turn)}`,
+    warnInbound: (castle, hosts, guard, many = false) => `Warning: ${many ? 'enemies march' : 'an enemy marches'} on ${castle}: ${hosts}. ${guard > 0 ? `${num(guard)} on guard.` : 'Nobody is on guard.'}`,
+    inboundHelp: 'To help it, press Hosts → march a host, then "March here" beside that castle.',
+    inboundRow: (n, troops, turn) => `${n} arrives turn ${turnNo(turn)} (${num(troops)} troops)`,
+    stoodAt: { castle: c => `at ${c}`, village: v => `at ${v}`, marker: () => 'on the unexplored marker', land: () => 'in the open field' },
+    stoodEnd: { gone: 'none are left', home: n => `${num(n)} went back to your village's reserve`, moved: n => `${num(n)} fell back to a tile nearby`, away: n => `${num(n)} went home` },
+    warnStood: (where, had, by, turn, end) => `Your ${num(had)} troops ${where} were beaten${by ? ` by ${by}` : ''} (turn ${turnNo(turn)}): ${end}.`,
+    warnGuard: (castle, had, by, turn, end) => `The guard of ${castle} (${num(had)} troops) was beaten${by ? ` by ${by}` : ''} (turn ${turnNo(turn)}): ${end}.`,
+    stoodThere: (had, end) => `Your ${num(had)} troops there: ${end}.`, guardThere: (had, end) => `Its guard of ${num(had)}: ${end}.`,
+    stoodHeld: (where, had, left, by, turn) => `Your troops ${where} beat off ${by || 'an attack'} (turn ${turnNo(turn)}): ${num(left)} of ${num(had)} are left.`,
     villageOf: n => `${n}'s village`, routLand: 'the land it marched to',
     warnRouted: (place, turn, sent, left) => (left > 0 ? `Your host was not let in at ${place} (turn ${turnNo(turn)}). It came home with ${num(left)} of its ${num(sent)} troops and no stamina.` : `Your host was not let in at ${place} (turn ${turnNo(turn)}): all its ${num(sent)} troops are gone.`),
     routWhy: { Shielded: until => (until === null ? 'Villages of other nations are shielded until the war ends.' : `That village is shielded until turn ${turnNo(until)}.`), OwnShield: () => 'While your own village is shielded, its hosts cannot enter other villages.',
@@ -537,6 +548,16 @@ export const TEXT = {
     tookOwn: (c, turn) => `自分の国の城、${c}を取り返しました（ターン ${turnNo(turn)}）。`,
     warnLost: (c, who, turn) => `${c}を${who}に奪われました（ターン ${turnNo(turn)}）。取り返すと、保持の時間は最初から数えます。`,
     warnLostOwn: (c, who, turn) => `自分の国の城、${c}を${who}に取られました（ターン ${turnNo(turn)}）。いまは${who}の勝ちに数えます。`,
+    inboundHost: (n, troops, turn) => `${n} ${num(troops)}兵（ターン ${turnNo(turn)} に到着）`,
+    warnInbound: (castle, hosts, guard) => `警告：${castle}へ敵が進軍中：${hosts}。${guard > 0 ? `守っている兵：${num(guard)}。` : '守っている兵はいません。'}`,
+    inboundHelp: '助けに行くには、軍勢 → 進軍を開き、その城の「ここへ進軍」を押します。',
+    inboundRow: (n, troops, turn) => `${n} ${num(troops)}兵がターン ${turnNo(turn)} に到着`,
+    stoodAt: { castle: c => `${c}`, village: v => `${v}`, marker: () => '未踏の印', land: () => '野外' },
+    stoodEnd: { gone: '全滅しました', home: n => `${num(n)}兵が村へ戻り、控えの兵になりました`, moved: n => `${num(n)}兵が近くのマスへ退きました`, away: n => `${num(n)}兵が村へ帰りました` },
+    warnStood: (where, had, by, turn, end) => `${where}にいたあなたの${num(had)}兵が${by ? `${by}に` : ''}敗れました（ターン ${turnNo(turn)}）。${end}。`,
+    warnGuard: (castle, had, by, turn, end) => `${castle}の守備隊（${num(had)}兵）が${by ? `${by}に` : ''}敗れました（ターン ${turnNo(turn)}）。${end}。`,
+    stoodThere: (had, end) => `そこにいたあなたの${num(had)}兵：${end}。`, guardThere: (had, end) => `城の守備隊${num(had)}兵：${end}。`,
+    stoodHeld: (where, had, left, by, turn) => `${where}にいるあなたの兵が${by ? `${by}を` : '敵を'}退けました（ターン ${turnNo(turn)}）。${num(had)}兵のうち ${num(left)}兵が残っています。`,
     villageOf: n => `${n}の村`, routLand: '行き先の土地',
     warnRouted: (place, turn, sent, left) => (left > 0 ? `軍勢が${place}に入れず、村へ戻りました（ターン ${turnNo(turn)}）。${num(sent)}兵のうち残ったのは ${num(left)}兵、体力は 0 です。` : `軍勢が${place}に入れず、${num(sent)}兵すべてを失いました（ターン ${turnNo(turn)}）。`),
     routWhy: { Shielded: until => (until === null ? 'ほかの国の村は、戦争の終わりまで守られています。' : `その村は、ターン ${turnNo(until)} まで守られています。`), OwnShield: () => '自分の村が守られているあいだ、軍勢はほかの国の村に入れません。',
@@ -818,6 +839,7 @@ export function cardModel(g) {
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     confirmIn: !g.result && posted && (me?.capturedLong ?? 0) >= g.need ? confirmIn(g, me?.reachAt) : null,
     frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? [...sinceLines(g.castles, g.frozen.live), ...sinceTechs(g.science, g.frozen.live.science), ...sinceWorks(g.economy, g.frozen.live.economy), ...sinceMarker(g.frozen.live.exploration, g.frozen.bell), ...sinceCouncils(g.frozen.live.diplomacy, g.frozen.bell)] : [],
+    ...(g.inbound?.length && !g.result && !g.frozen ? { inbound: g.inbound } : {}),
     turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, waveLeaderTroops: Number.isFinite(g.waveLeaderTroops) ? g.waveLeaderTroops : null, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g), diplomacy: diplomacyModel(g), race: raceModel(g), war: warStripModel(g), pot: g.war && g.prize ? g.prize : null };
 }
 
@@ -1589,11 +1611,13 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
     const sub0 = c.nation === m.player && !ownTaken ? t.own : c.counting ? (c.long ? t.done : t.timer(c.held, m.hold)) : '';
     // (Q-LP37-2 (b): a castle the player holds says its defenders — "305 on guard" — when the page has read them)
     const guard = mine && Number.isFinite(guards.get(c.nation)) ? t.guard(guards.get(c.nation)) : '';
+    // (lane6-castle: and who is on the way to it, as far as the nation may see them)
+    const threat = mine ? (m.inbound ?? []).filter(x => x.castle.p === c.p && x.castle.q === c.q && x.castle.tile === c.tile) : [];
     const sub = [sub0, guard].filter(Boolean).join(' · ');
     const bar = c.counting ? `<span class="dg-bar"><i style="width:${Math.round((100 * c.held) / m.hold)}%"></i></span>` : '';
     const go = composing ? `<button type="button" data-act="dest-quick" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}"${mine ? ` data-dg-reinforce="1" aria-label="${esc(t.reinforce(t.castle(nationName(c.nation))))}"` : ''}>${esc(t.march)}</button>` : '';
     const alert = (alertAt.get(c.nation) ?? 0) > now;
-    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}">${rowSigil(c.holder)}</span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
+    return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}${alert ? ' dg-alert' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}">${rowSigil(c.holder)}</span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${threat.map(x => `<span class="dg-in" data-dg-in="${x.nation}">${esc(t.inboundRow(nationName(x.nation), x.troops, x.arrive))}</span>`).join('')}${bar}</span>${go}</li>`;
   }).join('');
 }
 
@@ -1687,7 +1711,26 @@ const isHeld = h => h !== null && h !== undefined;
 export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
 /** (lane6-routs) One routed march of the record, by its host and arrival turn. */
 const routKey = r => `${r.host}:${r.bell}`;
-export function goalAlerts(prev, g, attacked = []) {
+/** (lane6-castle) One AI host on its way, by its host and arrival turn; one host that stood in a battle, by its host and the turn. */
+const inboundKey = x => `${x.host}:${x.arrive}`, stoodKey = x => `${x.host}:${x.bell}`;
+const samePlace = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.tile === b.tile;
+/**
+ * (lane6-castle) What the nation's troops that stood in a battle came to, one entry a place and turn — the player's own hosts
+ * and a castle's own guard apart: `{at, what, whose?, bell, mine, by, had, held, home, moved}` (troops: those that held the
+ * place, went home into the reserve, fell back). Pure.
+ */
+export function stoodGroups(list) {
+  const out = new Map();
+  for (const x of list) {
+    const k = `${x.at.p},${x.at.q},${x.at.tile}:${x.bell}:${x.mine ? 1 : 0}`;
+    const e = out.get(k) ?? { key: k, at: x.at, what: x.what, whose: x.whose, bell: x.bell, mine: !!x.mine, by: [], had: 0, held: 0, home: 0, moved: 0 };
+    e.had += x.had; e.by = [...new Set([...e.by, ...(x.by ?? [])])].sort((a, b) => a - b);
+    if (x.end === 'held') e.held += x.left; else if (x.end === 'home') e.home += x.left; else if (x.end === 'moved') e.moved += x.left;
+    out.set(k, e);
+  }
+  return [...out.values()];
+}
+export function goalAlerts(prev, g, attacked = [], { canMarch = false } = {}) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
@@ -1713,6 +1756,22 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
       out.push({ key: `moved:${c.nation}:${c.holder}:${bell}`, kind: 'ownMoved', castle: c, holder: c.holder, from: was.holder, bell });
     }
+  }
+  // (lane6-castle, playtest problem 3) an army on its way to a castle the nation holds: once a host and arrival turn, one
+  //  notice a castle (the record lists only what the nation may see); how to answer it, only while a host can march
+  const knownIn = new Set((prev.inbound ?? []).map(inboundKey)), coming = (g.inbound ?? []).filter(x => !knownIn.has(inboundKey(x)));
+  for (const c of g.castles) {
+    const xs = coming.filter(x => samePlace(x.castle, c));
+    if (xs.length) out.push({ key: `in:${xs.map(inboundKey).join('+')}`, kind: 'castleIn', castle: c, bell: g.turn, hosts: xs, guard: xs[0].guard ?? 0, help: canMarch });
+  }
+  // … and what became of the troops that stood where a battle was fought: with the loss of the castle they stood in, else by
+  //  itself. Troops that held a castle are said by its own "it held, N left"
+  const knownStood = new Set((prev.stood ?? []).map(stoodKey));
+  for (const x of stoodGroups((g.stood ?? []).filter(y => !knownStood.has(stoodKey(y))))) {
+    if (x.held > 0 && x.what === 'castle') continue;
+    const lost = out.find(a => (a.kind === 'lost' || a.kind === 'lostOwn') && a.bell === x.bell && samePlace(a.castle, x.at));
+    if (lost && !(x.held > 0)) lost.stood = [...(lost.stood ?? []), x];
+    else out.push({ key: `stood:${x.key}`, kind: x.held > 0 ? 'stoodHeld' : 'stoodLost', bell: x.bell, castle: null, at: x.at, stood: [x] });
   }
   // (lane6-routs) a march of the player's that was not let in where it arrived: each once (the record's `routs`)
   const knownRouts = new Set((prev.routs ?? []).map(routKey));
@@ -2146,7 +2205,14 @@ function alertWords(a, fact = false) {
   if (a.kind === 'dipNobody') return councilCountLine(a.session, a.me, a.rules, t, { stamped: true });
   if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
   if (a.kind === 'attacked') return a.by?.length ? t.warnAttackedBy(a.by.map(nationName).join(' + '), cn, a.bell, Number.isFinite(a.left) ? a.left : null) : t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
-  if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
+  // (lane6-castle) the troops that stood in the castle, after its loss
+  const there = (a.kind === 'lost' || a.kind === 'lostOwn') && a.stood?.length ? `${lang() === 'ja' ? '' : ' '}${a.stood.map(x => (x.mine ? t.stoodThere : t.guardThere)(x.had, stoodEnd(x, t))).join(lang() === 'ja' ? '' : ' ')}` : '';
+  if (a.kind === 'lostOwn') return `${t.warnLostOwn(cn, nationName(a.holder), a.bell)}${there}`;
+  if (a.kind === 'castleIn') return `${t.warnInbound(cn, a.hosts.map(x => t.inboundHost(nationName(x.nation), x.troops, x.arrive)).join(lang() === 'ja' ? '、' : '; '), a.guard, a.hosts.length > 1)}${a.help ? `${lang() === 'ja' ? '' : ' '}${t.inboundHelp}` : ''}`;
+  if (a.kind === 'stoodLost' || a.kind === 'stoodHeld') {
+    const x = a.stood[0], place = x.what === 'castle' ? t.castle(nationName(x.whose)) : x.what === 'village' ? t.villageOf(nationName(x.whose)) : '', where = t.stoodAt[x.what](place), by = x.by.map(nationName).join(' + ');
+    return a.kind === 'stoodHeld' ? t.stoodHeld(where, x.had, x.held, by, x.bell) : x.mine ? t.warnStood(where, x.had, by, x.bell, stoodEnd(x, t)) : t.warnGuard(place, x.had, by, x.bell, stoodEnd(x, t));
+  }
   if (a.kind === 'routed') {
     const r = a.rout, place = r.what === 'castle' ? t.castle(nationName(r.nation)) : r.what === 'village' ? t.villageOf(nationName(r.nation)) : t.routLand;
     const why = (t.routWhy[r.why] ?? (r.why === 'WindowClosed' || r.why === 'LatchClosed' ? t.routWhy.Unopened : t.routWhy.Late))(a.until);
@@ -2156,8 +2222,10 @@ function alertWords(a, fact = false) {
   if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
   if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
   if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
-  return t.warnLost(cn, nationName(a.holder), a.bell);
+  return `${t.warnLost(cn, nationName(a.holder), a.bell)}${there}`;
 }
+/** (lane6-castle) What is left of troops that lost the place they stood on, in words: gone, home in the reserve, fallen back. */
+const stoodEnd = (x, t) => (x.home + x.moved === 0 ? t.stoodEnd.gone : [x.home > 0 ? (x.mine ? t.stoodEnd.home : t.stoodEnd.away)(x.home) : '', x.moved > 0 ? t.stoodEnd.moved(x.moved) : ''].filter(Boolean).join(lang() === 'ja' ? '、' : ', '));
 /**
  * (owner r0ze 2026-11-30 17:17, Q-V373-1 (a)) Once the game has a result, the goal warnings told before it — "Dunmar holds
  * 3 of 3 flag castles and wins in 18 turns unless you take one back" — are over: closed in the notice stack (hud/feed.mjs
@@ -2172,10 +2240,10 @@ export function endWarnings(feed, end) {
   return feed.some(past) ? feed.map(x => (past(x) ? { ...x, over: true } : x)) : feed;
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
-export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody';
+export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody' && a.kind !== 'stoodHeld';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
-const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, ecoNear: 3, expRival: 3, expHalf: 2, attacked: 4, ecoTaken: 4, expLost: 1, expInbound: 2, dipRival: 2, routed: 2 });
+const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, ecoNear: 3, expRival: 3, expHalf: 2, attacked: 4, ecoTaken: 4, expLost: 1, expInbound: 2, dipRival: 2, routed: 2, castleIn: 1, stoodLost: 2 });
 /**
  * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
@@ -2246,6 +2314,7 @@ export function toldRecord(g, ended = null, sci = null, eco = null, dip = null) 
     castles: g.castles.map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder ?? null, since: c.since ?? null })),
     progress: (g.progress ?? []).map(x => ({ nation: x.nation, captured: x.captured })),
     ...(g.routs?.length ? { routs: g.routs.map(r => ({ host: r.host, bell: r.bell })) } : {}),
+    ...(g.stood?.length ? { stood: g.stood.map(x => ({ host: x.host, bell: x.bell })) } : {}), ...(g.inbound?.length ? { inbound: g.inbound.map(x => ({ host: x.host, arrive: x.arrive })) } : {}),
     // (Q-LP40-5 (a): the castles as judged, kept so a reload after the end shows the card as it was judged)
     ...(g.result && Array.isArray(ended) ? { end: { bell: g.result.bell, castles: ended, ...(sci ? { science: sci } : {}), ...(eco ? { economy: eco } : {}), ...(dip ? { diplomacy: dip } : {}) } } : {}) };
 }
@@ -2270,7 +2339,8 @@ export function restoredEndDiplomacy(sec, g) {
 export function restoredPrev(sec, g) {
   if (!sec || sec.v !== 1 || !g || sec.posted !== g.posted || sec.player !== g.player || !Array.isArray(sec.castles) || !Array.isArray(sec.progress)) return null;
   if (!(Number(sec.turn) <= Number(g.turn))) return null;
-  return { posted: sec.posted, player: sec.player, turn: sec.turn, castles: sec.castles, progress: sec.progress, routs: Array.isArray(sec.routs) ? sec.routs : [] };
+  return { posted: sec.posted, player: sec.player, turn: sec.turn, castles: sec.castles, progress: sec.progress, routs: Array.isArray(sec.routs) ? sec.routs : [],
+    stood: Array.isArray(sec.stood) ? sec.stood : [], inbound: Array.isArray(sec.inbound) ? sec.inbound : [] };
 }
 
 /**
@@ -2344,6 +2414,7 @@ const CSS = `
 #demo-goal li .dg-name{flex:1;min-width:0}
 #demo-goal li .dg-sub{font-size:var(--t1);opacity:.82}
 #demo-goal li .dg-sub::before{content:' · '}
+#demo-goal li .dg-in{display:block;font-size:var(--t1);color:#ffb4a6;font-weight:600}
 #demo-goal li .dg-bar{display:block;height:4px;background:rgba(243,234,210,.18);border-radius:2px;margin-top:2px}
 #demo-goal li .dg-bar i{display:block;height:4px;background:#ffd24d;border-radius:2px}
 #demo-goal li.dg-rivalbar .dg-bar i{background:#e0604f}
@@ -3833,10 +3904,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
     if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
-    const fresh = goalAlerts(base, g, attacked).filter(a => !told.has(a.key));
+    const fresh = goalAlerts(base, g, attacked, { canMarch: !!advice?.march?.ok }).filter(a => !told.has(a.key));
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)
-    const rec = toldRecord(g, ended, endedSci, endedEco, endedDip), k = rec ? JSON.stringify({ c: rec.castles, p: rec.progress, a: rec.routs ?? null, r: !!g.result, e: rec.end ?? null }) : '';
+    const rec = toldRecord(g, ended, endedSci, endedEco, endedDip), k = rec ? JSON.stringify({ c: rec.castles, p: rec.progress, a: rec.routs ?? null, s: rec.stood ?? null, i: rec.inbound ?? null, r: !!g.result, e: rec.end ?? null }) : '';
     if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);

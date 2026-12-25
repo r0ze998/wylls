@@ -90,6 +90,8 @@ import * as E from './demoeconomy.mjs';
 import * as X from './demoexplore.mjs';
 import * as D from './demodiplo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
+import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
+import { inboundOf, stoodOf } from './demodefence.mjs';
 import * as WP from './demowin.mjs';
 import * as DW from './demowar.mjs';
 import { adviceOf } from './demoadvice.mjs';
@@ -173,6 +175,8 @@ const queueItem = ({ doneAt, kind, arg, delta }) => ({ doneAt, kind, arg, delta 
 const bellFrom = t => Math.floor((Math.max(0, t - GENESIS_TS) + 599) / 600);
 /** (lane6-routs) The goal record carries the player's last routed marches, this many at most. */
 const ROUTS_TOLD = 8;
+/** (lane6-castle) How many of the nation's hosts that stood in a battle the goal record carries, the newest last. */
+const STOOD_TOLD = 12;
 /** The fixture roster's tag of a held site (world.mjs `rosterBytes`): the neighbours are people of the roster. */
 const rosterTag = (p, q, site) => 0x5eed0000n + BigInt((p + 64) * 4096 + (q + 64) * 16 + site);
 const VIEWER_TAG = 0x5eed_0001n;
@@ -676,6 +680,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    * each. The player's own are in the goal record (`routs`). Display only: who is routed is as it was.
    */
   const ROUTS = GOAL ? { barred: new Map(), log: [] } : null;
+  /** (lane6-castle) What became of the hosts that stood where a battle was fought (demodefence.mjs stoodOf); the player's nation's are in the goal record (`stood`). Display only. */
+  const STOOD = GOAL ? [] : null;
   // Online matches: every person has a village. The set is the same on every browser. Who the page calls "you" is only ME.
   let humans = new Set();
   const homes = new Map();
@@ -1493,10 +1499,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     //  goalWaveOf marches it at min(waveCap, base × (1 + leaderBonusBps)); the other hosts of that wave march `waveTroops`
     // (lane6-routs: the player's own marches that were not let in — the world keeps every village's —, only once there is one)
     const routs = ME ? ROUTS.log.filter(x => x.village === `${ME.p},${ME.q},${ME.site}`).slice(-ROUTS_TOLD).map(({ village, ...x }) => x) : [];
+    // (lane6-castle: the nation's hosts that stood in a battle — `mine`: of this person's village, else the castle's own guard —
+    //  and the AI hosts on their way to a castle it holds, as far as it may see them; both only once there are some)
+    const stood = STOOD.filter(x => x.nation === GOAL.player).slice(-STOOD_TOLD).map(({ village, ...x }) => ({ ...x, mine: !!ME && village === `${ME.p},${ME.q},${ME.site}` }));
+    const inbound = GOAL.posted === null || GOAL.result ? [] : castleInbound(b);
     // (lane6-stores: what the cards say the village has is the settled village — a building done since the last order counts)
     const mine = ME && (ECO || SCI) ? R.settledCopy(ME, Math.floor(t)) : null;
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve, judgeTurn: bellOf(resolveAt(st.next.resolve)),
-      castles, arriving, ...(routs.length ? { routs } : {}), progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      castles, arriving, ...(routs.length ? { routs } : {}), ...(stood.length ? { stood } : {}), ...(inbound.length ? { inbound } : {}), progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result || (WAR && !WAR.waves) ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), waveLeaderTroops: Math.min(GOAL.rules.waveCap, Math.round(G.waveTroops(cardWaveNo(b), GOAL.rules) * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
@@ -2113,6 +2123,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const ap = R.applyOutcome(pv, { bell: b, residents: built.args.residents, arrivals, garrisons, arrPos, camp }, outcome, { withdrawalRestarts: !!proto });
     PACT?.after(pv, b, pactSnap, recs);
     if (DIP && DIP.start !== null) diploClash(b, built.args.residents, built.args.arrivals, outcome.fighters);
+    if (STOOD) for (const { tile, ...x } of stoodOf({ residents: built.args.residents, arrivals, fighters: outcome.fighters, foes: (m, n) => m !== n && !atPeace(m, n, b) })) {
+      const at = { p: pv.p, q: pv.q, tile }, id = hostParts(BigInt(x.host));
+      STOOD.push({ ...x, village: `${id.p},${id.q},${id.site}`, bell: b, told: bellOf(t), at, ...whatAt(at) });
+    }
     R.settleBell(pv, b);
     const battleTiles = [...built.args.residents, ...built.args.arrivals].filter(f => outcome.fighters.some(x => same(x.id, f.id) && x.engaged)).map(f => f.tile);
     resolveField(fieldState, pv, b, { battleTiles,
@@ -2185,10 +2199,39 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       readyBell: Math.max(tr.departBell + tr.readyBellOff, nowBell + 1), fromBell: nowBell + 1 });
     pv.rosterEpoch++;
   }
-  /** (lane6-routs) What stands on a tile, as every player may read it: another nation's flag castle or village (`nation`: whose), else land. */
+  /** (lane6-castle) Two nations with a pact that stands: their hosts do not fight. */
+  const atPeace = (m, n, b) => !!PACT?.record(b).pacts.some(x => (x.a === m && x.b === n) || (x.a === n && x.b === m));
+  /**
+   * (lane6-castle) The AI nations' hosts on their way to a castle the player's nation holds, as far as it may see them
+   * (demodefence.mjs inboundOf: the rule of a village's incoming columns). In sight: what the nation's villages and hosts, and
+   * an ally's villages, see (map/viewer.mjs, map/fog.mjs nationAnchors). A person's march (a room) is not listed: sealed.
+   */
+  function castleInbound(b) {
+    const n = GOAL.player, castles = castlesNow().filter(c => c.holder === n), allied = m => m === n || atPeace(m, n, b), hex = x => tileHex(x.p, x.q, x.tile);
+    if (n === null || !castles.length) return [];
+    const marches = [];
+    for (const H of all()) if (H.faction !== n && aiNation(H.faction)) for (const x of H.plans) {
+      const tr = H.transit[x.slot];
+      if (!tr || !same(tr.hostId, x.host) || x.arrive < b) continue;
+      const d = unpack(x.plain), m = tr.state === TS.DEPARTED ? tr.depMass : tr.troopsAfter;
+      marches.push({ nation: H.faction, host: String(x.host), troops: Math.floor(m / MILLI), arrive: x.arrive, from: { p: tr.originP, q: tr.originQ, tile: tr.originTile }, dest: { p: d.destP, q: d.destQ, tile: d.destTile } });
+    }
+    if (!marches.length) return [];
+    let eyes = null;
+    const sees = at => {
+      eyes ??= [...all().filter(H => allied(H.faction)).map(H => [hex(H), SMALL && H === ME ? SS.smallSight(H.tier ?? 0, SMALL) : FOG_RULES.nationVillage(H.tier ?? 0)]),
+        ...(SMALL && ME ? [...LAND.tiles.values()].map(x => [hex(x), SMALL.ownTileSight]) : []),
+        ...[...provinces.values()].flatMap(pv => pv.entries.filter(e => e.state === ES.ROSTER && e.troops > 0 && holdingOfHost(e.id) === ME).map(e => [tileHex(pv.p, pv.q, e.tile), e.unit === R.SCOUT ? SIGHT.scout : SIGHT.host]))];
+      const h = hex(at);
+      return eyes.some(([x, far]) => hexDistance(x.q, x.r, h.q, h.r) <= far);
+    };
+    const guard = c => Math.floor(provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === n).reduce((a, e) => a + e.troops, 0) / MILLI);
+    return inboundOf({ marches, castles, nation: n, now: b, turns: FOG_RULES.incomingTurns, sees, guard });
+  }
+  /** (lane6-routs) What stands on a tile, as every player may read it: another nation's flag castle or village (`nation`: whose), the unexplored marker, else land. */
   function whatAt({ p, q, tile }) {
-    const c = GOAL?.castles.find(x => x.p === p && x.q === q && x.tile === tile), pv = provinces.get(key(p, q)), k = pv ? siteOfTile(pv, tile) : -1, m = k >= 0 ? pv.siteMirror[k] : null;
-    return c ? { what: 'castle', nation: c.nation } : m && m.state === 1 ? { what: 'village', nation: m.faction } : { what: 'land' };
+    const c = GOAL?.castles.find(x => x.p === p && x.q === q && x.tile === tile), pv = provinces.get(key(p, q)), k = pv ? siteOfTile(pv, tile) : -1, m = k >= 0 ? pv.siteMirror[k] : null, u = EXP?.marker;
+    return c ? { what: 'castle', whose: c.nation } : m && m.state === 1 ? { what: 'village', whose: m.faction } : u && u.p === p && u.q === q && u.tile === tile ? { what: 'marker' } : { what: 'land' };
   }
   /** SettleTransit (contract §5.11, prog/transit.rs): `{ok}` or the program's refusal. The seal is taken as valid (SIMPLER). */
   function settleTransit(H, slot, t) {
@@ -2220,7 +2263,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (ROUTS) {
         const x = ROUTS.barred.get(String(tr.hostId));
         ROUTS.log.push({ village: `${H.p},${H.q},${H.site}`, host: String(tr.hostId), unit: tr.unit, sent: Math.floor(tr.troopsAfter / MILLI), left: troops < R.DESTROYED_BELOW ? 0 : Math.floor(troops / MILLI),
-          bell: b, told: nowBell, why: x?.why ?? 'Unopened', at: x?.dest ?? null, ...(x ? whatAt(x.dest) : {}), ...(x?.until !== undefined ? { until: x.until } : {}) });
+          bell: b, told: nowBell, why: x?.why ?? 'Unopened', at: x?.dest ?? null, ...(x ? (({ what, whose }) => ({ what, ...(whose !== undefined ? { nation: whose } : {}) }))(whatAt(x.dest)) : {}), ...(x?.until !== undefined ? { until: x.until } : {}) });
         ROUTS.barred.delete(String(tr.hostId));
       }
     }
