@@ -287,3 +287,15 @@ test('M12 an order that the relay took is told as sent, though its landing is no
   const march = { arriveTurn: 9 };
   assert.match(marchNext('unknown', march, true).next, /relay took it/); assert.match(marchNext('unknown', march).next, /not known yet/);
 }));
+
+test('M13 a turn in which nothing can be ordered: the player is told that to wait is what is suggested, and where the reasons are', () => run({}, async g => {
+  g.bridge(g.player('m13', { village: { stores: [0, 0, 0, 0, 0, 0] } }));
+  // (empty stores: only the harvest is free, and once it is done nothing is)
+  assert.equal((await g.ask('play_act', { choice: 'harvest' })).outcome, 'landed'); g.pass();
+  const o = await g.until(r => r.canActNow && r.options.length > 0 && r.options.every(x => x.held), { turns: 2 });
+  assert.ok(o, 'every order is held'); assert.equal(o.suggested, 'wait');
+  for (const [choice, why] of [['suggested', /^nothing was sent: to wait is what is suggested this turn \(every order is held\); play_options says what holds each order back$/], ['wait', /^nothing was sent: you asked to wait$/]]) {
+    const r = await g.ask('play_act', { choice });
+    assert.deepEqual([r.did, r.sent], ['wait', false], JSON.stringify(r)); assert.match(r.why, why);
+  }
+}));

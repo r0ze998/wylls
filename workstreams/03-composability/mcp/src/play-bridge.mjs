@@ -111,6 +111,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     return up;
   }
   const lim = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, limits.maxSendsDay ?? 48) };
+  /** What is told to a player who asked to wait, or for the suggestion while that is to wait (`rule`: localRule's word). */
+  const waited = rule => (rule ? `nothing was sent: to wait is what is suggested this turn (${rule.why}); play_options says what holds each order back` : 'nothing was sent: you asked to wait');
   /** Where the port says the player's own armies go, or null (a port without that word). */
   const placesOf = W => { try { return W.marches?.places?.() ?? null; } catch { return null; } };
   const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: c.why ?? null, ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held } : {}) });
@@ -175,10 +177,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     refusal = null;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
     st.nextDecisionBell = -1;
-    let offered = null, picked = null;
+    let offered = null, picked = null, rule = null;
     const provider = { name: 'mcp-client', charges: false, decide: ({ candidates, obs }) => {
       offered = candidates.map(x => offer(x, W, obs.war));
-      picked = choice === 'suggested' ? localRule({ candidates }).choice : choice;
+      if (choice === 'suggested') rule = localRule({ candidates });
+      picked = rule?.choice ?? choice;
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
     const send = async (order, o) => W.transport.send(order, o);
@@ -195,7 +198,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     }
     // (the province the army stands in is a turn late: an army cannot leave it yet)
     else if (r.did === 'war-wait') Object.assign(res, { did: 'wait', sent: false, why: `not sent: ${r.why}. Ask again in a few minutes`, askAgainInSecs: ASK_AGAIN_SECS });
-    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
+    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
     if (march) {
       Object.assign(res, { march }, marchNext(res.outcome, march, res.sent === true));
