@@ -45,10 +45,12 @@ right after the Join and costs the wallet about 0.0072 SOL — unless the gatewa
 | Joins per operator day | `--sponsor-join-daily-count N` (`FRONTIER_SPONSOR_JOIN_DAILY_COUNT`) | required on devnet; localnet 20 | 429 `SponsorDailyCount` `{retryAt}` |
 | SOL per operator day (fee + rent really moved; reserved at the worst case while checked) | `--sponsor-join-daily-sol X` (`FRONTIER_SPONSOR_JOIN_DAILY_SOL`), 0 < X ≤ 10 | required on devnet; localnet 0.1 | 429 `SponsorDailySol` `{retryAt}` |
 | Joins per wallet (Join authority) per day | `--sponsor-join-per-wallet` | 1 | 429 `SponsorWalletLimit` |
-| Joins per client network per day (IPv4 address, IPv6 /64; public listener only) | `--sponsor-join-per-ip` | 3 | 429 `SponsorIpLimit` |
+| Joins per client network per day (IPv4 address, IPv6 /48; public listener only) | `--sponsor-join-per-ip` | 3 | 429 `SponsorIpLimit` |
 | Joins per device guest key per day | `--sponsor-join-per-guest` | 1 | 429 `SponsorGuestLimit` |
 | Guest-key proof required | `--sponsor-join-require-guest` | off | 403 `SponsorGuestRequired` |
 | Operator day offset from UTC (minutes) | `--sponsor-join-day-offset-min` | 540 (resets at 00:00 JST) | — |
+| Fair shares (§2b) | `--sponsor-fair-shares on\|off` (`FRONTIER_SPONSOR_FAIR_SHARES`) | on | the network / wallet / SOL codes above, with an earlier `retryAt` |
+| Option: Joins released in N equal steps a day | `--sponsor-join-releases N` (`FRONTIER_SPONSOR_JOIN_RELEASES`), 2-24 | off | 429 `SponsorDailyCount`, `retryAt` = the next step |
 
 Other answers: 400 `SponsorGuestProof` (a guest proof that is not the guest key's signature of **this** transaction's
 message), 503 `SponsorBookUnavailable` (the state file could not be written: nothing is sent), 403 `SponsorJoinOff` (see
@@ -121,6 +123,29 @@ mind the pool: it stops paying below `--min-pool-sol` (default 1 SOL in total, 5
 funded for Q-I25-1-1 only 0.5 SOL is spendable — 1.7 days at 0.3 SOL a day (5 days at the Join-only 0.1). Fund the pool
 to about 1 + 0.3 × days SOL (e.g. 3.1 SOL for a week), or top it up daily.
 
+## 2b. Fair shares (2026-12-25)
+
+The caps say how much a day costs. The shares say who gets the last of it, so that one source cannot use up a day that
+others are waiting for. No cap number changes, and the only new thing stored is counts per day tag (§4).
+
+- **Networks.** The per-network limits count an IPv6 /48 (before: /64). The request rate limits keep /64.
+- **Nobody may have taken more than what is left.** The rule is applied to a wider group of networks (IPv4 /16, IPv6 /32)
+  for Joins and first villages and for acts, to one player's acts, and to the SOL of all operator-paid marches together.
+  One group alone therefore gets half of the day, two get a third each. A group that has had nothing passes until the caps
+  themselves are reached: this is the room kept for first-time players.
+- **Nothing is left over.** From 18:00 of the operator's day the kept room is let go evenly until midnight. `retryAt` in the
+  refusal is the time at which the same request would pass if nothing else changed.
+- **A Join keeps the room for its first village** (one unit of the count and its SOL). 30 players a day get both, instead of
+  up to 60 who join and cannot place a village. The room is that wallet's until the operator's midnight.
+- **Marches** can fund an escrow hundreds of times an act's fee; they stop at half of the day's SOL while it is needed.
+
+`GET /f/sponsor/join` says `available` for someone who has had nothing today, and `marches: {on, available}` when marches are
+on. The operator's metrics show `kept: {count, lamports}`. The relay's state file gains `groups` (Joins, acts) and
+`acts.marches.lamports`; older files load, and an older relay ignores the new fields.
+
+What this does not do: a flood from many unrelated providers still takes most of a day (each gets an equal share), and
+people behind one provider share its half. `--sponsor-fair-shares off` and a restart return to the caps alone.
+
 ## 3. The off switch on a live cluster
 
 Without `--sponsor-join`, on a cluster other than localnet, the **public** listener answers `POST /f/join` with 403
@@ -131,9 +156,9 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 ## 4. What is stored and logged (no secrets)
 
 - State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, count, lamports, wallets: {address: n},
-  ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}}` for the current operator day only, and (first
+  ips: {tag: n}, guests: {key: n}, groups: {tag: n}, villages: {count, ips: {tag: n}}}` for the current operator day only, and (first
   village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days. `tag` = the first 16 hex of
-  sha256("wylls-sponsor-join-ip-v1", day, address bucket): never the address. A restart resumes the day's counts
+  sha256("wylls-sponsor-join-ip-v1", day, network) — for `groups` the domain "wylls-sponsor-group-v1" and the wider group: never the address. A restart resumes the day's counts
   (`validateRelayRecords` checks the record's shape and refuses a broken one).
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-07 4/30 Joins, 10400000/100000000 lamports)`;
   refusals `f/join sponsor refused SponsorIpLimit (wallet …, ip#0123456789abcdef; refused so far N)`, at most one line

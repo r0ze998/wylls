@@ -86,14 +86,15 @@ test('giveBack: after a send that never landed the book is what it would be with
     { wallet: W3, ip: null, guest: G2, worst: 30_000, cost: 30_000, dropped: true },
     { kind: 'village', wallet: W3, ip: '198.51.100.7', worst: 70_000, cost: 70_000 },
   ];
-  const run = list => {
-    const clock = { at: T0 }, { b, store } = book({ limits: { dailyCount: 60, dailyLamports: 1_000_000, perIp: 3 }, now: () => clock.at });
+  const run = (list, fairShares) => {
+    const clock = { at: T0 }, { b, store } = book({ limits: { ...(fairShares ? { fairShares } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
     const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }), { sponsored } = k.commit(); if (cost !== null) k.settle(cost); return dropped ? sponsored : null; }).filter(Boolean);
     return { b, store, clock, receipts };
   };
-  const never = run(sends.filter(s => !s.dropped));
-  for (const days of [0, 1]) {
-    const { b, store, clock, receipts } = run(sends);
+  // (with the fair shares a Join also counts for its village in its network's group; the last send's Join was dropped, so it is left out there)
+  for (const [fair, list] of [[false, sends], [true, sends.slice(0, 5)]]) for (const days of [0, 1]) {
+    const never = run(list.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(list, fair);
+    if (fair) assert.deepEqual([Object.values(store.state.sponsorJoin.groups), Object.values(never.store.state.sponsorJoin.groups)], [[4], [2]]);
     for (const x of [{ b, clock }, never]) { x.clock.at = T0 + days * DAY; x.b.ledger(); }
     const full = structuredClone(store.state), kept = structuredClone(receipts);
     const undo = receipts.map(r => giveBack(store.state, r));
