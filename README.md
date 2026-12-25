@@ -7,7 +7,7 @@
 | **A player** | [Play the browser demo now](#play): free, nothing to install, no account and no key. The War's rules are [below](#play). Guide to the older, longer demo (`?classic=1`): [PLAY-DEMO.md](docs/frontier/PLAY-DEMO.md) ([日本語](docs/frontier/PLAY-DEMO.ja.md)) |
 | **A player who wants the shared world** | [World 4 on Solana devnet](#world4), a test network. **It is closed today** (2026-12-25): there is no address to open and no opening date is set. What it will be: [PLAY-DEVNET.md](docs/frontier/PLAY-DEVNET.md) ([日本語](docs/frontier/PLAY-DEVNET.ja.md)) |
 | **An AI agent developer** | [Quickstart for Claude Desktop, Cursor and OpenClaw](docs/wylls-mcp/QUICKSTART.md) ([日本語](docs/wylls-mcp/QUICKSTART.ja.md)): one command for a local War works today; the shared world has no public MCP address |
-| **An operator or reviewer** | [World 4 launch checklist](docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md) · [production VPS runbook](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md) · [repository map](#7-repository-map-and-where-to-read-more) |
+| **An operator or reviewer** | [World 4 launch checklist](docs/frontier/devnet/WORLD4-LAUNCH-CHECKLIST.md) · [production VPS runbook](docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md) · [repository map](#repository-map-and-where-to-read-more) |
 
 <a id="play"></a>
 
@@ -63,7 +63,7 @@ World 4 is the persistent world: one map with no centre, no seasons that end, si
 
 **Beyond the demo.** The October–November 2026 development history of the full game (the Solana program, the off-chain services and the AI citizens: sections 1–4 and 6, with their dated status notes and limits) is in [docs/HISTORY.md](docs/HISTORY.md).
 
-## 5. Try it
+## Try it
 
 **Quickest: the browser demo**, <https://r0ze998.github.io/wylls/> (nothing to install). To build and serve the same bundle locally (Node 20):
 
@@ -86,7 +86,7 @@ cd permutation-server/web && python3 -m http.server 8000 --bind 127.0.0.1
 
 **Demo video (submitted):** <https://www.youtube.com/watch?v=M3KXncQcIJg>. **Pitch video:** <https://youtu.be/WMAESO0xbek>. The demo's scenes come from two separate local test-chain runs: the human-operated `own1` conquest run (season 100) and the real-Gemma AI decision in `take-1`. They are not one continuous world.
 
-## 7. Repository map and where to read more
+## Repository map and where to read more
 
 | Path | What it is |
 |---|---|
