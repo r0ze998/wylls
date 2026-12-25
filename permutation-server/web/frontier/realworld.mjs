@@ -116,13 +116,16 @@ export async function sponsorStatus(request) {
   let r;
   try { r = await request('GET', SPONSOR_PATH); } catch { return { open: false, left: null, code: 'network' }; }
   // (the relay's code is shown on the page as a data attribute only, and only as a plain word)
-  if (!r || !r.ok) return { open: false, left: null, code: /^[A-Za-z0-9]{1,40}$/.test(String(r?.code ?? '')) ? String(r.code) : 'Unavailable' };
+  // (launch-lane3: `unread`: a server in front of the relay, or the relay itself, could not answer now — a restart: 502
+  //  `RelayUnavailable`, 504 `RelayTimeout`, … —: no word on the start. A herald without a relay, `NoRelay`, is closed)
+  if (!r || !r.ok) return { open: false, left: null, code: /^[A-Za-z0-9]{1,40}$/.test(String(r?.code ?? '')) ? String(r.code) : 'Unavailable',
+    ...((r?.httpStatus === 429 || r?.httpStatus >= 500) && r.code !== 'NoRelay' ? { unread: true } : {}) };
   if (r.on !== true || r.requireGuest === true || r.firstVillage?.on !== true) return { open: false, left: null, code: 'SponsorClosed' };
   const open = r.available === true && r.firstVillage.available === true, at = [r.retryAt, r.resetsAt].find(Number.isSafeInteger);
   return { open, left: null, code: open ? null : 'SponsorCapReached', ...(open || at === undefined ? {} : { retryAt: at }) };
 }
 /** Whether `s` (sponsorStatus) is no answer of the relay: the read failed, so "can I start?" is not known — not "closed". */
-export const sponsorUnread = s => !!s && s.open !== true && /^(network|Unavailable|Request\w+|RateLimited|QuotaExceeded|HTTP(429|5\d\d))$/.test(s.code ?? '');
+export const sponsorUnread = s => !!s && s.open !== true && (s.unread === true || /^(network|Unavailable|Request\w+)$/.test(s.code ?? ''));
 /** After how long the start screen asks again by itself (ms); null: it does not (open, not asked yet, or closed by the operator). */
 export const sponsorAgainMs = s => (sponsorUnread(s) ? 30_000 : s?.code === 'SponsorCapReached' ? 300_000 : null);
 
