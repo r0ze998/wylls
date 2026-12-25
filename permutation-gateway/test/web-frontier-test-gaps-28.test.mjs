@@ -121,7 +121,7 @@ async function play(spec) {
     const FS = await pageFS(live, h, season), s = live.summary(), g = live.goal();
     const wm = waitModel(FS);
     const lines = {};
-    for (const l of ['en', 'ja']) { setLang(l); lines[l] = wm.outlook.map(o => ({ kind: o.kind, text: String(outlookLine(o)) })); }
+    for (const l of ['en', 'ja']) { setLang(l); lines[l] = wm.outlook.map(o => ({ kind: o.kind, text: String(outlookLine(o)).replace(/\u2060/g, '').replace(/\u00a0/g, ' ') /* no-break spaces and joiners, p3-outlook-phone-readability */ })); }
     setLang('en');
     const card = cardHtml(cardModel(g), TEXT.en);
     // the race warnings of this turn, as goalhud.mjs warn() tells them
