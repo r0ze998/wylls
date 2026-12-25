@@ -183,11 +183,13 @@ impl<K: Signer> Payers<K> {
         self.balances.get(a).copied().unwrap_or(0)
     }
 
-    /// Every payer and funder address.
+    /// Every address a version can be paid from: the payers, the funders and
+    /// the fixed payers ([`Self::extra`]).
     pub fn all_addresses(&self) -> Vec<Address> {
         let mut v = self.reveal.addresses();
         v.extend(self.delay.addresses());
         v.extend(self.funders.keys.iter().map(|k| k.pubkey()));
+        v.extend(self.extra.iter().map(|k| k.pubkey()));
         v
     }
 
@@ -275,10 +277,13 @@ impl<K: Signer> Payers<K> {
         self.balances.insert(a, lamports);
     }
 
-    /// Debits a version's fee (and any rent it may create) until the next refresh.
+    /// Debits a version's fee (and any rent it may create) until the next
+    /// refresh. A balance never read stays unknown: taken for 0, the claim
+    /// key could not pay for a second claim as long as the process ran.
     pub fn note_spend(&mut self, payer: &Address, lamports: u64) {
-        let b = self.balances.entry(*payer).or_default();
-        *b = b.saturating_sub(lamports);
+        if let Some(b) = self.balances.get_mut(payer) {
+            *b = b.saturating_sub(lamports);
+        }
     }
 
     /// The keypair of a payer or funder.

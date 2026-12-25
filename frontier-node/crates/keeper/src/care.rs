@@ -16,7 +16,7 @@
 //!   top-ups the tick's care would (`Payers::care_plan`) and sends them.
 //!
 //! RPC budget: at rest one Clock read and one balance read
-//! (`getMultipleAccounts`, ≤ 2 calls for 186 addresses) per minute, i.e.
+//! (`getMultipleAccounts`, ≤ 2 calls for 187 addresses) per minute, i.e.
 //! ≤ 0.5 calls per 10 s; while care is in flight one status read (plus at
 //! most one history search, gated by the port) per 20 s. The step never
 //! runs inside a send: it is awaited to completion before the tick goes on
