@@ -150,7 +150,21 @@ export const surgeText = s => [
 
 const swatch = f => html`<span class="swatch f${nation(f) ? f : 6}" aria-hidden="true"></span>`;
 const stamp = b => html` <span class="muted">${L`ターン ${fmtNum(b)}`}</span>`;
-const mineMark = x => (x.mine ? html` <span class="mine-mark">${L`（あなたの国）`}</span>` : '');
+const mineMark = () => html` <span class="mine-mark">${L`（あなたの国）`}</span>`;
+/** A nation of a pair: its mark of colour, its name and, for the viewer's own (`me`), 「（あなたの国）」 right after it. */
+const side = (f, me) => html`${swatch(f)}${factionName(f)}${nation(f) && f === me ? mineMark() : ''}`;
+/**
+ * A change's words with 「（あなたの国）」 right after the viewer's own nation, whichever side of it that is. (At the line's end it
+ * read as the other nation's: "Aster took Cinder's castle (your nation)" to an Aster player.) An English possessive keeps
+ * what it owns: "Dunmar took Aster's keep (your nation) (…)".
+ */
+function markedWords(c, text, me) {
+  if (!c.mine) return text;
+  const own = nation(me) ? factionName(me) : null, at = own ? text.indexOf(own) : -1;
+  if (at < 0) return html`${text}${mineMark()}`;
+  const end = at + own.length + (/^'s \p{L}+/u.exec(text.slice(at + own.length))?.[0].length ?? 0);
+  return html`${text.slice(0, end)}${mineMark()}${text.slice(end)}`;
+}
 /** A line: the button that flies to its place (the chronicle's own act, chron-go), or plain text without one. */
 function line(kind, x, body) {
   if (!int(x.p) || !int(x.q)) return html`<li class="hl-${kind}${x.mine ? ' mine' : ''}"><span>${body}</span></li>`;
@@ -166,10 +180,10 @@ export function renderDigest(FS, { faction = null, bell = null, showEmpty = fals
   const d = warDigest(FS, { faction, bell });
   const head = cardHead({ id: 'digest-title', ic: 'swords', title: scope ? L`最近の戦いと広がり（${scope}）` : L`最近の戦いと広がり` });
   if (d.empty) return showEmpty ? html`<section class="vcard war-digest" aria-labelledby="digest-title" data-empty="1">${head}<p class="muted">${L`まだ大きな動きはありません`}</p></section>` : '';
-  const where = (p, q) => provinceName(FS, p, q);
+  const where = (p, q) => provinceName(FS, p, q), me = FS?.citizen?.faction ?? null;
   return html`<section class="vcard war-digest" aria-labelledby="digest-title">${head}
-    ${part('fights', 'swords', L`いま戦っている国`, d.fights.map(f => line('clash', f, html`${swatch(f.a)}${factionName(f.a)} ${L`対`} ${swatch(f.b)}${factionName(f.b)}${mineMark(f)}${stamp(f.bell)}${f.count > 1 ? html` <span class="muted">${L`（${fmtNum(f.count)} 回）`}</span>` : ''}`)))}
-    ${part('changes', 'flag', L`持ち主が変わった城と砦`, d.changes.map(c => line('settle', c, html`${swatch(c.to)}${changeText(c, where)}${mineMark(c)}${stamp(c.bell)}`)))}
+    ${part('fights', 'swords', L`いま戦っている国`, d.fights.map(f => line('clash', f, html`${side(f.a, f.mine ? me : null)} ${L`対`} ${side(f.b, f.mine ? me : null)}${stamp(f.bell)}${f.count > 1 ? html` <span class="muted">${L`（${fmtNum(f.count)} 回）`}</span>` : ''}`)))}
+    ${part('changes', 'flag', L`持ち主が変わった城と砦`, d.changes.map(c => line('settle', c, html`${swatch(c.to)}${markedWords(c, changeText(c, where), me)}${stamp(c.bell)}`)))}
     ${part('surging', 'bell', L`勢いのある国`, d.surging.map(s => html`<li class="hl-explore"><span>${swatch(s.faction)}<strong>${factionName(s.faction)}</strong> <span class="muted">${surgeText(s)}</span></span></li>`))}
   </section>`;
 }
