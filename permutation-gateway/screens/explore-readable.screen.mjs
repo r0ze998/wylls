@@ -95,8 +95,8 @@ describe('the exploration card', { concurrency: 4 }, () => { for (const [name, w
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
-      const look = async (state, sel) => {
-        const m = await page.evaluate(measure, [sel, min]); log[state] = m;
+      const look = async (state, sel, m = null) => {
+        m ??= await page.evaluate(measure, [sel, min]); log[state] = m;
         found.push(...m.out.map(x => `${state}: ${x}`)); broken.push(...m.broken.map(x => `${state}: ${x}`));
         if (SHOTS) { await page.waitForTimeout(150); await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${state}.png` }); }
         return m;
@@ -109,8 +109,10 @@ describe('the exploration card', { concurrency: 4 }, () => { for (const [name, w
         for (const state of STATES) {
           // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
           const keys = { idle: 0, 'no-floor': 0, choosing: 1, nowhere: 1, checking: 1, ready: 1, others: 5 }[state] ?? 2;
-          for (let i = 0; i < 5; i++) { await page.evaluate(put, state); if (await page.locator(`${CARD} button`).count() === keys) break; }
-          const m = await look(full ? `${state}-full` : state, CARD);
+          // (and measured in the same breath: counted first and measured after, the page could draw its own in between)
+          let m = null;
+          for (let i = 0; i < 6 && m?.keys.length !== keys; i++) { await page.evaluate(put, state); m = await page.evaluate(measure, [CARD, min]); }
+          await look(full ? `${state}-full` : state, CARD, m);
           assert.equal(m.keys.length, keys, `${state}: ${m.text}`);
         }
       }

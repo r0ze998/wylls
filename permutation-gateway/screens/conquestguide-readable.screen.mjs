@@ -130,6 +130,9 @@ for (const [name, width, height] of [['phone', 390, 844], ['phone-full', 390, 84
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
+      // (the fixture's chain stands still: after a minute the page says that it is behind, over the sheet. Not this surface's,
+      //  no more than the turn's card and the passing notes)
+      await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, #stale-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
       await page.evaluate(put, 'train'); await page.waitForTimeout(700);
       const sheet = () => page.locator('#panel').getAttribute('data-sheet'), h = page.locator('[data-sheet-handle]');
       for (let i = 0; full && i < 4 && await sheet() !== 'full'; i++) { const was = await sheet(); await h.click(); await page.waitForFunction(w => document.getElementById('panel').dataset.sheet !== w, was, { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
@@ -146,7 +149,7 @@ for (const [name, width, height] of [['phone', 390, 844], ['phone-full', 390, 84
         return m && { ...m, is: s.is };
       };
       // (a constructed sheet: the page's CSP takes no <style>)
-      const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
+      const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); globalThis.__plain ??= [...document.adoptedStyleSheets]; document.adoptedStyleSheets = on ? [...__plain, e] : __plain; }, [WANTED, on]);
       const shot = async file => { await page.evaluate(q => { for (let e = document.querySelector(q); e; e = e.parentElement) e.scrollTop = 0; }, CARD); await page.screenshot({ path: `${SHOTS}/${file}.png` }); };
       for (const [state, want] of Object.entries(STATES)) {
         const m = await look(state, want); if (!m) continue;

@@ -106,6 +106,9 @@ describe('the minimap and its lens buttons', { concurrency: 4 }, () => {
         const x = page.locator('.panel-close');
         if (!phone && await page.locator('#panel').getAttribute('data-drawer') === 'open' && await x.isVisible()) await press(x);
         assert.equal(await page.locator('#minimap-canvas').isVisible(), !phone, 'the round map is a desktop\'s');
+        // (a gold ring breathes round the viewer's own pip and passes over a mark that stands beside it, here the clash: the round
+        //  map is read as painted at the end of a breath, when the ring is gone; the effects clock stands there)
+        await page.evaluate(async () => { const { clock } = await import('/frontier/fx/clock.mjs'); clock.seek(Math.ceil(clock.now() / 1.8) * 1.8 + 1.79); });
         for (const lens of [...LENSES.slice(1), 'realm']) {
           await list(); await press(page.locator(`.lens[data-lens="${lens}"]`));
           if (phone) assert.equal(await page.locator('#lens-list').isVisible(), false, 'choosing puts the list away');

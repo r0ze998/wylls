@@ -161,12 +161,16 @@ describe('the wide village', { concurrency: 4 }, () => { for (const [name, width
     // (the orders of a devnet village say who pays, 「ウォレット」 / "wallet": an open question of the owner's, let through)
     for (const [k, m] of Object.entries(log)) if (!['acts', 'preview', 'sent', 'result'].includes(k)) assert.doesNotMatch(m.text, /ウォレット|接続|サインアップ|登録|wallet|connect|sign.?up/i, k);
     // the keys answer a press: a fold closes, the way back shows the ordinary village
-    const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
-    await show('captured'); await press('[data-fold="wide-v-raw"] > summary');
-    assert.equal(await page.locator('[data-fold="wide-v-raw"]').evaluate(d => d.open), false);
-    await show('captured'); await press('[data-act="wide-close"]');
-    await page.locator('#hp-muster').waitFor({ state: 'attached', timeout: 10_000 });
-    assert.equal(await page.locator('.wide-village').count(), 0);
+    // (the page's own read may put the ordinary village back under the finger: put and pressed again until a press was taken)
+    const press = async (q, told) => {
+      for (let i = 0; i < 6; i++) {
+        await show('captured'); const k = page.locator(q).first(), taken = await (phone ? k.tap({ timeout: 3000 }) : k.click({ timeout: 3000 })).then(() => true, () => false);
+        if (taken && await page.waitForFunction(told, null, { timeout: 3000 }).then(() => true, () => false)) return true;
+      }
+      return false;
+    };
+    assert.ok(await press('[data-fold="wide-v-raw"] > summary', () => document.querySelector('[data-fold="wide-v-raw"]')?.open === false), 'a fold closes');
+    assert.ok(await press('[data-act="wide-close"]', () => !!document.querySelector('#hp-muster') && !document.querySelector('.wide-village')), 'the way back shows the ordinary village');
     assert.deepEqual(errors, []);
     await NK.assertKeyless(ctx, assert);
   } finally { await ctx.close(); }
