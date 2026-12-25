@@ -95,7 +95,10 @@ test('giveBack: after a send that never landed the book is what it would be with
   for (const [fair, list] of [[false, sends], [true, sends.slice(0, 5)]]) for (const days of [0, 1]) {
     const never = run(list.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(list, fair);
     if (fair) assert.deepEqual([Object.values(store.state.sponsorJoin.groups), Object.values(never.store.state.sponsorJoin.groups)], [[4], [2]]);
-    for (const x of [{ b, clock }, never]) { x.clock.at = T0 + days * DAY; x.b.ledger(); }
+    for (const x of [{ b, clock }, never]) {
+      x.clock.at = T0 + days * DAY; x.b.ledger();
+      if (days) x.b.reserve({ wallet: W2, ip: '203.0.113.1', guest: G2, worstLamports: 200_000 }).commit();   // (the new day has a send of its own: its counts stay)
+    }
     const full = structuredClone(store.state), kept = structuredClone(receipts);
     const undo = receipts.map(r => giveBack(store.state, r));
     assert.deepEqual(store.state, never.store.state, `${days} days later`);
