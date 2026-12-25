@@ -57,6 +57,10 @@
 //   WYLLS_MCP_PUBLIC_PLAY_SESSION_RATE=4/10     per session   …_PLAY_ADDRESS_RATE=8/5   per client address   …_PLAY_RATE=20/1  whole server
 //   WYLLS_MCP_PUBLIC_PLAY_ADDRESS_PER_DAY=150   writes per client address per UTC day   …_PLAY_ADDRESS_ENTRIES_PER_DAY=2
 //   WYLLS_MCP_PUBLIC_PLAY_PER_DAY=600           writes of the whole server per UTC day  …_PLAY_ENTRIES_PER_DAY=20
+//   WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY=      (2026-12-26) marches of the whole server per UTC day. Unset: this server forwards no
+//                                               march and lists no tool for it. The world's gateway has to pay marches too
+//                                               (`--sponsor-marches`, 200 a day for everybody, the page's players included)
+//   WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY=12   … of one client address (needs the line above)
 //   WYLLS_MCP_PUBLIC_PLAY_WIDE_FACTOR=3         an IPv6 /48 may do this many times what one client address may (its /64)
 // Play needs the world pin (WYLLS_MCP_PUBLIC_EXPECT_PROGRAM and _CLUSTER), and the cluster must be devnet or localnet:
 // there is no play on any other cluster.
@@ -204,15 +208,17 @@ export function publicSettings(env = {}) {
     ['maxSessions', 'WYLLS_MCP_PUBLIC_PLAY_MAX_SESSIONS', 10_000], ['sessionTtlSecs', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_TTL_SECS', 7 * 86_400], ['sessionIdleSecs', 'WYLLS_MCP_PUBLIC_PLAY_SESSION_IDLE_SECS', 86_400],
     ['addressWritesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_PER_DAY', 100_000], ['addressEntriesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_ENTRIES_PER_DAY', 1_000],
     ['globalWritesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_PER_DAY', 100_000], ['globalEntriesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ENTRIES_PER_DAY', 10_000],
+    ['globalMarchesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY', 10_000], ['addressMarchesPerDay', 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY', 1_000],
     ['wideFactor', 'WYLLS_MCP_PUBLIC_PLAY_WIDE_FACTOR', 65_536]]) {
     if (!given(name)) continue;
     if (!/^\d{1,7}$/.test(String(env[name])) || Number(env[name]) < 1 || Number(env[name]) > max) return { error: `${name}: a whole number from 1 to ${max}` };
     out.play.limits[k] = Number(env[name]);
   }
   const known = ['ANONYMOUS', 'HALT', 'SESSION_RATE', 'ADDRESS_RATE', 'RATE', 'SESSION_WRITES', 'SESSIONS_PER_ADDRESS', 'MAX_SESSIONS', 'SESSION_TTL_SECS', 'SESSION_IDLE_SECS',
-    'ADDRESS_PER_DAY', 'ADDRESS_ENTRIES_PER_DAY', 'PER_DAY', 'ENTRIES_PER_DAY', 'WIDE_FACTOR'].map(x => `WYLLS_MCP_PUBLIC_PLAY_${x}`);
+    'ADDRESS_PER_DAY', 'ADDRESS_ENTRIES_PER_DAY', 'PER_DAY', 'ENTRIES_PER_DAY', 'MARCHES_PER_DAY', 'ADDRESS_MARCHES_PER_DAY', 'WIDE_FACTOR'].map(x => `WYLLS_MCP_PUBLIC_PLAY_${x}`);
   const stray = playNames.find(k => !known.includes(k));
   if (stray) return { error: `${stray}: not a play setting of this server` };
+  if (given('WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY') && !given('WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY')) return { error: 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY: needs WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY (without it this server forwards no march)' };
   out.play.limits = { ...PLAY_DEFAULTS, ...out.play.limits, sessionAttempts: 4 * (out.play.limits.sessionWrites ?? PLAY_DEFAULTS.sessionWrites) };
   return out;
 }

@@ -12,13 +12,15 @@
 //   W7 the world: a gateway that serves another program / cluster / world id is refused before any write
 //   W8 the audit line of a write holds no transaction, argument or address; outcomes are named
 //   W9 the module holds no key path: no key API, no signing, schema names equal the gateway's own
+//   W10 marches: no tool without the operator's number of them, no request in a world whose operator pays none
+//   W11 marches: their own day caps inside the writes; every other order goes on
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PlayGate, DayCounts, PLAY_TOOLS, PLAY_WRITE_TOOLS, PLAY_DEFAULTS, GATEWAY_SCHEMAS, GATEWAY_ROUTES, readSigned, playArgsError, haltFile } from '../src/public-play.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { createAudit } from '../src/audit.mjs';
-import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
+import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_ROUTE } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { scriptedGateway, playServer, lookSigned, gatewayInfo, worldRecord, PROGRAM, GATEWAY, POOL, PLAYER, SESSION, OTHER_PLAYER, addr } from './play-fixture.mjs';
 
 const BASE = { WYLLS_MCP_PUBLIC_HERALD: 'http://127.0.0.1:41240', WYLLS_MCP_PUBLIC_ANONYMOUS: '1' };
@@ -320,6 +322,7 @@ test('W9 the play module holds no key path, and speaks the gateway\'s own names'
   assert.equal(GATEWAY_SCHEMAS.actContext, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA);
   assert.equal(GATEWAY_SCHEMAS.actSubmit, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA);
   assert.equal(GATEWAY_ROUTES.act, DEVNET_SPONSORED_ACT_ROUTE);
+  assert.deepEqual([GATEWAY_SCHEMAS.marchSubmit, GATEWAY_ROUTES.march], [DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_ROUTE]);
   // no play tool takes or names a secret; every write says who signs
   for (const t of PLAY_TOOLS) {
     assert.doesNotMatch(Object.keys(t.inputSchema.properties ?? {}).join(' '), /key|secret|seed|password|token/i, t.name);
@@ -328,4 +331,90 @@ test('W9 the play module holds no key path, and speaks the gateway\'s own names'
   // the server binary wires play only from settings, and still imports no send path of its own
   const bin = readFileSync(new URL('../bin/wylls-mcp-public.mjs', import.meta.url), 'utf8');
   assert.match(bin, /if \(s\.play\.mode !== 'off'\)/);
+});
+
+const march = (over = {}) => ({ wallet: PLAYER, name: 'Depart', subject: { holding: { p: 2, q: 0, site: 3 } }, fields: { host_id: '7', arrive_bell: 90 }, transaction_b64: lookSigned({ signer: SESSION }), ...over });
+/** A world whose operator pays marches. */
+const pays = () => gatewayInfo({ marches: { sponsored: true, route: 'POST /f/devnet-play/march/sponsored', commands: ['Depart'] } });
+const QUICK = { sessionRate: { burst: 100, everySecs: 0.001 }, addressRate: { burst: 100, everySecs: 0.001 } };
+
+test('W10 marches: no tool without the operator\'s number; with it one tool, one route, the exact body; a world that pays none is asked nothing', async () => {
+  const on = { ...BASE, ...PIN, WYLLS_MCP_PUBLIC_PLAY: 'on', WYLLS_MCP_PUBLIC_GATEWAY: GATEWAY }, N = 'WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY', A = 'WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY';
+  const of = o => { const s = publicSettings({ ...on, ...o }); return s.error ?? [s.play.limits.globalMarchesPerDay, s.play.limits.addressMarchesPerDay]; };
+  assert.deepEqual([of({}), of({ [N]: '60' }), of({ [N]: '60', [A]: '4' })], [[0, 12], [60, 12], [60, 4]]);
+  assert.match(of({ [A]: '4' }), /needs WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY/);
+  for (const bad of ['0', '-1', '10001', '1.5', 'many']) assert.match(of({ [N]: bad }), /^WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY: a whole number from 1/, bad);
+
+  // (the number of the operator of THIS server is not given: no tool, whatever the world pays)
+  const gw = scriptedGateway({ info: pays() });
+  const none = await playServer(gw);
+  try {
+    const session = await none.init(), info = (await none.tool('get_play_info', {}, { session })).out;
+    assert.ok(!(await none.call('tools/list')).body.result.tools.some(t => t.name === 'submit_signed_march'));
+    assert.equal((await none.tool('submit_signed_march', march(), { session })).body.error.code, -32602);
+    assert.deepEqual([info.operatorPays.marches, 'globalMarchesPerDay' in info.server.limits, 'marchesLeft' in info.server.today], [false, false, false]);
+  } finally { await none.close(); }
+
+  const s = await playServer(gw, { limits: { ...QUICK, globalMarchesPerDay: 60 } });
+  try {
+    const session = await s.init(), list = (await s.call('tools/list')).body.result.tools, t = list.at(-1);
+    assert.deepEqual([t.name, t.annotations.readOnlyHint, 'march' in t, 'cost' in t], ['submit_signed_march', false, false, false]);
+    const r = await s.tool('submit_signed_march', march(), { session }), [post] = gw.posts();
+    assert.deepEqual([r.isError, r.out.status, r.out.body.status, gw.posts().length], [false, 200, 'submitted', 1]);
+    assert.deepEqual([post.path, Object.keys(post.body).sort(), post.body.schema], ['/f/devnet-play/march/sponsored', ['fields', 'name', 'schema', 'subject', 'transaction_b64', 'wallet'], GATEWAY_SCHEMAS.marchSubmit]);
+    const info = (await s.tool('get_play_info', {}, { session })).out;
+    assert.deepEqual([info.operatorPays.marches, info.server.limits.globalMarchesPerDay, info.server.limits.addressMarchesPerDay, info.server.today.marchesLeft, info.server.today.writesLeft], [true, 60, 12, 59, 599]);
+    // only the ordinary march, and never one the player pays
+    assert.equal((await s.tool('submit_signed_march', march({ name: 'ExpeditionDepart' }), { session })).body.error.code, -32602);
+    assert.equal((await s.tool('submit_signed_march', march({ transaction_b64: lookSigned({ feePayer: PLAYER, signer: PLAYER, payerFilled: true }) }), { session })).out.error.code, 'BadTransaction');
+    assert.equal(gw.posts().length, 1);
+  } finally { await s.close(); }
+
+  // (a world whose operator pays none, or whose gateway is older than marches)
+  for (const marches of [undefined, { sponsored: false, commands: [] }, { sponsored: true, commands: ['ExpeditionDepart'] }]) {
+    const g2 = scriptedGateway({ info: gatewayInfo(marches ? { marches } : {}) }), shut = await playServer(g2, { limits: { ...QUICK, globalMarchesPerDay: 60 } });
+    try {
+      const session = await shut.init(), r = await shut.tool('submit_signed_march', march(), { session });
+      assert.deepEqual([r.out.error.code, r.out.error.sent, g2.posts().length, shut.gate.day.used('m:all'), shut.gate.day.used('w:all')], ['SponsorMarchOff', false, 0, 0, 0], JSON.stringify(marches));
+      assert.equal((await shut.tool('get_play_info', {}, { session })).out.operatorPays.marches, false);
+      assert.equal((await shut.tool('submit_signed_act', act(), { session })).out.status, 200, 'every other order goes on');
+    } finally { await shut.close(); }
+  }
+});
+
+test('W11 marches have day caps of their own inside the writes; a refused one is given back, a lost one is not; every other order goes on', async () => {
+  const gw = scriptedGateway({ info: pays() });
+  const s = await playServer(gw, { trustProxy: true, limits: { ...QUICK, globalMarchesPerDay: 3, addressMarchesPerDay: 2 } });
+  const at = async ip => { const headers = { 'x-forwarded-for': ip }, session = await s.init({ headers }); return (name, a) => s.tool(name, a, { session, headers }); };
+  try {
+    const one = await at('203.0.113.5'), two = await at('198.51.100.7'), used = () => [s.gate.day.used('m:all'), s.gate.day.used('w:all')];
+    // refused by the world's gateway before anything was sent: given back
+    gw.o.march = { status: 429, body: { code: 'SponsorMarchWalletLimit', error: 'x', retryAt: 1_800_100_000 } };
+    assert.deepEqual([(await one('submit_signed_march', march())).out.body.code, ...used()], ['SponsorMarchWalletLimit', 0, 0]);
+    // sent, as far as anybody knows: counted, as a march and as a write
+    gw.o.march = { status: 504, body: { code: 'RelayOutcomeUnknown', error: 'x' } };
+    assert.deepEqual([(await one('submit_signed_march', march())).out.status, ...used()], [504, 1, 1]);
+    gw.o.march = undefined;
+    assert.deepEqual([(await one('submit_signed_march', march())).out.status, ...used()], [200, 2, 2]);
+    const full = await one('submit_signed_march', march());
+    assert.deepEqual([full.out.error.code, full.out.error.sent, full.out.error.retryAt], ['PlayMarchCap', false, Date.UTC(2026, 11, 24) / 1000]);
+    assert.match(full.out.error.message, /^2 marches came from this network today \(UTC\); every other order still goes$/);
+    assert.equal((await one('submit_signed_act', act())).out.status, 200);
+    // another network has its own two, inside the three of the whole server
+    assert.equal((await two('submit_signed_march', march({ wallet: OTHER_PLAYER }))).out.status, 200);
+    assert.match((await two('submit_signed_march', march({ wallet: OTHER_PLAYER }))).out.error.message, /^this server's marches for today \(UTC\) are used up; every other order still goes$/);
+    assert.equal((await two('submit_signed_act', act({ wallet: OTHER_PLAYER }))).out.status, 200);
+    assert.deepEqual(used(), [3, 5]);
+  } finally { await s.close(); }
+
+  // a rehearsal is checked and counted for its caller, sends nothing, and is refused where a real one would be
+  const dry = await playServer(gw, { mode: 'dry-run', limits: { ...QUICK, globalMarchesPerDay: 1, addressMarchesPerDay: 2 } }), before = gw.posts().length;
+  try {
+    const session = await dry.init(), go = () => dry.tool('submit_signed_march', march(), { session });
+    for (let i = 0; i < 2; i++) { const { out } = await go(); assert.deepEqual([out.dryRun, out.sent, out.wouldForward.route], [true, false, 'POST /f/devnet-play/march/sponsored'], `${i}: one caller's rehearsals use up nobody else's day`); }
+    assert.equal((await go()).out.error.code, 'PlayMarchCap');
+    assert.equal(gw.posts().length, before);
+  } finally { await dry.close(); }
+  const shut = await playServer(scriptedGateway(), { mode: 'dry-run', limits: { ...QUICK, globalMarchesPerDay: 1 } });
+  try { assert.equal((await shut.tool('submit_signed_march', march(), { session: await shut.init() })).out.error.code, 'SponsorMarchOff'); } finally { await shut.close(); }
 });

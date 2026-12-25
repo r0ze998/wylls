@@ -12,8 +12,10 @@
 //   submit_signed_entry    POST /f/join       a Join the PLAYER's own key signed              --sponsor-join
 //   submit_signed_village  POST /f/relay      the first village the PLAYER's own key signed   --sponsor-first-village
 //   submit_signed_act      POST /f/devnet-play/act/sponsored   an act the PLAYER's session key signed   --sponsor-acts
+//   submit_signed_march    POST /f/devnet-play/march/sponsored a sealed march the PLAYER's session key signed   --sponsor-marches
+//                          (2026-12-26; listed only when the operator gave this server a number of marches a day)
 //
-// The three `submit_signed_*` tools carry a transaction that the player's own key already signed on the player's own
+// The `submit_signed_*` tools carry a transaction that the player's own key already signed on the player's own
 // machine (bin/wylls-mcp-play.mjs, or any client that builds the same bytes). This server adds nothing to it and signs
 // nothing: the gateway checks the shape, the player's signature, the replay barrier and the operator's daily caps
 // (join-sponsor.mjs), and only then co-signs with a pool payer. A key of this server does not exist; `NEVER_DELEGATED`
@@ -38,6 +40,10 @@
 //                   that play, networks with refused tries behind them the last half
 //   day caps        per client address and the whole server, writes and entries (Joins) apart; held while a try is in
 //                   flight, counted once the gateway took it or may have, given back when it refused before sending
+//   marches         (2026-12-26) `globalMarchesPerDay` is 0 unless the operator sets it: then there is no march tool. The
+//                   world's operator pays a fixed number of marches a day for everybody (200), the players of the page
+//                   included: this server's own number is the part of them that may come through here, with one per
+//                   client address inside it. A march is a write too, and counts as one
 //   wider networks  everything per client address (an IPv6 one counts by its /64) also holds for the IPv6 /48 around it,
 //                   `wideFactor` times as large: one holder of a /48 is not 65,536 callers. (Some providers put many
 //                   customers in one /48, and those share it: the factor is a setting)
@@ -61,11 +67,13 @@ export const GATEWAY_SCHEMAS = Object.freeze({
   info: 'frontier-devnet-play-act-info-v1',
   actContext: 'frontier-devnet-play-act-sponsored-context-v1',
   actSubmit: 'frontier-devnet-play-act-sponsored-submit-v1',
+  marchSubmit: 'frontier-devnet-play-march-sponsored-submit-v1',
 });
 /** Every gateway route a play tool may reach. Nothing else is ever requested (test W2). */
 export const GATEWAY_ROUTES = Object.freeze({
   info: 'POST /f/devnet-play/act/context', sponsorView: 'GET /f/sponsor/join', relay: 'GET /f/relay', actContext: 'POST /f/devnet-play/act/context',
   tx: 'GET /f/tx/', entry: 'POST /f/join', village: 'POST /f/relay', act: 'POST /f/devnet-play/act/sponsored',
+  march: 'POST /f/devnet-play/march/sponsored',
 });
 export const PLAY_DEFAULTS = Object.freeze({
   sessionTtlSecs: 6 * 3600, sessionIdleSecs: 30 * 60, maxSessions: 200, sessionsPerAddress: 3,
@@ -75,6 +83,8 @@ export const PLAY_DEFAULTS = Object.freeze({
   globalRate: Object.freeze({ burst: 20, everySecs: 1 }),
   addressWritesPerDay: 150, addressEntriesPerDay: 2,
   globalWritesPerDay: 600, globalEntriesPerDay: 20,
+  // (marches: 0 = this server forwards none; per address three AIs with the four a day each that the local bridge gives itself)
+  globalMarchesPerDay: 0, addressMarchesPerDay: 12,
   // the play READS (context, status): cheap for the gateway but not free — per session, never given back
   readRate: Object.freeze({ burst: 20, everySecs: 1 }),
   // (2026-12-25, launch) NEWCOMERS, sessions no write of which was taken yet (a stranger's junk looks the same): their tries
@@ -112,7 +122,7 @@ const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
  */
 export const PLAY_TOOLS = Object.freeze([
   { name: 'get_play_info', kind: 'read', cost: 1, title: 'Play: what the operator pays',
-    description: `Whether this world's operator pays for an entry (Join), a first village and village acts today, the act commands it pays for, and this server's play mode and limits. Read it first. ${NOTE}`,
+    description: `Whether this world's operator pays for an entry (Join), a first village, village acts and marches today, the act commands it pays for, and this server's play mode and limits. Read it first. ${NOTE}`,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'get_play_relay', kind: 'read', cost: 1, title: 'Play: fee payer and blockhash',
     description: `A pool fee payer and a recent blockhash for an entry or a first village (the gateway's GET /f/relay). The transaction built from them must be signed by the player's own key. ${NOTE}`,
@@ -138,6 +148,13 @@ export const PLAY_TOOLS = Object.freeze([
       subject: { type: 'object', description: 'the act\'s subject as the gateway reads it (small JSON)' },
       fields: { type: 'object', description: 'the act\'s fields as the gateway reads them (small JSON)' },
       transaction_b64: txB64('the act transaction') } } },
+  { name: 'submit_signed_march', kind: 'write', march: true, cost: 2, title: 'Play: send a signed march',
+    description: `Forwards one sealed march (Depart) of the player's own army, signed by the player's own session key, to the sponsored march route: only while \`get_play_info\` says \`operatorPays.marches\`. \`subject\` and \`fields\` are the march as the gateway rebuilds it; where the army goes stays sealed until it arrives. Needs this server's Mcp-Session-Id. ${NOTE}`,
+    inputSchema: { type: 'object', additionalProperties: false, required: ['wallet', 'name', 'subject', 'fields', 'transaction_b64'], properties: {
+      wallet: address, name: { type: 'string', pattern: '^Depart$', description: 'Depart, the ordinary march; no other march is forwarded here' },
+      subject: { type: 'object', description: 'the village and the province the army leaves from, as the gateway reads them (small JSON)' },
+      fields: { type: 'object', description: 'the sealed march as the gateway reads it: host_id, commit, seal, arrive_bell, tip, transit_slot (small JSON)' },
+      transaction_b64: txB64('the march transaction') } } },
 ].map(t => Object.freeze({ ...t, annotations: Object.freeze({ ...(t.kind === 'write' ? write : read), title: t.title }), scopes: Object.freeze([PUBLIC_SCOPE]) })));
 
 export const PLAY_WRITE_TOOLS = Object.freeze(PLAY_TOOLS.filter(t => t.kind === 'write').map(t => t.name));
@@ -175,7 +192,7 @@ export function playArgsError(tool, args) {
 /**
  * What a signed transaction says, without verifying any signature (the gateway verifies before it pays):
  * `{feePayer, player, signers, bytes}`. `player`: the first signer that is not the fee payer (the Join authority, the
- * first village's actor, the act's session key). Throws PublicError BadTransaction (nothing was sent).
+ * first village's actor, the act's or the march's session key). Throws PublicError BadTransaction (nothing was sent).
  */
 export function readSigned(b64) {
   let wire;
@@ -184,7 +201,7 @@ export function readSigned(b64) {
   let t;
   try { t = parseTransaction(wire); } catch (e) { throw fail('BadTransaction', `not a legacy transaction: ${String(e?.message ?? e).slice(0, 80)}`); }
   if (t.signers.length < 2) throw fail('BadTransaction', 'the transaction names no signer besides its fee payer: the player\'s own key must sign');
-  if (t.signers.length > 3) throw fail('BadTransaction', 'the transaction names more signers than an entry, a village or an act has');
+  if (t.signers.length > 3) throw fail('BadTransaction', 'the transaction names more signers than an entry, a village, an act or a march has');
   const signed = sig => sig.some(x => x !== 0);
   if (signed(t.signatures[0])) throw fail('BadTransaction', 'the fee payer\'s signature must be empty: the operator\'s relay signs it');
   const who = t.signers.findIndex((k, i) => i > 0 && signed(t.signatures[i]));
@@ -281,11 +298,13 @@ export class PlayGate {
     /** Networks with a refused try of a newcomer in the last `knownSecs`; and the tries of all of them together. */
     this.known = { address: buckets({ burst: 1, everySecs: L.knownSecs }), wide: buckets({ burst: L.wideFactor, everySecs: L.knownSecs / L.wideFactor }) };
     this.knownBucket = buckets(L.knownRate, { maxKeys: 1 });
-    this.day = new DayCounts({ now, pinned: ['w:all', 'e:all'] });
+    this.day = new DayCounts({ now, pinned: ['w:all', 'e:all', 'm:all'] });
     this.metrics = { issued: 0, writers: 0, accepted: 0, refusedHere: {}, refusedByGateway: 0, unknown: 0, dryRun: 0 };
   }
 
   get on() { return this.mode !== 'off'; }
+  /** Whether this server forwards marches at all. */
+  get marches() { return this.L.globalMarchesPerDay > 0; }
   /** Nothing is forwarded: what is shared by all callers is counted, never refused. */
   get rehearsal() { return this.mode === 'dry-run'; }
 
@@ -391,11 +410,11 @@ export class PlayGate {
     // the day's caps: held now, counted when the gateway took the write (or may have), given back when it refused
     const holds = [];
     const back = () => { for (const h of holds) h.drop(); };
-    const hold = (key, cap, message) => {
+    const hold = (key, cap, message, code = 'PlayDailyCap') => {
       const h = this.day.hold(key, cap);
       if (h.ok) { holds.push(h); return; }
       back();
-      if (h.full) throw this.#no('PlayDailyCap', message, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true });
+      if (h.full) throw this.#no(code, message, { retryAt: Math.floor(this.day.resetAt() / 1000), retryable: true });
       throw this.#wait('the rest of today\'s allowance is held by writes still in flight; try again in a moment', BUSY_SECS);
     };
     const wideCap = cap => cap * L.wideFactor;
@@ -407,6 +426,13 @@ export class PlayGate {
       hold(`e:a:${addr}`, L.addressEntriesPerDay, `${L.addressEntriesPerDay} entries came from this network today (UTC)`);
       if (net !== addr) hold(`e:n:${net}`, wideCap(L.addressEntriesPerDay), `${wideCap(L.addressEntriesPerDay)} entries came from this wider network (IPv6 /48) today (UTC)`);
       hold('e:all', shared(L.globalEntriesPerDay), 'this server\'s entries for today (UTC) are used up');
+    }
+    // (a code of their own: a player whose marches are used up goes on with everything else)
+    if (tool.march) {
+      const none = '; every other order still goes';
+      hold(`m:a:${addr}`, L.addressMarchesPerDay, `${L.addressMarchesPerDay} marches came from this network today (UTC)${none}`, 'PlayMarchCap');
+      if (net !== addr) hold(`m:n:${net}`, wideCap(L.addressMarchesPerDay), `${wideCap(L.addressMarchesPerDay)} marches came from this wider network (IPv6 /48) today (UTC)${none}`, 'PlayMarchCap');
+      hold('m:all', shared(L.globalMarchesPerDay), `this server's marches for today (UTC) are used up${none}`, 'PlayMarchCap');
     }
     // the whole server's rate last: only a write that every other rule lets through takes from it, a refused one gives it back
     const rg = this.globalBucket.take('all', 1);
@@ -459,8 +485,9 @@ export class PlayGate {
     return { mode: this.mode, paused: this.mode !== 'off' && this.halted(), anonymousWrites: this.anonymousWrites,
       limits: { sessionWrites: L.sessionWrites, sessionTtlSecs: L.sessionTtlSecs, sessionIdleSecs: L.sessionIdleSecs, sessionsPerAddress: L.sessionsPerAddress,
         sessionRate: L.sessionRate, addressWritesPerDay: L.addressWritesPerDay, addressEntriesPerDay: L.addressEntriesPerDay,
-        globalWritesPerDay: L.globalWritesPerDay, globalEntriesPerDay: L.globalEntriesPerDay },
-      today: { writesLeft: Math.max(0, L.globalWritesPerDay - this.day.used('w:all')), entriesLeft: Math.max(0, L.globalEntriesPerDay - this.day.used('e:all')), resetsAt: Math.floor(this.day.resetAt() / 1000) },
+        globalWritesPerDay: L.globalWritesPerDay, globalEntriesPerDay: L.globalEntriesPerDay, ...(this.marches ? { addressMarchesPerDay: L.addressMarchesPerDay, globalMarchesPerDay: L.globalMarchesPerDay } : {}) },
+      today: { writesLeft: Math.max(0, L.globalWritesPerDay - this.day.used('w:all')), entriesLeft: Math.max(0, L.globalEntriesPerDay - this.day.used('e:all')),
+        ...(this.marches ? { marchesLeft: Math.max(0, L.globalMarchesPerDay - this.day.used('m:all')) } : {}), resetsAt: Math.floor(this.day.resetAt() / 1000) },
       sessions: { playing, max: L.maxSessions } };
   }
 }
@@ -502,6 +529,7 @@ export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetc
     entry: (b, o) => call('POST', '/f/join', { ...o, body: b }),
     village: (b, o) => call('POST', '/f/relay', { ...o, body: b }),
     act: (b, o) => call('POST', '/f/devnet-play/act/sponsored', { ...o, body: b }),
+    march: (b, o) => call('POST', '/f/devnet-play/march/sponsored', { ...o, body: b }),
   };
 }
 
@@ -518,8 +546,11 @@ export function writeEnd({ status, body }) {
  *  a rate, a cap or a busy relay, and of the 409s not the ones an honest AI meets when it was late or sent twice (the act
  *  route answers 409 LocalActMessageMismatch to bytes that are no act at all). */
 const CALLERS_FAULT = new Set([400, 401, 403, 404, 409, 413, 422]);
-const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'ResidentAlreadyActed']);
+const NOBODYS_FAULT = new Set(['Duplicate', 'AlreadyProcessed', 'BlockhashExpired', 'LocalActMessageUsed', 'LocalMarchMessageUsed', 'ResidentAlreadyActed']);
 export const callersFault = ({ status, body }) => CALLERS_FAULT.has(status) && !(status === 409 && NOBODYS_FAULT.has(body?.code));
+
+/** Whether the world's operator pays marches now, by its gateway's own info answer (an older gateway has no such field: no). */
+const paysMarches = info => info?.marches?.sponsored === true && Array.isArray(info.marches.commands) && info.marches.commands.includes('Depart');
 
 /**
  * The runners of the play tools. `reader`: the server's PublicReader (the pinned world); `gateway`: createGatewayClient;
@@ -545,11 +576,11 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
   const o = ctx => ({ xff: ctx.forward });
   const answer = r => ({ status: r.status, body: r.body });
 
-  async function forwardWrite(name, args, ctx, { player, send, would }) {
+  async function forwardWrite(name, args, ctx, { player, send, would, check = () => {} }) {
     const tool = byName[name];
-    // the gate first (it refuses without any gateway request), then the world check, then the one POST
+    // the gate first (it refuses without any gateway request), then the world check (`check(info)`: what else must hold in it), then the one POST
     const ticket = gate.admit({ sessionId: ctx.sessionId, addr: ctx.addr, tool, player, principal: ctx.principal });
-    try { await sameWorld(ctx); } catch (e) { ticket.refused(); throw e; }
+    try { check((await sameWorld(ctx)).info); } catch (e) { ticket.refused(); throw e; }
     if (gate.mode === 'dry-run') { ticket.dryRun(); return { dryRun: true, sent: false, wouldForward: { route: would, player, bytes: args.bytes }, note: 'dry-run: checked and counted, nothing was forwarded' }; }
     let r;
     try { r = await send(); } catch (e) { if (e instanceof PublicError && e.extra?.sent === false) ticket.refused(); else ticket.unknown(); throw e; }
@@ -559,7 +590,7 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
   }
 
   return {
-    tools: PLAY_TOOLS, gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
+    tools: gate.marches ? PLAY_TOOLS : Object.freeze(PLAY_TOOLS.filter(t => !t.march)), gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
     /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full (not a rehearsed one: nothing is taken, and a crowd's rehearsals would fill the log). */
     counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun !== true && writeEnd(out) !== 'refused'),
     runners: {
@@ -569,7 +600,9 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
         const sv = await gateway.sponsorView(o(ctx)).catch(() => null);
         const i = w.info;
         return { world: { program: i.program, cluster: i.cluster, season: i.season, season_id: i.season_id, ruleset_hash: i.ruleset_hash },
-          operatorPays: { entry: i.join?.sponsored === true, firstVillage: i.first_village?.sponsored === true, acts: i.actions?.sponsored === true, actCommands: Array.isArray(i.actions?.commands) ? i.actions.commands.slice(0, 64) : [], fee: i.actions?.fee ?? null },
+          operatorPays: { entry: i.join?.sponsored === true, firstVillage: i.first_village?.sponsored === true, acts: i.actions?.sponsored === true, actCommands: Array.isArray(i.actions?.commands) ? i.actions.commands.slice(0, 64) : [], fee: i.actions?.fee ?? null,
+            // (both: the world's operator pays marches, and this server forwards them)
+            marches: gate.marches && paysMarches(i) },
           sponsorToday: sv?.status === 200 ? sv.body : null, gatewayInfo: i, worldUrl, server: gate.view() };
       },
       async get_play_relay(_a, ctx) { gate.admitRead(ctx); await sameWorld(ctx); return answer(await gateway.relay(o(ctx))); },
@@ -591,6 +624,15 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
         // the session is bound to the PLAYER (the declared wallet), which the gateway checks against the session key's Citizen
         return forwardWrite('submit_signed_act', { bytes: t.bytes }, ctx, { player: a.wallet, would: GATEWAY_ROUTES.act,
           send: () => gateway.act({ schema: GATEWAY_SCHEMAS.actSubmit, wallet: a.wallet, name: a.name, subject: a.subject ?? {}, fields: a.fields ?? {}, transaction_b64: a.transaction_b64 }, o(ctx)) });
+      },
+      async submit_signed_march(a, ctx) {
+        if (!gate.marches) throw fail('PlayOff', 'this server forwards no march');
+        const t = readSigned(a.transaction_b64);
+        if (t.feePayer === a.wallet) throw fail('BadTransaction', 'the player is the fee payer: an operator-paid march is paid by the relay\'s pool');
+        // (the gateway would say so itself; asked here, a rehearsal says it too, and a closed world gets no POST)
+        const check = info => { if (!paysMarches(info)) throw fail('SponsorMarchOff', 'the operator of this world pays no march now'); };
+        return forwardWrite('submit_signed_march', { bytes: t.bytes }, ctx, { player: a.wallet, would: GATEWAY_ROUTES.march, check,
+          send: () => gateway.march({ schema: GATEWAY_SCHEMAS.marchSubmit, wallet: a.wallet, name: a.name, subject: a.subject, fields: a.fields, transaction_b64: a.transaction_b64 }, o(ctx)) });
       },
     },
   };
