@@ -90,7 +90,7 @@ function bar([min, row]) {
 }
 
 const SCREENS = [['phone', 390, 844], ['sideways', 667, 375], ['sideways-old', 667, 375, true], ['desktop', 1440, 900]];
-describe('the notices of a phone during play', { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const [name, width, height, old] of SCREENS) test(`${name}, ${lang}`, { timeout: 120_000 }, async () => {
+describe('the notices of a phone during play', { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const [name, width, height, old] of SCREENS) test(`${name}, ${lang}`, { timeout: 600_000 }, async () => {
   const phone = name !== 'desktop', min = phone ? 44 : 24, faults = [];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {

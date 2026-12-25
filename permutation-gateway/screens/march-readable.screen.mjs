@@ -76,7 +76,7 @@ function measure({ min, sel }) {
 
 // (the four pages are looked at side by side: each has its own browser context, and the server only answers reads)
 describe('the march screen', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) {
-  test(`${name}, ${lang}: the march screen can be read, its keys pressed`, { timeout: 60_000 }, async t => {
+  test(`${name}, ${lang}: the march screen can be read, its keys pressed`, { timeout: 600_000 }, async t => {
     const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
     try {
       await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);

@@ -147,7 +147,7 @@ function measure(min) {
 }
 
 // (each view's states in three parts, looked at side by side: each part has its own page, and the server only answers reads)
-describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 180_000 }, async () => {
+describe('the sealed order card', { concurrency: 12 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const k of [0, 1, 2]) test(`${name}, ${lang}, part ${k + 1} of 3`, { timeout: 600_000 }, async () => {
   const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(15_000);

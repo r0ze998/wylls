@@ -14,7 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { steady, until } from './until.mjs';
+import { faint, steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { REPORT_SCHEMA, requestDigest } from '../../permutation-server/web/frontier/fexpedition.mjs';
 import { canonicalExpeditionAccounts, canonicalExpeditionRoles } from '../../permutation-server/web/frontier/fexpedition-identity.mjs';
@@ -114,7 +114,7 @@ function inkNow([popSel, sel, from]) {
   for (let n; (n = w.nextNode());) {
     const e = n.parentElement; if (!n.data.trim() || !e.checkVisibility()) continue;
     const g = document.createRange(); g.selectNodeContents(n);
-    for (const r of g.getClientRects()) if (r.width > 1 && r.top > B.top && r.bottom < B.bottom && [r.y + 1, r.bottom - 1].every(y => document.elementFromPoint(r.x + r.width / 2, y)?.closest(sel))) boxes.push({ t: n.data.trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(e).color });
+    for (const r of g.getClientRects()) if (r.width > 1 && r.top > B.top && r.bottom < B.bottom && [r.y + 1, r.bottom - 1].every(y => document.elementFromPoint(r.x + r.width / 2, y)?.closest(sel))) boxes.push({ t: n.data.trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, at: Math.round(r.y - card.getBoundingClientRect().y), color: getComputedStyle(e).color });
   }
   return { boxes, more: card.getBoundingClientRect().bottom > B.bottom && box.scrollTop > top - 1, step: Math.round(B.height * .6) };
 }
@@ -128,7 +128,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
     for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
     // the ground: the middle of the half of the pixels that are furthest from the ink
     ls.sort((p, q) => Math.abs(q - ink) - Math.abs(p - ink)); const bg = ls[Math.floor(ls.length / 4)];
-    return { t: b.t, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
+    return { t: b.t, at: b.at, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
   });
 }, [png.toString('base64'), boxes, scale]);
 
@@ -152,19 +152,24 @@ describe('the expedition return card', { concurrency: 4 }, () => { for (const [n
     await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
     for (const [state, [phase, rep]] of Object.entries(STATES).filter(([s]) => !only || only.includes(s))) {
       const sign = `${CARD}[data-return-phase="${phase}"]`; let m = null;
-      for (let i = 0; i < 6 && !m; i++) { await page.evaluate(put, [rep, REQUEST]); await page.waitForTimeout(120); if (await page.locator(sign).count()) m = await page.evaluate(measure, [POP, sign, min]); }
-      if (!m) { faults.push(`${state}: ${sign} is not on the screen: ${await page.evaluate(() => document.getElementById('hand-pop')?.innerText.slice(0, 300))}`); continue; }
-      m.contrast = []; log[state] = m;
-      for (let i = 0, from = 0; i < 5; i++) {
-        const [w, png] = await steady(page, sign, () => page.evaluate(inkNow, [POP, sign, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}${i ? `-${i}` : ''}.png` } : {})); if (!w) break;
-        m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
+      // (a read held above gives up after its 12 s, and the page draws its own answer over the state, also between measuring and a picture: then from the start)
+      for (let tries = 0, whole = false; tries < 6 && !whole; tries++) {
+        await page.evaluate(put, [rep, REQUEST]); await page.waitForTimeout(120); if (!await page.locator(sign).count()) continue;
+        const now = await page.evaluate(measure, [POP, sign, min]); if (!now) continue;
+        m = now; m.contrast = []; whole = true;
+        for (let i = 0, from = 0; i < 5; i++) {
+          const [w, png] = await steady(page, sign, () => page.evaluate(inkNow, [POP, sign, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}${i ? `-${i}` : ''}.png` } : {})); if (!w) { whole = false; break; }
+          m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
+        }
       }
+      if (!m) { faults.push(`${state}: ${sign} is not on the screen: ${await page.evaluate(() => document.getElementById('hand-pop')?.innerText.slice(0, 300))}`); continue; }
+      log[state] = m;
       const seen = new Set(m.contrast.map(c => c.t));
       if (seen.size < 6) faults.push(`${state}: only ${seen.size} lines were seen`);
       for (const x of m.out) faults.push(`${state}: ${x}`);
       for (const [t, w, h] of m.small) faults.push(`${state}: a key of ${w} x ${h}: ${t}`);
       for (const x of m.broken) faults.push(`${state}: a word on two lines: ${x}`);
-      for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${state}: contrast ${c.ratio}: ${c.t}`);
+      for (const c of faint(m.contrast)) faults.push(`${state}: contrast ${c.ratio}: ${c.t}`);
       if (/ウォレット|接続|サインアップ|登録|wallet|connect|sign.?up/i.test(m.text)) faults.push(`${state}: a word that must not be said: ${m.text}`);
     }
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.json`, JSON.stringify({ faults, log }, null, 1));

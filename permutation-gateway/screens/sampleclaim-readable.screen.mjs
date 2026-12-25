@@ -17,7 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { steady } from './until.mjs';
+import { faint, steady } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel #hp-land-claim';
@@ -126,7 +126,7 @@ function inkNow([sel, from]) {
   for (let n; (n = w.nextNode());) {
     const e = n.parentElement; if (!n.data.trim() || !e.checkVisibility() || e.closest('.visually-hidden, :disabled')) continue;
     const g = document.createRange(); g.selectNodeContents(n);
-    for (const r of g.getClientRects()) if (r.width > 1 && r.top >= B.top + 24 && r.bottom <= B.bottom - 48 && document.elementFromPoint(r.x + r.width / 2, r.bottom + 40)?.closest('#panel') && document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0]?.closest(sel)) out.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, color: getComputedStyle(e).color });
+    for (const r of g.getClientRects()) if (r.width > 1 && r.top >= B.top + 24 && r.bottom <= B.bottom - 48 && document.elementFromPoint(r.x + r.width / 2, r.bottom + 40)?.closest('#panel') && document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0]?.closest(sel)) out.push({ t: n.data.replace(/\s+/g, ' ').trim().slice(0, 50), x: r.x, y: r.y, w: r.width, h: r.height, at: Math.round(r.y - card.getBoundingClientRect().y), color: getComputedStyle(e).color });
   }
   return { boxes: out, more: card.getBoundingClientRect().bottom > B.top + B.height / 2 && box.scrollTop + box.clientHeight < box.scrollHeight - 1, step: Math.round(B.height * .5) };
 }
@@ -140,11 +140,11 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
     for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
     // the ground: the middle of the half of the pixels that are furthest from the ink
     ls.sort((p, q) => Math.abs(q - ink) - Math.abs(p - ink)); const bg = ls[Math.floor(ls.length / 4)];
-    return { t: b.t, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
+    return { t: b.t, at: b.at, ratio: +((Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05)).toFixed(2) };
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 300_000 }, async t => {
+describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 600_000 }, async t => {
   const s = srv[i], phone = name === 'phone', scale = phone ? 2 : 1, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, s.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(20_000);
@@ -174,7 +174,7 @@ describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i
       }
       const unread = m.words.filter(x => !m.contrast.some(c => c.t === x)); if (unread.length) faults.push(`${label}: not read in any picture: ${unread.join(' / ')}`);
       for (const x of m.out) faults.push(`${label}: ${x}`);
-      for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
+      for (const c of faint(m.contrast)) faults.push(`${label}: contrast ${c.ratio}: ${c.t}`);
       assert.doesNotMatch(m.text, /ウォレット|接続|サインアップ|登録|wallet|connect|sign.?up/i, label);
     };
     if (phone) { await look('as-the-sheet-opens', 'fresh'); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }

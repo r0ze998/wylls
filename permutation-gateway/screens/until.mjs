@@ -1,4 +1,4 @@
-// Small tools of the screen checks: `until` and, below it, `noLines`, `still` and `steady`.
+// Small tools of the screen checks: `until` and, below it, `noLines`, `still`, `steady` and `faint`.
 // `until` waits in a page for a condition that has to await something itself (the page's store is a module: `await import(…)`).
 // `page.waitForFunction` cannot do that: it takes the promise an async function returns for "true" and comes back at once,
 // whatever the promise says. The checks that used it so looked too early on a slow machine.
@@ -40,3 +40,10 @@ export async function steady(page, sel, read, shoot) {
     if (stand || i > 9) return [words, png];
   }
 }
+
+/**
+ * The words that are too faint wherever they were read. A card longer than the sheet is read in several pictures, and the sheet is
+ * shaded along its edges: a word that stood clear in one picture has scrolled into the shade in the next. So a word (its text, and
+ * `at`: its height in the card) is judged by its best reading.
+ */
+export const faint = (readings, least = 4.5) => readings.filter(c => c.ratio < least && !readings.some(o => o.t === c.t && Math.abs(o.at - c.at) <= 1 && o.ratio >= least));

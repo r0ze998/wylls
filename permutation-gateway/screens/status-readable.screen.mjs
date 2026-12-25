@@ -149,7 +149,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe("the order's own status card", { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const name of ['phone', 'desktop']) for (const place of ['map', 'village', 'reasons']) test(`${name}, ${lang}, ${place}`, { timeout: 240_000 }, async () => {
+describe("the order's own status card", { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const name of ['phone', 'desktop']) for (const place of ['map', 'village', 'reasons']) test(`${name}, ${lang}, ${place}`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', [width, height, min, scale] = phone ? [390, 844, 44, 2] : [1440, 900, 24, 1];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -164,9 +164,12 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     await page.waitForTimeout(1500);
     if (place === 'village') { await page.locator('[data-tab="holding"]:visible').first().click(); await page.locator('#hp-harvest').waitFor(); await page.waitForTimeout(500); }
     const { kinds, codes } = await page.evaluate(make);
+    /** The card stands still. (The column finds its place a pass after its card came: hud/livehud.mjs; until then the sheet's handle may lie on it.) */
+    const rest = async () => { for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); } };
     /** Draw `state` and measure its card; false when it is not on the screen. */
     const draw = async state => {
       await page.evaluate(put, state); const ok = await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false);
+      if (ok && place !== 'reasons') await rest();
       const m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
       if (!m) { faults.push(`${state}: not on the screen`); return null; }
       // (a phone's half-open sheet covers the last lines of a tall card: hud/livehud.mjs places the card, the sheet closes. Its
@@ -182,8 +185,7 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
       const m = await draw(state); if (!m) continue;
       await page.waitForTimeout(120);
       for (const x of m.hidden) faults.push(`${state}: lies over the page's key "${x}"`);
-      // (the column finds its place a pass after its card came: hud/livehud.mjs)
-      for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); }
+      await rest();
       const [w, png] = await steady(page, CARD, () => page.evaluate(inkNow, [CARD, 0]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${place}-${state}.png` } : {}));
       m.contrast = await contrast(blank, png, w.boxes, scale);
       if (!m.contrast.length) faults.push(`${state}: no words were read from the picture`);

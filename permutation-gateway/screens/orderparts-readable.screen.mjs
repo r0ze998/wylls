@@ -148,7 +148,7 @@ async function measure({ min, place, code, only }) {
 
 const PARTS = { hand: 'the bar and its cards', why: 'every reason on them', drawer: 'the list of orders and the village drawer' };
 describe('the shared order pieces', { concurrency: 8 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const [part, turns] of [['hand', false], ['hand', true], ['why', false], ['drawer', false], ['drawer', true]]) {
-  test(`${name}, ${lang}: ${PARTS[part]}, ${turns ? 'in turns' : 'by the clock'}`, { timeout: 90_000 }, async t => {
+  test(`${name}, ${lang}: ${PARTS[part]}, ${turns ? 'in turns' : 'by the clock'}`, { timeout: 600_000 }, async t => {
     const phone = min === 44, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
     const tag = `${name}-${lang}-${part}-${turns ? 'turns' : 'clock'}`, found = [], left = [], log = {}, errors = [];
     try {

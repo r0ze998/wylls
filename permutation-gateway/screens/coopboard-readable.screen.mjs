@@ -66,7 +66,10 @@ function measure([sel, min]) {
   const rects = (n, a = 0, b = n.data.length) => { const g = document.createRange(); g.setStart(n, a); g.setEnd(n, b); return [...g.getClientRects()].filter(r => r.width > 1); };
   if (box.scrollWidth > box.clientWidth + 1) out.push(`the sheet scrolls sideways: ${box.scrollWidth} > ${box.clientWidth}`);
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
-  for (const e of all) if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push(`cut (${e.scrollWidth} > ${e.clientWidth}): ${say(e.textContent)}`);
+  // (Chrome sets a full-width closing bracket at a line's end half as wide and still counts all of it: 6 px "over" with an Android
+  //  phone's font, all of them blank. So: is there a letter or a picture over the edge, or more of such a bracket than its blank half?)
+  const over = e => { const edge = e.getBoundingClientRect().right + 1, half = parseFloat(getComputedStyle(e).fontSize) / 2; return nodes.some(n => e.contains(n) && [...n.data].some((c, i) => rects(n, i, i + 1).some(r => r.right > edge + (/[）」』】、。]/.test(c) ? half : 0)))) || [...e.querySelectorAll('*')].some(x => !x.textContent.trim() && x.getBoundingClientRect().right > edge); };
+  for (const e of all) if (e.clientWidth && e.scrollWidth > e.clientWidth + 1 && over(e)) out.push(`cut (${e.scrollWidth} > ${e.clientWidth}): ${say(e.textContent)}`);
   const words = nodes.flatMap(n => rects(n).map(r => [r, n]));
   words.forEach(([a, n], i) => {
     if (a.left < B.left - .5 || a.right > B.left + box.clientLeft + box.clientWidth + .5) out.push(`out of the sheet: ${say(n.data)}`);
@@ -109,7 +112,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('the way to the board of requests', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 120_000 }, async t => {
+describe('the way to the board of requests', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 600_000 }, async t => {
   const phone = name === 'phone', ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(10_000);

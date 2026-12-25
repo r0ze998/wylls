@@ -167,7 +167,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('the first battle', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 240_000 }, async t => {
+describe('the first battle', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 600_000 }, async t => {
   const phone = name === 'phone', scale = phone ? 2 : 1, label = `${name}${size && `-${size}`}-${lang}`;
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {

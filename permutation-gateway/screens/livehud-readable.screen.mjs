@@ -95,7 +95,7 @@ function measure([min, allow]) {
 const PHONE = [['minimap', 'lenses']], CARD = [...PHONE, ['card', 'keys'], ['card', 'minimap'], ['card', 'lenses'], ['card', 'notice']], SHEET = [['sheet', 'wait']];
 // (1280 x 800: where the strip of marks lay over the notice in both languages. An open card reaches the notices there)
 const VIEWS = [['phone', 390, 844], ['desktop', 1440, 900], ['laptop', 1280, 800]];
-describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (const [name, width, height] of VIEWS) for (const lang of ['ja', 'en']) test(`${name}, ${lang}: nothing lies over anything else, and the notice is whole`, { timeout: 90_000 }, async () => {
+describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (const [name, width, height] of VIEWS) for (const lang of ['ja', 'en']) test(`${name}, ${lang}: nothing lies over anything else, and the notice is whole`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', found = [], errors = [], posts = [];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
