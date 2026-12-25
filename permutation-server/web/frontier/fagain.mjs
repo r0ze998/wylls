@@ -3,12 +3,13 @@
 // devnet-play-act.mjs, routes/relay.mjs), or only the header `Retry-After` (guards.mjs; the front server passes it on).
 // A refusal can come long before a day's limit is reached — the gateway shares the last places out —, so the time is
 // always the gateway's own word: the page never makes one up from "today" or "midnight".
-import { L, fmtDateTime, fmtNum } from '../lang.mjs';
+// The sentences themselves are in fagain-text.mjs, which comes later (loadAgainTexts): the first load holds what decides,
+// not what is said. No import here.
 
 /** A shorter wait is said in seconds, a longer one by the clock. */
 const SOON_S = 60;
 /** The operator's limits are over within a day: a "time" further away than this is none. */
-const FAR_S = 3 * 86_400;
+export const FAR_S = 3 * 86_400;
 const whole = v => (Number.isSafeInteger(v) ? v : null);
 
 /**
@@ -26,16 +27,16 @@ export const againPart = r => ({ ...(whole(r?.retryAt) !== null ? { retryAt: r.r
 /** What a card keeps of the refusal its notice shows, so that fi18n.mjs `failureText` says the same there. */
 export const keptRefusal = r => ({ code: r?.code ?? 'Error', ...againPart(r), ...(r?.guest ? { guest: true } : {}) });
 
-/** `at` (unix seconds) on the player's clock, with the day when it is not today; the next full minute, never one too early. */
-export function clockText(at, now = Date.now()) {
-  const d = new Date(Math.ceil(at / 60) * 60_000), today = d.toDateString() === new Date(now).toDateString();
-  return fmtDateTime(d, { ...(today ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
-}
 /** The moment a refusal names (unix seconds) when it is a believable one, else null. */
 export const againAt = (r, now = Date.now()) => (whole(r?.retryAt) !== null && Math.abs(r.retryAt - now / 1000) < FAR_S ? r.retryAt : null);
-/** What to do about a refusal that names its wait, in one sentence; '' when it names none. A moment goes before a wait. */
-export function againText(r, now = Date.now()) {
-  const at = againAt(r, now), s = whole(r?.retryIn) ?? 0;
-  if (at !== null) return L`${clockText(at, now)} を過ぎたら、もう一度押してください。`;
-  return s > 0 && s <= FAR_S ? L`${fmtNum(Math.max(2, s))} 秒ほど待ってから、もう一度押してください。` : '';
+/** Whether a refusal names when to ask again at all. */
+export const waitNamed = r => againAt(r) !== null || (whole(r?.retryIn) ?? 0) > 0 && r.retryIn <= FAR_S;
+
+/** What fagain-text.mjs says, once it is here (it writes itself in); until then every text is the one the code had before. */
+export const againTexts = {};
+let asked = null;
+/** Bring the sentences: at the start of a real world's page, and again at a refusal if that failed. Never in the walletless demo, which meets no operator. `then`: draw again. */
+export function loadAgainTexts(then = null) {
+  if (globalThis.__wyllsDemo || againTexts.refusedNow) return null;
+  return asked ??= import('./fagain-text.mjs').then(() => { then?.(); }, e => { asked = null; console.error('frontier again texts:', e); });
 }
