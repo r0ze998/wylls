@@ -9,7 +9,9 @@
 // Keyless: phonelayout.mjs on a stub page (the shape of test-gaps-46-landscape-notice), no browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as P from '../demo/src/phonelayout.mjs';
+import { placeOf } from '../demo/src/nextbtn.mjs';
 import { feedSpot, GAP, ONE_NOTICE } from '../../permutation-server/web/frontier/hud/livehud.mjs';
 
 const BAR = 52, W = 348;
@@ -98,4 +100,15 @@ test('the live page and the demo decide it alike (feedSpot)', () => {
   assert.equal(P.WIDE_NOTICE, ONE_NOTICE); assert.equal(GAP, 8);
   // (only the demo's: with less room at the right than in the corner — a very low window — they stay in the corner)
   assert.equal(P.wideNotices({ cardTop: 110, under: BAR, first: 94, whole: 94, keys: 100 }).spot, 'corner');
+});
+
+test('the next-step button stands clear of the map\'s own keys, also when the house key makes the zoom column one key taller', () => {
+  // (measured on the built page at 1366x768 after the map was moved: the button at y 508-549 lay on "Nations", y 497-531)
+  const R = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  const keys = R(1098, 497, 1354, 531), size = { w: 179, h: 42 }, at = (tools, avoid) => { const p = placeOf({ tools, hand: null, tabs: R(560, 694, 998, 754) }, 1366, 768, { avoid, size, top: 56 }); return { ...p, top: 768 - p.bottom - size.h, foot: 768 - p.bottom }; };
+  const moved = R(1134, 558, 1170, 682), home = R(1134, 600, 1170, 682);
+  assert.ok(at(moved, []).top < keys.bottom, 'without the rule it lies on them');
+  assert.deepEqual([at(moved, [keys]).foot, at(moved, [keys]).hidden], [keys.top - 8, false], 'with it: 8 px above the row');
+  assert.deepEqual(at(home, [keys]), at(home, []), 'at home nothing moves');
+  assert.match(readFileSync(new URL('../demo/src/nextbtn.mjs', import.meta.url), 'utf8'), /const AVOID = \[[^\]]*'\.lenses'\];/, 'the page hands the row over');
 });

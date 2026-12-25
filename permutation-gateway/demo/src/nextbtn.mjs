@@ -481,7 +481,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */
-  const AVOID = ['#demo-goal', '#panel', '#war-pact-card', '#demo-result', '#demo-upright'];
+  // (lane6: `.lenses` — the map's own keys, "Nations" first. Once the map is moved away from home the zoom column gets its house key and is one key
+  //  taller; the button then stood on that row)
+  const AVOID = ['#demo-goal', '#panel', '#war-pact-card', '#demo-result', '#demo-upright', '.lenses'];
   let away = false, fullW = 220;
   function place() {
     const rect = sel => { const el = q(sel); return el && shown(el) ? el.getBoundingClientRect() : null; };
