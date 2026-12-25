@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settlingBannerView, settlingOf, staleBannerView } from '../../permutation-server/web/frontier/stale-banner.mjs';
+import { endedBannerView, launcherLostBannerView, settlingBannerView, settlingOf, staleBannerView } from '../../permutation-server/web/frontier/stale-banner.mjs';
+import { notOpenBannerView } from '../../permutation-server/web/frontier/world-not-open.mjs';
 import { createHerald } from '../../permutation-server/web/frontier/herald.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
@@ -45,8 +46,53 @@ test('settling behind: late, not stopped; a world that has resolved nothing yet 
   } finally { setLang('ja'); }
 });
 
+test('a part of the provinces is late: said from one in ten on, though the middle one is resolved in time', () => {
+  const part = (lateProvinces, provinces = 67) => settlingBannerView(record({ state: 'ok', turn: 80, settledThrough: 78, lateProvinces, provinces }));
+  setLang('ja');
+  assert.deepEqual(part(33), { hidden: false, reread: false, settling: 'part',
+    text: '一部の州で、ターンの決着が遅れています（67 州のうち 33 州）。その州では、戦いの結果は遅れて出て、進軍と編成は通らないことがあります。' });
+  assert.deepEqual([0, 6, 7].map(n => part(n).hidden), [true, true, false]);
+  assert.equal(part(1, 7).settling, 'part', 'a small world');
+  for (const [late, all] of [[null, 67], ['33', 67], [-1, 67], [1.5, 67], [33, null], [33, '67'], [0, 0]]) assert.deepEqual(part(late, all), HIDDEN, `${late} of ${all}`);
+  setLang('en');
+  try {
+    assert.equal(part(33).text, 'Turn results are late in some provinces (33 of 67). There, battle results come late, and marches and forming hosts may be refused.');
+  } finally { setLang('ja'); }
+});
+
+test('the server cannot read the world: said after five minutes, whatever the turns looked like then', () => {
+  const unread = (unreadSecs, over = { state: 'ok', turn: 80, settledThrough: 78, lateProvinces: 0 }) => settlingBannerView({ ...record(over), unreadSecs });
+  setLang('ja');
+  assert.deepEqual(unread(754), { hidden: false, reread: false, settling: 'unread',
+    text: 'サーバーが 12 分以上、世界の最新の状態を読めていません。いま見えているのはそのときのもので、再読み込みしても変わりません。' });
+  assert.equal(unread(754, {}).settling, 'unread', 'stopped, as far as it is known');
+  assert.equal(settlingBannerView({ settling: null, unreadSecs: 754 }).settling, 'unread', 'a herald that has not read it once since its start');
+  for (const n of [0, 299, null, undefined, '754', -754, 754.5, Infinity]) assert.deepEqual(unread(n), HIDDEN, String(n));
+  setLang('en');
+  try {
+    const en = unread(300).text;
+    assert.equal(en, 'The server has not been able to read the latest state of the world for 5 minutes or more. What you see is from then, and reloading does not change it.');
+    assert.doesNotMatch(en, BANNED_EN);
+  } finally { setLang('ja'); }
+});
+
+test('what stands on the line already stays, but "reload" gives way where a reload changes nothing', () => {
+  const delay = staleBannerView({ stale: { stale: true, behind: 75 } });
+  const lines = { stopped: record(), unread: { unreadSecs: 754 }, behind: record({ state: 'behind', turn: 80, settledThrough: 72 }), part: record({ state: 'ok', turn: 80, settledThrough: 78 }) };
+  for (const [name, r] of Object.entries(lines)) {
+    assert.equal(settlingBannerView(r).settling, name);
+    assert.equal(settlingBannerView(r, HIDDEN).settling, name, 'nothing stands there');
+    assert.deepEqual(settlingBannerView(r, delay), name === 'stopped' || name === 'unread' ? settlingBannerView(r) : delay, name);
+    // (the world ended, its start service is gone, it is not open yet, and a local play, whose page must not be reloaded)
+    for (const standing of [endedBannerView(), launcherLostBannerView(), notOpenBannerView({}), staleBannerView({ stale: { stale: true, behind: 75 }, localPlay: true })]) {
+      assert.equal(settlingBannerView(r, standing), standing, `${name}: ${standing.text}`);
+    }
+  }
+  assert.equal(settlingBannerView(record({ state: 'ok', turn: 10, settledThrough: 8, lateProvinces: 0 }), delay), delay);
+});
+
 test('all well, no word from the herald, or a word it does not know: no banner', () => {
-  assert.deepEqual(settlingBannerView(record({ state: 'ok', turn: 10, settledThrough: 8 })), HIDDEN);
+  assert.deepEqual(settlingBannerView(record({ state: 'ok', turn: 10, settledThrough: 8, lateProvinces: 0 })), HIDDEN);
   for (const r of [null, undefined, {}, { settling: null }, { settling: 'stopped' }, { settling: {} }, record({ state: 'broken' }), record({ turn: '1796' }), record({ turn: -1 }),
     record({ settledThrough: null }), record({ settledThrough: -2 }), record({ settledThrough: 1.5 }), record({ settledThrough: 1797 })]) {
     assert.equal(settlingOf(r), null, JSON.stringify(r));
@@ -67,5 +113,6 @@ test('from the herald\'s /h/season to the words: the record the page already rea
   };
   assert.deepEqual(await read(season), HIDDEN, 'a herald from before the block: as before');
   assert.equal((await read({ ...season, settling: block() })).settling, 'stopped');
-  assert.deepEqual(await read({ ...season, settling: block({ state: 'ok', settledThrough: 1794 }) }), HIDDEN);
+  assert.equal((await read({ ...season, settling: block(), unreadSecs: 754 })).settling, 'unread');
+  assert.deepEqual(await read({ ...season, settling: block({ state: 'ok', settledThrough: 1794, lateProvinces: 0 }), unreadSecs: 2 }), HIDDEN);
 });
