@@ -2025,6 +2025,10 @@ function renderHand() {
   renderLocalRevealStrip();
   reconcileExpedition();
   const model = handNow();
+  // (launch-lane3 2026-12-25) the village on the card is the open village: the bar finds its card by the selected tile, its orders go
+  // to the open village (controller.mjs activeHolding), and a chip, a feed line, a pin or a search hit selects a village's tile without
+  // opening it — the card of village B then trained, built and harvested for village A
+  if (model?.kind === 'village' && model.subject.holdingIndex !== (FS.activeHolding ?? 0)) { FS.activeHolding = model.subject.holdingIndex; invalidate('panel', 'tabs', 'rail'); }
   // (buildings on tiles: the lens goes with its card — the build card closed, another village or host chosen)
   if (FS.buildPick && model?.pop !== 'build' && mapRef?.picking) { try { mapRef.pickCancel(); } catch { /* the board's own */ } }
   syncRaisePreview(model);
@@ -2285,6 +2289,18 @@ function handHost(id) {
   FS.explore = null; FS.mapNote = null; FS.actor = null;
   invalidate('map', 'panel', 'tabs');
 }
+/**
+ * (launch-lane3 2026-12-25) Village `i` is about to be opened from outside the bar — its number on the plate, the plate pressed again,
+ * the hosts and the exploration screens: a card of ANOTHER village still in the bar is put away, as its 「閉じる」 does — but the
+ * keyboard stays on what was pressed. It would order for `i`, or (renderHand) take the open village back. A host in hand stays: its
+ * orders go to its own village.
+ */
+function dropOtherVillageCard(i) {
+  const sub = hand.subjectOf(FS);
+  if (sub?.kind === 'village' && sub.holdingIndex !== i) putHandAway();
+}
+/** What the hand holds is put away, with its card and its selection (「閉じる」, which then gives the keyboard to the map). */
+function putHandAway() { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); }
 /** Select one of the viewer's hosts wherever it stands: its tile is the selection and it has the hand. `fly`: bring it into view. */
 function selectHost(row, { fly = false } = {}) {
   if (!row) return false;
@@ -4829,7 +4845,7 @@ export const HUD_ACTIONS = {
   'hand-n': d => { FS.hand = { ...(FS.hand ?? {}), n: num(d.n) }; invalidate('panel'); },
   'hand-troops': d => { FS.hand = { ...(FS.hand ?? {}), troops: num(d.n), troopsAll: d.all === '1' }; invalidate('panel'); },
   'hand-info': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.inspectOpen = true; FS.hand = { ...(FS.hand ?? {}), pop: null }; FS.tab = 'map'; invalidate('map', 'panel', 'tabs', 'rail'); },
-  'hand-close': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); $('frontier-map')?.focus?.({ preventScroll: true }); },
+  'hand-close': () => { putHandAway(); $('frontier-map')?.focus?.({ preventScroll: true }); },
   'hand-turn': () => { FS.dialOpen = true; closeTermPop(); renderDialPop(); $('dial-pop')?.querySelector('button')?.focus?.({ preventScroll: true }); },
   'hand-far': d => farChoice(d.how),
   // the orders of the bar and its cards: the controller's own, and the card closes once the order is accepted
@@ -4906,13 +4922,13 @@ export const HUD_ACTIONS = {
     if (v && hs.length > 1) {
       const at = hs.map(h => (c => Math.hypot(c.x - v.x, c.y - v.y))((x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile))));
       const i = at.indexOf(Math.min(...at));
-      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { FS.activeHolding = i; invalidate('panel', 'rail'); }
+      if (i >= 0 && i !== (FS.activeHolding ?? 0)) { dropOtherVillageCard(i); FS.activeHolding = i; invalidate('panel', 'rail'); }
     }
   },
   'holding-go': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h) return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i;
     const c = (x => project(x.q, x.r))(tileHex(h.p, h.q, h.tile));
     camKeep.touch();
@@ -5122,7 +5138,7 @@ export const HUD_ACTIONS = {
     const p = num(d.p), q = num(d.q), site = num(d.site), gen = num(d.gen);
     const i = (FS.holdings ?? []).findIndex(o => o.p === p && o.q === q && o.site === site && (o.gen ?? 0) === gen);
     if (i < 0) { invalidate('panel'); return; }
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null;
     invalidate('panel', 'tabs', 'rail', 'map');
   },
@@ -5188,7 +5204,7 @@ export const HUD_ACTIONS = {
   'explore-village': d => {
     const i = num(d.i), h = FS.holdings?.[i];
     if (!h || FS.mode !== 'play') return;
-    clearWideSelect(FS);
+    clearWideSelect(FS); dropOtherVillageCard(i);
     FS.activeHolding = i; FS.explore = null; leaveReport(); FS.tab = 'hosts';
     invalidate('panel', 'tabs', 'rail', 'map');
     ACTIONS['explore-check']?.();

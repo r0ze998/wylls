@@ -2210,6 +2210,19 @@ function plotsFromMe(me) {
   const v = rec.village;
   for (const h of me.holdings ?? []) if (h && h.p === v.p && h.q === v.q && Object.isExtensible(h)) { try { Object.defineProperty(h, 'plots', { value: rec.plots, enumerable: false, configurable: true }); } catch { /* a frozen view */ } }
 }
+/**
+ * (launch-lane3 2026-12-25) Take a newly read list of the viewer's villages. The open village is kept by what it is (p, q, site, gen), not
+ * by its place in the list: a village lost, or one put before it, moved the places, and the orders of village C went to
+ * village A while C's card or screen was up. The open village itself gone: the first one is opened. Either way the page
+ * is drawn again before anything can be pressed (refresh goes on reading for a while after this).
+ */
+function adoptHoldings(list) {
+  const open = activeHolding(FS);
+  FS.holdings = list;
+  const at = open ? list.indexOf(holdingByRef(list, open)) : -1;
+  if (open && at !== (FS.activeHolding ?? 0)) { FS.activeHolding = Math.max(0, at); invalidate('map', 'panel', 'tabs', 'rail', 'chips'); }
+}
+
 /** Apply one /h/me read to the viewer. A missing Citizen is ready; a failed read is an error. */
 export function applyMeResult(me) {
   // (another kind of Citizen than the viewer's: refused like any other Citizen of another key, never adopted)
@@ -2222,7 +2235,7 @@ export function applyMeResult(me) {
     FS.meWorld = providerWorld();
     const before = FS.land?.stage;
     FS.citizen = me.citizen;
-    FS.holdings = me.holdings;
+    adoptHoldings(me.holdings);
     plotsFromMe(me);
     // (the world these holdings were read for: the moments wait for it after a change of world — app.mjs checkMoments)
     FS.holdingsWorld = providerWorld();
@@ -4137,7 +4150,7 @@ async function outpostRecheck(target, walletAddress) {
   const me = await herald.me(walletAddress).catch(() => ({ ok: false, code: 'Unavailable' }));
   if (!me.ok) return { ok: false, code: me.code ?? 'Unavailable' };
   if (FS.wallet?.address !== walletAddress) return { ok: false, code: 'NotOwner' };
-  FS.citizen = me.citizen; FS.holdings = me.holdings; FS.land = landState(me.citizen);
+  FS.citizen = me.citizen; adoptHoldings(me.holdings); FS.land = landState(me.citizen);
   const sources = [target, ...FS.holdings.filter(h => h.order === 1 || h.order === 2)];
   for (const [i, p] of sources.entries()) {
     if (sources.slice(0, i).some(s => s.p === p.p && s.q === p.q)) continue;
@@ -5059,7 +5072,7 @@ export const ACTIONS = {
     const me=await herald.me(walletAddress).catch(()=>({ok:false,code:'Unavailable'}));
     if(!me.ok) return failed(me);
     if(FS.wallet?.address!==walletAddress) return failed({code:'NotOwner'});
-    FS.citizen=me.citizen; FS.holdings=me.holdings; FS.land=landState(me.citizen);
+    FS.citizen=me.citizen; adoptHoldings(me.holdings); FS.land=landState(me.citizen);
     const sources=[target,...FS.holdings.filter(h=>h.order===1 || h.order===2)];
     for(const [i,p] of sources.entries()) {
       if(sources.slice(0,i).some(s=>s.p===p.p && s.q===p.q)) continue;
@@ -5391,7 +5404,7 @@ export const ACTIONS = {
     }
     const walletAddress = FS.wallet?.address;
     const me = walletAddress ? await herald.me(walletAddress).catch(() => ({ ok: false })) : { ok: false };
-    if (me.ok && FS.wallet?.address === walletAddress) { FS.citizen = me.citizen; FS.holdings = me.holdings; FS.land = landState(me.citizen); }
+    if (me.ok && FS.wallet?.address === walletAddress) { FS.citizen = me.citizen; adoptHoldings(me.holdings); FS.land = landState(me.citizen); }
     done(() => L`近くの州を調べました。`);
     return { ok: false, quiet: true };
   }),
