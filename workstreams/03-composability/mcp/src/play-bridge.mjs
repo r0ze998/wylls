@@ -27,7 +27,7 @@ import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizen
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, gatewayShim, heraldUrl } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, storeName, gatewayShim, heraldUrl } from './play-remote.mjs';
 
 export * from './play-remote.mjs';
 
@@ -94,8 +94,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const fresh = await remote.call('get_play_info', {}).catch(() => null);
     if (fresh?.ok) W.server = fresh.value;
     const st = W.store.state, sv = W.server?.server ?? null;
-    return { you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
-      stores: obs.stores ? obs.stores.map(s => ({ resource: s.resource, value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
+    return { ...(sv?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
+      stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today } : null,
     mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
@@ -108,8 +108,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const blocked = blockedWhy(st, obs.bell, now());
     const rule = localRule({ candidates: c.candidates });
     const wait = W.budget.check(WORST_LAMPORTS.act);
-    return { turn: obs.bell, canActNow: !blocked && !(wait && wait.untilMs > now()), ...(blocked ? { blocked } : {}), ...(wait && wait.untilMs > now() ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}),
-      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: c.why ?? [], oneOrderPerTurn: true };
+    return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, canActNow: !blocked && !(wait && wait.untilMs > now()), ...(blocked ? { blocked } : {}), ...(wait && wait.untilMs > now() ? { myLimit: { why: wait.why, until: new Date(wait.untilMs).toISOString() } } : {}),
+      options: c.candidates.map(offer), suggested: rule.choice, suggestedWhy: rule.why, notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), ...(c.why ?? [])], oneOrderPerTurn: true };
   };
   const act = async ({ choice }) => {
     const W = await world();

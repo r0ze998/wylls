@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS } from '../src/play-remote.mjs';
+import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, storeName } from '../src/play-remote.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
 import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
 
@@ -188,4 +188,11 @@ test('P4 MCP over stdio by hand', async () => {
   assert.equal(JSON.parse(await handle('[]')).error.code, -32600);
   assert.equal(await handle(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} })), null, 'a stray response is not answered');
   assert.match(BRIDGE_INSTRUCTIONS, /no money value/);
+});
+
+test('P5 what a player is told before anything is asked: dry run, the nation, a store by its name in the guide', () => {
+  assert.match(DRY_RUN_AHEAD, /nothing is sent/); assert.match(DRY_RUN_SAYS, /not an error/);
+  assert.doesNotMatch(DRY_RUN_SAYS, /next turn/, 'the bridge holds the order for a few turns after a dry run');
+  assert.equal(nationNote(2), 'You would enter Cinder (nation 2); this bridge has no order that changes it later. For another nation, start the bridge with --nation 0-5 before you enter: 0 Aster, 1 Borealis, 2 Cinder, 3 Dunmar, 4 Ember, 5 Fjordal.');
+  assert.deepEqual(['Food', 'Horses', 'Gold'].map(storeName), ['Food', 'Arms', 'Gold']);
 });
