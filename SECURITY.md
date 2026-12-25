@@ -1,19 +1,20 @@
 # Security
 
-> **Draft, 2026-12-25.** The owner has not approved this page yet, and a private way to report is still missing
-> (marked below). 日本語は[下](#セキュリティ)にあります。
+> **Draft, 2026-12-26.** The owner has not approved this page yet. 日本語は[下](#セキュリティ)にあります。
 
 Wylls runs on a test network (Solana devnet). Nothing in it has money value. A weakness can still harm people who play:
 it can stop the world, spoil their game, or show what should stay private. Please tell us.
 
 ## How to report
 
-1. Write to **[to fill in: private contact]**.
+1. On GitHub, open the **Security and quality** tab of this repository and press **Report a vulnerability**
+   ([straight to the form](https://github.com/r0ze998/wylls/security/advisories/new)). You need a GitHub account. The report
+   is private: until we publish it, only you, the people who run this repository and anyone they add to it can read it.
 2. Say what you found, where (file, page or address of the program), how you noticed it, and what could happen.
 3. Do not put the details in a public issue, a pull request or a post before it is fixed.
 
-While the contact above is empty, open a public issue with the title "Security report" and **no details**. We will answer
-there with a private way to send them.
+Without a GitHub account: tell @wyllsOS on X that you found a weakness, with **no details**. We will answer with a private
+way to send them.
 
 Never send a wallet's secret words, a secret key or a token, neither yours nor another person's. We never need them.
 
@@ -43,19 +44,22 @@ way.
 
 # セキュリティ
 
-> **下書き（2026-12-25）。** 運営者の承認はまだです。非公開で知らせる方法も、まだ決まっていません（下の［未記入］）。
+> **下書き（2026-12-26）。** 運営者の承認はまだです。
 
 Wylls はテスト用ネットワーク（Solana devnet）で動きます。お金としての価値はありません。それでも弱点があると、世界が
 止まる、遊んでいる人の記録がこわれる、人に見せないはずのものが見える、といった害が出ます。見つけたら知らせてください。
 
 ## 知らせ方
 
-1. **［未記入：非公開の連絡先］** に書いてください。
+1. GitHub で、このリポジトリの「Security and quality」のタブを開き、**「Report a vulnerability」** を押してください
+   （[報告の画面へ](https://github.com/r0ze998/wylls/security/advisories/new)）。GitHub のアカウントが要ります。
+   報告は公開されません。運営者が公開するまで、読めるのは、あなたと、このリポジトリを管理する人と、その人が報告に
+   加えた人だけです。
 2. 見つけたこと、場所（ファイル、ページ、プログラムの番号）、気づいたきっかけ、起こりうることを書いてください。
 3. 直るまでは、公開の issue、pull request、投稿に、くわしい内容を書かないでください。
 
-上の連絡先が空のあいだは、題名を「Security report」にした公開の issue を、**くわしい内容なしで**作ってください。
-非公開で送る方法を、そこで返事します。
+GitHub のアカウントがない人は、X の @wyllsOS に、弱点を見つけたことだけを知らせてください。**くわしい内容は書かないで
+ください。** 非公開で送る方法を、返事で伝えます。
 
 ウォレットの秘密の言葉、秘密鍵、トークンは、自分のものも人のものも送らないでください。必要になることはありません。
 

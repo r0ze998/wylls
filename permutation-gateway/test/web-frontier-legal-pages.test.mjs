@@ -300,21 +300,23 @@ test('the demo build puts the same links under its More sheet, without a script'
   for (const f of ['terms.html', 'privacy.html', 'legal.css']) assert.ok(!build.match(/const SKIP = \[.*/)[0].includes(f.split('.')[0]), `${f} is copied`);
 });
 
-test('SECURITY.md: both languages, a draft, no address, no promise', () => {
+test('SECURITY.md: both languages, a draft, the same private way to report, no e-mail address, no promise', () => {
   const s = src('SECURITY.md');
+  // GitHub's private vulnerability reporting, switched on by the owner on 2026-12-26. Whether it still is, no test here can see:
+  //   gh api repos/r0ze998/wylls/private-vulnerability-reporting
+  const form = 'https://github.com/r0ze998/wylls/security/advisories/new';
   const rule = s => {
     assert.match(s, /^# Security$/m); assert.equal(s.split('\n# セキュリティ\n').length, 2);
-    const [en, ja] = s.split('\n# セキュリティ\n'), left = { en: en.match(/\[to fill in: [^\]]+\]/g) ?? [], ja: ja.match(/［未記入：[^］]+］/g) ?? [] };
-    assert.equal(left.ja.length, left.en.length, 'filled in both languages or in neither');
-    // as long as there is no private contact, the page says so and names another way
-    const none = left.en.includes('[to fill in: private contact]'); assert.equal(left.ja.includes('［未記入：非公開の連絡先］'), none);
-    for (const [text, w] of [[en, 'a private way to report is still missing'], [en, 'While the contact above is empty'], [ja, '非公開で知らせる方法も、まだ決まっていません'], [ja, '上の連絡先が空のあいだは']]) assert.equal(text.includes(w), none, `as long as the contact is empty, and no longer: "${w}"`);
-    assert.ok(mails(s) <= (none ? 0 : 1), 'no e-mail address but the contact that the operator fills in'); assert.doesNotMatch(s, /wylls\.xyz/i);
+    for (const [lang, text] of Object.entries({ en: s.split('\n# セキュリティ\n')[0], ja: s.split('\n# セキュリティ\n')[1] })) {
+      assert.ok(text.includes(`](${form})`) && text.includes('Security and quality') && text.includes('Report a vulnerability'), `${lang}: where to report, with GitHub's own names`);
+      assert.ok(text.includes('@wyllsOS'), `${lang}: a way for people without a GitHub account`);
+      assert.doesNotMatch(text, /\[to fill in:|［未記入：/, `${lang}: nothing left to fill in`);
+    }
+    assert.equal(mails(s), 0, 'no e-mail address'); assert.doesNotMatch(s, /wylls\.xyz/i);
     assert.match(s, /draft/i); assert.match(s, /下書き/);
   };
   rule(s);
-  // filled in, with the sentences on the empty contact gone: nothing to change here; in one language only: refused
-  const en = s.replace('[to fill in: private contact]', 'help@example.org').replace(', and a private way to report is still missing\n> (marked below)', '').replace(/While the contact above is empty[^]*?\n\n/, '');
-  const both = en.replace('［未記入：非公開の連絡先］', 'help@example.org').replace('非公開で知らせる方法も、まだ決まっていません（下の［未記入］）。', '').replace(/上の連絡先が空のあいだは[^]*?\n\n/, '');
-  rule(both); if (en !== s) assert.throws(() => rule(en), /both languages/);
+  // a change in one language only, and an address: refused
+  assert.throws(() => rule(s.replace(form, 'https://github.com/r0ze998/wylls/issues/new')), /en: where to report/);
+  assert.throws(() => rule(`${s}\nhelp@example.org\n`), /no e-mail address/);
 });
