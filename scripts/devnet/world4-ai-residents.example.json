@@ -29,6 +29,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     },
@@ -42,6 +43,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     },
@@ -55,6 +57,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     },
@@ -68,6 +71,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     },
@@ -81,6 +85,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     },
@@ -94,6 +99,7 @@
       "maxInferenceUsdDay": 0,
       "minGapMs": 20000,
       "cadenceMs": 15000,
+      "marches": false,
       "newKey": true,
       "enabled": true
     }

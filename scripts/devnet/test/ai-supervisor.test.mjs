@@ -311,6 +311,26 @@ test('archetype: validated, off by default, and handed to the resident; the exam
   }
 });
 
+test('marches: off unless the settings say so; a wrong or half setting is refused before anything starts', () => {
+  const tmp = mkTmp();
+  try {
+    const one = (r) => baseConfig(tmp.dir, { residents: [{ id: 'x', nation: 0, ...r }] }), args = (r) => { const c = one(r); return buildResidentArgs(c, c.residents[0], '/fake/client.mjs'); };
+    const plain = args({});
+    assert.ok(!plain.includes('--marches') && !plain.includes('--max-marches-day'), 'not named: the arguments the resident always got');
+    assert.deepEqual(args({ marches: false }), plain);
+    assert.deepEqual(args({ marches: true }), [...plain.slice(0, plain.indexOf('--new-key') + 1), '--marches', ...plain.slice(plain.indexOf('--new-key') + 1)], 'how many a day is then the resident\'s own choice');
+    const four = args({ marches: true, maxMarchesDay: 3 }); assert.equal(four[four.indexOf('--marches') + 1], '--max-marches-day'); assert.equal(four[four.indexOf('--max-marches-day') + 1], '3');
+    for (const marches of ['true', 1, null, 'yes']) assert.throws(() => one({ marches }), /x: marches must be true or false/, String(marches));
+    for (const maxMarchesDay of [0, 11, 1.5, '3', null]) assert.throws(() => one({ marches: true, maxMarchesDay }), /x: maxMarchesDay must be 1\.\.10/, String(maxMarchesDay));
+    // (the resident refuses a number without --marches, and would never start)
+    for (const r of [{ maxMarchesDay: 3 }, { marches: false, maxMarchesDay: 3 }]) assert.throws(() => one(r), /x: maxMarchesDay goes with marches: true/);
+    const example = validateConfig({ ...JSON.parse(readFileSync(EXAMPLE_CFG_PATH, 'utf8')), gateway: 'https://world.example/gw', herald: 'https://world.example', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: 'x', stateRoot: tmp.dir });
+    assert.ok(example.residents.every((r) => r.marches === false), 'the example opens nothing');
+  } finally {
+    tmp.done();
+  }
+});
+
 test('inference budget handed to a resident: its own cap, never more than its share of the fleet cap, 0 when either is 0', () => {
   const tmp = mkTmp();
   try {

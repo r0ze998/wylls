@@ -11,6 +11,9 @@
 // fleet cap) as a hard daily budget it enforces itself before every call. The caps here stay the second line: a
 // resident whose recorded inference spend reaches its cap is paused as before.
 //
+// (launch lane 3) A resident with `"marches": true` also marches, while the world's operator pays marches: it is handed `--marches`,
+// and with `maxMarchesDay` its own number a day (`--max-marches-day`; without it, the resident's own). Off unless it is written.
+//
 // Zero keys are generated, read, or logged here: each resident manages its own key files
 // via --key / --session-key / --new-key.
 //
@@ -42,6 +45,7 @@ export const HARD_CEILINGS = Object.freeze({
   minGapMs: 5_000,
   maxResidents: 24,
   maxInferenceUsdDay: 50,
+  maxMarchesDay: 10, // (the resident's own limit, MARCH_LIMITS.perDayMax in resident/local/war.mjs: more, and it would refuse to start)
 });
 
 export const DEFAULT_BACKOFF = Object.freeze({
@@ -207,6 +211,15 @@ export function validateConfig(raw) {
       throw new Error(`Resident ${r.id}: archetype must be one of ${ARCHETYPE_NAMES.join(', ')}`);
     }
 
+    const marches = r.marches === undefined ? false : r.marches;
+    if (typeof marches !== 'boolean') throw new Error(`Resident ${r.id}: marches must be true or false`);
+    if (r.maxMarchesDay !== undefined) {
+      if (!Number.isInteger(r.maxMarchesDay) || r.maxMarchesDay < 1 || r.maxMarchesDay > HARD_CEILINGS.maxMarchesDay) {
+        throw new Error(`Resident ${r.id}: maxMarchesDay must be 1..${HARD_CEILINGS.maxMarchesDay}`);
+      }
+      if (!marches) throw new Error(`Resident ${r.id}: maxMarchesDay goes with marches: true`);
+    }
+
     const dir = r.dir ? path.resolve(raw.stateRoot, r.dir) : path.join(raw.stateRoot, r.id);
     const keyPath = r.keyPath ? path.resolve(raw.stateRoot, r.keyPath) : path.join(dir, 'wallet.json');
     const sessionKeyPath = r.sessionKeyPath ? path.resolve(raw.stateRoot, r.sessionKeyPath) : path.join(dir, 'session.json');
@@ -229,6 +242,8 @@ export function validateConfig(raw) {
       maxInferenceUsdDay,
       minGapMs,
       cadenceMs,
+      marches,
+      maxMarchesDay: r.maxMarchesDay ?? null,
       dir,
       keyPath,
       sessionKeyPath,
@@ -443,6 +458,7 @@ export function buildResidentArgs(config, resident, clientScriptPath) {
     '--cadence-ms', String(resident.cadenceMs),
   ];
   if (resident.newKey) args.push('--new-key');
+  if (resident.marches) args.push('--marches', ...(resident.maxMarchesDay == null ? [] : ['--max-marches-day', String(resident.maxMarchesDay)]));
   // (off by default: a resident without an archetype gets the arguments it always got)
   if (resident.archetype) {
     args.push('--archetype', resident.archetype);
