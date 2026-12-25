@@ -66,8 +66,8 @@ test('tg57: Q-LP66-1 (a), rendered: every building row says its best tile; a kin
   assert.deepEqual(r.get(6), { cls: 'build-row', line: null, lineCls: null, disabled: false }, 'the walls stand on no tile: no line');
   setLang('ja');
   const j = rows(world());
-  assert.equal(j.get(0).line, 'いちばん良いマス：草原（小麦） +18/時');
-  assert.equal(j.get(1).line, 'いちばん良いマス（いちばん近い）：草原 +10/時');
+  assert.equal(j.get(0).line, 'いちばん良いマス：草原（小麦） +18/\u2060時');
+  assert.equal(j.get(1).line, 'いちばん良いマス（いちばん近い）：草原 +10/\u2060時');
   assert.equal(j.get(5).line, '空いているマスがありません');
   setLang('en');
 });
@@ -145,7 +145,7 @@ test('tg57: Q-BLD3-1 (a), rendered: the fan\'s tokens say the best tile in a few
   assert.doesNotMatch(f.get(6).aria, /tile/i);
   setLang('ja');
   const j = fan(world());
-  assert.deepEqual([j.get(0).line, j.get(0).title], ['最良：草原 +18', 'いちばん良いマス：草原（小麦） +18/時']);
+  assert.deepEqual([j.get(0).line, j.get(0).title], ['最良：草原 +18', 'いちばん良いマス：草原（小麦） +18/\u2060時']);
   assert.deepEqual([j.get(5).line, j.get(5).title], ['空きマスなし', '空いているマスがありません']);
   setLang('en');
   // a world without buildings on tiles: the fan as before
