@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as DN from '../../permutation-server/web/frontier/devnetnotice.mjs';
+import { LEGAL_LINKS, emptyBlanks } from '../demo/legalpages.mjs';
 
 const src = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
 const W = 'permutation-server/web/frontier/';
@@ -85,9 +86,6 @@ const RULES = {
 for (const [name, page] of Object.entries(PAGES)) for (const [what, rule] of Object.entries(RULES)) test(`${name}: ${what}`, () => rule(page, name));
 
 test('the operator can fill in the blanks without a change to this file, and a page with an empty one is not published', () => {
-  // demo/check.mjs is a script that reads the built demo and exits, so its function is taken out by its two marks
-  const check = src('permutation-gateway/demo/check.mjs');
-  const emptyBlanks = new Function(`${check.match(/\/\/ >>> emptyBlanks[^\n]*\n([\s\S]*?)\/\/ <<< emptyBlanks/)[1]}\nreturn emptyBlanks;`)();
   const all = (page, name) => { for (const rule of Object.values(RULES)) rule(page, name); };
   const fill = (page, contact) => page.replace(MARK, (m, b, words) => (b === 'contact' ? contact : words.startsWith('［') ? '答え' : 'the answer')).replace(NOTE.ja, '').replace(NOTE.en, '');
   for (const [name, page] of Object.entries(PAGES)) {
@@ -109,7 +107,9 @@ test('the operator can fill in the blanks without a change to this file, and a p
     })) { assert.throws(() => all(bad, name), assert.AssertionError, `${name}: ${why}`); assert.notDeepEqual(emptyBlanks(bad), [], `${name}: ${why}`); }
     assert.throws(() => all(one({ ja: '答え', en: 'the answer' }), name), /coloured parts/, `${name}: the sentence on the coloured parts goes with the last blank`);
   }
-  // It holds back a publication only because it runs before every one: the workflow uploads nothing that it has not passed.
+  // demo/check.mjs asks it of both pages, and holds a publication back only because the workflow uploads nothing that it has not passed
+  const check = src('permutation-gateway/demo/check.mjs');
+  assert.match(check, /^import \{ emptyBlanks \} from '\.\/legalpages\.mjs';$/m);
   assert.match(check, /for \(const f of \['terms\.html', 'privacy\.html'\]\) \{\n[^\n]*emptyBlanks\(s\);\n  check\(s !== null && empty\.length === 0, /);
   const flow = src('.github/workflows/pages-demo.yml'), at = w => { assert.equal(flow.split(w).length, 2, `once in pages-demo.yml: ${w}`); return flow.indexOf(w); };
   assert.ok(at('node build.mjs --base') < at('node check.mjs --site-url') && at('node check.mjs --site-url') < at('actions/upload-pages-artifact@'));
@@ -265,8 +265,8 @@ test('the live devnet notice links to both pages in the language of the page, in
 test('the demo build puts the same links under its More sheet, without a script', () => {
   const build = src('permutation-gateway/demo/build.mjs');
   assert.equal(src(`${W}index.html`).split('    <div id="panel-body"></div>\n').length, 2, 'the line the build looks for');
-  const links = new Function(`${build.match(/const legalLinks = [^\n]*\nconst LEGAL_LINKS = [^\n]*\n/)[0]}return LEGAL_LINKS;`)();
-  assert.equal(links, `    <p class="demo-legal">${['ja', 'en'].map(l => { setLang(l); return DN.linksHtml().toString().replace('<span class="dn-links">', `<span lang="${l}">`); }).join('')}</p>\n`, 'the same links as the live page has, in both languages');
+  assert.match(build, /^import \{ LEGAL_CSS, LEGAL_LINKS \} from '\.\/legalpages\.mjs';$/m); assert.match(build, /s = s\.replace\(END, \(\) => END \+ LEGAL_LINKS\)\.replace\('<\/head>', \(\) => `\$\{LEGAL_CSS\}<\/head>`\);/);
+  assert.equal(LEGAL_LINKS, `    <p class="demo-legal">${['ja', 'en'].map(l => { setLang(l); return DN.linksHtml().toString().replace('<span class="dn-links">', `<span lang="${l}">`); }).join('')}</p>\n`, 'the same links as the live page has, in both languages');
   for (const f of ['terms.html', 'privacy.html', 'legal.css']) assert.ok(!build.match(/const SKIP = \[.*/)[0].includes(f.split('.')[0]), `${f} is copied`);
 });
 

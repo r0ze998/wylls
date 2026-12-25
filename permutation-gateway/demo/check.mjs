@@ -15,6 +15,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { emptyBlanks } from './legalpages.mjs';
 
 const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' }, 'arena-walk': { type: 'boolean', default: false } } });
 const D = opt.dir;
@@ -30,16 +31,6 @@ function firstLoadBudget(bytes, maxKib) {
   return { ok, bytes, maxBytes, text: `${kib} KiB / ${maxKib} KiB, ${ok ? `${maxBytes - bytes} B left` : `${bytes - maxBytes} B over`}` };
 }
 // <<< firstLoadBudget
-// >>> emptyBlanks (test/web-frontier-legal-pages.test.mjs reads the function between these two marks)
-// What the operator still has to fill in on a page: the names of its <mark data-blank="…">, in their order. Such a text that has lost
-// its mark is no answer either ("[to fill in: …]"; the draft note's own "[to fill in] parts" is a word, not a blank). Comments do not
-// count: nobody reads them on the page.
-function emptyBlanks(html) {
-  const shown = html.replace(/<!--[\s\S]*?-->/g, '');
-  const names = [...new Set([...shown.matchAll(/data-blank(?:="([^"]*)")?/g)].map(m => m[1] || 'one without a name'))];
-  return names.length > 0 ? names : [...shown.matchAll(/［未記入：[^］]*］|\[to fill in: [^\]]*\]/g)].map(m => m[0]);
-}
-// <<< emptyBlanks
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
