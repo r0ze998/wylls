@@ -23,7 +23,7 @@
 // The package-free plumbing (arguments, the server client, the shim, the tool texts, stdio) is src/play-remote.mjs.
 // KEY-FREE module: the two keys are `{address, signMessage}` objects made by the caller (bin: key files, mode 0600).
 import path from 'node:path';
-import { existsSync, appendFileSync } from 'node:fs';
+import { existsSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { chainSecondsOf } from '../examples/external-resident/public.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
@@ -35,7 +35,7 @@ import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
-import { NEVER_OFFERED, aimOf, tellMarch, marchNote, marchNext, marchNews, marchesView, chosenWar } from './play-march.mjs';
+import { NEVER_OFFERED, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, chosenWar } from './play-march.mjs';
 
 export * from './play-remote.mjs';
 export * from './play-march.mjs';
@@ -44,6 +44,19 @@ const plain = v => JSON.parse(JSON.stringify(v ?? null, (_, x) => (typeof x === 
 let liveBridge = false;
 /** A turn kept for an army that a late province still holds up: when to look again (the wait is never longer than some minutes, 13-citizens war.mjs SETTLE_WAIT_SECS). */
 const ASK_AGAIN_SECS = 120;
+/** `detail` of an order that the relay took: its transaction has a name, only its landing is not confirmed. */
+const TAKEN = /^transaction [1-9A-HJ-NP-Za-km-z]{64,90}$/;
+/** The `march` lines at the end of this player's decision log (the last half megabyte: months of play); [] when it cannot be read. */
+function marchLines(file, most = 512 * 1024) {
+  let fd = null;
+  try {
+    fd = openSync(file, 'r');
+    const { size } = fstatSync(fd), b = Buffer.alloc(Math.min(size, most));
+    readSync(fd, b, 0, b.length, size - b.length);
+    // (a line cut in two, at the start of the piece or by a crash, is none)
+    return b.toString('utf8').split('\n').flatMap(t => { try { const l = JSON.parse(t); return l?.step === 'march' ? [l] : []; } catch { return []; } });
+  } catch { return []; } finally { if (fd !== null) closeSync(fd); }
+}
 
 /**
  * The bridge. `remote`: createRemote(...). `keys`: `{wallet, session}` — two different `{address, signMessage}`.
@@ -65,7 +78,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const patched = (url, init) => (String(url instanceof Request ? url.url : url).startsWith(`${SHIM_BASE}/`) ? shim(url, init) : realFetch(url, init));
   globalThis.fetch = patched;
   const logFile = path.join(dir, 'decisions.jsonl');
-  const lines = [];
+  const lines = [], before = marchLines(logFile);
   const out = (step, extra = {}) => { const l = plain({ at: new Date(now()).toISOString(), step, ...extra }); lines.push(l); try { appendFileSync(logFile, `${JSON.stringify(l)}\n`, { mode: 0o600 }); } catch { /* the answer still says it */ } log(step, l); };
 
   /** Connect once (and again after a failure): the world, the state, the observer, the transport. */
@@ -85,7 +98,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const budget = createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
       const getJson = deps.getJson ?? heraldGetJson(base);
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
-      const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: out, now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;
+      const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;
       let lastObs = null;
       const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: perDay > 0, deps: { getJson } });
       const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) lastObs = x; return x; };
@@ -129,7 +142,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today } : null,
-    ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), lines.map(marchNews).filter(Boolean)) } : {}),
+    ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
     mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
     notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
   };
@@ -138,13 +151,13 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     await refresh(W);
     const st = W.store.state, war = await warOf(W, obs);
     if (war) obs.war = war;
-    const c = localCandidates(obs, st, { limits: lim });
+    const c = localCandidates(obs, st, { limits: lim }), own = war?.on ? localCandidates({ ...obs, war: undefined }, st, { limits: lim }).candidates : [];
     const blocked = blockedWhy(st, obs.bell, now());
     // (a turn the rule would keep for an army that a late province still holds up)
     const kept = war ? turnKeptFor(c.candidates, obs) : null;
     const rule = kept ? { choice: 'wait', why: `${kept}; ask again in a few minutes` } : localRule({ candidates: c.candidates });
     const wait = W.budget.check(WORST_LAMPORTS.act);
-    const options = c.candidates.map(x => offer(x, W, war)), aim = aimOf(war, placesOf(W));
+    const options = c.candidates.map(x => offer(x.kind === 'muster' ? musterFor(x, own.find(y => y.id === x.id)) : x, W, war)), aim = aimOf(war, placesOf(W));
     shown.clear();
     if (aim) shown.set(aim.id, aim);
     return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, ...mayAct({ halted: isHalted(), blocked, wait, now: now() }),
@@ -169,13 +182,13 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
     const send = async (order, o) => W.transport.send(order, o);
-    const war = W.marches ? chosenWar({ port: W.marches, choice, shown, places: () => placesOf(W) }) : null;
+    const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
     const r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, log: out, limits: lim, provider, nowMs: now });
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
     const changed = war?.changed() ?? null, march = r.order === MARCH_ORDER ? offered?.find(x => x.id === picked)?.march ?? null : null;
-    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: r.outcome === 'unknown' ? null : !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
+    if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: r.outcome === 'unknown' ? (TAKEN.test(acted?.detail ?? '') ? true : null) : !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
     else if (changed && r.did === 'wait') {
       Object.assign(res, { sent: false, why: `not sent: ${changed.why}. Ask for "${changed.aim.id}" to send it`, nowOnOffer: { id: changed.aim.id, ...changed.march } });
       shown.set(changed.aim.id, changed.aim);   // (told now, and only now)
@@ -185,7 +198,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
     if (march) {
-      Object.assign(res, { march }, marchNext(res.outcome, march));
+      Object.assign(res, { march }, marchNext(res.outcome, march, res.sent === true));
       if (res.sent === false && refusal?.code) Object.assign(res, { code: refusal.code, detail: refusal.message });
     }
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)

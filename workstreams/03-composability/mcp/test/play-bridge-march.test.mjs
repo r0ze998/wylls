@@ -6,11 +6,14 @@
 //   M1 offered, sent once, told to its end      M2 a dry run is a rehearsal        M3 closed: by the server, by the world, half way
 //   M4 a limit of the server on marches         M5 every refusal of the server is "not sent" for the march's own sender
 //   M6 the answer is lost: never sent again     M7 what the player chose is not put off for a march; a late province is told
-//   M8 only to the keep it was shown            M9 the words
+//   M8 only while it is the march it was shown   M9 the words     M10 an army of 100 can still be formed
+//   M11 how a march ended is told after a restart too
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, appendFileSync } from 'node:fs';
+import path from 'node:path';
 import { marchWorld, keepsNear, onlyKeeps } from '../e2e/march-world.mjs';
-import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView } from '../src/play-bridge.mjs';
+import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor } from '../src/play-bridge.mjs';
 import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
 
@@ -93,6 +96,16 @@ test('M3 closed: no march is offered and the player is told why; one that closes
     const act = await g.ask('play_act', { choice: other(then).id });
     assert.deepEqual([act.did, act.outcome, departs(g).length], ['act', 'landed', 0], JSON.stringify(act));
   });
+  // (the options know it by the server's word, the march port not yet: "suggested" goes by the same word)
+  await run({ limits: MARCHES }, async g => {
+    g.bridge(g.player('m3'));
+    await g.until(mayMarch);
+    g.op.over.marches = false; g.clock.t += 20;
+    const o = await g.ask('play_options');
+    assert.equal(armyOf(o), null); assert.ok(o.suggested !== 'wait' && !isArmy(o.suggested), o.suggested);
+    const r = await g.ask('play_act', { choice: 'suggested' });
+    assert.deepEqual([r.did, r.order, r.outcome, g.op.seen.marches.length], ['act', o.options.find(x => x.id === o.suggested).order, 'landed', 0], JSON.stringify(r));
+  });
 });
 
 test('M4 the server\'s marches of the day are used: said so, this march is not sent, and every other order still goes', () => run({ limits: { globalMarchesPerDay: 1 } }, async g => {
@@ -155,7 +168,7 @@ test('M7 a late province: the rule keeps the turn, and says so; what the player 
   });
 });
 
-test('M8 an army goes only to the keep its player was shown', () => run({ limits: MARCHES }, async g => {
+test('M8 an army goes only while it is the march its player was shown', () => run({ limits: MARCHES }, async g => {
   const p = g.player('m8', { near: v => new Set(keepsNear(g.w, v, 2, 2).map(k => k.keep.holder)).size > 1 }), near = keepsNear(g.w, p.home, 2, 2), one = near[0], two = near.find(k => k.keep.holder !== one.keep.holder);
   onlyKeeps(g.w, [one]);
   g.bridge(p);
@@ -165,7 +178,7 @@ test('M8 an army goes only to the keep its player was shown', () => run({ limits
   onlyKeeps(g.w, [two]); g.pass();
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.sent, g.op.seen.marches.length], ['wait', false, 0], JSON.stringify(r));
-  assert.match(r.why, /^not sent: this army would go to another keep now than the one you were shown\. Ask for "march:\d+" to send it$/);
+  assert.match(r.why, /^not sent: this march is not the one you were shown any more \(another keep, or its guard or the way there changed\)\. Ask for "march:\d+" to send it$/);
   assert.notEqual(r.nowOnOffer.march.heldBy, m.march.heldBy);
   // told, and asked for again: it goes, to that one
   const yes = await g.ask('play_act', { choice: r.nowOnOffer.id });
@@ -183,18 +196,18 @@ test('M8b a bridge that has just started has shown nothing: the first order for 
   assert.equal((await g.ask('play_act', { choice: m.id })).outcome, 'landed');
 }));
 
-test('M8c what counts as the same keep: its place where the port says it, else its holder and guard; a refused look is not a showing', async () => {
+test('M8c what counts as the same march: the place where the port says it, else its holder, guard and distance; a refused look is not a showing', async () => {
   const war = (over = {}) => ({ on: true, march: { id: 'm1', kind: 'march', host: '9', troops: 500, guard: 100, holder: 3, arriveBell: 40, turns: 6, lag: 0, ...over } });
   const at = (p, q, id = 'm1') => ({ next: { id, to: { p, q, tile: 4 } }, marches: [] });
   const a = aimOf(war(), at(1, 2));
-  assert.deepEqual(a, { id: 'march:9', holder: 3, guard: 100, to: { p: 1, q: 2, tile: 4 } });
+  assert.deepEqual(a, { id: 'march:9', holder: 3, guard: 100, turns: 6, to: { p: 1, q: 2, tile: 4 } });
   assert.deepEqual([sameAim(a, aimOf(war({ id: 'm2', guard: 96, arriveBell: 41 }), at(1, 2, 'm2'))), sameAim(a, aimOf(war(), at(1, 3))), sameAim(a, aimOf(war({ holder: 4 }), at(1, 2))), sameAim(a, aimOf(war({ kind: 'defend' }), at(1, 2)))], [true, false, false, false]);
-  assert.deepEqual([sameAim(aimOf(war()), aimOf(war({ id: 'm2' }))), sameAim(aimOf(war()), aimOf(war({ guard: 101 }))), sameAim(null, a), aimOf({ on: true, march: null })], [true, false, false, null]);
+  assert.deepEqual([sameAim(aimOf(war()), aimOf(war({ id: 'm2' }))), sameAim(aimOf(war()), aimOf(war({ guard: 101 }))), sameAim(aimOf(war()), aimOf(war({ turns: 8 }))), sameAim(null, a), aimOf({ on: true, march: null })], [true, false, false, false, null]);
   assert.equal(aimOf(war({ id: 'm2' }), at(1, 2)).to, null, 'the place of an older plan is not this one\'s');
-  const port = { look: async () => ({ ...war(), muster: 'march' }) }, look = async (choice, shown) => { const c = chosenWar({ port, choice, shown }), w = await c.look({}); return [w.march !== null, w.muster, c.changed()?.aim.id ?? null]; };
+  const port = { look: async () => ({ ...war(), muster: 'march' }) }, look = async (choice, shown) => { const c = chosenWar({ port, choice, shown }), w = await c.look({}); return [!!w.march, w.muster ?? null, c.changed()?.aim.id ?? null]; };
   const shown = new Map([['march:9', aimOf(war())]]), before = JSON.stringify([...shown]);
   assert.deepEqual([await look('suggested', shown), await look('march:9', shown), await look('train:0', shown), await look('muster:0', shown), await look('march:7', shown), await look('march:9', new Map())],
-    [[true, 'march', null], [true, 'march', null], [false, null, null], [false, 'march', null], [false, 'march', 'march:9'], [false, 'march', 'march:9']]);
+    [[true, 'march', null], [true, 'march', null], [false, null, null], [false, null, null], [false, 'march', 'march:9'], [false, 'march', 'march:9']]);
   assert.equal(JSON.stringify([...shown]), before, 'the caller notes what it has told');
   const closed = { look: async () => ({ on: false, why: 'x' }) };
   assert.deepEqual(await chosenWar({ port: closed, choice: 'march:9', shown }).look({}), { on: false, why: 'x' });
@@ -222,3 +235,47 @@ test('M9 the words: every end of a march, a keep taken or lost, and what is told
   const mine = marchesView(view, { next: null, marches: [{ host: '9', kind: 'march', to: { p: 1, q: 2, tile: 3 }, troops: 500, turn: 34, arriveBell: 40 }, { host: '8', kind: 'march', to: { p: 5, q: 5, tile: 5 }, troops: 500, turn: 20, arriveBell: 26, end: 'Stays' }] }, news);
   assert.deepEqual(mine.onTheWay, [{ kind: 'march', troops: 500, to: { p: 1, q: 2, tile: 3 }, leftInTurn: 34, arriveTurn: 40 }]); assert.deepEqual(mine.news.map(n => n.turn), [2, 3, 4, 5, 6]);
 });
+
+test('M10 forming an army stays the player\'s choice where marches are open: only the suggestion waits for 300 spearmen', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m10'), H = p.H;
+  g.bridge(p);
+  assert.ok(await g.until(mayMarch));
+  H.reserve[0] = 120; g.pass();
+  const o = await g.until(r => r.canActNow && r.options.some(x => x.kind === 'muster' && !x.held)), m = o?.options.find(x => x.kind === 'muster');
+  assert.ok(m, 'an army of 100 can be formed'); assert.match(m.why, /not suggested yet: 120 spearmen at home: an army of mine starts at 300, enough to beat a keep's guard/); assert.notEqual(o.suggested, m.id);
+  const r = await g.ask('play_act', { choice: m.id });
+  assert.deepEqual([r.did, r.order, r.outcome], ['act', 'Muster', 'landed'], JSON.stringify(r));
+}));
+
+test('M10b the muster line: what holds it back for everybody stays held', () => {
+  const free = { id: 'muster:0', kind: 'muster', why: 'an army' }, late = { ...free, held: ['late'] }, few = { ...free, held: ['4 armies: enough'] };
+  assert.equal(musterFor(free, free), free); assert.equal(musterFor(late, late), late); assert.equal(musterFor(few, undefined), few);
+  assert.deepEqual(musterFor(few, free), { id: 'muster:0', kind: 'muster', why: 'an army (not suggested yet: 4 armies: enough)' });
+});
+
+test('M11 how a march ended is told by a bridge that was started after it was found; nothing of another world is', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m11');
+  g.bridge(p);
+  const m = armyOf(await g.until(mayMarch));
+  assert.equal((await g.ask('play_act', { choice: m.id })).outcome, 'landed');
+  g.pass((m.march.turnsAway + 2) * 600);
+  await g.ask('play_options');   // (this look finds the end; nobody asks play_status)
+  const log = path.join(p.dir, 'decisions.jsonl');
+  assert.match(readFileSync(log, 'utf8'), /"what":"ended"/);
+  appendFileSync(log, `${JSON.stringify({ step: 'march', what: 'taken', turn: 1, to: '9,9,9', season: 'another' })}\n{"step":"march","wh`);
+  g.bridge(p);
+  const { news } = (await g.ask('play_status')).marches;
+  assert.deepEqual([news.length, /^your army of 500 reached the keep of province/.test(news[0].says)], [1, true], JSON.stringify(news));
+  assert.deepEqual(newsOf([{ step: 'march', what: 'taken', turn: 1, to: '1,2,3' }], 's'), [], 'a line that names no world');
+}));
+
+test('M12 an order that the relay took is told as sent, though its landing is not confirmed; without an answer it is not known', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m12');
+  g.bridge(p);
+  const o = await g.until(r => r.canActNow && other(r));
+  g.quiet = true;
+  const r = await g.ask('play_act', { choice: other(o).id });
+  assert.deepEqual([r.did, r.outcome, r.sent], ['act', 'unknown', true], JSON.stringify(r)); assert.match(r.detail, /^transaction /);
+  const march = { arriveTurn: 9 };
+  assert.match(marchNext('unknown', march, true).next, /relay took it/); assert.match(marchNext('unknown', march).next, /not known yet/);
+}));

@@ -181,5 +181,6 @@ needs a domain the operator owns (§3). Until then no document names one.
     ([SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)), then
     `WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY=60` here and a restart. `mcp.log` then says `… entries, 60 marches`, and
     `get_play_info` answers `operatorPays.marches: true`. The gateway pays 200 marches a day for everybody together; this
-    number is the part of them that may come through AI clients. **To close them:** remove the line and restart (no march
+    number is the part of them that may come through AI clients. **To close them:** remove the line, and
+    `WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY` too if it is there (alone it stops the start), and restart (no march
     tool, no other change), or turn the gateway's switch off. Armies on their way arrive and are settled either way.

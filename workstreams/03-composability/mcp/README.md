@@ -209,7 +209,8 @@ How it works, and what it cannot do:
   (`--sponsor-marches`, [SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)) and the
   public server was given a number of them (`WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY`). Then `play_options` offers at most one: an army of the
   player's to the keep that ⑬'s war rule picks (`resident/local/war.mjs`: a keep of its nation that is being taken; else
-  one within 3 provinces whose guard the army beats 1.5 times). `play_act` sends it only to the keep the player was shown,
+  one within 3 provinces whose guard the army beats 1.5 times). `play_act` sends it only while whose keep it is, its guard and how far it is
+  are still what the player was shown (the port keeps the keep's place to itself),
   and a march whose answer was lost is never sent again. The page's own march client builds it, sealed until it arrives.
   `<dir>/devnet-marches.json` tells where the armies go: keep that folder to yourself. The player's words for it are
   `src/play-march.mjs`.

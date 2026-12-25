@@ -47,7 +47,7 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     if (u.origin !== GATEWAY) return op.fetch(`${HOST}${rest}`, init);
     if (u.pathname === '/f/devnet-play/act/sponsored' && init.method === 'POST') return act(JSON.parse(init.body));
     const own = u.pathname.startsWith('/f/tx/') ? landed.get(decodeURIComponent(u.pathname.slice(6))) : null;
-    return own ? json(200, { state: own, slot: 9 }) : op.fetch(`${OPERATOR}${rest}`, init);
+    return own ? json(200, me.quiet ? { state: 'pending' } : { state: own, slot: 9 }) : op.fetch(`${OPERATOR}${rest}`, init);
   } };
   const server = await playServer(gw, { mode, limits, program: w.program, clock: { get t() { return clock.t * 1000; } }, worldUrl: HOST, herald: createHerald({ base: HERALD, fetch: gw.fetch }) });
   // (the player's own computer: the world's public address, the server on its port, and nothing else)
@@ -55,8 +55,10 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
   const root = mkdtempSync(path.join(tmpdir(), 'mcp-march-'));
   let live = null;
   const ask = async (name, args = {}) => (await live.callTool(name, args)).structuredContent;
-  return {
+  const me = {
     w, op, clock, server, acts,
+    /** true: the gateway names every act's transaction and does not see it land. */
+    quiet: false,
     /** A player with a village of `nation` (its starter army of 500 spearmen) near a keep it could take, or at `home`. */
     player(name, { nation = 2, near = v => keepsNear(w, v, nation).length > 0, home = null, village = {} } = {}) {
       const v = home ?? w.provinces().find(x => x.ring >= 2 && x.ring <= 3 && w.nationOf(x.p, x.q) === nation && freeSite(x) !== undefined && near(x));
@@ -84,4 +86,5 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     pass(secs = TURN_SECS) { clock.t += secs; w.settle(); },
     async close() { live?.close(); globalThis.fetch = real; rmSync(root, { recursive: true, force: true }); await server.close(); },
   };
+  return me;
 }
