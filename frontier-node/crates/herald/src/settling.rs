@@ -160,7 +160,12 @@ mod tests {
             std::env::temp_dir().join(format!("herald-settling-{}-{bells}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut f = Fold::new(
-            FoldCfg::new(fixture::program(), fixture::SEASON_ID),
+            FoldCfg {
+                program: fixture::program(),
+                season_id: fixture::SEASON_ID,
+                builder: std::sync::Arc::new(crate::clash::Provisional),
+                exact_post: true,
+            },
             crate::files::Out::new(&dir),
         );
         for t in &fixture::mini_season(bells) {
