@@ -229,7 +229,7 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
     /** Devnet gap P1: the wallet-paid devnet play flow (devnet-play-act.mjs), or null (no --devnet-play). */
     // (item25-actions: with --sponsor-acts it also takes the fee-paid act — the book above and the relay pool's payers;
     //  the pool's keys stay here: the flow sees only `sign(address, message)`)
-    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, sponsor: sponsorOf(cfg, sponsorBook, pool), ...devnetPlayRpc(cfg, log) }) : null,
+    devnetPlay: devnetPlay !== undefined ? devnetPlay : cfg.devnetPlay ? createDevnetPlayAct({ cfg, store, log, sponsor: sponsorOf(cfg, sponsorBook, pool), ...devnetPlayRpc(cfg, log) }) : null,
     /** Signatures this relay sent → {lastValidBlockHeight, kind}; the oldest forgotten past 10,000. */
     sent: boundedMap(10_000),
   };

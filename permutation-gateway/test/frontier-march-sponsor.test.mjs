@@ -58,13 +58,16 @@ function seasonBytes() {
 const row = bytes => (bytes === null ? null : { owner: PROGRAM, executable: false, lamports: 1, data: [Buffer.from(bytes).toString('base64'), 'base64'] });
 const standIn = message => createHash('sha512').update(Buffer.from(message)).digest();
 const limitsOf = (over = {}) => sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorJoinDailyCount: 30, sponsorJoinDailySol: 0.1, sponsorJoinPerWallet: 1, sponsorJoinPerIp: 3, sponsorJoinPerGuest: 1, sponsorActs: true, sponsorMarches: true, ...over });
-const memStore = () => { const s = { state: {}, saves: 0, save() { s.saves++; } }; return s; };
+const memStore = (state = {}) => { const s = { state, saves: 0, file: '{}', save() { s.saves++; s.file = JSON.stringify(s.state); } }; return s; };
+/** The store a restarted gateway reads: what was SAVED, not what the stopped one had in memory. */
+const restarted = store => memStore(JSON.parse(store.file));
 const EXP = V.cases['expedition-9'].body.request;
 const EXP_ROLE = n => EXP.proposal.roles.find(r => r.name === n).address;
 
 /** The flow over a scripted chain; `moves(worst)`: what the simulation takes from the payer (default: exactly the worst case). */
-function chain({ citizen = citizenBytes(), balance = 50_000_000, moves = null, limits = limitsOf(), store = memStore(), marchesOn = true, payers = [PAYER] } = {}) {
-  const calls = [], sims = [], sent = [];
+function chain({ citizen = citizenBytes(), balance = 50_000_000, moves = null, limits = limitsOf(), store = memStore(), marchesOn = true, payers = [PAYER],
+  valid = [94, true], status = [95, { slot: 93, confirmationStatus: 'confirmed', err: null }] } = {}) {
+  const calls = [], sims = [], sent = [], at = { valid, status };
   const book = new JoinSponsorBook({ limits: marchesOn ? limits : limitsOf({ sponsorMarches: false }), store, now: () => NOW, log: () => {} });
   const rows = new Map([[CITIZEN_AT, citizen], [A.of('Holding', RIM), holdingBytes(RIM)], [A.of('Province', PROVINCE), provinceBytes(PROVINCE)], [A.season, seasonBytes()],
     [EXP_ROLE('holding'), holdingBytes(hostHome(EXP.host))], [EXP_ROLE('province'), provinceBytes({ p: Number(EXP.standing.p), q: Number(EXP.standing.q) })]]);
@@ -80,13 +83,15 @@ function chain({ citizen = citizenBytes(), balance = 50_000_000, moves = null, l
       return { result: { context: { slot: 92 }, value: { err: null, logs: [], accounts: [{ lamports: balance - (moves === null ? worst : moves(worst)) }] } } };
     }
     if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: true } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [{ slot: 93, confirmationStatus: 'confirmed', err: null }] } };
+    // (`valid`, `status`: the answers of the status route's two reads, each with the slot its node is at)
+    if (method === 'isBlockhashValid') return { result: { context: { slot: at.valid[0] }, value: at.valid[1] } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: at.status[0] }, value: [at.status[1]] } };
+    if (method === 'getLatestBlockhash') return { result: { context: { slot: at.handed ?? 90 }, value: { blockhash: V.cases['depart-9'].blockhash, lastValidBlockHeight: 300 } } };
     return { error: { code: -1 } };
   };
   const sponsor = { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } };
-  const flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: true, sponsorMarches: marchesOn }, rpc, now: () => NOW, sponsor });
-  return { flow, book, store, calls, sims, sent };
+  const flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: true, sponsorMarches: marchesOn }, rpc, now: () => NOW, sponsor, store });
+  return { flow, book, store, calls, sims, sent, at };
 }
 function bodyOf(id, { sig = null, message = null, over = {} } = {}) {
   const c = V.cases[id];
@@ -227,6 +232,23 @@ test('configuration: --sponsor-marches needs --sponsor-acts; defaults (acts 2000
   validateRelayRecords(state(acts({ count: 1, wallets: { [WALLET]: 1 } })));
   assert.throws(() => validateRelayRecords(state(acts({ count: -1, wallets: {} }))), /sponsored-act record is invalid/);
   assert.throws(() => validateRelayRecords(state(acts({ count: 1 }))), /sponsored-act record is invalid/);
+});
+
+test('a restart: a march sent before it still has its status, on its own route only; the same bytes are refused and the book counts one', async () => {
+  for (const [id, own, schema, other, otherSchema] of [
+    ['depart-9', 'marchStatus', DEVNET_MARCH_STATUS_SCHEMA, 'expeditionStatus', DEVNET_EXPEDITION_STATUS_SCHEMA],
+    ['expedition-9', 'expeditionStatus', DEVNET_EXPEDITION_STATUS_SCHEMA, 'marchStatus', DEVNET_MARCH_STATUS_SCHEMA]]) {
+    const before = chain(), { signature } = await before.flow.sponsoredMarchSubmit(bodyOf(id));
+    const after = chain({ store: restarted(before.store) });
+    const s = await after.flow[own]({ schema, signature }); assert.equal(s.status, 'confirmed'); assert.equal(s.signature, signature);
+    await code(after.flow[other]({ schema: otherSchema, signature }), 'LocalMarchUnknownSignature');
+    const e = await code(after.flow.sponsoredMarchSubmit(bodyOf(id)), 'LocalMarchMessageUsed');
+    assert.deepEqual(e.detail, { signature }, 'and the refusal names the transaction, so the sender can follow it');
+    assert.equal(after.sent.length, 0); assert.equal(after.book.snapshot().acts.marches.used, 1);
+    // another march is as good as ever
+    assert.equal((await after.flow.sponsoredMarchSubmit(bodyOf(id.replace('9', '10')))).status, 'submitted');
+    assert.equal(after.book.snapshot().acts.marches.used, 2);
+  }
 });
 
 test('through the ROUTES, as a page asks: a march this gateway sent has a status; each kind answers on its own route only', async () => {

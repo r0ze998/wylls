@@ -51,7 +51,9 @@ const row = bytes => (bytes === null ? null : { owner: PROGRAM, executable: fals
 /** The pool payer's stand-in co-signature: 64 bytes of a hash of the message (the scripted chain checks none). */
 const standIn = message => createHash('sha512').update(Buffer.from(message)).digest();
 const limitsOf = (over = {}) => sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorJoinDailyCount: 30, sponsorJoinDailySol: 0.1, sponsorJoinPerWallet: 1, sponsorJoinPerIp: 3, sponsorJoinPerGuest: 1, sponsorActs: true, ...over });
-const memStore = () => { const s = { state: {}, saves: 0, fail: false, save() { if (s.fail) throw new Error('disk full'); s.saves++; } }; return s; };
+const memStore = (state = {}) => { const s = { state, saves: 0, file: '{}', fail: false, save() { if (s.fail) throw new Error('disk full'); s.saves++; s.file = JSON.stringify(s.state); } }; return s; };
+/** The store a restarted gateway reads: what was SAVED, not what the stopped one had in memory. */
+const restarted = store => memStore(JSON.parse(store.file));
 
 /** The flow over a scripted chain: `citizen` (bytes), the payer's balance, what a simulation moves and answers. */
 function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORED_ACT_FEE, simErr = null, sendError = null, sponsorOn = true, limits = limitsOf(), store = memStore(), payers = [PAYER] } = {}) {
@@ -68,7 +70,7 @@ function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORE
     return { error: { code: -1 } };
   };
   const sponsor = sponsorOn ? { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } } : null;
-  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc: r, now: () => NOW, sponsor });
+  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc: r, now: () => NOW, sponsor, store });
   return { flow: flowWith(rpc), flowWith, rpc, book, store, calls, sims, sent };
 }
 /** The submitted body of vector `id`: the session key's signature in slot 1, the payer's slot empty. */
@@ -226,6 +228,33 @@ test('fail closed: when the book cannot be written nothing is sent (503 SponsorA
   assert.equal(e.status, 503); assert.equal(h.sent.length, 0); assert.equal(h.book.snapshot().acts.used.count, 0);
   store.fail = false;
   assert.equal((await h.flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted', 'a retry of the same bytes after the write works');
+});
+
+test('a restart: an act is written down before its bytes leave, so the same bytes stay refused, the book counts one, and its status is answered', async () => {
+  const h = chain(); let atSend = null;
+  const flow = h.flowWith((m, p) => { if (m === 'sendTransaction') atSend = JSON.parse(h.store.file); return h.rpc(m, p); });
+  const { signature } = await flow.sponsoredSubmit(bodyOf('harvest-9'));
+  assert.deepEqual(Object.values(atSend.playSent).map(e => [e.signature, e.name, e.at]), [[signature, 'Harvest', NOW]], 'in the file before the send');
+  assert.equal(atSend.sponsorJoin.acts.count, 1, 'and counted in the same save');
+  assert.ok(!JSON.stringify(atSend.playSent).includes(WALLET), 'the player is not named in it');
+  assert.doesNotThrow(() => validateRelayRecords({ quota: {}, invitesUsed: {}, relayPending: {}, ...atSend }), 'the loader takes the file');
+  // stopped in that very moment, or later: the same
+  for (const store of [memStore(atSend), restarted(h.store)]) {
+    const next = chain({ store });
+    assert.deepEqual((await code(next.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed')).detail, { signature });
+    assert.equal(next.sent.length, 0); assert.equal(next.book.snapshot().acts.used.count, 1);
+    assert.equal((await next.flow.status({ schema: DEVNET_ACT_STATUS_SCHEMA, signature })).status, 'confirmed');
+    assert.equal((await next.flow.sponsoredSubmit(bodyOf('harvest-10'))).status, 'submitted');
+  }
+});
+
+test('an act that did not leave is not written down: a simulation that failed, a book that cannot be written', async () => {
+  const no = chain({ simErr: { InstructionError: [2, { Custom: 1 }] } });
+  await code(no.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRejected'); assert.deepEqual(no.store.state.playSent, {});
+  const h = chain(); h.store.fail = true;
+  await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'SponsorActBookUnavailable'); assert.deepEqual(h.store.state.playSent, {});
+  h.store.fail = false;
+  await h.flow.sponsoredSubmit(bodyOf('harvest-9')); assert.equal(Object.keys(JSON.parse(h.store.file).playSent).length, 1);
 });
 
 test('the operator\'s limits: per wallet, per network, the act count, and the SOL cap SHARED with Joins (each way)', async () => {

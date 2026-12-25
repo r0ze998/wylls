@@ -19,7 +19,8 @@
 //      transaction's ONE signer (fee payer = actor = that wallet) is the signed message byte for byte; the signature
 //      verifies;
 //   3. one read of the real accounts (the Citizen, and the village for a village command) at one slot;
-//   4. the replay barrier (these bytes were not submitted before), then ONE sendTransaction, never again.
+//   4. the replay barrier (these bytes were not submitted before; kept over a restart, play-sent.mjs), then ONE
+//      sendTransaction, never again.
 //
 // devnet-page-war: the ORDINARY sealed march (legacy Depart 0x50) on the same terms, over its own two routes:
 //   POST /f/devnet-play/march/submit {schema: …-march-submit-v1, name: 'Depart', subject, fields, transaction_b64}
@@ -116,6 +117,7 @@ import { parseTransaction, wireTransaction } from '../../client/src/solana-tx.mj
 import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
 import { WIDE_CLAIM } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { createPacedRpc, paceOf, rpcOnce } from './rpc-pace.mjs';
+import { playSentRecord } from './play-sent.mjs';
 import { redactRpcUrl } from './rpc-fallback.mjs';
 import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
@@ -299,7 +301,8 @@ export function devnetPlayConfigProblems(cfg) {
  */
 // (item25-actions) `sponsor`: null (no fee-paid acts), or `{book, payers: {draw() → address, has(address), cosign(address,
 //  message) → 64 bytes}}` — the operator's book (join-sponsor.mjs) and the relay pool, wired by app.mjs.
-export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o) => rpcOnce(cfg.rpc, m, p, o), pace: paceOf(cfg.rpc) }), now = () => Date.now(), sponsor = null }) {
+// `store`: the relay's state file `{state, save()}`, where what was sent is kept over a restart (play-sent.mjs).
+export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o) => rpcOnce(cfg.rpc, m, p, o), pace: paceOf(cfg.rpc) }), now = () => Date.now(), sponsor = null, store = { state: {}, save() {} }, log = () => {} }) {
   const problems = devnetPlayConfigProblems({ ...cfg, devnetPlay: true });
   if (problems.length) throw new Error('devnet play refused: ' + problems.join('; '));
   const seasonId = String(cfg.seasonId);
@@ -310,6 +313,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const base = Object.freeze({ program: cfg.programId, season: A.season, seasonId, rulesetHash: cfg.devnetPlayRulesetHash });
   const seen = new Map();   // digest → {signature, name, at}; also the status route's list
   const remember = (digest, e) => { seen.set(digest, e); while (seen.size > DEVNET_ACT_MAX_HISTORY) seen.delete(seen.keys().next().value); };
+  const kept = playSentRecord(store, { now, log });
+  for (const [digest, e] of kept.entries()) remember(digest, Object.freeze(e));
   // (launch lane 2, rpc-pace.mjs: every call says until when it can wait, and what goes first: 3 the rest of an order that has
   //  its place to send, 2 what a player needs to order at all — a blockhash, the order's own accounts, what became of the
   //  last one —, 1 the line of orders, 0 every preview. `rpc` may be a plain (method, params) function — with
@@ -330,15 +335,16 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   };
   /**
    * The ONE send of an order, in its `place`: `tx` (base64) leaves, and in the same instant `entry` is what is known of these
-   * bytes (until then: `waiting`). → the RPC's answer, or null when it gave none: then nobody can say here whether they
-   * arrived. It throws only when nothing left, and leaves nothing behind then; the player's place stays the player's.
+   * bytes (until then: `waiting`), written down first (`commit`: together with the operator's book). → the RPC's answer, or
+   * null when it gave none: then nobody can say here whether they arrived. It throws only when nothing left, and leaves
+   * nothing behind then; the player's place stays the player's.
    */
-  const sendOnce = async (place, { digest, entry, tx, wait, code = 'LocalActRpcUnavailable', before = () => {} }) => {
+  const sendOnce = async (place, { digest, entry, tx, wait, code = 'LocalActRpcUnavailable', commit = null }) => {
     let left = false;
     if (!seen.has(digest)) remember(digest, Object.freeze({ ...entry, waiting: true }));
     try {
       return await place.send([tx, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }],
-        () => { before(); remember(digest, Object.freeze(entry)); left = true; }, wait.last.deadline);
+        () => { kept.note(digest, entry, commit); remember(digest, Object.freeze(entry)); left = true; }, wait.last.deadline);
     } catch (e) {
       if (left) return null;
       seen.delete(digest);
@@ -616,7 +622,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
       moved = Math.max(before, after) - post;
       if (moved > worst) throw over(moved);
-      sent = await sendOnce(place, { digest, entry: mine, tx: signed, wait, before: () => ticket.commit() });
+      sent = await sendOnce(place, { digest, entry: mine, tx: signed, wait, commit: () => ticket.commit() });
     } catch (e) {
       // (told to come back, or to sign on a new blockhash: its place in the line stays its own)
       if (e?.comeBackMs !== undefined || e?.detail?.err === 'BlockhashNotFound') place?.keep(e.comeBackMs ?? 0);
