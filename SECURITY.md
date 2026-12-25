@@ -35,7 +35,7 @@ way.
 ## What to expect
 
 - There is no payment for reports.
-- First answer: [to fill in: how many days].
+- First answer: within 7 days.
 - We tell you when it is fixed, and name you if you want that.
 - Only the newest version of `main` gets fixes.
 
@@ -77,6 +77,6 @@ Solana、ウォレット、GitHub など、ほかの会社のものの弱点は�
 ## このあと
 
 - 報告へのお金の支払いはありません。
-- 最初の返事：［未記入：何日以内か］
+- 最初の返事：7 日以内
 - 直したら知らせます。望む人は、名前を載せます。
 - 直すのは `main` の最新版だけです。
