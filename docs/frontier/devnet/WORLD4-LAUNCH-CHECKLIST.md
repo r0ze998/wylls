@@ -125,15 +125,17 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 6. - [ ] `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp` and its `keys.json` (0600) before the first
          start of `wylls-mcp-public` (runbook §6).
 7. - [ ] **Activate**: `vps-release.mjs activate --release <C>`; then start in order: herald → keeper → judges →
-         gateway → mcp-public → ai-supervisor → tunnel → status timer. **The tunnel last.**
+         gateway → mcp-public → ai-supervisor → tunnel → status timer → backup timer (it comes with #1019, before that there
+         is none to start). **The tunnel after every server.**
 8. - [ ] Checks before the tunnel (runbook §6): `curl -s http://127.0.0.1:41240/h/season` names World 4's program and
          world; the keeper's `/v1/status` answers 401 on 41250; `curl -s http://127.0.0.1:41233/f/goals/state` serves
          the judges' answer; the MCP smoke test against loopback (§5).
 
 **First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
 
-- [ ] **Never two keepers or two gateways on one seed.** Stop the Mac's supervisors, then its gateway and keeper (saved
-      PIDs only), before the VPS keeper or gateway starts.
+- [ ] **Never two keepers or two gateways on one seed.** On the Mac stop World 4's supervisors, then its gateway and keeper
+      (saved PIDs only; World 3's stay). Then make both lists of runbook §11 again: World 3's are there, every line names a
+      program, none names World 4's. Only then may the VPS keeper or gateway start.
 - [ ] Back up the keeper journal on the Mac (`sqlite3 … .backup`), copy seeds, tokens and the journal over SSH.
 - [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
       on an empty state file gives a returning player a second free join that day).
