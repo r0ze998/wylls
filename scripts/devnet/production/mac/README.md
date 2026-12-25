@@ -9,7 +9,7 @@ For the time until a server runs the world. These are templates: nothing here is
 In front of each program stands `mac-job.sh`:
 
 - **Never two.** If the program runs already, started by hand, the job stays away. Two keepers with the same keys would work against each other.
-- **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own.
+- **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own. A last copy that was cut off before it was whole moved nothing: the jobs see that, and the world goes on here.
 - **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer.
 
 ## What it cannot do

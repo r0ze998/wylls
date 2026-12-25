@@ -37,7 +37,7 @@ The move (players notice from here on):
       --recipient wylls-backup-recipient.pem --out <directory>
     ```
 
-    Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
+    Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
 12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other.
 13. Watch one turn being settled.
@@ -59,6 +59,8 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 1. On your own computer, once: make the key (the command is in the head of `../state-backup.mjs`). Keep the key file and its passphrase in two places. **Without them nobody can open a backup, you neither.**
 2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away. Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
 3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
+
+While one of these commands works, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so.
 
 The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server, and:
 

@@ -1,6 +1,8 @@
 #!/bin/zsh
 # mac-job: what launchd starts for one program of World 4 on a Mac (mac-jobs.mjs writes the jobs). It asks three things, then becomes the program:
-#   1. did the world move to the server? (MOVED-TO-SERVER in the run directory) Then nothing starts here: two keepers must never run
+#   1. did the world move to the server? (MOVED-TO-SERVER in the run directory) Then nothing starts here: two keepers must never run.
+#      A first line `packing PID FILE` in it: the last copy is being made (state-backup.mjs pack --last). That one gone and FILE not
+#      there: it was cut off, nothing has moved, and the world goes on here
 #   2. does the program run already, started by hand? Then this one stays away
 #   3. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this
 #
@@ -8,15 +10,26 @@
 # Ends with 0 when it stays away: launchd then leaves it alone (KeepAlive.SuccessfulExit = false).
 set -u
 NAME=${1:?}; RUN=${2:?}; shift 2
+MARK=$RUN/MOVED-TO-SERVER
 unless=(); waits=(); files=
 while (( $# )) && [[ $1 != -- ]]; do case $1 in --unless) unless+=("$2");; --wait) waits+=("$2");; --files) files=$2;; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
 (( $# > 1 )) || { print -u2 "mac-job: no program"; exit 0; }
 shift
 say() { print -r -- "$(date '+%F %T %Z') $NAME: $1"; }
 away() {
-  [[ -e $RUN/MOVED-TO-SERVER ]] && { say "stays off: the world runs on the server ($RUN/MOVED-TO-SERVER)"; return 0; }
-  local list line t
+  local list line t first= pid
   list=$(${WYLLS_PS:-/bin/ps} -axo pid=,command=) && [[ -n $list ]] || { say "stays off: the running programs could not be listed"; return 0; }
+  if [[ -e $MARK ]]; then
+    first=${"$(<$MARK)"%%$'\n'*}
+    if [[ $first =~ '^packing ([0-9]+) (.+)$' ]] && [[ ! -e $match[2] ]]; then
+      pid=$match[1]
+      for line in ${(f)list}; do [[ ${${=line}[1]} == $pid && $line == *state-backup* ]] && { say "stays off: the last copy for the server is being made (pid $pid)"; return 0; }; done
+    else
+      # (made, and cut off before the mark said so: it says so from now on, also when FILE is carried away)
+      [[ $first == 'packing '* ]] && print -r -- "a last copy was taken: ${first#packing * }. Nothing of this world may start here; state-backup.mjs lay takes this file away" > $MARK
+      say "stays off: the world runs on the server ($MARK)"; return 0
+    fi
+  fi
   for line in ${(f)list}; do
     [[ ${${=line}[1]} == $$ ]] && continue
     # (a shell that was handed a text, `zsh -c '…'`, only talks about the program; what it starts has a line of its own)
@@ -38,5 +51,6 @@ done
 stays && exit 0   # (minutes may have passed)
 # launchd gives its jobs 256 open files: a herald with 200 visitors would refuse the next one. The numbers are the server units'
 [[ -z $files ]] || ulimit -Sn $files || say "only $(ulimit -Sn) open files are allowed"
+[[ -e $MARK ]] && say "a last copy for the server was cut off before it was whole, so nothing has moved: the world goes on here (you may delete $MARK)"
 say "starts"
 exec "$@"

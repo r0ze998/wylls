@@ -2,7 +2,7 @@
 // from one is shown in server-move.test.mjs. Made-up state and a made-up RSA key of `openssl`, all in one temporary directory.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,8 @@ import { madeUpBundle } from '../production/bootstrap/rehearse.mjs';
 
 const PROD = path.join(path.dirname(fileURLToPath(import.meta.url)), '../production'), TOOL = path.join(PROD, 'state-backup.mjs');
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'state-backup-'))), at = (...p) => path.join(T, ...p);
-after(() => fs.rmSync(T, { recursive: true, force: true }));
+const started = []; // (the programs of this file only, by their numbers)
+after(() => { for (const p of started) try { process.kill(p, 'SIGKILL'); } catch { /* it ended */ } fs.rmSync(T, { recursive: true, force: true }); });
 fs.mkdirSync(at('tmp'));
 const run = (args, env = {}, tool = TOOL, flags = []) => { const r = spawnSync(process.execPath, [...flags, tool, ...args], { encoding: 'utf8', env: { ...process.env, TMPDIR: at('tmp'), ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
 assert.equal(spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=made-up', '-keyout', at('key.pem'), '-out', at('pub.pem')]).status, 0);
@@ -63,6 +64,69 @@ test('the last copy marks the old machine before it looks, and takes the mark aw
   const mark = path.join(root, 'MOVED-TO-SERVER'), last = (line, ...more) => { fs.writeFileSync(ps, `#!/bin/sh\ntest -e "${mark}" || echo "run-keeper-w4.sh no mark yet"\necho "${line}"\n`, { mode: 0o755 }); return run(['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', c, ...more], { WYLLS_PS: ps }); };
   refused(last('/bin/zsh /x/run-gateway-w4.sh'), /still runs here: the loop run-gateway-w4\.sh/); assert.ok(!fs.existsSync(mark), 'nothing was packed: no mark');
   refused(last('nothing', '--send', '/usr/bin/false {}'), /NOT sent away/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
+});
+// --- cut off: a program that never ends stands in for openssl or for the sending, and the tool is told to stop while it works
+const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+/** A place of its own: `dir`, `tmp` (what is open must be in there), and `cut(signal, args, env)` → {end, out, pid of the slow program}. */
+const place = (name) => {
+  const dir = at(`cut-${name}`), tmp = path.join(dir, 'tmp'), ready = path.join(dir, 'ready'), slow = path.join(dir, 'slow'); fs.mkdirSync(tmp, { recursive: true });
+  // (openssl's version, then the open text or the half file where the real one would write it, then nothing for a minute)
+  fs.writeFileSync(slow, `#!/bin/sh\n[ "$1" = version ] && { echo "OpenSSL 3.9.9 made-up"; exit 0; }\nwhile [ $# -gt 0 ]; do [ "$1" = -out ] && echo made-up-secret > "$2"; shift; done\necho $$ > "${ready}.new"; mv "${ready}.new" "${ready}"\nexec sleep 60\n`, { mode: 0o755 });
+  const begin = async (args, env = {}) => {
+    fs.rmSync(ready, { force: true }); const c = spawn(process.execPath, [TOOL, ...args], { env: { ...process.env, TMPDIR: tmp, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); started.push(c.pid);
+    const r = { c, out: '' }; for (const s of [c.stdout, c.stderr]) s.on('data', (d) => { r.out += d; }); r.end = new Promise((done) => { c.on('exit', (code, signal) => done(code ?? signal)); });
+    for (let i = 0; !fs.existsSync(ready); i++) { assert.ok(i < 600 && c.exitCode === null, `it never came so far: ${r.out}`); await new Promise((n) => { setTimeout(n, 50); }); }
+    r.slow = Number(fs.readFileSync(ready, 'utf8')); started.push(r.slow); return r;
+  };
+  const cut = async (signal, args, env) => { const r = await begin(args, env); r.c.kill(signal); const end = await r.end; await new Promise((n) => { setTimeout(n, 50); }); return { end, out: r.out, slow: r.slow }; };
+  return { dir, tmp, slow, begin, cut };
+};
+/** Every place where an open copy or a half file could stay → what is there. */
+const left = (...dirs) => dirs.flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).map((f) => `${path.basename(d)}/${f}`) : []));
+
+test('cut off in the middle (Ctrl-C, a stop, a closed window): no open copy stays, no half file, no program at work', { timeout: 120_000 }, async () => {
+  const b = fresh(); b.pack(); const file = path.join(b.out, fs.readdirSync(b.out)[0]);
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) await Promise.all([
+    ['pack', (p) => ['pack', '--gathered', b.dir, '--recipient', at('pub.pem'), '--out', path.join(p.dir, 'out')]],
+    ['open', (p) => ['open', file, '--key', at('key.pem'), '--to', path.join(p.dir, 'opened')]],
+    ['check', () => ['check', file, '--key', at('key.pem')]],
+  ].map(async ([what, args]) => {
+    const p = place(`${what}-${signal}`), r = await p.cut(signal, args(p), { WYLLS_OPENSSL: p.slow });
+    assert.deepEqual([r.end, left(p.tmp, path.join(p.dir, 'out')), fs.readdirSync(p.dir).filter((f) => f.startsWith('opened')), gone(r.slow)], [code, [], [], true], `${what} ${signal}: ${r.out}`);
+    assert.match(r.out, /STOP .*cut off/, what);
+  }));
+});
+test('killed without a warning (kill -9, a power cut): the next command takes the open copy away and says so; one that is at work is left alone', { timeout: 120_000 }, async () => {
+  const b = fresh(); b.pack(); const file = path.join(b.out, fs.readdirSync(b.out)[0]), p = place('kill-9'), out = path.join(p.dir, 'out'), slow = { WYLLS_OPENSSL: p.slow };
+  const pack = ['pack', '--gathered', b.dir, '--recipient', at('pub.pem'), '--out', out], open = (to) => ['open', file, '--key', at('key.pem'), '--to', path.join(p.dir, to)];
+  const now = () => [left(p.tmp).length, left(out).length, fs.readdirSync(p.dir).filter((f) => f.startsWith('one')).length];
+  await p.cut('SIGKILL', pack, slow); assert.deepEqual(now(), [1, 1, 0], 'as it is after a kill: an open copy, a half file');
+  await p.cut('SIGKILL', ['check', file, '--key', at('key.pem')], slow); assert.deepEqual(now(), [1, 1, 0], 'its own; the one of before is gone');
+  await p.cut('SIGKILL', open('one'), slow); assert.deepEqual(now(), [0, 1, 1]); assert.ok(!fs.existsSync(path.join(p.dir, 'one')), 'a half one never has the name that was asked for');
+  const works = await p.begin(['check', file, '--key', at('key.pem')], slow), its = fs.readdirSync(p.tmp).filter((f) => f.includes(`-${works.c.pid}-`)); assert.equal(its.length, 1);
+  const r = run(open('two'), { TMPDIR: p.tmp }); assert.equal(r.status, 0, r.out); assert.match(r.out, /NOTE .*cut off/);
+  assert.deepEqual([fs.readdirSync(p.tmp), fs.readdirSync(p.dir).filter((f) => /^(one|two)/.test(f))], [its, ['two']], 'only the open copy of the one that is at work');
+  works.c.kill('SIGTERM'); await works.end;
+  const again = run(pack, { TMPDIR: p.tmp }); assert.equal(again.status, 0, again.out); assert.deepEqual([left(p.tmp), left(out).filter((f) => !f.endsWith('.tar.cms'))], [[], []], 'the half file too');
+});
+test('the last copy, cut off: before it was made the world stays here; after that it has moved, sent or not', { timeout: 120_000 }, async () => {
+  const p = place('last'), root = at('old-run'), out = path.join(p.dir, 'out'), mark = path.join(root, 'MOVED-TO-SERVER'), ps = path.join(p.dir, 'ps'); // (the made-up old machine of the test before)
+  fs.rmSync(mark, { force: true }); fs.writeFileSync(ps, '#!/bin/sh\necho nothing\n', { mode: 0o755 });
+  const last = (to = out, ...more) => ['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', to, ...more], env = { WYLLS_PS: ps }, slow = { ...env, WYLLS_OPENSSL: p.slow }, says = () => fs.readFileSync(mark, 'utf8');
+  for (const s of ['SIGINT', 'SIGHUP']) { const r = await p.cut(s, last(), slow); assert.ok(!fs.existsSync(mark), 'nothing was made: no mark'); assert.match(r.out, /the world stays on this machine/); }
+  // killed: the mark cannot be taken away. It says itself that nothing was made, for mac-job.sh and for the next try
+  const k = await p.begin(last(), slow); assert.match(says(), new RegExp(`^packing ${k.c.pid} ${out}/wylls-w4-\\S+-last\\.tar\\.cms\\n`));
+  refused(run(last(), { ...env, TMPDIR: p.tmp }), /at this moment/); assert.match(says(), new RegExp(`^packing ${k.c.pid} `), 'the one at work keeps its mark');
+  k.c.kill('SIGKILL'); await k.end; assert.match(says(), /^packing /);
+  const r = run(last(), { ...env, TMPDIR: p.tmp }); assert.equal(r.status, 0, r.out); assert.match(says(), /^a last copy was taken /); assert.equal(left(out).length, 1); assert.deepEqual(left(p.tmp), []);
+  // made, and cut off while it was sent: the copy is here, and the mark stays
+  fs.rmSync(mark); const sending = await p.cut('SIGINT', last(path.join(p.dir, 'out2'), '--send', `${p.slow} {}`), env); assert.match(says(), /^a last copy was taken /); assert.equal(left(path.join(p.dir, 'out2')).length, 1); assert.deepEqual([left(p.tmp), gone(sending.slow)], [[], true]);
+  assert.match(sending.out, /NOT sent/);
+});
+test('the server\'s own copy, cut off while root\'s script gathers: nothing open stays', { timeout: 120_000 }, async () => {
+  const p = place('gather'), root = path.join(p.dir, 'srv'), bin = path.join(p.dir, 'bin'); server(root); fs.mkdirSync(bin); fs.copyFileSync(p.slow, path.join(bin, 'sqlite3')); fs.chmodSync(path.join(bin, 'sqlite3'), 0o755);
+  const r = await p.cut('SIGTERM', ['pack', '--server', '--recipient', at('pub.pem'), '--out', path.join(p.dir, 'out')], { WYLLS_ROOT: root, PATH: `${bin}:${process.env.PATH}` });
+  assert.deepEqual([r.end, left(p.tmp, path.join(p.dir, 'out'))], [143, []], r.out);
 });
 test('lay --restore: the server is lost, and its hourly backup is put onto the old machine', () => {
   const run1 = at('old-lay'), hourly = fresh({ about: { writersStopped: false, takenAt: new Date(Date.now() - 30 * 3600_000).toISOString() } }).dir, ps = at('ps-lay');

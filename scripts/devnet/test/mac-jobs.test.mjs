@@ -80,6 +80,16 @@ test('after the move nothing starts here, also when the world moves while a job 
   for (const n of [...Object.keys(LOOPS), 'tunnel', 'residents', 'mcp', 'awake', 'watch']) { const c = start(byName(n)); assert.equal(await c.done, 0, n); assert.match(c.out, /runs on the server/, n); }
   assert.equal(ups('keeper'), n0); fs.rmSync(path.join(run, 'MOVED-TO-SERVER'));
 });
+test('a last copy that was cut off before it was whole moved nothing: the world starts here. While it is being made, and once its file is there, it stays off', { skip }, async () => {
+  const mark = at('run & more/world4', 'MOVED-TO-SERVER'), copy = at('out dir/wylls-w4-last.tar.cms'), job = async () => { const c = start(byName('keeper')); await c.done; return c.out; }; put('answers', 'x');
+  put('state-backup.mjs', '#!/bin/sh\nsleep 60\n', 0o755); const tool = spawn('/bin/sh', [at('state-backup.mjs')], { env, detached: true, stdio: 'ignore' }); tool.done = new Promise((r) => tool.on('close', r)); started.push(tool);
+  fs.writeFileSync(mark, `packing ${tool.pid} ${copy}\nwhat a person reads\n`); assert.match(await job(), /stays off: the last copy for the server is being made/); await kill(tool);
+  const n0 = ups('keeper'), on = start(byName('keeper')); await until('the keeper, after the cut-off', () => ups('keeper') === n0 + 1); assert.match(on.out, /was cut off/); await kill(on);
+  // (another program has that number now)
+  fs.writeFileSync(mark, `packing ${process.pid} ${copy}\n`); const other = start(byName('keeper')); await until('the keeper, the number being another program\'s', () => ups('keeper') === n0 + 2); await kill(other);
+  put('out dir/wylls-w4-last.tar.cms', 'x'); assert.match(await job(), /runs on the server/); fs.rmSync(copy); assert.match(await job(), /runs on the server/, 'also when the copy was carried away since'); assert.equal(ups('keeper'), n0 + 2);
+  fs.rmSync(mark);
+});
 test('the tunnel: a new name reaches public-host and the herald once; an error line is no name', { skip }, () => {
   const run = at('run & more/world4'); put('launchctl', `#!/bin/sh\necho "$@" >> ${at('kicks')}\n`, 0o755);
   const go = (lines) => { put('cf', `#!/bin/sh\ncat <<'E'\n${lines}\nE\n`, 0o755); return spawnSync('/bin/zsh', [path.join(MAC, 'mac-tunnel.sh'), run, '41240', 'local.wylls.w4.herald', at('cf')], { encoding: 'utf8', env: { ...env, WYLLS_LAUNCHCTL: at('launchctl') } }); };
