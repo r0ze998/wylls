@@ -5,7 +5,8 @@
 // KEY-FREE: nobody here has a key. What a player or the operator's payer "signs" is a fixed stand-in that names them and
 // the message (screens/w4/operator.mjs `standIn`), and this gateway compares messages byte for byte, never a signature.
 //
-// What the operator of screens/w4 does not serve, the village acts, is served here, as its own march route does it.
+// What the operator of screens/w4 does not serve is served here: the village acts, as its own march route does it, and the fee
+// payer for an entry. No entry lands here: a player's client accepts only the relay's real signature on one.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -45,7 +46,9 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
   const gw = { fetch: async (url, init = {}) => {
     const u = new URL(String(url)), rest = `${u.pathname}${u.search}`;
     if (u.origin !== GATEWAY) return op.fetch(`${HOST}${rest}`, init);
+    if (init.method === 'POST' && !u.pathname.endsWith('/context')) { me.handed.push(u.pathname); const r = me.says?.(u.pathname); if (r) return r; }
     if (u.pathname === '/f/devnet-play/act/sponsored' && init.method === 'POST') return act(JSON.parse(init.body));
+    if (u.pathname === '/f/relay' && init.method !== 'POST') return json(200, { feePayer: op.payer, blockhash: op.nextHash(), lastValidBlockHeight: 1_000_150, programId: w.program, quota: { left: 20 } });
     const own = u.pathname.startsWith('/f/tx/') ? landed.get(decodeURIComponent(u.pathname.slice(6))) : null;
     return own ? json(200, me.quiet ? { state: 'pending' } : { state: own, slot: 9 }) : op.fetch(`${OPERATOR}${rest}`, init);
   } };
@@ -55,18 +58,23 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
   const root = mkdtempSync(path.join(tmpdir(), 'mcp-march-'));
   let live = null;
   const ask = async (name, args = {}) => (await live.callTool(name, args)).structuredContent;
+  const keysOf = name => ({ wallet: { address: address(`${name}: its wallet`), signMessage: b => standIn(`${name}: its wallet`, b) }, session: { address: address(`${name}: its session key`), signMessage: b => standIn(name, b) } });
   const me = {
     w, op, clock, server, acts,
     /** true: the gateway names every act's transaction and does not see it land. */
     quiet: false,
+    /** The writes that reached the gateway (their paths), and what it says to one instead of its own word (`path => Response | null`). */
+    handed: [], says: null,
+    /** Somebody who has not entered. */
+    newcomer: (name, nation = 2) => ({ name, nation, dir: path.join(root, name), keys: keysOf(name) }),
     /** A player with a village of `nation` (its starter army of 500 spearmen) near a keep it could take, or at `home`. */
     player(name, { nation = 2, near = v => keepsNear(w, v, nation).length > 0, home = null, village = {} } = {}) {
       const v = home ?? w.provinces().find(x => x.ring >= 2 && x.ring <= 3 && w.nationOf(x.p, x.q) === nation && freeSite(x) !== undefined && near(x));
       if (!v) throw new Error(`no home for nation ${nation}`);
-      const at = home ?? { p: v.p, q: v.q, site: freeSite(v) }, wallet = address(`${name}: its wallet`), session = address(`${name}: its session key`);
-      w.join({ wallet, session, nation });
+      const at = home ?? { p: v.p, q: v.q, site: freeSite(v) }, keys = keysOf(name), wallet = keys.wallet.address;
+      w.join({ wallet, session: keys.session.address, nation });
       const H = w.found({ wallet, ...at, ...village });
-      return { name, nation, home: at, H, dir: path.join(root, name), keys: { wallet: { address: wallet, signMessage: b => standIn(`${name}: its wallet`, b) }, session: { address: session, signMessage: b => standIn(name, b) } } };
+      return { name, nation, home: at, H, dir: path.join(root, name), keys };
     },
     /** Its bridge, started (again, over the same directory: after a restart). One at a time. */
     bridge(p, { limits: own = {}, deps = {} } = {}) {

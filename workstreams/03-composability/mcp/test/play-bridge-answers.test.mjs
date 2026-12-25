@@ -1,0 +1,82 @@
+// (2026-12-26, launch) What a player who plays through the local bridge hears when an order does NOT simply land, for an entry and
+// for a village act: the REAL bridge, the REAL public server on a loopback port, and behind them the simulated World 4
+// (e2e/march-world.mjs). KEY-FREE: nobody has a key, nothing signs. An entry that lands is not here: the player's client accepts
+// only the relay's real signature on it (play-bridge-e2e.test.mjs has that; it makes keys and is not in the ordinary run).
+//   A1 a dry run is a rehearsal that worked       A2 the server's day is used up: its own word, nothing left, the player waits
+//   A3 the operator's own cap keeps its own word  A4 an answer that does not say whether the order left: not known, and never sent twice
+//   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { marchWorld } from '../e2e/march-world.mjs';
+import { createStdioHandler } from '../src/play-bridge.mjs';
+
+const run = async (o, play) => { const g = await marchWorld(o); try { await play(g); } finally { await g.close(); } };
+const said = r => [r.did, r.outcome ?? null, r.sent, r.code ?? null];
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+/** The best order of the village that may go now (no army). */
+const act = async g => (await g.until(r => r.canActNow && r.options.some(o => !o.held && o.kind !== 'muster'), { turns: 3 })).options.find(o => !o.held && o.kind !== 'muster').id;
+/** Both kinds of order: the start of a player whose next order it is → its choice. */
+const ORDERS = [
+  ['an entry', async g => { g.bridge(g.newcomer('a')); return 'join'; }, '/f/join', 'SponsorDailyCount'],
+  ['a village act', async g => { g.bridge(g.player('a')); return act(g); }, '/f/devnet-play/act/sponsored', 'SponsorActDailyCount'],
+];
+
+for (const [what, begin, route, cap] of ORDERS) {
+  test(`A1 ${what} in a dry run: a rehearsal that worked, and nothing reaches the gateway`, () => run({ mode: 'dry-run' }, async g => {
+    const choice = await begin(g), r = await g.ask('play_act', { choice });
+    assert.deepEqual([...said(r), r.dryRun], ['act', 'dry-run', false, null, true], JSON.stringify(r)); assert.match(r.detail, /McpDryRun/);
+    assert.deepEqual(g.handed, []);
+    const s = await g.ask('play_status');
+    assert.deepEqual([s.server.mode, s.dryRunsSeen, s.you.entered], ['dry-run', 1, what !== 'an entry']);
+  }));
+
+  test(`A2 ${what} when the server's day is used up: its own word, nothing left, and the player waits before it asks again`, () => run({}, async g => {
+    const choice = await begin(g);
+    g.server.gate.day.take('w:all', Infinity, 700);
+    const r = await g.ask('play_act', { choice });
+    assert.deepEqual(said(r), ['act', 'not-sent', false, 'PlayDailyCap'], JSON.stringify(r)); assert.match(r.detail, /PlayDailyCap/);
+    const s = await g.ask('play_status');
+    assert.deepEqual([s.mySendsToday.sends, s.mySendsToday.pausedUntilMs > g.clock.t * 1000, g.handed], [0, true, []], 'not counted against the player, and not asked again at once');
+    const o = await g.ask('play_options');
+    assert.deepEqual([o.canActNow, o.myLimit?.until], [false, new Date(s.mySendsToday.pausedUntilMs).toISOString()], JSON.stringify(o.myLimit));
+  }));
+
+  test(`A3 ${what} that the operator's own cap refuses: the operator's word; meanwhile an order is a wait with its end`, () => run({}, async g => {
+    const choice = await begin(g), retryAt = Math.floor(g.clock.t) + 3600;
+    g.says = () => json(429, { code: cap, error: 'refused: today\'s operator-paid transactions are used up', retryAt });
+    const r = await g.ask('play_act', { choice });
+    assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, cap], [route]], JSON.stringify(r));
+    const again = await g.ask('play_act', { choice });
+    assert.deepEqual([again.did, again.sent, again.until, g.handed.length], ['wait', false, new Date(retryAt * 1000).toISOString(), 1], JSON.stringify(again));
+  }));
+
+  for (const [how, answer] of [['an uncoded 500', () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } })], ['a 504', () => json(504, { error: 'gateway timeout' })]]) {
+    test(`A4 ${what} answered by ${how}: not known, never told as "not sent", and not sent a second time`, () => run({}, async g => {
+      const choice = await begin(g);
+      g.says = answer;
+      const r = await g.ask('play_act', { choice });
+      assert.deepEqual([r.did, r.outcome, r.sent, g.handed], ['act', 'unknown', null, [route]], JSON.stringify(r));
+      g.clock.t += 20;   // (past the bridge's own gap between two sends)
+      const again = await g.ask('play_act', { choice });
+      assert.deepEqual([again.sent, g.handed.length], [false, 1], JSON.stringify(again));
+    }));
+  }
+}
+
+test('A5 a HALT file in the player\'s folder is said before an order is tried, and stops it', () => run({}, async g => {
+  const p = g.player('a'), say = createStdioHandler(g.bridge(p)), choice = await act(g);
+  writeFileSync(path.join(p.dir, 'HALT'), '');   // (the bridge is running)
+  const o = await g.ask('play_options');
+  assert.equal(o.canActNow, false); assert.match(o.blocked, /HALT/);
+  const { result } = JSON.parse(await say(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'play_act', arguments: { choice } } })));
+  assert.deepEqual([result.isError, JSON.parse(result.content[0].text).error.code, g.handed], [true, 'Halted', []]);
+}));
+
+test('A6 a client that starts again for every order keeps one place, and is never locked out', () => run({}, async g => {
+  const p = g.player('a', { village: { stores: Array(6).fill(1500) } }), outcomes = [];
+  for (let i = 0; i < 5; i++) { g.bridge(p); outcomes.push((await g.ask('play_act', { choice: await act(g) })).outcome); g.pass(); }
+  assert.deepEqual(outcomes, Array(5).fill('landed'));
+  assert.equal([...g.server.gate.writers.values()].filter(w => w.accepted).length, 1);
+}));
