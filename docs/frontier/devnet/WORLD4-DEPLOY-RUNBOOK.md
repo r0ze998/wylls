@@ -183,7 +183,7 @@ All under `~/wylls-devnet-run/world4/` (new directory), each a copy of world 3's
 | script (copy) | changes |
 |---|---|
 | `run-keeper-w4.sh` | `cd $R/world4`; `bin/frontier-keeper --config keeper-a/keeper.toml`; log `logs/devnet-keeper-a-w4.log` |
-| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty and floors as world 3 |
+| `world4/keeper-a/keeper.toml` | `program = "<new id>"`, `season = 4`, `api = "127.0.0.1:41250"`, **a NEW `master_seed_file` / `token_file` / `journal`** (in `world4/keeper-a/`: the payer keys come from the master seed and do not depend on the season id, so reusing world 3's seed would make both keepers spend from the same payers), roles = the profile's 18 (incl. `territory` and `research`: world4-research-driver, settle + apply of research, `research_per_bell = 24` default; build keeper A with `--features playable-lane`), the same rings duty as world 3; **no `reveal_floor` and no `send_spare_lamports` line** (§6b) |
 | `run-herald-w4.sh` | `--data $R/world4/herald-4 --program <new id> --season 4 --listen 127.0.0.1:41240 --relay 127.0.0.1:41233 --public-host $(cat $R/world4/public-host)` |
 | `run-gateway-w4.sh` | `--program <new id> --season 4 --port 41230 --public-port 41233 --herald http://127.0.0.1:41240 --keeper http://127.0.0.1:41250 --keeper-token-file $R/world4/keeper-a/keeper.token`, a fresh `world4/relay/` (master seed, invite secret, state), `--devnet-play-ruleset-hash` = world 4's own (the herald's `/h/season` rulesetHash, read after the create; `world4/ruleset-hash`), and **`--devnet-play-research`** (world4-research-driver: the page's ResearchPledge / ResearchApply acts, wallet-paid, and the research card's read — one getMultipleAccounts of 9 accounts shared for 15 s by every page; world 3's gateway never gets this flag) |
 | `run-tunnel-w4.sh` | a second public URL → 127.0.0.1:41240 (**Q-W4BLD-2**: which public URL world 4 gets) |
@@ -230,6 +230,40 @@ does so quietly.
 The days left are an estimate until the keeper has seen two hours of its own spending, and measured from then on (the
 samples are in the journal and survive a restart). `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
 `<journal>.health.json`, `"off"` for none; numbers and words only, no address, key or path).
+
+## 6b. What the keeper's wallets need (keeper-reserve)
+
+> **日本語：** 進軍用の財布に多く入れすぎる古い設定が 2 行あり、送ったお金の大半が使われずに眠っていました。
+> `reveal_floor` と `send_spare_lamports` の行は書かないでください。必要な額は keeper が自分で計算します。
+> 足す先は、いつも funders（配る役の財布）だけです。
+
+Send money to the **funders** only; payer care fills the other wallets from them. With `r99_reveals = 150`,
+`delay_floor = 50000000`, a wide world and devnet's 2,575 lamports per byte (2026-12):
+
+| wallets | number | each filled to | together | they pay for |
+|---|---|---|---|---|
+| march (`reveal_pool`) | 150 | 0.0082 SOL (computed) | 1.2 SOL | the reveals of 150 marches in one turn |
+| turn (`delay_pool`) | 32 | 0.075 SOL (`delay_floor` and a half) | 2.4 SOL | anchors, seeds, beacon logs, quiet turns, archives |
+| funders | 4 | what you send | the rest | the top-ups of the others |
+
+What a world of 16 regions and 67 provinces spends, as `--check-funding` estimates it before the keeper has measured
+its own:
+
+- about **1.2 SOL a day**: 0.7 in fees and 0.5 in anchor archives, whose rent is held until the season is closed;
+- about **6.5 SOL once, over the first two days**, for anchors and seed caches. Their rent comes back when they are
+  archived two days later, and pays for the next ones from then on.
+
+`--check-funding` prints what to add for 7 and for 30 days (§6a): use its numbers, they follow the cluster's rent.
+
+**The two lines to leave out.** `reveal_floor = 36000000` fills each march wallet to 0.054 SOL, 8.1 SOL in all, more
+than six times what every march needs. `send_spare_lamports = 31861760` keeps the rent of one anchor archive in *every*
+wallet, also in those that never pay for one. Each write now keeps back what it may take itself, so a wallet that
+cannot pay for an archive still pays for a quiet turn. The keeper names either line in its log at the start and in
+`--check-funding`. Taking them out needs a restart; the march wallets then give the surplus back to the funders by
+themselves.
+
+Raise `r99_reveals` (the marches that arrive in the busiest one turn of a hundred) before more people march than that:
+the march wallets are filled for it, and a march that is not revealed in its window loses half its troops.
 
 ## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)
 
