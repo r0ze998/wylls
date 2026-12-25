@@ -26,8 +26,8 @@ Where the running page and this guide differ, believe the page.
 
 ## 1. The page's address, and starting without a wallet
 
-There is no address today. When there is one, the operator will announce it. A page with the game on it ends with
-`/frontier/frontier/` and shows the title and the six nations.
+There is no address today. When there is one, the operator will announce it; where is not decided yet. A page with the
+game on it ends with `/frontier/frontier/` and shows the title and the six nations.
 
 **Starting without a wallet.** If your browser has no wallet, or you came from the demo, the nation card has a working
 "Join <nation>" at once. This works only while the operator pays for joining, as World 4's settings do.
@@ -35,9 +35,13 @@ There is no address today. When there is one, the operator will announce it. A p
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
 - **There is no backup.** The same browser is the same village. If you clear the site's data, or use another browser or
-  device, that village cannot be reached again.
-- A private window is refused, because it cannot keep the key. The browser must be Chrome or Edge 137, Firefox 129 or
-  Safari 17, or later.
+  device, that village cannot be reached again. Safari also deletes the key by itself when you have not tapped or
+  clicked anything on the site for 7 days.
+- **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
+  you cannot get back to the village.
+- The key works for 30 days after you join, and the page has no way to renew it yet. It also belongs to one address: if
+  the address of the game's page changes, the key is not found.
+- The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
 - **An order that needs SOL is refused, and nothing is sent:** a march, a tile of your own land, a second village, a village
