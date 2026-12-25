@@ -840,6 +840,8 @@ test('every minute, also when nobody plays: an older file is written anew at the
   for (const gone of [day.sponsorJoin.secret, day.quotaSecret.secret, ...tagsIn(day)]) assert.ok(!text().includes(gone));
   assert.deepEqual([Object.keys(next.relayPending).length, next.sponsorVillageDone, next.quota[`citizen:${PAYER}`]], [Object.keys(day.relayPending).length, day.sponsorVillageDone, day.quota[`citizen:${PAYER}`]]);
   assert.doesNotThrow(startsAgain);
+  // ... and the day after, when not even a page asks
+  world.now += DAY; minute(); assert.equal(onFile().sponsorJoin.day, '2026-12-27'); assert.ok(!text().includes(next.sponsorJoin.secret));
   // the request limits forget whoever has been quiet
   ctx.limiter.now = () => world.now; ctx.limiter.check('someone', { burst: 2, perSecond: 1 }); minute(); assert.equal(ctx.limiter.buckets.has('someone'), true);
   world.now += 2_000; minute(); assert.equal(ctx.limiter.buckets.size, 0);
