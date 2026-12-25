@@ -143,7 +143,8 @@ needs a domain the operator owns (§3). Until then no document names one.
    list and nothing else. To turn such a list into lines:
    `… | python3 -c 'import json,sys; [print(p.get("ipv4Prefix") or p["ipv6Prefix"], "  # <provider>") for p in json.load(sys.stdin)["prefixes"]]' >> <the file>`
 2. In the checkout the server runs from: `(cd permutation-gateway && npm ci)` is **not** needed by the server; the MCP
-   package's own `npm ci` is (as §1). The play bridge on a player's machine needs the gateway's (`README.md`).
+   package's own `npm ci` is (as §1: the start script asks for it). The play bridge on a player's machine needs neither
+   (`README.md`).
 3. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp-w4/world4-mcp.env --check` → "… reads without a key: on; play: dry-run".
    The script refuses: `WYLLS_MCP_PUBLIC_ANONYMOUS` without `WYLLS_MCP_DEVNET_OPEN_READS=1`; play without the gateway's
    loopback public listener, a halt file or `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`; writes without a key without the open-reads line.

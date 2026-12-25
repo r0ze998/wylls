@@ -174,7 +174,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 **同じサーバーを自分で動かす**（手元の世界に対して。ループバックのみ。このパッケージは Node 22 以上）：
 
 ```sh
-cd workstreams/03-composability/mcp && npm ci
+cd workstreams/03-composability/mcp
 node bin/wylls-mcp-key.mjs add --file /tmp/keys.json --label "my-agent" --kind ai --operator "my-lab"   # トークンを一度だけ表示
 WYLLS_MCP_PUBLIC_PORT=41961 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:<herald のポート> WYLLS_MCP_PUBLIC_KEYS=/tmp/keys.json node bin/wylls-mcp-public.mjs
 ```
@@ -197,11 +197,7 @@ MCP クライアントは署名できず、サーバーは鍵を持ちません�
 | `play_options` | このターンに頼める命令。それぞれの理由と、止めているもの |
 | `play_act {choice}` | その中の**1つ**を頼む。1ターン（10分）に1つ |
 
-このリポジトリで一度だけ準備し、あとはクライアントごとに1つのコマンドです。
-
-```sh
-(cd permutation-gateway && npm ci --ignore-scripts)
-```
+`npm ci` は要りません。クライアントごとに1つのコマンドです。
 
 ```sh
 claude mcp add wylls-play -- node <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>
