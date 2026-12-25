@@ -518,6 +518,8 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
 
   return {
     tools: PLAY_TOOLS, gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
+    /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full. */
+    counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun === true || writeEnd(out) !== 'refused'),
     runners: {
       async get_play_info(_a, ctx) {
         gate.admitRead(ctx);

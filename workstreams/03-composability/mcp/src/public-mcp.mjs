@@ -101,13 +101,13 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
         if (refusal) return { ...error(-32000, refusal.reason === 'quota' ? 'daily quota used up' : 'rate limited'), refusal };
         let out;
         try { out = await run(msg.params?.arguments ?? {}, { ...ctx, principal }); } catch (e) {
-          if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code };
+          if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code, full: play?.counted(name, null, e) === true };
           log(`public-mcp: ${name} threw ${String(e?.message ?? e).slice(0, 120)}`);
           return { ...reply(fail('InternalError', 'internal error')), outcome: 'InternalError' };
         }
         const r = ok(out);
         if (Buffer.byteLength(JSON.stringify(r)) > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes; it is not cut`)), outcome: 'ResultTooLarge' };
-        return { ...reply(r), outcome: 'ok' };
+        return { ...reply(r), outcome: 'ok', full: play?.counted(name, out) === true };
       }
       default: return error(-32601, `method not found: ${msg.method.slice(0, 40)}`);
     }
@@ -245,7 +245,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
         const rpc = out.rpc && { ...out.rpc, error: { ...out.rpc.error, data: { reason: out.refusal.reason, ...(out.refusal.resetAt ? { resetAt: out.refusal.resetAt } : {}) } } };
         return send(res, out.refusal.status, rpc, { 'retry-after': String(out.refusal.retryAfterSecs) });
       }
-      note(req, { outcome: out.outcome ?? (out.rpc?.error ? `rpc${-out.rpc.error.code}` : 'ok') });
+      note(req, { ...(out.full ? { full: true } : {}), outcome: out.outcome ?? (out.rpc?.error ? `rpc${-out.rpc.error.code}` : 'ok') });
       if (out.rpc === null) { res.writeHead(202); return res.end(); }
       const headers = msg.method === 'initialize' && out.rpc.result !== undefined ? { 'mcp-session-id': mcp.play ? mcp.play.gate.open(clientBucket(req, trustProxy)) : randomBytes(16).toString('hex') } : {};
       return send(res, 200, out.rpc, headers);

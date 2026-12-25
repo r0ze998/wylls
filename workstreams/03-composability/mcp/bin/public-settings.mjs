@@ -25,6 +25,7 @@
 //   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default per WORLD: a 0600 file
 //                                             beside the audit log (<audit>.salt.<program>.<world record>, Q-RECS-7),
 //                                             per process when the world record is not read at start
+//   WYLLS_MCP_PUBLIC_AUDIT_FILES=9            rotated audit files that are kept, 10 MB each
 //   WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS=14  (MCP-6) audit lines and the rotated file older than this are dropped
 //                                             (1–366, or `off`). Default: 14 when the public origin is not loopback,
 //                                             off on loopback (a local run keeps its log as before)
@@ -63,6 +64,7 @@ import { mcpSettings } from './mcp-settings.mjs';
 import { PLAY_MODES, PLAY_DEFAULTS } from '../src/public-play.mjs';
 import { parseRate } from '../src/rate-limit.mjs';
 import { PUBLIC_DEFAULTS } from '../src/public-mcp.mjs';
+import { MAX_ROTATED } from '../src/audit.mjs';
 
 export const PUBLIC_PORT_DEFAULT = 41961;
 
@@ -128,6 +130,13 @@ export function publicSettings(env = {}) {
     if (v === 'off') out.auditRetentionDays = null;
     else if (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 366) out.auditRetentionDays = Number(v);
     else return { error: 'WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS: a whole number of days from 1 to 366, or off' };
+  }
+  // (2026-12-25) how many rotated files are kept, 10 MB each
+  out.auditFiles = 9;
+  if (given('WYLLS_MCP_PUBLIC_AUDIT_FILES')) {
+    const v = String(env.WYLLS_MCP_PUBLIC_AUDIT_FILES);
+    if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > MAX_ROTATED) return { error: `WYLLS_MCP_PUBLIC_AUDIT_FILES: a whole number from 1 to ${MAX_ROTATED}` };
+    out.auditFiles = Number(v);
   }
   out.origins = given('WYLLS_MCP_PUBLIC_ORIGINS') ? String(env.WYLLS_MCP_PUBLIC_ORIGINS).split(',').map(x => x.trim()).filter(Boolean) : [];
   for (const o of out.origins) {

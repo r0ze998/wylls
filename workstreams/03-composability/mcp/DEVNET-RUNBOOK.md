@@ -106,6 +106,8 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
 
 - **Read the audit log** (MCP-8: keep the defaults, read the log): per key, calls and refusals —
   `python3 -c 'import json,collections,sys; c=collections.Counter((r.get("who",{}).get("id"),r.get("outcome")) for r in map(json.loads,open(sys.argv[1]))); print(c.most_common(20))' ~/wylls-devnet-mcp/audit.jsonl`
+  A line with `route: "(summary)"` stands for requests over the log's line budget: `leftOut` of them, by outcome, and the
+  callers that sent most (PUBLIC-EXPOSURE.md §6). Add its numbers to the counts.
 - **429s** for a key: its own rate; `reason: "global"`: the whole server (raise nothing before reading who).
 - **Herald cost**: each tool call is one loopback GET of the herald's public `/h/*` (the MCP server itself makes no
   Solana RPC call and holds no RPC URL); the world record is reused for 15 s.

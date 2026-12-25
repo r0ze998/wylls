@@ -10,7 +10,7 @@ import { applyWorldRecord, checkWorldPin } from '../src/public-world.mjs';
 import { PublicReader, PUBLIC_TOOLS, WORLD_TOOLS } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { PlayGate, createPlay, createGatewayClient, haltFile } from '../src/public-play.mjs';
-import { createAudit } from '../src/audit.mjs';
+import { createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
 import { listen } from '../src/listen.mjs';
 import { createPublicServer } from '../src/public-timeouts.mjs';
 import { sharedRanges } from '../src/shared-ranges.mjs';
@@ -33,7 +33,7 @@ if (s.expect) {
 // the audit salt fixed per world (src/public-world.mjs)
 const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });
 let audit = null;
-try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
+try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays, files: s.auditFiles, budget: PUBLIC_AUDIT_BUDGET }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
 // (p1-mcp-world4-public) the play tools, only when the operator set WYLLS_MCP_PUBLIC_PLAY=dry-run|on: forwards of
 // player-signed transactions to the gateway's sponsored routes behind PlayGate; this process still holds no key
 let play = null;
@@ -56,6 +56,6 @@ if (s.remoteBind) log(`warning: listening on ${s.host}, not loopback (WYLLS_MCP_
 // (v1-herald-harden: header 10 s, whole request 15 s, checked every second — src/public-timeouts.mjs)
 const srv = await listen(handler, { port: s.port, host: s.host, createServer: createPublicServer });
 log(`listening on http://${s.host}:${s.port}/public/mcp (public endpoint ${s.endpoint})`);
-const stop = () => srv.close(() => process.exit(0));
+const stop = () => srv.close(() => { audit?.flush(); process.exit(0); });
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

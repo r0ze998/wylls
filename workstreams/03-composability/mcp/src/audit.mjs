@@ -10,7 +10,14 @@
 //
 // The salt is random per process unless one is configured: by default hashes cannot be linked across restarts. (The
 // public server configures one per world: worldSaltFile / loadWorldSalt below, src/public-world.mjs.)
-// The file is rotated once to `<file>.1` past `maxBytes`, so at most two files exist.
+// The file is rotated to `<file>.1` past `maxBytes`, the older ones to `.2`, `.3`… up to `files` (1 unless set).
+//
+// (2026-12-25) Line budget (`budget`, off unless given; the public server gives PUBLIC_AUDIT_BUDGET). A line per request lets
+// whoever sends enough requests push everybody else's lines out of the files. With a budget one caller (a key, or a network:
+// an IPv6 /48, an IPv4 address) has only so many lines, and so have all refused and all other requests together; what is over
+// it is counted, and at most every ten minutes ONE summary line says how many requests were left out, by outcome, from how
+// many callers, and who sent most (hashed like every address). `full: true` in a record (a play write that was taken, or may
+// have been) is always written. Nothing here changes what a line may hold.
 // Retention (MCP-6, owner 2026-12-02; `retentionDays`, off when null — the public server's setting decides, 14 days on
 // a public origin): at start and then at most once an hour, a rotated file last written before the cut-off is deleted,
 // and lines of the live file older than the cut-off are dropped (the file is rewritten through a 0600 temp file and a
@@ -18,20 +25,28 @@
 import { appendFileSync, renameSync, statSync, readFileSync, writeFileSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
+import { TokenBuckets, wideNetwork } from './rate-limit.mjs';
 
 const OUTCOME = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 const TOOL = /^[a-z][a-z0-9_]{0,63}$/;
 const RPC = /^[a-z][a-zA-Z/_]{0,47}$/;
 
 export const RETENTION_CHECK_MS = 60 * 60_000;
+export const MAX_ROTATED = 100;
+/** The public server's line budget: per caller; all refused requests; all others. An AI that plays every turn needs one line
+ *  every 100 seconds. At most about 5 MB a day. */
+export const PUBLIC_AUDIT_BUDGET = Object.freeze({
+  caller: Object.freeze({ burst: 200, everySecs: 60 }), refused: Object.freeze({ burst: 2_000, everySecs: 30 }), rest: Object.freeze({ burst: 20_000, everySecs: 5 }), summaryMs: 10 * 60_000,
+});
 
 /**
- * Drops what is older than `cutoff` (ms) from an audit file and its rotated `<file>.1`. → {removedFile, droppedLines}.
+ * Drops what is older than `cutoff` (ms) from an audit file and its rotated files. → {removedFile, droppedLines}.
  * Lines are JSON with `t` (ISO time); the kept lines are written back in order. Nothing is touched when nothing is old.
  */
 export function pruneAudit(file, cutoff) {
   const out = { removedFile: false, droppedLines: 0 };
-  try { if (statSync(`${file}.1`).mtimeMs < cutoff) { unlinkSync(`${file}.1`); out.removedFile = true; } } catch { /* no rotated file */ }
+  // (every number, not only the ones in use now: a file left from a larger `files` is as old as any other)
+  for (let i = 1; i <= MAX_ROTATED; i++) try { if (statSync(`${file}.${i}`).mtimeMs < cutoff) { unlinkSync(`${file}.${i}`); out.removedFile = true; } } catch { /* no such file */ }
   let text;
   try { text = readFileSync(file, 'utf8'); } catch { return out; }
   const lines = text.split('\n').filter(l => l !== '');
@@ -66,10 +81,11 @@ export function loadWorldSalt(file) {
   return s;
 }
 
-export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null } = {}) {
+export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null, files = 1, budget = null } = {}) {
   if (!file && !write) return null;
   if (!['hash', 'off'].includes(ip)) throw new Error('audit ip: hash or off');
   if (retentionDays !== null && !(Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 366)) throw new Error('audit retention: null or 1 to 366 days');
+  if (!(Number.isInteger(files) && files >= 1 && files <= MAX_ROTATED)) throw new Error(`audit files: 1 to ${MAX_ROTATED}`);
   const key = salt ? Buffer.from(String(salt)) : randomBytes(32);
   const hash = v => createHmac('sha256', key).update(String(v)).digest('hex').slice(0, 16);
   let size = 0;
@@ -82,18 +98,49 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     try { pruneAudit(file, now() - retentionDays * 86_400_000); try { size = statSync(file).size; } catch { size = 0; } } catch { /* retention never fails a request */ }
   };
   retain();
+  const rotate = () => { for (let i = files; i >= 1; i--) try { renameSync(i === 1 ? file : `${file}.${i - 1}`, `${file}.${i}`); } catch { /* not there; the next append starts a new file anyway */ } };
   const out = write ?? (line => {
     retain();
-    if (size + line.length > maxBytes && size > 0) { try { renameSync(file, `${file}.1`); } catch { /* the next append starts a new file anyway */ } size = 0; }
+    if (size + line.length > maxBytes && size > 0) { rotate(); size = 0; }
     appendFileSync(file, line, { mode: 0o600 });
     size += line.length;
   });
+  // the line budget: what is over it is counted in `left` until the next summary
+  const B = budget && { caller: new TokenBuckets({ ...budget.caller, now }), refused: new TokenBuckets({ ...budget.refused, now, maxKeys: 1 }), rest: new TokenBuckets({ ...budget.rest, now, maxKeys: 1 }) };
+  let left = null;
+  const say = o => { try { out(`${JSON.stringify(o)}\n`); } catch { /* an audit failure never fails a request */ } };
+  const flush = () => {
+    if (!left) return;
+    const l = left; left = null;
+    const most = [...l.callers.values()].sort((a, b) => b.n - a.n).slice(0, 5);
+    say({ t: new Date(now()).toISOString(), srv: server, route: '(summary)', since: new Date(l.since).toISOString(), leftOut: l.n, by: l.by, callers: l.callers.size, most });
+  };
+  /** Whether a request gets its own line; if not it is counted. */
+  const itsOwnLine = e => {
+    if (!B) return true;
+    if (left && now() - left.since >= budget.summaryMs) flush();
+    if (e.full) return true;
+    const id = e.who?.kind === 'key' ? `k:${e.who.id}` : `a:${wideNetwork(addressBucket(e.addr ?? 'unknown'))}`;
+    const refused = Number(e.status) >= 400 || (e.outcome !== undefined && e.outcome !== 'ok');
+    if (B.caller.take(id).ok && B[refused ? 'refused' : 'rest'].take('all').ok) return true;
+    left ??= { since: now(), n: 0, by: {}, callers: new Map() };
+    left.n++;
+    const o = e.outcome && OUTCOME.test(e.outcome) ? e.outcome : `http${Number(e.status) || 0}`, k = Object.hasOwn(left.by, o) || Object.keys(left.by).length < 30 ? o : 'other';
+    left.by[k] = (left.by[k] ?? 0) + 1;
+    const c = left.callers.get(id);
+    if (c) c.n++;
+    else if (left.callers.size < 10_000) left.callers.set(id, { n: 1, ...(e.who?.kind === 'key' ? { id: String(e.who.id).slice(0, 32) } : ip === 'hash' && e.addr ? { addr: hash(`addr:${e.addr}`) } : {}) });
+    return false;
+  };
   return {
     hash,
+    /** Writes the summary of what was left out so far (the server's stop calls it). */
+    flush,
     /**
-     * @param {object} e  {route, status, ms, who?: {kind, id?, linkId?}, addr?, rpc?, tool?, outcome?, bytes?}
+     * @param {object} e  {route, status, ms, who?: {kind, id?, linkId?}, addr?, rpc?, tool?, outcome?, bytes?, full?}
      */
     record(e) {
+      if (!itsOwnLine(e)) return;
       const who = e.who ? { kind: String(e.who.kind), ...(e.who.id ? { id: String(e.who.id).slice(0, 32) } : {}), ...(e.who.linkId ? { id: `l:${hash(`link:${e.who.linkId}`)}` } : {}) } : { kind: 'none' };
       const line = {
         t: new Date(now()).toISOString(),
@@ -108,7 +155,7 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
         ...(e.outcome && OUTCOME.test(e.outcome) ? { outcome: e.outcome } : {}),
         ...(Number.isInteger(e.bytes) ? { bytes: e.bytes } : {}),
       };
-      try { out(`${JSON.stringify(line)}\n`); } catch { /* an audit failure never fails a request */ }
+      say(line);
     },
   };
 }

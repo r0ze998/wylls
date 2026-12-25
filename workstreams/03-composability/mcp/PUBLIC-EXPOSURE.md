@@ -150,10 +150,16 @@ address they buy nothing. Off unless the file is set (tests R4–R7).
 (no query; a path the server does not serve is written `(other)`), status, duration, who (`key` + the key's id, or `link` + an HMAC of the link id), client address as an
 HMAC (or nothing with `…_AUDIT_IP=off`), JSON-RPC method, tool name (a name that is not one of the server's tools is written `(unknown)`), outcome code, answer size. Never: the
 Authorization header, tokens, codes, signatures, bodies, tool arguments, an owner's wallet address, a raw address.
-The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts); the public server's is fixed per world when it reads the world record at start (§10). Mode 0600; one
-rotation to `<file>.1` past 10 MB (a size bound). **Retention in days (public server, 2026-12-02, §9 Q6):**
+The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts); the public server's is fixed per world when it reads the world record at start (§10). Mode 0600;
+rotation to `<file>.1` past 10 MB (a size bound). The public server keeps nine rotated files
+(`WYLLS_MCP_PUBLIC_AUDIT_FILES`), the owner server one. **Line budget (public server, 2026-12-25):** one caller (a key, or a
+network: an IPv4 address, an IPv6 /48) gets 200 lines at once, then one a minute; all refused requests together 2,000, then
+one every 30 s; all others 20,000, then one every 5 s. What is over that is counted, and at most every ten minutes one line
+with `route: "(summary)"` says how many requests were left out (`leftOut`), their outcomes (`by`), from how many callers, and
+the five that sent most, hashed as above. So no caller can push the others' lines out. A play write that was taken, or may
+have been, always has its own line (tests A1–A5). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
-the limit is deleted and older lines of the live file are dropped; the default is **14 days when the public origin is
+the limit is deleted (each of them) and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
 **The public server's salt is fixed per world (finish-428, §10 item 6):** unless `…_AUDIT_SALT` is set, it is a 0600
 file beside the audit log, `<audit>.salt.<programId>.<seasonAddress>` (the herald's `/h/season`, read once at start;
