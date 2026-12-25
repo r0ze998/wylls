@@ -1093,6 +1093,27 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
 }
 
+/// How long a stop takes to catch up, by its length (some minutes; run it by
+/// name with `--ignored`). Beyond 256 turns the anchors are posted behind
+/// the scan window.
+#[tokio::test(start_paused = true)]
+#[ignore = "a table to read, not a check"]
+async fn table_of_stops() {
+    for turns in [300, 761] {
+        let mut r = Run::start(67).await;
+        r.until(TURN * 3).await;
+        tokio::time::sleep(TURN * turns).await;
+        let back = r.node.now();
+        let mut hours = 0;
+        while r.lag(back + TURN * 6 * hours) > 2 && hours < 24 {
+            hours += 1;
+            r.until(back + TURN * 6 * hours).await;
+        }
+        r.report(&format!("67 provinces, a stop of {turns} turns"));
+        say(&format!("  caught up after {hours} hours"));
+    }
+}
+
 /// The same figures over world sizes (a few minutes; run it by name with
 /// `--ignored`).
 #[tokio::test(start_paused = true)]
