@@ -740,6 +740,17 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   .panel:has(#panel-body > .order) #panel-body { flex: 1 1 auto; min-height: 0; }
   .panel[data-sheet="peek"]:has(#panel-body > .order) { max-height: max(var(--peek), 196px); }
   .panel[data-sheet="peek"] .order-body { display: none; }
+  /* (lane6, 2026-12-26: with no destination chosen yet the folded part held the only choices there are, and nothing said so:
+     the next-step button's "Choose land to march to" opened a card with a Cancel button. The nearby places stand, under
+     their own heading, in one row above the foot, swiped sideways; the raised sheet has the rest) */
+  .panel[data-sheet="peek"] .order-empty .order-body { display: block; flex: none; min-height: 0; padding: 0; overflow: visible; }
+  .panel[data-sheet="peek"] .order-empty .order-body > :not(.quick-dest, :has(+ .quick-dest)) { display: none; }
+  .panel[data-sheet="peek"] .order-empty .quick-dest { flex-wrap: nowrap; margin: 0; padding: 2px 2px 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .panel[data-sheet="peek"] .order-empty .quick-dest > li { flex: none; }
+  /* (…and the foot's two lines share one, so that the row costs the map little) */
+  .panel[data-sheet="peek"] .order-empty .order-foot { display: flex; align-items: center; gap: 8px; }
+  .panel[data-sheet="peek"] .order-empty .order-sum { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+  .panel[data-sheet="peek"] .order-empty .order-acts { flex: none; margin: 0; }
   .panel[data-sheet="peek"] .order-foot { border-top: 0; padding-top: 2px; }
   /* at rest: the plate and the one next thing in the peek; the to-do lines below them, for a raised sheet */
   .panel[data-drawer="closed"] #panel-body { padding: 0 10px 10px; }

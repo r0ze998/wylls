@@ -89,6 +89,8 @@ function measure(min) {
   const root = document.querySelector('#panel-body > .order'), body = document.getElementById('panel-body'), oBody = root.querySelector('.order-body'), foot = root.querySelector('.order-foot'), out = [], B = body.getBoundingClientRect(), say = s => s.replace(/\s+/g, ' ').trim().slice(0, 60);
   oBody.scrollTop = 0; foot.scrollTop = 0;
   const shown = e => e.checkVisibility() && !e.closest('.visually-hidden');
+  // (lane6, 2026-12-26: at the peek the nearby places are one row, swiped sideways: march-peek.screen.mjs looks at it)
+  const swiped = e => e.closest('.panel[data-sheet="peek"] .order-empty .quick-dest');
   // (the main key and the way out stand in sight before anything is scrolled; the order's body keeps room to be read)
   const first = [...foot.querySelectorAll('.order-acts button')].filter(shown);
   for (const k of first) { const r = k.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (!k.contains(hit)) out.push(`a key not in sight at first: ${say(k.textContent)} (under ${hit?.id || hit?.className || hit?.tagName})`); }
@@ -99,11 +101,11 @@ function measure(min) {
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
   const part = n => n.parentElement.closest('.order-acts, .order-body, .order-foot') ?? root, words = nodes.flatMap(n => rects(n).map(r => [r, n]));
   for (const [r, n] of words) {
-    if (r.left < B.left || r.right > B.right) out.push(`out of the sheet: ${say(n.data)}`);
+    if ((r.left < B.left || r.right > B.right) && !swiped(n.parentElement)) out.push(`out of the sheet: ${say(n.data)}`);
     const box = n.parentElement.closest('button, .mo-cell, .tag, .pick')?.getBoundingClientRect(); if (box && (r.left < box.left - .5 || r.right > box.right + .5 || r.top < box.top - 2 || r.bottom > box.bottom + 2)) out.push(`out of its box: ${say(n.data)}`);
   }
   words.forEach(([a, n], i) => { for (const [b, m] of words.slice(i + 1)) if (n !== m && part(n) === part(m) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 6) out.push(`words over words: ${say(n.data)} / ${say(m.data)}`); });
-  for (const e of [root, ...root.querySelectorAll('*')]) if (shown(e) && e.clientWidth && getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${e.className}: ${say(e.textContent)}`);
+  for (const e of [root, ...root.querySelectorAll('*')]) if (shown(e) && !swiped(e) && e.clientWidth && getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${e.className}: ${say(e.textContent)}`);
   // a word, or a count and its 回, on two lines (LEFT: 「村へ押し戻される」 is one phrase wider than its column of the desktop's
   // stance table; 「もう一度」 may turn after もう, a word of its own)
   const LEFT = (n, w) => w === 'もう一度' || (!!n.parentElement.closest('.mcc-fate') && n.data.trim() === '村へ押し戻される');
