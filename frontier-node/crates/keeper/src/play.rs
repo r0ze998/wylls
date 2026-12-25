@@ -7,7 +7,7 @@
 //! | SettleDeparture (`settle-departure`) | the origin resolved past `depart_bell` | SettleDeparture | D |
 //! | Gather (`gather`) | window closed, the ArrivalDay bit set, every present arrival's transit in state ≥ 2 | GatherClash parts (a clear bit after a `NotQuiet` skip: one part) | D |
 //! | Resolve (`resolve`) | all positions gathered, `resolved_next == b`, the seed of THE anchor | ResolveFromInputs | D |
-//! | Skip (`skip`) | closed windows with clear bits from `resolved_next` | SkipQuiet over ≤ 24 bells: as soon as the run of closed quiet bells covers the province's **target bell** (a nudge: at once; a pending change or `Leave`: its bell; a departure to settle: its bell; an arrival ahead: the bell before it; W6-C), once 24 bells are due (≤ 6 per idle province-day), or when it reaches the season's end. CU limit `90k + 30k` per bell with pending ops (I-50, v1.7), capped at 1.4M; a committed prefix is re-planned; running out of CU is `NotQuiet` (gather and resolve) | D |
+//! | Skip (`skip`) | closed windows with clear bits from `resolved_next` | SkipQuiet over ≤ 24 bells: as soon as the run of closed quiet bells covers the province's **target bell** (a nudge: at once; a pending change or `Leave`: its bell; a departure to settle: its bell; an arrival ahead: the bell before it; W6-C), once 24 bells are due (≤ 6 per idle province-day), or when it reaches the season's end. CU limit `90k + 30k` per bell with pending ops (I-50, v1.7), capped at 1.4M; a committed prefix is re-planned; running out of CU is `NotQuiet` (gather and resolve). Runs of one region over the same bells share a transaction (keeper-pace, `pack_skips`) | D |
 //! | Returns (`settle-departure`) | a `Leave` entry whose bell resolved (§21) | the return settle: SettleDeparture with `transit_slot = 0xFF` per (province, Holding) (W4-A's choice) | D |
 //! | Settle (`settle`) | `close + 600` passed and the destination resolved past `arrive` | SettleTransit for every transit incl. refused, displaced, unrevealed and bad seals, with the **logged** commitment and seal | D |
 //! | Closes (`close`) | slots settled and past the claim grace (or claimed), days whose province resolved past the day, inputs resolved, settled and past `clash_close_grace` | CloseArrivalSlot / CloseArrivalDay / CloseClashInputs | N |
@@ -52,6 +52,12 @@ pub const SLOT_MOVED_RETRIES: u8 = 4;
 const PROVINCE_READ_SLOTS: u64 = 8;
 /// Bells per SkipQuiet at most.
 const SKIP_MAX: u32 = 24;
+/// Bytes of log the SkipQuiets of one transaction may leave, each counted at
+/// its worst ([`skip_log_bytes`]). The runtime cuts a transaction's log at
+/// 10,000 bytes, the compute budget's own lines included, and a cut log
+/// blocks the feed and with it every automatic write
+/// ([`crate::feedguard`]).
+const SKIP_LOG_MAX: usize = 9_300;
 /// Missing anchors the play duty keeps asking the beacon for, at most
 /// (keeper-skip-fix; about one per province is the steady state).
 const ANCHOR_WANTED_MAX: usize = 4_096;
@@ -108,22 +114,86 @@ pub struct TransitState {
     pub holding_read_slot: u64,
 }
 
+/// The provinces a clash write names (`kind:p,q:bell…`; a transaction of
+/// several skips names each of its own: `skip:p,q:p,q:bell:n`).
+fn provinces_of(key: &str) -> impl Iterator<Item = (i16, i16)> + '_ {
+    key.split(':').skip(1).map_while(parse_pq)
+}
+
 /// The provinces with a gather, resolve, skip or fast-forward pending in
-/// `engine` (their keys are `kind:p,q:bell…`, as `clashes` writes them).
+/// `engine` (their keys as `clashes` writes them).
 fn in_flight_provinces(engine: &Engine) -> BTreeSet<(i16, i16)> {
+    let clash = |k: &&String| {
+        let kind = k.split(':').next();
+        matches!(kind, Some("gather" | "resolve" | "skip" | "ff"))
+    };
     engine
         .pending_keys()
         .iter()
-        .filter_map(|k| {
-            let (kind, rest) = k.split_once(':')?;
-            if !matches!(kind, "gather" | "resolve" | "skip" | "ff") {
-                return None;
-            }
-            let (pq, _) = rest.split_once(':')?;
-            let (p, q) = pq.split_once(',')?;
-            Some((p.parse().ok()?, q.parse().ok()?))
-        })
+        .filter(clash)
+        .flat_map(|k| provinces_of(k))
         .collect()
+}
+
+/// The closed, clear bells one province can pass now.
+#[derive(Clone, Debug)]
+struct SkipRun {
+    pq: (i16, i16),
+    region: u8,
+    /// Its first bell and THE anchor of each.
+    b: u32,
+    srcs: Vec<AnchorSource>,
+    /// The most compute and the most bytes of log its SkipQuiet can use.
+    cu: u32,
+    log: usize,
+    /// Not with others: a transaction of several from this bell was refused.
+    alone: bool,
+    /// It goes now for an urgent fold alone.
+    for_a_fold: bool,
+}
+
+/// keeper-pace: which `runs` share a transaction. World 4 sent one skip per
+/// province and turn, the largest part of its keeper's calls (each one costs
+/// a `sendTransaction` and, on the way back, a `getTransaction`). SkipQuiet
+/// only has to be top level, so one transaction can hold several, and the
+/// provinces of a region name the same anchors. They fit while the wire, the
+/// compute and the log do, each at its worst: eight at one turn a time, four
+/// at twelve. (Loaded account data needs no check: 24 archives, what
+/// SkipQuiet's own limit allows for, weigh more than any such set.)
+fn pack_skips(runs: Vec<SkipRun>) -> Vec<Vec<SkipRun>> {
+    let mut out: Vec<Vec<SkipRun>> = vec![];
+    for r in runs {
+        let joins = out.iter().position(|g| {
+            let first = &g[0];
+            let cu: u32 = g.iter().map(|x| x.cu).sum();
+            let log: usize = g.iter().map(|x| x.log).sum();
+            !(r.alone || first.alone)
+                && (first.region, first.b, &first.srcs) == (r.region, r.b, &r.srcs)
+                && skip_wire_bytes(g.len() + 1, r.srcs.len()) <= abi::PACKET
+                && cu + r.cu <= abi::CU_MAX
+                && log + r.log <= SKIP_LOG_MAX
+        });
+        match joins {
+            Some(i) => out[i].push(r),
+            None => out.push(vec![r]),
+        }
+    }
+    out
+}
+
+/// Bytes on the wire of `k` SkipQuiets over the same `n` anchors, with the
+/// compute budget's four instructions (a heap frame is the retry ladder's).
+const fn skip_wire_bytes(k: usize, n: usize) -> usize {
+    266 + 32 * n + k * (110 + n)
+}
+
+/// The most bytes of log a SkipQuiet of `n` bells leaves: its frame (three
+/// lines), its SKIP, a camp on each of two days, a keep taken (KEEP, RETIRE)
+/// and one CONQUEST a bell. In a province where nobody stands (`residents`
+/// false) only an hour's first bell has a CONQUEST, its snapshot.
+const fn skip_log_bytes(residents: bool, n: usize) -> usize {
+    let conquests = if residents { n } else { n / 6 + 1 };
+    800 + 259 * conquests
 }
 
 /// MC (§5.6): the home Holding of a transit whose host id names the
@@ -265,6 +335,9 @@ pub struct PlayDuty {
     days: BTreeMap<(i16, i16, u32), DayRead>,
     /// Province-bells a skip found not quiet: gathered and resolved instead.
     pub not_quiet: BTreeSet<(i16, i16, u32)>,
+    /// Province-bells a refused transaction of several skips began at: each
+    /// goes by itself, so that the next refusal names its province.
+    skip_alone: BTreeSet<(i16, i16, u32)>,
     /// Nudged provinces → the bell a player wants to act at (§8.2 `/v1/nudge`).
     nudged: BTreeMap<(i16, i16), u32>,
     /// The bell each nudge was taken at: it expires
@@ -635,7 +708,20 @@ impl PlayDuty {
                     }
                 }
             }
-            ("skip", Outcome::Landed { .. }) => self.stats.skips += 1,
+            ("skip", Outcome::Landed { .. }) => {
+                self.stats.skips += provinces_of(key).count() as u64;
+            }
+            // keeper-pace: several skips in one transaction fail together,
+            // and the refusal is one province's.
+            ("skip", Outcome::Failed { .. } | Outcome::Dead { .. })
+                if provinces_of(key).nth(1).is_some() =>
+            {
+                let b0 = key.rsplit(':').nth(1).and_then(|b| b.parse::<u32>().ok());
+                if let Some(b0) = b0 {
+                    let each = provinces_of(key).map(|(p, q)| (p, q, b0));
+                    self.skip_alone.extend(each);
+                }
+            }
             // key ff:P,Q:b0:to — the Province is at `to` (or nearer, if the
             // proof stopped earlier): read it again before planning more.
             ("ff", Outcome::Landed { .. }) => {
@@ -2325,6 +2411,29 @@ impl PlayDuty {
         if let Some(only) = only {
             pqs.retain(|pq| only.contains(pq));
         }
+        // keeper-stall2: a skip or fast-forward from a bell a Province has
+        // already resolved past landed (or another keeper's did): it can only
+        // fail `OutOfOrder` now, yet while it is pending the Province plans
+        // nothing. Its status may take hours on a public RPC (World 3, 12-08:
+        // skips re-sent 11 times, all OutOfOrder). One such Province is
+        // enough for a transaction of several (keeper-pace), and the others
+        // of it are planned again below.
+        for k in engine.pending_keys() {
+            let past = provinces_of(&k).any(|pq| {
+                let pk = format!("{},{}", pq.0, pq.1);
+                let s = self.provinces.get(&pq);
+                s.is_some_and(|s| stale_progress_key(&k, &pk, s.rn))
+            });
+            if past {
+                engine.cancel(&k, CancelReason::ChainStateObserved);
+                self.stats.stale_cancelled += 1;
+            }
+        }
+        self.skip_alone.retain(|&(p, q, b)| {
+            let s = self.provinces.get(&(p, q));
+            s.is_some_and(|s| s.rn <= b)
+        });
+        let busy = in_flight_provinces(engine);
         // keeper-pace: first the provinces with a closed bell to work (and
         // the anchors of their runs), then the ArrivalDays of all of them
         // in one read, then the plans, one province after the other.
@@ -2334,25 +2443,7 @@ impl PlayDuty {
             if s.rn >= t.season.end_bell || s.rn >= now_bell || s.read_slot == 0 {
                 continue;
             }
-            let pk = format!("{},{}", pq.0, pq.1);
-            // keeper-stall2: a skip or fast-forward from a bell the Province
-            // has already resolved past landed (or another keeper's did): it
-            // can only fail `OutOfOrder` now, yet while it is pending this
-            // Province plans nothing. Its status may take hours on a public
-            // RPC (World 3, 12-08: skips re-sent 11 times, all OutOfOrder).
-            for k in engine.pending_keys() {
-                if stale_progress_key(&k, &pk, s.rn) {
-                    engine.cancel(&k, CancelReason::ChainStateObserved);
-                    self.stats.stale_cancelled += 1;
-                }
-            }
-            if engine.pending_keys().iter().any(|k| {
-                k.contains(&format!(":{pk}:"))
-                    && (k.starts_with("gather")
-                        || k.starts_with("resolve")
-                        || k.starts_with("skip")
-                        || k.starts_with("ff"))
-            }) {
+            if busy.contains(&pq) {
                 continue;
             }
             let b = s.rn;
@@ -2371,9 +2462,35 @@ impl PlayDuty {
         }
         let at: Vec<(i16, i16)> = due.iter().map(|d| d.0).collect();
         self.prefetch_days(t, port, beacon, &at, now_bell).await?;
+        let mut runs = vec![];
+        let planned = self
+            .plan_due(
+                t, port, engine, beacon, seeds, only, now_bell, due, &mut runs,
+            )
+            .await;
+        // (the runs found before a read failed go out all the same)
+        self.plan_skips(t, engine, runs);
+        planned
+    }
+
+    /// The gathers, resolves and fast-forwards of the `due` provinces (with
+    /// THE anchor of the bell each stands at), and the `runs` of those that
+    /// can skip.
+    #[allow(clippy::too_many_arguments)]
+    async fn plan_due<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        seeds: &mut SeedFinder,
+        only: Option<&BTreeSet<(i16, i16)>>,
+        now_bell: u32,
+        due: Vec<((i16, i16), AnchorSeen)>,
+        runs: &mut Vec<SkipRun>,
+    ) -> PortResult<()> {
         for (pq, an) in due {
             let s = self.provinces[&pq].clone();
-            let pk = format!("{},{}", pq.0, pq.1);
             let b = s.rn;
             let close = t.clock.reveal_close(b, an.a);
             let bit = self.day_bit(t, port, pq, b, Some(close)).await?;
@@ -2429,8 +2546,6 @@ impl PlayDuty {
             if !turn_scoring && !fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n) {
                 continue;
             }
-            let a = t.addrs.clone();
-            let key = format!("skip:{pk}:{b}:{n}");
             // §5.5 v1.7: 90k + 30k per recomputed bell (the kernel quiet
             // test of a non-trivial roster at the first bell included).
             let cu = frontier_abi::budgets::cu_gate(
@@ -2438,7 +2553,35 @@ impl PlayDuty {
                 recomputed.max(1),
             )
             .min(abi::CU_MAX);
-            let dest = (pq.0 as i32, pq.1 as i32);
+            runs.push(SkipRun {
+                pq,
+                region: s.region,
+                b,
+                cu,
+                log: skip_log_bytes(s.active, srcs.len()),
+                srcs,
+                alone: self.skip_alone.contains(&(pq.0, pq.1, b)),
+                for_a_fold: fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n),
+            });
+        }
+        Ok(())
+    }
+
+    /// Plans the SkipQuiets of `runs`, several to a transaction.
+    fn plan_skips(&mut self, t: &Tick<'_>, engine: &mut Engine, runs: Vec<SkipRun>) {
+        for group in pack_skips(runs) {
+            let (region, b, srcs) = (group[0].region, group[0].b, group[0].srcs.clone());
+            let n = srcs.len() as u32;
+            let pks: Vec<String> = group
+                .iter()
+                .map(|r| format!("{},{}", r.pq.0, r.pq.1))
+                .collect();
+            let key = format!("skip:{}:{b}:{n}", pks.join(":"));
+            let dests: Vec<(i32, i32)> = group
+                .iter()
+                .map(|r| (r.pq.0 as i32, r.pq.1 as i32))
+                .collect();
+            let a = t.addrs.clone();
             if engine.ensure(
                 WriteSpec {
                     key: key.clone(),
@@ -2446,9 +2589,12 @@ impl PlayDuty {
                     tag: tag::SKIP_QUIET,
                     class: Class::D,
                     bell: Some(b),
-                    region: Some(s.region),
+                    region: Some(region),
                     build: Arc::new(move |c: &BuildCtx| {
-                        vec![ix::skip_quiet(&a, c.payer, dest, b, n as u8, &srcs)]
+                        dests
+                            .iter()
+                            .map(|&d| ix::skip_quiet(&a, c.payer, d, b, n as u8, &srcs))
+                            .collect::<Vec<_>>()
                     }),
                     deadline_slot: None,
                     not_before_slot: t.slot + self.jitter(t),
@@ -2456,14 +2602,12 @@ impl PlayDuty {
                 },
                 t.slot,
             ) {
-                engine.set_cu_limit(&key, cu);
-                self.stats.skipped_bells += n as u64;
-                if fold_driven && !self.skip_now(t.season.end_bell, pq, &s, b, n) {
-                    self.conquest.stats.fold_skips += 1;
-                }
+                engine.set_cu_limit(&key, group.iter().map(|r| r.cu).sum());
+                self.stats.skipped_bells += n as u64 * group.len() as u64;
+                let folds = group.iter().filter(|r| r.for_a_fold).count();
+                self.conquest.stats.fold_skips += folds as u64;
             }
         }
-        Ok(())
     }
 
     /// Map growth (`KeeperConfig::rest`, `docs/frontier/map-growth/
@@ -3399,18 +3543,19 @@ fn parse_pq(s: &str) -> Option<(i16, i16)> {
 /// keeper-stall2: whether pending write `key` of Province `pk` (`"P,Q"`)
 /// can no longer do anything at the Province's `resolved_next` `rn`
 /// (which never goes back): a skip `skip:P,Q:b0:n` from `b0 < rn` (the
-/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`),
-/// or a fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one
-/// with `to > rn` still moves the Province and is kept).
+/// program takes a SkipQuiet only at `b0 == resolved_next`: `OutOfOrder`,
+/// and with it fails every other of a `skip:P,Q:P,Q:b0:n`), or a
+/// fast-forward `ff:P,Q:b0:to` with `to <= rn` (`AlreadyDone`; one with
+/// `to > rn` still moves the Province and is kept).
 fn stale_progress_key(key: &str, pk: &str, rn: u32) -> bool {
     let f: Vec<&str> = key.split(':').collect();
-    let [kind, p, b0, last] = f[..] else {
+    let [kind, pks @ .., b0, last] = &f[..] else {
         return false;
     };
-    if p != pk {
+    if !pks.contains(&pk) {
         return false;
     }
-    match kind {
+    match *kind {
         "skip" => b0.parse::<u32>().is_ok_and(|b0| b0 < rn),
         "ff" => last.parse::<u32>().is_ok_and(|to| to <= rn),
         _ => false,
@@ -5377,8 +5522,189 @@ mod w6t_tests {
             assert_eq!(d.stats.stale_cancelled, 1);
         }
 
+        /// keeper-pace (World 4, 12-21): one skip per province and turn was
+        /// the largest part of the keeper's calls. The provinces of a region
+        /// that stand at the same bell share one transaction. Refused, each
+        /// goes by itself, and only the one that is not quiet is gathered.
+        /// Once one of them reads past the bell, the transaction can only
+        /// fail: it is dropped and the others are planned in the same pass.
+        #[tokio::test]
+        async fn quiet_provinces_of_a_region_share_a_transaction() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            // (region 0 is what `testkit::province` writes)
+            let at = [(11, 0), (15, 0), (38, 0)];
+            assert!(at.iter().all(|&(p, q)| ix::region_of(p, q) == 0));
+            let put = |e: &mut Env, d: &mut PlayDuty, p: i32, rn: u32| {
+                let data = testkit::province(rn, &[]);
+                e.port
+                    .put(e.addrs.province(p, 0), testkit::acct(program(), data));
+                if let Some(s) = d.provinces.get_mut(&(p as i16, 0)) {
+                    s.read_slot = 0;
+                }
+            };
+            let skips = |e: &Env| {
+                let mut keys = e.engine.pending_keys();
+                keys.retain(|k| k.starts_with("skip:"));
+                keys.sort();
+                keys
+            };
+            let mut d = PlayDuty::default();
+            for (p, _) in at {
+                put(&mut e, &mut d, p, 50);
+            }
+            for b in 50..56 {
+                let a = G + (b as i64 + 1) * BELL_SECS + 5;
+                e.port.put(
+                    e.addrs.anchor(b, 0),
+                    testkit::acct(program(), testkit::bell_anchor(7, b, 0, a, 1)),
+                );
+            }
+            // Turns 50 to 53 are closed.
+            let now = G + 55 * BELL_SECS + 10;
+            e.plan(&mut d, 100, now, None, &at).await;
+            let all = "skip:11,0:15,0:38,0:50:4".to_string();
+            assert_eq!(skips(&e), [all.clone()]);
+            assert_eq!(d.stats.skipped_bells, 12);
+            // Each province's own instruction, over the same anchors.
+            let payer = Address::new_from_array([9; 32]);
+            let (_, _, ixs) = e.engine.preview(&all, payer).unwrap();
+            assert_eq!(ixs.len(), 3);
+            for (x, (p, q)) in ixs.iter().zip(at) {
+                assert_eq!(x.accounts[2].pubkey, e.addrs.province(p, q));
+                assert_eq!(x.accounts[5..], ixs[0].accounts[5..]);
+            }
+
+            // One of them is not quiet: the transaction fails as a whole.
+            let refused = Outcome::Failed {
+                code: Some(abi::err::NOT_QUIET),
+                err: String::new(),
+                slot: 110,
+            };
+            e.engine.cancel(&all, CancelReason::StaleBell);
+            d.on_outcome(&all, &refused);
+            assert!(d.not_quiet.is_empty(), "nobody knows which one yet");
+            e.plan(&mut d, 120, now, None, &at).await;
+            assert_eq!(
+                skips(&e),
+                ["skip:11,0:50:4", "skip:15,0:50:4", "skip:38,0:50:4"]
+            );
+            let one = "skip:15,0:50:4";
+            e.engine.cancel(one, CancelReason::StaleBell);
+            d.on_outcome(one, &refused);
+            assert_eq!(d.not_quiet, [(15, 0, 50)].into_iter().collect());
+
+            // The other two went on: from bell 54 they share again.
+            put(&mut e, &mut d, 11, 54);
+            put(&mut e, &mut d, 38, 54);
+            e.plan(&mut d, 140, now + BELL_SECS, None, &at).await;
+            assert_eq!(skips(&e), ["skip:11,0:38,0:54:1"]);
+            assert!(d.skip_alone.iter().all(|x| x.0 == 15), "{:?}", d.skip_alone);
+            // An earlier version for (38,0) alone landed late.
+            put(&mut e, &mut d, 38, 55);
+            e.plan(&mut d, 160, now + BELL_SECS, None, &at).await;
+            assert_eq!(skips(&e), ["skip:11,0:54:1"]);
+        }
+
+        /// keeper-pace: what [`pack_skips`] counts is what the builder and the
+        /// record formats make of it, and no transaction it packs can pass the
+        /// wire's 1,232 bytes or the runtime's 10,000 bytes of log.
+        #[test]
+        fn packed_skips_fit_the_wire_and_the_log() {
+            use frontier_abi::log::Kind;
+            use frontier_abi::v2::log::{AnyKind, CqKind};
+            let a = Addresses::new(program(), 7);
+            let payer = Address::new_from_array([9; 32]);
+            let budget = fclient::tx::TxBudget {
+                cu_limit: abi::CU_MAX,
+                cu_price: 1,
+                loaded_limit: 64 << 20,
+                heap: Some(64 << 10),
+            };
+            // Eight provinces of one region: they name the same anchors.
+            let near: Vec<(i32, i32)> = (-40..40)
+                .flat_map(|p| (-40..40).map(move |q| (p, q)))
+                .filter(|&(p, q)| ix::region_of(p, q) == 1)
+                .take(8)
+                .collect();
+            let wire = |k: usize, n: usize| {
+                let srcs = vec![AnchorSource::Anchor; n];
+                let ixs: Vec<_> = near[..k]
+                    .iter()
+                    .map(|&d| ix::skip_quiet(&a, payer, d, 50, n as u8, &srcs))
+                    .collect();
+                let hash = solana_hash::Hash::default();
+                fclient::tx::shape(&fclient::tx::message(&ixs, &budget, &payer, &hash))
+            };
+            // The line of a record, its tail one link (the Province's).
+            let line = |k: AnyKind| {
+                let body = vec![0u8; k.body_len() + 1 + 41];
+                fclient::log::log_line(&body).len()
+            };
+            let id = "1".repeat(44);
+            let frame = format!("Program {id} invoke [1]Program {id} success").len()
+                + format!("Program {id} consumed 1400000 of 1400000 compute units").len();
+            let once = frame
+                + line(AnyKind::V1(Kind::SKIP))
+                + 2 * line(AnyKind::V1(Kind::CAMP))
+                + line(AnyKind::Cq(CqKind::KEEP))
+                + line(AnyKind::Cq(CqKind::RETIRE));
+            let each = line(AnyKind::Cq(CqKind::CONQUEST));
+            let budget_lines = 4 * format!("Program {id} invoke [1]Program {id} success").len();
+            assert!(SKIP_LOG_MAX + budget_lines < 10_000);
+
+            let run = |p: usize, n: usize, residents: bool| SkipRun {
+                pq: (p as i16, 0),
+                region: 1,
+                b: 50,
+                srcs: vec![AnchorSource::Anchor; n],
+                cu: 120_000,
+                log: skip_log_bytes(residents, n),
+                alone: false,
+                for_a_fold: false,
+            };
+            let mut most = vec![];
+            for residents in [false, true] {
+                for n in 1..=SKIP_MAX as usize {
+                    let conquests = if residents { n } else { n.div_ceil(6) };
+                    let log = once + conquests * each;
+                    assert!(log <= skip_log_bytes(residents, n), "{n} turns: {log}");
+                    let groups = pack_skips((0..20).map(|p| run(p, n, residents)).collect());
+                    assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), 20);
+                    let k = groups[0].len();
+                    let shape = wire(k, n);
+                    assert_eq!(shape.bytes, skip_wire_bytes(k, n), "{k} skips of {n}");
+                    assert!(shape.bytes <= abi::PACKET && shape.locks <= 64);
+                    if [1, 2, 6, 12, 24].contains(&n) {
+                        most.push(k);
+                    }
+                }
+            }
+            assert_eq!(most, [8, 8, 6, 4, 1, 8, 7, 3, 2, 1]);
+            // Another region, another first bell or a run of its own.
+            let mut other = vec![run(0, 1, true); 4];
+            other[1].region = 2;
+            other[2].b = 51;
+            other[3].alone = true;
+            assert_eq!(pack_skips(other).len(), 4);
+            // The compute of every member counts.
+            let mut heavy = vec![run(0, 1, true); 3];
+            for r in &mut heavy {
+                r.cu = 600_000;
+            }
+            let groups: Vec<usize> = pack_skips(heavy).iter().map(Vec::len).collect();
+            assert_eq!(groups, [2, 1]);
+        }
+
         #[test]
         fn stale_progress_keys() {
+            // (any of several provinces, whatever its place)
+            let three = "skip:2,0:-3,0:12,0:50:24";
+            for pk in ["2,0", "-3,0", "12,0"] {
+                assert!(stale_progress_key(three, pk, 51));
+                assert!(!stale_progress_key(three, pk, 50));
+            }
+            assert!(!stale_progress_key(three, "3,0", 99));
             assert!(stale_progress_key("skip:2,0:50:24", "2,0", 51));
             assert!(!stale_progress_key("skip:2,0:50:24", "2,0", 50));
             assert!(!stale_progress_key("skip:2,0:50:24", "-2,0", 99));

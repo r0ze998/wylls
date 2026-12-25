@@ -168,6 +168,7 @@ struct Chain {
     provinces: Vec<Address>,
     /// Sent and not landed yet, by landing time.
     flying: BTreeMap<(Duration, u64), (Transaction, Vec<u8>)>,
+    /// Transactions that were not lost on their way.
     sent: u64,
     landed: HashMap<Signature, Landed>,
     /// The program's transactions, oldest first, and each one's place.
@@ -218,6 +219,7 @@ impl Chain {
             _ => return,
         }
         let mut failed = None;
+        let mut before: Vec<(Address, Option<Account>)> = vec![];
         for (i, ix) in m.instructions.iter().enumerate() {
             let id = m.account_keys[ix.program_id_index as usize];
             let a: Vec<Address> = ix
@@ -225,10 +227,7 @@ impl Chain {
                 .iter()
                 .map(|&k| m.account_keys[k as usize])
                 .collect();
-            let before: Vec<(Address, Option<Account>)> = a
-                .iter()
-                .map(|k| (*k, self.accounts.get(k).cloned()))
-                .collect();
+            before.extend(a.iter().map(|k| (*k, self.accounts.get(k).cloned())));
             let done = if id == addr::system_program() {
                 self.transfer(&a, &ix.data)
             } else if id == self.program {
@@ -238,7 +237,7 @@ impl Chain {
             };
             if let Err(code) = done {
                 // (a failed transaction changes nothing but the fee)
-                for (k, was) in before {
+                for (k, was) in before.drain(..).rev() {
                     match was {
                         Some(x) => self.accounts.insert(k, x),
                         None => self.accounts.remove(&k),
@@ -248,6 +247,11 @@ impl Chain {
                 break;
             }
         }
+        // A turn is settled once the last province has passed it.
+        let next = |k: &Address| u32_at(&self.accounts[k].data, l::province::RESOLVED_NEXT);
+        let least = self.provinces.iter().map(next).min().expect("provinces");
+        self.through
+            .resize(self.through.len().max(least as usize), at);
         if m.account_keys.contains(&self.program) {
             self.place.insert(sig, self.history.len());
             self.history.push(sig);
@@ -423,14 +427,6 @@ impl Chain {
                 }
                 let p = self.accounts.get_mut(&a[2]).expect("province");
                 testkit::set_resolved_next(&mut p.data, rn + n);
-                let least = self
-                    .provinces
-                    .iter()
-                    .map(|k| u32_at(&self.accounts[k].data, l::province::RESOLVED_NEXT))
-                    .min()
-                    .expect("provinces");
-                self.through
-                    .resize(self.through.len().max(least as usize), c.at);
                 Ok(())
             }
             Ix::ArchiveAnchors => {
@@ -558,6 +554,7 @@ impl Chain {
             }
             "sendTransaction" => {
                 let wire = B64.decode(p[0].as_str().expect("wire")).expect("base64");
+                assert!(wire.len() <= abi::PACKET, "{} bytes", wire.len());
                 let t = tx::from_wire(&wire).expect("a transaction");
                 let sig = tx::signature(&t);
                 if self.rng.gen_range(0..LOST) > 0 && !self.landed.contains_key(&sig) {
@@ -613,19 +610,30 @@ impl Chain {
                     return Value::Null;
                 };
                 let id = &self.program;
-                let end = match x.err {
-                    None => format!("Program {id} success"),
-                    Some((_, code)) => {
-                        format!("Program {id} failed: custom program error: {code:#x}")
+                let m = tx::from_wire(&x.wire).expect("a transaction").message;
+                let mut logs = vec![];
+                for (i, ix) in m.instructions.iter().enumerate() {
+                    if m.account_keys[ix.program_id_index as usize] != *id {
+                        continue;
                     }
-                };
+                    logs.push(format!("Program {id} invoke [1]"));
+                    match x.err {
+                        Some((at, code)) if at == i => {
+                            logs.push(format!(
+                                "Program {id} failed: custom program error: {code:#x}"
+                            ));
+                            break;
+                        }
+                        _ => logs.push(format!("Program {id} success")),
+                    }
+                }
                 json!({
                     "slot": x.slot, "blockTime": unix_at(x.at), "version": "legacy",
                     "transaction": [B64.encode(&x.wire), "base64"],
                     "meta": {
                         "err": x.err_json(), "fee": 5_000, "computeUnitsConsumed": 100_000,
                         "preBalances": [], "postBalances": [],
-                        "logMessages": [format!("Program {id} invoke [1]"), end],
+                        "logMessages": logs,
                     },
                 })
             }
@@ -952,7 +960,12 @@ impl Run {
             .iter()
             .map(|(ix, (n, bad))| format!("{ix:?} {} (refused: {})", a_turn(*n), a_turn(*bad)))
             .collect();
-        say(&format!("  writes a turn: {}", writes.join(", ")));
+        say(&format!(
+            "  transactions a turn: {} sent, {} landed; instructions: {}",
+            a_turn(c.sent),
+            a_turn(c.landed.len() as u64),
+            writes.join(", ")
+        ));
         say(&format!(
             "  passes that ended in an error: {:?}",
             self.errors
