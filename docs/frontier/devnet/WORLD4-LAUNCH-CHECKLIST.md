@@ -318,13 +318,22 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       no page still says "draft".
 - [ ] Every form that asks for personal data (the public site's sign-up asks for an e-mail address and a wallet address)
       says who receives it, what for, for how long, and how to have it deleted.
+- [ ] **[r0ze] A report of a weakness reaches a person.** `SECURITY.md` sends reports to GitHub's private vulnerability
+      reporting (on since 2026-12-26) and promises a first answer within 7 days. GitHub tells an administrator only if they
+      watch the repository (**Watch** → **All Activity**, or **Custom** → **Security alerts**), and by e-mail only if
+      **Email** is on in their notification settings under **Watching**.
 - [ ] **[r0ze] Before anyone hears any address** (a page, a post, a README, a message to a tester): write it to r0ze's
       inbox and wait for the OK (owner rule 2026-12-07, DEVNET-RUNBOOK §3). A quick tunnel's random host is for smoke
       tests only and is never written into a document.
 - [ ] Only after that OK: in one pull request, replace `<WORLD_URL>` / `<MCP_URL>` in the root `README.md` and
-      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md`, **and rewrite the lines that say World 4 is closed** (`README.md`,
-      `docs/frontier/PLAY-DEVNET.md` / `PLAY-DEVNET.ja.md`, and the state paragraph at the top of this file). Then issue the
-      first agent keys.
+      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md`, **and rewrite the lines that say World 4 is closed or has no
+      address**: `README.md`; `docs/frontier/PLAY-DEVNET.md` and `PLAY-LOCAL.md`, each with its `.ja.md`; the two
+      quickstarts; `workstreams/03-composability/mcp/README.md` and `PUBLIC-EXPOSURE.md`; and the state paragraph at the top
+      of this file. Add the MCP server's host to `KNOWN` in `workstreams/03-composability/mcp/test/docs-hosts.test.mjs` in the
+      same pull request: a test there ties it to the sentence "There is no public address yet". Then issue the first agent
+      keys.
+- [ ] **[r0ze]** After the same OK, two settings on GitHub: the repository variable `DEMO_LIVE_URL` (an https page of the live
+      world; the next published demo then links to it; not set on 2026-12-26) and the repository's description.
 - [ ] The page and the MCP server both say it is a test network with no money value (the page's join card and More
       sheet; the MCP server's `initialize` answer).
 
