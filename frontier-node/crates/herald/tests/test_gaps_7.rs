@@ -16,6 +16,8 @@
 //!   binary by hand): the real `frontier-herald` binary, every Clock read
 //!   failing, writes ONE log line for hundreds of failures while its ingest
 //!   archives everything.
+//! - a damaged archive: the herald that serves the page stays up, without a
+//!   world (`App::down`).
 //!
 //! Loopback fake RPC only (127.0.0.1:0, the herald binary on
 //! `--listen 127.0.0.1:0`), unsigned wires with placeholder signatures: no
@@ -339,6 +341,72 @@ async fn a_get_transaction_429_storm_never_freezes_the_live_slot() {
         frozen.len(),
         seen.len()
     );
+}
+
+/// The herald that serves the page (`--web`) stays up when its archive is
+/// damaged, says why there is no world, and leaves the archive alone. One
+/// without a page ends, as ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_archive_does_not_take_the_page_down() {
+    use std::io::BufRead;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let data = tmp("tg7-damaged-bin");
+    drop(open(cfg(&data, 1)));
+    let archive = data.join("findex/archive");
+    std::fs::write(archive.join("manifest.json"), b"{").unwrap();
+    let before = common::tree(&archive);
+    let web = data.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<title>PAGE</title>").unwrap();
+    let herald = |extra: &[&std::ffi::OsStr]| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_frontier-herald"));
+        c.arg("--data").arg(&data);
+        c.args(["--program", &recipient().to_string(), "--season", "1"]);
+        c.args(["--rpc", "http://127.0.0.1:9", "--source", "rpc"]);
+        c.args(["--cluster", "localnet", "--listen", "127.0.0.1:0"]);
+        c.args(extra);
+        c.stdin(std::process::Stdio::null());
+        c.stdout(std::process::Stdio::null());
+        c.stderr(std::process::Stdio::piped());
+        c
+    };
+    let out = herald(&[]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(findex::DAMAGED));
+
+    let mut child = herald(&["--web".as_ref(), web.as_os_str()])
+        .spawn()
+        .unwrap();
+    let mut log = std::io::BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut line = |has: &str| {
+        log.by_ref()
+            .map(Result::unwrap)
+            .find(|l| l.contains(has))
+            .unwrap_or_else(|| panic!("the herald ended without {has:?}"))
+    };
+    let on = line(" on http://");
+    let addr = on.rsplit("http://").next().unwrap().to_string();
+    assert!(line("only the page is served").contains(findex::DAMAGED));
+    for (path, status, has) in [
+        ("/h/status", "503", "ArchiveRefused"),
+        ("/frontier/", "200", "PAGE"),
+    ] {
+        let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        let ask = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        s.write_all(ask.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).await.unwrap();
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{answer}"
+        );
+        assert!(answer.contains(has), "{answer}");
+    }
+    assert!(child.try_wait().unwrap().is_none(), "the herald exited");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(common::tree(&archive), before);
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

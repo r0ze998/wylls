@@ -160,6 +160,29 @@ async fn a_web_tree_that_is_the_game_itself_keeps_frontier_as_its_page() {
     assert!(String::from_utf8_lossy(&body).contains("NoWebClient"));
 }
 
+/// The herald serves the page, too. When its archive is damaged the page still comes, and says why there is no world;
+/// before, the herald ended and its address was dead.
+#[tokio::test]
+async fn a_herald_without_a_world_serves_the_page_and_says_why() {
+    let d = tree("down");
+    let mut app = app(Some(d.clone()));
+    Arc::get_mut(&mut app).unwrap().down = Some("ArchiveRefused");
+    for target in ["/h/status", "/h/season", "/h/ws", "/h/chat/info", "/h/x"] {
+        let (status, _, body) = get(&app, target).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{target}");
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body, json!({"ok": false, "code": "ArchiveRefused"}));
+    }
+    assert_eq!(get(&app, "/").await.0, StatusCode::FOUND);
+    for target in ["/frontier/", "/frontier/app.mjs"] {
+        assert_eq!(get(&app, target).await.0, StatusCode::OK, "{target}");
+    }
+    // The gateway is another process: its answers pass as ever (here: none).
+    let (_, _, body) = get(&app, "/gw/x").await;
+    assert!(!String::from_utf8_lossy(&body).contains("ArchiveRefused"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[tokio::test]
 async fn optional_surfaces_that_are_off_answer_quietly() {
     let app = app(None);
