@@ -1398,7 +1398,7 @@ mod tests {
 
         /// Goes on from `turn` until the money is gone: that turn, and what
         /// the keeper said in every turn before it.
-        fn to_the_end(&mut self, mut turn: u32, pace: u32) -> (u32, Vec<(u32, Funding)>) {
+        fn until_empty(&mut self, mut turn: u32, pace: u32) -> (u32, Vec<(u32, Funding)>) {
             let mut said = vec![];
             while self.turn(turn, pace) {
                 said.push((turn, self.h.funding.clone().unwrap()));
@@ -1425,7 +1425,7 @@ mod tests {
         // twelve have been seen)
         for (good, from, sol) in [(est, 1, 30), (2 * est, 13, 30), (2 * est, 13, 7)] {
             let mut p = Purse::new(sol * S, good, 0);
-            let (end, said) = p.to_the_end(1, 1);
+            let (end, said) = p.until_empty(1, 1);
             assert!(end > 150, "{end}");
             for (turn, f) in said.into_iter().filter(|s| s.0 >= from) {
                 let left = f64::from(end - turn) / 144.0;
@@ -1460,7 +1460,7 @@ mod tests {
                 assert!(p.turn(t, 12));
                 assert!(p.h.funding.as_ref().unwrap().behind > 300);
             }
-            let (end, said) = p.to_the_end(1_840, 12);
+            let (end, said) = p.until_empty(1_840, 12);
             assert_eq!(said.last().unwrap().1.behind, 0);
             for (turn, f) in said {
                 let left = f64::from(end - turn) / 144.0;
@@ -1495,12 +1495,12 @@ mod tests {
         // With the sum it asks for it catches up and has those days left.
         let more = f.to_add(7);
         let mut rich = Purse::new(15 * S + more, cost().good, 1_000);
-        let (end, said) = rich.to_the_end(1_761, 12);
+        let (end, said) = rich.until_empty(1_761, 12);
         let low = said.iter().find(|s| s.1.level > Level::Ok).unwrap();
         assert!(end - 1_761 >= 7 * 144, "gone after {} turns", end - 1_761);
         assert!(low.0 - 1_761 >= 4 * 144, "low after {}", low.0 - 1_761);
         // Without it the turns stop before they have caught up.
-        let (end, _) = p.to_the_end(1_762, 12);
+        let (end, _) = p.until_empty(1_762, 12);
         assert!(end - p.next > 100, "{} behind at the end", end - p.next);
     }
 
