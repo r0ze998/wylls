@@ -179,7 +179,7 @@ export async function pack(o) {
     if (fs.existsSync(archive)) { const b = fs.readFileSync(archive), n = wholeLines(b).length; if (n !== b.length) fs.truncateSync(archive, n); }
     for (const f of ['gateway/relay-state.json', 'mcp/keys.json', 'judges/answer.json', 'residents/ai-residents.json']) if (fs.existsSync(path.join(dir, f))) try { JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { stop(`${f} is not whole JSON: run this again`); }
     const relay = path.join(dir, 'gateway/relay-state.json');
-    if (fs.existsSync(relay)) { const k = forKeeping(fs.readFileSync(relay, 'utf8')); if (k.left.length) { fs.writeFileSync(relay, k.text); console.log(`NOTE left out  ${k.left.join(' and ')} of gateway/relay-state.json: with them the visitors' addresses of today could be worked back. A gateway makes new ones; today's counts by network begin again`); } }
+    if (fs.existsSync(relay)) { const k = forKeeping(fs.readFileSync(relay, 'utf8')); if (k.left.length) { fs.writeFileSync(relay, k.text); console.log(`NOTE left out  ${k.left.join(' and ')} from gateway/relay-state.json: the copy would tell the visitors' addresses. In a gateway that starts from it today's counts by address and network begin again; the day's totals and the counts by player go on`); } }
     for (const s of STATE.filter((x) => x.list && fs.existsSync(path.join(dir, x.from)))) {
       const at = (f) => path.join(dir, s.from, f), bad = storeProblem(fs.existsSync(at(s.list)) ? fs.readFileSync(at(s.list), 'utf8') : '', (f) => fs.statSync(at(f), { throwIfNoEntry: false })?.size);
       if (bad) { away(at('')); console.log(`NOTE not whole ${s.from}: ${bad}. The keeper would not use it`); }

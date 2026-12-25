@@ -79,12 +79,19 @@ export function runningWriters(ps, processes) {
 /**
  * relay-state.json as a backup may keep it → {text, left: what was taken out}. The gateway counts visitors' addresses under codes made with
  * two random values of the day, and deletes those within a day; a copy that holds them would let its reader work the addresses back for as
- * long as the copy is kept. A gateway that starts without them makes new ones: only that day's counts by network begin again.
+ * long as the copy is kept. A gateway that starts without them makes new ones: only that day's counts by address and network begin again.
+ * An older gateway (the one World 4 ran on before the move) wrote the addresses themselves down, also beside a transaction that it sent, or a
+ * plain hash that anybody can try out. Those go too, in the way the newer one takes them out of its own file (quota.mjs, join-sponsor.mjs).
  */
 export function forKeeping(text) {
-  const s = JSON.parse(text), left = [];
+  const s = JSON.parse(text), left = [], code = /^(?:addr:)?[0-9a-f]{24}$/, day = s?.sponsorJoin; let n = 0;
+  for (const [counts, ofAddress] of [[s?.quota, (k) => k.startsWith('addr:')], ...[day?.ips, day?.villages?.ips, day?.groups, day?.returns, day?.acts?.ips, day?.acts?.groups].map((c) => [c, () => true])]) {
+    for (const k of Object.keys(counts ?? {})) if (ofAddress(k) && !code.test(k)) { delete counts[k]; n++; }
+  }
+  for (const sent of Object.values(s?.relayPending ?? {})) if (String(sent?.quotaKey).startsWith('addr:')) { sent.quotaKey = 'address'; n++; }
   if (s?.quotaSecret !== undefined) { delete s.quotaSecret; left.push('quotaSecret'); }
   if (s?.sponsorJoin?.secret !== undefined) { delete s.sponsorJoin.secret; left.push('sponsorJoin.secret'); }
+  if (n) left.push(`what an older gateway wrote down of addresses (${n} place${n > 1 ? 's' : ''})`);
   return { text: left.length ? `${JSON.stringify(s)}\n` : text, left };
 }
 /**

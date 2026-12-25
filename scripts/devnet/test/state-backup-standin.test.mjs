@@ -35,9 +35,10 @@ test('pack → check → open: what went in comes out, for the owner only; anoth
   const hurt = at('hurt.cms'), b = fs.readFileSync(file); b[b.length >> 1] ^= 1; fs.writeFileSync(hurt, b); refused(run(['open', hurt, '--key', at('key.pem'), '--to', at('no')]), /cannot be opened/);
   assert.deepEqual([fs.readdirSync(at('tmp')), fs.existsSync(at('no'))], [[], false]);
 });
+const CODE = 'c0de'.repeat(6);
 test('while the services go on: the half last line of the judge stays out, and so do the two values that would tell the visitors\' addresses', () => {
   const c = fresh(), archive = path.join(c.dir, 'judges/archive-w4.jsonl'), relay = path.join(c.dir, 'gateway/relay-state.json');
-  const state = { quota: { 'addr:0123': { n: 2 } }, quotaSecret: { day: 7, at: 1, secret: 'made up' }, sponsorJoin: { day: '2026-12-26', count: 3, secret: 'made up too', ips: { '4567': 1 } }, relayPending: {} };
+  const state = { quota: { [`addr:${CODE}`]: { day: 7, left: 2 } }, quotaSecret: { day: 7, at: 1, secret: 'made up' }, sponsorJoin: { day: '2026-12-26', count: 3, secret: 'made up too', ips: { [CODE]: 1 } }, relayPending: {} };
   fs.writeFileSync(archive, '{"turn":1}\n{"turn":2}\n{"tur'); fs.writeFileSync(relay, JSON.stringify(state)); sums(c.dir);
   const r = c.pack(); assert.equal(r.status, 0, r.out); assert.match(r.out, /NOTE left out +quotaSecret and sponsorJoin\.secret/);
   const o = run(['open', path.join(c.out, fs.readdirSync(c.out)[0]), '--key', at('key.pem'), '--to', at('opened2')]); assert.equal(o.status, 0, o.out);
@@ -46,6 +47,23 @@ test('while the services go on: the half last line of the judge stays out, and s
   assert.deepEqual(JSON.parse(fs.readFileSync(at('opened2/gateway/relay-state.json'), 'utf8')), { ...kept, sponsorJoin: join }, 'and nothing else is left out');
   // a gateway that has no such values (today's): not one byte is changed
   const plain = '{ "quota": {},\n  "sponsorJoin": { "day": "2026-12-26" } }\n'; assert.deepEqual([forKeeping(plain), forKeeping('{"quota":{}}'), forKeeping('null')], [{ text: plain, left: [] }, { text: '{"quota":{}}', left: [] }, { text: 'null', left: [] }]);
+});
+test('what an older gateway wrote of visitors\' addresses is in no copy: the address itself, beside a player\'s transaction too, and the hash that anybody can try out. The day\'s totals and the counts by player are', () => {
+  const HASH = '0123456789abcdef', A = '203.0.113.7', B = '2001:db8:1:2::/64', own = { day: 7, left: 3, lamports: 5 };
+  const older = {
+    quota: { [`addr:${A}`]: own, [`addr:${B}`]: own, 'citizen:made-up': own }, quotaSecret: undefined, invitesUsed: { x: 1 },
+    relayPending: { sig1: { kind: 'Join', feePayer: 'p', quotaKey: `addr:${A}`, moved: '1' }, sig2: { kind: 'Harvest', feePayer: 'p', quotaKey: 'citizen:made-up', moved: '2' } },
+    sponsorJoin: { day: '2026-12-26', count: 3, lamports: 9, wallets: { w: 1 }, guests: { g: 1 }, ips: { [HASH]: 2 }, villages: { count: 1, ips: { [HASH]: 1 } }, acts: { count: 4, lamports: 2, wallets: { w: 4 }, ips: { [HASH]: 4 } } },
+    sponsorVillageDone: { wallets: { w: '2026-12-26' }, guests: {} } };
+  const { text, left } = forKeeping(JSON.stringify(older)), kept = JSON.parse(text);
+  for (const x of [A, B, '2001:db8', HASH]) assert.ok(!text.includes(x), `${x} is in the copy`);
+  assert.deepEqual([kept.quota, kept.relayPending, kept.sponsorJoin, kept.sponsorVillageDone, kept.invitesUsed], [
+    { 'citizen:made-up': own }, { ...older.relayPending, sig1: { ...older.relayPending.sig1, quotaKey: 'address' } },
+    { ...older.sponsorJoin, ips: {}, villages: { count: 1, ips: {} }, acts: { ...older.sponsorJoin.acts, ips: {} } }, older.sponsorVillageDone, { x: 1 }], 'and nothing else is left out');
+  assert.deepEqual(left, ['what an older gateway wrote down of addresses (6 places)']);
+  // half changed over: what has a code already keeps it
+  const both = forKeeping(JSON.stringify({ quota: { [`addr:${CODE}`]: own, [`addr:${A}`]: own }, quotaSecret: { secret: 'x' }, sponsorJoin: { ips: { [CODE]: 1, [HASH]: 1 }, groups: { [CODE]: 2 } } }));
+  assert.deepEqual([JSON.parse(both.text), both.left], [{ quota: { [`addr:${CODE}`]: own }, sponsorJoin: { ips: { [CODE]: 1 }, groups: { [CODE]: 2 } } }, ['quotaSecret', 'what an older gateway wrote down of addresses (2 places)']]);
 });
 const FEED = 'keeper/keeper.journal.sqlite.feed', files = (d) => (fs.existsSync(d) ? fs.readdirSync(d).sort().map((f) => [f, fs.readFileSync(path.join(d, f), 'utf8')]) : null);
 test('what the keeper has read of the chain is in the backup, from a server and from the old machine; one that is not whole stays out, and what that costs is said', () => {
@@ -98,10 +116,10 @@ test('the last copy marks the old machine before it looks, and takes the mark aw
   const mark = path.join(root, 'MOVED-TO-SERVER'), last = (line, ...more) => { fs.writeFileSync(ps, `#!/bin/sh\ntest -e "${mark}" || echo "run-keeper-w4.sh no mark yet"\necho "${line}"\n`, { mode: 0o755 }); return run(['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', c, ...more], { WYLLS_PS: ps }); };
   refused(last('/bin/zsh /x/run-gateway-w4.sh'), /still runs here: the loop run-gateway-w4\.sh/); assert.ok(!fs.existsSync(mark), 'nothing was packed: no mark');
   // (this copy too lies about for as long as somebody keeps it)
-  const relay = path.join(root, 'relay/relay-state.json'), was = fs.readFileSync(relay); fs.writeFileSync(relay, JSON.stringify({ joined: 7, quotaSecret: { day: 7, at: 1, secret: 'made up' }, sponsorJoin: { day: '2026-12-26', secret: 'made up too' } }));
-  const sent = last('nothing', '--send', '/usr/bin/false {}'); refused(sent, /NOT sent away/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
+  const relay = path.join(root, 'relay/relay-state.json'), was = fs.readFileSync(relay); fs.writeFileSync(relay, JSON.stringify({ joined: 7, quota: { 'addr:203.0.113.7': { day: 7, left: 1 } }, quotaSecret: { day: 7, at: 1, secret: 'made up' }, sponsorJoin: { day: '2026-12-26', secret: 'made up too' } }));
+  const sent = last('nothing', '--send', '/usr/bin/false {}'); refused(sent, /NOT sent away/); assert.match(sent.out, /NOTE left out +quotaSecret and sponsorJoin\.secret and what an older gateway wrote down of addresses \(1 place\) from gateway\/relay-state\.json: .*counts by address and network begin again/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
   const o = run(['open', path.join(c, fs.readdirSync(c)[0]), '--key', at('key.pem'), '--to', at('opened-last')]); assert.equal(o.status, 0, o.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(at('opened-last/gateway/relay-state.json'), 'utf8')), { joined: 7, sponsorJoin: { day: '2026-12-26' } }, 'without the two secrets of the day'); fs.writeFileSync(relay, was);
+  assert.deepEqual(JSON.parse(fs.readFileSync(at('opened-last/gateway/relay-state.json'), 'utf8')), { joined: 7, quota: {}, sponsorJoin: { day: '2026-12-26' } }, 'without the two secrets of the day, and without an address'); fs.writeFileSync(relay, was);
 });
 // --- cut off: a program that never ends stands in for openssl or for the sending, and the tool is told to stop while it works
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };

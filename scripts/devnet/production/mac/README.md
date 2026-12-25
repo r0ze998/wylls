@@ -54,13 +54,13 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 ## Logs
 
-Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. The privacy page says "about 30 days", and that is true for a server only. So the page should come out after the move. If it comes out while World 4 still runs here, somebody must remove what is older by hand, every month.
+Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once these logs are gone.
 
-After the move the logs here are no longer written to. 30 days later, look at them and then delete them (the second line; `<log directory>` is `logDir` of your settings, and the run directory has some too). Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
+After the move nothing writes to World 4's logs any more. Look at what is there (first line), then delete it (second line: everything that the first one has named). `<log directory>` is `logDir` of your settings; the run directory has some too. A log that something still writes to, such as another world's, is left alone (`-mtime +1`). Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
 
 ```
-find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +30
-find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +30 -delete
+find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +1
+find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +1 -delete
 ```
 
 ## Test

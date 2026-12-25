@@ -54,9 +54,9 @@ test('the guide\'s own command for alert.env, done a second time: what a person 
   fs.writeFileSync(f, 'WYLLS_ALERT_FORMAT=slack\n'); await go(); assert.equal(fs.readFileSync(f, 'utf8'), 'WYLLS_ALERT_FORMAT=slack\n');
 });
 
-test('the guide\'s own command that deletes old logs: a log of this month stays, and so does what the keeper has read of the chain, whose files end in .log too', slow, async () => {
-  const dir = mk('logs'), at = (...p) => path.join(dir, ...p), old = ['logs/launchd-w4-keeper.log', 'run/judge.log', 'run/keeper-a/keeper.journal.sqlite.feed/seg-000001.log', 'run/world-goals-4/archive-w4.jsonl'], all = [...old, 'logs/launchd-w4-watch.log'];
-  for (const f of all) { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), 'x'); } for (const f of old) fs.utimesSync(at(f), new Date(Date.now() - 40 * 86_400_000), new Date(Date.now() - 40 * 86_400_000));
+test('the guide\'s own command that deletes the logs after a move: one that something still writes to stays, and so does what the keeper has read of the chain, whose files end in .log too', slow, async () => {
+  const dir = mk('logs'), at = (...p) => path.join(dir, ...p), old = ['logs/launchd-w4-keeper.log', 'run/judge.log', 'run/keeper-a/keeper.journal.sqlite.feed/seg-000001.log', 'run/world-goals-4/archive-w4.jsonl'], all = [...old, 'logs/launchd-w3-herald.log'];
+  for (const f of all) { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), 'x'); } for (const f of old) fs.utimesSync(at(f), new Date(Date.now() - 3 * 86_400_000), new Date(Date.now() - 3 * 86_400_000));
   const block = fs.readFileSync(path.join(MAC, 'README.md'), 'utf8').split('```').find((b) => b.includes('-delete')); assert.ok(block, 'the guide has it');
   put(at('guide.sh'), block.replaceAll('<log directory>', at('logs')).replaceAll('<run directory>', at('run'))); const c = run(at('guide.sh'), []); assert.equal(await c.done, 0, c.out);
   assert.deepEqual(all.filter((f) => !fs.existsSync(at(f))), old.slice(0, 2)); for (const f of old.slice(0, 2)) assert.ok(c.out.includes(f), 'it is named first');

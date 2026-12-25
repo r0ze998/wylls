@@ -50,6 +50,8 @@ The move (players notice from here on):
     ```
 
     Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
+
+    What it takes out of the gateway's state ("Backup" below) costs this: on the day of the move the counts by address and by network begin again, so an address can have once more what it may have for free in a day; the day's totals, and the counts by player and by device, go on.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
 12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other. At its end it prints what the keeper itself counts: days of money left, wallets that can pay.
 13. Watch one turn being settled.
@@ -74,7 +76,7 @@ The move (players notice from here on):
     - Now: `grep -E 'daily|weekly|monthly|rotate|maxage' /etc/logrotate.d/nginx`. nginx's own record holds addresses; together these lines must come to 30 days or less. The services' logs are limited already (`MaxRetentionSec=30day` in `/etc/systemd/journald.conf.d/wylls.conf`).
     - Now: give the place that backups are sent to a rule that deletes them after 14 days (`/etc/wylls/backup.env` says more).
     - When the server has run well for 14 days: delete the last copy of the move (`wylls-w4-…-last.tar.cms`). No tool ever does. It is on the old machine, on your own computer, and wherever you sent it.
-    - 30 days after the move: delete the logs on the old machine (`../mac/README.md`, "Logs").
+    - Before the privacy page comes out: delete the logs on the old machine (`../mac/README.md`, "Logs") and `relay/relay-state.json*` in its run directory, with every other copy of that file. A gateway whose code does not know `quotaSecret` yet wrote visitors' addresses into both, and the page says that none is written down. (The last copy of the move has none. A way back carries the server's state, not this one.)
 
 If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: carry it back before the old keeper starts, or the marches accepted here are forgotten. On the server: `state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. Then start the old loops.
 
@@ -88,7 +90,7 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 
 What the keeper has read of the chain is in it too, up to 256 MB (`WYLLS_BACKUP_FEED_MAX_MB` in `/etc/wylls/backup.env`; the last copy of a move always has it). When it cannot be copied, an hourly backup is made without it and says so. A world that is rebuilt without it works, but its keeper first reads the whole history again, about one transaction a second (`rpc_feed_gap_ms` in `keeper.toml`; no faster than your RPC plan allows), and settles nothing until it is through.
 
-Two values of the gateway's state stay out, and the tool says so: with `quotaSecret` or `sponsorJoin.secret` somebody could work out from the backup which addresses played that day. A gateway that starts without them makes new ones.
+No visitor's address is in a copy, and nothing that would tell one. `quotaSecret` and `sponsorJoin.secret` of the gateway's state stay out: with them somebody could work out from the backup which addresses played that day. So do the addresses that an older gateway wrote down itself. The tool says what it took out, and a gateway that starts without them makes new values. What that costs on that day stands in step 10; it is the same after a restore.
 
 While one of these commands works, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so. If you had put `TMPDIR=…` in front, do it again with the same one: a command looks only where it would put its own copy.
 
