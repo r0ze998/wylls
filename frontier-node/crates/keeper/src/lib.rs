@@ -5145,14 +5145,23 @@ mod tests {
         // But nobody can pay from money that has not arrived (the march
         // wallets get theirs first).
         assert_eq!(on_the_way.money.reveal.can_pay, 0);
-        // Landed and read again: the same sum.
-        land_transfers(&k, fkc::SLOT);
-        k.port.inner.set_clock(fkc::SLOT + 200, 1_000_080);
-        k.tick().await.unwrap();
+        // Landed and read again: the same sum. (One call sends 48 of the 182
+        // transfers, and the balances are read once the last has landed.)
+        let mut i = 0;
+        while k.engine.care_unresolved() {
+            land_transfers(&k, fkc::SLOT + i * 200);
+            i += 1;
+            assert!(i < 8, "the plan goes out and lands");
+            let now = 1_000_000 + i as i64 * 80;
+            k.port.inner.set_clock(fkc::SLOT + i * 200, now);
+            k.tick().await.unwrap();
+        }
         let sent = k.port.inner.sent.lock().unwrap().len() as u64;
+        assert_eq!(sent, 182);
         let landed = of(&k);
         assert_eq!(before.money.total() - landed.money.total(), 5_000 * sent);
-        assert!(landed.money.reveal.can_pay >= 48);
+        assert_eq!(landed.money.reveal.can_pay, 150);
+        assert_eq!(landed.money.delay.can_pay, 32);
     }
 
     /// The first start without the old lines sweeps 150 march wallets, and
