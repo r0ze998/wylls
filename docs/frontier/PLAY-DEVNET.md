@@ -26,8 +26,9 @@ Where the running page and this guide differ, believe the page.
 
 ## 1. The page's address, and starting without a wallet
 
-There is no address today. When there is one, the operator will announce it; where is not decided yet. A page with the
-game on it ends with `/frontier/frontier/` and shows the title and the six nations.
+There is no address today. When there is one, it will be in this repository's [README](../../README.md#world4); where else
+it will be announced is not decided yet. A page with the game on it ends with `/frontier/frontier/` and shows the title and
+the six nations.
 
 **Starting without a wallet.** If your browser has no wallet, or you came from the demo, the nation card has a working
 "Join <nation>" at once. This works only while the operator pays for joining, as World 4's settings do.
@@ -147,7 +148,7 @@ What differs from the local version is in the table of [PLAY-LOCAL.md](PLAY-LOCA
 
 | What happens | What to do |
 |---|---|
-| You have no address, or it does not open | World 4 is closed today. Once it is open, look for the operator's newest announcement |
+| You have no address, or it does not open | World 4 is closed today. The [README](../../README.md#world4) says whether it is open, and its address will be there |
 | "The world is not open yet. …" | The page found no world. It shows the world by itself once there is one; you do not need to reload |
 | "This browser cannot keep a key here (a private window, perhaps). …" | Open the page in an ordinary window |
 | "This order needs devnet SOL. …" | You started without a wallet, and the operator does not pay for this order (§1). Nothing was sent |
