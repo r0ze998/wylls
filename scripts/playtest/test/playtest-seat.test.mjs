@@ -2,6 +2,7 @@
 // screen built from a stand-in world (lib/seatwords.mjs, lib/seatview.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPageNews } from '../lib/pagenews.mjs';
 import { createView } from '../lib/seatview.mjs';
 import { BUILDING, buildingOf, HELP, nationOf, parse, refusedText, split, UNIT, unitOf, WHY } from '../lib/seatwords.mjs';
 
@@ -25,6 +26,11 @@ test('each command is the Port\'s own order or action', () => {
 test('a command that cannot be read says what it should look like, and sends nothing', () => {
   for (const line of ['build palace', 'train', 'train dragons 200', 'march ember', 'offer alliance ember', 'offer alliance ember 40', 'offer truce atlantis', 'end 0', 'end 99', 'note sad x', 'note bored', 'research bronze 0', 'say hello', 'guess aster king', 'council', 'joint aster ember 40', 'dance']) assert.deepEqual(Object.keys(parse(line)), ['error'], line);
   assert.deepEqual(split(' build farm ;; end\nlook armies; '), ['build farm', 'end', 'look armies']);
+  // (a ";" inside a note stays in it; a command after a note is still a command)
+  assert.deepEqual(split('note stuck my army is gone; nobody said why; end 2\nfoo'), ['note stuck my army is gone; nobody said why', 'end 2', 'foo']);
+  assert.deepEqual(split('note confused 2 of 3; end of the hold is not shown; look at that; help is missing; look castles; march 1 to camp'), ['note confused 2 of 3; end of the hold is not shown; look at that; help is missing', 'look castles', 'march 1 to camp']);
+  // (no word is dropped without a word)
+  assert.match(parse('council buy 2 for ember').error, /not understood: "for ember"/); assert.deepEqual(parse('council vote for ember and buy 2 votes').action, { op: 'council', vote: 4, buy: 2 });
 });
 test('the help names every command the parser takes', () => {
   for (const op of ['look', 'build', 'train', 'form', 'march', 'dissolve', 'research', 'caravan', 'aid', 'mediate', 'council', 'offer', 'accept', 'decline', 'extend', 'betray', 'joint', 'gift', 'say', 'vote', 'guess', 'end', 'note']) assert.match(HELP, new RegExp(`\\b${op}\\b`), op);
@@ -46,7 +52,7 @@ function sit(over = {}) {
     GEO: { tileHex: (p, q, t) => ({ q: p * 10 + t, r: q }), hexDistance: (a, b, c, d) => Math.abs(a - c) + Math.abs(b - d) }, K: { call: (name, x) => (name === 'plan_path' ? (x.dest.q > 30 ? { ok: false } : { ok: true, value: { dirs: [1], secs: 1 } }) : { value: 113 }) }, RINGS: [], GENESIS: 0, refused: refusedText,
     MARCH_COST: v => v, AGAIN: (stamina, now, arrive) => ({ calm: arrive + 1, fought: arrive + 20 }), ODDS: fc => ({ id: fc.stays ? 'strong' : 'bad', forecast: true }), ODDS_BY_NUMBER: (mine, theirs) => ({ id: mine >= 2 * theirs ? 'strong' : 'weak' }),
     FORECAST: (h, dest, depart, arrive, province) => { asked.push({ dest, depart, arrive, who: province.entries.map(e => e.faction) }); return { stays: h.troops > 150, troops: { min: h.troops - 30, max: h.troops - 25 } }; } };
-  return createView({ live, seat: 2, M, armies: new Map([['a', 1], ['b', 2], ['c', 3]]), dests: new Map([['c', 'Ember castle']]) });
+  return createView({ live, seat: 2, M, armies: new Map([['a', 1], ['b', 2], ['c', 3]]), dests: new Map([['c', 'Ember castle']]), going: over.going });
 }
 test('the screen after a turn: stores with what a turn brings, armies with their rest, the page\'s suggestion', () => {
   const t = sit().glance(['Aster BETRAYED Ember']);
@@ -71,6 +77,56 @@ test('before a march the player is told what the page\'s march card tells: who s
   assert.equal(far.outlook(h, { p: 2, q: 0, tile: 3 }, 3, x).text, '190 barbarians against you, you are SLIGHTLY BEHIND by numbers; it could march again from turn 14, after a fight from turn 33 at the latest');
   assert.match(far.outlook(h, { p: 0, q: 0, tile: 30 }, 3, x).text, /^who stands there is out of sight; .*after a fight/, 'nothing is told of a place out of sight');
   assert.match(far.outlook(h, { p: 0, q: 0, tile: 8 }, 3, x).text, /^nobody against you; it could march again from turn 14$/);
+});
+test('a second army cannot arrive in a province on the same turn, as on the page\'s march card: the seat names the first one', () => {
+  const going = new Map([['c', { p: 4, q: 0, arriveTurn: 13 }]]), v = sit({ me: { marches: [{ slot: 0, host: 'c', arriveBell: 113 }] }, going }), x = v.now();
+  assert.deepEqual([v.arrivalTaken({ p: 4, q: 0, tile: 30 }, 3, x), v.arrivalTaken({ p: 4, q: 0, tile: 9 }, 4, x), v.arrivalTaken({ p: 1, q: 0, tile: 9 }, 3, x)], [3, null, null], 'any tile of that province on that turn; not a turn later, not another province');
+  // (what the seat wrote down of an earlier march of that army says nothing about this one)
+  const other = sit({ me: { marches: [{ slot: 0, host: 'c', arriveBell: 120 }] }, going });
+  assert.deepEqual([other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 3, other.now()), other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 10, other.now())], [null, null]);
+});
+
+/** The news of one turn: `scenes` of the world's battles as the page reads them, and what the page's own functions give. */
+function told({ scenes = [], camp = null, alerts = () => [], events = [], old = [], goal = {}, pactLog = [] } = {}) {
+  let asks = 0;
+  const rows = scenes.map((s, i) => ({ seq: 10 + i, kind: 41, fields: { p: s.p, q: s.q, bell: s.bell, engagements: s.fought === false ? 0 : 1 } })), log = [{ seq: 3, kind: 41, fields: { p: 9, q: 9, bell: 100, engagements: 1 } }], seen = [];
+  const g = { posted: 100, turn: 107, castles: [{ nation: 1, p: 1, q: 0, tile: 30, holder: 0 }, { nation: 2, p: 2, q: 0, tile: 30, holder: 2 }], ...goal };
+  const live = { goal: () => g, pactLog: () => pactLog, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
+  const M = { bytes: b => b, decode: (kind, b) => ({ kind, b }), battleScene: x => { if (x.after) seen.push([x.inputs.kind, x.before.b, x.after.b]); return scenes.find(s => !x.after && s.standing && s.p === x.p) ? null : scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, castleClashTiles: s => s.tiles.map(t => t.idx), castleGuards: () => new Map([[1, 150]]), tileFactions: () => [0, 4],
+    goalAlerts: (before, now, attacked) => alerts(attacked), alertNotice: a => ({ words: { en: `notice ${JSON.stringify(a)}` } }), WARNING: a => a.kind === 'lost' || a.kind === 'attacked', pathEvents: () => (asks++ ? [...old, ...events] : old) };
+  const news = createPageNews({ live, seat: 0, M, armies: new Map([['a', 1], ['b', 2]]), placeAt: (p, q, tile) => (p === 1 ? 'Borealis castle' : `tile ${p},${q},${tile}`) });
+  log.push(...rows);
+  return { first: news.since(), again: news.since(), seen };
+}
+const side = (id, faction, before, after, fate, more = {}) => ({ id, faction, unit: 0, before, after, fate, kind: 'resident', ...more });
+test('the news after a turn: the player\'s battles as the page\'s report has them, both sides before and after, and what became of the army', () => {
+  const at = (attackers, defenders, more = {}) => ({ p: 1, q: 0, bell: 105, tiles: [{ idx: 30, attackers, defenders }], ...more }), say = o => told(o).first.map(x => x.text);
+  const won = told({ scenes: [at([side('a', 0, 400, 172, 'Stays')], [side('x', 1, 110, 0, 'Destroyed')])] });
+  assert.deepEqual(won.first, [{ turn: 5, text: 'Battle at Borealis castle on turn 5 — your army #1, 400 spearmen: 172 left, they stand there. Against 110 of Borealis, 0 left', stop: true }]);
+  assert.deepEqual([won.again, won.seen], [[], [['ClashInputs', 'before', 'after']]], 'told once, and nothing from before the seat looked');
+  assert.match(say({ scenes: [at([side('a', 0, 400, 130, 'Bounced')], [side('x', 4, 900, 700, 'Stays')])] })[0], /130 left, thrown back and on their way home\. Against 900 of Ember, 700 left/);
+  assert.match(say({ scenes: [at([side('x', 4, 900, 700, 'Stays')], [side('b', 0, 172, 0, 'Destroyed')])] })[0], /your army #2, 172 spearmen: destroyed\. Against 900 of Ember/);
+  assert.match(say({ scenes: [at([side('a', 0, 400, 380, 'Stays')], [side('camp', 9, 190, 0, 'Destroyed', { kind: 'camp' })])], camp: { tile: 30, winner: { viewer: true }, loot: { wood: 40, food: 0 } } })[0], /Battle at the barbarian camp .* Against 190 of the barbarians, 0 left\. Taken from the camp: 40 wood/);
+  assert.deepEqual(say({ scenes: [at([side('a', 0, 400, 400, 'Stays')], [], { fought: false })] }), ['Your army #1 arrived at Borealis castle on turn 5: 400 spearmen. There was no battle']);
+  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 400, 'Stays')], [side('a', 0, 172, 172, 'Stays')], { fought: false })] }), [], 'an army that only stood there is no news');
+  // (an ally's army on the tile is beside the player's, not against it; after its betrayal it is)
+  const joint = { scenes: [at([side('a', 0, 400, 172, 'Stays'), side('y', 3, 300, 280, 'Stays')], [side('x', 1, 110, 0, 'Destroyed')])], goal: { pact: { pacts: [{ id: 7, a: 0, b: 3, from: 101, end: 121 }] } } };
+  assert.match(say(joint)[0], /they stand there\. Beside you 300 of Dunmar, 280 left\. Against 110 of Borealis, 0 left$/);
+  assert.match(say({ ...joint, pactLog: [{ kind: 'betray', pact: 7, bell: 104 }] })[0], /they stand there\. Against 300 of Dunmar, 280 left; 110 of Borealis, 0 left$/);
+  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 300, 'Stays')], [side('y', 1, 172, 0, 'Destroyed')])] }), [], 'nor is a battle of others');
+});
+test('the page\'s own notices are told in its own words, with the war\'s turns, once', () => {
+  const lost = { key: 'lost:1:105', kind: 'lost', bell: 105 }, t = told({ alerts: () => [lost, { key: 'took', kind: 'captured', bell: 104 }, { key: 'in', kind: 'expInbound', bell: 106, arrive: 110 }], events: [{ key: 'eco:d:2', mine: true, bell: 103, words: { en: 'aster\'s caravan delivered 240 to the great work' } }, { key: 'eco:t:3', mine: true, bell: 103, words: { en: 'told by its notice' } }, { key: 'tech:1:4', mine: false, bell: 103, words: { en: 'a rival learned' } }] });
+  assert.deepEqual(t.first.map(x => [x.turn, x.stop]), [[3, false], [4, true], [5, true], [6, false]]);
+  assert.equal(t.first[0].text, 'Aster\'s caravan delivered 240 to the great work (turn 3)'); assert.equal(t.first[2].text, 'Notice {"key":"lost:1:105","kind":"lost","bell":5} (turn 5)', 'the turn that the page\'s stamp says'); assert.match(t.first[3].text, /"arrive":10/);
+  assert.deepEqual(t.again, []);
+  assert.deepEqual(told({ old: [{ key: 'eco:d:1', mine: true, bell: 101, words: { en: 'an earlier delivery' } }] }).first, [], 'the page\'s chronicle keeps its last deliveries: an old one is not told again at every look');
+  // (an attack on a castle the player holds: who came and how many of the player's still stand there)
+  let asked = null;
+  told({ scenes: [{ p: 1, q: 0, bell: 105, tiles: [{ idx: 30, attackers: [], defenders: [] }] }, { p: 2, q: 0, bell: 105, tiles: [{ idx: 30, attackers: [], defenders: [] }] }], alerts: a => { asked ??= a; return []; } });
+  // (armies that go on fighting where they stand: the page gives no warning of that)
+  told({ scenes: [{ p: 1, q: 0, bell: 105, standing: true, tiles: [{ idx: 30, attackers: [], defenders: [] }] }], alerts: a => { assert.deepEqual(a, []); return []; } });
+  assert.deepEqual(asked, [{ p: 1, q: 0, tile: 30, bell: 105, left: 150, by: [0, 4] }]);
 });
 test('a rival near a win is told on the screen', () => {
   assert.match(sit({ threats: [{ nation: 4, level: 'check', paths: [{ path: 'territory', level: 'check' }, { path: 'science', level: null }] }] }).glance(), /! Ember is one step from winning \(Castles\)/);

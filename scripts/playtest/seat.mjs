@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { base, NATION_NAMES as N } from './lib/record.mjs';
 import { HELP, NOTE, parse, PATH, refusedText, split } from './lib/seatwords.mjs';
+import { createPageNews } from './lib/pagenews.mjs';
 import { createView } from './lib/seatview.mjs';
 import { playersText, summarize } from './lib/report.mjs';
 import { writeSet, writeSums } from './lib/store.mjs';
@@ -33,7 +34,7 @@ const USAGE = 'node scripts/playtest/seat.mjs new|do|tool|finish|collect <game> 
 if (!at || !['new', 'do', 'tool', 'finish', 'collect'].includes(cmd)) die(USAGE);
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The chair itself is part of what was played: its digest goes into the set. */
-const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
+const chair = () => { const h = createHash('sha256'); for (const f of ['seat.mjs', 'lib/pagenews.mjs', 'lib/seatwords.mjs', 'lib/seatview.mjs']) h.update(readFileSync(join(HERE, f))); return h.digest('hex'); };
 const file = dir => join(resolve(dir), 'game.json');
 const load = dir => { if (!existsSync(file(dir))) die(`no game in ${dir}`); return JSON.parse(readFileSync(file(dir), 'utf8')); };
 const save = (dir, g) => { writeFileSync(`${file(dir)}.tmp`, `${JSON.stringify(g, null, 1)}\n`); renameSync(`${file(dir)}.tmp`, file(dir)); };
@@ -43,34 +44,41 @@ async function modules(dir) {
   const X = await openTree(dir), get = m => import(pathToFileURL(join(resolve(dir), m)).href);
   const LANG = await get('permutation-server/web/lang.mjs');
   try { LANG.setLang('en'); } catch { /* a page-only step of it: the words are set before that */ }
-  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
-    'permutation-server/web/frontier/hud/forecast.mjs', 'permutation-server/web/frontier/hud/marchcard.mjs', 'permutation-server/web/frontier/fmarch.mjs'].map(get));
-  return { ...X, X, HM, GEO, PA, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
+  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
+    'permutation-server/web/frontier/hud/forecast.mjs', 'permutation-server/web/frontier/hud/marchcard.mjs', 'permutation-server/web/frontier/fmarch.mjs',
+    'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs'].map(get));
+  const { goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions } = G;
+  return { ...X, X, HM, GEO, PA, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
     FORECAST: (host, dest, depart, arrive, province, nation) => FC.forecast(K.kernel(), { host: { ...host, staminaValue: host.stamina, staminaBell: depart }, dest, departBell: depart, arriveBell: arrive, stance: 0, retreat: 'never' }, province, nation), ODDS: MC.forecastOdds, ODDS_BY_NUMBER: MC.oddsWord, AGAIN: MC.readyAgain, MARCH_COST: FM.setDepartStamina };
 }
 
 /** The match at the end of its call list: `{live, port, view, …}`; `watch`: a createWatch to read it with on the way. */
 async function open(g, M, watch = null) {
   const { live, port } = await M.HM.createHeadlessMatch({ seed: g.seed, nation: g.seat });
-  const armies = new Map(), dests = new Map(), T = () => live.summary().turn - live.goal().posted;
+  // (`dests`: host id → the name of the place it was sent to; `going`: host id → {p, q, arriveTurn}, its march)
+  const armies = new Map(), dests = new Map(), going = new Map(), T = () => live.summary().turn - live.goal().posted;
   const number = () => { for (const h of live.summary().me?.hosts ?? []) if (!armies.has(h.id)) armies.set(h.id, armies.size + 1); };
-  const S = { live, port, armies, dests, T, number, view: createView({ live, seat: g.seat, M, armies, dests }) };
+  const S = { live, port, armies, dests, going, T, number, news: null, view: createView({ live, seat: g.seat, M, armies, dests, going }) };
   S.call = async (tool, input) => {
     const r = tool === 'submit_orders' ? await port.submit(input) : tool === 'send_diplomacy' ? await port.diplomacy(input) : tool === 'place_deduction_pin' ? port.pin(input) : tool === 'get_match_events' ? await port.events(input) : tool === 'get_match_result' ? await port.result() : port.state(input);
     number();
+    for (const x of (tool === 'submit_orders' && r?.applied) || []) { const o = input.orders[x.index]; if (o?.kind === 'march') going.set(o.host, { p: o.dest.p, q: o.dest.q, arriveTurn: x.result?.arriveTurn }); }
     if (tool === 'submit_orders' && input.commit && r?.nextTurn !== undefined) watch?.look(live, live.summary());
     return r;
   };
   watch?.look(live, live.summary());
   number();
-  for (const c of g.calls) { if (c.to) dests.set(c.input.orders[0].host, c.to); await S.call(c.tool, c.input); }
+  // (the news of the next turn begins where the last one ended: orders sent since then are part of it)
+  const last = g.calls.findLastIndex(c => c.tool === 'submit_orders' && c.input.commit), begin = () => { S.news = createPageNews({ live, seat: g.seat, M, armies, placeAt: (p, q, tile) => S.view.place({ province: [p, q], tile }, S.view.now()) }); };
+  if (last < 0) begin();
+  for (const [i, c] of g.calls.entries()) { if (c.to) dests.set(c.input.orders[0].host, c.to); await S.call(c.tool, c.input); if (i === last) begin(); }
   if (g.hash && g.calls.length && port.state({ detail: 'full' }).match.stateHash !== g.hash) throw new Error('the calls so far no longer make the same match: was the game\'s code changed under it?');
   return S;
 }
 
 // ------------------------------------------------------------------ the news between two looks
 const who = (n, me) => (n === me ? 'you' : N[n] ?? 'nobody');
-function newsOf(e, me, M, g) {
+function newsOf(e, me, M, held) {
   const a = who(e.a, me), b = who(e.b, me), cap = t => String(t).charAt(0).toUpperCase() + String(t).slice(1), both = `${cap(a)} and ${b}`;
   switch (e.kind) {
     case 'pact-formed': return `${both} are now ${e.what === 'ally' ? `allies (${e.sharePct}% share)` : 'at truce'}`;
@@ -82,32 +90,31 @@ function newsOf(e, me, M, g) {
     case 'exile-vote': return e.b === undefined ? 'Exile vote: nobody is exiled (no lone top with 3 votes)' : null;
     case 'exiled': return `Exile vote: ${a} ${e.a === me ? 'are' : 'is'} exiled until turn ${e.until}`;
     case 'last-bell': return 'The last bell rang: every pact is over';
-    case 'joint-came': return `The joint attack on ${N[e.castle.nation]} castle: both armies came`;
-    case 'joint-missed': return `The joint attack on ${N[e.castle.nation]} castle: somebody did not come`;
+    case 'joint-came': case 'joint-missed': return `${who(e.a === me ? e.b : e.a, me)} ${e.kind === 'joint-came' ? 'came to' : 'missed'} the joint attack on ${N[e.castle.nation]} castle`;
     case 'gift-received': return `${cap(a)} sent you a gift: ${[e.troops ? `${e.troops} troops` : '', e.goods ? `${e.goods} food` : ''].filter(Boolean).join(' and ')}`;
     case 'phrase-received': return `${cap(a)} says: ${e.phrase !== undefined ? `"${M.PE.PHRASES.en[e.phrase - 1]}"` : `(${e.emoji})`}`;
-    case 'council-session': { const k = g.diplomacy?.streak; return `The world council met: ${k ? `${who(k.nation, me)} chosen, ${k.count} in a row` : 'nobody was chosen'}`; }
-    case 'castle-changed': return `${e.a === me ? 'YOUR OWN' : N[e.a]} castle was taken by ${e.b === undefined || e.b > 5 ? 'nobody' : b}`;
-    case 'win-threat': return `${cap(a)} ${e.a === me ? 'are' : 'is'} ${e.level === 'check' ? 'one step from winning' : 'close to winning'} (${PATH[e.path]})`;
+    // (what concerns the player, the council and a rival near a win: the page's own notices, lib/pagenews.mjs)
+    // (the page has no notice for a castle that nobody holds any more, nor for the player's own going from nobody to a rival)
+    case 'castle-changed': {
+      const was = held.get(e.a) ?? null, to = e.b === undefined || e.b > 5 ? null : e.b;
+      if (to === me || (to !== null && (was === me || (e.a === me && was !== null)))) return null;
+      return `${e.a === me ? 'Your own' : N[e.a]} castle ${to !== null ? `was taken by ${b}` : was === me ? 'is no longer yours: nobody holds it' : 'is held by nobody now'} (turn ${e.turn})`;
+    }
     default: return null;
   }
 }
-/** The player's own things: `{armies, queue, castles}` now. */
+/** The player's own things now: its armies, the length of its building queue, who holds each castle. */
 function mine(S) {
   const x = S.view.now(), k = S.live.testPlay.kernel();
   return { castles: new Map(x.g.castles.map(c => [c.nation, c.holder])), hosts: new Map(x.me.hosts.map(h => [h.id, { troops: h.troops, at: S.view.place(h, x) }])), away: new Set(S.view.onWay(x).map(m => m.host)), known: new Set(S.armies.keys()), queue: (k?.queue ?? []).filter(q => q && q.kind).length };
 }
-function changes(was, is, S, me) {
-  const out = [], name = id => `Your army #${S.armies.get(id)}`;
-  for (const [n, holder] of is.castles) if (n !== me && was.castles.get(n) === me && holder !== me) out.push(`You lost ${N[n]} castle to ${N[holder] ?? 'nobody'}. Its hold time starts again if you take it back`);
+/** What a person sees change by themself: an army that was thrown back is home again, a building is finished. (Arrivals and battles are the page's reports, lib/pagenews.mjs.) */
+function changes(was, is, S) {
+  const out = [], [p, q] = S.view.now().me.village;
   for (const id of S.armies.keys()) {
-    const a = was.hosts.get(id), b = is.hosts.get(id), wasOut = was.away.has(id), isOut = is.away.has(id);
-    if (isOut) continue;
-    if (wasOut && b) out.push(`${name(id)} is at ${b.at}: ${b.troops} troops`);
-    else if (wasOut && !b) out.push(`${name(id)} was beaten at ${S.dests.get(id) ?? 'the end of its march'} (what is left of it, if anything, comes home)`);
-    else if (!a && b && was.known.has(id)) out.push(`${name(id)} is back at ${b.at}: ${b.troops} troops`);
-    else if (a && !b) out.push(`${name(id)} is gone (${a.troops} troops, at ${a.at})`);
-    else if (a && b && b.troops < a.troops) out.push(`${name(id)} fought at ${b.at}: ${a.troops} → ${b.troops} troops`);
+    // (an army sent to a place in the home province has its own report of what happened there)
+    const a = was.hosts.get(id), b = is.hosts.get(id), sent = S.going.get(id);
+    if (b?.at === 'home' && was.known.has(id) && !is.away.has(id) && (!a || was.away.has(id)) && !(sent?.p === p && sent.q === q)) out.push(`Your army #${S.armies.get(id)} is back at home: ${b.troops} troops`);
   }
   if (is.queue < was.queue) out.push('A building is finished');
   return out;
@@ -159,9 +166,9 @@ if (cmd === 'do') {
     if (c.error) { g.said.push({ T: S.T(), line, ok: false, code: 'Unknown' }); out.push(c.error); continue; }
     if (c.help) { out.push(HELP); continue; }
     if (c.look) { g.looks[c.look] = (g.looks[c.look] ?? 0) + 1; out.push(S.view.look(c.look)); continue; }
-    if (c.note) { g.notes.push({ T: S.T(), ...c.note }); out.push(`noted (${c.note.kind})`); continue; }
+    if (c.note) { g.notes.push({ T: S.T(), ...c.note }); out.push(`noted (${c.note.kind})${c.note.text.includes(';') ? `: "${c.note.text}"` : ''}`); continue; }
     if (c.end) {
-      let was = mine(S), news = [], n = 0;
+      let was = mine(S), news = [], n = 0, stopped = false;
       // (after the last turn the world confirms the result: nothing is left to decide, so those turns pass by themselves)
       const last = S.live.goal().war?.rules?.matchBells ?? 75;
       for (; n < c.end || (S.T() >= last && n < c.end + 5); n++) {
@@ -169,15 +176,15 @@ if (cmd === 'do') {
         if (r.refused?.length) { out.push(refusedText(r.refused[0])); break; }
         const e = await S.port.events({ since: g.since, limit: 200 }), goal = S.live.goal();
         g.since = e.nextSince;
-        const is = mine(S), told = e.events.map(x => ({ x, t: newsOf(x, g.seat, M, goal) })).filter(y => y.t), own = changes(was, is, S, g.seat);
+        const is = mine(S), held = was.castles, page = S.news.since(), told = e.events.map(x => ({ x, t: newsOf(x, g.seat, M, held) })).filter(y => y.t), own = changes(was, is, S);
         was = is;
-        news.push(...told.map(y => y.t), ...own);
+        news.push(...page.map(x => x.text), ...told.map(y => y.t), ...own);
         if (goal.result) { g.end = S.T(); break; }
         // (a person playing on stops when something is addressed to them or happens to them)
-        if (S.T() < last && (own.length || told.some(({ x }) => x.b === g.seat || x.a === g.seat || x.kind === 'win-threat' || x.kind === 'last-bell'))) { n++; break; }
+        if (S.T() < last && (own.length || page.some(x => x.stop) || told.some(({ x }) => x.b === g.seat || x.a === g.seat || x.kind === 'last-bell' || (x.kind === 'castle-changed' && held.get(x.a) === g.seat)))) { n++; stopped = n < c.end; break; }
       }
       g.said.push({ T: S.T(), line: `end ${n}`, ok: true });
-      out.push(g.end ? [...news.map(t => `  - ${t}`), await ending(S, g), 'Now answer: seat.mjs finish <game> \'{"fun":1-5,"again":"yes|no","stuck":"…","bored":"…","cheated":"…","best":"…","worst":"…","change":"…"}\''].join('\n') : S.view.glance(news));
+      out.push(g.end ? [...news.map(t => `  - ${t}`), await ending(S, g), 'Now answer: seat.mjs finish <game> \'{"fun":1-5,"again":"yes|no","stuck":"…","bored":"…","cheated":"…","best":"…","worst":"…","change":"…"}\''].join('\n') : `${stopped ? `(${n} of ${c.end} turns have passed: the news asks for you)\n` : ''}${S.view.glance(news)}`);
       if (g.end) break;
       continue;
     }
@@ -196,7 +203,9 @@ if (cmd === 'do') {
       if (!h) { g.said.push({ T: S.T(), line, ok: false, code: 'NoArmy' }); out.push(`you have no army #${c.march.army} standing anywhere`); continue; }
       if (typeof p === 'string') { g.said.push({ T: S.T(), line, ok: false, code: 'NoPlace' }); out.push(p); continue; }
       order = { kind: 'march', host: id, dest: { p: p.p, q: p.q, tile: p.tile } }; to = p.name;
-      const x = S.view.now(), way = S.view.reach({ p: h.province[0], q: h.province[1], tile: h.tile }, p, h.unit);
+      const x = S.view.now(), way = S.view.reach({ p: h.province[0], q: h.province[1], tile: h.tile }, p, h.unit), both = way.ok ? S.view.arrivalTaken(p, way.turns, x) : null;
+      // (the page's march card does not let a second army arrive in a province on the same turn; it offers the next free one)
+      if (both) { g.said.push({ T: S.T(), line, ok: false, code: 'ArrivalTaken' }); out.push(`REFUSED ${line}: ${refusedText({ code: 'ArrivalTaken' })}: your army #${both} arrives there on turn ${x.T + way.turns}`); continue; }
       if (way.ok) then = `; ${S.view.outlook(h, p, way.turns, x).text}`;
     }
     if (order.kind === 'dissolve' && !order.host) { g.said.push({ T: S.T(), line, ok: false, code: 'NoArmy' }); out.push(`you have no army #${c.dissolve}`); continue; }

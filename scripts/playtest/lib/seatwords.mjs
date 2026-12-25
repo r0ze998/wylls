@@ -15,7 +15,7 @@ export const NOTE = Object.freeze(['stuck', 'bored', 'cheated', 'confused', 'fun
 export const WHY = Object.freeze({
   Insufficient: 'your stores (or your reserve) do not hold that much', QueueFull: 'the building queue is full', Cooldown: 'that army is resting: it has not the stamina for a march yet',
   HostBusy: 'that army is already doing something', HostInTransit: 'that army is on the march', NotResident: 'that army is not standing there (a new army is ready next turn)', TransitState: 'four armies are already on the march',
-  ArrivalBell: 'it cannot arrive in that time', Path: 'one march cannot reach that place (32 tiles and 4 provinces at most)', ProvinceFull: 'no room for another army there', Explored: 'explored already', PlotRule: 'it cannot stand there',
+  ArrivalBell: 'it cannot arrive in that time', Path: 'one march cannot reach that place (32 tiles and 4 provinces at most)', ArrivalTaken: 'only one army of yours can arrive in a province on a turn; send this one a turn later', ProvinceFull: 'no room for another army there', Explored: 'explored already', PlotRule: 'it cannot stand there',
   NoPlot: 'no free tile for it', Kernel: 'the rules refuse it', BadData: 'that is not a choice here', NoVillage: 'you have no village', TooEarly: 'not open yet', LastBell: 'the last bell has rung: no more pacts', Traitor: 'you carry the traitor\'s mark',
   TheirMark: 'they carry the traitor\'s mark', Already: 'you already have this pact', Pending: 'an offer is already waiting', NoOffer: 'that offer is gone', Expired: 'that offer has lapsed', NotYours: 'not yours to answer', NoPact: 'you have no such pact',
   NotAlly: 'only allies attack together', NotDue: 'it can only be extended just before it ends', Asked: 'you already said yes', TooSoon: 'the armies need more time to get there', TooLate: 'that is after the match ends', BadCastle: 'pick a rival flag castle',
@@ -94,6 +94,9 @@ export function parse(line) {
       if (v && (a.vote = nationOf(v[1])) < 0) return no('no such nation');
       if (b) a.buy = Number(b[1]);
       if (c) { a.counter = nationOf(c[1]); a.counterVotes = Number(c[2]); if (a.counter < 0) return no('no such nation'); }
+      // (a word left over would be dropped without a word: "council buy 2 for ember" buys for the nation the vote stands on)
+      const over = [v, b, c].filter(Boolean).reduce((x, y) => x.replace(y[0], ' '), rest).replace(/\b(?:votes?|and|with)\b|,/gi, ' ').trim();
+      if (over) return no(`council vote <nation> [buy <n>] [against <nation> <n>] (not understood: "${over}")`);
       return v || b || c ? { action: a } : no('council vote <nation> [buy <n>] [against <nation> <n>]');
     }
     case 'offer': {
@@ -114,5 +117,16 @@ export function parse(line) {
     default: return no('no such command ("help" lists them)');
   }
 }
-/** A line of commands, split at ";" and line ends. */
-export const split = text => String(text ?? '').split(/;|\n/).map(x => x.trim()).filter(Boolean);
+const CARDS = new Set(['village', 'armies', 'castles', 'science', 'work', 'expedition', 'council', 'nations', 'rules', 'all']);
+/** Whether a text reads as a whole command (not a sentence that begins with one's word: "look at that", "help is missing"). */
+const isCommand = x => { const c = parse(x); return !c.error && !(c.look && !CARDS.has(c.look)) && !(c.help && x.includes(' ')) && !(low(x).startsWith('caravan ') || low(x).startsWith('harvest ')); };
+/** A line of commands, split at ";" and line ends; a ";" inside a note stays in the note, unless a command follows it. */
+export function split(text) {
+  return String(text ?? '').split('\n').flatMap(row => {
+    const out = [];
+    for (const x of row.split(';').map(y => y.trim()).filter(Boolean)) {
+      if (low(out.at(-1)).startsWith('note ') && !isCommand(x)) out[out.length - 1] += `; ${x}`; else out.push(x);
+    }
+    return out;
+  });
+}

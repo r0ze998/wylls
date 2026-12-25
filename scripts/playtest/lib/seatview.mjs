@@ -11,12 +11,14 @@ const list = (a, none = 'none') => (a.length ? a.join(', ') : none);
 const s1 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const per = v => (Math.round((v / 6) * 10) / 10);
 const pct = f => `${Math.floor(f * 1000) / 10}%`;
+/** The nations that would vote for nation n if the council met now (its own vote does not count for it). */
+const votes = (d, n) => Object.entries(d.leaning ?? {}).filter(([v, c]) => Number(v) !== n && c === n).length;
 /** The rules' costs (thousandths) in whole units. */
 const whole = cost => (cost ?? []).map(c => Math.ceil(c / 1000));
 const priced = cost => whole(cost).map((c, i) => (c ? `${c} ${RESOURCE[i]}` : null)).filter(Boolean).join(' ');
 
-/** `{live, seat, M, armies, dests}` → the reader. `armies`: host id → its number; `dests`: host id → where it was sent. */
-export function createView({ live, seat, M, armies, dests }) {
+/** `{live, seat, M, armies, dests, going}` → the reader. `armies`: host id → its number; `dests`: host id → where it was sent, in words; `going`: the same as `{p, q, arriveTurn}`. */
+export function createView({ live, seat, M, armies, dests, going = new Map() }) {
   const { RULES: R, PE, WAR, GEO, PA, TILES } = M;
   const now = () => { const s = live.summary(), g = s.goal; return { s, g, me: s.me, b: s.turn, T: s.turn - g.posted, posted: g.posted }; };
   const cost = g => g.war?.rules?.departStamina ?? 74;
@@ -54,6 +56,8 @@ export function createView({ live, seat, M, armies, dests }) {
   /** An army that stands at the end of a march the world has not settled yet: it takes no order before that. */
   const settling = (h, x) => x.me.marches.some(m => m.host === h.id && m.arriveBell < x.b);
   const canMarch = (h, x) => h.state === 1 && !h.pending && !x.me.marches.some(m => m.host === h.id) && restOf(h, x) === 0;
+  /** The number of the player's army that arrives in the province of `to` on the turn a march of `turns` turns sent now would (only one can), or null. */
+  const arrivalTaken = (to, turns, x) => armies.get(x.me.marches.find(m => { const w = going.get(m.host); return m.arriveBell === x.b + turns && w && w.p === to.p && w.q === to.q && w.arriveTurn === x.T + turns; })?.host) ?? null;
   const ODDS = { free: 'UNOPPOSED', strong: 'FAVOURED', edge: 'SLIGHTLY AHEAD', even: 'EVEN', weak: 'SLIGHTLY BEHIND', bad: 'OUTMATCHED' };
   /**
    * What the page's march card says before a march is sent (the page's own forecast and rules, hud/forecast.mjs and
@@ -202,8 +206,8 @@ export function createView({ live, seat, M, armies, dests }) {
     council() {
       const x = now(), d = x.g.diplomacy, st = stores(x.me), m = ['food', 'wood', 'stone', 'ore', 'gold'];
       return [`THE WORLD COUNCIL (win: be chosen ${d.rules.needStreak} times in a row; it takes the votes of ${d.rules.needVotes} of the other five)`, `  next meeting: ${d.nextSession !== null && d.nextSession !== undefined ? `turn ${d.nextSession - x.posted}` : 'not set'}; it meets every ${d.rules.sessionEvery} turns; last chosen: ${d.streak ? `${who(d.streak.nation)}, ${s1(d.streak.count, 'time')} in a row` : 'nobody'}`,
-        `  if it met now: ${Object.entries(d.leaning).filter(([n]) => Number(n) !== seat).map(([n, v]) => `${N[n]} → ${v === null ? 'nobody' : who(v)}`).join(', ')}`, `  what they think of you: ${Object.entries(d.opinions).map(([n, v]) => `${N[n]} ${v >= 0 ? '+' : ''}${v}`).join(', ')}`,
-        `  they ask for aid (it raises what they think of you, and gives you favour):`, ...(d.requests.filter(r => r.lack > 0 && r.nation !== seat).map(r => `    #${r.id} ${N[r.nation]} needs ${r.lack} ${m[r.mat]} (you have ${st.have[[0, 1, 2, 3, 5][r.mat]]}), ${r.turns === null ? 'no road' : `${s1(r.turns, 'turn')} away`}, until turn ${r.until - x.posted}`)),
+        `  if it met now, ${votes(d, seat)} of 5 nations would vote for you (${d.rules.needVotes} needed)${NATIONS.filter(n => n !== seat && votes(d, n)).map(n => `; for ${N[n]} ${votes(d, n)}`).join('')}: ${Object.entries(d.leaning).filter(([n]) => Number(n) !== seat).map(([n, v]) => `${N[n]} → ${v === null ? 'nobody' : who(v)}`).join(', ')}`, `  what they think of you: ${Object.entries(d.opinions).map(([n, v]) => `${N[n]} ${v >= 0 ? '+' : ''}${v}`).join(', ')}`,
+        `  they ask for aid (it raises what they think of you, and gives you favour; your aid caravans on the road: ${(d.caravans ?? []).filter(c => c.from === seat).length} / ${d.rules.maxOnRoad}):`, ...(d.requests.filter(r => r.lack > 0 && r.nation !== seat).map(r => `    #${r.id} ${N[r.nation]} needs ${r.lack} ${m[r.mat]} (you have ${st.have[[0, 1, 2, 3, 5][r.mat]]}), ${r.turns === null ? 'no road' : `${s1(r.turns, 'turn')} away`}, until turn ${r.until - x.posted}`)),
         `  wars you could mediate: ${list(d.wars.filter(w => w.a !== seat && w.b !== seat).map(w => `${N[w.a]}–${N[w.b]}`))}`, `  your favour: ${d.favour[seat]} (${d.rules.favourPerVote} buy one vote, ${d.rules.maxSpend} a meeting at most); your vote: ${d.pledge?.vote === null || d.pledge?.vote === undefined ? 'nobody' : who(d.pledge.vote)}`];
     },
     nations() {
@@ -252,5 +256,5 @@ export function createView({ live, seat, M, armies, dests }) {
     const m = /^(?:tile )?(-?\d+) ?, ?(-?\d+) ?, ?(\d+)$/.exec(w);
     return m ? { p: Number(m[1]), q: Number(m[2]), tile: Number(m[3]), name: `tile ${m[1]},${m[2]},${m[3]}` } : `no such place: ${word}`;
   }
-  return { now, glance, look, placeOf, place, onWay, outlook, reach };
+  return { now, glance, look, placeOf, place, onWay, outlook, reach, arrivalTaken };
 }

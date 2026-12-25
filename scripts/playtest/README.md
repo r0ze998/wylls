@@ -59,11 +59,18 @@ page's own 12 seconds a turn; the default moves the match's clock on when the pl
 tells what the page tells in words: names, costs, effects, what is possible now and why not, the outlook of a march, the fog of
 war. `--view port` gives the player the six Match Port tools instead, with their schemas.
 
-Where the chair is not the page, so that a complaint about it is not one about the page (it stays as it is while sets played on
-it are compared: a change of it is a change of the player): the council card names who leans to whom, not the count of votes; the
-rules name the last bell before it rings; a joint attack is told as "both armies came" for both sides; the aid card does not
-say how many caravans are out; `end n` can stop without saying why; a `;` inside a note ends the note, and what follows is read
-as a command; `council buy 2 for ember` buys without a word about Ember. `--view port` does not show the server's instructions.
+The news after a turn is the page's own (`lib/pagenews.mjs` calls the page's functions): its notices about the castles, the
+technologies, the great works, the marker and the council, and its battle reports with the troops of both sides before and
+after. A set records which chair it was played on (`chairs` in `set.json`), and `compare` names it when two sets were played on
+different ones: a change of the chair is a change of the player.
+
+Where the chair is not the page, so that a complaint about it is not one about the page: the rules name the last bell before it
+rings; the page offers the next free turn to a second army bound for the same province, the chair says to send it a turn later;
+the chair tells when a castle is held by nobody any more, the page does not.
+`--view port` does not show the server's instructions. The chair of the first baseline (2026-12-25) told less: an army that had
+fought was only "gone" or "beaten", without the troops of either side; a caravan's arrival, a castle that held against an
+attack and the votes of a council were not told; and it let two armies arrive in one province on one turn, which the page does
+not: the second was turned back unfought, with half its troops gone.
 
 ## What a set is
 
@@ -83,7 +90,7 @@ and the seat: equal `engine` and `harness` digests give equal records, to the la
 
 `lib/styles.mjs` the seven styles · `lib/watch.mjs` what is written down on every turn · `lib/record.mjs` the record ·
 `lib/metrics.mjs` every measure and its direction · `lib/stats.mjs` pairs and ranges · `lib/pagenotes.mjs` what a browser
-match leaves · `lib/seatwords.mjs`, `lib/seatview.mjs` the seat's commands and cards · `test/` (pure, no key, no engine):
+match leaves · `lib/seatwords.mjs`, `lib/seatview.mjs`, `lib/pagenews.mjs` the seat's commands, cards and news · `test/` (pure, no key, no engine):
 
 ```bash
 node --import ./scripts/ci/no-keys-guard.mjs --test scripts/playtest/test/playtest-numbers.test.mjs scripts/playtest/test/playtest-page.test.mjs scripts/playtest/test/playtest-seat.test.mjs scripts/playtest/test/playtest-watch.test.mjs
