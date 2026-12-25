@@ -1,0 +1,122 @@
+// The edge templates (production/edge/) read without nginx, caddy or cloudflared: the rules hold, each rule catches its mistake,
+// the numbers let a real page load through, and the ports are those of the world's profile and env files. No child process, no
+// port, no key. (The real parsers: edge-check.test.mjs, where they are installed.)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { lintCloudflared, lintNginx, nginxRoutes, parseIngress, parseNginx, refused, routeFor } from '../production/edge/edge-lint.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '../../..');
+const EDGE = path.join(HERE, '../production/edge');
+const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
+const NGINX = read(EDGE, 'nginx-wylls.conf.example'), TUNNEL = read(EDGE, 'cloudflared.yml.example'), CADDY = read(EDGE, 'Caddyfile.example');
+const RULE = JSON.parse(read(EDGE, 'cloudflare-rate-limit.example.json'));
+const profile = JSON.parse(read(HERE, '../devnet-world4-profile.json'));
+const envOf = (f) => Object.fromEntries(read(HERE, '../production/env', f).split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
+const PORTS = { herald: Number(profile.services.herald.listen.split(':')[1]), mcp: Number(envOf('world4/world.env.example').MCP_PUBLIC_PORT) };
+const WORLD = 'world.CHANGE-ME.example', MCP = 'mcp.CHANGE-ME.example';
+const routes = nginxRoutes(parseNginx(NGINX));
+const at = (p, s = WORLD) => routeFor(routes, s, p);
+
+test('the ports are world 4\'s everywhere: the profile, both env files, nginx, the tunnel, Caddy', () => {
+  assert.deepEqual(PORTS, { herald: 41240, mcp: 41246 });
+  assert.equal(envOf('world4/mcp-public.env.example').WYLLS_MCP_PUBLIC_PORT, String(PORTS.mcp));
+  assert.equal(envOf('world4/world.env.example').HERALD_PORT, String(PORTS.herald));
+  assert.deepEqual([...CADDY.matchAll(/reverse_proxy 127\.0\.0\.1:(\d+)/g)].map((m) => Number(m[1])), [PORTS.herald, PORTS.mcp]);
+  // world 3 keeps its own pair
+  assert.deepEqual([envOf('world.env.example').MCP_PUBLIC_PORT, envOf('mcp-public.env.example').WYLLS_MCP_PUBLIC_PORT], ['41146', '41146']);
+  assert.deepEqual(lintNginx(NGINX, PORTS), []);
+  assert.deepEqual(lintCloudflared(TUNNEL, { edgePort: 41170 }), []);
+  assert.deepEqual(parseIngress(TUNNEL).map((r) => r.hostname), [WORLD, MCP, undefined]);
+});
+
+test('each path gets its own size, time and limit: the numbers of the program behind it', () => {
+  const k = 1024, got = (p, s) => { const r = at(p, s); return [r.match, r.body / k, r.readTimeout, r.limit?.zone]; };
+  assert.deepEqual(got('/frontier/frontier/app.mjs'), ['/', 1, 30, 'wylls_page']);
+  assert.deepEqual(got('/h/province/0,0/latest'), ['/h/', 1, 30, 'wylls_read']);
+  assert.deepEqual(got('/h/ws'), ['= /h/ws', 1, 120, 'wylls_read']);
+  assert.deepEqual(got('/h/chat/post'), ['/h/chat/', 8, 30, 'wylls_chat']);
+  assert.deepEqual(got('/h/chat/ws'), ['= /h/chat/ws', 1, 120, 'wylls_read']);
+  assert.deepEqual(got('/gw/f/quota'), ['/gw/', 64, 95, 'wylls_gw']);
+  assert.deepEqual(got('/public/mcp', MCP), ['= /public/mcp', 16, 60, 'wylls_mcp']);
+  for (const p of ['/', '/public/mcp/', '/public/mcpx', '/h/season', '/gw/f/quota']) assert.equal(at(p, MCP).returns, '404', `${p} on the MCP host`);
+  // the caps behind it, where they are written
+  assert.match(read(REPO, 'frontier-node/crates/herald/src/readlimit.rs'), /burst: 600\.0,\s+per_second: 60\.0/);
+  assert.deepEqual([at('/h/season').limit.burst, at('/h/season').limit.rate], [600, 60]);
+  assert.match(CADDY, /64KiB[^]*8KiB[^]*1KiB[^]*16KiB/); assert.doesNotMatch(CADDY.replace(/^\s*#.*$/gm, ''), /\d+KB/);
+});
+
+/** The files a browser fetches to open the page: index.html, its links and scripts, and every module they import. */
+function pageFiles() {
+  const web = path.join(REPO, 'permutation-server/web/frontier'), seen = new Set();
+  const go = (f) => {
+    if (seen.has(f) || !fs.existsSync(f)) return; seen.add(f);
+    if (/\.mjs$/.test(f)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?:^|[\s;])(?:import|export)\s[^'"`;]*?from\s*['"](\.{1,2}\/[^'"?]+)|(?:^|\s)import\s*['"](\.{1,2}\/[^'"?]+)/gm)) go(path.resolve(path.dirname(f), m[1] ?? m[2]));
+  };
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8'); go(path.join(web, 'index.html'));
+  for (const m of html.matchAll(/(?:src|href)=["'](\.{0,2}[^"'#?:]+)/g)) go(path.resolve(web, m[1]));
+  return seen.size;
+}
+
+test('a page load gets through, and so does a room of twenty behind one address; a flood does not', () => {
+  const files = pageFiles(), reads = 125; // readlimit.rs: "a page asks ~125 /h/* reads when it loads"
+  assert.ok(files > 300, `${files} files: did the page change its shape? then look at the limits again`);
+  const spread = (n, s) => Array.from({ length: n }, (_, i) => (i * s) / n);
+  const page = at('/frontier/frontier/app.mjs').limit, read_ = at('/h/season').limit, gw = at('/gw/f/quota').limit;
+  assert.equal(refused(page, spread(files, 0.5)), 0, 'one visitor, all files in half a second');
+  assert.equal(refused(read_, spread(reads, 0.5)), 0);
+  assert.equal(refused(page, spread(20 * files, 10)), 0, 'twenty visitors in ten seconds');
+  assert.equal(refused(gw, spread(100, 10)), 0);
+  assert.ok(at('/frontier/frontier/app.mjs').conn >= 1000 && refused(page, spread(60_000, 10)) > 40_000, 'and 6,000 a second is cut to about 500');
+  // what the template said before (20 a second, 80 at once, page and reads in one zone) refused most of ONE page load
+  assert.ok(refused({ rate: 20, burst: 80 }, spread(files + reads, 2)) > 300);
+  // the algorithm itself: burst + 1 at once, then one per 1/rate
+  assert.deepEqual([refused({ rate: 1, burst: 2 }, [0, 0, 0, 0, 0]), refused({ rate: 1, burst: 0 }, [0, 1, 2, 2.5, 3])], [2, 1]);
+});
+
+test('one visitor is one IPv4 address or one IPv6 /64, as the herald counts', () => {
+  const map = parseNginx(NGINX).find((d) => d.name === 'map' && d.args[1] === '$wylls_visitor').body;
+  const key = (ip) => { for (const d of map) if (d.name.startsWith('~')) { const m = new RegExp(d.name.slice(1)).exec(ip); if (m) return d.args[0].replace(/\$(\w+)/, (_, g) => m.groups[g]); } return map.find((d) => d.name === 'default').args[0].replace('$remote_addr', ip); };
+  assert.equal(key('203.0.113.7'), '203.0.113.7');
+  assert.equal(key('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), key('2001:db8:1:2::5'));
+  assert.notEqual(key('2001:db8:1:2::5'), key('2001:db8:1:3::5'));
+  assert.equal(key('2001:db8::5'), key('2001:db8::1:2:3:4'));
+  assert.notEqual(key('2001:db8::5'), key('2001:db9::5'));
+});
+
+test('every rule catches its mistake', () => {
+  const broken = [
+    ['appended, not replaced', (t) => t.replace('X-Forwarded-For $remote_addr;', 'X-Forwarded-For $proxy_add_x_forwarded_for;'), /X-Forwarded-For is "\$proxy_add/],
+    ['a socket location that forgets one header', (t) => t.replace(/(= \/h\/ws \{[^}]*?)proxy_set_header Forwarded +"";/, '$1'), /\/h\/ws: Forwarded is not set/],
+    ['world 3\'s port', (t) => t.replace('41240', '41140'), /this world's port is 41240/],
+    ['a public address', (t) => t.replace('listen 127.0.0.1:41170;', 'listen 0.0.0.0:80;'), /listens on 0\.0\.0\.0:80/],
+    ['any peer may name the visitor', (t) => t.replace('set_real_ip_from ::1;', 'set_real_ip_from 0.0.0.0/0;'), /may name the visitor/],
+    ['no realip header', (t) => t.replace('real_ip_header CF-Connecting-IP;', ''), /every visitor would be 127\.0\.0\.1/],
+    ['a location with its own header loses HSTS', (t) => t.replace('location /gw/ {', 'location /gw/ {\n add_header X-A b;'), /\/gw\/: no HSTS/],
+    ['no HSTS on errors', (t) => t.replaceAll('max-age=31536000" always', 'max-age=31536000"'), /no HSTS/],
+    ['no limit on the MCP', (t) => t.replace('limit_req zone=wylls_mcp burst=60 nodelay;', ''), /public\/mcp: no limit per visitor/],
+    ['a limit that delays', (t) => t.replace('burst=100 nodelay', 'burst=100'), /\/gw\/: its limit delays/],
+    ['no size', (t) => t.replace('client_max_body_size 64k;', 'client_max_body_size 0m0;'), /\/gw\/: no body size/],
+    ['slow visitors', (t) => t.replace(/client_header_timeout {2}10s;/g, ''), /not timed out/],
+    ['http stays http', (t) => t.replace('if ($http_x_forwarded_proto = http) { return 308 https://$host$request_uri; }', ''), /not sent on to https/],
+    ['no default server', (t) => t.replace(' default_server', ''), /no default server/],
+    ['a typo', (t) => t.replace('limit_req_status', 'limit_reqstatus'), /unknown directive limit_reqstatus/],
+    ['in the wrong place', (t) => t.replace('upstream wylls_mcp', 'proxy_pass http://x;\nupstream wylls_mcp'), /proxy_pass cannot stand in http/],
+    ['no ;', (t) => t.replace('limit_conn_status 429;', 'limit_conn_status 429'), /unknown directive|cannot stand|without its ;|limit_conn_status/],
+    ['an open brace', (t) => `${t}\nserver {`, /never closed/],
+  ];
+  for (const [name, f, why] of broken) { const t = f(NGINX); assert.notEqual(t, NGINX, `${name}: the change did not apply`); assert.match(lintNginx(t, PORTS).join('\n'), why, name); }
+  for (const [f, why] of [[(t) => t.replace('^/public/mcp$', '^/public/mcp'), /exactly one path/], [(t) => t.replace(/service: http:\/\/127\.0\.0\.1:41170/, 'service: http://127.0.0.1:41240'), /through the edge/],
+    [(t) => t.replace('  - service: http_status:404\n', ''), /404 for all else/], [(t) => t.replace('httpHostHeader: mcp', 'httpHostHeader: world'), /httpHostHeader/]]) { const t = f(TUNNEL); assert.notEqual(t, TUNNEL); assert.match(lintCloudflared(t, { edgePort: 41170 }).join('\n'), why); }
+});
+
+test('the Cloudflare rule covers the two dear paths, on the free plan\'s terms, and the edge behind it is not looser', () => {
+  assert.equal(RULE.expression, '(starts_with(http.request.uri.path, "/gw/") or http.request.uri.path eq "/public/mcp")');
+  assert.deepEqual([RULE.ratelimit.period, RULE.ratelimit.mitigation_timeout, RULE.action], [10, 10, 'block']);
+  assert.ok(at('/gw/f/quota').limit.rate * RULE.ratelimit.period <= RULE.ratelimit.requests_per_period);
+  assert.match(CADDY, /header >Strict-Transport-Security "max-age=31536000"/);
+  for (const t of [NGINX, CADDY, TUNNEL]) assert.doesNotMatch(t, /wylls\.xyz|trycloudflare|\/Users\//);
+});
