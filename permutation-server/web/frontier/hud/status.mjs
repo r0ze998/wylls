@@ -132,37 +132,45 @@ export function statusOf(FS, { age = 0, canRetry = false } = {}) {
 }
 
 /** The status as the first toast of the map's stack (`role` alert for a refusal; otherwise no role of its own — Q-A11Y-3 (b):
- *  app.mjs sayFeed says its text in the feed's one polite region). */
-export function renderStatus(st) {
+ *  app.mjs sayFeed says its text in the feed's one polite region). `village-read`: a Japanese word is not broken over two
+ *  lines (people/leaders.css), as in the other cards. `phone`: the page's phone layout (759 px and narrower), where the
+ *  village's half-open sheet covers the foot of a tall card: there the keys stand above the words. */
+export function renderStatus(st, { phone = !!globalThis.matchMedia?.('(max-width: 759px)').matches } = {}) {
   if (!st) return '';
   if (st.state === 'refused') {
+    const retry = st.retry ? html`<button type="button" class="btn small primary" data-act="notice-retry">${icon('return')}${L`もう一度`}</button>` : '';
+    // (p3-status-phone-readability: a phone's title row has room for one key; two lay over the title, a letter a line. With the
+    //  agent's link both have a row of their own under it: a `tx-why`, which has the card's whole width there)
+    const acts = st.retry || st.agentLink ? html`<span class="toast-acts">${retry}${st.agentLink ? html`<a class="btn small toast-link" href="${AGENT_PAGE}" data-agent-link="1">${L`代理人のページを開く`}</a>` : ''}</span>` : '', row = phone && st.agentLink;
     return html`<div class="toast tx tx-refused" role="alert">
       <span class="toast-icon">${icon('alert')}</span>
-      <span class="toast-text"><span class="toast-kind">${L`できませんでした`}</span>${st.what ? html`<strong class="tx-what">${st.what}</strong> ` : ''}<span class="tx-why">${st.text}</span></span>
+      <span class="toast-text village-read"><span class="toast-kind">${L`できませんでした`}</span>${row ? html`<span class="tx-why">${acts}</span>` : ''}${st.what ? html`<strong class="tx-what">${st.what}</strong> ` : ''}<span class="tx-why">${st.text}</span></span>
       <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
-      ${st.retry || st.agentLink ? html`<span class="toast-acts">${st.retry ? html`<button type="button" class="btn small primary" data-act="notice-retry">${icon('return')}${L`もう一度`}</button>` : ''}${st.agentLink ? html`<a class="btn small toast-link" href="${AGENT_PAGE}" data-agent-link="1">${L`代理人のページを開く`}</a>` : ''}</span>` : ''}
+      ${row ? '' : acts}
     </div>`;
   }
   // (2026-11-17) sent, outcome not known: a status (not an alert), its own words, no "できませんでした"; close and the
-  // retry button as before
+  // retry button as before (`addr`: the words end in the 88 letters of a signature, which may break anywhere; it ran out of
+  // the card and took the sentences with it)
   if (st.state === 'unconfirmed') {
+    const acts = st.retry ? html`<span class="toast-acts"><button type="button" class="btn small primary" data-act="notice-retry">${icon('return')}${L`もう一度`}</button></span>` : '';
     return html`<div class="toast tx tx-unconfirmed">
       <span class="toast-icon">${icon('alert')}</span>
-      <span class="toast-text"><span class="tx-why">${st.text}</span></span>
+      <span class="toast-text village-read addr"><span class="tx-why">${phone ? acts : ''}${st.text}</span></span>
       <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
-      ${st.retry ? html`<span class="toast-acts"><button type="button" class="btn small primary" data-act="notice-retry">${icon('return')}${L`もう一度`}</button></span>` : ''}
+      ${phone ? '' : acts}
     </div>`;
   }
   if (st.state === 'loss') {
     return html`<div class="toast tx tx-unconfirmed tx-loss" role="alert">
       <span class="toast-icon">${icon('alert')}</span>
-      <span class="toast-text"><span class="tx-why">${st.text}</span></span>
+      <span class="toast-text village-read"><span class="tx-why">${st.text}</span></span>
       <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
     </div>`;
   }
   const done = st.state === 'done';
   return html`<div class="toast tx tx-${st.state}">
     <span class="tx-ring">${done ? raw(`${ring(1)}`) : ring(st.share)}${done ? icon('check', 'tx-mark') : ''}</span>
-    <span class="toast-text"><span class="tx-text">${st.text}</span>${st.steps ? html`<span class="toast-stamp">${st.step}/${st.steps}</span>` : ''}</span>
+    <span class="toast-text village-read"><span class="tx-text">${st.text}</span>${st.steps ? html`<span class="toast-stamp">${st.step}/${st.steps}</span>` : ''}</span>
   </div>`;
 }

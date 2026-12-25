@@ -466,11 +466,12 @@ export function stackOrder(strip, toasts, { alarmsFirst = false } = {}) {
  * WAI-ARIA APG / MDN live regions ("use sparingly", one region per message stream); WCAG 2.2 SC 4.1.3 Status Messages.
  */
 export const said = s => html`<span class="visually-hidden">${s}</span>`;
+// (`village-read`, here, on the turn's rows and on the list: Japanese breaks between phrases — people/leaders.css —, not 「ター / ン」)
 /** One toast ("what happened this turn": at most three cards over the map, each with "see"). */
 export function renderToast(x) {
   // (fix-loop7, LP7-8: a short sentence on the toast; its careful account, when the item has one, as the hover title)
   const kind = KIND_TEXT[x.kind]?.() ?? '', st = stamp(x);
-  return html`<div class="toast toast-${x.kind}"${x.hint ? html` title="${x.hint}"` : ''}>
+  return html`<div class="toast toast-${x.kind} village-read"${x.hint ? html` title="${x.hint}"` : ''}>
     <span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span>
     <span class="toast-text"><span class="toast-kind">${kind}${kind ? said(': ') : ''}${st}${st ? said('. ') : ''}</span>${noticeText(x)}${sideTag(x)}</span>
     <button type="button" class="toast-x" data-act="feed-dismiss" data-id="${x.id}" aria-label="${L`閉じる`}">${icon('close')}</button>
@@ -496,7 +497,7 @@ export function renderTurnStrip(strip, { now = -1, faction = null, over = false 
     ${face ? html`<span class="toast-face">${raw(face)}</span>` : html`<span class="toast-icon">${icon('bell')}</span>`}
     <span class="toast-text">${over ? '' : html`<span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span>`}</span>
     <button type="button" class="toast-x" data-act="turn-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button>
-    <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
+    <ol class="turn-rows village-read">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
   </div>`;
 }
 
@@ -516,7 +517,7 @@ export function renderCentre(feed, filter = 'all') {
   const list = feed.filter(x => inFilter(x, filter));
   const rowOf = x => html`<li class="feed-${x.kind}${x.over ? ' feed-over' : ''}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
   const first = list.slice(0, CENTRE_SHOWN), rest = list.slice(CENTRE_SHOWN);
-  return html`<section class="vcard" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
+  return html`<section class="vcard village-read" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
     <div class="seg" role="group" aria-label="${L`絞り込み`}">${FEED_FILTERS.map(f => html`<button type="button" class="seg-btn" data-act="feed-filter" data-f="${f}" aria-pressed="${f === filter ? 'true' : 'false'}">${FILTER_TEXT[f]()}</button>`)}</div>
     ${list.length ? html`<ol class="list feed-list">${first.map(rowOf)}</ol>${rest.length ? fold('feed-old', L`もっと見る（${fmtNum(rest.length)}）`, html`<ol class="list feed-list">${rest.map(rowOf)}</ol>`) : ''}`
       : html`<p class="muted">${L`まだお知らせはありません`}</p>`}</section>`;

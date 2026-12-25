@@ -249,6 +249,36 @@
 .rep-ref .kh-copy { background: linear-gradient(180deg, #fffdf6, #efe6d0); color: var(--ink); border-color: var(--line); }
 .report .notice[data-verify-result="match"] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; font-size: var(--t3); font-weight: 650; }
 .rep-match { padding: 2px 12px; border-radius: 6px; background: var(--good); color: #fff; font: 800 var(--t3)/1.5 var(--ui); letter-spacing: .06em; text-transform: uppercase; }
+/* (p3-report-screen-phone-readability) Read on a 390 px phone and in the spectator's 350 px drawer: a figure stays in one
+   piece ("22,200 → / 17,480" was on two lines), its loss under it when both do not fit; the host table stays inside the
+   paper (its last column ran off the sheet) and a player's name is whole ("Isy / aw / en"), under the face when it has to
+   be; Japanese breaks between phrases where the browser can; "Copy" takes a finger. */
+.report :is(.side-ba, .side-lost), .report-x { white-space: nowrap; }
+.report .vs-n { flex-wrap: wrap; gap: 0 var(--s2); }
+.report .stores :is(th, td) { padding-left: 3px; padding-right: 3px; }
+.report .stores td:nth-child(n + 3) { white-space: normal; }
+.report .stores .person { flex-wrap: wrap; gap: 2px 8px; }
+.report .stores .person-name { overflow-wrap: normal; word-break: keep-all; }
+:lang(ja) .report :is(p, li, td, .doc-place) { word-break: auto-phrase; }
+/* (Safari has no auto-phrase, and there a cell that may wrap was as narrow as one letter: 「突 / 撃」 upright. A stance is held
+   whole; a fate too, up to four letters, and only a longer one parts.) */
+@supports not (word-break: auto-phrase) {
+  :lang(ja) .report .stores td { word-break: keep-all; }
+  :lang(ja) .report .stores td:nth-child(4) { min-width: calc(4em + 6px); overflow-wrap: anywhere; }
+}
+@media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); } }
+/* the drawer beside the map: the two sides as on a phone, face over figures (they were printed over each other), the title on its own line */
+@media (min-width: 760px) {
+  .panel:not([data-doc="wide"]) .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
+  .panel:not([data-doc="wide"]) .report .doc-titles { flex-basis: 100%; }
+  .panel:not([data-doc="wide"]) .report .versus-band { gap: var(--s2); padding: var(--s2); }
+  .panel:not([data-doc="wide"]) .report .vs-side { grid-template-columns: minmax(0, 1fr); justify-items: start; text-align: left; }
+  .panel:not([data-doc="wide"]) .report .vs-b :is(.vs-face, .vs-text) { grid-column: 1; grid-row: auto; justify-items: start; }
+  .panel:not([data-doc="wide"]) .report .vs-b :is(.vs-who, .vs-n) { justify-content: flex-start; }
+  .panel:not([data-doc="wide"]) .report .vs-b .bar { transform: none; }
+  .panel:not([data-doc="wide"]) .report .vs-mark { width: 30px; height: 30px; }
+  .panel:not([data-doc="wide"]) .report .stores { font-size: var(--t1); }
+}
 @media (min-width: 1600px) { .report-proof .facts, .report-proof .verify-steps { font-size: var(--t2); line-height: 1.6; } .report-proof code { font-size: 14px; } }
 
 /* ---- the demo sheet (`?fx=hand-…`: a sample from real records, under the demo tag; hud/handdemo.mjs) */

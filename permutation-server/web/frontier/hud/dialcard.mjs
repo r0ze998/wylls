@@ -102,10 +102,11 @@ export function renderDialCard(chip, items = [], list = '') {
       : mt?.state === 'before' ? html`<strong>${L`ターン —`}</strong><span class="dial-pop-left">${L`開始前`}</span>`
       : chip.over ? html`<strong>${L`ターン ${turn}`}</strong><span class="dial-pop-left">${L`ゲーム終了`}</span>`
       : html`<strong>${L`ターン ${turn}`}</strong>${chip.ended ? html`<span class="dial-pop-left">${L`受付終了`}</span>` : html`<span class="dial-pop-left">${L`次のターンまで`} <span class="num" data-dial-left>${countdown(chip.secondsLeft)}</span>${realTail(chip.secondsLeft) ? html`<span class="dial-pop-real">${realTail(chip.secondsLeft)}</span>` : ''}</span>`}`;
-  return html`<p class="dial-pop-now">${icon('bell')}${head}</p>
+  // (p3-dialcard-phone-readability: `village-read` keeps a Japanese word on one line, in this turn's list too — people/leaders.css)
+  return html`<div class="village-read"><p class="dial-pop-now">${icon('bell')}${head}</p>
     <p class="dial-pop-what">${TERMS.bell.text()}</p>
     ${running && list ? list : running && !chip.over ? html`<h4 class="dial-pop-h">${L`次のターンで`}</h4>${items.length
       ? html`<ul class="dial-pop-list">${items.map(x => html`<li class="${x.tone === 'warn' ? 'warn' : ''}">${icon(x.icon)}<span>${x.text}</span></li>`)}</ul>`
       : html`<p class="dial-pop-none">${L`次のターンであなたに届くものは、いまはありません。`}</p>`}` : ''}
-    <p class="dial-pop-acts"><button type="button" class="btn small" data-act="dial-close">${L`閉じる`}</button></p>`;
+    <p class="dial-pop-acts"><button type="button" class="btn small" data-act="dial-close">${L`閉じる`}</button></p></div>`;
 }
