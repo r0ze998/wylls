@@ -398,7 +398,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     let next;
     if (input.commit && lockstep) { nextTurn(); next = timing().turn; }
     const tm = timing();
-    const out = { ok: applied.length > 0, turn: tm.turn, msLeftInTurn: tm.msLeftInTurn, applied, refused, ...(next !== undefined ? { nextTurn: next } : {}) };
+    // (a turn passed with no orders is a turn that went well: `ok` is false only when all that was sent was refused)
+    const out = { ok: applied.length > 0 || !refused.length, turn: tm.turn, msLeftInTurn: tm.msLeftInTurn, applied, refused, ...(next !== undefined ? { nextTurn: next } : {}) };
     done.set(input.requestId, { fp: id.fp, out });
     return structuredClone(out);
   }

@@ -361,7 +361,8 @@ test('the names and numbers told are the world\'s and the page\'s: buildings, tr
 test('StaleTurn, BadRequest for a future turn, MatchEnded; nothing applied', async () => {
   const m = await createHeadlessMatch({ seed: 2, nation: 3 }), R = ids();
   const s = m.port.state(), T = s.match.turn;
-  await m.port.submit({ requestId: R(), turn: T, orders: [], commit: true });
+  const passed = await m.port.submit({ requestId: R(), turn: T, orders: [], commit: true });
+  assert.deepEqual([passed.ok, passed.applied, passed.refused, passed.nextTurn], [true, [], [], T + 1], 'a turn passed on purpose is no failure');
   const n = m.port.inputs().events.length;
   const stale = await m.port.submit({ requestId: R(), turn: T, orders: [{ kind: 'train', unit: 0, n: 200 }] });
   assert.equal(stale.ok, false);
