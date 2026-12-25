@@ -10,6 +10,13 @@
 // (T10+) → an unset guess pin (before T65) → watch until the next turn (12 s, the turn passes by itself) → the match result /
 // play again.
 //
+// ONLY WHAT CAN BE ORDERED NOW (lane6, playtest 2026-12-26: on 68 % of the turns of 12 matches a press led to an order that
+// could not be given — a Library without the gold for it, a march of tired hosts, a pact card with every button grey): the
+// world says what the seat can order and, for the rest, in how many turns and why (liveworld.mjs `advice`). A step whose order
+// would be refused is passed over; when nothing is left, the button says what comes next: "Next march in 4 turns (stamina
+// low)". The same suggestion does not stand for good either (standDown), and a press first puts away the card or the unsent
+// march that lies over what it opens. r0ze's order of the groups is unchanged.
+//
 // Nothing here is a new rule or a new world input. It reads what the page already shows and REUSES the page's own openers:
 //   - the app's one prompt (the top bar's guide step, #attn-pill — app.mjs nextNow / hud.mjs nextThing) and its to-do items
 //     (hud.mjs attentionItems, pressed as the to-do list's rows are: data-act="attn-go");
@@ -40,11 +47,17 @@ export const ORDER = Object.freeze(['pick', 'urgent', 'guide', 'village', 'march
 /** The urgent ones, in r0ze's order (a step's `sub`). */
 export const URGENT = Object.freeze(['offer', 'extend', 'vote', 'betrayed', 'threat', 'incoming']);
 /** The to-do kinds (hud.mjs attentionItems) and the group each is shown in. */
+/** What each to-do kind asks the player to order (canAsk; a kind not named here is not an order). */
+export const ITEM_ASKS = Object.freeze({ build: 'build', muster: 'muster', full: 'spend', idle: 'march', draft: 'march' });
 export const ITEM_GROUP = Object.freeze({ incoming: 'urgent', build: 'village', muster: 'village', full: 'village', dormant: 'village', draft: 'march', idle: 'march', raid: 'todo', settle: 'todo', explore: 'todo' });
 /** The exile vote is urgent from this many turns before it (Q-WNB-1 ★). */
 export const VOTE_SOON = 5;
 /** A betrayal of the player is urgent this many turns (the strip's news line stands as long). */
 export const BETRAYED_TURNS = 2;
+/** The same suggestion, not followed, is first at most this many turns in a row; then it stands behind the others this long. */
+export const STAND_TURNS = 4, REST_TURNS = 3;
+/** The village is asked to train when its stores pay for this many troops (the guide's own first host, hud/guide.mjs). */
+export const TRAIN_FROM = 200;
 /** The compact button's width (its mark and its count only), px. */
 export const COMPACT_W = 72;
 /** A long press (ms). */
@@ -56,11 +69,14 @@ export const LONG_PRESS_MS = 500;
  * never meet). A guide step whose own press is not one of these (it would send: a scout trained, a result taken) is shown
  * as the guide's steps card instead ('guide-open').
  */
-export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-go', 'tab', 'practice-open', 'report-open', 'explore-open', 'compose']);
+export const OPENERS = Object.freeze(['attn-go', 'join-open', 'guide-open', 'ob-go', 'tab', 'practice-open', 'report-open', 'explore-open', 'compose',
+  // (lane6: the village with its building cards — never with an `item`, which would build — and with its troops' card; and the
+  //  unsent march put away, as its own Cancel does: all three send nothing)
+  'village-build', 'next-army', 'compose-close']);
 /** What a step's `open.do` may be: every one opens or focuses; none presses a control that sends. */
 export const OPEN_DO = Object.freeze(['join', 'act', 'attn', 'focus', 'pact', 'pin', 'path', 'home', 'result']);
 /** The only controls a step may PRESS on the page (besides OPENERS): toggles that show a choice. */
-export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']);
+export const TOGGLES = Object.freeze(['[data-wp="vote-open"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]', '#war-pact-card [data-wp="close"]']);
 
 const PATH_WORD = {
   en: { territory: 'Castles', science: 'Science', economy: 'Great Work', exploration: 'Marker', diplomacy: 'Council' },
@@ -74,6 +90,9 @@ export const NEXT_TEXT = {
     vote: k => (k > 0 ? `Exile vote in ${k} turn${k === 1 ? '' : 's'}` : 'Exile vote now'),
     pact: n => `Ally with ${n}?`, pin: (n, k) => `Guess ${n}'s ruler${k > 1 ? ` (${k} left)` : ''}`,
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
+    build: 'Build: a slot is free', train: n => `Train ${n} troops`,
+    wait: (what, k, why) => (what === 'road' ? `Your host arrives in ${k} turn${k === 1 ? '' : 's'}` : `Next ${{ march: 'march', build: 'build', train: 'training' }[what]} in ${k} turn${k === 1 ? '' : 's'}${why ? ` (${why})` : ''}`),
+    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming' },
     more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
     label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
   },
@@ -83,6 +102,9 @@ export const NEXT_TEXT = {
     vote: k => (k > 0 ? `追放投票まであと${k}ターン` : '追放投票'),
     pact: n => `${n}と同盟する？`, pin: (n, k) => `${n}の君主を推理${k > 1 ? `（あと${k}国）` : ''}`,
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
+    build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
+    wait: (what, k, why) => (what === 'road' ? `軍勢の到着まであと${k}ターン` : `次の${{ march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン${why ? `（${why}）` : ''}`),
+    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中' },
     more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
     label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
   },
@@ -97,6 +119,50 @@ export function seatOf(g, n) {
   return c ? { p: c.p, q: c.q, ...(int(c.tile) ? { tile: c.tile } : {}) } : null;
 }
 
+/** The goal card's two start buttons and the buildings they name (screens/rules.mjs BUILDINGS): a Library; a Lumber camp or a Quarry. */
+const START_ITEMS = Object.freeze({ library: [5], works: [1, 2] });
+/**
+ * What the guide's one prompt (`guide`: page.guide) asks the player to order: 'build' | 'train' | 'muster' | 'march' | 'troops'
+ * (either of the two before it), or null — nothing the world's advice speaks of (land to claim, a report to read). `kind`: the
+ * guide's own target (hud/guide.mjs guideTarget), which says what a press of "show me" (ob-go) opens. Pure.
+ */
+export function guideAsks(guide, kind = null) {
+  if (guide?.act === 'ob-go') return ['build', 'train', 'muster'].includes(kind) ? kind : null;
+  if (guide?.act === 'compose') return 'march';
+  if (guide?.act === 'tab') return { hosts: 'march', holding: 'troops' }[guide.data?.tab] ?? null;
+  return null;
+}
+/** Whether the order `ask` can be given now, by the world's advice `a` (liveworld.mjs `advice`; null: a world that has none — nothing is passed over). `host`: of this host. Pure. */
+export function canAsk(a, ask, host = null) {
+  if (!a || !ask) return true;
+  switch (ask) {
+    case 'build': return a.builds.some(x => x.ok);
+    case 'library': case 'works': return a.builds.some(x => x.ok && START_ITEMS[ask].includes(x.item));
+    case 'train': return a.train.ok;
+    case 'muster': return a.muster.ok;
+    case 'troops': return a.train.ok || a.muster.ok;
+    case 'spend': return a.train.ok || a.builds.some(x => x.ok);
+    case 'march': return host !== null && a.hosts[host] ? a.hosts[host].ok : a.march.ok;
+    default: return true;
+  }
+}
+/** When `ask` can be ordered and what holds it until then: `{what: 'march' | 'build' | 'train' | 'road', turns, why, res}`, or null (not before the end). Pure. */
+export function waitOf(a, ask, host = null) {
+  const of = (what, xs) => {
+    const x = xs.filter(y => y && !y.ok && int(y.turns) && y.turns > 0).sort((y, z) => y.turns - z.turns)[0];
+    return x ? { what: x.why === 'road' ? 'road' : what, turns: x.turns, why: x.why, res: x.res ?? null } : null;
+  };
+  if (!a) return null;
+  if (ask === 'march') return of('march', [host !== null && a.hosts[host] ? a.hosts[host] : a.march]);
+  if (ask === 'train' || ask === 'muster' || ask === 'troops') return of('train', [a.train]);
+  if (ask === 'build' || ask === 'library' || ask === 'works') return of('build', a.builds.filter(x => ask === 'build' || START_ITEMS[ask].includes(x.item)));
+  return null;
+}
+/** The line of a turn on which nothing can be ordered: when the guide's own step (`passed`: `{ask, host}`) can be, else what comes soonest. Pure. */
+export function waitLine(a, passed = null) {
+  return (passed && waitOf(a, passed.ask, passed.host ?? null)) ?? ['march', 'build', 'train'].map(k => waitOf(a, k)).filter(Boolean).sort((x, y) => x.turns - y.turns)[0] ?? null;
+}
+
 /**
  * THE ORDER (pure): the steps waiting now, first = the button's. `g`: the goal record (`__wyllsDemo.world().goal()`).
  * `page`: what the page shows —
@@ -109,6 +175,10 @@ export function seatOf(g, n) {
  *   secsLeft    seconds to the next turn, or null
  *   home        the player's own village `{p, q, tile?}` (FS.holdings[0]) — the "watch" press's camera (Q-WNB-3 ★ (a)), or null
  *   name(n)     a nation's name
+ *   advice      what the seat can order now, and when the rest (liveworld.mjs `advice`), or null: nothing is passed over
+ *   guideKind   what the guide's "show me" opens now (hud/guide.mjs guideTarget `kind`), or null
+ *   draftHost   the host of the march being written (FS.compose), or null
+ *   counter     the nation the goal card's "against …" button can buy a council vote against now, or null
  * → `[{id, kind, sub?, label: {en, ja}, target: {camera?, card?}, open: {do, …}}]`. `open` says what a press does; every
  * `do` is in OPEN_DO (opens or focuses — never sends).
  */
@@ -126,7 +196,11 @@ export function nextSteps(g, page = {}) {
   }
   const me = g.player, bell = g.turn, rec = g.pact ?? null, T = int(g.war?.T) ? g.war.T : bell - g.posted;
   const rules = g.war?.rules ?? {}, allyFrom = rec?.allyFrom ?? rules.allyFrom ?? 10, pinLock = rules.pinLock ?? 65;
-  const items = (page.items ?? []).map((x, i) => ({ ...x, i }));
+  // (lane6: a step whose order the world would refuse now is passed over; `i` stays the item's place in the page's own list)
+  const a = page.advice ?? null, draft = page.draftHost ?? null;
+  const items = (page.items ?? []).map((x, i) => ({ ...x, i })).filter(x => canAsk(a, ITEM_ASKS[x.kind] ?? null, x.kind === 'draft' ? draft : x.host ?? null));
+  /** What can be pressed in the pact card of nation n about it: `keys` among its buttons that are not greyed. */
+  const canPact = (n, keys) => { try { return !!pactCardModel(g, n, { name })?.buttons.some(b => b.ok && keys.includes(b.key)); } catch { return false; } };
   const item = x => ({ id: `item:${x.kind}:${x.p ?? ''},${x.q ?? ''}`, sub: x.kind, label: { en: x.short ?? x.text ?? x.kind, ja: x.short ?? x.text ?? x.kind }, target: { camera: int(x.p) && int(x.q) ? { p: x.p, q: x.q, ...(int(x.tile) ? { tile: x.tile } : {}) } : null }, open: { do: 'attn', kind: x.kind, p: x.p ?? null, q: x.q ?? null, i: x.i } });
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
@@ -145,6 +219,8 @@ export function nextSteps(g, page = {}) {
     for (const x of [...(rec.log ?? [])].reverse()) {
       if (x.kind !== 'betray' || x.b !== me || !int(x.a) || bell - x.bell > BETRAYED_TURNS || seen.has(x.a)) continue;
       seen.add(x.a);
+      // (lane6: the notice and the strip's line tell the betrayal; the button only when the card it opens offers an answer)
+      if (!canPact(x.a, ['ally', 'truce', 'joint', 'gift'])) continue;
       add('urgent', { id: `betrayed:${x.a}:${x.bell}`, sub: 'betrayed', nation: x.a, label: both(l => words(l).betrayed(name(x.a))), target: { camera: seatOf(g, x.a), card: 'pact' }, open: { do: 'pact', nation: x.a } });
     }
   }
@@ -156,12 +232,24 @@ export function nextSteps(g, page = {}) {
     // (leader-countdown-words, Q-V775-1 (a): a nation in check that cannot win before the war ends — warvisuals.mjs lateToWin,
     //  the strip's "cannot win this war" — is not raised as "close to winning")
     if (r.level !== 'check' || r.late || out.some(s => s.sub === 'threat' && s.nation === r.nation)) continue;
-    add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: 'pact' }, open: { do: 'pact', nation: r.nation } });
+    // (lane6: raised only with something to do about it — a council vote bought against it (the goal card's own button), or its
+    //  pact card while an alliance (its win is shared) or a joint attack can be offered. From T60 on every button of that card
+    //  was grey, and the prompt stood turn after turn; the war strip tells the danger as before)
+    const against = r.path === 'diplomacy' && page.counter === r.nation;
+    if (!against && !canPact(r.nation, ['ally', 'joint'])) continue;
+    add('urgent', { id: `threat:${r.nation}:${r.path}`, sub: 'threat', nation: r.nation, label: both(l => words(l).threat(name(r.nation), PATH_WORD[l][r.path] ?? r.path)), target: { camera: seatOf(g, r.nation), card: against ? 'goal' : 'pact' }, open: against ? { do: 'path', sel: `#demo-goal [data-dg="counter"][data-n="${r.nation}"]` } : { do: 'pact', nation: r.nation } });
   }
   for (const x of items.filter(y => ITEM_GROUP[y.kind] === 'urgent')) add('urgent', item(x));
 
+  // (lane6: a march being written that can be sent comes first: its card stands open, and any other step would put it away)
+  const written = items.find(x => x.kind === 'draft' && a && draft !== null);
+  if (written) add('march', item(written));
+
   // ---- the guide's step (build / train / muster …: the app's own one prompt), then the to-do items by group
-  if (page.guide && page.guide.act) {
+  const asks = guideAsks(page.guide, page.guideKind ?? null), guideHost = page.guide?.act === 'compose' && page.guide.data?.host !== undefined ? String(page.guide.data.host) : null;
+  let passed = null;
+  if (page.guide && page.guide.act && !canAsk(a, asks, guideHost)) passed = { ask: asks, host: guideHost };
+  else if (page.guide && page.guide.act) {
     const act = OPENERS.includes(page.guide.act) ? page.guide.act : 'guide-open';
     const lead = page.guide.short ?? '';
     add('guide', { id: `guide:${page.guide.act}:${lead}`, label: { en: lead, ja: lead }, target: { card: 'guide' }, open: { do: 'act', act, data: act === page.guide.act ? { ...(page.guide.data ?? {}) } : {} } });
@@ -169,12 +257,19 @@ export function nextSteps(g, page = {}) {
   for (const grp of ['village', 'march', 'todo']) {
     const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);
     // (the march group: a march being written first, then the hosts ready to march)
-    if (grp === 'march') xs.sort((a, b) => (a.kind === 'draft' ? 0 : 1) - (b.kind === 'draft' ? 0 : 1));
-    for (const x of xs) add(grp, item(x));
+    if (grp === 'march') xs.sort((x, y) => (x.kind === 'draft' ? 0 : 1) - (y.kind === 'draft' ? 0 : 1));
+    for (const x of xs) if (x !== written) add(grp, item(x));
+    // (lane6: the page's to-do items speak of an EMPTY building queue and of trained men only. A slot free beside a building
+    //  under way, and stores that pay for a host, are an idle village too: they stood unused while the button led nowhere)
+    if (grp === 'village' && a) {
+      const has = ask => (asks === ask && !passed) || xs.some(x => ITEM_ASKS[x.kind] === ask);
+      if (a.queue.free && canAsk(a, 'build') && !has('build')) add('village', { id: 'order:build', sub: 'slot', label: both(l => words(l).build), target: {}, open: { do: 'act', act: 'village-build', data: {} } });
+      if (a.train.ok && a.train.n >= TRAIN_FROM && !has('train') && !has('muster') && !(asks === 'troops' && !passed)) add('village', { id: 'order:train', sub: 'train', label: both(l => words(l).train(a.train.n)), target: {}, open: { do: 'act', act: 'next-army', data: { holding: page.holding ?? 0 } } });
+    }
   }
 
   // ---- a win-path action (the goal card's buttons: focused in the card, the press is the player's)
-  for (const p of page.paths ?? []) add('path', { id: `path:${p.path}:${p.dg}`, sub: p.path, label: both(l => `${PATH_WORD[l][p.path] ?? p.path}: ${p.text}`), target: { card: 'goal' }, open: { do: 'path', sel: p.sel ?? `#demo-goal [data-dg="${p.dg}"]` } });
+  for (const p of (page.paths ?? []).filter(x => x.dg !== 'start' || canAsk(a, { science: 'library', economy: 'works' }[x.path] ?? null))) add('path', { id: `path:${p.path}:${p.dg}`, sub: p.path, label: both(l => `${PATH_WORD[l][p.path] ?? p.path}: ${p.text}`), target: { card: 'goal' }, open: { do: 'path', sel: p.sel ?? `#demo-goal [data-dg="${p.dg}"]` } });
 
   // ---- a pact opportunity (T10+): no alliance yet, no offer of the player's waiting — the first nation an alliance can
   //      be offered to now, past the nations about to win and those with a traitor's mark (Q-WNB-4 ★)
@@ -196,6 +291,10 @@ export function nextSteps(g, page = {}) {
     if (unset.length) add('pin', { id: 'pin', nation: unset[0], n: unset.length, label: both(l => words(l).pin(name(unset[0]), unset.length)), target: { camera: seatOf(g, unset[0]), card: 'strip' }, open: { do: 'pin', nation: unset[0] } });
   }
 
+  // ---- (lane6) what can be ordered next, in how many turns and why
+  const w = waitLine(a, passed);
+  if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: { camera: page.home ?? seatOf(g, me) }, open: { do: 'home' } });
+
   // ---- watch until the next turn (it passes by itself)
   // (verify-war-next-button: the camera goes to the player's OWN VILLAGE — Q-WNB-3 ★ (a) — not to the nation's flag castle,
   //  which stands in another province; the castle only while no village is read)
@@ -215,7 +314,26 @@ export function secsToTurn(s) {
 }
 
 /** The count of the OTHER things waiting (「ほか N」): every step but the first, without the "watch" line. */
-export const moreOf = steps => (steps.length && steps[0].kind !== 'watch' ? steps.slice(1).filter(s => s.kind !== 'watch').length : 0);
+export const moreOf = steps => steps.slice(1).filter(s => s.kind !== 'watch').length;
+
+/** The steps that may stand first for as long as they last: the start, the end, the wait, and what has its own last turn (an offer, a vote). */
+const STANDS = s => ['pick', 'result', 'watch'].includes(s.kind) || ['offer', 'extend', 'vote'].includes(s.sub);
+/**
+ * No suggestion stands for good (lane6, playtest 2026-12-26: 131 times in 24 matches the same one was first for 5 turns
+ * and more, 61 of them without one order that the game took): one that was first on STAND_TURNS turns running and was not followed goes behind the others for REST_TURNS turns,
+ * then may be first again. `mem` (`{id, from, back: {id: until}}`) is the caller's, kept from one reading to the next;
+ * `followed`: an order went out after the button's press since the last reading. → the steps, first = the button's. Pure but for `mem`.
+ */
+export function standDown(steps, mem, turn, followed = false) {
+  mem.back ??= {};
+  for (const [id, until] of Object.entries(mem.back)) if (turn >= until || turn < mem.from) delete mem.back[id];
+  if (followed || turn < mem.from) mem.from = turn;
+  const order = () => [...steps.filter(s => !(s.id in mem.back)), ...steps.filter(s => s.id in mem.back)];
+  let out = order();
+  if (out[0] && out[0].id === mem.id && turn - mem.from >= STAND_TURNS && !STANDS(out[0])) { mem.back[mem.id] = turn + REST_TURNS; out = order(); }
+  if (out[0]?.id !== mem.id) { mem.id = out[0]?.id ?? null; mem.from = turn; }
+  return out;
+}
 
 /** The button's inner HTML for `steps` in language `l` (pure). */
 export function buttonHtml(steps, l = 'en') {
@@ -275,6 +393,9 @@ const CSS = `
 /* (ui-trim-1217, owner r0ze 2026-12-17: the top strip's guide chip and this button said the same step — while this button
    shows the guide's step with its words, the chip stands down; the steps list beside it stays) */
 body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}
+/* (lane6: the guide's step cannot be ordered now — the button says when it can —: the strip's chip and a phone's line under the
+   village plate do not go on asking for it; the steps list stays in the top strip) */
+body:has(#war-next[data-nb-guide="passed"]) :is(#attn-pill[data-next="guide"],#panel-body>.next-row.next-guide){display:none}
 #war-next.nb-new{animation:nb-pop .5s ease-out 1}
 @keyframes nb-pop{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#war-next.nb-new{animation:none}}
@@ -312,6 +433,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false');
   doc.body.appendChild(btn);
   let g = null, steps = [], key = '', list = null, timer = null, longDone = false, lastFirst = '', summaryNow = null, listSteps = [];
+  // (lane6) the world's advice; how long the first step stands (standDown); the press whose order is waited for
+  let adviceNow = null, ordersNow = 0, asked = null, guidePassed = false;
+  const mem = { id: null, from: 0, back: {} };
 
   const q = sel => { try { return doc.querySelector(sel); } catch { return null; } };
   const shown = el => !!el && el.getClientRects().length > 0 && !el.closest('[hidden]');
@@ -326,7 +450,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     try { items = fs && deps.items ? deps.items(fs) : []; } catch { items = []; }
     const paths = [];
     for (const sec of doc.querySelectorAll('#demo-goal .dg-body section[class^="dg-"], #demo-goal .dg-body [data-dg-start]')) {
-      const b = sec.querySelector('button[data-dg="sci"]:not([disabled]),button[data-dg="eco"]:not([disabled]),button[data-dg="aid"]:not([disabled]),button[data-dg="med"]:not([disabled]),button[data-dg="buy"]:not([disabled]),button[data-dg="counter"]:not([disabled]),button[data-act="village-build"][data-dg-start-go]');
+      const b = sec.querySelector('button[data-dg="sci"]:not([disabled]),button[data-dg="eco"]:not([disabled]),button[data-dg="aid"]:not([disabled]),button[data-dg="med"]:not([disabled]),button[data-dg="buy"]:not([disabled]),button[data-dg="counter"]:not([disabled]),button[data-act="village-build"][data-dg-start-go]:not([disabled])');
       if (!b) continue;
       const path = b.dataset.dgStartGo ?? ({ 'dg-sci': 'science', 'dg-eco': 'economy', 'dg-exp': 'exploration', 'dg-dip': 'diplomacy' })[[...sec.classList].find(c => c.startsWith('dg-'))] ?? 'territory';
       const sel = b.dataset.dg ? `#demo-goal [data-dg="${b.dataset.dg}"]` : `#demo-goal [data-dg-start-go="${b.dataset.dgStartGo}"]`;
@@ -336,8 +460,11 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     let secsLeft = null;
     try { secsLeft = secsToTurn(summaryNow); } catch { secsLeft = null; }
     const go = q('[data-stable="join-go"]:not([disabled])');
+    let guideKind = null;
+    try { guideKind = guide && deps.guideTarget ? deps.guideTarget(fs)?.kind ?? null : null; } catch { guideKind = null; }
+    const against = q('#demo-goal button[data-dg="counter"]:not([disabled])'), hi = Number(fs?.activeHolding);
     const h0 = fs?.holdings?.[0], home = h0 && int(h0.p) && int(h0.q) ? { p: h0.p, q: h0.q, ...(int(h0.tile) ? { tile: h0.tile } : {}) } : null;
-    return { home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
+    return { advice: adviceNow, guideKind, draftHost: fs?.compose && !fs.compose.sending && fs.compose.host?.id !== undefined ? String(fs.compose.host.id) : null, counter: against ? Number(against.dataset.n) : null, holding: int(hi) && fs?.holdings?.[hi] ? hi : 0, home, joined, joinReady: shown(go), joinText: shown(go) ? (go.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '', guide, items, paths, guess: wr?.guess?.() ?? null, secsLeft, name };
   }
 
   /** What the button never covers (beside the village sheet, read on its own). */
@@ -385,6 +512,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
     // (never over the result screen: while it stands, the button waits behind it)
     btn.hidden = !s || resultUp;
     if (!s) return;
+    if (guidePassed !== (btn.dataset.nbGuide === 'passed')) { if (guidePassed) btn.dataset.nbGuide = 'passed'; else delete btn.dataset.nbGuide; }
     const k = moreOf(steps), next = `${l}|${k}|${buttonHtml(steps, l)}`;
     if (next !== key) {
       key = next;
@@ -407,9 +535,16 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       const live = await globalThis.__wyllsDemo?.world?.();
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
+      adviceNow = live?.advice ? live.advice() : null;
+      ordersNow = live?.orders?.length ?? 0;
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }
-    try { steps = nextSteps(g, snapshot()); } catch { steps = []; }
+    try {
+      const page = snapshot(), turn = g?.turn ?? 0, followed = asked !== null && asked.id === mem.id && ordersNow > asked.orders;
+      if (followed) asked = null;
+      steps = standDown(nextSteps(g, page), mem, turn, followed);
+      guidePassed = !!page.guide && !steps.some(s => s.kind === 'guide');
+    } catch { steps = []; guidePassed = false; }
     render();
   }
 
@@ -428,7 +563,12 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   /** Bring a control into sight and give it the focus (and a brief ring) — never press it. */
   function focus(el) {
     if (!el) return false;
-    try { el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* old engine */ }
+    try {
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      // (lane6: at the edge of a tall goal card the control stood under the top strip, seen by nobody: it goes to the middle)
+      const b = el.getBoundingClientRect?.(), on = b ? doc.elementFromPoint?.((b.left + b.right) / 2, (b.top + b.bottom) / 2) : null;
+      if (b && (!on || !(el.contains(on) || on.contains(el)))) el.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    } catch { /* old engine */ }
     el.focus?.({ preventScroll: true });
     el.classList.add('nb-hl');
     setTimeout(() => el.classList.remove('nb-hl'), 1800);
@@ -456,10 +596,26 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }
   const unfold = () => { const c = q('#demo-goal'); if (c && (c.classList.contains('folded') || (c.classList.contains('dg-short') && !c.classList.contains('dg-forced')))) q('#demo-goal [data-dg="fold"]')?.click(); };
   const later = f => (win.requestAnimationFrame ?? (x => setTimeout(x, 16)))(() => setTimeout(f, 30));
+  /**
+   * (lane6) What lies over the card a step opens is put away first, as its own button does it — nothing is sent: the pact card
+   * an earlier step opened (it covered the march card, the building list and an offer's Accept), and, for a card of the
+   * village or another host's march, an unsent march (its card took the place of the one asked for: 57 presses on "Train a new
+   * host for the castle" opened nothing). The march that is being written keeps its card.
+   */
+  function putAway(s) {
+    const o = s.open ?? {}, fs = FS();
+    if (o.do !== 'pact') q('#war-pact-card [data-wp="close"]')?.click();
+    if (!fs?.compose || fs.compose.sending || (o.do === 'attn' && o.kind === 'draft')) return;
+    const village = (o.do === 'attn' && ['build', 'muster', 'full'].includes(o.kind)) || (o.do === 'act' && ['ob-go', 'tab', 'village-build', 'next-army'].includes(o.act));
+    const cannot = ['act', 'attn'].includes(o.do) && !canAsk(adviceNow, 'march', String(fs.compose.host?.id ?? ''));
+    if (village || cannot) act('compose-close');
+  }
   function run(s) {
     if (!s) return;
     closeList(false);
     const o = s.open ?? {};
+    asked = { id: s.id, orders: ordersNow };
+    putAway(s);
     if (s.target?.camera && o.do !== 'attn') fly(s.target.camera);
     switch (o.do) {
       case 'join': {

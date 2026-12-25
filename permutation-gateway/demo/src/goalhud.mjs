@@ -417,6 +417,7 @@ export const TEXT = {
     //  tile at once — named as the "While you wait" quick buttons are, Q-BLD3-4 (a))
     sciStartGoBest: 'Build a Library (best tile)',
     ecoStartGo: 'Build a Lumber camp or Quarry',
+    startWait: (k, why, r) => (k === null ? 'not possible before the war ends' : `in ${num(k)} turn${k === 1 ? '' : 's'}: ${why === 'queue' ? 'the build queue is full' : `not enough ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r] ?? 'goods'}`}`),
     // Q-LP41-3 (a): "risky" before a caravan goes (Nielsen: visibility of system status; §3)
     ecoRisky: list => `Risky: ${[].concat(list).join('; ')}. A caravan passing next to a rival host is taken unless a host of yours stands there too.`,
     ecoRiskMarch: (n, troops, turn) => `a ${n} host (${num(troops)} troops) marches on your road, arriving turn ${turnNo(turn)}`,
@@ -732,6 +733,7 @@ export const TEXT = {
     sciStartGo: '書庫を建てる',
     sciStartGoBest: '書庫を建てる（いちばん良いマスに）',
     ecoStartGo: '伐採場か石切り場を建てる',
+    startWait: (k, why, r) => (k === null ? 'この戦争のあいだは建てられません' : `あと${num(k)}ターン：${why === 'queue' ? '建設の列がいっぱいです' : `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r] ?? '材料'}が足りません`}`),
     ecoRisky: list => `危険：${[].concat(list).join('。')}。ライバルの軍勢の隣を通る隊商は、あなたの軍勢もそこにいないかぎり奪われます。`,
     ecoRiskMarch: (n, troops, turn) => `${n}の軍勢（${num(troops)}兵）があなたの道へ進軍中、ターン ${turnNo(turn)} に着きます`,
     ecoRiskNear: (n, troops) => `${n}の軍勢（${num(troops)}兵）があなたの道の近くにいます`,
@@ -1512,7 +1514,7 @@ export function ecoRiskRow(em, t = T(), over = false) {
  * buildings on tiles, which builds one on the best tile, Q-BLD-11) — shown while the player has not started that
  * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
  */
-export function startRow(path, part, t = T(), over = false, plots = false) {
+export function startRow(path, part, t = T(), over = false, plots = false, can = null) {
   if (over || !part || !part.started) return '';
   if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
   if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
@@ -1520,7 +1522,18 @@ export function startRow(path, part, t = T(), over = false, plots = false) {
   // (buildings on tiles, bld-impl-1, Q-BLD-11 (a): "Build a Library" names one building — the page builds it on the best
   //  tile at once (app.mjs village-build `item`); "a Lumber camp or Quarry" names two, so it still opens the cards)
   const item = path === 'science' ? ' data-item="5"' : '';
-  return `<p class="dg-muted" data-dg-start="${path}"><button type="button" data-act="village-build" data-dg-start-go="${path}"${item}>${esc(go)}</button></p>`;
+  const wait = can && !can.ok ? ` <span data-dg-start-wait="${can.turns ?? ''}">${esc(t.startWait(can.turns ?? null, can.why, can.res))}</span>` : '';
+  return `<p class="dg-muted" data-dg-start="${path}"><button type="button" data-act="village-build" data-dg-start-go="${path}"${item}${wait ? ' disabled' : ''}>${esc(go)}</button>${wait}</p>`;
+}
+/**
+ * (lane6, playtest 2026-12-26: "Build a Library (best tile)" was pressed 90 times in 12 matches and refused 90 times — no gold
+ * for it, or both slots of the queue busy — with a word nobody saw) Whether the building a path's start button names can be
+ * ordered now, by the world's advice (liveworld.mjs `advice`): `{ok, turns, why, res}`, for the great work's two buildings the
+ * sooner one; null without an advice (the button stands as before). Pure.
+ */
+export function startCan(advice, path) {
+  const xs = (advice?.builds ?? []).filter(b => ({ science: [5], economy: [1, 2] }[path] ?? []).includes(b.item));
+  return xs.find(b => b.ok) ?? xs.filter(b => Number.isInteger(b.turns)).sort((a, b) => a.turns - b.turns)[0] ?? xs[0] ?? null;
 }
 
 /** (recs-lp41-43, owner Q-LP43-2 (a)) The marker part's row for the rival hosts marching on the marker the player holds (HTML). Pure. */
@@ -2336,6 +2349,7 @@ const CSS = `
 #demo-goal li.dg-rivalbar .dg-bar i{background:#e0604f}
 #demo-goal li button{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 7px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
 #demo-goal button[data-dg-start-go]{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 9px;margin-top:3px;min-height:30px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
+#demo-goal button[data-dg-start-go][disabled]{opacity:.55;cursor:default}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
 #demo-goal h3.dg-path{margin:8px 0 3px;font-size:var(--t1);letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
@@ -2581,7 +2595,7 @@ export function warFirstWords(r, player, t = T()) {
   const what = !b ? '' : b.path === 'economy' ? t.war.row.economy(b.pct ?? Math.floor(b.frac * 100)) : b.path === 'exploration' ? t.war.row.exploration(b.held, b.hold) : t.war.row[b.path](Math.min(b.k ?? 0, b.need ?? 0), b.need);
   return { names, what: first.length === 1 || first.every(x => x.path === first[0].path) ? what : '' };
 }
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, reopen = false, canRaid = null } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', dipBusy = false, dipSaid = '', plots = false, advice = null, reopen = false, canRaid = null } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, dm = m.diplomacy, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}${waterLines(m, t)}`;
@@ -2601,11 +2615,11 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc((warTerms(m) ? t.sciVillageTurn : t.sciVillage)(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots)}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p>${sm.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-sci-frozen="${m.frozenAt}">${esc(t.sciYoursAt(sm.known, sm.need, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc((warTerms(m) ? t.sciVillageTurn : t.sciVillage)(sm.village, sm.perHour))}</p>`}${startRow('science', sm, t, !!m.result, plots, startCan(advice, 'science'))}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${(m.result ? [] : sm.rivals.slice(0, 3)).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}</section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>${Number.isInteger(em.escort) ? `<p class="dg-rule" data-dg-escort="${em.escort}">${esc(t.ecoEscortRule(em.escort))}</p>` : ''}
-      ${em.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-eco-frozen="${m.frozenAt}">${esc(t.ecoYoursAt(em.pct, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.ecoYours(em.pct))}</p>`}${startRow('economy', em, t, !!m.result)}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result, canRaid })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}</section>`;
+      ${em.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-eco-frozen="${m.frozenAt}">${esc(t.ecoYoursAt(em.pct, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.ecoYours(em.pct))}</p>`}${startRow('economy', em, t, !!m.result, false, startCan(advice, 'economy'))}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result, canRaid })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}</section>`;
     // (item ㉑ exploration: the unexplored marker under the great work; owner r0ze 2026-12-02 Q-V389B-1 yes: after the result
     //  the part stands as judged — markerAt (fix-loop46) freezes the claim line and explorationRows says "At the end, …
     //  held the marker"; what changed since is on the castles' "Since then" line, sinceMarker)
@@ -3436,7 +3450,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
-  let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
+  let map = null, last = null, advice = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
   let prevRec = null, clashAfter = null, flashUntil = 0, guards = new Map();
@@ -3616,7 +3630,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     m.pactRow = m.war && !m.result ? globalThis.__wyllsPact?.stripRow?.() : '';
     m.potCourse = potCourseOf(t);
-    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, canRaid: composing ? raidReachOf(FS) : null, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS) });
+    const next = cardHtml(m, t, { reopen: !!m.result && dismissed === m.result.bell, composing, canRaid: composing ? raidReachOf(FS) : null, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid, plots: plotsOn(FS), advice });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
     if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
@@ -3873,6 +3887,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const live = await globalThis.__wyllsDemo?.world?.();
       if (eco === NO_ECO) { await pathFxReady(); if (eco === NO_ECO && pathMods.createEconomyFx) eco = pathMods.createEconomyFx({ doc, wake: ms => loop.wakeIn(ms) }); }
       last = live?.goal ? live.goal() : null;
+      advice = live?.advice ? live.advice() : null;
       // (war-turn-dial, owner r0ze 2026-12-13 §4.1: the war's page says the MATCH turn — the dial "T/75", every line that
       //  names a turn — from this record's own `posted` and the war's length; frontier/matchturn.mjs. Display only)
       if (setMatch(warMatch(last))) invalidate?.('all');

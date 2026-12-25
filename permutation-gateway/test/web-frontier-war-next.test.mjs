@@ -239,7 +239,10 @@ test('never posts: a whole match — every step\'s press is an opener or a focus
   assert.ok(code.includes('body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}'));
   assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|\/gw\/|sendBeacon/, 'the module has no request of its own');
   // (the only page controls it PRESSES: the openers through a data-act button, and the TOGGLES)
-  assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']);
+  assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#war-pact-card [data-wp="close"]', '#demo-goal [data-dg="result"]'], 'closing the pact card sends nothing (lane6: it lay over what the next step opened)');
+  for (const x of ['#war-pact-card [data-wp="close"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']) assert.ok(N.TOGGLES.includes(x), x);
+  // (lane6: app.mjs village-build WITH an item builds at once: the button never gives it one)
+  assert.doesNotMatch(code, /village-build[^\n]*data: \{[^}]*item/);
   assert.match(code, /if \(o\.ensure && !q\(`#demo-goal \$\{o\.when\}`\)\) q\(`#demo-goal \$\{o\.ensure\}`\)\?\.click\(\);/);
   assert.match(code, /function act\(name, data = \{\}\) \{\n    if \(!OPENERS\.includes\(name\)\) return false;/);
 });
@@ -287,7 +290,8 @@ test('page: the chunk is fetched only in the war, lazily (a dynamic import after
   // (solo-war-p6 #720: the war is the page's default — WAR_PAGE = __wyllsDemo.war, warmode.mjs; ?classic=1 has no war chunk)
   assert.match(line, /^if \(globalThis\.document && WAR_PAGE\) import\('\.\/nextbtn\.mjs'\)/);
   assert.match(pa, /^const WAR_PAGE = globalThis\.__wyllsDemo\?\.war === true;$/m);
-  assert.match(line, /m\.startNextButton\(document, \{ lang: pageLang, factionName, FS: fstate\.FS, items: warNextItems, motion: warMotion \}\)/);
+  assert.match(line, /m\.startNextButton\(document, \{ lang: pageLang, factionName, FS: fstate\.FS, items: warNextItems, guideTarget: warGuideTarget, motion: warMotion \}\)/);
+  assert.match(pa, /^import \{ guideTarget as warGuideTarget \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/guide\.mjs';$/m);
   assert.match(pa, /^import \{ attentionItems as warNextItems \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/hud\.mjs';$/m);
   assert.doesNotMatch(pa, /^import .*nextbtn/m, 'never a static import');
   assert.doesNotMatch(src('../demo/src/nextbtn.mjs'), /^import .*frontier\/hud\/hud\.mjs/m, 'the to-do items are handed in (an import from the chunk would split the first load anew)');

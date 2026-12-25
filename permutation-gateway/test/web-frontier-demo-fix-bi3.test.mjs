@@ -33,8 +33,9 @@ test('Q-BI3-1 (a): the science start button says "(best tile)" in a world with b
   setLang('en');
   // the card passes the world's flag (hud/plots.mjs plotsOn: the record says plots, the /h/me record carries them)
   const g = src('../demo/src/goalhud.mjs');
-  assert.match(g, /\$\{startRow\('science', sm, t, !!m\.result, plots\)\}/);
-  assert.match(g, /dipBusy, dipSaid, plots: plotsOn\(FS\) \}\);/);
+  // (lane6: and the world's advice — the button is greyed, with its turns and its reason, while the Library cannot be built)
+  assert.match(g, /\$\{startRow\('science', sm, t, !!m\.result, plots, startCan\(advice, 'science'\)\)\}/);
+  assert.match(g, /dipBusy, dipSaid, plots: plotsOn\(FS\), advice \}\);/);
   assert.match(g, /import \{ plotsOn \} from '\.\.\/\.\.\/\.\.\/permutation-server\/web\/frontier\/hud\/plots\.mjs';/);
   // the press is still the best-tile build (Q-BLD-11), so the name is true
   assert.match(src('../../permutation-server/web/frontier/app.mjs'), /if \(plotsOn\(FS\) && isPlotItem\(Number\(d\?\.item\)\)\) return buildOnBest\(Number\(d\.item\)\);/);

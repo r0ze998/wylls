@@ -92,6 +92,7 @@ import * as D from './demodiplo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
 import * as WP from './demowin.mjs';
 import * as DW from './demowar.mjs';
+import { adviceOf } from './demoadvice.mjs';
 import * as DP from './demopot.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
@@ -2672,6 +2673,19 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     province: (p, q) => { settle(); const pv = provinces.get(key(p, q)); return pv ? structuredClone(pv) : null; },
     /** (`plots`, bld-impl-1) The viewer's plots and options (the record /h/me carries), or null when off or before the village. */
     plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
+    /**
+     * (lane6-advice) What the seat on this page can order now and, for the rest, in how many turns and why (demoadvice.mjs);
+     * null without a match, before its first village stands and after its result. A read: nothing is written.
+     */
+    advice: GOAL ? () => {
+      const t = Math.floor(settle()), b = bellOf(t);
+      if (!ME || GOAL.posted === null || GOAL.result) return null;
+      const at = provinces.get(key(ME.p, ME.q)), hosts = [];
+      for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && holdingOfHost(e.id) === ME) hosts.push({ id: String(e.id), unit: e.unit, troops: Math.floor(e.troops / MILLI), forming: e.state === ES.MUSTER_PENDING, busy: e.pendOp !== OP.NONE,
+        stamina: R.staminaAt(e.staminaValue, e.staminaBell, b), readyBell: e.readyBell, fromBell: e.fromBell, open: R.residentOk(pv.resolvedNext, b) });
+      return adviceOf({ R, village: ME, faction: ME.faction, now: t, bell: b, startOf: bs, left: Math.max(0, (WAR ? WAR.matchBells : Infinity) - (b - GOAL.posted)), order: (name, d) => ORDER[name](ME, { ...d, dry: true }, at, t),
+        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), arriveBell: x.arriveBell })), depart: DEPART_ST, free: ME.transit.some(x => !x) });
+    } : null,
     /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
     nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },
     npcLog: st.npcLog,
