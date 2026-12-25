@@ -12,11 +12,15 @@ In front of each program stands `mac-job.sh`:
 - **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own. A last copy that was cut off before it was whole moved nothing: the jobs see that, and the world goes on here.
 - **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer.
 
+The watch asks about the world, and also whether the MCP server answers and whether the AI residents act, when their jobs are in your settings. A watch loop that you started by hand does the looking alone: the job leaves it to that one.
+
+**To stop the AI residents yourself:** put an empty file `HALT` into their state directory. That is no alarm; the watch only mentions it. Delete the file, and they act again.
+
 ## What it cannot do
 
 - **Somebody must log in.** With FileVault on, a Mac that restarts waits at the password screen, and nothing of the world runs until the password is typed. After a power cut at night the world stands still until morning. Only a server solves this.
 - **A closed lid is sleep.** The `awake` job stops the Mac from falling asleep when nobody uses it. It does not help when the lid is closed or the battery is empty.
-- **The public link changes.** A quick tunnel gets a new name at every start. The `tunnel` job writes the new name into `public-host` and starts the herald again with it, but the link that players had is dead. A fixed link needs a domain.
+- **The public link changes.** A quick tunnel gets a new name at every start. The `tunnel` job writes the new name into `public-host` and starts the herald's job again with it, but the link that players had is dead. A herald that you started by hand is left alone and refuses the new name: the tunnel's log then says so, and what to do. A fixed link needs a domain.
 - **An empty wallet stays empty.** The keeper's loop gives up after five quick deaths and then needs a person. The `keeper` job does not overrule that; the watch tells you.
 
 ## Putting them in (a person does this)
@@ -48,4 +52,4 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 ## Test
 
-`test/mac-jobs.test.mjs` writes the jobs for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. launchd itself takes no part, and no real restart was made.
+`test/mac-lib.test.mjs` reads what stands in the jobs. `test/mac-jobs.test.mjs` writes them for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. `test/mac-scripts.test.mjs` runs the scripts in front of them. launchd itself takes no part, and no real restart was made.

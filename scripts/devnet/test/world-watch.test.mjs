@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
+import { decide } from '../alert.mjs';
 import { fromHealth } from '../production/status-view.mjs';
 import { seasonPda } from '../../../permutation-gateway/client/src/frontier/addresses.mjs';
 import { DEVNET_GENESIS_HASH, GENESIS, PROGRAM, SEASON, answer, chainFetch, freezeWorld, heraldFetch, operatorDay } from './fixtures/freeze-world.mjs';
@@ -299,6 +300,26 @@ test('a gateway that is up but stuck: an answer of a day that is over, no way to
   assert.equal((await look({}, third.state)).chain.level, 'OK');
   // no door, no question behind it
   assert.equal((await look({ [JOIN]: () => answer(502, 'x') })).chain, undefined);
+});
+
+test('the MCP server is asked on this machine too: on a Mac nothing else says that it has died', async () => {
+  const herald = heraldFetch(healthy(), { now: NOW }), asked = [];
+  const look = async (text, mcp = () => answer(405, '')) => { asked.length = 0; const { report } = await watch(args('--no-rpc', '--mcp-env', '/mcp.env'), loadWorld('4'), null, quietIo({ read: () => text, fetch: async (url) => { const u = new URL(url); if (u.pathname === '/public/mcp') { asked.push(u.host); return u.port ? mcp() : answer(405, ''); } return herald(url); } })); return { by: (k) => report.checks.find((c) => c.key === k), checks: report.checks }; };
+  const env = (origin, port = 'WYLLS_MCP_PUBLIC_PORT=41246\n') => `${port}WYLLS_MCP_PUBLIC_ORIGIN=${origin}\n`, open = env('https://mcp.example.test');
+  assert.deepEqual([(await look(open)).by('mcp.answer').level, asked], ['OK', ['127.0.0.1:41246', 'mcp.example.test']]);
+  // dead, or another program has its port: said once, and not a second time by way of the public address
+  const refused = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+  for (const [mcp, why] of [[refused, /nothing listens there/], [() => answer(200, PAGE), /not the one expected/], [() => answer(502, ''), /HTTP 502/]]) {
+    const r = await look(open, mcp); assert.equal(r.by('mcp.answer').level, 'FAIL'); assert.match(r.by('mcp.answer').detail, why); assert.match(r.by('mcp.answer').ja, /AI/); assert.deepEqual([r.by('public.mcp'), asked], [undefined, ['127.0.0.1:41246']]);
+    assert.ok(hidden('public.mcp', r.checks) && hidden('public.mcp-cert', r.checks), 'a public address that was dead before is not "over" now');
+  }
+  // the settings of a Mac name no public address (mcp.example.invalid): the server itself is asked, no name is looked up, nothing is wrong
+  const alone = await look(env('https://mcp.example.invalid')); assert.deepEqual([alone.by('mcp.answer').level, alone.by('public.mcp'), asked], ['OK', undefined, ['127.0.0.1:41246']]); assert.match(alone.by('mcp.answer').detail, /no public address/);
+  // no port in the file: none is guessed
+  const plain = await look(env('https://mcp.example.test', '')); assert.deepEqual([plain.by('mcp.answer'), plain.by('public.mcp').level, asked], [undefined, 'OK', ['mcp.example.test']]);
+  // one lost answer is no alarm
+  const report = (await look(open, refused)); const once = decide({ blind: false, checks: report.checks.filter((c) => c.key.startsWith('mcp')) }, {}, NOW); assert.deepEqual(once.items, []);
+  assert.deepEqual(decide({ blind: false, checks: report.checks.filter((c) => c.key.startsWith('mcp')) }, once.mem, NOW + 300).items.map((i) => [i.kind, i.key]), [['fail', 'mcp.answer']]);
 });
 
 test('the public address from a file (a quick tunnel changes its name): read every run; empty or missing is a FAIL, not a skip', async () => {

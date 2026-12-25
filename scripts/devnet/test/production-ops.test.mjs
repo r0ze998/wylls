@@ -263,6 +263,12 @@ test('the hourly backup: it must leave the machine, its failure is handed over, 
   assert.equal(`/var/lib/${b.Service.StateDirectory[0]}`, out);
 });
 
+test('the owner may stop the AI residents (the file HALT) without an alarm: their supervisor stays up (on the Mac: mac-lib.test.mjs)', () => {
+  const unit = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-ai-supervisor.service'), 'utf8')).sections.Service.ExecStart[0], text = (f) => fs.readFileSync(path.join(PROD, f), 'utf8');
+  assert.match(unit, /ai-supervisor\.mjs .*--stay-on-halt(\s|$)/, 'without it the program ends, and what restarts it counts that as a crash');
+  assert.match(text('../ai-supervisor.mjs'), /\^--stay-on-halt/, 'the program knows it');
+});
+
 test('who sets this up is asked for both addresses, by every guide and every tool that says "ready"', () => {
   const text = (f) => fs.readFileSync(path.join(PROD, f), 'utf8');
   for (const f of ['mac/README.md', 'bootstrap/README.md', 'env/alert.env.example']) for (const word of ['WYLLS_ALERT_URL', 'WYLLS_HEARTBEAT_URL']) assert.ok(text(f).includes(word), `${f} does not name ${word}`);

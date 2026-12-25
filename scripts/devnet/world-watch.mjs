@@ -17,7 +17,8 @@
 //   --wallets FILE           {"keeper": ["<address>", …], "relay": […]}: PUBLIC addresses only, at most 12. In it:
 //                            `frontier-keeper --config keeper.toml --print-addresses`, the lines with the role "funder"
 //   --public-host HOST       the address players open (no scheme) | --public-host-file FILE (a quick tunnel's changing name)
-//   --mcp-host HOST          the public MCP | --mcp-env FILE (reads WYLLS_MCP_PUBLIC_ORIGIN= from mcp-public.env)
+//   --mcp-host HOST          the public MCP | --mcp-env FILE (its settings, mcp-public.env: WYLLS_MCP_PUBLIC_PORT= says where the server
+//                            itself is asked on this machine, WYLLS_MCP_PUBLIC_ORIGIN= the public address; ….invalid = it has none)
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
 //   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
@@ -38,7 +39,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError, noAnswer,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, mcpCheck, netError, noAnswer,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -325,7 +326,10 @@ async function publicPart(o, world, now, x) {
   else if (o.mcpEnv) {
     const t = named(o.mcpEnv, 'public.mcp', 'MCPの設定');
     const host = t === null ? null : /^WYLLS_MCP_PUBLIC_ORIGIN=https:\/\/([^/\s]+)\s*$/m.exec(t)?.[1] ?? '';
-    if (host !== null) { if (HOST.test(host)) await mcp(host); else checks.push(line('FAIL', 'public.mcp', 'WYLLS_MCP_PUBLIC_ORIGIN is not https://<host>', 'MCPの公開アドレスの設定が正しくありません')); }
+    // the server itself first: dead, its public address is dead too, and that is one trouble, not two. (No port there: none is guessed.)
+    const port = /^WYLLS_MCP_PUBLIC_PORT=(\d{1,5})\s*$/m.exec(t ?? '')?.[1], open = !/(^|\.)invalid$/i.test(host ?? '');
+    const own = port ? mcpCheck({ r: await get(x.fetch, `http://127.0.0.1:${port}/public/mcp`, { seconds: 8 }), open }) : null; if (own) checks.push(own);
+    if (host !== null && open && own?.level !== 'FAIL') { if (HOST.test(host)) await mcp(host); else checks.push(line('FAIL', 'public.mcp', 'WYLLS_MCP_PUBLIC_ORIGIN is not https://<host>', 'MCPの公開アドレスの設定が正しくありません')); }
   }
   return checks;
 }

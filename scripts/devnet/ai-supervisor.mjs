@@ -14,9 +14,10 @@ export * from './ai-supervisor-lib.mjs';
 
 async function main() {
   // --stay-on-halt (the server's unit): while the stop file is there, stay up, start nobody, and go on writing the health file. A unit
-  // that ends at once would look like a crash to systemd and to the watch. When the file is gone it ends: systemd starts it afresh
-  const stay = process.argv.includes('--stay-on-halt');
-  const args = parseCliArgs(process.argv.slice(2).filter((a) => a !== '--stay-on-halt'));
+  // that ends at once would look like a crash to systemd and to the watch. When the file is gone it ends: systemd starts it afresh.
+  // --stay-on-halt=N (the Mac's job): the same, and it ends with N then. launchd starts only what did not end with 0
+  const STAY = /^--stay-on-halt(?:=([1-9]\d?))?$/, stay = process.argv.map((a) => STAY.exec(a)).find(Boolean);
+  const args = parseCliArgs(process.argv.slice(2).filter((a) => !STAY.test(a)));
   const config = loadSupervisorConfig(args.config);
   const supervisor = new AiSupervisor(config, { spawnFn: spawn });
 
@@ -37,7 +38,7 @@ async function main() {
 
   let halted = false;
   while (true) {
-    if (halted && !existsSync(config.stopFile)) break;
+    if (halted && !existsSync(config.stopFile)) { process.exitCode = Number(stay?.[1] ?? 0); break; }
     const { stopped } = supervisor.tick();
     if (stopped && !stay) break;
     halted ||= stopped;

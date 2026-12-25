@@ -174,7 +174,8 @@ test('world-watch-loop.sh, for ever: one per world, the stop file ends it, a sig
   const t0 = Date.now(); p.kill('SIGTERM');
   assert.equal((await first).code, 0); assert.ok(Date.now() - t0 < 5000, 'not after the 30 s of its sleep');
   assert.ok(!fs.existsSync(`${dir}/loop.pid`));
-  assert.throws(() => process.kill(Number(child[0]), 0), /ESRCH/, 'its sleep went with it');
+  // (its sleep went with it: told to end, it needs a moment on a busy machine)
+  await until(() => { try { process.kill(Number(child[0]), 0); return false; } catch (e) { return e.code === 'ESRCH'; } });
   fs.writeFileSync(l.at('end'), '');
   assert.equal((await l.start()).code, 0, 'the stop file');
   assert.equal(l.calls().length, 4);
@@ -275,4 +276,7 @@ test('ai-supervisor --stay-on-halt: halted, it stays up, starts nobody and keeps
   await wait(() => fs.existsSync(health)); const first = read(); await wait(() => read().updatedAt !== first.updatedAt);
   assert.equal(ended, false); assert.deepEqual([read().fleet.stopped, read().fleet.running], [1, 0]);
   fs.rmSync(halt); assert.equal((await done).code, 0); assert.equal(read().fleet.running, 0, 'nobody was started by the one that ends');
+  // the Mac's job: launchd starts again only what did not end with 0
+  fs.writeFileSync(halt, ''); fs.rmSync(health); const mac = run(process.execPath, [...args, '--stay-on-halt=75']); await wait(() => fs.existsSync(health)); fs.rmSync(halt); assert.equal((await mac).code, 75);
+  assert.notEqual((await run(process.execPath, [...args, '--stay-on-halt=x'])).code, 0, 'a number, or nothing');
 });

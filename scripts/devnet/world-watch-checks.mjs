@@ -273,6 +273,15 @@ export function noAnswer(r, seconds) {
   return r.ok ? { en: 'its answer is not the one expected', ja: '答えの形が違います' } : { en: `HTTP ${r.status}`, ja: `HTTP ${r.status}` };
 }
 
+/**
+ * The MCP server itself, asked on this machine: `r` = GET http://127.0.0.1:PORT/public/mcp, which it answers with 405 "POST only". `open` =
+ * its settings name a public address. (The list of programs cannot tell: the servers of two worlds on one Mac have the same command line.)
+ */
+export function mcpCheck({ r, open, seconds = 8 }) {
+  if (r.status === 405) return check('OK', 'mcp.answer', `the MCP server answers${open ? '' : ' on this machine; its settings name no public address'}`, `AI用の接続口（MCP）は動いています${open ? '' : '（公開アドレスは未設定）'}`);
+  const why = noAnswer(r, seconds); return check('FAIL', 'mcp.answer', `AI players cannot connect: the MCP server on this machine: ${why.en}`, `AI用の接続口（MCP）が答えません: ${why.ja}`);
+}
+
 /** The certificate a visitor's browser gets. `cert` = {validTo (ms), authorized, reason} or {error}. */
 export function certCheck({ host, cert, now, limits = DEFAULT_LIMITS.certDays }) {
   if (cert.error) return check('FAIL', 'public.cert', `${host}: no TLS answer (${cert.error})`, `${host} の証明書を確認できません`);
@@ -428,6 +437,7 @@ const HIDES = Object.freeze({
   'rpc.answer': ['turns.cause'],
   'gateway.answer': ['gateway.chain'],
   'public.page': ['public.world', 'public.cert'],
+  'mcp.answer': ['public.mcp', 'public.mcp-cert'],
   'public.mcp': ['public.mcp-cert'],
   'process.list': ['process'],
   'service.list': ['service'],

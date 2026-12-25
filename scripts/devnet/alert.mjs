@@ -35,7 +35,7 @@ const WARN_EVERY_S = 24 * HOUR;
 /** A report older than this means that the watch no longer runs (it runs every 5 minutes). */
 export const STALE_S = 20 * 60;
 /** What one lost packet or one restart can cause is told from the second run that sees it. */
-const NEEDS_TWO = /^(public|gateway|herald\.answer|turns\.read|process|service|job|rpc)\b/;
+const NEEDS_TWO = /^(public|gateway|mcp|herald\.answer|turns\.read|process|service|job|rpc)\b/;
 const MAX_TEXT = 1800; // Discord takes 2000 characters
 
 /** The last JSON line of the report file → the report; anything unreadable or old → one FAIL that says so. `blind`: it says nothing about the rest. */
@@ -116,6 +116,7 @@ const FIRST = {
   public: { ja: 'トンネルとドメインを確かめてください', en: 'check the tunnel and the domain' },
   gateway: { ja: '受付（ゲートウェイ）の記録を見てください', en: 'look at the gateway\'s log' },
   'gateway.chain': { ja: '受付（ゲートウェイ）の記録と、RPC（チェーンの窓口）の契約の残りを見てください', en: 'look at the gateway\'s log, and whether its RPC provider still serves it (limit used up?)' },
+  mcp: { ja: 'AI用の接続口（MCP）の記録を見てから、起動し直してください', en: 'read the MCP server\'s log, then start it again' },
   herald: { ja: '画面用サーバー（ヘラルド）の記録を見てください', en: 'look at the herald\'s log' },
   process: { ja: '止まった理由を記録で見てから、起動し直してください', en: 'read why it stopped in its log, then start it again' },
   service: { ja: 'journalctl で止まった理由を見てから、起動し直してください', en: 'read why it stopped with journalctl, then start it again' },

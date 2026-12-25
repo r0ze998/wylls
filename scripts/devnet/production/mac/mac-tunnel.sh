@@ -13,7 +13,18 @@ $CF tunnel --no-autoupdate --url http://127.0.0.1:$PORT 2>&1 | while IFS= read -
   name=$match[1]
   [[ -f $RUN/public-host && $(<$RUN/public-host) == $name ]] && continue
   print -r -- $name > $RUN/public-host.new && mv $RUN/public-host.new $RUN/public-host || { print "mac-tunnel: public-host was NOT written"; continue; }
-  print "mac-tunnel: the public address is now https://$name/ ; the herald starts again with it"
-  ${WYLLS_LAUNCHCTL:-/bin/launchctl} kickstart -k gui/$UID/$HERALD || print "mac-tunnel: the herald was NOT started again: do it by hand"
+  print "mac-tunnel: the public address is now https://$name/ ; the herald's job is started again for it"
+  ${WYLLS_LAUNCHCTL:-/bin/launchctl} kickstart -k gui/$UID/$HERALD || print "mac-tunnel: the herald's job could NOT be started again"
+  # (its job stays away from a herald that was started by hand, and that one goes on with the old name: ask it. 403 = it does not know the name)
+  for i in {1..24}; do
+    code=$(/usr/bin/curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1:$PORT/h/status)
+    [[ $code == (000|403) ]] || break
+    sleep ${MAC_JOB_PAUSE:-5}
+  done
+  case $code in
+    403) print "mac-tunnel: the herald REFUSES the new name, so nobody can open the page. It was started by hand? End it and its loop, then: launchctl kickstart gui/$UID/$HERALD";;
+    000) print "mac-tunnel: the herald does not answer: look at its log, then: launchctl kickstart gui/$UID/$HERALD";;
+    *)   print "mac-tunnel: the herald answers under the new name";;
+  esac
 done
 exit 1   # (it ended: launchd starts the next one)

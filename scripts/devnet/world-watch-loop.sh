@@ -3,7 +3,8 @@
 # Read-only: it starts and stops nothing of the world. For a Mac; on a server wylls-status.timer does the same.
 #
 #   WORLD=4 zsh scripts/devnet/world-watch-loop.sh            runs until its stop file appears
-#   WORLD=4 ONCE=1 zsh scripts/devnet/world-watch-loop.sh     one look, then the exit code of world-watch (0, 1, 2); launchd uses it
+#   WORLD=4 ONCE=1 zsh scripts/devnet/world-watch-loop.sh     one look, then the exit code of world-watch (0, 1, 2); launchd uses it.
+#                                                             No look, and 0, while a loop of the other kind watches this world
 #
 # Settings (environment):
 #   WORLD       REQUIRED: 4 or 3. There is no default: a watch on the wrong world is worse than none
@@ -40,11 +41,13 @@ look() {
   return $code
 }
 
+# a loop that watches this world already? (After a reboot the old number may belong to another program: the command line decides, not the number.)
+# One look more, a second after its own, would count as "seen twice", and one hiccup would be an alarm: launchd's job leaves it to the loop
+if [[ -s $DIR/loop.pid && $(ps -o command= -p $(<$DIR/loop.pid) 2>/dev/null) == *world-watch-loop* ]]; then print -u2 "world-watch-loop: already running for world $WORLD (pid $(<$DIR/loop.pid))"; [[ -n ${ONCE:-} ]] && exit 0; exit 2; fi
+
 [[ -f $ALERT_ENV ]] || print "world-watch-loop: NOBODY IS TOLD what this finds: there is no $ALERT_ENV (production/mac/README.md says what goes in)"
 [[ -n ${ONCE:-} ]] && { look; exit $?; }
 
-# (after a reboot the old number may belong to another program: the command line decides, not the number)
-if [[ -s $DIR/loop.pid && $(ps -o command= -p $(<$DIR/loop.pid) 2>/dev/null) == *world-watch-loop* ]]; then print -u2 "world-watch-loop: already running for world $WORLD (pid $(<$DIR/loop.pid))"; exit 2; fi
 print $$ > $DIR/loop.pid
 sleeper=
 trap 'rm -f $DIR/loop.pid; [[ -n $sleeper ]] && kill $sleeper 2> /dev/null' EXIT

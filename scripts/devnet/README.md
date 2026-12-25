@@ -226,9 +226,13 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
 | `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer, or one of a day that is over |
 | `gateway.chain`: the gateway hands out a blockhash that it has just read (no order without one) | | none, or the one of the last look |
+| `mcp.answer`: the MCP server of `--mcp-env` answers on this machine (its public address: `public.mcp`) | | no answer |
+| `clock`: this machine's clock against the date of the RPC's answers. A wrong one makes every other line wrong | 1 minute off | 5 minutes |
 | `residents.act`: minutes since an AI resident's order landed | 120 | 240 |
 | `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
-| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted; 15 min; 15 GiB | gone; 30 min; 5 GiB |
+| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h); 15 min; 15 GiB | gone; 30 min; 5 GiB |
+| `backup` (with `--backups`): hours since the newest backup here | 3, or there is none | 12 |
+| `job.*` (server): how the last run of what a timer starts ended (the hourly backup) | | it failed: no backup was made, or it was made and not sent away |
 
 The limits and where each comes from: `DEFAULT_LIMITS` in `world-watch-checks.mjs`; a world file can change them (`limits`).
 What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel, no outside heartbeat.

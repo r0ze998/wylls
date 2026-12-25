@@ -1,0 +1,53 @@
+// What stands in the launchd jobs of a world on a Mac (production/mac/mac-lib.mjs). Key-free, no program is started, nothing is installed;
+// mac-jobs.test.mjs starts what the jobs name, mac-scripts.test.mjs the scripts in front of them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { VIEWERS } from '../production/bootstrap/move-lib.mjs';
+import { jobsOf, plist } from '../production/mac/mac-lib.mjs';
+import { loadWorld, parseArgs } from '../world-watch.mjs';
+
+const MAC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../production/mac'), text = (f) => fs.readFileSync(path.join(MAC, f), 'utf8');
+/** The example as a person fills it in. */
+const filled = (more = {}) => ({ ...JSON.parse(text('mac.example.json').replaceAll('CHANGE-ME', 'w4')), ...more });
+/** The jobs of made-up files: `program` = the residents' supervisor of the checkout that is named, `residents` = its settings. */
+const jobs = (c = filled(), { program = "'--stay-on-halt='", residents = { stateRoot: '/r/state' } } = {}) => {
+  const notes = [], list = jobsOf(c, { home: '/Users/p', exists: () => true, read: (f) => (f.endsWith('.mjs') ? program : JSON.stringify(residents)), note: (n) => notes.push(n) });
+  return { notes, list, of: (n) => list.find((j) => j.Label === `local.wylls.w4.${n}`) };
+};
+const after = (j) => j.ProgramArguments.slice(j.ProgramArguments.indexOf('--') + 1);
+
+test('the example, filled in, gives a job for every program; what is left out has none', () => {
+  assert.deepEqual(jobs().list.map((j) => j.Label.split('.').pop()), ['herald', 'keeper', 'world-goals', 'gateway', 'tunnel', 'residents', 'mcp', 'awake', 'watch']);
+  assert.deepEqual(jobs(filled({ quickTunnel: false, residents: null, mcp: null, watch: null, keepAwake: false })).list.map((j) => j.Label.split('.').pop()), ['herald', 'keeper', 'world-goals', 'gateway']);
+  assert.throws(() => jobsOf(JSON.parse(text('mac.example.json'))), /CHANGE-ME/);
+  for (const j of jobs().list) { assert.deepEqual(j.ProgramArguments.slice(0, 2), ['/bin/zsh', path.join(MAC, 'mac-job.sh')], 'nothing starts without its questions'); assert.ok(!JSON.stringify(j).includes('~'), j.Label); }
+  assert.equal(jobs().of('keeper').KeepAlive, undefined, 'its loop gives up on purpose'); assert.deepEqual(jobs().of('gateway').KeepAlive, { SuccessfulExit: false });
+  assert.match(plist(jobs().of('herald')), /^<\?xml[^]*<key>RunAtLoad<\/key>\n\s*<true\/>[^]*<\/plist>\n$/); assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
+});
+
+test('the owner stops the AI residents with the file HALT: no alarm, and they come back when it is gone', () => {
+  // launchd starts again what did not end with 0
+  assert.deepEqual(after(jobs().of('residents')).slice(-1), ['--stay-on-halt=75']); assert.deepEqual(jobs().notes, []); assert.deepEqual(jobs().of('residents').KeepAlive, { SuccessfulExit: false });
+  const program = fs.readFileSync(path.join(MAC, '../../ai-supervisor.mjs'), 'utf8'); assert.ok(program.includes('--stay-on-halt='), 'the program of this repository knows it');
+  assert.deepEqual(after(jobs(filled(), { program }).of('residents')).slice(-1), ['--stay-on-halt=75']);
+  // an older checkout would refuse the option, and never start
+  const old = jobs(filled(), { program: "'--config'" }); assert.ok(!after(old.of('residents')).some((a) => a.startsWith('--stay'))); assert.match(old.notes.join(), /older one.*HALT/);
+});
+
+test('the watch asks about everything that is started here: the MCP server and the residents too', () => {
+  const args = (c, more) => jobs(c, more).of('watch').EnvironmentVariables.WATCH_ARGS.split(' '), value = (a, k) => a[a.indexOf(k) + 1];
+  const a = args(); assert.deepEqual([value(a, '--mcp-env'), value(a, '--supervisor')], ['/Users/p/w4/world4-mcp.env', '/r/state/supervisor-health.json']); assert.ok(a.includes('--public-host-file'), 'what the person wrote stays');
+  // the watch takes them all, and nothing twice
+  const o = parseArgs(['--world', '4', '--state', '/s', ...a]); assert.equal(o.mcpEnv, '/Users/p/w4/world4-mcp.env'); assert.equal(o.supervisor, '/r/state/supervisor-health.json'); assert.equal(loadWorld(4).world, 4);
+  const own = args(filled({ watch: { checkout: '~/x', args: '--mcp-host mcp.example.org --supervisor ~/mine.json' } })); assert.ok(!own.includes('--mcp-env')); assert.deepEqual(own.filter((x) => x === '--supervisor').length, 1); assert.equal(value(own, '--supervisor'), '/Users/p/mine.json');
+  assert.equal(value(args(filled(), { residents: { stateRoot: '/r/state', healthSummaryPath: 'h.json' } }), '--supervisor'), '/r/state/h.json');
+  const none = args(filled({ residents: null, mcp: null })); assert.ok(!none.includes('--mcp-env') && !none.includes('--supervisor'));
+  assert.throws(() => jobs(filled({ mcp: { env: '~/my files/mcp.env', checkout: '~/x' } })), /split at spaces.*my files/);
+});
+
+test('who only reads or edits a loop file is the same list for the jobs and for the last copy of a move', () => {
+  assert.equal(/^VIEWERS='([^']*)'/m.exec(text('mac-job.sh'))[1], VIEWERS.join('|'));
+});

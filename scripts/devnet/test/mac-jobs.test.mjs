@@ -1,4 +1,5 @@
-// mac-jobs.mjs + mac-job.sh + mac-tunnel.sh: a made-up run directory, and what launchd would start. launchd itself is never asked.
+// mac-jobs.mjs + mac-job.sh: a made-up run directory, and what launchd would start. launchd itself is never asked. (What stands in the jobs:
+// mac-lib.test.mjs. mac-tunnel.sh: mac-scripts.test.mjs.) Every test has a time limit: a job that starts although it should stay away never ends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,7 +52,7 @@ test('settings: the example is refused until it is filled in; a file that is not
   assert.throws(() => jobsOf({ ...settings, world: 9 }, { home: T }), /worlds/); assert.throws(() => jobsOf({ ...settings, logDir: undefined }, { home: T }), /logDir/);
   assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
 });
-test('a restart: everything waits for the herald, then runs once; a second start stays away; a killed one comes back', { skip }, async () => {
+test('a restart: everything waits for the herald, then runs once; a second start stays away; a killed one comes back', { skip, timeout: 90_000 }, async () => {
   const names = Object.keys(LOOPS), first = Object.fromEntries(names.map((n) => [n, start(byName(n))]));
   await until('the herald', () => ups('herald') === 1); await until('the keeper says that it waits', () => /keeper: waits for/.test(first.keeper.out));
   assert.equal(ups('keeper') + ups('gateway') + ups('world-goals'), 0, 'not before the herald answers');
@@ -63,7 +64,7 @@ test('a restart: everything waits for the herald, then runs once; a second start
   assert.deepEqual(names.map(ups), [1, 1, 1, 2]);
   for (const c of Object.values(first)) await kill(c);
 });
-test('two keepers never run: started by hand, two jobs at once, a list of programs that cannot be read', { skip }, async () => {
+test('two keepers never run: started by hand, two jobs at once, a list of programs that cannot be read', { skip, timeout: 90_000 }, async () => {
   const n0 = ups('keeper'), k = byName('keeper');
   const hand = spawn('/bin/zsh', [at('run & more/world4', LOOPS.keeper)], { env, detached: true, stdio: 'ignore' }); hand.done = new Promise((r) => hand.on('close', r)); started.push(hand);
   await until('the keeper by hand', () => ups('keeper') === n0 + 1);
@@ -73,14 +74,14 @@ test('two keepers never run: started by hand, two jobs at once, a list of progra
   const m = ups('keeper'), sure = start(k); await until('the keeper, although a shell mentions its name', () => ups('keeper') === m + 1); await kill(sure); await kill(talk);
   const blind = start(k, { WYLLS_PS: '/usr/bin/false' }); assert.equal(await blind.done, 0); assert.match(blind.out, /could not be listed/);
 });
-test('after the move nothing starts here, also when the world moves while a job waits', { skip }, async () => {
+test('after the move nothing starts here, also when the world moves while a job waits', { skip, timeout: 90_000 }, async () => {
   const run = at('run & more/world4'), n0 = ups('keeper'); fs.rmSync(at('answers'), { force: true });
   const waits = start(byName('keeper')); await until('it waits', () => /waits for/.test(waits.out));
   fs.writeFileSync(path.join(run, 'MOVED-TO-SERVER'), ''); put('answers', 'x'); assert.equal(await waits.done, 0); assert.match(waits.out, /runs on the server/);
   for (const n of [...Object.keys(LOOPS), 'tunnel', 'residents', 'mcp', 'awake', 'watch']) { const c = start(byName(n)); assert.equal(await c.done, 0, n); assert.match(c.out, /runs on the server/, n); }
   assert.equal(ups('keeper'), n0); fs.rmSync(path.join(run, 'MOVED-TO-SERVER'));
 });
-test('a last copy that was cut off before it was whole moved nothing: the world starts here. While it is being made, and once its file is there, it stays off', { skip }, async () => {
+test('a last copy that was cut off before it was whole moved nothing: the world starts here. While it is being made, and once its file is there, it stays off', { skip, timeout: 90_000 }, async () => {
   const mark = at('run & more/world4', 'MOVED-TO-SERVER'), copy = at('out dir/wylls-w4-last.tar.cms'), job = async () => { const c = start(byName('keeper')); await c.done; return c.out; }; put('answers', 'x');
   put('state-backup.mjs', '#!/bin/sh\nsleep 60\n', 0o755); const tool = spawn('/bin/sh', [at('state-backup.mjs')], { env, detached: true, stdio: 'ignore' }); tool.done = new Promise((r) => tool.on('close', r)); started.push(tool);
   fs.writeFileSync(mark, `packing ${tool.pid} ${copy}\nwhat a person reads\n`); assert.match(await job(), /stays off: the last copy for the server is being made/); await kill(tool);
@@ -89,13 +90,4 @@ test('a last copy that was cut off before it was whole moved nothing: the world 
   fs.writeFileSync(mark, `packing ${process.pid} ${copy}\n`); const other = start(byName('keeper')); await until('the keeper, the number being another program\'s', () => ups('keeper') === n0 + 2); await kill(other);
   put('out dir/wylls-w4-last.tar.cms', 'x'); assert.match(await job(), /runs on the server/); fs.rmSync(copy); assert.match(await job(), /runs on the server/, 'also when the copy was carried away since'); assert.equal(ups('keeper'), n0 + 2);
   fs.rmSync(mark);
-});
-test('the tunnel: a new name reaches public-host and the herald once; an error line is no name', { skip }, () => {
-  const run = at('run & more/world4'); put('launchctl', `#!/bin/sh\necho "$@" >> ${at('kicks')}\n`, 0o755);
-  const go = (lines) => { put('cf', `#!/bin/sh\ncat <<'E'\n${lines}\nE\n`, 0o755); return spawnSync('/bin/zsh', [path.join(MAC, 'mac-tunnel.sh'), run, '41240', 'local.wylls.w4.herald', at('cf')], { encoding: 'utf8', env: { ...env, WYLLS_LAUNCHCTL: at('launchctl') } }); };
-  const kicks = () => (fs.existsSync(at('kicks')) ? fs.readFileSync(at('kicks'), 'utf8') : '').trim().split('\n').filter(Boolean);
-  assert.equal(go('ERR Post "https://api.trycloudflare.com/tunnel": no such host').status, 1); assert.ok(!fs.existsSync(path.join(run, 'public-host')) && !kicks().length);
-  const r = go('INF | https://made-up-name.trycloudflare.com |\nINF again https://made-up-name.trycloudflare.com'); assert.equal(r.status, 1, 'it ended, so launchd starts the next');
-  assert.equal(fs.readFileSync(path.join(run, 'public-host'), 'utf8'), 'made-up-name.trycloudflare.com\n'); assert.equal(kicks().length, 1); assert.match(kicks()[0], /^kickstart -k gui\/\d+\/local\.wylls\.w4\.herald$/);
-  go('INF | https://made-up-name.trycloudflare.com |'); assert.equal(kicks().length, 1, 'the same name: the herald is left alone');
 });
