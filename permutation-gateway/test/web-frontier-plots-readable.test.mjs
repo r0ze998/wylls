@@ -66,11 +66,14 @@ test('a press beside the lit tiles: a phone, which has no Esc key, is told only 
 test('a Japanese rate keeps its unit on its line, in the Village card and in the "started" notice', () => {
   const FS = world(0, FARM);
   setLang('ja'); setTurnTerms(true);
-  assert.match(P.plotBestLine(FS, 0), /\+3\.3\/\u2060ターン$/); assert.match(P.plotPlacedWords(0, FARM), /\+3\.3\/\u2060ターン＝/);
+  // (held between its letters too: Safari ends a line after any of them)
+  assert.match(P.plotBestLine(FS, 0), /\+3\.3\/\u2060タ\u2060ー\u2060ン$/); assert.match(P.plotPlacedWords(0, FARM), /\+3\.3\/\u2060タ\u2060ー\u2060ン＝/);
   setTurnTerms(false);
   assert.match(P.plotBestLine(FS, 0), /\+20\/\u2060時$/); assert.match(P.plotPlacedWords(0, FARM), /\+20\/\u2060時＝/);
   setLang('en');
   assert.doesNotMatch(P.plotBestLine(FS, 0) + P.plotPlacedWords(0, FARM), /\u2060/);
+  // (an English rate needs no joiner once the page does not ask for Japanese line breaking: with `strict`, Safari ends a line after its slash)
+  assert.match(css, /\n:root:not\(:lang\(ja\)\) \{ line-break: auto; \}\n/); assert.ok(css.indexOf('line-break: strict') < css.indexOf('line-break: auto'), 'after the rule it changes');
 });
 
 test('the words ask for nothing outside the game', () => {

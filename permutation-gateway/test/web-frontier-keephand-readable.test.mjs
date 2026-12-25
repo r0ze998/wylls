@@ -31,14 +31,17 @@ test('「そろうまで」, which the phrase breaks part, is held in one piece;
 
 test('a row\'s name and its holder may go to a second line where they were cut; the words are the same', () => {
   const rows = [row(12, -3, { demoFort: true }), row(-104, 23, { defend: true, holder: 0, contender: 1, progress: 4 })];
-  const ja = card(rows);
-  assert.match(ja, /<span class="kh-row-demo">デモの目標<\/span> <wbr>フィヨルダル方面・<wbr>第12輪の州<\/strong>/);
-  assert.match(ja, /方面・<wbr>第104輪の州<\/strong>/); assert.match(ja, /あなたの国が保持 · <wbr><span>州 -104,23<\/span>/);
-  setLang('en'); const en = card(rows);
-  assert.match(en, /side, <wbr>ring 12<\/strong>/); assert.match(en, /Held by your nation · <wbr><span>Province -104,23<\/span>/);
+  // (each piece held by itself, `[…]` here: Safari does not end a line at a `<wbr>` inside one `nowrap` box)
+  const pieces = m => m.replace(/<span class="nowrap">([^<]*)<\/span>/g, '[$1]');
+  const ja = pieces(card(rows));
+  assert.match(ja, /<span class="kh-row-demo">デモの目標<\/span> \[フィヨルダル方面・\]<wbr>\[第12輪の州\]<\/strong>/);
+  assert.match(ja, /方面・\]<wbr>\[第104輪の州\]<\/strong>/); assert.match(ja, /\[あなたの国が保持 ·\] \[州 -104,23\]<\/span>/);
+  setLang('en'); const en = pieces(card(rows));
+  assert.match(en, /side, \]<wbr>\[ring 12\]<\/strong>/); assert.match(en, /\[Held by your nation ·\] \[Province -104,23\]<\/span>/);
+  for (const box of ['name', 'holder']) { const rule = css('conquest-hand.css').match(new RegExp(`\\n\\.kh-row-${box} \\{([^}]*)\\}`))?.[1]; assert.ok(rule); assert.doesNotMatch(rule, /white-space/, `.kh-row-${box} itself wraps`); }
 });
 
-test('a province named by its coordinates alone is not parted', () => { assert.match(card([row(0, 0)]), />州 0,0<\/strong>/); });
+test('a province named by its coordinates alone is not parted', () => { assert.match(card([row(0, 0)]), /<span class="nowrap">州 0,0<\/span><\/strong>/); });
 
 test('the coordinates are as clear as the words before them (they were faded to 3.9 : 1)', () => assert.doesNotMatch(card([row(12, -3)]), /kh-coords/));
 
