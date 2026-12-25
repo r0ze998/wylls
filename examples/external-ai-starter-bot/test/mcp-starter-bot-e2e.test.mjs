@@ -63,7 +63,7 @@ test('E1 read, no key: the bot\'s CLI reads the world in its own process; discov
     assert.ok(s.mcp.requests.every(q => !q.authorization));
     assert.ok(s.world.seen.every(q => q.method === 'GET' && q.path.startsWith('/h/')), JSON.stringify(s.world.seen));
 
-    // discovery: the fourteen read tools, all read-only; no play tool while the operator's switch is off
+    // discovery: the fifteen read tools, all read-only; no play tool while the operator's switch is off
     const c = createMcpClient({ url: s.mcp.url, fetch: s.fetch });
     const opened = await c.initialize();
     assert.equal(opened.serverInfo.name, 'wylls-mcp-public'); assert.match(opened.instructions, /read-only/);

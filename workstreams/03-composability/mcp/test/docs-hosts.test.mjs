@@ -33,11 +33,13 @@ const privateAddress = h => /^(127\.|10\.|192\.168\.|0\.0\.0\.0$)/.test(h) || h 
 const reserved = h => !h.includes('.') || /\.(example|test|invalid|localhost)$/.test(h) || /(^|\.)example\.(com|net|org)$/.test(h);
 const placeholder = h => /[<>${}*…]|CHANGE-ME/i.test(h);
 
-/** The hosts a text names: in a URL, or (for our own name) also without a scheme. `wylls.read` and the like are scopes. */
+/** Our own name with a dot that is no host: a file (none of these endings is an internet ending), the repository, an OAuth scope, a schema id. */
+const NOT_A_HOST = /\.(mjs|js|jsonl?|env|log|conf|service|plist|git)$|^wylls\.(read|caravan|mock|public|ws03\.receipt)$/i;
+/** The hosts a text names: in a URL of any scheme, or (for our own name) also without one, whatever its ending. */
 export function hostsOf(text) {
   const out = [];
-  for (const m of text.matchAll(/\bhttps?:\/\/(\[[0-9a-f:]+\]|[^\s/"'`)\]|,;:?#\\]+)/gi)) out.push(m[1].replace(/^[^@]*@/, ''));
-  for (const m of text.matchAll(/\b(?:[a-z0-9-]+\.)*wylls\.(?:xyz|com|net|org|io|gg|app|dev|games?|world|fun|land|space|online|site|live|play|ai|jp)\b/gi)) out.push(m[0]);
+  for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/(\[[0-9a-f:]+\]|[^\s/"'`)\]|,;:?#\\]+)/gi)) out.push(m[1].replace(/^[^@]*@/, ''));
+  for (const m of text.matchAll(/\b(?:[a-z0-9-]+\.)*[a-z0-9-]*wylls[a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/gi)) if (!NOT_A_HOST.test(m[0])) out.push(m[0]);
   return out.map(h => h.toLowerCase().replace(/[.*_]+$/, ''));
 }
 const owned = h => h === '' || privateAddress(h) || reserved(h) || placeholder(h) || KNOWN.has(h);
@@ -45,11 +47,13 @@ const owned = h => h === '' || privateAddress(h) || reserved(h) || placeholder(h
 test('H1 the check itself: a planned Wylls host is found with and without a scheme; safe forms pass', () => {
   // (the names are put together here so that this file does not hold one either)
   const planned = tld => ['mcp', 'wylls', tld].join('.');
-  for (const bad of [`claude mcp add wylls https://${planned('xyz')}/public/mcp`, `the planned host is ${planned('com')}.`, `"url":"https://${planned('gg')}"`, `https://${['some-host', 'trycloudflare', 'com'].join('.')}/x`]) {
+  for (const bad of [`claude mcp add wylls https://${planned('xyz')}/public/mcp`, `the planned host is ${planned('com')}.`, `"url":"https://${planned('gg')}"`, `https://${['some-host', 'trycloudflare', 'com'].join('.')}/x`,
+    `  - hostname: ${planned('co')}`, `connect to ${['mcp-wylls', 'com'].join('.')} now`, `wss://${['live', 'some-host', 'co'].join('.')}/public/mcp`]) {
     assert.ok(hostsOf(bad).some(h => !owned(h)), bad);
   }
   for (const good of ['http://127.0.0.1:41961/public/mcp', 'http://[::1]:1/', 'https://mcp.example.invalid', 'https://<mcp host>/public/mcp', 'claude mcp add wylls <MCP_URL>', 'the scope wylls.public',
-    'https://github.com/r0ze998/wylls', 'https://world.example/gw', 'http://localhost:1', 'https://x']) {
+    'https://github.com/r0ze998/wylls', 'https://world.example/gw', 'http://localhost:1', 'https://x',
+    'node bin/wylls-mcp-play.mjs --server <MCP_URL>', 'git clone https://github.com/r0ze998/wylls.git', '"schema":"wylls.ws03.receipt"', 'https://wylls-mcp-play.invalid/gw', 'systemctl status wylls-mcp.service']) {
     assert.deepEqual(hostsOf(good).filter(h => !owned(h)), [], good);
   }
 });
@@ -64,8 +68,9 @@ test('H2 no document, template or program of the public MCP names a host that so
   assert.deepEqual([...new Set(found)], []);
 });
 
-test('H3 the connect sections say that there is no public address yet, until KNOWN holds one', () => {
+test('H3 the connect sections say that there is no public address yet; once KNOWN holds one they must not', () => {
+  const published = [...KNOWN].some(h => h.includes('wylls'));
   for (const [f, words] of [['workstreams/03-composability/mcp/README.md', 'There is no public address yet'], ['docs/wylls-mcp/QUICKSTART.md', 'There is no public address yet'], ['docs/wylls-mcp/QUICKSTART.ja.md', '公開アドレスはまだありません']]) {
-    assert.ok(readFileSync(path.join(root, f), 'utf8').includes(words), `${f}: "${words}"`);
+    assert.equal(readFileSync(path.join(root, f), 'utf8').includes(words), !published, `${f}: "${words}"`);
   }
 });
