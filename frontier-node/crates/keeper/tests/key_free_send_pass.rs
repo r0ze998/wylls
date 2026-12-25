@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 15] = [
+const SELECTED: [&str; 31] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -37,6 +37,23 @@ const SELECTED: [&str; 15] = [
     "tests::test_gaps_6_first_tick_care_is_sent_in_that_tick",
     "tests::test_gaps_6_proven_dropped_care_does_not_cost_a_whole_tick",
     "tests::test_gaps_6_care_top_ups_go_out_before_the_feed_pull",
+    // loud-keeper: what the keeper says about its money and its pace
+    "health::tests::fkc_health_spending_is_what_the_balances_fell_by",
+    "health::tests::fkc_health_a_deposit_does_not_hide_the_spending_and_returned_rent_lowers_it",
+    "health::tests::fkc_health_samples_keep_a_day_and_survive_a_restart",
+    "health::tests::fkc_health_days_left_count_the_rent_a_young_world_still_locks",
+    "health::tests::fkc_health_a_world_whose_floors_ask_for_more_than_it_has_is_critical_at_once",
+    "health::tests::fkc_health_levels_warn_well_before_the_money_is_gone",
+    "health::tests::fkc_health_unpaid_writes_are_empty_when_no_top_up_can_come_or_none_came",
+    "health::tests::fkc_health_one_line_a_turn_and_one_at_every_change",
+    "health::tests::fkc_health_the_seasons_end_counts",
+    "health::tests::fkc_health_the_file_is_whole_and_names_no_wallet",
+    "tests::fkc_loud_short_money_is_said_before_the_first_write",
+    "tests::fkc_loud_unpaid_writes_are_said_until_money_comes",
+    "tests::fkc_loud_settled_turns_and_the_lag_are_said_every_turn",
+    "tests::fkc_loud_during_a_long_first_tick",
+    "tests::fkc_loud_the_measured_spending_survives_a_restart",
+    "tests::fkc_loud_check_funding_only_reads",
 ];
 
 /// Helpers the selected tests build their keeper or payers with.

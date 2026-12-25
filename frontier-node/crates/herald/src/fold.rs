@@ -330,6 +330,10 @@ pub struct Fold {
     /// Resting S1 Provinces projected past `resolved_next` (`crate::rest`;
     /// not checkpointed).
     pub rest: crate::rest::Rests,
+    /// loud-keeper: when turns were settled, over the last hour
+    /// (`crate::settling`; live views only, never folded into files or
+    /// checkpoints: a restarted herald watches anew).
+    pub settle: fclient::settling::SettleLog,
     /// The recorded wide world (`crate::wide`, feature
     /// `wide-world-experimental`): derived from the captured Provinces like
     /// `provinces`, moved only when one is first captured or closed; not
@@ -385,6 +389,7 @@ impl Fold {
             cq: Default::default(),
             // MC hook end
             rest: Default::default(),
+            settle: Default::default(),
         };
         // Keep every capture available: wide index replay reads its slot from
         // State. The index hooks must not mutate accounts. Seek strictly after
@@ -876,6 +881,8 @@ impl Fold {
                 _ => {}
             }
         }
+        let turns = resolved.iter().map(|(_, o, n)| u64::from(n - o)).sum();
+        self.settle.advanced(tx.block_time, turns);
         // MC hook: conquest per-bell views (CONQUEST-CONTRACT §8.4)
         crate::conquest::after_records(self, tx, &before, &resolved);
         // MC hook end

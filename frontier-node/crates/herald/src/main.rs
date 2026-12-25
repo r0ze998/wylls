@@ -29,6 +29,8 @@
 //!     [--max-connections 16384 | off]  (open HTTP connections at most; upgraded WS not counted)
 //!     [--body-timeout 30/60 | off]  (v1-herald-gw-body: seconds a remote / loopback peer has to send a
 //!      whole `/gw` body once its head is in, else 408 RequestTimeout + close; one number = remote, loopback 60)
+//!     [--keeper-health FILE]  (loud-keeper: the keeper's `health_file`, `<journal>.health.json` by default: its
+//!      SOL per pool, days left and unpaid writes in `/h/status` `keeper`. src/settling.rs; an empty value = not given)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
@@ -136,7 +138,7 @@ fn chat_of(a: &HashMap<String, String>) -> Result<Option<Arc<herald_fold::chat::
 /// one empty argument, and written `$WYLLS_RPC_FALLBACK` it is no argument
 /// at all, so the next `--flag` (or the end) follows directly. Both mean
 /// "not configured" (an empty value), never the next flag taken as a URL.
-const BLANK_OK: [&str; 2] = ["rpc-fallback", "expected-genesis-hash"];
+const BLANK_OK: [&str; 3] = ["rpc-fallback", "expected-genesis-hash", "keeper-health"];
 
 fn args() -> Result<HashMap<String, String>, String> {
     parse_args(std::env::args().skip(1))
@@ -486,6 +488,7 @@ async fn main_inner() -> Result<(), String> {
     };
     app.index = (!read_only).then(|| cfg.index_path());
     app.wide_index = a.get("wide-index").map(PathBuf::from);
+    app.keeper_health = given(&a, "keeper-health").map(PathBuf::from);
     eprintln!(
         "frontier-herald: Host allow-list {}",
         host_policy.names().join(", ")

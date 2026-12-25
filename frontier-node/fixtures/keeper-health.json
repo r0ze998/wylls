@@ -1,0 +1,28 @@
+{
+  "v": 1,
+  "at": 6000,
+  "turn": 10,
+  "funding": {
+    "level": "low",
+    "unpaid_writes": 0,
+    "unpaid_kinds": {},
+    "unpaid_since": null,
+    "days_left": 1.5,
+    "sol_per_day": 1.033197,
+    "basis": "estimate",
+    "sol_usable": 6.388134,
+    "sol_short": 0.0,
+    "sol": { "funders": 4.0, "delay": 2.4, "reveal": 0.9 },
+    "wallets": { "funders": 4, "delay": 32, "delay_can_pay": 32, "reveal": 150, "reveal_can_pay": 150 }
+  },
+  "settling": {
+    "state": "ok",
+    "turn": 10,
+    "settled_through": 8,
+    "lag_turns": 1,
+    "provinces": 3,
+    "late_provinces": 0,
+    "worst": { "province": "(2,0)", "settled_through": 6 },
+    "turns_per_hour": null
+  }
+}

@@ -153,6 +153,9 @@ pub fn season_json(f: &Fold, s: &SeasonStatic) -> Option<Value> {
         .as_ref()
         .map_or(Value::Null, |c| json!(c.heartland_max_ring));
     v["genesisSeed"] = json!(hex::encode(se.genesis_seed));
+    // loud-keeper: whether the turns are being settled (the page says so
+    // when they are not; it reads this record once a turn).
+    v["settling"] = crate::settling::settling_json(f);
     Some(v)
 }
 

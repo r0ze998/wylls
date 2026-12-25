@@ -68,6 +68,8 @@ pub struct CareCtx<'a, P: ChainPort, K: PayerKey = solana_keypair::Keypair> {
     /// Old `expired` care rows need reconciliation first (no care at all).
     pub legacy: bool,
     pub side: &'a mut CareSide,
+    /// loud-keeper: the money and the pace are said beside a long read too.
+    pub health: &'a mut crate::health::Health,
     /// The tick's slot (journal and outcome slots of a side poll).
     pub tick_slot: u64,
 }
@@ -130,10 +132,20 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
                     }
                 }
             }
+            // Without a chain read of its own: the clock goes on, and a
+            // read of an hour leaves the log and the health file current.
+            self.beat(None);
             if let Some(r) = out {
                 return r;
             }
         }
+    }
+
+    /// loud-keeper: one beat; `now` when the clock and the balances were
+    /// just read.
+    fn beat(&mut self, now: Option<i64>) {
+        self.health
+            .beat_from(now, now.is_some(), self.engine, self.payers, self.journal);
     }
 
     /// One side care step (see the module docs); a no-op when nothing is due.
@@ -189,6 +201,7 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
             return;
         }
         self.side.last_error = None;
+        self.beat(Some(clock.unix_timestamp));
         let planned = plan_care(self.payers, self.engine, slot);
         if planned == 0 {
             return;

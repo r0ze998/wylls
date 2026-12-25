@@ -435,6 +435,9 @@ pub struct Engine {
     pub payer_reserve: u64,
     /// fix-keeper-care: sends skipped for want of a funded payer (total).
     pub unfunded_skips: u64,
+    /// loud-keeper: the writes among the pending ones that no wallet could
+    /// pay for when the last send pass reached them ([`Self::unpaid`]).
+    unpaid: BTreeSet<String>,
     /// In-memory reason for an abandoned signature. The journal still owns
     /// its fee/status; durable notification recovery is a separate concern.
     cancelled_orphans: HashMap<Signature, (String, CancelReason)>,
@@ -664,6 +667,7 @@ impl Engine {
             feed_only: false,
             payer_reserve: 0,
             unfunded_skips: 0,
+            unpaid: BTreeSet::new(),
             cancelled_orphans: HashMap::new(),
             held_replans: HashMap::new(),
             adopted: HashMap::new(),
@@ -910,6 +914,18 @@ impl Engine {
             slots_waiting: 0,
         };
         Some((p.spec.class, p.spec.tag, (p.spec.build)(&ctx)))
+    }
+
+    /// loud-keeper: how many pending writes no wallet can pay for, by kind.
+    /// A write leaves it when a version of it is signed or it is over.
+    pub fn unpaid(&self) -> BTreeMap<&'static str, usize> {
+        let mut m = BTreeMap::new();
+        for k in &self.unpaid {
+            if let Some(p) = self.pending.get(k) {
+                *m.entry(p.spec.kind).or_default() += 1;
+            }
+        }
+        m
     }
 
     pub fn pending_len(&self) -> usize {
@@ -1983,6 +1999,7 @@ impl Engine {
             });
             return;
         }
+        self.unpaid.retain(|k| self.pending.contains_key(k));
         let keys = self.send_candidates(kinds);
         let mut blockhash: Option<Hash> = None;
         let mut last_valid_block_height: Option<u64> = None;
@@ -2181,6 +2198,7 @@ impl Engine {
                     _ => {
                         report.unfunded += 1;
                         self.unfunded_skips += 1;
+                        self.unpaid.insert(k);
                         continue;
                     }
                 }
@@ -2258,8 +2276,10 @@ impl Engine {
             let Some((ctx, ixs, budget, fee, bh)) = priced else {
                 report.unfunded += 1;
                 self.unfunded_skips += 1;
+                self.unpaid.insert(k);
                 continue;
             };
+            self.unpaid.remove(&k);
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
                 continue; // wait on the versions already out (§8.2 duplicates bound)
             }

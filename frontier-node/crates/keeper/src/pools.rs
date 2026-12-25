@@ -25,6 +25,7 @@ use fclient::payers::{self, Funders, Pool, PoolError, Transfer, DELAY_POOL, REVE
 use fclient::ports::{ChainPort, PortResult};
 
 use crate::config::KeeperConfig;
+use crate::health::{Money, PoolMoney};
 
 /// keeper-test-seam: the keeper's payers are generic over their signer
 /// `K`. Production payers are `Payers<Keypair>` (the default), derived from
@@ -53,6 +54,27 @@ pub trait PayerKey: Signer {
 impl PayerKey for Keypair {
     fn insecure_clone(&self) -> Self {
         Keypair::insecure_clone(self)
+    }
+}
+
+/// loud-keeper: what a pool of wallets holding `balances` can pay, wants and
+/// has too much of. `reserve` is what no version's payer may fall below
+/// (`Engine::payer_reserve`); `levels` is the pool's `(floor, ceiling)`
+/// (`None`: the funders) and the top-up level `plan_care`'s, half way
+/// between them.
+pub fn pool_money(balances: &[u64], levels: Option<(u64, u64)>, reserve: u64) -> PoolMoney {
+    let (floor, ceiling) = levels.unwrap_or((0, u64::MAX));
+    let filled = floor / 2 + ceiling / 2;
+    let need = reserve.saturating_add(fclient::fees::LAMPORTS_PER_SIGNATURE);
+    let sum = |f: &dyn Fn(u64) -> u64| balances.iter().map(|&b| f(b)).sum::<u64>();
+    PoolMoney {
+        wallets: balances.len(),
+        can_pay: balances.iter().filter(|&&b| b >= need).count(),
+        lamports: sum(&|b| b),
+        spendable: sum(&|b| b.saturating_sub(reserve)),
+        wants: sum(&|b| if b < floor { filled - b } else { 0 }),
+        surplus: sum(&|b| if b > ceiling { b - filled } else { 0 }),
+        filled: levels.map(|_| filled),
     }
 }
 
@@ -200,6 +222,17 @@ impl<K: Signer> Payers<K> {
     pub fn draw_with<R: Rng + ?Sized>(&self, class: Class, rng: &mut R) -> &K {
         let bal = |a: &Address| self.balance(a);
         self.pool(class).draw(&bal, rng)
+    }
+
+    /// loud-keeper: each pool's money by the last read balances.
+    pub fn money(&self, reserve: u64) -> Money {
+        let of = |ks: &[K]| -> Vec<u64> { ks.iter().map(|k| self.balance(&k.pubkey())).collect() };
+        let pool = |p: &Pool<K>| pool_money(&of(&p.keys), Some((p.floor, p.ceiling)), reserve);
+        Money {
+            reveal: pool(&self.reveal),
+            delay: pool(&self.delay),
+            funders: pool_money(&of(&self.funders.keys), None, reserve),
+        }
     }
 
     /// Payers above the floor (reported per bell; E5 criterion 4 for the reveal pool).

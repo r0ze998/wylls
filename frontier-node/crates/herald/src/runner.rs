@@ -373,6 +373,7 @@ impl Ingest {
 fn observe_clock_on(fold: &RwLock<Fold>, slot: u64, unix: i64) {
     if let Ok(mut f) = fold.write() {
         f.live = Some((slot, unix));
+        f.settle.watching(unix);
     }
 }
 

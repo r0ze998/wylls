@@ -159,6 +159,8 @@ pub struct WideResolveDuty {
     pub claimed: BTreeSet<(i64, i64)>,
     /// The last decision per province (status).
     pub last: BTreeMap<(i64, i64), String>,
+    /// loud-keeper: `resolved_next` of every wide province at the last scan.
+    pub at: BTreeMap<(i64, i64), u32>,
     /// Landed resolves (count) and the newest keys `(key, slot)`.
     pub landed: u64,
     pub recent: Vec<(String, u64)>,
@@ -329,6 +331,10 @@ impl WideResolveDuty {
             }
             rows.push((pv, rn));
         }
+        self.at = rows
+            .iter()
+            .map(|(pv, rn)| ((pv.coord.p(), pv.coord.q()), *rn))
+            .collect();
         rows.sort_by_key(|(_, rn)| *rn);
         for (pv, rn) in rows.into_iter().take(PER_SCAN) {
             let (p, q) = (pv.coord.p(), pv.coord.q());
