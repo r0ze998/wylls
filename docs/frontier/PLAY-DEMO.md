@@ -343,7 +343,7 @@ each flag castle held **24 turns**, a tech costs **54** science, the great work 
     counts beside the title ("Held long 0/3 · Techs 0/3 · Work 0% · …") left it 60–70 px in three or four rows: the title has its
     own line and the counts wrap under it beside "Fold" / "Show"; the flag left of the title keeps its full size
     (fix-goaltitle, owner Q-LP87-1 (a)).
-    The castle part's rival lines, the race line and "To attack: …" are gone, and so are the science part's rival
+    The castle part's rival lines and the race line are gone, and so are the science part's rival
     lines and the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no
     "Contribute N" in the science part and no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden
     while your road is blocked).
@@ -439,7 +439,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   "Show" or a tap on the progress opens the card, "Fold" folds it back to the strip, and at the result the title is back
   (in the War the folded card is its header row with the title, phone-goalcard-village, owner Q-VBOT-2 (a)). Right after
   you join the camera keeps your village between it and the sheet, until you press "Show" or touch the map; the notices
-  (your village's "… was founded · Show", the turn's
+  (your village's "You now have … · View", the turn's
   summary) wait until you put the "First village" sheet away (owner r0ze 2026-12-10 Q-LP86-1 (a)). On a phone held
   sideways (667x375) the first look goes one step further: the "First village" sheet stays low — its handle and title
   row only — and the village bar is one row of buttons (icon and word; the figures and reasons come back later), so
@@ -1032,7 +1032,7 @@ hand bar (Build, Train, Form) is open; after an order you started from the guide
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". When your first village stands, one notice says
-   so: "… was founded · Show" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
+   so: "You now have … · View" (ui-trim-1217: the order's own "Confirming your village…" / "Your village is placed" no
    longer stand above it in the demo). The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
    followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
@@ -1076,9 +1076,10 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
    button is "Train a new host for the castle" (the village's Train card, set to what the stores pay for), then "Form
    the new host for the castle"; otherwise "Choose land to march to" or "Check your host's readiness" (Q-LP36-2 (a)).
 
-While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3 flag castles of other nations and hold each for
-20 turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts
-onto your land, but marching never takes land. The goal card shows the castles and their hold times."
+While step 6 is done and the list of steps is open, the guide shows "Next, the goal: the flag castles": "Take 3 flag castles
+of other nations and hold each for 20 turns to win. The other nations want the same castles and will attack the castles you
+capture. They also send hosts onto your land, but marching never takes land. The goal card shows the castles and their hold
+times." Once you have closed the list, this card does not come; the goal card is there all the time.
 
 Every march costs the host 74 stamina. Stamina comes back 1 a turn, up to 120, so the same host can march again only
 after about 28 turns. The rival wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
@@ -1396,7 +1397,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   first ring of the map that is not open, where there is no province, nothing to claim and nowhere to march; past them
   the water goes on without an end in every direction (infinite-map, #675, owner r0ze 2026-12-10). The map has no edge
   any more: no sheet of paper with a frame and a compass rose, no table under it. You can drag the picture out over the
-  water until the land still fills about 40 % of it, and no further; the Home button (H) and "World chart" (M) bring you
+  water until the land still fills about 40 % of it, and no further; the Home button (H) brings you
   back from anywhere. The round minimap has no rim either: the sea fills its face. The far sea is painted from the
   place alone — the same on every load, for every player — and shows nothing of land you have not seen
   (`map/surround.mjs`, `map/camera.mjs` `SEA_SHARE`). One river of 8 tiles runs
@@ -1700,7 +1701,7 @@ changes (`demo/src/bgmhud.mjs`):
   1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
   its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
   With the focus on the map itself: the arrow keys move it, `+` (or `=`) and `-` zoom, `H` flies to your village
-  (pressed again there: your next village), `M` flies out to the "World chart" and, pressed again, back to where you were,
+  (pressed again there: your next village), `M` zooms out as far as the camera goes (a second press changes nothing),
   and Enter selects the tile at the middle of the picture (`map/fmap.mjs`).
 - **The way home.** When your village is off the screen a gold tab stands at the edge of the map where the line to the
   village leaves the picture, with how far it is ("5 tiles away"); pressing it flies home. It slides along its edge to
@@ -1710,8 +1711,9 @@ changes (`demo/src/bgmhud.mjs`):
   wider screen puts the side drawer away (never out of a field you are typing in). When the drawer closes by Escape, or
   by its "Close" button pressed with the keyboard (on a phone too), the focus goes back to what opened it — the dock's
   tab, the map, the hand's button — not to the map or the top of the page (Q-A11Y-4).
-- **Skip links.** From the top of the page (nothing has the focus, e.g. after a reload) the first Tab shows "Skip to
-  the goal card" and the second "Skip to the village tabs" (each hidden until it has the focus). After joining with the
+- **Skip links.** "Skip to the goal card" and "Skip to the village tabs" are the first two stops of the page (each hidden
+  until it has the focus). After a reload the first Tab lands just behind them, on the "Wylls" mark: Shift+Tab once shows
+  the second link, twice the first. After joining with the
   keyboard the focus rests on the "First village" group (#462), so Tab goes on from there into the card and the skip
   links are behind it: 15–54 Shift+Tabs back (reports/loop-play61). Enter on the first puts the focus on the goal card
   (the next Tab goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
