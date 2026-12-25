@@ -119,6 +119,18 @@ test('reads that wait together leave as one call; each asker gets its own rows, 
   assert.equal(w.count('getSignatureStatuses'), 3); assert.deepEqual(s, [[1, 1, 1], [2, 2, 1], [3, 3, 1], [4, 4, 1]]);
 });
 
+test('the clock may move on between two looks at it: what may go goes at once, in its order, and what can share a call does', async () => {
+  let t = 1_000_000; const calls = [], answer = [];
+  const rpc = createPacedRpc({ now: () => (t += 1), later: () => () => {}, pace: { maxMerged: 1, perMethod: 34 },
+    call: (m, p) => new Promise(ok => { calls.push(m === 'getMultipleAccounts' ? p[0].join() : p[0]); answer.push(() => ok({ result: { context: { slot: 1 }, value: p[0].map(() => null) } })); }) });
+  const asked = ['z', 'a', 'b'].map(x => rpc('getMultipleAccounts', accounts(x)));
+  await flush(); assert.deepEqual(calls, ['z']);
+  answer[0](); await flush(); assert.deepEqual(calls, ['z', 'a,b']);
+  answer[1](); await Promise.all(asked);
+  const places = []; for (const who of ['1st', '2nd', '3rd']) rpc.permit({ who }).then(() => places.push(who));
+  await flush(); assert.deepEqual(places, ['1st', '2nd', '3rd']);
+});
+
 test('a short or foreign answer to a merged read is no answer for anyone', async () => {
   const later = f => { const t = setTimeout(f, 1); return () => clearTimeout(t); };
   for (const [value, want] of [[[null], [null, null]], ['x', [null, null]]]) {
@@ -262,11 +274,12 @@ async function order(w, who) {
   } catch (e) { if (e instanceof RpcBusy) place.keep(e.retryInMs); throw e; }
   return w.t;
 }
-/** A player: orders, and when told to come back in N seconds does exactly that (`late`: this much later). → {at, waits, sent} */
+/** A player: orders, and when told to come back in N seconds does exactly that (`late`: this much later). → {at, waits, stood (how long before each "come back"), sent} */
 async function player(w, who, { late = 0, tries = 6, sleep }) {
-  const p = { at: w.t, waits: [], sent: null };
+  const p = { at: w.t, waits: [], stood: [], sent: null };
   for (let k = 0; k < tries && p.sent === null; k++) {
-    try { p.sent = await order(w, who); } catch (e) { assert.ok(e instanceof RpcBusy, e.message); const secs = Math.ceil(e.retryInMs / 1000); p.waits.push(secs); await sleep(secs * 1000 + late); }
+    const from = w.t;
+    try { p.sent = await order(w, who); } catch (e) { assert.ok(e instanceof RpcBusy, e.message); p.stood.push(w.t - from); const secs = Math.ceil(e.retryInMs / 1000); p.waits.push(secs); await sleep(secs * 1000 + late); }
   }
   return p;
 }
@@ -281,6 +294,8 @@ test('more orders than the RPC allows: each is told when its turn comes, and has
   assert.equal(all.filter(p => p.sent !== null).length, 240); assert.equal(w.refused, 0); assert.equal(w.count('sendTransaction'), 240);
   assert.ok(told.length > 100, `${told.length} told to come back`);
   assert.ok(told.filter(p => p.waits.length === 1).length >= told.length * 0.95, `one wait was enough for ${told.filter(p => p.waits.length === 1).length} of ${told.length}`);
+  // who must come back hears it soon, not after having waited in vain: those who will be here again before it are counted at once
+  const stood = told.flatMap(p => p.stood); assert.ok(Math.max(...stood) <= 3_000, `${stood.filter(ms => ms > 3_000).length} of ${stood.length} stood more than 3 s for nothing`);
   // each goes within the time an order may wait here after the time it was told
   for (const p of told) assert.ok(p.sent - (p.at + p.waits.reduce((a, b) => a + b * 1000, 0)) <= 12_000 * (p.waits.length + 1) + 6_000);
   // those who stand are served as they came, and so are those who were told; a place free while these are away goes to whoever is there

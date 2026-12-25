@@ -279,7 +279,8 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
     queue = [];
     todo.forEach((j, i) => {
       if (joined.has(j)) return;
-      const t = now(), free = freeAt(j.method, j.needs), full = inFlight >= P.maxInFlight || (j.merge && (merging.get(j.merge.key) ?? 0) >= P.maxMerged);
+      // (in this order: a clock that moves on in between must not put back what may go)
+      const free = freeAt(j.method, j.needs), t = now(), full = inFlight >= P.maxInFlight || (j.merge && (merging.get(j.merge.key) ?? 0) >= P.maxMerged);
       if (free <= t && !full && t < j.deadline) {
         const jobs = [j];
         if (j.merge) {
