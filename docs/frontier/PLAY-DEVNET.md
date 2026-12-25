@@ -120,8 +120,9 @@ Good to know:
   every 60 seconds, so the count can be up to a minute old.
 - Once you have a village on the wide land, the page has no "Claim a tile" row for that province. Other provinces' rows work
   as usual.
-- **If you stay away:** after 3 days without an order the shield of your village no longer protects it, and after 5 days its
-  production is halved. The village itself is not taken away for being idle.
+- **A new first village cannot be attacked for its first 24 hours.** After that it can, whether you are there or not.
+- **If you stay away:** after 5 days without an order your village's production is halved. The village itself is not taken
+  away for being idle.
 - The map has fog: you see what your nation can see. This is a matter of display only. Everything on the chain is public.
 - An expedition from the rim can land on a keep of the wide land and hold it. Marching from one wide-land village to other
   wide land is closed on devnet, and Free Cities cannot be taken there.
