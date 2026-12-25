@@ -33,13 +33,13 @@ import { settled, copyNumber, buildSecs, doneAfterQueue, grownSince, ITEM_TIER_U
 import { exploreResultTurn, exploreResultWords } from './hud/orderparts.mjs';
 import { planTicket } from './fjoin.mjs';
 import { toggleTile } from './screens/explore.mjs';
-import { composerArrival, composerMarch, destOpenOf } from './screens/march.mjs';
+import { composerArrival, composerMarch, destOpenOf, routeArrival } from './screens/march.mjs';
 import { intentOf as pendingIntentOf, pendable, armPending, createPendingDriver, SETTLE_CODES, provinceLag, PENDING_LAG_TURNS, settleNow } from './flocalplay-pending.mjs';
 import { musterIntentOf, nearTurnEnd, musterPress, sameWorld as sameMusterIdentity, sameHolding, stillSame as musterStill, musterLastAct } from './flocalplay-muster-wait.mjs';
 import { handModel as handModelOf, musterDraft } from './hud/hand.mjs';
 import { sealMarch, unpack, ctHash as ctHashOf, sealRoot as sealRootOf } from './seal.mjs';
 import { bellAt, bellStart, BELL_SECS, pipeline, archivePartOf, pollCap, roundTime, tlockRound } from './clock.mjs';
-import { regionOf, ringOf, ringProvinces, homeNation, hexDistance } from './fgeo.mjs';
+import { regionOf, ringOf, ringProvinces, homeNation, hexDistance, tileHex } from './fgeo.mjs';
 import { researchRefusalText, techName } from './hud/research.mjs';
 import { TECHS } from './flocalplay-research.mjs';
 import { territoryOfRoute, nearerOwnVillage, tileStillMine } from './flocalplay-territory.mjs';
@@ -3480,7 +3480,8 @@ export function composeTick() {
  * The march card's 「近くの行き先」: the camps in sight and the viewer's villages. (fix-camp-reach, D-pacing-measure-2-4: with
  * `from` — the host's {p, q, tile} — a camp no march from there can reach by the planner's own limits, ≤ 4 provinces and
  * ≤ 32 steps (hud/firstbattle.mjs campInBounds), is not offered: a rim village's list began with a camp 128 rings away
- * whose card said "No path there was found". The fog cut is unchanged and comes first.)
+ * whose card said "No path there was found". The fog cut is unchanged and comes first.) The bare list: fillQuick below orders
+ * it by the road and leaves out what no march can reach.
  */
 function quickDestinations(from = null) {
   const out = [];
@@ -3493,6 +3494,105 @@ function quickDestinations(from = null) {
   for (const h of FS.holdings ?? []) out.push({ kind: 'holding', p: h.p, q: h.q, tile: h.tile });
   if (from) return out.filter(d => d.kind !== 'camp' || campInBounds(from, d));
   return out;
+}
+/** The planner's certain "there is no way" (fmarch.mjs planRoute); its search budget spent or no rules module is "not known", never this. */
+const NO_WAY = Object.freeze(['NoPath', 'Path']);
+/** How long one later slice of the list's road questions may hold the page (ms). */
+const QUICK_SLICE_MS = 40;
+/** Whether a march over `route` can still arrive: its earliest turn is one the card can name — the guide's own rule (screens/conquestguide.mjs campReach). Not known: yes. */
+function arrivesInTime(route) {
+  const a = routeArrival(FS, route), max = a && FS.season ? arrivalWindow(FS.season, nowBell()).max : NaN;
+  return !Number.isFinite(max) || a.bell <= max;
+}
+/**
+ * The order and the cut of the draft's 「近くの行き先」 (`c.quick`, first the bare list of quickDestinations): nearest first by
+ * the road, and ONLY the places this host can march to. (launch-lane3 2026-12-25: the list was cut by distance alone, and a place
+ * the planner answers "no route" for was put last: it still offered a camp whose card says 「そこまでの道が見つかりません」 with
+ * the seal off. On the first order of a page load it was not even put last: nothing had asked for the rules module yet.)
+ *   the rules module not here yet  the list waits for it; the map and the coordinates are there meanwhile
+ *   the opening's time spent       (hud/firstbattle.mjs nearestFirst) a place not asked yet is asked in later slices and joins the
+ *                                  end, so no row moves under a finger (the demo has an order of its own, the camps this host
+ *                                  beats and its flag castles first: its list is shown once, when every place has been asked);
+ *                                  once a place is chosen the list is not shown, and nothing more is asked
+ *   the module cannot be had       no road can be asked: the list by distance, as before — a press says so and offers to ask again
+ * Only this draft's list is written, and nothing is sent.
+ */
+function fillQuick(c, { waited = false } = {}) {
+  const from = { p: c.origin.p, q: c.origin.q, tile: c.host.tile };
+  if (!FS.kernel && !waited) {
+    c.quick = [];
+    kernelOrNull().then(() => { if (FS.compose !== c || c.dest) return; c.quick = quickDestinations(from); fillQuick(c, { waited: true }); invalidate('panel'); }).catch(() => {});
+    return;
+  }
+  const seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS);
+  // (each place is put to the planner once: its answer orders the list, then cuts it)
+  const k = FS.kernel, open = new Map(), at = d => `${d.p},${d.q},${d.tile}`;
+  const ask = to => {
+    open.set(at(to), false);
+    const r = planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) });
+    open.set(at(to), r.ok === true && arrivesInTime(r.route));
+    return r;
+  };
+  const routeOf = k ? ask : null;
+  // (fix-loop33, loop-play33 BREAK-6: nearest first by the road; it was the provinces' own order)
+  c.quick = nearestFirst(from, c.quick, routeOf);
+  // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
+  if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
+  // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
+  //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
+  //  1,100 camp while the step said "take a flag castle")
+  const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
+  if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; }
+  if (!k) return;
+  const all = c.quick, left = all.filter(d => !open.has(at(d))), offered = () => all.filter(d => open.get(at(d)) === true);
+  const whole = !!FS.sample?.demo;
+  c.quick = whole && left.length ? [] : offered();
+  const clock = () => globalThis.performance?.now?.() ?? Date.now();
+  const later = () => {
+    if (FS.compose !== c || FS.kernel !== k || c.dest) return;
+    const t0 = clock(), found = [];
+    do {
+      const d = left.shift();
+      try { ask(d); } catch { /* a road that could not be asked is not offered */ }
+      if (open.get(at(d))) found.push(d);
+    } while (left.length && clock() - t0 < QUICK_SLICE_MS);
+    if (whole ? !left.length : found.length) { c.quick = whole ? offered() : [...c.quick, ...found]; invalidate('panel'); }
+    if (left.length) setTimeout(later, 0);
+  };
+  if (left.length) setTimeout(later, 0);
+}
+/**
+ * Why the open order certainly cannot go to `dest` ({p, q, tile}), asked as setDestination asks it: 'NoPath' (a tile no host can
+ * stand on, or no way round the mountains and water), 'Path' (past 32 tiles or 4 provinces). Null: there is a way; or it is not
+ * known (no rules module yet, the planner's budget spent); or the place is not open land (B14: the card says that itself).
+ * A read only: the draft is not touched.
+ */
+export function noWayTo(dest) {
+  const c = FS.compose;
+  if (!c?.host || !c.origin || !FS.kernel || destOpenOf(FS, dest) === false) return null;
+  try {
+    const r = planRoute(FS.kernel, { from: { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, to: dest, unit: c.host.unit,
+      seeds: (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked: palisadeHexes(FS), closed: closedPlaceOf(FS) });
+    return !r.ok && NO_WAY.includes(r.code) ? r.code : null;
+  } catch { return null; }
+}
+/** Whether a host can stand on the tile at all, by the page's own terrain (FS.terrainOf, app.mjs); null: not known. */
+function standable({ p, q, tile }) {
+  try { const mask = FS.terrainOf?.(p, q)?.passable ?? null; return mask === null ? null : ((BigInt(mask) >> BigInt(tile)) & 1n) === 1n; } catch { return null; }
+}
+/**
+ * 「座標で指定する」, 「決める」: three whole numbers that name a tile this host can march to; anything else is refused in words
+ * and the draft keeps the place it had. (launch-lane3 2026-12-25: a blank field was read as 0, so 「決める」 with nothing typed
+ * sent the order to tile 0 of province (0,0), and a typed water tile was taken: an order with no road and its seal off.)
+ */
+function destFromForm(f) {
+  const whole = name => { const v = String(f?.elements?.[name]?.value ?? '').trim(), n = v === '' ? NaN : Number(v); return Number.isInteger(n) ? n : null; };
+  const dest = { p: whole('p'), q: whole('q'), tile: whole('tile') };
+  if (dest.p === null || dest.q === null || dest.tile === null) return failed({ code: 'NoDestination' });
+  if (!tileHex(dest.p, dest.q, dest.tile)) return failed({ code: 'BadTile' });
+  const no = noWayTo(dest);
+  if (no) return failed({ code: no, ...(standable(dest) === false ? { text: () => L`山や水のマスには進めません` } : {}) });
+  return setDestination(dest);
 }
 
 // TEST-ONLY local play, the ordinary march's test entry only: "press now, send when ready" (flocalplay-pending.mjs).
@@ -5437,17 +5537,7 @@ export const ACTIONS = {
     const tips = tipOptions(FS.season);
     FS.compose = { holding:{p:h.p,q:h.q,site:h.site,gen:h.gen}, host: { ...r.entry, id: r.id, troops: r.troops, tile: r.tile, unit: r.unit }, origin: { p: r.p, q: r.q }, stance: 0, retreat: 'never', ratio: null,
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
-    // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
-    { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
-      const routeOf = FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null;
-      c.quick = nearestFirst(from, c.quick, routeOf);
-      // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
-      if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
-      // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
-      //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
-      //  1,100 camp while the step said "take a flag castle")
-      const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
-      if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; } }
+    fillQuick(FS.compose);
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');
@@ -5616,7 +5706,7 @@ export const FORMS = {
   muster: f => musterOrder(formNum(f, 'unit'), formNum(f, 'troops'), null),
   garrison: f => garrisonOrder(formNum(f, 'delta')),
   vigil: f => act('SetVigil', { fields: { start_min: Math.max(0, Math.min(23, Math.trunc(formNum(f, 'hour')))) * 60 } }),
-  dest: f => setDestination({ p: Math.trunc(formNum(f, 'p')), q: Math.trunc(formNum(f, 'q')), tile: Math.trunc(formNum(f, 'tile')) }),
+  dest: f => destFromForm(f),
 };
 fwide.guardLegacy(FORMS, fwide.GUARDED_FORMS, { FS, refuse: failed });
 
