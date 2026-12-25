@@ -55,6 +55,8 @@ pub struct SlotRate {
     /// The reading the next rate is measured from.
     from: Option<(u64, i64)>,
     secs: Option<f64>,
+    /// A length far from the known one, until the next reading confirms it.
+    odd: Option<f64>,
 }
 
 impl SlotRate {
@@ -70,11 +72,20 @@ impl SlotRate {
                 return;
             }
             let x = (now - n0) as f64 / (slot - s0) as f64;
-            // (a test world's clock may be sped up in the middle of a run)
-            self.secs = Some(match self.secs {
-                Some(s) if (0.5..2.0).contains(&(x / s)) => 0.8 * s + 0.2 * x,
-                _ => x,
-            });
+            let near = |known: f64| (0.5..2.0).contains(&(x / known));
+            // One reading across a stop of the chain says minutes a slot.
+            // Taken at once, no window had the two slots left that a Reveal
+            // needs, and open ones were given up. (Two readings say the
+            // same when a test world's clock is sped up.)
+            if near(self.secs()) {
+                self.secs = Some(self.secs.map_or(x, |s| 0.8 * s + 0.2 * x));
+                self.odd = None;
+            } else if self.odd.is_some_and(near) {
+                self.secs = Some(x);
+                self.odd = None;
+            } else {
+                self.odd = Some(x);
+            }
         }
         self.from = Some((slot, now));
     }
@@ -726,6 +737,11 @@ impl PlayDuty {
                     _ => {}
                 }
             }
+            // keeper-pace: the deadline is a slot, reckoned when the write
+            // was planned, and a keeper that has just started takes devnet's
+            // slots for longer than they are. The next plan looks at the
+            // window itself: it sends again, or counts the march as missed.
+            ("reveal", Outcome::Dead { reason, .. }) if reason == "deadline" => {}
             ("reveal", Outcome::Dead { code, .. }) => {
                 let Some(k) = k else { return tracks };
                 if let Some(ts) = self.transits.get_mut(&k) {
@@ -5750,14 +5766,24 @@ mod w6t_tests {
                 r.observe(1_251 + 100 * i, 60 + 36 * i as i64);
             }
             assert!((0.34..0.36).contains(&r.secs()), "{}", r.secs());
-            // A test world's clock is sped up to 30 s a slot: at once.
+            // A test world's clock is sped up to 30 s a slot: the second
+            // reading says so, too.
             r.observe(2_253, 480);
-            assert_eq!((r.deadline(2_253, 60, 300), r.epsilon()), (2_253 + 6, 60));
+            assert_eq!(r.epsilon(), 1);
+            r.observe(2_255, 540);
+            assert_eq!((r.deadline(2_255, 60, 300), r.epsilon()), (2_255 + 6, 60));
             // The Clock went back (another node): measured anew from there.
             r.observe(2_260, 100);
             assert_eq!(r.secs(), 30.0);
             r.observe(2_261, 130);
             assert_eq!(r.secs(), 30.0);
+            // The chain stood still for an hour: that reading says nothing.
+            let mut r = SlotRate::default();
+            for (slot, now) in [(1_000, 0), (1_084, 20), (1_104, 3_620), (1_188, 3_640)] {
+                r.observe(slot, now);
+                assert_eq!(r.epsilon(), 1, "{slot}");
+            }
+            assert!((0.23..0.24).contains(&r.secs()), "{}", r.secs());
         }
 
         #[test]
@@ -6523,7 +6549,7 @@ mod reveal_secrecy_keyfree_tests {
             &mut d,
             &format!("reveal:{h2}:{dep2}"),
             Outcome::Dead {
-                reason: "deadline".into(),
+                reason: "reveal cutoff".into(),
                 code: None,
             },
         );
@@ -6541,6 +6567,35 @@ mod reveal_secrecy_keyfree_tests {
         );
         for t in ["t1", "t2", "t3"] {
             assert_eq!(e.track(t), want, "{t}: a landed march is not expired after");
+        }
+    }
+
+    /// keeper-pace: a write whose reckoned deadline came while the window
+    /// was open. The march was counted as missed and never tried again.
+    #[tokio::test]
+    async fn fkc_pace_a_march_past_its_reckoned_deadline_is_sent_again() {
+        let mut e = KEnv::new();
+        let mut d = e.duty();
+        e.owner_callback("t1");
+        e.chain_anchor(SEASON, ARRIVE, program());
+        let close = SeasonClock::from_season(&e.season).reveal_close(ARRIVE, bell_end() + 2);
+        let key = e.key();
+        for (slot, now) in [(50, close - 240), (650, close - 97), (1_000, close - 13)] {
+            e.try_plan(&mut d, slot, now, None).await.unwrap();
+            assert!(e.engine.is_pending(&key), "{} s left", close - now);
+            assert_eq!(e.track("t1")["state"], "sent");
+            // (the engine lets go of the write and says so)
+            e.engine.cancel(&key, CancelReason::ChainStateObserved);
+            let (reason, code) = ("deadline".into(), None);
+            e.outcome(&mut d, &key, Outcome::Dead { reason, code });
+            assert_eq!(d.stats.reveals_missed, 0);
+        }
+        // The window has closed: missed, once.
+        for (slot, now) in [(1_100, close + 1), (1_150, close + 13)] {
+            e.try_plan(&mut d, slot, now, None).await.unwrap();
+            assert!(!e.engine.is_pending(&key));
+            assert_eq!(d.stats.reveals_missed, 1);
+            assert_eq!(e.track("t1")["state"], "expired");
         }
     }
 

@@ -215,6 +215,10 @@ impl ExpeditionDuty {
                 eprintln!("frontier-keeper: expeditions: {key} landed at slot {slot}");
                 self.landed.push((key.to_string(), *slot))
             }
+            // keeper-pace: a deadline is a slot, reckoned when the write was
+            // planned. The next scan looks at the window itself: it sends
+            // again, or stops.
+            Outcome::Dead { reason, .. } if reason == "deadline" => {}
             Outcome::Failed { err, code, .. } | Outcome::Dead { reason: err, code } => {
                 eprintln!("frontier-keeper: expeditions: {key} refused: {err} (code {code:?})");
                 self.refused
@@ -923,6 +927,19 @@ impl ExpeditionDuty {
 mod tests {
     use super::*;
     use frontier_abi::world_index::{ProvinceKey, WideCoord, WideHostRef};
+
+    #[test]
+    fn a_march_past_its_reckoned_deadline_is_not_given_up() {
+        let mut d = ExpeditionDuty::default();
+        let transit = adr([7; 32]);
+        let key = format!("exp-reveal:{transit}:200");
+        for (reason, given_up) in [("deadline", false), ("late", true)] {
+            let (reason, code) = (reason.into(), None);
+            d.on_outcome(&key, &Outcome::Dead { reason, code });
+            assert_eq!(d.stopped.contains_key(&transit), given_up);
+            assert_eq!(d.refused.len(), usize::from(given_up));
+        }
+    }
 
     /// P10 run 3: the Gather's batch was sized with a probe whose fee payer was not the probe's signer, so every size
     /// "failed" and the transit stopped ("no Gather batch from position 0 fits the packet"). The probe's payer is

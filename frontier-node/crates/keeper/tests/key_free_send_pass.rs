@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 60] = [
+const SELECTED: [&str; 61] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -81,6 +81,7 @@ const SELECTED: [&str; 60] = [
     "archive::tests::fkc_pace_a_pass_plans_few_archives",
     "archive::tests::fkc_pace_one_refused_close_does_not_hold_the_others",
     "archive::tests::fkc_pace_a_region_refused_for_good_takes_its_share_only",
+    "play::reveal_secrecy_keyfree_tests::fkc_pace_a_march_past_its_reckoned_deadline_is_sent_again",
     "archive::tests::fkc_pace_eight_closes_fit_in_one_transaction",
     "pace::fkc_pace_wallets_filled_after_hours_open_no_window_in_vain",
     "pace::fkc_pace_a_catch_up_on_a_failing_node_loses_no_march",
@@ -88,13 +89,14 @@ const SELECTED: [&str; 60] = [
 ];
 
 /// The files the selected tests live in and their module paths.
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
     ("engine.rs", "engine::tests::"),
     ("lib.rs", "tests::"),
     ("health.rs", "health::tests::"),
     ("front.rs", "front::tests::"),
     ("pace.rs", "pace::"),
     ("archive.rs", "archive::tests::"),
+    ("play.rs", "play::reveal_secrecy_keyfree_tests::"),
 ];
 
 /// The file and the name of a test path (`health::tests::x` → `health.rs`,
