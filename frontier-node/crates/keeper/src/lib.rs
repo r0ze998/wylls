@@ -90,6 +90,7 @@ pub mod payerlist;
 pub mod play;
 pub mod playindex;
 pub mod pools;
+mod reads;
 pub mod rent;
 /// world4-research-driver: the `research` role (WideResearchSettle, WideResearchApply).
 #[cfg(feature = "playable-lane")]
@@ -275,9 +276,14 @@ const ANCHORS_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 /// it has just sent have landed, before it goes on to the reveals. A march is
 /// revealed only once its anchor was seen; the last anchors of a catch-up's
 /// pass were still on their way when the pass looked, and the next look came
-/// up to eight minutes later, after their window of five.
-const ANCHOR_LOOKS: u32 = 3;
-const ANCHOR_LOOK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+/// up to eight minutes later, after their window of five. keeper-marches: so
+/// it looks for the reveals, too ([`Keeper::see_reveals`]).
+const LOOKS: u32 = 3;
+const LOOK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// keeper-marches: how often a pass plans and sends reveals ([`Keeper::marches`]).
+const REVEAL_ROUNDS: u32 = 3;
+const REVEAL_KINDS: [&str; 2] = ["reveal", "exp-reveal"];
 
 /// keeper-pace: after this long a pass sends nothing more but reveals; what
 /// is left waits for the next one. So a march whose anchor landed late is
@@ -328,6 +334,7 @@ pub fn bid_milli(class: Class, p_start: u64, slots: u32, season_cap_milli: u64) 
 pub const CANONICAL_BUDGETS: &str = include_str!("../../../../frontier-abi/vectors/budgets.json");
 
 /// What every duty sees of one tick.
+#[derive(Clone, Copy)]
 pub struct Tick<'a> {
     pub slot: u64,
     /// The Clock's `unix_timestamp` (game time).
@@ -1602,9 +1609,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     Some(&[PAYER_CARE_KIND]),
                 )
                 .await;
-            if r.sent > 0 {
-                rep.chain_at_send = self.engine.last_send_chain_slot;
-            }
+        }
+        // keeper-marches: a Reveal the poll did not find goes out again
+        // before the feed is read. In a catch-up that takes longer than its
+        // window stays open.
+        if self.cfg.feed == FeedSource::Rpc {
+            self.send_reveals(slot, &mut r).await;
+        }
+        if r.sent > 0 {
+            rep.chain_at_send = self.engine.last_send_chain_slot;
         }
         self.beat(self.payers.refreshed_slot == Some(slot));
         phase(&mut rep, "care", 0);
@@ -1917,9 +1930,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                             )
                             .await;
                     }
-                    let looks = if r.sent > sent { ANCHOR_LOOKS } else { 0 };
+                    let looks = if r.sent > sent { LOOKS } else { 0 };
                     for _ in 0..looks {
-                        tokio::time::sleep(ANCHOR_LOOK_AFTER).await;
+                        tokio::time::sleep(LOOK_AFTER).await;
                         // (a look that fails ends the looking, not the pass:
                         // the reveals read for themselves)
                         let waits = self
@@ -1939,6 +1952,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 // (a round served later in this slot: the idle ticks post)
                 self.beacon.hold = polled;
             }
+            self.marches(&t, &mut r).await?;
+            if rep.chain_at_send.is_none() && r.sent > 0 {
+                rep.chain_at_send = self.engine.last_send_chain_slot;
+            }
+            phase(&mut rep, "marches", 0);
             // Both indexes are gated before the land and play duties.
             if self.engine.feed_writes_allowed() && LAND_ROLES.iter().any(|r| t.cfg.has_role(r)) {
                 self.fold
@@ -2026,11 +2044,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             phase(&mut rep, "land", 0);
         }
         // Play (W4-C).
-        let play_on = self.engine.feed_writes_allowed()
-            && PLAY_ROLES.iter().any(|r| self.cfg.has_role(r))
-            && !PLAY_ROLES
-                .iter()
-                .all(|r| self.unsupported_roles.contains(r));
+        let play_on = self.play_on();
         // The CU-meter test of a failed version reads the feed's meta,
         // which the play index pulls (W6T-2).
         self.engine.expect_tx_meta = play_on;
@@ -2065,27 +2079,14 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     .iter()
                     .map(|&(p, q)| (p as i16, q as i16))
                     .collect();
-                // Only the queued material and nudges leave the API's state
-                // (W6T-2): the status, tracks and dedupe keys stay served.
-                let mut shared = {
-                    let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                    Shared {
-                        reveals: std::mem::take(&mut s.reveals),
-                        nudges: std::mem::take(&mut s.nudges),
-                        ..Shared::default()
-                    }
-                };
                 let r2 = self
                     .play
-                    .plan_core(
+                    .plan_rest(
                         &t,
                         &self.port,
-                        &self.drand,
-                        &mut self.rounds,
                         &mut self.engine,
                         &self.beacon.anchors,
                         &mut self.seeds,
-                        &mut shared,
                         self.journal.as_ref(),
                         &provinces.into_iter().collect::<Vec<_>>(),
                     )
@@ -2106,18 +2107,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 } else {
                     Ok(())
                 };
-                // P13: the rim → wide expeditions (after the play duty read the provinces; its next
-                // plan takes the departure bells handed over here)
+                // P13: the rim → wide expeditions, their Reveals apart ([`Self::marches`])
                 #[cfg(feature = "playable-lane")]
                 let r4 = if r2.is_ok() {
                     self.expeditions
                         .plan(
                             &t,
                             &self.port,
-                            &self.drand,
-                            &mut self.rounds,
                             &mut self.engine,
-                            &mut self.play,
+                            &self.play,
                             &mut self.seeds,
                             &self.beacon.anchors,
                         )
@@ -2129,24 +2127,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 let r4: fclient::ports::PortResult<()> = Ok(());
                 self.play.guard_reveals(&t, &mut self.engine);
                 let blocking = self.play.blocking(&t, &self.engine);
-                {
-                    // Merge back: material the play duty could not take
-                    // yet stays queued ahead of what the API queued since.
-                    let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                    let newer_reveals = std::mem::take(&mut s.reveals);
-                    let newer_nudges = std::mem::take(&mut s.nudges);
-                    s.reveals = std::mem::take(&mut shared.reveals);
-                    s.reveals.extend(newer_reveals);
-                    s.nudges = std::mem::take(&mut shared.nudges);
-                    s.nudges.extend(newer_nudges);
-                    s.tracks.extend(std::mem::take(&mut shared.tracks));
-                    s.blocking = blocking;
-                    // fix-gw-highs: the admission the play duty published
-                    // on this tick's copy (the API's zero-RPC checks).
-                    if let Some(a) = shared.admission.take() {
-                        s.admission = Some(a);
-                    }
-                }
+                self.shared
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .blocking = blocking;
                 for (sig, units, meter) in self.play.index.failed_meta.drain(..) {
                     self.engine.note_tx_meta(sig, units, meter);
                 }
@@ -2263,6 +2247,170 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.beat(false);
         self.publish(slot, now, bell);
         Ok(rep)
+    }
+
+    /// Whether the play duties work in this pass.
+    fn play_on(&self) -> bool {
+        self.engine.feed_writes_allowed()
+            && PLAY_ROLES.iter().any(|r| self.cfg.has_role(r))
+            && !PLAY_ROLES
+                .iter()
+                .all(|r| self.unsupported_roles.contains(r))
+    }
+
+    /// keeper-marches: plans the Reveals of this pass and sends them, before
+    /// the land and play duties read anything. A march has the minutes of its
+    /// reveal window. Behind the other duties its Reveal waited for the 60 to
+    /// 100 calls they make to a public node, and one of those that failed
+    /// ended the pass without it.
+    ///
+    /// On a public node also what became of them is seen to here, in
+    /// [`REVEAL_ROUNDS`]: one lost on its way, or refused because another
+    /// march took the place first, goes out again now. The next pass may come
+    /// to it after the window. (On a chain of its own a pass takes less than
+    /// a second.)
+    async fn marches(
+        &mut self,
+        t: &Tick<'_>,
+        r: &mut crate::engine::StepReport,
+    ) -> Result<(), String> {
+        let mut t = *t;
+        let polled = t.cfg.feed == FeedSource::Rpc;
+        let rounds = if polled { REVEAL_ROUNDS } else { 1 };
+        let mut failed = vec![];
+        for round in 1..=rounds {
+            if !self.play_on() {
+                break;
+            }
+            let sent = r.sent;
+            failed = self.plan_reveals(&t).await?;
+            self.send_reveals(t.slot, r).await;
+            if round == rounds || (r.sent == sent && failed.is_empty()) {
+                break;
+            }
+            self.see_reveals(&mut t, r).await;
+            self.play.feed_read = true; // (this pass has read it)
+        }
+        for why in failed {
+            self.alert(t.slot, "marches", format!("not planned, retried: {why}"));
+        }
+        Ok(())
+    }
+
+    /// Plans the Reveals that are due. Returns the reads that failed: they are
+    /// made again. An error is a journal that cannot give back what players
+    /// handed over: it ends the pass, and the keeper (`main.rs`).
+    async fn plan_reveals(&mut self, t: &Tick<'_>) -> Result<Vec<String>, String> {
+        // Only the queued material and nudges leave the API's state (W6T-2):
+        // the status, tracks and dedupe keys stay served.
+        let mut shared = {
+            let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            Shared {
+                reveals: std::mem::take(&mut s.reveals),
+                nudges: std::mem::take(&mut s.nudges),
+                ..Shared::default()
+            }
+        };
+        let legacy = self
+            .play
+            .plan_marches(
+                t,
+                &self.port,
+                &self.drand,
+                &mut self.rounds,
+                &mut self.engine,
+                &self.beacon.anchors,
+                &mut shared,
+                self.journal.as_ref(),
+            )
+            .await
+            .map_err(|e| e.to_string());
+        {
+            // Merge back: material the play duty could not take yet stays
+            // queued ahead of what the API queued since.
+            let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            let newer_reveals = std::mem::replace(&mut s.reveals, shared.reveals);
+            let newer_nudges = std::mem::replace(&mut s.nudges, shared.nudges);
+            s.reveals.extend(newer_reveals);
+            s.nudges.extend(newer_nudges);
+            s.tracks.extend(shared.tracks);
+            // fix-gw-highs: the admission the play duty published on this
+            // tick's copy (the API's zero-RPC checks).
+            if shared.admission.is_some() {
+                s.admission = shared.admission;
+            }
+        }
+        if let Err(why) = &legacy {
+            if why.contains(play::FATAL_JOURNAL_MARKER) {
+                return Err(why.clone());
+            }
+        }
+        // (what the play duty just learned of the feed may stop all writes)
+        #[cfg(feature = "playable-lane")]
+        let wide = if self.play_on() {
+            self.expeditions
+                .plan_reveals(
+                    t,
+                    &self.port,
+                    &self.drand,
+                    &mut self.rounds,
+                    &mut self.engine,
+                    &mut self.play,
+                    &self.beacon.anchors,
+                )
+                .await
+                .map_err(|e| e.to_string())
+        } else {
+            Ok(())
+        };
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = Ok(());
+        self.play.guard_reveals(t, &mut self.engine);
+        Ok([legacy, wide].into_iter().filter_map(Result::err).collect())
+    }
+
+    /// Sends the next version of every Reveal that needs one.
+    async fn send_reveals(&mut self, slot: u64, r: &mut crate::engine::StepReport) {
+        self.engine
+            .send_some(
+                &self.port,
+                &mut self.payers,
+                self.journal.as_ref(),
+                slot,
+                r,
+                None,
+                |w| w.class == Class::W,
+                None,
+            )
+            .await;
+    }
+
+    /// Looks for the Reveals on their way until all have landed or were
+    /// refused, [`LOOKS`] times at most; `t` is the chain's time then.
+    async fn see_reveals(&mut self, t: &mut Tick<'_>, r: &mut crate::engine::StepReport) {
+        for _ in 0..LOOKS {
+            tokio::time::sleep(LOOK_AFTER).await;
+            let Ok(clock) = self.port.clock().await else {
+                continue;
+            };
+            (t.slot, t.now) = (clock.slot, clock.unix_timestamp);
+            self.health.saw_clock(t.now);
+            for kind in REVEAL_KINDS {
+                if self.engine.unresolved_of_kind(kind) == 0 {
+                    continue;
+                }
+                let seen = self
+                    .engine
+                    .poll_kind(&self.port, self.journal.as_ref(), t.slot, kind)
+                    .await;
+                let bell = t.clock.bell_at(t.now).unwrap_or(0);
+                self.take_outcomes(&seen.outcomes, bell);
+                merge_step(r, seen);
+            }
+            if !self.engine.on_its_way(&REVEAL_KINDS) {
+                break;
+            }
+        }
     }
 
     /// The duties' reactions to the outcomes a poll reported.
