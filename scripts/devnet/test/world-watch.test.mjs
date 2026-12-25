@@ -11,7 +11,7 @@ import { backupCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCh
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { fromHealth } from '../production/status-view.mjs';
 import { seasonPda } from '../../../permutation-gateway/client/src/frontier/addresses.mjs';
-import { DEVNET_GENESIS_HASH, GENESIS, PROGRAM, SEASON, answer, chainFetch, freezeWorld, heraldFetch } from './fixtures/freeze-world.mjs';
+import { DEVNET_GENESIS_HASH, GENESIS, PROGRAM, SEASON, answer, chainFetch, freezeWorld, heraldFetch, operatorDay } from './fixtures/freeze-world.mjs';
 
 const NOW = GENESIS + 100 * 600 + 30; // turn 100
 const season = { genesisTs: GENESIS, bellSecs: 600, statusName: 'Running', programId: PROGRAM, seasonAddress: SEASON };
@@ -273,6 +273,29 @@ test('what a stranger sees: page, the right world behind it, the MCP, the certif
   assert.equal(certCheck({ host: 'h', now: NOW, cert: { error: 'timeout' } }).level, 'FAIL');
 });
 
+test('a gateway that is up but stuck: an answer of a day that is over, no way to the chain, or the blockhash of five minutes ago', async () => {
+  const clock = { now: NOW }, herald = heraldFetch(healthy(), clock);
+  const look = async (over = {}, prev = null) => { const r = await watch(args('--no-rpc'), loadWorld('4'), prev, quietIo({ now: () => clock.now, fetch: async (url) => { const p = new URL(url).pathname; return over[p] ? over[p]() : herald(url); } })); const by = (k) => r.report.checks.find((c) => c.key === k); return { answer: by('gateway.answer'), chain: by('gateway.chain'), state: r.state }; };
+  const JOIN = '/gw/f/sponsor/join', RELAY = '/gw/f/relay', day = (now) => ({ on: true, available: true, ...operatorDay(now) });
+  const well = await look(); assert.deepEqual([well.answer.level, well.chain.level], ['OK', 'OK']);
+  // a day that ended three days ago is no answer of today, with and without the hour of its end; the first seconds after midnight are
+  for (const body of [day(NOW - 3 * 86400), { ...day(NOW - 3 * 86400), resetsAt: undefined }]) { const { answer: a } = await look({ [JOIN]: () => answer(200, body) }); assert.equal(a.level, 'FAIL'); assert.match(a.detail, /2026-12-18.*is over/); assert.match(a.ja, /終わった日/); }
+  clock.now = operatorDay(NOW).resetsAt + 20; assert.equal((await look({ [JOIN]: () => answer(200, day(NOW)) })).answer.level, 'OK'); clock.now = NOW;
+  // free starts used up: a person reads until when, not a number of seconds
+  assert.match((await look({ [JOIN]: () => answer(200, { ...day(NOW), available: false }) })).answer.detail, /used up until 2026-12-22 00:00:00 JST/);
+  // the chain behind it
+  const refused = () => { throw Object.assign(new TypeError('x'), { name: 'TimeoutError' }); };
+  for (const [r, why] of [[() => answer(502, { error: 'fetch failed' }), /HTTP 502/], [refused, /no answer in 15 s/], [() => answer(200, { feePayer: 'x' }), /no blockhash/]]) { const { answer: a, chain } = await look({ [RELAY]: r }); assert.deepEqual([a.level, chain.level], ['OK', 'FAIL']); assert.match(chain.detail, why); assert.match(chain.detail, /no order/); }
+  const old = await (await herald(`http://127.0.0.1${RELAY}`)).json(), same = { [RELAY]: () => answer(200, old) };
+  const first = await look(same); assert.equal(first.chain.level, 'OK', 'one look cannot tell');
+  clock.now += 30; assert.equal((await look(same, first.state)).chain.level, 'OK', 'nor two at once, by hand');
+  clock.now += 270; const second = await look(same, first.state); assert.equal(second.chain.level, 'FAIL'); assert.match(second.chain.detail, /same blockhash as 5 min ago/);
+  clock.now += 300; const third = await look(same, second.state); assert.match(third.chain.detail, /same blockhash as 10 min ago/);
+  assert.equal((await look({}, third.state)).chain.level, 'OK');
+  // no door, no question behind it
+  assert.equal((await look({ [JOIN]: () => answer(502, 'x') })).chain, undefined);
+});
+
 test('the public address from a file (a quick tunnel changes its name): read every run; empty or missing is a FAIL, not a skip', async () => {
   const w = healthy(), clock = { now: NOW };
   const herald = heraldFetch(w, clock);
@@ -293,7 +316,7 @@ test('the public address from a file (a quick tunnel changes its name): read eve
 test('the players\' door: a dead gateway is a FAIL; free starts off or used up are said', async () => {
   const w = healthy(), clock = { now: NOW };
   const herald = heraldFetch(w, clock);
-  const door = async (r) => (await watch(args('--no-rpc'), loadWorld('4'), null, quietIo({ fetch: async (url) => (new URL(url).pathname.startsWith('/gw/') ? r() : herald(url)) }))).report.checks.find((c) => c.key === 'gateway.answer');
+  const door = async (r) => (await watch(args('--no-rpc'), loadWorld('4'), null, quietIo({ fetch: async (url) => (new URL(url).pathname === '/gw/f/sponsor/join' ? r() : herald(url)) }))).report.checks.find((c) => c.key === 'gateway.answer');
   assert.equal((await door(() => answer(200, { on: true, available: true }))).level, 'OK');
   assert.equal((await door(() => answer(502, 'Bad gateway'))).level, 'FAIL');
   assert.equal((await door(() => { throw Object.assign(new TypeError('x'), { cause: { code: 'ECONNREFUSED' } }); })).level, 'FAIL');

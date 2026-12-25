@@ -223,6 +223,39 @@ export function reachCheck({ key, name, ja, url, r, seconds = 15 }) {
   return r.ok ? check('OK', key, `${name} ${url} HTTP ${r.status} (${r.ms} ms)`, `${ja}は開けます`) : check('FAIL', key, `${name} ${url} HTTP ${r.status}`, `${ja}が開けません（HTTP ${r.status}）`);
 }
 
+/**
+ * The players' door, from inside: `r` = the answer of GET /gw/f/sponsor/join (herald → gateway); `free` = newcomers start for free here.
+ * The gateway writes the operator's day into it. A day that is over means that this is no answer of now: it hangs, or something keeps an
+ * old answer. (`resetsAt` = when that day ends, unix seconds; without it: once the day is over everywhere on earth.)
+ */
+export function doorCheck({ r, free, now, seconds = 10 }) {
+  const say = (lv, detail, ja) => check(lv, 'gateway.answer', detail, ja), b = r.body;
+  if (r.error || !r.ok || typeof b?.on !== 'boolean') { const why = noAnswer(r, seconds); return say('FAIL', `orders are not taken: the gateway behind the herald: ${why.en}`, `命令の受付（ゲートウェイ）が答えません: ${why.ja}`); }
+  const ends = Number.isFinite(b.resetsAt) ? b.resetsAt : /^\d{4}-\d\d-\d\d$/.test(b.day ?? '') ? Date.parse(b.day) / 1000 + 36 * 3600 : null;
+  if (ends !== null && now - ends > 120) return say('FAIL', `the gateway answers for ${b.day ?? 'a day'}, which is over since ${round((now - ends) / 3600)} h: it hangs, or an old answer is kept in front of it`, `命令の受付（ゲートウェイ）が、もう終わった日（${b.day ?? '不明'}）の答えを返しています。固まっている疑いがあります`);
+  if (free && !b.on) return say('WARN', 'the gateway answers, but free starts are switched OFF: a newcomer cannot begin', '受付は動いていますが、無料の開始が切られています。新しい人は始められません');
+  if (free && b.available === false) return say('WARN', `today's free starts are used up until ${Number.isFinite(b.resetsAt) ? jst(b.resetsAt) : b.resetsAt ?? 'tomorrow'}`, '今日の無料の開始枠が終わりました。新しい人は明日まで始められません');
+  return say('OK', `the gateway answers${free ? '; a newcomer can start for free' : ''}`, '受付は動いています');
+}
+
+/**
+ * Can that door send anything? The answer above comes from the gateway's own file. `r` = GET /gw/f/relay: a blockhash that the gateway read
+ * from its RPC at most a second ago, and no order can be built without one. The chain makes a new one several times a second: the one
+ * of the last look again means that nothing is read any more. `prev` = {hash, at} → {check, rec}
+ */
+export function doorChainCheck({ r, prev = null, now, seconds = 15 }) {
+  const say = (lv, detail, ja) => check(lv, 'gateway.chain', detail, ja), hash = r.ok && typeof r.body?.blockhash === 'string' && r.body.blockhash ? r.body.blockhash : null;
+  if (hash === null) { const why = r.ok ? { en: 'no blockhash in its answer', ja: '答えに必要な値がありません' } : noAnswer(r, seconds); return { check: say('FAIL', `the gateway answers, but does not reach the chain: ${why.en}: no order can be sent`, `受付は動いていますが、チェーンにつながりません: ${why.ja}。命令を送れません`), rec: prev }; }
+  const rec = prev?.hash === hash ? prev : { hash, at: now }, old = now - rec.at;
+  if (old >= 60) return { check: say('FAIL', `the gateway hands out the same blockhash as ${round(old / 60, 0)} min ago: it no longer reads the chain, and no order can land`, `受付が${round(old / 60, 0)}分前と同じ値を配っています。チェーンを読めておらず、命令は届きません`), rec };
+  return { check: say('OK', 'the gateway reads the chain', '受付はチェーンとつながっています'), rec };
+}
+/** Why there is no usable answer, for the log and for the person. `r` = {status, ok, body} from the reader, or {error}. */
+export function noAnswer(r, seconds) {
+  if (r.error) return netError(r.error, seconds);
+  return r.ok ? { en: 'its answer is not the one expected', ja: '答えの形が違います' } : { en: `HTTP ${r.status}`, ja: `HTTP ${r.status}` };
+}
+
 /** The certificate a visitor's browser gets. `cert` = {validTo (ms), authorized, reason} or {error}. */
 export function certCheck({ host, cert, now, limits = DEFAULT_LIMITS.certDays }) {
   if (cert.error) return check('FAIL', 'public.cert', `${host}: no TLS answer (${cert.error})`, `${host} の証明書を確認できません`);
@@ -368,6 +401,7 @@ const HIDES = Object.freeze({
   'herald.ingest': ['turns.herald', 'keeper', 'funds.pools'], // /h/status itself did not answer
   'turns.read': ['turns'],
   'rpc.answer': ['turns.cause'],
+  'gateway.answer': ['gateway.chain'],
   'public.page': ['public.world', 'public.cert'],
   'public.mcp': ['public.mcp-cert'],
   'process.list': ['process'],

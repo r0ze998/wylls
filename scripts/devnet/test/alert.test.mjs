@@ -63,6 +63,7 @@ test('what a second failure hides is unknown, not fixed: "over" needs a look tha
     ['turns.posted', [c('WARN', 'turns.read'), ...okOf('turns.advance')], okOf('turns.advance', 'turns.posted')],
     ['gateway.answer', [c('FAIL', 'world.identity')], okOf('world.identity', 'gateway.answer')],
     ['funds.pools', [c('WARN', 'herald.ingest')], okOf('herald.ingest', 'funds.pools')],
+    ['gateway.chain', [c('FAIL', 'gateway.answer')], okOf('gateway.answer', 'gateway.chain')],
     ['public.cert', [c('FAIL', 'public.page')], okOf('public.page', 'public.cert')],
     ['service.keeper', [c('FAIL', 'service.list')], okOf('service.keeper')],
   ];

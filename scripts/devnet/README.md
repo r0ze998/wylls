@@ -224,7 +224,8 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
 | `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours) | 7 | 2, or one funder dry |
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
-| `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer |
+| `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer, or one of a day that is over |
+| `gateway.chain`: the gateway hands out a blockhash that it has just read (no order without one) | | none, or the one of the last look |
 | `residents.act`: minutes since an AI resident's order landed | 120 | 240 |
 | `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
 | `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted; 15 min; 15 GiB | gone; 30 min; 5 GiB |

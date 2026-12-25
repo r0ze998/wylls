@@ -67,6 +67,9 @@ export const purse = (m) => Array(4).fill(Math.max(0.02, (20 - (m * 19.92) / STO
 export const answer = (status, body, headers = {}) => ({ ok: status >= 200 && status < 300, status, type: 'basic', headers: new Headers({ 'content-type': 'application/json', ...headers }),
   text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), json: async () => body });
 
+/** permutation-gateway/src/frontier/join-sponsor.mjs operatorDay(), at unix seconds: {day, resetsAt}. */
+export const operatorDay = (now) => { const n = Math.floor((now + 9 * 3600) / 86400); return { day: new Date(n * 86400_000).toISOString().slice(0, 10), resetsAt: (n + 1) * 86400 - 9 * 3600 }; };
+
 /** The herald's public answers at `clock.now` (unix seconds) as a fetch, the players' door included. `seen` collects the paths. */
 export function heraldFetch(world, clock, { status = {}, seen = null } = {}) {
   const rings = new Map();
@@ -86,7 +89,9 @@ export function heraldFetch(world, clock, { status = {}, seen = null } = {}) {
     if ((m = /^\/h\/world\/ring\/(\d+)$/.exec(path))) return rings.has(Number(m[1])) ? answer(200, { v: 1, d: Number(m[1]), provinces: rings.get(Number(m[1])).filter(open).map((x) => ({ p: x.p, q: x.q, region: x.region, openedBell: x.first })) }) : answer(404, { error: 'NoSuchRing' });
     if ((m = /^\/h\/province\/(-?\d+,-?\d+)\/latest$/.exec(path))) return at.has(m[1]) && open(world.land[at.get(m[1])]) ? answer(200, { v: 1, key: `pv:${m[1]}`, bell: f.next[at.get(m[1])], slot: 1 }) : answer(404, { error: 'NoSuchProvince' });
     if ((m = /^\/h\/bell\/(\d+)\/region\/(\d+)$/.exec(path))) return Number(m[2]) < REGIONS && Number(m[1]) <= f.posted[Number(m[2])] ? answer(200, { v: 1, bell: Number(m[1]), region: Number(m[2]) }) : answer(404, { code: 'NotYet' });
-    if (path === '/gw/f/sponsor/join') return answer(200, { on: true, day: '2026-12-20', available: true, requireGuest: true });
+    // the gateway behind the herald: the operator's day (it changes at midnight in Japan), and a blockhash that it has just read from the chain
+    if (path === '/gw/f/sponsor/join') return answer(200, { on: true, ...operatorDay(clock.now), available: true, requireGuest: true });
+    if (path === '/gw/f/relay') return answer(200, { feePayer: 'made-up', blockhash: `made-up-${clock.now}`, lastValidBlockHeight: Math.floor(clock.now * 2.5) + 150, programId: PROGRAM, quota: { left: 40 } });
     return answer(404, { error: 'nope' });
   };
 }

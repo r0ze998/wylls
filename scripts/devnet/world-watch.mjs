@@ -38,7 +38,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -283,14 +283,12 @@ async function worldPart(world, prev, now, x) {
   const t = turnsCheck({ season: h.season, nexts: h.nexts, posted: h.posted, lookedBack: h.lookedBack, prev: prev?.turns ?? null, now, limits: world.limits.turns });
   const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days)].filter(Boolean);
   if (h.unread > 0 && !checks.some((c) => c.key === 'turns.read')) checks.push(line('WARN', 'turns.read', `${h.unread} of the herald's land and seed pages gave no answer this time`, `画面用サーバーの土地や乱数のページのうち${h.unread}件が読めませんでした`));
-  // the players' door (herald → gateway), and whether a newcomer can start for free now
-  const g = await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 });
-  const door = (level, detail, ja) => checks.push(line(level, 'gateway.answer', detail, ja));
-  if (g.error || !g.ok || typeof g.body?.on !== 'boolean') { const why = g.error ? netError(g.error, 10) : { en: `HTTP ${g.status}`, ja: `HTTP ${g.status}` }; door('FAIL', `orders are not taken: the gateway behind the herald: ${why.en}`, `命令の受付（ゲートウェイ）が答えません: ${why.ja}`); }
-  else if (world.freeStart && !g.body.on) door('WARN', 'the gateway answers, but free starts are switched OFF: a newcomer cannot begin', '受付は動いていますが、無料の開始が切られています。新しい人は始められません');
-  else if (world.freeStart && g.body.available === false) door('WARN', `today's free starts are used up until ${g.body.resetsAt ?? 'tomorrow'}`, '今日の無料の開始枠が終わりました。新しい人は明日まで始められません');
-  else door('OK', `the gateway answers${world.freeStart ? '; a newcomer can start for free' : ''}`, '受付は動いています');
-  return { h, late: t.checks.some((c) => c.level !== 'OK'), turns: t.rec, checks };
+  // the players' door (herald → gateway): does it answer, can a newcomer start for free now, and does it still reach the chain?
+  const door = doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });
+  checks.push(door);
+  let doorChain = prev?.door ?? null;
+  if (door.level !== 'FAIL') { const c = doorChainCheck({ r: await get(x.fetch, `${world.herald}/gw/f/relay`, { seconds: 15 }), prev: doorChain, now }); checks.push(c.check); doorChain = c.rec; }
+  return { h, late: t.checks.some((c) => c.level !== 'OK'), turns: t.rec, door: doorChain, checks };
 }
 
 /** A public-host file holds what the herald's --public-host takes, "127.0.0.1,name.example": the first name that is not this machine. */
@@ -372,7 +370,7 @@ export async function watch(o, world, prev = null, io = {}) {
   const m = machinePart(o, world, prev, now, x);
   const checks = [...w.checks, ...c.checks, ...pub, ...m.checks];
   return { report: { schema: REPORT_SCHEMA, at: jst(now), world: world.world, label: world.label, overall: overallOf(checks), checks },
-    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, residents: m.residents } };
+    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, residents: m.residents } };
 }
 
 /** The last run's state, or null. Another world's file is refused: comparing two worlds would hide a stall. */

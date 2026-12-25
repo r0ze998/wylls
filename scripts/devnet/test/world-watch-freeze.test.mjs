@@ -20,7 +20,7 @@ async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null
   const herald = heraldFetch(world, clock), chain = chainFetch(world, clock);
   const o = parseArgs(['--world', '4', '--state', '/made-up/state.json', ...args]);
   const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
-    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
+    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {};
   let state = null, report = null;
   for (let m = from; m <= to; m += 5) {
@@ -105,6 +105,11 @@ test('nobody outside watches this machine: a person is told once a day until it 
   assert.deepEqual(told.map((s) => [s.minute <= 20, s.text.includes('早めに確認してください')]), [[true, true], [false, true]], JSON.stringify(told));
   assert.equal(told[1].minute - told[0].minute, 24 * 60);
   for (const url of ['none', 'https://beat.example.test/SECRET']) assert.deepEqual(await day({ ...CHANNEL, WYLLS_HEARTBEAT_URL: url }), [], url);
+});
+
+test('a gateway that lost the chain, behind a page that looks well: told on the second look, and once more when it is over', async () => {
+  const { sent } = await replay(freezeWorld({ lateFrom: Infinity, stopAt: Infinity, minutes: 420 }), { to: 420, door: (now, url) => (url.endsWith('/gw/f/relay') && now >= GENESIS + 300 * 60 && now < GENESIS + 360 * 60 ? answer(502, { error: 'fetch failed' }) : null) });
+  assert.deepEqual(sent.filter((s) => s.text.includes('gateway.chain')).map((s) => [s.minute, s.text.includes('直りました')]), [[305, false], [365, true]]);
 });
 
 test('a dead herald is told on the second look, a dead watch by the age of its last report', async () => {

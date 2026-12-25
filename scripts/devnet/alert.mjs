@@ -105,6 +105,7 @@ const FIRST = {
   keeper: { ja: 'ターンを進める係（キーパー）の記録を見て、止まっていれば起動し直してください', en: 'read the keeper\'s log, and start it again if it stopped' },
   public: { ja: 'トンネルとドメインを確かめてください', en: 'check the tunnel and the domain' },
   gateway: { ja: '受付（ゲートウェイ）の記録を見てください', en: 'look at the gateway\'s log' },
+  'gateway.chain': { ja: '受付（ゲートウェイ）の記録と、RPC（チェーンの窓口）の契約の残りを見てください', en: 'look at the gateway\'s log, and whether its RPC provider still serves it (limit used up?)' },
   herald: { ja: '画面用サーバー（ヘラルド）の記録を見てください', en: 'look at the herald\'s log' },
   process: { ja: '止まった理由を記録で見てから、起動し直してください', en: 'read why it stopped in its log, then start it again' },
   service: { ja: 'journalctl で止まった理由を見てから、起動し直してください', en: 'read why it stopped with journalctl, then start it again' },

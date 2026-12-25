@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { channelOf } from '../alert.mjs';
 import { jst } from '../world-watch-checks.mjs';
 import { parseUnit } from '../production/unit-lint.mjs';
-import { GENESIS, freezeWorld, heraldFetch } from './fixtures/freeze-world.mjs';
+import { GENESIS, freezeWorld, heraldFetch, operatorDay } from './fixtures/freeze-world.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ww-run-')));
@@ -52,6 +52,7 @@ async function world() {
     const a = await answerTo(`http://127.0.0.1${req.url}`);
     let body = await a.json();
     if (req.url === '/h/season') body = { ...body, genesisTs: unix() - minute * 60, latestUnix: unix() };
+    if (req.url === '/gw/f/sponsor/join') body = { ...body, ...operatorDay(unix()) };
     res.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   });
   const profile = JSON.parse(fs.readFileSync(path.join(DIR, 'devnet-world4-profile.json'), 'utf8'));
