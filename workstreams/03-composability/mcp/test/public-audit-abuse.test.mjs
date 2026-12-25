@@ -9,15 +9,19 @@
 //   A9 a caller that hangs up before the answer has its line too (a real socket on this machine)
 //   A10 a few callers with many refused requests do not keep the refused lines of others out
 //   A11 a full disk: the operator reads it in the server's own log, once, with the number of lines lost
+//   A12 rehearsed writes are counted like any other request
+//   A13 the server's own log lies on that full disk too: its lines are lost, and nothing else happens (src/server-log.mjs)
 //   A6 an AI that plays every turn for two weeks has every line; without a budget nothing changes; the settings
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { audited, createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
 import { PlayGate } from '../src/public-play.mjs';
+import { serverLog } from '../src/server-log.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { virtualTime, socketlessServer, judgingGateway } from './junk-sim.mjs';
@@ -214,4 +218,22 @@ test('A12 a rehearsed write is counted like any other request: a crowd rehearsin
   }
   assert.equal(rehearsed, 20);
   assert.ok(out.filter(l => l.tool === 'submit_signed_act').length <= 5, `${out.length} lines`);
+});
+
+test('A13 the server\'s own log on the same full disk: its lines are lost and nothing else happens; with room they are written again', async () => {
+  const noRoom = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }), tick = () => new Promise(r => setImmediate(r));
+  // as node's own standard error to a file: the failure is told a moment later, and one that nobody listens for ends the process
+  let room = false, t = T0; const got = [];
+  const stream = Object.assign(new EventEmitter(), { write(line) { if (room) got.push(line); else process.nextTick(() => stream.emit('error', noRoom)); return room; } });
+  const a = createAudit({ write: () => { if (!room) throw noRoom; }, salt: 's', server: 'public', now: () => t, log: serverLog({ stream, limits: { now: () => t } }) });
+  for (let i = 0; i < 5; i++) { t += 600_000; a.record(req('203.0.113.5')); await tick(); }
+  assert.deepEqual(got, []);
+  room = true; a.record(req('203.0.113.5'));
+  assert.deepEqual(got, ['[wylls-mcp-public] audit: lines are written again; 5 were lost\n']);
+  // (a node older than 20.4 throws at once instead)
+  assert.doesNotThrow(() => serverLog({ stream: Object.assign(new EventEmitter(), { write() { throw noRoom; } }) })('lost'));
+  // the start file hands this log on, and writes to standard error in no other way (`console.error` before it ends is safe: node's console bears a failed write)
+  const bin = readFileSync(new URL('../bin/wylls-mcp-public.mjs', import.meta.url), 'utf8');
+  assert.match(bin, /^const log = serverLog\(\);$/m);
+  assert.doesNotMatch(bin, /stderr|stdout/);
 });
