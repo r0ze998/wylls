@@ -322,17 +322,19 @@ export class JoinSponsorBook {
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
     const say = (r, n) => (typeof r[1] === 'function' ? r[1](n) : r[1]);
     if (lim.requireGuest && !guest) throw this.refuse(403, R.guestRequired[0], say(R.guestRequired), {}, who);
-    // Fair shares: what is kept for the first villages of today's Joins (this wallet's own is there for it), and what this
-    // one needs: a Join also the room for its village.
-    const kept = this.promised(L, done);
-    const own = V && kept.delete(wallet);
+    // Fair shares: what is kept for the first villages of today's Joins, and what this one needs: a Join also the room for
+    // its village. A village whose place was kept meets only the caps themselves: when more was promised than fits (the
+    // shares were turned on during the day, or the cluster's rent rose), the first to come still get theirs.
+    const promised = this.promised(L, done);
+    const own = V && promised.has(wallet);
+    const kept = own ? 0 : promised.size;
     if (V) this.villageWorst = Math.max(this.villageWorst, worst);
     const withVillage = !V && !!lim.fairShares && !!lim.firstVillage;
     const units = withVillage ? 2 : 1;
-    const used = L.count + h.count + kept.size;
+    const used = L.count + h.count + kept;
     // the SAME daily caps for both kinds: a first village is one more unit of the count and its lamports
     if (used + units > lim.dailyCount) throw this.refuse(429, R.dailyCount[0], say(R.dailyCount, lim.dailyCount), retry, who);
-    if (this.spent(L) + worst + (kept.size + units - 1) * this.villageWorst > lim.dailyLamports) throw this.refuse(429, R.dailySol[0], say(R.dailySol), retry, who);
+    if (this.spent(L) + worst + (kept + units - 1) * this.villageWorst > lim.dailyLamports) throw this.refuse(429, R.dailySol[0], say(R.dailySol), retry, who);
     if (!V && lim.releases) {
       const r = releasedNow({ cap: lim.dailyCount, releases: lim.releases, nowMs: this.now(), endsAt });
       if (used + units > Math.max(units, r.units)) throw this.refuse(429, R.dailyCount[0], 'join refused: the free Joins released so far today are used up; more are released later today', { retryAt: r.nextAt }, who);
@@ -453,10 +455,14 @@ export class JoinSponsorBook {
   publicView() {
     const s = this.snapshot();
     const left = s.left.count > 0 && s.left.lamports > 0;
+    // (what reserveAct may spend: not the SOL kept for first villages; the marches also have their share)
+    const free = s.left.lamports - (s.kept?.lamports ?? 0);
+    const marchShare = () => !this.limits.fairShares || shareWait({ mine: (this.ledger().L.acts?.marches?.lamports ?? 0) + this.heldActs.marchLamports, units: 1, free,
+      cap: this.limits.dailyLamports, nowMs: this.now(), endsAt: s.resetsAt }) === null;
     return { on: true, day: s.day, resetsAt: s.resetsAt, available: this.limits.fairShares || this.limits.releases ? this.roomForNewcomer() : left, requireGuest: this.limits.requireGuest,
-      ...(s.acts ? { acts: { on: true, available: s.acts.left.count > 0 && s.left.lamports > 0 } } : {}),
+      ...(s.acts ? { acts: { on: true, available: s.acts.left.count > 0 && free > 0 } } : {}),
       // (launch lane 2: the operator-paid marches, beside the acts they are counted in; absent without --sponsor-marches)
-      ...(s.acts?.marches ? { marches: { on: true, available: s.acts.left.count > 0 && s.acts.marches.left > 0 && s.left.lamports > 0 } } : {}),
+      ...(s.acts?.marches ? { marches: { on: true, available: s.acts.left.count > 0 && s.acts.marches.left > 0 && free > 0 && marchShare() } } : {}),
       // item25-1-village: the first village is sponsored too (same caps, so the same availability); absent when off
       ...(this.limits.firstVillage ? { firstVillage: { on: true, available: left } } : {}) };
   }

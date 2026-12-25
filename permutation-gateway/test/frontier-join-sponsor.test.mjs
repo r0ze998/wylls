@@ -297,6 +297,23 @@ test('fair shares: a Join is taken only with room for its village, and the room 
   assert.deepEqual([c.b.snapshot().kept.count, c.b.held.groups.size], [0, 0]);
 });
 
+test('fair shares: when more places were promised than fit, the first players to come still place their villages', () => {
+  // 40 Joins from before the shares were on: 20 units are left, and 20 villages go in
+  const join = (b, i) => { const t = b.reserve({ wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: DEVNET_WORST.join }); t.commit(); t.settle(DEVNET_WORST.join); };
+  const village = (b, i, w) => { try { const t = b.reserve({ kind: 'village', wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: w }); t.commit(); t.settle(w); return null; } catch (e) { return e.code; } };
+  const before = live({ sponsorFairShares: false });
+  for (let i = 0; i < 40; i++) join(before.b, i);
+  const on = live(); on.store.state = before.store.state;
+  const placed = Array.from({ length: 40 }, (_, i) => village(on.b, i, 5_000_000));
+  assert.deepEqual([placed.filter(x => x === null).length, placed.at(-1)], [20, 'SponsorVillageDailyCount']);
+  // the cluster's rent rises after 30 Joins: as many villages as the SOL cap holds
+  const { b } = live();
+  for (let i = 0; i < 30; i++) join(b, i);
+  const dear = Array.from({ length: 30 }, (_, i) => village(b, i, 9_800_000));
+  assert.equal(dear.filter(x => x === null).length, Math.floor((300_000_000 - 30 * DEVNET_WORST.join) / 9_800_000));
+  assert.ok(b.snapshot().used.lamports <= 300_000_000);
+});
+
 test('fair shares: acts of busy players and networks give way to players who acted less', () => {
   const { b, act } = live();
   let flood = 0, last;
@@ -319,13 +336,16 @@ test('fair shares: marches fund their escrow from at most half of the day\'s SOL
   for (let i = 0; i < 200; i++) { const r = act(`M${i % 20}`, `${20 + i % 20}.1.1.1`, { march: true, worstLamports: worst, moved: worst }); if (r) e = r; else sent++; }
   assert.equal(e.code, 'SponsorActDailySol');
   assert.ok(sent * worst <= 150_000_000 && sent >= 61, `${sent}`);
-  assert.deepEqual(b.publicView().marches, { on: true, available: true });
+  // one more wide march is refused, so once the share is really used the view says so; acts go on
+  let small = 0; while (act(`S${small % 40}`, `${20 + small % 40}.2.1.1`, { march: true, worstLamports: 60_000, moved: 60_000 }) === null) small++;
+  assert.deepEqual([b.publicView().marches, b.publicView().acts], [{ on: true, available: false }, { on: true, available: true }]);
   let n = 0; while (start(`NEW${n}`, `${50 + n}.1.1.1`) === null) n++;
   assert.ok(n >= 15, `${n} newcomers after the marches`);
   // what a march did not spend is given back to the share
   const c = live({ sponsorMarches: true });
   assert.equal(c.act('m', '1.1.1.1', { march: true, worstLamports: 60_000, moved: 50_000 }), null);
   assert.equal(c.store.state.sponsorJoin.acts.marches.lamports, 50_000);
+  assert.deepEqual(c.b.publicView().marches, { on: true, available: true });
   assert.equal('marches' in live().b.publicView(), false, 'absent without --sponsor-marches');
 });
 
