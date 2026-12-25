@@ -13,7 +13,9 @@
 <!-- A DRAFT: see the note in terms.html. Written from the code. Where each fact lives (whoever changes what one of them stores
      changes this page too; permutation-gateway/test/web-frontier-legal-pages.test.mjs holds the numbers and the main facts):
      the browser's storage: fbrowserkey.mjs, controller.mjs (SESSION_DAYS), lang.mjs, permutation-gateway/demo/src/; its end: WebKit's
-     https://webkit.org/tracking-prevention/ (7 days without a touch), MDN "Storage quotas and eviction criteria";
+     https://webkit.org/tracking-prevention/ (7 days without a touch; not for a home screen web app), https://webkit.org/blog/10882/
+     (since iOS 14 in the other browsers too), https://webkit.org/blog/17333/ (from iOS 26 on every site on the home screen opens as a
+     web app; before, only one that declares itself as one, and index.html does not), MDN "Storage quotas and eviction criteria";
      Play online: demo/src/matchnet.mjs; fees the operator pays, what was sent and the log: permutation-gateway/src/frontier/
      join-sponsor.mjs, routes/relay.mjs, relay-attempts.mjs (a day, then at the next send of that kind), play-sent.mjs (2,000; a day,
      then at the next order of that kind or at the start), quota.mjs + shapes.mjs quotaKeyOf (no end; under a code of the day,
@@ -64,7 +66,7 @@
 <h3>いつ消えるか</h3>
 <ul>
 <li>ブラウザのサイトデータを消したとき、プライベートブラウズの画面を閉じたとき、端末をなくしたとき。</li>
-<li>iPhone、iPad、Mac の Safari では、このサイトを 7 日間さわらないと、Safari が自分で消します。ホーム画面に追加して開くページには、この決まりはありません。ただし保存する場所が Safari とは別なので、Safari で始めた村は、そこには出ません。</li>
+<li>iPhone と iPad のブラウザ（Safari も、ほかのブラウザも）と、Mac の Safari では、このサイトを 7 日間さわらないと、ブラウザが自分で消します。iOS 26 と iPadOS 26 からは、ホーム画面に追加したページは、ふつうはブラウザとは別のアプリとして開き、この決まりはありません。ただし保存する場所もブラウザとは別なので、ブラウザで始めた村は、そこには出ません。それより前の版では、ホーム画面から開いてもブラウザで開くので、この決まりがあります。</li>
 <li>ほかのブラウザも、端末の空きが少なくなると、自分で消すことがあります。</li>
 </ul>
 <h3>ウォレットなしで始めた村の鍵</h3>
@@ -167,7 +169,7 @@
 <h3>When they are deleted</h3>
 <ul>
 <li>When you clear the site's data in the browser, close a private window or lose the device.</li>
-<li>Safari on iPhone, iPad and Mac deletes them by itself when you have not tapped or clicked anything on this site for 7 days. A page that you open from the home screen does not have this rule. But it saves apart from Safari, so a village started in Safari does not appear there.</li>
+<li>The browsers on iPhone and iPad (Safari and the others) and Safari on a Mac delete them by themselves when you have not tapped or clicked anything on this site for 7 days. From iOS 26 and iPadOS 26 on, a page that you add to the home screen normally opens as an app of its own and does not have this rule. But it also saves apart from the browser, so a village started in the browser does not appear there. On older versions the icon opens in the browser, and the rule stays.</li>
 <li>Other browsers may also delete them by themselves when the device is short of space.</li>
 </ul>
 <h3>The key of a village started without a wallet</h3>

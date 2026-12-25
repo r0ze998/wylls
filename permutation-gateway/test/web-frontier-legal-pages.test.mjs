@@ -168,14 +168,20 @@ test('both pages say how a village started without a wallet can be lost', () => 
   assert.match(key, /return `browser-key:\$\{origin\}\|\$\{programId\}\|\$\{seasonAddress\}`;/, 'a key belongs to one page address');
   for (const [name, page] of Object.entries(PAGES)) {
     const ja = part(page, 'ja'), en = part(page, 'en');
-    // cleared, or deleted by the browser itself: https://webkit.org/tracking-prevention/ ("after 7 days of no user interaction")
-    for (const w of ['サイトデータを消したとき|ブラウザのデータを消したとき', 'プライベートブラウズの画面を閉じたとき', '端末をなくしたとき', 'iPhone、iPad、Mac の Safari では、このサイトを 7 日間さわらない', '（URL）が変わ']) assert.match(ja, new RegExp(w), name);
-    for (const w of ["When you clear the site's data|when you clear the browser's data", 'close a private window', 'lose the device', 'have not tapped or clicked anything on this site for 7 days', 'address \\(URL\\) of the game\'s page changes']) assert.match(en, new RegExp(w), name);
+    // cleared, or deleted by the browser itself: https://webkit.org/tracking-prevention/ ("after 7 days of no user interaction"), and
+    // since iOS 14 not by Safari alone: https://webkit.org/blog/10882/app-bound-domains/ ("enabled by default in all WKWebView applications")
+    for (const w of ['サイトデータを消したとき|ブラウザのデータを消したとき', 'プライベートブラウズの画面を閉じたとき', '端末をなくしたとき', 'iPhone と iPad のブラウザ（Safari も、ほかのブラウザも）と、Mac の Safari では、このサイトを 7 日間さわらない', '（URL）が変わ']) assert.match(ja, new RegExp(w), name);
+    for (const w of ["When you clear the site's data|when you clear the browser's data", 'close a private window', 'lose the device', 'The browsers on iPhone and iPad \\(Safari and the others\\) and Safari on a Mac (also )?delete (them|it) by themselves when you have not tapped or clicked anything on this site for 7 days', 'address \\(URL\\) of the game\'s page changes']) assert.match(en, new RegExp(w), name);
     // the key's own end. The operator does not pay for a new one and the page cannot ask for it (when it can: change both pages)
     assert.ok(ja.includes(`参加してから ${days} 日で`) && en.includes(`${days} days after you joined`), `${name}: ${days} days`);
     const renews = !/SetSession: Object\.freeze\(\{ code: 'SponsorActNotAllowed'/.test(acts);
     assert.equal(ja.includes('いまのゲームには、のばす方法がありません'), !renews); assert.equal(en.includes('At present the game has no way to renew'), !renews);
   }
+  // The home screen: from iOS 26 on every site opens there as an app of its own, before only one that declares itself as one
+  // (https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The day index.html does, the page's last sentence on it is wrong.
+  assert.doesNotMatch(src(`${W}index.html`), /apple-mobile-web-app-capable|rel=["']?manifest/);
+  assert.ok(part(PAGES.privacy, 'ja').includes('それより前の版では、ホーム画面から開いてもブラウザで開くので、この決まりがあります。'));
+  assert.ok(part(PAGES.privacy, 'en').includes('On older versions the icon opens in the browser, and the rule stays.'));
 });
 
 test('the live devnet notice links to both pages in the language of the page, in a tab of their own', () => {
