@@ -33,10 +33,26 @@ export const WRITERS = Object.freeze(['keeper', 'gateway', 'judges', 'residents'
 export const ORDER = Object.freeze({
   readers: ['wylls-herald.service'],
   writers: ['wylls-keeper.service', 'wylls-world4-judges.service', 'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service'],
-  public: ['nginx.service', 'wylls-tunnel.service', 'wylls-status.timer'],
+  public: ['nginx.service', 'wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer'],
 });
 /** Everything that writes or lets people in, last started first: what `back` stops. The herald and nginx only read. */
-export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', ...[...ORDER.writers].reverse()]);
+export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer', ...[...ORDER.writers].reverse()]);
+
+/** The old machine's writers in a `ps -Ao command` text → what runs, by name. A loop that sleeps between two starts counts: it would start its program again. */
+export function runningWriters(ps, processes) {
+  const lines = String(ps).split('\n'), out = [];
+  for (const p of processes.filter((x) => WRITERS.includes(x.key))) if (lines.some((l) => p.all.every((w) => l.includes(w)))) out.push(p.label);
+  if (lines.some((l) => /\/resident\/devnet\/client\.mjs/.test(l))) out.push('an AI resident');
+  for (const n of ['keeper', 'gateway', 'world-goals']) if (lines.some((l) => new RegExp(`run-${n}-w4\\.sh(\\s|$)`).test(l))) out.push(`the loop run-${n}-w4.sh`);
+  return out;
+}
+/** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */
+export function keepList(names, keep, days = 14) {
+  const all = [...names].sort(), stay = new Set(all.slice(-keep)), first = new Map();
+  for (const n of all) { const d = /-(\d{8})T/.exec(n)[1]; if (!first.has(d)) first.set(d, n); if (/-last\.tar\.cms$/.test(n)) stay.add(n); }
+  for (const d of [...first.keys()].sort().slice(-days)) stay.add(first.get(d));
+  return all.filter((n) => !stay.has(n));
+}
 
 /** SHA256SUMS text → Map(relative path → digest); throws on a line it does not know or a path that leaves the bundle. */
 export function parseBundleSums(text) {

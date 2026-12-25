@@ -22,7 +22,7 @@ test('every shipped unit template lints clean, and all six services + tunnel + s
   const { files, problems } = lintDir(UNITS);
   assert.deepEqual(problems, []);
   for (const f of ['wylls-herald.service', 'wylls-gateway.service', 'wylls-keeper.service', 'wylls-world-goals.service', 'wylls-mcp-public.service',
-    'wylls-ai-supervisor.service', 'wylls-tunnel.service', 'wylls-status.service', 'wylls-status.timer', 'wylls-alert@.service']) {
+    'wylls-ai-supervisor.service', 'wylls-tunnel.service', 'wylls-status.service', 'wylls-status.timer', 'wylls-alert@.service', 'wylls-backup.service', 'wylls-backup.timer']) {
     assert.ok(files.includes(f), f);
   }
 });

@@ -85,7 +85,7 @@ export const SOURCE_PATHS = Object.freeze(['permutation-gateway', 'permutation-s
 /** Where `npm ci --ignore-scripts` runs inside src/. */
 export const NPM_DIRS = Object.freeze(['permutation-gateway', 'workstreams/03-composability/mcp']);
 /** Files the units execute from src/: each must exist in a staged release. */
-export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
+export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/server.mjs', 'scripts/devnet/production/state-backup.mjs', 'permutation-gateway/src/frontier/devnet-world-goals.mjs',
   'permutation-gateway/src/frontier/devnet-world4-judges.mjs', 'scripts/devnet/world-watch.mjs', 'scripts/devnet/alert.mjs',
   'scripts/devnet/worlds/world-3.json', 'scripts/devnet/worlds/world-4.json', 'scripts/devnet/ai-supervisor.mjs',
   'scripts/devnet/production/status-view.mjs', 'workstreams/03-composability/mcp/bin/wylls-mcp-public.mjs',
@@ -98,20 +98,20 @@ export const ENTRY_POINTS = Object.freeze(['permutation-gateway/src/frontier/ser
 export const RESTART_ORDER = Object.freeze(['wylls-herald.service', 'wylls-keeper.service', 'wylls-world-goals.service', 'wylls-world4-judges.service',
   'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service']);
 export const WORLDS = Object.freeze({
-  3: { profile: 'scripts/devnet/devnet-new-world-profile.json', skipUnits: ['wylls-world4-judges.service'], envDir: null },
+  3: { profile: 'scripts/devnet/devnet-new-world-profile.json', skipUnits: ['wylls-world4-judges.service', 'wylls-backup.service', 'wylls-backup.timer'], envDir: null },
   4: { profile: 'scripts/devnet/devnet-world4-profile.json', skipUnits: ['wylls-world-goals.service'], envDir: 'world4' },
 });
 /** env template → [target under <root>, mode]. The operator token is generated on the host, never copied. */
 export const ENV_TARGETS = Object.freeze({
   'world.env.example': [`${ETC}/world.env`, 0o640], 'herald.env.example': [`${ETC}/herald.env`, 0o640], 'gateway.env.example': [`${ETC}/gateway.env`, 0o640],
   'world-goals.env.example': [`${ETC}/world-goals.env`, 0o640], 'mcp-public.env.example': [`${ETC}/mcp-public.env`, 0o640],
-  'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640],
+  'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640], 'backup.env.example': [`${ETC}/backup.env`, 0o640],
   'watch-wallets.json.example': [`${ETC}/watch-wallets.json`, 0o640],
   'rpc.env.example': [`${ETC}/credentials/rpc.env`, 0o400], 'keeper.toml.example': [`${ETC}/credentials/keeper.toml`, 0o400],
   'alert.env.example': [`${ETC}/credentials/alert.env`, 0o400],
 });
-/** Root's scripts outside the release: they must work when the release does not (wylls-alert@.service). */
-export const HOST_SCRIPTS = Object.freeze({ 'alert-send.sh': '/usr/local/lib/wylls/alert-send' });
+/** Root's scripts outside the release: the alert must work when the release does not (wylls-alert@.service), and nothing of a release may run as root (wylls-backup.service). */
+export const HOST_SCRIPTS = Object.freeze({ 'alert-send.sh': '/usr/local/lib/wylls/alert-send', 'backup-gather.sh': '/usr/local/lib/wylls/backup-gather' });
 const HEX40 = /^[0-9a-f]{40}$/;
 const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'VPS_RELEASE' }); };
 
@@ -472,7 +472,7 @@ function installNow(ctx) {
   }
   for (const [f, target] of Object.entries(HOST_SCRIPTS)) put(f, target, 0o755, 'install.script');
   // a judge unit of the other world left from an earlier install would conflict: say so, never delete
-  for (const f of world.skipUnits) if (fs.existsSync(ctx.p(`${UNIT_DIR}/${f}`))) say('WARN', 'install.unit', `${f} is installed from before: disable it (systemctl disable --now ${f}); it conflicts with this world's judge`);
+  for (const f of world.skipUnits) if (fs.existsSync(ctx.p(`${UNIT_DIR}/${f}`))) say('WARN', 'install.unit', `${f} is installed from before: disable it (systemctl disable --now ${f}); it is another world's`);
   for (const [tpl, [target, mode]] of Object.entries(ENV_TARGETS)) {
     const worldTpl = world.envDir ? path.join(prod, 'env', world.envDir, tpl) : null;
     const src = worldTpl && fs.existsSync(worldTpl) ? worldTpl : path.join(prod, 'env', tpl);

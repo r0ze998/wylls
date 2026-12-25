@@ -1,0 +1,58 @@
+# wylls-backup.service — PRODUCTION TEMPLATE. Every hour: the world's state (keeper journal and seeds, the gateway's state, the judges' history, the residents' wallets, the MCP keys) as one encrypted file, and away from this machine.
+# Runbook: docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md §10. Lint: node scripts/devnet/production/unit-lint.mjs
+# Install: vps-release.mjs install. Fill /etc/wylls/backup.env; the owner's public key goes to /etc/wylls/backup-recipient.pem.
+# DEVNET ONLY. The key that opens the backups is never on this machine.
+
+[Unit]
+Description=WYLLS devnet encrypted backup of the world's state
+Documentation=file:///opt/wylls/current/src/docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md
+After=network-online.target
+Wants=network-online.target
+# a backup that was not made, or not sent away, is told
+OnFailure=wylls-alert@%n.service
+X-Wylls-Runtime=node
+
+[Service]
+Type=oneshot
+User=wylls-backup
+Group=wylls
+EnvironmentFile=/etc/wylls/backup.env
+StateDirectory=wylls/backup
+StateDirectoryMode=0700
+# the open copy lives here, in memory, and goes when this ends
+RuntimeDirectory=wylls/backup
+RuntimeDirectoryMode=0700
+WorkingDirectory=/var/lib/wylls/backup
+ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
+# each service's state is readable by its own user only: root's script (+, no release file) copies it for this user
+ExecStartPre=+/usr/local/lib/wylls/backup-gather /run/wylls/backup
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/state-backup.mjs pack --gathered /run/wylls/backup/state --out /var/lib/wylls/backup $BACKUP_ARGS
+TimeoutStartSec=900
+MemoryMax=768M
+TasksMax=64
+# --- hardening (systemd.exec(5)); keep in step with HARDENING in unit-lint.mjs ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+# MemoryDenyWriteExecute stays OFF: Node.js (V8 JIT) needs writable+executable pages.

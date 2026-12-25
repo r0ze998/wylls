@@ -121,7 +121,7 @@ test('the tool pins what the repository ships: build commands = linux-release.ym
   const units = fs.readdirSync(path.join(PROD, 'systemd'));
   for (const u of RESTART_ORDER) assert.ok(units.includes(u), u);
   assert.ok(!RESTART_ORDER.includes('wylls-tunnel.service'), 'the tunnel keeps running through an upgrade');
-  for (const u of units.filter((x) => x.endsWith('.service') && !x.includes('@') && !/tunnel|status/.test(x))) assert.ok(RESTART_ORDER.includes(u), `${u} is restarted on an upgrade`);
+  for (const u of units.filter((x) => x.endsWith('.service') && !x.includes('@') && !/tunnel|status|backup/.test(x))) assert.ok(RESTART_ORDER.includes(u), `${u} is restarted on an upgrade`);
   assert.ok(RESTART_ORDER.indexOf('wylls-herald.service') < RESTART_ORDER.indexOf('wylls-keeper.service') && RESTART_ORDER.indexOf('wylls-keeper.service') < RESTART_ORDER.indexOf('wylls-gateway.service'));
   for (const t of Object.keys(ENV_TARGETS)) assert.ok(fs.existsSync(path.join(PROD, 'env', t)), t);
   assert.ok(!Object.keys(ENV_TARGETS).some((t) => /token|seed/.test(t)), 'a token / seed is never copied from a template');
@@ -280,7 +280,7 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
 });
 
 test('install: the last-resort sender lands outside the release; the settings the watch opens itself belong to the group of /etc/wylls', () => {
-  assert.deepEqual(HOST_SCRIPTS, { 'alert-send.sh': '/usr/local/lib/wylls/alert-send' });
+  assert.deepEqual(HOST_SCRIPTS, { 'alert-send.sh': '/usr/local/lib/wylls/alert-send', 'backup-gather.sh': '/usr/local/lib/wylls/backup-gather' });
   const root = mk('root'), sender = path.join(root, 'usr/local/lib/wylls/alert-send');
   // as root (stand-ins for the user id and for chown): /etc/wylls is root:wylls 0750 on the host (runbook §2)
   const owned = [], gid = () => fs.statSync(path.join(root, 'etc/wylls')).gid;

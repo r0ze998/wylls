@@ -60,7 +60,7 @@ run timedatectl set-ntp true
 
 # --- users and directories
 getent group wylls >/dev/null || run groupadd --system wylls
-for u in herald gateway keeper goals mcp ai tunnel status; do
+for u in herald gateway keeper goals mcp ai tunnel status backup; do
   id "wylls-$u" >/dev/null 2>&1 || run useradd --system --gid wylls --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "wylls-$u"
 done
 run install -d -o root -g root  -m 0755 "$R/opt/wylls" "$R/opt/wylls/releases" "$R/usr/local/lib/wylls" "$R/var/lib/wylls"

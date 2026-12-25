@@ -244,6 +244,9 @@ async function openDoor(o) {
   await bringUp(t, o, 'nginx.service', async () => ''); if (o.go) t.ctx.sc('reload', 'nginx.service');
   await bringUp(t, o, 'wylls-tunnel.service', async () => { const r = await t.ask(41160, '/ready'); return r.status === 200 ? '' : 'it is not connected to Cloudflare yet'; });
   await bringUp(t, o, 'wylls-status.timer', async () => '');
+  // the backup: only when the owner has given the public half of the backup key
+  const backup = t.read('/etc/wylls/backup-recipient.pem') !== null;
+  if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && t.ctx.sc('start', 'wylls-backup.service').status !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
   if (!o.go) return { ok: true };
   t.ctx.sc('start', 'wylls-status.service'); // the first look now, not in five minutes
   let last = null; try { last = JSON.parse(t.read('/var/lib/wylls/status/last.json')); } catch { /* none */ }
@@ -295,7 +298,8 @@ export function parseMoveArgs(argv) {
 }
 export const main = (argv, extra = {}) => { const o = { ...parseMoveArgs(argv), ...extra }; return COMMANDS[o.command](o); };
 
-if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+// (started through the link /opt/wylls/current, with or without the units' --preserve-symlinks-main: the one path or the other)
+if (process.argv[1] && fs.existsSync(process.argv[1]) && [process.argv[1], fs.realpathSync(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   process.umask(0o022);
   main(process.argv.slice(2)).then((r) => { process.exitCode = r.ok ? 0 : 3; }, (e) => { console.error(`STOP ${e.message}`); process.exitCode = 1; });
 }

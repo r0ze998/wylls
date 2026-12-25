@@ -1,0 +1,48 @@
+#!/bin/sh
+# backup-gather DIR — root's half of a backup (wylls-backup.service): copies the state of every WYLLS service, which only its own
+# user may read, into DIR for the user wylls-backup. It stays in memory (/run) and is gone when the service ends. System programs
+# only, no release file: vps-release.mjs install copies this to /usr/local/lib/wylls/backup-gather (root:root 0755).
+# What goes where is STATE in bootstrap/move-lib.mjs; test/state-backup.test.mjs holds the two together.
+set -eu
+umask 077
+to=${1:?usage: backup-gather DIR}
+root=${WYLLS_ROOT:-}
+[ -d "$to" ] || { echo "backup-gather: $to is not there" >&2; exit 1; }
+rm -rf "$to/state"
+mkdir "$to/state"
+to=$to/state
+# never through a link: a service could point one at a file that is not its own
+file() { # file NAME-IN-THE-BUNDLE PLACE
+  if [ -L "$root$2" ]; then echo "backup-gather: $2 is a link: left out" >&2; return 0; fi
+  [ -f "$root$2" ] || return 0
+  mkdir -p "$to/$(dirname "$1")"
+  cp "$root$2" "$to/$1"
+}
+tree() {
+  if [ -L "$root$2" ] || [ ! -d "$root$2" ]; then return 0; fi
+  mkdir -p "$to/$(dirname "$1")"
+  cp -RP "$root$2" "$to/$1"
+  find "$to/$1" ! -type f ! -type d -exec rm -f {} +
+}
+c=/etc/wylls/credentials v=/var/lib/wylls
+file keeper/keeper.seed        $c/keeper.seed
+file keeper/keeper.token       $c/keeper.token
+file keeper/keeper.toml        $c/keeper.toml
+file gateway/relay-master.seed $c/relay-master.seed
+file gateway/invite.secret     $v/gateway/invite.secret
+file gateway/relay-state.json  $v/gateway/relay-state.json
+tree gateway/resident-turns    $v/gateway/resident-turns
+file judges/archive-w4.jsonl   $v/world-goals/archive-w4.jsonl
+file judges/answer.json        $v/world-goals/answer.json
+file residents/ai-residents.json /etc/wylls/ai-residents.json
+tree residents/state           $v/ai-supervisor
+file mcp/keys.json             $v/mcp/keys.json
+# the keeper writes its journal all the time: SQLite's own copy is whole at one moment, a plain copy may not be
+j=$v/keeper/keeper.journal.sqlite
+if [ -f "$root$j" ] && [ ! -L "$root$j" ]; then
+  sqlite3 "$root$j" ".timeout 20000" ".backup '$to/keeper/keeper.journal.sqlite'"
+  # (leaving WAL mode folds everything into the one file; the keeper goes back to it when it opens the journal)
+  [ "$(sqlite3 "$to/keeper/keeper.journal.sqlite" 'pragma journal_mode=delete; pragma quick_check;' | tr '\n' ' ')" = 'delete ok ' ] || { echo "backup-gather: the copy of the keeper's journal is damaged" >&2; exit 1; }
+  rm -f "$to/keeper/keeper.journal.sqlite-wal" "$to/keeper/keeper.journal.sqlite-shm" # (outside WAL mode they mean nothing; a Mac's sqlite3 leaves them)
+fi
+[ -n "$root" ] || chown -R wylls-backup:wylls "$to"

@@ -11,9 +11,15 @@ import { NPM_DIRS } from '../production/vps-release.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const missing = NPM_DIRS.filter((d) => !fs.existsSync(path.join(REPO, d, 'node_modules')));
-test('the move: every step, twice, every service, and back', { skip: missing.length ? `npm ci --ignore-scripts first in ${missing.join(', ')}` : false, timeout: 300_000 }, async () => {
-  const lines = [], r = await rehearsal({ log: (l) => lines.push(l) });
-  assert.ok(r.ok, lines.join('\n').slice(-6000));
-  assert.ok(r.steps.length >= 40, `${r.steps.length} checks`);
+const opt = { skip: missing.length ? `npm ci --ignore-scripts first in ${missing.join(', ')}` : false, timeout: 300_000, concurrency: 2 };
+const passes = async (o, least) => {
+  const lines = [], r = await rehearsal({ ...o, log: (l) => lines.push(l) });
+  assert.ok(r.ok, lines.join('\n').slice(-6000)); assert.ok(r.steps.length >= least, `${r.steps.length} checks`);
   assert.ok(!fs.existsSync(r.dir), 'nothing is left behind');
+};
+test('both rehearsals, at the same time', opt, async (t) => {
+  await Promise.all([
+    t.test('the move: every step, twice, every service, and back', () => passes({}, 50)),
+    t.test('a server is lost and an empty one is rebuilt from its encrypted backup alone', () => passes({ restore: true }, 20)),
+  ]);
 });

@@ -29,7 +29,7 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 The move (players notice from here on):
 
-10. On the old machine: switch off whatever starts the keeper, gateway, judges and AI residents again, stop them, and take the last copy. Bring it to the server and open it.
+10. On the old machine: switch off whatever starts the keeper, gateway, judges and AI residents again, stop them, and take the last copy: `../state-backup.mjs pack --last --old-machine <run directory> …`. It refuses while one of them, or its loop, still runs. Bring the file to the server and `open` it.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
 12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other.
 13. Watch one turn being settled.
@@ -37,14 +37,35 @@ The move (players notice from here on):
 15. Open the address on a phone that has never been there, with mobile data, and join. Restart the server once, and look again.
 16. Give keys to the AI players that need one (`bin/wylls-mcp-key.mjs add`): the token is shown once.
 
-If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: carry it back before the old keeper starts.
+If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: pack it there (`state-backup.mjs pack --last --server …`) and carry it back before the old keeper starts.
+
+## Backup, and what to do when the server is lost
+
+`../state-backup.mjs` makes one encrypted file of everything that cannot be made again (`STATE` in `move-lib.mjs`). `wylls-backup.timer` runs it every hour once the server has the public half of your key.
+
+1. On your own computer, once: make the key (the command is in the head of `../state-backup.mjs`). Keep the key file and its passphrase in two places. **Without them nobody can open a backup, you neither.**
+2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away. Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert.
+3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
+
+The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server, and:
+
+```
+state-backup.mjs open <newest file> --key wylls-backup-key.pem --to /root/opened      # on your computer, then carry it over; or on the server, and remove the key again
+node $B/world-move.mjs cutover state --from /root/opened --restore --go
+node $B/world-move.mjs cutover writers --old-machine-stopped --go
+node $B/world-move.mjs cutover public --go
+rm -r /root/opened
+```
+
+Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts.
 
 ## Rehearsal
 
 ```
 (cd permutation-gateway && npm ci --ignore-scripts)
 (cd workstreams/03-composability/mcp && npm ci --ignore-scripts)
-node scripts/devnet/production/bootstrap/rehearse.mjs
+node scripts/devnet/production/bootstrap/rehearse.mjs             # the move, and back
+node scripts/devnet/production/bootstrap/rehearse.mjs --restore   # a server is lost and rebuilt from its backup
 ```
 
 It runs all of the above, twice each, on a made-up machine in a temporary directory, with made-up secrets, and starts every service from the shipped unit files. The head of `rehearse.mjs` says what is real, what is a stand-in, and what only a real server can prove.

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, runningWriters, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -86,4 +86,18 @@ test('order: the herald first and alone, the door last; back stops every writer 
   const world = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8'));
   for (const { unit: u } of world.units) assert.ok([...ORDER.readers, ...ORDER.writers, ...ORDER.public].includes(u), `${u} is watched but never started`);
   for (const w of WRITERS) assert.ok(world.processes.some((p) => p.key === w), w);
+});
+test('the old machine\'s writers are seen in its process list, and so is a loop that would start one again; another world\'s are not', () => {
+  const all = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8')).processes, P = 'Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes', of = (...l) => runningWriters(['COMMAND', ...l].join('\n'), all).length;
+  for (const l of ['/x/world4/bin/frontier-keeper --config keeper-a/keeper.toml', `/x/node permutation-gateway/src/frontier/server.mjs --cluster devnet --program ${P} --port 1`, '/x/node permutation-gateway/src/frontier/devnet-world4-judges.mjs --dir y', '/x/node scripts/devnet/ai-supervisor.mjs --config /y', '/x/node /y/resident/devnet/client.mjs --gateway z', '/bin/zsh /x/world4/run-keeper-w4.sh', '/bin/zsh /x/run-gateway-w4.sh', '/bin/zsh /x/run-world-goals-w4.sh']) assert.equal(of(l), 1, l);
+  // (the herald, the tunnel and world 3 may go on)
+  assert.equal(of(`/x/world4/bin/frontier-herald --data y --program ${P}`, '/bin/zsh /x/run-herald-w4.sh', '/bin/zsh /x/run-keeper.sh', '/x/bin/frontier-keeper --config z.toml', 'vi run-keeper-w4.sh.md', 'cloudflared tunnel --url http://127.0.0.1:41240'), 0);
+});
+test('which backup files may go: never the newest, never the first of a day of the last two weeks, never the last copy of a move', () => {
+  const n = (d, h, x = '') => `wylls-w4-202612${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}0000Z${x}.tar.cms`, all = [];
+  for (let d = 1; d <= 20; d++) for (let h = 0; h < 24; h++) all.push(n(d, h));
+  const last = n(2, 5, '-last'), gone = keepList([...all.sort(() => Math.random() - 0.5), last], 48), stay = [...all, last].filter((x) => !gone.includes(x)).sort();
+  assert.equal(stay.length, 48 + 12 + 1); assert.ok(stay.includes(last)); assert.deepEqual(stay.slice(-48), [...all].sort().slice(-48));
+  for (let d = 7; d <= 20; d++) assert.ok(stay.includes(n(d, 0)), `the first of day ${d}`);
+  assert.deepEqual(keepList([], 48), []); assert.deepEqual(keepList([n(1, 1)], 1), []);
 });

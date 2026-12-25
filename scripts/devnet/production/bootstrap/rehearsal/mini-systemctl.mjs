@@ -21,7 +21,7 @@ const note = (u, what) => fs.appendFileSync(path.join(ROOT, '.starts.jsonl'), `$
 
 /** A server path in any text → its place under ROOT. /etc/wylls files are read through copies whose own paths are turned too. */
 function here(text) {
-  return String(text).replace(/(?<![\w.\-/])\/(opt\/wylls|etc\/wylls|var\/lib\/wylls|var\/log\/wylls|run\/wylls|run\/credentials)(?=[/\s"',:;]|$)/g, (m, p) => path.join(ROOT, p === 'etc/wylls' ? '.etc' : p))
+  return String(text).replace(/(?<![\w.\-/])\/(opt\/wylls|usr\/local\/lib\/wylls|etc\/wylls|var\/lib\/wylls|var\/log\/wylls|run\/wylls|run\/credentials)(?=[/\s"',:;]|$)/g, (m, p) => path.join(ROOT, p === 'etc/wylls' ? '.etc' : p))
     .replace(/\/usr\/bin\/systemctl\b/g, fileURLToPath(import.meta.url)).replace(/\/usr\/bin\/journalctl\b|\/bin\/chown\b/g, '/usr/bin/true');
 }
 function copies() {
@@ -63,7 +63,7 @@ function start(unit) {
     fs.copyFileSync(path.join(ROOT, from), path.join(d, name)); fs.chmodSync(path.join(d, name), 0o400);
   }
   for (const [k, base] of [['StateDirectory', 'var/lib'], ['LogsDirectory', 'var/log'], ['RuntimeDirectory', 'run']]) for (const d of s[k] ?? []) fs.mkdirSync(path.join(ROOT, base, d), { recursive: true });
-  const envs = { PATH: process.env.PATH, HOME: ROOT, LANG: 'C', NODE_OPTIONS: process.env.WYLLS_REHEARSAL_NODE_OPTIONS };
+  const envs = { PATH: process.env.PATH, HOME: ROOT, LANG: 'C', NODE_OPTIONS: process.env.WYLLS_REHEARSAL_NODE_OPTIONS, WYLLS_ROOT: ROOT };
   for (const [k, v] of Object.entries(process.env)) if (k.startsWith('WYLLS_REHEARSAL_')) envs[k] = v;
   for (const [k, v] of Object.entries(env)) envs[k] = here(v);
   const opt = { cwd: here(one('WorkingDirectory') ?? '/var/lib/wylls'), env: envs, stdio: ['ignore', log, log] };
@@ -80,6 +80,7 @@ function start(unit) {
   if (one('Type') === 'oneshot') {
     const out = one('StandardOutput')?.startsWith('append:') ? fs.openSync(here(one('StandardOutput').slice(7)), 'a') : log;
     const code = spawnSync(argv[0], argv.slice(1), { ...opt, stdio: ['ignore', out, log] }).status;
+    for (const d of s.RuntimeDirectory ?? []) if (unit === 'wylls-backup.service') { note(unit, fs.existsSync(path.join(ROOT, 'run', d, 'state/keeper/keeper.seed')) ? 'gathered' : 'gathered nothing'); fs.rmSync(path.join(ROOT, 'run', d), { recursive: true, force: true }); } // (systemd takes it away; the status unit's is kept here to be looked at)
     note(unit, `ended ${code}`); return code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)) ? 0 : 1;
   }
   const c = spawn(argv[0], argv.slice(1), { ...opt, detached: true });
