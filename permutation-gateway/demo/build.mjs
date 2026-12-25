@@ -56,6 +56,12 @@ if (SITE) {
   if (!u || u.protocol !== 'https:' || u.href !== SITE || !SITE.endsWith('/') || u.search || u.hash) throw new Error(`--site-url must be an https:// URL ending with "/" (got ${SITE})`);
   if (opt.base && u.pathname !== opt.base) throw new Error(`--site-url path ${u.pathname} is not --base ${opt.base}`);
 }
+// Play counts (src/playcount.mjs). Empty: the page sends nothing. Pages sets PLAY_COUNT_URL (pages-demo.yml).
+const PLAY_COUNT_URL = process.env.PLAY_COUNT_URL ?? '';
+if (PLAY_COUNT_URL) {
+  let u = null; try { u = new URL(PLAY_COUNT_URL); } catch {}
+  if (!u || u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw new Error(`PLAY_COUNT_URL must be an https:// URL with no user, query or hash (got ${PLAY_COUNT_URL})`);
+}
 // (worldId: the save's world version, src/save.mjs — filled in below with a hash of the built world bundle, so a save
 //  is replayed only by the world build that wrote it)
 const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
@@ -241,7 +247,7 @@ const rebase = {
 // from the bundle itself, built once more here with those dictionaries left empty, plus the world bundle and the pages'
 // static markup.
 const PAGE_ENTRIES = { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') };
-const PAGE_OPTS = { bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8', entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' }, logLevel: 'error', tsconfigRaw: {} };
+const PAGE_OPTS = { bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8', entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' }, logLevel: 'error', tsconfigRaw: {}, define: { __WYLLS_PLAY_COUNT_URL__: JSON.stringify(PLAY_COUNT_URL) } };
 const LANG_DIR = join(WEB, 'lang'), REST_TABLE = join(HERE, 'src', 'lang-rest-table.mjs');
 const langFile = g => join(LANG_DIR, `en-${g}.mjs`);
 const langSplit = await (async () => {
@@ -426,6 +432,7 @@ console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile
 console.log(`  first-load trim: ${sheetNotes.dropped} style-sheet notes of ${sheetNotes.files} modules not bundled (${sheetNotes.bytes} B${sheetNotes.kept ? `; ${sheetNotes.kept} left as written` : ''}), embedded JSON without its white space, the fixture vectors' ${vectorParts.join(', ')} only (${jsonTrimmed} B) (src/buildtrim.mjs)`);
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
 console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
+console.log(`  play count ${PLAY_COUNT_URL || '(none: set PLAY_COUNT_URL to post start/finish; this build sends nothing)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
 console.log(`  default mode ${DEMO.defaultMode} (the other: ${DEMO.defaultMode === 'war' ? '?classic=1' : '?war=1'})`);
 console.log(`  turn ${DEMO.turnSecs} s, first toll after ${DEMO.delaySecs} s, live world link ${DEMO.liveUrl || '(none: pass --live-url https://… to show one)'}`);
