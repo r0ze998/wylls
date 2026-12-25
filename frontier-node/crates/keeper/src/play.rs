@@ -5614,12 +5614,12 @@ mod w6t_tests {
             // Turns 50 to 53 are closed.
             let now = G + 55 * BELL_SECS + 10;
             e.plan(&mut d, 100, now, None, &at).await;
-            let all = "skip:11,0:15,0:38,0:50:4".to_string();
-            assert_eq!(skips(&e), [all.clone()]);
+            let all = "skip:11,0:15,0:38,0:50:4";
+            assert_eq!(skips(&e), [all]);
             assert_eq!(d.stats.skipped_bells, 12);
             // Each province's own instruction, over the same anchors.
             let payer = Address::new_from_array([9; 32]);
-            let (_, _, ixs) = e.engine.preview(&all, payer).unwrap();
+            let (_, _, ixs) = e.engine.preview(all, payer).unwrap();
             assert_eq!(ixs.len(), 3);
             for (x, (p, q)) in ixs.iter().zip(at) {
                 assert_eq!(x.accounts[2].pubkey, e.addrs.province(p, q));
@@ -5632,8 +5632,8 @@ mod w6t_tests {
                 err: String::new(),
                 slot: 110,
             };
-            e.engine.cancel(&all, CancelReason::StaleBell);
-            d.on_outcome(&all, &refused);
+            e.engine.cancel(all, CancelReason::StaleBell);
+            d.on_outcome(all, &refused);
             assert!(d.not_quiet.is_empty(), "nobody knows which one yet");
             e.plan(&mut d, 120, now, None, &at).await;
             assert_eq!(
