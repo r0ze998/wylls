@@ -39,10 +39,17 @@ function measure(min) {
   words.forEach(([a, n], i) => { for (const [b, m] of words.slice(i + 1, i + 40)) if (n !== m && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) out.push(`words over words: ${n.data.trim()} / ${m.data.trim()}`); });
   const oneLine = e => new Set(rects(e).map(r => Math.round(r.bottom / 8))).size <= 1;
   for (const e of body.querySelectorAll('.hl-go .muted, .mine-mark')) if (!oneLine(e)) out.push(`broken over two lines: ${say(e)} in "${say(e.closest('li'))}"`);
+  // a nation's mark stands on the line of the name after it
+  for (const m of body.querySelectorAll('.war-digest .swatch')) {
+    const w = document.createTreeWalker(m.closest('li'), NodeFilter.SHOW_TEXT); w.currentNode = m; let n = w.nextNode(); while (n && !n.data.trim()) n = w.nextNode();
+    const at = n.data.search(/\S/), g = document.createRange(); g.setStart(n, at); g.setEnd(n, at + 1);
+    const a = m.getBoundingClientRect(), b = g.getBoundingClientRect(); if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 4) out.push(`a mark parted from its name: ${say(m.closest('li'))}`);
+  }
   let wrapped = 0;
   for (const s of body.querySelectorAll('.war-digest .hl-go > span')) {
-    const lefts = new Map(); const tw = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
-    for (let n; (n = tw.nextNode());) if (n.data.trim()) for (const r of rects(n)) { const y = [...lefts.keys()].find(k => Math.abs(k - r.bottom) < 10) ?? r.bottom; lefts.set(y, Math.min(lefts.get(y) ?? 1e9, r.left)); }
+    // (a line that begins with the second nation begins with its mark; the first nation's mark hangs before the words)
+    const lefts = new Map(), tw = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), drawn = []; for (let n; (n = tw.nextNode());) if (n.data.trim()) drawn.push(...rects(n));
+    for (const r of [...drawn, ...[...s.querySelectorAll('.nowrap > .swatch')].map(m => m.getBoundingClientRect())]) { const y = [...lefts.keys()].find(k => Math.abs(k - r.bottom) < 10) ?? r.bottom; lefts.set(y, Math.min(lefts.get(y) ?? 1e9, r.left)); }
     const xs = [...lefts.values()]; if (xs.length > 1) { wrapped++; if (Math.max(...xs) - Math.min(...xs) > 3) out.push(`a wrapped line does not start under its first (${xs.map(Math.round)}): ${say(s)}`); }
   }
   for (const p of body.querySelectorAll('.digest-part + .digest-part')) { const gap = p.getBoundingClientRect().top - p.previousElementSibling.getBoundingClientRect().bottom; if (gap < 8) out.push(`a heading ${gap} px from the list before it: ${say(p.querySelector('h4'))}`); }
