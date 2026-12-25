@@ -3511,8 +3511,9 @@ function arrivesInTime(route) {
  * the seal off. On the first order of a page load it was not even put last: nothing had asked for the rules module yet.)
  *   the rules module not here yet  the list waits for it; the map and the coordinates are there meanwhile
  *   the opening's time spent       (hud/firstbattle.mjs nearestFirst) a place not asked yet is asked in later slices and joins the
- *                                  end, so no row moves under a finger (the demo keeps its own order: the camps this host beats
- *                                  first); once a place is chosen the list is not shown, and nothing more is asked
+ *                                  end, so no row moves under a finger (the demo has an order of its own, the camps this host
+ *                                  beats and its flag castles first: its list is shown once, when every place has been asked);
+ *                                  once a place is chosen the list is not shown, and nothing more is asked
  *   the module cannot be had       no road can be asked: the list by distance, as before — a press says so and offers to ask again
  * Only this draft's list is written, and nothing is sent.
  */
@@ -3544,7 +3545,8 @@ function fillQuick(c, { waited = false } = {}) {
   if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; }
   if (!k) return;
   const all = c.quick, left = all.filter(d => !open.has(at(d))), offered = () => all.filter(d => open.get(at(d)) === true);
-  c.quick = offered();
+  const whole = !!FS.sample?.demo;
+  c.quick = whole && left.length ? [] : offered();
   const clock = () => globalThis.performance?.now?.() ?? Date.now();
   const later = () => {
     if (FS.compose !== c || FS.kernel !== k || c.dest) return;
@@ -3554,7 +3556,7 @@ function fillQuick(c, { waited = false } = {}) {
       try { ask(d); } catch { /* a road that could not be asked is not offered */ }
       if (open.get(at(d))) found.push(d);
     } while (left.length && clock() - t0 < QUICK_SLICE_MS);
-    if (found.length) { c.quick = FS.sample?.demo ? offered() : [...c.quick, ...found]; invalidate('panel'); }
+    if (whole ? !left.length : found.length) { c.quick = whole ? offered() : [...c.quick, ...found]; invalidate('panel'); }
     if (left.length) setTimeout(later, 0);
   };
   if (left.length) setTimeout(later, 0);

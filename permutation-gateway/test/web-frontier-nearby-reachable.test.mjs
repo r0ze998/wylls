@@ -160,7 +160,7 @@ test('R3 the opening\'s time budget spent at once: nothing unchecked is listed, 
   assert.deepEqual(c.quick.map(key).filter(k => world4().no.map(key).includes(k)), []);
 });
 
-test('R3 in the walletless demo what joins later keeps the demo\'s order: the camps this host beats first, the stronger ones marked', async t => {
+test('R3 the walletless demo has an order of its own (the camps this host beats first, the stronger ones marked): its list is shown once, whole, so no row moves under a finger', async t => {
   const list = [...world4().no, ...world4().yes], host = scene({ list, more: { sample: { demo: true }, campTents: null } });
   // (whole troops: this host has 300) the nearest camps, asked at the opening, are far too strong for it; the farther ones, asked later, it beats
   const near = [...list].sort((a, b) => straight(a) - straight(b)).slice(0, 8).map(key);
@@ -168,8 +168,9 @@ test('R3 in the walletless demo what joins later keeps the demo\'s order: the ca
   let at = 0;
   t.mock.method(globalThis.performance, 'now', () => (at += 20));
   const c = open(host), camps = () => c.quick.filter(d => d.kind === 'camp');
-  assert.ok(camps().length > 0 && camps().every(d => d.strong), 'the opening had time for the near, strong ones only');
-  await until(() => camps().length === world4().yes.length, 'they join in later slices');
+  assert.deepEqual(c.quick, [], 'the opening had time for the near, strong ones only: the ones it beats would come above them');
+  await until(() => c.quick.length > 0, 'the list comes when every place has been asked');
+  assert.equal(camps().length, world4().yes.length, 'at once, whole');
   const strong = camps().map(d => d.strong === true);
   assert.ok(strong.includes(false), 'some of them are beaten');
   assert.deepEqual(strong, [...strong].sort((a, b) => Number(a) - Number(b)), 'the beaten ones first');
