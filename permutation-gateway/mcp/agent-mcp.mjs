@@ -90,9 +90,11 @@ const fail = (code, message, extra = {}) => { const e = { ok: false, error: { co
  *   AI General: `{actionTimeoutMs, actsPerDay, now?}` — agent_act must come within actionTimeoutMs of the last agent_view
  *   (the observation the decision was made on: Halite-style per-action timeout), and at most actsPerDay agent_act
  *   requests reach the relay per UTC day (a person's allowance). Refused here before the relay is asked; nothing sent.
+ * @param {number} [o.timeoutMs]  the longest one request may take, its whole body included (30 s, as the public play client)
  */
-export function createAgentMcp({ relay, agentId, capability, herald = null, fetch: f = globalThis.fetch, log = () => {}, source = 'mcp', fairPlay = null }) {
+export function createAgentMcp({ relay, agentId, capability, herald = null, fetch: f = globalThis.fetch, log = () => {}, source = 'mcp', fairPlay = null, timeoutMs = 30_000 }) {
   if (!relay || !agentId || !capability) throw new Error('relay, agentId and capability are required');
+  if (!(Number.isInteger(timeoutMs) && timeoutMs > 0)) throw new Error('timeoutMs must be a number of milliseconds');
   // Who acts through this server, as the relay records it: 'mcp' (a person's MCP client, the default) or 'ai' (an
   // operator-run autopilot). Two clients on one agent stay apart in its history and their idempotency keys never meet.
   if (source !== 'mcp' && source !== 'ai') throw new Error('source must be mcp or ai');
@@ -103,22 +105,31 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
   const scrub = s => String(s ?? '').split(capability).join('[capability]');
 
   async function http(method, url, body) {
-    let res;
+    // One deadline for the answer and its whole body: a server that takes the connection and says no more (or stops in the
+    // middle) held the tool, and the AI that waits for it, for good.
+    const ac = new AbortController();
+    let clock = null, late = false;
+    const over = new Promise((_, no) => { clock = setTimeout(() => { late = true; no(new Error(`no whole answer within ${timeoutMs} ms`)); ac.abort(); }, timeoutMs); });
     try {
-      res = await f(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      const res = await Promise.race([f(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: ac.signal }), over]);
+      let json = null;
+      try { json = await Promise.race([res.json(), over]); } catch (e) { if (late) throw e; json = null; }
+      return { status: res.status, json };
     } catch (e) {
-      // The relay was not reached: nothing is known to have been sent. A retry with the same requestId is safe.
+      // The relay was not reached, or did not answer in time: a retry with the same requestId is safe.
       return { transport: true, error: { code: 'RelayUnreachable', message: scrub(e?.message ?? e), retrySameRequestId: true } };
-    }
-    let json = null;
-    try { json = await res.json(); } catch { json = null; }
-    return { status: res.status, json };
+    } finally { clearTimeout(clock); }
   }
+  // A 200 whose body is no JSON object (a proxy's HTML page, an empty body, `null`) tells nothing: an error for every tool.
+  // Passed on as it was, the caller's AI read a successful "null" as the agent's view or the world's record.
+  const unread = r => r.json === null || typeof r.json !== 'object' || Array.isArray(r.json);
+  const notJson = (code, who, extra) => fail(code, `the ${who} answered HTTP 200 without a JSON object`, extra);
 
   async function view() {
     const r = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (r.transport) return fail(r.error.code, r.error.message, { retrySameRequestId: true });
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     viewedAt = clock();
     return ok(r.json);
   }
@@ -141,6 +152,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const v = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (v.transport) return fail(v.error.code, v.error.message, { retrySameRequestId: true });
     if (v.status !== 200) return fail(v.json?.code ?? 'RelayError', scrub(v.json?.error ?? `HTTP ${v.status}`));
+    if (unread(v)) return notJson('RelayError', 'relay', { retrySameRequestId: true });   // (nothing was sent)
     const request = {
       agentId, source,
       // Deterministic: the same requestId is the same idempotency key across retries and restarts of this server.
@@ -150,8 +162,12 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
       action: { name: args.action.name, holding: v.json.village, fields: args.action.fields ?? {} },
     };
     const r = await http('POST', `${base}/f/agent/action`, { capability, request });
-    if (r.transport) return fail(r.error.code, r.error.message, { retrySameRequestId: true });
-    if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`), r.json?.code === 'IdempotencyConflict' ? { hint: 'this requestId was used for a different action: use a new requestId' } : {});
+    // From here on the action may have been taken: only the same requestId asks for its answer again without asking for a second
+    // action. (A 4xx is the relay's own "no", said before anything is sent.)
+    const again = { retrySameRequestId: true, hint: 'the action may have reached the relay: ask again with the same requestId' };
+    if (r.transport) return fail(r.error.code, r.error.message, again);
+    if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`), r.json?.code === 'IdempotencyConflict' ? { hint: 'this requestId was used for a different action: use a new requestId' } : r.status >= 400 && r.status < 500 ? {} : again);
+    if (unread(r)) return notJson('RelayError', 'relay', again);
     const res = r.json;
     log(`agent_act ${args.action.name} → ${res.status}${res.error ? ` (${res.error.code})` : ''}`);
     // A refusal is a normal answer (status refused, nothing sent, nothing charged), reported as an error to the model.
@@ -168,6 +184,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('GET', `${h}${path}`);
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail('HeraldError', `HTTP ${r.status}`);
+    if (unread(r)) return notJson('HeraldError', 'herald');
     return ok(r.json);
   }
 
@@ -175,6 +192,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('GET', `${base}/f/agent/terms`);
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     return ok(r.json);
   }
 
@@ -182,6 +200,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('POST', `${base}/f/agent/whoami`, { agentId, capability });
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     return ok(r.json);
   }
 
