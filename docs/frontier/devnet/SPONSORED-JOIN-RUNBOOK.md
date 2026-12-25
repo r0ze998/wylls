@@ -8,12 +8,13 @@ the relay pool, needs r0ze's OK (§5, §7.5, §8.4).
 **日本語の要約（5行）**
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
 2. ゲートウェイ（`permutation-gateway/src/frontier/server.mjs`）に `--sponsor-join` を付けたときだけ有効。上限は件数と SOL の両方を必ず指定（devnet）。
-3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。
+3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。1日の分が時間より速く減る日だけ、まだ使っていないネットワークの人を先に通す（§2b）。
 4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はそのまま残さず、日ごとのハッシュだけ。
 5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり、既定はオフ。World 4 では参加・最初の村・行動の手数料がオン、行軍はオフです（2026-12-25 時点）。
 
 **最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
 最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一度きり、同じ1日の上限（件数と SOL）の中で運営が払う。
+送信が届かなかったと証明できた参加・最初の村は、枠を返す（§9、r0ze 2026-12-25）。
 1人の始まり＝参加＋最初の村＝2件・0.0097736 SOL（devnet の今の家賃 5,080 lamports/byte）。**確定（2026-12-19 r0ze Q-VI25-1 b）：1日 60 件・0.3 SOL**（30 人分、§2a）。
 
 ---
@@ -45,16 +46,19 @@ right after the Join and costs the wallet about 0.0072 SOL — unless the gatewa
 | Joins per operator day | `--sponsor-join-daily-count N` (`FRONTIER_SPONSOR_JOIN_DAILY_COUNT`) | required on devnet; localnet 20 | 429 `SponsorDailyCount` `{retryAt}` |
 | SOL per operator day (fee + rent really moved; reserved at the worst case while checked) | `--sponsor-join-daily-sol X` (`FRONTIER_SPONSOR_JOIN_DAILY_SOL`), 0 < X ≤ 10 | required on devnet; localnet 0.1 | 429 `SponsorDailySol` `{retryAt}` |
 | Joins per wallet (Join authority) per day | `--sponsor-join-per-wallet` | 1 | 429 `SponsorWalletLimit` |
-| Joins per client network per day (IPv4 address, IPv6 /48; public listener only) | `--sponsor-join-per-ip` | 3 | 429 `SponsorIpLimit` |
+| Joins per client network per day (IPv4 address, IPv6 /64; public listener only) | `--sponsor-join-per-ip` | 3 | 429 `SponsorIpLimit` |
 | Joins per device guest key per day | `--sponsor-join-per-guest` | 1 | 429 `SponsorGuestLimit` |
 | Guest-key proof required | `--sponsor-join-require-guest` | off | 403 `SponsorGuestRequired` |
 | Operator day offset from UTC (minutes) | `--sponsor-join-day-offset-min` | 540 (resets at 00:00 JST) | — |
 | Fair shares (§2b) | `--sponsor-fair-shares on\|off` (`FRONTIER_SPONSOR_FAIR_SHARES`) | on | the network / wallet / SOL codes above, with an earlier `retryAt` |
+| … how much of a day goes before they begin (percent of its places, at the operator's midnight) | `--sponsor-shares-from N` (`FRONTIER_SPONSOR_SHARES_FROM`), 1-99 | 50 | — |
+| … starts a network may have from then on | `--sponsor-shares-per-network N` (`FRONTIER_SPONSOR_SHARES_PER_NETWORK`) | 1 | — |
 | Option: Joins released in N equal steps a day | `--sponsor-join-releases N` (`FRONTIER_SPONSOR_JOIN_RELEASES`), 2-24 | off | 429 `SponsorDailyCount`, `retryAt` = the next step |
 
 Other answers: 400 `SponsorGuestProof` (a guest proof that is not the guest key's signature of **this** transaction's
 message), 503 `SponsorBookUnavailable` (the state file could not be written: nothing is sent), 403 `SponsorJoinOff` (see
-§3), 409 `Duplicate` (the same transaction again), 503 `RelayPending` (the last one has no outcome yet, §9). The page has a Japanese and an English text for each
+§3), 409 `Duplicate` (the same transaction again), 409 `BlockhashExpired` (its blockhash is too old, or not one of `GET /f/relay`;
+nothing was sent: build it again, §9), 503 `RelayPending` (the last one has no outcome yet, §9). The page has a Japanese and an English text for each
 (`web/frontier/fi18n.mjs`, `web/lang/en-frontier.mjs`).
 
 The guest proof is optional in this slice: the body may carry `guest` (base58 public key) and `guestSig` (base64 ed25519
@@ -64,8 +68,8 @@ The existing per-address rate limit of `POST /f/join` (burst 10, 0.2/s) and the 
 0.05/s) stay in front of all of this. `POST /f/join` is a funded route: below `--min-pool-sol` it answers 503
 `OperatorLowFunds`.
 
-**Order of checks** (each refusal costs nobody anything): shape → season gate → the wallet's signature → replay (409) →
-guest proof → the book's reservation (count, SOL, wallet, network, guest); if a limit refuses it, what became of this
+**Order of checks** (each refusal costs nobody anything): shape → season gate → the wallet's signature → replay (409) → a fresh
+blockhash (409) → guest proof → the book's reservation (count, SOL, wallet, network, guest); if a limit refuses it, what became of this
 wallet's (or device's) earlier free Join, if that is still open (§9), and the reservation once more → the relay's quota →
 co-sign → simulation and drain guard → **the book's commit (written to the state file before the bytes leave)** → send →
 settle (the count of lamports drops from the reserved worst case to what the simulation moved). A refusal before the commit gives the reservation back. After the commit an RPC
@@ -75,6 +79,10 @@ landed gives its place back (§9).
 **Rent on devnet.** The relay's drain guard allows the MODEL rent of a Citizen (5,080 lamports a byte, `fees.mjs`). When the
 cluster's own figure (`getMinimumBalanceForRentExemption`, read at most every 10 min) is higher, the sponsored Join is
 allowed the difference too (otherwise every Join would be refused `RelayRejected` on a cluster above the model).
+
+**What a transaction takes from its payer** is read around its simulation. When another one of the same payer lands in between, both
+are in the figure: it is then measured again, up to 3 times within about a second, before `RelayRejected` (an act:
+`SponsorActPaysRent`) is answered.
 
 ## 2a. The first village, once (item25-1-village; r0ze 2026-12-07 Q-I25-1-2 = b)
 
@@ -125,26 +133,27 @@ to about 1 + 0.3 × days SOL (e.g. 3.1 SOL for a week), or top it up daily.
 
 ## 2b. Fair shares (2026-12-25)
 
-The caps say how much a day costs. The shares say who gets the last of it, so that one source cannot use up a day that
-others are waiting for. No cap number changes, and the only new thing stored is counts per day tag (§4).
+The caps say how much a day costs. The shares say who gets the rest of it when a day's places go too fast, so that one source
+cannot use up what others are waiting for. No cap number changes.
 
-- **Networks.** The per-network limits count an IPv6 /48 (before: /64). The request rate limits keep /64.
-- **Nobody may have taken more than what is left.** The rule is applied to a wider group of networks (IPv4 /16, IPv6 /32)
-  for Joins and first villages and for acts, to one player's acts, and to the SOL of all operator-paid marches together.
-  One group alone therefore gets half of the day, two get a third each. A group that has had nothing passes until the caps
-  themselves are reached: this is the room kept for first-time players.
-- **Nothing is left over.** From 18:00 of the operator's day the kept room is let go evenly until midnight. `retryAt` in the
-  refusal is the time at which the same request would pass if nothing else changed.
-- **A Join keeps the room for its first village** (one unit of the count and its SOL). 30 players a day get both, instead of
-  up to 60 who join and cannot place a village. The room is that wallet's until the operator's midnight.
-- **Marches** can fund an escrow hundreds of times an act's fee; they stop at half of the day's SOL while it is needed.
+- **An ordinary day** knows only the limits of §2 (and the room for a village, below): nobody waits while the day's places do not
+  go faster than the day itself.
+  `--sponsor-shares-from` percent of them are for anybody at the operator's midnight; what is kept of the rest shrinks evenly,
+  to nothing at the next midnight.
+- **When they go faster**, a network that already had `--sponsor-shares-per-network` starts today waits, and so does a provider
+  that already had more than is left. Whoever has had nothing passes for as long as anything is left. Here a network is an IPv4
+  address or a whole IPv6 /48, a provider an IPv4 /16 or an IPv6 /32. `retryAt` in the refusal is the time at which the same
+  request would pass if nothing else changed.
+- **A Join is taken only with room for its first village** (one more of the count, and its SOL), so that whoever joins can place
+  it too. The room is that player's for 10 minutes, then anybody's again. A player who takes longer still places the village while
+  one place is free.
+- **Acts and marches** follow the same rule: when the acts go too fast, a player's give way to those who had fewer, and a
+  provider's to other networks. A march can fund an escrow hundreds of times an act's fee: when the SOL goes too fast, all
+  marches together take no more of it than they leave.
 
 `GET /f/sponsor/join` says `available` for someone who has had nothing today, and `marches: {on, available}` when marches are
-on. The operator's metrics show `kept: {count, lamports}`. The relay's state file gains `groups` (Joins, acts) and
-`acts.marches.lamports`; older files load, and an older relay ignores the new fields.
-
-What this does not do: a flood from many unrelated providers still takes most of a day (each gets an equal share), and
-people behind one provider share its half. `--sponsor-fair-shares off` and a restart return to the caps alone.
+on. The operator's metrics show `kept: {count, lamports}` (the rooms). `--sponsor-fair-shares off` and a restart: the caps and
+the limits of §2 alone, as before 2026-12-25.
 
 ## 3. The off switch on a live cluster
 
@@ -156,10 +165,15 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 ## 4. What is stored and logged (no secrets)
 
 - State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, count, lamports, wallets: {address: n},
-  ips: {tag: n}, guests: {key: n}, groups: {tag: n}, villages: {count, ips: {tag: n}}}` for the current operator day only, and (first
+  ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}, groups: {tag: n}, rooms: {address: {until, group}}, returns: {tag: n}}`
+  for the current operator day only (`groups` and `rooms`: the shares, §2b; `returns`: places given back, §9), and (first
   village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days. `tag` = the first 16 hex of
-  sha256("wylls-sponsor-join-ip-v1", day, network) — for `groups` the domain "wylls-sponsor-group-v1" and the wider group: never the address. A restart resumes the day's counts
-  (`validateRelayRecords` checks the record's shape and refuses a broken one).
+  sha256("wylls-sponsor-join-ip-v1", day, network) — for `groups` the domain "wylls-sponsor-share-v1" and the network or its
+  provider: never the address. A restart resumes the day's counts (`validateRelayRecords` checks the record's shape and refuses a
+  broken one). An older relay ignores the newer fields.
+- `playSent = {message digest: {signature, name, at, …}}`: the last 2,000 orders of the last 24 hours of the play routes (§7, §8,
+  and the wallet-paid ones). With it the same bytes are refused after a restart too (nothing leaves twice, the book counts it
+  once), and `march/status` / `expedition/status` still know what was sent before it. No player or network address in it.
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-07 4/30 Joins, 10400000/100000000 lamports)`;
   refusals `f/join sponsor refused SponsorIpLimit (wallet …, ip#0123456789abcdef; refused so far N)`, at most one line
   per refusal code per minute. No keys, tokens, seeds or client addresses.
@@ -197,6 +211,8 @@ falls back to the wallet-paid Join at its next load.
 - `permutation-gateway/test/frontier-join-sponsor.test.mjs`: the book (caps, per-key limits, day rollover, fail-closed
   write, metrics without addresses, config, resume).
 - `permutation-gateway/test/frontier-join-sponsor-relay.test.mjs`: POST /f/join end to end over a scripted chain.
+- `permutation-gateway/test/frontier-test-gaps-61-sponsor-off.test.mjs`, `frontier-relay-attempts.test.mjs`,
+  `frontier-payer-measure.test.mjs` (key-free): sends without an answer, places given back (§9), measuring again.
 - `permutation-gateway/test/web-frontier-devnet-sponsored-join.test.mjs`: the page's flag, routing and texts.
 - `permutation-gateway/test/frontier-village-sponsor.test.mjs` (key-free): the first village in the book (same caps, once
   ever, per network, fail closed), config and resume, `firstVillageOf`, the cap figures above, the page's flag/routing/texts.
@@ -265,7 +281,7 @@ wallet-only too (`proc/rights.rs`). The payer is any signer. Of the devnet page'
 5. The replay barrier (409 `LocalActMessageUsed`); the book holds one act (429 `SponsorActDailyCount`,
    `SponsorActDailySol`, `SponsorActWalletLimit`, `SponsorActIpLimit`, each with `retryAt`).
 6. The pool payer signs; ONE simulation with signatures verified, the payer's balance read before and after: it may lose
-   the fee and nothing more (403 `SponsorActPaysRent`, with `moved`); a failed simulation is 422 `LocalActRejected` with
+   the fee and nothing more (403 `SponsorActPaysRent`, with `moved`; measured again first, §2); a failed simulation is 422 `LocalActRejected` with
    the program's last log lines. Both give the hold and the replay claim back.
 7. The book's commit (written before the bytes leave; 503 `SponsorActBookUnavailable` and nothing sent when it cannot be
    written); ONE `sendTransaction`; the book settles to what moved.
@@ -281,7 +297,7 @@ The page has a Japanese and an English text for each `SponsorAct*` code (`web/fr
 | SOL per operator day, **shared with the Joins** | `--sponsor-join-daily-sol` (§2) | — | 429 `SponsorActDailySol` (an act) / `SponsorDailySol` (a Join) |
 | Acts per operator day | `--sponsor-acts-daily-count` (`FRONTIER_SPONSOR_ACTS_DAILY_COUNT`) | 2000 | 429 `SponsorActDailyCount` |
 | Acts per wallet (its Citizen) per day | `--sponsor-acts-per-wallet` | 200 | 429 `SponsorActWalletLimit` |
-| Acts per client network per day (public listener) | `--sponsor-acts-per-ip` | 400 | 429 `SponsorActIpLimit` |
+| Acts per client network per day (IPv4 address, IPv6 /64; public listener) | `--sponsor-acts-per-ip` | 400 | 429 `SponsorActIpLimit` |
 
 The day is the same operator day (§2). One act costs 10,000 lamports (two signatures, unit price 0): the 0.1 SOL cap of
 Q-I25-1-1 is 10,000 acts, or about 2,000 acts beside 30 Joins. The existing per-address rate limit of the route (burst 40,
@@ -294,11 +310,15 @@ Join ledger (absent until the first act; a resume checks its shape). **Metrics**
 `acts: {on, available}`. Without `--sponsor-acts` both answers are item25-1's exactly.
 
 **When the RPC is limited.** These routes, the marches (§8) and their reads share one queue that stays under public
-devnet's published limits (`rpc-pace.mjs`). An order waits up to 18 s for its reads and its place to send. If that is not
-enough it is refused **before its send** with 503 `…RpcUnavailable`, a `Retry-After` header and `retryIn` (seconds): nothing
-was sent or counted, and the same bytes may be posted again. A send is never repeated. Many such refusals mean more orders
-than the RPC allows (about 4 a second on public devnet): only a better `--rpc` helps. With `--rpc-fallback` the existing
-breaker stays in charge and only the `Retry-After` is new. `POST /f/join` and `POST /f/relay` are not in this queue.
+devnet's published limits (`rpc-pace.mjs`). An order waits up to 12 s in it and is answered within about 18 s. If its turn does
+not come it is refused **before its send** with 503 `…RpcUnavailable`, a `Retry-After` header and `retryIn` (seconds, up to 600):
+nothing was sent or counted. Then come back with a new context and a new signature, which is always right; the same bytes may be
+posted again only while their blockhash lives (a short wait). A send is never repeated by the relay. Under public devnet's limits
+the named time is the order's own place in the queue. When others use the same address, or a provider states no limits, it is an
+estimate and a second wait can follow. Many such refusals mean more orders than the RPC allows (about 4 a second on public
+devnet): only a better `--rpc` helps. An RPC call without an answer is given up after 10 s (60 s for the large scans), so a silent
+RPC does not hold up the orders behind it. With `--rpc-fallback` the existing breaker stays in charge. `POST /f/join` and
+`POST /f/relay` are not in this queue.
 
 ### 7.5 Turning it on (needs r0ze's OK)
 
@@ -308,9 +328,11 @@ Add `--sponsor-acts` (and, if the defaults are not wanted, `--sponsor-acts-daily
 
 ### 7.6 Tests
 
-- `permutation-gateway/test/frontier-act-sponsor.test.mjs` (14, key-free: the session key's signatures are fixed vectors
+- `permutation-gateway/test/frontier-act-sponsor.test.mjs` (key-free: the session key's signatures are fixed vectors
   in `test/fixtures/act-sponsor-vectors.json`, written by `scripts/gen-act-sponsor-vectors.mjs` — public key and
   signatures only; the pool payer's co-signature is a stand-in; the chain is a script).
+- `permutation-gateway/test/frontier-rpc-pace.test.mjs`, `frontier-silent-rpc.test.mjs`, `frontier-play-sent.test.mjs` (key-free):
+  the queue and the named time, an RPC that never answers, what is known after a restart.
 
 ## 8. Operator-paid MARCHES (item25-depart; approved 2026-12-19 r0ze Q-I25-D-1 a)
 
@@ -335,7 +357,8 @@ POST /f/devnet-play/march/sponsored
 ```
 
 The fee payer comes from §7's sponsored context. The status routes are the wallet-paid march's (`march/status`,
-`expedition/status`). The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
+`expedition/status`); they also know what was sent before a restart (§4), and say `expired` only once the march can no longer
+land. The route is a funded route on the public listener (rate limit 10 burst, 0.5/s per address).
 
 ### 8.2 Checks, in order
 
@@ -360,7 +383,7 @@ The fee payer comes from §7's sponsored context. The status routes are the wall
 | Operator-paid marches per day | `--sponsor-marches-daily-count` | 200 | 429 `SponsorMarchDailyCount` |
 | Marches per wallet per day | `--sponsor-marches-per-wallet` | 20 | 429 `SponsorMarchWalletLimit` |
 | (a march is also an act) | `--sponsor-acts-*` | 2000 / 200 / 400 | 429 `SponsorAct*` |
-| Shared daily SOL (Joins + acts + marches) | `--sponsor-join-daily-sol` | — | 429 `SponsorActDailySol` |
+| Shared daily SOL (Joins + acts + marches; the marches' part of it: §2b) | `--sponsor-join-daily-sol` | — | 429 `SponsorActDailySol` |
 
 The march defaults were approved with Q-I25-D-1 (a) (2026-12-19). The day's record is `sponsorJoin.acts.marches = {count, wallets}`, checked on
 resume.
@@ -372,7 +395,7 @@ acts, it needs the Privy device session key first (Q-I25-3-1).
 
 ### 8.5 Tests
 
-- `permutation-gateway/test/frontier-march-sponsor.test.mjs` (9, key-free: fixed vectors in
+- `permutation-gateway/test/frontier-march-sponsor.test.mjs` (key-free: fixed vectors in
   `test/fixtures/march-sponsor-vectors.json`, written by `scripts/gen-march-sponsor-vectors.mjs` — public key and
   signatures only). It pins the program lines above, the off switch, honest Depart and ExpeditionDepart, every refusal
   before the send, the over-cost refusal, the limits, the configuration and the page texts.
@@ -390,20 +413,28 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
   the state file: point `--rpc` at an endpoint with longer history, or ask r0ze.
 - Closed records go about a day after their transaction could last land (216,000 blocks). Open ones are never removed.
 
-**A free Join or first village that never landed gives its place back.** Its open record keeps what was counted for it
-(`sponsored`: join or village, operator day, wallet, network tag, device key, lamports):
+**A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
+counted for it (`sponsored`: join or village, operator day, wallet, network tag, device key, lamports).
 
-- Closed as `expired`: all of that is taken back in the same write, so once — the day's count and SOL, the wallet's, network's
-  and device's numbers, and a first village's mark in `sponsorVillageDone`. After midnight only that mark is left to take
-  back. Log: `f/relay: the operator-paid PlaceHome … never landed (proven); its place is free again`.
+- **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
+  time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
+  ever, no ticket), read from a node that is past that lifetime. An RPC error, a timeout or a node that is behind proves nothing:
+  the place stays used and is looked at again (about every 10 minutes while the relay is in use, and when the player presses).
+- **Given back** in the same write that closes the record, so once: the day's count and SOL, the wallet's, network's and
+  device's numbers, and a first village's mark in `sponsorVillageDone`. After midnight only that mark is left to take back.
+  `gaveBack` in the record says what was decided. Log: `f/relay: the operator-paid PlaceHome … never landed (proven); its place is free again`.
 - Closed as `landed` or `failed`: it stays counted (a failed one did cost its fee).
 - Not decided yet, and a limit refuses the same wallet or device: 503 `RelayPending` with `Retry-After: 15` (`retryIn` in
   the body); nothing is sent. If it can never be proven, or the RPC failed to answer 5 times in a row over 5 minutes, the
   answer is the limit's own ("used", 429), as for any other used place.
-- It cannot be paid twice: besides the proof, the relay pays only while the Citizen holds no village, and the program itself
-  gives a Citizen one first village, ever (`HOME_GRANTED`), and a wallet one Citizen.
-- A record from before this rule has no `sponsored` and gives nothing back. The same holds for the fee-paid acts (§7). An
-  invite used by a Join that never landed stays used.
+- **Never twice.** The relay pays only while the Citizen holds no village, the same bytes stay refused for about a day, an answer
+  that comes late changes nothing, and the program itself gives a Citizen one first village, ever (`HOME_GRANTED`).
+- **Letting sends expire on purpose gains nothing**: place and payer are held until the proof, a network gets at most as many
+  places a day back as it has, and on the public listener of a live cluster the operator pays only for a transaction whose
+  blockhash this relay gave out (`GET /f/relay`) and that has 30 blocks left to land; else 409 `BlockhashExpired`, nothing sent.
+- **Villages lost before this rule** (a record without `sponsored`) are looked at by the same proof, one at a time, and give the
+  mark in `sponsorVillageDone` back, once; the counts of their day stay. Fee-paid acts (§7) give nothing back. An invite used by
+  a Join that never landed stays used.
 
 **Going back to an older version.** A gateway from before the `expired` outcome was accepted on start (it is written by
 versions since Q-RPB-2, 2026-12-21) refuses a state file that holds one: `relay signed-attempt record is invalid; refusing
