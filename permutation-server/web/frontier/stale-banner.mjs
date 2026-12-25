@@ -3,7 +3,6 @@
 // continued, so it says not to reload and offers a re-read instead (controller.mjs `state-reread`: a read only).
 import { L, fmtNum } from '../lang.mjs';
 import { worldEndedText, launcherLostText } from './flocalplay-ended.mjs';
-import { settlingOf } from './herald.mjs';
 
 /** `{ hidden, text, reread }` for `stale` = herald.mjs staleness(…) and `localPlay` = whether this page is local play. */
 export function staleBannerView({ stale, localPlay = false }) {
@@ -26,8 +25,23 @@ export const endedBannerView = ({ kept = false } = {}) => ({ hidden: false, text
 export const launcherLostBannerView = ({ kept } = {}) => ({ hidden: false, text: launcherLostText({ kept }), reread: false, lost: true });
 
 /**
+ * Whether the world's turns are being resolved, from the season record (`settling`, a herald since 2026-12-25; crate
+ * herald `settling.rs`, computed from the chain alone, so it holds when the program that resolves them is dead):
+ * `{state: 'ok' | 'behind' | 'stopped', turn, through}` — the turn it is, and the last turn the middle province has
+ * resolved (−1: none yet). Null when the record does not say so (an older herald, no turn yet, a season that is closed)
+ * or says something else.
+ */
+export function settlingOf(record) {
+  const s = record?.settling;
+  if (!s || !['ok', 'behind', 'stopped'].includes(s.state)) return null;
+  const turn = s.turn, through = s.settledThrough;
+  if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(through) || turn < 0 || through < -1 || through > turn) return null;
+  return { state: s.state, turn, through };
+}
+
+/**
  * (loud-keeper, 2026-12-25) The world's turns are resolved late, or not at all: World 4 stood still for days and the
- * page said nothing. `record` = the season record (herald.mjs settlingOf). Not the page's own delay (staleBannerView):
+ * page said nothing. `record` = the season record (settlingOf). Not the page's own delay (staleBannerView):
  * a reload changes nothing, so none is offered. What does not work meanwhile is the program's rule (fland.mjs
  * actionBlocks, NotResident): orders to hosts; harvest, building and training go on. Hidden when all is well, and when
  * the record does not say. app.mjs shows it only while nothing else stands on the line.

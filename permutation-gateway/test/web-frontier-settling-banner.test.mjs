@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { settlingBannerView, staleBannerView } from '../../permutation-server/web/frontier/stale-banner.mjs';
-import { settlingOf, createHerald } from '../../permutation-server/web/frontier/herald.mjs';
+import { settlingBannerView, settlingOf, staleBannerView } from '../../permutation-server/web/frontier/stale-banner.mjs';
+import { createHerald } from '../../permutation-server/web/frontier/herald.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 /** The herald's block as it is served (the numbers of World 4 on 2026-12-25, rounded). */
