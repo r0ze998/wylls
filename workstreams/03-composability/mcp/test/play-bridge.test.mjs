@@ -141,7 +141,8 @@ test('P3 the gateway shim: one route, one tool; refusals keep their meaning; not
   assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 429, 'after two waits it is a refusal');
   assert.equal(waits.length, 4);
   answer = () => ({ ok: false, error: { code: 'RateLimited', message: 'rate limited', sent: false, retryAfterSecs: 900 } });
-  assert.equal((await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) })).status, 429);
+  const long = await patient(`${SHIM_BASE}/f/join`, { method: 'POST', body: JSON.stringify({ tx: 'AAAA' }) });
+  assert.deepEqual([long.status, await long.json()], [429, { code: 'RateLimited', error: 'RateLimited: rate limited', retryIn: 900 }], 'the sender waits as long as the server says');
   assert.equal(waits.length, 4, 'a long wait is not slept through');
   // dry-run: refused, counted
   answer = () => ({ ok: true, value: { dryRun: true, sent: false } });

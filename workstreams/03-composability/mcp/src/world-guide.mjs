@@ -66,7 +66,7 @@ const START = {
     '3. Build: the first building of a new village takes 60 seconds. Raise what you make least of; food and wood first is a safe start, then stone and ore. (The bridge\'s own suggestion follows a plan for soldiers and may begin with the mine; you choose.)',
     '4. Train at least 100 troops (100 Spearmen: 60 food, 20 ore, 10 gold), then muster them into a host (an army on the map). It stands on the map once that turn is settled.',
     '5. Go on building. Harvest is only for when nothing better can be ordered: stores fill by themselves up to a cap.',
-    '6. A march in the options (march:…) names whose keep it is, its guard and how far it is. The army has to stand there for many turns before the keep is your nation\'s, and is away from your village meanwhile. defend:… goes to a keep of your own nation that another nation is taking.',
+    '6. A march in the options (march:…) names the keep\'s place, whose it is, its guard and how far it is. The army has to stand there for many turns before the keep is your nation\'s, and is away from your village meanwhile. defend:… goes to a keep of your own nation that another nation is taking.',
     'A held option says why it is held; a refusal means nothing was sent. Do not repeat a refused order: read why, wait a turn, choose again.',
   ],
   howFreshIsThis: 'Every world answer carries "asOf": the last turn the world is settled through, the turn on the clock, and how many turns lie between. Up to 3 is usual. When it is more, the answer shows the past: tell the person so, and do not describe it as the present.',

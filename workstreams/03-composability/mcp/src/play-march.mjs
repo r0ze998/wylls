@@ -5,9 +5,7 @@
 // workstreams/13-citizens/resident/devnet/march.mjs, over the page's own march flow; whether one may be ordered now is ⑬'s
 // rule (resident/local/war.mjs). The port keeps to itself WHERE an army goes, because a resident's log is public. This
 // bridge talks to the one player whose army it is, on that player's own machine: it says all the port tells it
-// (`places()`: `{next: {id, to} | null, marches: [{host, kind, to, troops, turn, arriveBell, end}]}`; a port without it is
-// fine: then the nation, the guard and the distance are said, and once the army has left, the place, from the port's memory
-// in the player's own folder).
+// (`places()`: `{next: {id, to} | null, marches: [{host, kind, to, troops, turn, arriveBell, end}]}`).
 import { NATION_NAMES, UNITS } from './world-guide.mjs';
 
 const nation = id => NATION_NAMES[id] ?? null;
@@ -145,7 +143,7 @@ export function chosenWar({ port, choice, shown, places = () => null }) {
       if (!isMarch(choice)) return { ...w, march: null, muster: null };
       const now = aimOf(w, places());
       if (!now || sameAim(shown.get(choice), now)) return w;
-      changed = { why: now.id !== choice ? 'that march is not on offer any more; this one is' : shown.has(choice) ? 'this march is not the one you were shown any more (another keep, or its guard or the way there changed)' : 'you had not been shown yet where this army goes', aim: now, march: tellMarch(w, places()) };
+      changed = { why: now.id !== choice ? 'that march is not on offer any more; this one is' : shown.has(choice) ? 'this march is not the one you were shown any more (another keep, or another nation holds it now)' : 'you had not been shown yet where this army goes', aim: now, march: tellMarch(w, places()) };
       return { ...w, march: null };
     },
   };

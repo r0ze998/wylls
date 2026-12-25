@@ -89,7 +89,7 @@ export const PLAY_DEFAULTS = Object.freeze({
   readRate: Object.freeze({ burst: 20, everySecs: 1 }),
   // (2026-12-25, launch) NEWCOMERS, sessions no write of which was taken yet (a stranger's junk looks the same): their tries
   // in flight at once, in all and per client address; their refused tries, per session and per client address (a wait of 30 s
-  // at most: the local bridge waits that out, src/play-remote.mjs; a longer one it takes for a pause of half an hour)
+  // at most: the local bridge waits that out, src/play-remote.mjs; a longer one is told to the player, with its end)
   newcomerTries: 8, newcomerTriesPerAddress: 2,
   refusedPerSession: Object.freeze({ burst: 3, everySecs: 30 }),
   refusedPerAddress: Object.freeze({ burst: 10, everySecs: 30 }),

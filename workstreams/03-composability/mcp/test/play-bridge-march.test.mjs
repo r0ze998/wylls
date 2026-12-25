@@ -15,7 +15,7 @@ import { readFileSync, appendFileSync, writeFileSync, readdirSync } from 'node:f
 import path from 'node:path';
 import { marchWorld, keepsNear, onlyKeeps } from '../e2e/march-world.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
-import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold, placesKept } from '../src/play-bridge.mjs';
+import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold } from '../src/play-bridge.mjs';
 import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
 
@@ -49,9 +49,9 @@ test('M1 where marches are open: offered with whose keep and how strong, sent on
   assert.ok(!o.notes.some(n => /^Marches: /.test(n)), 'no word on marches being closed');
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.order, r.outcome, r.sent, r.code], ['act', 'Depart', 'landed', true, null], JSON.stringify(r));
-  // (where it goes is told once it has left; before that only by a port that names the place)
-  const { to, ...rest } = r.march, { to: told = to, ...offer } = m.march, id = m.id.split(':')[1];
-  assert.deepEqual([rest, to], [offer, told]); assert.ok(Number.isInteger(to.p) && Number.isInteger(to.tile), JSON.stringify(r.march));
+  // (nobody else is told where it goes; its own player is, before it leaves)
+  const { to } = m.march, id = m.id.split(':')[1];
+  assert.deepEqual(r.march, m.march); assert.ok(Number.isInteger(to.p) && Number.isInteger(to.tile) && m.why.includes(`the keep of province ${to.p},${to.q} held by`), JSON.stringify(m));
   assert.equal(r.next, `It is on its way to the keep of province ${to.p},${to.q} and arrives in turn ${m.march.arriveTurn}; nobody else sees where it goes until then. play_status says how it ended.`);
   // one POST, paid by the operator; of the player's two only the session key's stand-in is on it
   assert.deepEqual([g.op.seen.marches.length, departs(g).length, departs(g)[0].err, departs(g)[0].signers], [1, 1, null, [g.op.payer, p.keys.session.address]]);
@@ -205,7 +205,7 @@ test('M8 an army goes only while it is the march its player was shown', () => ru
   onlyKeeps(g.w, g.w.provinces().filter(v => NATIONS[v.keep.holder] !== m.march.heldBy)); g.pass();
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.sent, g.op.seen.marches.length], ['wait', false, 0], JSON.stringify(r));
-  assert.match(r.why, /^not sent: this march is not the one you were shown any more \(another keep, or its guard or the way there changed\)\. Ask for "march:\d+" to send it$/);
+  assert.match(r.why, /^not sent: this march is not the one you were shown any more \(another keep, or another nation holds it now\)\. Ask for "march:\d+" to send it$/);
   assert.notEqual(r.nowOnOffer.march.heldBy, m.march.heldBy);
   // told, and asked for again: it goes, to that one
   const yes = await g.ask('play_act', { choice: r.nowOnOffer.id });
@@ -383,7 +383,7 @@ test('M15 play_status says what the player has: the works and when each is done,
   });
 });
 
-test('M15b the armies of a record of the real world\'s herald; a march memory of another format is not read', () => run({ limits: MARCHES }, async g => {
+test('M15b the armies of a record of the real world\'s herald', () => {
   const dir = new URL('../../../../frontier-node/crates/agents/fixtures/herald-recorded/h/me/', import.meta.url), records = readdirSync(dir).map(f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))).filter(r => r.hosts?.length);
   assert.ok(records.length > 3, `${records.length} recorded players with an army`);
   for (const r of records) for (const [i, a] of armiesOf(r, 0).entries()) {
@@ -399,18 +399,8 @@ test('M15b the armies of a record of the real world\'s herald; a march memory of
   const going = [{ id: '9', unit: 'Spearman', troops: 500, onTheWay: true, to, arriveTurn: 9 }];
   assert.deepEqual([seen(4, [0, 2], 7, 500_000), seen(5, [0, 2], 7, 500_000, 3), seen(10, [1, 2], 3, 487_300)], [going, going, [{ id: '9', unit: 'Spearman', troops: 487, at: to }]]);
   assert.deepEqual(armiesOf({ hosts: [{ id: '9', province: [0, 2], tile: 7, state: 3, unit: 0, troops: 500_000 }], transits: [] }, 5), [{ id: '9', unit: 'Spearman', troops: 500, onTheWay: true }]);
-  const p = g.player('m15b');
-  g.bridge(p);
-  const m = armyOf(await g.until(mayMarch));
-  const { march } = await g.ask('play_act', { choice: m.id }), season = g.w.address;
-  assert.deepEqual(placesKept(p.dir, season).marches.map(x => [x.host, { p: x.to.p, q: x.to.q, tile: x.to.tile }]), [[m.id.split(':')[1], march.to]]);
-  const file = path.join(p.dir, 'devnet-marches.json'), kept = JSON.parse(readFileSync(file, 'utf8'));
-  for (const other of [{ ...kept, schema: 'another-v2' }, { ...kept, season: 'another' }]) {
-    writeFileSync(file, JSON.stringify(other));
-    assert.equal(placesKept(p.dir, season), null);
-  }
   assert.equal(marchesView({ paidNow: true, sentToday: 1, perDay: 4, onTheWay: 1 }, null, []).onTheWay, 1, 'without a place it is still counted');
-}));
+});
 
 test('M15c a march that did not leave is never told with the place of an older one of the same army', () => run({ limits: MARCHES }, async g => {
   const p = g.player('m15c');

@@ -5,6 +5,7 @@
 //   A1 a dry run is a rehearsal that worked, nowhere told as a refusal, and it goes at once when the operator switches play on
 //   A2 the server's day is used up: its own word, nothing left, the player waits     A3 the operator's own cap keeps its own word
 //   A4 an answer that does not say whether the order left: not known, and never sent twice
+//   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,6 +76,18 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, cap], [route]], JSON.stringify(r));
     const again = await g.ask('play_act', { choice });
     assert.deepEqual([again.did, again.sent, again.until, g.handed.length], ['wait', false, new Date(retryAt * 1000).toISOString(), 1], JSON.stringify(again));
+  }));
+
+  test(`A4b ${what} while the world's gateway starts again (a proxy's 502 page): nothing left, and half a minute later it goes`, () => run({}, async g => {
+    const choice = await begin(g);
+    g.says = () => new Response('<html>bad gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } });
+    const at = g.clock.t, r = await g.ask('play_act', { choice });
+    assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, 'GatewayUnavailable'], [route]], JSON.stringify(r));
+    const o = await g.ask('play_options');
+    assert.deepEqual([o.canActNow, o.myLimit?.until], [false, new Date((at + 30) * 1000).toISOString()], JSON.stringify(o.myLimit));
+    g.says = null; g.clock.t += 31;
+    await g.ask('play_act', { choice });
+    assert.deepEqual(g.handed, [route, route], 'asked again, and not held as refused');
   }));
 
   for (const [how, answer] of [['an uncoded 500', () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } })], ['a 504', () => json(504, { error: 'gateway timeout' })]]) {

@@ -118,11 +118,18 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
 /** The gateway's own info as the game's modules read it: marches only where this SERVER forwards them too (a server that says nothing of it, an older one, does not). */
 const infoOf = v => ({ ...(v.gatewayInfo ?? {}), ...(v.operatorPays?.marches === true ? {} : { marches: { sponsored: false, commands: [] } }) });
 
+/** The world's gateway itself did not answer the server (it starts again, a proxy's error page): asked again after this many seconds. */
+const AWAY_SECS = 30;
+/** When a refusal of the server says to ask again, in the gateway's own words: the moment (`retryAt`, unix seconds) or the seconds (`retryIn`). */
+const waitOf = e => ({ ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}),
+  ...(e.retryAfterSecs > 0 ? { retryIn: Math.ceil(e.retryAfterSecs) } : ['GatewayUnavailable', 'PlayUnavailable'].includes(e.code) ? { retryIn: AWAY_SECS } : {}) });
+
 /**
  * A refusal of the SERVER that sent no MARCH → `[HTTP status, code]` in the words the page's march sender takes for "nothing
  * was sent" (fguest-march.mjs SPONSORED_MARCH_NOT_SENT, held against it by test M5): after any other word the army would be
  * held as perhaps on its way. `SponsorMarchOff` closes the marches here for half an hour, `SponsorMarchDailyCount` until its
- * `retryAt`, and neither stops another order; `RateLimited` stops every order for half an hour, as it does after an act.
+ * `retryAt`, and neither stops another order; `RateLimited` stops every order as long as the server says, else for half an
+ * hour, as it does after an act.
  */
 export function marchRefusal({ code, message = '' }) {
   if (code === 'PlayMarchCap') return [429, 'SponsorMarchDailyCount'];
@@ -151,7 +158,7 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
     for (let i = 0; ; i++) {
       try { r = await remote.call(name, args); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
       // (a SHORT rate limit of the server — its buckets refill in seconds — is waited out here, twice at most: nothing was
-      //  sent, and answering it as the gateway's RateLimited would make the transport pause for half an hour)
+      //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
       const e = r.ok ? null : r.error;
       if (e && e.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code) && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs <= maxWaitSecs && i < 2) { await wait(e.retryAfterSecs * 1000); continue; }
       break;
@@ -165,12 +172,12 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
     if (march) {
       onRefused(name, { code: e.code, message: e.message ?? null });
       const [status, code] = marchRefusal(e);
-      return json(status, { code, error: `${e.code}: ${String(e.message ?? '').slice(0, 240)}`, ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}) });
+      return json(status, { code, error: `${e.code}: ${String(e.message ?? '').slice(0, 240)}`, ...waitOf(e) });
     }
     // (the server serves another world: waiting does not help, so it is not told as a limit)
     const wrong = e.code === 'WrongWorld';
     return json(e.code === 'PlayOff' || e.code === 'KeyRequired' || e.code === 'NotAllowed' || wrong ? 403 : 429,
-      { code: e.code === 'BadTransaction' || e.code === 'BadRequest' || wrong ? 'BadRequest' : 'RateLimited', error: `${e.code}: ${String(e.message ?? '').slice(0, 240)}`, ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}) });
+      { code: e.code === 'BadTransaction' || e.code === 'BadRequest' || wrong ? 'BadRequest' : 'RateLimited', error: `${e.code}: ${String(e.message ?? '').slice(0, 240)}`, ...waitOf(e) });
   }
   const out = x => (x instanceof Response ? x : json(x.tool.status, x.tool.body));
   const sent = x => { if (!(x instanceof Response) && writeEnd(x.tool) === 'unknown') throw new TypeError(`the gateway answered HTTP ${x.tool.status}: it is not known whether the transaction left`); return out(x); };
