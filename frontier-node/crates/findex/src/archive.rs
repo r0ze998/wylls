@@ -42,6 +42,19 @@
 //! checked as before. An archive is never reopened with another codec than it records ([`Archive::open_with`] refuses).
 //! [`Archive::open`] is [`Codec::Plain`]: no `codec` key, the same bytes as before.
 //!
+//! **Observed sources.** What an ingest source says of ITSELF is kept with the records that came from it, as `observed`
+//! epochs: `{from_seq, source, program_configured, commitment_requested, genesis_hash: null, endpoint: null}`, each for
+//! the records from its `from_seq` up to the next one's. It is what the producer says, not evidence:
+//! - `program_configured` is the program the source was given (its filter), `commitment_requested` what it asks for;
+//! - `genesis_hash` is null: the RPC client checks the cluster ([`fclient::cluster`]), the source does not report it;
+//! - `endpoint` is null: an RPC URL may carry a key, so no form of it is stored. The same values from another endpoint
+//!   continue the same epoch: equal epochs never mean one verified source.
+//!
+//! Nothing is filled in backwards. Records from before the first epoch have no observation, and a source that says
+//! nothing after one that did starts an `unstated` epoch, so no record is credited to a source it did not come from. An
+//! epoch without a record is never written. An archive whose sources say nothing has no `observed` key: the same bytes
+//! as before. A reader from before this ignores the key, a writer from before it drops it.
+//!
 //! **Group commit (W5-C).** With [`Archive::commit_every`] = 0 (the
 //! default) every [`Archive::append`] is durable when it returns: the
 //! batch's frames are synced once, then the manifest. With an interval
@@ -89,6 +102,70 @@ pub struct SegmentMeta {
     pub sha256: Option<String>,
 }
 
+/// What an ingest source says of itself (module note): its kind and its settings, never which endpoint answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedSource {
+    /// `rpc_poll`, `localnet_feed`, `rpc_poll+enriched`, …; `unstated` for a source that says nothing.
+    pub source: String,
+    /// The program it was given, not checked on chain.
+    pub program_configured: Option<String>,
+    /// The commitment it asks for, not a proof of the answer's.
+    pub commitment_requested: Option<String>,
+}
+
+impl ObservedSource {
+    pub fn unstated() -> ObservedSource {
+        ObservedSource {
+            source: "unstated".into(),
+            program_configured: None,
+            commitment_requested: None,
+        }
+    }
+}
+
+/// Records from `from_seq` on came from `observed` (until the next epoch).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedEpoch {
+    pub from_seq: u64,
+    pub observed: ObservedSource,
+}
+
+impl ObservedEpoch {
+    fn to_json(&self) -> Value {
+        json!({
+            "from_seq": self.from_seq,
+            "source": self.observed.source,
+            "program_configured": self.observed.program_configured,
+            "commitment_requested": self.observed.commitment_requested,
+            "genesis_hash": Value::Null,
+            "endpoint": Value::Null,
+        })
+    }
+
+    fn from_json(v: &Value) -> Result<ObservedEpoch, String> {
+        let opt = |k: &str| match v.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(format!("manifest: observed {k}")),
+        };
+        Ok(ObservedEpoch {
+            from_seq: v
+                .get("from_seq")
+                .and_then(|x| x.as_u64())
+                .ok_or("manifest: observed from_seq")?,
+            observed: ObservedSource {
+                source: v
+                    .get("source")
+                    .and_then(|x| x.as_str())
+                    .ok_or("manifest: observed source")?
+                    .into(),
+                program_configured: opt("program_configured")?,
+                commitment_requested: opt("commitment_requested")?,
+            },
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     pub version: u64,
@@ -98,11 +175,13 @@ pub struct Manifest {
     pub next_seq: u64,
     /// The ingest source's cursor after the last appended batch.
     pub cursor: Value,
+    /// What the sources said of themselves (module note).
+    pub observed: Vec<ObservedEpoch>,
 }
 
 impl Manifest {
     fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "version": self.version,
             "segment_bytes": self.segment_bytes,
             "next_seq": self.next_seq,
@@ -111,7 +190,18 @@ impl Manifest {
                 "name": s.name, "first_seq": s.first_seq, "last_seq": s.last_seq,
                 "records": s.records, "bytes": s.bytes, "sha256": s.sha256,
             })).collect::<Vec<_>>(),
-        })
+        });
+        // (an epoch that has no record yet stays in memory: a later writer must not inherit it)
+        let covering: Vec<Value> = self
+            .observed
+            .iter()
+            .filter(|e| e.from_seq < self.next_seq)
+            .map(ObservedEpoch::to_json)
+            .collect();
+        if !covering.is_empty() {
+            v["observed"] = json!(covering);
+        }
+        v
     }
 
     fn from_json(v: &Value) -> Result<Manifest, String> {
@@ -167,12 +257,32 @@ impl Manifest {
         let segment_bytes = u(v, "segment_bytes")?;
         let next_seq = u(v, "next_seq")?;
         check_structure(segment_bytes, &segments, next_seq)?;
+        let observed = match v.get("observed") {
+            None => vec![],
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(ObservedEpoch::from_json)
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err(refused("observed is not a list".into())),
+        };
+        // (out of order, twice or past the end: records would be credited to the wrong source)
+        let mut before = 0u64;
+        for e in &observed {
+            if e.from_seq <= before || e.from_seq >= next_seq {
+                return Err(refused(format!(
+                    "an observed epoch starts at {}, after {before} of {next_seq}",
+                    e.from_seq
+                )));
+            }
+            before = e.from_seq;
+        }
         Ok(Manifest {
             version,
             segment_bytes,
             segments,
             next_seq,
             cursor: v.get("cursor").cloned().unwrap_or(Value::Null),
+            observed,
         })
     }
 }
@@ -467,6 +577,7 @@ impl Archive {
                 segments: vec![],
                 next_seq: 1,
                 cursor: Value::Null,
+                observed: vec![],
             }
         };
         // Before any write (module note). A segment that is missing is left to the rules below and to the reads.
@@ -531,6 +642,38 @@ impl Archive {
                 format!("the manifest is in place, but the directory sync was not confirmed: {e}"),
             )
         })
+    }
+
+    /// Notes what the source of the NEXT appended records says of itself (module note); call it just before the append.
+    /// The same source goes on with its epoch, another one starts its own.
+    pub fn observe_source(&mut self, s: Option<&ObservedSource>) {
+        let unstated = ObservedSource::unstated();
+        let s = s.unwrap_or(&unstated);
+        let next = self.manifest.next_seq;
+        let obs = &mut self.manifest.observed;
+        // One noted for an append that did not happen.
+        if obs.last().is_some_and(|e| e.from_seq == next) {
+            obs.pop();
+        }
+        if obs.last().map_or(&unstated, |e| &e.observed) != s {
+            obs.push(ObservedEpoch {
+                from_seq: next,
+                observed: s.clone(),
+            });
+        }
+    }
+
+    /// What the source of record `seq` said of itself; `None` when nothing was noted or there is no such record.
+    pub fn observed_for(&self, seq: u64) -> Option<&ObservedSource> {
+        if seq == 0 || seq >= self.manifest.next_seq {
+            return None;
+        }
+        self.manifest
+            .observed
+            .iter()
+            .rev()
+            .find(|e| e.from_seq <= seq)
+            .map(|e| &e.observed)
     }
 
     /// The ingest cursor stored with the last batch.
@@ -882,7 +1025,7 @@ impl Archive {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use solana_address::Address;
 
@@ -1684,5 +1827,189 @@ mod tests {
         let b = Archive::open(&d, 600_000).unwrap();
         assert_eq!(b.verify(), Ok(3));
         assert_eq!(b.cursor(), &json!({"after": 3}));
+    }
+
+    #[test]
+    fn observed_sources_are_epochs_never_filled_backwards() {
+        let d = tmp("observed");
+        let mut a = Archive::open(&d, 1 << 20).unwrap();
+        // a source that says nothing: no `observed` key at all (the manifest as before)
+        a.observe_source(None);
+        a.append(&[rec(1), rec(2)], json!(2)).unwrap();
+        let m: Value = serde_json::from_slice(&fs::read(d.join("manifest.json")).unwrap()).unwrap();
+        assert!(m.get("observed").is_none());
+        // an RPC source from record 3 on; the same source continues its epoch
+        let rpc = ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some("P".into()),
+            commitment_requested: Some("finalized".into()),
+        };
+        a.observe_source(Some(&rpc));
+        a.append(&[rec(3)], json!(3)).unwrap();
+        a.observe_source(Some(&rpc));
+        a.append(&[rec(4)], json!(4)).unwrap();
+        assert_eq!(
+            a.manifest.observed,
+            vec![ObservedEpoch {
+                from_seq: 3,
+                observed: rpc.clone()
+            }]
+        );
+        assert_eq!(
+            a.observed_for(2),
+            None,
+            "records before the first epoch are never filled in"
+        );
+        assert_eq!(a.observed_for(4), Some(&rpc));
+        // a source that says nothing after an observed one gets its own epoch: not credited to the RPC
+        a.observe_source(None);
+        a.append(&[rec(5)], json!(5)).unwrap();
+        assert_eq!(a.observed_for(5), Some(&ObservedSource::unstated()));
+        // an epoch no record was appended under is replaced, not left behind
+        let feed = ObservedSource {
+            source: "localnet_feed".into(),
+            program_configured: None,
+            commitment_requested: None,
+        };
+        a.observe_source(Some(&rpc));
+        a.observe_source(Some(&feed));
+        a.append(&[rec(6)], json!(6)).unwrap();
+        assert_eq!(
+            a.manifest
+                .observed
+                .iter()
+                .map(|e| e.from_seq)
+                .collect::<Vec<_>>(),
+            vec![3, 5, 6]
+        );
+        assert_eq!(a.observed_for(6), Some(&feed));
+        // reopened: read back as written; nothing unobserved is written as known
+        drop(a);
+        let b = Archive::open(&d, 1 << 20).unwrap();
+        assert_eq!(b.manifest.observed.len(), 3);
+        assert_eq!(b.observed_for(1), None);
+        let m: Value = serde_json::from_slice(&fs::read(d.join("manifest.json")).unwrap()).unwrap();
+        for e in m["observed"].as_array().unwrap() {
+            assert!(
+                e["genesis_hash"].is_null() && e["endpoint"].is_null(),
+                "{e}"
+            );
+        }
+        assert_eq!(m["observed"][1]["source"], json!("unstated"));
+        assert!(
+            m["observed"][1]["program_configured"].is_null()
+                && m["observed"][1]["commitment_requested"].is_null()
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_malformed_observed_list_is_refused_and_an_old_manifest_reads_without_one() {
+        let d = tmp("observed-bad");
+        let mut a = Archive::open(&d, 1 << 20).unwrap();
+        a.append(&[rec(1)], json!(1)).unwrap();
+        drop(a);
+        let mp = d.join("manifest.json");
+        let old: Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+        assert!(Manifest::from_json(&old).unwrap().observed.is_empty());
+        for bad in [
+            json!("x"),
+            json!([{"from_seq": 1}]),
+            json!([{"from_seq": "1", "source": "s"}]),
+            json!([{"from_seq": 1, "source": "s", "program_configured": 5}]),
+        ] {
+            let mut v = old.clone();
+            v["observed"] = bad.clone();
+            fs::write(&mp, serde_json::to_vec(&v).unwrap()).unwrap();
+            assert!(Archive::open(&d, 1 << 20).is_err(), "{bad}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn epochs_out_of_order_repeated_or_past_the_end_are_refused_whole() {
+        let d = tmp("observed-order");
+        let mut a = Archive::open(&d, 1 << 20).unwrap();
+        a.append(&(1..=6).map(rec).collect::<Vec<_>>(), json!(6))
+            .unwrap();
+        drop(a);
+        let mp = d.join("manifest.json");
+        let base: Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+        assert_eq!(base["next_seq"], json!(7));
+        let e = |from: u64| json!({"from_seq": from, "source": "s"});
+        for bad in [
+            json!([e(5), e(3)]), // reversed: record 6 would be credited to the epoch from 3
+            json!([e(3), e(3)]), // repeated
+            json!([e(0)]),       // before the first record
+            json!([e(3), e(7)]), // past the end (covers no record)
+            json!([e(9)]),
+        ] {
+            let mut v = base.clone();
+            v["observed"] = bad.clone();
+            fs::write(&mp, serde_json::to_vec(&v).unwrap()).unwrap();
+            assert!(Archive::open(&d, 1 << 20).is_err(), "{bad}");
+        }
+        let mut v = base.clone();
+        v["observed"] = json!([e(1), e(4)]);
+        fs::write(&mp, serde_json::to_vec(&v).unwrap()).unwrap();
+        let b = Archive::open(&d, 1 << 20).unwrap();
+        assert_eq!(b.observed_for(3).map(|o| o.source.as_str()), Some("s"));
+        // no answer for a record the archive does not hold
+        assert_eq!(b.observed_for(0), None);
+        assert_eq!(b.observed_for(7), None);
+        assert_eq!(b.observed_for(u64::MAX), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_pending_epoch_is_never_made_durable_nor_inherited() {
+        let d = tmp("observed-pending");
+        let mut a = Archive::open(&d, 1 << 20).unwrap();
+        a.append(&[rec(1)], json!(1)).unwrap();
+        let rpc = ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some("P".into()),
+            commitment_requested: Some("finalized".into()),
+        };
+        // noted for an append that then did not happen (a failed append, a pull with nothing), and committed anyway
+        a.observe_source(Some(&rpc));
+        a.commit().unwrap();
+        assert_eq!(
+            a.observed_for(2),
+            None,
+            "no record 2 yet: nothing to describe"
+        );
+        let m: Value = serde_json::from_slice(&fs::read(d.join("manifest.json")).unwrap()).unwrap();
+        assert!(
+            m.get("observed").is_none(),
+            "the pending epoch was not written: {m}"
+        );
+        drop(a);
+        // the next writer (here one whose source says nothing) does not inherit it
+        let mut b = Archive::open(&d, 1 << 20).unwrap();
+        assert!(b.manifest.observed.is_empty());
+        b.observe_source(None);
+        b.append(&[rec(2)], json!(2)).unwrap();
+        assert_eq!(b.observed_for(2), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn equal_observations_do_not_identify_the_endpoint() {
+        let d = tmp("observed-endpoint");
+        let mut a = Archive::open(&d, 1 << 20).unwrap();
+        let rpc = ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some("P".into()),
+            commitment_requested: Some("finalized".into()),
+        };
+        a.observe_source(Some(&rpc)); // (endpoint A)
+        a.append(&[rec(1)], json!(1)).unwrap();
+        a.observe_source(Some(&rpc)); // (endpoint B: not visible here, by design)
+        a.append(&[rec(2)], json!(2)).unwrap();
+        assert_eq!(a.manifest.observed.len(), 1);
+        let m: Value = serde_json::from_slice(&fs::read(d.join("manifest.json")).unwrap()).unwrap();
+        assert!(m["observed"][0]["endpoint"].is_null());
+        let _ = fs::remove_dir_all(&d);
     }
 }

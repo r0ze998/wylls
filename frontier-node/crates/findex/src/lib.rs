@@ -34,7 +34,7 @@ use fclient::ports::TxRecord;
 use frontier_abi::addr::AddrCtx;
 use solana_address::Address;
 
-pub use archive::Archive;
+pub use archive::{Archive, ObservedSource};
 pub use index::{EventRow, Index, Reader};
 pub use ingest::{Enriched, IngestError, LocalnetFeed, RpcPoll, Source};
 
@@ -237,6 +237,7 @@ impl Findex {
         // which open() (it marks the coverage blocked while catching up)
         // and the check at the top of ingest() see. Every store write stops
         // this ingester on failure (reopen required).
+        self.archive.observe_source(src.observed().as_ref());
         let stored = self
             .archive
             .append_with_tables(&got, &tables, src.cursor(), src.ledger_seq())
@@ -258,6 +259,81 @@ impl Findex {
 mod tests {
     use super::*;
     use fclient::log;
+    use fclient::ports::PortResult;
+
+    fn rpc(program: &Address) -> ObservedSource {
+        ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some(program.to_string()),
+            commitment_requested: Some("finalized".into()),
+        }
+    }
+
+    /// (an RPC URL may carry a key, in any part of it)
+    #[test]
+    fn a_source_says_its_program_and_commitment_and_never_its_url() {
+        let program = Address::new_from_array([7; 32]);
+        let url = "https://user:in-user@in-host.example/in-path/?api-key=in-query";
+        let poll = RpcPoll::new(url, program).observed().unwrap();
+        assert_eq!(poll, rpc(&program));
+        let rich = Enriched::new(RpcPoll::new(url, program), url, program)
+            .observed()
+            .unwrap();
+        assert_eq!(rich.source, "rpc_poll+enriched");
+        for o in [poll, rich] {
+            let said = format!("{o:?}");
+            for part in ["in-user", "in-host", "in-path", "in-query", "https"] {
+                assert!(!said.contains(part), "{part} in {said}");
+            }
+        }
+    }
+
+    /// One transaction a pull; says of itself what the test puts in `says`.
+    struct OneByOne {
+        after: u64,
+        says: Option<ObservedSource>,
+    }
+    impl Source for OneByOne {
+        async fn pull(&mut self) -> PortResult<Vec<TxRecord>> {
+            self.after += 1;
+            Ok(vec![archive::tests::rec(self.after)])
+        }
+        fn cursor(&self) -> serde_json::Value {
+            serde_json::json!({ "after": self.after })
+        }
+        fn restore(&mut self, v: &serde_json::Value) {
+            self.after = v["after"].as_u64().unwrap_or(0);
+        }
+        fn observed(&self) -> Option<ObservedSource> {
+            self.says.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ingest_notes_its_source_with_the_records_it_stored() {
+        let d = std::env::temp_dir().join(format!("findex-observed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let program = Address::new_from_array([7; 32]);
+        let open = || Findex::open(&d, program, None, 1 << 20).unwrap();
+        let mut f = open();
+        let mut src = OneByOne {
+            after: 0,
+            says: None,
+        };
+        f.ingest(&mut src).await.unwrap();
+        src.says = Some(rpc(&program));
+        f.ingest(&mut src).await.unwrap();
+        f.ingest(&mut src).await.unwrap();
+        drop(f);
+        let f = open();
+        assert_eq!(f.archive.last_seq(), 3);
+        assert_eq!(f.archive.observed_for(1), None, "never filled in later");
+        assert_eq!(f.archive.observed_for(2), Some(&rpc(&program)));
+        assert_eq!(f.archive.observed_for(3), Some(&rpc(&program)));
+        assert_eq!(f.archive.manifest.observed.len(), 1);
+        drop(f);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn splits_ps2_records_out_of_logs_with_the_abi_lengths() {
