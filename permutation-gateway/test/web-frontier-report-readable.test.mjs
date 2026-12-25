@@ -21,6 +21,8 @@ test('the host table fits the paper: names whole, the stance and the result may 
   assert.match(rule('.report .stores .person-name'), /overflow-wrap: normal; word-break: keep-all/);
   assert.match(rule('.report .stores .person'), /flex-wrap: wrap/);
   assert.match(rule('.report .stores td:nth-child(n + 3)'), /white-space: normal/);
+  // Safari knows no auto-phrase: without this its cells are one letter wide
+  assert.match(css, /@supports not \(word-break: auto-phrase\) \{\s*:lang\(ja\) \.report \.stores td \{ word-break: keep-all; \}/);
   assert.match(css, /:lang\(ja\) \.report :is\([^{]*\) \{ word-break: auto-phrase; \}/);
 });
 

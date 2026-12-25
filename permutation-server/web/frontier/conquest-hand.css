@@ -260,6 +260,12 @@
 .report .stores .person { flex-wrap: wrap; gap: 2px 8px; }
 .report .stores .person-name { overflow-wrap: normal; word-break: keep-all; }
 :lang(ja) .report :is(p, li, td, .doc-place) { word-break: auto-phrase; }
+/* (Safari has no auto-phrase, and there a cell that may wrap was as narrow as one letter: 「突 / 撃」 upright. A stance is held
+   whole; a fate too, up to four letters, and only a longer one parts.) */
+@supports not (word-break: auto-phrase) {
+  :lang(ja) .report .stores td { word-break: keep-all; }
+  :lang(ja) .report .stores td:nth-child(4) { min-width: calc(4em + 6px); overflow-wrap: anywhere; }
+}
 @media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); } }
 /* the drawer beside the map: the two sides as on a phone, face over figures (they were printed over each other), the title on its own line */
 @media (min-width: 760px) {
