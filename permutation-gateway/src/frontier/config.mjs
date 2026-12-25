@@ -406,8 +406,8 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 // dependencies during a file-only resume preflight.
 const dailyOverride = Number(process.env.FRONTIER_RELAY_TXS_PER_DAY) || 0;
 const quotaBurst = dailyOverride > 0 ? Math.max(60, dailyOverride * 2) : 60;
-// The most one key can be left with: requests in flight over the game midnight (at most a burst of them, each took one)
-// are given back on top of the new day's allowance when they are refused (quota.mjs `refund`).
+// The most a key was left with by a relay from before 2026-12-26: requests in flight over the game midnight (at most a burst
+// of them, each took one) were given back on top of the new day's allowance when they were refused (quota.mjs `refund`).
 const quotaMost = 2 * quotaBurst;
 
 /** What an open send keeps of the operator's book (join-sponsor.mjs `receipt`; absent in older files): what a send that never landed gives back. */

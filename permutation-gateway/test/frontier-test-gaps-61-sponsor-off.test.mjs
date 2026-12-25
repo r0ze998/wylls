@@ -198,15 +198,16 @@ test('restart: a state file from before the per-payer records loads (no feePayer
   assert.doesNotThrow(startsAgain);
 });
 
-test('restart: transactions given back over the game midnight leave a quota above the burst, and the gateway starts again', t => {
+test('restart: an older gateway left a quota above the burst (given back over the game midnight); this one starts with it and writes none itself', t => {
   const { store, startsAgain } = savedRelay(t);
   const quota = new QuotaBook({ store }), key = 'addr:203.0.113.9', day = 9;
+  store.state.quota[key] = { day, left: 2 * QUOTA.burst, lamports: 0 }; store.save();
+  assert.doesNotThrow(startsAgain);
   store.state.quota[key] = { day, left: QUOTA.burst, lamports: 0 };
   for (let i = 0; i < 3; i++) quota.charge(key, { day });          // three being checked when the day ends
   quota.charge(key, { day: day + 1 });                                // the first one of the new day
   for (let i = 0; i < 3; i++) quota.refund(key, { day });          // the three are refused, each given back
-  assert.ok(store.state.quota[key].left > QUOTA.burst, `${store.state.quota[key].left}`);
-  store.save();
+  assert.deepEqual(store.state.quota[key], { day: day + 1, left: QUOTA.burst, lamports: 0 });
   assert.doesNotThrow(startsAgain);
 });
 
