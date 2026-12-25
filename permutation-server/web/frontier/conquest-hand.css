@@ -267,6 +267,8 @@
   :lang(ja) .report .stores td:nth-child(4) { min-width: calc(4em + 6px); overflow-wrap: anywhere; }
 }
 @media (max-width: 759px) { .report .rep-ref .kh-copy { min-height: var(--target); min-width: var(--target); } }
+/* a phone narrower than 375 px (many are 360): the host table in the size it has in the drawer below, or its last column runs off the sheet */
+@media (max-width: 374px) { .report .stores { font-size: var(--t1); } }
 /* the drawer beside the map: the two sides as on a phone, face over figures (they were printed over each other), the title on its own line */
 @media (min-width: 760px) {
   .panel:not([data-doc="wide"]) .report .doc-head { flex-wrap: wrap; gap: var(--s1) var(--s2); }
