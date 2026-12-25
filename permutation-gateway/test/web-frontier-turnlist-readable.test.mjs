@@ -24,6 +24,11 @@ test("a warning stands on the card's own ground, not on the pale box the page's 
   assert.doesNotMatch(src, / style="/);
 });
 
+test("a warning's triangle is amber, as a refused order's: the colour rule names the class the row wears", () => {
+  const amber = rules.filter(([s, d]) => /\.tl-row/.test(s) && /color: var\(--amber\)/.test(d)).flatMap(([s]) => s.split(',').map(x => x.trim()));
+  assert.deepEqual(amber.filter(x => /> \.ic$/.test(x)), ['.tl-row.tl-warn > .ic', '.tl-row.refused > .ic']);
+});
+
 test('its keys are 44 px high on a phone, its words take the room beside them, and no rule cuts a line short', () => {
   assert.match(css, /@media \(max-width: 759px\) \{ \.tl-row \{ min-height: 44px; \} \.dial-pop \.btn \{ min-height: 44px; \} \}/);
   assert.match(css, /\.tl-row \{[^}]*grid-template-columns: 20px minmax\(0, 1fr\) auto/);
