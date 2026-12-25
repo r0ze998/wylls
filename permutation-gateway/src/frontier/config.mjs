@@ -134,6 +134,9 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   sponsorMarchesPerWallet: null,
   /** launch lane 2: fair shares inside the sponsor caps (join-sponsor.mjs). On; `--sponsor-fair-shares off` turns them off. */
   sponsorFairShares: true,
+  /** From which % of the day's places on (at the operator's midnight) the shares begin, and a network's starts from then on (null: join-sponsor.mjs). */
+  sponsorSharesFrom: null,
+  sponsorSharesPerNetwork: null,
   /** Option, off (null): the day's Joins released in N equal steps instead of all at the operator's midnight. */
   sponsorJoinReleases: null,
   /** TEST ONLY: the devnet play routes over the in-process localnet on loopback (the offline proof of the devnet .so). */
@@ -290,6 +293,8 @@ export function loadFrontierConfig(argv = [], env = {}) {
     sponsorMarchesDailyCount: optNum(pick('sponsor-marches-daily-count', 'FRONTIER_SPONSOR_MARCHES_DAILY_COUNT', d.sponsorMarchesDailyCount)),
     sponsorMarchesPerWallet: optNum(pick('sponsor-marches-per-wallet', 'FRONTIER_SPONSOR_MARCHES_PER_WALLET', d.sponsorMarchesPerWallet)),
     sponsorFairShares: onOff(pick('sponsor-fair-shares', 'FRONTIER_SPONSOR_FAIR_SHARES', d.sponsorFairShares), '--sponsor-fair-shares'),
+    sponsorSharesFrom: optNum(pick('sponsor-shares-from', 'FRONTIER_SPONSOR_SHARES_FROM', d.sponsorSharesFrom)),
+    sponsorSharesPerNetwork: optNum(pick('sponsor-shares-per-network', 'FRONTIER_SPONSOR_SHARES_PER_NETWORK', d.sponsorSharesPerNetwork)),
     sponsorJoinReleases: optNum(pick('sponsor-join-releases', 'FRONTIER_SPONSOR_JOIN_RELEASES', d.sponsorJoinReleases)),
     worldGoalsFile: pick('world-goals-file', 'FRONTIER_WORLD_GOALS_FILE', d.worldGoalsFile),
     agentInferencePrice: int(pick('agent-inference-price', 'FRONTIER_AGENT_INFERENCE_PRICE', d.agentInferencePrice), '--agent-inference-price'),
@@ -406,10 +411,13 @@ const quotaBurst = dailyOverride > 0 ? Math.max(60, dailyOverride * 2) : 60;
 const quotaMost = 2 * quotaBurst;
 
 /** What an open send keeps of the operator's book (join-sponsor.mjs `receipt`; absent in older files): what a send that never landed gives back. */
+const shortText = k => typeof k === 'string' && k.length >= 1 && k.length <= 64;
 const sponsorReceipt = r => isObject(r) && ['join', 'village'].includes(r.kind) && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day)
-  && [r.wallet, r.guest ?? 'x', r.network ?? 'x'].every(k => typeof k === 'string' && k.length >= 1 && k.length <= 64) && nonnegative(r.lamports)
-  // (fair shares: the wider network group and how many units it was counted; together or not at all)
-  && (r.group === undefined ? r.groupUnits === undefined : typeof r.group === 'string' && r.group.length >= 1 && r.group.length <= 64 && Number.isSafeInteger(r.groupUnits) && r.groupUnits > 0);
+  && [r.wallet, r.guest ?? 'x', r.network ?? 'x'].every(shortText) && nonnegative(r.lamports)
+  // (fair shares: what it was counted under, and the room for its village)
+  && (r.shares === undefined || (Array.isArray(r.shares) && r.shares.length <= 4 && r.shares.every(shortText))) && (r.room === undefined || sponsorRoom(r.room));
+/** Fair shares: the place kept for a village: until when (unix seconds), and its provider's tag. */
+const sponsorRoom = r => isObject(r) && nonnegative(r.until) && (r.group === undefined || shortText(r.group));
 
 /** Reject malformed persisted budgets and one-time grants before a resumed listener opens. */
 export function validateRelayRecords(state, { prize = false } = {}) {
@@ -426,7 +434,8 @@ export function validateRelayRecords(state, { prize = false } = {}) {
     const counts = o => isObject(o) && Object.entries(o).every(([k, v]) => k.length >= 1 && k.length <= 64 && Number.isSafeInteger(v) && v > 0);
     if (!isObject(j) || typeof j.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !nonnegative(j.count) || !nonnegative(j.lamports)
         || !counts(j.wallets) || !counts(j.ips) || !counts(j.guests)
-        || (j.groups !== undefined && !counts(j.groups)) // (the fair shares' network groups, absent in older files)
+        // (the fair shares: what networks and providers had, and the rooms kept for villages; absent in older files)
+        || (j.groups !== undefined && !counts(j.groups)) || (j.rooms !== undefined && (!isObject(j.rooms) || !Object.entries(j.rooms).every(([k, r]) => shortText(k) && sponsorRoom(r))))
         // (item25-1-village: the day's first villages, optional)
         || (j.villages != null && (!isObject(j.villages) || !nonnegative(j.villages.count) || !counts(j.villages.ips)))) {
       throw new Error('relay sponsored-Join record is invalid; refusing resume');

@@ -4,7 +4,7 @@
 // no network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEVNET_WORST, JoinSponsorBook, groupOf, ipTag, networkOf, operatorDay, releasedNow, shareWait, sponsorJoinConfigProblems, sponsorJoinLimits, SPONSOR_JOIN_MAX_DAILY_SOL } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, JoinSponsorBook, VILLAGE_ROOM_SECS, groupOf, ipTag, networkOf, operatorDay, releasedNow, sponsorJoinConfigProblems, sponsorJoinLimits, SPONSOR_JOIN_MAX_DAILY_SOL } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 
 const W1 = '11111111111111111111111111111112';
@@ -85,14 +85,13 @@ test('the daily SOL cap: reserved at the worst case, freed by settle', () => {
   assert.equal(code(() => b.reserve({ wallet: W3, ip: '198.51.100.3', worstLamports: 10_001 })), 'SponsorDailySol');
 });
 
-test('per wallet, per network (IPv6 by /48), per guest key; the operator listener (ip null) is not address-limited', () => {
+test('per wallet, per address (IPv6 by /64), per guest key; the operator listener (ip null) is not address-limited', () => {
   const { b } = book({ limits: { dailyCount: 20, dailyLamports: 10_000_000, perWallet: 1, perIp: 2, perGuest: 1 } });
   b.reserve({ wallet: W1, ip: '2001:db8:1:2::10', worstLamports: 1 }).commit();
   assert.equal(code(() => b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 1 })), 'SponsorWalletLimit');
-  b.reserve({ wallet: W2, ip: '2001:db8:1:2:ffff::1', worstLamports: 1 });            // held, same /48
+  b.reserve({ wallet: W2, ip: '2001:db8:1:2:ffff::1', worstLamports: 1 });            // held, same /64
   assert.equal(code(() => b.reserve({ wallet: W3, ip: '2001:db8:1:2::99', worstLamports: 1 })), 'SponsorIpLimit');
-  assert.equal(code(() => b.reserve({ wallet: W3, ip: '2001:db8:1:3::1', worstLamports: 1 })), 'SponsorIpLimit', 'another /64 of the same /48 is the same network');
-  b.reserve({ wallet: W3, ip: '2001:db8:2:2::1', worstLamports: 1, guest: G1 }).commit();   // another /48
+  b.reserve({ wallet: W3, ip: '2001:db8:1:3::1', worstLamports: 1, guest: G1 }).commit();   // another /64
   assert.equal(code(() => b.reserve({ wallet: 'Stake11111111111111111111111111111111111111', ip: null, guest: G1, worstLamports: 1 })), 'SponsorGuestLimit');
   // the operator listener: no address limit
   for (const w of ['Config1111111111111111111111111111111111111', 'BPFLoader1111111111111111111111111111111111']) b.reserve({ wallet: w, ip: null, worstLamports: 1 }).commit();
@@ -211,107 +210,172 @@ test('resume: a stored sponsored-Join ledger is checked like the other relay rec
   }
 });
 
-// ---- launch lane 2 (2026-12-25): fair shares -------------------------------------------------------------------------
+// ---- launch lane 2: fair shares ---------------------------------------------------------------------------------------
 // The live caps (runbook §2a): 60 units and 0.3 SOL a day, 3 a network, one a wallet; 2,000 acts, 200 a player, 400 a network.
 const LIVE = { cluster: 'devnet', sponsorJoin: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.3, sponsorFirstVillage: true, sponsorActs: true, sponsorFairShares: true };
 const DAY0 = Date.UTC(2026, 11, 6, 15, 0, 0);   // 00:00 JST on the 7th
 const hours = h => DAY0 + h * 3_600_000;
-function live(extra = {}, at = hours(0.1)) {
+const OFF = { sponsorFairShares: false };
+function live(extra = {}, at = hours(0)) {
   const clock = { t: at }, store = { state: {}, save() {} };
-  const b = new JoinSponsorBook({ limits: sponsorJoinLimits({ ...LIVE, ...extra }), store, now: () => clock.t, log() {} });
-  /** One whole start (Join and first village) at the real worst case; the refusal's code, or null. */
-  const start = (wallet, ip) => {
-    try {
-      const j = b.reserve({ wallet, ip, worstLamports: DEVNET_WORST.join }); j.commit(); j.settle(DEVNET_WORST.join);
-      const v = b.reserve({ kind: 'village', wallet, ip, worstLamports: DEVNET_WORST.village }); v.commit(); v.settle(DEVNET_WORST.village);
-      return null;
-    } catch (e) { return e; }
-  };
+  const limits = sponsorJoinLimits({ ...LIVE, ...extra });
+  const b = new JoinSponsorBook({ limits, store, now: () => clock.t, log() {} });
+  /** One Join or first village at the real worst case; the refusal, or null. */
+  const one = (kind, wallet, ip, w = DEVNET_WORST[kind]) => { try { const t = b.reserve({ kind, wallet, ip, worstLamports: w }); t.commit(); t.settle(w); return null; } catch (e) { return e; } };
+  const start = (wallet, ip) => one('join', wallet, ip) ?? one('village', wallet, ip);
   const act = (wallet, ip, o = {}) => { try { const t = b.reserveAct({ wallet, ip, worstLamports: 10_000, ...o }); t.commit(); t.settle(o.moved ?? o.worstLamports ?? 10_000); return null; } catch (e) { return e; } };
-  return { b, store, clock, start, act };
+  return { b, store, clock, start, act, one, limits, join: (w, ip) => one('join', w, ip), village: (w, ip) => one('village', w, ip) };
 }
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const passed = l => l.filter(e => e === null).length;
+const far = i => `${20 + i}.7.7.7`;   // unrelated networks: each its own provider
 
-test('fair shares: networks are an IPv4 address or an IPv6 /48, groups an IPv4 /16 or an IPv6 /32', () => {
+test('fair shares: networks are an IPv4 address or an IPv6 /48, providers an IPv4 /16 or an IPv6 /32; the limits themselves go on counting an IPv6 /64', () => {
   assert.deepEqual(['203.0.113.9', '::ffff:203.0.113.9', '2001:db8:1:2::9', '2001:0DB8:0001:ffff::1', '::1'].map(networkOf), ['203.0.113.9', '203.0.113.9', '2001:db8:1::/48', '2001:db8:1::/48', '0:0:0::/48']);
   assert.deepEqual(['203.0.113.9', '::ffff:203.0.113.9', '2001:db8:1:2::9', 'unknown'].map(groupOf), ['203.0.0.0/16', '203.0.0.0/16', '2001:db8::/32', 'unknown']);
+  assert.notEqual(ipTag('2026-12-07', '2001:db8:1:2::9'), ipTag('2026-12-07', '2001:db8:1:3::9'));
+  assert.equal(ipTag('2026-12-07', '2001:db8:1:2::9'), ipTag('2026-12-07', '2001:db8:1:2::a'));
+  assert.deepEqual(['203.0.113.9', '2001:db8:1:2::9'].map(ip => ipTag('2026-12-07', ip)), ['7a7bfadfb46a417c', 'f3cfd96f92768778'], 'the tags of a file written before the shares: its counts go on');
 });
 
-test('fair shares: nobody takes more than is left; the last quarter of the day lets the kept room go', () => {
-  const endsAt = DAY0 / 1000 + 86_400, at = (h, o) => shareWait({ cap: 60, nowMs: hours(h), endsAt, ...o });
-  assert.equal(at(1, { mine: 28, units: 2, free: 32 }), null);
-  assert.equal(at(1, { mine: 0, units: 2, free: 2 }), null, 'who has had nothing passes to the last unit');
-  const wait = at(1, { mine: 30, units: 2, free: 30 });
-  assert.ok(wait > hours(18) / 1000 && wait < endsAt);
-  assert.notEqual(at((wait - 60 - DAY0 / 1000) / 3600, { mine: 30, units: 2, free: 30 }), null);
-  assert.equal(at((wait + 1 - DAY0 / 1000) / 3600, { mine: 30, units: 2, free: 30 }), null, 'the time it names is the time it opens');
+test('an ordinary day: people who share a carrier, a school or a building start as without the shares', () => {
+  const crowds = {
+    '10 phones of one carrier, a /64 each, one /48': i => (i < 10 ? `2001:db8:77:${(0x100 + i).toString(16)}::1` : null),
+    '10 homes of one provider, a /56 each, one /48': i => (i < 10 ? `2001:db8:78:${(i * 0x100).toString(16)}::1` : null),
+    '15 pupils in 5 rooms, a /64 each, one /48': i => (i < 15 ? `2001:db8:79:${i % 5 + 1}::${i + 1}` : null),
+    '10 people behind one IPv4 address': i => (i < 10 ? '203.0.113.50' : null),
+  };
+  for (const [name, ip] of Object.entries(crowds)) for (const h of [0, 10, 20]) {
+    const got = extra => { const x = live(extra, hours(h)); return many(15, i => (ip(i) === null ? undefined : x.start(`P${i}`, ip(i))?.code ?? 'started')); };
+    assert.deepEqual(got({}), got(OFF), `${name}, ${h}:00`);
+  }
+  // the players' acts too: four players of one carrier use what they would without the shares
+  const acts = extra => { const x = live(extra); return passed(many(1_000, i => x.act(`A${i % 4}`, `2001:db8:77:${i % 4 + 1}::1`))); };
+  assert.deepEqual([acts({}), acts(OFF)], [800, 800]);
 });
 
-test('a flood from thousands of addresses of a few providers leaves whole starts for newcomers from elsewhere', () => {
-  for (const [name, groups] of [['one IPv4 provider', ['v4:203.0']], ['one IPv6 provider', ['v6:2001:db8']], ['four providers', ['v4:203.0', 'v4:198.51', 'v6:2001:db8', 'v6:2001:db9']]]) {
-    const { b, start } = live();
-    let took = 0;
-    for (let i = 0; i < 8_000; i++) {
-      const g = groups[i % groups.length], k = Math.floor(i / groups.length);
-      if (start(`FLOOD${i}`, g.startsWith('v4:') ? `${g.slice(3)}.${k >> 8 & 255}.${k & 255}` : `${g.slice(3)}:${k.toString(16)}::1`) === null) took++;
+test('--sponsor-fair-shares off: every answer and every stored count is what it was before them', () => {
+  const x = live(OFF), y = live(OFF);
+  assert.equal(passed(many(10, i => x.join(`P${i}`, `2001:db8:77:${i + 1}::1`))), 10, 'an IPv6 /64 is a network, as before');
+  assert.equal(x.join('P10', '2001:db8:77:1::2'), null); assert.equal(x.join('P11', '2001:db8:77:1::3'), null); assert.equal(x.join('P12', '2001:db8:77:1::4').code, 'SponsorIpLimit');
+  y.join('A', '1.1.1.1');
+  assert.deepEqual(Object.keys(y.store.state.sponsorJoin), ['day', 'count', 'lamports', 'wallets', 'ips', 'guests', 'villages']);
+  assert.equal('kept' in y.b.snapshot() || 'shares' in y.b.snapshot(), false);
+  // the last unit goes to a Join, with or without room for its village
+  const z = live(OFF); assert.deepEqual([passed(many(61, i => z.join(`J${i}`, far(i)))), z.b.publicView().available], [60, false]);
+});
+
+test('a flood from one provider leaves whole starts for people from elsewhere, all day long', () => {
+  for (const [name, ip] of [['IPv4', k => `203.0.${k >> 8 & 255}.${k & 255}`], ['IPv6', k => `2001:db8:${(k & 0xffff).toString(16)}::1`], ['one /48', k => `2001:db8:1:${(k & 0xffff).toString(16)}::1`]]) {
+    for (const h of [0, 6, 12, 18]) {
+      const { b, start } = live({}, hours(h));
+      many(3_000, i => start(`F${i}`, ip(i)));
+      const welcome = passed(many(30, i => start(`N${i}`, far(i))));
+      assert.ok(welcome >= Math.floor(15 * (24 - h) / 24), `${name} at ${h}:00: ${welcome} newcomers started after the flood`);
+      const u = b.snapshot().used; assert.ok(u.count <= 60 && u.lamports <= 300_000_000, 'the operator\'s caps hold');
     }
-    let welcome = 0;
-    while (start(`NEW${welcome}`, `${20 + welcome}.7.7.7`) === null) welcome++;
-    assert.ok(took <= Math.ceil(30 * groups.length / (groups.length + 1)), `${name}: the flood took ${took} of 30 starts`);
-    assert.ok(welcome >= Math.floor(30 / (groups.length + 1)), `${name}: ${welcome} newcomers had a whole start after the flood`);
-    assert.ok(b.snapshot().used.count <= 60 && b.snapshot().used.lamports <= 300_000_000, 'the operator\'s caps hold');
+    // the flood goes on all day, a newcomer comes every hour
+    const x = live(), came = [];
+    for (let m = 0; m < 1_440; m += 5) { x.clock.t = hours(m / 60); x.start(`F${m}`, ip(m)); if (m % 60 === 30) came.push(x.start(`N${m}`, far(m / 60 | 0)) === null); }
+    assert.ok(came.slice(0, 15).every(Boolean), `${name}: half of the day's 30 starts went to them, one by one as they came (${came.map(Number).join('')})`);
+    assert.ok(x.b.snapshot().used.count >= 59, 'and hardly a place is left unused');
   }
 });
 
-test('fair shares: one provider alone gets the whole day in the end, and the refusal names the network and a time before midnight', () => {
+test('a flood from many unrelated networks: one start each while places are low, so people from new networks still find some', () => {
+  for (const [k, least] of [[5, 15], [10, 15], [15, 15], [20, 10]]) {
+    const x = live(); for (let round = 0; round < 3; round++) many(k, i => x.start(`F${i}-${round}`, far(i)));
+    assert.ok(passed(many(30, i => x.start(`N${i}`, `${120 + i}.1.1.1`))) >= least, `${k} networks with 3 wallets each`);
+  }
+});
+
+test('joining and doing nothing costs one place, as without the shares: the room for a village is kept for ten minutes', () => {
+  const x = live();
+  assert.equal(passed(many(10, i => x.join(`W${i}`, far(i)))), 10);
+  assert.deepEqual(x.b.snapshot().kept, { count: 10, lamports: 10 * DEVNET_WORST.village });
+  x.clock.t += VILLAGE_ROOM_SECS * 1000 - 1000; assert.equal(x.b.snapshot().kept.count, 10);
+  x.clock.t += 1000; assert.equal(x.b.snapshot().kept.count, 0);
+  // the verifier's table: 3 wallets from each of K networks join and never place a village; who can still start?
+  for (const k of [4, 6, 8, 10, 15, 20]) {
+    const left = extra => { const y = live(extra); for (let round = 0; round < 3; round++) { many(k, i => y.join(`F${i}-${round}`, far(i))); y.clock.t += 11 * 60_000; } return passed(many(30, i => y.start(`N${i}`, `${120 + i}.1.1.1`))); };
+    assert.ok(left({}) >= left(OFF), `${k} networks: ${left({})} newcomers, ${left(OFF)} without the shares`);
+  }
+  // someone who comes back later is not worse off than before: one free unit is enough, also from a network that had its share
+  assert.equal(x.village('W0', far(0)), null);
+  const y = live(); for (let i = 0; i < 3; i++) y.join(`S${i}`, `2001:db8:5:${i}::1`); many(40, i => y.start(`F${i}`, `203.0.${i}.1`)); y.clock.t += 11 * 60_000;
+  assert.equal(y.join('S9', '2001:db8:5:9::1').code, 'SponsorIpLimit', 'places are low, and this network had its start');
+  assert.equal(passed(many(3, i => y.village(`S${i}`, `2001:db8:5:${i}::1`))), 3, 'but those who joined place their villages');
+  assert.equal(y.village('OLD', '203.0.250.1').code, 'SponsorVillageIpLimit', 'someone of that provider who joined another day waits');
+});
+
+test('a Join is taken only with room for its village; the room is that player\'s, and the refusal names when it opens', () => {
+  const x = live(), { b } = x;
+  assert.equal(passed(many(30, i => x.join(`W${i}`, far(i)))), 30);
+  const full = x.join('W30', far(30));
+  assert.deepEqual([full.code, full.extra.retryAt], ['SponsorDailyCount', DAY0 / 1000 + VILLAGE_ROOM_SECS]);
+  assert.equal(b.publicView().available, false);
+  // someone who joined another day waits too, acts cannot spend its SOL, and all 30 place theirs
+  assert.deepEqual([x.village('OLD', '99.1.1.1').code, x.village('OLD', '99.1.1.1').extra.retryAt], ['SponsorVillageDailyCount', DAY0 / 1000 + VILLAGE_ROOM_SECS]);
+  assert.equal(x.act('W1', far(1), { worstLamports: 7_000_000 }).code, 'SponsorActDailySol');
+  assert.equal(passed(many(30, i => x.village(`W${i}`, far(i)))), 30);
+  assert.deepEqual([b.snapshot().used.count, b.snapshot().kept.count], [60, 0]);
+  assert.deepEqual([x.join('late', '9.9.9.9').code, x.join('late', '9.9.9.9').extra.retryAt], ['SponsorDailyCount', hours(24) / 1000]);
+  // unused rooms open at the time the refusal named; one unit left is no start
+  const y = live(); many(30, i => y.join(`W${i}`, far(i)));
+  y.clock.t = y.join('N', '9.9.9.9').extra.retryAt * 1000; assert.equal(y.start('N', '9.9.9.9'), null);
+  const z = live(OFF); many(59, i => z.join(`W${i}`, far(i))); const on = live(); on.store.state = z.store.state;
+  assert.equal(on.join('N', '99.9.9.9').code, 'SponsorDailyCount');
+  // a refused Join keeps nothing; the room survives a restart
+  const c = live(); c.b.reserve({ wallet: 'W1', ip: '1.1.1.1', worstLamports: 1 }).release();
+  assert.deepEqual([c.b.snapshot().kept.count, c.b.held.groups.size, c.b.held.rooms.size], [0, 0, 0]);
+  c.join('W2', '2.2.2.2');
+  const again = new JoinSponsorBook({ limits: c.limits, store: { state: JSON.parse(JSON.stringify(c.store.state)), save() {} }, now: () => c.clock.t, log() {} });
+  assert.equal(again.snapshot().kept.count, 1);
+});
+
+test('fair shares: when more places were promised than fit, the first players to come still place their villages', () => {
+  // the cluster's rent rises after 30 Joins: as many villages as the SOL cap holds
+  const x = live(); many(30, i => x.join(`W${i}`, far(i)));
+  const dear = many(30, i => x.one('village', `W${i}`, far(i), 9_800_000));
+  assert.equal(passed(dear), Math.floor((300_000_000 - 30 * DEVNET_WORST.join) / 9_800_000));
+  assert.ok(x.b.snapshot().used.lamports <= 300_000_000);
+});
+
+test('fair shares: a refusal names the first second at which the same request passes, never the second before', () => {
+  let checked = 0;
+  for (const h of [0, 3.3, 9, 14.7, 20.2, 23.5]) for (const [who, ips] of [['one provider', i => `203.0.${i}.1`], ['one building', () => '198.51.100.7'], ['unrelated', far]]) for (const villages of [true, false]) {
+    const x = live({}, hours(h) + 777);
+    many(40, i => (villages ? x.start : x.join)(`W${i}`, ips(i)));
+    for (const [kind, w, ip] of [['join', 'NEXT', ips(3)], ['village', 'W3', ips(3)], ['village', 'OLD', ips(4)]]) {
+      const e = x.one(kind, w, ip); if (e === null || e.extra.retryAt === undefined) continue;
+      const at = e.extra.retryAt; assert.ok(at * 1000 > x.clock.t && at <= hours(24) / 1000);
+      if (at === hours(24) / 1000) continue;
+      const copy = t => { const y = live({}, t); y.store.state = structuredClone(x.store.state); return y.one(kind, w, ip); };
+      assert.notEqual(copy(at * 1000 - 1), null, `${who} ${kind} at ${h}: refused until then`);
+      assert.equal(copy(at * 1000), null, `${who} ${kind} at ${h}: passes in that very second`); checked++;
+    }
+  }
+  assert.ok(checked >= 20, `${checked}`);
+});
+
+test('fair shares: one provider alone gets every place in the end', () => {
   const { start, clock } = live({}, hours(9));
   let n = 0, e;
   while ((e = start(`HOME${n}`, `203.0.${n}.1`)) === null) n++;
-  assert.equal(n, 15);
-  assert.equal(e.code, 'SponsorIpLimit'); assert.equal(e.status, 429);
-  assert.ok(e.extra.retryAt * 1000 > clock.t && e.extra.retryAt * 1000 < hours(24));
-  clock.t = e.extra.retryAt * 1000 + 1000;
-  assert.equal(start(`HOME${n++}`, `203.0.${n}.1`), null);
+  assert.equal(n, 21, 'at 9:00, 18 of the 60 places are kept'); assert.deepEqual([e.code, e.status], ['SponsorIpLimit', 429]);
   clock.t = hours(23.99);
   while (start(`HOME${n}`, `203.0.${n}.1`) === null) n++;
   assert.equal(n, 30, 'nothing is left unused at midnight');
 });
 
-test('fair shares: a Join is taken only with room for its village, and the room stays that player\'s', () => {
-  const { b, start } = live();
-  const join = i => { const t = b.reserve({ wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: DEVNET_WORST.join }); t.commit(); t.settle(DEVNET_WORST.join); };
-  for (let i = 0; i < 30; i++) join(i);
-  assert.equal(code(() => join(30)), 'SponsorDailyCount', '30 players, not 60 without a village');
-  assert.equal(b.publicView().available, false);
-  assert.deepEqual(b.snapshot().kept, { count: 30, lamports: 30 * DEVNET_WORST.village });
-  // someone who joined another day cannot take a kept place…
-  assert.equal(code(() => b.reserve({ kind: 'village', wallet: 'OLD', ip: '99.1.1.1', worstLamports: DEVNET_WORST.village })), 'SponsorVillageDailyCount');
-  // …acts cannot spend its SOL…
-  assert.equal(code(() => b.reserveAct({ wallet: 'W1', ip: '21.1.1.1', worstLamports: 7_000_000 })), 'SponsorActDailySol');
-  // …and all 30 place theirs
-  for (let i = 0; i < 30; i++) b.reserve({ kind: 'village', wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: DEVNET_WORST.village }).commit();
-  assert.equal(b.snapshot().used.count, 60);
-  assert.equal(b.snapshot().kept.count, 0);
-  assert.equal(start('late', '9.9.9.9').code, 'SponsorDailyCount');
-  // a refused Join keeps nothing
-  const c = live(); c.b.reserve({ wallet: 'W1', ip: '1.1.1.1', worstLamports: 1 }).release();
-  assert.deepEqual([c.b.snapshot().kept.count, c.b.held.groups.size], [0, 0]);
-});
-
-test('fair shares: when more places were promised than fit, the first players to come still place their villages', () => {
-  // 40 Joins from before the shares were on: 20 units are left, and 20 villages go in
-  const join = (b, i) => { const t = b.reserve({ wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: DEVNET_WORST.join }); t.commit(); t.settle(DEVNET_WORST.join); };
-  const village = (b, i, w) => { try { const t = b.reserve({ kind: 'village', wallet: `W${i}`, ip: `${20 + i}.1.1.1`, worstLamports: w }); t.commit(); t.settle(w); return null; } catch (e) { return e.code; } };
-  const before = live({ sponsorFairShares: false });
-  for (let i = 0; i < 40; i++) join(before.b, i);
-  const on = live(); on.store.state = before.store.state;
-  const placed = Array.from({ length: 40 }, (_, i) => village(on.b, i, 5_000_000));
-  assert.deepEqual([placed.filter(x => x === null).length, placed.at(-1)], [20, 'SponsorVillageDailyCount']);
-  // the cluster's rent rises after 30 Joins: as many villages as the SOL cap holds
-  const { b } = live();
-  for (let i = 0; i < 30; i++) join(b, i);
-  const dear = Array.from({ length: 30 }, (_, i) => village(b, i, 9_800_000));
-  assert.equal(dear.filter(x => x === null).length, Math.floor((300_000_000 - 30 * DEVNET_WORST.join) / 9_800_000));
-  assert.ok(b.snapshot().used.lamports <= 300_000_000);
+test('fair shares: an ordinary day of 100 visitors gives out as many places as without them, whoever of them places a village', () => {
+  for (const part of [1, 0.75, 0.5, 0.25]) {
+    const day = extra => { const x = live(extra); let joined = 0;
+      for (let i = 0; i < 100; i++) { x.clock.t = hours(i * 0.239); if (x.join(`H${i}`, far(i)) !== null) continue; joined++; if (i * 7919 % 100 / 100 < part) x.village(`H${i}`, far(i)); }
+      return { joined, used: x.b.snapshot().used.count }; };
+    const on = day({}), off = day(OFF);
+    assert.ok(on.used >= off.used - 1 && on.joined >= off.joined - 1, `${part}: ${JSON.stringify({ on, off })}`);
+  }
 });
 
 test('fair shares: acts of busy players and networks give way to players who acted less', () => {
@@ -319,28 +383,33 @@ test('fair shares: acts of busy players and networks give way to players who act
   let flood = 0, last;
   for (let i = 0; i < 12_000; i++) { const net = i % 20, e = act(`BUSY${net}-${i % 3}`, `203.0.${net}.1`); if (e) last = e; else flood++; }
   assert.equal(flood, 1_000, 'one provider: half of the day');
-  assert.equal(last.code, 'SponsorActIpLimit');
-  for (let n = 0; n < 40; n++) for (let k = 0; k < 20; k++) assert.equal(act(`NEW${n}`, `${20 + n}.1.1.1`), null, `newcomer ${n}, act ${k}`);
+  assert.equal(last.code, 'SponsorActIpLimit'); assert.ok(last.extra.retryAt > DAY0 / 1000 && last.extra.retryAt < hours(1) / 1000, 'and the time the next act opens');
+  for (let n = 0; n < 40; n++) for (let k = 0; k < 20; k++) assert.equal(act(`NEW${n}`, far(n)), null, `newcomer ${n}, act ${k}`);
   // the last acts of the day: a player with many is refused, one with none is not
   const c = live();
   c.store.state.sponsorJoin = { day: '2026-12-07', count: 0, lamports: 0, wallets: {}, ips: {}, guests: {}, acts: { count: 1_900, lamports: 0, wallets: { busy: 150 }, ips: {} } };
   assert.equal(c.act('busy', '1.1.1.1').code, 'SponsorActWalletLimit');
   assert.equal(c.act('new', '2.2.2.2'), null);
   assert.ok(b.snapshot().acts.used.count <= 2_000);
+  // one IPv6 customer with a /48 and many /64: 400 a /64 while acts are plenty, 400 in all once they are low
+  const d = live(); let got = 0; for (let i = 0; i < 2_000; i++) got += act6(d, i); assert.equal(got, 1_000);
 });
+const act6 = (x, i) => (x.act(`S${i % 10}`, `2001:db8:1:${i % 5 + 1}::1`) === null ? 1 : 0);
 
-test('fair shares: marches fund their escrow from at most half of the day\'s SOL, so they never close the door to new players', () => {
+test('fair shares: marches fund their escrow from a part of the day\'s SOL, so they never close the door to new players', () => {
   const { b, act, start } = live({ sponsorMarches: true });
   const worst = 2_411_788;
   let sent = 0, e;
-  for (let i = 0; i < 200; i++) { const r = act(`M${i % 20}`, `${20 + i % 20}.1.1.1`, { march: true, worstLamports: worst, moved: worst }); if (r) e = r; else sent++; }
+  for (let i = 0; i < 200; i++) { const r = act(`M${i % 20}`, far(i % 20), { march: true, worstLamports: worst, moved: worst }); if (r) e = r; else sent++; }
   assert.equal(e.code, 'SponsorActDailySol');
   assert.ok(sent * worst <= 150_000_000 && sent >= 61, `${sent}`);
   // one more wide march is refused, so once the share is really used the view says so; acts go on
-  let small = 0; while (act(`S${small % 40}`, `${20 + small % 40}.2.1.1`, { march: true, worstLamports: 60_000, moved: 60_000 }) === null) small++;
+  let small = 0; while (act(`S${small % 40}`, `${60 + small % 40}.2.1.1`, { march: true, worstLamports: 60_000, moved: 60_000 }) === null) small++;
   assert.deepEqual([b.publicView().marches, b.publicView().acts], [{ on: true, available: false }, { on: true, available: true }]);
-  let n = 0; while (start(`NEW${n}`, `${50 + n}.1.1.1`) === null) n++;
-  assert.ok(n >= 15, `${n} newcomers after the marches`);
+  // the SOL that is left is 15 starts: one provider does not get them all either
+  many(200, i => start(`F${i}`, `203.0.${i}.1`));
+  const n = passed(many(30, i => start(`NEW${i}`, `${120 + i}.1.1.1`)));
+  assert.ok(n >= 6, `${n} newcomers after the marches and a flood`);
   // what a march did not spend is given back to the share
   const c = live({ sponsorMarches: true });
   assert.equal(c.act('m', '1.1.1.1', { march: true, worstLamports: 60_000, moved: 50_000 }), null);
@@ -350,35 +419,41 @@ test('fair shares: marches fund their escrow from at most half of the day\'s SOL
 });
 
 test('option --sponsor-join-releases: the day opens in steps, each refusal names the next one', () => {
-  const { start, clock, b } = live({ sponsorJoinReleases: 6 });
-  let n = 0; const fill = () => { let e; while ((e = start(`R${n}`, `${20 + n}.1.1.1`)) === null) n++; return e; };
+  const { start, clock, b } = live({ sponsorJoinReleases: 6 }, hours(0.1));
+  let n = 0; const fill = () => { let e; while ((e = start(`R${n}`, far(n))) === null) n++; return e; };
   const e = fill();
   assert.equal(n, 5); assert.equal(e.code, 'SponsorDailyCount'); assert.equal(e.extra.retryAt * 1000, hours(4));
   assert.equal(b.publicView().available, false);
   clock.t = hours(4); assert.equal(b.publicView().available, true); fill(); assert.equal(n, 10);
   clock.t = hours(23.9); fill(); assert.equal(n, 30);
-  assert.deepEqual(releasedNow({ cap: 60, releases: 6, nowMs: hours(23.9), endsAt: hours(24) / 1000 }), { units: 60, nextAt: hours(24) / 1000 });
+  assert.equal(releasedNow({ cap: 60, releases: 6, s: hours(23.9) / 1000, endsAt: hours(24) / 1000 }), 60);
 });
 
-test('fair shares: on in the relay\'s configuration, off by flag; the stored groups survive a restart and hold no address', () => {
-  const P = ['--program', W1, '--season', '7', '--sponsor-join'];
-  assert.equal(sponsorJoinLimits(loadFrontierConfig(P, {})).fairShares, true);
-  assert.equal(sponsorJoinLimits(loadFrontierConfig([...P, '--sponsor-fair-shares', 'off'], {})).fairShares, undefined);
+test('fair shares: on in the relay\'s configuration, with a start point and a start per network; off by flag', () => {
+  const P = ['--program', W1, '--season', '7', '--sponsor-join'], limits = (...a) => sponsorJoinLimits(loadFrontierConfig([...P, ...a], {}));
+  assert.deepEqual(limits().shares, { from: 50, perNetwork: 1 });
+  assert.deepEqual(limits('--sponsor-shares-from', '40', '--sponsor-shares-per-network', '3').shares, { from: 40, perNetwork: 3 });
+  assert.equal(limits('--sponsor-fair-shares', 'off').shares, undefined);
   assert.equal(loadFrontierConfig(P, { FRONTIER_SPONSOR_FAIR_SHARES: 'off' }).sponsorFairShares, false);
   assert.throws(() => loadFrontierConfig([...P, '--sponsor-fair-shares', 'no'], {}), /on or off/);
-  assert.equal(sponsorJoinLimits(loadFrontierConfig([...P, '--sponsor-join-releases', '6'], {})).releases, 6);
-  for (const bad of ['1', '25', '2.5', 'x']) assert.throws(() => loadFrontierConfig([...P, '--sponsor-join-releases', bad], {}), /sponsor-join-releases/);
-  const { b, start, act, store } = live({ sponsorMarches: true });
-  start('A', '203.0.113.9'); act('A', '2001:db8:1::1', { march: true, worstLamports: 60_000 });
+  for (const bad of ['0', '100', '-1', '1.5', 'x']) assert.throws(() => limits('--sponsor-shares-from', bad), /sponsor-shares-from/);
+  for (const bad of ['0', '-1', '1.5', 'x']) assert.throws(() => limits('--sponsor-shares-per-network', bad), /sponsor-shares-per-network/);
+  assert.throws(() => limits('--sponsor-fair-shares', 'off', '--sponsor-shares-from', '40'), /need --sponsor-fair-shares on/);
+  assert.throws(() => loadFrontierConfig(['--program', W1, '--season', '7', '--sponsor-shares-from', '40'], {}), /need --sponsor-join/);
+  assert.equal(limits('--sponsor-join-releases', '6').releases, 6);
+  for (const bad of ['1', '25', '2.5', 'x']) assert.throws(() => limits('--sponsor-join-releases', bad), /sponsor-join-releases/);
+});
+
+test('fair shares: what they store survives a restart, holds no address, and a file without it goes on counting', () => {
+  const { b, start, act, join, store } = live({ sponsorMarches: true }, hours(1));
+  start('A', '203.0.113.9'); join('C', '2001:db8:2::1'); act('A', '2001:db8:1::1', { march: true, worstLamports: 60_000 });
   const saved = JSON.parse(JSON.stringify(store.state));
   assert.ok(!/203\.0|2001:db8/.test(JSON.stringify(saved)));
   const relay = s => ({ quota: {}, invitesUsed: {}, relayPending: {}, ...s });
   validateRelayRecords(relay(saved));
-  const again = new JoinSponsorBook({ limits: b.limits, store: { state: saved, save() {} }, now: () => hours(1), log() {} });
-  assert.equal(Object.values(again.ledger().L.groups)[0], 2, 'a Join and its village: two units, counted once');
-  // a file from before the shares goes on counting; a broken one is refused
-  const old = structuredClone(saved); delete old.sponsorJoin.groups; delete old.sponsorJoin.acts.groups; delete old.sponsorJoin.acts.marches.lamports;
+  assert.equal(saved.sponsorJoin.rooms.C.until, hours(1) / 1000 + VILLAGE_ROOM_SECS);
+  const old = structuredClone(saved); for (const k of ['groups', 'rooms']) delete old.sponsorJoin[k]; delete old.sponsorJoin.acts.groups; delete old.sponsorJoin.acts.marches.lamports;
   validateRelayRecords(relay(old));
   new JoinSponsorBook({ limits: b.limits, store: { state: old, save() {} }, now: () => hours(1), log() {} }).reserve({ wallet: 'B', ip: '203.0.113.10', worstLamports: 1 }).commit();
-  for (const mut of [s => { s.groups = { x: 0 }; }, s => { s.acts.groups = []; }, s => { s.acts.marches.lamports = -1; }]) { const s = structuredClone(saved); mut(s.sponsorJoin); assert.throws(() => validateRelayRecords(relay(s)), /record is invalid/); }
+  for (const mut of [s => { s.groups = { x: 0 }; }, s => { s.acts.groups = []; }, s => { s.acts.marches.lamports = -1; }, s => { s.rooms = []; }, s => { s.rooms.C.until = 'soon'; }, s => { s.rooms.C.group = 7; }]) { const s = structuredClone(saved); mut(s.sponsorJoin); assert.throws(() => validateRelayRecords(relay(s)), /record is invalid/); }
 });

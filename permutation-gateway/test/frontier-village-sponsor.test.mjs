@@ -86,15 +86,15 @@ test('giveBack: after a send that never landed the book is what it would be with
     { wallet: W3, ip: null, guest: G2, worst: 30_000, cost: 30_000, dropped: true },
     { kind: 'village', wallet: W3, ip: '198.51.100.7', worst: 70_000, cost: 70_000 },
   ];
-  const run = (list, fairShares) => {
-    const clock = { at: T0 }, { b, store } = book({ limits: { ...(fairShares ? { fairShares } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
+  const run = (list, fair) => {
+    const clock = { at: T0 }, { b, store } = book({ limits: { ...(fair ? { shares: { from: 50, perNetwork: 3 } } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
     const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }), { sponsored } = k.commit(); if (cost !== null) k.settle(cost); return dropped ? sponsored : null; }).filter(Boolean);
     return { b, store, clock, receipts };
   };
-  // (with the fair shares a Join also counts for its village in its network's group; the last send's Join was dropped, so it is left out there)
-  for (const [fair, list] of [[false, sends], [true, sends.slice(0, 5)]]) for (const days of [0, 1]) {
-    const never = run(list.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(list, fair);
-    if (fair) assert.deepEqual([Object.values(store.state.sponsorJoin.groups), Object.values(never.store.state.sponsorJoin.groups)], [[4], [2]]);
+  // (with the fair shares: what the network and its provider had, and the room a Join keeps for its village)
+  for (const fair of [false, true]) for (const days of [0, 1]) {
+    const never = run(sends.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(sends, fair);
+    if (fair) assert.deepEqual([store, never.store].map(x => Object.values(x.state.sponsorJoin.groups).sort()), [[1, 1, 2, 2, 4], [1, 1, 1, 1, 2]]);
     for (const x of [{ b, clock }, never]) {
       x.clock.at = T0 + days * DAY; x.b.ledger();
       if (days) x.b.reserve({ wallet: W2, ip: '203.0.113.1', guest: G2, worstLamports: 200_000 }).commit();   // (the new day has a send of its own: its counts stay)
@@ -107,6 +107,12 @@ test('giveBack: after a send that never landed the book is what it would be with
     for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);   // (as read back from the file)
     assert.deepEqual(store.state, never.store.state);
   }
+  // a dropped village gives its player the room back too, for as long as it was theirs
+  const { b, store } = book({ limits: { shares: { from: 50, perNetwork: 1 }, dailyCount: 60, dailyLamports: 100_000_000 } });
+  b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 30_000 }).commit();
+  const { rooms } = structuredClone(store.state.sponsorJoin), v = b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.1', worstLamports: 70_000 }).commit();
+  assert.deepEqual([Object.keys(rooms), store.state.sponsorJoin.rooms], [[W1], {}]);
+  giveBack(store.state, v.sponsored); assert.deepEqual(store.state.sponsorJoin.rooms, rooms);
   // a mark of another day belongs to another send
   const state = { sponsorVillageDone: { wallets: { [W1]: '2026-12-09' }, guests: {} } };
   giveBack(state, { kind: 'village', day: '2026-12-07', wallet: W1, lamports: 1 });

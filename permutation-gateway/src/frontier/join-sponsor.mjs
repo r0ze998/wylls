@@ -9,7 +9,7 @@
 //   * a daily cap on the number of sponsored Joins (`dailyCount`) and on the lamports they may cost (`dailyLamports`,
 //     counted as fee + rent the simulation really moved; reserved at the worst case while a Join is checked);
 //   * per day: at most `perWallet` Joins per Join authority (the wallet, or a walletless guest key acting as one),
-//     `perIp` per client network (`networkOf`: IPv4 address / IPv6 /48; public listener only),
+//     `perIp` per client address bucket (IPv4 address / IPv6 /64, guards.mjs addressBucket; public listener only),
 //     `perGuest` per device guest key (optional proof in the request; required with `requireGuest`).
 //
 // The day is the OPERATOR's day (wall clock, UTC shifted by `dayOffsetMinutes`, default +540 = JST midnight), not the
@@ -41,17 +41,21 @@
 //     the guest key with the day it was used; a wallet whose village was lost later places the next one wallet-paid;
 //   * per day at most `perIp` first villages per client network (its own count, beside the Joins').
 //
-// launch lane 2 (2026-12-25): FAIR SHARES (`limits.fairShares`; the relay's configuration turns them on, --sponsor-fair-shares
-// off turns them off). The operator's numbers stay the caps; the shares only decide who gets the last of them. One rule,
-// used for a wider network group, for a player's acts and for the marches' money:
+// launch lane 2 (2026-12-25): FAIR SHARES (`limits.shares`; on in the relay's configuration, --sponsor-fair-shares off = the caps
+// alone, exactly as before them). The operator's numbers stay the caps; the shares only decide who gets the last of a day:
 //
-//   * nobody may have taken more than what is still left (`shareWait`). One group alone gets half of the day, two get a
-//     third each, and so on: someone who has had nothing yet passes for as long as anything is left. In the last quarter
-//     of the operator's day the room kept for others is let go, so nothing is left unused at midnight;
-//   * a Join is taken only with room for its first village too (count and SOL), and that room is kept for the player.
+//   * While the day's places do not go faster than the day itself, nothing is different (`roomy`): `from` % of them are for
+//     anybody at the operator's midnight, and what is kept of the rest shrinks evenly to nothing at the next one. A flood
+//     meets the shares at once, an ordinary day does not, and nothing stays unused at its end.
+//   * When they do go faster, a network that already had `perNetwork` starts today waits (`networkOf`: an IPv4 address, or a
+//     whole IPv6 /48), and so does a provider (`groupOf`: IPv4 /16, IPv6 /32) that already had more than what is left. Who
+//     has had nothing passes for as long as anything is left. The same rule for acts and for the marches' money.
+//   * A Join is taken only with room for its first village too (count and SOL). The room is that player's for ten minutes
+//     (`VILLAGE_ROOM_SECS`), then anybody's again: joining and doing nothing costs the others one place, as without the shares.
+//     A player who takes longer still places it while any place is free, whatever the shares.
 //
 // What is stored (state.sponsorJoin): the day, the two totals, and per-key counts for that day only. Client addresses
-// are never stored or logged as such: only `ipTag` (sha256 of a fixed domain, the day and the bucket, 16 hex). Wallet and
+// are never stored or logged as such: only tags (`ipTag`: sha256 of a fixed domain, the day and the bucket, 16 hex). Wallet and
 // guest keys are public keys (a wallet is on chain anyway); logs show them shortened.
 import { createHash } from 'node:crypto';
 import { addressBucket } from '../guards.mjs';
@@ -65,6 +69,10 @@ export const SPONSOR_JOIN_DEFAULTS = Object.freeze({ perWallet: 1, perIp: 3, per
 export const SPONSOR_ACTS_DEFAULTS = Object.freeze({ dailyCount: 2000, perWallet: 200, perIp: 400 });
 /** item25-depart: the march limits when the operator states none (inside the act limits and the shared SOL cap; Q-I25-D-1). */
 export const SPONSOR_MARCHES_DEFAULTS = Object.freeze({ dailyCount: 200, perWallet: 20 });
+/** launch lane 2: when the shares begin (% of the day's places gone at the operator's midnight) and a network's starts from then on. */
+export const SPONSOR_SHARES_DEFAULTS = Object.freeze({ from: 50, perNetwork: 1 });
+/** How long the place for its first village is kept for someone who has just joined (seconds). */
+export const VILLAGE_ROOM_SECS = 600;
 /** The refusal codes of this book (the page has a text for each: web/frontier/fi18n.mjs). */
 export const SPONSOR_CODES = Object.freeze(['SponsorJoinOff', 'SponsorDailyCount', 'SponsorDailySol', 'SponsorWalletLimit', 'SponsorIpLimit',
   'SponsorGuestLimit', 'SponsorGuestRequired', 'SponsorGuestProof', 'SponsorBookUnavailable']);
@@ -89,8 +97,10 @@ export function sponsorJoinConfigProblems(cfg) {
   const acts = sponsorActsConfigProblems(cfg);
   if (!cfg.sponsorJoin) {
     if (acts.length) return acts;
-    const stray = ['sponsorJoinDailyCount', 'sponsorJoinDailySol', 'sponsorJoinPerWallet', 'sponsorJoinPerIp', 'sponsorJoinPerGuest', 'sponsorJoinReleases'].filter(k => cfg[k] !== null && cfg[k] !== undefined);
+    const given = k => cfg[k] !== null && cfg[k] !== undefined;
+    const stray = ['sponsorJoinDailyCount', 'sponsorJoinDailySol', 'sponsorJoinPerWallet', 'sponsorJoinPerIp', 'sponsorJoinPerGuest', 'sponsorJoinReleases'].filter(given);
     const out = stray.length || cfg.sponsorJoinRequireGuest ? ['--sponsor-join-* options need --sponsor-join'] : [];
+    if (given('sponsorSharesFrom') || given('sponsorSharesPerNetwork')) out.push('--sponsor-shares-* options need --sponsor-join');
     if (cfg.sponsorFirstVillage) out.push('--sponsor-first-village needs --sponsor-join (the first village is counted in the same daily caps)');
     return out;
   }
@@ -114,6 +124,10 @@ export function sponsorJoinConfigProblems(cfg) {
   if (cfg.sponsorJoinReleases !== null && cfg.sponsorJoinReleases !== undefined && !(Number.isInteger(cfg.sponsorJoinReleases) && cfg.sponsorJoinReleases >= 2 && cfg.sponsorJoinReleases <= 24)) {
     out.push('--sponsor-join-releases must be an integer in [2, 24] (steps in which the day\'s Joins are released)');
   }
+  const given = k => cfg[k] !== null && cfg[k] !== undefined;
+  if (given('sponsorSharesFrom') && !(posInt(cfg.sponsorSharesFrom) && cfg.sponsorSharesFrom <= 99)) out.push('--sponsor-shares-from must be an integer in [1, 99] (percent of the day\'s places)');
+  if (given('sponsorSharesPerNetwork') && !posInt(cfg.sponsorSharesPerNetwork)) out.push('--sponsor-shares-per-network must be a positive integer');
+  if (cfg.sponsorFairShares === false && (given('sponsorSharesFrom') || given('sponsorSharesPerNetwork'))) out.push('--sponsor-shares-* options need --sponsor-fair-shares on');
   return [...out, ...acts];
 }
 
@@ -160,7 +174,7 @@ export function sponsorJoinLimits(cfg) {
     // item25-1-village: the first village too, once per wallet / guest key, in the same daily caps (absent when off)
     ...(cfg.sponsorFirstVillage ? { firstVillage: true } : {}),
     // launch lane 2: on in the relay's own configuration (config.mjs), absent for a caller that does not ask for them
-    ...(cfg.sponsorFairShares ? { fairShares: true } : {}),
+    ...(cfg.sponsorFairShares ? { shares: Object.freeze({ from: cfg.sponsorSharesFrom ?? SPONSOR_SHARES_DEFAULTS.from, perNetwork: cfg.sponsorSharesPerNetwork ?? SPONSOR_SHARES_DEFAULTS.perNetwork }) } : {}),
     ...(cfg.sponsorJoinReleases ? { releases: cfg.sponsorJoinReleases } : {}),
   });
 }
@@ -173,61 +187,52 @@ export function operatorDay(ms, offsetMinutes) {
   return { day, endsAt: Math.floor(end / 1000) };
 }
 
-/**
- * The client network the money limits count: an IPv4 address, or an IPv6 /48. A home or a server is commonly given a /56
- * or a /48, so the rate limits' /64 (guards.mjs) would be up to 65,536 networks for one of them.
- */
-export function networkOf(ip) {
-  const b = addressBucket(String(ip));
-  return b.endsWith('::/64') ? `${b.slice(0, -5).split(':').slice(0, 3).join(':')}::/48` : b;
-}
-/** The wider group a network belongs to, for the fair shares only: an IPv4 /16, or an IPv6 /32 (what one provider is given). */
-export function groupOf(ip) {
-  const b = addressBucket(String(ip));
-  if (b.endsWith('::/64')) return `${b.slice(0, -5).split(':').slice(0, 2).join(':')}::/32`;
-  const v4 = /^(\d+\.\d+)\.\d+\.\d+$/.exec(b);
-  return v4 ? `${v4[1]}.0.0/16` : b;
-}
 const tagOf = (domain, day, what) => createHash('sha256').update(domain).update('\0').update(day).update('\0').update(what).digest('hex').slice(0, 16);
-/** The stored tag of a client's network / group for `day`: never the address itself. */
-export const ipTag = (day, ip) => tagOf('wylls-sponsor-join-ip-v1', day, networkOf(ip));
-export const groupTag = (day, ip) => tagOf('wylls-sponsor-group-v1', day, groupOf(ip));
+/** The stored tag of a client address for `day`: never the address itself. */
+export const ipTag = (day, ip) => tagOf('wylls-sponsor-join-ip-v1', day, addressBucket(String(ip)));
+
+// ---- fair shares (see the head of this file)
+const wider = (ip, v4, v6) => {
+  const b = addressBucket(String(ip));
+  if (b.endsWith('::/64')) return `${b.slice(0, -5).split(':').slice(0, v6).join(':')}::/${v6 * 16}`;
+  return v4 === 32 || !/^\d+\.\d+\.\d+\.\d+$/.test(b) ? b : `${b.split('.').slice(0, 2).join('.')}.0.0/16`;
+};
+/** One site: an IPv4 address or an IPv6 /48 (a home or a server is commonly given a /56 or a /48: up to 65,536 of the limits' /64). */
+export const networkOf = ip => wider(ip, 32, 3);
+/** The provider a network belongs to: an IPv4 /16, or an IPv6 /32 (what one provider is given). */
+export const groupOf = ip => wider(ip, 16, 2);
+/** What the shares count a request of `kind` under: its network (starts, villages and acts apart) and its provider (all of them). */
+const shareTags = (day, kind, ip) => (ip === null ? [] : [tagOf('wylls-sponsor-share-v1', day, `${kind} ${networkOf(ip)}`), tagOf('wylls-sponsor-share-v1', day, groupOf(ip))]);
 
 const DAY_SECS = 86_400;
-/** The part of the operator's day after which the room kept for others is let go, evenly until midnight. */
-export const SHARE_LET_GO_FROM = 0.75;
 /**
- * The fair share: may someone who already took `mine` of `cap` take `units` more while `free` are left? null = yes; else
- * the unix second from which the answer is yes if nothing else changes (at most the operator's midnight).
+ * Whether, at the unix second `s`, a request for `units` leaves at least what is kept for the rest of the operator's day:
+ * (100 − from) % of `cap` at its start, evenly down to nothing at `endsAt` (whole places, rounded down: so the last ones are
+ * anybody's before the day is over).
  */
-export function shareWait({ mine, units, free, cap, nowMs, endsAt }) {
-  const over = mine + units - free;
-  if (over <= 0) return null;
-  const start = endsAt - DAY_SECS;
-  const gone = (nowMs / 1000 - start) / DAY_SECS;
-  if (over <= cap * Math.max(0, (gone - SHARE_LET_GO_FROM) / (1 - SHARE_LET_GO_FROM))) return null;
-  return Math.min(endsAt, Math.ceil(start + DAY_SECS * (SHARE_LET_GO_FROM + (1 - SHARE_LET_GO_FROM) * Math.min(1, over / cap))));
-}
-/** Paced release (option, off by default): how many of `cap` are out by now in `releases` equal steps, and when more come. */
-export function releasedNow({ cap, releases, nowMs, endsAt }) {
-  const step = DAY_SECS / releases;
-  const k = Math.min(releases, Math.floor((nowMs / 1000 - (endsAt - DAY_SECS)) / step) + 1);
-  return { units: Math.ceil(cap * k / releases), nextAt: Math.ceil(endsAt - DAY_SECS + k * step) };
-}
+export const roomy = ({ units, free, cap, from, s, endsAt }) => (free - units + 1) * 100 * DAY_SECS > cap * (100 - from) * (endsAt - s);
+/** Paced release (option, off by default): how many of `cap` are out at the unix second `s`, in `releases` equal steps. */
+export const releasedNow = ({ cap, releases, s, endsAt }) => Math.ceil(cap * Math.min(releases, Math.floor((s - (endsAt - DAY_SECS)) * releases / DAY_SECS) + 1) / releases);
+/** The first second after `s` at which `passes` says yes; time only ever opens these limits, so halving finds it. At most `endsAt`. */
+const firstYes = (passes, s, endsAt) => { let no = s, yes = endsAt; while (yes - no > 1) { const mid = Math.floor((no + yes) / 2); if (passes(mid)) yes = mid; else no = mid; } return yes; };
 /**
  * Count one sponsored Join or first village (`d` = 1), or take it back (−1), in every place it stands: the day's totals,
- * its wallet, network, network group and device, and for a first village the wallets and devices that ever had one. One
+ * its wallet, network and device, the fair shares, and for a first village the wallets and devices that ever had one. One
  * function for both ways, so what is given back is exactly what was taken. `r`: the ticket's receipt.
  */
 function tally(state, r, d) {
   const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village';
-  const step = (counts, k, units = 1) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d * units; if (n > 0) counts[k] = n; else delete counts[k]; };
+  const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) counts[k] = n; else delete counts[k]; };
   const mark = (days, k) => { if (k === undefined || !days) return; if (d > 0) days[k] = r.day; else if (days[k] === r.day) delete days[k]; };
   if (village) { mark(ever?.wallets, r.wallet); mark(ever?.guests, r.guest); }
   if (L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
   L.count = Math.max(0, L.count + d);
   L.lamports = Math.max(0, L.lamports + d * r.lamports);
-  if (r.group !== undefined) step(L.groups ??= {}, r.group, r.groupUnits);
+  for (const tag of r.shares ?? []) step(L.groups ??= {}, tag);
+  // (the room for a village: there from its Join on, used up by the village, there again when that is given back; never for a
+  //  wallet whose Join does not count any more)
+  const opens = village ? d < 0 && Object.hasOwn(L.wallets, r.wallet) : d > 0;
+  if (r.room && opens) (L.rooms ??= {})[r.wallet] = r.room; else if (L.rooms) delete L.rooms[r.wallet];
   if (village) { L.villages.count = Math.max(0, L.villages.count + d); step(L.villages.ips, r.network); }
   else { step(L.wallets, r.wallet); step(L.ips, r.network); step(L.guests, r.guest); }
 }
@@ -250,7 +255,7 @@ export function giveBack(state, r) {
 const short = k => (typeof k === 'string' && k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : String(k));
 /** In flight, per kind: the Joins' per-key maps, and the first villages' (wallets / guests: once ever; ips: per day). */
 const emptyHeld = day => ({ count: 0, lamports: 0, wallets: new Map(), ips: new Map(), guests: new Map(),
-  village: { wallets: new Map(), ips: new Map(), guests: new Map() }, groups: new Map(), day });
+  village: { wallets: new Map(), ips: new Map(), guests: new Map() }, groups: new Map(), rooms: new Map(), day });
 const emptyHeldActs = day => ({ count: 0, lamports: 0, wallets: new Map(), ips: new Map(), groups: new Map(), day, marches: 0, marchLamports: 0, marchWallets: new Map() });
 const bump = (m, k, d) => { if (k === null || k === undefined || d === 0) return; const v = (m.get(k) ?? 0) + d; if (v > 0) m.set(k, v); else m.delete(k); };
 /** The refusal codes and texts of each kind (the village's name the first village, so the page can say what it may do next). */
@@ -264,6 +269,10 @@ const REFUSAL = {
     guest: ['SponsorGuestLimit', n => `join refused: this device already had ${n} free Join(s) today`],
     dayChanged: ['SponsorBookUnavailable', 'join refused: the operator day changed while this Join was checked; send it again'],
     unsaved: ['SponsorBookUnavailable', 'join refused: the relay cannot record the free Join; nothing was sent'],
+    released: ['SponsorDailyCount', 'join refused: the free Joins released so far today are used up; more are released later today'],
+    kept: ['SponsorDailyCount', 'join refused: the last free places are kept for players who have just joined; what they do not use opens again (retryAt)'],
+    network: ['SponsorIpLimit', 'join refused: today\'s free places are going fast, and this network already had one; it may have the next from retryAt'],
+    provider: ['SponsorIpLimit', 'join refused: today\'s free places are going fast, and the rest is kept for other networks until retryAt'],
   },
   village: {
     guestRequired: ['SponsorVillageGuestRequired', 'first village refused: this relay pays for a first village only with the page\'s guest-key proof (guest, guestSig)'],
@@ -274,7 +283,25 @@ const REFUSAL = {
     guest: ['SponsorVillageGuestUsed', () => 'first village refused: this device already had its one operator-paid first village'],
     dayChanged: ['SponsorVillageBookUnavailable', 'first village refused: the operator day changed while it was checked; send it again'],
     unsaved: ['SponsorVillageBookUnavailable', 'first village refused: the relay cannot record the operator-paid village; nothing was sent'],
+    kept: ['SponsorVillageDailyCount', 'first village refused: the last operator-paid places are kept for players who have just joined; what they do not use opens again (retryAt)'],
+    network: ['SponsorVillageIpLimit', 'first village refused: today\'s operator-paid places are going fast, and this network already had one; it may have the next from retryAt'],
+    provider: ['SponsorVillageIpLimit', 'first village refused: today\'s operator-paid places are going fast, and the rest is kept for other networks until retryAt'],
   },
+};
+
+/** The same for a fee-paid act (`n`: the book's act limits). */
+const ACT_REFUSAL = {
+  dailyCount: ['SponsorActDailyCount', n => `act refused: today's fee-paid acts (${n.dailyCount}) are used up; they reset at the operator's midnight`],
+  dailySol: ['SponsorActDailySol', () => 'act refused: today\'s budget for fees (Joins and acts) is used up; it resets at the operator\'s midnight'],
+  kept: ['SponsorActDailySol', () => 'act refused: the last of today\'s budget is kept for the first villages of players who have just joined; what they do not use opens again (retryAt)'],
+  wallet: ['SponsorActWalletLimit', n => `act refused: this player already had ${n.perWallet} fee-paid acts today`],
+  ip: ['SponsorActIpLimit', n => `act refused: ${n.perIp} fee-paid acts came from this network today`],
+  player: ['SponsorActWalletLimit', () => 'act refused: few of today\'s fee-paid acts are left, and until retryAt they are kept for players who had fewer'],
+  network: ['SponsorActIpLimit', n => `act refused: today's fee-paid acts are going fast, and this network already had ${n.perIp}; it may have more from retryAt`],
+  provider: ['SponsorActIpLimit', () => 'act refused: today\'s fee-paid acts are going fast, and the rest is kept for other networks until retryAt'],
+  marchSol: ['SponsorActDailySol', () => 'march refused: the marches\' share of today\'s budget is used; the rest is kept for new players and other acts until retryAt'],
+  marchCount: ['SponsorMarchDailyCount', n => `march refused: today's operator-paid marches (${n.marches.dailyCount}) are used up; they reset at the operator's midnight`],
+  marchWallet: ['SponsorMarchWalletLimit', n => `march refused: this player already had ${n.marches.perWallet} operator-paid marches today`],
 };
 
 export class JoinSponsorBook {
@@ -322,12 +349,11 @@ export class JoinSponsorBook {
   /** Lamports counted against the shared daily SOL cap: Joins and acts, stored and in flight. */
   spent(L) { return L.lamports + JoinSponsorBook.actsOf(L).lamports + this.held.lamports + this.heldActs.lamports; }
 
-  /** Fair shares: the wallets that joined today (or are joining) and have not placed their first village: one unit each is kept. */
-  promised(L, done) {
-    const out = new Set();
-    if (!this.limits.fairShares || !this.limits.firstVillage) return out;
-    for (const w of [...Object.keys(L.wallets), ...this.held.wallets.keys()]) if (!Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)) out.add(w);
-    return out;
+  /** Fair shares: the rooms kept at the unix second `s` for the first villages of players who have just joined (or are joining). */
+  rooms(L, done, s) {
+    if (!this.limits.shares) return [];
+    return [...Object.entries(L.rooms ?? {}), ...this.held.rooms]
+      .filter(([w, r]) => r.until > s && !Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)).map(([wallet, r]) => ({ wallet, group: r.group }));
   }
 
   refuse(status, code, message, extra = {}, who = {}) {
@@ -341,6 +367,40 @@ export class JoinSponsorBook {
   }
 
   /**
+   * Why a Join or first village would be refused at the unix second `s` if nothing else changed until then: a key of REFUSAL,
+   * or null when it passes. Reads only. `tag` (ipTag) and `shares` (shareTags): null and [] without a client address.
+   */
+  whyNot({ kind, wallet, tag, shares, guest, worst }, s) {
+    const { L, endsAt, done } = this.ledger();
+    const lim = this.limits, h = this.held, V = kind === 'village', hv = h.village;
+    if (lim.requireGuest && !guest) return 'guestRequired';
+    // the SAME daily caps for both kinds: a first village is one more unit of the count and its lamports. Fair shares: a
+    // Join also needs the room for its village; a village with a room of its own meets only the caps themselves (when more
+    // was promised than fits, because the cluster's rent rose, the first to come still get theirs).
+    const rooms = this.rooms(L, done, s), own = V && rooms.some(r => r.wallet === wallet), kept = own ? 0 : rooms.length;
+    const units = !V && lim.shares && lim.firstVillage ? 2 : 1;
+    const used = L.count + h.count, spent = this.spent(L), later = n => n * this.villageWorst;
+    if (used + units > lim.dailyCount) return 'dailyCount';
+    if (spent + worst + later(units - 1) > lim.dailyLamports) return 'dailySol';
+    if (used + kept + units > lim.dailyCount || spent + worst + later(kept + units - 1) > lim.dailyLamports) return 'kept';
+    if (!V && lim.releases && used + kept + units > Math.max(units, releasedNow({ cap: lim.dailyCount, releases: lim.releases, s, endsAt }))) return 'released';
+    const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
+    const once = (stored, mem, k) => (Object.hasOwn(stored, k) ? 1 : 0) + (mem.get(k) ?? 0);
+    if (V ? once(done.wallets, hv.wallets, wallet) + 1 > 1 : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) return 'wallet';
+    if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) : n(L.ips, h.ips, tag)) + 1 > lim.perIp) return 'ip';
+    if (guest && (V ? once(done.guests, hv.guests, guest) + 1 > 1 : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) return 'guest';
+    // (whoever was let in to join today is let in for the village too, also after its ten minutes: that Join was asked for both)
+    if (!lim.shares || !shares.length || own || (V && Object.hasOwn(L.wallets, wallet))) return null;
+    // (the day and what is left of it, in places: as many as the count says, or fewer when the money ends first)
+    const places = (count, lamports) => Math.min(count, Math.floor(lamports * 2 / DEVNET_WORST.onboarding));
+    const free = places(lim.dailyCount - used - kept, lim.dailyLamports - spent - later(kept));
+    if (roomy({ units, free, cap: places(lim.dailyCount, lim.dailyLamports), from: lim.shares.from, s, endsAt })) return null;
+    const [network, provider] = shares, groups = L.groups ?? {};
+    if (n(groups, h.groups, network) + 1 > lim.shares.perNetwork) return 'network';
+    return n(groups, h.groups, provider) + rooms.filter(r => r.group === provider).length + units > free ? 'provider' : null;
+  }
+
+  /**
    * Hold one Join of `wallet` from `ip` (null: not limited by address — the operator listener) with optional verified
    * `guest` key, costing at most `worstLamports` (fee + allowance). Throws a 429/403 RouteError naming the limit; else
    * returns the ticket `{commit(), settle(lamports), release(), committed}`. `commit()` returns `{sponsored}`, the receipt of
@@ -349,59 +409,33 @@ export class JoinSponsorBook {
   reserve({ kind = 'join', wallet, ip = null, guest = null, worstLamports }) {
     if (kind !== 'join' && kind !== 'village') throw new Error(`unknown sponsor kind ${kind}`);
     if (kind === 'village' && !this.limits.firstVillage) throw new Error('first villages are not sponsored (--sponsor-first-village)');
-    const { L, endsAt, done } = this.ledger();
+    const { L, endsAt } = this.ledger();
     const lim = this.limits, h = this.held, V = kind === 'village';
     const R = REFUSAL[kind];
     const tag = ip === null ? null : ipTag(L.day, ip);
     const who = { wallet, ip: tag, guest, kind };
-    const retry = { retryAt: endsAt };
     const worst = Number(worstLamports);
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
     const say = (r, n) => (typeof r[1] === 'function' ? r[1](n) : r[1]);
-    if (lim.requireGuest && !guest) throw this.refuse(403, R.guestRequired[0], say(R.guestRequired), {}, who);
-    // Fair shares: what is kept for the first villages of today's Joins, and what this one needs: a Join also the room for
-    // its village. A village whose place was kept meets only the caps themselves: when more was promised than fits (the
-    // shares were turned on during the day, or the cluster's rent rose), the first to come still get theirs.
-    const promised = this.promised(L, done);
-    const own = V && promised.has(wallet);
-    const kept = own ? 0 : promised.size;
     if (V) this.villageWorst = Math.max(this.villageWorst, worst);
-    const withVillage = !V && !!lim.fairShares && !!lim.firstVillage;
-    const units = withVillage ? 2 : 1;
-    const used = L.count + h.count + kept;
-    // the SAME daily caps for both kinds: a first village is one more unit of the count and its lamports
-    if (used + units > lim.dailyCount) throw this.refuse(429, R.dailyCount[0], say(R.dailyCount, lim.dailyCount), retry, who);
-    if (this.spent(L) + worst + (kept + units - 1) * this.villageWorst > lim.dailyLamports) throw this.refuse(429, R.dailySol[0], say(R.dailySol), retry, who);
-    if (!V && lim.releases) {
-      const r = releasedNow({ cap: lim.dailyCount, releases: lim.releases, nowMs: this.now(), endsAt });
-      if (used + units > Math.max(units, r.units)) throw this.refuse(429, R.dailyCount[0], 'join refused: the free Joins released so far today are used up; more are released later today', { retryAt: r.nextAt }, who);
+    const shares = lim.shares ? shareTags(L.day, kind, ip) : [], s = Math.floor(this.now() / 1000), asked = { kind, wallet, tag, shares, guest, worst };
+    const why = this.whyNot(asked, s);
+    if (why) {
+      const forGood = why === 'guestRequired' || (V && (why === 'wallet' || why === 'guest'));
+      throw this.refuse(why === 'guestRequired' ? 403 : 429, R[why][0], say(R[why], { dailyCount: lim.dailyCount, wallet: lim.perWallet, ip: lim.perIp, guest: lim.perGuest }[why]),
+        forGood ? {} : { retryAt: firstYes(x => this.whyNot(asked, x) === null, s, endsAt) }, who);
     }
-    const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
-    const once = (stored, mem, k) => (Object.hasOwn(stored, k) ? 1 : 0) + (mem.get(k) ?? 0);
-    const hv = h.village;
-    if (V ? once(done.wallets, hv.wallets, wallet) + 1 > 1 : n(L.wallets, h.wallets, wallet) + 1 > lim.perWallet) {
-      throw this.refuse(429, R.wallet[0], say(R.wallet, lim.perWallet), V ? {} : retry, who);
-    }
-    if (tag !== null && (V ? n(L.villages.ips, hv.ips, tag) : n(L.ips, h.ips, tag)) + 1 > lim.perIp) {
-      throw this.refuse(429, R.ip[0], say(R.ip, lim.perIp), retry, who);
-    }
-    if (guest && (V ? once(done.guests, hv.guests, guest) + 1 > 1 : n(L.guests, h.guests, guest) + 1 > lim.perGuest)) {
-      throw this.refuse(429, R.guest[0], say(R.guest, lim.perGuest), V ? {} : retry, who);
-    }
-    // The network's wider group: a village whose room was kept is never refused for it (it was counted with the Join).
-    const group = lim.fairShares && ip !== null ? groupTag(L.day, ip) : null;
-    const groupUnits = own ? 0 : units;
-    if (group !== null && !own) {
-      const at = shareWait({ mine: n(L.groups ?? {}, h.groups, group), units, free: lim.dailyCount - used, cap: lim.dailyCount, nowMs: this.now(), endsAt });
-      if (at !== null) throw this.refuse(429, R.ip[0], `${V ? 'first village' : 'join'} refused: this network's share of today's operator-paid transactions is used; the rest is kept for others`, { retryAt: at }, who);
-    }
-    const maps = V ? hv : h;
-    const hold = d => { h.count += d; h.lamports += d * worst; bump(maps.wallets, wallet, d); bump(maps.ips, tag, d); bump(maps.guests, guest, d); bump(h.groups, group, d * groupUnits); };
+    // (the room for its village: a Join makes one, a first village uses its wallet's up)
+    const room = !lim.shares || !lim.firstVillage ? undefined : V ? L.rooms?.[wallet] : { until: s + VILLAGE_ROOM_SECS, ...(shares.length ? { group: shares[1] } : {}) };
+    const maps = V ? h.village : h;
+    const hold = d => {
+      h.count += d; h.lamports += d * worst; bump(maps.wallets, wallet, d); bump(maps.ips, tag, d); bump(maps.guests, guest, d); for (const x of shares) bump(h.groups, x, d);
+      if (!V && room) { if (d > 0) h.rooms.set(wallet, room); else h.rooms.delete(wallet); }
+    };
     hold(1);
     this.metrics.reserved++;
     const day = L.day, book = this;
-    const receipt = { kind, day, wallet, ...(tag === null ? {} : { network: tag }), ...(guest ? { guest } : {}),
-      ...(group !== null && groupUnits > 0 ? { group, groupUnits } : {}), lamports: worst };
+    const receipt = { kind, day, wallet, ...(tag === null ? {} : { network: tag }), ...(guest ? { guest } : {}), ...(shares.length ? { shares } : {}), ...(room ? { room } : {}), lamports: worst };
     let state = 'held';
     return {
       kind,
@@ -459,8 +493,8 @@ export class JoinSponsorBook {
         villages: L.villages.count, villageNetworks: Object.keys(L.villages.ips).length, villageWalletsEver: Object.keys(done.wallets).length },
       inFlight: { count: this.held.count, lamports: this.held.lamports },
       left: { count: Math.max(0, this.limits.dailyCount - L.count - this.held.count), lamports: Math.max(0, this.limits.dailyLamports - this.spent(L)) },
-      // (fair shares: of `left`, what is kept for the first villages of today's Joins)
-      ...(this.limits.fairShares ? { kept: (k => ({ count: k, lamports: k * this.villageWorst }))(this.promised(L, done).size) } : {}),
+      // (fair shares: of `left`, what is kept for the first villages of players who have just joined)
+      ...(this.limits.shares ? { kept: (k => ({ count: k, lamports: k * this.villageWorst }))(this.rooms(L, done, Math.floor(this.now() / 1000)).length) } : {}),
       sinceStart: { ...this.metrics, refused: { ...this.metrics.refused } },
       // (item25-actions, only with --sponsor-acts: the fee-paid acts — counts only; `used.lamports` above is the Joins'
       //  share, `left.lamports` the shared cap's)
@@ -481,25 +515,45 @@ export class JoinSponsorBook {
   publicView() {
     const s = this.snapshot();
     const left = s.left.count > 0 && s.left.lamports > 0;
-    // (what reserveAct may spend: not the SOL kept for first villages; the marches also have their share)
-    const free = s.left.lamports - (s.kept?.lamports ?? 0);
-    const marchShare = () => !this.limits.fairShares || shareWait({ mine: (this.ledger().L.acts?.marches?.lamports ?? 0) + this.heldActs.marchLamports, units: 1, free,
-      cap: this.limits.dailyLamports, nowMs: this.now(), endsAt: s.resetsAt }) === null;
-    return { on: true, day: s.day, resetsAt: s.resetsAt, available: this.limits.fairShares || this.limits.releases ? this.roomForNewcomer() : left, requireGuest: this.limits.requireGuest,
-      ...(s.acts ? { acts: { on: true, available: s.acts.left.count > 0 && free > 0 } } : {}),
+    // (for someone who has had nothing today: with the shares a Join needs the room for its village too)
+    const at = Math.floor(this.now() / 1000), act = o => this.whyNotAct({ wallet: null, tag: null, shares: [], worst: 1, ...o }, at) === null;
+    const newcomer = this.limits.shares || this.limits.releases ? this.whyNot({ kind: 'join', wallet: null, tag: null, shares: [], guest: this.limits.requireGuest, worst: DEVNET_WORST.join }, at) === null : left;
+    return { on: true, day: s.day, resetsAt: s.resetsAt, available: newcomer, requireGuest: this.limits.requireGuest,
+      ...(s.acts ? { acts: { on: true, available: act({}) } } : {}),
       // (launch lane 2: the operator-paid marches, beside the acts they are counted in; absent without --sponsor-marches)
-      ...(s.acts?.marches ? { marches: { on: true, available: s.acts.left.count > 0 && s.acts.marches.left > 0 && free > 0 && marchShare() } } : {}),
+      ...(s.acts?.marches ? { marches: { on: true, available: act({ march: true }) } } : {}),
       // item25-1-village: the first village is sponsored too (same caps, so the same availability); absent when off
       ...(this.limits.firstVillage ? { firstVillage: { on: true, available: left } } : {}) };
   }
 
-  /** Whether someone who has had nothing today could join now (and, with first villages, place one). */
-  roomForNewcomer() {
+  /** `whyNot` for a fee-paid act (`march`: an operator-paid march): a key of ACT_REFUSAL, or null when it passes. Reads only. */
+  whyNotAct({ wallet, tag, shares, worst, march = false }, s) {
     const { L, endsAt, done } = this.ledger();
-    const lim = this.limits, kept = this.promised(L, done).size, units = lim.fairShares && lim.firstVillage ? 2 : 1;
-    const used = L.count + this.held.count + kept;
-    const cap = lim.releases ? Math.min(lim.dailyCount, Math.max(units, releasedNow({ cap: lim.dailyCount, releases: lim.releases, nowMs: this.now(), endsAt }).units)) : lim.dailyCount;
-    return used + units <= cap && this.spent(L) + DEVNET_WORST.join + (kept + units - 1) * this.villageWorst <= lim.dailyLamports;
+    const lim = this.limits, acts = lim.acts, A = JoinSponsorBook.actsOf(L), h = this.heldActs;
+    const left = acts.dailyCount - A.count - h.count, money = lim.dailyLamports - this.spent(L);
+    // (fair shares: the SOL kept for first villages is not the acts' to spend)
+    const free = money - this.rooms(L, done, s).length * this.villageWorst;
+    if (left < 1) return 'dailyCount';
+    if (worst > money) return 'dailySol';
+    if (worst > free) return 'kept';
+    const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
+    const mine = n(A.wallets, h.wallets, wallet);
+    if (mine + 1 > acts.perWallet) return 'wallet';
+    if (tag !== null && n(A.ips, h.ips, tag) + 1 > acts.perIp) return 'ip';
+    const low = o => !!lim.shares && !roomy({ from: lim.shares.from, s, endsAt, ...o });
+    if (low({ units: 1, free: left, cap: acts.dailyCount })) {
+      // Acts go faster than the day: a player's give way to those who had fewer, a provider's to other networks.
+      if (mine + 1 > left) return 'player';
+      const [network, provider] = shares, groups = A.groups ?? {};
+      if (network && n(groups, h.groups, network) + 1 > acts.perIp) return 'network';
+      if (provider && n(groups, h.groups, provider) + 1 > left) return 'provider';
+    }
+    if (!march) return null;
+    // A march also funds its escrow and can cost hundreds of times an act's fee: when the money goes fast, the marches together take no more of it than they leave.
+    const M = A.marches ?? { count: 0, wallets: {} };
+    if (low({ units: worst, free, cap: lim.dailyLamports }) && (M.lamports ?? 0) + h.marchLamports + worst > free) return 'marchSol';
+    if (M.count + h.marches + 1 > acts.marches.dailyCount) return 'marchCount';
+    return n(M.wallets, h.marchWallets, wallet) + 1 > acts.marches.perWallet ? 'marchWallet' : null;
   }
 
   /**
@@ -522,51 +576,16 @@ export class JoinSponsorBook {
     let tag = null;
     if (!acts) throw refused(403, 'SponsorActOff', 'act refused: this relay does not pay act fees (the operator has not turned on --sponsor-acts)');
     if (march && !acts.marches) throw refused(403, 'SponsorMarchOff', 'march refused: this relay does not fund marches (the operator has not turned on --sponsor-marches)');
-    const { L, endsAt, done } = this.ledger();
-    const A = JoinSponsorBook.actsOf(L), h = this.heldActs;
+    const { L, endsAt } = this.ledger();
+    const h = this.heldActs, fair = !!this.limits.shares;
     tag = ip === null ? null : ipTag(L.day, ip);
-    const retry = { retryAt: endsAt };
     const worst = Number(worstLamports);
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
-    if (A.count + h.count + 1 > acts.dailyCount) {
-      throw refused(429, 'SponsorActDailyCount', `act refused: today's fee-paid acts (${acts.dailyCount}) are used up; they reset at the operator's midnight`, retry);
-    }
-    const fair = !!this.limits.fairShares, nowMs = this.now();
-    // (fair shares: the SOL kept for the first villages of today's Joins is not the acts' to spend)
-    const spent = this.spent(L) + this.promised(L, done).size * this.villageWorst;
-    if (spent + worst > this.limits.dailyLamports) {
-      throw refused(429, 'SponsorActDailySol', 'act refused: today\'s budget for fees (Joins and acts) is used up; it resets at the operator\'s midnight', retry);
-    }
-    const n = (stored, mem, k) => (stored[k] ?? 0) + (mem.get(k) ?? 0);
-    if (n(A.wallets, h.wallets, wallet) + 1 > acts.perWallet) {
-      throw refused(429, 'SponsorActWalletLimit', `act refused: this player already had ${acts.perWallet} fee-paid acts today`, retry);
-    }
-    if (tag !== null && n(A.ips, h.ips, tag) + 1 > acts.perIp) {
-      throw refused(429, 'SponsorActIpLimit', `act refused: ${acts.perIp} fee-paid acts came from this network today`, retry);
-    }
-    // Fair shares, the same rule twice: a player's acts give way to those who acted less, a network group's to other networks.
-    const group = fair && ip !== null ? groupTag(L.day, ip) : null;
-    if (fair) {
-      const share = mine => shareWait({ mine, units: 1, free: acts.dailyCount - A.count - h.count, cap: acts.dailyCount, nowMs, endsAt });
-      const w = share(n(A.wallets, h.wallets, wallet));
-      if (w !== null) throw refused(429, 'SponsorActWalletLimit', 'act refused: few of today\'s fee-paid acts are left, and they are kept for players who had fewer', { retryAt: w });
-      const g = group === null ? null : share(n(A.groups ?? {}, h.groups, group));
-      if (g !== null) throw refused(429, 'SponsorActIpLimit', 'act refused: this network\'s share of today\'s fee-paid acts is used; the rest is kept for others', { retryAt: g });
-    }
-    if (march) {
-      const M = A.marches ?? { count: 0, wallets: {} };
-      // A march also funds its escrow and can cost hundreds of times an act's fee: together the marches take no more SOL than they leave.
-      const at = fair ? shareWait({ mine: (M.lamports ?? 0) + h.marchLamports, units: worst, free: this.limits.dailyLamports - spent, cap: this.limits.dailyLamports, nowMs, endsAt }) : null;
-      if (at !== null) throw refused(429, 'SponsorActDailySol', 'march refused: the marches\' share of today\'s budget is used; the rest is kept for new players and other acts', { retryAt: at });
-      if (M.count + h.marches + 1 > acts.marches.dailyCount) {
-        throw refused(429, 'SponsorMarchDailyCount', `march refused: today's operator-paid marches (${acts.marches.dailyCount}) are used up; they reset at the operator's midnight`, retry);
-      }
-      if (n(M.wallets, h.marchWallets, wallet) + 1 > acts.marches.perWallet) {
-        throw refused(429, 'SponsorMarchWalletLimit', `march refused: this player already had ${acts.marches.perWallet} operator-paid marches today`, retry);
-      }
-    }
+    const shares = fair ? shareTags(L.day, 'act', ip) : [], s = Math.floor(this.now() / 1000), asked = { wallet, tag, shares, worst, march };
+    const why = this.whyNotAct(asked, s);
+    if (why) throw refused(429, ACT_REFUSAL[why][0], ACT_REFUSAL[why][1](acts), { retryAt: firstYes(x => this.whyNotAct(asked, x) === null, s, endsAt) });
     const hold = d => {
-      h.count += d; h.lamports += d * worst; bump(h.wallets, wallet, d); bump(h.ips, tag, d); bump(h.groups, group, d);
+      h.count += d; h.lamports += d * worst; bump(h.wallets, wallet, d); bump(h.ips, tag, d); for (const x of shares) bump(h.groups, x, d);
       if (march) { h.marches += d; h.marchLamports += d * worst; bump(h.marchWallets, wallet, d); }
     };
     hold(1);
@@ -587,7 +606,7 @@ export class JoinSponsorBook {
         a.lamports += worst;
         a.wallets[wallet] = (a.wallets[wallet] ?? 0) + 1;
         if (tag !== null) a.ips[tag] = (a.ips[tag] ?? 0) + 1;
-        if (group !== null) { const g = a.groups ??= {}; g[group] = (g[group] ?? 0) + 1; }
+        for (const x of shares) { const g = a.groups ??= {}; g[x] = (g[x] ?? 0) + 1; }
         if (march) { const m = a.marches ??= { count: 0, wallets: {} }; m.count += 1; m.wallets[wallet] = (m.wallets[wallet] ?? 0) + 1; if (fair) m.lamports = (m.lamports ?? 0) + worst; }
         try { book.store.save(); } catch {
           book.store.state.sponsorJoin = JSON.parse(before);

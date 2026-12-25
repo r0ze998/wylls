@@ -228,11 +228,11 @@ test('restart: a record no relay writes is still refused', t => {
   refusedFile('a quota nobody can hold', (a, s) => { s.quota['addr:203.0.113.9'].left = 2 * QUOTA.burst + 1; });
   const receipt = { kind: 'village', day: '2026-12-25', wallet: W1, network: '0123456789abcdef', guest: W1, lamports: 7_162_640 };
   for (const wrong of [{ kind: 'act' }, { day: '25 Dec' }, { day: null }, { wallet: undefined }, { wallet: '' }, { wallet: 'x'.repeat(65) }, { network: 5 }, { guest: {} }, { lamports: -1 }, { lamports: '7' }, { lamports: undefined },
-    { group: '0123456789abcdef' }, { groupUnits: 1 }, { group: '', groupUnits: 1 }, { group: 'x', groupUnits: 0 }]) {
+    { shares: 'x' }, { shares: [''] }, { shares: [7] }, { shares: Array(5).fill('x') }, { room: 1 }, { room: {} }, { room: { until: -1 } }, { room: { until: 1, group: 7 } }]) {
     refusedFile(`a receipt with ${JSON.stringify(wrong)}`, a => { Object.assign(a, openSend({ sponsored: { ...receipt, ...wrong } })); });
   }
   for (const wrong of [null, true, 'village', [receipt]]) refusedFile(`the receipt ${JSON.stringify(wrong)}`, a => { a.sponsored = wrong; });
-  for (const r of [receipt, { ...receipt, group: '0123456789abcdef', groupUnits: 2 }, { ...receipt, kind: 'join', network: undefined, guest: undefined }]) assert.doesNotThrow(savedRelay(t, { relayPending: { [`sig:${SIG}`]: openSend({ sponsored: r }) } }).startsAgain);
+  for (const r of [receipt, { ...receipt, shares: ['0123456789abcdef', 'fedcba9876543210'], room: { until: 1_766_700_000, group: 'fedcba9876543210' } }, { ...receipt, room: { until: 1 } }, { ...receipt, kind: 'join', network: undefined, guest: undefined }]) assert.doesNotThrow(savedRelay(t, { relayPending: { [`sig:${SIG}`]: openSend({ sponsored: r }) } }).startsAgain);
 });
 
 // ---- launch lane 2: open sends are settled together, and a payer that waits is passed over --------------------------------
