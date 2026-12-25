@@ -32,7 +32,8 @@
       "PSF_NFT_EXPERIMENTAL_BUILD",
       "PSF_LOCALNET_NFT_SBF_BUILD",
       "PSF_LOCALNET_WIDE_DEPART_BUILD",
-      "PSF_LOCALNET_COEXIST_SBF_BUILD"
+      "PSF_LOCALNET_COEXIST_SBF_BUILD",
+      "PSF_LOCALNET_EXT_SBF_BUILD"
     ],
     "programVersion": "0x4804",
     "features": "devnet-playable-sbf = expedition-dispatch-experimental + land-preview (the land lane localnet-land-sbf without the [0x45; 32] id check and, P14 b, without conquest-dispatch-experimental: wrapper kinds 12-18 refused BadData)",

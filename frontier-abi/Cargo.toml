@@ -51,6 +51,10 @@ resident-transfer-refused = []
 # `coexist-experimental` reads its combined versions). Off by default: no
 # vector, hash or default-build change; no new dependency.
 feature-coexist = []
+# ⑪(b) slice 5, LOCALNET ONLY (docs/design/extensions/item11b-plan.md §6.5): `ext_lane`, the extension
+# instructions 0xE8-0xED, their accounts (kinds 27-30) and records (135-138). Off by default: no vector, hash or
+# default-build change; no new dependency. Only permutation-frontier `ext-lane-experimental` turns it on.
+ext-lane = []
 # TEST-ONLY, off-chain clients of a `play-local.sh --coexist` world (2026-11-20, rights-play): the local-play
 # runner, herald and keeper tools pin the coexist Season (0x7805, RULESET_HASH_V4) instead of the plain lane's
 # (0x4804, V3) through `world_index::expedition_dispatch_ix::{PROGRAM_VERSION, LANE_RULESET_HASH}`. No program build

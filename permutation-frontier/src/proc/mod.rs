@@ -64,6 +64,10 @@ pub mod conquest;
 #[cfg(feature = "custody-preview")]
 pub mod custody;
 pub mod defence;
+/// ⑪(b) slice 5 (`ext-lane-experimental`, localnet only): the extension
+/// instructions 0xE8–0xED; absent from every default build.
+#[cfg(feature = "ext-lane-experimental")]
+pub mod ext;
 pub mod holding;
 pub mod host;
 /// Preview (`land-preview`): FoldLand / ClaimLandYield on the provisional

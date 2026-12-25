@@ -19,7 +19,9 @@
 # PSF_PROGRAM_ID     base58 id to deploy at (default: a fixed test key)
 # The playable lane's devnet build and the localnet land lane (tests/devnet_playable.rs, owner decision B7) are
 # built too (scripts/build-frontier-devnet-playable-sbf.sh, scripts/build-frontier-localnet-land-sbf.sh) and read
-# through PSF_SO_DEVNET_PLAYABLE and PSF_SO_LOCALNET_LAND.
+# through PSF_SO_DEVNET_PLAYABLE and PSF_SO_LOCALNET_LAND. The localnet extension lane (⑪(b) slice 5,
+# scripts/build-frontier-localnet-ext-sbf.sh) is read through PSF_SO_LOCALNET_EXT by tests/ext_lane.rs, run last with
+# the harness's TEST-ONLY feature `ext-lane` (PSF_SKIP_EXT=1 skips it).
 set -euo pipefail
 export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +42,8 @@ if [ "${PSF_SKIP_BUILD:-0}" != 1 ]; then
   mkdir -p "$deploy/deploy-localnet-land-sbf"
   [ -e "$deploy/deploy-localnet-land-sbf/permutation_frontier-keypair.json" ] || printf '%s\n' "PLACEHOLDER: not a key (svm-tests/run.sh)." > "$deploy/deploy-localnet-land-sbf/permutation_frontier-keypair.json"
   "$root/scripts/build-frontier-localnet-land-sbf.sh"
+  # ⑪(b) slice 5: the localnet extension lane (its script writes its own keypair placeholder)
+  "$root/scripts/build-frontier-localnet-ext-sbf.sh"
   ( cd "$here/probe" && cargo-build-sbf --tools-version v1.52 --arch v2 \
       --sbf-out-dir "$here/target/deploy-probe" -- --locked )
 fi
@@ -55,7 +59,10 @@ set_if PSF_SO_RIGHTS "$deploy/deploy-rights-test-beacon/permutation_frontier.so"
 set_if PSF_PROBE_SO "$here/target/deploy-probe/psf_probe.so"
 set_if PSF_SO_DEVNET_PLAYABLE "$deploy/deploy-devnet-playable-sbf/permutation_frontier.so"
 set_if PSF_SO_LOCALNET_LAND "$deploy/deploy-localnet-land-sbf/permutation_frontier.so"
-for v in PSF_SO PSF_SO_TEST_BEACON PSF_SO_TRACE PSF_SO_ORACLE PSF_SO_RIGHTS PSF_PROBE_SO PSF_SO_DEVNET_PLAYABLE PSF_SO_LOCALNET_LAND; do
+set_if PSF_SO_LOCALNET_EXT "$deploy/deploy-localnet-ext-sbf/permutation_frontier.so"
+for v in PSF_SO PSF_SO_TEST_BEACON PSF_SO_TRACE PSF_SO_ORACLE PSF_SO_RIGHTS PSF_PROBE_SO PSF_SO_DEVNET_PLAYABLE PSF_SO_LOCALNET_LAND PSF_SO_LOCALNET_EXT; do
   echo "svm-tests: $v=${!v:-<unset>}"
 done
 cd "$here" && cargo test --locked "$@"
+# ⑪(b) slice 5 (TEST-ONLY feature, off in the default harness): the localnet extension lane's LiteSVM tests.
+[ "${PSF_SKIP_EXT:-0}" = 1 ] || cargo test --locked --features ext-lane --test ext_lane
