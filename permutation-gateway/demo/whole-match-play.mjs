@@ -9,16 +9,19 @@
 //        [--devices desktop,phone] [--seats 0,1,2,3,4,5] [--seeds 1] [--lang en|ja]
 //        [--player guided|curious]      guided: does what the page's next-step button says, and nothing else;
 //                                       curious: the same, and on a few turns it presses every control it can see
-//        [--pace skip|real]             skip: on to the next turn when the player is done (a match in minutes);
+//        [--pace skip|real]             skip: on to the next turn when the player is done and the page has opened every
+//                                       army of theirs that arrived (a match in minutes);
 //                                       real: the game's own clock, 12 s a turn (to check that skipping changes nothing)
-//        [--turns 90] [--wait 700] [--shots]
+//        [--turns 90] [--wait 700] [--limit 120] [--shots]     limit: seconds a page may take to answer
 //
 // MUTED twice over: the browser's own --mute-audio (scripts/browser/muted.mjs) and the game's sound, music and bell off
 // before the page loads. No key is made or used (whole-match-page.mjs quietPage), nothing leaves the static host (any
 // other request is refused and written down), one browser at a time. The match's clock is moved on turn by turn, so a
 // match takes a few minutes, not fifteen. Records: scripts/playtest/lib/record.mjs, kind "browser"; the same watch as the
-// headless matches runs beside the page. → <set>/matches.jsonl.gz, set.json, turns/<match>.jsonl, SHA256SUMS
+// headless matches runs beside the page. → <set>/matches.jsonl.gz, set.json, summary.md, turns/<match>.jsonl, SHA256SUMS
 // A run that was interrupted, or in which a match failed, goes on with the missing matches when the command is given again.
+// Exit 1 when a match failed or its page stopped answering (it is played again next time), when a match's world stood still
+// (`frozen`: kept, it is a find) and when a page wrote an error (kept in the record).
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,15 +30,17 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assertMuted, muted } from '../../scripts/browser/muted.mjs';
 import { base, pairKey, sha256 } from '../../scripts/playtest/lib/record.mjs';
-import { appendPartial, MATCHES, pageDigest, readPartial, writeSet } from '../../scripts/playtest/lib/store.mjs';
+import { summarize } from '../../scripts/playtest/lib/report.mjs';
+import { appendPartial, MATCHES, pageDigest, readPartial, writeSet, writeSums } from '../../scripts/playtest/lib/store.mjs';
 import { describeTree, REPO } from '../../scripts/playtest/lib/tree.mjs';
 import { fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
+import { withBeat } from '../../scripts/playtest/lib/jobs.mjs';
 import { serveStatic } from './serve.mjs';
 import { playerEyes, quietPage } from './whole-match-page.mjs';
 
 const { values: o } = parseArgs({ options: {
   dir: { type: 'string' }, out: { type: 'string' }, tree: { type: 'string', default: REPO }, devices: { type: 'string', default: 'desktop,phone' }, seats: { type: 'string', default: '0,1,2,3,4,5' },
-  seeds: { type: 'string', default: '1' }, lang: { type: 'string', default: 'en' }, player: { type: 'string', default: 'guided' }, pace: { type: 'string', default: 'skip' }, turns: { type: 'string', default: '90' }, wait: { type: 'string', default: '700' }, shots: { type: 'boolean', default: false },
+  seeds: { type: 'string', default: '1' }, lang: { type: 'string', default: 'en' }, player: { type: 'string', default: 'guided' }, pace: { type: 'string', default: 'skip' }, turns: { type: 'string', default: '90' }, wait: { type: 'string', default: '700' }, limit: { type: 'string', default: '120' }, shots: { type: 'boolean', default: false },
 } });
 const die = text => { console.error(text); process.exit(64); };
 const DEVICES = Object.freeze({
@@ -45,11 +50,12 @@ const DEVICES = Object.freeze({
 const list = t => String(t).split(',').map(x => x.trim()).filter(Boolean), nums = t => list(t).map(Number);
 if (!o.dir || !o.out) die('--dir <built page> and --out <set> are needed');
 if (!existsSync(join(o.dir, 'frontier'))) die(`${o.dir} is not a built page (node permutation-gateway/demo/build.mjs --out <dir>)`);
-const devices = list(o.devices), seats = nums(o.seats), seeds = nums(o.seeds), out = resolve(o.out), WAIT = Number(o.wait), TURNS = Number(o.turns);
+const devices = list(o.devices), seats = nums(o.seats), seeds = nums(o.seeds), out = resolve(o.out), WAIT = Number(o.wait), TURNS = Number(o.turns), LIMIT = Number(o.limit) * 1000;
 if (devices.some(d => !DEVICES[d])) die(`--devices: ${Object.keys(DEVICES).join(', ')}`);
 if (seats.some(n => !(Number.isInteger(n) && n >= 0 && n < 6)) || seeds.some(n => !(Number.isInteger(n) && n > 0))) die('--seats 0 to 5, --seeds 1 and up');
 if (!['guided', 'curious'].includes(o.player)) die('--player guided | curious');
 if (!['skip', 'real'].includes(o.pace)) die('--pace skip | real');
+if (!(LIMIT > 0)) die('--limit takes seconds');
 if (existsSync(join(out, MATCHES))) die(`${out} already holds a finished set: give another --out`);
 try { setPriority(10); } catch { /* a courtesy only */ }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -64,8 +70,9 @@ const FRAME = new Set(['res-open', 'dial', 'guide-open', 'sound', '.icon-btn', '
 const CLOSERS = new Set(['drawer-close', 'compose-close', 'wp:close', 'hand-close', 'mile-close', 'report-close', 'term-close', 'dial-close', 'res-close', 'legend-close', 'intro-close', 'feed-dismiss', 'notice-close']);
 
 /**
- * What runs beside the page: the turn watch of the headless matches (scripts/playtest/lib/watch.mjs: `__wmWatch`), and
- * where the other nations' castles stand on the screen now, nearest to the player's armies first (`__wmCastles`).
+ * What runs beside the page: the turn watch of the headless matches (scripts/playtest/lib/watch.mjs: `__wmWatch`), where the
+ * other nations' castles stand on the screen now, nearest to the player's armies first (`__wmCastles`), and what became of the
+ * player's armies on arrival (`__wmArmies`): the page must open each one itself, or half of it is gone without a battle.
  */
 async function watchScript() {
   const at = p => JSON.stringify(join(tree.dir, 'permutation-gateway', p)), web = p => JSON.stringify(join(tree.dir, 'permutation-server/web', p));
@@ -79,15 +86,27 @@ async function watchScript() {
         return { nation: c.nation, far: Math.min(...armies.map(a => hexDistance(a.q, a.r, t.q, t.r))), x: at.x, y: at.y, on: e?.tagName === 'CANVAS' };
       }).sort((a, b) => a.far - b.far);
     };
-    const w = createWatch({ WAR, PE, RULES, NEXT });
-    globalThis.__wmWatch = { look: async () => { const live = await globalThis.__wyllsDemo.world(); w.look(live, live.summary()); }, done: (winner, end) => w.done(winner, end) };`, resolveDir: REPO, loader: 'js' },
+    const w = createWatch({ WAR, PE, RULES, NEXT }), sent = new Map(), marches = s => { const list = s.me?.marches ?? []; for (const m of list) sent.set(m.host + '|' + m.arriveBell, { host: String(m.host), at: m.arriveBell }); return list; };
+    globalThis.__wmWatch = { look: async () => { const live = await globalThis.__wyllsDemo.world(), s = live.summary(); marches(s); w.look(live, s); }, done: (winner, end) => w.done(winner, end) };
+    globalThis.__wmArmies = {
+      // (an army the world would not open is not opened by waiting; and from the second turn after its arrival nothing can open it)
+      waiting: async () => {
+        const live = await globalThis.__wyllsDemo.world(), turn = live.goal().turn, tried = m => live.reveals.some(r => String(r.host) === String(m.host) && r.bell >= m.arriveBell);
+        return { turn, armies: marches(live.summary()).filter(m => !m.revealed && m.arriveBell <= turn && m.arriveBell >= turn - 1 && !tried(m)).length };
+      },
+      tally: async () => {
+        const live = await globalThis.__wyllsDemo.world(), turn = live.goal().turn, came = [...sent.values()].filter(a => a.at <= turn - 2), tries = a => live.reveals.filter(r => String(r.host) === a.host && r.bell >= a.at && r.bell <= a.at + 2);
+        return { arrived: came.length, opened: came.filter(a => tries(a).some(r => r.ok)).length, refused: came.filter(a => tries(a).length && !tries(a).some(r => r.ok)).length, unopened: came.filter(a => !tries(a).length).length };
+      },
+    };`, resolveDir: REPO, loader: 'js' },
     bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022', logLevel: 'error', external: ['node:*'] });
   return r.outputFiles[0].text;
 }
 
-/** One match on one device. */
-async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
+/** One match on one device. `beat(where)`: called whenever the page has answered (jobs.mjs withBeat). */
+async function playMatch(srv, browser, watch, { device, seat, seed }, log, beat) {
   const t0 = Date.now(), phone = device === 'phone', problems = [], offsite = [], turns = [];
+  let at = 'the page before the match';
   const ctx = await browser.newContext({ ...DEVICES[device], locale: o.lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await ctx.addInitScript(quietPage);
   await ctx.addInitScript(playerEyes);
@@ -97,7 +116,7 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
   page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`); });
   await page.route('**/*', r => { const u = new URL(r.request().url()); if (u.protocol.startsWith('http') && !u.href.startsWith(srv.url)) { offsite.push(u.origin); return r.abort(); } return r.continue(); });
   const shot = async name => { if (o.shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${device}-${seat}-${seed}-${name}.png`) }).catch(() => {}); } };
-  const wm = (fn, arg) => page.evaluate(([f, a]) => globalThis.__wm[f](a), [fn, arg ?? null]);
+  const wm = async (fn, arg) => { const r = await page.evaluate(([f, a]) => globalThis.__wm[f](a), [fn, arg ?? null]); beat(at); return r; };
   const world = () => wm('world');
 
   // ---- what a person sees change after a press (lines that change by themselves are learned and left out)
@@ -122,12 +141,12 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
   }
 
   // ---- in: pick the nation, found the village
-  await page.goto(`${srv.url}?lang=${o.lang}&war-seed=${seed}`);
+  await page.goto(`${srv.url}?lang=${o.lang}&war-seed=${seed}`); beat(at);
   const pick = page.locator('[data-act="pick-faction"]');
-  await pick.first().waitFor({ state: 'visible', timeout: 60_000 });
+  await pick.first().waitFor({ state: 'visible', timeout: 60_000 }); beat(at);
   const ready = { picker: Date.now() - t0 };
   await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 20_000 }).catch(() => {});
-  await pick.nth(seat).click();
+  await pick.nth(seat).click(); beat(at);
   const go = page.locator('[data-stable="join-go"]:not([disabled])').first();
   await go.waitFor({ state: 'visible', timeout: 20_000 }); ready.join = Date.now() - t0;
   await go.click();
@@ -140,9 +159,10 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
 
   // ---- the match
   const swept = new Set();
-  let end = null;
+  let end = null, frozen = false;
   for (let k = 0; k < TURNS; k++) {
     const w = await world();
+    at = `T${w.T}`;
     await page.evaluate(() => globalThis.__wmWatch.look());
     if (w.result) { end = w; break; }
     const row = { T: w.T, prompts: [], presses: [], hidden: [], covered: null, sent: 0, me: w.me };
@@ -166,19 +186,33 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
       if (samePrompt(p, q)) break;
     }
     if (o.player === 'curious' && [2, 8, 16, 28, 40, 50, 62].some(t => w.T === t || (w.T > t && !swept.has(`T${t}`)))) { for (const t of [2, 8, 16, 28, 40, 50, 62]) if (w.T >= t) swept.add(`T${t}`); await sweep(row, swept); }
+    // an own army that has arrived is opened by the page itself, once it has read the clock again (every quarter of a turn). Moved
+    // on before that, the clock would take half of the army, with no battle: no match of a person's goes that way
+    // (… and it waits no longer than the turn lasts: the next one is played like every other)
+    if (o.pace === 'skip') {
+      const from = Date.now(), look = () => page.evaluate(() => globalThis.__wmArmies.waiting());
+      for (let q = await look(), turn = q.turn; q.armies && q.turn === turn && Date.now() - from < 40_000; q = await look()) { beat(at); await sleep(150); }
+      if (Date.now() - from > 150) row.landing = Date.now() - from;
+    }
     turns.push(row); log(row);
     if ([5, 20, 40, 60].includes(w.T)) await shot(`T${w.T}`);
     // the next turn: the match's clock is moved on to it, then the page is given time to draw it
     // (its own seconds passed while the player pressed: only what is left of the turn is skipped, so no turn is missed)
     // … and the first seconds of the next one, while the provinces are still settling the last (orders are refused then)
-    if (o.pace === 'skip' && (await world()).T === w.T) await page.evaluate(async () => { const s = (await globalThis.__wyllsDemo.world()).summary(); globalThis.__wyllsDemo.skip(Math.ceil(((600 - Math.min(600, s.into ?? 0)) / 600) * 12_000) + 3600); });
-    for (let i = 0; i < (o.pace === 'skip' ? 40 : 220); i++) { await sleep(o.pace === 'skip' ? 60 : 100); if ((await world()).T !== w.T) break; }
+    let on = false;
+    for (let tries = 0; tries < 3 && !on; tries++) {
+      if (o.pace === 'skip' && (await world()).T === w.T) await page.evaluate(async () => { const s = (await globalThis.__wyllsDemo.world()).summary(); globalThis.__wyllsDemo.skip(Math.ceil(((600 - Math.min(600, s.into ?? 0)) / 600) * 12_000) + 3600); });
+      for (let i = 0; i < (o.pace === 'skip' ? 40 : 220) && !on; i++) { await sleep(o.pace === 'skip' ? 60 : 100); const q = await world(); on = q.T !== w.T || !!q.result; }
+    }
+    // (the same turn three times over: the world stands still, and a turn played again is not one more turn)
+    if (!on) { frozen = true; problems.push(`the world stands still at T${w.T}`); break; }
     if (o.pace === 'real') await sleep(3600);
     await sleep(WAIT);
     // (the page reads the new turn in its own time: its suggestion is taken when it has stood still for a moment)
     for (let i = 0, was = null, still = 0; i < 14 && still < 3; i++) { const q = await wm('prompt'), k = `${q?.id}|${q?.label}|${q?.how}`; still = k === was ? still + 1 : 0; was = k; await sleep(180); }
   }
   end ??= await world();
+  at = 'the end of the match';
 
   /** After the next-step press: do what it opened. → whether an order went out. */
   async function follow(row, p) {
@@ -298,13 +332,14 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
   await shot('end');
   const R = end.result, winners = R?.winners ?? [], seen = await page.evaluate(([w, T]) => globalThis.__wmWatch.done(w, T), [winners[0] ?? null, R?.T ?? 0]);
   const made = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(), applied = {}, refused = {}; for (const x of live.orders) { if (x.ok) applied[x.name] = (applied[x.name] ?? 0) + 1; else refused[`${x.name}:${x.code}`] = (refused[`${x.name}:${x.code}`] ?? 0) + 1; } return { applied, refused, errors: globalThis.__wyllsDemo.log.errors.slice(0, 10) }; });
+  const armies = await page.evaluate(() => globalThis.__wmArmies.tally());
   const log2 = await page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(), l = live.pactLog?.() ?? [], g = live.goal(); return { pacts: l.filter(x => x.kind === 'pact').length, says: l.filter(x => x.kind === 'say').length, betrayals: l.filter(x => x.kind === 'betray').map(x => ({ by: x.a, on: x.b, T: x.bell - g.posted })), exiled: g.pact?.exiled ?? null, personas: live.personas?.() ?? null }; }).catch(() => null);
   await ctx.close();
   const mine = R?.ranks?.find(x => x.nation === seat)?.rank ?? null;
   return { record: { ...base({ kind: 'browser', tree, style: o.player, seat, seed, device }), lang: o.lang,
     result: R ? (winners.includes(seat) ? 'won' : 'lost') : 'none', timeout: R ? R.timeout : null, T: R?.T ?? null, winners, paths: R && !R.timeout ? [...new Set(R.paths)] : [], shared: R ? winners.length > 1 : null,
     ranks: R?.timeout && R.ranks.length ? R.ranks : null, rank: R ? (winners.includes(seat) ? 1 : mine) : null,
-    ...seen, orders: { applied: made.applied, refused: made.refused }, social: log2, page: { ...pageNotes(turns), ready, told, offsite: [...new Set(offsite)] }, frozen: false,
+    ...seen, orders: { applied: made.applied, refused: made.refused }, social: log2, page: { ...pageNotes(turns), armies, ready, told, offsite: [...new Set(offsite)] }, frozen,
     errors: [...new Set([...problems, ...made.errors])], ms: Date.now() - t0 }, turns };
 }
 
@@ -316,6 +351,8 @@ const PLAYED = join(out, 'played-on.json'), played = { engine: tree.engine, harn
 if (records.length && (!existsSync(PLAYED) || readFileSync(PLAYED, 'utf8') !== JSON.stringify(played))) die(`${out} holds matches of another page, game or player: give another --out`);
 if ([...have].some(k => !want.has(k))) die(`${out} holds matches this command does not ask for (another run was interrupted there): finish that one, or give another --out`);
 writeFileSync(PLAYED, JSON.stringify(played));
+/** Lets a browser go; one that does not answer that either ends the run (its process goes with this one). */
+const letGo = async browser => { if (await Promise.race([browser.close().then(() => true), new Promise(r => { setTimeout(r, 20_000).unref(); })]) !== true) { console.error('THE BROWSER DID NOT CLOSE: this run ends here. Give the same command again to go on.'); process.exit(1); } };
 const srv = await serveStatic({ dir: resolve(o.dir), port: 0, prefix: '/wylls/' }), watch = await watchScript();
 console.log(`${jobs.length} matches (${o.player}; ${devices.join(', ')}; seats ${seats.join(',')}; seeds ${seeds.join(',')}) on ${tree.commit?.slice(0, 12)}${tree.dirty ? ' + local changes' : ''}`);
 for (const j of jobs) {
@@ -325,17 +362,20 @@ for (const j of jobs) {
   const browser = await chromium.launch(muted({ headless: true }));
   try {
     await assertMuted(browser);
-    const { record } = await playMatch(srv, browser, watch, j, row => appendFileSync(file, `${JSON.stringify(row)}\n`));
+    const { record } = await withBeat(LIMIT, beat => playMatch(srv, browser, watch, j, row => appendFileSync(file, `${JSON.stringify(row)}\n`), beat));
     records.push(record); appendPartial(out, record);
     const P = record.page;
-    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} (${P.stuckButSent} with an order sent all the same) ${JSON.stringify(P.stuckWhy)}, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
+    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} (${P.stuckButSent} with an order sent all the same) ${JSON.stringify(P.stuckWhy)}, armies ${P.armies.arrived} arrived, ${P.armies.unopened} never opened, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
+    if (record.frozen || record.errors.length) { console.log(`${name}: ${record.frozen ? 'THE WORLD STOOD STILL' : 'ERRORS'} — ${record.errors[0]}`); }
   } catch (e) {
     console.log(`${name}: NOT PLAYED TO THE END — ${String(e?.message ?? e).split('\n')[0]}`);
     writeFileSync(join(out, 'turns', `${name}.failed.txt`), `${e?.stack ?? e}\n`);
     process.exitCode = 1;
-  } finally { await browser.close(); }
+  } finally { await letGo(browser); }
 }
 await srv.close?.();
-const missing = [...want].filter(k => !records.some(r => pairKey(r) === k));
+const missing = [...want].filter(k => !records.some(r => pairKey(r) === k)), bad = records.filter(r => r.frozen || r.errors.length);
+// (over all of them: also what an earlier start of this run played)
+if (bad.length) { console.log(`${bad.length} of ${records.length} matches stood still or had errors on the page: ${bad.map(pairKey).join(', ')}`); process.exitCode = 1; }
 if (missing.length) { console.log(`NOT FINISHED: ${missing.length} of ${jobs.length} matches are missing (${missing.join(', ')}). Give the same command again to play them.`); process.exitCode = 1; }
-else { rmSync(PLAYED, { force: true }); const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, page: played.page, pace: o.pace, devices, seats, seeds: o.seeds, lang: o.lang }); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }
+else { rmSync(PLAYED, { force: true }); const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, page: played.page, pace: o.pace, devices, seats, seeds: o.seeds, lang: o.lang }); writeFileSync(join(out, 'summary.md'), `${summarize(records, set).text}\n`); writeSums(out); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }
