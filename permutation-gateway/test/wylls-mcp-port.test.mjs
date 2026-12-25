@@ -11,9 +11,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHeadlessMatch, replayWorld, warWorldOptions, lockstepClock, realtimeClock, WALL0 } from '../mcp/headless-match.mjs';
-import { createWarPort, replayPort, portRefusal, PORT_CAPS } from '../screens/warport.mjs';
+import { createWarPort, placesOf, replayPort, portRefusal, PORT_CAPS } from '../screens/warport.mjs';
 import { validate, scanOutput, TOOLS, TOOL, SHARE_PCTS, AGENT_LABEL, MATCH_TURNS, TURN_MAX } from '../screens/warport-schema.mjs';
 import { PERSONA_IDS } from '../screens/demopersona.mjs';
+import { timeoutRanks } from '../screens/demowar.mjs';
+import { BUILDINGS } from '../screens/rules.mjs';
 import { canonical } from '../demo/src/warhash.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
@@ -120,6 +122,44 @@ test('the Port vs the world played directly by hand: the same outcome', async ()
   assert.equal(canonical(live.pactLog()), canonical(m.live.pactLog()));
   const r = await m.port.result();
   assert.deepEqual(r.winners, live.goal().result.nations);
+});
+
+test('a match that was won ranks its winner first — also when another nation came to the end of its path in the two turns before the Port saw it', async () => {
+  // (seed 9, Dunmar, commits only: Borealis has its third technology on turn 75, Ember on turn 76; the Port sees it on 77)
+  const { port, live } = await createHeadlessMatch({ seed: 9, nation: 3 }), R = ids();
+  for (let s = port.state(); !s.result; s = port.state()) await port.submit({ requestId: R(), turn: s.match.turn, orders: [], commit: true });
+  const r = await port.result(), late = timeoutRanks(live.goal(), r.ranks.toSorted((a, b) => a.nation - b.nation).map(x => x.tiles), 6);
+  assert.deepEqual([r.outcome, r.turn, r.winners, r.paths], ['lost', 75, [1], ['science']]);
+  assert.equal(late[0].nation, 4, 'by frac alone Ember stands first: this seed still shows the case');
+  assert.deepEqual(r.ranks[0], { nation: 1, rank: 1, bestPath: 'science', frac: 1, tiles: r.ranks[0].tiles });
+  assert.deepEqual(r.ranks.slice(1).map(x => x.nation), late.filter(x => x.nation !== 1).map(x => x.nation), 'the others in the time-up order');
+  assert.deepEqual(r.ranks.map(x => x.rank), [1, 2, 3, 4, 5, 6]);
+  assert.equal(r.you.rank, r.ranks.find(x => x.nation === 3).rank);
+});
+
+test('the places of an ended match: a shared win is a shared first place by the path won by, equal others share theirs, a time-up keeps the world\'s ranking', () => {
+  const known = [3, 0, 3, 1, 1, 0], g = result => ({ paths: ['science'], science: { known, rules: { need: 3 } }, result });
+  const won = placesOf(g({ nations: [2, 3], paths: [{ path: 'science', nations: [2] }, { path: 'diplomacy', nations: [3] }] }), [9, 5, 9, 1, 7, 5]);
+  assert.deepEqual(won.map(x => [x.rank, x.nation, x.path, x.frac]), [[1, 2, 'science', 1], [1, 3, 'diplomacy', 1], [3, 0, 'science', 1], [4, 4, 'science', known[4] / 3], [5, 1, null, 0], [5, 5, null, 0]]);
+  const ranks = [{ nation: 5, rank: 1, path: 'economy', frac: 0.9, tiles: 3 }];
+  assert.equal(placesOf(g({ timeout: true, nations: [5], paths: [], ranks }), []), ranks);
+});
+
+test('the village is told as it stands now: a finished building leaves the queue and its production is in the rates and the stores', async () => {
+  const { port, live } = await createHeadlessMatch({ seed: 3, nation: 0 }), R = ids(), you = () => port.state().you;
+  const was = you();
+  const built = await port.submit({ requestId: R(), turn: 0, orders: [{ kind: 'build', item: 0 }, { kind: 'build', item: 1 }], commit: true });
+  assert.deepEqual(built.refused, []);
+  const seen = [];
+  for (let k = 0; k < 40; k++) { const s = port.state(); seen.push(s.you.queue.length); assert.ok(s.you.queue.every(q => q.doneIn > 0), `turn ${s.match.turn}: ${JSON.stringify(s.you.queue)}`); await port.submit({ requestId: R(), turn: s.match.turn, orders: [], commit: true }); }
+  assert.deepEqual([...new Set(seen)], [1, 0], 'the first building is done within the first turn, the second after it');
+  assert.ok(live.summary().me.queue.some(q => q.doneIn < 0), 'the world itself has not written the village yet');
+  const now = you();
+  assert.ok(now.perHour.food >= was.perHour.food + BUILDINGS[0].perHour, 'the farm'); assert.ok(now.perHour.wood >= was.perHour.wood + BUILDINGS[1].perHour, 'the woodcutter');
+  // … and that is what the world has once an order touches the village
+  const T = port.state().match.turn; assert.deepEqual((await port.submit({ requestId: R(), turn: T, orders: [{ kind: 'harvest' }] })).refused, []);
+  const world = live.summary().me, names = Object.keys(now.stores);
+  assert.deepEqual([names.map((k, i) => world.stores[i]), names.map((k, i) => Math.round(world.perHour[i] * 1000) / 1000), world.queue], [names.map(k => now.stores[k]), names.map(k => now.perHour[k]), []]);
 });
 
 test('StaleTurn, BadRequest for a future turn, MatchEnded; nothing applied', async () => {
