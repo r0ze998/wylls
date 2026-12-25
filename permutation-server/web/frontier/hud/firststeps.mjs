@@ -146,8 +146,12 @@ export function musterIdleCode({ reserve = 0, hosts = 0 } = {}) {
   return reserve <= 0 && hosts > 0 ? 'allFormed' : null;
 }
 export const allFormedText = () => L`控えの兵はすべて軍勢にしました。もう一隊つくるには、先に訓練しましょう`;
-/** The same, short enough for the action bar's button. */
-export const allFormedShort = () => L`全員編成済み：訓練で次の一隊へ`;
+/**
+ * The same, short enough for the action bar's button. (Word joiners keep 「済み」, 「訓練で」 and 「一隊へ」 in one piece: a
+ * phone's button is six letters wide and its first line ended 「全員編成済」; on a wide screen 「へ」 stood alone on the second
+ * line. The English has none of them and is as written.)
+ */
+export const allFormedShort = () => L`全員編成済み：訓練で次の一隊へ`.replace(/済み|訓練で|一隊へ/g, w => [...w].join('\u2060'));
 
 /** The muster card's rule line and the order list's line: the host stands once the muster turn is settled. */
 export const musterRuleText = () => L`線の内側のマスを押すと場所を変えられます（村のある州の、通れるマス）。軍勢は、このターンの決着のあとに整列します。`;
