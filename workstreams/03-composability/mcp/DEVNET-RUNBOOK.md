@@ -161,7 +161,10 @@ needs a domain the operator owns (§3). Until then no document names one.
 
    `--max-behind 3`: turns settle a little after they end, up to 3 behind is usual. A world that stands still fails here, and
    that is the answer wanted before it is shown to anyone. The turns gone by since the data server last read the chain's clock
-   count too, and a data server that has read nothing for 30 minutes fails with any number, and without the option.
+   count too: from 10 minutes on that is a warning, and a data server that has read nothing for 30 minutes fails with any
+   number, and without the option. A world that is not open yet, or has not settled its first turn, fails with this command
+   as well ("not known"): run it again once the first turn is settled. If this machine's clock and the server's lie more than
+   two minutes apart, the pass says so and fails: put the wrong one right first.
 
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
    server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
