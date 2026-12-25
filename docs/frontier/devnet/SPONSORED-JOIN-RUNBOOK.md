@@ -267,6 +267,13 @@ Join ledger (absent until the first act; a resume checks its shape). **Metrics**
 `acts: {on, limits, used, inFlight, left, sinceStart}` (counts only); `GET /gw/f/sponsor/join` gains
 `acts: {on, available}`. Without `--sponsor-acts` both answers are item25-1's exactly.
 
+**When the RPC is limited.** These routes, the marches (§8) and their reads share one queue that stays under public
+devnet's published limits (`rpc-pace.mjs`). An order waits up to 18 s for its reads and its place to send. If that is not
+enough it is refused **before its send** with 503 `…RpcUnavailable`, a `Retry-After` header and `retryIn` (seconds): nothing
+was sent or counted, and the same bytes may be posted again. A send is never repeated. Many such refusals mean more orders
+than the RPC allows (about 4 a second on public devnet): only a better `--rpc` helps. With `--rpc-fallback` the existing
+breaker stays in charge and only the `Retry-After` is new. `POST /f/join` and `POST /f/relay` are not in this queue.
+
 ### 7.5 Turning it on (needs r0ze's OK)
 
 Add `--sponsor-acts` (and, if the defaults are not wanted, `--sponsor-acts-daily-count N --sponsor-acts-per-wallet N
