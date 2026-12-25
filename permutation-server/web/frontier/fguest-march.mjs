@@ -22,7 +22,7 @@
 // player who has no wallet and was never told of one.
 import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, sponsoredActMessage } from './fsponsored-act.mjs';
 import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch } from './flocalplay-march.mjs';
-import { postSponsored } from './fguest-act.mjs';
+import { guestMarchClosedText, postSponsored } from './fguest-act.mjs';
 import { loadBook, saveBook, mark } from './marchbook.mjs';
 import { failureText } from './fi18n.mjs';
 import { L, fmtDateTime } from '../lang.mjs';
@@ -248,7 +248,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 /** When a day's limit is over, in the player's own time; the operator's day begins at 00:00 in Japan. */
 const whenText = at => (Number.isSafeInteger(at) ? fmtDateTime(at * 1000, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : L`日本時間の午前0時`);
 const SAY = {
-  closed: () => guestMarchClosedText(),
+  closed: guestMarchClosedText,
   everybody: r => L`今日の進軍は、みんなの分を合わせた上限に達しました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
   yours: r => L`今日あなたが送れる数を使い切りました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
   network: r => L`同じネットワークから今日送れる数を使い切りました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
@@ -277,8 +277,8 @@ const GROUPS = Object.freeze({
 });
 const GROUP_OF = Object.freeze(Object.fromEntries(Object.entries(GROUPS).flatMap(([g, codes]) => codes.map(c => [c, g]))));
 
-/** The world's marches are not paid for (yet): said before anything is written, and after a refusal that says so. */
-export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
+/** The refusals that say the world pays no march now: the page asks its switch again. */
+export const GUEST_MARCH_CLOSED = Object.freeze([...GROUPS.closed]);
 
 /**
  * Why a march was not sent, as a function of the language (a notice's `text`), or null for a reason that is not this
@@ -308,8 +308,23 @@ const LOOK_SAY = {
 /** What a look found (`look`'s `state`), as a function of the language. */
 export const guestLookText = state => LOOK_SAY[state === 'expired' ? 'never' : state] ?? null;
 
-/** The waiting send ("press now, sent when the turn is resolved"), without the wallet's part of the sentence. */
-export const guestWaitText = untilBell => L`送信待ちです。州のターンの決着がつき次第、この命令を1回だけ送ります（ターン ${untilBell} まで。取り消せます）。`;
+/**
+ * `sendMarch`'s answer `r` as the page tells it, with what the submit `said` beside its code (sendMarch passes on the
+ * code alone): `ok` also when the herald showed the army on its way while the answer was lost; a march that was sent, or
+ * perhaps was, carries its name here as `signature` (the relay's, else this page's own); `text` for everything but a
+ * success and the page's own checks.
+ */
+export function guestMarchAnswer(r, said = null) {
+  if (r.ok) return r;
+  if (r.step === 'sent' && r.code === 'network') {
+    if (said?.landed === 'landed') return { ...r, ok: true, step: 'onChain' };
+    if (said?.landed === 'other') return { ...r, code: 'LocalMarchHeld', text: LOOK_SAY.other };
+    return { ...r, code: 'LocalActUnconfirmed', signature: said?.held, text: guestHeldText };
+  }
+  if (typeof r.signature === 'string') return { ...r, text: { TransactionFailed: LOOK_SAY.failed, LocalMarchExpired: LOOK_SAY.never }[r.code] ?? guestHeldText };
+  const more = r.step === 'sent' ? { ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...(Number.isSafeInteger(said?.retryAt) ? { retryAt: said.retryAt } : {}) } : {};
+  return { ...r, ...more, text: guestMarchText({ ...r, ...more }) };
+}
 
 /**
  * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a

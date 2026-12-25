@@ -19,6 +19,7 @@ import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_S
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
+import { L } from '../lang.mjs';
 
 export const SPONSORED_ACT_MAX_BYTES = 16 * 1024;
 export const SPONSORED_ACT_TIMEOUT_MS = 30_000;
@@ -37,6 +38,9 @@ export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) 
 /** The marches the gateway pays for, by its own info answer (`marches`), that this page can send (fguest-march.mjs); none = off, or a gateway from before the switch. */
 export const sponsoredMarchNames = info => Object.freeze(object(info?.marches) && info.marches.sponsored === true && Array.isArray(info.marches.commands)
   ? info.marches.commands.filter(n => n === 'Depart' && DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
+
+/** The world does not pay marches (yet): said before anything is written, and after a refusal that says so. */
+export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
 
 /** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true`. */
 export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);

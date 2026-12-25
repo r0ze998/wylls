@@ -14,9 +14,9 @@ import { minTipLamports } from '../../permutation-server/web/sdk/frontier/fees.m
 import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
 import { devnetMarchLane, memoryStorage } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { sponsoredMarchNames } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { guestMarchClosedText, sponsoredMarchNames } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { createSponsoredMarchSender, postSponsoredMarch, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
-  guestMarchText, guestMarchClosedText, guestHeldText, guestLookText, guestWaitText, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
+  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
 import { LOCAL_MARCH_PRESEND_REFUSALS } from '../src/frontier/local-play-march.mjs';
 import { JoinSponsorBook, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
@@ -353,10 +353,33 @@ test('every reason a march was not sent has plain words in both languages, witho
     'NoIndexedDB', 'NotSaved', 'AlreadySent', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident', 'LocalMarchGate'];
   for (const code of [...SPONSORED_MARCH_NOT_SENT, ...page]) { const f = guestMarchText({ code }); assert.equal(typeof f, 'function', code); plain(f, code); }
   for (const programCode of [26, 31]) plain(guestMarchText({ code: 'LocalActRejected', programCode }), `program ${programCode}`);
-  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], [() => guestWaitText('12'), 'wait'], ...['landed', 'other', 'failed', 'expired', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
+  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], ...['landed', 'other', 'failed', 'expired', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
   assert.equal(guestLookText('pending'), null);
   // the page's own checks keep the words they have
   for (const code of ['ArrivalBell', 'NotResident', 'NoPath', 'HostBusy', 'Cooldown', 'SealFailed', null]) assert.equal(guestMarchText({ code }), null, String(code));
+});
+
+test('the answer the page tells, from sendMarch\'s and the submit\'s own: every way a press can end', () => {
+  const sent = { ok: false, step: 'sent', arriveBell: 14 }, base = { ok: false, step: 'onChain', signature: 'S', arriveBell: 14 };
+  const say = r => (r.text ? r.text() : null);
+  // landed; or landed although the answer was lost (the herald showed it meanwhile): both a success, the turn kept
+  assert.deepEqual(guestMarchAnswer({ ok: true, step: 'onChain', signature: 'S' }), { ok: true, step: 'onChain', signature: 'S' });
+  assert.deepEqual(guestMarchAnswer({ ...sent, code: 'network' }, { held: 'mine', landed: 'landed' }), { ok: true, step: 'onChain', arriveBell: 14, code: 'network' });
+  // perhaps sent: held by this page's name for it — no refusal, no "again"
+  const lost = guestMarchAnswer({ ...sent, code: 'network' }, { held: 'mine' });
+  assert.deepEqual([lost.ok, lost.code, lost.signature, say(lost)], [false, 'LocalActUnconfirmed', 'mine', guestHeldText()]);
+  // (another order took the army meanwhile: this one never can be, so nothing is held)
+  const other = guestMarchAnswer({ ...sent, code: 'network' }, { held: 'mine', landed: 'other' });
+  assert.deepEqual([other.code, other.signature, say(other)], ['LocalMarchHeld', undefined, guestLookText('other')()]);
+  // sent and followed: refused by the chain, over, or not answered in time
+  assert.deepEqual(['TransactionFailed', 'LocalMarchExpired', 'Unconfirmed'].map(code => { const r = guestMarchAnswer({ ...base, code }); return [r.code, r.signature, say(r)]; }),
+    [['TransactionFailed', 'S', guestLookText('failed')()], ['LocalMarchExpired', 'S', guestLookText('expired')()], ['Unconfirmed', 'S', guestHeldText()]]);
+  // refused before the send: the reason with what the submit said beside its code
+  assert.equal(say(guestMarchAnswer({ ...sent, code: 'SponsorMarchOff' }, { code: 'SponsorMarchOff' })), guestMarchClosedText()); assert.ok(GUEST_MARCH_CLOSED.includes('SponsorMarchOff'));
+  const rejected = guestMarchAnswer({ ...sent, code: 'LocalActRejected' }, { programCode: 26 }); assert.equal(rejected.programCode, 26); assert.match(say(rejected), /決着/);
+  assert.equal(guestMarchAnswer({ ...sent, code: 'SponsorMarchDailyCount' }, { retryAt: 1796655600 }).retryAt, 1796655600);
+  // the page's own checks: their words are the page's (no text here)
+  assert.equal(guestMarchAnswer({ ok: false, step: 'check', code: 'ArrivalBell' }).text, null);
 });
 
 test('a day\'s limit says when it is over, in the reader\'s own time; without the hour, the operator\'s midnight', () => {
