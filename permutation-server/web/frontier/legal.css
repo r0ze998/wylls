@@ -7,6 +7,8 @@ header, main { max-width: 42em; margin: 0 auto; padding: 0 max(16px, env(safe-ar
 header { padding-top: 12px; }
 nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; }
+/* the link in the first line: one piece, and 44px to press without moving the text (28px line, 8px more on each side) */
+.way a { display: inline-block; margin: -8px 0; padding: 8px 0; }
 main { padding-bottom: 64px; }
 a { color: #1f5a73; text-underline-offset: 3px; }
 a:focus-visible { outline: 3px solid #a5670f; outline-offset: 2px; }
@@ -20,6 +22,7 @@ li { margin: 6px 0; }
 .draft p { margin: 4px 0; }
 /* what the operator has still to fill in: readable without the colour too (the words say so) */
 mark { padding: 1px 4px; border-radius: 3px; background: #ffd9a8; color: #1b2e28; }
-/* one language when the address names it (terms.html#en), both without it */
+/* one language when the address names it (terms.html#en), both without it; the page then opens at its top, not past the languages */
 section[data-twin] { border-top: 1px solid rgba(64, 48, 18, .34); margin-top: 20px; }
 main:has(> #en:target) > #ja, main:has(> #ja:target) > #en { display: none; }
+main:has(> :target) > [data-twin] { scroll-margin-top: 100vh; }

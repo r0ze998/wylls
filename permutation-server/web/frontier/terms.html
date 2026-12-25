@@ -13,17 +13,17 @@
 <!-- A DRAFT. No lawyer has read it and the owner has not approved it (Q-OPS-1 (a), 2026-12-19: a short notice first, full
      terms after a legal review). Both languages stand here in full: [data-twin] blocks, held equal by
      permutation-gateway/test/web-frontier-legal-pages.test.mjs. What the operator must fill in is a mark with data-blank.
-     No script, nothing stored, nothing sent. -->
+     No script, nothing stored, nothing sent. No link back into the game: the page opens in a tab of its own, and a second
+     game on the same save loses the orders of one of the two. -->
 <header>
-<nav aria-label="Pages">
-<a href="./">Wylls</a>
+<nav aria-label="Languages">
 <a href="#ja" lang="ja" data-twin>日本語</a>
 <a href="#en" lang="en" data-twin>English</a>
-<a href="privacy.html">Privacy</a>
 </nav>
 </header>
 <main>
 <section id="ja" lang="ja" data-twin>
+<p class="way">ゲームに戻るには、このページを閉じるか、「戻る」を押してください。ほかのページ：<a href="privacy.html#ja">プライバシー（下書き）</a></p>
 <h1>利用規約（下書き）</h1>
 <div class="draft" role="note">
 <p><strong>これは下書きです。まだ有効な規約ではありません。</strong></p>
@@ -64,7 +64,9 @@
 
 <h2>6. あなたの鍵</h2>
 <ul>
-<li>ウォレットを使わずに始めると、あなたの村を動かす鍵が、いまのブラウザの中に作られます。控えはありません。ブラウザのデータを消したり、端末をなくしたりすると、その村はもう動かせません。運営者にも戻せません。</li>
+<li>ウォレットを使わずに始めると、あなたの村を動かす鍵が、いまのブラウザの中に作られます。控えはありません。鍵が消えると、<strong>その村はもう動かせません。</strong>運営者にも戻せません。</li>
+<li>鍵が消えるのは、ブラウザのデータを消したとき、プライベートブラウズの画面を閉じたとき、端末をなくしたときです。iPhone、iPad、Mac の Safari では、このサイトを 7 日間さわらないときも、Safari が自分で消します。</li>
+<li>鍵が残っていても、参加してから 30 日で、その村を動かせなくなります。いまのゲームには、のばす方法がありません。ゲームのページのアドレス（URL）が変わったときも、前の鍵は使えません。</li>
 <li>ウォレットを元に戻すための言葉や鍵を、運営者が聞くことはありません。だれにも教えないでください。</li>
 </ul>
 
@@ -101,6 +103,7 @@
 </section>
 
 <section id="en" lang="en" data-twin>
+<p class="way">To go back to the game, close this page or press Back. The other page: <a href="privacy.html#en">Privacy (draft)</a></p>
 <h1>Terms of use (draft)</h1>
 <div class="draft" role="note">
 <p><strong>This is a draft. It is not in force yet.</strong></p>
@@ -141,7 +144,9 @@
 
 <h2>6. Your key</h2>
 <ul>
-<li>If you start without a wallet, the key that moves your village is made inside the browser you are using. There is no copy. If you clear the browser's data or lose the device, you can no longer move that village. The operator cannot bring it back.</li>
+<li>If you start without a wallet, the key that moves your village is made inside the browser you are using. There is no copy. If the key is deleted, <strong>you can no longer move that village.</strong> The operator cannot bring it back.</li>
+<li>The key is deleted when you clear the browser's data, close a private window or lose the device. Safari on iPhone, iPad and Mac also deletes it by itself when you have not tapped or clicked anything on this site for 7 days.</li>
+<li>Even if the key is still there, you can no longer move that village 30 days after you joined. At present the game has no way to renew the key. If the address (URL) of the game's page changes, the old key does not work there either.</li>
 <li>The operator never asks for a wallet's recovery words or private key. Do not give them to anyone.</li>
 </ul>
 
