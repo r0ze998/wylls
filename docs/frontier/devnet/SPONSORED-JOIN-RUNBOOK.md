@@ -15,14 +15,14 @@ the relay pool, needs r0ze's OK (§5, §7.5, §8.4).
 **最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
 最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一度きり、同じ1日の上限（件数と SOL）の中で運営が払う。
 送信が届かなかったと証明できた参加・最初の村は、枠を返す（§9、r0ze 2026-12-25）。
-1人の始まり＝参加＋最初の村＝2件・0.0097736 SOL（devnet の今の家賃 5,080 lamports/byte）。**確定（2026-12-19 r0ze Q-VI25-1 b）：1日 60 件・0.3 SOL**（30 人分、§2a）。
+1人の始まり＝参加＋最初の村＝2件・最大 0.0097736 SOL（家賃 5,080 lamports/byte で計算。devnet の今の 2,575 なら約 0.0050 SOL）。**確定（2026-12-19 r0ze Q-VI25-1 b）：1日 60 件・0.3 SOL**（30 人分、§2a）。
 
 ---
 
 ## 1. What it does
 
 Before this change the devnet page joined **wallet-paid**: the player's wallet was fee payer and actor, and paid the Join's
-fee and the Citizen's rent (about 0.0026 SOL; `PLAY-DEVNET.md` §2) through the gateway's `/f/devnet-play/act/submit`.
+fee and the Citizen's rent (about 0.0013 SOL; `PLAY-DEVNET.md` §4) through the gateway's `/f/devnet-play/act/submit`.
 
 With `--sponsor-join` the gateway's info (`POST /f/devnet-play/act/context`, schema `…-info-v1`) answers
 `join: {sponsored: true, route: 'POST /f/join'}`. The page (`fdevnetplay.mjs` `sponsoredJoin`) then sends the Join
@@ -36,7 +36,7 @@ through the **existing relay path**, the same one the non-devnet page uses (`fpl
    Citizen rent), **and the operator's limits below**; the pool payer co-signs and the relay sends it once.
 
 Every other command (economy, marches, expeditions, tiles, later villages) stays wallet-paid. The first village is sent
-right after the Join and costs the wallet about 0.0072 SOL — unless the gateway also runs `--sponsor-first-village`
+right after the Join and costs the wallet about 0.0036 SOL — unless the gateway also runs `--sponsor-first-village`
 (§2a, r0ze Q-I25-1-2 b): then the operator pays it once, and a wallet with **no SOL can join and place its first village**.
 
 ## 2. The operator's limits (`permutation-gateway/src/frontier/join-sponsor.mjs`)
@@ -112,8 +112,8 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   route). Metrics: `used.villages`, `used.villageNetworks`, `used.villageWalletsEver`; `GET /f/sponsor/join` adds
   `firstVillage: {on, available}`. Log: `f/relay first village sponsored (wallet AbCd…WxYz; …)`.
 
-**The new daily caps (proposal).** Worst case per player at devnet's rent today (5,080 lamports a byte, SIMD-0437-2;
-`DEVNET-DEPLOY-RUNBOOK.md` rent table), two signatures each (pool payer + wallet):
+**The new daily caps (proposal).** Worst case per player at the rent of the relay's model (5,080 lamports a byte, `fees.mjs`), two signatures each (pool
+payer + wallet). Devnet charges 2,575 since epoch 1222 (`WORLD4-DEPLOY-RUNBOOK.md`): a start really costs 4,964,000 lamports, 30 a day 0.149 SOL:
 
 | | lamports | SOL |
 |---|---:|---:|
@@ -124,7 +124,7 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
 
 **Approved (2026-12-19 r0ze Q-VI25-1 b): `--sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3`** (30 players × 2 transactions; 0.3 SOL ≥ 0.293208
 with 0.0068 to spare, under the 10 SOL typo guard). Why not keep 0.1: it holds 30 Joins (0.078) but only **10** full starts.
-If devnet's rent went back to 6,960 (SIMD-0438) a start would cost 13,383,200 lamports and 0.3 SOL would stop after 22
+If devnet's rent went up to 6,960 (SIMD-0438) a start would cost 13,383,200 lamports and 0.3 SOL would stop after 22
 players that day: the cap still holds, only fewer get in. Per-wallet / per-network / per-guest stay 1 / 3 / 1. Turning
 it on (devnet: r0ze 15:15 standing permission) is a gateway restart with `--sponsor-first-village` and these caps (§5);
 mind the pool: it stops paying below `--min-pool-sol` (default 1 SOL in total, 503 `OperatorLowFunds`), so of the 1.5 SOL
