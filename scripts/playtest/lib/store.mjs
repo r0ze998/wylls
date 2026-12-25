@@ -2,7 +2,7 @@
 // (what was played on which code, and the digest of the plays), `SHA256SUMS`.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { canonical, check, playText, sha256, sortRecords } from './record.mjs';
 
@@ -26,6 +26,12 @@ export function readPartial(dir) {
 export const appendPartial = (dir, r) => appendFileSync(join(dir, PARTIAL), `${canonical(r)}\n`);
 
 const filesIn = dir => readdirSync(dir).flatMap(f => { const at = join(dir, f); return statSync(at).isDirectory() ? filesIn(at) : [at]; });
+/** SHA-256 over a built page (every file's path and bytes): the engine's digest does not see a change of the page itself. */
+export function pageDigest(dir) {
+  const at = resolve(dir), h = createHash('sha256');
+  for (const f of filesIn(at).sort()) h.update(relative(at, f)).update('\0').update(createHash('sha256').update(readFileSync(f)).digest()).update('\n');
+  return h.digest('hex');
+}
 /** Checksums over every file of the set (its folders too) but the list itself. */
 export function writeSums(dir) {
   const files = filesIn(dir).map(f => relative(dir, f)).filter(f => f !== SUMS && f !== PARTIAL).sort();

@@ -9,8 +9,7 @@ import { pairUp } from '../lib/pairs.mjs';
 import { base, canonical, check, NATION_NAMES, pairKey, playText, resultPart, sortRecords } from '../lib/record.mjs';
 import { compareText, otherChanges, playersText, summarize } from '../lib/report.mjs';
 import { compare, estimate, mean, means, MIN_SEEDS, quantile, tally, verdict } from '../lib/stats.mjs';
-import { appendPartial, badSums, MATCHES, PARTIAL, playsDigest, readPartial, readSet, writeSet } from '../lib/store.mjs';
-import { pageDigest } from '../lib/tree.mjs';
+import { appendPartial, badSums, MATCHES, pageDigest, PARTIAL, playsDigest, readPartial, readSet, writeSet } from '../lib/store.mjs';
 
 const TREE = { commit: 'a'.repeat(40), dirty: false, engine: 'b'.repeat(64), harness: 'c'.repeat(64) };
 /** A whole record; `x` overrides. */
