@@ -15,7 +15,7 @@ import { readFileSync, appendFileSync, writeFileSync, readdirSync } from 'node:f
 import path from 'node:path';
 import { marchWorld, keepsNear, onlyKeeps } from '../e2e/march-world.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
-import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold } from '../src/play-bridge.mjs';
+import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold, placesKept } from '../src/play-bridge.mjs';
 import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
 
@@ -49,9 +49,9 @@ test('M1 where marches are open: offered with whose keep and how strong, sent on
   assert.ok(!o.notes.some(n => /^Marches: /.test(n)), 'no word on marches being closed');
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.order, r.outcome, r.sent, r.code], ['act', 'Depart', 'landed', true, null], JSON.stringify(r));
-  // (where it goes is told once it has left, not before)
-  const { to, ...rest } = r.march, id = m.id.split(':')[1];
-  assert.deepEqual(rest, m.march); assert.ok(Number.isInteger(to.p) && Number.isInteger(to.tile), JSON.stringify(r.march));
+  // (where it goes is told once it has left; before that only by a port that names the place)
+  const { to, ...rest } = r.march, { to: told = to, ...offer } = m.march, id = m.id.split(':')[1];
+  assert.deepEqual([rest, to], [offer, told]); assert.ok(Number.isInteger(to.p) && Number.isInteger(to.tile), JSON.stringify(r.march));
   assert.equal(r.next, `It is on its way to the keep of province ${to.p},${to.q} and arrives in turn ${m.march.arriveTurn}; nobody else sees where it goes until then. play_status says how it ended.`);
   // one POST, paid by the operator; of the player's two only the session key's stand-in is on it
   assert.deepEqual([g.op.seen.marches.length, departs(g).length, departs(g)[0].err, departs(g)[0].signers], [1, 1, null, [g.op.payer, p.keys.session.address]]);
@@ -402,13 +402,14 @@ test('M15b the armies of a record of the real world\'s herald; a march memory of
   const p = g.player('m15b');
   g.bridge(p);
   const m = armyOf(await g.until(mayMarch));
-  assert.ok((await g.ask('play_act', { choice: m.id })).march.to);
+  const { march } = await g.ask('play_act', { choice: m.id }), season = g.w.address;
+  assert.deepEqual(placesKept(p.dir, season).marches.map(x => [x.host, { p: x.to.p, q: x.to.q, tile: x.to.tile }]), [[m.id.split(':')[1], march.to]]);
   const file = path.join(p.dir, 'devnet-marches.json'), kept = JSON.parse(readFileSync(file, 'utf8'));
   for (const other of [{ ...kept, schema: 'another-v2' }, { ...kept, season: 'another' }]) {
     writeFileSync(file, JSON.stringify(other));
-    const { marches, you } = await g.ask('play_status');
-    assert.deepEqual([marches.onTheWay, you.armies.map(a => [a.onTheWay, a.to])], [1, [[true, undefined]]]);
+    assert.equal(placesKept(p.dir, season), null);
   }
+  assert.equal(marchesView({ paidNow: true, sentToday: 1, perDay: 4, onTheWay: 1 }, null, []).onTheWay, 1, 'without a place it is still counted');
 }));
 
 test('M15c a march that did not leave is never told with the place of an older one of the same army', () => run({ limits: MARCHES }, async g => {

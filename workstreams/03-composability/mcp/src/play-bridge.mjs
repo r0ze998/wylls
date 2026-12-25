@@ -78,7 +78,7 @@ function marchLines(file, most = 512 * 1024) {
  * openMarchMemory), in the shape of its `places()`; null when there is none for this world or it is of another format. The keep
  * of the march on offer is not in it.
  */
-function placesKept(dir, season) {
+export function placesKept(dir, season) {
   try {
     const m = JSON.parse(readFileSync(path.join(dir, 'devnet-marches.json'), 'utf8'));
     return m.schema === 'ws13-devnet-marches-v1' && m.season === season ? { next: null, marches: m.marches } : null;
