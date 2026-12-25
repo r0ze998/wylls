@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 70] = [
+const SELECTED: [&str; 94] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -95,10 +95,35 @@ const SELECTED: [&str; 70] = [
     "pace::fkc_pace_the_keeper_finds_its_share_of_the_node",
     "engine::tests::fkc_pace_the_oldest_turn_of_each_duty_goes_first",
     "engine::tests::fkc_pace_a_dear_write_that_never_lands_is_planned_again",
+    // keeper-marches: every march is revealed while its window is open
+    "engine::tests::fkc_marches_the_window_that_closes_first_goes_first",
+    "engine::tests::fkc_marches_what_stands_on_chain_is_not_sent_again",
+    "engine::tests::fkc_marches_a_reveal_is_repeated_when_it_could_have_landed",
+    "reads::tests::fkc_marches_a_failed_read_is_made_again",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_read_together",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_only_open_windows_are_looked_at",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_of_one_nation_go_one_by_one_on_a_public_node",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_only_what_was_not_sent_is_missed_at_once",
+    "play::reveal_secrecy_keyfree_tests::fkc_marches_a_missing_anchor_is_asked_for_once_a_pass",
+    "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
+    "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
+    "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
+    "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
+    "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",
+    "expeditions::tests::fkc_exp_a_lost_reveal_goes_out_again",
+    "expeditions::tests::fkc_exp_every_march_of_a_turn_is_revealed",
+    "expeditions::tests::fkc_exp_every_march_has_its_turn",
+    "expeditions::tests::fkc_exp_a_refused_reveal_leaves_the_other_steps",
+    "expeditions::tests::fkc_exp_a_march_destroyed_at_its_origin_does_not_stop_its_destination",
+    "expeditions::tests::fkc_exp_what_a_node_does_not_show_yet_is_waited_for",
+    "expeditions::tests::fkc_exp_a_march_is_lost_when_its_window_closes",
+    "expeditions::tests::fkc_exp_a_reveal_that_landed_is_remembered",
+    "expeditions::tests::fkc_exp_the_next_march_from_a_village_starts_afresh",
+    "expeditions::tests::fkc_exp_marches_of_one_nation_go_one_by_one_on_a_public_node",
 ];
 
 /// The files the selected tests live in and their module paths.
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 9] = [
     ("engine.rs", "engine::tests::"),
     ("lib.rs", "tests::"),
     ("health.rs", "health::tests::"),
@@ -106,6 +131,8 @@ const FILES: [(&str, &str); 7] = [
     ("pace.rs", "pace::"),
     ("archive.rs", "archive::tests::"),
     ("play.rs", "play::reveal_secrecy_keyfree_tests::"),
+    ("expeditions.rs", "expeditions::tests::"),
+    ("reads.rs", "reads::tests::"),
 ];
 
 /// The file and the name of a test path (`health::tests::x` → `health.rs`,
@@ -122,12 +149,14 @@ fn place(test: &str) -> (&'static str, &str) {
 }
 
 /// Helpers the selected tests build their keeper or payers with.
-const HELPERS: [(&str, &str); 5] = [
+const HELPERS: [(&str, &str); 7] = [
     ("engine.rs", "fn key_free_payers"),
     ("lib.rs", "pub fn keeper(port: CarePort"),
     ("lib.rs", "fn tg6_keeper(journal"),
     ("pace.rs", "fn keeper(node"),
     ("archive.rs", "async fn passes("),
+    ("expeditions.rs", "fn new() -> World"),
+    ("expeditions.rs", "fn depart(&mut self, n: u8"),
 ];
 
 const KEY_PATHS: [&str; 10] = [

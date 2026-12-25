@@ -58,10 +58,15 @@ pub struct ExpTrack {
     /// against the bridge record's seal root), at most [`EXP_WIRES`], each
     /// with a v0 transaction's looked-up addresses (herald-v0v1-decode).
     pub wires: Vec<(Vec<u8>, fclient::vtx::LoadedAddresses)>,
+    /// keeper-marches: the SettleOrigin record of this march was seen.
+    pub origin_settled: bool,
     /// A settlement, failure or terminal record of this transit was seen.
     pub ended: bool,
     /// Slot of the latest record.
     pub slot_seen: u64,
+    /// keeper-marches: how many records were seen: what was noted about the
+    /// transit holds until there is another.
+    pub records: u32,
 }
 
 /// Evidence wires kept per expedition transit (a Depart and a Reveal, and
@@ -267,13 +272,19 @@ impl PlayIndex {
                         home: *home,
                         depart_bell: *bell,
                         wires: vec![],
+                        origin_settled: false,
                         ended: false,
                         slot_seen: tx.slot,
+                        records: 0,
                     });
-                if !settle_origin {
+                e.records += 1;
+                if *settle_origin {
+                    e.origin_settled = true;
+                } else {
                     if e.ended || e.depart_bell != *bell {
                         // (a reused transit slot: a new march)
                         e.wires.clear();
+                        e.origin_settled = false;
                         e.ended = false;
                     }
                     e.depart_bell = *bell;
@@ -292,6 +303,7 @@ impl PlayIndex {
                         e.wires.push((tx.tx.clone(), tx.loaded.clone()));
                     }
                     e.slot_seen = tx.slot;
+                    e.records += 1;
                 }
             }
             F::Producer { .. } => {}
@@ -300,6 +312,7 @@ impl PlayIndex {
                 if let Some(e) = self.expeditions.get_mut(external) {
                     e.ended = true;
                     e.slot_seen = tx.slot;
+                    e.records += 1;
                 }
             }
             F::Resident { home, .. } => {
@@ -333,6 +346,7 @@ impl PlayIndex {
             if e.holding == *holding && e.slot == slot {
                 e.ended = true;
                 e.slot_seen = at;
+                e.records += 1;
             }
         }
     }
