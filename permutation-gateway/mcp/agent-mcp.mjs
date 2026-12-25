@@ -114,11 +114,16 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     try { json = await res.json(); } catch { json = null; }
     return { status: res.status, json };
   }
+  // A 200 whose body is no JSON object (a proxy's HTML page, an empty body, `null`) tells nothing: an error for every tool.
+  // Passed on as it was, the caller's AI read a successful "null" as the agent's view or the world's record.
+  const unread = r => r.json === null || typeof r.json !== 'object' || Array.isArray(r.json);
+  const notJson = (code, who, extra) => fail(code, `the ${who} answered HTTP 200 without a JSON object`, extra);
 
   async function view() {
     const r = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (r.transport) return fail(r.error.code, r.error.message, { retrySameRequestId: true });
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     viewedAt = clock();
     return ok(r.json);
   }
@@ -141,6 +146,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const v = await http('GET', `${base}/f/agent?id=${encodeURIComponent(agentId)}`);
     if (v.transport) return fail(v.error.code, v.error.message, { retrySameRequestId: true });
     if (v.status !== 200) return fail(v.json?.code ?? 'RelayError', scrub(v.json?.error ?? `HTTP ${v.status}`));
+    if (unread(v)) return notJson('RelayError', 'relay', { retrySameRequestId: true });   // (nothing was sent)
     const request = {
       agentId, source,
       // Deterministic: the same requestId is the same idempotency key across retries and restarts of this server.
@@ -152,6 +158,8 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('POST', `${base}/f/agent/action`, { capability, request });
     if (r.transport) return fail(r.error.code, r.error.message, { retrySameRequestId: true });
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`), r.json?.code === 'IdempotencyConflict' ? { hint: 'this requestId was used for a different action: use a new requestId' } : {});
+    // (the action may have been taken: only the same requestId asks for its answer again without asking for a second action)
+    if (unread(r)) return notJson('RelayError', 'relay', { retrySameRequestId: true, hint: 'the action may have reached the relay: ask again with the same requestId' });
     const res = r.json;
     log(`agent_act ${args.action.name} → ${res.status}${res.error ? ` (${res.error.code})` : ''}`);
     // A refusal is a normal answer (status refused, nothing sent, nothing charged), reported as an error to the model.
@@ -168,6 +176,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('GET', `${h}${path}`);
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail('HeraldError', `HTTP ${r.status}`);
+    if (unread(r)) return notJson('HeraldError', 'herald');
     return ok(r.json);
   }
 
@@ -175,6 +184,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('GET', `${base}/f/agent/terms`);
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     return ok(r.json);
   }
 
@@ -182,6 +192,7 @@ export function createAgentMcp({ relay, agentId, capability, herald = null, fetc
     const r = await http('POST', `${base}/f/agent/whoami`, { agentId, capability });
     if (r.transport) return fail(r.error.code, r.error.message);
     if (r.status !== 200) return fail(r.json?.code ?? 'RelayError', scrub(r.json?.error ?? `HTTP ${r.status}`));
+    if (unread(r)) return notJson('RelayError', 'relay');
     return ok(r.json);
   }
 
