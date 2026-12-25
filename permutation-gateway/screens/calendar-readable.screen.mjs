@@ -5,7 +5,7 @@
 // all six kinds of coming time, the demo's words, nothing coming, and each reason why there are no times.
 // Measured: nothing is cut, runs out of its box or lies over other words, no word is on two lines, the key is large enough
 // and not under anything, words stand out from their ground. Then the key is pressed (a tap on the phone) and the file read:
-// the same titles and minutes as the list. Two events of one turn keep their order. Muted. The card's other parts: screens/notify-readable.screen.mjs.
+// the same titles and minutes as the list. Two events of one turn keep their order while the clock goes on. Muted. The card's other parts: screens/notify-readable.screen.mjs.
 // One fault stands today, a `todo` below, because its file is held by another open change: Japanese words are cut over two
 // lines; the card needs the class `village-read` (people/leaders.css) on its section in app.mjs notifyMarkup.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures and measurements>
@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
+import { LATEST_UNIX } from './world.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -111,6 +112,8 @@ describe('the calendar of the player\'s own timers', { concurrency: 4 }, () => {
     page.on('pageerror', e => errors.push(String(e)));
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
     for (const [f, by] of TRY) await page.route(u => u.pathname === `/frontier/${f}`, async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(by) }));
+    // (the clock stands: a list drawn a little later than its times were asked for was a minute off, now and then)
+    await page.clock.setFixedTime(new Date(LATEST_UNIX * 1000 + 500));
     await page.bringToFront();
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && [...FS.provinces?.values() ?? []].some(v => v.province?.p === FS.holdings[0].p && v.province.q === FS.holdings[0].q && v.province.entries.length) && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
@@ -142,9 +145,12 @@ describe('the calendar of the player\'s own timers', { concurrency: 4 }, () => {
     }
     assert.equal(seen.size, 6, [...seen].join());
     const evs = await page.evaluate(draw, ['war', false]), key = page.locator(`${CARD} [data-act="ics-download"]`);
-    // two events of one turn keep their order, however often the list is made
-    const orders = await page.evaluate(async () => { const { FS } = await import('/frontier/fstate.mjs'), { calendarEvents } = await import('/frontier/hud/calendar.mjs'), n = {}; for (let i = 0; i < 2000; i++) { const k = calendarEvents(FS).map(e => e.kind).join(); n[k] = (n[k] ?? 0) + 1; } return n; });
-    log.orders = orders;
+    // two events of one turn keep their order while the clock goes on: it ticks a millisecond at every reading here (left to the
+    // machine, the two keeps changed places in one drawing of fifty, and on a fast one in none)
+    log.orders = await page.evaluate(async () => {
+      const { FS } = await import('/frontier/fstate.mjs'), { calendarEvents } = await import('/frontier/hud/calendar.mjs'), t0 = FS.chain.now(), over = (o, k, v) => new Proxy(o, { get: (x, p) => (p === k ? v : x[p]) });
+      return [0, .001].map(tick => { let n = 0; return calendarEvents(over(FS, 'chain', over(FS.chain, 'now', () => t0 + tick * n++))).map(e => e.kind).join(); });
+    });
     // the key: the file holds the list's titles (both languages) at the list's minutes, and the card says so
     const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), phone ? key.tap() : key.click()]);
     assert.match(file.suggestedFilename(), /^wylls-timers-\d{8}-\d{4}\.ics$/);
@@ -155,7 +161,7 @@ describe('the calendar of the player\'s own timers', { concurrency: 4 }, () => {
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.ics`, raw);
     await page.locator(`${CARD} .actions .hint`).waitFor(); await look(phone ? 'full-saved' : 'saved', evs);
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.json`, JSON.stringify({ faults, broken, log }, null, 1));
-    if (Object.keys(log.orders).length !== 1) faults.push(`the rows change places: ${JSON.stringify(log.orders)}`);
+    if (log.orders[0] !== log.orders[1]) faults.push(`the rows change places while the clock goes on: ${log.orders.join(' → ')}`);
     assert.deepEqual(faults, []);
     await t.test('no word is on two lines', lang === 'ja' && !STRICT ? { todo: 'app.mjs notifyMarkup: the class village-read' } : {}, () => assert.deepEqual(broken, []));
     assert.deepEqual([errors, posts], [[], []]);
