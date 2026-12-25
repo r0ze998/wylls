@@ -57,21 +57,40 @@ impl PayerKey for Keypair {
     }
 }
 
+/// keeper-reserve: what the keeper's wallets must hold
+/// ([`crate::engine::Engine::wallet_needs`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WalletNeeds {
+    /// What a funder keeps: its own rent-exempt minimum.
+    pub funder_keeps: u64,
+    /// What a march or turn wallet always keeps (its minimum, or the
+    /// configured spare on top of it).
+    pub keeps: u64,
+    /// What a march wallet must hold to pay for any Reveal …
+    pub march: u64,
+    /// … and a turn wallet for any other write (the anchor archive).
+    pub turn: u64,
+}
+
 /// loud-keeper: what a pool of wallets holding `balances` can pay, wants and
-/// has too much of. `reserve` is what no version's payer may fall below
-/// (`Engine::payer_reserve`); `levels` is the pool's `(floor, ceiling)`
-/// (`None`: the funders) and the top-up level `plan_care`'s, half way
-/// between them.
-pub fn pool_money(balances: &[u64], levels: Option<(u64, u64)>, reserve: u64) -> PoolMoney {
+/// has too much of. A wallet always keeps `keeps` and can pay for its pool's
+/// writes from `need` on ([`WalletNeeds`]); `levels` is the pool's `(floor,
+/// ceiling)` (`None`: the funders) and the top-up level `plan_care`'s, half
+/// way between them.
+pub fn pool_money(
+    balances: &[u64],
+    levels: Option<(u64, u64)>,
+    keeps: u64,
+    need: u64,
+) -> PoolMoney {
     let (floor, ceiling) = levels.unwrap_or((0, u64::MAX));
     let filled = floor / 2 + ceiling / 2;
-    let need = reserve.saturating_add(fclient::fees::LAMPORTS_PER_SIGNATURE);
     let sum = |f: &dyn Fn(u64) -> u64| balances.iter().map(|&b| f(b)).sum::<u64>();
     PoolMoney {
         wallets: balances.len(),
         can_pay: balances.iter().filter(|&&b| b >= need).count(),
         lamports: sum(&|b| b),
-        spendable: sum(&|b| b.saturating_sub(reserve)),
+        spendable: sum(&|b| b.saturating_sub(keeps)),
         wants: sum(&|b| if b < floor { filled - b } else { 0 }),
         surplus: sum(&|b| if b > ceiling { b - filled } else { 0 }),
         filled: levels.map(|_| filled),
@@ -83,13 +102,61 @@ pub fn pool_money(balances: &[u64], levels: Option<(u64, u64)>, reserve: u64) ->
 /// larger cost; every in-play Reveal of the M1 runs so far was one).
 pub const REVEAL_FLOOR_WRITE_LOCKS: u8 = 3;
 
-/// The reveal pool's floor priced at the Reveal `budgets` requests (or
-/// `keeper.toml`'s `reveal_floor`). CQ2-D: an MC season reprices it with
+/// keeper-reserve: room for one version's fee in a floor that a single
+/// write decides (0.001 SOL; an anchor of a devnet world costs 0.0003).
+const FEE_ROOM: u64 = 1_000_000;
+
+/// keeper-reserve: the least a pool's floor can be: what a wallet needs to
+/// pay for one `kind` write (0 until the rent is read). Below it a wallet
+/// that payer care leaves alone could not do its pool's work.
+fn least_floor(kind: &str, rent: Option<&crate::rent::KeeperRent>) -> u64 {
+    rent.map_or(0, |r| {
+        crate::front::front(kind, Some(&r.sysvar))
+            + r.sysvar.minimum_balance(0).unwrap_or(0)
+            + FEE_ROOM
+    })
+}
+
+/// The delay pool's floor: `keeper.toml`'s `delay_floor`, and at least what
+/// one anchor archive takes from its payer.
+pub fn delay_floor_for(cfg: &KeeperConfig, rent: Option<&crate::rent::KeeperRent>) -> u64 {
+    cfg.delay_floor
+        .max(least_floor(crate::front::DEAREST_TURN_KIND, rent))
+}
+
+/// The Reveal a keeper of `cfg` may have to pay for: a wide world's slot and
+/// day are larger.
+fn dearest_reveal(cfg: &KeeperConfig) -> &'static str {
+    let wide = cfg.wide_rings > 0
+        || ["expeditions", "wide-resolve", "wide-tickets"]
+            .iter()
+            .any(|r| cfg.has_role(r));
+    if wide {
+        "exp-reveal"
+    } else {
+        "reveal"
+    }
+}
+
+/// The reveal pool's floor (`keeper.toml`'s `reveal_floor`, else
+/// [`reveal_floor_priced`]), and at least what one Reveal takes.
+pub fn reveal_floor_for(
+    cfg: &KeeperConfig,
+    budgets: &Budgets,
+    rent: Option<&crate::rent::KeeperRent>,
+) -> u64 {
+    cfg.reveal_floor
+        .unwrap_or_else(|| reveal_floor_priced(cfg, budgets, rent))
+        .max(least_floor(dearest_reveal(cfg), rent))
+}
+
+/// The reveal pool's floor `F_r` priced at the Reveal `budgets` requests.
+/// CQ2-D: an MC season reprices it with
 /// the v2 table (its larger `L(kind)`) when the keeper follows the ABI.
 /// keeper-rent-floor: the ArrivalSlot and ArrivalDay rents at the
 /// cluster's rate once the keeper has read it (`rent`), else at the
 /// compile-time 5,080 lamports/byte (start-up, before the first read).
-pub fn reveal_floor_for(
+pub fn reveal_floor_priced(
     cfg: &KeeperConfig,
     budgets: &Budgets,
     rent: Option<&crate::rent::KeeperRent>,
@@ -101,15 +168,47 @@ pub fn reveal_floor_for(
         REVEAL_FLOOR_WRITE_LOCKS,
         reveal.loaded_limit,
     );
-    cfg.reveal_floor.unwrap_or_else(|| match rent {
+    match rent {
         Some(r) => payers::reveal_floor_at(
             cfg.r99_reveals,
             cfg.reveal_pool.max(1),
             reveal_cost,
-            r.arrival_slot + r.arrival_day,
+            crate::front::front(dearest_reveal(cfg), Some(&r.sysvar)),
         ),
         None => payers::reveal_floor(cfg.r99_reveals, cfg.reveal_pool.max(1), reveal_cost),
-    })
+    }
+}
+
+/// keeper-reserve: what `keeper.toml` makes the wallets hold that no write
+/// needs, one sentence per line of it (none: nothing is parked).
+pub fn parked_words(
+    cfg: &KeeperConfig,
+    budgets: &Budgets,
+    rent: &crate::rent::KeeperRent,
+) -> Vec<String> {
+    let sol = crate::health::sol;
+    let mut v = vec![];
+    // (a floor is topped up to one and a half times itself)
+    let filled = |floor: u64| floor / 2 * 3;
+    if let Some(floor) = cfg.reveal_floor {
+        let enough = reveal_floor_priced(cfg, budgets, Some(rent));
+        if floor > enough {
+            v.push(format!(
+                "reveal_floor = {floor} fills each march wallet to {} SOL where {} is enough for every march; without that line about {} SOL would pay for turns instead",
+                sol(filled(floor)),
+                sol(filled(enough)),
+                sol((filled(floor) - filled(enough)) * cfg.reveal_pool as u64),
+            ));
+        }
+    }
+    if cfg.send_spare_lamports > 0 {
+        v.push(format!(
+            "send_spare_lamports = {} keeps {} SOL in every wallet that no write can use; each write now keeps back what it needs itself, so the line can go",
+            cfg.send_spare_lamports,
+            sol(cfg.send_spare_lamports),
+        ));
+    }
+    v
 }
 
 impl Payers<Keypair> {
@@ -225,14 +324,27 @@ impl<K: Signer> Payers<K> {
     }
 
     /// loud-keeper: each pool's money by the last read balances.
-    pub fn money(&self, reserve: u64) -> Money {
+    pub fn money(&self, needs: &WalletNeeds) -> Money {
         let of = |ks: &[K]| -> Vec<u64> { ks.iter().map(|k| self.balance(&k.pubkey())).collect() };
-        let pool = |p: &Pool<K>| pool_money(&of(&p.keys), Some((p.floor, p.ceiling)), reserve);
+        let pool = |p: &Pool<K>, need| {
+            pool_money(&of(&p.keys), Some((p.floor, p.ceiling)), needs.keeps, need)
+        };
+        let keeps = needs.funder_keeps;
         Money {
-            reveal: pool(&self.reveal),
-            delay: pool(&self.delay),
-            funders: pool_money(&of(&self.funders.keys), None, reserve),
+            reveal: pool(&self.reveal, needs.march),
+            delay: pool(&self.delay, needs.turn),
+            funders: pool_money(
+                &of(&self.funders.keys),
+                None,
+                keeps,
+                keeps.saturating_add(fclient::fees::LAMPORTS_PER_SIGNATURE),
+            ),
         }
+    }
+
+    /// Whether `a` is a wallet of the pool a class draws from.
+    pub fn in_pool(&self, class: Class, a: &Address) -> bool {
+        self.pool(class).keys.iter().any(|k| k.pubkey() == *a)
     }
 
     /// Payers above the floor (reported per bell; E5 criterion 4 for the reveal pool).
@@ -251,23 +363,39 @@ impl<K: Signer> Payers<K> {
     /// One uniform draw (OS CSPRNG) among the `class` pool's payers that
     /// can pay `need` ([`Self::can_pay`]), those above the floor first;
     /// `None` when no payer can.
+    ///
+    /// keeper-reserve: a march is revealed as long as any wallet of the
+    /// keeper can pay for it (§8.2: a keeper short of march wallets never
+    /// stops sending W writes): when no march wallet can, a turn wallet
+    /// does, then a funder. Never the other way round: a turn's writes do
+    /// not touch the march wallets' money.
     pub fn draw_funded(&self, class: Class, need: u64) -> Option<&K> {
-        use rand::Rng as _;
         let pool = self.pool(class);
-        let funded: Vec<usize> = (0..pool.keys.len())
-            .filter(|&i| self.can_pay(&pool.keys[i].pubkey(), need))
+        self.draw_from(&pool.keys, pool.floor, need).or_else(|| {
+            if class != Class::W {
+                return None;
+            }
+            self.draw_from(&self.delay.keys, self.delay.floor, need)
+                .or_else(|| self.draw_from(&self.funders.keys, 0, need))
+        })
+    }
+
+    fn draw_from<'k>(&self, keys: &'k [K], floor: u64, need: u64) -> Option<&'k K> {
+        use rand::Rng as _;
+        let able: Vec<&K> = keys
+            .iter()
+            .filter(|k| self.can_pay(&k.pubkey(), need))
             .collect();
-        let above: Vec<usize> = funded
+        let above: Vec<&K> = able
             .iter()
             .copied()
-            .filter(|&i| self.balance(&pool.keys[i].pubkey()) >= pool.floor)
+            .filter(|k| self.balance(&k.pubkey()) >= floor)
             .collect();
-        let from = if above.is_empty() { funded } else { above };
+        let from = if above.is_empty() { able } else { above };
         if from.is_empty() {
             return None;
         }
-        let i = from[rand::rngs::OsRng.gen_range(0..from.len())];
-        Some(&pool.keys[i])
+        Some(from[rand::rngs::OsRng.gen_range(0..from.len())])
     }
 
     /// Sets a cached balance (tests; the next refresh overwrites it).
@@ -275,7 +403,7 @@ impl<K: Signer> Payers<K> {
         self.balances.insert(a, lamports);
     }
 
-    /// Debits a version's fee (and any rent it may create) until the next refresh.
+    /// Debits a version's fee and the rent it may take until the next refresh.
     pub fn note_spend(&mut self, payer: &Address, lamports: u64) {
         let b = self.balances.entry(*payer).or_default();
         *b = b.saturating_sub(lamports);
@@ -292,18 +420,16 @@ impl<K: Signer> Payers<K> {
             .find(|k| k.pubkey() == *a)
     }
 
-    /// Top-ups and sweeps for both pools (class N, at rest).
-    pub fn care_plan(&self) -> Vec<Transfer> {
-        let bal = |a: &Address| self.balance(a);
-        let mut rng = rand::rngs::OsRng;
-        let mut v = payers::plan_care(&self.reveal, &self.funders, &bal, &mut rng);
-        v.extend(payers::plan_care(
-            &self.delay,
+    /// Top-ups and sweeps for both pools (class N, at rest); a funder keeps
+    /// `keep` lamports (its own rent-exempt minimum).
+    pub fn care_plan(&self, keep: u64) -> Vec<Transfer> {
+        payers::plan_care(
+            &[&self.reveal, &self.delay],
             &self.funders,
-            &bal,
-            &mut rng,
-        ));
-        v
+            keep,
+            &|a: &Address| self.balance(a),
+            &mut rand::rngs::OsRng,
+        )
     }
 }
 
@@ -373,6 +499,39 @@ mod tests {
         assert_eq!(
             reveal_floor_for(&fixed, &b, Some(&KeeperRent::at_rate(6_960))),
             8_000_000
+        );
+    }
+
+    /// keeper-reserve: a wallet at its floor can pay for one of the dearest
+    /// writes of its pool, whatever `keeper.toml` says; a wide world's
+    /// reveals are dearer.
+    #[test]
+    fn a_floor_covers_one_write_of_its_pool() {
+        use crate::rent::KeeperRent;
+        let r = KeeperRent::at_rate(5_080);
+        let b = Budgets::canonical();
+        let mut c = cfg(false, 150, 32);
+        c.delay_floor = 10_000_000;
+        assert_eq!(delay_floor_for(&c, None), 10_000_000);
+        assert_eq!(
+            delay_floor_for(&c, Some(&r)),
+            31_861_760 + 650_240 + FEE_ROOM
+        );
+        c.delay_floor = 50_000_000;
+        assert_eq!(delay_floor_for(&c, Some(&r)), 50_000_000);
+        c.reveal_floor = Some(1);
+        assert_eq!(
+            reveal_floor_for(&c, &b, Some(&r)),
+            2_600_960 + 650_240 + FEE_ROOM
+        );
+        c.reveal_floor = None;
+        c.r99_reveals = 150;
+        let ring = reveal_floor_for(&c, &b, Some(&r));
+        c.wide_rings = 3;
+        // Three reveals of the wide slot and day instead.
+        assert_eq!(
+            reveal_floor_for(&c, &b, Some(&r)) - ring,
+            3 * (3_495_040 - 2_600_960)
         );
     }
 

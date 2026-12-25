@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 31] = [
+const SELECTED: [&str; 38] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -54,13 +54,22 @@ const SELECTED: [&str; 31] = [
     "tests::fkc_loud_during_a_long_first_tick",
     "tests::fkc_loud_the_measured_spending_survives_a_restart",
     "tests::fkc_loud_check_funding_only_reads",
+    // keeper-reserve: a top-up reaches the writes that need it
+    "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
+    "front::tests::fkc_reserve_every_write_kind_is_listed",
+    "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
+    "tests::fkc_reserve_a_top_up_nobody_can_send_is_planned_again",
+    "tests::fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay",
+    "tests::fkc_reserve_each_write_keeps_back_what_it_creates",
+    "tests::fkc_reserve_the_same_money_lasts_days_without_the_old_lines",
 ];
 
 /// The files the selected tests live in and their module paths.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("engine.rs", "engine::tests::"),
     ("lib.rs", "tests::"),
     ("health.rs", "health::tests::"),
+    ("front.rs", "front::tests::"),
 ];
 
 /// The file and the name of a test path (`health::tests::x` → `health.rs`,

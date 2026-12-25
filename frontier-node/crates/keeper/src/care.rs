@@ -77,13 +77,14 @@ pub struct CareCtx<'a, P: ChainPort, K: PayerKey = solana_keypair::Keypair> {
 /// Plans the top-ups and sweeps of `payers` as class N writes (keys
 /// `care:<from>:<to>:<slot>`); returns how many.
 pub fn plan_care<K: PayerKey>(payers: &Payers<K>, engine: &mut Engine, slot: u64) -> usize {
-    let plan = payers.care_plan();
+    let plan = payers.care_plan(engine.wallet_minimum());
     let n = plan.len();
     for tr in plan {
         let ix = tr.instruction();
+        let key = format!("care:{}:{}:{slot}", tr.from, tr.to);
         engine.ensure(
             WriteSpec {
-                key: format!("care:{}:{}:{slot}", tr.from, tr.to),
+                key: key.clone(),
                 kind: PAYER_CARE_KIND,
                 tag: 0,
                 class: Class::N,
@@ -96,6 +97,8 @@ pub fn plan_care<K: PayerKey>(payers: &Payers<K>, engine: &mut Engine, slot: u64
             },
             slot,
         );
+        // keeper-reserve: the source must hold what it moves.
+        engine.set_front(&key, tr.lamports);
     }
     n
 }

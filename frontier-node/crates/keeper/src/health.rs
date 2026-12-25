@@ -97,7 +97,7 @@ impl Level {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PoolMoney {
     pub wallets: usize,
-    /// Wallets that can pay for a write.
+    /// Wallets that can pay for any write of their pool.
     pub can_pay: usize,
     pub lamports: u64,
     /// What the wallets hold above the reserve no write goes below.
@@ -573,7 +573,7 @@ impl Health {
         };
         let kept = self.beat(Reading {
             now: at + since.elapsed().as_secs() as i64,
-            money: payers.money(engine.payer_reserve),
+            money: payers.money(&engine.wallet_needs()),
             fresh,
             unpaid: engine.unpaid(),
             landed: engine
@@ -851,7 +851,8 @@ mod tests {
     /// `floor` 0: the funders.
     fn pool(wallets: usize, each: u64, floor: u64, reserve: u64) -> PoolMoney {
         let levels = (floor > 0).then_some((floor, 2 * floor));
-        crate::pools::pool_money(&vec![each; wallets], levels, reserve)
+        let need = reserve + fclient::fees::LAMPORTS_PER_SIGNATURE;
+        crate::pools::pool_money(&vec![each; wallets], levels, reserve, need)
     }
 
     fn facts(money: Money, now: i64) -> Reading<'static> {

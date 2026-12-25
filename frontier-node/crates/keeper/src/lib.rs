@@ -77,6 +77,7 @@ pub mod experimental_expedition_prepare;
 pub mod explore;
 pub mod feedguard;
 pub mod fold;
+pub mod front;
 pub mod genesis;
 pub mod health;
 pub mod holdings;
@@ -922,8 +923,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         if self.cfg.has_role("rings") || self.cfg.has_role("beacon") {
             self.follow_rent(clock.slot).await;
         }
-        self.engine.payer_reserve = self.payer_reserve_now();
+        self.set_reserve();
         self.beat(clock.unix_timestamp, true);
+        for w in self.parked_words() {
+            self.health.say(format!("keeper.toml: {w}"));
+        }
         self.publish(clock.slot, clock.unix_timestamp, None);
         Ok(adopted)
     }
@@ -1017,10 +1021,16 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             .refresh(&self.port, clock.slot)
             .await
             .map_err(|e| e.to_string())?;
-        self.engine.payer_reserve = self.payer_reserve_now();
+        self.set_reserve();
         self.beat(clock.unix_timestamp, true);
         let f = self.health.funding.as_ref().ok_or("no reading")?;
-        Ok((f.level, f.table()))
+        let mut lines = f.table();
+        lines.extend(
+            self.parked_words()
+                .into_iter()
+                .map(|w| format!("keeper.toml: {w}")),
+        );
+        Ok((f.level, lines))
     }
 
     /// One feed pass shared by both legacy indexes. Never advance past a
@@ -1207,11 +1217,21 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         // The reveal floor follows the Reveal this table requests (and the
         // cluster's rent, once read).
-        let fr = crate::pools::reveal_floor_for(&self.cfg, &b, self.rent.last().as_ref());
-        self.payers.reveal.floor = fr;
-        self.payers.reveal.ceiling = fr.saturating_mul(2);
         self.engine.budgets = b;
+        self.set_floors();
         self.budgets_version = v;
+    }
+
+    /// The pools' bands at the engine's budgets and the cluster's rent, once
+    /// read; a ceiling is twice its floor.
+    fn set_floors(&mut self) {
+        let rent = self.rent.last();
+        let fr = crate::pools::reveal_floor_for(&self.cfg, &self.engine.budgets, rent.as_ref());
+        let fd = crate::pools::delay_floor_for(&self.cfg, rent.as_ref());
+        for (pool, floor) in [(&mut self.payers.reveal, fr), (&mut self.payers.delay, fd)] {
+            pool.floor = floor;
+            pool.ceiling = floor.saturating_mul(2);
+        }
     }
 
     /// Re-reads the Rent sysvar when due; on a new rate reprices the
@@ -1219,10 +1239,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// known (rings: no on-demand OpenProvince, no crowding OpenRing).
     async fn follow_rent(&mut self, slot: u64) {
         if let Some((old, new)) = self.rent.refresh(&self.port, slot).await {
-            let budgets = self.engine.budgets.clone();
-            let fr = crate::pools::reveal_floor_for(&self.cfg, &budgets, Some(&new));
-            self.payers.reveal.floor = fr;
-            self.payers.reveal.ceiling = fr.saturating_mul(2);
+            self.set_floors();
             if old.is_some() {
                 self.alert(
                     slot,
@@ -1468,7 +1485,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // fix-keeper-care: the payers' reserve (the rent-exempt minimum of a
         // data-less account at the cluster's last read rent; fee only until
         // the rent is read) below which no version is signed.
-        self.engine.payer_reserve = self.payer_reserve_now();
+        self.set_reserve();
         // Payer care after the poll (D-test-gaps-6-1: a care transfer the
         // poll just proved never-landed no longer blocks this tick's care),
         // and its transfers go out at once, before any duty spends from the
@@ -1538,7 +1555,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // process reads its first rent here, after the care block above:
             // without this its whole first tick (11-27: ≈ 107 min) sent at a
             // 0 reserve, i.e. from payers already at their rent floor.
-            self.engine.payer_reserve = self.payer_reserve_now();
+            self.set_reserve();
             let t = Tick {
                 slot,
                 now,
@@ -2303,6 +2320,20 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             .saturating_add(self.cfg.send_spare_lamports)
     }
 
+    /// What the engine's payers must hold: the reserve every write keeps
+    /// back and the rent its own accounts cost (keeper-reserve).
+    fn set_reserve(&mut self) {
+        self.engine.payer_reserve = self.payer_reserve_now();
+        self.engine.rent = self.rent.last().map(|r| r.sysvar);
+    }
+
+    /// keeper-reserve: the money `keeper.toml` parks ([`pools::parked_words`]).
+    fn parked_words(&self) -> Vec<String> {
+        self.rent.last().map_or(vec![], |r| {
+            pools::parked_words(&self.cfg, &self.engine.budgets, &r)
+        })
+    }
+
     /// Top-ups and sweeps as class N transfers signed by their source.
     fn plan_care(&mut self, slot: u64) -> usize {
         care::plan_care(&self.payers, &mut self.engine, slot)
@@ -2412,6 +2443,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 "side_last_error": self.care_side.last_error,
                 "payer_reserve": self.engine.payer_reserve,
                 "unfunded_skips": self.engine.unfunded_skips,
+                "march_borrowed": self.engine.march_borrowed,
             },
             // loud-keeper: the money and the pace in one place each.
             "funding": self.health.funding.as_ref().map(health::Funding::json),
@@ -4110,7 +4142,8 @@ mod tests {
             k.engine.ensure(
                 WriteSpec {
                     key: format!("anchor:{i}:0"),
-                    kind: "anchor",
+                    // (creates no account: the reserve alone decides)
+                    kind: "beacon-log",
                     tag: tag::POST_BEACON,
                     class: Class::D,
                     bell: Some(i as u32),
@@ -4332,7 +4365,7 @@ mod tests {
         );
         assert!(
             line.ends_with(
-                "the wallets below their floor need 10.500 SOL and the funders are 0.629 SOL short"
+                "the wallets below their floor need 10.500 SOL and the funders are 0.501 SOL short"
             ),
             "{line}"
         );
@@ -4364,12 +4397,12 @@ mod tests {
         let line = k.health.lines.back().unwrap().clone();
         assert!(line.starts_with("WARNING: "), "{line}");
         assert!(
-            line.contains("UNPAID: 10 writes no wallet can pay for (anchor 10)"),
+            line.contains("UNPAID: 10 writes no wallet can pay for (beacon-log 10)"),
             "{line}"
         );
         let status = k.status_json(fkc::SLOT, 1_000_000, None);
         assert_eq!(status["funding"]["level"], "empty");
-        assert_eq!(status["funding"]["unpaid_kinds"]["anchor"], 10);
+        assert_eq!(status["funding"]["unpaid_kinds"]["beacon-log"], 10);
         assert!(k
             .metrics_text(fkc::SLOT, None)
             .contains("frontier_keeper_unpaid_writes 10\n"));
@@ -4417,7 +4450,13 @@ mod tests {
         k.port.inner.set_clock(fkc::SLOT + 1, 60_001);
         k.tick().await.unwrap();
         // The start (no season read yet), then turn 100 once.
-        let lines: Vec<String> = k.health.lines.iter().cloned().collect();
+        let lines: Vec<String> = k
+            .health
+            .lines
+            .iter()
+            .filter(|l| !l.starts_with("keeper.toml: "))
+            .cloned()
+            .collect();
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(
             lines[1].starts_with("turn 100: settled through 98, lag 1, 3 provinces | money ok: "),
@@ -4558,15 +4597,300 @@ mod tests {
             let mut k = devnet_keeper(each);
             let (level, lines) = k.check_funding().await.unwrap();
             assert_eq!(level, want, "{lines:?}");
-            assert_eq!(lines.len(), 7, "{lines:?}");
+            assert_eq!(lines.len(), 9, "{lines:?}");
             assert!(lines[3].starts_with("march wallets      150"), "{lines:?}");
             assert!(lines[5].starts_with("for 7 days: "), "{lines:?}");
+            assert!(
+                lines[7].starts_with("keeper.toml: reveal_floor = 36000000 "),
+                "{lines:?}"
+            );
+            assert!(
+                lines[8].starts_with("keeper.toml: send_spare_lamports = 31861760 "),
+                "{lines:?}"
+            );
             let calls = k.port.calls.lock().unwrap();
             assert!(calls
                 .iter()
                 .all(|(_, m)| ["clock", "getMultipleAccounts"].contains(m)));
             assert!(calls.len() <= 6, "{calls:?}");
         }
+    }
+
+    // --- keeper-reserve: a top-up reaches the writes that need it ---
+
+    /// `n` writes of `kind`, each a memo of its own.
+    fn put_writes(k: &mut fkc::FkcKeeper, kind: &'static str, class: Class, n: u32) {
+        let memo = Address::new_from_array([0x77; 32]);
+        for i in 0..n {
+            let text = format!("{kind} {i}").into_bytes();
+            k.engine.ensure(
+                WriteSpec {
+                    key: format!("{kind}:{i}:0"),
+                    kind,
+                    tag: tag::POST_BEACON,
+                    class,
+                    bell: Some(i),
+                    region: Some(0),
+                    build: Arc::new(move |_| {
+                        vec![solana_instruction::Instruction::new_with_bytes(
+                            memo,
+                            &text,
+                            vec![],
+                        )]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                fkc::SLOT,
+            );
+        }
+    }
+
+    /// One send pass: `(sent, unfunded)`, and who paid.
+    async fn send_once(k: &mut fkc::FkcKeeper) -> ((usize, usize), Vec<Address>) {
+        let before = k.port.inner.sent.lock().unwrap().len();
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert!(r.send_errors.is_empty(), "{:?}", r.send_errors);
+        let paid = k.port.inner.sent.lock().unwrap()[before..]
+            .iter()
+            .map(|t| t.message.account_keys[0])
+            .collect();
+        ((r.sent, r.unfunded), paid)
+    }
+
+    /// Every System transfer sent so far lands: the money moves and its
+    /// status is there.
+    fn land_transfers(k: &fkc::FkcKeeper, slot: u64) {
+        let mut statuses = k.port.inner.statuses.lock().unwrap();
+        let mut accounts = k.port.inner.accounts.lock().unwrap();
+        for t in k.port.inner.sent.lock().unwrap().iter() {
+            let sig = fclient::tx::signature(t);
+            if statuses.contains_key(&sig) {
+                continue;
+            }
+            let keys = &t.message.account_keys;
+            for ix in &t.message.instructions {
+                if keys[ix.program_id_index as usize] != fclient::addr::system_program() {
+                    continue;
+                }
+                let lamports = u64::from_le_bytes(ix.data[4..12].try_into().unwrap());
+                let mut add = |i: usize, by: i64| {
+                    let a = accounts.get_mut(&keys[ix.accounts[i] as usize]).unwrap();
+                    a.lamports = a.lamports.checked_add_signed(by).expect("enough money");
+                };
+                add(0, -(lamports as i64) - 5_000);
+                add(1, lamports as i64);
+            }
+            statuses.insert(
+                sig,
+                Status {
+                    slot,
+                    err: None,
+                    code: None,
+                },
+            );
+        }
+    }
+
+    /// A [`devnet_keeper`] without the two lines that park money.
+    fn reserve_keeper(each: u64) -> fkc::FkcKeeper {
+        let mut k = devnet_keeper(each);
+        k.cfg.r99_reveals = 150;
+        k.cfg.reveal_floor = None;
+        k.cfg.send_spare_lamports = 0;
+        k
+    }
+
+    /// One funder a little short of a top-up stopped payer care for good:
+    /// the planned transfer could not be signed, stayed pending, and while
+    /// one is pending no balance is read again. Money sent to the funders
+    /// afterwards was not seen until a restart.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_money_sent_later_is_seen_without_a_restart() {
+        // Each turn wallet needs 26 M lamports; a funder has 26.1 M, less
+        // than the 32.2 M the old spare made every signer keep.
+        let mut k = devnet_keeper(26_100_000);
+        for d in &k.payers.delay.keys {
+            k.port.inner.put(d.pubkey(), fkc::CarePort::sys(49_000_000));
+        }
+        for r in &k.payers.reveal.keys {
+            k.port.inner.put(r.pubkey(), fkc::CarePort::sys(54_000_000));
+        }
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        land_transfers(&k, fkc::SLOT);
+        // The operator pays the funders.
+        for f in &k.payers.funders.keys {
+            k.port
+                .inner
+                .put(f.pubkey(), fkc::CarePort::sys(1_000_000_000));
+        }
+        for i in 1..=4u64 {
+            let slot = fkc::SLOT + i * 200;
+            k.port.inner.set_clock(slot, 1_000_000 + i as i64 * 80);
+            k.tick().await.unwrap();
+            land_transfers(&k, slot);
+        }
+        let accounts = k.port.inner.accounts.lock().unwrap();
+        let low = k
+            .payers
+            .delay
+            .keys
+            .iter()
+            .filter(|d| accounts[&d.pubkey()].lamports < 50_000_000)
+            .count();
+        assert_eq!(low, 0, "turn wallets still below their floor");
+    }
+
+    /// The other way into the same stop: the funder's money goes away
+    /// between the plan and the send. The top-up is dropped, and the next
+    /// care pass plans from what is there.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_a_top_up_nobody_can_send_is_planned_again() {
+        let mut k = reserve_keeper(1_000_000_000);
+        k.start().await.unwrap();
+        assert!(k.plan_care(fkc::SLOT) > 0);
+        for f in k
+            .payers
+            .funders
+            .keys
+            .iter()
+            .map(|f| f.pubkey())
+            .collect::<Vec<_>>()
+        {
+            k.payers.set_balance(f, 400_000);
+        }
+        let ((sent, unfunded), _) = send_once(&mut k).await;
+        assert_eq!(sent, 0);
+        assert!(unfunded > 0);
+        assert!(!k.engine.care_unresolved(), "nothing is in flight");
+        assert_eq!(k.engine.unpaid(), BTreeMap::new());
+        // The balances on the chain are the old ones: read again, sent.
+        k.port.inner.set_clock(fkc::SLOT + 200, 1_000_080);
+        k.tick().await.unwrap();
+        assert!(!k.port.inner.sent.lock().unwrap().is_empty());
+    }
+
+    /// A march is revealed as long as any wallet of the keeper can pay for
+    /// it, and a turn's writes never touch the march wallets' money.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay() {
+        let mut k = reserve_keeper(1_000_000_000);
+        k.start().await.unwrap();
+        let march = k.payers.reveal.addresses();
+        let turns = k.payers.delay.addresses();
+        let funders: Vec<Address> = k.payers.funders.keys.iter().map(|f| f.pubkey()).collect();
+        fn set(k: &mut fkc::FkcKeeper, who: &[Address], lamports: u64) {
+            for a in who {
+                k.payers.set_balance(*a, lamports);
+            }
+        }
+        // Less than a wallet's own minimum and one signature.
+        const EMPTY: u64 = 330_000;
+        // March wallets that can pay do.
+        set(&mut k, &march, 5_000_000);
+        set(&mut k, &turns, 5_000_000);
+        set(&mut k, &funders, 5_000_000);
+        put_writes(&mut k, "reveal", Class::W, 3);
+        let (n, paid) = send_once(&mut k).await;
+        assert_eq!(n, (3, 0));
+        assert!(paid.iter().all(|a| march.contains(a)));
+        assert_eq!(k.engine.march_borrowed, 0);
+        // They cannot: a turn wallet pays.
+        set(&mut k, &march, EMPTY);
+        put_writes(&mut k, "exp-reveal", Class::W, 3);
+        let (n, paid) = send_once(&mut k).await;
+        assert_eq!(n, (3, 0));
+        assert!(paid.iter().all(|a| turns.contains(a)));
+        assert_eq!(k.engine.march_borrowed, 3);
+        // Nor can those: a funder pays.
+        set(&mut k, &turns, EMPTY);
+        put_writes(&mut k, "wide-reveal", Class::W, 2);
+        let (n, paid) = send_once(&mut k).await;
+        assert_eq!(n, (2, 0));
+        assert!(paid.iter().all(|a| funders.contains(a)));
+        // Full march wallets, empty turn wallets: a turn's writes wait and
+        // are said; nothing of theirs is taken from the marches.
+        set(&mut k, &march, 50_000_000);
+        put_writes(&mut k, "skip", Class::D, 2);
+        let (n, paid) = send_once(&mut k).await;
+        assert_eq!((n, paid.len()), ((0, 2), 0));
+        assert_eq!(k.engine.unpaid(), BTreeMap::from([("skip", 2)]));
+    }
+
+    /// Each write keeps back what it creates itself: a wallet with little
+    /// money still pays for a turn's skips and seeds, only the archive needs
+    /// a full one, and what a version may take counts as taken at once.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_each_write_keeps_back_what_it_creates() {
+        let mut k = reserve_keeper(1_000_000_000);
+        k.start().await.unwrap();
+        let turns = k.payers.delay.addresses();
+        for a in &turns {
+            k.payers.set_balance(*a, 10_000_000);
+        }
+        put_writes(&mut k, "skip", Class::D, 2);
+        put_writes(&mut k, "seed", Class::D, 2);
+        put_writes(&mut k, "archive", Class::D, 1);
+        let (n, _) = send_once(&mut k).await;
+        assert_eq!(n, (4, 1));
+        assert_eq!(k.engine.unpaid(), BTreeMap::from([("archive", 1)]));
+        k.payers.set_balance(turns[7], 17_500_000);
+        let (n, paid) = send_once(&mut k).await;
+        assert_eq!((n, paid), ((1, 0), vec![turns[7]]));
+        // 17.5 M less the archive's 16.15 M and the fee.
+        assert!(k.payers.balance(&turns[7]) < 1_350_000);
+    }
+
+    /// The same 10 SOL. With the two old lines most of it goes into march
+    /// wallets and the rest is said to last hours; without them it lasts
+    /// days, the keeper names the lines, and money parked before comes back
+    /// by itself.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_the_same_money_lasts_days_without_the_old_lines() {
+        let mut old = devnet_keeper(2_500_000_000);
+        old.cfg.r99_reveals = 150;
+        old.start().await.unwrap();
+        let mut new = reserve_keeper(2_500_000_000);
+        new.start().await.unwrap();
+        let of = |k: &fkc::FkcKeeper| k.health.funding.clone().unwrap();
+        let (a, b) = (of(&old), of(&new));
+        assert_eq!(a.level, health::Level::Critical);
+        assert!(a.days_left < 0.5, "{}", a.days_left);
+        assert_eq!(b.level, health::Level::Low);
+        assert!(b.days_left > 2.0, "{}", b.days_left);
+        assert_eq!(b.money.short_by(), 0);
+        let said = |k: &fkc::FkcKeeper, w: &str| k.health.lines.iter().any(|l| l.contains(w));
+        assert!(said(
+            &old,
+            "keeper.toml: reveal_floor = 36000000 fills each march wallet to 0.054 SOL where 0.006 is enough"
+        ));
+        assert!(said(&old, "keeper.toml: send_spare_lamports = 31861760 "));
+        assert!(!said(&new, "keeper.toml: "));
+        // Wallets filled under the old lines: swept down to what a march
+        // needs.
+        for a in new.payers.reveal.addresses() {
+            new.payers.set_balance(a, 54_000_000);
+        }
+        let march = new.payers.reveal.addresses();
+        let back: u64 = new
+            .payers
+            .care_plan(new.engine.wallet_minimum())
+            .iter()
+            .filter(|t| march.contains(&t.from))
+            .map(|t| t.lamports)
+            .sum();
+        assert!(back > 7_000_000_000, "{back}");
     }
 
     /// verify-pr290 (break V4): a care-only poll (`Engine::poll_kind`)

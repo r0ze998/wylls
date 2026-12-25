@@ -347,6 +347,10 @@ struct Pending {
     /// Added to every version's bid (milli): orders the Reveals of one
     /// group sent in the same slot so a block lands them in rank order (W4-C).
     bonus_milli: u64,
+    /// keeper-reserve: what this write takes from its payer besides the fee
+    /// when its kind does not say ([`Engine::set_front`]: a transfer's
+    /// lamports).
+    front: Option<u64>,
 }
 
 /// What one step did.
@@ -433,6 +437,13 @@ pub struct Engine {
     /// would refuse the transaction, which is a dropped send that only a
     /// history search can settle. 0: fee only.
     pub payer_reserve: u64,
+    /// keeper-reserve: the cluster's rent, once read (the keeper sets it
+    /// with `payer_reserve`): a payer must also cover the rent of what its
+    /// write creates ([`crate::front`]).
+    pub rent: Option<fclient::rent::RentSysvar>,
+    /// keeper-reserve: Reveal versions a wallet outside the march pool paid
+    /// for, because no march wallet could (total).
+    pub march_borrowed: u64,
     /// fix-keeper-care: sends skipped for want of a funded payer (total).
     pub unfunded_skips: u64,
     /// loud-keeper: the writes among the pending ones that no wallet could
@@ -666,6 +677,8 @@ impl Engine {
             feed_statuses_used: 0,
             feed_only: false,
             payer_reserve: 0,
+            rent: None,
+            march_borrowed: 0,
             unfunded_skips: 0,
             unpaid: BTreeSet::new(),
             cancelled_orphans: HashMap::new(),
@@ -969,6 +982,7 @@ impl Engine {
                 heap: None,
                 contested: false,
                 bonus_milli: 0,
+                front: None,
                 spec,
             },
         );
@@ -1187,6 +1201,60 @@ impl Engine {
     pub fn set_bid_bonus(&mut self, key: &str, milli: u64) {
         if let Some(p) = self.pending.get_mut(key) {
             p.bonus_milli = milli;
+        }
+    }
+
+    /// keeper-reserve: what a pending write takes from its payer besides the
+    /// fee, for a kind [`crate::front`] cannot know (a transfer's lamports).
+    pub fn set_front(&mut self, key: &str, lamports: u64) {
+        if let Some(p) = self.pending.get_mut(key) {
+            p.front = Some(lamports);
+        }
+    }
+
+    /// keeper-reserve: the rent-exempt minimum of a wallet itself.
+    pub fn wallet_minimum(&self) -> u64 {
+        self.rent
+            .and_then(|r| r.minimum_balance(0))
+            .unwrap_or(self.payer_reserve)
+    }
+
+    /// keeper-reserve: `(front, reserve)` of a write: what its version may
+    /// take from the payer besides the fee, and what the payer must hold
+    /// besides the fee. The configured spare (`payer_reserve`) is a lower
+    /// bound for every write but a transfer: a funder's money is there to be
+    /// moved.
+    fn front_and_reserve(&self, p: &Pending) -> (u64, u64) {
+        let front = p
+            .front
+            .unwrap_or_else(|| crate::front::front(p.spec.kind, self.rent.as_ref()));
+        let own = self.wallet_minimum().saturating_add(front);
+        let reserve = if p.spec.kind == PAYER_CARE_KIND {
+            own
+        } else {
+            own.max(self.payer_reserve)
+        };
+        (front, reserve)
+    }
+
+    /// keeper-reserve: what a wallet of each pool always keeps, and what it
+    /// must hold to pay for the dearest write of its pool.
+    pub fn wallet_needs(&self) -> crate::pools::WalletNeeds {
+        let own = self.wallet_minimum();
+        let keep = own.max(self.payer_reserve);
+        let of = |kind: &str| {
+            keep.max(own.saturating_add(crate::front::front(kind, self.rent.as_ref())))
+                .saturating_add(fees::LAMPORTS_PER_SIGNATURE)
+        };
+        crate::pools::WalletNeeds {
+            funder_keeps: own,
+            keeps: keep,
+            march: crate::front::MARCH_KINDS
+                .iter()
+                .map(|&k| of(k))
+                .max()
+                .unwrap_or(keep),
+            turn: of(crate::front::DEAREST_TURN_KIND),
         }
     }
 
@@ -2184,9 +2252,10 @@ impl Engine {
             // and goes out once payer care has topped a payer up. Checked
             // before the blockhash is fetched (no RPC when every payer is
             // drained) at the least possible fee, and below at the real one.
-            let min_need = self
-                .payer_reserve
-                .saturating_add(fees::LAMPORTS_PER_SIGNATURE);
+            // keeper-reserve: the payer also keeps back what this kind of
+            // write may take from it, not what the dearest kind would.
+            let (front, reserve) = self.front_and_reserve(p);
+            let min_need = reserve.saturating_add(fees::LAMPORTS_PER_SIGNATURE);
             let mut payer = if payers.can_pay(&payer.pubkey(), min_need) {
                 payer
             } else {
@@ -2198,7 +2267,7 @@ impl Engine {
                     _ => {
                         report.unfunded += 1;
                         self.unfunded_skips += 1;
-                        self.unpaid.insert(k);
+                        self.leave_unpaid(k);
                         continue;
                     }
                 }
@@ -2260,7 +2329,7 @@ impl Engine {
                 budget.cu_price = fees::cu_price_for(bid, cost, budget.cu_limit);
                 let fee = fees::LAMPORTS_PER_SIGNATURE * shape.sigs as u64
                     + fees::priority_fee(budget.cu_price, budget.cu_limit);
-                let need = fee.saturating_add(self.payer_reserve);
+                let need = fee.saturating_add(reserve);
                 if payers.can_pay(&ctx.payer, need) {
                     break Some((ctx, ixs, budget, fee, bh));
                 }
@@ -2276,7 +2345,7 @@ impl Engine {
             let Some((ctx, ixs, budget, fee, bh)) = priced else {
                 report.unfunded += 1;
                 self.unfunded_skips += 1;
-                self.unpaid.insert(k);
+                self.leave_unpaid(k);
                 continue;
             };
             self.unpaid.remove(&k);
@@ -2331,9 +2400,14 @@ impl Engine {
                 housekeeping_sent += 1;
             }
             // Reserve the fee even if RPC returned an error: the chain may
-            // have received the exact signature, and it can still land.
-            payers.note_spend(&ctx.payer, fee);
+            // have received the exact signature, and it can still land. So
+            // may the rent it takes (keeper-reserve): until the next balance
+            // read the wallet counts as having paid both.
+            payers.note_spend(&ctx.payer, fee.saturating_add(front));
             let p = self.pending.get_mut(&k).expect("pending");
+            if p.spec.class == Class::W && !payers.in_pool(Class::W, &ctx.payer) {
+                self.march_borrowed += 1;
+            }
             p.write_id = Some(write_id);
             if p.first_slot.is_none() {
                 p.first_slot = Some(slot);
@@ -2360,6 +2434,27 @@ impl Engine {
                     .push((k.clone(), format!("send outcome unknown: {e}"))),
             }
             self.mark_contested(&k, slot, journal, report);
+        }
+    }
+
+    /// loud-keeper: a write no wallet can pay for waits, and is said.
+    ///
+    /// keeper-reserve: except a top-up (it has no version yet: a signed one
+    /// is never sent twice). It waits for one funder's balance, but while a
+    /// top-up is pending nobody plans another or reads a balance again
+    /// ([`Self::care_unresolved`]): one funder a few lamports short stopped
+    /// all payer care for good, and money the operator sent afterwards was
+    /// not seen until a restart. Dropped, it is planned again from fresh
+    /// balances by the next care pass.
+    fn leave_unpaid(&mut self, key: String) {
+        if self
+            .pending
+            .get(&key)
+            .is_some_and(|p| p.spec.kind == PAYER_CARE_KIND && p.versions.is_empty())
+        {
+            self.pending.remove(&key);
+        } else {
+            self.unpaid.insert(key);
         }
     }
 
