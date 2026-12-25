@@ -44,6 +44,14 @@ test('in a button the Japanese words that broke are kept whole; its title says t
   assert.match(bar([button({ why: '先に訓練しましょう' })]), / title="先に訓練しましょう"/, 'a title is not a narrow column');
 });
 
+test('on a phone the row of how many to train fits its card: a smaller gap and smaller keys; the narrowest phones have the presets on a second line', () => {
+  const sheet = css('conquest-hand.css'), part = w => sheet.split('\n@media ').filter(b => b.startsWith(`(max-width: ${w}px)`)).join('\n');
+  assert.match(part(409), /\.hand-pop \.pop-count \.pop-n \{ flex: none; min-width: 3\.5em; white-space: nowrap; \}/, 'the number is never squeezed');
+  assert.match(part(409), /\.hand-pop \.pop-presets \.btn \{ padding-inline: 6px; \}/);
+  assert.match(part(349), /\.hand-pop \.pop-count \{ flex-wrap: wrap; \}/);
+  assert.match(css('frontier.css'), /\.pop-presets \.btn \{ min-width: 44px; \}/, 'a finger\'s width stays');
+});
+
 test('the note and every card wrap Japanese between phrases, by a rule of the sheet and with no box of their own', () => {
   const out = bar([button()], { note: 'n', noteTone: 'why' });
   assert.match(out, /<\/div>\s*<p class="hand-note hand-note-why">n<\/p>/, 'the note is the bar\'s own child');

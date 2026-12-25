@@ -24,6 +24,8 @@ test('the host table fits the paper: names whole, the stance and the result may 
   // Safari knows no auto-phrase: without this its cells are one letter wide
   assert.match(css, /@supports not \(word-break: auto-phrase\) \{\s*:lang\(ja\) \.report \.stores td \{ word-break: keep-all; \}/);
   assert.match(css, /:lang\(ja\) \.report :is\([^{]*\) \{ word-break: auto-phrase; \}/);
+  // (「（あなたの国の全軍｜勢）」: two lines of like length break before 「全軍勢」)
+  assert.match(css, /:lang\(ja\) \.report \.mine-mark \{ text-wrap: balance; \}/);
   // a phone of 360 px or less: four columns of 14 px letters need up to 336 px of its 332
   const small = css.match(/@media \(max-width: 374px\) \{\n([\s\S]*?)\n\}/)?.[1] ?? '';
   assert.match(small, /\.report \.stores \{[^}]*font-size: var\(--t1\); \}/); assert.match(small, /\.report \.stores :is\(th, td\) \{ padding-left: 2px; padding-right: 2px; \}/);

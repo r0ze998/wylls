@@ -82,9 +82,10 @@
 @container (max-width: 679px) { .kh-row { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; } .kh-row-where { grid-column: 1 / -1; } .kh-odds-defend .kh-fig-v { white-space: normal; } .kh-fig-hold, .kh-row-go { display: none; } }
 /* (a phone of 375 px or less: the figures beside the odds took all the room they wished and left the odds none, "od/ds" in the demo's first
    list at 360 px and nothing at all at 320. Now the odds keep their longest word whole and the defenders' label wraps — it needs no "…"
-   then, which Chrome drew over the blank half of its closing bracket. Under 310 px the odds have a line of their own.) */
+   then, which Chrome drew over the blank half of its closing bracket. Under 310 px the odds have a line of their own, lower on the
+   key where its ground is lighter: "Too few" is a shade lighter there, 4.3 to 4.9 against it.) */
 @container (max-width: 339px) { .kh-row { grid-template-columns: auto minmax(min-content, 1fr) max-content; } .kh-fig-odds { grid-template-columns: 16px minmax(min-content, 1fr); } .kh-fig-fog .kh-fig-k { text-overflow: clip; } }
-@container (max-width: 309px) { .kh-row { grid-template-columns: minmax(0, 1fr) auto; } .kh-fig-odds { grid-column: 1 / -1; order: 1; } }
+@container (max-width: 309px) { .kh-row { grid-template-columns: minmax(0, 1fr) auto; } .kh-fig-odds { grid-column: 1 / -1; order: 1; } .kh-fig-odds.kh-odds-poor .kh-fig-v { color: #f59a7e; } }
 
 /* ---- the keep's panel (the province's inspector; the nation tab) */
 #panel-body .kp, .kp { margin: 12px 0 0; padding: 0 0 10px; border: 0; border-radius: 10px; overflow: hidden; background: var(--plate-bg); color: var(--hud-ink); box-shadow: 0 0 0 1px var(--brass-lo), 0 0 0 2px rgba(0,0,0,.35), 0 6px 16px rgba(0,0,0,.28), var(--plate-edge); }
@@ -265,6 +266,7 @@
 .report .stores .person { flex-wrap: wrap; gap: 2px 8px; }
 .report .stores .person-name { overflow-wrap: normal; word-break: keep-all; }
 :lang(ja) .report :is(p, li, td, .doc-place, .mine-mark) { word-break: auto-phrase; }
+:lang(ja) .report .mine-mark { text-wrap: balance; } /* (「（あなたの国の全軍｜勢）」 at 360 px: for that rule 「全軍」 is a phrase; two lines of like length break before it) */
 /* (Safari has no auto-phrase, and there a cell that may wrap was as narrow as one letter: 「突 / 撃」 upright. A stance is held
    whole; a fate too, up to four letters, and only a longer one parts.) */
 @supports not (word-break: auto-phrase) {
@@ -293,6 +295,15 @@
   .panel:not([data-doc="wide"]) .report .stores { font-size: var(--t1); }
 }
 @media (min-width: 1600px) { .report-proof .facts, .report-proof .verify-steps { font-size: var(--t2); line-height: 1.6; } .report-proof code { font-size: 14px; } }
+
+/* ---- how many to train (hud/hand.mjs countRow), on a phone: with 「最大 30,000」 among its presets the row ran past the card's edge at
+   390 px, with 「最大 900」 too at 375 px and less, and that key was cut. The number keeps its five digits, the keys their 44 px; below
+   350 px the presets stand on a line of their own when there are three. */
+@media (max-width: 409px) {
+  .hand-pop .pop-count { gap: 4px; } .hand-pop .pop-count .pop-n { flex: none; min-width: 3.5em; white-space: nowrap; }
+  .hand-pop .pop-presets .btn { padding-inline: 6px; }
+}
+@media (max-width: 349px) { .hand-pop .pop-count { flex-wrap: wrap; } .hand-pop .pop-presets { flex: 1 1 auto; margin-left: 0; } .hand-pop .pop-presets .btn { flex: 1 1 auto; } }
 
 /* ---- the demo sheet (`?fx=hand-…`: a sample from real records, under the demo tag; hud/handdemo.mjs) */
 .hand-demo { position: fixed; z-index: 60; right: var(--edge); top: calc(var(--strip) + var(--edge)); width: var(--drawer-w); max-height: calc(100dvh - var(--strip) - 2 * var(--edge)); overflow: auto; padding: 12px; border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: var(--paper-edge), var(--shadow); font: var(--t2)/1.5 var(--ui); }
