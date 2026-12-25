@@ -4397,7 +4397,7 @@ mod tests {
         let line = k.health.lines.back().unwrap().clone();
         assert!(line.starts_with("WARNING: "), "{line}");
         assert!(
-            line.contains("UNPAID: 10 writes no wallet can pay for (beacon-log 10)"),
+            line.contains("UNPAID: 10 writes no wallet could pay for (beacon-log 10)"),
             "{line}"
         );
         let status = k.status_json(fkc::SLOT, 1_000_000, None);

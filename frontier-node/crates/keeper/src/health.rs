@@ -424,7 +424,7 @@ impl Funding {
                 .map(|(k, n)| format!("{k} {n}"))
                 .collect();
             s.push_str(&format!(
-                "; UNPAID: {} writes no wallet can pay for ({}), for {} min",
+                "; UNPAID: {} writes no wallet could pay for ({}), for {} min",
                 self.unpaid_total(),
                 kinds.join(", "),
                 (now - self.unpaid_since.unwrap_or(now)).max(0) / 60,
@@ -527,6 +527,8 @@ pub struct Health {
     said_level: Option<Level>,
     said_pace: Option<Pace>,
     said_turn: Option<u32>,
+    /// The last line named unpaid writes.
+    said_unpaid: bool,
     warned: Option<Instant>,
     filed: Option<Instant>,
     /// Why the file could not be written (said once).
@@ -549,6 +551,7 @@ impl Health {
             said_level: None,
             said_pace: None,
             said_turn: None,
+            said_unpaid: false,
             warned: None,
             filed: None,
             file_error: None,
@@ -663,10 +666,14 @@ impl Health {
         let turn = settling.map(|s| s.turn);
         let warn_again = funding.level >= Level::Critical
             && self.warned.is_none_or(|t| t.elapsed() >= WARN_EVERY);
+        // (money comes before the writes that wait for it go out)
+        let unpaid = funding.unpaid_total() > 0;
+        let paid_again = self.said_unpaid && !unpaid;
         if self.said_level == Some(funding.level)
             && self.said_pace.unwrap_or(Pace::Ok) == pace
             && self.said_turn == turn
             && !warn_again
+            && !paid_again
         {
             return;
         }
@@ -684,6 +691,7 @@ impl Health {
         self.said_level = Some(funding.level);
         self.said_pace = Some(pace);
         self.said_turn = turn;
+        self.said_unpaid = unpaid;
         if funding.level >= Level::Critical {
             self.warned = Some(mono());
         }
@@ -953,7 +961,7 @@ mod tests {
         assert_eq!(h.funding.as_ref().unwrap().level, Level::Empty);
         let line = h.lines.back().unwrap();
         assert!(
-            line.contains("UNPAID: 5 writes no wallet can pay for (seed 2, skip 3)"),
+            line.contains("UNPAID: 5 writes no wallet could pay for (seed 2, skip 3)"),
             "{line}"
         );
         // Rich funders: the top-up is on its way; five minutes later it is
@@ -969,6 +977,23 @@ mod tests {
         h.beat(facts(drained(100 * S), 301));
         assert_eq!(h.funding.as_ref().unwrap().level, Level::Ok);
         assert_eq!(h.funding.as_ref().unwrap().unpaid_since, None);
+        // The money comes a moment before the writes go out: the log's last
+        // word is not UNPAID.
+        let mut h = health();
+        for (at, funder, waiting) in [
+            (0, reserve, true),
+            (60, 100 * S, true),
+            (61, 100 * S, false),
+            (62, 100 * S, false),
+        ] {
+            let mut f = facts(drained(funder), at);
+            if waiting {
+                f.unpaid = unpaid.clone();
+            }
+            h.beat(f);
+        }
+        let named: Vec<bool> = h.lines.iter().map(|l| l.contains("UNPAID")).collect();
+        assert_eq!(named, [true, true, false], "{:?}", h.lines);
     }
 
     fn provinces(rn: &[u32]) -> Vec<(Place, u32)> {
