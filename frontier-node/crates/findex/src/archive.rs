@@ -53,6 +53,10 @@
 //! loses at most one interval of records, which the source re-delivers.
 //! (The first smoke run: one `F_FULLFSYNC` per record — macOS's
 //! `sync_data` — held the herald's ingest minutes behind a busy chain.)
+//!
+//! **The directory sync.** A manifest write ends with a sync of the archive directory: only then do the rename and the
+//! name of a new segment survive a power loss. When it fails the append or commit is an error like any other, never
+//! reported durable; nothing is undone, and [`crate::Findex`] and [`crate::wide_store`] stop until they are reopened.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
@@ -406,6 +410,23 @@ pub struct Archive {
     codec: Codec,
     /// The most one frame's payload may decode to (with a codec, enforced on write and on read).
     frame_max: usize,
+    /// [`sync_dir`]; a test puts a failing one here.
+    sync_dir: fn(&Path) -> io::Result<()>,
+}
+
+/// Syncs a directory: a rename or a new file in it reaches the disk (module note).
+#[cfg(unix)]
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    match File::open(dir)?.sync_all() {
+        // (EINVAL: a file system that syncs no directory, as some network mounts; nothing failed)
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        r => r,
+    }
+}
+/// (a directory cannot be opened as a file here)
+#[cfg(not(unix))]
+fn sync_dir(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 impl Archive {
@@ -488,6 +509,7 @@ impl Archive {
             dirty: false,
             codec,
             frame_max: FRAME_DECODE_MAX,
+            sync_dir,
         };
         a.write_manifest()?;
         Ok(a)
@@ -503,10 +525,12 @@ impl Archive {
         f.write_all(&serde_json::to_vec_pretty(&m).map_err(io_err)?)?;
         f.sync_all()?;
         fs::rename(&tmp, self.dir.join("manifest.json"))?;
-        if let Ok(d) = File::open(&self.dir) {
-            let _ = d.sync_all();
-        }
-        Ok(())
+        (self.sync_dir)(&self.dir).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("the manifest is in place, but the directory sync was not confirmed: {e}"),
+            )
+        })
     }
 
     /// The ingest cursor stored with the last batch.
@@ -1603,5 +1627,62 @@ mod tests {
         fs::write(&seg, &bytes[..10]).unwrap();
         assert!(Archive::open(&d, SEGMENT_BYTES).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    fn dir_sync_fails(_: &Path) -> io::Result<()> {
+        Err(io::Error::other(
+            "injected: the directory could not be synced",
+        ))
+    }
+
+    /// Every append commits: the frames are synced and the manifest renamed, but the directory sync fails. The append is
+    /// an error and stays uncommitted; nothing is deleted, and a reopen reads what is on disk.
+    #[test]
+    fn a_failed_directory_sync_makes_the_append_an_error_and_deletes_nothing() {
+        let r = root("sync-append");
+        let d = r.0.join("archive");
+        let recs: Vec<TxRecord> = (1..=4).map(rec).collect();
+        let mut a = Archive::open(&d, 600_000).unwrap();
+        a.append(&recs[..2], json!({"after": 2})).unwrap();
+        assert!(!a.uncommitted());
+        a.sync_dir = dir_sync_fails;
+        let e = a.append(&recs[2..], json!({"after": 4})).unwrap_err();
+        assert!(
+            e.to_string().contains("directory sync was not confirmed"),
+            "{e}"
+        );
+        assert!(e.to_string().contains("injected"), "the cause is kept: {e}");
+        assert!(a.uncommitted(), "not reported durable");
+        drop(a);
+        let b = Archive::open(&d, 600_000).unwrap();
+        assert_eq!(b.verify(), Ok(b.last_seq()));
+        assert!(b.last_seq() >= 2, "the committed batch is still there");
+        assert_eq!(b.read_after(0).unwrap().len() as u64, b.last_seq());
+    }
+
+    /// Group commit: the same, and a later commit completes it.
+    #[test]
+    fn a_failed_directory_sync_makes_the_commit_an_error_and_keeps_it_pending() {
+        let r = root("sync-commit");
+        let d = r.0.join("archive");
+        let recs: Vec<TxRecord> = (1..=3).map(rec).collect();
+        let mut a = Archive::open(&d, 600_000).unwrap();
+        a.commit_every = std::time::Duration::from_secs(3_600);
+        a.append(&recs, json!({"after": 3})).unwrap();
+        assert!(a.uncommitted());
+        a.sync_dir = dir_sync_fails;
+        let e = a.commit().unwrap_err();
+        assert!(
+            e.to_string().contains("directory sync was not confirmed"),
+            "{e}"
+        );
+        assert!(a.uncommitted(), "still pending after the failed commit");
+        a.sync_dir = sync_dir;
+        a.commit().unwrap();
+        assert!(!a.uncommitted());
+        drop(a);
+        let b = Archive::open(&d, 600_000).unwrap();
+        assert_eq!(b.verify(), Ok(3));
+        assert_eq!(b.cursor(), &json!({"after": 3}));
     }
 }
