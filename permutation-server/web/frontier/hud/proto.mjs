@@ -219,11 +219,13 @@ export function bannerPop(FS, model) {
   if (!s) return '';
   // (a host that could raise its own banner AND widen a banner of the viewer's beside it: its card is the raise, with
   // the widening one press away — the card of that banner, for as long as the player keeps it open)
-  if (s.mode === 'rising' && s.widen && (FS.hand?.widen || FS.hand?.pick?.kind === 'dress')) return ownCard(FS, row, { ...s.widen, r: s.r, mode: 'own', back: true });
-  if (s.mode === 'rising') return raiseCard(FS, row, s);
-  if (s.mode === 'foe') return foeCard(FS, row, s);
-  if (s.mode === 'own') return ownCard(FS, row, s);
-  return noneCard(FS, row, s);
+  // (`village-read`: the page's one rule that breaks no Japanese word over two lines)
+  const whole = card => html`<div class="village-read">${card}</div>`;
+  if (s.mode === 'rising' && s.widen && (FS.hand?.widen || FS.hand?.pick?.kind === 'dress')) return whole(ownCard(FS, row, { ...s.widen, r: s.r, mode: 'own', back: true }));
+  if (s.mode === 'rising') return whole(raiseCard(FS, row, s));
+  if (s.mode === 'foe') return whole(foeCard(FS, row, s));
+  if (s.mode === 'own') return whole(ownCard(FS, row, s));
+  return whole(noneCard(FS, row, s));
 }
 
 // ------------------------------------------------------------------ choosing where a host forms up, or where it marches
@@ -235,17 +237,17 @@ export function bannerPop(FS, model) {
 export function placeLine(FS, a) {
   if (!FS.proto) return '';
   const line = pm.previewLine(FS, a);
-  if (line === null) return a === null ? '' : html`<p class="pop-line proto-place">${tagHtml()}<span>${L`旗を立てられるか確かめています…`}</span></p>`;
+  if (line === null) return a === null ? '' : html`<p class="pop-line village-read proto-place">${tagHtml()}<span>${L`旗を立てられるか確かめています…`}</span></p>`;
   // (land of a banner of the viewer's own: no second banner rises there, but a host newly formed there may walk it)
   // (whatever else the world says of raising a banner there — beside a camp, say —: the land record shows whose the tile is)
   if (!line.ok && int(a?.p) && int(a?.q)) {
     const land = pm.landOf(FS, a.p, a.q), k = land && int(a.tile) ? pm.kindAt(land, a.tile) : null;
     const b = k?.kind === 'banner' ? k.banner : a.code === 'NotOpen' && a.need?.why === 'banner' ? (land?.banners ?? []).find(x => x.slot === a.need.slot) ?? null : null;
-    if (b && pm.isOwnBanner(FS, a.p, a.q, b)) return html`<p class="pop-line proto-place ok">${tagHtml()}${icon('flag')}<span>${L`あなたの旗の土地です：ここに新しく立った軍勢は、この旗を見回れます`}</span></p>`;
+    if (b && pm.isOwnBanner(FS, a.p, a.q, b)) return html`<p class="pop-line village-read proto-place ok">${tagHtml()}${icon('flag')}<span>${L`あなたの旗の土地です：ここに新しく立った軍勢は、この旗を見回れます`}</span></p>`;
     // (the pole of another nation's banner: a host formed here may take that banner or pull it down — the place said only 「ここはもう旗の土地です」)
-    if (b && b.pole === a.tile && int(b.nation) && b.nation !== pm.nationOf(FS)) return html`<p class="pop-line proto-place ok">${tagHtml()}${icon('flag')}<span>${L`${factionName(b.nation)}の旗が立つマスです。ここに立ちつづけると、その旗を取るか倒せます`}</span></p>`;
+    if (b && b.pole === a.tile && int(b.nation) && b.nation !== pm.nationOf(FS)) return html`<p class="pop-line village-read proto-place ok">${tagHtml()}${icon('flag')}<span>${L`${factionName(b.nation)}の旗が立つマスです。ここに立ちつづけると、その旗を取るか倒せます`}</span></p>`;
   }
-  return html`<p class="pop-line proto-place${line.ok ? ' ok' : ' no'}">${tagHtml()}${icon('flag')}<span>${line.ok ? L`ここに立てば旗を立てられます：${line.text}${pm.clockOf(FS, line.wait)}` : L`ここでは旗を立てられません：${line.text}`}</span></p>`;
+  return html`<p class="pop-line village-read proto-place${line.ok ? ' ok' : ' no'}">${tagHtml()}${icon('flag')}<span>${line.ok ? L`ここに立てば旗を立てられます：${line.text}${pm.clockOf(FS, line.wait)}` : L`ここでは旗を立てられません：${line.text}`}</span></p>`;
 }
 
 /**
@@ -253,7 +255,8 @@ export function placeLine(FS, a) {
  * the order names, stands the turns the world says, and the province is settled a turn behind the clock). '' with
  * the prototype off, for a host that does not fight, or while no destination and arrival are chosen.
  */
-export function marchLine(FS, { arrive = null, answer, dest = null, forecast = null, crowd = false, shift = null } = {}) {
+export function marchLine(FS, order) { const line = marchLineOf(FS, order); return line ? html`<div class="village-read">${line}</div>` : ''; }
+function marchLineOf(FS, { arrive = null, answer, dest = null, forecast = null, crowd = false, shift = null } = {}) {
   if (!FS.proto || !int(arrive)) return '';
   // (the sample world lets one host of a citizen into a province in a turn — its own list of what it does more simply
   // than the program says so —: a second march of the viewer's sealed for the same turn would be turned back at the
@@ -303,12 +306,15 @@ export function ticker(FS, { open = true } = {}) {
   const m = FS.proto ? pm.standingsModel(FS) : null;
   if (!m) return '';
   const all = L`領土の得点（試作）：${m.rows.map(r => `${factionName(r.nation)} ${pm.pctText(r.share)}%`).join(' · ')}`;
+  // (a phone's closed score: its own row is 30 px high, so a press on the note under it opens it as well; and in its own box
+  // the note may take a second line — the English one was cut at the card's edge, 「…It is not a chain rec」)
+  const note = html`<p class="proto-note pt-note village-read">${m.note}</p>`;
   return html`<button type="button" class="proto-ticker${open ? ' open' : ''}" data-act="proto-ticker" aria-expanded="${open ? 'true' : 'false'}" aria-label="${all}">
       <span class="pt-title">${L`領土の得点`}${tagHtml()}</span>
       <span class="pt-rows">${m.rows.map((r, i) => html`<span class="pt-row${r.mine ? ' mine' : ''}"><span class="pt-rank num">${i + 1}</span>${crest(r.nation)}<span class="pt-name">${factionName(r.nation)}</span><span class="pt-share num">${pm.pctText(r.share)}%</span></span>`)}</span>
     </button>
-    ${open ? html`<p class="proto-note pt-how">${L`これまでの全マス・ターンに占める各国の割合です。持っているマスが毎ターン1点になるので、数字はゆっくり動きます。`}</p>` : ''}
-    <p class="proto-note pt-note">${m.note}</p>`;
+    ${open ? html`<p class="proto-note pt-how village-read">${L`これまでの全マス・ターンに占める各国の割合です。持っているマスが毎ターン1点になるので、数字はゆっくり動きます。`}</p>` : ''}
+    ${open ? note : html`<div class="village-read" data-act="proto-ticker">${note}</div>`}`;
 }
 
 // ------------------------------------------------------------------ the province card and a tile's lines (the inspector)
@@ -327,7 +333,7 @@ export function provinceCard(FS, p, q) {
   const counts = m.counts.map(c => `${factionName(c.nation)} ${fmtNum(c.paid)}`).join(' · ');
   const mine = m.mine ? (m.mine.ceiling === null ? L`あなたの国 ${fmtNum(m.mine.counted)}マス` : L`あなたの国 ${fmtNum(m.mine.counted)}/${fmtNum(m.mine.ceiling)}`) : '';
   const you = m.banners.per === null ? L`あなた ${fmtNum(m.banners.here)}本` : L`あなた ${fmtNum(m.banners.here)}/${fmtNum(m.banners.per)}本`;
-  return html`<section class="proto-prov" aria-label="${L`この州の土地（試作）`}">
+  return html`<section class="proto-prov village-read" aria-label="${L`この州の土地（試作）`}">
     <h4 class="proto-h">${icon('flag')}${L`この州の土地`}${tagHtml()}</h4>
     <div class="ps-bar" role="img" aria-label="${counts}">${raw(`<svg viewBox="0 0 ${Math.max(610, at * 10)} 16" preserveAspectRatio="none" aria-hidden="true" focusable="false">${seg.join('')}</svg>`)}</div>
     <p class="ps-counts num">${counts}</p>
@@ -365,14 +371,14 @@ export function tileCard(FS, p, q, tile, { siteOwner: owner = null } = {}) {
     const holder = int(land.holderNation) ? land.holderNation : null;
     body = html`<p class="pop-line proto-line">${holder === nation ? L`国の共有地（まだ誰の旗もありません）` : holder !== null ? L`${factionName(holder)}の共有地（まだ誰の旗もありません）` : L`まだ誰の旗もありません`}</p>`;
   } else return provinceCard(FS, p, q);
-  return html`<section class="proto-tile"><h4 class="proto-h">${icon('flag')}${L`このマスの土地`}${tagHtml()}</h4>${body}</section>${provinceCard(FS, p, q)}`;
+  return html`<section class="proto-tile village-read"><h4 class="proto-h">${icon('flag')}${L`このマスの土地`}${tagHtml()}</h4>${body}</section>${provinceCard(FS, p, q)}`;
 }
 
 // ------------------------------------------------------------------ the legend and the Scout's card
 /** The legend's one entry. '' with the prototype off. */
 export function legend(FS) {
   if (!FS.proto) return '';
-  return html`<section class="vcard proto-legend-hud" aria-labelledby="proto-legend-t"><h3 id="proto-legend-t" class="proto-h">${icon('flag')}${L`旗の土地`}${tagHtml()}</h3>
+  return html`<section class="vcard proto-legend-hud village-read" aria-labelledby="proto-legend-t"><h3 id="proto-legend-t" class="proto-h">${icon('flag')}${L`旗の土地`}${tagHtml()}</h3>
     <p>${L`旗の土地・国の共有地・村の土地の色分けは、設計中の「旗のルール」の試作です。`}</p>
     <p class="proto-note">${pm.labelText(FS.proto.claims)}</p></section>`;
 }
@@ -381,7 +387,7 @@ export function legend(FS) {
 export function exploreLine(FS) {
   const m = FS.proto ? pm.plateModel(FS) : null;
   if (!m || m.explore === null) return '';
-  return html`<p class="pop-line proto-place${m.explore > 0 ? '' : ' no'}">${tagHtml()}<span>${m.explore > 0 ? L`今日の探索：あと${fmtNum(m.explore)}マス` : pm.refusalText('ExploreLimit')}</span></p>`;
+  return html`<p class="pop-line village-read proto-place${m.explore > 0 ? '' : ' no'}">${tagHtml()}<span>${m.explore > 0 ? L`今日の探索：あと${fmtNum(m.explore)}マス` : pm.refusalText('ExploreLimit')}</span></p>`;
 }
 
 /**
@@ -390,7 +396,7 @@ export function exploreLine(FS) {
  */
 export function whyLine(FS) {
   if (!FS.proto || FS.hand?.protoWhy !== 'walk') return '';
-  return html`<p class="pop-line proto-place ok">${tagHtml()}${icon('flag')}<span>${L`旗の土地に新しく立った軍勢が見回れます`}</span></p>`;
+  return html`<p class="pop-line village-read proto-place ok">${tagHtml()}${icon('flag')}<span>${L`旗の土地に新しく立った軍勢が見回れます`}</span></p>`;
 }
 
 // ------------------------------------------------------------------ the guide (PROTOTYPE-SPEC section 8)
@@ -405,7 +411,7 @@ export function guideNext(FS) {
 /** The guide's sentence for its step `id`, as one line of the prototype on the card that step opens ('' when the guide is at another step). */
 export function stepLine(FS, id) {
   const g = FS.proto ? pm.guideModel(FS) : null;
-  return g && g.current === id && g.text ? html`<p class="pop-line proto-place ok">${tagHtml()}${icon('flag')}<span>${g.text}</span></p>` : '';
+  return g && g.current === id && g.text ? html`<p class="pop-line village-read proto-place ok">${tagHtml()}${icon('flag')}<span>${g.text}</span></p>` : '';
 }
 /**
  * The bar's one line for a fighting host that is in hand with no card open while the guide is at the march: on a
@@ -420,7 +426,7 @@ export function armedNote(FS, model) {
   // where a banner could rise. The world was asked about every tile of that province for this host — the preview
   // route —, and the widest of its answers is one press away; any other tile can still be pressed)
   const b = FS.proto.marchBest ?? null, best = b && String(b.host) === String(model.host.id) && int(b.tile) && pm.landOf(FS, b.p, b.q)?.resolvedNext === b.r ? b : null;
-  return html`${tagHtml()}<span class="an-long">${g.text} </span>${L`行き先のマスを押します：つぎの旗は、進軍した先に立てられます`}${best
+  return html`${tagHtml()}<span class="village-read"><span class="an-long">${g.text} </span>${L`行き先のマスを押します：つぎの旗は、進軍した先に立てられます`}</span>${best
     ? html` <button type="button" class="btn small primary an-best" data-act="proto-march-best" data-p="${best.p}" data-q="${best.q}" data-tile="${best.tile}">${icon('flag')}${L`いちばん広く取れるマスを選ぶ（+${fmtNum(best.size)}マス）`}</button>` : ''}`;
 }
 /**
@@ -438,7 +444,7 @@ export function guideCard(FS) {
   const g = FS.proto ? pm.guideModel(FS) : null;
   if (!g) return '';
   const attrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
-  return html`<section class="vcard onboarding proto-guide" aria-labelledby="proto-guide-t"><h3 id="proto-guide-t" class="proto-h">${icon('flag')}${L`旗のガイド`}${tagHtml()}<span class="pg-n num">${fmtNum(g.n)}/${fmtNum(g.total)}</span></h3>
+  return html`<section class="vcard onboarding proto-guide village-read" aria-labelledby="proto-guide-t"><h3 id="proto-guide-t" class="proto-h">${icon('flag')}${L`旗のガイド`}${tagHtml()}<span class="pg-n num">${fmtNum(g.n)}/${fmtNum(g.total)}</span></h3>
     <ol class="checklist">${g.steps.map(s => html`<li class="${s.status === 'done' ? 'done' : s.status === 'current' ? 'now' : ''}" ${raw(s.status === 'current' ? 'aria-current="step"' : '')}><span class="ck-mark" aria-hidden="true">${s.status === 'done' ? icon('check') : ''}</span><span class="ck-name">${s.name ?? pm.stepName(s.id)}</span></li>`)}</ol>
     <div class="ck-now"><p>${g.text}</p>${g.go ? html`<div class="actions"><button type="button" class="btn primary" data-act="${g.go.act}" ${attrs(g.go.data)}>${g.go.label}</button></div>` : ''}</div>
     <p class="proto-note">${pm.labelText(FS.proto.claims)}</p></section>`;
