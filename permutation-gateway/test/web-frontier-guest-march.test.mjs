@@ -199,7 +199,8 @@ test('a busy world names its wait — in the answer, or only in its header; at t
 test('every refusal the gateway makes before its send is on the list, read from its source; the two that may be a sent march are not', () => {
   const act = readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8'), sponsor = readFileSync(new URL('../src/frontier/join-sponsor.mjs', import.meta.url), 'utf8');
   const part = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, from); return src.slice(a, b); };
-  const said = [part(act, 'async sponsoredMarchSubmit(', '\n    },'), part(act, 'const sponsoredSend = async', '\n  };'), part(act, 'const requireSponsor =', '\n'), part(act, 'const balanceOf =', '\n'), part(sponsor, 'reserveAct({', '\n  }\n}')].join('\n');
+  const said = [part(act, 'async sponsoredMarchSubmit(', '\n    },'), part(act, 'const sponsoredSend = async', '\n  };'), part(act, 'const requireSponsor =', '\n'), part(act, 'const balanceOf =', '\n'), part(sponsor, 'reserveAct({', '\n  }\n}'),
+    ...(sponsor.includes('const ACT_REFUSAL = ') ? [part(sponsor, 'const ACT_REFUSAL = ', '\n}')] : [])].join('\n');   // (a gateway that shares its places out names the limits in a table)
   const named = new Set([...said.matchAll(/'((?:LocalMarch|LocalAct|SponsorMarch|SponsorAct)[A-Z][A-Za-z]*)'/g)].map(m => m[1]).filter(c => !['LocalActError', 'LocalMarchError'].includes(c)));
   assert.ok(named.size > 20, [...named].join());
   // (the shared march checks' own refusals; the four of local play's relay alone are never said on this route)
@@ -268,7 +269,7 @@ test('"over" from the relay is one node\'s word: not believed right after the se
     w.http.swap = async (path, run) => { if (path.endsWith('/march/status') && ++polls === 3) { w.chain.status = { slot: 93, confirmationStatus: 'confirmed', err: null }; } return run(); };
     assert.deepEqual(await r.track(), { ok: true, slot: null }); assert.equal(polls, 3); }
   // once a blockhash of that age can be over, the word ends the following — the march stays held, and is looked for
-  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0; w.clock.t += GUEST_OVER_FROM_MS;
+  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0; w.clock.t += GUEST_OVER_FROM_MS; w.chain.height += 151; w.chain.slot = 301;
     w.http.swap = async (path, run) => { if (path.endsWith('/march/status')) polls++; return run(); };
     assert.deepEqual(await r.track(), { ok: false, state: 'unconfirmed', code: 'Unconfirmed' }); assert.equal(polls, 1); assert.deepEqual(w.sender.held(null), [r.signature]);
     // … it had landed after all
