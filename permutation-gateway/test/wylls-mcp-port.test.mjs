@@ -9,14 +9,20 @@
 //   - the masked state never names a ruler's persona or kind; every string of every output is whitelisted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createHeadlessMatch, replayWorld, warWorldOptions, lockstepClock, realtimeClock, WALL0 } from '../mcp/headless-match.mjs';
 import { createWarPort, placesOf, replayPort, portRefusal, PORT_CAPS } from '../screens/warport.mjs';
 import { createPaths } from '../screens/warport-paths.mjs';
-import { validate, scanOutput, TOOLS, TOOL, SHARE_PCTS, AGENT_LABEL, MATCH_TURNS, TURN_MAX } from '../screens/warport-schema.mjs';
-import { PERSONA_IDS } from '../screens/demopersona.mjs';
+import { validate, scanOutput, TOOLS, TOOL, SHARE_PCTS, AGENT_LABEL, MATCH_TURNS, TURN_MAX, BUILD_NAMES, UNIT_NAMES, TECH_NAMES, PHRASE_WORDS, ORDER_SCHEMAS, DIPLOMACY_SCHEMAS } from '../screens/warport-schema.mjs';
+import { INSTRUCTIONS } from '../mcp/wylls-mcp.mjs';
+import { PERSONA_IDS, PHRASES } from '../screens/demopersona.mjs';
+import { DEMO_PACT } from '../screens/demopact.mjs';
+import { DEMO_DIPLOMACY } from '../screens/demodiplo.mjs';
 import { timeoutRanks } from '../screens/demowar.mjs';
-import { BUILDINGS } from '../screens/rules.mjs';
+import { BUILDINGS, ITEM_TIER_UP } from '../screens/rules.mjs';
+import { BUILD_ITEMS } from '../../permutation-server/web/frontier/fland.mjs';
+import { UNIT_STATS, BEATS } from '../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { canonical } from '../demo/src/warhash.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
@@ -191,6 +197,116 @@ test('the troops on a place, as far as the seat may know: all of them in sight; 
   assert.deepEqual(see(host(0, 31)), all, 'an army next to it sees all');
   assert.deepEqual(see(host(0, 31, 2)), [{ nation: 2, troops: 110 }], 'an army still being formed sees nothing');
   assert.deepEqual(see({}, [{ p: 1, q: 0, tile: 29 }]), all, 'so does the seat\'s own land next to it');
+});
+
+test('the orders in the state are the orders the world takes: over a whole match every one listed is applied, with its arrival and its place in the queue as told, and every one told impossible is refused for the reason told', async () => {
+  const m = await createHeadlessMatch({ seed: 12, nation: 1, caps: { maxOrdersPerTurn: 1000 } }), { port } = m, id = ids();
+  let x = 7; const pick = list => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return list[Math.floor((x / 2 ** 32) * list.length)]; };
+  const send = (T, orders, commit = false) => port.submit({ requestId: id(), turn: T, orders, commit });
+  const kinds = new Set(), reasons = new Set();
+  for (let last = -1; ;) {
+    const s = port.state(), T = s.match.turn;
+    if (s.result) { assert.deepEqual(s.allowedOrders, [], 'nothing can be ordered once the match is over'); break; }
+    if (T !== last) {
+      last = T;
+      const full = port.state('full');
+      assert.deepEqual(full.allowedOrders.filter(o => o.ok), s.allowedOrders, `T${T}: compact lists what is possible, full also what is not`);
+      const no = pick(full.allowedOrders.filter(o => !o.ok));
+      if (no) {
+        const r = await send(T, [no.order]);
+        assert.deepEqual([r.applied, r.refused[0].code, r.refused[0].short], [[], no.reason, no.short], `T${T}: ${JSON.stringify(no)}`);
+        reasons.add(no.reason);
+      }
+    }
+    // (not the garrison: it takes every spearman of the reserve — the next test sends it)
+    const kind = pick([...new Set(s.allowedOrders.map(o => o.order.kind))].filter(k => k !== 'garrison').flatMap(k => (['train', 'muster', 'march'].includes(k) ? [k, k, k, k] : [k])));
+    if (!kind || T % 4 === x % 4) { await send(T, [], true); continue; }
+    const o = pick(s.allowedOrders.filter(y => y.order.kind === kind)), r = await send(T, [o.order]), you = port.state().you;
+    assert.equal(r.refused.length, 0, `T${T}: listed, yet refused: ${JSON.stringify(o)} ${JSON.stringify(r.refused)}`);
+    kinds.add(kind);
+    if (kind === 'march') assert.equal(you.marches.find(y => y.host === o.order.host).arriveTurn, o.arriveTurn, `T${T}: the arrival`);
+    if (kind === 'build') assert.deepEqual([you.queue.at(-1).name, Math.max(1, Math.ceil(you.queue.at(-1).doneIn / 600))], [o.name, o.turns], `T${T}: the last in the queue`);
+  }
+  assert.deepEqual([...kinds].sort(), ['build', 'caravan', 'march', 'muster', 'research', 'territory', 'train'], 'the premise: every other kind was sent');
+  assert.ok(reasons.has('Insufficient') && reasons.size > 1, `the premise: more than one reason (${[...reasons]})`);
+});
+
+test('a march is told as the page tells it before it is sent: when it arrives, who stands there and how many would be left; the state has it two turns after the arrival', async () => {
+  const { port } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids();
+  const send = (T, orders, commit = false) => port.submit({ requestId: id(), turn: T, orders, commit });
+  await send(0, [{ kind: 'train', unit: 0, n: 500 }, { kind: 'muster', unit: 0, troops: 400, tile: port.state().you.village.tile }]);
+  const guard = port.state().allowedOrders.find(y => y.order.kind === 'garrison');
+  assert.deepEqual([guard.order, (await send(0, [guard.order], true)).refused], [{ kind: 'garrison', delta: 100 }, []], 'what is left of the reserve may go into the village');
+  assert.deepEqual([port.state().you.hosts[0].marchFrom, port.state().allowedOrders.some(o => o.order.kind === 'march')], [null, false], 'being formed: no march');
+  await send(1, [], true);
+  const s = port.state(), o = s.allowedOrders.find(y => y.order.kind === 'march' && y.to === 'castle' && y.nation === 1);
+  assert.deepEqual([s.you.hosts[0].marchFrom, o.arriveTurn, o.foes], [2, 5, 110]);
+  assert.ok(o.left[0] > 300 && o.left[1] < 400 && o.left[0] <= o.left[1] && o.stays === 1, JSON.stringify(o));
+  await send(2, [o.order], true);
+  for (let T = 3; T < o.arriveTurn + port.state('full').rules.turns.toldAfter; T++) { assert.equal(port.state().castles[1].holder, 1); await send(T, [], true); }
+  const there = port.state(), host = there.you.hosts[0];
+  assert.equal(there.castles[1].holder, 0, 'the castle is taken');
+  assert.ok(host.troops >= o.left[0] && host.troops <= o.left[1], `${host.troops} of ${JSON.stringify(o.left)}`);
+});
+
+test('a castle of a pact partner: the march says so before it is sent, nobody there is a foe, and the castle stays the partner\'s', async () => {
+  const { port } = await createHeadlessMatch({ seed: 2, nation: 4 }), id = ids();
+  const send = (T, orders, commit = false) => port.submit({ requestId: id(), turn: T, orders, commit });
+  await send(0, [{ kind: 'train', unit: 0, n: 400 }, { kind: 'muster', unit: 0, troops: 400, tile: port.state().you.village.tile }]);
+  for (let T = 0; T < 14; T++) {
+    if (T >= 10) for (const o of port.state().diplomacy.allowed.filter(a => a.op === 'ally')) await port.diplomacy({ requestId: id(), turn: T, action: { op: 'offer', to: o.to, kind: 'ally', share_pct: 50 } });
+    await send(T, [], true);
+  }
+  const s = port.state(), to = n => s.allowedOrders.find(o => o.order.kind === 'march' && o.to === 'castle' && o.nation === n), mine = n => s.diplomacy.pacts.find(p => p.kind === 'ally' && [p.a, p.b].includes(4) && [p.a, p.b].includes(n));
+  const n = [0, 1, 2, 3, 5].find(k => to(k) && mine(k) && s.castles[k].holder === k), other = [0, 1, 2, 3, 5].find(k => to(k) && !s.diplomacy.pacts.some(p => [p.a, p.b].includes(4) && [p.a, p.b].includes(k)) && s.castles[k].holder === k);
+  assert.ok(n !== undefined && other !== undefined && to(n).arriveTurn < mine(n).end, `the premise: an ally holds its castle and is one still at the arrival, another nation in no pact holds its own (${n}, ${other})`);
+  assert.deepEqual([to(n).pact, to(n).foes, to(n).left], ['ally', 0, undefined]);
+  assert.ok(to(other).pact === undefined && to(other).foes === 110 && to(other).left[1] < 400, 'where no pact stands the guard fights');
+  await send(14, [to(n).order], true);
+  for (let T = 15; T < to(n).arriveTurn + 2; T++) await send(T, [], true);
+  const there = port.state().castles[n];
+  assert.deepEqual([there.holder, there.standing.find(x => x.nation === 4)], [n, { nation: 4, troops: 400 }], 'the whole army stands there, and the castle is still the partner\'s');
+});
+
+test('a refusal for want of stores or troops says what is short; what follows from the state is no part of its hash', async () => {
+  const { port } = await createHeadlessMatch({ seed: 3, nation: 0 }), id = ids(), { stores: have, village } = port.state().you;
+  const r = await port.submit({ requestId: id(), turn: 0, orders: [{ kind: 'build', item: 7 }, { kind: 'train', unit: 5, n: 1000 }, { kind: 'muster', unit: 0, troops: 100, tile: village.tile }] });
+  assert.deepEqual(r.refused.map(x => [x.code, x.short]), [['Insufficient', { wood: 1000 - have.wood, stone: 600 - have.stone, gold: 300 - have.gold }],
+    ['Insufficient', { food: 600 - have.food, ore: 533 - have.ore, gold: 266 - have.gold }], ['Insufficient', { spearman: 100 }]]);
+  const { allowedOrders, rules, ...told } = port.state('full'), x = structuredClone(told);
+  x.match.msLeftInTurn = null; x.match.stateHash = '';
+  assert.equal(createHash('sha256').update(canonical(x)).digest('hex'), told.match.stateHash);
+  assert.equal(port.state().match.stateHash, told.match.stateHash);
+});
+
+test('the names and numbers told are the world\'s and the page\'s: buildings, troops, technologies, the turns of the war', async () => {
+  const { port, live } = await createHeadlessMatch({ seed: 3, nation: 0 }), { rules } = port.state('full'), w = live.goal().war.rules;
+  const makes = { farm: 'Food', woodcutter: 'Wood', quarry: 'Stone', 'ore-mine': 'Ore', mint: 'Gold', library: 'Science', walls: 'Walls' };
+  assert.deepEqual(BUILD_NAMES.slice(0, 7).map(n => makes[n]), BUILD_ITEMS.map(b => b.resource));
+  assert.equal(BUILD_NAMES[ITEM_TIER_UP], 'tier-up');
+  assert.deepEqual(TECH_NAMES, live.goal().science.techs.map(t => t.key));
+  assert.deepEqual(UNIT_NAMES, UNIT_STATS.slice(0, 7).map(u => u.unit.toLowerCase()));
+  assert.deepEqual(rules.units.map(u => [u.strength, u.cls === 'scout' ? 'Civilian' : u.cls, u.beats]), UNIT_STATS.slice(0, 7).map(u => [u.strength, u.cls === 'Civilian' ? 'Civilian' : u.cls.toLowerCase(), BEATS[u.cls]?.toLowerCase() ?? null]));
+  assert.deepEqual([rules.turns.alliancesFrom, rules.turns.castleGuardsLeave, rules.turns.exileVote, rules.turns.lastBell, rules.turns.pinsLock, rules.turns.last, rules.march.stamina], [w.allyFrom, w.guardsLeaveAt, w.exileAt, w.lastBell, w.pinLock, w.matchBells, w.departStamina]);
+  const said = kind => ORDER_SCHEMAS.find(x => x.properties.kind.const === kind);
+  assert.ok(ORDER_SCHEMAS.every(x => typeof x.description === 'string'), 'every order says what it does');
+  assert.ok(said('march').description.includes(`${rules.march.stamina} of ${rules.march.staminaMax}`), 'the price of a march in the schema is the world\'s');
+  for (const [kind, prop, names] of [['build', 'item', BUILD_NAMES], ['train', 'unit', UNIT_NAMES], ['muster', 'unit', UNIT_NAMES], ['research', 'tech', TECH_NAMES]]) names.forEach((n, i) => assert.ok(said(kind).properties[prop].description.includes(`${i} ${n}`), `${kind}: ${i} ${n}`));
+  // the diplomatic actions: every number their sentences name is the world's
+  const act = (op, kind) => DIPLOMACY_SCHEMAS.find(x => x.properties.op.const === op && (kind === undefined || x.properties.kind.const === kind)).description, has = (text, ...words) => { for (const x of words) assert.ok(text.includes(x), `"${x}" in: ${text}`); }, P = DEMO_PACT, D = DEMO_DIPLOMACY;
+  assert.ok(DIPLOMACY_SCHEMAS.every(x => typeof x.description === 'string'), 'every action says what it does');
+  has(act('offer', 'ally'), `${P.allyBells} turns, from turn ${w.allyFrom}`);
+  has(act('offer', 'truce'), `${P.truceBells} turns`);
+  has(act('extend'), `${P.allyBells} more turns`, `last ${P.extendAsk} turns`, `turn ${w.lastBell}`);
+  has(act('joint'), `${P.jointMinLead} turns ahead`);
+  has(act('gift'), `once in ${P.giftEvery} turns`);
+  has(act('betray'), `${P.traitorBells} turns`, `${P.traitorDefBps / 100} percent`);
+  has(act('vote'), `turn ${w.exileAt}`, `${P.exileBells} turns`, `${P.exileDefBps / 100} percent`);
+  has(act('council'), `${D.favourPerVote} favour each`, `${D.maxSpend} in all`, `votes of ${D.needVotes} other nations`);
+  has(act('aid'), `up to ${D.capacity}`, `${D.maxOnRoad} may be on the road`);
+  has(act('mediate'), `${D.truceBells} turns`, `${D.mediationFavour} favour`);
+  assert.deepEqual(PHRASE_WORDS, PHRASES.en);
+  assert.ok(INSTRUCTIONS.includes(`turn ${w.lastBell}, the last bell`));
 });
 
 test('StaleTurn, BadRequest for a future turn, MatchEnded; nothing applied', async () => {
@@ -669,7 +785,7 @@ test('a BadRequest hint never repeats the caller\'s own text: an unknown field w
 });
 
 test('determinism by construction: the Port and the schema read no random number and no real time', () => {
-  for (const f of ['../screens/warport.mjs', '../screens/warport-schema.mjs']) {
+  for (const f of ['../screens/warport.mjs', '../screens/warport-schema.mjs', '../screens/warport-paths.mjs', '../screens/warport-orders.mjs']) {
     const src = readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     for (const re of [/Math\.random/, /Date\.now/, /performance\.now/, /setTimeout/, /setInterval/, /new Date\(/]) assert.doesNotMatch(src, re, `${f}: ${re}`);
   }
