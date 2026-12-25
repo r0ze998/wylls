@@ -343,6 +343,17 @@ export function channelCheck(a, lastLook = null) {
   return check('OK', 'alert.channel', `messages go out by ${a.channel}`, `知らせは ${a.channel} に届きます`);
 }
 
+/** Who notices when this machine itself is gone? `a`, `lastLook` as above; `a.outside` = 'set' | 'none' | 'empty', `a.heartbeat` = how the last
+ *  ping went (null: it was held back, because a FAIL could not be told). null: alert.mjs did not finish (channelCheck says it), or is an older one. */
+export function heartbeatCheck(a, lastLook = null) {
+  if (!a?.outside || (lastLook !== null && !(a.at >= lastLook))) return null;
+  const line = (lv, detail, ja) => check(lv, 'alert.heartbeat', detail, ja);
+  if (a.outside === 'empty') return line('WARN', 'nobody outside watches this machine (WYLLS_HEARTBEAT_URL is empty): when it loses power or network, or the watch and the alert both die, nobody is told. `none` there says that this is meant so', 'このマシンごと止まると、誰にも知らせが届きません。外の見守りサービス（WYLLS_HEARTBEAT_URL）を設定するか、使わないなら none と書いてください');
+  if (a.outside === 'none') return line('OK', 'no outside heartbeat, by choice (none)', '外の見守りサービスは使わない設定です');
+  if (a.heartbeat && a.heartbeat !== 'ok') return line('WARN', `the outside heartbeat did not take the last ping (${a.heartbeat}): when this machine dies, nobody may be told`, `外の見守りサービスに合図が届いていません（${a.heartbeat}）`);
+  return line('OK', a.heartbeat ? 'the outside heartbeat takes our pings' : 'the pings to the outside heartbeat are held back: a FAIL could not be told', a.heartbeat ? '外の見守りサービスに合図が届いています' : '知らせられない異常があるため、外の見守りサービスへの合図を止めています');
+}
+
 /** While the key on the left is not OK, the checks on the right are not made: a line that is missing then means "unknown", not "well". */
 const HIDES = Object.freeze({
   'herald.answer': ['world', 'herald', 'turns', 'keeper', 'funds.pools', 'gateway'],

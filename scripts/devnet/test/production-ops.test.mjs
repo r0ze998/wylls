@@ -263,6 +263,15 @@ test('the hourly backup: it must leave the machine, its failure is handed over, 
   assert.equal(`/var/lib/${b.Service.StateDirectory[0]}`, out);
 });
 
+test('who sets this up is asked for both addresses, by every guide and every tool that says "ready"', () => {
+  const text = (f) => fs.readFileSync(path.join(PROD, f), 'utf8');
+  for (const f of ['mac/README.md', 'bootstrap/README.md', 'env/alert.env.example']) for (const word of ['WYLLS_ALERT_URL', 'WYLLS_HEARTBEAT_URL']) assert.ok(text(f).includes(word), `${f} does not name ${word}`);
+  assert.match(text('mac/README.md'), /~\/\.wylls-watch\/world-4\/alert\.env/);
+  // the test message as written must find the settings: without them it only says "no channel is set"
+  for (const f of ['mac/README.md', 'bootstrap/README.md']) { const lines = text(f).split('\n').filter((l) => /alert\.mjs --test/.test(l)); assert.ok(lines.length, f); for (const l of lines) assert.match(l, /alert\.mjs --test --env-file \S+/, f); }
+  assert.match(text('mac/mac-jobs.mjs'), /fileHoles\(/); assert.match(text('vps-release.mjs'), /\bholes\(/); assert.match(text('bootstrap/world-move.mjs'), /\bholes\(/);
+});
+
 test('the last resort alert needs no release file, and never speaks beside the watch', () => {
   const svc = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-alert@.service'), 'utf8')).sections.Service;
   assert.ok(svc.ExecStart.every((l) => !l.includes('/opt/wylls')), 'it must work when the release does not');

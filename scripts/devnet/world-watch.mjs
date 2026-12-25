@@ -27,7 +27,7 @@
 //   --judges FILE            the judge's archive (its age is checked)
 //   --disk PATH[:WARN:FAIL]  free space there, in GiB (default: beside --state, 15:5)
 //   --backups DIR            the directory of the encrypted backups: how old is the newest?
-//   --alert-state FILE       alert.mjs's state: is a channel set, did the last message arrive?
+//   --alert-state FILE       alert.mjs's state: is a channel set, did the last message arrive, does somebody outside notice when this machine dies?
 //   --rpc-url-env NAME       read the RPC URL from this environment variable (never printed); default the public devnet one
 //   --rpc-header-file FILE   one `Name: value` header line for it (never printed)
 //   --rpc-fallback-public    read the public endpoint when that one fails
@@ -38,7 +38,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -357,7 +357,7 @@ function machinePart(o, world, prev, now, x) {
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }
   if (o.backups) try { let t = null; try { t = x.newest(o.backups); } catch (e) { if (e.code !== 'ENOENT') throw e; } checks.push(backupCheck({ mtime: t, now, limits: L.backupHours })); } catch (e) { checks.push(line('WARN', 'backup', `the backups' directory cannot be read (${e.code ?? 'error'})`, '控え（バックアップ）の置き場所が読めません')); }
-  if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(channelCheck(a, prev?.at ?? null)); }
+  if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(...[channelCheck, heartbeatCheck].map((f) => f(a, prev?.at ?? null)).filter(Boolean)); }
   return { checks, logs, processes, jobs, residents };
 }
 

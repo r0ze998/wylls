@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FORMATS, STALE_S, channelOf, compose, decide, readEnvFile, readReport, run } from '../alert.mjs';
-import { jst } from '../world-watch-checks.mjs';
+import { FORMATS, STALE_S, channelOf, compose, decide, fileHoles, holes, readEnvFile, readReport, run, tryOut } from '../alert.mjs';
+import { heartbeatCheck, jst } from '../world-watch-checks.mjs';
 
 const NOON = Date.UTC(2026, 11, 21, 3) / 1000; // 12:00 JST
 const NIGHT = Date.UTC(2026, 11, 20, 18) / 1000; // 3:00 JST
@@ -150,6 +150,58 @@ test('settings: https only, a known format, both or neither; the address is neve
   }
   const r = await runs([[c('FAIL', 'turns.advance')], [c('FAIL', 'turns.advance')]], { reply: () => new TypeError(`bad ${SECRET.WYLLS_ALERT_URL} TOKEN-SECRET`) });
   assert.doesNotMatch(JSON.stringify(r.state), /SECRET/);
+});
+
+test('settings with a hole say who would hear nothing: no channel, no outside heartbeat; "none" is a choice, empty is not', () => {
+  const beat = { WYLLS_HEARTBEAT_URL: 'https://beat.example.test/SECRET' }, none = { WYLLS_HEARTBEAT_URL: ' None ' };
+  assert.deepEqual(channelOf(none), channelOf({}), 'none is no address');
+  const of = (env) => holes(env).map((h) => h.key);
+  assert.deepEqual([{}, SECRET, beat, none, { ...SECRET, ...beat }, { ...SECRET, ...none }].map(of), [['alert', 'alert.heartbeat'], ['alert.heartbeat'], ['alert'], ['alert'], [], []]);
+  assert.match(holes({})[0].text, /WYLLS_ALERT_URL/); assert.match(holes({})[1].text, /this machine itself.*WYLLS_HEARTBEAT_URL/);
+  assert.throws(() => holes({ ...SECRET, WYLLS_ALERT_URL: 'http://a.example/SECRET' }), (e) => /https/.test(e.message) && !e.message.includes('SECRET'));
+});
+
+test('the settings file of a Mac: not there, readable by others, wrong or with a hole: each is said, and nothing in it is repeated', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alert-holes-')), f = path.join(dir, 'alert.env');
+  const look = (lines, mode = 0o600) => { fs.rmSync(f, { force: true }); if (lines) fs.writeFileSync(f, lines.join('\n'), { mode }); const r = fileHoles(f); assert.ok(!r.join().includes('SECRET')); return r; };
+  const all = ['WYLLS_ALERT_FORMAT=slack', 'WYLLS_ALERT_URL=https://a.example/SECRET', 'WYLLS_HEARTBEAT_URL=https://b.example/SECRET'];
+  try {
+    assert.deepEqual(look(all), []);
+    assert.match(look(null)[0], /alert\.env is not there/); assert.equal(look(null).length, 1);
+    assert.match(look(all, 0o644)[0], /chmod 600/);
+    assert.match(look(all.slice(0, 2))[0], /WYLLS_HEARTBEAT_URL/);
+    assert.match(look([all[0], 'WYLLS_ALERT_URL=SECRET', all[2]])[0], /WYLLS_ALERT_URL is not a URL/);
+    assert.equal(look(['# nothing yet']).length, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the trial by hand: one message, one ping, and what is still open is said; an address never is', async () => {
+  const U = 'https://beat.example.test/SECRET';
+  const go = async (env, post = 204, get = 200) => { const seen = []; const r = await tryOut(env, { fetch: async (_u, init) => { const how = init.method === 'POST' ? 'POST' : 'GET'; seen.push(how); return { status: how === 'POST' ? post : get }; } }); assert.ok(!JSON.stringify(r).includes('SECRET')); return `${r.code} ${seen.join(' ')}\n${r.lines.join('\n')}`; };
+  const both = { ...SECRET, WYLLS_HEARTBEAT_URL: U };
+  assert.match(await go(both), /^0 POST GET\n.*took the test message.*\n.*took a ping[^\n]*$/);
+  assert.match(await go(both, 404), /^1 POST GET\n.*NOT taken \(HTTP 404\)/);
+  assert.match(await go(both, 204, 404), /^1 POST GET\n.*\n.*did NOT take the ping \(HTTP 404\)/);
+  assert.match(await go(SECRET), /^0 POST\n.*\nWARN .*WYLLS_HEARTBEAT_URL/);
+  assert.match(await go({ ...SECRET, WYLLS_HEARTBEAT_URL: 'none' }), /^0 POST\n[^\n]*$/);
+  assert.match(await go({}), /^2 \nWARN .*WYLLS_ALERT_URL.*\nWARN .*WYLLS_HEARTBEAT_URL/);
+});
+
+test('this machine itself: the memory says whether an outside heartbeat is set and how it went; the watch warns when nobody outside is told', async () => {
+  const beat = (reply) => async (_u, init) => { if (init.method === 'POST') return { status: 200 }; if (reply instanceof Error) throw reply; return { status: reply }; };
+  const look = async (url, reply = 200, checks = []) => { const env = { ...SECRET, ...(url === null ? {} : { WYLLS_HEARTBEAT_URL: url }) }; const { state } = await run({ reportText: report(NOON, ...checks), state: null, env }, { now: NOON, fetch: beat(reply) }); return { state, check: heartbeatCheck(state, NOON - 300) }; };
+  const U = 'https://beat.example.test/SECRET';
+  const seen = [];
+  for (const [url, reply] of [[null], [''], ['none'], [U], [U, 404], [U, new TypeError(`cannot reach ${U}`)]]) { const r = await look(url, reply); seen.push(`${r.state.outside} ${r.check.level}`); assert.equal(r.check.key, 'alert.heartbeat'); assert.ok(!JSON.stringify(r).includes('SECRET')); }
+  assert.deepEqual(seen, ['empty WARN', 'empty WARN', 'none OK', 'set OK', 'set WARN', 'set WARN']);
+  assert.match((await look(U, 404)).check.detail, /HTTP 404/);
+  // the pings that stop on purpose (a FAIL that could not be told) are no fault of the outside service
+  const lost = await run({ reportText: report(NOON, c('FAIL', 'turns.advance')), state: null, env: { ...SECRET, WYLLS_HEARTBEAT_URL: U } }, { now: NOON, fetch: async () => ({ status: 500 }) });
+  assert.deepEqual([lost.state.heartbeat, heartbeatCheck(lost.state, NOON - 300).level], [null, 'OK']);
+  // nothing to say: alert.mjs never ran, did not get to its end (alert.channel says that), or is an older one
+  for (const a of [null, {}, { channel: 'slack', at: NOON }, { channel: 'slack', at: NOON - 301, outside: 'empty' }]) assert.equal(heartbeatCheck(a, NOON - 300), null);
+  // and it can be told, unlike a broken channel: once a day, by day
+  assert.deepEqual((await runs(Array(5).fill([c('WARN', 'alert.heartbeat')]))).sent.map((s) => s.i), [2]);
 });
 
 test('the settings file: plain KEY=VALUE, and only its owner may read it', () => {

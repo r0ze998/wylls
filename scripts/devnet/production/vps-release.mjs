@@ -61,7 +61,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { channelOf } from '../alert.mjs';
+import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
@@ -603,9 +603,9 @@ export async function preflight(ctx) {
 
   // would anybody be told? (the channel is the operator's choice, Q-OPS-5: never a FAIL)
   try {
-    const { format } = channelOf(parseEnv(read(`${ETC}/credentials/alert.env`) ?? ''));
-    if (format === 'none') say('WARN', 'alert', `nobody is told when the world stops: ${ETC}/credentials/alert.env names no channel`);
-    else say('OK', 'alert', `channel: ${format} (prove it: scripts/devnet/alert.mjs --test, see env/alert.env.example)`);
+    const env = parseEnv(read(`${ETC}/credentials/alert.env`) ?? ''), { format } = channelOf(env);
+    for (const h of holes(env)) say('WARN', h.key, `${ETC}/credentials/alert.env: ${h.text}`);
+    if (format !== 'none') say('OK', 'alert', `channel: ${format} (prove it: scripts/devnet/alert.mjs --test --env-file ${ETC}/credentials/alert.env)`);
   } catch (e) { bad('alert', `${ETC}/credentials/alert.env: ${e.message}`); } // (never the address itself)
   // and is it THIS world that is watched? (a watch on world 3 is how world 4's freeze of 2026-12-21 went unseen)
   const statusEnv = parseEnv(read(`${ETC}/status.env`) ?? '');

@@ -12,21 +12,22 @@ const FUNDER = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
 const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) });
 const CHANNEL = { WYLLS_ALERT_FORMAT: 'slack', WYLLS_ALERT_URL: 'https://hooks.example.test/T000/SECRET' };
 
-/** Look every 5 minutes from `from` to `to`; → what a person was sent, and the first minute of every not-OK check. */
-async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {} } = {}) {
+/** Look every 5 minutes from `from` to `to`; → what a person was sent, and the first minute of every not-OK check. `/alert-state` is alert.mjs's memory. */
+async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL } = {}) {
   const clock = { now: 0 };
+  let memory = null;
   const herald = heraldFetch(world, clock), chain = chainFetch(world, clock);
   const o = parseArgs(['--world', '4', '--state', '/made-up/state.json', ...args]);
-  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
+  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
     fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {};
-  let state = null, memory = null;
+  let state = null;
   for (let m = from; m <= to; m += 5) {
     clock.now = GENESIS + m * 60;
     const r = await watch(o, WORLD, state, io);
     state = r.state;
     for (const c of r.report.checks) if (c.level !== 'OK') first[`${c.level} ${c.key}`] ??= m;
-    const a = await alertRun({ reportText: JSON.stringify(r.report), state: memory, env: CHANNEL }, { now: clock.now, fetch: async (u, init) => { sent.push({ minute: m, text: JSON.parse(init.body).text }); return answer(200, 'ok'); } });
+    const a = await alertRun({ reportText: JSON.stringify(r.report), state: memory, env }, { now: clock.now, fetch: async (u, init) => { if (init.method === 'POST') sent.push({ minute: m, text: JSON.parse(init.body).text }); return answer(200, 'ok'); } });
     memory = a.state;
   }
   return { sent, first };
@@ -89,6 +90,14 @@ test('a backup that is made but not sent away: told within ten minutes, again ev
   assert.deepEqual(bad.map(([kind]) => kind), ['new', 'still', 'still', 'over'], JSON.stringify(bad));
   assert.ok(bad[0][1] <= 5 * 60 + 7 + 10 && bad[3][1] <= 20 * 60 + 7 + 10, JSON.stringify(bad));
   assert.deepEqual(told((await night(24 * 60, () => true)).sent), [], 'a good backup is not an alarm');
+});
+
+test('nobody outside watches this machine: a person is told once a day until it is set, or until "none" says that it is meant so', async () => {
+  const day = async (env) => (await replay(freezeWorld({ lateFrom: Infinity, stopAt: Infinity, minutes: 30 * 60 }), { to: 30 * 60, args: ['--no-rpc', '--alert-state', '/alert-state'], env })).sent.filter((s) => s.text.includes('alert.heartbeat'));
+  const told = await day(CHANNEL);
+  assert.deepEqual(told.map((s) => [s.minute <= 20, s.text.includes('早めに確認してください')]), [[true, true], [false, true]], JSON.stringify(told));
+  assert.equal(told[1].minute - told[0].minute, 24 * 60);
+  for (const url of ['none', 'https://beat.example.test/SECRET']) assert.deepEqual(await day({ ...CHANNEL, WYLLS_HEARTBEAT_URL: url }), [], url);
 });
 
 test('a dead herald is told on the second look, a dead watch by the age of its last report', async () => {

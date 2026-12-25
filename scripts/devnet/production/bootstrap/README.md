@@ -24,7 +24,13 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 6. `bash $B/harden.sh`, read it, then `--go`. (`ADMIN_SSH_CIDR=<your address>/32` in front of `bash` closes SSH to everybody else; a later run keeps that.) Before you close the window, log in a second time in another one.
 7. `bash $B/install.sh --commit <40 hex> --stage /root/wylls-stage --world-host <name> --mcp-host <name> --tunnel-id <id>`, read it, then `--go`. It ends by naming what is still missing.
-8. Write the RPC address into `/etc/wylls/credentials/rpc.env`, the alert channel into `alert.env`, the addresses of the paying wallets into `/etc/wylls/watch-wallets.json`; put the tunnel's JSON at `/etc/wylls/credentials/cloudflared-tunnel.json` (mode 0400), the **public** half of the backup key at `/etc/wylls/backup-recipient.pem` (mode 0644), and say in `/etc/wylls/backup.env` how a backup is sent away. Run step 7 with `--go` again; do that too whenever `rpc.env` changes later, so that the keeper gets the new address. Send yourself a test alert (`scripts/devnet/alert.mjs --test`).
+8. Write the RPC address into `/etc/wylls/credentials/rpc.env`; who is told into `alert.env` beside it (`WYLLS_ALERT_FORMAT` and `WYLLS_ALERT_URL`: your channel; `WYLLS_HEARTBEAT_URL`: an outside service that tells you when the pings of this server stop, because a dead server cannot; the file says how, and `none` means that you do without it); the addresses of the paying wallets into `/etc/wylls/watch-wallets.json`; put the tunnel's JSON at `/etc/wylls/credentials/cloudflared-tunnel.json` (mode 0400), the **public** half of the backup key at `/etc/wylls/backup-recipient.pem` (mode 0644), and say in `/etc/wylls/backup.env` how a backup is sent away. Run step 7 with `--go` again; do that too whenever `rpc.env` changes later, so that the keeper gets the new address. Then send yourself a test, and look whether it arrives:
+
+    ```
+    R=/opt/wylls/releases/<commit>
+    $R/node/bin/node $R/src/scripts/devnet/alert.mjs --test --env-file /etc/wylls/credentials/alert.env
+    ```
+
 9. Unpack Node from the stage directory, or use `/opt/wylls/releases/<commit>/node/bin/node`, for the next steps. `node $B/world-move.mjs cutover readers --commit <40 hex> --go`. Then wait until `where` says that the herald has caught up. The world still runs on the old machine.
 
 The move (players notice from here on):

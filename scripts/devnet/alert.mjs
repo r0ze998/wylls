@@ -3,7 +3,7 @@
 // wylls-status.service do).
 //
 //   node scripts/devnet/alert.mjs --from REPORT --state FILE [--env-file FILE] [--dry-run]
-//   node scripts/devnet/alert.mjs --test [--env-file FILE]            one harmless message, to prove that the channel works
+//   node scripts/devnet/alert.mjs --test [--env-file FILE]            one harmless message and one ping, to prove that both addresses work
 //
 // The channel is the operator's choice (Q-OPS-5). Without one this program sends nothing, and world-watch says so in every
 // report (alert.channel WARN). Settings, from the environment or from --env-file (KEY=VALUE lines, mode 0600):
@@ -11,9 +11,10 @@
 //   WYLLS_ALERT_URL       the channel's https address. It is a SECRET (whoever has it can write there): never printed
 //   WYLLS_ALERT_TOKEN     optional, sent as `Authorization: Bearer …` (a protected ntfy topic, your own relay)
 //   WYLLS_ALERT_LANG      ja (default) | en
-//   WYLLS_HEARTBEAT_URL   optional: an outside "dead man's switch". It is fetched after each run that leaves no FAIL untold.
+//   WYLLS_HEARTBEAT_URL   an outside "dead man's switch". It is fetched after each run that leaves no FAIL untold.
 //                         When this machine loses power or network, or the channel refuses our messages, or there is a FAIL and no
-//                         channel, the pings stop and that service tells you. Nothing on this machine can do that part
+//                         channel, the pings stop and that service tells you. Nothing on this machine can do that part, so an empty
+//                         one is a WARN in every report (alert.heartbeat). `none` = I do without it: no WARN
 //
 // When it speaks: a FAIL at once (what a network hiccup can cause: from the second run that sees it), again every 6 hours while
 // it lasts, and once when it is over (OK, not merely WARN, two runs in a row); a WARN from the third run (many are gone by then,
@@ -132,11 +133,25 @@ export function channelOf(env) {
   const format = (env.WYLLS_ALERT_FORMAT ?? '').trim().toLowerCase(), url = (env.WYLLS_ALERT_URL ?? '').trim(), lang = (env.WYLLS_ALERT_LANG ?? '').trim() || 'ja';
   const check = (name, v) => { let u; try { u = new URL(v); } catch { throw new Error(`${name} is not a URL`); } if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) throw new Error(`${name} must be an https address`); return v; };
   if (!(lang in WORDS)) throw new Error('WYLLS_ALERT_LANG must be ja or en');
-  const beat = (env.WYLLS_HEARTBEAT_URL ?? '').trim();
-  const heartbeat = beat ? check('WYLLS_HEARTBEAT_URL', beat) : null;
+  const heartbeat = outsideOf(env) === 'set' ? check('WYLLS_HEARTBEAT_URL', env.WYLLS_HEARTBEAT_URL.trim()) : null;
   if (!format && !url || format === 'none') return { format: 'none', heartbeat, lang };
   if (!FORMATS.includes(format)) throw new Error(`WYLLS_ALERT_FORMAT must be one of ${FORMATS.join(', ')}`);
   return { format, url: check('WYLLS_ALERT_URL', url), token: (env.WYLLS_ALERT_TOKEN ?? '').trim() || null, heartbeat, lang };
+}
+
+/** Does somebody outside notice when this machine itself is gone? 'set', 'none' (a choice) or 'empty' (a hole). */
+export const outsideOf = (env) => { const v = (env.WYLLS_HEARTBEAT_URL ?? '').trim(); return v === '' ? 'empty' : v.toLowerCase() === 'none' ? 'none' : 'set'; };
+
+/** What these settings leave open, for the person who makes them: [{key, text}], [] when somebody is told in every case. */
+export function holes(env) {
+  const { format } = channelOf(env), out = [];
+  if (format === 'none') out.push({ key: 'alert', text: 'nobody is told when the world stops: no channel is set (WYLLS_ALERT_FORMAT and WYLLS_ALERT_URL)' });
+  if (outsideOf(env) === 'empty') out.push({ key: 'alert.heartbeat', text: 'nobody is told when this machine itself is gone (no power, no network, both programs dead): WYLLS_HEARTBEAT_URL is empty. Write none there if you do without it' });
+  return out;
+}
+/** The same of a settings file, as lines. Nothing that stands in the file is repeated. */
+export function fileHoles(file) {
+  try { return holes(readEnvFile(file)).map((h) => `${file}: ${h.text}`); } catch (e) { return [e.code === 'ENOENT' ? `${file} is not there: nobody is told when the world stops, or when this machine does` : `${file}: ${e.code ?? e.message}`]; }
 }
 
 /** One POST. → null when it was taken, else why not (no URL in it). */
@@ -148,6 +163,24 @@ export async function deliver(ch, msg, items, fetch) {
     await r.text?.().catch(() => {});
     return r.status >= 200 && r.status < 300 ? null : `HTTP ${r.status}`;
   } catch (e) { return netError(e, 15).en; }
+}
+
+/** One ping to the outside heartbeat. → 'ok', else why not (no URL in it). */
+async function ping(url, fetch) {
+  try { const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); return r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { return netError(e, 10).en; }
+}
+
+/** --test: a message to the channel, a ping to the outside heartbeat, and what is still open. → {code: 0 | 1 not taken | 2 no channel, lines} */
+export async function tryOut(env, { fetch = globalThis.fetch } = {}) {
+  const ch = channelOf(env), lines = [];
+  let code = ch.format === 'none' ? 2 : 0;
+  if (!code) {
+    const why = await deliver(ch, { title: 'WYLLS watch: test', text: ch.lang === 'ja' ? 'これは試しの知らせです。届いていれば設定は正しいです。' : 'This is a test. If you can read it, the channel works.', urgent: false }, [], fetch);
+    lines.push(why ? `the test message was NOT taken (${why})` : `the ${ch.format} channel took the test message; look whether it arrived`);
+    if (why) code = 1;
+  }
+  if (ch.heartbeat) { const how = await ping(ch.heartbeat, fetch); lines.push(how === 'ok' ? 'the outside heartbeat took a ping; look whether that service shows it' : `the outside heartbeat did NOT take the ping (${how})`); if (how !== 'ok') code ||= 1; }
+  return { code, lines: [...lines, ...holes(env).map((h) => `WARN ${h.text}`)] };
 }
 
 /** One run: read, decide, send, remember. `io` = {fetch, now}. → {code, state, message} */
@@ -164,8 +197,8 @@ export async function run({ reportText, state, env, dryRun = false }, { fetch = 
   if (ch.format === 'none') told = settle(mem, items.filter((i) => i.kind === 'over'), now);
   let beat = null;
   const untold = error || (ch.format === 'none' && message?.urgent);
-  if (ch.heartbeat && !untold) try { const r = await fetch(ch.heartbeat, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); beat = r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { beat = netError(e, 10).en; }
-  return { code: error ? 1 : 0, message, state: { ...base, lastError: error ?? (ch.format !== 'none' && !message ? state?.lastError ?? null : null), lastSentAt: message && !error && ch.format !== 'none' ? now : state?.lastSentAt ?? null, heartbeat: beat, ...told } };
+  if (ch.heartbeat && !untold) beat = await ping(ch.heartbeat, fetch);
+  return { code: error ? 1 : 0, message, state: { ...base, lastError: error ?? (ch.format !== 'none' && !message ? state?.lastError ?? null : null), lastSentAt: message && !error && ch.format !== 'none' ? now : state?.lastSentAt ?? null, heartbeat: beat, outside: outsideOf(env), ...told } };
 }
 
 /** KEY=VALUE lines (no quotes, no expansion, as systemd's EnvironmentFile=). Only its owner may read the file. */
@@ -186,11 +219,9 @@ if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => 
     }
     const env = o['env-file'] ? { ...process.env, ...readEnvFile(o['env-file']) } : process.env;
     if (o.test) {
-      const ch = channelOf(env);
-      if (ch.format === 'none') throw new Error('no channel is set (WYLLS_ALERT_FORMAT, WYLLS_ALERT_URL)');
-      const why = await deliver(ch, { title: 'WYLLS watch: test', text: ch.lang === 'ja' ? 'これは試しの知らせです。届いていれば設定は正しいです。' : 'This is a test. If you can read it, the channel works.', urgent: false }, [], globalThis.fetch);
-      console.log(why ? `alert: the test message was NOT taken (${why})` : `alert: the ${ch.format} channel took the test message; look whether it arrived`);
-      process.exitCode = why ? 1 : 0;
+      const { code, lines } = await tryOut(env);
+      for (const l of lines) console.log(`alert: ${l}`);
+      process.exitCode = code;
     } else {
       if (!o.from || !o.state) throw new Error('--from and --state are required (or --test)');
       const text = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };

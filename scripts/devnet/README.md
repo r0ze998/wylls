@@ -230,7 +230,7 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted; 15 min; 15 GiB | gone; 30 min; 5 GiB |
 
 The limits and where each comes from: `DEFAULT_LIMITS` in `world-watch-checks.mjs`; a world file can change them (`limits`).
-What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel.
+What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel, no outside heartbeat.
 
 **Replay of that night.** `test/world-watch-freeze.test.mjs` plays a made-up world of the same shape minute by minute: the first
 message leaves 141 minutes *before* the last settled turn, a keeper that dies in a healthy world is told within 30 minutes, and
@@ -241,7 +241,8 @@ minutes before the last settled turn; `health.mjs`, pointed at world 4 by hand, 
 (`production/env/alert.env.example`). A FAIL is told at once (from the second look when a network hiccup can cause it), again
 every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. What
 could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
-switch", which tells you when the pings stop.
+switch", which tells you when the pings stop. While it is empty the watch warns about that too (`alert.heartbeat`); `none` says
+that you do without it.
 
 **What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
 (`production/env/watch-wallets.json.example`), the public host name, the channel.

@@ -9,7 +9,7 @@
 #   WORLD       REQUIRED: 4 or 3. There is no default: a watch on the wrong world is worse than none
 #   WATCH_DIR   [~/.wylls-watch/world-$WORLD] state, last report, log, pid and stop file. Not a repository, not a synced folder
 #   WATCH_ARGS  [empty] world-watch.mjs options, split on spaces: --public-host-file …, --wallets …, --supervisor …, --log NAME=FILE …
-#   ALERT_ENV   [$WATCH_DIR/alert.env] the channel (see alert.mjs), mode 0600. Missing = nobody is told, and every report says so
+#   ALERT_ENV   [$WATCH_DIR/alert.env] who is told (production/mac/README.md says what goes in), mode 0600. Missing = nobody, and this says so
 #   INTERVAL    [300]   NODE [/opt/homebrew/opt/node@20/bin/node]
 # Stop it: touch $WATCH_DIR/stop (it ends after its next look), or at once: kill "$(cat $WATCH_DIR/loop.pid)".
 set -u
@@ -40,6 +40,7 @@ look() {
   return $code
 }
 
+[[ -f $ALERT_ENV ]] || print "world-watch-loop: NOBODY IS TOLD what this finds: there is no $ALERT_ENV (production/mac/README.md says what goes in)"
 [[ -n ${ONCE:-} ]] && { look; exit $?; }
 
 # (after a reboot the old number may belong to another program: the command line decides, not the number)

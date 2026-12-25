@@ -4,7 +4,7 @@ For the time until a server runs the world. These are templates: nothing here is
 
 ## What it does
 
-`mac-jobs.mjs` writes one launchd job for each program: herald, keeper, world-goals (the judges), gateway, tunnel, residents, mcp, awake (keeps the Mac from sleeping) and watch (looks every five minutes and tells you). Each job starts the loop script that you start by hand today, so the options stay in one place.
+`mac-jobs.mjs` writes one launchd job for each program: herald, keeper, world-goals (the judges), gateway, tunnel, residents, mcp, awake (keeps the Mac from sleeping) and watch (looks every five minutes and tells you, once you have said where: step 2 below). Each job starts the loop script that you start by hand today, so the options stay in one place.
 
 In front of each program stands `mac-job.sh`:
 
@@ -22,9 +22,23 @@ In front of each program stands `mac-job.sh`:
 ## Putting them in (a person does this)
 
 1. Copy `mac.example.json` to a place outside the repository, fill it in, then: `node scripts/devnet/production/mac/mac-jobs.mjs --settings <file> --out <directory>`. The jobs hold the path of this checkout and of the others you name: they must stay where they are.
-2. Read the files. Then `cp <directory>/*.plist ~/Library/LaunchAgents/`.
-3. They start at your next login. To load one now: `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/<label>.plist`. What runs already, started by hand, goes on; its job stays away until the next restart.
-4. Look: `launchctl print gui/$UID/<label>`, and the `launchd-w4-*.log` files in your log directory.
+2. **Say whom the watch tells.** Without this file it writes what it finds into its own log, and nobody hears of it. The addresses are secrets, so they stand in no repository and in no other settings file:
+
+    ```
+    mkdir -p -m 700 ~/.wylls-watch/world-4
+    install -m 600 scripts/devnet/production/env/alert.env.example ~/.wylls-watch/world-4/alert.env
+    ```
+
+    Fill in two things; the file says how. `WYLLS_ALERT_FORMAT` with `WYLLS_ALERT_URL` is your channel (Discord, Slack, ntfy). `WYLLS_HEARTBEAT_URL` is an outside service that tells you when the pings from here stop: nothing else notices that this Mac sleeps, is off or has no network. Write `none` there if you do without it. Then send yourself a test, and look whether it arrives:
+
+    ```
+    node scripts/devnet/alert.mjs --test --env-file ~/.wylls-watch/world-4/alert.env
+    ```
+
+    `mac-jobs.mjs` says WARN as long as one of the two is missing.
+3. Read the files. Then `cp <directory>/*.plist ~/Library/LaunchAgents/`.
+4. They start at your next login. To load one now: `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/<label>.plist`. What runs already, started by hand, goes on; its job stays away until the next restart.
+5. Look: `launchctl print gui/$UID/<label>`, and the `launchd-w4-*.log` files in your log directory.
 
 A job starts its program again when it ends, also when you end it with `kill`. The keeper is the exception: if its loop ends, it stays off until `launchctl kickstart gui/$UID/local.wylls.w4.keeper` or the next login. To stop one on purpose: `launchctl bootout gui/$UID/<label>`; it comes back at the next login. To keep it off: `launchctl disable gui/$UID/<label>`.
 

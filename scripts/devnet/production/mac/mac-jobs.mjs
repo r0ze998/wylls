@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { fileHoles } from '../../alert.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), DEVNET = path.resolve(HERE, '../..');
 const NODE = '/opt/homebrew/opt/node@20/bin/node', LABEL = (world, n) => `local.wylls.w${world}.${n}`;
@@ -73,6 +74,8 @@ export function main(argv) {
     const r = spawnSync('/usr/bin/plutil', ['-lint', f], { encoding: 'utf8' }); if (r.status !== 0) stop(`plutil does not accept ${path.basename(f)}: ${r.stdout}${r.stderr}`);
     console.log(`OK   written   ${path.basename(f)}`);
   }
+  // (the watch only looks; whom it tells stands in a file of its own, which is a secret and in no settings file of this tool)
+  if (c.watch) for (const h of fileHoles(path.join(os.homedir(), '.wylls-watch', `world-${c.world}`, 'alert.env'))) console.log(`WARN ${h} (README.md, step 2)`);
   console.log(`\nNothing is installed. ${path.relative(process.cwd(), path.join(HERE, 'README.md'))} says how a person puts them in, and takes them out again.`);
   return 0;
 }

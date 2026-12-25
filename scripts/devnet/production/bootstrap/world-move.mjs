@@ -29,6 +29,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateConfig } from '../../ai-supervisor-lib.mjs';
+import { holes } from '../../alert.mjs';
 import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
@@ -113,7 +114,7 @@ export async function settings(o) {
     const k = rpcOnly(toml, rpc); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`);
     if (k.text !== toml) { t.put(`${CRED}/keeper.toml`, k.text, { group: 'root', mode: 0o400 }); t.say('NOTE', 'settings', 'keeper.toml follows rpc.env again. Services that run still use the old address: systemctl try-restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway (never `restart`: it would also start what must be off here)'); }
   }
-  if (!parseEnv(t.read(`${CRED}/alert.env`) ?? '').WYLLS_ALERT_URL) t.say('WARN', 'settings', `${CRED}/alert.env names no channel: nobody will be told when the world stops`);
+  try { for (const h of holes(parseEnv(t.read(`${CRED}/alert.env`) ?? ''))) t.say('WARN', 'settings', `${CRED}/alert.env: ${h.text}`); } catch (e) { todo.push(`${CRED}/alert.env: ${e.message}`); } // (never the address itself)
   if (!o.go) { t.say('NOTE', 'settings', 'nothing was changed (no --go)'); return { ok: true }; }
   for (const x of todo) t.say('TODO', 'settings', x);
   if (todo.length) { t.say('TODO', 'settings', 'then run this again'); return { ok: false }; }

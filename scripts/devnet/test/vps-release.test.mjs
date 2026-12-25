@@ -354,9 +354,9 @@ test('preflight: it says when nobody would be told (no channel, no wallet listed
   const { root } = readyHost();
   const before = await look(root);
   assert.equal(before.r.ok, true, 'the channel is the operator\'s choice: a WARN, never a stop');
-  assert.deepEqual(before.warns.map((l) => l.split(':')[0]), ['alert', 'alert.wallets']);
-  assert.match(before.warns[1], /no address for: keeper, relay/);
-  editCred(root, 'alert.env', (t) => t.replace('FORMAT=none', 'FORMAT=slack').replace('ALERT_URL=', 'ALERT_URL=https://hooks.example.org/services/WEBHOOK-SECRET'));
+  assert.deepEqual(before.warns.map((l) => l.split(':')[0]), ['alert', 'alert.heartbeat', 'alert.wallets']);
+  assert.match(before.warns[2], /no address for: keeper, relay/);
+  editCred(root, 'alert.env', (t) => t.replace('FORMAT=none', 'FORMAT=slack').replace('ALERT_URL=', 'ALERT_URL=https://hooks.example.org/services/WEBHOOK-SECRET').replace('HEARTBEAT_URL=', 'HEARTBEAT_URL=https://beat.example.org/WEBHOOK-SECRET'));
   fs.writeFileSync(path.join(root, 'etc/wylls/watch-wallets.json'), JSON.stringify({ keeper: ['11111111111111111111111111111112'], relay: ['11111111111111111111111111111113'] }));
   const set = await look(root);
   assert.deepEqual(set.warns, []); assert.match(set.oks[0], /channel: slack/); assert.ok(!set.all.includes('WEBHOOK-SECRET'));
