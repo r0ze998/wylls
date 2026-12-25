@@ -516,6 +516,11 @@ test('the count of a free Join, first village or act and the record of its send 
     assert.deepEqual([full.world.sent.length, counted(full.store.state), records(full.store.state), records(full.onFile())], [0, 0, 0, 0], kind);
     full.store.save = write; await full.press(kind, 0);
     assert.deepEqual([full.world.sent.length, counted(full.onFile()), records(full.onFile())], [1, 1, 1], kind);
+    // (a book that counts in a file of its own: the relay writes its record itself, before the bytes leave)
+    const apart = relay(OTHERS()); let onOwnFile = null;
+    apart.ctx.joinSponsor.store = { state: structuredClone(apart.store.state), save() {} };
+    apart.world.onSend = () => { onOwnFile = records(apart.onFile()); };
+    await apart.press(kind, 0); assert.equal(onOwnFile, 1, `${kind}: the book has another file`);
   }
 });
 
