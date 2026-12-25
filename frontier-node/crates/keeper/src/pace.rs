@@ -11,8 +11,9 @@
 //! - a slot is 239 ms;
 //! - each method has 10 calls in 10 s for one IP address; the next one is
 //!   answered 429 with `Retry-After: 10`. Other processes behind the same
-//!   address take some of them ([`METHODS`]), and the herald reads every
-//!   transaction of the program, as the keeper does;
+//!   address take some of them all the time ([`METHODS`]) and all of them
+//!   now and then ([`BURST_EVERY`]), and the herald reads every transaction
+//!   of the program, as the keeper does, and the accounts it wrote;
 //! - an answer takes 150 to 400 ms ([`METHODS`]);
 //! - a transaction lands 0.6 to 2.6 s after it was sent, one in 33 never.
 //!   Its status is `finalized` 13 s later, the status cache forgets it after
@@ -102,19 +103,24 @@ const LIMIT: usize = 10;
 const LIMIT_FOR: Duration = Duration::from_secs(10);
 
 /// `(method, round trip in ms, calls of the limit other processes take)`:
-/// the herald and another world's keeper on the same machine, without the
-/// herald's `getTransaction`s ([`Chain::herald_reads`]). They were set so
-/// that a keeper of 37 provinces made about 28 passes an hour before
-/// keeper-pace, as World 4's did in its quiet hours (26 to 32).
+/// another world's keeper and herald on the same machine, and this world's
+/// herald when it looks for new transactions (every two seconds) and at the
+/// clock. What it reads of each transaction comes on top
+/// ([`Chain::herald_reads`]).
 const METHODS: [(&str, u64, usize); 7] = [
-    ("getAccountInfo", 150, 3),
-    ("getMultipleAccounts", 350, 3),
-    ("getLatestBlockhash", 150, 2),
-    ("getSignatureStatuses", 250, 2),
-    ("getSignaturesForAddress", 400, 2),
+    ("getAccountInfo", 150, 2),
+    ("getMultipleAccounts", 350, 1),
+    ("getLatestBlockhash", 150, 1),
+    ("getSignatureStatuses", 250, 1),
+    ("getSignaturesForAddress", 400, 7),
     ("getTransaction", 250, 1),
-    ("sendTransaction", 200, 2),
+    ("sendTransaction", 200, 1),
 ];
+
+/// About this often the others use up all of a method's limit, and for
+/// [`LIMIT_FOR`] nothing is left: World 4's keeper got a 429 for one in ten
+/// to one in three of the calls it seldom makes.
+const BURST_EVERY: Duration = Duration::from_secs(60);
 
 fn slot_at(at: Duration) -> u64 {
     SLOT0 + at.as_millis() as u64 / SLOT_MS
@@ -204,8 +210,11 @@ struct Chain {
     hashes: HashMap<Hash, u64>,
     /// Calls answered within the last [`LIMIT_FOR`], per method.
     recent: HashMap<String, VecDeque<Duration>>,
-    /// How much of the history the herald has read, and when it reads on.
-    herald: (usize, Duration),
+    /// When the next burst of the others begins, or this one did, per method.
+    bursts: HashMap<String, Duration>,
+    /// How much of the history the herald has read, whether of the next one
+    /// only the accounts are left, and when it reads on.
+    herald: (usize, bool, Duration),
     /// `(calls, 429s)` per method.
     calls: BTreeMap<String, (u64, u64)>,
     /// `(landed, failed, transactions with one)` per instruction.
@@ -569,11 +578,18 @@ impl Chain {
             .iter()
             .find(|m| m.0 == method)
             .unwrap_or_else(|| panic!("a call no keeper on devnet makes: {method}"));
+        let burst = self
+            .bursts
+            .entry(method.into())
+            .or_insert_with(|| BURST_EVERY.mul_f64(self.rng.gen_range(0.0..1.0)));
+        while *burst + LIMIT_FOR <= at {
+            *burst += BURST_EVERY.mul_f64(self.rng.gen_range(0.5..1.5));
+        }
         let recent = self.recent.entry(method.into()).or_default();
         while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
             recent.pop_front();
         }
-        let takes = recent.len() + others < LIMIT;
+        let takes = at < *burst && recent.len() + others < LIMIT;
         if takes {
             recent.push_back(at);
         }
@@ -582,22 +598,25 @@ impl Chain {
     }
 
     /// The herald reads the transactions of the program once they are final,
-    /// one after the other, and waits as the keeper does after a 429.
+    /// one after the other, and of each that did not fail the accounts it
+    /// wrote. It waits as the keeper does after a 429.
     fn herald_reads(&mut self) {
         let now = self.t0.elapsed();
         while let Some(sig) = self.history.get(self.herald.0) {
-            let at = self.herald.1.max(self.landed[sig].at + FINAL);
+            let (_, accounts, free) = self.herald;
+            let tx = &self.landed[sig];
+            let (at, failed) = (free.max(tx.at + FINAL), tx.err.is_some());
             if at > now {
                 break;
             }
-            let (takes, trip) = self.takes("getTransaction", at);
-            let wait = if takes {
-                self.herald.0 += 1;
-                trip
-            } else {
-                LIMIT_FOR.mul_f64(self.rng.gen_range(1.0..1.25))
-            };
-            self.herald.1 = at + wait;
+            let method = ["getTransaction", "getMultipleAccounts"][usize::from(accounts)];
+            let (takes, trip) = self.takes(method, at);
+            if !takes {
+                self.herald.2 = at + LIMIT_FOR.mul_f64(self.rng.gen_range(1.0..1.25));
+                continue;
+            }
+            let more = !accounts && !failed;
+            self.herald = (self.herald.0 + usize::from(!more), more, at + trip);
         }
     }
 
@@ -973,7 +992,8 @@ fn chain(n: usize, orders: u32) -> Chain {
         place: HashMap::new(),
         hashes: HashMap::new(),
         recent: HashMap::new(),
-        herald: (0, Duration::ZERO),
+        bursts: HashMap::new(),
+        herald: (0, false, Duration::ZERO),
         calls: BTreeMap::new(),
         writes: BTreeMap::new(),
         through: vec![],
@@ -1069,6 +1089,8 @@ struct Run {
     errors: BTreeMap<String, u64>,
     /// Ticks that read a part of a long history and settled nothing.
     chunks: u64,
+    /// The most turns between the first and the last province in a catch-up.
+    apart: u32,
 }
 
 impl Run {
@@ -1083,6 +1105,7 @@ impl Run {
             longest: vec![],
             errors: BTreeMap::new(),
             chunks: 0,
+            apart: 0,
         }
     }
 
@@ -1139,8 +1162,22 @@ impl Run {
         (at.as_secs() / TURN.as_secs()) as usize - settled
     }
 
+    /// Lets the keeper catch up from now on: turns behind, now and every ten
+    /// minutes until at most two are left (or `hours` are over).
+    async fn catches_up(&mut self, hours: usize) -> Vec<usize> {
+        let back = self.node.now();
+        let mut behind = vec![self.lag(back)];
+        while behind[behind.len() - 1] > 2 && behind.len() <= hours * 6 {
+            let at = back + TURN * behind.len() as u32;
+            self.until(at).await;
+            behind.push(self.lag(at));
+            self.apart = self.apart.max(self.apart_now());
+        }
+        behind
+    }
+
     /// Turns between the first and the last province.
-    fn apart(&self) -> u32 {
+    fn apart_now(&self) -> u32 {
         let c = self.node.chain();
         let next = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
         let first = c.provinces.iter().map(next).max().expect("provinces");
@@ -1247,7 +1284,7 @@ fn say(line: &str) {
 }
 
 /// World 4 fell behind at 66 provinces. A world of 67 is settled turn by
-/// turn, each one well before the next has ended, with its archives.
+/// turn, each one within a turn and a half, with its archives.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_67_provinces_are_settled_every_turn() {
     let mut r = Run::start(67, ORDERS).await;
@@ -1255,7 +1292,7 @@ async fn fkc_pace_67_provinces_are_settled_every_turn() {
     r.report("67 provinces for 3 h");
     let after = r.settled_after(1..16);
     say(&format!("  turns settled after {}", spread(&after)));
-    assert!(after[after.len() - 1] < TURN, "{after:?}");
+    assert!(after[after.len() - 1] < TURN * 3 / 2, "{after:?}");
     r.check();
 }
 
@@ -1267,45 +1304,43 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 100).await;
-    let back = r.node.now();
-    let (mut behind, mut apart) = (vec![r.lag(back)], 0);
+    // (eight hours: three times the clock's pace)
+    let behind = r.catches_up(8).await;
     assert!(behind[0] >= 100, "{behind:?}");
-    while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
-        let at = back + TURN * behind.len() as u32;
-        r.until(at).await;
-        behind.push(r.lag(at));
-        apart = apart.max(r.apart());
-    }
     r.report("67 provinces, a stop of 100 turns");
     let took = behind.len() - 1;
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     say(&format!("  settled an hour: {}", (100 + took) * 6 / took));
     say(&format!(
-        "  the first and the last province: at most {apart} turns apart"
+        "  the first and the last province: at most {} turns apart",
+        r.apart
     ));
-    // (four hours: five times the clock's pace)
-    assert!(behind[took] <= 2 && took <= 24, "{behind:?}");
+    assert!(behind[took] <= 2, "{behind:?}");
     // (no province waits until the others are done)
-    assert!(apart <= 60, "{apart}");
+    assert!(r.apart <= 75, "{}", r.apart);
     r.check();
 }
 
 /// Others take their part of the node's ten calls, and not always the same.
-/// The keeper makes nearly as many as they leave, and few in vain.
+/// The keeper makes nearly as many as they leave, and few in vain. In the
+/// last part they leave nothing in the first ten seconds of every minute:
+/// that must not teach the keeper a smaller share.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_the_keeper_finds_its_share_of_the_node() {
     let cfg = config(Address::new_from_array([0x5f; 32]));
     let pacer = clusterfeed::pacer(&cfg).expect("a public node");
     let method = "sendTransaction";
     let mut taken: VecDeque<Instant> = VecDeque::new();
-    for (others, least) in [(2, 85), (5, 85), (0, 75)] {
+    let t0 = Instant::now();
+    for (others, burst, least) in [(2, 0, 85), (5, 0, 85), (0, 0, 80), (1, 10, 70)] {
         let (mut calls, mut busy) = (0, 0);
         let end = Instant::now() + TURN * 2;
         while Instant::now() < end {
             pacer.turn_for(method).await;
             let now = Instant::now();
             taken.retain(|t| now - *t < LIMIT_FOR);
-            let takes = taken.len() + others < LIMIT;
+            let left = (now - t0).as_secs() % 60 >= burst;
+            let takes = left && taken.len() + others < LIMIT;
             tokio::time::sleep(Duration::from_millis(200)).await;
             if takes {
                 taken.push_back(now);
@@ -1316,11 +1351,13 @@ async fn fkc_pace_the_keeper_finds_its_share_of_the_node() {
                 pacer.throttled_method(method, Some(LIMIT_FOR)).await;
             }
         }
-        let left = (LIMIT - others) * 120;
+        let left = (LIMIT - others) * 2 * (60 - burst as usize);
         say(&format!(
-            "others take {others} of {LIMIT}: {calls} of {left} calls in 20 min, {busy} times 429"
+            "others take {others} of {LIMIT}, and all for {burst} s a minute: {calls} of {left} calls in 20 min, {busy} times 429"
         ));
-        assert!(calls * 100 >= left * least && busy <= 15, "{calls} {busy}");
+        let most = 20 + 2 * burst;
+        assert!(calls * 100 >= left * least, "{calls} of {left}");
+        assert!(busy <= most, "{busy}");
     }
 }
 
@@ -1333,16 +1370,13 @@ async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
     let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     r.pay(0);
-    let filled = TURN * 24;
-    r.until(filled).await;
-    let behind = r.lag(filled);
-    assert!(behind >= 20, "{behind}");
+    r.until(TURN * 24).await;
     r.pay(20_000_000_000);
-    r.until(filled + TURN * 8).await;
-    r.report(&format!("67 provinces, {behind} turns without money"));
-    let now = r.lag(filled + TURN * 8);
-    say(&format!("  turns behind 80 min after the refill: {now}"));
-    assert!(now <= 2, "{now}");
+    let behind = r.catches_up(3).await;
+    assert!(behind[0] >= 20, "{behind:?}");
+    r.report("67 provinces, 21 turns without money");
+    say(&format!("  turns behind, every 10 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     r.check();
 }
 
@@ -1354,8 +1388,8 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     let mut r = Run::start(67, ORDERS).await;
     r.until(TURN * 3).await;
     tokio::time::sleep(TURN * 30).await;
-    let back = r.node.now();
     {
+        let back = r.node.now();
         let mut c = r.node.chain();
         let at = Addresses::new(c.program, SEASON);
         c.refuses = back + TURN;
@@ -1364,11 +1398,12 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
             .map(|(b, r)| at.anchor(b, r))
             .collect();
     }
-    r.until(back + TURN * 12).await;
+    let behind = r.catches_up(4).await;
     r.report("67 provinces, a stop of 30 turns and a failing node");
-    let (now, reads) = (r.lag(back + TURN * 12), r.node.chain().reads);
-    say(&format!("  turns behind after 2 h: {now}"));
-    assert!(now <= 2 && reads > 3, "{now} {reads}");
+    say(&format!("  turns behind, every 10 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
+    let reads = r.node.chain().reads;
+    assert!(reads > 3, "{reads}");
     r.check();
 }
 

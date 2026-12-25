@@ -244,11 +244,12 @@ pub const PUBLIC_RETRIES: u32 = 6;
 ///
 /// Learned shares (keeper-pace, [`Pacer::learning`]): others behind the same
 /// address use up that budget, too, and no fixed gap fits what they leave. A
-/// method answered 429 makes from then on no more calls in [`SHARE_SPAN`]
-/// than the endpoint had just taken from it (at least [`SHARE_MIN`]), and
-/// tries one more every [`SHARE_GROWS`]. Without it a keeper with a long
-/// backlog met a 429 at about every tenth call and waited ten seconds or
-/// more each time.
+/// method answered 429 makes for [`SHARE_FOR`] no more calls in
+/// [`SHARE_SPAN`] than the endpoint had just taken from it (at least
+/// [`SHARE_MIN`]). Then it goes freely until the next 429 says how many they
+/// are now. A 429 within that time is a burst of somebody else's and says
+/// nothing about the share. Without shares a keeper with a long backlog met
+/// a 429 at about every tenth call and waited ten seconds or more each time.
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
@@ -304,8 +305,8 @@ pub const SHARE_SPAN: Duration = Duration::from_millis(10_500);
 /// neighbour's burst can leave nothing for a moment, and its 429 says that.
 pub const SHARE_MIN: usize = 5;
 
-/// A learned share grows by one call after this long without a 429.
-pub const SHARE_GROWS: Duration = Duration::from_secs(120);
+/// A learned share is good for this long.
+pub const SHARE_FOR: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Default, Clone)]
 struct MethodState {
@@ -321,16 +322,15 @@ struct MethodState {
     /// Its turns in the last [`SHARE_SPAN`], without the ones answered 429
     /// ([`Pacer::learning`]).
     turns: std::collections::VecDeque<tokio::time::Instant>,
-    /// Its learned share and since when.
+    /// Its learned share and until when it is good.
     share: Option<(usize, tokio::time::Instant)>,
 }
 
 impl MethodState {
     /// When the learned share has room for one more turn.
     fn share_until(&self, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
-        let (learned, since) = self.share?;
-        let grown = now.duration_since(since).as_secs() / SHARE_GROWS.as_secs();
-        let over = self.turns.len().checked_sub(learned + grown as usize)?;
+        let (most, _) = self.share.filter(|(_, until)| now < *until)?;
+        let over = self.turns.len().checked_sub(most)?;
         self.turns.get(over).map(|t| *t + SHARE_SPAN)
     }
 }
@@ -501,11 +501,13 @@ impl Pacer {
         self.penalize(key, retry_after);
         if self.learns {
             // What the endpoint took in the span before the turn it refused.
+            let now = tokio::time::Instant::now();
             let mut m = self.map();
             let st = m.entry(method.to_string()).or_default();
             st.turns.pop_back();
-            let took = st.turns.len().max(SHARE_MIN);
-            st.share = Some((took, tokio::time::Instant::now()));
+            if st.share.is_none_or(|(_, until)| now >= until) {
+                st.share = Some((st.turns.len().max(SHARE_MIN), now + SHARE_FOR));
+            }
         }
         self.note_throttle(method);
     }
