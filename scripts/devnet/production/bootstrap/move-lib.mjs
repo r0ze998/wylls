@@ -1,0 +1,144 @@
+// What moves with World 4 from one machine to another, and the pure half of world-move.mjs: which file goes where, whether a bundle
+// may be used, the keeper's settings rewritten for the server. No child process, no network, no key: test/move-lib.test.mjs runs in
+// the key-free CI job. (No file content is ever put in a message: names only.)
+
+export const BUNDLE_SCHEMA = 'wylls-state-bundle-v1';
+const CRED = '/etc/wylls/credentials', LIB = '/var/lib/wylls';
+
+/**
+ * Everything that must be carried over (runbook §10, §11). `from`: the name in the bundle; `to`: the place on the server, with its
+ * owner and mode. `need`: without it the world would lose something for good. `tree`: a whole directory. `special`: rewritten.
+ */
+export const STATE = Object.freeze([
+  { from: 'keeper/keeper.seed', to: `${CRED}/keeper.seed`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the keeper\'s wallets come from it' },
+  { from: 'keeper/keeper.token', to: `${CRED}/keeper.token`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the gateway shows it to the keeper' },
+  { from: 'keeper/keeper.toml', to: `${CRED}/keeper.toml`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, special: 'keeper', what: 'the keeper\'s roles, pools and limits' },
+  { from: 'keeper/keeper.journal.sqlite', to: `${LIB}/keeper/keeper.journal.sqlite`, user: 'wylls-keeper', group: 'wylls', mode: 0o600, need: true, secret: true, sqlite: true, what: 'marches accepted but not yet revealed' },
+  { from: 'gateway/relay-master.seed', to: `${CRED}/relay-master.seed`, user: 'root', group: 'root', mode: 0o400, need: true, secret: true, what: 'the wallets that pay the players\' fees come from it' },
+  { from: 'gateway/invite.secret', to: `${LIB}/gateway/invite.secret`, user: 'wylls-gateway', group: 'wylls', mode: 0o600, need: true, secret: true, what: 'the gateway refuses its state without it' },
+  { from: 'gateway/relay-state.json', to: `${LIB}/gateway/relay-state.json`, user: 'wylls-gateway', group: 'wylls', mode: 0o600, need: true, secret: true, what: 'who had a free start today, the daily limits' },
+  { from: 'gateway/resident-turns', to: `${LIB}/gateway/resident-turns`, user: 'wylls-gateway', group: 'wylls', tree: true, secret: true, what: 'the residents\' turn notes' },
+  { from: 'judges/archive-w4.jsonl', to: `${LIB}/world-goals/archive-w4.jsonl`, user: 'wylls-goals', group: 'wylls', mode: 0o640, need: true, what: 'the judge\'s history of the goals: it cannot be made again' },
+  { from: 'judges/answer.json', to: `${LIB}/world-goals/answer.json`, user: 'wylls-goals', group: 'wylls', mode: 0o640, what: 'the judge\'s last answer' },
+  { from: 'residents/ai-residents.json', to: '/etc/wylls/ai-residents.json', user: 'root', group: 'wylls', mode: 0o640, special: 'residents', what: 'who the AI residents are' },
+  { from: 'residents/state', to: `${LIB}/ai-supervisor`, user: 'wylls-ai', group: 'wylls', tree: true, secret: true, what: 'the AI residents\' wallets and memory' },
+  { from: 'mcp/keys.json', to: `${LIB}/mcp/keys.json`, user: 'wylls-mcp', group: 'wylls', mode: 0o600, what: 'the keys given to AI players (hashes only)' },
+]);
+/** The directories those files live in: systemd would make them, but only at the first start. */
+export const STATE_DIRS = Object.freeze([['keeper', 'wylls-keeper', 0o700], ['gateway', 'wylls-gateway', 0o700], ['world-goals', 'wylls-goals', 0o750], ['ai-supervisor', 'wylls-ai', 0o700], ['mcp', 'wylls-mcp', 0o700]]);
+
+/** Which processes own that state on the old machine: all must have ended before the last copy (worlds/world-4.json `processes`). */
+export const WRITERS = Object.freeze(['keeper', 'gateway', 'judges', 'residents']);
+/** The start order (runbook §6), herald first and alone; the way in from outside is last. */
+export const ORDER = Object.freeze({
+  readers: ['wylls-herald.service'],
+  writers: ['wylls-keeper.service', 'wylls-world4-judges.service', 'wylls-gateway.service', 'wylls-mcp-public.service', 'wylls-ai-supervisor.service'],
+  public: ['nginx.service', 'wylls-tunnel.service', 'wylls-status.timer'],
+});
+/** Everything that writes or lets people in, last started first: what `back` stops. The herald and nginx only read. */
+export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', ...[...ORDER.writers].reverse()]);
+
+/** SHA256SUMS text → Map(relative path → digest); throws on a line it does not know or a path that leaves the bundle. */
+export function parseBundleSums(text) {
+  const out = new Map();
+  for (const l of String(text).split('\n').filter(Boolean)) {
+    const m = /^([0-9a-f]{64}) {2}(\S.*)$/.exec(l);
+    if (!m || m[2].startsWith('/') || m[2].split('/').some((p) => p === '..' || p === '.' || p === '') || out.has(m[2])) throw new Error('SHA256SUMS has a line that is not "sha256  relative/path"');
+    out.set(m[2], m[1]);
+  }
+  return out;
+}
+
+/**
+ * May this bundle be put on this server? → problems in words. `about` = BUNDLE.json, `files` = every file really there (relative),
+ * `digest(file)` = its sha256, `world` = {world, program, season}. `restore`: an older backup is meant (no age limit, and the
+ * writers may have been running when it was taken).
+ */
+export function bundleProblems({ about, sums, files, digest, world, nowMs, restore = false, maxAgeHours = 6 }) {
+  const bad = [];
+  if (about?.schema !== BUNDLE_SCHEMA) return [`BUNDLE.json is not a ${BUNDLE_SCHEMA}`];
+  for (const k of ['world', 'program', 'season']) if (String(about[k]) !== String(world[k])) bad.push(`the bundle is of ${k} ${about[k]}, this server is ${k} ${world[k]}`);
+  const taken = Date.parse(about.takenAt ?? '');
+  if (!Number.isFinite(taken) || taken > nowMs + 300_000) bad.push('BUNDLE.json does not say when it was taken, or says the future');
+  else if (!restore) {
+    if (about.writersStopped !== true) bad.push('it was taken while the old keeper, gateway, judges or residents still ran: two machines would then act for the same wallets. Stop them there, then take the last copy (state-backup.mjs pack --last)');
+    if (nowMs - taken > maxAgeHours * 3_600_000) bad.push(`it is ${Math.round((nowMs - taken) / 3_600_000)} hours old: take a new one, or say --restore if an old state is what you want`);
+  }
+  const listed = files.filter((f) => f !== 'SHA256SUMS');
+  for (const f of listed) if (!sums.has(f)) bad.push(`${f} is in the bundle but not in its SHA256SUMS`);
+  for (const [f, d] of sums) if (!listed.includes(f)) bad.push(`${f} is missing`); else if (digest(f) !== d) bad.push(`${f} is damaged (its sha256 differs)`);
+  for (const s of STATE) if (s.need && !sums.has(s.from)) bad.push(`${s.from} is not in it: ${s.what}`);
+  for (const f of listed) if (f !== 'BUNDLE.json' && !STATE.some((s) => f === s.from || (s.tree && f.startsWith(`${s.from}/`)))) bad.push(`${f} is not a file this tool knows`);
+  return bad;
+}
+
+const SERVER_KEYS = ['program', 'season', 'rpc', 'cluster', 'feed', 'api', 'token_file', 'master_seed_file', 'journal'];
+export const KEEPER_HEAD = '# made by world-move.mjs: the first lines are this server\'s, the others came with the keeper';
+/**
+ * The old machine's keeper.toml for this server: its program, addresses and paths replaced, everything else (roles, pools, limits)
+ * kept as it is. `rpc`: the server's own list. → {text, problems}
+ */
+export function keeperForServer(old, { program, season, apiPort, rpc }) {
+  const problems = [], kept = [], lines = String(old).split('\n'), said = {};
+  let top = true;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\[/.test(lines[i])) top = false;
+    const m = top && /^\s*([A-Za-z0-9_-]+)\s*=(.*)$/.exec(lines[i]);
+    if (!m) { if (!lines[i].startsWith(KEEPER_HEAD)) kept.push(lines[i]); continue; }
+    // a value may run over several lines: until its brackets close (brackets inside strings and comments do not count)
+    const depth = (s) => { const b = s.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '').replace(/#.*$/, ''); return (b.match(/[[{]/g) ?? []).length - (b.match(/[\]}]/g) ?? []).length; };
+    const from = i; let open = depth(m[2]);
+    while (open > 0 && i + 1 < lines.length) open += depth(lines[++i]);
+    if (open !== 0) problems.push(`${m[1]}: its brackets do not close`);
+    said[m[1]] = m[2].trim();
+    if (![...SERVER_KEYS, 'rpc_header_file', 'health_file'].includes(m[1])) kept.push(...lines.slice(from, i + 1));
+  }
+  const plain = (v) => v?.replace(/\s+#.*$/, '').replace(/^"|"$/g, '');
+  if (said.program !== undefined && !/CHANGE-ME/.test(said.program) && plain(said.program) !== program) problems.push('it is the keeper of another program');
+  if (said.season !== undefined && plain(said.season) !== String(season) && !/CHANGE-ME/.test(said.program ?? '')) problems.push('it is the keeper of another season');
+  for (const l of kept) if (!/^\s*#/.test(l) && /["'](?:\/|~)/.test(l)) problems.push(`${/^\s*([A-Za-z0-9_-]+)/.exec(l)?.[1] ?? 'a line'} names a file of the old machine: move that file and give its new place by hand`);
+  for (const u of rpc) if (/["\\\n]/.test(u)) problems.push('an RPC address holds a character that cannot be written');
+  while (kept.length && !kept[0].trim()) kept.shift();
+  const own = '/run/credentials/wylls-keeper.service';
+  const text = [KEEPER_HEAD, `program = "${program}"`, `season = ${season}`, `rpc = [${rpc.map((u) => `"${u}"`).join(', ')}]`, 'cluster = "devnet"', 'feed = "rpc"', `api = "127.0.0.1:${apiPort}"`,
+    `token_file = "${own}/keeper.token"`, `master_seed_file = "${own}/keeper.seed"`, `journal = "${LIB}/keeper/keeper.journal.sqlite"`, '', ...kept].join('\n');
+  return { text: text.endsWith('\n') ? text : `${text}\n`, problems };
+}
+
+/** The residents' settings for this server: who they are stays; where they live and whom they ask is the server's. */
+export function residentsForServer(old, { heraldPort, gatewayPort, program, seasonAddress }) {
+  const c = JSON.parse(old);
+  for (const k of ['healthSummaryPath', 'stopFile']) delete c[k];
+  return { ...c, gateway: `http://127.0.0.1:${gatewayPort}`, herald: `http://127.0.0.1:${heraldPort}`, expectProgram: program, expectSeason: seasonAddress, stateRoot: `${LIB}/ai-supervisor` };
+}
+
+const HOST = /^(?=.{4,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** The settings a person gives, checked → problems. */
+export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }) {
+  const bad = [];
+  for (const [k, v] of [['--world-host', worldHost], ['--mcp-host', mcpHost]]) if (v !== undefined && (!HOST.test(v) || /change-me/i.test(v))) bad.push(`${k}: a host name in small letters, without https:// and without a path`);
+  if (worldHost && worldHost === mcpHost) bad.push('--world-host and --mcp-host must be two names');
+  if (tunnelId !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(tunnelId)) bad.push('--tunnel-id: the id `cloudflared tunnel create` printed');
+  if (rulesetHash !== undefined && !/^[0-9a-f]{64}$/.test(rulesetHash)) bad.push('--ruleset-hash: 64 hex characters');
+  return bad;
+}
+/** What each settings file needs filled: [file, template (made from it when missing), [[placeholder, which answer], …]]. */
+export const FILL = Object.freeze([
+  ['/etc/wylls/world.env', null, [['CHANGE-ME-64-hex-ruleset-hash', 'rulesetHash']]],
+  ['/etc/wylls/herald.env', null, [['world.CHANGE-ME.example', 'worldHost']]],
+  ['/etc/wylls/mcp-public.env', null, [['mcp.CHANGE-ME.example', 'mcpHost']]],
+  ['/etc/wylls/status.env', null, [['CHANGE-ME.example', 'worldHost']]],
+  ['/etc/wylls/cloudflared.yml', 'edge/cloudflared.yml.example', [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
+  ['/etc/nginx/conf.d/wylls.conf', 'edge/nginx-wylls.conf.example', [['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
+]);
+/** One file filled → {text, missing: answers still needed, other: answers the file contradicts}. */
+export function fillText(text, pairs, answers) {
+  const missing = [], other = [];
+  let t = text;
+  const live = () => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  for (const [mark, key] of pairs) {
+    if (live().includes(mark)) { if (answers[key] === undefined) missing.push(key); else t = t.replaceAll(mark, answers[key]); }
+    else if (answers[key] !== undefined && !live().includes(answers[key])) other.push(key);
+  }
+  return { text: t, missing, other };
+}

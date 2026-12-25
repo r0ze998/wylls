@@ -487,7 +487,7 @@ function installNow(ctx) {
     say(ctx.dry ? 'PLAN' : 'OK', 'install.env', `${target} (0${mode.toString(8)}) from ${path.relative(prod, src)}: fill the CHANGE-ME lines`);
   }
   say('NOTE', 'install.todo', `generate on the host, never copy through a chat: umask 077; openssl rand -hex 32 > ${ETC}/credentials/gateway-operator.token`);
-  say('NOTE', 'install.todo', `users, directories, firewall, cloudflared.yml, journald/logrotate: runbook §2, §3, §6 (not done by this tool)`);
+  say('NOTE', 'install.todo', `users, directories, firewall, cloudflared.yml, journald/logrotate: bootstrap/harden.sh and bootstrap/install.sh do these and the token (by hand: runbook §2, §3, §6)`);
   ctx.sc('daemon-reload');
   return done;
 }

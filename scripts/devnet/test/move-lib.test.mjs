@@ -1,0 +1,89 @@
+// The pure half of moving World 4 to a server (production/bootstrap/move-lib.mjs): what a bundle must hold, what of the old
+// machine's settings is replaced. No child process, no network, no key; the whole move is rehearsed in server-move.test.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
+
+const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
+const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
+const names = [...STATE.filter((s) => s.need).map((s) => s.from), 'BUNDLE.json'];
+const ask = (o = {}) => { const files = o.files ?? names; return bundleProblems({ about: { ...about, ...o.about }, sums: o.sums ?? new Map(files.map((f) => [f, 'd'])), files: [...files, 'SHA256SUMS'], digest: o.digest ?? (() => 'd'), world: W, nowMs: NOW, restore: o.restore }); };
+
+test('a good last copy is accepted; every way it can be wrong is said', () => {
+  assert.deepEqual(ask(), []);
+  const says = (o, re) => { const p = ask(o); assert.ok(p.some((x) => re.test(x)), `${re} in ${JSON.stringify(p)}`); };
+  says({ about: { schema: 'x' } }, /BUNDLE\.json/); says({ about: { world: 3 } }, /world 3/); says({ about: { program: 'Q' } }, /program Q/);
+  says({ about: { writersStopped: false } }, /still ran/); says({ about: { writersStopped: 'yes' } }, /still ran/);
+  says({ about: { takenAt: '2026-12-25T01:00:00Z' } }, /11 hours old/); says({ about: { takenAt: '2026-12-26T01:00:00Z' } }, /future/); says({ about: { takenAt: 'soon' } }, /when it was taken/);
+  says({ digest: (f) => (f.endsWith('.sqlite') ? 'x' : 'd') }, /sqlite is damaged/);
+  says({ files: [...names, 'keeper/extra'] }, /not a file this tool knows/); says({ files: [...names, 'extra'], sums: new Map(names.map((f) => [f, 'd'])) }, /not in its SHA256SUMS/);
+  says({ sums: new Map([...names, 'judges/answer.json'].map((f) => [f, 'd'])) }, /answer\.json is missing/);
+  for (const s of STATE.filter((x) => x.need)) says({ files: names.filter((f) => f !== s.from) }, new RegExp(`${s.from.replaceAll('.', '\\.')} is not in it`));
+});
+test('a backup may be old and taken while the world ran, but never of another world or damaged', () => {
+  const old = { takenAt: '2026-12-01T00:00:00Z', writersStopped: false };
+  assert.deepEqual(ask({ restore: true, about: old }), []);
+  assert.equal(ask({ restore: true, about: { ...old, season: 3 } }).length, 1);
+  assert.equal(ask({ restore: true, about: old, digest: () => 'x' }).length, names.length);
+});
+test('SHA256SUMS: a path that leaves the bundle, a name twice, a strange line are refused', () => {
+  const d = 'a'.repeat(64);
+  assert.deepEqual([...parseBundleSums(`${d}  a/b c\n`)], [['a/b c', d]]);
+  for (const bad of [`${d}  ../x`, `${d}  a/../../x`, `${d}  /etc/x`, `${d}  a//b`, `${d}  ./a`, `${d} a`, 'x', `${d}  a\n${d}  a`]) assert.throws(() => parseBundleSums(`${bad}\n`), /SHA256SUMS/, bad);
+});
+
+const NEW = { program: 'P', season: 4, apiPort: 41250, rpc: ['https://a.example/k', 'https://b.example'] };
+test('keeper.toml: the server\'s lines replace the old machine\'s; roles, pools and limits stay as they are', () => {
+  const old = '# mine\nprogram = "P"\nseason = 4 # w4\nrpc = [\n  "https://old.example/#x]", # [\n  "https://old2.example",\n]\nrpc_header_file = "/old/header"\ncluster = "devnet"\nfeed = "ws"\napi = "127.0.0.1:1"\ntoken_file = "/old/t"\nmaster_seed_file = "/old/s"\njournal = "/old/j"\nreveal_floor = 36000000\npools = [\n  4,\n  2,\n]\n\n[roles]\nrpc = "a role\'s own"\nsettle = true\n';
+  const { text, problems } = keeperForServer(old, NEW);
+  assert.deepEqual(problems, []);
+  assert.ok(!/old/.test(text), text); assert.match(text, /^reveal_floor = 36000000\npools = \[\n {2}4,\n {2}2,\n\]\n\n\[roles\]\nrpc = "a role's own"\nsettle = true$/m);
+  assert.match(text, /^rpc = \["https:\/\/a\.example\/k", "https:\/\/b\.example"\]$/m); assert.match(text, /^cluster = "devnet"$/m);
+  for (const k of ['program', 'season', 'cluster', 'feed', 'api', 'token_file', 'master_seed_file', 'journal']) assert.equal(text.match(new RegExp(`^${k} =`, 'gm')).length, 1, k);
+  assert.equal(keeperForServer(text, NEW).text, text, 'doing it again changes nothing');
+  assert.ok(text.startsWith(KEEPER_HEAD));
+});
+test('keeper.toml: another program, another season, a file of the old machine are said, not carried over', () => {
+  const says = (t, re, n = NEW) => assert.match(keeperForServer(t, n).problems.join(), re);
+  says('program = "Q"\n', /another program/); says('program = "P"\nseason = 3\n', /another season/);
+  says('extra_file = "/Users/x/y"\n', /extra_file names a file/); says('[roles]\nlist = "~/x"\n', /list names a file/); says('rpc = [\n "a"\n', /brackets/);
+  says('', /cannot be written/, { ...NEW, rpc: ['https://a"b'] });
+  assert.deepEqual(keeperForServer('# see "/usr/share/doc"\nprogram = "CHANGE-ME"\nseason = 0\n', NEW).problems, []);
+});
+test('the template keeper.toml of the repository goes through', () => {
+  const r = keeperForServer(readFileSync(new URL('../production/env/keeper.toml.example', import.meta.url), 'utf8'), NEW);
+  assert.deepEqual(r.problems, []); assert.ok(!r.text.split('\n').some((l) => !/^\s*#/.test(l) && /CHANGE-ME/.test(l)));
+});
+test('the residents stay who they are; where they live and whom they ask is the server\'s', () => {
+  const r = residentsForServer(JSON.stringify({ gateway: 'https://x', herald: 'https://y', stateRoot: '/old', healthSummaryPath: '/old/h', stopFile: '/old/s', residents: [{ id: 'a' }], maxTotalSolDay: 1 }), { heraldPort: '41240', gatewayPort: '41233', program: 'P', seasonAddress: 'S' });
+  assert.deepEqual(r, { gateway: 'http://127.0.0.1:41233', herald: 'http://127.0.0.1:41240', stateRoot: '/var/lib/wylls/ai-supervisor', residents: [{ id: 'a' }], maxTotalSolDay: 1, expectProgram: 'P', expectSeason: 'S' });
+});
+
+test('what a person types is checked; a filled file is left alone, a contradicting answer is said', () => {
+  const good = { worldHost: 'world.example.net', mcpHost: 'mcp.example.net', tunnelId: '11111111-2222-3333-4444-555555555555', rulesetHash: 'a'.repeat(64) };
+  assert.deepEqual(answersProblems(good), []); assert.deepEqual(answersProblems({}), []);
+  for (const bad of [{ worldHost: 'https://a.example' }, { worldHost: 'a.example/x' }, { worldHost: 'A.example' }, { worldHost: 'a.example; rm' }, { worldHost: 'x.CHANGE-ME.example' }, { worldHost: '$(id).example' }, { mcpHost: good.worldHost }, { tunnelId: 'x' }, { rulesetHash: 'ab' }]) assert.equal(answersProblems({ ...good, ...bad }).length, 1, JSON.stringify(bad));
+  const pairs = [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost']], text = '# world.CHANGE-ME.example\ntunnel: CHANGE-ME-TUNNEL-UUID\nhostname: world.CHANGE-ME.example\n';
+  assert.deepEqual(fillText(text, pairs, { tunnelId: 'u' }).missing, ['worldHost']);
+  const done = fillText(text, pairs, good); assert.deepEqual([done.missing, done.other], [[], []]); assert.ok(!/CHANGE-ME/.test(done.text));
+  assert.equal(fillText(done.text, pairs, {}).text, done.text); assert.deepEqual(fillText(done.text, pairs, { worldHost: 'other.example' }).other, ['worldHost']);
+});
+test('every CHANGE-ME of the shipped settings has somebody who fills it', () => {
+  const at = (f) => new URL(`../production/${f}`, import.meta.url), read = (f) => { try { return readFileSync(at(f), 'utf8'); } catch { return null; } };
+  for (const [file, template, pairs] of FILL) {
+    const name = file.split('/').at(-1), text = template ? read(template) : read(`env/world4/${name}.example`) ?? read(`env/${name}.example`);
+    let left = text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'); assert.match(left, /CHANGE-ME/, file);
+    for (const [mark] of pairs) { assert.ok(left.includes(mark), `${file}: ${mark}`); left = left.replaceAll(mark, ''); }
+    assert.doesNotMatch(left, /CHANGE-ME/, file);
+  }
+});
+test('order: the herald first and alone, the door last; back stops every writer and the door before them; no unit is forgotten', () => {
+  const unit = (n) => { try { return readFileSync(new URL(`../production/systemd/${n}`, import.meta.url), 'utf8'); } catch { return null; } };
+  for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) assert.ok(u === 'nginx.service' || unit(u), u);
+  for (const u of ORDER.writers) assert.ok(STOP_ORDER.indexOf(u) > STOP_ORDER.indexOf('wylls-tunnel.service'), u);
+  assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1);
+  const world = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8'));
+  for (const { unit: u } of world.units) assert.ok([...ORDER.readers, ...ORDER.writers, ...ORDER.public].includes(u), `${u} is watched but never started`);
+  for (const w of WRITERS) assert.ok(world.processes.some((p) => p.key === w), w);
+});
