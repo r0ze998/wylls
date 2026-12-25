@@ -1475,3 +1475,14 @@ async fn table_of_orders() {
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 18)));
     }
 }
+
+/// World 4's keeper made 26 to 32 passes an hour in its quiet hours, with 37 provinces.
+#[tokio::test(start_paused = true)]
+#[ignore = "a table to read, not a check"]
+async fn table_of_a_quiet_world() {
+    let mut r = Run::start(37, 0).await;
+    r.until(TURN * 18).await;
+    r.report("37 provinces, no orders, for 3 h");
+    let after = r.settled_after(1..16);
+    say(&format!("  turns settled after {}", spread(&after)));
+}
