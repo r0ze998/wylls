@@ -42,7 +42,9 @@ const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
 // `coexist` (Q4 a): the world's Season carries the coexist ruleset hash (caravan.mjs coexistWorld) — the observation says
 // `coexist: true` and, with a village, carries `caravan` (its own Vaults and caravans, its caravan number), the village's
 // generation and its province's land (the road's masks).
-export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, deps = {} }) {
+// `war` (launch-lane3, the devnet client's `--marches`): a village's observation also carries `me` = {record, holding,
+// province}, the same two answers as they came, so the march port (../devnet/march.mjs) reads neither again.
+export function createObserver({ base, wallet, wide = false, identity = null, coexist = false, war = false, deps = {} }) {
   const h = deps.herald ?? createHerald({ base, fetch: (...a) => globalThis.fetch(...a) });
   const caravanEyes = coexist && identity ? (deps.caravanEyes ?? createCaravanEyes({ herald: h, identity, wallet })) : null;
   const get = deps.getJson ?? getJson;
@@ -102,10 +104,11 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     let stores = null, st = null;
     try { st = settled(raw, nowSecs); stores = storesAt(raw, nowSecs, RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })); } catch { stores = null; }
     reads.push('/h/province/<own>');
-    let province = null, hosts = null;
+    let province = null, hosts = null, own = null;
     try {
       const pv = await h.province(holding.p, holding.q);
       if (pv.ok && pv.province) {
+        own = pv.province;
         province = { resolvedNext: Number(pv.province.resolvedNext), passableMask: pv.province.passableMask };
         // (Q4 a: the caravan road's masks of its own province — the page's landOfProvince)
         if (coexist) { try { province.land = landOfProvince(pv.province); } catch { /* no road planned without it */ } }
@@ -121,6 +124,7 @@ export function createObserver({ base, wallet, wide = false, identity = null, co
     let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
     let caravan;
     if (caravanEyes) { reads.push('/h/caravans.json (own entries only)'); try { caravan = await caravanEyes.look({ ...base0, holding }, me.citizen); } catch { caravan = undefined; } }
-    return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}), ...(caravan ? { caravan } : {}) };
+    return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}), ...(caravan ? { caravan } : {}),
+      ...(war ? { me: { record: me.record, holding: raw, province: own } } : {}) };
   };
 }
