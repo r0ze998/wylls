@@ -25,7 +25,8 @@
 //
 // Kept in `<dir>/devnet-marches.json` (0600, written by rename): the march book (what a lost answer is found by), the
 // day's count, and where its marches went. It holds what the seals hold, so it is never logged; a place is written to the
-// log only in the lines that tell how a march ended.
+// log only in the lines that tell how a march ended. (`places()` hands them to whoever runs this port for a PLAYER of its
+// own — the local bridge of the public MCP —; a resident never asks for it.)
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
@@ -37,13 +38,14 @@ import { planRoute, sendMarch, earliestBell, arrivalWindow, tipOptions, marchCos
 import { pacingOf, minLeadOf } from '../../../../permutation-server/web/frontier/fpacing.mjs';
 import { withRoads, holdingTechs } from '../../../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { sealMarch, checkBeacon } from '../../../../permutation-server/web/frontier/seal.mjs';
+import { againPart } from '../../../../permutation-server/web/frontier/fagain.mjs';
 import { seasonClock, bellAt } from '../../../../permutation-server/web/frontier/clock.mjs';
 import { hostsIn } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { centreIsLand } from '../../../../permutation-server/web/frontier/map/world.mjs';
 import { seasonAddresses } from '../../../../permutation-server/web/frontier/faddr.mjs';
 import { devnetMarchLane } from '../../../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { createSponsoredMarchSender } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
-import { sponsoredMarchNames } from '../../../../permutation-server/web/frontier/fguest-act.mjs';
+import { devnetPlayOf } from '../../../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { SPONSORED_ACT_FEE, DEVNET_SPONSORED_MARCH_PATH } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { bookKey, loadBook, saveBook, mark } from '../../../../permutation-server/web/frontier/marchbook.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
@@ -51,7 +53,7 @@ import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { fileFetch, keepsOf, absentHexes, residentSeenKeeps, createResidentFog, provinceDistance, REACH_PROVINCES } from '../../../../permutation-gateway/src/frontier/local-play-operator-march.mjs';
 import { orderableHosts, chooseMarch, strongEnough, MUSTER_MIN, MAX_HOSTS } from '../../../../permutation-gateway/src/frontier/local-play-operator-war.mjs';
 import { MARCH_ORDER, MARCH_LIMITS } from '../local/war.mjs';
-import { gatewayJson, operatorDay, txWord, PATHS, DEVNET_INFO_SCHEMA } from './transport.mjs';
+import { gatewayJson, operatorDay, operatorsReason, txWord, PATHS, DEVNET_INFO_SCHEMA } from './transport.mjs';
 
 const WASM_DIR = new URL('../../../../permutation-server/web/frontier/wasm/', import.meta.url);
 /**
@@ -63,8 +65,6 @@ export const MARCH_WORST_LAMPORTS = 60_000;
 export const SWITCH_EVERY_MS = 30 * 60_000, LOOK_RETRY_MS = 60_000;
 /** The program's refusals of a turn that changed between the look and the send: the same march may go in the next turn. */
 const TURN_CHANGED = Object.freeze(Object.values(TRANSIENT_DEPART));
-/** The gateway had no answer from its own chain node: nothing was sent, and it is no word on the march. */
-const NO_NODE = Object.freeze(['LocalMarchRpcUnavailable', 'LocalActRpcUnavailable']);
 const MEMORY_SCHEMA = 'ws13-devnet-marches-v1', KEEP_MARCHES = 32;
 
 const ring = x => Math.max(Math.abs(x.p), Math.abs(x.q), Math.abs(x.p + x.q));
@@ -106,7 +106,8 @@ export function openMarchMemory({ dir, wallet, season, now = () => Date.now() })
 
 /**
  * The march port of ONE devnet resident: `look(obs)` → `obs.war` (../local/war.mjs), and for transport.mjs `worst()`,
- * `check()`, `send(order, {onSigned, onSent})`, `follow(own)`, `pause(untilMs, why)`.
+ * `check()`, `send(order, {onSigned, onSent})`, `follow(own)`, `pause(untilMs, why)`; `view()` without a place in it, and
+ * `places()` for the player itself.
  * `world`: discoverDevnet's answer; `wallet` `{address}`, `session` `{address, signMessage}`; `herald` and `gateway`:
  * their bases. `deps` (tests): `{herald, seal, kernel, tries, every, sign}` (`sign(bytes)`: a stand-in for the session key).
  */
@@ -118,14 +119,15 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
   const readBook = () => loadBook(memory.storage, book);
   const entryOf = own => readBook().find(e => e.posted?.by === own) ?? null;
 
-  let open = sponsoredMarchNames(world.info).includes(MARCH_ORDER), askedAt = now();
+  /** Whether the operator pays the ordinary march, by its gateway's answer about exactly this world (the page's own reading of it). */
+  const pays = info => devnetPlayOf(info, { origin: gateway, programId: world.identity.programId, season: world.identity.seasonAddress, seasonId: world.lane.seasonId, rulesetHash: world.rulesetHash })?.sponsoredMarches.includes(MARCH_ORDER) === true;
+  let open = pays(world.info), askedAt = now();
   /** The operator's switch, asked again while it is closed (an answer that does not come leaves it closed). */
   async function askSwitch() {
     if (open || now() - askedAt < SWITCH_EVERY_MS) return;
     askedAt = now();
     try {
-      const info = await gatewayJson(gateway, PATHS.context, { method: 'POST', body: { schema: DEVNET_INFO_SCHEMA }, fetch: f });
-      open = info?.season === world.identity.seasonAddress && sponsoredMarchNames(info).includes(MARCH_ORDER);
+      open = pays(await gatewayJson(gateway, PATHS.context, { method: 'POST', body: { schema: DEVNET_INFO_SCHEMA }, fetch: f, now }));
     } catch { open = false; }
     if (open) log('march', { what: 'open', why: 'the operator pays marches in this world now' });
   }
@@ -146,11 +148,11 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
     lane, storage: memory.storage, bookKey: book, now, tries: deps.tries ?? 12, every: deps.every ?? 2500,
     // (the landing is asked of the chain, as for every other order of a resident; the rest is the gateway's)
     post: async (_origin, p, body) => {
-      if (p !== lane.status) return gatewayJson(gateway, at(p), { method: 'POST', body, fetch: f });
+      if (p !== lane.status) return gatewayJson(gateway, at(p), { method: 'POST', body, fetch: f, now });
       const word = await txWord(body.signature);
       return { signature: body.signature, status: word === 'landed' ? 'finalized' : word ?? 'pending' };
     },
-    postMarch: (_origin, body) => gatewayJson(gateway, at(DEVNET_SPONSORED_MARCH_PATH), { method: 'POST', body, fetch: f }),
+    postMarch: (_origin, body) => gatewayJson(gateway, at(DEVNET_SPONSORED_MARCH_PATH), { method: 'POST', body, fetch: f, now }),
   });
 
   // ---------------------------------------------------------------- what the world shows
@@ -358,18 +360,18 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
       out = await sendMarch(m, { seal: deps.seal ?? (req => sealMarch(req, { inline: true })), clock: season.clock, publicKey: season.publicKey, accounts: null, session: null, ...to, submit, earliestAtSend: () => earliest(p) });
     } finally { onSignedNow = null; }
     if (out.ok || said?.landed === 'landed') return { outcome: 'landed', code: null, signature: own, detail: said.signature ? `transaction ${said.signature}` : null };
-    if (out.step === 'onChain' && ['TransactionFailed', 'LocalMarchExpired'].includes(out.code)) { memory.drop(own); return { outcome: 'failed', code: out.code, signature: own, detail: `transaction ${out.signature}` }; }
+    if (out.step === 'onChain' && out.code === 'TransactionFailed') { memory.drop(own); return { outcome: 'failed', code: out.code, signature: own, detail: `transaction ${out.signature}` }; }
     if (out.step === 'onChain') return { outcome: 'unknown', code: out.code, signature: own, detail: `transaction ${out.signature}` };
     if (out.step === 'sent' && out.code === 'network') return { outcome: 'unknown', code: said.relayCode ?? 'GatewayNoAnswer', signature: own, detail: 'whether it was sent is not known: it is looked for, never sent again' };
     // (refused before anything was sent: by the page's own check, the seal, the book, or the gateway)
     if (own) memory.drop(own);
     if (out.code === 'SponsorMarchOff') { open = false; askedAt = now(); }
-    const turned = TURN_CHANGED.includes(said?.programCode) || Object.hasOwn(TRANSIENT_DEPART, out.code);
-    memory.refund({ nextTurn: turned });
-    return { outcome: 'refused', code: out.code, signature: own, notSent: true, holdNotSent: !own && !turned,
+    const turned = TURN_CHANGED.includes(said?.programCode) || Object.hasOwn(TRANSIENT_DEPART, out.code), again = turned || operatorsReason(out.code);   // (no word on the march itself)
+    memory.refund({ nextTurn: again });
+    return { outcome: 'refused', code: out.code, signature: own, notSent: true, holdNotSent: !own && !again,
       detail: out.step !== 'sent' ? `my own check before the send (${out.step})${out.problems ? `: ${out.problems.join(', ')}` : ''}` : Number.isInteger(said?.programCode) ? `the program would refuse it (${said.programCode})` : null,
-      ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...(Number.isSafeInteger(said?.retryAt) ? { retryAt: said.retryAt } : {}),
-      ...(turned || out.code === 'SponsorMarchOff' || NO_NODE.includes(out.code) ? { passing: true } : {}) };
+      ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...againPart(said),
+      ...(again || out.code === 'SponsorMarchOff' ? { passing: true } : {}) };
   }
   /** A march by this resident's own signature: `'landed' | 'failed' | null` (not known), looked for when it is not. */
   async function follow(own) {
@@ -379,5 +381,13 @@ export function createDevnetMarches({ herald: base, gateway, world, wallet, sess
   }
 
   return Object.freeze({ look, worst, check, send, follow, pause: memory.pause, dayEndsMs: memory.dayEndsMs,
-    view: () => ({ paidNow: open, perDay, sentToday: memory.sentToday(), onTheWay: memory.marches.filter(m => !m.end).length }) });
+    view: () => ({ paidNow: open, perDay, sentToday: memory.sentToday(), onTheWay: memory.marches.filter(m => !m.end).length }),
+    /**
+     * For the player itself only (a player's bridge shows it to its own player; a resident never writes it down): where the
+     * march on offer goes, and this memory's marches with their places. Copies.
+     */
+    places: () => ({
+      next: planned ? { id: planned.id, to: { ...planned.to } } : null,
+      marches: memory.marches.map(m => ({ host: m.host, kind: m.kind, to: { ...m.to }, troops: m.troops, turn: m.turn, arriveBell: m.arriveBell, end: m.end ?? null })),
+    }) });
 }

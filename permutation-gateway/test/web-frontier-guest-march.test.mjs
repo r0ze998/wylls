@@ -12,9 +12,10 @@ import { decode, encode } from '../client/src/base58.mjs';
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { minTipLamports } from '../../permutation-server/web/sdk/frontier/fees.mjs';
 import * as book from '../../permutation-server/web/frontier/marchbook.mjs';
-import { devnetMarchLane, memoryStorage } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
+import { devnetMarchLane, memoryStorage, postLocalMarch } from '../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { guestMarchClosedText, sponsoredMarchNames } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
+import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { createSponsoredMarchSender, postSponsoredMarch, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
   GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
@@ -29,6 +30,7 @@ import { tipOptions } from '../../permutation-server/web/frontier/fmarch.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 
 const V = JSON.parse(readFileSync(new URL('./fixtures/march-sponsor-vectors.json', import.meta.url), 'utf8'));
+const CTL = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
 const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '1', HASH = 'c3'.repeat(32);
 const WALLET = encode(new Uint8Array(32).fill(0x77)), PAYER = encode(new Uint8Array(32).fill(0x55)), SESSION = V.session;
 const SEASON = { minRevealPriorityMilli: 1000, revealCuLimit: 200_000, revealLoadedLimit: 65_536, marchFee: 20_000n, sealBond: 50_000n };
@@ -73,7 +75,7 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
   const flow = createDevnetPlayAct({ cfg: { cluster: 'devnet', rpc: 'https://rpc.devnet.example', programId: PROGRAM, seasonId: SEASON_ID, devnetPlay: true, devnetPlayRulesetHash: HASH, sponsorJoin: true, sponsorActs: true, sponsorMarches: marches },
     rpc, now: () => clock.t, sponsor: { book: bk, payers: { draw: () => PAYER, has: a => a === PAYER, cosign: (_a, m) => createHash('sha512').update(Buffer.from(m)).digest() } } });
   // the gateway's own route table and error answers, as the page's fetch meets them
-  const http = { swap: null };
+  const http = { swap: null, answer: (status, out, headers = {}) => ({ ok: status === 200, status, headers: { get: k => headers[k.toLowerCase()] ?? null }, text: async () => JSON.stringify(out) }) };
   const fetcher = async (url, init) => {
     const path = new URL(url).pathname.replace('/gw/', '/'), body = JSON.parse(init.body);
     posts.push({ path, body });
@@ -84,7 +86,7 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
       //  directly here, as the gateway's own tests do; what the page does with that 404 is a test of its own below)
       const step = path.endsWith('/march/status') ? async () => ({ body: await flow.marchStatus(body) }) : devnetPlayRoutes[`POST ${path}`];
       try { out = (await step({ devnetPlay: flow }, { surface: 'public', ip: '203.0.113.7', json: async () => body })).body; } catch (e) { const r = errorResponse(e); status = r.status; out = r.body; }
-      return { ok: status === 200, status, text: async () => JSON.stringify(out) };
+      return http.answer(status, out);
     };
     return http.swap ? http.swap(path, run) : run();
   };
@@ -92,15 +94,10 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
     session: { address: SESSION, sign: async m => { const c = Object.values(V.cases).find(x => Buffer.from(x.message_b64, 'base64').equals(Buffer.from(m))); assert.ok(c, 'the message is, byte for byte, the one the vector was signed for'); return new Uint8Array(Buffer.from(c.session_sig_b64, 'base64')); } } };
   const on = { value: marches }, flushed = { n: 0, fail: false };
   const lane = devnetMarchLane(SEASON_ID);
-  const make = () => createSponsoredMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), on: () => on.value, identity: () => own.identity, rulesetHash: () => HASH, signer: () => own.signer, session: () => own.session,
+  const make = (over = {}) => createSponsoredMarchSender({ allowed: () => ({ ok: true, relay: ORIGIN }), on: () => on.value, identity: () => own.identity, rulesetHash: () => HASH, signer: () => own.signer, session: () => own.session,
     lane, storage, bookKey: 'guest', flush: async () => { flushed.n++; if (flushed.fail) throw Object.assign(new Error('x'), { code: 'NoIndexedDB' }); },
-    post: (o, p, b) => postJson(fetcher, o, p, b), postMarch: (o, b) => postSponsoredMarch(o, b, { fetch: fetcher }), wait: async () => {}, tries: 3, now: () => clock.t });
+    post: (o, p, b) => postLocalMarch(o, p, b, { fetch: fetcher }), postMarch: (o, b) => postSponsoredMarch(o, b, { fetch: fetcher }), wait: async () => {}, tries: 3, now: () => clock.t, ...over });
   return { clock, chain, posts, sent, http, on, own, flushed, storage, flow, bk, sender: make(), make, entry: () => book.loadBook(storage, 'guest')[0] ?? null };
-}
-async function postJson(fetcher, origin, path, body) {
-  const r = await fetcher(`${origin}${path}`, { body: JSON.stringify(body) }), v = JSON.parse(await r.text());
-  if (!r.ok) throw Object.assign(new Error('refused'), { code: v.code, refused: true, status: r.status, detail: v.detail });
-  return v;
 }
 /** The march as fmarch.mjs sendMarch hands it over: sealed and KEPT first, then submitted, then its answer written. */
 async function press(w, sender = w.sender) {
@@ -116,10 +113,26 @@ const marchPosts = w => w.posts.filter(p => p.path === DEVNET_SPONSORED_MARCH_PA
 const ME = (over = {}) => ({ latestSlot: 0, transits: [], ...over });
 const ON_ITS_WAY = { holding: [128, -60, 3], transitSlot: 0, state: 1, host: F.host_id, departBell: 18, arriveBell: 21, sealRoot: ROOT, tip: F.tip };
 
-test('the switch is read from the gateway\'s own info: on, off, and a gateway from before it', () => {
-  assert.deepEqual([...sponsoredMarchNames(world().flow.info())], ['Depart'], 'the ordinary march; the boundary departure is not sent from here');
-  assert.deepEqual([...sponsoredMarchNames(world({ marches: false }).flow.info())], []);
-  for (const old of [null, {}, { marches: null }, { marches: { sponsored: true } }, { marches: { sponsored: 'yes', commands: ['Depart'] } }, { marches: { sponsored: true, commands: ['WideDepart'] } }]) assert.deepEqual([...sponsoredMarchNames(old)], []);
+test('the switch is read from the gateway\'s own info, with the rest of it (fdevnetplay.mjs): on, off, and a gateway from before it', () => {
+  const of = v => { const dp = devnetPlayOf(v, { origin: ORIGIN, programId: PROGRAM, season: A.season, seasonId: SEASON_ID, rulesetHash: HASH }); assert.ok(Object.isFrozen(dp.sponsoredMarches)); return [...dp.sponsoredMarches]; };
+  const info = world().flow.info();
+  assert.deepEqual(of(info), ['Depart', 'ExpeditionDepart']); assert.deepEqual(of(world({ marches: false }).flow.info()), []);
+  for (const marches of [undefined, null, [], { sponsored: true }, { sponsored: true, commands: 'Depart' }, { sponsored: 'yes', commands: ['Depart'] }, { sponsored: true, commands: ['WideDepart', 7] }]) assert.deepEqual(of({ ...info, marches }), [], JSON.stringify(marches));
+});
+
+test('the page asks the switch again while it is off: at most once a minute, one question at a time; an answer that is no answer changes nothing', async () => {
+  const from = CTL.indexOf('export const MARCH_PAYS_EVERY_MS'), end = '\n}\n', to = CTL.indexOf(end, CTL.indexOf('function askMarchPays(')) + end.length; assert.ok(from > 0 && to > from);
+  const clock = { t: T0 }, asked = [], told = []; let answer = { sponsoredMarches: [] };
+  const page = new Function('devnetPlay', 'devnetPlayMod', 'io', 'FS', 'guestMarchReady', 'invalidate', 'Date', `${CTL.slice(from, to).replace(/^export /gm, '')}\nreturn { askMarchPays, marchPaysNow, start: dp => { marchPays = dp.sponsoredMarches; marchPaysAt = Date.now(); } };`)(
+    { relay: ORIGIN }, { readDevnetPlay: async q => { asked.push(q.origin); return answer; } }, { pinned: () => 'pin' }, { season: { rulesetHash: HASH } }, () => told.push('file'), (...k) => told.push(k.join()), { now: () => clock.t });
+  const ask = async (ms, o) => { clock.t += ms; page.askMarchPays(o); await new Promise(r => setImmediate(r)); };
+  page.start({ sponsoredMarches: [] }); assert.equal(page.marchPaysNow(), false);
+  await ask(59_000); assert.equal(asked.length, 0, 'read a moment ago'); await ask(1_000); assert.deepEqual(asked, [ORIGIN]); assert.deepEqual(told, []);
+  await ask(0, { force: true }); assert.equal(asked.length, 2, 'after a refusal that says it is off: at once');
+  answer = null; await ask(60_000); assert.deepEqual([asked.length, page.marchPaysNow()], [3, false]);
+  answer = { sponsoredMarches: ['ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), false, 'the boundary departure is not sent from here');
+  answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
+  answer = null; await ask(60_000); assert.equal(page.marchPaysNow(), true, 'a lost answer does not close it');
 });
 
 test('one press: the vector\'s exact message, one POST the real gateway takes, one send; the payer\'s signature names it; followed to its landing', async () => {
@@ -170,10 +183,24 @@ test('refused before the send: the reason comes back with what it carries, the a
     const r = await press(w); assert.deepEqual([r.code, r.programCode], ['LocalActRejected', 31]); assert.deepEqual(w.sender.held(null), []); }
 });
 
+test('a busy world names its wait — in the answer, or only in its header; at the send, or already at the read before it —: carried to the player, the army free, the POST not repeated', async () => {
+  const busy = (http, body, headers) => http.answer(503, { error: 'x', code: 'LocalActRpcUnavailable', ...body }, headers);
+  for (const [at, posts] of [['/march/sponsored', 1], ['/act/context', 0]]) for (const [body, headers, wait, ja] of [
+    [{ retryIn: 10 }, { 'retry-after': '10' }, { retryIn: 10 }, /10 秒ほど待ってから、もう一度押してください。$/], [{}, { 'retry-after': '12' }, { retryIn: 12 }, /12 秒ほど待ってから/], [{ retryIn: 1 }, {}, { retryIn: 1 }, /2 秒ほど待ってから/],
+    [{}, {}, {}, /少し待ってから、もう一度押してください。$/]]) {
+    const w = world(); w.http.swap = async (path, run) => (path.endsWith(at) ? busy(w.http, body, headers) : run());
+    const r = await press(w), told = guestMarchAnswer({ ok: false, step: 'sent', arriveBell: 21, code: r.code }, r);
+    assert.deepEqual([r.ok, r.code, r.sent, marchPosts(w).length, w.sent.length, w.sender.held(null).length], [false, 'LocalActRpcUnavailable', undefined, posts, 0, 0]);
+    assert.deepEqual({ ...(r.retryIn ? { retryIn: r.retryIn } : {}), ...(r.retryAt ? { retryAt: r.retryAt } : {}) }, wait);
+    setLang('ja'); assert.match(told.text(), ja); setLang('en'); assert.doesNotMatch(told.text(), /[\u3040-\u30ff\u3400-\u9fff]/); setLang('ja');
+  }
+});
+
 test('every refusal the gateway makes before its send is on the list, read from its source; the two that may be a sent march are not', () => {
   const act = readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8'), sponsor = readFileSync(new URL('../src/frontier/join-sponsor.mjs', import.meta.url), 'utf8');
   const part = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, from); return src.slice(a, b); };
-  const said = [part(act, 'async sponsoredMarchSubmit(', '\n    },'), part(act, 'const sponsoredSend = async', '\n  };'), part(act, 'const requireSponsor =', '\n'), part(act, 'const balanceOf =', '\n'), part(sponsor, 'reserveAct({', '\n  }\n}')].join('\n');
+  const said = [part(act, 'async sponsoredMarchSubmit(', '\n    },'), part(act, 'const sponsoredSend = async', '\n  };'), part(act, 'const requireSponsor =', '\n'), part(act, 'const balanceOf =', '\n'), part(sponsor, 'reserveAct({', '\n  }\n}'),
+    ...(sponsor.includes('const ACT_REFUSAL = ') ? [part(sponsor, 'const ACT_REFUSAL = ', '\n}')] : [])].join('\n');   // (a gateway that shares its places out names the limits in a table)
   const named = new Set([...said.matchAll(/'((?:LocalMarch|LocalAct|SponsorMarch|SponsorAct)[A-Z][A-Za-z]*)'/g)].map(m => m[1]).filter(c => !['LocalActError', 'LocalMarchError'].includes(c)));
   assert.ok(named.size > 20, [...named].join());
   // (the shared march checks' own refusals; the four of local play's relay alone are never said on this route)
@@ -215,6 +242,43 @@ test('the relay\'s own send failed after it named the transaction: followed by t
   assert.equal(r.signature, encode(Buffer.from(w.sent[0], 'base64').subarray(1, 65)));
   const u = world(); u.chain.send = () => { throw new Error('timeout'); };
   const q = await press(u); assert.deepEqual([q.ok, q.outcome], [true, 'unknown']);
+});
+
+test('the same bytes were posted before (a proxy or the browser sent them twice): followed by the name the answer gives, never posted again; one that still waits in line is not called sent', async () => {
+  const twice = async detail => {
+    const w = world(); let name = null;
+    w.http.swap = async (path, run) => { if (!path.endsWith('/march/sponsored')) return run(); name = JSON.parse(await (await run()).text()).signature; return w.http.answer(409, { error: 'x', code: 'LocalMarchMessageUsed', detail: detail(name) }); };
+    const r = await press(w); return { w, r, name };
+  };
+  for (const detail of [signature => ({ signature }), signature => ({ signature, sent: false })]) {
+    const { w, r, name } = await twice(detail);
+    assert.deepEqual([r.ok, r.outcome, r.signature, marchPosts(w).length, w.sender.held(null)], [true, 'unknown', name, 1, [name]]);
+    assert.deepEqual(await r.track(), { ok: true, slot: null });
+  }
+  // still in line for as long as the page follows it: not known — the words claim neither "sent" nor "not sent"
+  const { w, r, name } = await twice(signature => ({ signature, sent: false })); w.chain.status = null;
+  assert.equal((await r.track()).state, 'unconfirmed'); assert.deepEqual(w.sender.held(null), [name]);
+  assert.doesNotMatch(both(guestHeldText).ja, /送りました|送信済み/); assert.doesNotMatch(both(guestHeldText).en, /was sent|has been sent/i);
+  // (an answer without a name, main's today: nobody knows, held by this page's own name)
+  const old = await twice(() => undefined); assert.deepEqual([old.r.ok, old.r.code, old.w.sender.held(null).length], [false, 'network', 1]);
+});
+
+test('"over" from the relay is one node\'s word: not believed right after the send, and later only the herald\'s record says that the army never left', async () => {
+  // a node that is ahead calls the blockhash over while another has not seen the march: it lands a moment later
+  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0;
+    w.http.swap = async (path, run) => { if (path.endsWith('/march/status') && ++polls === 3) { w.chain.status = { slot: 93, confirmationStatus: 'confirmed', err: null }; } return run(); };
+    assert.deepEqual(await r.track(), { ok: true, slot: null }); assert.equal(polls, 3); }
+  // once a blockhash of that age can be over, the word ends the following — the march stays held, and is looked for
+  { const w = world(); const r = await press(w); w.chain.status = null; w.chain.valid = false; let polls = 0; w.clock.t += GUEST_OVER_FROM_MS; w.chain.height += 151; w.chain.slot = 301;
+    w.http.swap = async (path, run) => { if (path.endsWith('/march/status')) polls++; return run(); };
+    assert.deepEqual(await r.track(), { ok: false, state: 'unconfirmed', code: 'Unconfirmed' }); assert.equal(polls, 1); assert.deepEqual(w.sender.held(null), [r.signature]);
+    // … it had landed after all
+    assert.equal((await w.sender.look(ME({ transits: [ON_ITS_WAY] })))[0].state, 'landed'); }
+  { const w = world(); const { signature: name } = await press(w), sender = w.make(); w.chain.status = null; w.chain.valid = false;
+    assert.deepEqual(await sender.look(ME({ latestSlot: 1e9 }), { nowBell: 19 }), []); assert.equal(w.entry().state, 'sent', 'too early');
+    w.clock.t += GUEST_OVER_FROM_MS; w.chain.height += 151; w.chain.slot = 301;
+    assert.deepEqual(await sender.look(ME({ latestSlot: 1e9 }), { nowBell: 19 }), [], 'the record in hand was read before this was known'); w.clock.t += GUEST_LOOK_EVERY_MS;
+    assert.deepEqual(await sender.look(ME({ latestSlot: 301 }), { nowBell: 19 }), [{ name, host: F.host_id, state: 'never' }]); assert.equal(w.entry().state, 'failed'); }
 });
 
 test('look: the herald shows the army on its way under this seal — landed; under another seal — another order took it; another army is not it', async () => {
@@ -299,12 +363,11 @@ test('look: a quiet world\'s record names no later slot — believed after GUEST
   { const w = await over(); w.clock.t += GUEST_UNSEEN_MS; assert.deepEqual(await w.sender.look(null, { nowBell: 19 }), []); w.clock.t += GUEST_LOOK_EVERY_MS; assert.deepEqual(await w.sender.look({ latestSlot: 1e9 }, { nowBell: 19 }), []); assert.equal(w.entry().state, 'sent'); }
 });
 
-test('look: a named march is asked by its name — landed, refused on the chain, over; a relay that forgot it is no answer', async () => {
+test('look: a named march is asked by its name — landed, or refused on the chain; a relay that forgot it is no answer', async () => {
   // (the page was opened again since: the send that followed this march is gone with the old one)
   const sent = async () => { const w = world(); const r = await press(w); w.posts.length = 0; return { w: { ...w, sender: w.make() }, name: r.signature }; };
   { const { w, name } = await sent(); assert.deepEqual(await w.sender.look(ME()), [{ name, host: F.host_id, state: 'landed' }]); }
   { const { w, name } = await sent(); w.chain.status = { slot: 93, confirmationStatus: 'confirmed', err: { InstructionError: [2, { Custom: 58 }] } }; assert.deepEqual(await w.sender.look(ME()), [{ name, host: F.host_id, state: 'failed' }]); assert.equal(w.entry().state, 'failed'); }
-  { const { w, name } = await sent(); w.chain.status = null; w.chain.valid = false; assert.deepEqual(await w.sender.look(ME()), [{ name, host: F.host_id, state: 'expired' }]); }
   { const { w } = await sent(); w.http.swap = async (path, run) => (path.endsWith('/march/status') ? { ok: false, status: 404, text: async () => JSON.stringify({ code: 'LocalMarchUnknownSignature' }) } : run());
     assert.deepEqual(await w.sender.look(ME()), []); assert.equal(w.entry().state, 'sent'); }
 });
@@ -353,7 +416,7 @@ test('every reason a march was not sent has plain words in both languages, witho
     'NoIndexedDB', 'NotSaved', 'AlreadySent', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident', 'LocalMarchGate'];
   for (const code of [...SPONSORED_MARCH_NOT_SENT, ...page]) { const f = guestMarchText({ code }); assert.equal(typeof f, 'function', code); plain(f, code); }
   for (const programCode of [26, 31]) plain(guestMarchText({ code: 'LocalActRejected', programCode }), `program ${programCode}`);
-  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], ...['landed', 'other', 'failed', 'expired', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
+  for (const [f, what] of [[guestMarchClosedText, 'closed'], [guestHeldText, 'held'], ...['landed', 'other', 'failed', 'never', 'past'].map(s => [guestLookText(s), s])]) plain(f, what);
   assert.equal(guestLookText('pending'), null);
   // the page's own checks keep the words they have
   for (const code of ['ArrivalBell', 'NotResident', 'NoPath', 'HostBusy', 'Cooldown', 'SealFailed', null]) assert.equal(guestMarchText({ code }), null, String(code));
@@ -371,9 +434,9 @@ test('the answer the page tells, from sendMarch\'s and the submit\'s own: every 
   // (another order took the army meanwhile: this one never can be, so nothing is held)
   const other = guestMarchAnswer({ ...sent, code: 'network' }, { held: 'mine', landed: 'other' });
   assert.deepEqual([other.code, other.signature, say(other)], ['LocalMarchHeld', undefined, guestLookText('other')()]);
-  // sent and followed: refused by the chain, over, or not answered in time
-  assert.deepEqual(['TransactionFailed', 'LocalMarchExpired', 'Unconfirmed'].map(code => { const r = guestMarchAnswer({ ...base, code }); return [r.code, r.signature, say(r)]; }),
-    [['TransactionFailed', 'S', guestLookText('failed')()], ['LocalMarchExpired', 'S', guestLookText('expired')()], ['Unconfirmed', 'S', guestHeldText()]]);
+  // sent and followed: refused by the chain, or not answered in time
+  assert.deepEqual(['TransactionFailed', 'Unconfirmed'].map(code => { const r = guestMarchAnswer({ ...base, code }); return [r.code, r.signature, say(r)]; }),
+    [['TransactionFailed', 'S', guestLookText('failed')()], ['Unconfirmed', 'S', guestHeldText()]]);
   // refused before the send: the reason with what the submit said beside its code
   assert.equal(say(guestMarchAnswer({ ...sent, code: 'SponsorMarchOff' }, { code: 'SponsorMarchOff' })), guestMarchClosedText()); assert.ok(GUEST_MARCH_CLOSED.includes('SponsorMarchOff'));
   const rejected = guestMarchAnswer({ ...sent, code: 'LocalActRejected' }, { programCode: 26 }); assert.equal(rejected.programCode, 26); assert.match(say(rejected), /決着/);
@@ -382,14 +445,17 @@ test('the answer the page tells, from sendMarch\'s and the submit\'s own: every 
   assert.equal(guestMarchAnswer({ ok: false, step: 'check', code: 'ArrivalBell' }).text, null);
 });
 
-test('a day\'s limit says when it is over, in the reader\'s own time; without the hour, the operator\'s midnight', () => {
-  const at = Date.UTC(2026, 11, 7, 15) / 1000, when = new Date(at * 1000);
-  for (const code of ['SponsorMarchDailyCount', 'SponsorMarchWalletLimit', 'SponsorActIpLimit']) {
-    const t = both(guestMarchText({ code, retryAt: at }));
-    assert.ok(t.ja.includes(when.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })), t.ja);
-    assert.ok(t.en.includes(when.toLocaleString('en-US', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })), t.en);
-    const n = both(guestMarchText({ code })); assert.match(n.ja, /日本時間の午前0時/); assert.match(n.en, /midnight, Japan time/);
-  }
+test('a limit says when marches can be sent again, in the reader\'s own time — the gateway may refuse before the day\'s limit is reached, so never "today"; without a time it names none', () => {
+  const now = new Date(); now.setHours(12, 0, 0, 0); const was = Date.now; Date.now = () => now.getTime();
+  try {
+    const soon = now.getTime() / 1000 + 25 * 60, day = now.getTime() / 1000 + 12 * 3600;   // (12:25 today, and 0:00 of tomorrow on the reader's clock)
+    for (const code of ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit']) {
+      const t = plain(guestMarchText({ code, retryAt: soon }), code), d = plain(guestMarchText({ code, retryAt: day }), code), n = plain(guestMarchText({ code }), code);
+      assert.match(t.ja, /12:25 を過ぎたら、もう一度押してください。$/); assert.match(t.en, /Try again after 12:25\sPM\.$/); assert.match(d.ja, /月\d+日 0:00 を過ぎたら/); assert.match(d.en, /after \w+ \d+, 12:00\sAM\.$/);
+      for (const x of [t.ja, t.en, d.ja, d.en, n.ja, n.en]) assert.doesNotMatch(x, /今日|本日|午前0時|today|midnight/i, x);
+      assert.doesNotMatch(n.ja, /もう一度押/); assert.doesNotMatch(n.en, /again/i);
+    }
+  } finally { Date.now = was; }
 });
 
 // ------------------------------------------------------------------ the order card

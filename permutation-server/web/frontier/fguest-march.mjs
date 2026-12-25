@@ -13,7 +13,8 @@
 //     closed tab or a reload never loses it, and no new seal takes its place (marchbook.mjs addSealed)
 //   * no believable answer: the army is HELD (sent, or perhaps sent) and `look` finds out with reads only — the herald
 //     shows the army on its way under this very seal, or the message's blockhash is over and the herald, having read the
-//     chain past that moment, shows no such march: then it never left, and the player may press again
+//     chain past that moment, shows no such march: then it never left, and the player may press again. The relay's own
+//     "expired" is not enough for that: behind it stand two nodes that may not have read equally far
 // The program lets an army leave once (host.rs `depart_as`), so even a wrong guess here could not send two.
 // The boundary departure (ExpeditionDepart, from ring 128 outward) is not sent from here: it also costs a record's rent.
 //
@@ -25,7 +26,8 @@ import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMa
 import { guestMarchClosedText, postSponsored } from './fguest-act.mjs';
 import { loadBook, saveBook, mark } from './marchbook.mjs';
 import { failureText } from './fi18n.mjs';
-import { L, fmtDateTime } from '../lang.mjs';
+import { againPart, againText } from './fagain.mjs';
+import { L } from '../lang.mjs';
 import { esc } from '../util.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
@@ -55,15 +57,15 @@ export const SPONSORED_MARCH_NOT_SENT = Object.freeze(['NotFound', 'RateLimited'
 
 /** A blockhash is valid for this many blocks: `last_valid_block_height` = the height of the block it names + 150. */
 const BLOCKHASH_BLOCKS = 150n;
-/** `look`: the least time between two looks; from when a silent send is asked about by its blockhash; and how long after its end the herald's silence is believed though its record names no later slot. */
+/** `look`: the least time between two looks; from when a silent send is asked about by its blockhash (one younger than that is not over yet, whatever is said); and how long after its end the herald's silence is believed though its record names no later slot. */
 export const GUEST_LOOK_EVERY_MS = 5_000, GUEST_OVER_FROM_MS = 45_000, GUEST_UNSEEN_MS = 90_000;
 const WIRE_MAX = 1232, B64_MAX = 1700;
 
 const custom = err => { const c = Array.isArray(err?.InstructionError) ? err.InstructionError[1]?.Custom : undefined; return Number.isInteger(c) && c >= 0 && c <= 0xffffffff ? c : null; };
-/** What a refusal carries beside its code: the program's own number (from the send, or read from the simulation's error), and when a day's limit is over. */
+/** What a refusal carries beside its code: the program's own number (from the send, or read from the simulation's error), and when to ask again (fagain.mjs). */
 const extrasOf = e => {
   const d = e?.detail, pc = Number.isInteger(d?.program_code) && d.program_code >= 0 && d.program_code <= 0xffffffff ? d.program_code : custom(d?.err);
-  return { ...(pc !== null ? { programCode: pc } : {}), ...(Number.isSafeInteger(e?.retryAt) ? { retryAt: e.retryAt } : {}), ...(e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : {}) };
+  return { ...(pc !== null ? { programCode: pc } : {}), ...againPart(e), ...(e?.refused === true && Number.isInteger(e.status) ? { httpStatus: e.status } : {}) };
 };
 /** The relay's status answer → `'landed' | 'failed' | 'expired' | 'pending'`, or null for one that is not of its form. */
 function statusWord(v, signature) {
@@ -151,7 +153,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             const code = codeOf(e, 'LocalMarchFailed');
             if (posted === null) return no(code, extrasOf(e));
             if (e?.refused === true && SPONSORED_MARCH_NOT_SENT.includes(code)) { patch(at, { state: 'sealed', posted: undefined }); return no(code, extrasOf(e)); }
-            // the relay named the transaction with its refusal of the send: it is followed by that name
+            // the relay named the transaction with its refusal — of the send, or of the same bytes posted twice (a proxy may
+            // repeat a POST; with `sent: false` the first one still waits in the relay's line) —: followed by that name
             if (signatureText(e?.detail?.signature)) { inHand.add(e.detail.signature); return { ok: true, signature: e.detail.signature, outcome: 'unknown', relayCode: code }; }
             // nobody knows: the entry stays `sent` with no name on the chain — held, and looked for. ('network' is fmarch.mjs
             // sendMarch's own word for that: with any other code it would let the entry go)
@@ -165,16 +168,18 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
          * The march followed to its landing: the relay's word on it, or the herald's — the page's own reading of its marches
          * marks this entry `landed` in the book the moment the herald shows the army on its way (`look`, marchbook.mjs
          * reconcile). Either is enough, so a relay that does not know the name any more does not leave it unanswered.
+         * "expired" only ends the following, once the message is old enough for it: the march stays held, and `look` says
+         * what became of it.
          */
         async track(signature) {
-          const landed = () => read().some(e => e.signature === signature && ON_ITS_WAY.includes(e.state));
+          const entry = () => read().find(e => e.signature === signature), landed = () => ON_ITS_WAY.includes(entry()?.state);
           try {
             for (let n = 0; n < tries; n++) {
               let s = null;
               try { s = await statusOf(relayNow(), signature); } catch { s = null; }
               if (s === 'landed' || landed()) return { ok: true, slot: null };
               if (s === 'failed') return { ok: false, state: 'failed', code: 'TransactionFailed' };
-              if (s === 'expired') return { ok: false, state: 'expired', code: 'LocalMarchExpired' };
+              if (s === 'expired' && now() - (entry()?.posted?.at ?? 0) >= GUEST_OVER_FROM_MS) break;
               if (n + 1 < tries) await wait(every);
             }
             return landed() ? { ok: true, slot: null } : { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
@@ -190,7 +195,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
      *   'landed'            the army is on its way
      *   'other'             the army is on its way under ANOTHER order's seal (another tab): this march never can be
      *   'failed'            the chain ran the march and refused it
-     *   'expired' | 'never' it was never recorded and never will be: the army is where it was
+     *   'never'             it was never recorded and never will be: the army is where it was
      *   'past'              its arrival turn is over and nothing of it is left to see: not known, and nothing to wait for
      * What the record itself shows is taken AT ONCE (before this returns its promise) and at every call: it costs no read,
      * and the caller's next step — the page's list of marches — takes the same answer without telling anybody. The relay is
@@ -214,11 +219,11 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
         let ctx;
         for (const e of waiting()) {
           if (typeof e.signature === 'string') {
-            // (a relay started again since the send does not know the name any more: that is no answer, the blockhash decides)
+            // (a relay started again since the send does not know the name any more, and its "expired" may be two nodes that
+            //  have not read equally far: neither is an answer, the blockhash and the herald decide below)
             const s = await statusOf(relay, e.signature).catch(() => null);
             if (s === 'landed') { settle(e, 'landed', { state: 'landed' }); continue; }
             if (s === 'failed') { settle(e, 'failed', { state: 'failed', failure: 'TransactionFailed' }); continue; }
-            if (s === 'expired') { settle(e, 'expired', { state: 'failed', failure: 'LocalMarchExpired' }); continue; }
           }
           const p = object(e.posted) && uintText(e.posted.height) ? e.posted : null;
           if (!p?.over) {
@@ -245,14 +250,11 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 // The toast already says that the march was not sent and where the host stands (hud/status.mjs UNSENT['march-send']), so
 // a refusal's own line is only why, and what to do. No word of a wallet, a signature or a chain: this player has none.
 
-/** When a day's limit is over, in the player's own time; the operator's day begins at 00:00 in Japan. */
-const whenText = at => (Number.isSafeInteger(at) ? fmtDateTime(at * 1000, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : L`日本時間の午前0時`);
 const SAY = {
   closed: guestMarchClosedText,
-  everybody: r => L`今日の進軍は、みんなの分を合わせた上限に達しました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
-  yours: r => L`今日あなたが送れる数を使い切りました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
-  network: r => L`同じネットワークから今日送れる数を使い切りました。${whenText(r.retryAt)} を過ぎると、また送れます。`,
-  later: () => L`いまは送れませんでした。少し待ってから、もう一度押してください。`,
+  // (the operator's limits: whose it is, and from when marches can be sent again — fi18n.mjs WHY_NOW)
+  limit: r => failureText({ ...r, guest: true }),
+  later: r => { const again = againText(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
   otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,
   expired: () => L`この村を動かす鍵の期限が切れました。このブラウザからは、もう命令を送れません。`,
   village: () => L`村の記録が、このページの表示と合いませんでした。少し待ってから、もう一度確かめてください。`,
@@ -262,9 +264,7 @@ const SAY = {
 };
 const GROUPS = Object.freeze({
   closed: ['SponsorMarchOff', 'SponsorActOff', 'NotFound'],
-  everybody: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol'],
-  yours: ['SponsorMarchWalletLimit', 'SponsorActWalletLimit'],
-  network: ['SponsorActIpLimit'],
+  limit: ['SponsorMarchDailyCount', 'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorMarchWalletLimit', 'SponsorActWalletLimit', 'SponsorActIpLimit'],
   later: ['RateLimited', 'OperatorLowFunds', 'LocalMarchRpcUnavailable', 'LocalActRpcUnavailable', 'SponsorActBookUnavailable', 'SponsorActPayer', 'BadLocalMarchContext',
     'LocalMarchNoAnswer', 'LocalActNoAnswer', 'LocalMarchChanged', 'LocalMarchRefused', 'LocalMarchFailed'],
   otherKey: ['SponsorActNotSession'],
@@ -283,20 +283,20 @@ export const GUEST_MARCH_CLOSED = Object.freeze([...GROUPS.closed]);
 /**
  * Why a march was not sent, as a function of the language (a notice's `text`), or null for a reason that is not this
  * transport's — the page's own checks (fmarch.mjs checkMarch: too soon, no road, …) already have their words. `r`:
- * `sendMarch`'s refusal with what the submit said beside its code (`programCode`, `retryAt`).
+ * `sendMarch`'s refusal with what the submit said beside its code (`programCode`, `retryAt`, `retryIn`).
  */
 export function guestMarchText(r) {
-  const code = r?.code ?? null, at = r?.retryAt ?? null;
+  const code = r?.code ?? null;
   if (code === 'LocalActRejected') {
     if (r.programCode === 26) return () => L`送るあいだにターンが変わり、出発する州の前のターンの決着がまだでした。`;
     if (r.programCode === 31) return () => L`送るあいだにターンが変わり、この到着ターンには着けなくなりました。`;
-    return Number.isInteger(r.programCode) ? () => failureText({ programCode: r.programCode }) : SAY.later;
+    return Number.isInteger(r.programCode) ? () => failureText({ programCode: r.programCode }) : () => SAY.later(r);
   }
   const g = GROUP_OF[code];
-  return g ? () => SAY[g]({ retryAt: at }) : null;
+  return g ? () => SAY[g](r) : null;
 }
-/** Sent, or perhaps sent, and not answered: it is looked for on its own; nothing to press. */
-export const guestHeldText = () => L`進軍の命令は送りましたが、世界に届いたかどうかをまだ確かめられていません。自動で確かめています。送り直す必要はありません。`;
+/** Sent, perhaps sent, or still in the relay's line — not known which —: it is looked for on its own; nothing to press. */
+export const guestHeldText = () => L`進軍の命令が世界に届いたかどうかを、まだ確かめられていません。自動で確かめています。送り直す必要はありません。`;
 
 const LOOK_SAY = {
   landed: () => L`送信済みだった進軍は記録されました。軍勢は進軍中です。`,
@@ -306,7 +306,7 @@ const LOOK_SAY = {
   past: () => L`さきほどの進軍は、着くターンを過ぎても記録が見つかりません。軍勢がいまいる場所を確かめてください。`,
 };
 /** What a look found (`look`'s `state`), as a function of the language. */
-export const guestLookText = state => LOOK_SAY[state === 'expired' ? 'never' : state] ?? null;
+export const guestLookText = state => LOOK_SAY[state] ?? null;
 
 /**
  * `sendMarch`'s answer `r` as the page tells it, with what the submit `said` beside its code (sendMarch passes on the
@@ -321,8 +321,8 @@ export function guestMarchAnswer(r, said = null) {
     if (said?.landed === 'other') return { ...r, code: 'LocalMarchHeld', text: LOOK_SAY.other };
     return { ...r, code: 'LocalActUnconfirmed', signature: said?.held, text: guestHeldText };
   }
-  if (typeof r.signature === 'string') return { ...r, text: { TransactionFailed: LOOK_SAY.failed, LocalMarchExpired: LOOK_SAY.never }[r.code] ?? guestHeldText };
-  const more = r.step === 'sent' ? { ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...(Number.isSafeInteger(said?.retryAt) ? { retryAt: said.retryAt } : {}) } : {};
+  if (typeof r.signature === 'string') return { ...r, text: r.code === 'TransactionFailed' ? LOOK_SAY.failed : guestHeldText };
+  const more = r.step === 'sent' ? { ...(Number.isInteger(said?.programCode) ? { programCode: said.programCode } : {}), ...againPart(said) } : {};
   return { ...r, ...more, text: guestMarchText({ ...r, ...more }) };
 }
 

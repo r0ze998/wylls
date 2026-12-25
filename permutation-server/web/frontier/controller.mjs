@@ -76,8 +76,9 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
-import { guestMarchClosedText, sponsoredMarchNames, submitSponsoredAct } from './fguest-act.mjs';
-import { sponsorStatus } from './realworld.mjs';
+import { guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
+import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
+import { againText, keptRefusal } from './fagain.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -173,6 +174,7 @@ const setNotice = n => { FS.notice = n; invalidate('panel'); };
 const busy = text => setNotice({ busy: true, text });
 const done = text => setNotice({ ok: true, text });
 const failed = r => {
+  if (FS.guest && r) r = { ...r, guest: true };   // (launch-lane3: told to a player without a wallet — fi18n.mjs failureText)
   if (r?.code === 'InviteRequired') FS.inviteRequired = true;
   // The village is handed to the owner's agent (its key is the session): say so, not only "a signature is missing".
   // (Q16-3: or to another key — ③'s courier, another app or device; no agent page to link then)
@@ -478,20 +480,25 @@ async function act(name, { v = {}, fields = {}, signer, requester = null, label,
  * village and the relay has not answered that this wallet (or device) already had its one sponsored village; else null
  * (wallet-paid, as before). Those answers, and the day's caps (shared count, shared SOL, this network's limit), turn this
  * wallet's next press wallet-paid (the refusal's text says so; nothing was sent): the one gift is used, or today has no
- * gift left (r0ze Q-VPR562-1 b: say so, then the wallet pays; no wait for the operator's midnight). Page memory only.
+ * gift left (r0ze Q-VPR562-1 b: say so, then the wallet pays; no wait for the operator's midnight). Page memory only:
+ * the wallet → until when (unix seconds: the time the refusal named, after which the operator is asked again).
  */
-const sponsorVillageRefused = new Set();
+const sponsorVillageRefused = new Map();
 export const SPONSOR_VILLAGE_REFUSALS = Object.freeze(['SponsorVillageUsed', 'SponsorVillageGuestUsed',
   'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit']);
 function firstVillageVia() {
   if (localPlay || devnetPlay?.sponsoredVillage !== true || FS.resident || FS.holdings?.length || !FS.wallet?.address) return null;
-  if (sponsorVillageRefused.has(FS.wallet.address)) return null;
+  if (sponsorVillageRefused.has(FS.wallet.address) && Date.now() / 1000 <= sponsorVillageRefused.get(FS.wallet.address)) return null;
   return { via: 'relay', signer: 'wallet', actor: FS.wallet.address };
 }
 /** The relay's answer that this wallet's (or device's) one operator-paid first village is used, or today's caps are reached: its next press is wallet-paid. */
 function noteVillageRefusal(r) {
-  const code = r?.code ?? (FS.notice?.ok === false ? FS.notice.code : null);
-  if (SPONSOR_VILLAGE_REFUSALS.includes(code) && FS.wallet?.address) sponsorVillageRefused.add(FS.wallet.address);
+  const x = r?.code ? r : FS.notice?.ok === false ? FS.notice : null;
+  // (launch-lane3: never for a player without a wallet — their key has nothing to pay with, so every later press ended at
+  //  "needs SOL" until the page was loaded again; the operator is asked at each press, and at each turn by itself)
+  if (FS.guest || !FS.wallet?.address || !SPONSOR_VILLAGE_REFUSALS.includes(x?.code)) return;
+  // (a minute at least: the notice promised that the next press is the wallet's, also where this device's clock is fast)
+  sponsorVillageRefused.set(FS.wallet.address, Number.isSafeInteger(x.retryAt) ? Math.max(x.retryAt, Date.now() / 1000 + 60) : Infinity);
 }
 
 /** Local play's orders that were sent and are not confirmed yet (flocalplay-act.mjs `createLocalActLedger`): page memory only. */
@@ -662,24 +669,25 @@ function browserKeyNow() {
   return k && !localPlay && devnetPlay && FS.wallet?.address === k.address && wallet.connected()?.address === k.address ? k : null;
 }
 const browserKeyPays = name => !!browserKeyNow() && devnetPlay.sponsoredActs.includes(name);
+/** (launch-lane3) `FS.guest`: this page's player has no wallet, only the browser key — what a refusal may offer them (failed, noteVillageRefusal). */
+Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get: () => browserKeyNow() !== null });
 /**
  * (launch-lane3) THE MARCH of a player who started with the browser key (fguest-march.mjs): the operator pays it only
- * while the gateway's own info says so (`marches`, off by default). `marchPays`: what that answer said last — the one
- * the page starts on, noted on its way (`infoPost`) —; asked again when such a player opens an order card while it is
- * off (at most every MARCH_PAYS_EVERY_MS), and after a refusal that says it is off. The file is loaded only for such a
- * player in a world that pays (or that holds a march sent before): `guestMarch` is it once it is there.
+ * while the gateway's own info says so (fdevnetplay.mjs `sponsoredMarches`, off by default). `marchPays`: what that
+ * answer said last; asked again when such a player opens an order card while it is off (at most every
+ * MARCH_PAYS_EVERY_MS), and after a refusal that says it is off. The file is loaded only for such a player in a world
+ * that pays (or that holds a march sent before): `guestMarch` is it once it is there.
  */
 export const MARCH_PAYS_EVERY_MS = 60_000;
-let marchPays = Object.freeze([]), marchPaysSeen = marchPays, marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
+let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
-/** The POST of the gateway's info (fdevnetplay.mjs readDevnetPlay `post`), its march switch noted; the answer goes on as it came, to be checked there. */
-const infoPost = async (...a) => { marchPaysAt = Date.now(); const v = await localAct.postLocalAct(...a); marchPaysSeen = sponsoredMarchNames(v); return v; };
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
 function askMarchPays({ force = false } = {}) {
   if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < MARCH_PAYS_EVERY_MS)) return;
   const was = marchPaysNow();
-  marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash, post: infoPost })
-    .then(dp => { if (dp) marchPays = marchPaysSeen; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
+  marchPaysAt = Date.now();
+  marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
+    .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
 /** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else. */
 async function guestMarchReady(kept = false) {
@@ -744,6 +752,20 @@ function askSponsorOnce() {
   if (FS.sponsor !== undefined || FS.wallet || devnetPlay?.sponsoredVillage !== true) return;
   FS.sponsor = null;
   sponsorStatus(io.request).then(r => { FS.sponsor = r; invalidate('panel'); }, () => { FS.sponsor = { open: false, left: null, code: 'network' }; invalidate('panel'); });
+}
+/**
+ * (launch-lane3, 2026-12-26) … and asked again by itself while nobody can start (realworld.mjs sponsorAgainMs: seldom while
+ * the places are taken, sooner after a read that failed), so that a place that opens needs no reload. The old answer stays
+ * on the screen meanwhile, and a read that failed takes nothing back. The wait is counted from the moment an answer is
+ * first seen here, whoever asked for it (app.mjs arrivalPick asks too).
+ */
+let sponsorSeen = null, sponsorSeenAt = 0;
+function askSponsorAgain() {
+  const s = FS.sponsor ?? null, wait = FS.wallet ? null : sponsorAgainMs(s);
+  if (s !== sponsorSeen) { sponsorSeen = s; sponsorSeenAt = Date.now(); }
+  if (wait === null || Date.now() - sponsorSeenAt < wait) return;
+  sponsorSeenAt = Date.now();
+  sponsorStatus(io.request).then(r => { if (FS.sponsor === s && !sponsorUnread(r)) { FS.sponsor = r; invalidate('panel'); } }, () => {});
 }
 /** A wide devnet season the page plays itself (rim first villages, the wide claim). */
 const devnetWideNow = () => devnetPlayMod.devnetWide({ devnetPlay, record: FS.record, world: FS.world ?? (FS.record ? worldOf(FS.record) : null) });
@@ -949,6 +971,8 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     }
     // (2026-11-17) a refusal answered after the page moved is not said on the new page
     if (!r.ok && moved()) { code = r.code ?? null; quiet(); return { ...r, scopeChanged: true }; }
+    // (launch-lane3: a refusal that says when to ask again says it in the turn's list and on the village's card too)
+    if (!r.ok && order && againText(r)) order = { ...order, why: failureText({ ...r, guest: FS.guest }) };
     if (!r.ok) { code = r.code ?? null; return failed(r); }
     // sent, and the chain says it failed or it expired: definitely not landed (an unknown outcome is neither)
     if (!t.ok && (t.state === 'failed' || t.state === 'expired')) onLost?.(t);
@@ -3049,6 +3073,18 @@ async function nextFreeHome(faction, not) {
   } catch { return null; }
 }
 
+/**
+ * (launch-lane3, 2026-12-26) What the first village's card keeps of a refused send when the refusal itself says what to do —
+ * the operator's limits, and every refusal that names when to ask again —: the notice's own sentence with its time, in place
+ * of the card's general line, which hid it ("could not confirm the land"). null: the card's line stands.
+ */
+function villageRefusal(r) {
+  const x = r?.ok ? null : r?.code ? r : FS.notice?.ok === false ? FS.notice : null;
+  return x && (SPONSOR_VILLAGE_REFUSALS.includes(x.code) || againText(x)) ? keptRefusal(x) : null;
+}
+/** Once the card says it, the notice with the same refusal goes (one live region, as autoTicket does). */
+const onceOnly = kept => { if (kept && FS.homeChoice?.error?.code === kept.code && FS.notice?.ok === false && FS.notice.code === kept.code) setNotice(null); };
+
 export async function confirmHome() {
   // (a person's press starts with the whole budget; a press made again by itself carries what is left — pressAgain)
   const again = homeAgainNext ? homeAgainLeft : (homeAgainLeft = HOME_CONFIRM_AGAIN); homeAgainNext = false;
@@ -3272,7 +3308,8 @@ export async function confirmHome() {
         onLost: () => dropHomeNote(run.note, run.sent) });
       if (fv && !filed?.ok) noteVillageRefusal(filed);
       if (!mine()) return;
-      if (!filed?.ok) { await refresh(); if (mine()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', L`村の申し込みを送れませんでした。候補を更新してください。`); return; }
+      const no = villageRefusal(filed);
+      if (!filed?.ok) { await refresh(); if (mine()) error(filed?.code ?? FS.notice?.code ?? 'PlaceFailed', no ? null : L`村の申し込みを送れませんでした。候補を更新してください。`, no); onceOnly(no); return; }
       // (fix-loop6, LP6-9: a rim ticket is settled by the world's runner at a turn's end; under load that took ~60 turns
       //  in loop-play6 with only 「村の受け取りを確認しています…」 on the card. The card now says the ticket's turn and how
       //  many turns have gone by: screens/join.mjs renderInstantPlacing, pending 'ticket')
@@ -3311,7 +3348,8 @@ export async function confirmHome() {
       if (next) { site = next; run.choice.selected = next; saveHomePatch({ selected: next }); pending('placing'); continue; }
     }
     // (fix-loop31: every place tried was taken under this confirm — said as that, not as an unconfirmed grant)
-    if (!placed?.ok) { await refresh(); if (mine() && !FS.homeGrant) error(taken ? 'SiteUnavailable' : placed?.code ?? FS.notice?.code ?? 'PlaceFailed', taken ? L`空いている土地が、確定のあいだに別の村で埋まりました。候補を更新して、もう一度押してください。` : L`土地の確定を確認できませんでした。再確認するか、候補を更新してください。`); return; }
+    const no = taken ? null : villageRefusal(placed);
+    if (!placed?.ok) { await refresh(); if (mine() && !FS.homeGrant) error(taken ? 'SiteUnavailable' : placed?.code ?? FS.notice?.code ?? 'PlaceFailed', taken ? L`空いている土地が、確定のあいだに別の村で埋まりました。候補を更新して、もう一度押してください。` : no ? null : L`土地の確定を確認できませんでした。再確認するか、候補を更新してください。`, no); onceOnly(no); return; }
     pending('confirming');
     if (!await waitForOwn(() => !!FS.homeGrant, { what: 'home', still: mine })) notShown('home');
     break;
@@ -3378,7 +3416,7 @@ export async function autoTicket({ force = false } = {}) {
     if (r?.ok === true) { sent = true; FS.autoTicket = { state: 'sent', bell: b }; }
     else if (FS.landRec?.ticketSeen === false && FS.landRec.lastTicketBell === b) { sent = true; FS.autoTicket = { state: 'sent', bell: b }; }   // sent, outcome unknown: keep waiting
     else {
-      FS.autoTicket = { state: 'failed', bell: b, code: r?.code ?? FS.notice?.code ?? 'Error' };
+      FS.autoTicket = { state: 'failed', bell: b, ...keptRefusal(r?.code ? r : FS.notice) };
       if (FS.notice && FS.notice.ok === false) FS.notice = null;   // the card says it (one live region, review finding 11)
     }
   } catch (e) {
@@ -5920,8 +5958,8 @@ export async function startPlay({ herald: h, cfg }) {
     // DEVNET PLAY (devnet gap P1): one read of the gateway's devnet play info; on only for exactly the pinned devnet
     // world (fdevnetplay.mjs readDevnetPlay). Never in local play; elsewhere null and nothing changes.
     if (!localPlay && io.pinned()?.cluster === 'devnet') {
-      try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash, post: infoPost }); } finally { devnetFeedsPending = false; }
-      marchPays = devnetPlay ? marchPaysSeen : Object.freeze([]);
+      try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash }); } finally { devnetFeedsPending = false; }
+      marchPays = devnetPlay?.sponsoredMarches ?? []; marchPaysAt = Date.now();
       FS.devnetPlay = devnetPlay;
       askSponsorOnce();
       // (a gateway that does not say "no prize pool" — an older one, or none read — is asked now, as it was at the start)
@@ -5955,6 +5993,7 @@ export async function startPlay({ herald: h, cfg }) {
         // Hidden: only the marchbook's self-reveal step (§4.2), not the full refresh.
         // (pt-notify: a player who turned notices on — app.mjs FS.notifyBackground: browser notifications or the title count — keeps the full read at the hidden pace)
         if (hidden() && !FS.notifyBackground) await revealTick(); else await refresh();
+        if (!hidden()) askSponsorAgain();
         errors = 0;
       } catch (e) { errors++; console.error('frontier refresh:', e); }
     },

@@ -7,7 +7,7 @@
 // web-frontier-guest-march.test.mjs's). No network: `fetch` is the simulated world's own.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS, STARTER_HOST, KEEP_TURNS, TIP } from '../screens/w4/world.mjs';
@@ -19,6 +19,8 @@ import { sponsoredMarchWorst } from '../../permutation-server/web/frontier/fspon
 import { provinceDistance, REACH_PROVINCES } from '../src/frontier/local-play-operator-march.mjs';
 import { MUSTER_MIN } from '../src/frontier/local-play-operator-war.mjs';
 import { MARCH_WORST_LAMPORTS, SWITCH_EVERY_MS } from '../../workstreams/13-citizens/resident/devnet/march.mjs';
+import { createBudget, createDevnetTransport, createSigMap, discoverDevnet } from '../../workstreams/13-citizens/resident/devnet/transport.mjs';
+import { encode } from '../../permutation-server/web/sdk/base58.mjs';
 import { MARCH_LIMITS, SETTLE_WAIT_SECS, WAR_SCORES, marchHolds, turnKeptFor, wakesForMarch, warCandidates } from '../../workstreams/13-citizens/resident/local/war.mjs';
 import { localCandidates } from '../../workstreams/13-citizens/resident/local/brain.mjs';
 import { ARCHETYPE_NAMES } from '../../workstreams/13-citizens/resident/personality.mjs';
@@ -56,7 +58,8 @@ async function settle(g, { nation = 0, home = homeFor(g.w, nation), perDay = MAR
 /** The residents live on, one look each every `every` seconds of the world's time, until `until()` or turn `turn`. → whether `until()` came. */
 async function live(g, residents, { turn, every = 60, until = () => false, seen = () => {} }) {
   while (g.w.turn() < turn) {
-    for (const r of residents) seen(await r.step(), r);
+    // (as the client's loop does: while its budget waits, a resident does nothing)
+    for (const r of residents) if (!r.parts.budget.check(10_000)) seen(await r.step(), r);
     if (until()) return true;
     g.clock.t += every;
   }
@@ -189,6 +192,70 @@ test('a march the program refuses for good is asked for less and less; one whose
   assert.ok(await live(g, [r], { turn: w.turn() + 16, every: 120, until: () => r.posts().length > n }));
   const at = w.turn(); op.over.refuse = null;
   assert.ok(await live(g, [r], { turn: at + 2, every: 120, until: () => r.posts().length > n + 1 }), 'the next turn'); assert.equal(r.posts().at(-1).taken, true);
+});
+
+test('the gateway\'s own node is busy and it names the wait: nothing was sent, nothing is counted or held against the march, everything waits that long, and it is asked again in the next turn', async () => {
+  for (const [where, wait] of [['refuse', { retryIn: 40 }], ['refuse', { headers: { 'Retry-After': '40' } }], ['context', { retryIn: 40 }], ['refuse', {}]]) {
+    const g = await start(), { w, op, clock } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), sends = () => r.parts.budget.view().sends;
+    let asked = 0; op.over[where] = () => { asked++; return { status: 503, code: 'LocalActRpcUnavailable', ...wait }; };
+    assert.ok(await live(g, [r], { turn: w.turn() + 8, until: () => asked > 0 }));
+    const at = clock.t, turn = w.turn(), paused = r.log.find(l => l.step === 'budget' && l.code === 'LocalActRpcUnavailable');
+    assert.deepEqual([r.parts.budget.check(10_000)?.untilMs, paused?.what, sends(), r.parts.marches.view().sentToday], [(at + (Object.keys(wait).length ? 40 : 10)) * 1000, 'paused', 0, 0], where);
+    op.over[where] = null;
+    const n = r.posts().length;
+    assert.ok(await live(g, [r], { turn: turn + 2, every: 30, until: () => r.posts().length > n }), `${where}: the next turn`);
+    assert.deepEqual([asked, r.posts().at(-1).taken, r.posts().at(-1).turn], [1, true, turn + 1]);
+  }
+});
+
+test('an order of the village: the gateway\'s wait is kept, the longest or the shortest; bytes that were posted before are followed by the name the gateway gives them, never called refused', async () => {
+  const g = await start(), { op, clock } = g, r = await settle(g), session = { address: r.parts.session, signMessage: bytes => standIn(r.name, bytes) }, wallet = { address: r.wallet, signMessage: () => { throw new Error('the wallet signs no act'); } };
+  let answer = null, n = 0; const asked = op.fetch, landed = [];
+  globalThis.fetch = async (url, init) => {
+    const p = new URL(String(url)).pathname;
+    if (p.endsWith('/act/sponsored') || p.endsWith('/f/relay')) { const { status, headers = {}, ...body } = answer; return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }); }
+    if (p.includes('/f/tx/')) { landed.push(decodeURIComponent(p.split('/').at(-1))); return new Response(JSON.stringify({ state: 'landed', slot: 9 }), { status: 200, headers: { 'content-type': 'application/json' } }); }
+    return asked(url, init);
+  };
+  const HARVEST = { name: 'Harvest', v: { holding: r.home }, fields: {} }, JOIN = { name: 'Join', v: { faction: 0 }, fields: { faction: 0, session_expiry: BigInt(clock.t + 86_400) } };
+  const send = async (a, order = HARVEST) => {
+    answer = a; const folder = join(dir, `act-${++n}`); mkdirSync(folder);
+    const now = () => clock.t * 1000, budget = createBudget({ dir: folder, minGapMs: 0, now }), world = await discoverDevnet({ gateway: GATEWAY, wallet: r.wallet });
+    const t = createDevnetTransport({ gateway: GATEWAY, world, wallet, session, budget, sigs: createSigMap(folder), hasHolding: () => true, now, followTries: 1, followEveryMs: 0 });
+    const x = await t.send(order, { onSigned: async () => {} });
+    return { x, wait: ((budget.check(10_000)?.untilMs ?? now()) - now()) / 1000, sends: budget.view().sends, follow: () => t.follow(x.signature) };
+  };
+  const busy = { status: 503, code: 'LocalActRpcUnavailable' }, fast = { status: 429, code: 'RateLimited' };
+  for (const [a, wait] of [[{ ...busy, retryIn: 300 }, 300], [{ ...busy, headers: { 'Retry-After': '45' } }, 45], [busy, 10], [{ ...fast, headers: { 'Retry-After': '2' } }, 2], [fast, 1_800], [{ status: 429, code: 'SponsorActIpLimit', retryAt: clock.t + 700 }, 700]]) {
+    const s = await send(a); assert.deepEqual([s.x.outcome, s.x.passing, s.x.holdNotSent ?? false, s.wait, s.sends], ['refused', true, false, wait, 0], JSON.stringify(a));
+  }
+  // (refused before anything was signed — the read before a send, the relay's word before a Join —: no hold either)
+  op.over.context = () => ({ ...busy, retryIn: 20 });
+  const read = await send(null); assert.deepEqual([read.x.outcome, read.x.signature, read.x.passing, read.x.holdNotSent, read.wait, read.sends], ['refused', null, true, false, 20, 0]);
+  op.over.context = null;
+  const joins = await send({ ...fast, headers: { 'Retry-After': '5' } }, JOIN); assert.deepEqual([joins.x.outcome, joins.x.signature, joins.x.passing, joins.x.holdNotSent, joins.wait, joins.sends], ['refused', null, true, false, 5, 0]);
+  const name = encode(standIn('payer', new Uint8Array(4)));
+  for (const a of [{ status: 409, code: 'LocalActMessageUsed', detail: { signature: name } }, { status: 409, code: 'LocalActMessageUsed', detail: { signature: name, sent: false } }, { status: 502, code: 'LocalActSendRefused', detail: { signature: name } }]) {
+    const s = await send(a); assert.deepEqual([s.x.outcome, s.x.txSignature, s.sends], ['unknown', name, 1], JSON.stringify(a)); assert.equal(await s.follow(), 'landed'); assert.equal(landed.pop(), name);
+  }
+  const s = await send({ status: 409, code: 'LocalActMessageUsed' }); assert.deepEqual([s.x.outcome, s.x.txSignature, await s.follow()], ['unknown', undefined, null], 'no name: not known');
+});
+
+// ------------------------------------------------------------------ what a player's bridge may show its own player
+test('places(): the player itself is told where the march on offer goes and where its marches went; the look, view() and the log never say it', async () => {
+  const g = await start(), { w } = g, r = await settle(g, { nation: 2, home: homeFor(w, 2, x => castles(w, x, 2).length > 0) }), { marches } = r.parts;
+  assert.deepEqual(marches.places(), { next: null, marches: [] });
+  let war = null;
+  for (let i = 0; i < 40 && !war?.march; i++) { g.clock.t += 60; war = await marches.look(await r.parts.observe()); }
+  const { next } = marches.places(), aim = provinceOf(w, next.to);
+  assert.deepEqual([next.id, next.to.tile, aim.keep.holder !== 2], [war.march.id, aim.keep.tile, true]);
+  for (const x of [war, marches.view(), r.log]) assert.ok(!names(JSON.stringify(x), next.to), 'only places() says it');
+  next.to.p = 99; assert.notEqual(marches.places().next.to.p, 99, 'a copy');
+  assert.ok(await live(g, [r], { turn: w.turn() + 8, until: () => r.posts().length > 0 }));
+  const [m] = memoryOf(r).marches, [p] = marches.places().marches;
+  assert.deepEqual(p, { host: m.host, kind: m.kind, to: m.to, troops: m.troops, turn: m.turn, arriveBell: m.arriveBell, end: null }); assert.equal(marches.places().next, null);
+  assert.ok(await live(g, [r], { turn: m.arriveBell + 2, until: () => r.said('ended').length > 0 })); assert.equal(marches.places().marches[0].end, 'Stays');
+  await r.again(); assert.deepEqual(r.parts.marches.places().marches.map(x => [x.to, x.end]), [[m.to, 'Stays']], 'after a restart too');
 });
 
 // ------------------------------------------------------------------ the answer that is lost

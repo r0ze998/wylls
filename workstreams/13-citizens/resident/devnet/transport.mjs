@@ -41,6 +41,7 @@ import { wireTransaction, parseMessage } from '../../../../permutation-server/we
 import { verify } from '../../../../permutation-server/web/session.mjs';
 import { encode, decode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { toBase64 } from '../../../../permutation-server/web/sdk/bytes.mjs';
+import { againOf, againPart } from '../../../../permutation-server/web/frontier/fagain.mjs';
 import { MARCH_ORDER } from '../local/war.mjs';
 
 export const DEVNET_INFO_SCHEMA = 'frontier-devnet-play-act-info-v1';
@@ -64,9 +65,18 @@ export const MARCH_CAP_CODES = Object.freeze(['SponsorMarchDailyCount', 'Sponsor
 /** Refusal codes that mean "the operator will not pay this, ever, for this wallet": the resident stops (it never pays itself). */
 export const NEVER_PAID_CODES = Object.freeze(['SponsorJoinOff', 'SponsorActOff', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorGuestRequired',
   'SponsorVillageGuestRequired', 'SponsorActNotSession', 'SponsorActSessionExpired']);
-/** The operator's relay is out of money or busy: nothing was sent; the resident waits `OPERATOR_WAIT_MS` before its next send. */
+/** The operator's relay is out of money or busy: nothing was sent; the resident waits as long as the answer says, else `OPERATOR_WAIT_MS`, before its next send. */
 export const OPERATOR_WAIT_CODES = Object.freeze(['OperatorLowFunds', 'RateLimited', 'SponsorBookUnavailable', 'SponsorActBookUnavailable', 'SponsorVillageBookUnavailable']);
 export const OPERATOR_WAIT_MS = 30 * 60_000;
+/**
+ * The gateway had no answer from its own chain node (a provider that limits it: the answer then says for how long, up to
+ * ten minutes): nothing was sent, and it is no word on the order. Asked again, as a new transaction, after that wait, else
+ * after `NODE_BUSY_WAIT_MS`.
+ */
+export const NODE_BUSY_CODES = Object.freeze(['LocalActRpcUnavailable', 'LocalMarchRpcUnavailable']);
+export const NODE_BUSY_WAIT_MS = 10_000;
+/** Whether a refusal says something about the operator (its money, its limits, its node) and nothing about the order: the same order may be asked again. */
+export const operatorsReason = code => [NODE_BUSY_CODES, OPERATOR_WAIT_CODES, DAILY_CAP_CODES, MARCH_CAP_CODES].some(l => l.includes(code));
 /**
  * relay-pending-backoff: 503 RelayPending (permutation-gateway routes/relay.mjs requireNoUnfinalizedRelaySend) pauses
  * EVERY sponsored relay write while any earlier one has no finalized outcome — usually another resident's or player's Join a
@@ -88,6 +98,7 @@ export function operatorDay(ms, offsetMinutes = DAY_OFFSET_MINUTES) {
 }
 
 const isAddress = s => typeof s === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+const isSignature = s => { try { return typeof s === 'string' && s.length <= 88 && decode(s).length === 64; } catch { return false; } };
 const err = (code, message = code, extra = {}) => Object.assign(new Error(message), { code, ...extra });
 
 /**
@@ -105,8 +116,8 @@ export function heraldGetJson(base, { fetch: f = (...a) => globalThis.fetch(...a
   };
 }
 
-/** One bounded JSON request to the gateway (no credentials, no redirects); a refusal throws `{code, status, refused, retryAt?}`. */
-export async function gatewayJson(base, p, { method = 'GET', body, fetch: f = (...a) => globalThis.fetch(...a), timeoutMs = 30_000 } = {}) {
+/** One bounded JSON request to the gateway (no credentials, no redirects); a refusal throws `{code, status, refused, detail}` and the wait it names, `retryAt` or `retryIn` (fagain.mjs). */
+export async function gatewayJson(base, p, { method = 'GET', body, fetch: f = (...a) => globalThis.fetch(...a), timeoutMs = 30_000, now = () => Date.now() } = {}) {
   const abort = new AbortController(), timer = setTimeout(() => abort.abort(), timeoutMs);
   let res, raw;
   try {
@@ -117,7 +128,7 @@ export async function gatewayJson(base, p, { method = 'GET', body, fetch: f = (.
   if (typeof raw !== 'string' || raw.length > 64 * 1024) throw err('GatewayNoAnswer', 'the gateway answer is too large');
   let v; try { v = JSON.parse(raw); } catch { throw err('GatewayNoAnswer', 'the gateway answer is not JSON'); }
   if (!res.ok) throw err(typeof v?.code === 'string' ? v.code.slice(0, 64) : 'GatewayRefused', typeof v?.error === 'string' ? v.error.slice(0, 300) : `HTTP ${res.status}`,
-    { refused: true, status: res.status, ...(Number.isSafeInteger(v?.retryAt) ? { retryAt: v.retryAt } : {}), detail: v?.detail ?? null });
+    { refused: true, status: res.status, ...againOf(v, res.headers, now()), detail: v?.detail ?? null });
   return v;
 }
 
@@ -210,7 +221,7 @@ export function worstOf(order, { holding = false } = {}) {
  * `world`: discoverDevnet's answer. `hasHolding()`: whether the resident holds a village now (its first is sponsored once).
  * `marches`: the march port (march.mjs createDevnetMarches), or null (the default): then a march is refused here.
  */
-export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, marches = null, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, fetch: f = (...a) => globalThis.fetch(...a) }) {
+export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, marches = null, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, now = () => Date.now(), fetch: f = (...a) => globalThis.fetch(...a) }) {
   if (wallet.address === session.address) throw new Error('the session key must not be the wallet (a sponsored act is signed by the session key)');
   const { identity, rulesetHash, lane } = world;
   io.setRelay(gateway);
@@ -250,7 +261,7 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
       }
       // (a refusal the relay answered before sending: nothing reached the chain; a signature made and no answer: unknown)
       if (provisional && !r.httpStatus && !['MessageRefused', 'BuildFailed', 'TooLarge', 'NoPin'].includes(r.code)) return { outcome: 'unknown', code: r.code ?? 'RelayNoAnswer', signature: provisional, detail: r.error ?? null };
-      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional, notSent: true, ...(Number.isSafeInteger(r.retryAt) ? { retryAt: r.retryAt } : {}) };
+      return { outcome: 'refused', code: r.code ?? 'RelayRefused', signature: provisional, detail: r.error ? String(r.error).slice(0, 300) : null, holdNotSent: !provisional && !operatorsReason(r.code), notSent: true, ...againPart(r) };
     }
     sigs.set(provisional, r.signature);
     return { outcome: 'sent', code: null, signature: provisional, txSignature: r.signature, detail: null };
@@ -261,29 +272,33 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     let intent, ctx, message;
     try {
       intent = localActIntentOf(order.name, order.v, order.fields, wallet.address);
-      ctx = await gatewayJson(gateway, PATHS.context, { method: 'POST', body: { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: wallet.address }, fetch: f });
+      ctx = await gatewayJson(gateway, PATHS.context, { method: 'POST', body: { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet: wallet.address }, fetch: f, now });
       if (ctx?.wallet !== wallet.address || !isAddress(ctx.fee_payer) || !isAddress(ctx.blockhash?.hash)) throw err('BadSponsoredContext');
       if (ctx.fee !== undefined && Number(ctx.fee) > WORST_LAMPORTS.act) throw err('BadSponsoredContext', `the gateway names a fee of ${ctx.fee} lamports`);
       const walletMessage = localActMessage(intent, identity, rulesetHash, ctx.blockhash.hash, lane);
       message = sponsoredActMessage(walletMessage, { programId: identity.programId, wallet: wallet.address, session: session.address, feePayer: ctx.fee_payer });
-    } catch (e) { return no(e.code ?? 'SponsoredActBuildFailed', String(e.message ?? e).slice(0, 300), { notSent: true, ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}) }); }
+    } catch (e) { return no(e.code ?? 'SponsoredActBuildFailed', String(e.message ?? e).slice(0, 300), { notSent: true, holdNotSent: !operatorsReason(e.code), ...againPart(e) }); }
     const sig = session.signMessage(message), provisional = encode(sig);
     await onSigned(provisional);   // (a throw: nothing is submitted)
     const wire = wireTransaction(message, { [session.address]: sig });
     try {
-      const a = await gatewayJson(gateway, PATHS.sponsored, { method: 'POST', fetch: f,
+      const a = await gatewayJson(gateway, PATHS.sponsored, { method: 'POST', fetch: f, now,
         body: { schema: DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, wallet: wallet.address, name: intent.name, subject: intent.subject, fields: intent.fields, transaction_b64: toBase64(wire) } });
       if (!isAddress(a?.signature) && !(typeof a?.signature === 'string' && a.signature.length >= 64 && a.signature.length <= 100)) throw err('BadSponsoredSubmitted');
       sigs.set(provisional, a.signature);
       return { outcome: 'sent', code: null, signature: provisional, txSignature: a.signature, detail: null };
     } catch (e) {
       // (the gateway's refusals before its send cost nobody anything — every Sponsor* code, the shape and session checks,
-      //  a failed simulation; anything else after the POST began may have reached the chain: unknown, never re-sent)
-      const before = e.refused === true && (String(e.code).startsWith('Sponsor') || ['LocalActInvalid', 'LocalActSigner', 'LocalActMessageMismatch', 'LocalActMessageUsed', 'LocalActRejected',
+      //  a failed simulation, a node of its own that did not answer; anything else after the POST began may have reached
+      //  the chain, and so have bytes it knows from before (LocalActMessageUsed): unknown, never re-sent, and followed by
+      //  the transaction's signature where the answer names it)
+      const before = e.refused === true && (String(e.code).startsWith('Sponsor') || ['LocalActInvalid', 'LocalActSigner', 'LocalActMessageMismatch', 'LocalActRejected',
         'LocalActRpcUnavailable', 'LocalActNotAllowed', 'LocalActShape', 'BadRequest', 'RateLimited', 'OperatorLowFunds', 'NotFound'].includes(e.code));
-      if (before) return { outcome: 'refused', code: e.code, signature: provisional, notSent: true, detail: String(e.message ?? '').slice(0, 300), ...(Number.isSafeInteger(e.retryAt) ? { retryAt: e.retryAt } : {}),
+      if (before) return { outcome: 'refused', code: e.code, signature: provisional, notSent: true, detail: String(e.message ?? '').slice(0, 300), ...againPart(e),
         ...(e.code === 'LocalActRejected' && e.detail ? { detail: JSON.stringify(e.detail).slice(0, 300) } : {}) };
-      return { outcome: 'unknown', code: e.code ?? 'GatewayNoAnswer', signature: provisional, detail: String(e.message ?? '').slice(0, 300) };
+      const tx = isSignature(e.detail?.signature) ? e.detail.signature : null;
+      if (tx) sigs.set(provisional, tx);
+      return { outcome: 'unknown', code: e.code ?? 'GatewayNoAnswer', signature: provisional, ...(tx ? { txSignature: tx } : {}), detail: String(e.message ?? '').slice(0, 300) };
     }
   };
 
@@ -309,27 +324,35 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
     budget.spend(worst);
     const r = march ? await marches.send(order, { onSigned, onSent: (own, tx) => sigs.set(own, tx) })
       : order.name === 'Join' || FIRST_VILLAGE_ORDERS.includes(order.name) ? await viaRelay(order, onSigned) : await viaSponsoredAct(order, onSigned);
+    /** Until when a refusal says to wait (ms); null when it names no wait. */
+    const named = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : Number.isSafeInteger(r.retryIn) ? now() + r.retryIn * 1000 : null;
     if (r.outcome === 'refused' && MARCH_CAP_CODES.includes(r.code)) {
-      const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
+      const until = named ?? operatorDay(now()).endsAtMs;
       marches?.pause(until, `the operator's limit on marches: ${r.code}`);
       r.passing = true;
       log('budget', { what: 'marches-paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s limit on marches answered: no march is sent before it resets; everything else goes on' });
     }
     if (r.outcome === 'refused' && DAILY_CAP_CODES.includes(r.code)) {
-      const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
+      const until = named ?? operatorDay(now()).endsAtMs;
       budget.pause(until, `the operator's cap: ${r.code}`);
       r.passing = true;
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s daily cap answered: nothing is sent before it resets' });
     }
     if (r.notSent) budget.refund(worst);
     if (r.outcome === 'refused' && OPERATOR_WAIT_CODES.includes(r.code)) {
-      const until = Date.now() + OPERATOR_WAIT_MS;
+      const until = named ?? now() + OPERATOR_WAIT_MS;
       budget.pause(until, `the operator's relay: ${r.code}`);
       r.passing = true;
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s relay cannot pay now (nothing was sent): the next send waits' });
     }
+    if (r.outcome === 'refused' && NODE_BUSY_CODES.includes(r.code)) {
+      const until = named ?? now() + NODE_BUSY_WAIT_MS;
+      budget.pause(until, `the gateway's own node is busy: ${r.code}`);
+      r.passing = true;
+      log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'the gateway\'s own node did not answer it (nothing was sent): the order is asked again after this wait, no hold' });
+    }
     if (r.outcome === 'refused' && r.passing === true && Number.isSafeInteger(r.waitMs)) {
-      const until = Date.now() + r.waitMs;
+      const until = now() + r.waitMs;
       budget.pause(until, `the operator's relay waits for another send's finality: ${r.code}`);
       log('budget', { what: 'paused', code: r.code, until: new Date(until).toISOString(), why: 'another relay send is not finalized yet (nothing of mine was sent): the order is asked again after this short wait, no hold' });
     }
