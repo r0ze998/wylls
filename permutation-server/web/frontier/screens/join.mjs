@@ -6,7 +6,7 @@
 // a displaced or ended ticket is filed again automatically. There is no site
 // picker. On screen the M1 ticket is called the
 // "village request" (村の申し込み) and a bell by its turn's number (UX design 11.13).
-import { forgetsInAWeek, fromAnIcon, insideAnApp } from '../fkeepvillage.mjs';
+import { keepNotes } from '../fkeepvillage.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
@@ -199,7 +199,7 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  * own key instead" (not offered when none was found). No crypto words in the guest's own lines.
  */
 export function guestJoin(FS, g, pick, busy = false) {
-  const go = g.open && pick && !busy, onIcon = fromAnIcon();   // (launch-lane3: opened from its icon, the page saves apart from the browser)
+  const go = g.open && pick && !busy;
   // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
   //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
   const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
@@ -214,12 +214,7 @@ export function guestJoin(FS, g, pick, busy = false) {
     ${hi === null ? '' : html`<p class="nc-guest-hi">${hi}</p>`}
     <button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="guest-join" ${raw(go ? '' : 'disabled')}>${icon('banner')}${pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>
     <p class="nc-early" role="status">${status}</p>
-    ${g.open ? html`<p class="nc-early nc-guest-key">${onIcon ? L`あなたの鍵は、この画面が作って覚えておきます。次も同じアイコンから開けば、続きから遊べます。` : L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
-    ${onIcon ? html`<p class="nc-early nc-guest-safari" role="status">${L`Safari で始めた村は、ここには出ません。Safari で開いてください。`}</p>` : ''}
-    ${g.open ? html`<p class="nc-early nc-guest-keep">${onIcon ? L`この村を開けるのは、アイコンから開いた、この画面だけです。データを消すと、村には戻れません。`
-      : forgetsInAWeek() && !insideAnApp() ? L`この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。このブラウザは、7 日間さわらないページのデータを自動で消すことがあります。7 日に一度は開いて、どこかを押してください。`
-      : L`この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。`}</p>` : ''}
-    ${g.open && insideAnApp() ? html`<p class="nc-early nc-guest-app" role="status"><strong>${L`ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。`}</strong></p>` : ''}
+    ${keepNotes.html ? keepNotes.html(g) : g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
     ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
       : g.wallets === 0 ? ''
       : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}

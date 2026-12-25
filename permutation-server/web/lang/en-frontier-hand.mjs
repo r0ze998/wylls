@@ -589,13 +589,6 @@ export default {
   "ほかの目標（大建造物・未踏の印）は、この世界にはまだありません": "The other goals (wonder, unexplored mark) are not in this world yet",
   "ほかの目標（世界初の技術・大建造物）は、この世界にはまだありません": "The other goals (world-first technology, wonder) are not in this world yet",
   "ほかの目標（大建造物）は、この世界にはまだありません": "The other goal (wonder) is not in this world yet",
-  // (launch-lane3: the start screen says what the village's key depends on: fkeepvillage.mjs)
-  "この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。": "Only this browser can open this village. If you clear its browsing data, you cannot get back to the village. Some browsers clear the data by themselves after a long time away.",
-  "この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。このブラウザは、7 日間さわらないページのデータを自動で消すことがあります。7 日に一度は開いて、どこかを押してください。": "Only this browser can open this village. If you clear its browsing data, you cannot get back to the village. This browser can delete a page's data by itself after 7 days without a tap on it. Open the page and tap it at least once every 7 days.",
-  "あなたの鍵は、この画面が作って覚えておきます。次も同じアイコンから開けば、続きから遊べます。": "This screen makes your key and keeps it. Open it from the same icon next time to go on from where you stopped.",
-  "Safari で始めた村は、ここには出ません。Safari で開いてください。": "A village started in Safari does not appear here. Open the page in Safari.",
-  "この村を開けるのは、アイコンから開いた、この画面だけです。データを消すと、村には戻れません。": "Only this screen, opened from its icon, can open this village. If you clear its data, you cannot get back to the village.",
-  "ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。": "This page seems to be open inside another app. A village started here cannot be opened in your usual browser. Open the page in Safari or Chrome first, then start.",
   // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
   'いまは送れませんでした。': 'It could not be sent just now.',
 };
