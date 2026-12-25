@@ -80,6 +80,12 @@ const GO_ACT = {
   march: () => ({ act: 'tab', data: { tab: 'hosts' }, label: L`軍勢を開く` }),
   claim: FS => (landClaimOn(FS) ? { act: 'tab', data: { tab: 'holding' }, label: L`村を開く` } : null),
 };
+/**
+ * A card's heading with 「準備」 and 「終わりました」 in one piece (word joiners): the headings that ended a line inside them,
+ * 「…兵を準 / 備」 on a phone and 「…ゲームは終 / わりました」 on a wide screen. Only the heading as drawn: the title itself — the
+ * map's row, a key's name — is as written, and the English has neither word.
+ */
+const whole = head => String(head).replace(/\u6e96\u5099|\u7d42\u308f\u308a\u307e\u3057\u305f/g, w => [...w].join('\u2060'));
 const attrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
 const goButton = (g, c = '') => (g ? html`<button type="button" class="btn ${c}" data-act="${g.act}" ${attrs(g.data)}>${g.label}</button>` : '');
 const GO = Object.fromEntries(Object.keys(GO_ACT).map(k => [k, (c = '', FS = null) => goButton(GO_ACT[k](FS), c)]));
@@ -206,7 +212,7 @@ function renderArrivalGuide(FS, st, open) {
       <button type="button" class="btn small quiet" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div>`;
   const head = L`ガイド ${o.n}/${o.total}：${o.title}`;
   if (!open) return html`<details class="callout onboarding"><summary>${head}</summary>${body}</details>`;
-  return html`<section class="vcard onboarding" aria-labelledby="ob-title">${cardHead({ id: 'ob-title', ic: 'compass', title: head })}${body}</section>`;
+  return html`<section class="vcard onboarding" aria-labelledby="ob-title">${cardHead({ id: 'ob-title', ic: 'compass', title: whole(head) })}${body}</section>`;
 }
 
 /** Pick the first useful action for the military loop, without spending resources implicitly. */
@@ -309,7 +315,7 @@ export function guideStepNow(FS) {
 /** (fix-lp85-advice) The guide's current step at the head of the village drawer: its count, words and the same one press. */
 export function renderGuideRepeat(FS, o = guideStepNow(FS)) {
   if (!o) return '';
-  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: L`ガイド ${o.n}/${o.total}：${o.title}` })}
+  return html`<section class="vcard ob-repeat" aria-labelledby="ob-repeat-h" data-guide-repeat="${o.id}">${cardHead({ id: 'ob-repeat-h', ic: 'compass', title: whole(L`ガイド ${o.n}/${o.total}：${o.title}`) })}
     <p>${o.text}</p>${o.go ? html`<div class="actions">${goButton(o.go, 'primary')}</div>` : ''}</section>`;
 }
 
