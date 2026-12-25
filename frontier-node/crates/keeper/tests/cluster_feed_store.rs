@@ -16,6 +16,9 @@
 //!      is pulled again once the store is writable
 //!   S7 `keeper.toml` `feed_store`: default beside the journal, a directory,
 //!      "off", refused with feed = "localnet"
+//!   S8 a store write that fails after the batch was stored (the directory
+//!      sync) stores it once, and the feed goes on
+//!   S9 a healthy store that cannot be opened now is kept, not moved aside
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -449,6 +452,89 @@ async fn s6_a_failed_store_write_serves_nothing_and_loses_nothing() {
     let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(8));
     assert_eq!(read_all(&p).await.unwrap(), live);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+fn mode(p: &Path, bits: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(bits)).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn s8_a_batch_stored_by_a_write_that_failed_is_not_stored_twice() {
+    let (chain, url) = mock();
+    push(&chain, 1, 4);
+    let root = scratch("s8");
+    let dir = root.join("feed");
+    let (p, _) = stored(&url, &dir, program());
+    assert_eq!(read_all(&p).await.unwrap().len(), 4);
+    push(&chain, 5, 6);
+    // Files can be made, renamed and written in it, but the directory
+    // cannot be opened: the manifest is in place, its sync fails.
+    mode(&dir, 0o300);
+    tokio::time::sleep(Duration::from_millis(220)).await;
+    let e = p.feed(Cursor(4)).await.unwrap_err();
+    assert!(
+        matches!(&e, PortError::Unavailable(m) if m.contains("directory sync was not confirmed")),
+        "{e:?}"
+    );
+    mode(&dir, 0o700);
+    push(&chain, 7, 7);
+    tokio::time::sleep(Duration::from_millis(820)).await;
+    let live = read_all(&p).await.unwrap();
+    let have = |all: &[TxRecord]| -> Vec<(u64, String)> {
+        all.iter()
+            .map(|r| (r.seq, r.signature.to_string()))
+            .collect()
+    };
+    let want: Vec<(u64, String)> = (1..=7u8).map(|i| (i as u64, sig(i))).collect();
+    assert_eq!(have(&live), want, "each once, in order");
+    // And so after a restart.
+    drop(p);
+    let (p, o) = stored(&url, &dir, program());
+    assert_eq!(o, StoreOpened::Restored(7));
+    assert_eq!(read_all(&p).await.unwrap(), live);
+    assert!(asides(&root).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Reading a season's history again takes hours, and the settling waits.
+#[cfg(unix)]
+#[tokio::test]
+async fn s9_a_healthy_store_that_cannot_be_opened_now_is_kept() {
+    let (chain, url) = mock();
+    push(&chain, 1, 6);
+    let root = scratch("s9");
+    let dir = root.join("feed");
+    let (p, _) = stored(&url, &dir, program());
+    assert_eq!(read_all(&p).await.unwrap().len(), 6);
+    drop(p);
+    let refused = || {
+        port(&url)
+            .persist_feed(&dir, program())
+            .expect_err("the store was opened")
+    };
+    let (manifest, seg) = (dir.join("manifest.json"), dir.join("seg-000001.log"));
+    // Another owner's file, and a directory it may not look into.
+    for (path, closed, open) in [(&manifest, 0o000, 0o600), (&dir, 0o600, 0o700)] {
+        mode(path, closed);
+        let e = refused();
+        mode(path, open);
+        assert!(e.contains("ermission denied"), "{e}");
+    }
+    // A second name of the open segment, as some backups make it.
+    std::fs::hard_link(&seg, root.join("copy.log")).unwrap();
+    let e = refused();
+    assert!(e.contains("hard link") && e.contains("is kept"), "{e}");
+    std::fs::remove_file(root.join("copy.log")).unwrap();
+    assert!(asides(&root).is_empty());
+    chain.lock().unwrap().gets = 0;
+    let (p, o) = stored(&url, &dir, program());
+    assert_eq!(o, StoreOpened::Restored(6));
+    assert_eq!(read_all(&p).await.unwrap().len(), 6);
+    assert_eq!(chain.lock().unwrap().gets, 0, "nothing read again");
     let _ = std::fs::remove_dir_all(&root);
 }
 

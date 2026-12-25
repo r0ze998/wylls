@@ -35,6 +35,10 @@
 //! This is checked once, at open. Frames are not read there: damage inside one is found by the reads and by
 //! [`Archive::verify`].
 //!
+//! **Damage or trouble.** An error of the kind [`io::ErrorKind::InvalidData`] says that what is on disk is damaged or
+//! not all there: trying again changes nothing. Any other kind (the file system's own errors, a link, a second name,
+//! another codec) says nothing against the records: nobody may give the archive up for it.
+//!
 //! **Codec (round 13, TEST-ONLY, a new archive only).** [`Archive::open_with`] with [`Codec::GzipV1`] stores each
 //! frame's payload gzip-compressed (the frame's length and sha256 prefix are those of the STORED bytes, so the frame
 //! check, the torn-tail truncation and the sealed segments' sha256 work as before) and records `"codec": "gzip-v1"` in
@@ -473,12 +477,12 @@ fn read_frames(path: &Path, limit: u64) -> io::Result<(Vec<Vec<u8>>, u64)> {
     let mut good = 0u64;
     loop {
         let mut head = [0u8; FRAME_HEAD];
-        if r.read_exact(&mut head).is_err() {
+        if !read_full(&mut r, &mut head)? {
             break;
         }
         let len = u32::from_le_bytes(head[..4].try_into().expect("4")) as usize;
         let mut p = vec![0u8; len];
-        if r.read_exact(&mut p).is_err() || Sha256::digest(&p)[..8] != head[4..12] {
+        if !read_full(&mut r, &mut p)? || Sha256::digest(&p)[..8] != head[4..12] {
             break;
         }
         good += (FRAME_HEAD + len) as u64;
@@ -503,6 +507,20 @@ fn file_sha256(path: &Path) -> io::Result<String> {
 
 fn io_err(m: impl std::fmt::Display) -> io::Error {
     io::Error::other(m.to_string())
+}
+
+/// What is on disk is damaged or not all there (module note).
+fn damaged(m: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, m.to_string())
+}
+
+/// Fills `buf`; `false` when the file ends before that. A failing disk is an error, not an early end.
+fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
+    match r.read_exact(buf) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The archive directory.
@@ -548,14 +566,20 @@ impl Archive {
     /// [`Archive::open`] with a frame codec (module note). A new archive records it; an existing one must record the
     /// same codec, or nothing is opened (never a mixed archive).
     pub fn open_with(dir: &Path, segment_bytes: u64, codec: Codec) -> io::Result<Archive> {
+        Archive::open_dir(dir, segment_bytes, codec)
+            .map_err(|e| io::Error::new(e.kind(), format!("archive {}: {e}", dir.display())))
+    }
+
+    fn open_dir(dir: &Path, segment_bytes: u64, codec: Codec) -> io::Result<Archive> {
         fs::create_dir_all(dir)?;
         let mp = dir.join("manifest.json");
-        let manifest = if mp.exists() {
-            let v: Value = serde_json::from_slice(&fs::read(&mp)?).map_err(io_err)?;
+        let manifest = if mp.try_exists()? {
+            let v: Value = serde_json::from_slice(&fs::read(&mp)?)
+                .map_err(|e| damaged(refused(e.to_string())))?;
             let recorded = match v.get("codec") {
                 None => Codec::Plain,
                 Some(Value::String(w)) => Codec::from_word(Some(w)).map_err(io_err)?,
-                Some(_) => return Err(io_err("manifest: codec")),
+                Some(_) => return Err(damaged(refused("its codec is not a word".into()))),
             };
             if recorded != codec {
                 return Err(io_err(format!(
@@ -564,10 +588,10 @@ impl Archive {
                     codec.word().unwrap_or("plain")
                 )));
             }
-            Manifest::from_json(&v).map_err(io_err)?
+            Manifest::from_json(&v).map_err(damaged)?
         } else {
             if let Some(name) = segment_files(dir)?.first() {
-                return Err(io_err(format!(
+                return Err(damaged(format!(
                     "{name} is there and manifest.json is not: refused, nothing changed"
                 )));
             }
@@ -589,9 +613,13 @@ impl Archive {
         if let Some(last) = manifest.segments.last() {
             if last.sha256.is_none() {
                 let p = dir.join(&last.name);
-                let len = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                let len = match fs::metadata(&p) {
+                    Ok(m) => m.len(),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+                    Err(e) => return Err(e),
+                };
                 if len < last.bytes {
-                    return Err(io_err(format!(
+                    return Err(damaged(format!(
                         "segment {} is {len} B, the manifest names {} B",
                         last.name, last.bytes
                     )));
@@ -905,12 +933,12 @@ impl Archive {
             if let Some(t) = v.get("tables").filter(|t| !t.is_null()) {
                 let list = t
                     .as_array()
-                    .ok_or_else(|| io_err(format!("seq {}: tables is not a list", r.seq)))?;
+                    .ok_or_else(|| damaged(format!("seq {}: tables is not a list", r.seq)))?;
                 for s in list {
                     out.push((
                         r.seq,
                         fclient::alt::Snapshot::from_json(s)
-                            .map_err(|e| io_err(format!("seq {}: {e}", r.seq)))?,
+                            .map_err(|e| damaged(format!("seq {}: {e}", r.seq)))?,
                     ));
                 }
             }
@@ -930,9 +958,18 @@ impl Archive {
             if s.records == 0 || s.last_seq <= after {
                 continue;
             }
-            let (frames, good) = read_frames(&self.dir.join(&s.name), s.bytes)?;
+            let (frames, good) = match read_frames(&self.dir.join(&s.name), s.bytes) {
+                Ok(x) => x,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    return Err(damaged(format!(
+                        "{} is not there: the archive is damaged",
+                        s.name
+                    )))
+                }
+                Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", s.name))),
+            };
             if good != s.bytes || frames.len() as u64 != s.records {
-                return Err(io_err(format!(
+                return Err(damaged(format!(
                     "{}: {good} of {} B and {} of {} records readable: the archive is damaged",
                     s.name,
                     s.bytes,
@@ -944,11 +981,11 @@ impl Archive {
                 let p = self
                     .codec
                     .decode(&p, self.frame_max)
-                    .map_err(|e| io_err(format!("{}: {e}", s.name)))?;
-                let v: Value = serde_json::from_slice(&p).map_err(io_err)?;
-                let r = record_from_json(&v).map_err(io_err)?;
+                    .map_err(|e| damaged(format!("{}: {e}", s.name)))?;
+                let v: Value = serde_json::from_slice(&p).map_err(damaged)?;
+                let r = record_from_json(&v).map_err(damaged)?;
                 if r.seq != expect {
-                    return Err(io_err(format!(
+                    return Err(damaged(format!(
                         "{}: seq {}, expected {expect}: the archive is damaged",
                         s.name, r.seq
                     )));
@@ -1189,6 +1226,7 @@ pub(crate) mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{names:?} was opened"));
             assert!(e.to_string().contains("refused"), "{names:?}: {e}");
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{names:?}");
             assert_eq!(snapshot(&d), before, "{names:?}: nothing in the archive changed (no truncation, removal or manifest write)");
             assert_eq!(
                 fs::read(&outside).unwrap(),
@@ -1371,6 +1409,7 @@ pub(crate) mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{what}: opened"));
             assert!(e.to_string().contains("refused"), "{what}: {e}");
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{what}");
             assert_eq!(
                 snapshot(&d),
                 before,
@@ -1432,6 +1471,7 @@ pub(crate) mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{what}: opened"));
             assert!(e.to_string().contains("refused"), "{what}: {e}");
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{what}");
             assert_eq!(
                 snapshot(&d),
                 before,
@@ -1468,6 +1508,7 @@ pub(crate) mod tests {
             .err()
             .expect("a hard-linked open segment was opened");
         assert!(e.to_string().contains("hard link"), "{e}");
+        assert_ne!(e.kind(), io::ErrorKind::InvalidData, "the records are fine");
         assert_eq!(snapshot(&d), before, "nothing in the archive changed");
         assert_eq!(
             fs::read(&other).unwrap(),
@@ -1581,6 +1622,8 @@ pub(crate) mod tests {
         assert!(before.len() >= 3, "600-B segments roll");
         let e = Archive::open(&d, 600).err().expect("opened");
         assert!(e.to_string().contains("manifest.json is not"), "{e}");
+        assert!(e.to_string().contains(&d.display().to_string()), "{e}");
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
         assert_eq!(snapshot(&d), before, "every segment is still there");
         fs::rename(&kept, d.join("manifest.json")).unwrap();
         assert_eq!(Archive::open(&d, 600).unwrap().verify(), Ok(9));
@@ -1589,6 +1632,53 @@ pub(crate) mod tests {
         fs::create_dir(&e).unwrap();
         fs::write(e.join("manifest.json.tmp"), b"{ partial").unwrap();
         assert_eq!(Archive::open(&e, 600).unwrap().last_seq(), 0);
+    }
+
+    /// The keeper reads a season's history again for an archive that is damaged (module note), hours of work: a file
+    /// that cannot be read now is no reason.
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_read_now_is_not_called_damaged() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = root("trouble");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        let mode =
+            |p: &Path, bits: u32| fs::set_permissions(p, fs::Permissions::from_mode(bits)).unwrap();
+        // (a directory that may not be entered: its manifest is not "not there")
+        for (p, closed, usual) in [
+            (d.join("manifest.json"), 0o000, 0o600),
+            (d.clone(), 0o600, 0o700),
+        ] {
+            mode(&p, closed);
+            let e = Archive::open(&d, 600).err().expect("opened");
+            mode(&p, usual);
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+            assert!(e.to_string().contains(&d.display().to_string()), "{e}");
+        }
+        let first = d.join("seg-000001.log");
+        mode(&first, 0o000);
+        let e = a.read_after(0).unwrap_err();
+        mode(&first, 0o600);
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+        assert!(e.to_string().contains("seg-000001.log"), "{e}");
+        assert_eq!(a.read_after(0).unwrap().len(), 9);
+        // Gone, or a byte of it changed: damage.
+        let kept = fs::read(&first).unwrap();
+        fs::remove_file(&first).unwrap();
+        assert_eq!(
+            a.read_after(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let mut bad = kept.clone();
+        bad[kept.len() / 2] ^= 0x55;
+        fs::write(&first, bad).unwrap();
+        assert_eq!(
+            a.read_after(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

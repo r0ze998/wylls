@@ -96,8 +96,15 @@ impl Findex {
     ) -> Result<Findex, IngestError> {
         let st = |e: String| IngestError::Store(e);
         std::fs::create_dir_all(dir).map_err(|e| st(e.to_string()))?;
-        let archive = Archive::open_with(&dir.join("archive"), segment_bytes, codec)
-            .map_err(|e| st(e.to_string()))?;
+        let archive =
+            Archive::open_with(&dir.join("archive"), segment_bytes, codec).map_err(|e| {
+                st(match e.kind() {
+                    std::io::ErrorKind::InvalidData => format!(
+                        "{e}. Restore that directory from a copy, or move it aside: the history is then read from the chain again, as far back as the node has it"
+                    ),
+                    _ => e.to_string(),
+                })
+            })?;
         let ctx = season_id.map(|id| addr_ctx(&program, id));
         let mut index = Index::open(&dir.join("index.sqlite"), program, ctx).map_err(st)?;
         index.use_snapshot_codec(codec).map_err(st)?;
@@ -307,6 +314,25 @@ mod tests {
         fn observed(&self) -> Option<ObservedSource> {
             self.says.clone()
         }
+    }
+
+    #[test]
+    fn a_damaged_archive_says_where_it_is_and_what_to_do() {
+        let d = std::env::temp_dir().join(format!("findex-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let open = || Findex::open(&d, Address::new_from_array([7; 32]), None, 1 << 20);
+        drop(open().unwrap());
+        std::fs::write(d.join("archive/manifest.json"), b"{").unwrap();
+        let Err(IngestError::Store(e)) = open() else {
+            panic!("a damaged archive was opened");
+        };
+        let place = d.join("archive").display().to_string();
+        assert!(e.contains(&place), "{e}");
+        assert!(e.contains("Restore that directory from a copy"), "{e}");
+        // Moved aside, as it says: a new one.
+        std::fs::rename(d.join("archive"), d.join("aside")).unwrap();
+        assert_eq!(open().unwrap().archive.last_seq(), 0);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[tokio::test]
