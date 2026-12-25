@@ -9,7 +9,7 @@ the relay pool, needs r0ze's OK (§5, §7.5, §8.4).
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
 2. ゲートウェイ（`permutation-gateway/src/frontier/server.mjs`）に `--sponsor-join` を付けたときだけ有効。上限は件数と SOL の両方を必ず指定（devnet）。
 3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。1日の分が時間より速く減る日だけ、まだ使っていないネットワークの人を先に通す（§2b）。
-4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はそのまま残さず、日ごとのハッシュだけ。
+4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はファイルにもログにも書かない。その日だけの秘密の乱数をまぜた符号で数え、日が終わると秘密ごと消す（§4）。
 5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり、既定はオフ。World 4 では参加・最初の村・行動の手数料がオン、行軍はオフです（2026-12-25 時点）。
 
 **最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
@@ -162,21 +162,39 @@ Without `--sponsor-join`, on a cluster other than localnet, the **public** liste
 pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-RUNBOOK.md` §4b lists the relay pool as
 "optional" and its §7 notes say it "need not be funded"; whether the live pool holds SOL was not checked here: no devnet read.) Localnet and the operator listener behave as before.
 
-## 4. What is stored and logged (no secrets)
+## 4. What is stored and logged (no keys, no client address)
 
-- State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, count, lamports, wallets: {address: n},
-  ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}, groups: {tag: n}, rooms: {address: {until, group}}, returns: {tag: n}}`
+- State file (`--state-file`, written atomically with fsync): `sponsorJoin = {day, secret, count, lamports, wallets: {address: n},
+  ips: {tag: n}, guests: {key: n}, villages: {count, ips: {tag: n}}, groups: {tag: n}, rooms: {address: {until}}, returns: {tag: n}}`
   for the current operator day only (`groups` and `rooms`: the shares, §2b; `returns`: places given back, §9), and (first
-  village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days. `tag` = the first 16 hex of
-  sha256("wylls-sponsor-join-ip-v1", day, network) — for `groups` the domain "wylls-sponsor-share-v1" and the network or its
-  provider: never the address. A restart resumes the day's counts (`validateRelayRecords` checks the record's shape and refuses a
-  broken one). An older relay ignores the newer fields.
+  village) `sponsorVillageDone = {wallets: {address: day}, guests: {key: day}}` kept across days (`address`: the player's public
+  key). A restart resumes the day's counts (`validateRelayRecords` checks the record's shape and refuses a broken one). An older
+  relay ignores the newer fields.
+- **Client addresses are written nowhere**, neither in the file nor in the log. What is limited by network is counted under a
+  `tag`: the first 24 hex of an HMAC-SHA256 with a random secret of the day (`src/frontier/address-tags.mjs`), `sponsorJoin.secret`
+  for the operator's day and `quotaSecret` for the game day (`quota["addr:<tag>"]`: sends of somebody who is not a confirmed
+  citizen; their record and log line say `address`). The secret stands beside its counts, so the limits go on after a restart, and
+  goes from the file with them: the book's within a minute after the operator's midnight, the quota's with the first send of the
+  next game day and after 24 hours at most, also when nobody plays. From then on nobody can say which address a count was. No
+  record and no log line has a tag beside a player's account. The request limits per address are kept in memory only, for minutes.
+  - While its day runs, whoever has the file can still try addresses against it. Keep it private (mode 0600), and leave the secrets
+    out of a copy that is kept (a backup would hold them past their day). A gateway that starts from such a copy makes new ones:
+    only the day's counts by network begin again. A crash in the middle of a write can leave a `relay-state.json.<pid>.….tmp`
+    beside the file: delete it.
+
+    ```bash
+    node -e 's = JSON.parse(fs.readFileSync(0)); delete s.quotaSecret; delete s.sponsorJoin?.secret; console.log(JSON.stringify(s))' < relay-state.json > relay-state.backup.json
+    ```
+  - The file of an older gateway (addresses in `quota` and `relayPending`, plain hashes in `sponsorJoin`) loads and its counts go on;
+    the start writes it anew without them. An older gateway loads the new file, but counts that day's networks from zero and writes
+    addresses again.
 - `playSent = {message digest: {signature, name, at, …}}`: the last 2,000 orders of the last 24 hours of the play routes (§7, §8,
   and the wallet-paid ones). With it the same bytes are refused after a restart too (nothing leaves twice, the book counts it
   once), and `march/status` / `expedition/status` still know what was sent before it. No player or network address in it.
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-07 4/30 Joins, 10400000/100000000 lamports)`;
-  refusals `f/join sponsor refused SponsorIpLimit (wallet …, ip#0123456789abcdef; refused so far N)`, at most one line
-  per refusal code per minute. No keys, tokens, seeds or client addresses.
+  refusals `f/join sponsor refused SponsorIpLimit (wallet AbCd…WxYz; refused so far N)`, at most one line per refusal code
+  per minute; every send `f/relay <kind> <signature> (fee payer …, quota citizen:<account> or address, moved …)`. No keys, tokens,
+  seeds, client addresses or their tags.
 - Metrics: `GET /f/operator/sponsor-join` on the operator listener (bearer operator token): limits, today's used
   count/lamports, how many distinct wallets/networks/guests, in flight, left, and counters since start (reserved,
   committed, settled, released, refused by code). `GET /gw/f/sponsor/join` (public): `{on, day, resetsAt, available,
@@ -414,7 +432,7 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
 - Closed records go about a day after their transaction could last land (216,000 blocks). Open ones are never removed.
 
 **A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
-counted for it (`sponsored`: join or village, operator day, wallet, network tag, device key, lamports).
+counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came).
 
 - **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
   time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
@@ -422,6 +440,7 @@ counted for it (`sponsored`: join or village, operator day, wallet, network tag,
   the place stays used and is looked at again (about every 10 minutes while the relay is in use, and when the player presses).
 - **Given back** in the same write that closes the record, so once: the day's count and SOL, the wallet's, network's and
   device's numbers, and a first village's mark in `sponsorVillageDone`. After midnight only that mark is left to take back.
+  After a restart the network's own number stays until midnight: the file does not say which it was.
   `gaveBack` in the record says what was decided. Log: `f/relay: the operator-paid PlaceHome … never landed (proven); its place is free again`.
 - Closed as `landed` or `failed`: it stays counted (a failed one did cost its fee).
 - Not decided yet, and a limit refuses the same wallet or device: 503 `RelayPending` with `Retry-After: 15` (`retryIn` in
