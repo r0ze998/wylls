@@ -54,6 +54,8 @@ export const ITEM_GROUP = Object.freeze({ incoming: 'urgent', build: 'village', 
 export const VOTE_SOON = 5;
 /** A betrayal of the player is urgent this many turns (the strip's news line stands as long). */
 export const BETRAYED_TURNS = 2;
+/** (lane6, playtest problem 10) A nation that said no to an alliance (or let the offer lapse) is not the one to offer it to again for this many turns. */
+export const DECLINED_TURNS = 10;
 /** The same suggestion, not followed, is first at most this many turns in a row; then it stands behind the others this long. */
 export const STAND_TURNS = 4, REST_TURNS = 3;
 /** The village is asked to train when its stores pay for this many troops (the guide's own first host, hud/guide.mjs). */
@@ -288,7 +290,9 @@ export function nextSteps(g, page = {}) {
     if (!mine && !waiting) {
       const can = [0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => ({ n, m: (() => { try { return pactCardModel(g, n, { name }); } catch { return null; } })() }))
         .filter(x => x.m?.buttons?.find(b => b.key === 'ally')?.ok && !(rec.traitor?.[x.n] > bell));
-      const pick = can.find(x => !near.has(x.n)) ?? null;
+      // (the log's `a`: who said no, or whose offer lapsed)
+      const no = new Set((rec.log ?? []).filter(x => bell - x.bell < DECLINED_TURNS).map(x => (x.kind === 'decline' && x.b === me && x.what === 'ally' ? x.a : x.kind === 'expire' && x.a === me && int(x.offer) && !int(x.pact) ? x.b : null)).filter(int));
+      const pick = can.find(x => !near.has(x.n) && !no.has(x.n)) ?? null;
       if (pick) add('pact', { id: `pact:${pick.n}`, nation: pick.n, label: both(l => words(l).pact(name(pick.n))), target: { camera: seatOf(g, pick.n), card: 'pact' }, open: { do: 'pact', nation: pick.n } });
     }
   }

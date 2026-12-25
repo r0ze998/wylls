@@ -62,6 +62,12 @@ export const TEXT = {
     waiting: (n, k, share) => `Waiting for ${n}'s answer (${k === 'ally' ? `alliance${share ? `, share ${share}%` : ''}` : k === 'truce' ? 'truce' : 'joint attack'})`,
     extendAsk: (n, left) => `Alliance with ${n} ends in ${left} turn${left === 1 ? '' : 's'}`,
     extend: 'Extend',
+    // (lane6, playtest problem 7: the page never said that an extension needs both yeses, and called one side's yes "extended")
+    extendNeed: (n, said) => (said ? `${n} has said yes: your yes extends it.` : 'It goes on only if both of you say yes.'),
+    extendWait: (n, left) => `You said yes to extending the alliance. It goes on only if ${n} says yes too (${left} turn${left === 1 ? '' : 's'} left).`,
+    // (… nor that every pact ends at one turn, until it had happened)
+    allEnd: (at, k) => `Every pact ends at turn ${at} (in ${k} turn${k === 1 ? '' : 's'}).`,
+    endAll: (n, left, at) => `Alliance with ${n} ends in ${left} turn${left === 1 ? '' : 's'}: every pact ends at turn ${at}`,
     done: {
       offer: (n, k, share) => `${k === 'ally' ? `Alliance (share ${share}%)` : 'Truce'} offered to ${n}: the answer comes in 1–2 turns`,
       joint: n => `Joint attack offered to ${n}`,
@@ -75,6 +81,9 @@ export const TEXT = {
       pact: (n, x) => `Alliance with ${n}${x?.share ? ` (share ${x.share}%)` : ''}`, truce: n => `Truce with ${n}`, decline: n => `${n} declined`, betray: (n, x) => `${n} broke the pact!${x?.share ? ` The ${x.share}% share is void` : ''}`, betrayMine: (n, x) => `You broke the pact with ${n}${x?.share ? ` — the ${x.share}% share is void` : ''}`,
       'joint-came': n => `${n} came to the joint attack`, 'joint-missed': n => `${n} missed the joint attack`, 'last-bell': () => 'The last bell: every pact has ended',
       expire: n => `The pact with ${n} ran out`, extend: (n, x) => `Alliance with ${n} extended${x?.share ? ` (share stays ${x.share}%)` : ''}`,
+      // (lane6: why an alliance was not extended; an OFFER nobody answered is not a pact that ran out)
+      endTheirs: n => `The alliance with ${n} has ended: ${n} did not say yes to extending it`, endMine: n => `The alliance with ${n} has ended: you did not say yes to extending it`,
+      lapseMine: n => `${n} did not answer your offer`, lapseTheirs: n => `The offer from ${n} has run out`,
     },
     // (solo-war-p3) set phrases, speech bubbles, the exile vote
     say: 'Say', sayTo: n => `Say to ${n}`, said: (n, w) => `You said to ${n}: “${w}”`, says: (n, w) => `${n}: “${w}”`,
@@ -87,6 +96,8 @@ export const TEXT = {
       open: 'Vote', change: 'Change', pick: 'Exile which nation?', cancel: 'Cancel',
       done: n => `Your exile vote: ${n}`,
       result: (n, k) => (n ? `Exile vote: ${n} is exiled for 10 turns (${k} votes)` : 'Exile vote: nobody is exiled (no lone top with 3 votes)'),
+      // (lane6, playtest problem 7: what exile does stood only in the banner after the vote)
+      what: (turns, x) => `Exiled, a nation defends at ×${x} for ${turns} turns, and an alliance with it can be broken without the traitor's mark.`,
     },
   },
   ja: {
@@ -116,6 +127,10 @@ export const TEXT = {
     waiting: (n, k, share) => `${n}の返事を待っています（${k === 'ally' ? `同盟${share ? `・取り分${share}%` : ''}` : k === 'truce' ? '停戦' : '共同攻撃'}）`,
     extendAsk: (n, left) => `${n}との同盟はあと${left}ターンで終わります`,
     extend: '延長する',
+    extendNeed: (n, said) => (said ? `${n}は賛成しました。あなたが賛成すると延びます。` : '両方が賛成したときだけ延びます。'),
+    extendWait: (n, left) => `同盟の延長に賛成しました。${n}も賛成したときだけ延びます（あと${left}ターン）。`,
+    allEnd: (at, k) => `協定はすべて${at}ターン目に終わります（あと${k}ターン）。`,
+    endAll: (n, left, at) => `${n}との同盟はあと${left}ターンで終わります。協定はすべて${at}ターン目に終わります`,
     done: {
       offer: (n, k, share) => `${n}に${k === 'ally' ? `同盟（取り分${share}%）` : '停戦'}を申し込みました。返事は1〜2ターン後です`,
       joint: n => `${n}に共同攻撃を申し込みました`,
@@ -129,6 +144,8 @@ export const TEXT = {
       pact: (n, x) => `${n}と同盟${x?.share ? `（取り分${x.share}%）` : ''}`, truce: n => `${n}と停戦`, decline: n => `${n}が断りました`, betray: (n, x) => `${n}が裏切りました！${x?.share ? `取り分${x.share}%は無効` : ''}`, betrayMine: (n, x) => `${n}との協定を破りました${x?.share ? `。取り分${x.share}%は無効` : ''}`,
       'joint-came': n => `${n}が共同攻撃に来ました`, 'joint-missed': n => `${n}は共同攻撃に来ませんでした`, 'last-bell': () => '最後の鐘：すべての協定が終わりました',
       expire: n => `${n}との協定が切れました`, extend: (n, x) => `${n}との同盟を延長${x?.share ? `（取り分は${x.share}%のまま）` : ''}`,
+      endTheirs: n => `${n}との同盟が終わりました。${n}が延長に賛成しませんでした`, endMine: n => `${n}との同盟が終わりました。あなたが延長に賛成しませんでした`,
+      lapseMine: n => `${n}は申し込みに答えませんでした`, lapseTheirs: n => `${n}の申し込みは期限が切れました`,
     },
     say: '話す', sayTo: n => `${n}に話す`, said: (n, w) => `${n}に「${w}」`, says: (n, w) => `${n}：「${w}」`,
     stopLate: '首位はもう間に合わない',
@@ -138,6 +155,7 @@ export const TEXT = {
       open: '投票する', change: '変える', pick: 'どの国を追放しますか？', cancel: 'やめる',
       done: n => `追放投票：${n}に入れました`,
       result: (n, k) => (n ? `追放投票：${n}が10ターン追放されます（${k}票）` : '追放投票：追放なし（3票以上の単独首位なし）'),
+      what: (turns, x) => `追放された国は${turns}ターンのあいだ守りが×${x}になり、その国との同盟は裏切り者の印なしで破れます。`,
     },
   },
 };
@@ -212,12 +230,31 @@ export function pactCardModel(g, to, { name = n => String(n), l = 'en', choosing
   ].map(b => ({ ...b, why: why(b) }));
   const ex = PA.exileLeft(st, to, bell);
   const heard = lastSay(rec, to, me, bell, 3);
+  // (lane6: the turn every pact ends, while one can still be made or stand)
+  const endIn = pactsEndIn(rec, bell), allEnd = !g.result && endIn !== null ? t.allEnd(rec.lastBell, endIn) : '';
   // (Pot PR 2, spec ch.3 1×3, owner Q-1 (a): Ally pressed → the same row is the shares 20 / 35 / 50, each saying what it means;
   //  a press sends `{op: 'offer', kind: 'ally', share_pct}` — the card's second press. Only while Ally can be pressed)
   const shares = choosing && o.ally.ok ? PA.SHARE_PCTS.map(pct => ({ op: 'offer', key: 'share', pct, ok: true, why: '', body: { op: 'offer', to, kind: 'ally', share_pct: pct }, what: t.share.what[pct] })) : null;
   return { nation: to, name: name(to), status: p ? t.status[p.kind](p.end - bell, p.share) : t.status.none, kind: p?.kind ?? null, share: p?.share ?? null, shares, seat: seatRep(g, to),
     mark: [theirs ? t.theirMark(theirs) : '', ex ? t.exiled(ex) : ''].filter(Boolean).join(' · '), mine: mine ? t.yourMark(mine) : '', buttons,
-    over: !!g.result, heard, heardWords: heard ? sayWords(g, heard, l) : null };
+    over: !!g.result, heard, heardWords: heard ? sayWords(g, heard, l) : null, ...(allEnd ? { allEnd } : {}) };
+}
+
+/** (lane6) Turns until every pact ends (the record's `lastBell`, a match turn), or null: before the posting, or once they have. Pure. */
+export function pactsEndIn(rec, bell) {
+  const at = Number.isInteger(rec?.posted) && Number.isInteger(rec?.lastBell) ? rec.posted + rec.lastBell : null;
+  return at !== null && bell < at ? at - bell : null;
+}
+/**
+ * (lane6, playtest problem 7) What the end of a pact or an offer (`x`: an 'expire' entry of the record's log) is called for
+ * nation `me`: an offer nobody answered (`lapseMine` / `lapseTheirs`), an alliance only one side wanted to extend
+ * (`endTheirs`: the other side did not say yes; `endMine`: the player did not), else 'expire'. Pure.
+ */
+export function endWord(log, x, me) {
+  if (x.offer !== undefined && x.pact === undefined) return x.a === me ? 'lapseMine' : 'lapseTheirs';
+  const yes = new Set();
+  for (const y of log ?? []) if (y.kind === 'extend' && y.pact === x.pact) { if (y.done) yes.clear(); else yes.add(y.a); }
+  return yes.size !== 1 ? 'expire' : yes.has(me) ? 'endTheirs' : 'endMine';
 }
 
 /** The card's HTML (pure). */
@@ -226,7 +263,7 @@ export function pactCardHtml(m, l = 'en', { said = '', flag = () => '' } = {}) {
   if (!m) return '';
   const btn = b => `<button type="button" class="wp-b wp-${b.key}" data-wp="${b.key}" data-wp-nation="${m.nation}"${b.ok ? '' : ` aria-disabled="true" title="${esc(b.why)}"`}><b>${esc(t[b.key])}</b>${b.ok ? (b.what ? `<small>${esc(b.what)}</small>` : '') : `<small class="wp-why">${esc(b.why)}</small>`}</button>`;
   return `<header>${flag(m.nation)}<span>${esc(t.title(m.name))}</span><button type="button" class="wp-x" data-wp="close">${esc(t.close)}</button></header>
-${m.seat && !m.over ? seatCardHtml(m.nation, m.seat, l) : ''}<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
+${m.seat && !m.over ? seatCardHtml(m.nation, m.seat, l) : ''}<p class="wp-status" data-wp-kind="${m.kind ?? 'none'}">${esc(m.status)}${m.mark ? ` · <span class="wp-mark">${esc(m.mark)}</span>` : ''}</p>${m.allEnd ? `<p class="wp-note" data-wp-all-end="1">${esc(m.allEnd)}</p>` : ''}${m.mine ? `<p class="wp-mark wp-mine">${esc(m.mine)}</p>` : ''}
 ${m.shares ? `<p class="wp-share-pick">${esc(t.share.pick)}</p><div class="wp-buttons wp-shares" data-wp-shares="${m.nation}">${m.shares.map(b => `<button type="button" class="wp-b wp-share" data-wp="share" data-wp-share="${b.pct}" data-wp-nation="${m.nation}"><b>${esc(t.share.label(b.pct))}</b><small>${esc(b.what)}</small></button>`).join('')}<button type="button" class="wp-b wp-back" data-wp="share-back"><b>${esc(t.share.back)}</b></button></div>` : `<div class="wp-buttons">${m.buttons.map(btn).join('')}</div>`}${m.over ? '' : `${m.heard ? `<p class="wp-heard">${esc(t.says(m.name, m.heardWords ?? phraseText(m.heard.phrase, l)))}</p>` : ''}<div class="wp-sayrow" role="group" aria-label="${esc(t.sayTo(m.name))}"><span class="wp-k">${esc(t.say)}</span>${(PHRASES[l] ?? PHRASES.en).map((w, i) => `<button type="button" class="wp-ph" data-wp="say" data-wp-phrase="${i + 1}" data-wp-nation="${m.nation}">${esc(w)}</button>`).join('')}${EMOJI.map(e => `<button type="button" class="wp-ph wp-emo" data-wp="say" data-wp-phrase="${esc(e)}" data-wp-nation="${m.nation}" aria-label="${esc(e)}">${esc(e)}</button>`).join('')}</div>`}${said ? `<p class="wp-said" role="status">${esc(said)}</p>` : ''}`;
 }
 
@@ -261,7 +298,14 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
   for (const o of rec.offers.filter(x => x.to === me)) lines.push(`<p class="wp-line" data-wp-offer="${o.id}"${o.kind === 'ally' && o.share ? ` data-wp-share="${o.share}"` : ''}>${esc(t.offerIn(name(o.from), o.kind, o.share))} <button type="button" data-wp="accept" data-wp-offer="${o.id}">${esc(t.accept)}</button> <button type="button" data-wp="decline" data-wp-offer="${o.id}">${esc(t.decline)}</button></p>`);
   for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3) && !(x.extend ?? []).includes(me) && x.end - (rec.posted ?? 0) < rec.lastBell)) {
     const n = p.a === me ? p.b : p.a;
-    lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button></p>`);
+    lines.push(`<p class="wp-line" data-wp-ask="${p.id}">${esc(t.extendAsk(name(n), p.left))} <button type="button" data-wp="extend" data-wp-pact="${p.id}">${esc(t.extend)}</button> <span class="wp-need">${esc(t.extendNeed(name(n), (p.extend ?? []).includes(n)))}</span></p>`);
+  }
+  // (lane6: the player's yes waits for the other side's — it was told as "extended"; an alliance that ends with every pact is
+  //  not asked about, and nothing said why)
+  for (const p of rec.pacts.filter(x => (x.a === me || x.b === me) && x.kind === 'ally' && x.left <= (rec.rules?.extendAsk ?? 3))) {
+    const n = p.a === me ? p.b : p.a;
+    if ((p.extend ?? []).includes(me)) lines.push(`<p class="wp-line" role="status" data-wp-yes="${p.id}">${esc(t.extendWait(name(n), p.left))}</p>`);
+    else if (Number.isInteger(rec.posted) && p.end - rec.posted >= rec.lastBell) lines.push(`<p class="wp-line" data-wp-last="${p.id}">${esc(t.endAll(name(n), p.left, rec.lastBell))}</p>`);
   }
   for (const o of rec.offers.filter(x => x.from === me)) lines.push(`<p class="wp-line wp-wait">${esc(t.waiting(name(o.to), o.kind, o.share))}</p>`);
   // (solo-war-p3: the T45 exile vote — two clicks: Vote, then a nation; the result for 3 turns after it)
@@ -270,14 +314,15 @@ export function stripRowHtml(g, { name = n => String(n), l = 'en', fill = [], si
     const T = bell - (rec.posted ?? bell), k = ev.at - bell, mine = Number.isInteger(ev.mine) ? name(ev.mine) : '';
     if (!ev.result && T >= (rec.allyFrom ?? 10)) {
       lines.push(`<p class="wp-line wp-vote${k <= VOTE_SOON && !mine ? ' wp-soon' : ''}" data-wp-vote-line="1">${esc(t.vote.line(ev.at - (rec.posted ?? 0), k, mine))} <button type="button" data-wp="vote-open">${esc(voting ? t.vote.cancel : mine ? t.vote.change : t.vote.open)}</button></p>`);
-      if (voting) lines.push(`<p class="wp-line wp-vote-pick" role="group" aria-label="${esc(t.vote.pick)}">${esc(t.vote.pick)} ${[0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => `<button type="button" data-wp="vote" data-wp-nation="${n}"${ev.mine === n ? ' aria-pressed="true"' : ''}>${esc(name(n))}</button>`).join(' ')}</p>`);
+      if (voting) lines.push(`<p class="wp-line wp-vote-pick" role="group" aria-label="${esc(t.vote.pick)}">${esc(t.vote.pick)} ${[0, 1, 2, 3, 4, 5].filter(n => n !== me).map(n => `<button type="button" data-wp="vote" data-wp-nation="${n}"${ev.mine === n ? ' aria-pressed="true"' : ''}>${esc(name(n))}</button>`).join(' ')} <span class="wp-need">${esc(t.vote.what(rec.rules?.exileBells ?? 10, (rec.rules?.exileDefBps ?? 8_000) / 10_000))}</span></p>`);
     } else if (ev.result && bell - ev.result.bell <= 3) {
       const x = ev.result.exiled;
       lines.push(`<p class="wp-line wp-news wp-vote-result" data-wp-news="exile-vote">${esc(t.vote.result(x === null ? '' : name(x), x === null ? 0 : ev.result.counts[x]))}</p>`);
     }
   }
-  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) );
-  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
+  // (lane6: one side's yes is no extension — `done` is)
+  const recent = (rec.log ?? []).filter(x => bell - x.bell <= 2 && (x.a === me || x.b === me || x.kind === 'last-bell') && t.log[x.kind] && !(x.kind === 'decline' && x.a === me) && !(x.kind === 'extend' && !x.done));
+  for (const x of recent.slice(-2)) { const other = x.a === me ? x.b : x.a, mine = x.kind === 'betray' && x.a === me, k = mine ? 'betrayMine' : x.kind === 'expire' ? endWord(rec.log, x, me) : x.kind, share = x.share ?? rec.pacts.find(p => p.id === x.pact)?.share ?? null; lines.push(`<p class="wp-line wp-news" data-wp-news="${esc(k)}"${share ? ` data-wp-share="${share}"` : ''}>${esc(t.log[k](other === null || other === undefined ? '' : name(other), { share }))}</p>`); }   // (Q-VSW4-1: the player's own betrayal stays in the strip once the card is put away)
   // (war-seat-row, owner Q-VPOTS-1 (a) 12-13: the five masked seats on ONE row — a 5-column grid, no "Nations" word in
   //  sight (it is the row's name for a screen reader); two rows of seats pushed the offers and the vote under the card's edge)
   return `<div class="wp-row" data-wp-row="1" role="group" aria-label="${esc(t.nations)}">${flags}</div>${lines.join('')}`;
@@ -298,6 +343,7 @@ const CSS = `
 #demo-goal .wp-line{margin:0 10px 3px;font-size:var(--t2);line-height:1.35}
 #demo-goal .wp-line button{font:inherit;font-weight:700;border-radius:6px;padding:2px 8px;min-height:26px;cursor:pointer;border:1px solid #c9a24a;background:#f6efdc;color:#2a2214}
 #demo-goal .wp-wait{opacity:.75}
+#demo-goal .wp-need,#war-pact-card .wp-note{font-size:12px;font-weight:400;opacity:.9}
 #demo-goal .wp-news{font-weight:700}
 #war-pact-card{position:fixed;z-index:62;left:50%;top:90px;transform:translateX(-50%);width:340px;max-width:calc(100vw - 16px);background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:var(--t2)/1.4 var(--ui);box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #war-pact-card header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}

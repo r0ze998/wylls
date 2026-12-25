@@ -471,6 +471,10 @@ export const WAR_TEXT = {
     check: (n, path, left) => (left !== null && left !== undefined ? `${n} wins by ${path} in ${left} turn${left === 1 ? '' : 's'}` : `${n} is one step from a win by ${path}`),
     nearYou: (path, prog) => `You are closing in on a win by ${path}${prog ? ` (${prog})` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `You win by ${path} in ${left} turn${left === 1 ? '' : 's'}` : `You are one step from a win by ${path}`),
+    // (lane6, playtest problem 6: "in 0 turns" is not yet a win — the result comes once this turn's battles are fought)
+    checkNow: (n, path) => `${n} is about to win by ${path}: the result comes soon`,
+    checkNowYou: path => `You are about to win by ${path}: not won until the result comes`,
+    pending: 'awaiting the result',
     stop: 'Stop the leader — every nation can see it',
     // (leader-countdown-words, Q-V775-1 (a): its turns to a win are longer than the war has left — words, no "Stop the leader")
     checkLate: (n, path) => `${n} cannot win by ${path} before the war ends`,
@@ -501,6 +505,9 @@ export const WAR_TEXT = {
     check: (n, path, left) => (left !== null && left !== undefined ? `${n}が${path}で勝利まであと${left}ターン` : `${n}が${path}で勝利まであと一歩`),
     nearYou: (path, prog) => `あなたが${path}で勝利に近づいています${prog ? `（${prog}）` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `あなたの${path}での勝利まであと${left}ターン` : `あなたの${path}での勝利まであと一歩`),
+    checkNow: (n, path) => `${n}が${path}で勝利目前：まもなく結果が出ます`,
+    checkNowYou: path => `あなたの${path}での勝利は目前：結果が出るまでは決まっていません`,
+    pending: '結果待ち',
     stop: '首位を止めよう — どの国にも見えています',
     checkLate: (n, path) => `${n}は${path}では、この戦争のあいだには勝てません`,
     checkLateYou: path => `あなたは${path}では、この戦争のあいだには勝てません`,
@@ -535,7 +542,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
     //  with its progress instead of "Stop the leader", in the near banner's dress: nothing to stop this war)
     case 'check': return e.late
       ? { title: e.own ? t.checkLateYou(t.path[e.path]) : t.checkLate(who(e.nation), t.path[e.path]), sub: t.prog(e.prog), tone: 'near', nation: e.nation }
-      : { title: e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
+      : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
     case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
     case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };
