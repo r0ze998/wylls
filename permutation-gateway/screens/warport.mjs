@@ -536,8 +536,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
 /**
  * The places of a match that is over, the first one first: timeoutRanks' rows. On time: the world's own ranking. Won: the
  * winners, each by the path it won by, then the others as the time-up rule puts them (frac, then land; both the same: the
- * same place) — the order of the page's "Final standings" (goalhud.mjs standingsModel). The Port sees a win two turns
- * after it was made: by frac alone, a nation that got its last technology in those two turns stood before the winner.
+ * same place). The winners stand first as in the page's "Final standings" (goalhud.mjs standingsModel); behind them the two
+ * can differ: the page counts at the turn of the win, the Port when it sees the win, two turns later. (By frac alone, a
+ * nation that got its last technology in those two turns stood before the winner.)
  */
 export function placesOf(g, tiles) {
   const r = g.result;
