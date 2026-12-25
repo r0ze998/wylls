@@ -204,7 +204,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
         return send(res, 401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: w.message } }, { 'www-authenticate': challenge(w.error) });
       }
       const p = w.principal;
-      note(req, { who: { kind: p.kind, ...(p.kind === 'key' ? { id: p.id } : {}) } });
+      note(req, { who: { kind: p.kind, ...(p.kind === 'key' ? { id: p.id } : {}) }, ...(p.session ? { part: p.session } : {}) });
       // (2026-11-20, verify-pr114) The global bucket is spent by authenticated (or allowed anonymous) callers only:
       // charged before `who`, a keyless flood of 401s emptied it and every key holder got 429 (only a tool call
       // reaches the herald, and an unauthenticated request never does).

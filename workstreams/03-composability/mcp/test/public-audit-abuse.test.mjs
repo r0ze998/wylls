@@ -4,13 +4,17 @@
 //   A3 through the server: a play write that was taken has its line, whatever else happens
 //   A4 the summary names nobody: hashes only, or nothing with `ip: 'off'`; its counts add up
 //   A5 rotated files: numbered up to `files`, all of them under the retention limit
+//   A7 a crowd without keys does not keep a key holder's lines out
+//   A8 the people behind one listed shared address have their own lines, by session; no session id is written
+//   A9 a caller that hangs up before the answer has its line too (a real socket on this machine)
 //   A6 an AI that plays every turn for two weeks has every line; without a budget nothing changes; the settings
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
+import { audited, createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
 import { PlayGate } from '../src/public-play.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
@@ -122,4 +126,48 @@ test('A6 an AI that plays every turn has every line for two weeks; without a bud
   const env = { WYLLS_MCP_PUBLIC_HERALD: 'http://127.0.0.1:9', WYLLS_MCP_PUBLIC_ANONYMOUS: '1' };
   assert.deepEqual([publicSettings(env).auditFiles, publicSettings({ ...env, WYLLS_MCP_PUBLIC_AUDIT_FILES: '3' }).auditFiles], [9, 3]);
   for (const bad of ['0', '101', 'x']) assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_AUDIT_FILES: bad }).error, /AUDIT_FILES/);
+});
+
+test('A7 a crowd without keys does not keep a key holder\'s lines out', () => {
+  let t = T0;
+  const out = [], a = createAudit({ write: l => out.push(JSON.parse(l)), salt: 's', server: 'public', now: () => t, budget: PUBLIC_AUDIT_BUDGET });
+  for (let i = 0; i < 60_000; i++) { t += 1; a.record(req(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`, i % 2 ? { status: 401, outcome: 'Unauthenticated', who: undefined } : {})); }
+  for (let i = 0; i < 20; i++) a.record(req('203.0.113.5', { who: { kind: 'key', id: 'k1' }, ...(i % 2 ? { outcome: 'NotFound' } : {}) }));
+  assert.equal(out.filter(l => l.who?.id === 'k1').length, 20);
+});
+
+test('A8 the people behind one listed shared address have their own lines, by session', async () => {
+  const time = virtualTime(), raw = [];
+  const s = socketlessServer({ time, audit: createAudit({ write: l => raw.push(l), salt: 's', server: 'public', now: time.now, budget: PUBLIC_AUDIT_BUDGET }), more: { shared: ip => ip === '192.0.2.7' } });
+  const greedy = s.from('192.0.2.7'), other = s.from('192.0.2.7');
+  await greedy.open(); await other.open();
+  for (let i = 0; i < 500; i++) await greedy.rpc('ping');
+  const before = raw.length;
+  await time.run(60_000);
+  for (let i = 0; i < 5; i++) assert.equal((await other.tool('get_world_status')).status, 200);
+  assert.equal(raw.slice(before).filter(l => JSON.parse(l).tool === 'get_world_status').length, 5);
+  assert.ok(!raw.join('').includes(greedy.session) && !raw.join('').includes(other.session), 'no session id in the log');
+});
+
+test('A9 a caller that hangs up before the answer has its line too', async () => {
+  const out = [];
+  let working, seen, go;
+  const wrote = new Promise(r => { seen = r; }), started = new Promise(r => { working = r; }), answer = new Promise(r => { go = r; });
+  const audit = createAudit({ write: l => { out.push(JSON.parse(l)); seen(); }, salt: 's', server: 'public' });
+  const srv = http.createServer(audited(async (r, res) => {
+    if (r.url === '/slow') { const gone = new Promise(done => res.once('close', done)); working(); await answer; await gone; }
+    r.wyllsAudit.outcome = 'ok'; r.wyllsAudit.tool = 'submit_signed_act';
+    res.writeHead(200); res.end('{}');
+  }, audit));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${srv.address().port}`;
+    const c = http.request(`${url}/slow`, { method: 'POST' }); c.on('error', () => {}); c.end();
+    await started; c.destroy(); go();
+    await Promise.race([wrote, new Promise(r => setTimeout(r, 2_000))]);
+    assert.deepEqual(out.map(l => [l.outcome, l.tool, l.gone]), [['ok', 'submit_signed_act', true]], 'one line, with what the handler learned after the caller had gone');
+    await (await fetch(url)).text();
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(out.slice(1).map(l => [l.outcome, l.gone]), [['ok', undefined]], 'an ordinary request: one line, as before');
+  } finally { srv.closeAllConnections(); srv.close(); }
 });

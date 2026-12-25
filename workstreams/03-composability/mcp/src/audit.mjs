@@ -14,10 +14,12 @@
 //
 // (2026-12-25) Line budget (`budget`, off unless given; the public server gives PUBLIC_AUDIT_BUDGET). A line per request lets
 // whoever sends enough requests push everybody else's lines out of the files. With a budget one caller (a key, or a network:
-// an IPv6 /48, an IPv4 address) has only so many lines, and so have all refused and all other requests together; what is over
+// an IPv6 /48, an IPv4 address, a session of a listed shared address) has only so many lines, and so have all key holders
+// together, all refused requests without a key and all others without one; what is over
 // it is counted, and at most every ten minutes ONE summary line says how many requests were left out, by outcome, from how
 // many callers, and who sent most (hashed like every address). `full: true` in a record (a play write that was taken, or may
-// have been) is always written. Nothing here changes what a line may hold.
+// have been) is always written. Nothing here changes what a line may hold, but for `gone: true`: the caller hung up before
+// its answer was sent.
 // Retention (MCP-6, owner 2026-12-02; `retentionDays`, off when null — the public server's setting decides, 14 days on
 // a public origin): at start and then at most once an hour, a rotated file last written before the cut-off is deleted,
 // and lines of the live file older than the cut-off are dropped (the file is rewritten through a 0600 temp file and a
@@ -33,10 +35,10 @@ const RPC = /^[a-z][a-zA-Z/_]{0,47}$/;
 
 export const RETENTION_CHECK_MS = 60 * 60_000;
 export const MAX_ROTATED = 100;
-/** The public server's line budget: per caller; all refused requests; all others. An AI that plays every turn needs one line
- *  every 100 seconds. At most about 5 MB a day. */
+/** The public server's line budget: per caller; all key holders (a crowd without keys leaves theirs alone); of the others all
+ *  refused requests and all the rest. An AI that plays every turn needs one line every 100 seconds. At most about 7 MB a day. */
 export const PUBLIC_AUDIT_BUDGET = Object.freeze({
-  caller: Object.freeze({ burst: 200, everySecs: 60 }), refused: Object.freeze({ burst: 2_000, everySecs: 30 }), rest: Object.freeze({ burst: 20_000, everySecs: 5 }), summaryMs: 10 * 60_000,
+  caller: Object.freeze({ burst: 200, everySecs: 60 }), keys: Object.freeze({ burst: 10_000, everySecs: 10 }), refused: Object.freeze({ burst: 2_000, everySecs: 30 }), rest: Object.freeze({ burst: 20_000, everySecs: 5 }), summaryMs: 10 * 60_000,
 });
 
 /**
@@ -106,7 +108,7 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     size += line.length;
   });
   // the line budget: what is over it is counted in `left` until the next summary
-  const B = budget && { caller: new TokenBuckets({ ...budget.caller, now }), refused: new TokenBuckets({ ...budget.refused, now, maxKeys: 1 }), rest: new TokenBuckets({ ...budget.rest, now, maxKeys: 1 }) };
+  const B = budget && { caller: new TokenBuckets({ ...budget.caller, now }), keys: new TokenBuckets({ ...budget.keys, now, maxKeys: 1 }), refused: new TokenBuckets({ ...budget.refused, now, maxKeys: 1 }), rest: new TokenBuckets({ ...budget.rest, now, maxKeys: 1 }) };
   let left = null;
   const say = o => { try { out(`${JSON.stringify(o)}\n`); } catch { /* an audit failure never fails a request */ } };
   const flush = () => {
@@ -120,9 +122,10 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     if (!B) return true;
     if (left && now() - left.since >= budget.summaryMs) flush();
     if (e.full) return true;
-    const id = e.who?.kind === 'key' ? `k:${e.who.id}` : `a:${wideNetwork(addressBucket(e.addr ?? 'unknown'))}`;
+    const isKey = e.who?.kind === 'key';
+    const id = isKey ? `k:${e.who.id}` : e.part ? `s:${e.addr}:${e.part}` : `a:${wideNetwork(addressBucket(e.addr ?? 'unknown'))}`;
     const refused = Number(e.status) >= 400 || (e.outcome !== undefined && e.outcome !== 'ok');
-    if (B.caller.take(id).ok && B[refused ? 'refused' : 'rest'].take('all').ok) return true;
+    if (B.caller.take(id).ok && B[isKey ? 'keys' : refused ? 'refused' : 'rest'].take('all').ok) return true;
     left ??= { since: now(), n: 0, by: {}, callers: new Map() };
     left.n++;
     const o = e.outcome && OUTCOME.test(e.outcome) ? e.outcome : `http${Number(e.status) || 0}`, k = Object.hasOwn(left.by, o) || Object.keys(left.by).length < 30 ? o : 'other';
@@ -137,7 +140,8 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     /** Writes the summary of what was left out so far (the server's stop calls it). */
     flush,
     /**
-     * @param {object} e  {route, status, ms, who?: {kind, id?, linkId?}, addr?, rpc?, tool?, outcome?, bytes?, full?}
+     * @param {object} e  {route, status, ms, who?: {kind, id?, linkId?}, addr?, rpc?, tool?, outcome?, bytes?, gone?, full?, part?}
+     *   `part`: which of the people behind a shared address (its session); for the line budget only, never written
      */
     record(e) {
       if (!itsOwnLine(e)) return;
@@ -154,6 +158,7 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
         ...(e.tool && TOOL.test(e.tool) ? { tool: e.tool } : e.tool ? { tool: '(unknown)' } : {}),
         ...(e.outcome && OUTCOME.test(e.outcome) ? { outcome: e.outcome } : {}),
         ...(Number.isInteger(e.bytes) ? { bytes: e.bytes } : {}),
+        ...(e.gone ? { gone: true } : {}),
       };
       say(line);
     },
@@ -172,16 +177,22 @@ export function audited(handler, audit, { addressOf = req => req.socket?.remoteA
   return async function (req, res) {
     const t0 = now();
     req.wyllsAudit = {};
-    let bytes = 0;
+    let bytes = 0, ended = false, gone = false, written = false;
     const end = res.end.bind(res);
-    res.end = (chunk, ...rest) => { if (chunk) bytes += Buffer.byteLength(chunk); return end(chunk, ...rest); };
-    res.once('finish', () => {
+    res.end = (chunk, ...rest) => { if (chunk) bytes += Buffer.byteLength(chunk); const r = end(chunk, ...rest); ended = true; if (gone) write(); return r; };
+    const write = () => {
+      if (written) return;
+      written = true;
       let path = '';
       try { path = new URL(req.url, 'http://x').pathname; } catch { path = '(unparseable)'; }
       if (known && !known.has(path) && path !== '(unparseable)') path = '(other)';
-      audit.record({ route: `${req.method} ${path}`, status: res.statusCode, ms: now() - t0, addr: addressOf(req), bytes, ...req.wyllsAudit });
-    });
-    return handler(req, res);
+      audit.record({ route: `${req.method} ${path}`, status: res.statusCode, ms: now() - t0, addr: addressOf(req), bytes, gone, ...req.wyllsAudit });
+    };
+    res.once('finish', write);
+    // (2026-12-25) `finish` does not come when the caller has hung up. Its line waits for the handler, which still learns
+    // what became of the request (a play write may have been taken).
+    res.once('close', () => { if (written) return; gone = true; if (ended) write(); });
+    try { return await handler(req, res); } finally { if (gone) write(); }
   };
 }
 
