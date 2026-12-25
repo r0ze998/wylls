@@ -160,11 +160,12 @@ test('refusal log lines are rate-limited per code and carry no address', () => {
   assert.ok(logs.some(l => l.includes('(wallet ')) && logs.every(l => !/ip#|\b[0-9a-f]{16,}\b/.test(l)), 'nor a tag of one beside the player');
 });
 
-test('publicView says only whether a free Join is likely now', () => {
+test('publicView says only whether a free Join is likely now, and while it is not, from when', () => {
   const { b } = book({ limits: { dailyCount: 1 } });
   assert.deepEqual(b.publicView(), { on: true, day: '2026-12-07', resetsAt: Date.UTC(2026, 11, 7, 15) / 1000, available: true, requireGuest: false });
   b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 1 }).commit();
-  assert.equal(b.publicView().available, false);
+  const { available, retryAt, resetsAt } = b.publicView();
+  assert.deepEqual([available, retryAt], [false, resetsAt], 'used up: from the operator\'s midnight');
 });
 
 test('config: off by default; devnet needs both caps stated; mainnet/testnet refused; typo guard on SOL', () => {
@@ -314,7 +315,12 @@ test('a Join is taken only with room for its village; the room is that player\'s
   assert.equal(passed(many(30, i => x.join(`W${i}`, far(i)))), 30);
   const full = x.join('W30', far(30));
   assert.deepEqual([full.code, full.extra.retryAt], ['SponsorDailyCount', DAY0 / 1000 + VILLAGE_ROOM_SECS]);
-  assert.equal(b.publicView().available, false);
+  // (the start screen names the time at which somebody new is let in: not a second too early)
+  const { available, retryAt } = b.publicView(); assert.deepEqual([available, retryAt], [false, full.extra.retryAt]);
+  for (const [ms, is] of [[-1, [false, retryAt, 'SponsorDailyCount']], [0, [true, undefined, undefined]]]) {
+    const y = live(); many(30, i => y.join(`W${i}`, far(i))); y.clock.t = retryAt * 1000 + ms;
+    const v = y.b.publicView(); assert.deepEqual([v.available, v.retryAt, y.join('W30', far(30))?.code], is);
+  }
   // someone who joined another day waits too, acts cannot spend its SOL, and all 30 place theirs
   assert.deepEqual([x.village('OLD', '99.1.1.1').code, x.village('OLD', '99.1.1.1').extra.retryAt], ['SponsorVillageDailyCount', DAY0 / 1000 + VILLAGE_ROOM_SECS]);
   assert.equal(x.act('W1', far(1), { worstLamports: 7_000_000 }).code, 'SponsorActDailySol');
@@ -424,7 +430,7 @@ test('option --sponsor-join-releases: the day opens in steps, each refusal names
   let n = 0; const fill = () => { let e; while ((e = start(`R${n}`, far(n))) === null) n++; return e; };
   const e = fill();
   assert.equal(n, 5); assert.equal(e.code, 'SponsorDailyCount'); assert.equal(e.extra.retryAt * 1000, hours(4));
-  assert.equal(b.publicView().available, false);
+  assert.deepEqual([b.publicView().available, b.publicView().retryAt], [false, e.extra.retryAt]);
   clock.t = hours(4); assert.equal(b.publicView().available, true); fill(); assert.equal(n, 10);
   clock.t = hours(23.9); fill(); assert.equal(n, 30);
   assert.equal(releasedNow({ cap: 60, releases: 6, s: hours(23.9) / 1000, endsAt: hours(24) / 1000 }), 60);

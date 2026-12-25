@@ -153,9 +153,10 @@ cannot use up what others are waiting for. No cap number changes.
   provider's to other networks. A march can fund an escrow hundreds of times an act's fee: when the SOL goes too fast, all
   marches together take no more of it than they leave.
 
-`GET /f/sponsor/join` says `available` for someone who has had nothing today, and `marches: {on, available}` when marches are
-on. The operator's metrics show `kept: {count, lamports}` (the rooms). `--sponsor-fair-shares off` and a restart: the caps and
-the limits of §2 alone, as before 2026-12-25.
+`GET /f/sponsor/join` says `available` for someone who has had nothing today, while that is false also `retryAt` (unix seconds:
+when they would be let in), and `marches: {on, available}` when marches are on. The operator's metrics show
+`kept: {count, lamports}` (the rooms). `--sponsor-fair-shares off` and a restart: the caps and the limits of §2 alone, as
+before 2026-12-25.
 
 ## 3. The off switch on a live cluster
 
@@ -202,7 +203,7 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
 - Metrics: `GET /f/operator/sponsor-join` on the operator listener (bearer operator token): limits, today's used
   count/lamports, how many distinct wallets/networks/guests, in flight, left, and counters since start (reserved,
   committed, settled, released, refused by code). `GET /gw/f/sponsor/join` (public): `{on, day, resetsAt, available,
-  requireGuest}` only.
+  requireGuest}`, and `retryAt` while nothing is available, only.
 
 ## 5. Turning it on (needs r0ze's OK: Q-I25-1-1)
 

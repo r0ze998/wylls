@@ -573,14 +573,18 @@ export class JoinSponsorBook {
     };
   }
 
-  /** What a page may know (GET /f/sponsor/join on the public listener): whether a free Join is likely now. */
+  /**
+   * What a page may know (GET /f/sponsor/join on the public listener): whether a free Join is likely now; while it is not,
+   * `retryAt`, the first second at which somebody new would be let in (the time the refusal of their Join names).
+   */
   publicView() {
     const s = this.snapshot();
     const left = s.left.count > 0 && s.left.lamports > 0;
     // (for someone who has had nothing today: with the shares a Join needs the room for its village too)
     const at = Math.floor(this.now() / 1000), act = o => this.whyNotAct({ wallet: null, tag: null, shares: [], worst: 1, ...o }, at) === null;
-    const newcomer = this.limits.shares || this.limits.releases ? this.whyNot({ kind: 'join', wallet: null, tag: null, shares: [], guest: this.limits.requireGuest, worst: DEVNET_WORST.join }, at) === null : left;
-    return { on: true, day: s.day, resetsAt: s.resetsAt, available: newcomer, requireGuest: this.limits.requireGuest,
+    const newcomer = x => (this.limits.shares || this.limits.releases ? this.whyNot({ kind: 'join', wallet: null, tag: null, shares: [], guest: this.limits.requireGuest, worst: DEVNET_WORST.join }, x) === null : left);
+    const available = newcomer(at);
+    return { on: true, day: s.day, resetsAt: s.resetsAt, available, ...(available ? {} : { retryAt: firstYes(newcomer, at, s.resetsAt) }), requireGuest: this.limits.requireGuest,
       ...(s.acts ? { acts: { on: true, available: act({}) } } : {}),
       // (launch lane 2: the operator-paid marches, beside the acts they are counted in; absent without --sponsor-marches)
       ...(s.acts?.marches ? { marches: { on: true, available: act({ march: true }) } } : {}),
