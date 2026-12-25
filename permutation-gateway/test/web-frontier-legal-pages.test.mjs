@@ -1,75 +1,120 @@
 // The draft terms and privacy pages (web/frontier/terms.html, privacy.html, their sheet legal.css), SECURITY.md, and the
 // links to them from the live devnet page's notice (devnetnotice.mjs) and the walletless demo (demo/build.mjs).
-// Held here: both languages say the same things in the same order, every blank the operator must fill stands in both, the
-// page says that it is a draft, nothing on it loads, stores or sends anything, no link opens a second game, and the numbers
-// and the main facts on the pages are the ones in the code. Key-free, no DOM, no port.
+// Held here: both languages say the same things in the same order, every blank the operator must fill stands in both or in
+// neither, no page with an empty one is published, the page says that it is a draft, nothing on it loads, stores or sends
+// anything, no link opens a second game, and the numbers and the main facts on the pages are the ones in the code. Key-free,
+// no DOM, no port.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as DN from '../../permutation-server/web/frontier/devnetnotice.mjs';
 
 const src = f => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
 const W = 'permutation-server/web/frontier/';
 const PAGES = { terms: src(`${W}terms.html`), privacy: src(`${W}privacy.html`) };
+// What the operator fills in, by page. An answer takes the place of the whole <mark>, in both languages.
 const BLANKS = {
   terms: ['operator', 'contact', 'age', 'region', 'liability', 'law', 'date'],
   privacy: ['operator', 'contact', 'log-days', 'backup-days', 'hosts', 'signup-days', 'age', 'date'],
 };
+const NOTE = { ja: '色のついた［未記入］は、これから運営者が決めるところです。', en: ' The coloured [to fill in] parts are for the operator to decide.' };
 const part = (s, l) => { const m = s.match(new RegExp(`<section id="${l}" lang="${l}" data-twin>([\\s\\S]*?)</section>`)); assert.ok(m, `one ${l} section`); return m[1]; };
 const tags = s => [...s.matchAll(/<(\/?[a-z0-9]+)/g)].map(m => m[1]).join(' ');
-const blanks = s => [...s.matchAll(/<mark data-blank="([a-z-]+)">([^<]*)<\/mark>/g)];
+const MARK = /<mark data-blank="([a-z-]+)">([^<]*)<\/mark>/g;
+const blanks = s => [...s.matchAll(MARK)];
+const left = s => blanks(s).map(m => m[1]);
+const mails = s => new Set([...s.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)].map(m => m[0])).size;
 
-for (const [name, page] of Object.entries(PAGES)) {
-  const ja = part(page, 'ja'), en = part(page, 'en');
-
-  test(`${name}: Japanese and English have the same headings, lists, links and blanks in the same order`, () => {
+// What holds for either page, whether its blanks are filled in or not: asked of both pages as they are, and of filled copies below.
+const RULES = {
+  'Japanese and English have the same headings, lists, links and blanks in the same order': page => {
+    const ja = part(page, 'ja'), en = part(page, 'en');
+    assert.deepEqual(left(ja), left(en), 'a blank is filled in both languages or in neither');
     assert.equal(tags(ja), tags(en));
-    assert.deepEqual(blanks(ja).map(m => m[1]), blanks(en).map(m => m[1]));
     const nums = s => [...s.matchAll(/<h2>(\d+)\./g)].map(m => +m[1]);
     assert.deepEqual(nums(ja), nums(en));
     assert.deepEqual(nums(en), nums(en).map((_, i) => i + 1), 'numbered without a gap');
     const refs = s => [...s.matchAll(/href="([^"#]*)/g)].map(m => m[1]);
     assert.deepEqual(refs(ja), refs(en));
     assert.doesNotMatch(en, /[぀-ヿ㐀-鿿]/, 'no Japanese in the English text');
-  });
+  },
 
-  test(`${name}: says that it is a draft, and marks every blank in both languages`, () => {
+  'says that it is a draft, and marks every blank in both languages': (page, name) => {
+    const ja = part(page, 'ja'), en = part(page, 'en');
     assert.match(page, /<title>[^<]*\(draft\)<\/title>/);
     assert.match(ja, /<h1>[^<]*（下書き）<\/h1>\n<div class="draft" role="note">/);
     assert.match(en, /<h1>[^<]*\(draft\)<\/h1>\n<div class="draft" role="note">/);
     assert.match(ja, /弁護士などの専門家は、まだ読んでいません。運営者の承認もまだです。/);
     assert.match(en, /No lawyer has read it, and the operator has not approved it\./);
-    assert.deepEqual([...new Set(blanks(en).map(m => m[1]))], BLANKS[name]);
-    for (const m of blanks(ja)) assert.match(m[2], /^［未記入：.+］$/);
-    for (const m of blanks(en)) assert.match(m[2], /^\[to fill in: .+\]$/);
+    for (const b of left(page)) assert.ok(BLANKS[name].includes(b), `"${b}" is not one of this page's blanks`);
+    for (const m of blanks(ja)) assert.match(m[2], /^［未記入：.+］$/, `${m[1]}: an answer takes the place of the whole mark`);
+    for (const m of blanks(en)) assert.match(m[2], /^\[to fill in: .+\]$/, `${m[1]}: an answer takes the place of the whole mark`);
     assert.equal((page.match(/<mark/g) ?? []).length, blanks(page).length, 'every mark is a named blank');
-  });
+    assert.doesNotMatch(page.replace(MARK, ''), /［未記入：|\[to fill in:/, 'every blank has its mark');
+    for (const [l, text] of [['ja', ja], ['en', en]]) assert.equal(text.includes(NOTE[l]), left(page).length > 0, `the note on top speaks of the coloured parts as long as there is one, and no longer (${l}: "${NOTE[l].trim()}")`);
+  },
 
-  test(`${name}: loads one sheet and one picture of its own, no script, no form, nothing from another site`, () => {
+  'loads one sheet and one picture of its own, no script, no form, nothing from another site': page => {
     assert.doesNotMatch(page, /<(?:script|iframe|form|input|img|object|embed|video|audio|style)\b/i);
     assert.doesNotMatch(page, /\son[a-z]+=|\sstyle=|javascript:/i);
     assert.deepEqual([...page.matchAll(/<link [^>]*href="([^"]+)"/g)].map(m => m[1]), ['art/ui/logo.svg', 'legal.css']);
     assert.equal(page.split('</head>').length, 2, 'one </head> (the demo build adds its tags there)');
-    for (const [, h] of page.matchAll(/href="([^"]+)"/g)) assert.match(h, /^(?:#(?:ja|en)|(?:terms|privacy)\.html#(?:ja|en)|art\/ui\/logo\.svg|legal\.css|https:\/\/github\.com\/r0ze998\/wylls\/blob\/main\/(?:SECURITY\.md|LICENSE))$/, h);
+    const known = /^(?:#(?:ja|en)|(?:terms|privacy)\.html#(?:ja|en)|art\/ui\/logo\.svg|legal\.css|https:\/\/github\.com\/r0ze998\/wylls\/blob\/main\/(?:SECURITY\.md|LICENSE))$/;
+    const other = [...new Set([...page.matchAll(/href="([^"]+)"/g)].map(m => m[1]).filter(h => !known.test(h)))];
+    assert.ok(other.length <= (left(page).includes('contact') ? 0 : 1), `no link but these, and the operator's contact once it is filled in: ${other.join(' ')}`);
+    for (const h of other) assert.match(h, /^(?:mailto:|https:\/\/)/);
     assert.match(page, /<meta name="referrer" content="no-referrer">/);
     assert.match(page, /<meta name="robots" content="noindex">/);
-  });
+  },
 
-  test(`${name}: says how to go back to the game, and links to the other page in the same language`, () => {
+  'says how to go back to the game, and links to the other page in the same language': (page, name) => {
     // (a link into the game would open a second one on the same save: the tab that writes last wins, and orders are lost)
-    const other = name === 'terms' ? 'privacy' : 'terms';
+    const ja = part(page, 'ja'), en = part(page, 'en'), other = name === 'terms' ? 'privacy' : 'terms';
     assert.ok(ja.trimStart().startsWith('<p class="way">ゲームに戻るには、このページを閉じるか、「戻る」を押してください。'), 'first in the Japanese text');
     assert.ok(en.trimStart().startsWith('<p class="way">To go back to the game, close this page or press Back.'), 'first in the English text');
     for (const [l, text] of [['ja', ja], ['en', en]]) assert.match(text.match(/<p class="way">.*<\/p>/)[0], new RegExp(`<a href="${other}\\.html#${l}">`));
-  });
+  },
 
-  test(`${name}: no e-mail address, no address that has not been bought, no promise of a date`, () => {
-    assert.doesNotMatch(page, /[\w.+-]+@[\w-]+\.\w/);
+  'no e-mail address, no address that has not been bought, no promise of a date': page => {
+    assert.ok(mails(page) <= (left(page).includes('contact') ? 0 : 1), 'no e-mail address but the contact that the operator fills in');
     assert.doesNotMatch(page, /wylls\.xyz/i);
     assert.doesNotMatch(page, /coming soon|近日/i);
-  });
-}
+  },
+};
+for (const [name, page] of Object.entries(PAGES)) for (const [what, rule] of Object.entries(RULES)) test(`${name}: ${what}`, () => rule(page, name));
+
+test('the operator can fill in the blanks without a change to this file, and a page with an empty one is not published', () => {
+  // demo/check.mjs is a script that reads the built demo and exits, so its function is taken out by its two marks
+  const check = src('permutation-gateway/demo/check.mjs');
+  const emptyBlanks = new Function(`${check.match(/\/\/ >>> emptyBlanks[^\n]*\n([\s\S]*?)\/\/ <<< emptyBlanks/)[1]}\nreturn emptyBlanks;`)();
+  const all = (page, name) => { for (const rule of Object.values(RULES)) rule(page, name); };
+  const fill = (page, contact) => page.replace(MARK, (m, b, words) => (b === 'contact' ? contact : words.startsWith('［') ? '答え' : 'the answer')).replace(NOTE.ja, '').replace(NOTE.en, '');
+  for (const [name, page] of Object.entries(PAGES)) {
+    assert.deepEqual(emptyBlanks(page), [...new Set(left(page))], `${name}: the check names what is left on the page`);
+    // every blank filled in (the contact is a name, an address or a link), and the note's sentence on them gone
+    for (const contact of ['@example', 'help@example.org', '<a href="mailto:help@example.org">help@example.org</a>', '<a href="https://example.org/@example">@example</a>']) { all(fill(page, contact), name); assert.deepEqual(emptyBlanks(fill(page, contact)), []); }
+    // one empty again: `ja` and `en` are what stands in its place in the two languages, `note` whether the sentence is there
+    const BLANK = { ja: '<mark data-blank="date">［未記入：日付］</mark>', en: '<mark data-blank="date">[to fill in: the date]</mark>' };
+    const one = ({ ja = BLANK.ja, en = BLANK.en, note = true } = {}) => {
+      const [head, rest] = fill(page, '@example').split('<section id="en"');
+      const put = (s, words, l) => { const i = s.lastIndexOf('</section>'), t = `${s.slice(0, i)}<p>${words}</p>\n${s.slice(i)}`; return note ? t.replace(/(<div class="draft" role="note">\n<p>.*<\/p>\n<p>.*)(<\/p>)/, (m, a, z) => `${a}${NOTE[l]}${z}`) : t; };
+      return `${put(head, ja, 'ja')}<section id="en"${put(rest, en, 'en')}`;
+    };
+    all(one(), name); assert.deepEqual(emptyBlanks(one()), ['date'], `${name}: one left`);
+    for (const [why, bad] of Object.entries({
+      'filled in one language only': one({ ja: '答え' }),
+      'the mark around the answer': one({ ja: '<mark data-blank="date">答え</mark>', en: '<mark data-blank="date">the answer</mark>' }),
+      'the words without the mark': one({ ja: '［未記入：日付］', en: '[to fill in: the date]' }),
+    })) { assert.throws(() => all(bad, name), assert.AssertionError, `${name}: ${why}`); assert.notDeepEqual(emptyBlanks(bad), [], `${name}: ${why}`); }
+    assert.throws(() => all(one({ ja: '答え', en: 'the answer' }), name), /coloured parts/, `${name}: the sentence on the coloured parts goes with the last blank`);
+  }
+  // It holds back a publication only because it runs before every one: the workflow uploads nothing that it has not passed.
+  assert.match(check, /for \(const f of \['terms\.html', 'privacy\.html'\]\) \{\n[^\n]*emptyBlanks\(s\);\n  check\(s !== null && empty\.length === 0, /);
+  const flow = src('.github/workflows/pages-demo.yml'), at = w => { assert.equal(flow.split(w).length, 2, `once in pages-demo.yml: ${w}`); return flow.indexOf(w); };
+  assert.ok(at('node build.mjs --base') < at('node check.mjs --site-url') && at('node check.mjs --site-url') < at('actions/upload-pages-artifact@'));
+  assert.match(flow.slice(at('\n  deploy:\n')), /^\n  deploy:\n    name: [^\n]*\n    needs: build\n/); assert.doesNotMatch(flow, /continue-on-error|always\(\)|\|\| true/);
+});
 
 test('the sheet asks for nothing and shows one language when the address names it', () => {
   const css = src(`${W}legal.css`).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -117,10 +162,14 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
   assert.equal(ja.includes('<strong>IP アドレスそのもの</strong>'), logs); assert.equal(en.includes('<strong>the IP address itself</strong>'), logs);
 });
 
-// These sentences describe the relay of `claude/launch-lane2-all-20261225`: this one test fails on a tree without that branch,
-// so that the page cannot be published before the code does what it says.
+// These sentences are true only of a gateway that has address-tags.mjs: on a tree without it this one test is red, on purpose. It is a
+// reminder and holds nothing back: pages-demo.yml publishes every merge that touches the pages, also when CI is red, and the stop in
+// demo/check.mjs looks at the blanks alone. So people keep the order: that gateway on main, then running for World 4, its old logs and
+// copies with whole IP addresses deleted, the blanks filled in, and only then the pages.
 test('the relay lets its records of what was sent go after about a day, and keeps an IP address only as a code of that day', () => {
   const ja = part(PAGES.privacy, 'ja'), en = part(PAGES.privacy, 'en'), relay = f => src(`permutation-gateway/src/frontier/${f}`);
+  assert.ok(existsSync(new URL('../src/frontier/address-tags.mjs', import.meta.url)), 'RED ON PURPOSE. The privacy page says that the gateway keeps an IP address only as a code of that day, and the gateway of this tree '
+    + 'still writes the address itself. What has to be on main first: the gateway change that adds permutation-gateway/src/frontier/address-tags.mjs. Do not merge these pages before it, and do not take this test out.');
   const tags = relay('address-tags.mjs'), quota = relay('quota.mjs'), sponsor = relay('join-sponsor.mjs'), sends = relay('routes/relay.mjs');
   // Somebody who is no confirmed player is counted under a code. The record of the send and the log line say only "address", and
   // the operator's receipt in that record names the wallet and the device, never the connection.
@@ -223,8 +272,19 @@ test('the demo build puts the same links under its More sheet, without a script'
 
 test('SECURITY.md: both languages, a draft, no address, no promise', () => {
   const s = src('SECURITY.md');
-  assert.match(s, /^# Security$/m); assert.match(s, /^# セキュリティ$/m);
-  assert.doesNotMatch(s, /[\w.+-]+@[\w-]+\.\w|wylls\.xyz/i);
-  assert.ok(s.includes('[to fill in: private contact]') && s.includes('［未記入：非公開の連絡先］'));
-  assert.match(s, /draft/i); assert.match(s, /下書き/);
+  const rule = s => {
+    assert.match(s, /^# Security$/m); assert.equal(s.split('\n# セキュリティ\n').length, 2);
+    const [en, ja] = s.split('\n# セキュリティ\n'), left = { en: en.match(/\[to fill in: [^\]]+\]/g) ?? [], ja: ja.match(/［未記入：[^］]+］/g) ?? [] };
+    assert.equal(left.ja.length, left.en.length, 'filled in both languages or in neither');
+    // as long as there is no private contact, the page says so and names another way
+    const none = left.en.includes('[to fill in: private contact]'); assert.equal(left.ja.includes('［未記入：非公開の連絡先］'), none);
+    for (const [text, w] of [[en, 'a private way to report is still missing'], [en, 'While the contact above is empty'], [ja, '非公開で知らせる方法も、まだ決まっていません'], [ja, '上の連絡先が空のあいだは']]) assert.equal(text.includes(w), none, `as long as the contact is empty, and no longer: "${w}"`);
+    assert.ok(mails(s) <= (none ? 0 : 1), 'no e-mail address but the contact that the operator fills in'); assert.doesNotMatch(s, /wylls\.xyz/i);
+    assert.match(s, /draft/i); assert.match(s, /下書き/);
+  };
+  rule(s);
+  // filled in, with the sentences on the empty contact gone: nothing to change here; in one language only: refused
+  const en = s.replace('[to fill in: private contact]', 'help@example.org').replace(', and a private way to report is still missing\n> (marked below)', '').replace(/While the contact above is empty[^]*?\n\n/, '');
+  const both = en.replace('［未記入：非公開の連絡先］', 'help@example.org').replace('非公開で知らせる方法も、まだ決まっていません（下の［未記入］）。', '').replace(/上の連絡先が空のあいだは[^]*?\n\n/, '');
+  rule(both); if (en !== s) assert.throws(() => rule(en), /both languages/);
 });
