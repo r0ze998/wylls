@@ -84,7 +84,7 @@ test('Q-LP45-1 (a) the wait panel renders the presses: page orders as data-act (
   for (const l of ['en', 'ja']) {
     setLang(l);
     const html = String(renderWaitPanel(fs, wm, { open: true }));
-    assert.match(html, /<button type="button" class="btn small waitp-do-b" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
+    assert.match(html, /<button type="button" class="btn small waitp-do-b waitp-go" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
     // (bld-impl-1, owner Q-BLD-11 (a): the quick buttons carry `best` — in a world with buildings on tiles they build on the best tile)
     assert.match(html, /data-act="build" data-item="3" data-best="1" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
     assert.doesNotMatch(html, /data-act="build" data-item="0"/, `${l}: no Farm while food is the idle store (Q-LP45-2 (a))`);
