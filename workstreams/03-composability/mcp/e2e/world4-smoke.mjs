@@ -11,12 +11,14 @@
 // even a server switched to `on` in that same second could only have it refused by the chain. In any other mode the play
 // part is skipped and said so. A dry run is counted like a real one: a pass uses 1 entry and 3 orders of the server's day.
 //
-// A world that is behind its clock is reported (WARN), and is a failure only over --max-behind.
-// Exit 0: no check failed. 1: one did. 64: wrong arguments. Node >= 20 built-ins only.
+// A world that is behind its clock is reported (WARN), and is a failure only over --max-behind: give it before an opening.
+// A data server that has stopped reading the chain, a file that should be there and is not, and an answer with nothing in
+// it are failures always. Exit 0: no check failed (the last line says OK only when there was no warning either). 1: one
+// did. 64: wrong arguments. Node >= 20 built-ins only.
 import { parseArgs } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { compileMessage, wireTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
 import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 
@@ -26,8 +28,36 @@ const LONG = 64 * 1024;
 export const READS = Object.freeze(['get_world_guide', 'get_world_season', 'get_world_status', 'get_standings', 'get_nations', 'get_sieges', 'get_season_final', 'get_public_holding',
   'get_map_view', 'get_map_ring', 'get_keep_history', 'get_war_report', 'get_chronicle', 'get_events', 'get_world_goals']);
 const UNDATED = new Set(['get_world_guide', 'get_season_final']);
-/** Not published yet, or nothing there: an answer, not a fault. */
-const MAY_BE_ABSENT = new Set(['get_season_final', 'get_public_holding', 'get_keep_history', 'get_chronicle', 'get_world_goals', 'get_standings', 'get_sieges']);
+/** Not published, or nothing there: an answer, not a fault. */
+const MAY_BE_ABSENT = new Set(['get_season_final', 'get_public_holding', 'get_keep_history', 'get_world_goals']);
+/** What the data server writes with the first turns it settles: only a world in its first two hours may not have it yet. */
+const SETTLED_FIRST = new Set(['get_standings', 'get_nations', 'get_sieges', 'get_chronicle']);
+const YOUNG_TURNS = 12;
+/** Turns an answer may be older than the last turn the world is settled through (its file is written a little later). */
+const OLDER_TURNS = 6;
+/** From here on a reading of the chain's clock is old: the server's own number (src/world-guide.mjs freshness). */
+const OLD_READING_SECS = 1800;
+const isList = (v, least = 0) => Array.isArray(v) && v.length >= least;
+/** What a read's answer must hold: a well-formed shell with nothing in it is a fault too. `seen.events`: the feed's length by the status. */
+const HOLDS = {
+  get_world_guide: o => typeof o.game === 'string' && isList(o.firstMoves, 1),
+  get_world_season: o => !!o.season && !!o.record?.programId,
+  get_world_status: o => !!o.world?.id && !!o.world.programId && Number.isInteger(o.clock?.turn),
+  get_standings: o => isList(o.standings?.factions, 6),
+  get_nations: o => isList(o.nations?.stances, 6),
+  get_sieges: o => isList(o.sieges?.sieges) && isList(o.sieges.keeps),
+  get_season_final: o => !!o.final,
+  get_public_holding: o => !!o.holding,
+  get_map_view: o => o.kind === 'province',
+  get_map_ring: o => isList(o.provinces, 1),
+  get_keep_history: o => isList(o.keep?.holders),
+  get_war_report: o => isList(o.wars) && isList(o.sieges) && isList(o.contestedKeeps),
+  get_chronicle: o => Number.isInteger(o.day) && isList(o.events),
+  get_events: (o, seen) => isList(o.events, seen.events > 0 ? 1 : 0),
+  get_world_goals: o => isList(o.goals),
+};
+/** The tools a player's bridge uses to play (src/public-play.mjs PLAY_TOOLS). */
+const PLAYS = ['get_play_info', 'get_play_relay', 'get_play_act_context', 'get_play_transaction', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act'];
 
 /** Refusals of an order that say how the server is set or how much of its day is used. */
 const SET_SO = new Set(['PlayDailyCap', 'TooManySessions', 'WritesPaused', 'KeyRequired']);
@@ -50,9 +80,9 @@ function lookalike({ payer, who, program, blockhash }) {
 
 /**
  * The pass. → `{ok, rows: [{id, what, result: PASS|WARN|FAIL|SKIP, ms, …}], world, asOf, play}`.
- * `fetch`, `wait` and `log` can be given (tests).
+ * `fetch`, `now`, `wait` and `log` can be given (tests).
  */
-export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
+export async function smoke({ url, token = null, readsOnly = false, maxBehind = null, expect = {}, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now, wait = ms => new Promise(r => setTimeout(r, ms)), log = () => {} }) {
   const rows = [];
   let session = null, id = 0, version = null;
   const clean = v => (token ? JSON.parse(JSON.stringify(v).replaceAll(token, '[token]')) : v);
@@ -85,6 +115,8 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
     }
     return { ...r, out: r.body?.result?.structuredContent ?? null, isError: r.body?.result ? r.body.result.isError === true : null, code: r.body?.result?.structuredContent?.error?.code ?? r.body?.error?.data?.code ?? null };
   };
+  /** An AI reads the text of an answer; the data beside it is for programs. Both must say the same. */
+  const sameText = r => { try { return JSON.stringify(JSON.parse(r.body.result.content[0].text)) === JSON.stringify(r.out); } catch { return false; } };
   /** Why a tool's answer is not the one hoped for, in the server's own words. */
   const why = r => { if (r.lost) return r.lost; const e = r.out?.error ?? r.body?.error; return `HTTP ${r.status}, ${[e?.code, e?.data?.reason, e?.message].filter(Boolean).join(': ').slice(0, 200) || JSON.stringify(r.out ?? r.body).slice(0, 200)}`; };
   const end = extra => ({ ok: !rows.some(r => r.result === 'FAIL'), rows, ...clean(extra) });
@@ -110,21 +142,29 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   // ---- B: every world read once
   const place = { p: 1, q: 0 };
   const args = { get_map_ring: { ring: 2 }, get_events: { limit: 5 }, get_public_holding: { p: 1, q: 0, site: 0 } };
+  let clock = null, clockAt = 0, seen = { events: 0 };
   for (const [i, name] of READS.entries()) {
     if (!names.includes(name)) continue;
     const rid = `B${i + 1}`;
     const r = await tool(name, args[name] ?? (['get_map_view', 'get_keep_history'].includes(name) ? place : {}));
     const facts = { ms: r.ms, chars: r.chars };
     if (r.isError !== false) {
-      const absent = r.isError === true && r.code === 'NotFound' && MAY_BE_ABSENT.has(name);
+      const young = Number.isInteger(clock?.turn) && clock.turn < YOUNG_TURNS;
+      const absent = r.isError === true && r.code === 'NotFound' && (MAY_BE_ABSENT.has(name) || (SETTLED_FIRST.has(name) && young));
       if (absent) note(rid, `${name}: nothing published there (NotFound)`, 'PASS', facts);
-      else check(rid, name, false, { ...facts, detail: why(r) });
+      else check(rid, name, false, { ...facts, detail: `${why(r)}${r.code === 'NotFound' && SETTLED_FIRST.has(name) ? `; the clock is at turn ${clock?.turn ?? '?'}: it should be there by now` : ''}` });
       continue;
     }
-    const undated = !UNDATED.has(name) && typeof r.out?.asOf?.says !== 'string';
-    check(rid, name, !undated && r.chars <= LONG, { ...facts, detail: undated ? 'does not say how old it is (asOf)' : r.chars > LONG ? `${r.chars} characters` : undefined });
+    const turn = r.out?.asOf?.turn, older = Number.isInteger(turn) && Number.isInteger(asOf?.turn) ? asOf.turn - turn : 0;
+    const fault = !UNDATED.has(name) && typeof r.out?.asOf?.says !== 'string' ? 'does not say how old it is (asOf)'
+      : !HOLDS[name](r.out ?? {}, seen) ? 'the answer does not hold what it should: nothing in it, or an empty list'
+        : isList(r.out.unavailable, 1) && !(clock?.turn < YOUNG_TURNS) ? `without its ${r.out.unavailable.join(' and ')}: not published`
+          : older > OLDER_TURNS ? `of turn ${turn}: ${older} turns older than the world it is about`
+            : !sameText(r) ? 'its text, which is what an AI reads, does not say what its data says'
+              : r.chars > LONG ? `${r.chars} characters` : null;
+    check(rid, name, fault === null, { ...facts, detail: fault ?? undefined });
     if (name === 'get_world_status') {
-      world = r.out.world ?? null; asOf = r.out.asOf ?? null;
+      world = r.out?.world ?? null; asOf = r.out?.asOf ?? null; clock = r.out?.clock ?? null; clockAt = now(); seen = { events: Number(r.out?.herald?.events) || 0 };
       for (const [key, field, want] of [['program', 'programId', expect.program], ['cluster', 'cluster', expect.cluster], ['world', 'id', expect.world]]) if (want) check(`W-${key}`, `the world's ${key} is the one expected`, String(world?.[field]) === String(want), { detail: String(world?.[field]) });
     }
     if (name === 'get_map_view' && r.out?.kind === 'province') check(`${rid}b`, 'the province names nations, not numbers', r.out?.keep === null || typeof r.out?.keep?.nation === 'string');
@@ -137,16 +177,26 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   const wrong = await tool('get_map_view', { p: 'one', q: 0 });
   check('B17', 'a wrong argument is refused with its reason', wrong.body?.error?.code === -32602 && /p must be/.test(wrong.body.error.message), { detail: wrong.lost ?? wrong.body?.error?.message });
 
-  // ---- how old the world is
-  const b = asOf?.turnsBehind ?? null;
-  if (maxBehind !== null) check('T1', `the world is at most ${maxBehind} turns behind its clock`, b !== null && b <= maxBehind, { detail: asOf?.says });
-  else note('T1', 'how far the world is behind its clock', b !== null && /^Up to date/.test(asOf.says) ? 'PASS' : 'WARN', { detail: b === null ? 'not known' : `settled through turn ${asOf.turn}, clock at ${asOf.clockTurn}: ${b} behind` });
+  // ---- how old the world is: the turns it is settled behind its clock, and those gone by since the data server read that clock
+  // (turns alone say nothing about a data server that has stopped: its clock stands still with the world. A local test
+  //  world's clock may be set apart from this machine's on purpose: it has no age.)
+  const test = ['localnet', 'fixture'].includes(world?.cluster);
+  const read = Number.isInteger(clock?.chainTime) && !test ? Math.max(0, Math.floor(clockAt / 1000) - clock.chainTime) : null;
+  const age = Math.max(read ?? 0, (asOf?.clockReadMinutesAgo ?? 0) * 60), since = Math.floor(age / (clock?.turnSecs > 0 ? clock.turnSecs : 600));
+  const b = asOf?.turnsBehind ?? null, behind = b === null ? null : b + since;
+  const said = b === null ? 'not known' : `settled through turn ${asOf.turn}, clock at ${asOf.clockTurn}: ${b} behind${since ? `, and ${since} more turns since that clock was read` : ''}`;
+  if (maxBehind !== null) check('T1', `the world is at most ${maxBehind} turns behind`, behind !== null && behind <= maxBehind, { detail: said });
+  else note('T1', 'how far the world is behind', behind !== null && since === 0 && /^Up to date/.test(asOf.says) ? 'PASS' : 'WARN', { detail: said });
+  if (read === null && !test && age === 0) note('T2', 'the data server goes on reading the chain', 'WARN', { detail: 'not known: no reading of the chain\'s clock in its answers' });
+  else check('T2', 'the data server goes on reading the chain', age <= OLD_READING_SECS, { detail: age > OLD_READING_SECS ? `its last reading of the chain's clock is ${Math.floor(age / 60)} minutes old: everything above is an old picture` : undefined });
 
   // ---- C: the play tools, dry run only
   const skip = reason => { play = { tested: false, why: reason }; note('C0', 'play tools', 'SKIP', { detail: reason }); return end({ world, asOf, play }); };
   if (readsOnly) return skip('--reads-only');
   if (rows.some(r => r.id.startsWith('W-') && r.result === 'FAIL')) return skip('this is not the world that was expected: nothing is submitted to it');
-  if (!names.includes('get_play_info')) return skip('this server lists no play tools');
+  const plays = PLAYS.filter(n => !names.includes(n));
+  if (plays.length === PLAYS.length) return skip('this server lists no play tools');
+  if (!check('A6', 'every play tool is listed', plays.length === 0, { detail: plays.length ? `missing: ${plays.join(', ')}` : undefined })) return skip('a play tool is missing: nothing is submitted');
   const info = await tool('get_play_info'), mode = info.out?.server?.mode ?? null;
   if (!check('C1', 'get_play_info answers', info.isError === false && mode !== null, { ms: info.ms, detail: info.isError === false ? `mode ${mode}` : why(info) })) return end({ world, asOf, play });
   if (mode !== 'dry-run') return skip(`the server's mode is "${mode}", not "dry-run": nothing is submitted`);
@@ -170,7 +220,9 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
     if (e?.sent === false && SET_SO.has(e.code)) { note(rid, `${name}: not taken now, not sent`, 'WARN', { ms: r.ms, detail: why(r) }); continue; }
     // (the one line that matters most: the server says it sent nothing)
     const good = r.isError === false && r.out?.dryRun === true && r.out.sent === false && JSON.stringify(r.out.wouldForward?.route ?? '').includes(route.split(' ')[1]);
-    if (!check(rid, `${name}: checked, counted, not sent`, good, { ms: r.ms, detail: good ? undefined : why(r) })) { play.sentNothing = e?.sent === false; break; }
+    // (an error of the protocol — an unknown tool, a limit, a key — comes before any tool runs; an internal one, or no answer, may not)
+    const unasked = !r.lost && !r.body?.result && r.status < 500 && Number.isInteger(r.body?.error?.code) && r.body.error.code !== -32603;
+    if (!check(rid, `${name}: checked, counted, not sent`, good, { ms: r.ms, detail: good ? undefined : why(r) })) { play.sentNothing = e?.sent === false || unasked; break; }
     counted++;
   }
   if (!counted) return end({ world, asOf, play });
@@ -192,10 +244,10 @@ export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {} }
   const ring = Array.from({ length: 12 }, (_, i) => ({ p: i, q: 2, owners: Array(12).fill(7), sites: Array(12).fill(0), siegeStates: Array(12).fill(0), hosts: [0, 0, 0, 0, 0, 0, 0], clash: false, dormant: false, keepTile: 1, keepTroops: 100 }));
   const state = { record, standings: { v: 1, bell: 30, factions: nat.map(faction => ({ faction, provinces: 11 })) }, nations: { v: 1, stances: nat.map(() => Array(6).fill(1)), proposals: [], expelled: [], domesticRaids: [] },
     sieges: { v: 1, bell: 30, sieges: [], keeps: [] }, provinces: { '1,0': { p: 1, q: 0, siteCount: 12, sites: new Uint8Array(12), siteMirror: [], entries: [], terrain: new Uint8Array(61), resource: new Uint8Array(61), keep: { tile: 1, holder: 0, contender: 255, progress: 0, required: 36, troops: 100, flags: 0, consolidatedUntilBell: 0 } } },
-    rings: { 2: ring }, keeps: { '1,0': { v: 1, p: 1, q: 0, holder: 0, holders: [] } }, days: { 0: [] }, events: [], wide: true };
+    rings: { 2: ring }, keeps: { '1,0': { v: 1, p: 1, q: 0, holder: 0, holders: [] } }, days: { 0: [] }, events: [{ seq: '1', bell: 0, kind: 1, decoded: { name: 'ANNOUNCE' } }], wide: true };
   const s = await playServer(gw, { mode, state, publicLimits });
   s.clock.t = (record.genesisTs + turn * 600 + 40) * 1000;
-  return { url: s.url, gw, server: s, close: s.close };
+  return { url: s.url, gw, server: s, now: () => s.clock.t, close: s.close };
 }
 
 const USAGE = 'usage: world4-smoke.mjs (--url <https://host | http://127.0.0.1:port> | --stand-in) [--token-file <file>] [--reads-only] [--max-behind <turns>] [--expect-program <id>] [--expect-cluster <name>] [--expect-world <id>] [--out <report.json>]';
@@ -209,12 +261,14 @@ export async function main(argv, { out = console.log, err = console.error } = {}
   const local = v['stand-in'] ? await standIn() : null;
   try {
     const started = new Date().toISOString();
-    const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, log: out });
+    const r = await smoke({ url: local?.url ?? url, token, readsOnly: v['reads-only'], maxBehind, expect: { program: v['expect-program'], cluster: v['expect-cluster'], world: v['expect-world'] }, now: local?.now ?? Date.now, log: out });
     const n = k => r.rows.filter(x => x.result === k).length;
-    out(`\n${r.ok ? 'OK' : 'FAILED'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${playLine(r)}`);
+    out(`\n${!r.ok ? 'FAILED' : n('WARN') ? 'NO FAILURE, BUT READ THE WARNINGS' : 'OK'}: ${n('PASS')} pass, ${n('FAIL')} fail, ${n('WARN')} warn, ${n('SKIP')} skipped. ${local ? 'Stand-in, not a world.' : `World ${r.world?.id ?? '?'} on ${r.world?.cluster ?? '?'}.`} ${playLine(r)}`);
     if (r.asOf) out(r.asOf.says);
     if (v.out) writeFileSync(v.out, `${JSON.stringify({ started, target: local ? 'stand-in' : new URL(url).host, ...r }, null, 2)}\n`);
     return r.ok ? 0 : 1;
   } finally { await local?.close(); }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main(process.argv.slice(2));
+/** Is `file` (as typed) this script? A link to it, or to a folder above it, is: a release folder is often one. */
+export function startedAs(file) { try { return realpathSync(file ?? '') === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } }
+if (startedAs(process.argv[1])) process.exitCode = await main(process.argv.slice(2));

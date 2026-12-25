@@ -10,16 +10,24 @@
 //   S9 the server goes away half way: the pass ends with its report
 //   S10 a used-up day, a pause, a key wanted: a warning, not a fault; another world than expected: no order at all
 //   S11 the last line never says "nothing was sent" after an order that may have left
+//   S12 a data server that stopped reading the chain: a failure whatever the turns say, and its age counts as turns
+//   S13 what should be there and is not: standings, nations, sieges, a day, an answer with nothing in it, old standings
+//   S14 it runs whatever path leads to it (a link, a linked folder), and only then
+//   S15 a play tool that is missing: nothing is submitted, and the last line does not say that an order may have left
 //   S8 the command line: http only on this machine, one target, whole numbers
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { smoke, smokeUrl, standIn, main, playLine } from '../e2e/world4-smoke.mjs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { smoke, smokeUrl, standIn, main, playLine, READS } from '../e2e/world4-smoke.mjs';
 
 const real = (...a) => globalThis.fetch(...a);
 const failed = r => r.rows.filter(x => x.result === 'FAIL').map(x => x.id);
 const row = (r, id) => r.rows.find(x => x.id === id);
 const nap = async () => {};
-/** A `fetch` that notes every tool called and may change the answer of one. */
+/** A `fetch` that notes every tool called and may change the answer of one (its text with it, unless the change returns the answer itself). */
 function spy(change = {}) {
   const tools = [];
   return { tools, fetch: async (url, init) => {
@@ -27,8 +35,9 @@ function spy(change = {}) {
     tools.push(name);
     const res = await real(url, init);
     if (!change[name]) return res;
-    const body = await res.json();
-    return new Response(JSON.stringify(change[name](body) ?? body), { status: res.status, headers: res.headers });
+    const body = await res.json(), own = change[name](body);
+    if (!own && body.result?.structuredContent) body.result.content = [{ type: 'text', text: JSON.stringify(body.result.structuredContent) }];
+    return new Response(JSON.stringify(own ?? body), { status: res.status, headers: res.headers });
   } };
 }
 async function pass(o = {}, more = {}) {
@@ -143,7 +152,7 @@ test('S10 a used-up day, a pause or a key wanted is a warning; another world tha
   const w = spy(), other = await pass({}, { expect: { world: '999' }, fetch: w.fetch });
   assert.deepEqual([failed(other), other.play.tested, w.tools.some(t => t.startsWith('submit_'))], [['W-world'], false, false]);
   const noId = await pass({}, { fetch: spy({ get_world_status: b => { delete b.result.structuredContent.world.programId; }, get_play_info: b => { delete b.result.structuredContent.world.program; } }).fetch });
-  assert.deepEqual([failed(noId)[0], noId.play.tested], ['C2', false]);
+  assert.deepEqual([failed(noId), noId.play.tested], [['B3', 'C2'], false]);
 });
 
 test('S11 the last line never says "nothing was sent" after an order that may have left', async () => {
@@ -151,4 +160,89 @@ test('S11 the last line never says "nothing was sent" after an order that may ha
   const lied = await pass({ mode: 'on' }, { fetch: spy({ get_play_info: b => { b.result.structuredContent.server.mode = 'dry-run'; } }).fetch });
   assert.match(playLine(lied), /MAY HAVE LEFT/);
   assert.match(playLine(await pass({ mode: 'off' })), /not tested/);
+});
+
+test('S12 a data server that stopped reading the chain is a failure, and its age counts as turns', async () => {
+  const later = async (secs, more = {}) => { const s = await standIn(); s.server.clock.t += secs * 1000; try { return await smoke({ url: s.url, wait: nap, now: () => s.server.clock.t, ...more }); } finally { await s.close(); } };
+  for (const more of [{}, { maxBehind: 3 }, { maxBehind: 500 }]) {
+    const r = await later(3 * 3_600, more);
+    assert.ok(failed(r).includes('T2'), JSON.stringify(more));
+    assert.match(row(r, 'T2').detail, /180 minutes/);
+    assert.equal(failed(r).includes('T1'), more.maxBehind === 3, 'one turn behind, and 18 more since the clock was read');
+  }
+  // (for half an hour the server itself still says "up to date": this pass looks at the clock it was given)
+  const some = await later(25 * 60, { maxBehind: 2 });
+  assert.match(some.asOf.says, /^Up to date/);
+  assert.deepEqual(failed(some), ['T1']);
+  assert.equal((await later(25 * 60, { maxBehind: 3 })).ok, true);
+  assert.equal(row(await later(25 * 60), 'T1').result, 'WARN');
+  // (a local test world's clock may be set apart from this machine's on purpose: it has no age)
+  const local = spy({ get_world_status: b => { const o = b.result.structuredContent; o.world.cluster = 'localnet'; } });
+  assert.equal((await later(25 * 60, { maxBehind: 2, fetch: local.fetch })).ok, true);
+  // (no clock in the answer: how old it is, is not known, and that is no PASS)
+  const none = await pass({}, { fetch: spy({ get_world_status: b => { delete b.result.structuredContent.clock; } }).fetch });
+  assert.deepEqual([failed(none), row(none, 'T2').result], [['B3'], 'WARN']);
+});
+
+test('S13 what should be there and is not is a failure, never an OK', async () => {
+  const notThere = b => { b.result = { isError: true, structuredContent: { ok: false, error: { code: 'NotFound', message: 'not published', retryable: true } } }; };
+  const written = { get_standings: 'B4', get_nations: 'B5', get_sieges: 'B6', get_chronicle: 'B13' };
+  for (const [name, id] of Object.entries(written)) assert.deepEqual(failed(await pass({}, { fetch: spy({ [name]: notThere }).fetch })), [id], name);
+  // (a world in its first two hours may have none of them yet)
+  const all = Object.fromEntries(Object.keys(written).map(n => [n, notThere]));
+  assert.deepEqual(failed(await pass({ turn: 2 }, { fetch: spy(all).fetch })), []);
+  // (no village there, no keep on record, no goals posted, no final results: an answer, not a fault)
+  for (const name of ['get_keep_history', 'get_world_goals']) assert.deepEqual(failed(await pass({}, { fetch: spy({ [name]: notThere }).fetch })), [], name);
+  assert.deepEqual(failed(await pass({}, { fetch: spy({ get_war_report: b => { b.result.structuredContent.unavailable = ['sieges']; } }).fetch })), ['B12']);
+
+  // an answer that holds nothing but its age, for every read that has one here
+  const read = READS.filter(n => !['get_season_final', 'get_public_holding'].includes(n));
+  for (const name of read) {
+    const empty = spy({ [name]: b => { const o = b.result?.structuredContent; if (o) b.result.structuredContent = o.asOf ? { asOf: o.asOf } : {}; } });
+    const r = await pass({}, { fetch: empty.fetch });
+    assert.equal(row(r, `B${READS.indexOf(name) + 1}`).result, 'FAIL', name);
+  }
+  // lists that must not be empty
+  const none = { get_standings: o => { o.standings.factions = []; }, get_nations: o => { o.nations.stances = []; }, get_map_ring: o => { o.provinces = []; }, get_events: o => { o.events = []; } };
+  for (const [name, change] of Object.entries(none)) assert.deepEqual(failed(await pass({}, { fetch: spy({ [name]: b => change(b.result.structuredContent) }).fetch })), [`B${READS.indexOf(name) + 1}`], name);
+
+  // an AI reads the text of an answer, not its data: an empty text, or one of another answer, is a fault
+  for (const text of ['', '{"asOf":{}}']) {
+    const r = await pass({}, { fetch: spy({ get_nations: b => { b.result.content = [{ type: 'text', text }]; return b; } }).fetch });
+    assert.deepEqual(failed(r), ['B5']);
+    assert.match(row(r, 'B5').detail, /text/);
+  }
+
+  // standings that stopped being counted while the world went on
+  const old = await pass({}, { fetch: spy({ get_standings: b => { const o = b.result.structuredContent; o.standings.bell = 5; o.asOf = { turn: 5, clockTurn: 31, turnsBehind: 26, says: 'Behind' }; } }).fetch });
+  assert.deepEqual(failed(old), ['B4']);
+  assert.match(row(old, 'B4').detail, /25 turns older than the world/);
+});
+
+test('S14 it runs whatever path leads to it, and only then', async () => {
+  const { startedAs } = await import('../e2e/world4-smoke.mjs');
+  const file = fileURLToPath(new URL('../e2e/world4-smoke.mjs', import.meta.url)), dir = mkdtempSync(path.join(tmpdir(), 'w4-smoke-'));
+  try {
+    symlinkSync(path.dirname(path.dirname(file)), path.join(dir, 'current'));
+    symlinkSync(file, path.join(dir, 'smoke.mjs'));
+    for (const p of [file, path.relative(process.cwd(), file), path.join(dir, 'smoke.mjs'), path.join(dir, 'current', 'e2e', 'world4-smoke.mjs')]) assert.equal(startedAs(p), true, p);
+    for (const p of [undefined, '', dir, path.join(dir, 'no-such.mjs'), fileURLToPath(import.meta.url)]) assert.equal(startedAs(p), false, String(p));
+  } finally { rmSync(dir, { recursive: true }); }
+  // (a test that starts it as a child process would need a key review of its own; the verifier runs it through a link)
+  assert.match(readFileSync(file, 'utf8'), /\nif \(startedAs\(process\.argv\[1\]\)\) process\.exitCode = await main\(process\.argv\.slice\(2\)\);\n$/);
+});
+
+test('S15 a play tool that is missing: nothing is submitted, and the last line does not cry wolf', async () => {
+  const hidden = spy({ 'tools/list': b => { b.result.tools = b.result.tools.filter(t => t.name !== 'submit_signed_village'); } });
+  const r = await pass({}, { fetch: hidden.fetch });
+  assert.deepEqual([failed(r), hidden.tools.some(t => t.startsWith('submit_')), r.play.tested], [['A6'], false, false]);
+  assert.match(row(r, 'A6').detail, /submit_signed_village/);
+  // listed, but refused before any tool runs: an error of the protocol, not an answer of a tool
+  const gone = b => { delete b.result; b.error = { code: -32602, message: 'unknown tool' }; };
+  const unknown = await pass({}, { fetch: spy({ submit_signed_village: gone }).fetch });
+  assert.deepEqual([failed(unknown), unknown.play.sentNothing], [['C6'], true]);
+  assert.match(playLine(unknown), /nothing was sent/);
+  // (a server that broke, or did not answer: the order may have left)
+  const broke = await pass({}, { fetch: spy({ submit_signed_village: b => { delete b.result; b.error = { code: -32603, message: 'internal error' }; } }).fetch });
+  assert.match(playLine(broke), /MAY HAVE LEFT/);
 });

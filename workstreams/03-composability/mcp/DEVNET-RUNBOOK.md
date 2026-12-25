@@ -143,13 +143,18 @@ needs a domain the operator owns (§3). Until then no document names one.
    Then the whole pass (no key, no npm package; exit 0 when nothing failed):
 
    ```sh
-   node e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-cluster devnet \
+   node e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-cluster devnet --max-behind 3 \
         --expect-program <the world's program> --expect-world <the world's id> --out /tmp/world4-smoke.json
    ```
 
+   `--max-behind 3`: turns settle a little after they end, up to 3 behind is usual. A world that stands still fails here, and
+   that is the answer wanted before it is shown to anyone. The turns gone by since the data server last read the chain's clock
+   count too, and a data server that has read nothing for 30 minutes fails with any number, and without the option.
+
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
-   server's day. `--reads-only` leaves the play tools out. A world that is behind its clock is a warning; `--max-behind <turns>`
-   makes it a failure. Callers without a key are limited, so a pass can take some tens of seconds: it waits as it is told.
+   server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
+   (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
+   limited, so a pass can take some tens of seconds: it waits as it is told.
 6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
    set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.

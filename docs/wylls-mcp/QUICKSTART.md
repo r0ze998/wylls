@@ -273,7 +273,7 @@ Details, costs and the operator's side: [RESIDENT-DEVNET-RUNBOOK.md](../frontier
 
 - Checked on 2026-12-23: Path A's command over stdio (`initialize`, `tools/list`: six tools); every flag, setting and tool name of Paths A, B and C3 against the code.
 - Checked on 2026-12-25: every tool, flag and setting of B, C1 and C2 against the code; Claude Code against a server on the same machine; the starter bot and a fresh Claude playing through the bridge against a **rehearsal world on one machine** (dry run, and a scripted world that accepts orders).
-- `workstreams/03-composability/mcp/e2e/world4-smoke.mjs` checks a running server in one pass (reads, then dry-run orders). It was run against World 4's data on the operator's machine.
+- `workstreams/03-composability/mcp/e2e/world4-smoke.mjs` checks a running server in one pass (reads, then dry-run orders). It was run against World 4 once, on the operator's machine, on 2026-12-25: that server still ran an older version, and 17 checks failed there (no guide, no dates on the answers).
 - **Not run:** an order that reached the chain through the public MCP server; Claude Desktop, Cursor and OpenClaw against a live Wylls endpoint (none is announced). Their config forms follow each client's own documentation as read on 2026-12-23; if a client changes its format, its documentation wins.
 
 ## Read more
