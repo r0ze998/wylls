@@ -14,6 +14,7 @@ import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { createGuess } from '../demo/src/guesspin.mjs';
 import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
+import { pactCardModel } from '../demo/src/warpact-hud.mjs';
 
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n] ?? String(n);
 let seq = 0;
@@ -156,4 +157,23 @@ test('the goal card: a start button the world would refuse is greyed, with its t
   assert.deepEqual([startCan(none({ builds: [build(1, { turns: 8 }), build(2, { turns: 3 })] }), 'economy').turns, startCan(none({ builds: [build(1), build(2, { ok: true, turns: 0 })] }), 'economy').ok], [3, true]);
   assert.equal(startCan(null, 'science'), null);
   assert.match(startRow('science', part, TEXT.en, false, true), /data-item="5">Build a Library \(best tile\)<\/button><\/p>$/, 'a world without the advice: as before');
+});
+
+test('the pact card: a gift the village cannot pay is greyed with what it has, and is no answer to a betrayal then', async () => {
+  const { live, port } = await createHeadlessMatch({ seed: 1, nation: 0 });
+  for (let k = 0; k < 12; k++) await step(port);
+  const g = structuredClone(live.goal()), of = (food, l = 'en') => pactCardModel({ ...g, diplomacy: { ...g.diplomacy, village: [food, 0, 0] } }, 1, { name, l }).buttons.find(b => b.key === 'gift');
+  const cost = of(1_000).body.goods;
+  assert.deepEqual([of(cost).ok, of(cost - 1).ok], [true, false]);
+  assert.equal(of(37.9).why, `Needs ${cost} food: your village has 37`);
+  assert.equal(of(37.9, 'ja').why, `食料が ${cost} 必要です（いま 37）`);
+  // the world refuses and takes that gift by the same count: 500 men trained leave too little food, some turns later it is there
+  const give = async () => (await live.relay('POST', '/gw/f/sample/pact', { op: 'gift', to: 1, goods: cost })).body;
+  const said = () => pactCardModel(live.goal(), 1, { name }).buttons.find(x => x.key === 'gift');
+  await step(port, [{ kind: 'train', unit: 0, n: 500 }]);
+  assert.equal(said().code, 'NoGoods');
+  assert.equal((await give()).code, 'NoGoods');
+  for (let k = 0; k < 10 && !said().ok; k++) await step(port);
+  assert.equal(said().ok, true);
+  assert.equal((await give()).ok, true);
 });
