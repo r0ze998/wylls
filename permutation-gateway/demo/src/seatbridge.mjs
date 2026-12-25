@@ -31,11 +31,17 @@ export function bridgePort(search = '') {
 }
 
 
+/** The seat's facts for a claimed seat (seatfacts.mjs, a chunk of its own, with the page's own rules kernel). */
+async function loadFacts({ live, seat }) {
+  const [F, W] = await Promise.all([import('./seatfacts.mjs'), import('../../../permutation-server/web/frontier/wasm.mjs')]);
+  return F.createSeatFacts({ live, K: await W.kernel(), seat });
+}
+
 /**
  * Start the button. `world`: () => the live world (the demo's __wyllsDemo.world). `lang`: () => 'en' | 'ja'.
- * `fetch` and `open` are the page's (tests pass their own).
+ * `fetch` and `open` are the page's (tests pass their own). `load`: the facts' loader (tests pass the world's kernel).
  */
-export function startSeatBridge(doc = globalThis.document, { world = () => globalThis.__wyllsDemo?.world?.(), lang = () => 'en', search = globalThis.location?.search ?? '' } = {}) {
+export function startSeatBridge(doc = globalThis.document, { world = () => globalThis.__wyllsDemo?.world?.(), lang = () => 'en', search = globalThis.location?.search ?? '', load = loadFacts } = {}) {
   const port = bridgePort(search);
   if (!doc || !port) return null;
   const origin = `http://127.0.0.1:${port}`;
@@ -109,16 +115,28 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
     const r = await fetch('/gw/f/sample/pact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return r.json();
   };
+  // what the seat can know before it orders; without it (it could not be loaded) the seat plays on with the short state
+  let facts = null;
+  const factsOf = async w => {
+    if (facts?.of === w && facts.seat === seat) return facts.made;
+    let made = null;
+    try { made = await load({ live: w, seat }); } catch { made = null; }
+    if (made) facts = { of: w, seat, made };
+    return made;
+  };
   const snapshot = async () => {
     const w = await live();
     if (!w || seat === null) return null;
+    const F = await factsOf(w);
     let goal = null, summary = null, log = [];
     try { goal = w.goal(); } catch { /* not yet */ }
     try { summary = w.summary(); } catch { /* the viewer's summary */ }
     let pace = null;
     try { log = w.pactLog?.() ?? []; } catch { log = []; }
     try { pace = w.seatPace?.(seat) ?? null; } catch { pace = null; }
-    return seatView({ goal, summary, seat, log, pace });
+    let more = null;
+    try { more = F?.facts({ pace }) ?? null; } catch { more = null; }
+    return seatView({ goal, summary, seat, log, pace, facts: more });
   };
   const identities = async () => {
     const w = await live();
@@ -164,7 +182,18 @@ export function startSeatBridge(doc = globalThis.document, { world = () => globa
   async function act(body) {
     if (seat === null) return { ok: false, code: 'NoSeat' };
     // (verify-pr753: the door and the seat come last, so nothing in an order's body can name another door or nation)
-    const r = await postPact({ ...body, op: 'seat', nation: seat });
+    const w = await live(), F = w ? await factsOf(w) : null, order = { ...body };
+    // (a march that comes to nothing is not sent: the world would take it, tell nobody, and the seat would wait its turns out)
+    if (order.do === 'march' && F) {
+      let why = null;
+      try { why = F.refuse(order); } catch { why = null; }
+      if (why) return { ok: false, code: why, queued: false, turn: null };
+    }
+    // (the world counts a joint attack's arrival in its own turns, the seat in the match's)
+    if (order.do === 'joint' && Number.isInteger(order.arriveTurn)) { let posted = null; try { posted = w.goal().posted; } catch { posted = null; } if (Number.isInteger(posted)) order.arrive = posted + order.arriveTurn; }
+    delete order.arriveTurn;
+    const r = await postPact({ ...order, op: 'seat', nation: seat });
+    if (r?.ok && order.do === 'march') { try { F?.took(order); } catch { /* the march is sent all the same */ } }
     // (seat-pace) a march answers the next turn a march is taken (TooEarly / Cooldown refusals carry it too)
     return { ok: !!r?.ok, code: r?.code ?? null, queued: !!r?.queued, turn: r?.turn ?? null, ...(Number.isInteger(r?.nextMarchTurn) ? { nextMarchTurn: r.nextMarchTurn } : {}) };
   }
