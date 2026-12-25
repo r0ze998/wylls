@@ -80,16 +80,16 @@
 <p>あなたの操作は、運営者のサーバーを通って、公開の記録に送られます。参加、最初の村、ウォレットなしで遊ぶ人の操作は、手数料も運営者が払います。届いたかを確かめ、一人が使いすぎるのを防ぐために、次のものを保存します。</p>
 <ul>
 <li>最初の村の手数料を立て替えた番号（公開鍵）と、その日付。二度目を防ぐため、期限なく残します。</li>
-<li>参加や最初の村などを送った記録：種類、取引の番号、日付、あなたの番号、接続元の符号。だれの操作か確かめられないときは、番号のかわりに IP アドレス（ネットのつなぎ先を表す番号）そのものが残ります。届いたかどうかが決まってから、およそ一日で消します（次にだれかの参加や最初の村などを送るときに、まとめて消します）。自分で作ったプログラムで遊ぶと、ほかの操作も、このように一つずつ残ることがあります。</li>
+<li>参加や最初の村などを送った記録：種類、取引の番号、日付、あなたの番号。IP アドレス（ネットのつなぎ先を表す番号）は書きません。だれの操作か確かめられないときは、あなたの番号も書きません。届いたかどうかが決まってから、およそ一日で消します（次にだれかの参加や最初の村などを送るときに、まとめて消します）。自分で作ったプログラムで遊ぶと、ほかの操作も、このように一つずつ残ることがあります。</li>
 <li>ゲームのページから送った操作（収穫、建設、進軍など。自分のウォレットで手数料を払うときも）の記録：種類、取引の番号、時刻。新しい 2,000 件までを一日だけ残し、そのあとは、次にだれかがこの種類の操作を送るときに消します。あなたの番号は書きませんが、取引の番号がわかると、公開の記録であなたの番号もわかります。</li>
-<li>送れる回数の残り：参加や最初の村などを送った人の番号ごとに、最後に送った日、残りの回数、かかった手数料。だれの操作か確かめられないときは、IP アドレスそのものごとに数えます。期限なく残ります。</li>
-<li>その日に使った回数：あなたの番号ごと、接続元（IP アドレス）ごと、その接続元が入る大きなまとまり（ネットの会社など）ごとに数えます。ここでは IP アドレスを、そのままではなく、変換した符号で保存します。ただし、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。次の日の数え始めで、新しいものに置き換わります。</li>
+<li>送れる回数の残り：参加や最初の村などを送った人の番号ごとに、最後に送った日、残りの回数、かかった手数料。期限なく残ります。だれの操作か確かめられないときは、次に書く符号ごとに数え、おそくとも一日ほどで消します。</li>
+<li>その日に使った回数：あなたの番号ごと、接続元（IP アドレス）ごと、その接続元が入る大きなまとまり（ネットの会社など）ごとに数えます。IP アドレスそのものは書かず、その日だけの符号にして数えます。その日のうちは、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。それがだれのものか、わかることもあります。おそくとも一日ほどで（サーバーが止まっていたときは、次に動いたときに）、この回数も、符号も、符号を作るのに使ったでたらめな数も消します。そのあとは、この記録からは、だれにも割り出せません。</li>
 </ul>
 <h3>サーバーの動作記録</h3>
 <p>サーバーは、次のことを書き残します。残す期間：<mark data-blank="log-days">［未記入：動作記録を残す日数］</mark></p>
 <ul>
-<li>参加や最初の村などを送ったとき：種類、取引の番号、あなたの番号。だれの操作か確かめられないときは、かわりに IP アドレスそのもの。</li>
-<li>手数料を断ったとき：短くした番号と、接続元の符号。</li>
+<li>参加や最初の村などを送ったとき：種類、取引の番号、だれの操作か確かめられたときはあなたの番号。</li>
+<li>手数料を断ったとき：短くした番号。</li>
 <li>ページやデータを取りに来たとき：<strong>IP アドレスそのもの</strong>、時刻、開いた場所、ブラウザの種類。開いた場所の名前に、あなたの番号が入ることがあります。</li>
 </ul>
 <h3>進軍の中身</h3>
@@ -97,7 +97,7 @@
 <h3>国のチャット（使える世界だけ）</h3>
 <p>書いた文、番号（公開鍵）、国、時刻を、サーバーに 7 日間残します。同じ国の人が読めます。通報があると、その文の写しと、通報した人の番号も、通報の日から 7 日間残り、運営者が読みます。</p>
 <h3>AI をつないで遊ぶとき（MCP）</h3>
-<p>時刻、使った道具の名前、結果、かかった時間、大きさ、接続元の符号、接続用の鍵を渡した人にはその鍵の番号を、14 日間残します。この記録には、送った中身、あなたの番号、IP アドレスそのものは入れません。AI がした操作は、あなたがした操作と同じように、上の「送った操作と、手数料の立て替え」と「サーバーの動作記録」にも残ります。</p>
+<p>時刻、使った道具の名前、結果、かかった時間、大きさ、接続元の符号、接続用の鍵を渡した人にはその鍵の番号を、14 日間残します。この記録には、送った中身、あなたの番号、IP アドレスそのものは入れません。ただし、サーバーの中のものをすべて持つ人が手間をかければ、接続元の符号から、もとの IP アドレスを割り出せます。AI がした操作は、あなたがした操作と同じように、上の「送った操作と、手数料の立て替え」と「サーバーの動作記録」にも残ります。</p>
 <p>接続用の鍵を渡した人については、鍵の名札、使うのが人か AI かプログラムか、だれが動かしているか、渡した日と終わる日を、一覧に書きます。この一覧には、消える期限がありません。</p>
 <h3>控え</h3>
 <p>こわれたときに戻せるように、サーバーの記録の写しを取ります。上で消えると書いたものも、写しには残っていることがあります。残す期間：<mark data-blank="backup-days">［未記入：控えを残す日数］</mark></p>
@@ -183,16 +183,16 @@
 <p>Your actions go through the operator's server to the public record. For joining, the first village and what players without a wallet do, the operator also pays the fee. To see whether an action arrived, and so that one person cannot use too much, we save:</p>
 <ul>
 <li>The address (public key) whose first village the operator paid for, and the day. This stays without an end date, to prevent a second time.</li>
-<li>The record of sending your joining, your first village and the like: its kind, the number of the transaction, the day, your address and a code for the connection. If it cannot be confirmed whose action it was, the IP address itself (the number of your internet connection) is in it instead of your address. It is deleted about a day after it is certain whether it arrived (when the server next sends anyone's joining, first village or the like). If you play with a program of your own, your other actions can be recorded one by one like this too.</li>
+<li>The record of sending your joining, your first village and the like: its kind, the number of the transaction, the day and your address. Your IP address (the number of your internet connection) is not in it. If it cannot be confirmed whose action it was, your address is not in it either. It is deleted about a day after it is certain whether it arrived (when the server next sends anyone's joining, first village or the like). If you play with a program of your own, your other actions can be recorded one by one like this too.</li>
 <li>The record of what you send from the game's page (harvesting, building, marching and the like, also when your own wallet pays the fee): its kind, the number of the transaction and the time. We keep the newest 2,000 for one day; after that they are deleted when anyone next sends an action of this kind. Your address is not in it, but whoever knows the number of the transaction can find your address in the public record.</li>
-<li>How many sends are left: for the address of each person whose joining, first village or the like was sent, the day of the last one, how many are left and what it cost. If it cannot be confirmed whose action it was, we count for the IP address itself. This stays without an end date.</li>
-<li>How often it was used that day, for each address, for each connection (IP address) and for the larger network it is part of (such as your internet company's). Here the IP address is not saved as it is, but as a code made from it. But whoever holds this record can, with some effort, work out the original IP address. When the next day's count starts, it is replaced.</li>
+<li>How many sends are left: for the address of each person whose joining, first village or the like was sent, the day of the last one, how many are left and what it cost. This stays without an end date. If it cannot be confirmed whose action it was, we count for a code as described in the next point, and delete that count within about a day.</li>
+<li>How often it was used that day, for each address, for each connection (IP address) and for the larger network it is part of (such as your internet company's). The IP address itself is not saved, only a code made from it for that day. During that day, whoever holds this record can, with some effort, work out the original IP address, and sometimes whose it is. Within about a day (or when the server next starts, if it was stopped), the counts, the codes and the random number the codes were made with are all deleted. After that, nobody can work it out from this record.</li>
 </ul>
 <h3>Server logs</h3>
 <p>The servers write down the following. Kept for: <mark data-blank="log-days">[to fill in: how many days logs are kept]</mark></p>
 <ul>
-<li>When your joining, your first village and the like are sent: the kind, the number of the transaction and your address. If it cannot be confirmed whose action it was, the IP address itself instead.</li>
-<li>When a fee is refused: a shortened address and a code for the connection.</li>
+<li>When your joining, your first village and the like are sent: the kind, the number of the transaction and, if it can be confirmed whose action it was, your address.</li>
+<li>When a fee is refused: a shortened address.</li>
 <li>When a page or data is fetched: <strong>the IP address itself</strong>, the time, what was opened and the kind of browser. The name of what was opened may hold your address (public key).</li>
 </ul>
 <h3>What was in a march</h3>
@@ -200,7 +200,7 @@
 <h3>Nation chat (only in worlds that have it)</h3>
 <p>What you write, your address (public key), your nation and the time stay on the server for 7 days. People of the same nation can read it. If a message is reported, a copy of it and the address of the person who reported it stay for 7 days from the report, and the operator reads them.</p>
 <h3>Playing with a connected AI (MCP)</h3>
-<p>The time, the name of the tool, the result, how long it took, its size, a code for the connection and, if we gave you an access key, the number of that key stay for 14 days. This log does not hold what was sent, your address or the IP address itself. What the AI does is also recorded under “What you send, and fees that the operator pays” and “Server logs” above, just like what you do yourself.</p>
+<p>The time, the name of the tool, the result, how long it took, its size, a code for the connection and, if we gave you an access key, the number of that key stay for 14 days. This log does not hold what was sent, your address or the IP address itself. But whoever holds everything on the server can, with some effort, work out the original IP address from the code for the connection. What the AI does is also recorded under “What you send, and fees that the operator pays” and “Server logs” above, just like what you do yourself.</p>
 <p>If we gave you an access key, a list holds the label of the key, whether a person, an AI or a program uses it, who runs it, and the days on which it was given and ends. This list has no end date.</p>
 <h3>Backups</h3>
 <p>We copy the servers' records so that they can be restored if something breaks. What is described as deleted here may still be in a copy. Kept for: <mark data-blank="backup-days">[to fill in: how many days backups are kept]</mark></p>

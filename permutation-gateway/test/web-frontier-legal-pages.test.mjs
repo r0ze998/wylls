@@ -87,6 +87,9 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
   assert.ok(ja.includes(`サーバーに ${days} 日間残します`) && ja.includes(`通報の日から ${days} 日間残り`));
   const mcp = +src('workstreams/03-composability/mcp/bin/public-settings.mjs').match(/auditRetentionDays[^0-9]*(\d+)/)[1];
   assert.match(en, new RegExp(`stay for ${mcp} days\\.`)); assert.ok(ja.includes(`${mcp} 日間残します`));
+  // the MCP log's code of a connection is made with a number kept in a file beside the log, so whoever has both can work it back
+  const beside = src('workstreams/03-composability/mcp/src/audit.mjs').includes('return `${auditFile}.salt.${programId}.${worldAddress}`;');
+  assert.equal(ja.includes('接続元の符号から、もとの IP アドレスを割り出せます'), beside); assert.equal(en.includes('work out the original IP address from the code for the connection'), beside);
   // Play online: every outside server the match code names is named on the page
   const net = src('permutation-gateway/demo/src/matchnet.mjs');
   const hosts = [...net.matchAll(/(?:wss:\/\/|stun:)([\w.-]+)/g)].map(m => m[1]);
@@ -95,14 +98,9 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
     const said = h.includes('google') ? 'Google' : h.includes('cloudflare') ? 'Cloudflare' : h.split('.').slice(-2).join('.');
     assert.ok(ja.includes(said) && en.includes(said), `${h} is named`);
   }
-  // the sponsor's ledger: first villages kept for good, the address only as a code
-  const sponsor = src('permutation-gateway/src/frontier/join-sponsor.mjs');
-  assert.match(sponsor, /s\.sponsorVillageDone \?\?= \{ wallets: \{\}, guests: \{\} \};/);
-  // the connection's code of the day's counts is a plain hash with no secret in it, so every address can be tried: once there is
-  // a secret, take the sentence about working it back off both languages
-  assert.match(sponsor, /createHash\('sha256'\)\.update\((?:'wylls-sponsor-join-ip-v1'|domain)\)/);
-  const open = !/createHmac|randomBytes/.test(sponsor);
-  assert.equal(ja.includes('もとの IP アドレスを割り出せます'), open); assert.equal(en.includes('work out the original IP address'), open);
+  // the sponsor's ledger: first villages kept for good
+  assert.match(src('permutation-gateway/src/frontier/join-sponsor.mjs'), /s\.sponsorVillageDone \?\?= \{ wallets: \{\}, guests: \{\} \};/);
+  assert.ok(ja.includes('最初の村の手数料を立て替えた番号（公開鍵）と、その日付。二度目を防ぐため、期限なく残します。') && en.includes('whose first village the operator paid for, and the day. This stays without an end date'));
   // marches handed over: nothing deletes them
   const journal = src('frontier-node/crates/keeper/src/journal.rs');
   assert.match(journal, /CREATE TABLE IF NOT EXISTS owner_material\(/); assert.doesNotMatch(journal, /DELETE FROM owner_material/i);
@@ -121,14 +119,31 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
 
 // These sentences describe the relay of `claude/launch-lane2-all-20261225`: this one test fails on a tree without that branch,
 // so that the page cannot be published before the code does what it says.
-test('the relay lets its records of what was sent go after about a day, and the page says where an IP address stays as it is', () => {
-  const ja = part(PAGES.privacy, 'ja'), en = part(PAGES.privacy, 'en');
-  // What is not certain to be a player's is counted for the connection (quotaKeyOf), and that key stands in the count of sends left, in
-  // the record of the send and in the log line. Once it is no bare address any more, take these sentences off both languages.
-  const bare = /`addr:\$\{addressBucket\(ip\)\}`/.test(src('permutation-gateway/src/frontier/shapes.mjs'));
-  for (const said of ['番号のかわりに IP アドレス（ネットのつなぎ先を表す番号）そのものが残ります。', 'IP アドレスそのものごとに数えます。', 'かわりに IP アドレスそのもの。']) assert.equal(ja.includes(said), bare, said);
-  for (const said of ['the IP address itself (the number of your internet connection) is in it instead of your address.', 'we count for the IP address itself.', 'the IP address itself instead.']) assert.equal(en.includes(said), bare, said);
-  assert.ok(ja.includes('ここでは IP アドレスを、そのままではなく、変換した符号で保存します。') && en.includes('Here the IP address is not saved as it is, but as a code made from it.'));
+test('the relay lets its records of what was sent go after about a day, and keeps an IP address only as a code of that day', () => {
+  const ja = part(PAGES.privacy, 'ja'), en = part(PAGES.privacy, 'en'), relay = f => src(`permutation-gateway/src/frontier/${f}`);
+  const tags = relay('address-tags.mjs'), quota = relay('quota.mjs'), sponsor = relay('join-sponsor.mjs'), sends = relay('routes/relay.mjs');
+  // Somebody who is no confirmed player is counted under a code. The record of the send and the log line say only "address", and
+  // the operator's receipt in that record names the wallet and the device, never the connection.
+  assert.match(quota, /^export const chargedTo = key => \(String\(key\)\.startsWith\('citizen:'\) \? key : 'address'\);$/m);
+  assert.match(sends, /quotaKey: chargedTo\(key\),/); assert.match(sends, /quota \$\{chargedTo\(key\)\}, moved/);
+  assert.match(sponsor, /const receipt = \{ kind, day, wallet, \.\.\.\(guest \? \{ guest \} : \{\}\), \.\.\.\(room \? \{ room \} : \{\}\), lamports: worst \};/);
+  assert.ok(ja.includes('あなたの番号。IP アドレス（ネットのつなぎ先を表す番号）は書きません。だれの操作か確かめられないときは、あなたの番号も書きません。'));
+  assert.ok(en.includes('and your address. Your IP address (the number of your internet connection) is not in it. If it cannot be confirmed whose action it was, your address is not in it either.'));
+  assert.ok(ja.includes('取引の番号、だれの操作か確かめられたときはあなたの番号。</li>') && en.includes('and, if it can be confirmed whose action it was, your address.</li>'), 'the log of a send');
+  // a refusal's log line: the shortened keys alone
+  assert.doesNotMatch(sponsor, /ip#/);
+  assert.ok(ja.includes('<li>手数料を断ったとき：短くした番号。</li>') && en.includes('<li>When a fee is refused: a shortened address.</li>'));
+  // the code: made with a random number that stands beside the counts for the day (until then it can be worked back) and goes with
+  // them: the operator's book at midnight, the count of sends with the game day or after 24 hours, also when nobody plays
+  assert.match(tags, /createHmac\('sha256', secret\)/); assert.match(tags, /newSecret = \(\) => randomBytes\(32\)/);
+  assert.match(sponsor, /s\.sponsorJoin\.day !== day\) s\.sponsorJoin = \{ day, count: 0, /);
+  const forget = quota.match(/\n  forgetAddresses\(day = -1\) \{\n([\s\S]*?)\n  \}\n/)[1];
+  assert.match(forget, /this\.now\(\) - s\.at < GAME_DAY_SECS \* 1000\) return;/); assert.match(forget, /delete this\.store\.state\.quotaSecret;/); assert.match(forget, /delete this\.entries\[k\];/);
+  const minute = relay('app.mjs').match(/\nexport function everyMinute\([\s\S]*?\n\}\n/)[0];
+  assert.match(minute, /joinSponsor\?\.ledger\(\);/); assert.match(minute, /quota\.forgetAddresses\(\);/); assert.match(minute, /store\.save\(\);/);
+  assert.match(relay('server.mjs'), /everyMinute\(apps\.ctx\)/); assert.match(relay('server.mjs'), /setInterval\(minute, 60_000\)/);
+  assert.ok(ja.includes('その日のうちは、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。それがだれのものか、わかることもあります。おそくとも一日ほどで（サーバーが止まっていたときは、次に動いたときに）、この回数も、符号も、符号を作るのに使ったでたらめな数も消します。'));
+  assert.ok(en.includes('During that day, whoever holds this record can, with some effort, work out the original IP address, and sometimes whose it is. Within about a day (or when the server next starts, if it was stopped), the counts, the codes and the random number the codes were made with are all deleted.'));
   const blocks = +src('permutation-gateway/src/frontier/relay-attempts.mjs').match(/^export const CLOSED_KEEP_BLOCKS = ([\d_]+);$/m)[1].replaceAll('_', '');
   assert.ok(Math.round(blocks * 0.4 / 86_400) === 1, `${blocks} blocks of 0.4 s are about a day`);
   assert.ok(ja.includes('届いたかどうかが決まってから、およそ一日で消します') && en.includes('It is deleted about a day after it is certain whether it arrived'));
