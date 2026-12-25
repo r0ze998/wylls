@@ -286,6 +286,8 @@ test('J15 dry run: nothing is forwarded, so nobody can use up the server for the
   for (let n = 0; n < 10; n++) junk(s, net(n), { tool: 'submit_signed_entry', args: { tx: JUNK }, max: 2, everyMs: 20_000, player: n });
   await s.time.run(5 * MIN);
   assert.equal(s.gate.view().today.entriesLeft, 0, 'they are counted');
+  assert.match(s.gate.view().note, /^dry run: .* stop nobody, also at 0 left/, 'and whoever reads that number is told so');
+  assert.equal(new PlayGate({ mode: 'on' }).view().note, undefined);
   const c = s.from('203.0.113.7'); await c.open();
   const r = await c.tool('submit_signed_entry', { tx: HONEST });
   assert.deepEqual([r.code, r.out?.dryRun, r.out?.sent], [null, true, false], r.out?.error?.message);

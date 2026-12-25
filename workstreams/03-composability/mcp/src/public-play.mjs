@@ -497,7 +497,8 @@ export class PlayGate {
         globalWritesPerDay: L.globalWritesPerDay, globalEntriesPerDay: L.globalEntriesPerDay, ...(this.marches ? { addressMarchesPerDay: L.addressMarchesPerDay, globalMarchesPerDay: L.globalMarchesPerDay } : {}) },
       today: { writesLeft: Math.max(0, L.globalWritesPerDay - this.day.used('w:all')), entriesLeft: Math.max(0, L.globalEntriesPerDay - this.day.used('e:all')),
         ...(this.marches ? { marchesLeft: Math.max(0, L.globalMarchesPerDay - this.day.used('m:all')) } : {}), resetsAt: Math.floor(this.day.resetAt() / 1000) },
-      sessions: { playing, max: L.maxSessions } };
+      sessions: { playing, max: L.maxSessions },
+      ...(this.rehearsal ? { note: 'dry run: `today` and `sessions` are only counted and stop nobody, also at 0 left or all in use; your own limits hold' } : {}) };
   }
 }
 
