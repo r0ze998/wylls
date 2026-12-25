@@ -235,7 +235,6 @@ export function createFrontierContext({ cfg, connection, pool, keeper = null, in
   };
 }
 
-/** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
 /**
  * (G-2) The devnet play routes' rpc with --rpc-fallback: reads may go to the next URL on a transport failure, every
  * send — and every read that settles one (getSignatureStatuses, getLatestBlockhash, … PRIMARY_ONLY_READS) — goes to
@@ -246,6 +245,7 @@ export function devnetPlayRpc(cfg, log = () => {}) {
   return { rpc: readFallbackRpc({ urls: [cfg.rpc, ...cfg.rpcFallback], call: fetchRpc, onFallback: fallbackLogger(log), health: rpcHealthOf(cfg, { log }) }) };
 }
 
+/** item25-actions: the fee-paid act's sponsor `{book, payers}` (devnet-play-act.mjs), or null without --sponsor-acts. */
 export function sponsorOf(cfg, book, pool) {
   if (!cfg.sponsorActs || !book?.limits?.acts || !pool) return null;
   return Object.freeze({ book, payers: Object.freeze({
