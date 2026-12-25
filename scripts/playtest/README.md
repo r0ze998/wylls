@@ -103,7 +103,8 @@ war. `--view port` gives the player the six Match Port tools instead, with their
 
 The news after a turn is the page's own (`lib/pagenews.mjs` calls the page's functions): its notices about the castles, the
 technologies, the great works, the marker and the council, and its battle reports with the troops of both sides before and
-after. A set records which chair it was played on (`chairs` in `set.json`), and `compare` names it when two sets were played on
+after, and what became of them in the report's words ("held the field", "bounced home", "destroyed"), all of it from the battle's
+own record. A set records which chair it was played on (`chairs` in `set.json`), and `compare` names it when two sets were played on
 different ones: a change of the chair is a change of the player.
 
 Where the chair is not the page, so that a complaint about it is not one about the page: the rules name the last bell before it
@@ -117,6 +118,10 @@ lets it go, the army comes back with half its troops, and the chair says no more
 fought was only "gone" or "beaten", without the troops of either side; a caravan's arrival, a castle that held against an
 attack and the votes of a council were not told; and it let two armies arrive in one province on one turn, which the page does
 not: the second was turned back unfought, with half its troops gone.
+One chair of 2026-12-26 (`chairs` 0b8009ad…) read a battle from the province after it alone, where an army that has gone home is
+missing: it said "destroyed" of the player's armies that had been thrown back (28 times in twelve matches, every time wrong: their
+soldiers were in the reserve), "0 left" of the other side's that had gone home, and "no battle" on the last turn of an alliance,
+when the two do fight. What a player of that chair says about destroyed armies is about the chair, not about the game.
 
 ## What a set is
 
@@ -139,8 +144,8 @@ and the seat: equal `engine` and `harness` digests give equal records, to the la
 targets and the earliest wins · `lib/watch.mjs` what is written down on every turn · `lib/record.mjs` the record ·
 `lib/metrics.mjs` every measure and its direction · `lib/stats.mjs` pairs and ranges · `lib/describe.mjs` what a checkout is ·
 `lib/jobs.mjs` who plays next, and when a match hangs · `lib/again.mjs` a sample played again · `lib/pagenotes.mjs` what a browser
-match leaves · `lib/seatwords.mjs`, `lib/seatview.mjs`, `lib/pagenews.mjs` the seat's commands, cards and news · `test/` (pure, no key, no engine):
+match leaves · `lib/seatwords.mjs`, `lib/seatview.mjs`, `lib/pagenews.mjs` the seat's commands, cards and news · `test/` (no key, no match is played; `playtest-battles` reads eleven real battles with the page's own report and the rules' kernel):
 
 ```bash
-node --import ./scripts/ci/no-keys-guard.mjs --test scripts/playtest/test/playtest-numbers.test.mjs scripts/playtest/test/playtest-page.test.mjs scripts/playtest/test/playtest-seat.test.mjs scripts/playtest/test/playtest-tools.test.mjs scripts/playtest/test/playtest-watch.test.mjs
+node --import ./scripts/ci/no-keys-guard.mjs --test scripts/playtest/test/playtest-battles.test.mjs scripts/playtest/test/playtest-numbers.test.mjs scripts/playtest/test/playtest-page.test.mjs scripts/playtest/test/playtest-seat.test.mjs scripts/playtest/test/playtest-tools.test.mjs scripts/playtest/test/playtest-watch.test.mjs
 ```

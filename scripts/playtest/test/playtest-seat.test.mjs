@@ -93,13 +93,14 @@ test('a second army cannot arrive in a province on the same turn, as on the page
   assert.deepEqual([other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 3, other.now()), other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 10, other.now())], [null, null]);
 });
 
-/** The news of one turn: `scenes` of the world's battles as the page reads them, `ended`: `[host, outcome]` of marches, and what the page's own functions give. */
-function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], events = [], old = [], goal = {}, pactLog = [] } = {}) {
+/** The news of one turn: `scenes` of the world's battles as the page reads them, `ended`: `[host, outcome]` of marches, `peace`: the nations the world judged the turn as at peace with the player, and what the page's own functions give. (Real battles, beside the page's report: playtest-battles.test.mjs.) */
+function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], events = [], old = [], goal = {}, peace = [] } = {}) {
   let asks = 0;
   const rows = scenes.map((s, i) => ({ seq: 10 + i, kind: 41, fields: { p: s.p, q: s.q, bell: s.bell, engagements: s.fought === false ? 0 : 1 } })), log = [{ seq: 3, kind: 41, fields: { p: 9, q: 9, bell: 100, engagements: 1 } }], seen = [];
   const g = { posted: 100, turn: 107, castles: [{ nation: 1, p: 1, q: 0, tile: 30, holder: 0 }, { nation: 2, p: 2, q: 0, tile: 30, holder: 2 }], ...goal };
-  const live = { goal: () => g, pactLog: () => pactLog, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
-  const M = { bytes: b => b, decode: (kind, b) => ({ kind, b }), battleScene: x => { if (x.after) seen.push([x.inputs.kind, x.before.b, x.after.b]); return scenes.find(s => !x.after && s.standing && s.p === x.p) ? null : scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, castleClashTiles: s => s.tiles.map(t => t.idx), castleGuards: () => new Map([[1, 150]]), tileFactions: () => [0, 4],
+  const live = { goal: () => g, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
+  const M = { bytes: b => b, decode: (kind, b) => ({ kind, b, ...(b === 'before' ? { relations: peace.reduce((bits, n) => bits | (1n << BigInt(n)), 0n) } : {}) }), K: 'kernel', FATE_TEXT: { Stays: 'Held the field', Bounced: 'Bounced home', Destroyed: 'Destroyed' },
+    recordScene: x => { seen.push([x.inputs.kind, x.before.b, x.now.b, x.report.inputs_b64, x.kernel]); return scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, battleScene: x => { assert.equal(x.after, null); return scenes.find(s => s.standing && s.p === x.p) ? null : scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, castleClashTiles: s => s.tiles.map(t => t.idx), castleGuards: () => new Map([[1, 150]]), tileFactions: () => [0, 4],
     goalAlerts: (before, now, attacked) => alerts(attacked), alertNotice: a => ({ words: { en: `notice ${JSON.stringify(a)}` } }), WARNING: a => a.kind === 'lost' || a.kind === 'attacked', pathEvents: () => (asks++ ? [...old, ...events] : old) };
   const news = createPageNews({ live, seat: 0, M, armies: new Map([['a', 1], ['b', 2]]), going, placeAt: (p, q, tile) => (p === 1 ? 'Borealis castle' : `tile ${p},${q},${tile}`) });
   log.push(...rows, ...ended.map(([host_id, outcome], i) => ({ seq: 50 + i, kind: 34, fields: { host_id, outcome } })));
@@ -107,20 +108,24 @@ function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], 
 }
 const side = (id, faction, before, after, fate, more = {}) => ({ id, faction, unit: 0, before, after, fate, kind: 'resident', ...more });
 test('the news after a turn: the player\'s battles as the page\'s report has them, both sides before and after, and what became of the army', () => {
-  const at = (attackers, defenders, more = {}) => ({ p: 1, q: 0, bell: 105, tiles: [{ idx: 30, attackers, defenders }], ...more }), say = o => told(o).first.map(x => x.text);
-  const won = told({ scenes: [at([side('a', 0, 400, 172, 'Stays')], [side('x', 1, 110, 0, 'Destroyed')])] });
-  assert.deepEqual(won.first, [{ turn: 5, text: 'Battle at Borealis castle on turn 5 — your army #1, 400 spearmen: 172 left, they stand there. Against 110 of Borealis, 0 left', stop: true }]);
-  assert.deepEqual([won.again, won.seen], [[], [['ClashInputs', 'before', 'after']]], 'told once, and nothing from before the seat looked');
-  assert.match(say({ scenes: [at([side('a', 0, 400, 130, 'Bounced')], [side('x', 4, 900, 700, 'Stays')])] })[0], /130 left, thrown back and on their way home\. Against 900 of Ember, 700 left/);
-  assert.match(say({ scenes: [at([side('x', 4, 900, 700, 'Stays')], [side('b', 0, 172, 0, 'Destroyed')])] })[0], /your army #2, 172 spearmen: destroyed\. Against 900 of Ember/);
-  assert.match(say({ scenes: [at([side('a', 0, 400, 380, 'Stays')], [side('camp', 9, 190, 0, 'Destroyed', { kind: 'camp' })])], camp: { tile: 30, winner: { viewer: true }, loot: { wood: 40, food: 0 } } })[0], /Battle at the barbarian camp .* Against 190 of the barbarians, 0 left\. Taken from the camp: 40 wood/);
-  assert.deepEqual(say({ scenes: [at([side('a', 0, 400, 400, 'Stays')], [], { fought: false })] }), ['Your army #1 arrived at Borealis castle on turn 5: 400 spearmen. There was no battle']);
-  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 400, 'Stays')], [side('a', 0, 172, 172, 'Stays')], { fought: false })] }), [], 'an army that only stood there is no news');
-  // (an ally's army on the tile is beside the player's, not against it; after its betrayal it is)
-  const joint = { scenes: [at([side('a', 0, 400, 172, 'Stays'), side('y', 3, 300, 280, 'Stays')], [side('x', 1, 110, 0, 'Destroyed')])], goal: { pact: { pacts: [{ id: 7, a: 0, b: 3, from: 101, end: 121 }] } } };
-  assert.match(say(joint)[0], /they stand there\. Beside you 300 of Dunmar, 280 left\. Against 110 of Borealis, 0 left$/);
-  assert.match(say({ ...joint, pactLog: [{ kind: 'betray', pact: 7, bell: 104 }] })[0], /they stand there\. Against 300 of Dunmar, 280 left; 110 of Borealis, 0 left$/);
-  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 300, 'Stays')], [side('y', 1, 172, 0, 'Destroyed')])] }), [], 'nor is a battle of others');
+  const came = { kind: 'arrival' }, at = (attackers, defenders, more = {}) => ({ p: 1, q: 0, bell: 105, tiles: [{ idx: 30, attackers, defenders }], ...more }), say = o => told(o).first.map(x => x.text);
+  const won = told({ scenes: [at([side('a', 0, 400, 172, 'Stays', came)], [side('x', 1, 110, 0, 'Destroyed')])] });
+  assert.deepEqual(won.first, [{ turn: 5, text: 'Battle at Borealis castle on turn 5 — your army #1, 400 spearmen: 172 left, held the field. Against 110 of Borealis, 0 left, destroyed', stop: true }]);
+  assert.deepEqual([won.again, won.seen], [[], [['ClashInputs', 'before', 'after', '/h/clash/1,0/105', 'kernel']]], 'told once, and nothing from before the seat looked; the record\'s own outcome is asked for');
+  assert.match(say({ scenes: [at([side('a', 0, 400, 130, 'Bounced', came)], [side('x', 4, 900, 700, 'Stays')])] })[0], /130 left, bounced home\. Against 900 of Ember, 700 left, held the field$/);
+  assert.match(say({ scenes: [at([side('x', 4, 900, 700, 'Stays', came)], [side('b', 0, 172, null, null)])] })[0], /your army #2, 172 spearmen: its losses are not known\. Against 900 of Ember/);
+  assert.match(say({ scenes: [at([side('a', 0, 400, 380, 'Stays', came)], [side('camp', 9, 190, 0, 'Destroyed', { kind: 'camp' })])], camp: { tile: 30, winner: { viewer: true }, loot: { wood: 40, food: 0 } } })[0], /Battle at the barbarian camp .* Against 190 of the barbarians, 0 left\. Taken from the camp: 40 wood$/);
+  assert.deepEqual(say({ scenes: [at([side('a', 0, 400, 400, 'Stays', came)], [], { fought: false })] }), ['Your army #1 arrived at Borealis castle on turn 5: 400 spearmen. There was no battle']);
+  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 400, 'Stays', came)], [side('a', 0, 172, 172, 'Stays')], { fought: false })] }), [], 'an army that only stood there is no news');
+  assert.deepEqual(say({ scenes: [at([side('a', 0, 172, 172, 'Stays')], [side('y', 3, 300, 300, 'Stays')], { fought: false })], peace: [3] }), [], 'nor is it when the page draws it as the side that attacks');
+  // (an army of a nation the world judged that turn as at peace with the player stands beside it, not against it)
+  const joint = { scenes: [at([side('a', 0, 400, 172, 'Stays', came), side('y', 3, 300, 280, 'Stays', came)], [side('x', 1, 110, 0, 'Destroyed')])] };
+  assert.match(say({ ...joint, peace: [3] })[0], /held the field\. Beside you 300 of Dunmar, 280 left, held the field\. Against 110 of Borealis, 0 left, destroyed$/);
+  assert.match(say(joint)[0], /held the field\. Against 300 of Dunmar, 280 left, held the field; 110 of Borealis, 0 left, destroyed$/);
+  // (the guards of the player's own castle or village are no enemy)
+  assert.match(say({ scenes: [at([side('x', 4, 900, 700, 'Bounced', came)], [side('a', 0, 172, 160, 'Stays'), side('n', 0, 110, 90, 'Stays')])] })[0], /Beside you 110 of your own guards, 90 left, held the field\. Against 900 of Ember, 700 left, bounced home$/);
+  assert.deepEqual(say({ scenes: [at([side('a', 0, 172, 172, 'Stays', came)], [side('g0', 0, 50, 50, 'Stays', { kind: 'garrison' })], { fought: false })] }), ['Your army #1 arrived at Borealis castle on turn 5: 172 spearmen. There was no battle (50 of your own guards stand there)']);
+  assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 300, 'Stays', came)], [side('y', 1, 172, 0, 'Destroyed')])] }), [], 'nor is a battle of others');
 });
 test('a march the world turned back before any battle: the page says that the clash is resolved and that no report can be read, and so does the chair, once', () => {
   const going = new Map([['a', { p: 5, q: 1, tile: 30, arriveTurn: 6 }]]), t = told({ ended: [['a', 6], ['x', 6]], going });
