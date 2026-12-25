@@ -2231,52 +2231,15 @@ impl Engine {
             // Once the cap is exhausted, remove the pending write so
             // unrelated duties can continue, but hold this key until all
             // old signatures have a final status.
-            if !p.versions.is_empty()
-                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS)
+            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
+            let all_old = !p.versions.is_empty()
+                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS);
+            if all_old
                 && (p.versions.len() as u32 >= self.params.max_versions
-                    || p.versions
-                        .iter()
-                        .map(|v| v.fee)
-                        .sum::<u64>()
-                        .saturating_add(fees::LAMPORTS_PER_SIGNATURE)
+                    || fees_out.saturating_add(fees::LAMPORTS_PER_SIGNATURE)
                         > self.params.per_write_cap)
             {
-                let err = format!(
-                    "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
-                    p.versions.len(),
-                    self.params.max_versions,
-                    self.params.per_write_cap
-                );
-                let unknown = p.versions.iter().any(|v| !p.settled.contains(&v.sig));
-                if let Some(j) = journal {
-                    // Keep the existing alert code consumed by itest/operator
-                    // checks; its detail now says what is actually known.
-                    let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
-                }
-                if unknown {
-                    self.pending.get_mut(&k).expect("pending").provisional =
-                        Some(Outcome::Failed {
-                            code: None,
-                            err: err.clone(),
-                            slot,
-                        });
-                    report.outcomes.push((k, Outcome::Unresolved { err, slot }));
-                } else {
-                    let p = self.pending.remove(&k).expect("pending");
-                    self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
-                    let n = self.failures.entry(k.clone()).or_default();
-                    *n = n.saturating_add(1);
-                    let wait = BACKOFF_SLOTS << (*n - 1).min(9);
-                    self.backoff.insert(k.clone(), slot + wait);
-                    report.outcomes.push((
-                        k,
-                        Outcome::Failed {
-                            code: None,
-                            err,
-                            slot,
-                        },
-                    ));
-                }
+                self.end_exhausted(k, journal, slot, report);
                 continue;
             }
             // One version per chain slot: a W write whose last version went
@@ -2292,7 +2255,6 @@ impl Engine {
                     }
                 }
             }
-            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
             if p.versions.len() as u32 >= self.params.max_versions {
                 self.mark_contested(&k, slot, journal, report);
                 continue;
@@ -2438,7 +2400,16 @@ impl Engine {
                 }
             };
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
-                continue; // wait on the versions already out (§8.2 duplicates bound)
+                // Wait on the versions already out (§8.2 duplicates bound);
+                // exhausted once none of them can land any more.
+                // keeper-pace: that was judged by a fee of one signature. A
+                // write of much compute pays 80 times that: an anchor with
+                // 45 versions lost in an hour of failed sends was neither
+                // sent again nor given up, and its bell never settled.
+                if all_old {
+                    self.end_exhausted(k, journal, slot, report);
+                }
+                continue;
             }
             let t = match tx::build(&ixs, &budget, &[&payer], &bh) {
                 Ok(t) => t,
@@ -2526,6 +2497,54 @@ impl Engine {
             }
             self.mark_contested(&k, slot, journal, report);
         }
+    }
+
+    /// Ends a write whose versions or fees are used up: its key is free for
+    /// a new write once every signature has a final status.
+    fn end_exhausted(
+        &mut self,
+        k: String,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+    ) {
+        let Some(p) = self.pending.get_mut(&k) else {
+            return;
+        };
+        let err = format!(
+            "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
+            p.versions.len(),
+            self.params.max_versions,
+            self.params.per_write_cap
+        );
+        if let Some(j) = journal {
+            // Keep the existing alert code consumed by itest/operator
+            // checks; its detail now says what is actually known.
+            let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
+        }
+        if p.versions.iter().any(|v| !p.settled.contains(&v.sig)) {
+            p.provisional = Some(Outcome::Failed {
+                code: None,
+                err: err.clone(),
+                slot,
+            });
+            report.outcomes.push((k, Outcome::Unresolved { err, slot }));
+            return;
+        }
+        let p = self.pending.remove(&k).expect("pending");
+        self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
+        let n = self.failures.entry(k.clone()).or_default();
+        *n = n.saturating_add(1);
+        let wait = BACKOFF_SLOTS << (*n - 1).min(9);
+        self.backoff.insert(k.clone(), slot + wait);
+        report.outcomes.push((
+            k,
+            Outcome::Failed {
+                code: None,
+                err,
+                slot,
+            },
+        ));
     }
 
     /// loud-keeper: a write no wallet can pay for (none holds `need`) waits,
@@ -4981,6 +5000,33 @@ mod tests {
             EXPIRY_SLOTS + 3
         ));
         assert_eq!(j.in_flight().unwrap().len(), 1);
+    }
+
+    /// keeper-pace: a write of much compute that is lost again and again
+    /// (an hour of refused sends) is given up at the fee cap and planned
+    /// anew. Before, no version went out any more, as the next one cost too
+    /// much, and the write was not given up either: that was judged by the
+    /// price of a signature.
+    #[tokio::test]
+    async fn fkc_pace_a_dear_write_that_never_lands_is_planned_again() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::canonical(), EngineParams::default());
+        e.params.max_versions = u32::MAX; // (the fees decide)
+        let mut sent = vec![];
+        for i in 1..=200u64 {
+            let slot = i * 200;
+            port.blockhash_height.store(150 + slot, SeqCst);
+            e.ensure(spec("dear", Class::D, abi::tag::POST_ANCHOR_MULTI), slot);
+            if e.step(&port, &mut payers, None, slot).await.sent > 0 {
+                sent.push(i);
+            }
+        }
+        let stats = &e.stats["test"];
+        assert!(stats.writes > 1, "{stats:?}");
+        assert!(sent.last() > Some(&190), "{sent:?}");
     }
 
     /// W6-C (W5-B F4): a D write whose version is in flight gets the next
