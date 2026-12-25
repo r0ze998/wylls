@@ -26,9 +26,19 @@ export async function askToKeep({ storage = globalThis.navigator?.storage, ua = 
  * Mac's Dock) is spared; but an iPhone before iOS 26 opens this page's icon in the browser again, because the page does not
  * declare itself an app (webkit.org/blog/17333) — so the player is told what holds everywhere: touch it once a week.
  */
-export function forgetsInAWeek({ vendor = globalThis.navigator?.vendor ?? '', standalone = globalThis.navigator?.standalone === true || globalThis.matchMedia?.('(display-mode: standalone)')?.matches === true } = {}) {
+export function forgetsInAWeek({ vendor = globalThis.navigator?.vendor ?? '', standalone = alone() } = {}) {
   return /^Apple\b/.test(vendor) && !standalone;
 }
+
+/**
+ * Whether the page runs as such an app of its own on an Apple device. What it saves is kept apart from Safari's
+ * (webkit.org/tracking-prevention), and since iOS 26 every icon on the home screen opens this way: a player who began in
+ * Safari and then made an icon meets a start screen without the village, and must not take it for lost.
+ */
+export function fromAnIcon({ vendor = globalThis.navigator?.vendor ?? '', standalone = alone() } = {}) {
+  return /^Apple\b/.test(vendor) && standalone;
+}
+const alone = () => globalThis.navigator?.standalone === true || globalThis.matchMedia?.('(display-mode: standalone)')?.matches === true;
 
 /**
  * Whether the page is open inside another app (X, LINE, Instagram, Facebook, an Android web view, an iPhone app's own web

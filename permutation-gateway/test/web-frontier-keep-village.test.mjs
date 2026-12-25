@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { askToKeep, forgetsInAWeek, insideAnApp } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
+import { askToKeep, forgetsInAWeek, fromAnIcon, insideAnApp } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
@@ -40,6 +40,22 @@ const APPLE = 'Apple Computer, Inc.';
 test('the browsers built on WebKit forget a page after a week without a touch; the engine decides, not the name; a page that runs as an app of its own is spared', () => {
   for (const [vendor, standalone, want] of [[APPLE, false, true], [APPLE, true, false], ['Google Inc.', false, false], ['', false, false]]) assert.equal(forgetsInAWeek({ vendor, standalone }), want, `${vendor} ${standalone}`);
   assert.equal(forgetsInAWeek(), false, 'no browser at all');
+  for (const [vendor, standalone, want] of [[APPLE, true, true], [APPLE, false, false], ['Google Inc.', true, false], ['', true, false]]) assert.equal(fromAnIcon({ vendor, standalone }), want, `${vendor} ${standalone}`);
+  assert.equal(fromAnIcon(), false);
+});
+
+test('opened from its icon, the page saves apart from Safari: the start screen says where a village begun in Safari is, so that nobody takes it for lost', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = more => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: `${IPHONE} Mobile/15E148`, vendor: APPLE, ...more }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; setLang('ja'); });
+  const draw = (over = {}) => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0, ...over }, { faction: 2, name: 'X' }));
+  as({ standalone: true });
+  assert.match(draw(), /アイコンから開いた、この画面だけです/); assert.match(draw(), /Safari で始めた村は、ここには出ません。Safari で開いてください/); assert.match(draw(), /データを消すと、村には戻れません/);
+  assert.doesNotMatch(draw(), /このブラウザ|7 日間|nc-guest-app/);
+  // (a start that is closed today still tells the one who already has a village where it is)
+  assert.match(draw({ open: false, why: 'SponsorClosed' }), /Safari で始めた村は、ここには出ません/);
+  setLang('en');
+  assert.match(draw(), /A village started in Safari does not appear here\. Open the page in Safari\./); assert.doesNotMatch(draw(), /[\u3040-\u30ff\u4e00-\u9fff]/);
+  as({ standalone: false }); assert.doesNotMatch(draw(), /does not appear here/);
 });
 
 test('the start screen names the week where the browser keeps one: what to do about it, and nothing about a home-screen icon, which an iPhone before iOS 26 opens in the browser again', t => {
@@ -53,9 +69,9 @@ test('the start screen names the week where the browser keeps one: what to do ab
     as(ua, more);
     for (const l of ['ja', 'en']) {
       setLang(l); const text = draw();
-      assert.match(text, l === 'ja' ? /閲覧データを消すと、村には戻れません/ : /you cannot get back to the village/, name);
+      assert.match(text, l === 'ja' ? /データを消すと、村には戻れません/ : /you cannot get back to the village/, name);
       assert.equal((l === 'ja' ? WEEK : /delete a page's data by itself after 7 days without a tap on it\. Open the page and tap it at least once every 7 days\./).test(text), week, `${name}, ${l}`);
-      assert.equal((l === 'ja' ? SOME : /Some browsers clear the data by themselves/).test(text), !week, `${name}, ${l}`);
+      assert.equal((l === 'ja' ? SOME : /Some browsers clear the data by themselves/).test(text), !week && !more.standalone, `${name}, ${l}`);
       assert.doesNotMatch(text, /ホーム画面|Home Screen/i);
     }
   }
