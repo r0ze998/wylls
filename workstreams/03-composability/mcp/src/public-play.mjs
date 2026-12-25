@@ -93,9 +93,10 @@ export const PLAY_DEFAULTS = Object.freeze({
   newcomerTries: 8, newcomerTriesPerAddress: 2,
   refusedPerSession: Object.freeze({ burst: 3, everySecs: 30 }),
   refusedPerAddress: Object.freeze({ burst: 10, everySecs: 30 }),
-  // (2026-12-26) a network is "known" for this long after a refused try of a newcomer there, or until one there gets in: its newcomers then get half of
-  // the room, and all such networks together this rate, so that a slow gateway is not kept busy by strangers
-  knownSecs: 3600, knownRate: Object.freeze({ burst: 8, everySecs: 2 }),
+  // (2026-12-26) the refused tries of a network's newcomers are remembered: `knownTries` of them for `knownSecs`, one for a third of that, or until one
+  // there gets in. With one or two behind them its newcomers get half of the room. With more, as most strangers have, a quarter, and all such networks
+  // together this rate, so that a slow gateway is not kept busy by strangers
+  knownSecs: 3600, knownTries: 3, knownRate: Object.freeze({ burst: 8, everySecs: 2 }),
   // everything "per client address" also holds for the IPv6 /48 around it, this many times as large
   wideFactor: 3,
   // every write that goes to the gateway, refused or not: this many times `globalRate`, at once and per second (never given back)
@@ -295,8 +296,9 @@ export class PlayGate {
     this.triesBucket = buckets({ burst: L.globalRate.burst * L.triesFactor.burst, everySecs: L.globalRate.everySecs / L.triesFactor.rate }, { maxKeys: 1 });
     this.readBuckets = buckets(L.readRate);
     this.refusedTries = { session: buckets(L.refusedPerSession), address: buckets(L.refusedPerAddress), wide: buckets(wide(L.refusedPerAddress)) };
-    /** Networks with a refused try of a newcomer in the last `knownSecs`; and the tries of all of them together. */
-    this.known = { address: buckets({ burst: 1, everySecs: L.knownSecs }), wide: buckets({ burst: L.wideFactor, everySecs: L.knownSecs / L.wideFactor }) };
+    /** The newcomers' refused tries of each network, lately (`#refusedBefore`); and the tries of all networks that have used that up. */
+    const known = { burst: L.knownTries, everySecs: L.knownSecs / L.knownTries };
+    this.known = { address: buckets(known), wide: buckets(wide(known)) };
     this.knownBucket = buckets(L.knownRate, { maxKeys: 1 });
     this.day = new DayCounts({ now, pinned: ['w:all', 'e:all', 'm:all'] });
     this.metrics = { issued: 0, writers: 0, accepted: 0, refusedHere: {}, refusedByGateway: 0, unknown: 0, dryRun: 0 };
@@ -345,11 +347,18 @@ export class PlayGate {
     if (!r.ok) throw this.#wait('too many play reads; slow down', r.retryAfterSecs);
   }
 
+  /** How often newcomers of this network were refused lately: 0 not at all, 1 once or twice, 2 more often (an IPv6 /48: three times as often). */
+  #refusedBefore(addr, net) {
+    const of = (b, k, free) => (b.left(k) < 1 ? 2 : b.left(k) < b.burst - free ? 1 : 0), K = this.known;
+    return Math.max(of(K.address, addr, 0), net === addr ? 0 : of(K.wide, net, this.L.wideFactor - 1));
+  }
+
   /**
    * A NEWCOMER's try (no write of its session was taken yet). Whether it is an honest AI's first write or a stranger's junk
    * only the gateway can tell, so such tries get a small room of their own: a few in flight at once, and after some refused
    * ones a wait. What they hold while in flight is given back with the refusal. → `charged`: the refused-tries buckets to
-   * charge; `leave`: how much of the server's tries it must leave to others.
+   * charge; `often`: it also takes from the common rate of the networks that were refused often; `leave`: how much of the
+   * server's tries it must leave to others.
    */
   #newcomer({ sessionId, addr, net, player, needsPlace }) {
     const L = this.L, R = this.refusedTries;
@@ -375,12 +384,12 @@ export class PlayGate {
     const all = scope(() => true, this.rehearsal ? Infinity : L.maxSessions, L.newcomerTries, 'this server\'s playing sessions are all in use; try later');
     const here = scope(w => w.addr === addr, L.sessionsPerAddress, L.newcomerTriesPerAddress, network(L.sessionsPerAddress));
     const wide = net === addr ? here : scope(w => w.net === net, L.sessionsPerAddress * L.wideFactor, L.newcomerTriesPerAddress * L.wideFactor, network(L.sessionsPerAddress * L.wideFactor));
-    // half of the room is kept for networks with no refused try behind them
-    const K = this.known, clean = K.address.left(addr) >= 1 && (net === addr || K.wide.left(net) >= 1);
-    const later = clean || this.rehearsal ? 0 : this.knownBucket.wait('all');
+    // half of the room is kept for networks with no refused try behind them, and half of the rest for those with one or two
+    const before = this.#refusedBefore(addr, net), often = before === 2;
+    const later = often && !this.rehearsal ? this.knownBucket.wait('all') : 0;
     if (later) throw this.#wait('other first tries are still being checked; try again in a moment', Math.max(later, BUSY_SECS));
-    if (all.busy || here.busy || wide.busy || (!clean && all.trying >= Math.ceil(L.newcomerTries / 2))) throw this.#wait('other first tries are still being checked; try again in a moment', BUSY_SECS);
-    return { charged, clean, leave: Math.ceil(this.triesBucket.burst / (clean ? 4 : 2)) };
+    if (all.busy || here.busy || wide.busy || all.trying >= Math.ceil(L.newcomerTries / 2 ** before)) throw this.#wait('other first tries are still being checked; try again in a moment', BUSY_SECS);
+    return { charged, often, leave: Math.ceil(this.triesBucket.burst / (before ? 2 : 4)) };
   }
 
   admit({ sessionId, addr, tool, player, principal = { kind: 'key' } }) {
@@ -397,7 +406,7 @@ export class PlayGate {
     if (w && w.player !== player) throw this.#no('SessionPlayer', 'this session already plays for another address: one session, one player');
     if (known.accepted >= L.sessionWrites) throw this.#no('SessionCap', `this session has used its ${L.sessionWrites} writes; \`initialize\` a new session later`, { retryable: true });
     if (known.attempts >= L.sessionAttempts) throw this.#no('SessionCap', `this session has used its ${L.sessionAttempts} tries`, { retryable: true });
-    const { charged, leave, clean = true } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, player, needsPlace: !w });
+    const { charged, leave, often = false } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, player, needsPlace: !w });
     const crowded = this.rehearsal ? 0 : this.triesBucket.wait('all', leave + 1);
     if (crowded) throw this.#wait('the server is busy with play writes', crowded);
     // the caller's own rates (never given back): session, then address, then the IPv6 /48 around it
@@ -438,7 +447,7 @@ export class PlayGate {
     const rg = this.globalBucket.take('all', 1);
     if (!rg.ok && !this.rehearsal) { back(); throw this.#wait('the server is busy with play writes', rg.retryAfterSecs); }
     this.triesBucket.take('all', 1);
-    if (!clean) this.knownBucket.take('all', 1);
+    if (often) this.knownBucket.take('all', 1);
     for (const [b, k] of charged) b.take(k, 1);
     if (!w) {
       this.issued.delete(sessionId);
@@ -456,7 +465,7 @@ export class PlayGate {
       if (w.accepted++ === 0) {
         this.metrics.writers++;
         // (only now: the gateway took it, so it is signed by that player)
-        if (metric === 'accepted') { this.known.address.giveBack(addr); if (net !== addr) this.known.wide.giveBack(net); }
+        if (metric === 'accepted') { this.known.address.giveBack(addr, L.knownTries); if (net !== addr) this.known.wide.giveBack(net, L.knownTries); }
         if (metric !== 'unknown') for (const [id, o] of this.writers) if (o !== w && this.#earlier(o, player, addr)) this.writers.delete(id);
       }
       this.metrics[metric]++;
@@ -468,7 +477,7 @@ export class PlayGate {
         back();
         this.globalBucket.giveBack('all', 1);
         if (!fault) forgive();
-        else if (charged.length) { this.known.address.take(addr, 1); if (net !== addr) this.known.wide.take(net, 1); }
+        else if (charged.length) { this.known.address.drain(addr); if (net !== addr) this.known.wide.drain(net); }
         this.metrics.refusedByGateway++;
         // a session that has not played keeps no place
         if (!w.accepted && !w.inFlight && this.writers.get(sessionId) === w) { this.writers.delete(sessionId); this.issued.set(sessionId, { addr, net, accepted: 0, attempts: w.attempts }); }
