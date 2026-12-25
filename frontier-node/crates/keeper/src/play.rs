@@ -353,6 +353,14 @@ fn reveal_transient(code: u32) -> bool {
     )
 }
 
+/// Where a SkipQuiet from bell `b` ends at the latest: a whole batch, the
+/// season's end, the running bell.
+fn run_end(t: &Tick<'_>, b: u32, now_bell: u32) -> u32 {
+    b.saturating_add(SKIP_MAX)
+        .min(t.season.end_bell)
+        .min(now_bell)
+}
+
 fn present(a: &Option<Account>, program: &Address) -> bool {
     a.as_ref()
         .is_some_and(|a| a.owner == *program && !a.data.is_empty())
@@ -1078,19 +1086,71 @@ impl PlayDuty {
             .get(&k)
             .is_some_and(|(_, at)| close.is_some_and(|c| *at >= c));
         if !fresh {
-            let got = port
-                .accounts(&[t.addrs.arrival_day(pq.0 as i32, pq.1 as i32, day)], 0)
-                .await?;
-            let bits = got[0]
-                .as_ref()
-                .filter(|a| a.owner == t.addrs.program)
-                .and_then(|a| ArrivalDay::decode(&a.data).ok())
-                .map(|d| d.bits);
-            self.days.insert(k, (bits, t.now));
+            self.read_days(t, port, &[k]).await?;
         }
         let bits = self.days.get(&k).and_then(|x| x.0);
         let j = (bell % abi::BELLS_PER_DAY) as usize;
         Ok(bits.is_some_and(|b| b[j / 8] & (1 << (j % 8)) != 0))
+    }
+
+    /// Reads the ArrivalDays `(P, Q, day)` in one call.
+    async fn read_days<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        days: &[(i16, i16, u32)],
+    ) -> PortResult<()> {
+        let keys: Vec<Address> = days
+            .iter()
+            .map(|&(p, q, day)| t.addrs.arrival_day(p as i32, q as i32, day))
+            .collect();
+        for (k, a) in days.iter().zip(port.accounts(&keys, 0).await?) {
+            let bits = a
+                .filter(|a| a.owner == t.addrs.program)
+                .and_then(|a| ArrivalDay::decode(&a.data).ok())
+                .map(|d| d.bits);
+            self.days.insert(*k, (bits, t.now));
+        }
+        Ok(())
+    }
+
+    /// keeper-pace: reads together every ArrivalDay that planning `due`
+    /// will ask [`Self::day_bit`] for: the days of each province's run of
+    /// closed bells. One at a time they were one call per province and
+    /// turn, and on a public RPC 67 provinces spent a minute and a half of
+    /// every turn on them.
+    async fn prefetch_days<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        due: &[(i16, i16)],
+        now_bell: u32,
+    ) -> PortResult<()> {
+        let mut want: BTreeSet<(i16, i16, u32)> = BTreeSet::new();
+        for pq in due {
+            let s = &self.provinces[pq];
+            for b in s.rn..run_end(t, s.rn, now_bell) {
+                let k = (b, s.region);
+                let seen = self.anchors.get(&k).map(|a| a.a);
+                let Some(a) = beacon.get(&k).map(|a| a.a).or(seen) else {
+                    break;
+                };
+                let close = t.clock.reveal_close(b, a);
+                if t.now < close {
+                    break;
+                }
+                let day = (pq.0, pq.1, b / abi::BELLS_PER_DAY);
+                if self.days.get(&day).is_none_or(|(_, at)| *at < close) {
+                    want.insert(day);
+                }
+            }
+        }
+        if want.is_empty() {
+            return Ok(());
+        }
+        let want: Vec<_> = want.into_iter().collect();
+        self.read_days(t, port, &want).await
     }
 
     /// Reads provinces due (touched, or not read for a while).
@@ -2265,6 +2325,10 @@ impl PlayDuty {
         if let Some(only) = only {
             pqs.retain(|pq| only.contains(pq));
         }
+        // keeper-pace: first the provinces with a closed bell to work (and
+        // the anchors of their runs), then the ArrivalDays of all of them
+        // in one read, then the plans, one province after the other.
+        let mut due: Vec<((i16, i16), AnchorSeen)> = vec![];
         for pq in pqs {
             let s = self.provinces[&pq].clone();
             if s.rn >= t.season.end_bell || s.rn >= now_bell || s.read_slot == 0 {
@@ -2293,11 +2357,7 @@ impl PlayDuty {
             }
             let b = s.rn;
             // keeper-skip-fix: the run's anchors in one read.
-            let run_to = b
-                .saturating_add(SKIP_MAX)
-                .min(t.season.end_bell)
-                .min(now_bell);
-            self.prefetch_anchors(t, port, beacon, s.region, b, run_to)
+            self.prefetch_anchors(t, port, beacon, s.region, b, run_end(t, b, now_bell))
                 .await?;
             let Some(an) = self.anchor(t, port, beacon, b, s.region).await? else {
                 // No anchor on chain nor archived for an ended bell: nothing
@@ -2305,10 +2365,17 @@ impl PlayDuty {
                 self.want_anchor(b, s.region, now_bell);
                 continue;
             };
-            let close = t.clock.reveal_close(b, an.a);
-            if t.now < close {
-                continue;
+            if t.now >= t.clock.reveal_close(b, an.a) {
+                due.push((pq, an));
             }
+        }
+        let at: Vec<(i16, i16)> = due.iter().map(|d| d.0).collect();
+        self.prefetch_days(t, port, beacon, &at, now_bell).await?;
+        for (pq, an) in due {
+            let s = self.provinces[&pq].clone();
+            let pk = format!("{},{}", pq.0, pq.1);
+            let b = s.rn;
+            let close = t.clock.reveal_close(b, an.a);
             let bit = self.day_bit(t, port, pq, b, Some(close)).await?;
             if bit
                 || s.contested
@@ -5176,6 +5243,87 @@ mod w6t_tests {
                 "no anchor at 54: nothing to send"
             );
             assert_eq!(d.anchor_wanted, [(54, r)].into_iter().collect());
+        }
+
+        /// keeper-pace (World 4, 12-21): the ArrivalDays of every province with
+        /// a closed bell are one read, both days of a run that crosses
+        /// midnight included. An arrival still ends the run before it and
+        /// goes to the clash path, and a day read before a bell's window
+        /// closed is read again for that bell.
+        #[tokio::test]
+        async fn the_arrival_days_of_every_due_province_are_one_read() {
+            let mut e = env(&["skip"], 100_000);
+            e.season = testkit::season_v2(G, 100_000, &quicknet_info());
+            let at = [(2, 0), (3, 0), (4, 0)];
+            let put = |e: &mut Env, p: i32, rn: u32| {
+                let data = testkit::province(rn, &[]);
+                e.port
+                    .put(e.addrs.province(p, 0), testkit::acct(program(), data));
+            };
+            for (p, _) in at {
+                put(&mut e, p, 140);
+            }
+            let r = Province::decode(&testkit::province(140, &[]))
+                .unwrap()
+                .region;
+            for b in 140..201 {
+                let a = G + (b as i64 + 1) * BELL_SECS + 5;
+                e.port.put(
+                    e.addrs.anchor(b, r),
+                    testkit::acct(program(), testkit::bell_anchor(7, b, r, a, 1)),
+                );
+            }
+            // `(P, 0)` has an arrival at `bell`, of day 1.
+            let arrive = |e: &mut Env, p: i32, bell: u32| {
+                let j = (bell - abi::BELLS_PER_DAY) as usize;
+                let mut d = testkit::arrival_day();
+                d[fclient::abi::layout::arrival_day::BITS + j / 8] |= 1 << (j % 8);
+                e.port
+                    .put(e.addrs.arrival_day(p, 0, 1), testkit::acct(program(), d));
+            };
+            // The day keys of each call that named any.
+            let day_reads = |e: &Env| -> Vec<Vec<(i32, u32)>> {
+                let of = |k: &Address| {
+                    at.iter()
+                        .flat_map(|&(p, _)| [(p, 0), (p, 1)])
+                        .find(|&(p, d)| e.addrs.arrival_day(p, 0, d) == *k)
+                };
+                e.port
+                    .take_calls()
+                    .iter()
+                    .map(|c| c.iter().filter_map(of).collect::<Vec<_>>())
+                    .filter(|c| !c.is_empty())
+                    .collect()
+            };
+            arrive(&mut e, 3, 150);
+            let now = G + 200 * BELL_SECS + 10;
+            let mut d = PlayDuty::default();
+            e.port.take_calls();
+            e.plan(&mut d, 100, now, None, &at).await;
+            assert_eq!(
+                day_reads(&e),
+                [[(2, 0), (2, 1), (3, 0), (3, 1), (4, 0), (4, 1)]]
+            );
+            for k in ["skip:2,0:140:24", "skip:3,0:140:10", "skip:4,0:140:24"] {
+                assert!(e.engine.is_pending(k), "{:?}", e.engine.pending_keys());
+            }
+
+            // One turn later: (3,0) stands at its arrival; the other two at
+            // bell 198, and one of them got an arrival at 199, whose window
+            // was still open at the first read.
+            put(&mut e, 2, 198);
+            put(&mut e, 3, 150);
+            put(&mut e, 4, 198);
+            arrive(&mut e, 4, 199);
+            for s in d.provinces.values_mut() {
+                s.read_slot = 0;
+            }
+            e.plan(&mut d, 120, now + BELL_SECS, None, &at).await;
+            assert_eq!(day_reads(&e), [[(2, 1), (4, 1)]]);
+            let mut skips = e.engine.pending_keys();
+            skips.retain(|k| k.starts_with("skip:"));
+            skips.sort();
+            assert_eq!(skips, ["skip:2,0:198:2", "skip:4,0:198:1"]);
         }
 
         /// keeper-stall2 (World 3, 12-08): a skip landed but its status was not

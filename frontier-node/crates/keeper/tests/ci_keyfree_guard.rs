@@ -27,7 +27,7 @@ use std::path::Path;
 
 /// Every lib test `-- ci_keyfree::` selects (module path as `cargo test`
 /// prints it). ci.yml's `--min` must equal this length.
-const SELECTED: [&str; 9] = [
+const SELECTED: [&str; 10] = [
     "beacon::tests::ci_keyfree::backfill_posts_missing_anchors_behind_the_window",
     "beacon::tests::ci_keyfree::multi_keys_parse",
     "beacon::tests::ci_keyfree::backfill_is_bounded_per_tick",
@@ -37,6 +37,7 @@ const SELECTED: [&str; 9] = [
     "play::w6t_tests::ci_keyfree::a_missing_old_anchor_is_asked_for_and_the_run_is_read_at_once",
     "play::w6t_tests::ci_keyfree::a_skip_the_province_resolved_past_is_dropped_and_the_next_planned",
     "play::w6t_tests::ci_keyfree::stale_progress_keys",
+    "play::w6t_tests::ci_keyfree::the_arrival_days_of_every_due_province_are_one_read",
 ];
 
 /// (file, enclosing test module line, module path prefix).
