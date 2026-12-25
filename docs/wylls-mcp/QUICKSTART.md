@@ -163,7 +163,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 | Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day. Connecting costs about 5 |
 | Several AIs behind one internet connection (an office, an event), without keys | they share the line above. A few at once are fine; ten are told to wait most of the time. Ask the operator to list the connection's address: then there is room for about thirty at once |
 | Whole server | 200 at once, then 50 a second |
-| Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut |
+| Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut; the refusal says what to ask for instead |
 | `401` | no key, a wrong key, an expired or revoked key |
 | `429` | over a limit: the message says how long to wait (`retry-after`: the same in seconds); `error.data.reason` is `rate`, `quota` or `global` |
 | `WrongWorld` | the server is pinned to one world and its data server is serving another: not retryable, tell the operator |

@@ -8,7 +8,7 @@
 //   R4 wars: stances → wars and alliances; sieges and contested keeps, cut at 100; a source not published is named
 //   R5 the chronicle of a day (default: today) and the event feed with a cursor
 //   R6 the goals: read through the herald's own public proxy, checked as the page checks them, cut, cached 30 s
-//   R7 only GETs under the herald leave the server; arguments are checked; nothing is over the size cap silently
+//   R7 only GETs under the herald leave the server; arguments are checked; nothing is over the size cap silently, and such an answer says what to ask for
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -167,7 +167,19 @@ test('R7 only GETs under the herald leave the server; arguments are checked; an 
       assert.equal((await s.tool(name, bad)).body.error.code, -32602, `${name} ${JSON.stringify(bad)}`);
     }
     st.rings[2] = Array.from({ length: 12 }, () => ({ note: 'x'.repeat(8000) }));
-    assert.equal((await s.tool('get_map_ring', { ring: 2, detail: 'full' })).out.error.code, 'ResultTooLarge');
+    const over = `the answer is over ${MAX_RESULT_BYTES} bytes, and it is not cut`, ring = (await s.tool('get_map_ring', { ring: 2, detail: 'full' })).out.error;
+    assert.deepEqual([ring.code, ring.message], ['ResultTooLarge', `${over}; ask without "detail": "full"`]);
+    assert.equal((await s.tool('get_map_ring', { ring: 2 })).isError, false);
+    // long event rows: the refusal names a number, and that many fit (also where the feed has fewer rows than were asked for)
+    for (const rows of [130, 70]) {
+      st.events = Array.from({ length: rows }, (_, i) => ({ seq: String(i + 1), kind: 91, bell: 30, decoded: { name: 'LONG', key: { a: 'x'.repeat(i % 2 ? 100 : 500) }, payload: { b: 'y'.repeat(590) } } }));
+      const e = (await s.tool('get_events', { limit: 100 })).out.error, n = Number(/^(.*); ask for fewer: "limit" (\d+) or less$/.exec(e.message)?.[2]);
+      assert.ok(e.code === 'ResultTooLarge' && e.message.startsWith(over) && n > 20 && n < 50, e.message);
+      assert.equal((await s.tool('get_events', { limit: n })).out.events.length, n);
+    }
+    // the chronicle takes no number of rows: it is not told to give one
+    st.days[0] = Array.from({ length: 150 }, (_, i) => ({ seq: String(i), detail: 'x'.repeat(600) }));
+    assert.equal((await s.tool('get_chronicle', {})).out.error.message, over);
   } finally { await s.close(); }
   // the raw reader refuses any path that is not one of its own
   const { PublicReader } = await import('../src/public-tools.mjs');

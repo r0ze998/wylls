@@ -91,7 +91,7 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 | public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
 | public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys. A caller without a key that asks without pause (more than 40 requests, then more than 3 a minute) leaves one more quarter to those who ask for little (test R15) | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
 | public, connecting (`initialize`, its notification, `tools/list`) once one of the lines above is used up | 15 messages at once (five clients), then 1 every 2 s, per key, address or IPv6 /48; for a shared address 60, then 5 a second, and each session of it no more than one address; for the whole server 150, then 20 a second | — |
-| public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
+| public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently; it says how many event rows would fit, or to leave out `detail: "full"`); request body ≤ 16 KB | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
 | owner, tools/call per link | 30 at once, then 1 a second (existing, `server.mjs` `limited`) | — |
 | owner, tools/call per link per day | off | `WYLLS_MCP_LINK_PER_DAY` (new) |

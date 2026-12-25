@@ -70,6 +70,9 @@ export const PUBLIC_DEFAULTS = Object.freeze({
 
 const text = o => [{ type: 'text', text: JSON.stringify(o) }];
 const ok = o => ({ content: text(o), structuredContent: o, isError: false });
+/** The way on from an answer that is too large: fewer rows (a tenth less than would just fit: they are not all of one length), or the short form. */
+const askForLess = (tool, args, out, bytes) => (tool.inputSchema?.properties?.limit && Array.isArray(out.events) ? `; ask for fewer: "limit" ${Math.max(1, Math.floor(out.events.length * 0.9 * MAX_RESULT_BYTES / bytes))} or less`
+  : args.detail === 'full' ? '; ask without "detail": "full"' : '');
 const fail = (code, message, extra = {}) => { const e = { ok: false, error: { code, message, ...extra } }; return { content: text(e), structuredContent: e, isError: true }; };
 
 /**
@@ -125,8 +128,8 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
           log(`public-mcp: ${name} threw ${String(e?.message ?? e).slice(0, 120)}`);
           return { ...reply(fail('InternalError', 'internal error')), outcome: 'InternalError' };
         }
-        const r = ok(out);
-        if (Buffer.byteLength(JSON.stringify(r)) > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes; it is not cut`)), outcome: 'ResultTooLarge' };
+        const r = ok(out), bytes = Buffer.byteLength(JSON.stringify(r));
+        if (bytes > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes, and it is not cut${askForLess(tool, msg.params?.arguments ?? {}, out, bytes)}`)), outcome: 'ResultTooLarge' };
         return { ...reply(r), outcome: 'ok', full: play?.counted(name, out) === true };
       }
       default: return error(-32601, `method not found: ${msg.method.slice(0, 40)}`);
