@@ -17,6 +17,8 @@
 //   5. the global bucket (protects the herald; spent only by a caller steps 3 and 4 let in, so neither a keyless
 //      flood nor one key over its own rate can starve key holders; security audit M-5) → 429. Callers without a key leave
 //      the last quarter of it to key holders (2026-12-25)
+//      4 and 5 let the three messages of a CONNECTION pass on a small allowance of its own (`connectRate`, `connectAllRate`):
+//      a client that is refused one of them has no tools for as long as it runs, however short the wait would have been
 //   6. the body (≤ 16 KB, one message, no batch) → JSON-RPC errors
 //   7. tools/call: the tool exists and the key may call it (the key's `tools` list) → -32602; the caller holds the
 //      tool's scopes → 403 insufficient_scope with a `WWW-Authenticate … scope=` challenge (MCP 2025-11-25 step-up);
@@ -48,12 +50,18 @@ const LIMITED = {
   global: secs => `the server is busy: wait ${secs} s, then ask again`,
   quota: () => 'daily quota used up: the next day starts at 00:00 UTC',
 };
+/** The messages of a connection; none of them reaches the herald. (Claude Code 2.1.333, refused here with a 429, went on without any tool.) */
+const CONNECTING = new Set(['initialize', 'notifications/initialized', 'tools/list']);
+/** At most this many callers that are over their allowance have their body read at the same time (somebody could send it very slowly). */
+const MAX_LOOKS = 64;
 export const PUBLIC_DEFAULTS = Object.freeze({
   keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000,
   anonRate: { burst: 10, everySecs: 3 }, anonPerDay: 500, anonWideFactor: 3,
   // per listed shared address (src/shared-ranges.mjs); each of its sessions has anonRate and anonPerDay
   sharedRate: { burst: 60, everySecs: 0.1 }, sharedPerDay: 50_000,
   globalRate: { burst: 200, everySecs: 0.02 },
+  // connecting while the allowances above are used up: per key, address or IPv6 /48 (five clients at once), and for everybody
+  connectRate: { burst: 15, everySecs: 2 }, connectAllRate: { burst: 150, everySecs: 0.05 },
 });
 
 const text = o => [{ type: 'text', text: JSON.stringify(o) }];
@@ -147,6 +155,9 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   const wideBuckets = new TokenBuckets({ burst: L.anonRate.burst * L.anonWideFactor, everySecs: L.anonRate.everySecs / L.anonWideFactor, now });
   const sharedBuckets = new TokenBuckets({ ...L.sharedRate, now });
   const sharedSessions = new TokenBuckets({ ...L.anonRate, now });
+  // connecting: a listed shared address, which is many people, has four times the burst and ten times the rate
+  const connects = new TokenBuckets({ ...L.connectRate, now }), allConnects = new TokenBuckets({ ...L.connectAllRate, now, maxKeys: 1 });
+  const sharedConnects = new TokenBuckets({ burst: L.connectRate.burst * 4, everySecs: L.connectRate.everySecs / 10, now });
   // (audit L-10) two tables: a crowd of addresses cannot push a key's count out of the other one
   const keyQuota = new DailyQuota({ perDay: L.keyPerDay, now }), anonQuota = new DailyQuota({ perDay: L.anonPerDay, now });
   const forKeys = keys ? Math.floor(L.globalRate.burst / 4) : 0;
@@ -176,6 +187,9 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
   const spend = (p, cost) => { for (const a of allowances(p)) { const r = a.bucket.take(a.key, cost); if (!r.ok) return r; } return { ok: true }; };
   /** The seconds until `cost` can be spent at once from every allowance (at least 1: something was refused just now). */
   const waitFor = (p, cost) => Math.max(1, ...allowances(p).map(a => a.bucket.wait(a.key, cost)));
+  let looks = 0;
+  /** The connection allowance of a caller: `[bucket, key]`. */
+  const connecting = p => (p.kind !== 'anonymous' ? [connects, `k:${p.id}`] : p.shared ? [sharedConnects, `a:${p.addr}`] : [connects, `n:${wideNetwork(p.addr)}`]);
   const spendDay = (p, cost) => { for (const a of allowances(p)) { const r = a.quota.take(a.key, cost, a.perDay); if (!r.ok) return r; } return { ok: true }; };
 
   // (only from a listed shared address, whose requests the provider's own client writes; elsewhere a caller could make up ids)
@@ -221,13 +235,22 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       // (security-audit) The caller's own bucket first: a request it refuses spends no global token, so one key (or
       // address) flooding past its own rate can no longer empty the global bucket and lock every other key out.
       const b = spend(p, 1);
-      if (!b.ok) { note(req, { outcome: 'RateLimited' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED.rate(b.retryAfterSecs), data: { reason: 'rate' } } }, { 'retry-after': String(b.retryAfterSecs) }); }
-      const reserved = p.kind === 'anonymous' && forKeys ? global.wait('all', forKeys + 1) : 0;
-      const g = reserved ? { ok: false, retryAfterSecs: reserved } : global.take('all', 1);
-      if (!g.ok) { note(req, { outcome: 'GlobalLimit' }); return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED.global(g.retryAfterSecs), data: { reason: 'global' } } }, { 'retry-after': String(g.retryAfterSecs) }); }
+      const reserved = b.ok && p.kind === 'anonymous' && forKeys ? global.wait('all', forKeys + 1) : 0;
+      const g = !b.ok ? null : reserved ? { ok: false, retryAfterSecs: reserved } : global.take('all', 1);
+      const over = !b.ok ? { reason: 'rate', secs: b.retryAfterSecs } : !g.ok ? { reason: 'global', secs: g.retryAfterSecs } : null;
+      let r = null;
+      if (over) {
+        // (the body is read only while there is room to connect; every other message of a caller that is over stays refused)
+        const [own, key] = connecting(p);
+        if (looks < MAX_LOOKS && !own.wait(key) && !allConnects.wait('all')) { looks++; r = await body(req).catch(() => null); looks--; }
+        if (!(CONNECTING.has(r?.msg?.method) && own.take(key).ok && allConnects.take('all').ok)) {
+          note(req, { outcome: over.reason === 'rate' ? 'RateLimited' : 'GlobalLimit' });
+          return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED[over.reason](over.secs), data: { reason: over.reason } } }, { 'retry-after': String(over.secs) });
+        }
+      }
       const v = req.headers['mcp-protocol-version'];
       if (v && !PROTOCOL_VERSIONS.includes(v)) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `unsupported MCP-Protocol-Version ${String(v).slice(0, 20)}` } });
-      const r = await body(req);
+      r ??= await body(req);
       if (r.tooLarge) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
       if (r.parse) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error: the body is not JSON' } });
       const msg = r.msg;

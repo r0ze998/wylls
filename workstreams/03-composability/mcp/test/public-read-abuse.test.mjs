@@ -9,6 +9,10 @@
 //   R7 its settings
 //   R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit
 //   R9 the sentence of a refusal says how long to wait: an AI reads the sentence, its client keeps the header
+//   R10 a client can connect while its address, its key, a shared address or the whole server is over its reads: one that is
+//      refused then has no tools for as long as it runs
+//   R11 connecting has an end of its own for one address, one IPv6 /48 and the whole server, and takes nothing from readers
+//   R12 a caller that is over cannot pile up half-sent bodies, and an aborted one writes no line into the log
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -173,4 +177,64 @@ test('R9 a limited caller reads in the sentence itself how long to wait, and it 
   await used.tool('get_world_status');
   const over = told(await used.tool('get_world_status'));
   assert.deepEqual([over.status, over.reason, over.says], [429, 'quota', 'daily quota used up: the next day starts at 00:00 UTC']);
+});
+
+/** Connects as a client does: `initialize`, its notification, the tool list. → the caller and how many tools it has (0: refused). */
+async function connect(s, address, o) {
+  const c = s.from(address, o), got = [await c.open(), await c.rpc('notifications/initialized'), await c.rpc('tools/list')];
+  return { c, tools: got.every(r => r.status === 200 || r.status === 202) ? got[2].body.result.tools.length : 0 };
+}
+test('R10 a client connects while its address, its key, a shared address or the whole server is over its reads', async () => {
+  // somebody else behind the same address (an office, an event) reads without a pause
+  const s = stage();
+  await flood(s, 40, () => '203.0.113.9');
+  const late = await connect(s, '203.0.113.9');
+  assert.equal(late.tools, 15, 'the newcomer has its tools');
+  const r = await late.c.tool('get_world_status');
+  assert.deepEqual([r.status, r.code], [429, 'rate'], 'its reads wait their turn as before');
+  await s.time.run(Number(r.headers['retry-after']) * 1000);
+  assert.equal((await late.c.tool('get_world_status')).status, 200);
+  // a key that is over its own rate
+  const k = stage({ keys: ring() });
+  for (let i = 0; i < 40; i++) await status(k.from('203.0.113.5', { token: TOKEN }));
+  assert.equal((await connect(k, '203.0.113.5', { token: TOKEN })).tools, 15);
+  // the one address of a hosted AI service: twenty of its people at once
+  const h = stage({ more: { shared: connector } });
+  await flood(h, 100, () => '192.0.2.7');
+  for (let i = 0; i < 20; i++) assert.equal((await connect(h, '192.0.2.7')).tools, 15, `person ${i}`);
+  // everybody together
+  const busy = stage();
+  await flood(busy, 1_000, i => `198.18.${i >> 8}.${i & 255}`);
+  assert.equal(await status(busy.from('203.0.113.9')), 429);
+  assert.equal((await connect(busy, '203.0.113.10')).tools, 15);
+});
+
+test('R11 connecting has an end for one address, one IPv6 /48 and the whole server, and takes nothing from readers', async () => {
+  const hellos = async (s, n, address) => { let ok = 0; for (let i = 0; i < n; i++) if ((await s.from(address(i)).open()).status === 200) ok++; return ok; };
+  const s = stage();
+  assert.equal(await hellos(s, 500, () => '203.0.113.9'), 30 + 15, 'its own allowance, then five connections');
+  assert.equal(await hellos(s, 1_000, i => `2001:db8:5:${(i % 250).toString(16)}::1`), 90 + 15, 'one /48, however many networks it has');
+  // (200 at once for the whole server: the 120 above, and 80 are left. The connections beyond a caller's own took none of them)
+  assert.equal((await flood(s, 300, i => `198.18.${i >> 8}.${i & 255}`))[200], 80);
+  const all = stage({ limits: { globalRate: { burst: 10, everySecs: 100 } } });
+  assert.equal(await hellos(all, 1_000, i => `198.18.${i >> 8}.${i & 255}`), 10 + 150, 'the whole server');
+  // only the messages of a connection: a flood of anything else does not use it up
+  const f = stage();
+  await flood(f, 2_000, () => '203.0.113.9');
+  assert.equal((await connect(f, '203.0.113.9')).tools, 15);
+});
+
+test('R12 a caller that is over cannot pile up half-sent bodies, and an aborted one writes no line into the log', async () => {
+  const lines = [], s = stage({ more: { log: l => lines.push(l) } }), address = '203.0.113.9';
+  await flood(s, 40, () => address);
+  let finish, answered = 0;
+  const rest = new Promise(r => { finish = r; });
+  const slow = Array.from({ length: 200 }, () => s.request({ address, body: async function* () { yield Buffer.from('{"method":'); await rest; } }).then(r => { answered++; return r.status; }));
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(answered, 200 - 64, 'all but 64 are refused at once');
+  finish();
+  assert.deepEqual([...new Set(await Promise.all(slow))], [429]);
+  assert.equal((await s.request({ address, body: async function* () { yield Buffer.from('{'); throw new Error('aborted'); } })).status, 429);
+  assert.deepEqual(lines, []);
+  assert.equal((await connect(s, address)).tools, 15, 'and connecting works again');
 });

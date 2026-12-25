@@ -36,6 +36,7 @@ export function virtualTime(t0 = Date.UTC(2026, 11, 25, 3, 0, 0)) {
 /**
  * The public server without a socket. `from(address, {session, token})` → a caller: `rpc(method, params)`, `tool(name, args)`,
  * `open()` (initialize; keeps the session). The address reaches the server as the proxy's X-Forwarded-For entry.
+ * `request({body})`: a text, or an async generator function that sends the body piece by piece.
  */
 export function socketlessServer({ time, gate = null, gatewayFetch = null, state = { record: worldRecord() }, keys = null, anonymous = true, limits = {}, audit = null, world = true, more = {} }) {
   const herald = fakeHerald(state);
@@ -46,10 +47,10 @@ export function socketlessServer({ time, gate = null, gatewayFetch = null, state
   const handler = createPublicHandler({ mcp, keys, anonymous, allowedHosts: ['127.0.0.1'], now: time.now, limits, audit, trustProxy: true, ...more });
   let id = 0;
   async function request({ address, session = null, token = null, method = 'POST', path = PUBLIC_PATH, body = '', headers = {} }) {
-    const buf = Buffer.from(body);
+    const pieces = typeof body === 'function' ? body : async function* () { if (body.length) yield Buffer.from(body); };
     const req = { method, url: path, socket: { remoteAddress: '127.0.0.1' },
       headers: { host: '127.0.0.1', 'content-type': 'application/json', 'x-forwarded-for': address, ...(session ? { 'mcp-session-id': session } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-      async *[Symbol.asyncIterator]() { if (buf.length) yield buf; } };
+      [Symbol.asyncIterator]: pieces };
     const finish = [];
     const res = { statusCode: 0, headers: {}, text: '', writeHead(s, h = {}) { this.statusCode = s; Object.assign(this.headers, h); return this; }, setHeader(k, v) { this.headers[k] = v; },
       once(e, f) { if (e === 'finish') finish.push(f); return this; }, on() { return this; }, end(c) { if (c) this.text += c; for (const f of finish) f(); } };

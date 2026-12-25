@@ -90,6 +90,7 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 | public, IPv6 /48 around an anonymous address | 3 times the line above (an IPv6 address counts by its /64) | `WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR` |
 | public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
 | public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
+| public, connecting (`initialize`, its notification, `tools/list`) once one of the lines above is used up | 15 messages at once (five clients), then 1 every 2 s, per key, address or IPv6 /48; for a shared address 60, then 5 a second; for the whole server 150, then 20 a second | — |
 | public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
 | owner, tools/call per link | 30 at once, then 1 a second (existing, `server.mjs` `limited`) | — |
@@ -103,6 +104,11 @@ takes no global token, so one key spends at most its own rate (default 1 a secon
 bucket. Before #164 the order was the other way round and one key over its rate could empty the global bucket for
 every other key (`429`, `reason: "global"`). Many anonymous addresses together, if anonymous access is on, can use it
 only down to the quarter kept for key holders (2026-12-25; tests R1, R2). Buckets and daily quotas live in memory: a restart of the server starts every key's day again.
+
+A client that is refused while it **connects** has no tools for as long as it runs: Claude Code 2.1.333 went on without them and did
+not ask again, however short the wait. So those three messages, which never reach the herald, have the small allowance of their own
+above. It is used only when the normal one is empty and takes nothing from the global bucket (2026-12-25; tests R10–R12). An
+office or an event behind one address therefore keeps its newcomers connected; their reads wait their turn.
 
 A refused call answers HTTP 429 with `retry-after` and `error.data.reason` (`rate`, `quota`, `global`); its message names the
 wait too, because an AI reads the message and not the header. It is not
