@@ -147,7 +147,10 @@ test('every code the page\'s own modules return has a text', () => {
   const proto = new Set([...PROTO_REFUSALS, ...PROTO_OWN_CODES]);
   for (const c of proto) for (const lang of ['ja', 'en']) { setLang(lang); assert.ok(protoRefusalText(c).length > 0 && !/Unknown error|不明なエラー/.test(protoRefusalText(c)), `${c} (${lang}) has a sentence of its own`); }
   setLang('ja');
-  const missing = [...codes].filter(c => !internal.has(c) && !proto.has(c) && !hasText(c).ok);
+  // A march of a player without a wallet that must not be sent twice: fguest-march.mjs says it itself, with its own words
+  // (guestMarchText, guestMarchAnswer's `text`), so it never reaches the table (test/web-frontier-guest-march.test.mjs).
+  const own = new Set(['LocalMarchHeld']);
+  const missing = [...codes].filter(c => !internal.has(c) && !proto.has(c) && !own.has(c) && !hasText(c).ok);
   assert.deepEqual(missing, [], 'page codes without a text');
 });
 
