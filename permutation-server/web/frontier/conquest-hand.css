@@ -298,12 +298,13 @@
 
 /* ---- how many to train (hud/hand.mjs countRow), on a phone: with 「最大 30,000」 among its presets the row ran past the card's edge at
    390 px, with 「最大 900」 too at 375 px and less, and that key was cut. The number keeps its five digits, the keys their 44 px; below
-   350 px the presets stand on a line of their own when there are three. */
+   350 px the middle one of three presets gives way (200: one press of + from 100). A second line for them would leave no room above the
+   card's foot for the troops themselves on a low phone (320 x 568: 11 px). */
 @media (max-width: 409px) {
   .hand-pop .pop-count { gap: 4px; } .hand-pop .pop-count .pop-n { flex: none; min-width: 3.5em; white-space: nowrap; }
   .hand-pop .pop-presets .btn { padding-inline: 6px; }
 }
-@media (max-width: 349px) { .hand-pop .pop-count { flex-wrap: wrap; } .hand-pop .pop-presets { flex: 1 1 auto; margin-left: 0; } .hand-pop .pop-presets .btn { flex: 1 1 auto; } }
+@media (max-width: 349px) { .hand-pop .pop-presets .btn:nth-child(2):nth-last-child(2) { display: none; } }
 
 /* ---- the guide's one sentence in a phone's resting sheet (hud/hud.mjs renderNextRow; one line there, frontier.css): on a phone narrower
    than the 390 px it was measured at, 「この野営地へ進軍を準備する」 ended in "…". A size down, as in English, and 8 px more room. */

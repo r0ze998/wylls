@@ -24,7 +24,7 @@
 // (controller.mjs). Every number comes from hud/rulebook.mjs.
 import { html, raw } from '../../util.mjs';
 import { L, t, fmtNum } from '../../lang.mjs';
-import { whole, wholeSpans } from '../../lang/ja-lines.mjs';
+import { unparted, whole, wholeSpans } from '../../lang/ja-lines.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
@@ -527,7 +527,7 @@ function explorePop(FS, model) {
     <div class="pop-foot pop-explore">
       <div class="pop-picked" role="group" aria-label="${L`選んだマス`}">${chosen.length ? chosen.map(t => html`<button type="button" class="hand-chip picked" data-act="explore-tile" data-tile="${t}" aria-label="${L`${dirName(r.tile, t)}のマスを外す`}">${icon('eye')}<span>${dirName(r.tile, t)}</span>${icon('close', 'chip-x')}</button>`) : html`<span class="pop-none">${L`光っているマスを押して選びます`}</span>`}</div>
       <button type="button" class="btn primary pop-go" data-act="explore-send" ${raw(why || !chosen.length ? 'aria-disabled="true"' : '')}>${icon('scout')}${chosen.length ? L`${fmtNum(chosen.length)} マスを探索に出す` : L`探索に出す`}</button></div>
-    <p class="pop-line${why ? ' pop-why' : ' pop-rule'}">${why ?? html`${exploreResultLine(exploreResultTurn(FS))}${floor > 0 ? L`はじめの探索はあと ${floor} 回、必ず功績 4 を得ます。` : L`マスごとに半々の確率で功績 4 を得ます。`}`}</p>
+    <p class="pop-line${why ? ' pop-why' : ' pop-rule'}">${why ?? html`${exploreResultLine(exploreResultTurn(FS))}${floor > 0 ? unparted(L`はじめの探索はあと ${floor} 回、必ず功績 4 を得ます。`) : L`マスごとに半々の確率で功績 4 を得ます。`}`}</p>
     ${proto.exploreLine(FS)}`;
 }
 
