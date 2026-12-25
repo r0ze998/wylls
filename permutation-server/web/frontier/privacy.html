@@ -12,7 +12,7 @@
 <body>
 <!-- A DRAFT: see the note in terms.html. Written from the code of 2026-12-25 (main 3fa0d2929). Where each fact lives:
      the browser's storage: fsession.mjs, fbrowserkey.mjs, lang.mjs, permutation-gateway/demo/src/; Play online: demo/src/matchnet.mjs;
-     fees the operator pays: permutation-gateway/src/frontier/join-sponsor.mjs; chat: frontier-node/crates/herald/src/chat.rs
+     fees the operator pays: permutation-gateway/src/frontier/join-sponsor.mjs, quota.mjs + shapes.mjs quotaKeyOf (the address as it is); chat: frontier-node/crates/herald/src/chat.rs
      (KEEP_DAYS, REPORT_KEEP_DAYS); AI connections: workstreams/03-composability/mcp/src/audit.mjs, bin/public-settings.mjs.
      Whoever changes what one of them stores changes this page too. -->
 <header>
@@ -60,10 +60,13 @@
 <p>一人が何度も使うのを防ぐために、次のものを保存します。</p>
 <ul>
 <li>最初の村の手数料を立て替えた番号（公開鍵）と、その日付。二度目を防ぐため、期限なく残します。</li>
-<li>その日に使った回数。番号ごとと、接続元（IP アドレス）ごとに数えます。IP アドレスは、そのままではなく、変換した符号で保存します。次の日の数え始めで、新しいものに置き換わります。</li>
+<li>その日に使った回数。番号ごとと、接続元（IP アドレス）ごとに数えます。ここでは IP アドレスを、そのままではなく、変換した符号で保存します。次の日の数え始めで、新しいものに置き換わります。</li>
+<li>だれが頼んだのか確かめられない操作では、IP アドレスを<strong>そのまま</strong>（IPv6 は前半だけ）、使った回数といっしょに保存することがあります。いまは、消える期限がありません。</li>
 </ul>
 <h3>サーバーの動作記録</h3>
 <p>手数料を断ったときなどに、短くした番号と、上の符号を書くことがあります。残す期間：<mark data-blank="log-days">［未記入：動作記録を残す日数］</mark></p>
+<h3>控え</h3>
+<p>こわれたときに戻せるように、サーバーの記録の写しを取ります。上で消えると書いたものも、写しには残っていることがあります。残す期間：<mark data-blank="backup-days">［未記入：控えを残す日数］</mark></p>
 <h3>国のチャット（使える世界だけ）</h3>
 <p>書いた文、番号（公開鍵）、国、時刻を、サーバーに 7 日間残します。同じ国の人が読めます。通報があると、その文の写しと、通報した人の番号も 7 日間残り、運営者が読みます。</p>
 <h3>AI をつないで遊ぶとき（MCP）</h3>
@@ -72,6 +75,7 @@
 <h2>5. ほかの会社に伝わるもの</h2>
 <ul>
 <li>ページを開くと、置き場所の会社に IP アドレスなどが伝わります。体験版は GitHub です。本物の世界は <mark data-blank="hosts">［未記入：サーバーと通信の会社］</mark> です。</li>
+<li>公開サイト（お知らせの登録があるページ）は Vercel に置いています。文字の形を Google から読みこむので、Google にも IP アドレスが伝わります。</li>
 <li>体験版の「いっしょに戦う」を押したときだけ、対戦相手を見つけるための外のサーバー（openwebtorrent.com、webtorrent.dev、Google、Cloudflare）につながります。相手とブラウザどうしで直接つながるので、<strong>相手にもあなたの IP アドレスが見えます。</strong></li>
 <li>ウォレットを使うと、そのウォレットの会社の決まりも当てはまります。</li>
 <li>X などへのリンクは、押したときだけ開きます。</li>
@@ -131,10 +135,13 @@
 <p>So that one person cannot use this many times, we save:</p>
 <ul>
 <li>the address (public key) whose first village the operator paid for, and the day. This stays without an end date, to prevent a second time;</li>
-<li>how often it was used that day, for each address and for each connection (IP address). The IP address is not saved as it is, but as a code made from it. When the next day's count starts, it is replaced.</li>
+<li>how often it was used that day, for each address and for each connection (IP address). Here the IP address is not saved as it is, but as a code made from it. When the next day's count starts, it is replaced;</li>
+<li>for an action whose sender cannot be confirmed, the IP address <strong>as it is</strong> (for IPv6, only the first half) may be saved with the number of uses. At present this has no end date.</li>
 </ul>
 <h3>Server logs</h3>
 <p>When a fee is refused, for example, the log may hold a shortened address and the code above. Kept for: <mark data-blank="log-days">[to fill in: how many days logs are kept]</mark></p>
+<h3>Backups</h3>
+<p>We copy the servers' records so that they can be restored if something breaks. What is described as deleted here may still be in a copy. Kept for: <mark data-blank="backup-days">[to fill in: how many days backups are kept]</mark></p>
 <h3>Nation chat (only in worlds that have it)</h3>
 <p>What you write, your address (public key), your nation and the time stay on the server for 7 days. People of the same nation can read it. If a message is reported, a copy of it and the address of the person who reported it also stay for 7 days, and the operator reads them.</p>
 <h3>Playing with a connected AI (MCP)</h3>
@@ -143,6 +150,7 @@
 <h2>5. What other companies receive</h2>
 <ul>
 <li>When you open a page, the company that hosts it receives your IP address and similar details. For the demo this is GitHub. For the real world: <mark data-blank="hosts">[to fill in: the server and network companies]</mark>.</li>
+<li>The public site (the page with the sign-up list) is hosted by Vercel. It loads its fonts from Google, so Google receives your IP address too.</li>
 <li>Only when you press “Play online” in the demo, your browser contacts outside servers that help to find the other players (openwebtorrent.com, webtorrent.dev, Google, Cloudflare). The browsers then connect directly, so <strong>the other players can see your IP address too.</strong></li>
 <li>If you use a wallet, the rules of the company that makes it apply as well.</li>
 <li>Links to X and other sites open only when you press them.</li>

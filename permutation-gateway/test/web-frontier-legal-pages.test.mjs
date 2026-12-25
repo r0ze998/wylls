@@ -14,7 +14,7 @@ const W = 'permutation-server/web/frontier/';
 const PAGES = { terms: src(`${W}terms.html`), privacy: src(`${W}privacy.html`) };
 const BLANKS = {
   terms: ['operator', 'contact', 'age', 'region', 'liability', 'law', 'date'],
-  privacy: ['operator', 'contact', 'log-days', 'hosts', 'signup-days', 'age', 'date'],
+  privacy: ['operator', 'contact', 'log-days', 'backup-days', 'hosts', 'signup-days', 'age', 'date'],
 };
 const part = (s, l) => { const m = s.match(new RegExp(`<section id="${l}" lang="${l}" data-twin>([\\s\\S]*?)</section>`)); assert.ok(m, `one ${l} section`); return m[1]; };
 const tags = s => [...s.matchAll(/<(\/?[a-z0-9]+)/g)].map(m => m[1]).join(' ');
@@ -90,6 +90,11 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
   const sponsor = src('permutation-gateway/src/frontier/join-sponsor.mjs');
   assert.match(sponsor, /s\.sponsorVillageDone \?\?= \{ wallets: \{\}, guests: \{\} \};/);
   assert.match(sponsor, /export const ipTag = \(day, ip\) => createHash\('sha256'\)/);
+  // …and the relay's quota: while a shape without a confirmed player is counted under its address as it is, the page says so
+  // (when shapes.mjs stores a code there too, take the line off both languages)
+  const raw = /`addr:\$\{addressBucket\(ip\)\}`/.test(src('permutation-gateway/src/frontier/shapes.mjs'));
+  assert.equal(en.includes('the IP address <strong>as it is</strong>'), raw);
+  assert.equal(ja.includes('IP アドレスを<strong>そのまま</strong>'), raw);
 });
 
 test('the live devnet notice links to both pages in the language of the page, in a tab of their own', () => {
