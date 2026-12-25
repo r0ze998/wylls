@@ -17,7 +17,7 @@ const votes = (d, n) => Object.entries(d.leaning ?? {}).filter(([v, c]) => Numbe
 const whole = cost => (cost ?? []).map(c => Math.ceil(c / 1000));
 const priced = cost => whole(cost).map((c, i) => (c ? `${c} ${RESOURCE[i]}` : null)).filter(Boolean).join(' ');
 
-/** `{live, seat, M, armies, dests, going}` → the reader. `armies`: host id → its number; `dests`: host id → where it was sent, in words; `going`: the same as `{p, q, arriveTurn}`. */
+/** `{live, seat, M, armies, dests, going}` → the reader. `armies`: host id → its number; `dests`: host id → where it was sent, in words; `going`: the same as `{p, q, tile, arriveTurn}`. */
 export function createView({ live, seat, M, armies, dests, going = new Map() }) {
   const { RULES: R, PE, WAR, GEO, PA, TILES } = M;
   const now = () => { const s = live.summary(), g = s.goal; return { s, g, me: s.me, b: s.turn, T: s.turn - g.posted, posted: g.posted }; };
@@ -58,6 +58,8 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
   const canMarch = (h, x) => h.state === 1 && !h.pending && !x.me.marches.some(m => m.host === h.id) && restOf(h, x) === 0;
   /** The number of the player's army that arrives in the province of `to` on the turn a march of `turns` turns sent now would (only one can), or null. */
   const arrivalTaken = (to, turns, x) => armies.get(x.me.marches.find(m => { const w = going.get(m.host); return m.arriveBell === x.b + turns && w && w.p === to.p && w.q === to.q && w.arriveTurn === x.T + turns; })?.host) ?? null;
+  /** Why the page of this tree would refuse a march for a village's shield ('theirs' | 'own'), or null; a page without that rule lets the march go. */
+  const shielded = (to, turns, x) => M.SHIELDED?.({ provinces: new Map([[`${to.p},${to.q}`, { province: live.province(to.p, to.q) }]]), clock: { genesisTs: M.GENESIS }, chain: { now: () => live.now() } }, to, live.testPlay.kernel?.(), x.b + turns) ?? null;
   const ODDS = { free: 'UNOPPOSED', strong: 'FAVOURED', edge: 'SLIGHTLY AHEAD', even: 'EVEN', weak: 'SLIGHTLY BEHIND', bad: 'OUTMATCHED' };
   /**
    * What the page's march card says before a march is sent (the page's own forecast and rules, hud/forecast.mjs and
@@ -199,9 +201,10 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     expedition() {
       const x = now(), e = x.g.exploration, k = e.marker;
       if (!k) return ['THE EXPEDITION: no marker is posted yet'];
-      const legs = (e.legs ?? []).length, by = standing(k), direct = reach(homeOf(x.me), k);
+      // (the page tells the marker's holder, and nobody else, which armies march on it: goalhud.mjs expInboundRow)
+      const legs = (e.legs ?? []).length, by = standing(k), direct = reach(homeOf(x.me), k), coming = e.holder === seat ? (e.inbound ?? []).filter(i => i.moving !== false) : [];
       return [`THE EXPEDITION (win: stand alone on the unexplored marker with ${e.rules.minTroops} troops or more for ${e.rules.holdBells} turns in a row)`, `  the marker is ${far(homeOf(x.me), k)} tiles from your village (${direct.ok ? `one march of ${s1(direct.turns, 'turn')}` : legs > 1 ? `${legs} marches: "march <army#> to marker" goes to the next stop` : 'too far for one march: go in legs, by tile'}); it is held by ${e.holder === null ? 'nobody' : `${who(e.holder)}, ${e.held} of ${e.rules.holdBells} turns`}`,
-        `  standing there: ${sees(k, x) ? list([...by].map(([n, t]) => `${t} troops of ${who(n)}`), 'nobody') : 'out of sight'}${(e.inbound ?? []).length ? `; coming at you: ${e.inbound.map(i => `${N[i.nation]} ${i.troops}`).join(', ')}` : ''}`];
+        `  standing there: ${sees(k, x) ? list([...by].map(([n, t]) => `${t} troops of ${who(n)}`), 'nobody') : 'out of sight'}${coming.length ? `; marching on it: ${coming.map(i => `${N[i.nation]} ${i.troops}${Number.isInteger(i.arrive) ? `, arriving turn ${i.arrive - x.posted}` : ''}`).join('; ')}` : ''}`];
     },
     council() {
       const x = now(), d = x.g.diplomacy, st = stores(x.me), m = ['food', 'wood', 'stone', 'ore', 'gold'];
@@ -256,5 +259,5 @@ export function createView({ live, seat, M, armies, dests, going = new Map() }) 
     const m = /^(?:tile )?(-?\d+) ?, ?(-?\d+) ?, ?(\d+)$/.exec(w);
     return m ? { p: Number(m[1]), q: Number(m[2]), tile: Number(m[3]), name: `tile ${m[1]},${m[2]},${m[3]}` } : `no such place: ${word}`;
   }
-  return { now, glance, look, placeOf, place, onWay, outlook, reach, arrivalTaken };
+  return { now, glance, look, placeOf, place, onWay, outlook, reach, arrivalTaken, shielded };
 }

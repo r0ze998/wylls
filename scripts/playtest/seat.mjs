@@ -44,32 +44,32 @@ async function modules(dir) {
   const X = await openTree(dir), get = m => import(pathToFileURL(join(resolve(dir), m)).href);
   const LANG = await get('permutation-server/web/lang.mjs');
   try { LANG.setLang('en'); } catch { /* a page-only step of it: the words are set before that */ }
-  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
+  const [HM, G, GEO, K, W, PA, MASK, FC, MC, FM, CHRON, BATTLE, CODEC, BYTES, MARCH] = await Promise.all(['permutation-gateway/mcp/headless-match.mjs', 'permutation-gateway/demo/src/goalhud.mjs', 'permutation-server/web/frontier/fgeo.mjs', 'permutation-gateway/screens/kernel.mjs', 'permutation-gateway/screens/world.mjs', 'permutation-gateway/screens/demopact.mjs', 'permutation-gateway/demo/src/warmask.mjs',
     'permutation-server/web/frontier/hud/forecast.mjs', 'permutation-server/web/frontier/hud/marchcard.mjs', 'permutation-server/web/frontier/fmarch.mjs',
-    'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs'].map(get));
+    'permutation-gateway/demo/src/pathchron.mjs', 'permutation-server/web/frontier/people/battle.mjs', 'permutation-server/web/frontier/fcodec.mjs', 'permutation-server/web/sdk/bytes.mjs', 'permutation-server/web/frontier/screens/march.mjs'].map(get));
   const { goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions } = G;
   return { ...X, X, HM, GEO, PA, goalAlerts, alertNotice, WARNING, castleClashTiles, castleGuards, tileFactions, pathEvents: CHRON.pathEvents, battleScene: BATTLE.battleScene, decode: CODEC.decode, bytes: BYTES.fromBase64, TEXT: G.TEXT.en, anyRule: g => G.anyRuleOf(G.cardModel(g), G.TEXT.en), K: K.kernel(), GENESIS: W.GENESIS_TS, RINGS: W.seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed })), rep: MASK.seatRep, refused: r => refusedText(r),
-    FORECAST: (host, dest, depart, arrive, province, nation) => FC.forecast(K.kernel(), { host: { ...host, staminaValue: host.stamina, staminaBell: depart }, dest, departBell: depart, arriveBell: arrive, stance: 0, retreat: 'never' }, province, nation), ODDS: MC.forecastOdds, ODDS_BY_NUMBER: MC.oddsWord, AGAIN: MC.readyAgain, MARCH_COST: FM.setDepartStamina };
+    FORECAST: (host, dest, depart, arrive, province, nation) => FC.forecast(K.kernel(), { host: { ...host, staminaValue: host.stamina, staminaBell: depart }, dest, departBell: depart, arriveBell: arrive, stance: 0, retreat: 'never' }, province, nation), ODDS: MC.forecastOdds, ODDS_BY_NUMBER: MC.oddsWord, AGAIN: MC.readyAgain, MARCH_COST: FM.setDepartStamina, SHIELDED: MARCH.destShieldedOf ?? null };
 }
 
 /** The match at the end of its call list: `{live, port, view, …}`; `watch`: a createWatch to read it with on the way. */
 async function open(g, M, watch = null) {
   const { live, port } = await M.HM.createHeadlessMatch({ seed: g.seed, nation: g.seat });
-  // (`dests`: host id → the name of the place it was sent to; `going`: host id → {p, q, arriveTurn}, its march)
+  // (`dests`: host id → the name of the place it was sent to; `going`: host id → {p, q, tile, arriveTurn}, its march)
   const armies = new Map(), dests = new Map(), going = new Map(), T = () => live.summary().turn - live.goal().posted;
   const number = () => { for (const h of live.summary().me?.hosts ?? []) if (!armies.has(h.id)) armies.set(h.id, armies.size + 1); };
   const S = { live, port, armies, dests, going, T, number, news: null, view: createView({ live, seat: g.seat, M, armies, dests, going }) };
   S.call = async (tool, input) => {
     const r = tool === 'submit_orders' ? await port.submit(input) : tool === 'send_diplomacy' ? await port.diplomacy(input) : tool === 'place_deduction_pin' ? port.pin(input) : tool === 'get_match_events' ? await port.events(input) : tool === 'get_match_result' ? await port.result() : port.state(input);
     number();
-    for (const x of (tool === 'submit_orders' && r?.applied) || []) { const o = input.orders[x.index]; if (o?.kind === 'march') going.set(o.host, { p: o.dest.p, q: o.dest.q, arriveTurn: x.result?.arriveTurn }); }
+    for (const x of (tool === 'submit_orders' && r?.applied) || []) { const o = input.orders[x.index]; if (o?.kind === 'march') going.set(o.host, { p: o.dest.p, q: o.dest.q, tile: o.dest.tile, arriveTurn: x.result?.arriveTurn }); }
     if (tool === 'submit_orders' && input.commit && r?.nextTurn !== undefined) watch?.look(live, live.summary());
     return r;
   };
   watch?.look(live, live.summary());
   number();
   // (the news of the next turn begins where the last one ended: orders sent since then are part of it)
-  const last = g.calls.findLastIndex(c => c.tool === 'submit_orders' && c.input.commit), begin = () => { S.news = createPageNews({ live, seat: g.seat, M, armies, placeAt: (p, q, tile) => S.view.place({ province: [p, q], tile }, S.view.now()) }); };
+  const last = g.calls.findLastIndex(c => c.tool === 'submit_orders' && c.input.commit), begin = () => { S.news = createPageNews({ live, seat: g.seat, M, armies, going, placeAt: (p, q, tile) => S.view.place({ province: [p, q], tile }, S.view.now()) }); };
   if (last < 0) begin();
   for (const [i, c] of g.calls.entries()) { if (c.to) dests.set(c.input.orders[0].host, c.to); await S.call(c.tool, c.input); if (i === last) begin(); }
   if (g.hash && g.calls.length && port.state({ detail: 'full' }).match.stateHash !== g.hash) throw new Error('the calls so far no longer make the same match: was the game\'s code changed under it?');
@@ -206,6 +206,8 @@ if (cmd === 'do') {
       const x = S.view.now(), way = S.view.reach({ p: h.province[0], q: h.province[1], tile: h.tile }, p, h.unit), both = way.ok ? S.view.arrivalTaken(p, way.turns, x) : null;
       // (the page's march card does not let a second army arrive in a province on the same turn; it offers the next free one)
       if (both) { g.said.push({ T: S.T(), line, ok: false, code: 'ArrivalTaken' }); out.push(`REFUSED ${line}: ${refusedText({ code: 'ArrivalTaken' })}: your army #${both} arrives there on turn ${x.T + way.turns}`); continue; }
+      const shut = way.ok ? S.view.shielded(p, way.turns, x) : null;
+      if (shut) { const code = shut === 'own' ? 'OwnShielded' : 'Shielded'; g.said.push({ T: S.T(), line, ok: false, code }); out.push(`REFUSED ${line}: ${refusedText({ code })}`); continue; }
       if (way.ok) then = `; ${S.view.outlook(h, p, way.turns, x).text}`;
     }
     if (order.kind === 'dissolve' && !order.host) { g.said.push({ T: S.T(), line, ok: false, code: 'NoArmy' }); out.push(`you have no army #${c.dissolve}`); continue; }

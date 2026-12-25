@@ -52,6 +52,7 @@ function sit(over = {}) {
     GEO: { tileHex: (p, q, t) => ({ q: p * 10 + t, r: q }), hexDistance: (a, b, c, d) => Math.abs(a - c) + Math.abs(b - d) }, K: { call: (name, x) => (name === 'plan_path' ? (x.dest.q > 30 ? { ok: false } : { ok: true, value: { dirs: [1], secs: 1 } }) : { value: 113 }) }, RINGS: [], GENESIS: 0, refused: refusedText,
     MARCH_COST: v => v, AGAIN: (stamina, now, arrive) => ({ calm: arrive + 1, fought: arrive + 20 }), ODDS: fc => ({ id: fc.stays ? 'strong' : 'bad', forecast: true }), ODDS_BY_NUMBER: (mine, theirs) => ({ id: mine >= 2 * theirs ? 'strong' : 'weak' }),
     FORECAST: (h, dest, depart, arrive, province) => { asked.push({ dest, depart, arrive, who: province.entries.map(e => e.faction) }); return { stays: h.troops > 150, troops: { min: h.troops - 30, max: h.troops - 25 } }; } };
+  if (over.SHIELDED) M.SHIELDED = over.SHIELDED;
   return createView({ live, seat: 2, M, armies: new Map([['a', 1], ['b', 2], ['c', 3]]), dests: new Map([['c', 'Ember castle']]), going: over.going });
 }
 test('the screen after a turn: stores with what a turn brings, armies with their rest, the page\'s suggestion', () => {
@@ -86,16 +87,16 @@ test('a second army cannot arrive in a province on the same turn, as on the page
   assert.deepEqual([other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 3, other.now()), other.arrivalTaken({ p: 4, q: 0, tile: 9 }, 10, other.now())], [null, null]);
 });
 
-/** The news of one turn: `scenes` of the world's battles as the page reads them, and what the page's own functions give. */
-function told({ scenes = [], camp = null, alerts = () => [], events = [], old = [], goal = {}, pactLog = [] } = {}) {
+/** The news of one turn: `scenes` of the world's battles as the page reads them, `ended`: `[host, outcome]` of marches, and what the page's own functions give. */
+function told({ scenes = [], ended = [], going, camp = null, alerts = () => [], events = [], old = [], goal = {}, pactLog = [] } = {}) {
   let asks = 0;
   const rows = scenes.map((s, i) => ({ seq: 10 + i, kind: 41, fields: { p: s.p, q: s.q, bell: s.bell, engagements: s.fought === false ? 0 : 1 } })), log = [{ seq: 3, kind: 41, fields: { p: 9, q: 9, bell: 100, engagements: 1 } }], seen = [];
   const g = { posted: 100, turn: 107, castles: [{ nation: 1, p: 1, q: 0, tile: 30, holder: 0 }, { nation: 2, p: 2, q: 0, tile: 30, holder: 2 }], ...goal };
   const live = { goal: () => g, pactLog: () => pactLog, records: s => log.filter(r => r.seq > s), province: () => ({}), herald: path => ({ body: path.startsWith('/h/clash/') ? { inputs_b64: path, province_before_b64: 'before', demoCamp: camp } : { bytes: 'after' } }) };
   const M = { bytes: b => b, decode: (kind, b) => ({ kind, b }), battleScene: x => { if (x.after) seen.push([x.inputs.kind, x.before.b, x.after.b]); return scenes.find(s => !x.after && s.standing && s.p === x.p) ? null : scenes.find(s => s.p === x.p && s.q === x.q && s.bell === x.bell); }, castleClashTiles: s => s.tiles.map(t => t.idx), castleGuards: () => new Map([[1, 150]]), tileFactions: () => [0, 4],
     goalAlerts: (before, now, attacked) => alerts(attacked), alertNotice: a => ({ words: { en: `notice ${JSON.stringify(a)}` } }), WARNING: a => a.kind === 'lost' || a.kind === 'attacked', pathEvents: () => (asks++ ? [...old, ...events] : old) };
-  const news = createPageNews({ live, seat: 0, M, armies: new Map([['a', 1], ['b', 2]]), placeAt: (p, q, tile) => (p === 1 ? 'Borealis castle' : `tile ${p},${q},${tile}`) });
-  log.push(...rows);
+  const news = createPageNews({ live, seat: 0, M, armies: new Map([['a', 1], ['b', 2]]), going, placeAt: (p, q, tile) => (p === 1 ? 'Borealis castle' : `tile ${p},${q},${tile}`) });
+  log.push(...rows, ...ended.map(([host_id, outcome], i) => ({ seq: 50 + i, kind: 34, fields: { host_id, outcome } })));
   return { first: news.since(), again: news.since(), seen };
 }
 const side = (id, faction, before, after, fate, more = {}) => ({ id, faction, unit: 0, before, after, fate, kind: 'resident', ...more });
@@ -114,6 +115,22 @@ test('the news after a turn: the player\'s battles as the page\'s report has the
   assert.match(say(joint)[0], /they stand there\. Beside you 300 of Dunmar, 280 left\. Against 110 of Borealis, 0 left$/);
   assert.match(say({ ...joint, pactLog: [{ kind: 'betray', pact: 7, bell: 104 }] })[0], /they stand there\. Against 300 of Dunmar, 280 left; 110 of Borealis, 0 left$/);
   assert.deepEqual(say({ scenes: [at([side('x', 4, 400, 300, 'Stays')], [side('y', 1, 172, 0, 'Destroyed')])] }), [], 'nor is a battle of others');
+});
+test('a march the world turned back before any battle: the page says that the clash is resolved and that no report can be read, and so does the chair, once', () => {
+  const going = new Map([['a', { p: 5, q: 1, tile: 30, arriveTurn: 6 }]]), t = told({ ended: [['a', 6], ['x', 6]], going });
+  assert.deepEqual([t.first, t.again], [[{ turn: 6, text: 'The clash at tile 5,1,30 is resolved (arrivals of turn 6). Its report could not be read. This does not mean there was no clash', stop: true }], []], 'the player\'s own march only');
+  assert.deepEqual([0, 1, 2, 3, 4].map(outcome => told({ ended: [['a', outcome]], going }).first), [[], [], [], [], []], 'any other end has its own report');
+});
+test('a march on another nation\'s village goes as the page of that tree lets it: refused by a page that knows the shield, let go by one that does not', () => {
+  const asks = [], v = sit({ SHIELDED: (FS, dest, village, bell) => { asks.push([[...FS.provinces.keys()], FS.clock.genesisTs, dest, bell]); return dest.p === 4 ? 'theirs' : null; } }), x = v.now();
+  assert.deepEqual([v.shielded({ p: 4, q: 0, tile: 9 }, 3, x), v.shielded({ p: 1, q: 0, tile: 9 }, 3, x)], ['theirs', null]);
+  assert.deepEqual(asks[0], [['4,0'], 0, { p: 4, q: 0, tile: 9 }, 113], 'the turn it would arrive on');
+  assert.equal(sit().shielded({ p: 4, q: 0, tile: 9 }, 3, x), null);
+});
+test('who marches on the marker is told to its holder only, as on the page: not to another, and not of an army that has not left', () => {
+  const exploration = holder => ({ exploration: { rules: { holdBells: 40, minTroops: 100 }, marker: { p: 3, q: 1, tile: 9 }, holder, held: 5, legs: [], inbound: [{ nation: 3, troops: 300, moving: false, arrive: null }, { nation: 4, troops: 450, moving: true, arrive: 114 }, { nation: 1, troops: 120, moving: true, arrive: null }] } });
+  assert.match(sit({ goal: exploration(2) }).look('expedition'), /; marching on it: Ember 450, arriving turn 14; Borealis 120$/m);
+  for (const holder of [null, 4]) assert.doesNotMatch(sit({ goal: exploration(holder) }).look('expedition'), /marching on it|300|450|120/);
 });
 test('the page\'s own notices are told in its own words, with the war\'s turns, once', () => {
   const lost = { key: 'lost:1:105', kind: 'lost', bell: 105 }, t = told({ alerts: () => [lost, { key: 'took', kind: 'captured', bell: 104 }, { key: 'in', kind: 'expInbound', bell: 106, arrive: 110 }], events: [{ key: 'eco:d:2', mine: true, bell: 103, words: { en: 'aster\'s caravan delivered 240 to the great work' } }, { key: 'eco:t:3', mine: true, bell: 103, words: { en: 'told by its notice' } }, { key: 'tech:1:4', mine: false, bell: 103, words: { en: 'a rival learned' } }] });

@@ -6,17 +6,17 @@
 import { NATION_NAMES as N } from './record.mjs';
 import { RESOURCE, UNIT } from './seatwords.mjs';
 
-/** The world's record of a turn's battle or arrivals in one province (its log's kind 41, CLASH). */
-const CLASH = 41;
+/** The world's records of a turn's battle or arrivals in one province (its log's kind 41, CLASH), and of how a march ended (kind 34, TRANSIT_SETTLED; outcome 6: turned back before any battle). */
+const CLASH = 41, SETTLED = 34, ROUTED = 6;
 const BACK = new Set(['Withdrew', 'Bounced', 'Retreated']);
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
  * `{live, seat, M, armies, placeAt}` → `since()`: `[{text, stop}]`, what happened since the last call (or since this was
- * made), oldest first; `stop`: something a person would stop at. `armies`: host id → its number; `placeAt(p, q, tile)`: a
- * place in words.
+ * made), oldest first; `stop`: something a person would stop at. `armies`: host id → its number; `going`: host id →
+ * `{p, q, tile, arriveTurn}`, its march; `placeAt(p, q, tile)`: a place in words.
  */
-export function createPageNews({ live, seat, M, armies, placeAt }) {
+export function createPageNews({ live, seat, M, armies, going = new Map(), placeAt }) {
   const copy = g => JSON.parse(JSON.stringify(g));
   let before = copy(live.goal());
   // (pathEvents gives the last deliveries each time it is asked: those from before this moment are old news)
@@ -29,11 +29,15 @@ export function createPageNews({ live, seat, M, armies, placeAt }) {
   /** Whether nation n had a pact with the player on turn `bell` (armies of the two do not fight each other). */
   const partner = (n, bell) => [...pacts.values()].some(p => (p.a === n || p.b === n) && p.from <= bell && bell < Math.min(p.end, live.pactLog?.().find(x => x.kind === 'betray' && x.pact === p.id)?.bell ?? Infinity));
 
-  /** The turns the world has judged since the last look, province by province, as the page draws its battle report. */
-  function scenes() {
+  /** A march of the player's that the world turned back before any battle: all the page says is that the clash there is resolved, and that its report could not be read. */
+  function unread(r) {
+    const to = r.kind === SETTLED && r.fields.outcome === ROUTED ? going.get(String(r.fields.host_id)) : null;
+    return to ? [{ turn: to.arriveTurn, text: `The clash at ${placeAt(to.p, to.q, to.tile)} is resolved (arrivals of turn ${to.arriveTurn}). Its report could not be read. This does not mean there was no clash`, stop: true }] : [];
+  }
+  /** The turns the world has judged in `records`, province by province, as the page draws its battle report. */
+  function scenes(records) {
     const out = [];
-    for (const r of live.records(seq)) {
-      seq = Math.max(seq, r.seq);
+    for (const r of records) {
       if (r.kind !== CLASH) continue;
       const { p, q, bell } = r.fields, report = live.herald(`/h/clash/${p},${q}/${bell}`)?.body, after = live.herald(`/h/province/${p},${q}/${bell}`)?.body;
       if (!report?.inputs_b64) continue;
@@ -63,9 +67,10 @@ export function createPageNews({ live, seat, M, armies, placeAt }) {
   }
 
   function since() {
-    const g = copy(live.goal()), list = scenes(), posted = g.posted;
+    const g = copy(live.goal()), records = live.records(seq), list = scenes(records), posted = g.posted;
+    seq = Math.max(seq, ...records.map(r => r.seq));
     note(g);
-    const out = list.flatMap(x => own(x, posted));
+    const out = [...list.flatMap(x => own(x, posted)), ...records.flatMap(unread)];
     // (the castles the player holds that were fought on: the page's attackedNow)
     const FS = { provinces: { get: k => { const [p, q] = k.split(',').map(Number); return { bell: Infinity, province: live.province(p, q) }; } } }, attacked = [];
     for (const { p, q, bell, arrived, fought } of list) if (fought && arrived) for (const c of g.castles) {
