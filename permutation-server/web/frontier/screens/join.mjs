@@ -31,7 +31,7 @@ import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
 import { guestEntry, keyAppCount } from '../realworld.mjs';
-import { againAt, clockText } from '../fagain.mjs';
+import { againTexts, waitNamed } from '../fagain.mjs';
 import { tokenUnits } from '../fprize.mjs';
 import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
@@ -199,11 +199,13 @@ export const guestOf = FS => guestEntry({ arrival: FS.arrival ?? null, mode: FS.
  */
 export function guestJoin(FS, g, pick, busy = false) {
   const go = g.open && pick && !busy;
-  const status = g.asking ? L`準備なしで参加できるか確かめています…`
+  // (launch-lane3: `later`: when a place opens, in the visitor's own clock, or that the read failed; until those words are here
+  //  — fagain-text.mjs — the waiting line: the page does ask again by itself, controller.mjs askSponsorAgain)
+  const later = g.open || g.asking ? null : g.unread ? againTexts.notKnown : waitNamed(g) ? againTexts.placesAgain : null;
+  const status = g.asking || (later === undefined) ? L`準備なしで参加できるか確かめています…`
     : g.open ? L`インストールもいりません。参加の手続きは運営が引き受けます。`
-    // (launch-lane3: when a place opens, in the visitor's own clock; the page asks again by itself, controller.mjs askSponsorAgain)
-    : g.why === 'SponsorCapReached' ? (againAt(g) !== null ? L`いまは、準備なしの参加の空きがありません。遅くとも ${clockText(g.retryAt)} には、また空きます。` : L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`)
-    : g.unread ? L`準備なしで参加できるか、確かめられませんでした。少したつと、自動でもう一度確かめます。`
+    : later ? later(g)
+    : g.why === 'SponsorCapReached' ? L`今日の分の、準備なしの参加はいっぱいになりました。明日また来てください。`
     : L`準備なしの参加は、まだ開いていません。開くまでは、自分の鍵を使って参加できます。`;
   // (the welcome is for a guest from the demo; `arrived` is absent on an entry made before this slice: then it is one)
   const hi = g.arrived === false ? null : g.nation !== null && pick?.faction === g.nation ? L`体験版からようこそ。体験版と同じ${pick.name}を選んであります。ほかの旗を押せば変えられます。` : pick ? L`体験版からようこそ。` : L`体験版からようこそ。旗を一つ選んでください。`;

@@ -21,17 +21,18 @@
 // Loaded by controller.mjs only for such a player in a world whose gateway pays marches: no other page asks for this file.
 // Below the sender: what the page SAYS about it (`guestMarchText`, `guestLookText`, `guestOrderCard`), in the words of a
 // player who has no wallet and was never told of one.
-import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, sponsoredActMessage } from './fsponsored-act.mjs';
-import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch } from './flocalplay-march.mjs';
-import { guestMarchClosedText, postSponsored } from './fguest-act.mjs';
 import { loadBook, saveBook, mark } from './marchbook.mjs';
 import { failureText } from './fi18n.mjs';
-import { againPart, againText } from './fagain.mjs';
-import { L } from '../lang.mjs';
+import { againPart } from './fagain.mjs';
+import { againText, marchShut } from './fagain-text.mjs';
+import { L, addEnglish } from '../lang.mjs';
+import marchEn from '../lang/en-frontier-march.mjs';
 import { esc } from '../util.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
+
+addEnglish({ 'frontier-march': marchEn });
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
@@ -40,9 +41,6 @@ const address = v => { try { const b = decode(v); return typeof v === 'string' &
 const signatureText = v => { try { return typeof v === 'string' && v.length <= 90 && decode(v).length === 64; } catch { return false; } };
 const uintText = v => typeof v === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(v);
 const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(e.code) ? e.code : fallback);
-
-/** One bounded POST to the fee-paid march route (never a retry, never credentials). */
-export const postSponsoredMarch = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_MARCH_PATH, body, opts);
 
 /**
  * The march route's refusals made BEFORE its one send: nothing reached the chain. Two are the ACT's names on this route
@@ -85,19 +83,20 @@ const nameOf = e => (typeof e.signature === 'string' ? e.signature : e.posted?.b
  *   allowed()      the devnet gate `{ok, relay}`;  on() whether the gateway pays marches now
  *   identity(), rulesetHash(), signer(), session(), lane (devnetMarchLane)   as the fee-paid act's
  *   storage, bookKey, flush()   the encrypted march book; `flush` resolves once every write so far is kept
+ *   parts          what this file uses of the first load (fguest-act.mjs SPONSORED_MARCH_PARTS, and why)
  *   post, postMarch, wait, tries, every, now   (tests) the reads, the one POST, the clock
  * Constructing it sends nothing. A march sealed here and not marked `sent` (the tab closed in between) never left: it is
  * let go now, so it does not stand among the marches for good.
  */
 export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash, signer, session, lane, storage, bookKey, flush = async () => {},
-  post = postLocalMarch, postMarch = postSponsoredMarch, wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, now = () => Date.now() } = {}) {
+  parts, post = parts.postLocalMarch, postMarch = parts.postSponsoredMarch, wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, now = () => Date.now() } = {}) {
   const read = () => loadBook(storage, bookKey);
   const patch = (e, p) => saveBook(storage, bookKey, mark(read(), e, p));
   const relayNow = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalMarchGate'); return a.relay; };
   const statusOf = async (relay, signature) => statusWord(await post(relay, lane.status, { schema: lane.statusSchema, signature }), signature);
   /** A fresh blockhash and a pool payer (a read; the relay sends nothing for it). */
   const contextOf = async (relay, wallet) => {
-    const c = await post(relay, lane.context, { schema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, wallet });
+    const c = await post(relay, lane.context, { schema: parts.contextSchema, wallet });
     check(object(c) && c.wallet === wallet && object(c.blockhash) && address(c.blockhash.hash) && uintText(c.blockhash.last_valid_block_height) && address(c.fee_payer), 'BadLocalMarchContext');
     return c;
   };
@@ -124,13 +123,13 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             check(!!w && w.destroyed === false && w.address === i.address, 'LocalMarchSigner');
             check(object(s) && address(s.address) && s.address !== i.address && typeof s.sign === 'function', 'SponsorActNotSession');
             const hash = rulesetHash(); check(typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash), 'LocalMarchIdentity');
-            const intent = localMarchIntentOf(req.fields, holding, province), f = intent.fields;
+            const intent = parts.localMarchIntentOf(req.fields, holding, province), f = intent.fields;
             at = { host: f.host_id, transitSlot: f.transit_slot, arriveBell: f.arrive_bell };
             check(held(at.host).length === 0, 'LocalMarchHeld');
             const ctx = await contextOf(origin, i.address), payer = ctx.fee_payer;
             check(payer !== i.address && payer !== s.address, 'BadLocalMarchContext');
-            const walletMessage = localMarchMessageOf(intent, i, hash, ctx.blockhash.hash, lane.seasonId);
-            let message; try { message = sponsoredActMessage(walletMessage, { programId: i.programId, wallet: i.address, session: s.address, feePayer: payer }); } catch { fail('SponsorActNotSession'); }
+            const walletMessage = parts.localMarchMessageOf(intent, i, hash, ctx.blockhash.hash, lane.seasonId);
+            let message; try { message = parts.sponsoredActMessage(walletMessage, { programId: i.programId, wallet: i.address, session: s.address, feePayer: payer }); } catch { fail('SponsorActNotSession'); }
             // (asked again after every wait, and once more right before the POST: the page, the identity and the key are still these)
             const still = () => check(gate() === origin && signer() === w && w.destroyed === false && identity() === i && session() === s, 'LocalMarchChanged');
             still();
@@ -143,8 +142,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             posted = encode(sig); inHand.add(posted);
             try { await flush(); still(); } catch (e) { patch(at, { state: 'sealed', posted: undefined }); inHand.delete(posted); posted = null; fail(codeOf(e, 'NoIndexedDB')); }
             // from here the transaction may reach the chain: ONE POST
-            const answer = await postMarch(origin, { schema: DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, wallet: i.address, name: intent.name, subject: intent.subject, fields: f, transaction_b64 });
-            const binding = localMarchBinding(intent);
+            const answer = await postMarch(origin, { schema: parts.submitSchema, wallet: i.address, name: intent.name, subject: intent.subject, fields: f, transaction_b64 });
+            const binding = parts.localMarchBinding(intent);
             check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && signatureText(answer.signature) && answer.name === 'Depart'
               && answer.ct_hash === binding.ct_hash && answer.seal_root === binding.seal_root, 'SponsoredMarchNoAnswer');
             inHand.add(answer.signature);   // (until `track` has its answer)
@@ -251,8 +250,8 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 // a refusal's own line is only why, and what to do. No word of a wallet, a signature or a chain: this player has none.
 
 const SAY = {
-  closed: guestMarchClosedText,
-  // (the operator's limits: whose it is, and from when marches can be sent again — fi18n.mjs WHY_NOW)
+  closed: marchShut,
+  // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
   limit: r => failureText({ ...r, guest: true }),
   later: r => { const again = againText(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
   otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,

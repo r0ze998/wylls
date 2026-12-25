@@ -15,12 +15,13 @@
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
 import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
-import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch } from './flocalplay-march.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
 import { L } from '../lang.mjs';
-import { againOf, againPart } from './fagain.mjs';
+import { againOf, againPart, againTexts } from './fagain.mjs';
 
 export const SPONSORED_ACT_MAX_BYTES = 16 * 1024;
 export const SPONSORED_ACT_TIMEOUT_MS = 30_000;
@@ -36,8 +37,8 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
 
-/** The world does not pay marches (yet): said before anything is written, and after a refusal that says so. */
-export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
+/** The world does not pay marches (yet), in fagain-text.mjs's words; without them only that it was not sent, which is as true. */
+export const guestMarchClosedText = () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`;
 
 /** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true` and, where the relay names one, when to ask again (fagain.mjs). */
 export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);
@@ -113,3 +114,12 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
     return no('SponsoredActNoAnswer', { sent: true });
   }
 }
+
+/**
+ * (launch-lane3) What fguest-march.mjs uses of the files above, handed to it as `parts` (createSponsoredMarchSender): it comes
+ * after the first load, and importing them itself would cut the page's one big file into pieces, 2 KiB more for every visitor.
+ * `postSponsoredMarch`: one bounded POST to the fee-paid march route (never a retry, never credentials).
+ */
+export const SPONSORED_MARCH_PARTS = Object.freeze({ contextSchema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, submitSchema: DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA,
+  sponsoredActMessage, localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch,
+  postSponsoredMarch: (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_MARCH_PATH, body, opts) });
