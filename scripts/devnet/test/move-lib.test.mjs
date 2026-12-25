@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, runningWriters, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -42,6 +42,9 @@ test('keeper.toml: the server\'s lines replace the old machine\'s; roles, pools 
   assert.match(text, /^rpc = \["https:\/\/a\.example\/k", "https:\/\/b\.example"\]$/m); assert.match(text, /^cluster = "devnet"$/m);
   for (const k of ['program', 'season', 'cluster', 'feed', 'api', 'token_file', 'master_seed_file', 'journal']) assert.equal(text.match(new RegExp(`^${k} =`, 'gm')).length, 1, k);
   assert.equal(keeperForServer(text, NEW).text, text, 'doing it again changes nothing');
+  const mine = text.replace(/^cluster = /m, 'rpc_header_file = "/run/credentials/x"\nhealth_file = "/run/y"\ncluster = '), other = rpcOnly(mine, ['https://new.example/$&']);
+  assert.deepEqual([other.problems, other.text], [[], mine.replace(/^rpc = .*$/m, () => 'rpc = ["https://new.example/$&"]')], 'another RPC address: every other line stays');
+  assert.equal(rpcOnly(mine, NEW.rpc).text, mine); assert.match(rpcOnly(mine.replace(/^rpc = \[/m, 'rpc = [\n'), NEW.rpc).problems.join(), /by hand/); assert.match(rpcOnly(mine, ['a"b']).problems.join(), /cannot be written/);
   assert.ok(text.startsWith(KEEPER_HEAD));
 });
 test('keeper.toml: another program, another season, a file of the old machine are said, not carried over', () => {

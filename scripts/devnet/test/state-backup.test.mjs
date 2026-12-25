@@ -55,6 +55,25 @@ test('--away: a backup that has nowhere to go is told, `none` is an answer; a pl
   refused(e.pack('--keep', '1', '--send', '/usr/bin/false {}'), /NOT sent away/); assert.equal(fs.readdirSync(e.out).length, 2, 'the new one and the first of that day');
   assert.match(run(['pack', '--gathered', fresh({ leave: ['mcp/keys.json'] }).dir, '--recipient', at('pub.pem'), '--out', at('o9')]).out, /NOTE left out +mcp\/keys\.json/);
 });
+test('the last copy marks the old machine before it looks, and takes the mark away when nothing was packed', () => {
+  const root = at('old-run'), bundle = fresh().dir, ps = at('ps-old'), c = at('o-old');
+  for (const [f, t] of [['keeper.seed', 'keeper-a/'], ['keeper.token', 'keeper-a/'], ['keeper.toml', 'keeper-a/'], ['keeper.journal.sqlite', 'keeper-a/']]) { fs.mkdirSync(path.join(root, t), { recursive: true }); fs.copyFileSync(path.join(bundle, 'keeper', f), path.join(root, t, f)); }
+  for (const f of ['relay-master.seed', 'invite.secret', 'relay-state.json']) { fs.mkdirSync(path.join(root, 'relay'), { recursive: true }); fs.copyFileSync(path.join(bundle, 'gateway', f), path.join(root, 'relay', f)); }
+  fs.mkdirSync(path.join(root, 'world-goals-4')); fs.copyFileSync(path.join(bundle, 'judges/archive-w4.jsonl'), path.join(root, 'world-goals-4/archive-w4.jsonl'));
+  const mark = path.join(root, 'MOVED-TO-SERVER'), last = (line, ...more) => { fs.writeFileSync(ps, `#!/bin/sh\ntest -e "${mark}" || echo "run-keeper-w4.sh no mark yet"\necho "${line}"\n`, { mode: 0o755 }); return run(['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', c, ...more], { WYLLS_PS: ps }); };
+  refused(last('/bin/zsh /x/run-gateway-w4.sh'), /still runs here: the loop run-gateway-w4\.sh/); assert.ok(!fs.existsSync(mark), 'nothing was packed: no mark');
+  refused(last('nothing', '--send', '/usr/bin/false {}'), /NOT sent away/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
+});
+test('lay --restore: the server is lost, and its hourly backup is put onto the old machine', () => {
+  const run1 = at('old-lay'), hourly = fresh({ about: { writersStopped: false, takenAt: new Date(Date.now() - 30 * 3600_000).toISOString() } }).dir, ps = at('ps-lay');
+  fs.mkdirSync(path.join(run1, 'keeper-a'), { recursive: true }); fs.writeFileSync(path.join(run1, 'keeper-a/keeper.toml'), 'mine'); fs.writeFileSync(path.join(run1, 'keeper-a/keeper.journal.sqlite'), 'older'); fs.writeFileSync(path.join(run1, 'MOVED-TO-SERVER'), '');
+  fs.writeFileSync(ps, '#!/bin/sh\necho nothing\n', { mode: 0o755 });
+  const lay = (...more) => run(['lay', hourly, '--old-machine', run1, ...more], { WYLLS_PS: ps });
+  refused(lay(), /--restore/); assert.equal(fs.readFileSync(path.join(run1, 'keeper-a/keeper.journal.sqlite'), 'utf8'), 'older', 'refused: nothing was touched');
+  const r = lay('--restore'); assert.equal(r.status, 0, r.out); assert.deepEqual(fs.readFileSync(path.join(run1, 'keeper-a/keeper.journal.sqlite')), fs.readFileSync(path.join(hourly, 'keeper/keeper.journal.sqlite')));
+  assert.equal(fs.readFileSync(path.join(run1, 'keeper-a/keeper.toml'), 'utf8'), 'mine'); assert.ok(fs.readdirSync(path.join(run1, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
+  refused(run(['pack', '--restore', '--gathered', hourly, '--recipient', at('pub.pem'), '--out', at('o-no')]), /unknown argument/);
+});
 test('open never writes over a directory that is there, and a Mac\'s own LibreSSL is named', () => {
   const c = fresh(); c.pack(); const f = path.join(c.out, fs.readdirSync(c.out)[0]);
   refused(run(['open', f, '--key', at('key.pem'), '--to', T]), /is there already/); assert.ok(fs.existsSync(at('key.pem')));

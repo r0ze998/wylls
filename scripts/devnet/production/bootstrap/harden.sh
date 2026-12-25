@@ -52,7 +52,7 @@ if [ -n "${ADMIN_SSH_CIDR:-}" ]; then
   run ufw allow from "$ADMIN_SSH_CIDR" to any port "$SSH_PORT" proto tcp
   if ufw status 2>/dev/null | grep -qE "^$SSH_PORT/tcp +ALLOW +Anywhere"; then say "NOTE: an older rule still lets everybody reach SSH. When the new one works: ufw delete allow $SSH_PORT/tcp"; fi
 # (a second run without ADMIN_SSH_CIDR must not open again what the first one closed)
-elif { ufw show added 2>/dev/null || true; } | awk -v p="$SSH_PORT" '/^ufw (allow|limit) / && ($0 ~ ("port " p "( |$)") || $3==p || $3==(p "/tcp") || $3=="OpenSSH" || $3=="ssh"){f=1} END{exit !f}'; then say "the firewall's rules for SSH are kept as they are (ufw status shows them)"
+elif { ufw show added 2>/dev/null || true; } | awk -v p="$SSH_PORT" '/^ufw (allow|limit) / && $3!="out" && ($0 ~ ("port " p "( |$)") || $3==p || $3==(p "/tcp") || $3=="OpenSSH" || $3=="ssh"){f=1} END{exit !f}'; then say "the firewall's rules for SSH are kept as they are (ufw status shows them)"
 else run ufw allow "$SSH_PORT/tcp"; say "SSH is open to every address (keys only). ADMIN_SSH_CIDR=<your address>/32 closes it"; fi
 if ufw status 2>/dev/null | grep -q '^Status: active'; then say "the firewall is on"; else run ufw --force enable; fi
 

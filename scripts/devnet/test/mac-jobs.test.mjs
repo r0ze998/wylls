@@ -17,7 +17,7 @@ const put = (f, text, mode = 0o644) => { fs.mkdirSync(path.dirname(at(f)), { rec
 const until = async (what, ok) => { for (let i = 0; i < 150; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(`waited 15 s for: ${what}`); };
 const LOOPS = { herald: 'run-herald-w4.sh', keeper: 'run-keeper-w4.sh', 'world-goals': 'run-world-goals-w4.sh', gateway: 'run-gateway-w4.sh' };
 const settings = { world: 4, runDir: '~/run & more/world4', logDir: '~/logs', loops: LOOPS, quickTunnel: true, residents: { config: '~/res.json', checkout: '~/src' }, mcp: { env: '~/mcp.env', checkout: '~/src' }, watch: { checkout: REPO, args: '--public-host-file ~/ph' }, keepAwake: true };
-for (const [n, f] of Object.entries(LOOPS)) put(`run & more/world4/${f}`, `#!/bin/zsh\nprint "${n} \$\$" >> ${at('ups')}\nwhile true; do sleep 1; done\n`, 0o755);
+for (const [n, f] of Object.entries(LOOPS)) put(`run & more/world4/${f}`, `#!/bin/zsh\nprint "${n} \$\$ \$(ulimit -Sn)" >> ${at('ups')}\nwhile true; do sleep 1; done\n`, 0o755);
 fs.mkdirSync(at('logs')); put('res.json', '{}'); put('mcp.env', ''); put('src/scripts/devnet/ai-supervisor.mjs', ''); put('src/workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh', '');
 // `ps`, but only what belongs to this test: the machine this runs on may run the real world
 put('ps', `#!/bin/sh\n/bin/ps -axo pid=,command= | grep -F "${T}" | grep -v "grep -F"\necho "1 launchd"\n`, 0o755);
@@ -26,7 +26,7 @@ const jobs = () => jobsOf(settings, { home: T });
 /** What launchd does with a job: its arguments, its directory, its own process group. Every --wait is a file here: no network. */
 const start = (j, over = {}) => {
   const a = [...j.ProgramArguments]; for (let i = 0; i < a.length; i++) if (a[i - 1] === '--wait') a[i] = `file://${at('answers')}`;
-  const c = spawn(a[0], a.slice(1), { cwd: j.WorkingDirectory, env: { ...env, ...over }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn('/bin/zsh', ['-c', 'ulimit -Sn 256; exec "$@"', 'launchd', ...a], { cwd: j.WorkingDirectory, env: { ...env, ...over }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   started.push(c); c.out = ''; c.stdout.on('data', (d) => { c.out += d; }); c.stderr.on('data', (d) => { c.out += d; }); c.done = new Promise((r) => c.on('close', (code) => { c.code = code; r(code); })); return c;
 };
 const ups = (n) => (fs.existsSync(at('ups')) ? fs.readFileSync(at('ups'), 'utf8') : '').split('\n').filter((l) => l.startsWith(`${n} `)).length;
@@ -56,6 +56,7 @@ test('a restart: everything waits for the herald, then runs once; a second start
   await until('the herald', () => ups('herald') === 1); await until('the keeper says that it waits', () => /keeper: waits for/.test(first.keeper.out));
   assert.equal(ups('keeper') + ups('gateway') + ups('world-goals'), 0, 'not before the herald answers');
   put('answers', 'x'); await until('all of them', () => names.every((n) => ups(n) === 1));
+  assert.match(fs.readFileSync(at('ups'), 'utf8'), /^herald \d+ 65536$/m, 'also when launchd gives only 256 open files');
   const second = names.map((n) => start(byName(n))); await Promise.all(second.map((c) => c.done));
   for (const c of second) { assert.equal(c.code, 0); assert.match(c.out, /stays off: it runs already/); }
   await kill(first.gateway); first.gateway = start(byName('gateway')); await until('the gateway again', () => ups('gateway') === 2);
@@ -76,7 +77,7 @@ test('after the move nothing starts here, also when the world moves while a job 
   const run = at('run & more/world4'), n0 = ups('keeper'); fs.rmSync(at('answers'), { force: true });
   const waits = start(byName('keeper')); await until('it waits', () => /waits for/.test(waits.out));
   fs.writeFileSync(path.join(run, 'MOVED-TO-SERVER'), ''); put('answers', 'x'); assert.equal(await waits.done, 0); assert.match(waits.out, /runs on the server/);
-  for (const n of [...Object.keys(LOOPS), 'tunnel', 'residents', 'mcp']) { const c = start(byName(n)); assert.equal(await c.done, 0, n); assert.match(c.out, /runs on the server/, n); }
+  for (const n of [...Object.keys(LOOPS), 'tunnel', 'residents', 'mcp', 'awake', 'watch']) { const c = start(byName(n)); assert.equal(await c.done, 0, n); assert.match(c.out, /runs on the server/, n); }
   assert.equal(ups('keeper'), n0); fs.rmSync(path.join(run, 'MOVED-TO-SERVER'));
 });
 test('the tunnel: a new name reaches public-host and the herald once; an error line is no name', { skip }, () => {

@@ -29,7 +29,7 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 The move (players notice from here on):
 
-10. On the old machine: switch off whatever starts the keeper, gateway, judges and AI residents again, stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
+10. On the old machine: switch off whatever starts the keeper, gateway, judges and AI residents again (the restart jobs of `../mac/`: `launchctl bootout gui/$UID/local.wylls.w4.<name>`), stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
 
     ```
     node scripts/devnet/production/state-backup.mjs pack --last --old-machine <run directory> \
@@ -70,7 +70,9 @@ node $B/world-move.mjs cutover public --go
 rm -r /root/opened
 ```
 
-Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted (`HALT`) stay halted. What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts.
+No new server yet? The old machine can run the world meanwhile: `state-backup.mjs lay opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. When the new server is ready, that is a move again (step 10).
+
+Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts.
 
 ## Rehearsal
 

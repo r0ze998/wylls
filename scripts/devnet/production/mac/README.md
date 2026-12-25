@@ -9,7 +9,7 @@ For the time until a server runs the world. These are templates: nothing here is
 In front of each program stands `mac-job.sh`:
 
 - **Never two.** If the program runs already, started by hand, the job stays away. Two keepers with the same keys would work against each other.
-- **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here.
+- **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own.
 - **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer.
 
 ## What it cannot do
@@ -29,6 +29,8 @@ In front of each program stands `mac-job.sh`:
 A job starts its program again when it ends, also when you end it with `kill`. The keeper is the exception: if its loop ends, it stays off until `launchctl kickstart gui/$UID/local.wylls.w4.keeper` or the next login. To stop one on purpose: `launchctl bootout gui/$UID/<label>`; it comes back at the next login. To keep it off: `launchctl disable gui/$UID/<label>`.
 
 To take all of them out: `bootout` each, then delete the files from `~/Library/LaunchAgents`.
+
+**Before the last copy for a move**, `bootout` the keeper, world-goals, gateway and residents jobs instead of killing their programs: a killed one is started again.
 
 ## Test
 

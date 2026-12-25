@@ -37,26 +37,26 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync } = {}) 
   const herald = `http://${services.herald.listen}`, run = at(c.runDir ?? stop('"runDir" is missing')), logs = at(c.logDir ?? stop('"logDir" is missing'));
   const need = (f) => (path.isAbsolute(f) && exists(f) ? f : stop(`not there: ${f}`));
   need(run); need(logs);
-  const job = (name, cmd, { unless = [], wait = [], cwd = run, keep = true, env = {}, more = {} } = {}) => out.push({
+  const job = (name, cmd, { files = 8192, unless = [], wait = [], cwd = run, keep = true, env = {}, more = {} } = {}) => out.push({
     Label: LABEL(c.world, name),
-    ProgramArguments: ['/bin/zsh', path.join(HERE, 'mac-job.sh'), name, run, ...unless.flatMap((t) => ['--unless', t]), ...wait.flatMap((u) => ['--wait', u]), '--', ...cmd],
+    ProgramArguments: ['/bin/zsh', path.join(HERE, 'mac-job.sh'), name, run, '--files', String(files), ...unless.flatMap((t) => ['--unless', t]), ...wait.flatMap((u) => ['--wait', u]), '--', ...cmd],
     WorkingDirectory: cwd, EnvironmentVariables: { PATH: PATHS, HOME: home, ...env }, RunAtLoad: true,
     // 0 = it stayed away on purpose (mac-job.sh). ThrottleInterval: at most one start in 30 s
     ...(keep ? { KeepAlive: { SuccessfulExit: false }, ThrottleInterval: 30 } : {}),
     StandardOutPath: path.join(logs, `launchd-w${c.world}-${name}.log`), StandardErrorPath: path.join(logs, `launchd-w${c.world}-${name}.log`), ...more });
   const loop = (n) => need(path.join(run, c.loops?.[n] ?? stop(`"loops" does not name the ${n} loop`)));
   const alive = `${herald}/h/status`;
-  job('herald', ['/bin/zsh', loop('herald')], { unless: [path.basename(loop('herald')), `${run}/bin/frontier-herald `] });
+  job('herald', ['/bin/zsh', loop('herald')], { files: 65536, unless: [path.basename(loop('herald')), `${run}/bin/frontier-herald `] });
   // (the keeper's loop gives up on purpose after five quick deaths, "needs a person": launchd must not overrule that. The watch tells it)
-  job('keeper', ['/bin/zsh', loop('keeper')], { unless: [path.basename(loop('keeper')), `${run}/bin/frontier-keeper `], wait: [NET, alive], keep: false });
+  job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${run}/bin/frontier-keeper `], wait: [NET, alive], keep: false });
   job('world-goals', ['/bin/zsh', loop('world-goals')], { unless: [path.basename(loop('world-goals')), `--dir ${run}/world-goals-${c.world}`], wait: [NET, alive] });
-  job('gateway', ['/bin/zsh', loop('gateway')], { unless: [path.basename(loop('gateway')), `--port ${services.relay.port} `], wait: [NET, alive] });
+  job('gateway', ['/bin/zsh', loop('gateway')], { files: 16384, unless: [path.basename(loop('gateway')), `--port ${services.relay.port} `], wait: [NET, alive] });
   if (c.quickTunnel) job('tunnel', ['/bin/zsh', path.join(HERE, 'mac-tunnel.sh'), run, services.herald.listen.split(':').pop(), LABEL(c.world, 'herald')], { unless: [`--url ${herald}`], wait: [NET, alive] });
   if (c.residents) { const src = need(at(c.residents.checkout)), f = need(at(c.residents.config)); need(path.join(src, 'scripts/devnet/ai-supervisor.mjs')); job('residents', [NODE, 'scripts/devnet/ai-supervisor.mjs', '--config', f], { unless: [`ai-supervisor.mjs --config ${f}`], wait: [NET, alive, `http://127.0.0.1:${services.relay.port}/`], cwd: src }); }
   if (c.mcp) { const f = need(at(c.mcp.env)), s = need(path.join(at(c.mcp.checkout), 'workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh')); job('mcp', ['/bin/bash', s, f], { unless: [`run-devnet-mcp.sh ${f}`], wait: [alive], cwd: path.resolve(path.dirname(s), '../..') }); }
   if (c.keepAwake) job('awake', ['/usr/bin/caffeinate', '-i', '-s']);
-  // the watch looks once every five minutes, and also after the world has moved: so not through mac-job.sh
-  if (c.watch) { const s = need(path.join(at(c.watch.checkout), 'scripts/devnet/world-watch-loop.sh')); job('watch', []); Object.assign(out.at(-1), { ProgramArguments: ['/bin/zsh', s], StartInterval: 300, WorkingDirectory: at(c.watch.checkout), EnvironmentVariables: { PATH: PATHS, HOME: home, WORLD: String(c.world), ONCE: '1', WATCH_ARGS: String(c.watch.args ?? '').split(/\s+/).map(at).join(' ').trim() } }); delete out.at(-1).KeepAlive; delete out.at(-1).ThrottleInterval; }
+  // the watch looks once every five minutes. After the move it stays off with the rest: it looks at THIS machine's programs, and the server has its own
+  if (c.watch) { const src = at(c.watch.checkout), s = need(path.join(src, 'scripts/devnet/world-watch-loop.sh')); job('watch', ['/bin/zsh', s], { cwd: src, keep: false, env: { WORLD: String(c.world), ONCE: '1', WATCH_ARGS: String(c.watch.args ?? '').split(/\s+/).map(at).join(' ').trim() }, more: { StartInterval: 300 } }); }
   return out;
 }
 

@@ -261,6 +261,7 @@ export function residentsCheck({ summary: s, prev = null, now, limits = DEFAULT_
   const head = `${f.running}/${f.totalResidents} running, ${sends} orders today`;
   if (f.haltedFatal > 0) return { check: check('FAIL', key, `${head}; ${f.haltedFatal} gave up after an error and need a person`, `AI住民${f.haltedFatal}人が停止し、人の手が必要です`), rec };
   if (f.fleetCapHit) return { check: check('OK', key, `${head}; paused until ${s.operatorDayEndsAt}: ${f.fleetCapHit}`, 'AI住民は今日の上限まで動いたので休んでいます'), rec: { ...rec, movedAt: now } };
+  if (f.stopped > 0 && f.stopped + (f.disabled ?? 0) === f.totalResidents) return { check: check('WARN', key, `${head}; all halted on purpose (the HALT file)`, 'AI住民は止められています（HALTファイル）'), rec: { ...rec, movedAt: now } };
   if (!(f.running > 0) && !(f.pausedCap > 0)) return { check: check('FAIL', key, `${head}: nobody acts`, 'AI住民が1人も動いていません'), rec };
   const lv = f.running > 0 ? atLeast(quiet, limits) : 'OK';
   return { check: check(lv, key, `${head}; last order ${round(quiet, 0)} min ago or less (WARN from ${limits.warn}, FAIL from ${limits.fail})`, lv === 'OK' ? 'AI住民は動いています' : `AI住民の命令が${round(quiet, 0)}分間1つも通っていません`), rec };

@@ -59,8 +59,15 @@ export function madeUpBundle(dir, { about = {}, leave = [], residents = [{ id: '
 export const sums = (dir) => { fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true }); fs.writeFileSync(path.join(dir, 'SHA256SUMS'), listFiles(dir).map((f) => `${sha(fs.readFileSync(path.join(dir, f)))}  ${f}\n`).join('')); };
 
 async function freeShift(ports) {
-  const free = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
-  for (let shift = 2000 + 300 * (process.pid % 10); shift < 7000; shift += 300) if ((await Promise.all(ports.map((p) => free(p + shift)))).every(Boolean)) return shift;
+  const open = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(null)); s.listen(p, '127.0.0.1', () => r(s)); });
+  for (let k = 0; k < 17; k++) {
+    const shift = 2000 + 300 * ((process.pid + k) % 17);
+    // held until this process ends: the services take their ports only minutes later, and another rehearsal must not choose the same ones
+    const mine = await open(40000 + shift); if (!mine) continue;
+    const got = await Promise.all(ports.map((p) => open(p + shift))); for (const s of got) if (s) await new Promise((r) => { s.close(r); });
+    if (got.every(Boolean)) { mine.unref(); return shift; }
+    mine.close();
+  }
   throw new Error('no free ports');
 }
 
@@ -130,8 +137,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     const after = held();
     check(`everything is back as it was (${Object.keys(before).length} files, and the later march)`, same(before, after), JSON.stringify([before, after]));
     await step('server 2: every service starts on it, but the residents stay halted', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the residents are halted[\s\S]*the world runs here/ });
-    fs.rmSync(path.join(root, 'var/lib/wylls/ai-supervisor/HALT'));
-    await step('… until the owner lets them act', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /start +wylls-ai-supervisor/ });
+    check('… and their supervisor is up all the same', (await run(...systemctl('is-active', 'wylls-ai-supervisor.service'))).status === 0);
     const now = fs.readFileSync(path.join(root, 'var/lib/wylls/world-goals/archive-w4.jsonl'));
     check('… and the judge took up its old history', sha(now.subarray(0, kept.length)) === sha(kept));
   }
@@ -195,7 +201,9 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     if (restore) { await lostAndRebuilt(); return { ok: true, steps, dir: T }; }
     await step('harden.sh without --go changes nothing', ...harden, { says: /WOULD: useradd/ });
     check('… and it changed nothing', !fs.existsSync(path.join(root, 'etc/wylls')) && !/(^|\n)(apt-get|useradd|systemctl) /.test(fs.readFileSync(asked, 'utf8')));
+    fs.writeFileSync(path.join(T, 'ufw-rules'), 'ufw allow out to any port 22 proto tcp\n'); // (going out over SSH is not coming in)
     await step('harden.sh --go', ...go(harden), { says: /SSH takes keys only/ });
+    check('… an outgoing rule is not taken for the one that lets SSH in', /^ufw allow 22\/tcp$/m.test(fs.readFileSync(path.join(T, 'ufw-rules'), 'utf8')));
     const first = snapshot(); fs.writeFileSync(asked, '');
     await step('harden.sh --go, twice', ...go(harden));
     check('… the second time changes nothing', same(first, snapshot()) && !/(^|\n)(apt-get|useradd|groupadd|ufw allow|systemctl (?!try-reload-or-restart ssh\n))|--force/.test(fs.readFileSync(asked, 'utf8')), fs.readFileSync(asked, 'utf8'));
@@ -235,7 +243,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     check('… the marches in the keeper\'s journal are the old machine\'s', marches(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite')) === marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')) && marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')).length > 5);
     await step('cutover state, twice', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /done already/ });
     fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
-    await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env/ });
+    await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
     check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && t.includes('reveal_floor = 36000000'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
     await step('cutover writers without the words is refused', ...node('cutover', 'writers', '--go'), { want: 1, says: /--old-machine-stopped/ });
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the world runs here/ });
@@ -267,7 +275,8 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     const laid = backup('lay', path.join(T, 'back'), ...was.args);
     ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('it is not put on the old machine while a loop runs there', ...laid, { want: 1, says: /still runs here/ });
     const moved = () => fs.existsSync(path.join(was.run, 'MOVED-TO-SERVER')), wasOff = moved();
-    ps('nothing'); await step('… and then it is', ...laid, { says: /OK +laid/ });
+    ps('nothing'); await step('… nor is an hourly backup taken for a last copy', ...backup('lay', madeUpBundle(path.join(T, 'hourly'), { about: { writersStopped: false } }), ...was.args), { want: 1, says: /still ran/ });
+    await step('… and then it is', ...laid, { says: /OK +laid/ });
     check('the restart jobs of the old machine were off since its last copy, and may start again now', wasOff && !moved());
     check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
 

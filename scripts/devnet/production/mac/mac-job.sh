@@ -4,12 +4,12 @@
 #   2. does the program run already, started by hand? Then this one stays away
 #   3. does everything it needs answer? It waits for that: after a restart the network and the herald come up later than this
 #
-#   mac-job.sh NAME RUN-DIR [--unless TEXT]… [--wait URL]… -- PROGRAM ARG…
+#   mac-job.sh NAME RUN-DIR [--files N] [--unless TEXT]… [--wait URL]… -- PROGRAM ARG…
 # Ends with 0 when it stays away: launchd then leaves it alone (KeepAlive.SuccessfulExit = false).
 set -u
 NAME=${1:?}; RUN=${2:?}; shift 2
-unless=(); waits=()
-while (( $# )) && [[ $1 != -- ]]; do case $1 in --unless) unless+=("$2");; --wait) waits+=("$2");; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
+unless=(); waits=(); files=
+while (( $# )) && [[ $1 != -- ]]; do case $1 in --unless) unless+=("$2");; --wait) waits+=("$2");; --files) files=$2;; *) print -u2 "mac-job: unknown argument $1"; exit 0;; esac; shift 2; done
 (( $# > 1 )) || { print -u2 "mac-job: no program"; exit 0; }
 shift
 say() { print -r -- "$(date '+%F %T %Z') $NAME: $1"; }
@@ -36,5 +36,7 @@ for u in $waits; do
   until /usr/bin/curl -s -o /dev/null --max-time 10 -- $u; do (( n++ % 60 )) || say "waits for ${u%%\?*}"; sleep ${MAC_JOB_PAUSE:-5}; done
 done
 stays && exit 0   # (minutes may have passed)
+# launchd gives its jobs 256 open files: a herald with 200 visitors would refuse the next one. The numbers are the server units'
+[[ -z $files ]] || ulimit -Sn $files || say "only $(ulimit -Sn) open files are allowed"
 say "starts"
 exec "$@"
