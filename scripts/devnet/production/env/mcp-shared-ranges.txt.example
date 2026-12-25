@@ -1,0 +1,16 @@
+# /etc/wylls/mcp-shared-ranges.txt: addresses that many people share. The public MCP server gives each of them a larger allowance, and
+# nothing else: no trust, no key, no tool. In force once WYLLS_MCP_PUBLIC_SHARED_RANGES names this file in mcp-public.env.
+# One range a line (one address: /32), `#` begins a comment. root:wylls 0640, no secret in it. Edit it while the server runs: it is read
+# again within a minute. A line that is not a range keeps the last good list, and at the next start it stops the server, so look after a
+# change: journalctl -u wylls-mcp-public -n 20
+
+# Anthropic (Claude), read on 2026-12-26, "outbound" on https://platform.claude.com/docs/en/api/ip-addresses. They do not change without notice.
+160.79.104.0/21
+153.61.208.0/20
+
+# OpenAI (ChatGPT) publishes about 400 ranges and changes them now and then: https://openai.com/chatgpt-connectors.json. This prints them as
+# lines for this file; put them here in the place of the old ones (2000 lines at most):
+#   curl -fsS https://openai.com/chatgpt-connectors.json | /opt/wylls/current/node/bin/node -e 'for (const p of JSON.parse(fs.readFileSync(0)).prefixes) console.log(p.ipv4Prefix ?? p.ipv6Prefix)'
+
+# An office, a school or an event whose address you were told: say who it is and until when
+#203.0.113.7/32   # example

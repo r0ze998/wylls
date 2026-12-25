@@ -186,17 +186,18 @@ export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }) {
 export const FILL = Object.freeze([
   ['/etc/wylls/world.env', null, [['CHANGE-ME-64-hex-ruleset-hash', 'rulesetHash']]],
   ['/etc/wylls/herald.env', null, [['world.CHANGE-ME.example', 'worldHost']]],
-  ['/etc/wylls/mcp-public.env', null, [['mcp.CHANGE-ME.example', 'mcpHost']]],
+  ['/etc/wylls/mcp-public.env', null, [['mcp.CHANGE-ME.example', 'mcpHost'], ['world.CHANGE-ME.example', 'worldHost', 'behind #']]],
   ['/etc/wylls/status.env', null, [['CHANGE-ME.example', 'worldHost']]],
   ['/etc/wylls/cloudflared.yml', 'edge/cloudflared.yml.example', [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
   ['/etc/nginx/conf.d/wylls.conf', 'edge/nginx-wylls.conf.example', [['world.CHANGE-ME.example', 'worldHost'], ['mcp.CHANGE-ME.example', 'mcpHost']]],
 ]);
-/** One file filled → {text, missing: answers still needed, other: answers the file contradicts}. */
+/** One file filled → {text, missing: answers still needed, other: answers the file contradicts}. A pair marked `behind #` stands only in lines that wait for a decision: filled, never asked for. */
 export function fillText(text, pairs, answers) {
   const missing = [], other = [];
   let t = text;
   const live = () => t.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
-  for (const [mark, key] of pairs) {
+  for (const [mark, key, behind] of pairs) {
+    if (behind) { if (answers[key] !== undefined) t = t.replaceAll(mark, answers[key]); continue; }
     if (live().includes(mark)) { if (answers[key] === undefined) missing.push(key); else t = t.replaceAll(mark, answers[key]); }
     else if (answers[key] !== undefined && !live().includes(answers[key])) other.push(key);
   }

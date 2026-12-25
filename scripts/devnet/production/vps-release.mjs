@@ -111,7 +111,7 @@ export const ENV_TARGETS = Object.freeze({
   'world.env.example': [`${ETC}/world.env`, 0o640], 'herald.env.example': [`${ETC}/herald.env`, 0o640], 'gateway.env.example': [`${ETC}/gateway.env`, 0o640],
   'world-goals.env.example': [`${ETC}/world-goals.env`, 0o640], 'mcp-public.env.example': [`${ETC}/mcp-public.env`, 0o640],
   'ai-supervisor.env.example': [`${ETC}/ai-supervisor.env`, 0o640], 'status.env.example': [`${ETC}/status.env`, 0o640], 'tunnel.env.example': [`${ETC}/tunnel.env`, 0o640], 'backup.env.example': [`${ETC}/backup.env`, 0o640],
-  'watch-wallets.json.example': [`${ETC}/watch-wallets.json`, 0o640],
+  'watch-wallets.json.example': [`${ETC}/watch-wallets.json`, 0o640], 'mcp-shared-ranges.txt.example': [`${ETC}/mcp-shared-ranges.txt`, 0o640],
   'rpc.env.example': [`${ETC}/credentials/rpc.env`, 0o400], 'keeper.toml.example': [`${ETC}/credentials/keeper.toml`, 0o400],
   'alert.env.example': [`${ETC}/credentials/alert.env`, 0o400],
 });

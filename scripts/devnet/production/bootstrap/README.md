@@ -62,6 +62,14 @@ The move (players notice from here on):
       add --file /var/lib/wylls/mcp/keys.json --label <name> --kind ai --operator <who runs it>
     ```
 
+17. An AI without a key gets nothing until you decide otherwise. After that decision: take the `#` away from the lines of the last block in `/etc/wylls/mcp-public.env` (its lines about play only after a yes to play too), `systemctl restart wylls-mcp-public`, and look. This reads everything once and plays nothing:
+
+    ```
+    /opt/wylls/current/node/bin/node /opt/wylls/current/src/workstreams/03-composability/mcp/e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-world 4
+    ```
+
+    `/etc/wylls/mcp-shared-ranges.txt` names addresses that many people share (hosted AI services, an office, an event), so that the first few do not use up everybody's reads. It says how to add a line; that needs no restart.
+
 If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: carry it back before the old keeper starts, or the marches accepted here are forgotten. On the server: `state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. Then start the old loops.
 
 ## Backup, and what to do when the server is lost
@@ -88,7 +96,7 @@ rm -r /root/opened
 
 No new server yet? The old machine can run the world meanwhile: `state-backup.mjs lay opened --restore --old-machine <run directory> --residents-config … --mcp-keys …`, then start its loops. When the new server is ready, that is a move again (step 10).
 
-Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts.
+Compare the paying wallets' addresses with the ones you know (`frontier-keeper --config … --print-addresses`): anybody can encrypt a file to your public key, but only the real backup has your wallets in it. AI residents that were halted stay halted; `rm /var/lib/wylls/ai-supervisor/HALT`, then `systemctl restart wylls-ai-supervisor` lets them act again. What happened after the last backup is missing: up to an hour of accepted but not yet revealed marches, and of the day's counts. So are changes you made by hand to the other settings files in `/etc/wylls` (`gateway.env`, `mcp-public.env`, `mcp-shared-ranges.txt`): keep a note of them.
 
 ## Rehearsal
 

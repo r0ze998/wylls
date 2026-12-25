@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
 import os from 'node:os';
+import { parseRanges, rangeMatcher } from '../../../workstreams/03-composability/mcp/src/shared-ranges.mjs';
 import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
 import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
@@ -171,6 +172,15 @@ test('env / config templates carry placeholders only: no key material, devnet on
     assert.doesNotMatch(t, /\/Users\/r0ze/, `${f}: an operator home path`);
     assert.doesNotMatch(t, /api-key=[A-Za-z0-9-]{12,}/i, `${f}: a provider key`);
   }
+});
+
+test('the list of addresses that many people share is there from the first start on, and the MCP server could start with it', () => {
+  // (a line that is added later then needs no restart; without the file, or with an empty one, the server would not start once the setting is on)
+  const file = 'env/mcp-shared-ranges.txt.example', shared = rangeMatcher(parseRanges(fs.readFileSync(path.join(PROD, file), 'utf8')));
+  assert.deepEqual(['160.79.106.35', '153.61.210.1', '203.0.113.7', '127.0.0.1'].map(shared), [true, true, false, false], 'the hosted AI service whose ranges are fixed; the example of an office stays an example');
+  const target = /'mcp-shared-ranges\.txt\.example': \[`\$\{ETC\}\/([^`]+)`, 0o640\]/.exec(fs.readFileSync(path.join(PROD, 'vps-release.mjs'), 'utf8'))?.[1];
+  assert.equal(target, 'mcp-shared-ranges.txt', 'installed for root:wylls, which the server\'s user belongs to');
+  assert.match(fs.readFileSync(path.join(PROD, 'env/world4/mcp-public.env.example'), 'utf8'), new RegExp(`^#?WYLLS_MCP_PUBLIC_SHARED_RANGES=/etc/wylls/${target}$`, 'm'));
 });
 
 test('the RPC template names a primary and a fallback for each service that can use one, and the gaps', () => {

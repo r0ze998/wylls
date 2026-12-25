@@ -94,12 +94,20 @@ test('what a person types is checked; a filled file is left alone, a contradicti
   const done = fillText(text, pairs, good); assert.deepEqual([done.missing, done.other], [[], []]); assert.ok(!/CHANGE-ME/.test(done.text));
   assert.equal(fillText(done.text, pairs, {}).text, done.text); assert.deepEqual(fillText(done.text, pairs, { worldHost: 'other.example' }).other, ['worldHost']);
 });
+test('a line that waits for a decision behind a # is filled too: later only the # is taken away; it is never asked for', () => {
+  const pairs = [['mcp.CHANGE-ME.example', 'mcpHost'], ['world.CHANGE-ME.example', 'worldHost', 'behind #']], text = 'ORIGIN=https://mcp.CHANGE-ME.example\n#URL=https://world.CHANGE-ME.example\n';
+  const r = fillText(text, pairs, { mcpHost: 'mcp.example.net', worldHost: 'world.example.net' }); assert.deepEqual(r, { text: 'ORIGIN=https://mcp.example.net\n#URL=https://world.example.net\n', missing: [], other: [] });
+  assert.deepEqual(fillText(text, pairs, {}).missing, ['mcpHost']); assert.deepEqual(fillText(r.text, pairs, { worldHost: 'other.example' }), { text: r.text, missing: [], other: [] });
+  // the shipped file: with every # of the launch's block taken away nothing is left to fill
+  const [, , fills] = FILL.find(([f]) => f === '/etc/wylls/mcp-public.env'), shipped = readFileSync(new URL('../production/env/world4/mcp-public.env.example', import.meta.url), 'utf8');
+  const open = fillText(shipped, fills, { mcpHost: 'mcp.example.net', worldHost: 'world.example.net' }).text.replace(/^#(?=WYLLS_)/gm, ''); assert.doesNotMatch(open, /^[^#].*CHANGE-ME/m); assert.match(open, /^WYLLS_MCP_PUBLIC_WORLD_URL=https:\/\/world\.example\.net$/m);
+});
 test('every CHANGE-ME of the shipped settings has somebody who fills it', () => {
   const at = (f) => new URL(`../production/${f}`, import.meta.url), read = (f) => { try { return readFileSync(at(f), 'utf8'); } catch { return null; } };
   for (const [file, template, pairs] of FILL) {
     const name = file.split('/').at(-1), text = template ? read(template) : read(`env/world4/${name}.example`) ?? read(`env/${name}.example`);
     let left = text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'); assert.match(left, /CHANGE-ME/, file);
-    for (const [mark] of pairs) { assert.ok(left.includes(mark), `${file}: ${mark}`); left = left.replaceAll(mark, ''); }
+    for (const [mark, , behind] of pairs) { assert.ok((behind ? text : left).includes(mark), `${file}: ${mark}`); left = left.replaceAll(mark, ''); }
     assert.doesNotMatch(left, /CHANGE-ME/, file);
   }
 });
