@@ -56,6 +56,26 @@ const SELECTED: [&str; 31] = [
     "tests::fkc_loud_check_funding_only_reads",
 ];
 
+/// The files the selected tests live in and their module paths.
+const FILES: [(&str, &str); 3] = [
+    ("engine.rs", "engine::tests::"),
+    ("lib.rs", "tests::"),
+    ("health.rs", "health::tests::"),
+];
+
+/// The file and the name of a test path (`health::tests::x` → `health.rs`,
+/// `x`).
+fn place(test: &str) -> (&'static str, &str) {
+    let name = test.rsplit("::").next().unwrap();
+    let module = &test[..test.len() - name.len()];
+    let file = FILES
+        .iter()
+        .find(|(_, m)| *m == module)
+        .map(|(f, _)| *f)
+        .unwrap_or_else(|| panic!("{test}: its file is not in FILES"));
+    (file, name)
+}
+
 /// Helpers the selected tests build their keeper or payers with.
 const HELPERS: [(&str, &str); 3] = [
     ("engine.rs", "fn key_free_payers"),
@@ -131,8 +151,7 @@ fn selected(file: &str, module: &str) -> Vec<String> {
 
 #[test]
 fn ci_filter_selects_exactly_the_reviewed_key_free_tests() {
-    let mut got = selected("engine.rs", "engine::tests::");
-    got.extend(selected("lib.rs", "tests::"));
+    let got: Vec<String> = FILES.iter().flat_map(|(f, m)| selected(f, m)).collect();
     // Helpers under the prefixes (not tests) are allowed but are checked too.
     let helpers: Vec<String> = got
         .iter()
@@ -143,12 +162,7 @@ fn ci_filter_selects_exactly_the_reviewed_key_free_tests() {
         assert!(got.iter().any(|g| g == want), "{want} is not in the source");
     }
     for h in &helpers {
-        let name = h.rsplit("::").next().unwrap();
-        let file = if h.starts_with("engine::") {
-            "engine.rs"
-        } else {
-            "lib.rs"
-        };
+        let (file, name) = place(h);
         let s = src(file);
         let b = body(&s, &format!("fn {name}"));
         // A helper is never itself a test.
@@ -188,7 +202,7 @@ fn src_files(dir: &Path, rel: &str, out: &mut Vec<String>) {
 
 /// verify-pr296: `cargo test -- tg6_ …` selects every test whose full path
 /// CONTAINS a prefix, in any module of the lib, not only the names in
-/// engine.rs / lib.rs that start with one. So no `fn` or `mod` anywhere in
+/// [`FILES`] that start with one. So no `fn` or `mod` anywhere in
 /// `src/` may contain a prefix unless it is one of the names the two tests
 /// above review (a key-deriving `care::tests::seeded_fkc_probe` would
 /// otherwise run in PR CI unchecked).
@@ -197,8 +211,6 @@ fn no_other_lib_item_matches_the_ci_filter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![];
     src_files(&root, "", &mut files);
-    let mut reviewed: Vec<String> = selected("engine.rs", "engine::tests::");
-    reviewed.extend(selected("lib.rs", "tests::"));
     let mut bad = vec![];
     for f in &files {
         let s = src(f);
@@ -222,11 +234,11 @@ fn no_other_lib_item_matches_the_ci_filter() {
             if !PREFIXES.iter().any(|p| name.contains(p)) {
                 continue;
             }
+            // (reviewed by the two tests around this one)
             let ok = kind == "fn"
-                && (f == "engine.rs" || f == "lib.rs")
-                && reviewed
-                    .iter()
-                    .any(|r| r.rsplit("::").next() == Some(&name));
+                && FILES.iter().any(|(file, m)| {
+                    file == f && selected(file, m).contains(&format!("{m}{name}"))
+                });
             if !ok {
                 bad.push(format!("{f}: {kind} {name}"));
             }
@@ -241,10 +253,7 @@ fn no_other_lib_item_matches_the_ci_filter() {
 #[test]
 fn selected_tests_and_their_helpers_use_no_key() {
     for t in SELECTED {
-        let (file, name) = match t.strip_prefix("engine::tests::") {
-            Some(n) => ("engine.rs", n),
-            None => ("lib.rs", t.strip_prefix("tests::").unwrap()),
-        };
+        let (file, name) = place(t);
         let s = src(file);
         let b = body(&s, &format!("fn {name}("));
         for k in KEY_PATHS {
