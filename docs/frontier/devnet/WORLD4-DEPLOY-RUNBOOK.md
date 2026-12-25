@@ -217,7 +217,7 @@ does so quietly.
 | the log | one line at the start and one per turn: `turn 120: settled through 118, lag 1, 67 provinces, 6.0 turns an hour (the clock: 6) \| money ok: about 8.4 days left at 1.142 SOL a day (measured); SOL: funders …, turn wallets … (32 of 32 can pay), march wallets … (150 of 150 can pay)`. It begins with `WARNING:` when the money is low or a province is late, comes at once when a state changes, and again every five minutes while the money is critical |
 | `/v1/status` (token) | `funding` and `settling`: the same numbers |
 | `/metrics` | `frontier_keeper_pool_lamports{pool=…}`, `_unpaid_writes`, `_money_days_left`, `_money_level` (0 ok, 1 low, 2 critical, 3 empty), `_turns_behind`, `_provinces_late` |
-| the herald's `/h/status` | `settling`: from the chain alone, so it is right when the keeper is dead (also in `/h/season`, which the page reads); `keeper`: the keeper's own report, copied number by number from its health file (`report` is `silent` when the file is older than 15 minutes) |
+| the herald's `/h/status` | `settling`: from the chain alone, so it is right when the keeper is dead (also in `/h/season`, which the page reads). It is judged at `asOf`, the chain time up to which the herald has read everything; `null` while a herald just started is still reading what it missed; `keeper`: the keeper's own report, copied number by number from its health file (`report` is `silent` when the file is older than 15 minutes) |
 
 | state | means | do |
 |---|---|---|
@@ -228,7 +228,7 @@ does so quietly.
 | settling `stopped` | behind, and no province has moved for 3 turns | the keeper is dead, unpaid or cut off |
 
 The days left are an estimate until the keeper has seen two hours of its own spending, and measured from then on (the
-samples are in the journal and survive a restart). `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
+samples are in the journal and survive a restart; time the keeper was down is left out). `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
 `<journal>.health.json`, `"off"` for none; numbers and words only, no address, key or path).
 
 ## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)

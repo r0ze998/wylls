@@ -134,18 +134,17 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
             }
             // Without a chain read of its own: the clock goes on, and a
             // read of an hour leaves the log and the health file current.
-            self.beat(None);
+            self.beat(false);
             if let Some(r) = out {
                 return r;
             }
         }
     }
 
-    /// loud-keeper: one beat; `now` when the clock and the balances were
-    /// just read.
-    fn beat(&mut self, now: Option<i64>) {
+    /// loud-keeper: one beat; `fresh`: the balances were just read.
+    fn beat(&mut self, fresh: bool) {
         self.health
-            .beat_from(now, now.is_some(), self.engine, self.payers, self.journal);
+            .beat_from(fresh, self.engine, self.payers, self.journal);
     }
 
     /// One side care step (see the module docs); a no-op when nothing is due.
@@ -186,6 +185,7 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
                 return;
             }
         };
+        self.health.saw_clock(clock.unix_timestamp);
         // The slot never goes back behind the tick's (keys and sent slots).
         let slot = clock.slot.max(self.tick_slot);
         if let Err(e) = self
@@ -201,7 +201,7 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
             return;
         }
         self.side.last_error = None;
-        self.beat(Some(clock.unix_timestamp));
+        self.beat(true);
         let planned = plan_care(self.payers, self.engine, slot);
         if planned == 0 {
             return;
