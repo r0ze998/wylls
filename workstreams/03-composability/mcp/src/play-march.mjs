@@ -82,7 +82,9 @@ export function marchNews(l) {
   const more = { ...(at ? { to: spot({ p: at[0], q: at[1], tile: at[2] }) } : {}),
     ...(c ? { keep: { heldBy: nation(c.holder), guard: whole(c.guard), ...(nation(c.contender) ? { beingTakenBy: nation(c.contender), turnsHeld: c.progress, turnsNeeded: c.of } : {}) } } : {}) };
   if (l.what === 'answered') return { turn: l.turn ?? null, says: `the march whose answer was lost: ${FOUND[l.state] ?? l.state}` };
-  if (l.what === 'ended') return { turn: l.arrived ?? l.turn, says: `your army of ${whole(l.sent)} reached ${keep} and ${ENDS[l.end] ?? l.end}: ${whole(l.left)} left${l.stands === 'home' ? ', at home now' : ''}`, ...more };
+  // (what is told is how it stood in that turn: the count goes on, and the map has it)
+  const map = at && l.end === 'Stays' && nation(c?.contender) ? { now: `get_map_view {"p":${at[0]},"q":${at[1]}} shows how many turns it has stood there by now` } : {};
+  if (l.what === 'ended') return { turn: l.arrived ?? l.turn, says: `your army of ${whole(l.sent)} reached ${keep} and ${ENDS[l.end] ?? l.end}: ${whole(l.left)} left${l.stands === 'home' ? ', at home now' : ''}`, ...more, ...map };
   if (l.what === 'taken') return { turn: l.turn, says: `${keep} belongs to your nation now`, ...more };
   if (l.what === 'not-taken') return { turn: l.turn, says: `${keep} was not taken: your army stands there no longer`, ...more };
   return null;

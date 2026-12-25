@@ -195,7 +195,7 @@ An MCP client cannot sign, and the server holds no key. So a small **local** pro
 |---|---|
 | `play_status` | your resident, its village and stores, the turn, what the operator pays, whether the server is in dry run (`server.mode`), and how your marches ended |
 | `play_options` | the orders you may ask for this turn, each with its reason and what holds it back |
-| `play_act {choice}` | asks for ONE of them. One order per turn (10 minutes) |
+| `play_act {choice}` | asks for ONE of them, or for `"suggested"`. One order per turn (10 minutes); to wait needs no call, turns pass by themselves |
 
 No `npm ci` is needed. One command per client:
 

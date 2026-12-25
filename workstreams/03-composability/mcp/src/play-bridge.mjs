@@ -35,7 +35,7 @@ import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
-import { NEVER_OFFERED, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, chosenWar } from './play-march.mjs';
+import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, chosenWar } from './play-march.mjs';
 
 export * from './play-remote.mjs';
 export * from './play-march.mjs';
@@ -44,6 +44,15 @@ const plain = v => JSON.parse(JSON.stringify(v ?? null, (_, x) => (typeof x === 
 let liveBridge = false;
 /** A turn kept for an army that a late province still holds up: when to look again (the wait is never longer than some minutes, 13-citizens war.mjs SETTLE_WAIT_SECS). */
 const ASK_AGAIN_SECS = 120;
+/** How long a suggestion that was told still counts once its turn is over (somebody may think across a turn's end). */
+const TOLD_MS = 300_000;
+/**
+ * Whether what is suggested now (`now`) is another thing than what this player was last told (`told`; null: nothing yet, or an
+ * order went since): both `{choice, aim, turn, at}`. What was told in another turn counts for some minutes only, so a player that
+ * asks for the suggestion once a turn, without looking, gets the one of that turn.
+ */
+export const otherThanTold = (told, now) => told !== null && (told.turn === now.turn || now.at - told.at < TOLD_MS)
+  && (told.choice !== now.choice || (isMarch(now.choice) && !sameAim(told.aim, now.aim)));
 /** `detail` of an order that the relay took: its transaction has a name, only its landing is not confirmed. */
 const TAKEN = /^transaction [1-9A-HJ-NP-Za-km-z]{64,90}$/;
 /** The `march` lines at the end of this player's decision log (the last half megabyte: months of play); [] when it cannot be read. */
@@ -74,6 +83,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   let dryRuns = 0, refusal = null, up = null, busy = Promise.resolve();
   /** The marches this player was shown: `march:<army>` → where it would go (play-march.mjs aimOf). */
   const shown = new Map();
+  /** The suggestion this player was last told (otherThanTold). */
+  let told = null;
   const realFetch = globalThis.fetch;
   const patched = (url, init) => (String(url instanceof Request ? url.url : url).startsWith(`${SHIM_BASE}/`) ? shim(url, init) : realFetch(url, init));
   globalThis.fetch = patched;
@@ -113,6 +124,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const lim = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, limits.maxSendsDay ?? 48) };
   /** What is told to a player who asked to wait, or for the suggestion while that is to wait (`rule`: localRule's word). */
   const waited = rule => (rule ? `nothing was sent: to wait is what is suggested this turn (${rule.why}); play_options says what holds each order back` : 'nothing was sent: you asked to wait');
+  /** The same where the suggestion has become another one than the player was told (`was`: that one's id; `rule`: the one of now; `line`: its line in the options). */
+  const moved = (was, rule, line) => (rule.choice === 'wait' ? `nothing was sent: what is suggested has changed: you were told "${was}", now it is to wait (${rule.why}); play_options says what holds each order back`
+    : `not sent: what is suggested has changed: you were told ${was === rule.choice ? 'of another march (its keep, its guard or the way there was another)' : was === 'wait' ? 'to wait' : `"${was}"`}, now it is "${rule.choice}" (${line?.why ?? rule.why}). Ask for "${rule.choice}" to send it`);
   /** Where the port says the player's own armies go, or null (a port without that word). */
   const placesOf = W => { try { return W.marches?.places?.() ?? null; } catch { return null; } };
   const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: c.why ?? null, ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held } : {}) });
@@ -162,6 +176,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const options = c.candidates.map(x => offer(x.kind === 'muster' ? musterFor(x, own.find(y => y.id === x.id)) : x, W, war)), aim = aimOf(war, placesOf(W));
     shown.clear();
     if (aim) shown.set(aim.id, aim);
+    told = { choice: rule.choice, aim, turn: obs.bell, at: now() };
     return { ...(W.server?.server?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), turn: obs.bell, ...mayAct({ halted: isHalted(), blocked, wait, now: now() }),
       options, suggested: rule.choice, suggestedWhy: options.find(x => x.id === rule.choice)?.why ?? rule.why, ...(kept ? { askAgainInSecs: ASK_AGAIN_SECS } : {}),
       notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), ...(obs.holding ? [marchNote(war)].filter(Boolean) : []), NEVER_OFFERED, ...(c.why ?? [])], oneOrderPerTurn: true };
@@ -177,11 +192,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     refusal = null;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
     st.nextDecisionBell = -1;
-    let offered = null, picked = null, rule = null;
+    let offered = null, picked = null, rule = null, was = null;
     const provider = { name: 'mcp-client', charges: false, decide: ({ candidates, obs }) => {
       offered = candidates.map(x => offer(x, W, obs.war));
-      if (choice === 'suggested') rule = localRule({ candidates });
-      picked = rule?.choice ?? choice;
+      if (choice === 'suggested') {
+        rule = localRule({ candidates });
+        const sug = { choice: rule.choice, aim: aimOf(obs.war, placesOf(W)), turn: obs.bell, at: now() };
+        if (otherThanTold(told, sug)) was = told.choice;
+        told = sug;
+      }
+      picked = was !== null ? 'wait' : rule?.choice ?? choice;
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
     const send = async (order, o) => W.transport.send(order, o);
@@ -196,6 +216,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       Object.assign(res, { sent: false, why: `not sent: ${changed.why}. Ask for "${changed.aim.id}" to send it`, nowOnOffer: { id: changed.aim.id, ...changed.march } });
       shown.set(changed.aim.id, changed.aim);   // (told now, and only now)
     }
+    else if (was !== null && r.did === 'wait') {
+      const line = offered.find(x => x.id === rule.choice);
+      Object.assign(res, { sent: false, why: moved(was, rule, line), nowSuggested: { id: rule.choice, ...(line?.march ? { march: line.march } : {}) } });
+      if (told.aim?.id === rule.choice) shown.set(rule.choice, told.aim);
+    }
     // (the province the army stands in is a turn late: an army cannot leave it yet)
     else if (r.did === 'war-wait') Object.assign(res, { did: 'wait', sent: false, why: `not sent: ${r.why}. Ask again in a few minutes`, askAgainInSecs: ASK_AGAIN_SECS });
     else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
@@ -204,6 +229,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       Object.assign(res, { march }, marchNext(res.outcome, march, res.sent === true));
       if (res.sent === false && refusal?.code) Object.assign(res, { code: refusal.code, detail: refusal.message });
     }
+    if (r.did === 'act' && res.sent !== false) told = null;
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS });
     return { ...res, log: said };
@@ -225,7 +251,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     },
     async callTool(name, args) {
       if (Object.hasOwn(own, name)) {
-        if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, or "suggested"'), { code: 'BadRequest' }));
+        if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, "suggested" or "wait"'), { code: 'BadRequest' }));
         if (name !== 'play_act' && args && Object.keys(args).length) return failed(Object.assign(new Error('this tool takes no arguments'), { code: 'BadRequest' }));
         try { return text(await serial(() => own[name](args ?? {}))); } catch (e) { return failed(e); }
       }
