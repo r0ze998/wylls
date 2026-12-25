@@ -98,7 +98,8 @@ test('milestones: reached from state, the first load records quietly, later ones
   assert.equal(next.record.seen['first-win'].bell, 44);
   setLang('ja');
   // (hud-4, UX design 11.13: a province in words — the nation on whose side it lies and its ring — not coordinates; the timeline counts turns)
-  assert.match(String(M.renderBanner(next.fresh[1], 2)), /最初の勝利：[^<]+方面・第4輪の州/);
+  // (p3-milestones-phone-readability: the title may break after 「：」 and before 「第4輪の州」, never inside them)
+  for (const drawn of [M.renderBanner(next.fresh[1], 2), M.renderTimeline(next.record)]) assert.match(String(drawn), /最初の勝利：\u200b[^<]+方\u2060面・\u200b第\u20604輪の\u2060州</);
   assert.match(String(M.renderTimeline(next.record)), /<span class="tl-bell">ターン 44<\/span>/);
   assert.doesNotMatch(String(M.renderTimeline(next.record)) + String(M.renderBanner(next.fresh[1], 2)), /第\d+鐘|州 -?\d/);
   setLang('en');
