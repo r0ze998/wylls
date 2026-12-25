@@ -222,10 +222,11 @@ const usesWords = x => [...x.items.map(i => BUILDINGS[BUILD_ITEMS[i].resource]),
 /**
  * (p3-outlook-phone-readability) A name and its figure stay on one line where the words wrap — 「金 155/20 ✓」, "turn 118",
  * "200 Spearmen" —, and a dot between two stores ends a line, never starts one: no-break spaces, and word joiners inside a
- * Japanese name (else the line would break in it: 「鉱 / 石 45/40」). The same words. Pure.
+ * Japanese name (else the line would break in it: 「鉱 / 石 45/40」). The same words. Pure. (\u30fc is the long-vowel mark, which
+ * Unicode counts to no one script.)
  */
 const together = s => String(s).replace(/(?<=\p{L}) (?=[+\d])|(?<=\d) (?=\p{Lu})| (?=[✓·])/gu, '\u00a0')
-  .replace(/(?:\p{sc=Han}+\p{sc=Hira}*|[\p{sc=Kana}ー]+|\p{sc=Hira}+)(?=\u00a0[+\d])/gu, w => [...w].join('\u2060'));
+  .replace(/(?:\p{sc=Han}+\p{sc=Hira}*|[\p{sc=Kana}\u30fc]+|\p{sc=Hira}+)(?=\u00a0[+\d])/gu, w => [...w].join('\u2060'));
 
 /** One outlook item in one line (plain text, the current language). */
 export const outlookLine = x => together(lineOf(x));

@@ -100,7 +100,7 @@ export const plotPermanentText = () => L`建てたあとは動かせません。
  * (p3-plots-phone-readability-1225) A Japanese rate's unit stays on the line of its number: 「+3.3/」 ended one line of the
  * Village card (and of the "started" notice) and 「ターン」 began the next. U+2060 after the slash: no width, no break, not read out.
  */
-const unitKept = s => s.replace(/\/(?=時|ターン)/, '/\u2060');
+const unitKept = s => s.replace(/\/(?=[\p{sc=Han}\p{sc=Kana}])/u, '/\u2060');
 /** (p3-plots-phone-readability-1225) Whether the page is laid out for a phone held upright (frontier.css, the same width). */
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 
@@ -191,7 +191,7 @@ export function plotRefusalText(code, item = null, small = false) {
  * line: at 390 px the Japanese one is wider than the screen and lost its beginning. A phone has no Esc key, and "Cancel"
  * stands under the map there: the words about the key are left out.
  */
-export const plotMissText = item => { const s = L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`; return narrow() ? s.replace(/\s*[（(]Esc[^）)]*[）)]/, '') : s; };
+export const plotMissText = item => { const s = L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`; return narrow() ? s.replace(/\s*\p{Ps}Esc[^\p{Pe}]*\p{Pe}/u, '') : s; };
 
 /**
  * The card that stands with the lens (the hand's build card, while a tile is picked — app.mjs startBuildPick): every lit
