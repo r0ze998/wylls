@@ -126,7 +126,7 @@ describe('the titles of cooperation between nations', { concurrency: 4 }, () => 
       await page.waitForFunction(([s, n, st]) => { const e = document.querySelector(s); return e && e.querySelectorAll('.coop-title-row').length === n && !!e.querySelector('[data-read="unread"]') === (st === 'down'); }, [CARD, titles, state]);
       await raise();
       if (folded) {
-        const sum = page.locator(`${CARD} summary`); await sum.scrollIntoViewIfNeeded(); await (phone ? sum.tap() : sum.click());
+        const sum = page.locator(`${CARD} summary`); await (phone ? sum.tap() : sum.click());
         assert.equal(await page.locator(`${CARD} details .coop-title-row:visible`).count(), folded, 'the fold opens');
       }
       const m = await page.evaluate(measure, [CARD, min]); m.contrast = [];

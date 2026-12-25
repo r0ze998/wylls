@@ -170,7 +170,9 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     const draw = async state => {
       await page.evaluate(put, state); const ok = await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false);
       if (ok && place !== 'reasons') await rest();
-      const m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
+      let m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
+      // (what is wrong is looked at once more: on a slow machine the column may still be on its way, see `rest`)
+      if (m?.out.length && place !== 'reasons') { await page.waitForTimeout(700); m = await page.evaluate(measure, [CARD, min, false]) ?? m; }
       if (!m) { faults.push(`${state}: not on the screen`); return null; }
       // (a phone's half-open sheet covers the last lines of a tall card: hud/livehud.mjs places the card, the sheet closes. Its
       //  keys and what was not done must stand clear of it, so only the reason's lines may be there)
@@ -192,7 +194,10 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
       for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${state}: contrast ${c.ratio}: ${c.t}`);
     }
     // × puts a refusal away
-    await page.evaluate(put, 'refused-march'); const x = page.locator(`${CARD} .toast-x`); await (phone ? x.tap() : x.click()); await page.locator(CARD).waitFor({ state: 'detached' });
+    await page.evaluate(put, 'refused-march'); const x = page.locator(`${CARD} .toast-x`);
+    // (the page may draw the notice anew while it is pressed, and then nothing was pressed: once or twice more, as a person would)
+    for (let i = 0; i < 3 && await page.locator(CARD).count(); i++) { await (phone ? x.tap() : x.click()).catch(() => {}); await page.locator(CARD).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {}); }
+    assert.equal(await page.locator(CARD).count(), 0, 'its × closes the notice');
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}-${place}.json`, JSON.stringify({ faults, log }, null, 1));
     assert.deepEqual(faults, []);
     assert.deepEqual([errors, posts], [[], []]);

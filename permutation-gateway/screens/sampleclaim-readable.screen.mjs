@@ -156,7 +156,7 @@ describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     if (process.env.CSS) await page.evaluate(css => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; }, process.env.CSS);
-    const press = async q => { const k = page.locator(q).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+    const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
     await page.locator('[data-tab="holding"]:visible').first().click();
     await page.locator(CARD).waitFor({ state: 'attached' });
     // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)

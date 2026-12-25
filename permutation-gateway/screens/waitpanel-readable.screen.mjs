@@ -160,7 +160,7 @@ describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size,
       }
     }
     // the tab really folds the panel and opens it again
-    const tab = page.locator(':is(#rail, #panel-body) .waitp-tab').first(), press = async want => { await tab.scrollIntoViewIfNeeded(); await (phone ? tab.tap() : tab.click()); await page.locator(`:is(#rail, #panel-body) .waitp[data-wait-panel="${want}"]`).first().waitFor({ state: 'attached' }); };
+    const tab = page.locator(':is(#rail, #panel-body) .waitp-tab').first(), press = async want => { await (phone ? tab.tap() : tab.click()); await page.locator(`:is(#rail, #panel-body) .waitp[data-wait-panel="${want}"]`).first().waitFor({ state: 'attached' }); };
     await page.evaluate(async () => { const { invalidate } = await import('/frontier/fstate.mjs'); invalidate('panel', 'hud'); }); await page.waitForTimeout(300);
     const was = await page.evaluate(async () => (await import('/frontier/fstate.mjs')).FS.ui?.waitPanel ?? 'open');
     await press(was === 'closed' ? 'open' : 'closed'); await press(was === 'closed' ? 'closed' : 'open');

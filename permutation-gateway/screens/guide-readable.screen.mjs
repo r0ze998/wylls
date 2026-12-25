@@ -135,7 +135,7 @@ describe('the guide on the map', { concurrency: 4 }, () => { for (const [name, w
         await page.evaluate(put, ['build', false]);
         await press(page.locator('[data-tab="more"]:visible').first());
         await page.locator(ROW).waitFor({ state: 'attached', timeout: 20_000 });
-        const key = page.locator(`${ROW} [data-v="${v}"]`); await key.scrollIntoViewIfNeeded(); await press(key);
+        const key = page.locator(`${ROW} [data-v="${v}"]`); await press(key);
         await page.waitForFunction(([q, x]) => document.querySelector(`${q} [data-v="${x}"]`)?.getAttribute('aria-pressed') === 'true' && document.querySelectorAll(`${q} [aria-pressed="true"]`).length === 1, [ROW, v], { timeout: 5000 });
         keep(`level ${v}`, await page.evaluate(measure, [min, ROW]), (await page.evaluate(CONTRAST, ROW)).filter(x => x.contrast < 4.5));
         await shot(`level-${v}`);

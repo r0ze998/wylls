@@ -162,7 +162,7 @@ describe('the way to the board of requests', { concurrency: 4 }, () => { for (co
 
     // the button opens the board for this village; the first request is a link to the board with its own id
     await page.evaluate(() => { globalThis.open = href => { globalThis.__opened = href; return null; }; });
-    const key = page.locator(`${SLOT} [data-act="coop-open"]`); await key.scrollIntoViewIfNeeded(); await (phone ? key.tap() : key.click());
+    const key = page.locator(`${SLOT} [data-act="coop-open"]`); await (phone ? key.tap() : key.click());
     assert.match(await page.evaluate(() => globalThis.__opened ?? ''), /^\/ws01\/repo\/workstreams\/01-national-strategy\/coop\/\?to=/);
     assert.match(await page.locator(`${SLOT} a`).first().getAttribute('href'), /&request=9{40}-0$/);
 

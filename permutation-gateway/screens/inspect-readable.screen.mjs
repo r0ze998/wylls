@@ -207,7 +207,7 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
     if (file === 'index') await look('brief', 'brief', '#panel .sel-brief', '#panel .sel-brief', true);
     if (file === 'index' && !only) {
       // "show" opens the card, the pin is set, "clear" puts the selection away: real presses, none of them sends anything
-      const press = async q => { const k = page.locator(q).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+      const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
       await page.evaluate(put, ['brief', true]); await press('#panel .sel-brief [data-act="sel-open"]'); await page.locator(CARD).waitFor();
       await page.evaluate(put, ['seen', true]); const pin = page.locator(`${CARD} [data-act="pin-toggle"]`), before = await pin.innerText();
       await press(`${CARD} [data-act="pin-toggle"]`); await page.waitForFunction(([q, t]) => { const k = document.querySelector(q); return k && k.textContent.trim() !== t.trim(); }, [`${CARD} [data-act="pin-toggle"]`, before]);

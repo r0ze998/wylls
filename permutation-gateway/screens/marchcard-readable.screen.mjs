@@ -159,7 +159,7 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
-    const press = async s => { const k = page.locator(s).first(); await k.scrollIntoViewIfNeeded(); await (phone ? k.tap() : k.click()); };
+    const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };
     const sheet = async want => { const h = page.locator('[data-sheet-handle]'); if (await h.isVisible()) for (let i = 0; i < 4 && (await page.locator('#panel').getAttribute('data-sheet')) !== want; i++) { await h.click(); await page.waitForTimeout(350); } };
     await press('[data-tab="hosts"]:visible');
     await press('#panel-body button[data-act="compose"]:not([disabled])');
