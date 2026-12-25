@@ -28,7 +28,13 @@ affected until it is restarted with them.
 
 ## 0. What runs today (the Mac) and where it goes
 
-The live world-3 stack runs from `~/wylls-devnet-run` on r0ze's Mac as zsh `while true` supervisors (read 2026-12-19,
+**2026-12-25: two worlds run on the operator's Mac**, World 3 and World 4, each with its own herald, gateway, keeper,
+judge and quick tunnel, and neither has an address that opens from outside. The launch is about **World 4**. The table
+below was read on 2026-12-19 from World 3's stack; World 4's is built the same way with ports of its own, the ones
+`env/world4/world.env.example` names (herald 41240, gateway 41230 operator / 41233 public, keeper 41250). World 4's state is
+in [WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md).
+
+The world-3 stack runs from `~/wylls-devnet-run` on r0ze's Mac as zsh `while true` supervisors (read 2026-12-19,
 nothing touched): `run-herald.sh`, `run-gateway.sh`, `run-keeper.sh`, `run-world-goals.sh`, `run-tunnel.sh` (quick
 tunnel), plus the health loop (`scripts/devnet/health-loop.sh`, operator copy under `wylls-grok-state/ops/devnet-health`)
 and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh`, #567).
@@ -39,9 +45,9 @@ and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/de
 | gateway | `run-gateway.sh` | `wylls-gateway.service` | `wylls-gateway` | 41130 op / 41133 public | `/var/lib/wylls/gateway/` (`--data-dir`) | `keeper.token`, `relay-master.seed`, `gateway-operator.token`, `rpc.env` |
 | keeper A | `run-keeper.sh` (stops after 5 deaths < 60 s) | `wylls-keeper.service` | `wylls-keeper` | 41150 (API) | `/var/lib/wylls/keeper/` (journal 309 MB) | `keeper.toml`, `keeper.token`, `keeper.seed` |
 | world-goals judge | `run-world-goals.sh`, restart after 30 s | `wylls-world-goals.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (87 MB) | none (herald only) |
-| world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | not installed on the Mac (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
+| world 4 judges (instead of the row above on a world-4 host; `Conflicts=`) | runs beside World 4's herald since 2026-12-24 (WORLD4-JUDGES.md) | `wylls-world4-judges.service` | `wylls-goals` | — | `/var/lib/wylls/world-goals/` (`archive-w4.jsonl`, the same `answer.json`) | `rpc.env` (reads only, `--cluster devnet`) |
 | public MCP (#567) | `run-devnet-mcp.sh` (10 s → 5 min back-off) | `wylls-mcp-public.service` | `wylls-mcp` | 41146 | `/var/lib/wylls/mcp/` (keys.json hashes, audit) | none in env (key file = hashes) |
-| AI supervisor (#807, merged 2026-12-19) | not running | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
+| AI supervisor (#807, merged 2026-12-19) | runs for World 4 (2026-12-25) | `wylls-ai-supervisor.service` | `wylls-ai` | — | `/var/lib/wylls/ai-supervisor/` (= `stateRoot`, residents' devnet keys) | the residents' keys live in its state dir |
 | tunnel | quick tunnel `cloudflared tunnel --url` | `wylls-tunnel.service` (named tunnel) | `wylls-tunnel` | metrics 41160 | — | the tunnel credential JSON |
 | status | health-loop every 10 min | `wylls-status.timer` → `.service` every 5 min | `wylls-status` | — | `/var/lib/wylls/status/` | none |
 
@@ -217,7 +223,8 @@ then write `keys.json` there (0600, owner `wylls-mcp`; `workstreams/03-composabi
 Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer`
 (`systemctl enable --now …`). The tunnel last: nothing is public until every check below passes.
 
-Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
+Checks before the tunnel (the ports of the generic env set, World 3's; **with the World 4 set use 41240, 41250 and
+41233**): `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
 `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:41150/v1/status` = 401 (keeper up, token required);
 `curl -s http://127.0.0.1:41133/f/goals/state` (gateway serves the judge's answer); the MCP smoke
 (`workstreams/03-composability/mcp/e2e/devnet-smoke.mjs`, 17 checks) against loopback.
@@ -235,8 +242,8 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
   `RestrictSUIDSGID`, `LockPersonality`, `RemoveIPC`, empty `CapabilityBoundingSet`, `SystemCallFilter=@system-service`
   (`SystemCallErrorNumber=EPERM`), `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `UMask=0077`.
 - The AI supervisor uses `KillMode=mixed`: SIGTERM goes to the supervisor, which stops its residents itself (#807).
-  On the VPS its `ai-residents.json` uses the loopback services (`gateway: http://127.0.0.1:41133`, `herald:
-  http://127.0.0.1:41140` — #807's validateConfig allows http on 127.0.0.1/localhost only).
+  On the VPS its `ai-residents.json` uses the loopback services (`gateway: http://127.0.0.1:41233`, `herald:
+  http://127.0.0.1:41240` for World 4 — #807's validateConfig allows http on 127.0.0.1/localhost only).
 
 ## 8. TLS / tunnel and the public edge (item 4: rate limiting)
 
@@ -247,7 +254,7 @@ Checks before the tunnel: `curl -s http://127.0.0.1:41140/h/season` names the ex
 | herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt; chat runs only with `--chat-dir`, which `wylls-herald.service` and the live herald do not pass: D-verify-pr809-13) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, read within 30 s remote / 60 s loopback from the parsed head, else `408 RequestTimeout` + close (`--body-timeout`, v1-herald-gw-body: G-10), relay answer within 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON; the rate and socket-cap 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`) with `Retry-After` (v1-herald-harden; not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`) |
 | | `/h/*` reads 600 then 60/s per IP (`--read-limit`, #811); header timeout 10 s remote / 120 s loopback (`--header-timeout`) | at most 16,384 HTTP connections (`--max-connections`; upgraded WS not counted); `/gw` body refused before it is kept (v1-herald-harden) | | |
 | gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (`GATEWAY_SPONSOR_ARGS` in `gateway.env`: empty = off in the generic set, world 3; world 4's set has the live gateway's switches and eight caps, `env/world4/gateway.env.example`) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; head 10 s, whole request (head + body) 30 s → 408, checked every 1 s (v1-ops-gaps-3: before, a stalled body got 60 s, D-verify-pr818-2) | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` with `Retry-After` (the bucket's wait; passed on by `/gw`; v1-herald-harden) (sponsor: `retryAt` in the body) |
-| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: refused on devnet) | 200 then 50/s; body 16 KiB; answer 64 KiB; header 10 s, request 15 s, checked every 1 s (v1-herald-harden) | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
+| public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: on devnet it is refused unless the env file also says `WYLLS_MCP_DEVNET_OPEN_READS=1`, #902) | 200 then 50/s; body 16 KiB; answer 64 KiB; header 10 s, request 15 s, checked every 1 s (v1-herald-harden) | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
 
 ### 8.2 Proposed edge (templates in `edge/`)
 
