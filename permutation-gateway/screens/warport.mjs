@@ -22,7 +22,7 @@ import * as PA from './demopact.mjs';
 import { threatsOf } from './demopersona.mjs';
 import { timeoutRanks } from './demowar.mjs';
 import { NATION_PATHS } from './demowin.mjs';
-import { RES } from './rules.mjs';
+import { MILLI, RES } from './rules.mjs';
 import { digest, ReplayMismatch } from '../demo/src/save.mjs';
 import { canonical, warRecord, warHash } from '../demo/src/warhash.mjs';
 import { seatRep } from '../demo/src/warmask.mjs';
@@ -164,11 +164,24 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   }
 
   // ---------------------------------------------------------------- the seat's view
+  /**
+   * The seat's village as it stands NOW. The world writes a village only when an order touches it, and summary() reads what
+   * was last written: a finished building stayed in the queue (`doneIn` ever further below zero), its production was missing
+   * from the rates and the stores, a finished town was still a hamlet. The page settles what it shows to now
+   * (frontier/fland.mjs); this is the world's own settling of a copy (rules.mjs touchHolding). Nothing is written.
+   */
+  function settled(s) {
+    const k = live.testPlay.kernel?.();
+    if (!k) return { tier: s.me.tier, stores: s.me.stores, perHour: s.me.perHour, queue: s.me.queue.map(q => ({ kind: q.kind, arg: q.arg, doneIn: q.doneIn })) };
+    const t = live.now();
+    return { tier: k.tier, stores: k.stores.map(x => Math.floor(x.value / MILLI)), perHour: k.stores.map(x => x.rate / MILLI),
+      queue: k.queue.filter(q => q && q.doneAt > t).map(q => ({ kind: q.kind, arg: q.arg, doneIn: Math.round(q.doneAt - t) })) };
+  }
   function view(s, detail) {
     const g = s.goal, b = s.turn, rec = g.pact, full = detail === 'full';
-    const me = s.me, tm = timing(s);
-    const stores = Object.fromEntries(RES_NAMES.map((k, i) => [k, me.stores[i] ?? 0]));
-    const perHour = Object.fromEntries(RES_NAMES.map((k, i) => [k, ROUND(me.perHour[i] ?? 0)]));
+    const me = s.me, tm = timing(s), V = settled(s);
+    const stores = Object.fromEntries(RES_NAMES.map((k, i) => [k, V.stores[i] ?? 0]));
+    const perHour = Object.fromEntries(RES_NAMES.map((k, i) => [k, ROUND(V.perHour[i] ?? 0)]));
     const tiles = new Array(6).fill(0);
     for (const pv of s.territory ?? []) for (const o of pv.owners ?? []) if (isNation(o)) tiles[o]++;
     const race = [];
@@ -196,9 +209,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       match: { id: M.id, mode: M.mode, clock: lockstep ? 'lockstep' : 'realtime', parity: !lockstep, ...(M.mode === 'solo-local' && M.seed !== null ? { seed: M.seed } : {}),
         turn: tm.turn, turnsTotal: g.war.rules.matchBells, turnSecs: s.turnSecs, msLeftInTurn: tm.msLeftInTurn, phase: tm.phase, stateHash: '' },
       you: { nation: seat, nationName: NATION_NAMES[seat], favours: NATION_PATHS[seat].path,
-        village: { p: me.village[0], q: me.village[1], site: me.village[2], tile: me.tile }, tier: me.tier, stores, perHour,
+        village: { p: me.village[0], q: me.village[1], site: me.village[2], tile: me.tile }, tier: V.tier, stores, perHour,
         reserve: [...me.reserve], garrison: me.garrison, quota: me.quota,
-        queue: me.queue.map(q => ({ kind: q.kind, arg: q.arg, doneIn: q.doneIn })),
+        queue: V.queue,
         hosts: me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, province: [...h.province], tile: h.tile, state: h.state, stamina: h.stamina, readyTurn: T(h.readyBell) })),
         marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell) })),
         ...(full ? { explored: [...s.explored], land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
@@ -437,7 +450,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     const r = g.result, log = live.pactLog(), rec = g.pact;
     const tiles = new Array(6).fill(0);
     for (const pv of s.territory ?? []) for (const o of pv.owners ?? []) if (isNation(o)) tiles[o]++;
-    const ranks = (r.ranks ?? timeoutRanks(g, tiles, 6)).map(x => ({ nation: x.nation, rank: x.rank, bestPath: x.path ?? null, frac: ROUND(x.frac ?? 0), tiles: x.tiles ?? tiles[x.nation] }));
+    const ranks = placesOf(g, tiles).map(x => ({ nation: x.nation, rank: x.rank, bestPath: x.path ?? null, frac: ROUND(x.frac ?? 0), tiles: x.tiles ?? tiles[x.nation] }));
     const personas = [0, 1, 2, 3, 4, 5].map(n => (n === seat ? null : live.persona(n)));
     const truth = Object.fromEntries(personas.map((p, n) => [n, p]).filter(([, p]) => p));
     const pins = score(guess.pins, truth, { ally: allyOf(log, seat) });
@@ -488,6 +501,21 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     /** The pins as a save section (guesspin.mjs: the page keeps them there too) — never a world input. */
     guessSection: () => structuredClone(guess),
   };
+}
+
+/**
+ * The places of a match that is over, the first one first: timeoutRanks' rows. On time: the world's own ranking. Won: the
+ * winners, each by the path it won by, then the others as the time-up rule puts them (frac, then land; both the same: the
+ * same place) — the order of the page's "Final standings" (goalhud.mjs standingsModel). The Port sees a win two turns
+ * after it was made: by frac alone, a nation that got its last technology in those two turns stood before the winner.
+ */
+export function placesOf(g, tiles) {
+  const r = g.result;
+  if (r.ranks) return r.ranks;
+  const rows = timeoutRanks(g, tiles, 6), won = x => r.nations.includes(x.nation);
+  const out = rows.filter(won).map(x => ({ ...x, rank: 1, path: r.paths?.find(p => p.nations.includes(x.nation))?.path ?? x.path, frac: 1 }));
+  for (const x of rows.filter(y => !won(y))) { const p = out.at(-1); out.push({ ...x, rank: p && p.rank > 1 && p.frac === x.frac && p.tiles === x.tiles ? p.rank : out.length + 1 }); }
+  return out;
 }
 
 /**
