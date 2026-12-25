@@ -285,9 +285,15 @@ export function validateConfig(raw) {
   };
 }
 
-export function loadSupervisorConfig(configPath) {
-  const text = readFileSync(configPath, 'utf8');
-  return validateConfig(JSON.parse(text));
+/** `clientScript`: the resident's program, which must know every option that these settings make the supervisor pass. */
+export function loadSupervisorConfig(configPath, clientScript = DEFAULT_CLIENT_SCRIPT) {
+  const config = validateConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+  const marcher = config.residents.find((r) => r.enabled && r.marches);
+  // (an unknown option ends the resident at once, every time: it would neither march nor do anything else)
+  if (marcher && !readFileSync(clientScript, 'utf8').includes("'marches'")) {
+    throw new Error(`Resident ${marcher.id}: marches is true, but the resident program of this release does not know --marches and would never start. Write "marches": false until a release has it`);
+  }
+  return config;
 }
 
 /**

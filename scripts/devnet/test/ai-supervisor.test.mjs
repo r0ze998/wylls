@@ -17,6 +17,7 @@ import {
   effectiveInferenceUsdDay,
   readResidentVoice,
   evaluateSpendCaps,
+  loadSupervisorConfig,
   operatorDayJst,
   parseCliArgs,
   validateConfig,
@@ -326,6 +327,20 @@ test('marches: off unless the settings say so; a wrong or half setting is refuse
     for (const r of [{ maxMarchesDay: 3 }, { marches: false, maxMarchesDay: 3 }]) assert.throws(() => one(r), /x: maxMarchesDay goes with marches: true/);
     const example = validateConfig({ ...JSON.parse(readFileSync(EXAMPLE_CFG_PATH, 'utf8')), gateway: 'https://world.example/gw', herald: 'https://world.example', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: 'x', stateRoot: tmp.dir });
     assert.ok(example.residents.every((r) => r.marches === false), 'the example opens nothing');
+  } finally {
+    tmp.done();
+  }
+});
+
+test('marches: a resident of an older release does not know the option and would never start: --check says so, before anything runs', () => {
+  const tmp = mkTmp();
+  try {
+    const cfg = path.join(tmp.dir, 'c.json'), knows = path.join(tmp.dir, 'knows.mjs'), older = path.join(tmp.dir, 'older.mjs');
+    writeFileSync(knows, "const flags = new Set(['new-key', 'marches']);\n"); writeFileSync(older, "const flags = new Set(['new-key']); // no marches here\n");
+    const load = (client, r) => { writeFileSync(cfg, JSON.stringify({ gateway: 'https://world.example/gw', herald: 'https://world.example', expectProgram: 'x', expectSeason: 'x', stateRoot: tmp.dir, residents: [{ id: 'a', nation: 0 }, { id: 'b', nation: 1, ...r }] })); return loadSupervisorConfig(cfg, client); };
+    assert.equal(load(knows, { marches: true }).residents[1].marches, true);
+    assert.throws(() => load(older, { marches: true }), /^Error: Resident b: marches is true, but the resident program of this release does not know --marches.*false/);
+    for (const r of [{}, { marches: false }, { marches: true, enabled: false }]) assert.equal(load(older, r).residents.length, 2, 'nobody is started with it');
   } finally {
     tmp.done();
   }
