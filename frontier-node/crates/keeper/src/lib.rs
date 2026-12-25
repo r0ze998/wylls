@@ -2152,8 +2152,11 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             if let Outcome::Failed { code, .. } = o {
                 self.archive.on_failed(k, *code);
             }
-            if let Outcome::Landed { .. } = o {
-                self.archive.on_landed(k, &mut self.beacon.anchors);
+            if let Outcome::Landed { already_done, .. } = o {
+                // (of several closes, "already done" is one cache's answer)
+                if !(*already_done && self.archive.split(k)) {
+                    self.archive.on_landed(k, &mut self.beacon.anchors);
+                }
                 self.fold.on_landed(k);
             }
             if k.starts_with("ticket:") {

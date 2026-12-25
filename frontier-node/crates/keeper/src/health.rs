@@ -248,7 +248,7 @@ fn bytes_back(kind: &str, n: u64) -> u64 {
     n * match kind {
         // ArchiveAnchors closes at most 8 anchors.
         "archive" => 8 * of(size::BELL_ANCHOR),
-        "close-seed" => of(size::SEED_CACHE),
+        "close-seed" => crate::archive::CLOSE_BATCH as u64 * of(size::SEED_CACHE),
         // CloseClashInputs is the largest of the three closes.
         "close" => of(size::CLASH_INPUTS),
         "settle-transit" | "exp-settle" | "wide-settle-transit" => of(size::ARRIVAL_SLOT),

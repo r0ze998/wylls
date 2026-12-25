@@ -19,8 +19,9 @@
 //!
 //! The node runs the writes a quiet world needs by the program's own rules
 //! (order, windows, who pays an account's rent and who gets it back) and
-//! panics at any other write. Anchors are archived one hour after they were
-//! posted instead of 48, so the long-run load of a world is in every run.
+//! panics at any other write. Anchors fall due for the archive one hour after
+//! they were posted instead of 48, so a run of three hours has archives and
+//! closes in it, too.
 //!
 //! Nobody marches in this world, but the node keeps the time a march would
 //! have: an anchor opens the reveal window of its turn, and the keeper can
