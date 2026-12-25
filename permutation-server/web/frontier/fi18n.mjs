@@ -645,29 +645,38 @@ const WHY_NOW = {
 };
 
 /**
+ * The reason as it is now (WHY_NOW) and what to do about it, for a refusal that names when to ask again (fagain.mjs), and
+ * for every one of the operator's limits told to a player without a wallet (`guest`): their key holds nothing to pay
+ * with, so no sentence about the operator's gifts may offer that way. null: the code's ordinary text stands.
+ */
+function refusedNow(r) {
+  const why = WHY_NOW[r.code], again = againText(r), at = againAt(r), join = (...x) => x.filter(Boolean).join(lang() === 'en' ? ' ' : '');
+  if (!why) return null;
+  // (a first village and a wallet: no wait — the next press is paid by the wallet itself, r0ze Q-VPR562-1 (b), until the
+  //  operator can pay again; controller.mjs firstVillageVia)
+  if (!r.guest && /^SponsorVillage/.test(r.code)) return at === null ? null : join(why(), L`もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。${clockText(at)} を過ぎると、また運営が払えます。`);
+  return again || (r.guest && /^Sponsor(Village|Act|March)/.test(r.code)) ? join(why(), again) : null;
+}
+
+/**
  * The text for a failed answer `{code, programCode?, httpStatus?, retryAt?, retryIn?, guest?}` from the
  * relay, the herald, the keeper link or this page (§9.6): a program error
  * by its number first (the relay passes `programCode`), then by name, then
  * this page's and the relay's own codes; `HTTP429`-style codes by status.
- * A refusal that names when to ask again (`retryAt`, `retryIn`: fagain.mjs) says so. `guest`: it is told to a player
- * without a wallet, whose key holds nothing to pay with — then no sentence about the operator's gifts offers that way.
  */
 export function failureText(r) {
   if (!r) return L`不明なエラー（${'?'}）`;
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
+  const now = refusedNow(r);
+  if (now) return now;
+  if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
-  const known = code && CLIENT_TEXT[code] ? code : status === 429 ? 'QuotaExceeded' : status >= 500 ? 'Unavailable' : null;
-  if (known === null) return L`不明なエラー（${code ?? status ?? '?'}）`;
-  // (a first village and a wallet: no wait — the next press is paid by the wallet itself, r0ze Q-VPR562-1 (b), until the
-  //  operator can pay again; controller.mjs firstVillageVia)
-  const again = againText(r), at = againAt(r), own = !r.guest && /^SponsorVillage/.test(known);
-  const why = (own ? at !== null : again || (r.guest && /^Sponsor(Village|Act|March)/.test(known))) ? WHY_NOW[known]?.() : undefined;
-  if (!why) return CLIENT_TEXT[known](r);
-  const next = own ? L`もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。${clockText(at)} を過ぎると、また運営が払えます。` : again;
-  return [why, next].filter(Boolean).join(lang() === 'en' ? ' ' : '');
+  if (status === 429) return CLIENT_TEXT.QuotaExceeded();
+  if (status >= 500) return CLIENT_TEXT.Unavailable();
+  return L`不明なエラー（${code ?? status ?? '?'}）`;
 }
 
 /**
