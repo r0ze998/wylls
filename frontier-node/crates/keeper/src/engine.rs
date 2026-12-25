@@ -348,9 +348,11 @@ struct Pending {
     /// group sent in the same slot so a block lands them in rank order (W4-C).
     bonus_milli: u64,
     /// keeper-reserve: what this write takes from its payer besides the fee
-    /// when its kind does not say ([`Engine::set_front`]: a transfer's
-    /// lamports).
+    /// when its kind does not say ([`Engine::set_front`],
+    /// [`Engine::set_transfer`]).
     front: Option<u64>,
+    /// The wallet a transfer goes to.
+    to: Option<Address>,
 }
 
 /// What one step did.
@@ -884,6 +886,14 @@ impl Engine {
                 .any(|(kind, _)| kind == PAYER_CARE_KIND)
     }
 
+    /// keeper-reserve: a planned care transfer no pass has signed yet (one
+    /// call sends [`EngineParams::housekeeping_sends_per_call`]).
+    pub fn care_unsent(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.spec.kind == PAYER_CARE_KIND && p.versions.is_empty())
+    }
+
     pub fn care_settled_slot(&self) -> Option<u64> {
         self.care_settled_slot
     }
@@ -991,6 +1001,7 @@ impl Engine {
                 contested: false,
                 bonus_milli: 0,
                 front: None,
+                to: None,
                 spec,
             },
         );
@@ -1213,10 +1224,20 @@ impl Engine {
     }
 
     /// keeper-reserve: what a pending write takes from its payer besides the
-    /// fee, for a kind [`crate::front`] cannot know (a transfer's lamports).
+    /// fee, where its duty knows better than [`crate::front`] (the account it
+    /// could create is there already).
     pub fn set_front(&mut self, key: &str, lamports: u64) {
         if let Some(p) = self.pending.get_mut(key) {
             p.front = Some(lamports);
+        }
+    }
+
+    /// keeper-reserve: a pending transfer takes `lamports` from its payer
+    /// and brings them `to` another wallet of the keeper.
+    pub fn set_transfer(&mut self, key: &str, to: Address, lamports: u64) {
+        if let Some(p) = self.pending.get_mut(key) {
+            p.front = Some(lamports);
+            p.to = Some(to);
         }
     }
 
@@ -2453,6 +2474,9 @@ impl Engine {
             // read the wallet counts as having paid both.
             payers.note_spend(&ctx.payer, fee.saturating_add(front));
             let p = self.pending.get_mut(&k).expect("pending");
+            if let Some(to) = &p.to {
+                payers.note_incoming(to, front);
+            }
             if p.spec.class == Class::W && !payers.in_pool(Class::W, &ctx.payer) {
                 self.march_borrowed += 1;
             }

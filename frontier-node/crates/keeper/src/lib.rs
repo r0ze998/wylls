@@ -921,9 +921,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // loud-keeper: the first word about the money, before any write. The
         // wallets' floors follow the cluster's rent, so it is read first (a
         // failed read is the tick's to repeat).
-        if self.cfg.has_role("rings") || self.cfg.has_role("beacon") {
-            self.follow_rent(clock.slot).await;
-        }
+        self.follow_rent(clock.slot).await;
         self.set_reserve();
         self.beat(true);
         for w in self.parked_words() {
@@ -1252,7 +1250,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         match self.rent.current(slot) {
             Ok(_) => self.rent_alerted = false,
-            Err(why) if !self.rent_alerted => {
+            Err(why)
+                if !self.rent_alerted
+                    && (self.cfg.has_role("rings") || self.cfg.has_role("beacon")) =>
+            {
                 self.rent_alerted = true;
                 self.alert(
                     slot,
@@ -1501,23 +1502,25 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_err(|e| e.to_string())?;
             let planned = self.plan_care(slot);
             self.care_last = Some((slot, now, planned));
-            if planned > 0 {
-                self.engine
-                    .send_kinds(
-                        &self.port,
-                        &mut self.payers,
-                        self.journal.as_ref(),
-                        slot,
-                        &mut r,
-                        Some(&[PAYER_CARE_KIND]),
-                    )
-                    .await;
-                if r.sent > 0 {
-                    rep.chain_at_send = self.engine.last_send_chain_slot;
-                }
-            }
             // A care pass in the tick restarts the side cadence.
             self.care_side.note_tick_care();
+        }
+        // keeper-reserve: also those an earlier pass planned and one call
+        // had no room for.
+        if self.engine.care_unsent() {
+            self.engine
+                .send_kinds(
+                    &self.port,
+                    &mut self.payers,
+                    self.journal.as_ref(),
+                    slot,
+                    &mut r,
+                    Some(&[PAYER_CARE_KIND]),
+                )
+                .await;
+            if r.sent > 0 {
+                rep.chain_at_send = self.engine.last_send_chain_slot;
+            }
         }
         self.beat(self.payers.refreshed_slot == Some(slot));
         phase(&mut rep, "care", 0);
@@ -1546,9 +1549,10 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             let addrs = self.addrs.clone();
             // The cluster's rent (keeper-rent-floor): read before the rings
             // duty decides anything with it; never fails the tick.
-            if cfg.has_role("rings") || cfg.has_role("beacon") {
-                self.follow_rent(slot).await;
-            }
+            // keeper-reserve: every keeper reads it. One that only reveals
+            // marches took a Reveal's rent for 0, sent it from a wallet that
+            // could not pay it, and asked no other.
+            self.follow_rent(slot).await;
             self.rings.rent = Some(self.rent.current(slot));
             // verify-pr290: the reserve follows the rent just read. A fresh
             // process reads its first rent here, after the care block above:
@@ -1628,6 +1632,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     format!("read failed, retried: {e}"),
                 );
             }
+            // keeper-reserve: a failed read is made again next pass; until
+            // then those batches keep the price of a new archive.
+            let _ = self
+                .archive
+                .look_for_archives(&t, &self.port, &self.beacon.anchors)
+                .await;
             self.archive
                 .plan(&t, &self.beacon.anchors, &mut self.engine);
             phase(&mut rep, "beacon", 0);
@@ -2318,8 +2328,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     }
 
     /// fix-keeper-care: the rent-exempt minimum of a data-less account at
-    /// the cluster's last read rent (0, fee only, until a rent is read; the
-    /// rent is read for the `rings` and `beacon` roles only), plus
+    /// the cluster's last read rent (0, fee only, until a rent is read), plus
     /// keeper-send-spare's `send_spare_lamports` (default 0).
     fn payer_reserve_now(&self) -> u64 {
         self.rent
@@ -4849,7 +4858,19 @@ mod tests {
     /// it, and a turn's writes never touch the march wallets' money.
     #[tokio::test(start_paused = true)]
     async fn fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay() {
+        for only_reveal in [false, true] {
+            a_march_is_revealed_while_any_wallet_can_pay(only_reveal).await;
+        }
+    }
+
+    /// `only_reveal`: a keeper with that role alone, as anybody may run one
+    /// beside the world's own. It did not read the rent and sent each Reveal
+    /// from a wallet that could pay the fee.
+    async fn a_march_is_revealed_while_any_wallet_can_pay(only_reveal: bool) {
         let mut k = reserve_keeper(1_000_000_000);
+        if only_reveal {
+            k.cfg.roles = vec!["reveal".into()];
+        }
         k.start().await.unwrap();
         let march = k.payers.reveal.addresses();
         let turns = k.payers.delay.addresses();
@@ -4861,6 +4882,8 @@ mod tests {
         }
         // Less than a wallet's own minimum and one signature.
         const EMPTY: u64 = 330_000;
+        // Pays for a skip, not for the accounts a Reveal creates.
+        const SHORT: u64 = 1_000_000;
         // March wallets that can pay do.
         set(&mut k, &march, 5_000_000);
         set(&mut k, &turns, 5_000_000);
@@ -4871,14 +4894,14 @@ mod tests {
         assert!(paid.iter().all(|a| march.contains(a)));
         assert_eq!(k.engine.march_borrowed, 0);
         // They cannot: a turn wallet pays.
-        set(&mut k, &march, EMPTY);
+        set(&mut k, &march, SHORT);
         put_writes(&mut k, "exp-reveal", Class::W, 3);
         let (n, paid) = send_once(&mut k).await;
         assert_eq!(n, (3, 0));
         assert!(paid.iter().all(|a| turns.contains(a)));
         assert_eq!(k.engine.march_borrowed, 3);
         // Nor can those: a funder pays.
-        set(&mut k, &turns, EMPTY);
+        set(&mut k, &turns, SHORT);
         put_writes(&mut k, "wide-reveal", Class::W, 2);
         let (n, paid) = send_once(&mut k).await;
         assert_eq!(n, (2, 0));
@@ -4886,6 +4909,7 @@ mod tests {
         // Full march wallets, empty turn wallets: a turn's writes wait and
         // are said; nothing of theirs is taken from the marches.
         set(&mut k, &march, 50_000_000);
+        set(&mut k, &turns, EMPTY);
         put_writes(&mut k, "skip", Class::D, 2);
         let (n, paid) = send_once(&mut k).await;
         assert_eq!((n, paid.len()), ((0, 2), 0));
@@ -4914,6 +4938,139 @@ mod tests {
         assert_eq!((n, paid), ((1, 0), vec![turns[7]]));
         // 17.5 M less the archive's 16.15 M and the fee.
         assert!(k.payers.balance(&turns[7]) < 1_350_000);
+    }
+
+    /// Only the first batch of a region's half day creates the archive. The
+    /// others bring rent back for a fee, and a keeper short of money needs
+    /// exactly those.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_only_the_first_archive_of_a_half_day_needs_a_full_wallet() {
+        let mut k = reserve_keeper(0);
+        for d in &k.payers.delay.keys {
+            k.port.inner.put(d.pubkey(), fkc::CarePort::sys(10_000_000));
+        }
+        // Region 3's archive of the first half day is on the chain.
+        let (program, there) = (k.addrs.program, k.addrs.archive(3, 0));
+        k.port
+            .inner
+            .put(there, crate::testkit::acct(program, vec![]));
+        let due = |k: &mut fkc::FkcKeeper, bell: u32, region: u8| {
+            let rent_to = Address::new_from_array([region; 32]);
+            let info = beacon::AnchorInfo {
+                a: 0,
+                slot: 1,
+                round: 1,
+                rent_to,
+                cache: Some(beacon::CacheInfo {
+                    nonce: 7,
+                    rent_to,
+                    slot: 2,
+                }),
+                archived: false,
+            };
+            k.beacon.anchors.insert((bell, region), info);
+        };
+        due(&mut k, 5, 3);
+        due(&mut k, 5, 4);
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        assert!(k.engine.first_slot("archive:3:0:5").is_some());
+        assert_eq!(k.engine.first_slot("archive:4:0:5"), None);
+        assert_eq!(k.engine.unpaid(), BTreeMap::from([("archive", 1)]));
+        // One full wallet pays for region 4's archive; the next bells of
+        // both regions need none.
+        let full = k.payers.delay.keys[0].pubkey();
+        k.port.inner.put(full, fkc::CarePort::sys(17_500_000));
+        for i in 1..=3u64 {
+            land_transfers(&k, fkc::SLOT);
+            k.port.inner.put(
+                full,
+                fkc::CarePort::sys(if i == 1 { 17_500_000 } else { 10_000_000 }),
+            );
+            if i == 2 {
+                due(&mut k, 6, 3);
+                due(&mut k, 6, 4);
+            }
+            let slot = fkc::SLOT + i * 200;
+            k.port.inner.set_clock(slot, 1_000_000 + i as i64 * 80);
+            k.tick().await.unwrap();
+            if i == 1 {
+                assert!(k.engine.first_slot("archive:4:0:5").is_some());
+            }
+        }
+        assert_eq!(k.archive.archived_bells, 4);
+        assert_eq!(k.engine.unpaid(), BTreeMap::new());
+    }
+
+    /// A top-up on its way is not missing from the wallet it goes to, nor
+    /// gone from the whole. Counted so, a keeper that had just been refilled
+    /// called itself short of money until the last one had landed.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_money_on_its_way_is_not_missing() {
+        // 4 SOL for wallets that want 3.3.
+        let mut k = reserve_keeper(1_000_000_000);
+        k.start().await.unwrap();
+        let of = |k: &fkc::FkcKeeper| k.health.funding.clone().unwrap();
+        let before = of(&k);
+        assert_eq!(before.money.short_by(), 0);
+        k.tick().await.unwrap();
+        assert!(k.engine.care_unresolved(), "nothing has landed");
+        let sent = k.port.inner.sent.lock().unwrap().len() as u64;
+        assert!(sent >= 48, "{sent}");
+        let on_the_way = of(&k);
+        assert_eq!(on_the_way.money.short_by(), 0);
+        assert_eq!(
+            before.money.total() - on_the_way.money.total(),
+            5_000 * sent,
+            "only the fees are gone"
+        );
+        // But nobody can pay from money that has not arrived.
+        assert_eq!(on_the_way.money.delay.can_pay, 0);
+        // Landed and read again: the same sum.
+        land_transfers(&k, fkc::SLOT);
+        k.port.inner.set_clock(fkc::SLOT + 200, 1_000_080);
+        k.tick().await.unwrap();
+        let sent = k.port.inner.sent.lock().unwrap().len() as u64;
+        let landed = of(&k);
+        assert_eq!(before.money.total() - landed.money.total(), 5_000 * sent);
+        assert!(landed.money.delay.can_pay > 0);
+    }
+
+    /// The first start without the old lines sweeps 150 march wallets, and
+    /// one call sends 48. The others go out beside the first reading of the
+    /// feed: left to the end of it, they kept anybody from topping up the
+    /// turn wallets for hours.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed() {
+        let mut k = reserve_keeper(0);
+        k.port.feed_for = fkc::FEED_FOR;
+        for r in &k.payers.reveal.keys {
+            k.port.inner.put(r.pubkey(), fkc::CarePort::sys(54_000_000));
+        }
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        assert!(k.port.t0.elapsed() >= fkc::FEED_FOR);
+        let sends = k.port.sends.lock().unwrap().clone();
+        let soon = sends.iter().filter(|s| s.0 <= Duration::from_secs(120));
+        assert_eq!(soon.count(), 150);
+    }
+
+    /// A floor fills a wallet to what one write of its pool needs, also when
+    /// `keeper.toml` still has a spare: a march wallet that care leaves alone
+    /// must be able to sign a Reveal.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_reserve_a_wallet_at_its_floor_can_pay() {
+        for spare in [0, 31_861_760] {
+            let mut k = devnet_keeper(1_000_000_000);
+            k.cfg.reveal_floor = None;
+            k.cfg.delay_floor = 1;
+            k.cfg.send_spare_lamports = spare;
+            k.start().await.unwrap();
+            let needs = k.engine.wallet_needs();
+            let (march, turn) = (k.payers.reveal.floor, k.payers.delay.floor);
+            assert!(march >= needs.march, "{spare}: {march} {needs:?}");
+            assert!(turn >= needs.turn, "{spare}: {turn} {needs:?}");
+        }
     }
 
     /// The same 10 SOL. With the two old lines most of it goes into march

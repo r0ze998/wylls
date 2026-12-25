@@ -54,7 +54,8 @@ pub fn creates(kind: &str) -> Option<&'static [usize]> {
         "anchor" => &[s::BELL_ANCHOR],
         "anchor-multi" => &[s::BELL_ANCHOR; crate::beacon::MULTI_MAX_REGIONS],
         "seed" => &[s::SEED_CACHE],
-        // (the first batch of a region's half day)
+        // (the first batch of a region's half day; for the others the duty
+        // says that the archive is there)
         "archive" => &[s::ANCHOR_ARCHIVE],
         "open-ring" => &[s::RING_SEED],
         "wide-ring" => &[WIDE_RING_SEED],
@@ -63,7 +64,8 @@ pub fn creates(kind: &str) -> Option<&'static [usize]> {
         "exp-reveal" | "wide-reveal" => &[WIDE_ARRIVAL_SLOT, WIDE_ARRIVAL_DAY],
         "gather" => &[s::CLASH_INPUTS],
         "exp-gather" | "wide-gather" => &[WIDE_CLASH_INPUTS],
-        "exp-resolve" | "wide-resolve" => &[WIDE_ROSTER],
+        // (in a turn with arrivals; the duty says when there are none)
+        "exp-resolve" => &[WIDE_ROSTER],
         "claim" => &[s::DEFENCE_CLAIM],
         "territory-conquer" => &[TERRITORY_PLAYER],
         // A transfer: what it moves is set per write (`Engine::set_front`).
@@ -88,6 +90,11 @@ pub fn creates(kind: &str) -> Option<&'static [usize]> {
         | "close-seed"
         | "wide-settle"
         | "wide-final"
+        // (that role resolves only turns without arrivals)
+        | "wide-resolve"
+        | "sweep"
+        | "release-dormant"
+        | "disband-stranded"
         | "exp-origin"
         | "exp-settle"
         | "wide-settle-departure"
@@ -148,6 +155,8 @@ mod tests {
             7 * front("anchor", Some(&r))
         );
         assert_eq!(front("skip", Some(&r)), 0);
+        assert_eq!(front("exp-resolve", Some(&r)), 17_150_080);
+        assert_eq!(front("wide-resolve", Some(&r)), 0);
         // At the rate devnet charges today.
         let r = at(2_575);
         assert_eq!(front("archive", Some(&r)), 16_150_400);
@@ -169,7 +178,10 @@ mod tests {
             let text = std::fs::read_to_string(&path).unwrap();
             // (the unit tests at the end of a file use kinds of their own)
             let text = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-            for line in text.lines().map(str::trim) {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for (i, line) in lines.iter().enumerate() {
+                // (a kind handed to a helper stands alone before its tag)
+                let handed = lines.get(i + 1).is_some_and(|x| x.starts_with("tag::"));
                 let named = line
                     .strip_prefix("kind: \"")
                     .or_else(|| line.split_once("_KIND: &str = \"").map(|x| x.1))
@@ -177,13 +189,15 @@ mod tests {
                         line.starts_with("pub const KIND_")
                             .then(|| line.split_once("&str = \"").map(|x| x.1))
                             .flatten()
-                    });
+                    })
+                    .or_else(|| line.strip_prefix('"').filter(|_| handed));
                 if let Some(k) = named.and_then(|x| x.split('"').next()) {
                     kinds.insert(k.to_string());
                 }
             }
         }
         assert!(kinds.len() >= 35, "{kinds:?}");
+        assert!(kinds.contains("sweep"), "{kinds:?}");
         let r = at(5_080);
         for k in &kinds {
             assert!(creates(k).is_some(), "{k} is not in front::creates");
