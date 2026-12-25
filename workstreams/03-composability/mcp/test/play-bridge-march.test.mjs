@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, appendFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { marchWorld, keepsNear, onlyKeeps } from '../e2e/march-world.mjs';
+import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
 import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold } from '../src/play-bridge.mjs';
 import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
@@ -366,6 +367,12 @@ test('M15 play_status says what the player has: the works and when each is done,
     assert.ok(mine.doneInTurn > o.turn && mine.doneInTurn < o.turn + 20, `${mine.doneInTurn}`);
     g.pass((mine.doneInTurn - g.w.turn() + 1) * 600);
     assert.deepEqual((await g.ask('play_status')).you.building, [], 'done, and off the list');
+  });
+  // (a village that could not be worked out: what is not known is not told as none)
+  await run({}, async g => {
+    g.bridge(g.player('m15'), { deps: { createObserver: o => { const look = createObserver(o); return async () => ({ ...await look(), settled: null, stores: null }); } } });
+    const { you } = await g.ask('play_status');
+    assert.deepEqual([you.stores, you.building, you.reserve, you.armies.length], [null, undefined, undefined, 1], JSON.stringify(you));
   });
 });
 

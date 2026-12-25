@@ -212,7 +212,7 @@ const noArgs = { type: 'object', properties: {}, additionalProperties: false };
 /** The bridge's own tools (the server's read tools are listed after them, unchanged). */
 export const BRIDGE_TOOLS = Object.freeze([
   { name: 'play_status', title: 'Play: me in this world',
-    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works and reserve, your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, and how your last marches ended. Reads only. Test network (devnet): no money value.',
+    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, and how your last marches ended. Reads only. Test network (devnet): no money value.',
     inputSchema: noArgs, annotations: { title: 'Play: me in this world', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   { name: 'play_options', title: 'Play: what I may do this turn',
     description: 'Every order you may ask for this turn (enter the world, place your first village, harvest, build, train, muster, claim a tile…), each with an id, why, and what holds it back if anything; plus the built-in rule\'s suggestion ("wait" when nothing is worth an order now). Where marches are open: at most one march (or one defence) for an army of yours, to the keep that the war rule picks. One order per turn (a turn is 10 minutes). Reads only.',

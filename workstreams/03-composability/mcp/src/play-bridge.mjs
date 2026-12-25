@@ -80,11 +80,11 @@ function placesKept(dir, season) {
     return m.schema === 'ws13-devnet-marches-v1' && m.season === season ? { next: null, marches: m.marches } : null;
   } catch { return null; }
 }
-/** What the village has under way, and its troops that are in no army (`obs`: the observation). */
+/** What the village has under way, and its troops that are in no army (`obs`: the observation, with its village worked out). */
 function villageNow(obs) {
   const name = item => (item === 7 ? 'the next village tier' : BUILDINGS.find(b => b.item === item)?.name ?? null);
   return { building: queueNow(obs.settled, obs.nowSecs).map(w => ({ what: name(w.item), doneInTurn: bellOf(obs.genesisTs, w.doneAt) })),
-    reserve: Object.fromEntries(UNITS.map(u => [u.name, Number(obs.settled?.reserve?.[u.id] ?? 0)]).filter(([, n]) => n > 0)) };
+    reserve: Object.fromEntries(UNITS.map(u => [u.name, Number(obs.settled.reserve?.[u.id] ?? 0)]).filter(([, n]) => n > 0)) };
 }
 
 /**
@@ -176,7 +176,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const st = W.store.state, sv = W.server?.server ?? null, mv = W.marches?.view();
     return { ...(sv?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
       stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null,
-      ...(obs.holding ? { ...villageNow(obs), armies: armiesOf(obs.me?.record, obs.bell, placesOf(W)) } : {}) },
+      ...(obs.holding ? { ...(obs.settled ? villageNow(obs) : {}), armies: armiesOf(obs.me?.record, obs.bell, placesOf(W)) } : {}) },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together' } : null,
     ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
