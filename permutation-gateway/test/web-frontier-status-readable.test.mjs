@@ -35,6 +35,12 @@ test('on a phone the keys stand above the words, where the half-open sheet does 
   assert.match(css, /\.tx-refused \.tx-what, \.tx-refused \.tx-why \{ grid-column: 1 \/ -1; \}/);
 });
 
+test('a phone narrower than 360 px: the title, one word in Japanese, has the place of the mark before it as well, and ends before the retry key', () => {
+  const narrow = css.split('\n@media ').filter(b => b.startsWith('(max-width: 359px)')).join('\n');
+  assert.match(narrow, /\.tx-refused \.toast-icon \{ display: none; \}/);
+  assert.match(narrow, /\.tx-refused \.toast-kind \{ grid-column: 1 \/ 3; \}/);
+});
+
 test('the keys are 44 px on a phone', () => {
   assert.match(css, /:root \{[^}]*--target: 44px/);
   assert.match(css, /\.plate \.btn, \.toast \.btn \{ min-height: var\(--target\); \}/);

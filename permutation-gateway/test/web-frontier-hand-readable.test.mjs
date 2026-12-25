@@ -56,6 +56,8 @@ test('the note and every card wrap Japanese between phrases, by a rule of the sh
 test('a chip says a whole host; a title beside a place keeps its line; P and Q stay with their fields', () => {
   assert.match(bar([button()], { chips: [{ id: '1', unit: 4, text: '29,999 Crossbowmen', state: { text: '' }, ready: true }] }), /<bdi>29,999 Crossbowmen<\/bdi>/, 'not a span: a phone cuts a chip\'s span at 9em');
   assert.match(css('frontier.css'), /\.nowrap \{ white-space: nowrap; \}/);
+  // (five letters held whole are wider than a key of the bar on a phone narrower than 360 px: they may part there)
+  assert.match(css('frontier.css').split('\n@media ').filter(b => b.startsWith('(max-width: 359px)')).join('\n'), /\.hand-why \.nowrap \{ white-space: normal; \}/);
   assert.ok(src.includes('<strong class="pop-title${sub ? \' nowrap\' : \'\'}">'));
   assert.ok(src.includes('<span class="nowrap">${L`集める場所：`}</span>'));
   for (const k of ['P', 'Q']) assert.ok(src.includes(`<label class="nowrap">${k} <input`), k);
