@@ -46,6 +46,8 @@ function pins(argv) { // /usr/bin/sha256sum --check: here, because the list name
   }
   return 0;
 }
+/** A oneshot's end stays visible until its next start, as with systemd. */
+const ended = (unit, ok) => { save(unit, ok ? { ended: true } : { failed: 'exit-code', ended: true }); return ok ? 0 : 1; };
 function start(unit) {
   if (active(unit)) return 0;
   if (!unit.startsWith('wylls-') || unit.endsWith('.timer')) { save(unit, { flag: true }); note(unit, 'flag'); return 0; }
@@ -71,7 +73,7 @@ function start(unit) {
   for (const l of s.ExecStartPre ?? []) {
     const [how, argv] = cut(l);
     let code; try { code = argv[0] === '/usr/bin/sha256sum' ? pins(argv) : spawnSync(argv[0], argv.slice(1), opt).status; } catch (e) { fs.writeSync(log, `${e.message}\n`); code = 1; }
-    if (code !== 0 && !how.includes('-')) { fs.writeSync(log, `ExecStartPre=${argv[0]} ended with ${code}\n`); note(unit, 'refused'); return 1; }
+    if (code !== 0 && !how.includes('-')) { fs.writeSync(log, `ExecStartPre=${argv[0]} ended with ${code}\n`); note(unit, 'refused'); return one('Type') === 'oneshot' ? ended(unit, false) : 1; }
   }
   const [, argv] = cut(s.ExecStart.at(-1));
   // the one replaced program: the gateway would derive the paying wallets from its seed, and no key is ever made here
@@ -81,7 +83,7 @@ function start(unit) {
     const out = one('StandardOutput')?.startsWith('append:') ? fs.openSync(here(one('StandardOutput').slice(7)), 'a') : log;
     const code = spawnSync(argv[0], argv.slice(1), { ...opt, stdio: ['ignore', out, log] }).status;
     for (const d of s.RuntimeDirectory ?? []) if (unit === 'wylls-backup.service') { note(unit, fs.existsSync(path.join(ROOT, 'run', d, 'state/keeper/keeper.seed')) ? 'gathered' : 'gathered nothing'); fs.rmSync(path.join(ROOT, 'run', d), { recursive: true, force: true }); } // (systemd takes it away; the status unit's is kept here to be looked at)
-    note(unit, `ended ${code}`); return code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)) ? 0 : 1;
+    note(unit, `ended ${code}`); return ended(unit, code === 0 || (s.SuccessExitStatus ?? []).includes(String(code)));
   }
   const c = spawn(argv[0], argv.slice(1), { ...opt, detached: true });
   c.on('error', (e) => { fs.writeSync(log, `${e.message}\n`); });
@@ -102,7 +104,7 @@ process.on('uncaughtException', (e) => { fs.mkdirSync(LOG, { recursive: true });
 const args = process.argv.slice(2), cmd = args.find((a) => !a.startsWith('-')), units = args.filter((a) => /\.(service|timer)$/.test(a));
 let code = 0;
 if (cmd === 'is-active') { const on = units.every(active); console.log(on ? 'active' : 'inactive'); code = on ? 0 : 3; }
-else if (cmd === 'show') console.log(units.map((u) => { const have = fs.existsSync(path.join(ROOT, 'etc/systemd/system', u)), on = active(u); return `Id=${u}\nLoadState=${have ? 'loaded' : 'not-found'}\nActiveState=${on ? 'active' : 'inactive'}\nSubState=${on ? 'running' : 'dead'}\nResult=success\nNRestarts=0`; }).join('\n\n'));
+else if (cmd === 'show') console.log(units.map((u) => { const have = fs.existsSync(path.join(ROOT, 'etc/systemd/system', u)), on = active(u), r = rec(u); return `Id=${u}\nLoadState=${have ? 'loaded' : 'not-found'}\nActiveState=${on ? 'active' : r.failed ? 'failed' : 'inactive'}\nSubState=${on ? 'running' : r.failed ? 'failed' : 'dead'}\nResult=${r.failed ?? 'success'}\nNRestarts=0\nExecMainExitTimestampMonotonic=${r.ended ? 1 : 0}`; }).join('\n\n'));
 else if (cmd === 'start' || (cmd === 'enable' && args.includes('--now'))) for (const u of units) code ||= start(u);
 else if (cmd === 'stop' || (cmd === 'disable' && args.includes('--now'))) for (const u of units) code ||= await stop(u);
 else if (cmd === 'restart') for (const u of units) { await stop(u); code ||= start(u); }

@@ -13,11 +13,11 @@ const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) });
 const CHANNEL = { WYLLS_ALERT_FORMAT: 'slack', WYLLS_ALERT_URL: 'https://hooks.example.test/T000/SECRET' };
 
 /** Look every 5 minutes from `from` to `to`; → what a person was sent, and the first minute of every not-OK check. */
-async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null } = {}) {
+async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {} } = {}) {
   const clock = { now: 0 };
   const herald = heraldFetch(world, clock), chain = chainFetch(world, clock);
   const o = parseArgs(['--world', '4', '--state', '/made-up/state.json', ...args]);
-  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { assert.equal(f, '/made-up/wallets.json'); return wallets; },
+  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
     fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {};
   let state = null, memory = null;
@@ -76,6 +76,19 @@ test('it is told once, not every 5 minutes; again after 6 hours; and once more w
   assert.deepEqual(stall.map((s) => (s.text.includes('まだ直っていません') ? 'still' : s.text.includes('直りました') ? 'over' : 'new')), ['new', 'still', 'over']);
   assert.ok(stall[1].minute - stall[0].minute === 360);
   assert.ok(stall[2].minute >= 800 && stall[2].minute <= 830);
+});
+
+test('a backup that is made but not sent away: told within ten minutes, again every 6 hours, "over" after one that was sent; a day of good ones says nothing', async () => {
+  const show = (Id, o) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }).map(([k, v]) => `${k}=${v}`).join('\n');
+  // systemd, as it is: the job starts every hour and runs for seven minutes; a failed one stays "failed" until its next start
+  const jobs = (sends) => (m) => { const run = Math.floor(m / 60), busy = m % 60 < 7, ok = sends(busy ? run - 1 : run); return show('wylls-backup.service', busy ? { ActiveState: 'activating', SubState: 'start', ExecMainExitTimestampMonotonic: '0' } : { ActiveState: ok ? 'inactive' : 'failed', SubState: ok ? 'dead' : 'failed', Result: ok ? 'success' : 'exit-code', ExecMainExitTimestampMonotonic: '7' }); };
+  const night = (to, sends) => replay(freezeWorld({ lateFrom: Infinity, stopAt: Infinity, minutes: to }), { to, args: ['--no-rpc', '--units', '/units', '--jobs', '/jobs'], files: { '/units': () => WORLD.units.map((u) => show(u.unit, {})).join('\n\n'), '/jobs': jobs(sends) } });
+  const told = (sent) => sent.filter((s) => s.text.includes('[job.')).map((s) => [s.text.includes('まだ直っていません') ? 'still' : s.text.includes('直りました') ? 'over' : 'new', s.minute]);
+  // the password of the other side expires in hour 5 and is renewed before hour 20
+  const bad = told((await night(24 * 60, (run) => run < 5 || run >= 20)).sent);
+  assert.deepEqual(bad.map(([kind]) => kind), ['new', 'still', 'still', 'over'], JSON.stringify(bad));
+  assert.ok(bad[0][1] <= 5 * 60 + 7 + 10 && bad[3][1] <= 20 * 60 + 7 + 10, JSON.stringify(bad));
+  assert.deepEqual(told((await night(24 * 60, () => true)).sent), [], 'a good backup is not an alarm');
 });
 
 test('a dead herald is told on the second look, a dead watch by the age of its last report', async () => {

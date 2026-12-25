@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { fromHealth } from '../production/status-view.mjs';
@@ -353,6 +353,36 @@ test('processes and services: gone, twice, restarted, crashed for good', () => {
   const u = (o) => serviceCheck({ spec: unit, units: [{ Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }] }).level;
   assert.deepEqual([u({}), u({ NRestarts: '3' }), u({ ActiveState: 'activating' }), u({ ActiveState: 'failed', Result: 'start-limit-hit' }), u({ LoadState: 'not-found', ActiveState: 'inactive' })], ['OK', 'OK', 'FAIL', 'FAIL', 'FAIL']);
   assert.equal(serviceCheck({ spec: unit, units: [] }).level, 'FAIL');
+});
+
+test('what a timer starts: between two runs it is "inactive", and that is well. How the last run ended is what counts, also while the next one runs', () => {
+  const spec = { key: 'backup', unit: 'wylls-backup.service', label: 'the backup', ja: '控え' };
+  const u = (o) => [{ Id: 'wylls-backup.service', LoadState: 'loaded', ActiveState: 'inactive', SubState: 'dead', Result: 'success', ExecMainExitTimestampMonotonic: '9000000', ...o }];
+  const good = u({}), failed = u({ ActiveState: 'failed', SubState: 'failed', Result: 'exit-code' }), runs = u({ ActiveState: 'activating', SubState: 'start', ExecMainExitTimestampMonotonic: '0' }), booted = u({ ExecMainExitTimestampMonotonic: '0' });
+  /** One look after another → their levels. */
+  const looks = (...list) => { let prev = null; return list.map((units) => { const r = jobCheck({ spec, units, prev }); prev = r.rec; return r.check.level; }); };
+  assert.deepEqual(looks(good, runs, good), ['OK', 'OK', 'OK'], 'a good backup is no alarm (serviceCheck would call it one)');
+  assert.deepEqual(looks(good, failed, failed, runs, failed), ['OK', 'FAIL', 'FAIL', 'FAIL', 'FAIL'], 'the next try, still running, is not a repair');
+  assert.deepEqual(looks(failed, runs, good, runs), ['FAIL', 'FAIL', 'OK', 'OK'], 'one that ended well is');
+  assert.deepEqual(looks(failed, booted, runs, good), ['FAIL', 'FAIL', 'FAIL', 'OK'], 'a restart of the machine makes systemd forget it, not us');
+  assert.deepEqual(looks(booted, runs), ['OK', 'OK'], 'nothing known is not a failure: the age of the newest backup is watched too');
+  assert.deepEqual(looks(u({ ActiveState: 'failed', Result: 'timeout' }), []), ['FAIL', 'FAIL']);
+  assert.equal(jobCheck({ spec, units: u({ LoadState: 'not-found' }) }).check.level, 'FAIL');
+  assert.match(jobCheck({ spec, units: failed }).check.detail, /the backup: its last run FAILED \(wylls-backup\.service, exit-code\)/);
+});
+
+test('a server\'s units: the watch says so when it is not told how the jobs ended, and tells of a failed unit that the world file does not name', async () => {
+  const w4 = loadWorld('4'), unit = (Id, o = {}) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }).map(([k, v]) => `${k}=${v}`).join('\n');
+  const all = w4.units.map((x) => unit(x.unit)).join('\n\n'), stray = unit('wylls-else.service', { ActiveState: 'failed', SubState: 'failed', Result: 'exit-code' });
+  const look = async (files, prev = null) => { const o = args('--no-rpc', ...Object.keys(files).flatMap((k) => [`--${k}`, k])); const r = await watch(o, w4, prev, quietIo({ fetch: heraldFetch(healthy(), { now: NOW }), read: (f) => { if (files[f] == null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return files[f]; } })); return { state: r.state, bad: r.report.checks.filter((c) => /^(service|job)\./.test(c.key) && c.level !== 'OK').map((c) => `${c.level} ${c.key}`) }; };
+  const job = (o) => unit('wylls-backup.service', { ActiveState: 'inactive', SubState: 'dead', ExecMainExitTimestampMonotonic: '9', ...o });
+  assert.deepEqual((await look({ units: all, jobs: job({}) })).bad, []);
+  assert.deepEqual((await look({ units: all })).bad, ['WARN job.list']);
+  assert.deepEqual((await look({ units: all, jobs: null })).bad, ['FAIL job.list']);
+  assert.deepEqual((await look({ units: `${all}\n\n${stray}`, jobs: job({}) })).bad, ['FAIL service.else']);
+  assert.deepEqual((await look({ units: `${all}\n\n${stray.replaceAll('failed', 'inactive')}`, jobs: job({}) })).bad, [], 'one that is not used here is not missing');
+  const lost = await look({ units: all, jobs: job({ ActiveState: 'failed', Result: 'exit-code' }) });
+  assert.deepEqual([lost.bad, (await look({ units: all, jobs: job({ ActiveState: 'activating' }) }, lost.state)).bad], [['FAIL job.backup'], ['FAIL job.backup']], 'remembered from one run to the next');
 });
 
 test('judges, disk, channel: age, free space, and whether anybody is told', () => {

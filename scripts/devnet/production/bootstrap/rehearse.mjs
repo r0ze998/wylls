@@ -78,8 +78,8 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wylls-move-'))), stage = path.join(T, 'stage'), repo = path.join(stage, 'repo'), bin = path.join(T, 'bin');
   let root = path.join(T, 'server'); const roots = [];
   for (const d of [stage, bin]) fs.mkdirSync(d);
-  const steps = [];
-  const chain = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', async () => { try { const a = await answer(q.url, { body: t }); r.writeHead(200, { 'content-type': 'application/json' }); r.end(await a.text()); } catch { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'not in the made-up chain' } })); } }); });
+  const steps = [], told = []; // (told: what the owner's channel was sent)
+  const chain = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', async () => { if (q.url === '/told') { told.push(JSON.parse(t)); r.end('{}'); return; } try { const a = await answer(q.url, { body: t }); r.writeHead(200, { 'content-type': 'application/json' }); r.end(await a.text()); } catch { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'not in the made-up chain' } })); } }); });
   const world = freezeWorld({ minutes: 1000, stopAt: Infinity }), t0 = Date.now(), answer0 = chainFetch(world, { get now() { return GENESIS + 600 * 60 + Math.floor((Date.now() - t0) / 1000); } }, { sol: () => [5, 5, 5, 5] });
   const answer = async (u, i) => { const a = await answer0(u, i); return { text: async () => JSON.stringify(await a.json()) }; };
   const shift = await freeShift([41160, 41230, 41233, 41240, 41246, 41250, CHAIN]);
@@ -267,6 +267,18 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert)/.test(k));
     check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     await step('where', ...node('where'), { says: /OK +public/ });
+
+    // --- a backup that is made but cannot be sent away must reach a person: the unit fails, alert-send leaves it to the watch, the watch tells
+    const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]], look = () => run(...systemctl('start', 'wylls-status.service'));
+    fs.rmSync(path.join(root, 'etc/wylls/credentials/alert.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/alert.env'), `WYLLS_ALERT_FORMAT=json\nWYLLS_ALERT_URL=http://127.0.0.1:${CHAIN + shift}/told\n`, { mode: 0o400 });
+    const items = (kind) => told.flatMap((m) => m.items).filter((i) => i.key === 'job.backup' && i.kind === kind).length;
+    await look(); await look(); check('nobody hears of the backup while it is sent', items('fail') === 0, JSON.stringify(told));
+    fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND=/usr/bin/false {}'));
+    await step('a backup that cannot be sent away: its unit fails', ...systemctl('start', 'wylls-backup.service'), { want: 1 });
+    await step('… alert-send leaves it to the watch', '/bin/sh', [path.join(root, 'usr/local/lib/wylls/alert-send'), 'wylls-backup.service'], { says: /the watch runs, it tells about wylls-backup\.service/, env: { STATE_DIRECTORY: path.join(root, 'var/lib/wylls/status'), WYLLS_ALERT_FORMAT: 'json', WYLLS_ALERT_URL: 'http://127.0.0.1:9/' } });
+    await look(); await look(); check('… and the watch tells a person', items('fail') === 1, JSON.stringify(told));
+    fs.writeFileSync(benv, says); await step('the other side takes it again', ...systemctl('start', 'wylls-backup.service'));
+    await look(); await look(); check('… and the person hears that it is over', items('over') === 1, JSON.stringify(told));
 
     // --- and back
     await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });

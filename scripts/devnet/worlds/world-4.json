@@ -26,5 +26,8 @@
     { "key": "mcp", "unit": "wylls-mcp-public.service", "ja": "AI用の接続口（MCP）" },
     { "key": "residents", "unit": "wylls-ai-supervisor.service", "ja": "AI住民の見張り役" },
     { "key": "tunnel", "unit": "wylls-tunnel.service", "ja": "公開用のトンネル" }
+  ],
+  "jobs": [
+    { "key": "backup", "unit": "wylls-backup.service", "label": "the backup (made here, then sent away)", "ja": "世界の控え（バックアップ）を作って外へ送る仕事" }
   ]
 }

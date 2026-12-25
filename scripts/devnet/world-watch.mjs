@@ -20,6 +20,7 @@
 //   --mcp-host HOST          the public MCP | --mcp-env FILE (reads WYLLS_MCP_PUBLIC_ORIGIN= from mcp-public.env)
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
+//   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
 //   --log NAME=FILE          (repeat) a service log to count refused RPC calls (429) in | --refusals FILE (on a server: root's
 //                            extract of the journal, "seconds N" and a "<service> <the words with 429>" line per refusal)
 //   --supervisor FILE        the AI residents' supervisor-health.json
@@ -37,8 +38,8 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jst, judgesCheck, keeperChecks, netError,
-  overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, turnsCheck } from './world-watch-checks.mjs';
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
+  overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WORLD_SCHEMA = 'wylls-watch-world-v1';
@@ -75,10 +76,10 @@ export function loadWorld(which, read = (f) => fs.readFileSync(f, 'utf8')) {
 }
 
 export function parseArgs(argv) {
-  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, ps: null, units: null, logs: {},
+  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, ps: null, units: null, jobs: null, logs: {},
     refusals: null, supervisor: null, judges: null, disk: null, backups: null, alertState: null, rpcUrlEnv: null, rpcHeaderFile: null, rpcFallbackPublic: false, rpc: true };
   const named = { '--world': 'world', '--state': 'state', '--wallets': 'wallets', '--public-host': 'publicHost', '--public-host-file': 'publicHostFile', '--mcp-host': 'mcpHost', '--mcp-env': 'mcpEnv',
-    '--ps': 'ps', '--units': 'units', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--backups': 'backups', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
+    '--ps': 'ps', '--units': 'units', '--jobs': 'jobs', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--backups': 'backups', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => { const x = argv[++i]; return x === undefined || x.startsWith('--') ? refuse(`${a} needs a value`) : x; };
@@ -332,7 +333,7 @@ async function publicPart(o, world, now, x) {
 
 /** This machine: refused RPC calls, processes or services, residents, judges, free space, the alert channel. */
 function machinePart(o, world, prev, now, x) {
-  const L = world.limits, checks = [], logs = { ...(prev?.logs ?? {}) }, processes = { ...(prev?.processes ?? {}) };
+  const L = world.limits, checks = [], logs = { ...(prev?.logs ?? {}) }, processes = { ...(prev?.processes ?? {}) }, jobs = { ...(prev?.jobs ?? {}) };
   let residents = prev?.residents ?? null;
   const named = (file, key, ja, level = 'FAIL') => { try { return x.read(file); } catch (e) { checks.push(line(level, key, `cannot read ${file === '-' ? 'stdin' : path.basename(file)} (${e.code ?? 'error'})`, `${ja}が読めません`)); return null; } };
   const counts = {};
@@ -346,14 +347,18 @@ function machinePart(o, world, prev, now, x) {
   }
   if (o.refusals || Object.keys(o.logs).length) checks.push(refusalsCheck({ counts, seconds: span, limits: L.refusalsPerHour }));
   if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of world.processes ?? []) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, restartMin: L.restartMin }); processes[spec.key] = r.rec; checks.push(r.check); } }
-  if (o.units) { const t = named(o.units, 'service.list', 'サービスの一覧'); if (t !== null) for (const spec of world.units ?? []) checks.push(serviceCheck({ spec, units: parseSystemctlShow(t) })); }
+  /** A list of systemd's states → each unit the world names, and any other that failed. */
+  const states = (file, key, ja, specs, one) => { const t = named(file, key, ja); if (t === null) return; const units = parseSystemctlShow(t); checks.push(...specs.map((spec) => one(spec, units)), ...strayChecks(units, specs)); };
+  if (o.units) states(o.units, 'service.list', 'サービスの一覧', world.units ?? [], (spec, units) => serviceCheck({ spec, units }));
+  if (o.jobs) states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧', world.jobs ?? [], (spec, units) => { const r = jobCheck({ spec, units, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; return r.check; });
+  else if (o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
   if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(r.check); }
   if (o.judges) { let m = null; try { m = x.mtime(o.judges); } catch { /* judgesCheck says so */ } checks.push(judgesCheck({ mtime: m, now, limits: L.judgeMin })); }
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }
   if (o.backups) try { let t = null; try { t = x.newest(o.backups); } catch (e) { if (e.code !== 'ENOENT') throw e; } checks.push(backupCheck({ mtime: t, now, limits: L.backupHours })); } catch (e) { checks.push(line('WARN', 'backup', `the backups' directory cannot be read (${e.code ?? 'error'})`, '控え（バックアップ）の置き場所が読めません')); }
   if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(channelCheck(a, prev?.at ?? null)); }
-  return { checks, logs, processes, residents };
+  return { checks, logs, processes, jobs, residents };
 }
 
 /** One look at the world. `prev` = the last run's state (null: first run). → {report, state} */
@@ -367,7 +372,7 @@ export async function watch(o, world, prev = null, io = {}) {
   const m = machinePart(o, world, prev, now, x);
   const checks = [...w.checks, ...c.checks, ...pub, ...m.checks];
   return { report: { schema: REPORT_SCHEMA, at: jst(now), world: world.world, label: world.label, overall: overallOf(checks), checks },
-    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, funds: c.funds, logs: m.logs, processes: m.processes, residents: m.residents } };
+    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, residents: m.residents } };
 }
 
 /** The last run's state, or null. Another world's file is refused: comparing two worlds would hide a stall. */

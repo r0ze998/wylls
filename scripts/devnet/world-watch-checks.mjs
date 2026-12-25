@@ -302,6 +302,25 @@ export function serviceCheck({ spec, units }) {
   return check('OK', key, `${spec.unit} active${Number(u.NRestarts) > 0 ? `, ${u.NRestarts} restarts since it was started` : ''}`, `${spec.ja}は動いています`);
 }
 
+/**
+ * What a timer starts and what then ends (the hourly backup): `spec` = {key, unit, label, ja}. Between two runs it is "inactive", and
+ * that is well: what counts is how its last run ended. systemd forgets that when the next run begins and when the machine restarts;
+ * until a run has ended well, what was seen here last stands (`prev` = how it failed, null: it did not). → {check, rec}
+ */
+export function jobCheck({ spec, units, prev = null }) {
+  const key = `job.${spec.key}`, u = units.find((x) => x.Id === spec.unit);
+  if (!u || u.LoadState === 'not-found') return { check: check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`), rec: prev };
+  const failed = u.ActiveState === 'failed' || (u.Result ?? 'success') !== 'success' ? u.Result ?? 'failed' : null;
+  const ended = u.ActiveState === 'inactive' && Number(u.ExecMainExitTimestampMonotonic ?? 1) > 0;
+  const rec = failed ?? (ended ? null : prev);
+  return { check: rec === null ? check('OK', key, `${spec.label}: ${ended ? 'its last run ended well' : 'no run has ended yet'} (${spec.unit})`, `${spec.ja}に問題は出ていません`)
+    : check('FAIL', key, `${spec.label}: its last run FAILED (${spec.unit}, ${rec})`, `${spec.ja}が失敗しました`), rec };
+}
+
+/** A failed unit that the world file does not name: whoever installed and started it here must hear of it (alert-send leaves it to us). */
+export const strayChecks = (units, specs) => units.filter((u) => u.ActiveState === 'failed' && !specs.some((s) => s.unit === u.Id))
+  .map((u) => check('FAIL', `service.${u.Id.replace(/^wylls-|\.service$/g, '')}`, `${u.Id} failed (${u.Result ?? '?'})`, `${u.Id} が失敗して止まりました`));
+
 /** Free space. `bytes` = what an ordinary user may still write. */
 export function diskCheck({ bytes, limits = DEFAULT_LIMITS.disk }) {
   const gib = bytes / 2 ** 30;
@@ -335,6 +354,7 @@ const HIDES = Object.freeze({
   'public.mcp': ['public.mcp-cert'],
   'process.list': ['process'],
   'service.list': ['service'],
+  'job.list': ['job'],
 });
 /** Was `key`, which these checks do not mention, left out because something else is wrong? */
 export const hidden = (key, checks) => checks.some((c) => c.level !== 'OK' && c.key !== key && (HIDES[c.key] ?? []).some((k) => key === k || key.startsWith(`${k}.`)));

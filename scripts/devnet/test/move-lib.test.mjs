@@ -88,6 +88,7 @@ test('order: the herald first and alone, the door last; back stops every writer 
   assert.equal(STOP_ORDER.indexOf('wylls-keeper.service'), STOP_ORDER.length - 1);
   const world = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8'));
   for (const { unit: u } of world.units) assert.ok([...ORDER.readers, ...ORDER.writers, ...ORDER.public].includes(u), `${u} is watched but never started`);
+  for (const { unit: u } of world.jobs) assert.ok(ORDER.public.includes(u.replace(/\.service$/, '.timer')), `${u} is watched, but nothing starts its timer`);
   for (const w of WRITERS) assert.ok(world.processes.some((p) => p.key === w), w);
 });
 test('the old machine\'s writers are seen in its process list, and so is a loop that would start one again; another world\'s are not', () => {

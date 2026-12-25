@@ -234,6 +234,35 @@ test('the status unit: pins first, then the watch, then the alert, and only then
   assert.match(fs.readFileSync(path.join(UNITS, 'wylls-status.timer'), 'utf8'), /^OnUnitActiveSec=5min$|^OnCalendar=\*:0\/5$/m);
 });
 
+test('whatever fails and hands its alarm to wylls-alert@ is asked about by the watch: alert-send keeps silent while the watch runs', () => {
+  // (a backup that could not be sent away failed every hour, alert-send left it to the watch, and the watch had never heard of it)
+  const svc = (f) => parseUnit(fs.readFileSync(path.join(UNITS, f), 'utf8')).sections, status = svc('wylls-status.service').Service;
+  const shown = (file) => status.ExecStartPre.filter((l) => l.includes('/usr/bin/systemctl show ')).filter((l) => l.includes(`> /run/wylls/status/${file}'`)).flatMap((l) => l.match(/\bwylls-[a-z0-9-]+\.service\b/g));
+  const watch = status.ExecStartPre.find((l) => l.includes('world-watch.mjs')), all = fs.readdirSync(UNITS).filter((f) => f.endsWith('.service'));
+  for (const f of ['units.txt', 'jobs.txt']) assert.ok(watch.includes(`--${f.slice(0, -4)} /run/wylls/status/${f} `), `the watch is given ${f}`);
+  const handsOver = all.filter((f) => (svc(f).Unit.OnFailure ?? []).includes('wylls-alert@%n.service') && f !== 'wylls-status.service');
+  assert.deepEqual([...shown('units.txt'), ...shown('jobs.txt')].sort(), handsOver.sort());
+  // … each in the right list: a oneshot is "inactive" between two runs, which status-view.mjs and serviceCheck call down
+  const oneshot = (f) => svc(f).Service.Type?.[0] === 'oneshot';
+  assert.deepEqual([shown('units.txt').filter(oneshot), shown('jobs.txt').filter((f) => !oneshot(f))], [[], []]);
+  assert.ok(!status.ExecStart[0].includes('jobs.txt'), 'status-view.mjs would call an ended job down');
+  for (const n of [3, 4]) {
+    const w = JSON.parse(fs.readFileSync(path.join(HERE, `../worlds/world-${n}.json`), 'utf8'));
+    for (const j of w.jobs ?? []) assert.ok(shown('jobs.txt').includes(j.unit) && fs.existsSync(path.join(UNITS, j.unit.replace(/service$/, 'timer'))), `world ${n}: ${j.unit}`);
+    for (const u of w.units) assert.ok(shown('units.txt').includes(u.unit), `world ${n}: ${u.unit}`);
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(HERE, '../worlds/world-4.json'), 'utf8')).jobs.map((j) => j.unit), ['wylls-backup.service']);
+});
+
+test('the hourly backup: it must leave the machine, its failure is handed over, and the watch is told where the files are', () => {
+  const b = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-backup.service'), 'utf8')).sections;
+  assert.match(b.Service.ExecStart[0], /state-backup\.mjs pack --away /, 'without --away a backup that has nowhere to go would count as good');
+  assert.deepEqual(b.Unit.OnFailure, ['wylls-alert@%n.service']);
+  const out = / --out (\S+)/.exec(b.Service.ExecStart[0])[1], env = /^WATCH_EXTRA_ARGS=(.*)$/m.exec(fs.readFileSync(path.join(PROD, 'env/world4/status.env.example'), 'utf8'))[1].split(' ');
+  assert.equal(env[env.indexOf('--backups') + 1], out);
+  assert.equal(`/var/lib/${b.Service.StateDirectory[0]}`, out);
+});
+
 test('the last resort alert needs no release file, and never speaks beside the watch', () => {
   const svc = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-alert@.service'), 'utf8')).sections.Service;
   assert.ok(svc.ExecStart.every((l) => !l.includes('/opt/wylls')), 'it must work when the release does not');

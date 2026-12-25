@@ -34,7 +34,7 @@ const WARN_EVERY_S = 24 * HOUR;
 /** A report older than this means that the watch no longer runs (it runs every 5 minutes). */
 export const STALE_S = 20 * 60;
 /** What one lost packet or one restart can cause is told from the second run that sees it. */
-const NEEDS_TWO = /^(public|gateway|herald\.answer|turns\.read|process|service|rpc)\b/;
+const NEEDS_TWO = /^(public|gateway|herald\.answer|turns\.read|process|service|job|rpc)\b/;
 const MAX_TEXT = 1800; // Discord takes 2000 characters
 
 /** The last JSON line of the report file → the report; anything unreadable or old → one FAIL that says so. `blind`: it says nothing about the rest. */
@@ -103,6 +103,8 @@ const FIRST = {
   herald: { ja: '画面用サーバー（ヘラルド）の記録を見てください', en: 'look at the herald\'s log' },
   process: { ja: '止まった理由を記録で見てから、起動し直してください', en: 'read why it stopped in its log, then start it again' },
   service: { ja: 'journalctl で止まった理由を見てから、起動し直してください', en: 'read why it stopped with journalctl, then start it again' },
+  job: { ja: 'journalctl で失敗した理由を見て、直したら systemctl start で一度動かしてください', en: 'read why it failed with journalctl, mend it, then run it once with systemctl start' },
+  'job.backup': { ja: 'journalctl -u wylls-backup.service を見てください。送り先のパスワード切れか満杯がよくある理由です。直したら systemctl start wylls-backup.service', en: 'read journalctl -u wylls-backup.service: often the other side is full, or its password expired. Mended? systemctl start wylls-backup.service' },
   disk: { ja: '古い記録や不要なファイルを片づけてください', en: 'free some space' },
   watch: { ja: '見張りのタイマー（またはループ）を起動し直してください', en: 'start the watch timer (or loop) again' },
 };
