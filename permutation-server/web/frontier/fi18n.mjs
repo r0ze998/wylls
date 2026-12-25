@@ -7,7 +7,7 @@
 // (web-frontier-errors.test.mjs, W3-F, checks it; web-lang checks the
 // English).
 import { s1On } from './fs1.mjs';
-import { L, lang, lazyTable, fmtNum } from '../lang.mjs';
+import { L, lazyTable, fmtNum } from '../lang.mjs';
 import { CIV_NAMES } from '../i18n.mjs';
 import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
