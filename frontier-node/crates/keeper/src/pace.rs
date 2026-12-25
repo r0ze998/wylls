@@ -156,6 +156,11 @@ const METHODS: [(&str, u64, usize); 7] = [
 /// With a burst every minute it made 8 to 15 passes an hour.
 const BURST_EVERY: Duration = Duration::from_secs(180);
 
+/// Measuring only: a setting from the command line.
+fn knob(name: &str, or: f64) -> f64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
+}
+
 fn slot_at(at: Duration) -> u64 {
     SLOT0 + at.as_millis() as u64 / SLOT_MS
 }
@@ -319,6 +324,8 @@ struct Chain {
     calls: BTreeMap<String, (u64, u64)>,
     /// `(landed, failed, transactions with one)` per instruction.
     writes: BTreeMap<Ix, (u64, u64, u64)>,
+    marks: Vec<(Duration, Ix)>,
+    kinds: BTreeMap<String, (u64, u64)>,
     /// How often the program answered with this code.
     codes: BTreeMap<(Ix, u32), u64>,
     /// When every province had passed turn 0, 1, 2, …
@@ -506,6 +513,7 @@ impl Chain {
                 .collect();
             for kind in kinds {
                 self.writes.entry(kind).or_default().2 += 1;
+                self.marks.push((at, kind));
             }
         }
         self.landed.insert(
@@ -792,7 +800,7 @@ impl Chain {
                         return Err(err::NO_ANCHOR);
                     }
                     let posted = self.anchor_time(&anchor, bell).expect("an anchor");
-                    if c.now < posted + ARCHIVE_AFTER {
+                    if c.now < posted + knob("ARCHIVE", ARCHIVE_AFTER as f64) as i64 {
                         return Err(err::TOO_EARLY);
                     }
                     if !self.accounts.contains_key(&cache) {
@@ -873,12 +881,15 @@ impl Chain {
             .iter()
             .find(|m| m.0 == method)
             .unwrap_or_else(|| panic!("a call no keeper on devnet makes: {method}"));
+        let every = Duration::from_secs_f64(knob("BURST", BURST_EVERY.as_secs_f64()).max(0.1));
+        let others = knob(method, others as f64) as usize;
+        let ms = (ms as f64 * knob("TRIP", 1.0)) as u64;
         let burst = self
             .bursts
             .entry(method.into())
-            .or_insert_with(|| BURST_EVERY.mul_f64(self.rng.gen_range(0.0..1.0)));
+            .or_insert_with(|| every.mul_f64(self.rng.gen_range(0.0..1.0)));
         while *burst + LIMIT_FOR <= at {
-            *burst += BURST_EVERY.mul_f64(self.rng.gen_range(0.5..1.5));
+            *burst += every.mul_f64(self.rng.gen_range(0.5..1.5));
         }
         let recent = self.recent.entry(method.into()).or_default();
         while recent.front().is_some_and(|t| at - *t >= LIMIT_FOR) {
@@ -921,7 +932,11 @@ impl Chain {
         self.herald_reads();
         let now = self.t0.elapsed();
         let method = req["method"].as_str().expect("method");
-        let (takes, trip) = self.takes(method, now);
+        let (takes, trip) = if method == "getTransaction" && knob("SHARED", 0.0) > 0.0 {
+            (true, Duration::ZERO)
+        } else {
+            self.takes(method, now)
+        };
         let n = self.calls.entry(method.into()).or_default();
         n.0 += 1;
         if !takes {
@@ -994,6 +1009,20 @@ impl Chain {
                 let keys = p[0].as_array().expect("keys");
                 assert!(keys.len() <= 100, "{} keys in one call", keys.len());
                 let mut provinces = false;
+                let mut label = String::from("nothing there");
+                for k in keys {
+                    let k: Address = k.as_str().expect("key").parse().expect("key");
+                    if let Some(a) = self.accounts.get(&k) {
+                        label = if a.data.len() < 8 {
+                            "wallets".into()
+                        } else {
+                            String::from_utf8_lossy(&a.data[..8]).into_owned()
+                        };
+                        break;
+                    }
+                }
+                let n = self.kinds.entry(label).or_default();
+                (n.0, n.1) = (n.0 + 1, n.1 + keys.len() as u64);
                 let found: Vec<Value> = keys
                     .iter()
                     .map(|k| {
@@ -1218,7 +1247,7 @@ fn season(r_max: u16) -> Vec<u8> {
         (s::WINDOW_NEXT, b.reveal_window),
         (s::WINDOW_FROM_BELL, u32::MAX),
         (s::SEED_MARGIN, b.seed_margin),
-        (s::ARCHIVE_AFTER, ARCHIVE_AFTER as u32),
+        (s::ARCHIVE_AFTER, knob("ARCHIVE", ARCHIVE_AFTER as f64) as u32),
         (s::MIN_REVEAL_PRIORITY_MILLI, b.min_reveal_priority_milli),
         (s::REVEAL_CU_LIMIT, b.reveal_cu_limit),
         (s::REVEAL_LOADED_LIMIT, b.reveal_loaded_limit),
@@ -1301,7 +1330,7 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
     homes.retain(|&(p, q)| all.contains(&(p + 1, q)));
     Chain {
         t0: Instant::now(),
-        rng: StdRng::seed_from_u64(n as u64),
+        rng: StdRng::seed_from_u64(n as u64 + knob("SEED", 0.0) as u64 * 1_000),
         program,
         accounts,
         provinces,
@@ -1323,6 +1352,8 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
         herald: (0, false, Duration::ZERO),
         calls: BTreeMap::new(),
         writes: BTreeMap::new(),
+        marks: vec![],
+        kinds: BTreeMap::new(),
         codes: BTreeMap::new(),
         through: vec![],
         fed: false,
@@ -1339,6 +1370,9 @@ fn config(program: Address) -> KeeperConfig {
     let mut c = KeeperConfig::new(program, SEASON, Address::new_from_array([0xbe; 32]));
     c.rpc = vec![URL.into()];
     c.feed = FeedSource::Rpc;
+    if knob("SHARED", 0.0) > 0.0 {
+        c.rpc_feed_gap_ms = Some(1);
+    }
     c.rpc_min_gap_ms = Some(400);
     c.reveal_pool = 150;
     c.delay_pool = 32;
@@ -1391,8 +1425,8 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
     let pools = &k.payers;
     for (keys, each) in [
         (&pools.funders.keys, 100_000_000_000),
-        (&pools.reveal.keys, pools.reveal.floor * 3 / 2),
-        (&pools.delay.keys, pools.delay.floor * 3 / 2),
+        (&pools.reveal.keys, (pools.reveal.floor as f64 * knob("WALLETS", 1.5)) as u64),
+        (&pools.delay.keys, (pools.delay.floor as f64 * knob("WALLETS", 1.5)) as u64),
     ] {
         for w in keys {
             let at = w.pubkey();
@@ -1410,6 +1444,8 @@ struct Run {
     k: Keeper<ClusterPort, Drand, FakeSigner>,
     /// When each pass (a tick that was not idle) began and how long it took.
     passes: Vec<(Duration, Duration)>,
+    sending: Vec<Duration>,
+    spent: BTreeMap<&'static str, u64>,
     /// What the longest pass spent its time on ([`crate::TickReport`]), and
     /// all together, in ms.
     longest: Vec<(&'static str, u64, u64)>,
@@ -1436,6 +1472,8 @@ impl Run {
             node,
             k,
             passes: vec![],
+            sending: vec![],
+            spent: BTreeMap::new(),
             longest: vec![],
             parts: BTreeMap::new(),
             errors: BTreeMap::new(),
@@ -1466,6 +1504,7 @@ impl Run {
                 c.known = c.marches.len();
             }
             let mut phases = vec![];
+            let sent = self.node.chain().sent;
             match self.k.tick().await {
                 Ok(r) if r.idle => continue,
                 Ok(r) => phases = r.phases,
@@ -1476,11 +1515,17 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            for p in &phases {
+                *self.spent.entry(p.0).or_default() += p.1;
+            }
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
             if self.passes.iter().all(|p| p.1 < took) {
                 self.longest = phases;
+            }
+            if self.node.chain().sent > sent {
+                self.sending.push(began);
             }
             self.passes.push((began, took));
         }
@@ -1989,4 +2034,77 @@ async fn table_of_marches() {
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 12)));
     }
+}
+
+/// Measuring only: one line for the settings given on the command line.
+#[tokio::test(start_paused = true)]
+#[ignore = "a line to read, not a check"]
+async fn sweep_line() {
+    let (n, orders) = (knob("P", 37.0) as usize, knob("O", 0.0) as u32);
+    let (hours, stop) = (knob("H", 5.0) as u32, knob("STOP", 0.0) as u32);
+    let mut r = Run::start(n, orders).await;
+    let mid = |v: &mut Vec<f64>, part: f64| {
+        v.sort_by(f64::total_cmp);
+        v.get((v.len() as f64 * part) as usize).copied().unwrap_or(-1.0)
+    };
+    let mut line = String::new();
+    if stop > 0 {
+        r.until(TURN * 3).await;
+        tokio::time::sleep(TURN * stop).await;
+        let back = r.node.now();
+        let mut steps = vec![];
+        for i in 1..=6 * hours {
+            r.until(back + TURN * i).await;
+            steps.push(r.lag(back + TURN * i));
+            if steps[steps.len() - 1] <= 2 {
+                break;
+            }
+        }
+        line += &format!("stop {stop}: {} steps {steps:?} | ", steps.len());
+    } else {
+        r.until(TURN * 6 * hours).await;
+        let after = r.settled_after(1..6 * hours as usize - 2);
+        line += &format!("settled after {} | ", spread(&after));
+    }
+    let now = r.node.now();
+    let turns = now.as_secs_f64() / TURN.as_secs_f64();
+    let mut gaps: Vec<f64> =
+        r.sending.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).collect();
+    line += &format!(
+        "passes/h {:.1} p50 {:.0} p90 {:.0} | ",
+        r.sending.len() as f64 * 6.0 / turns,
+        mid(&mut gaps, 0.5),
+        mid(&mut gaps, 0.9)
+    );
+    let c = r.node.chain();
+    let sum: u64 = c.calls.values().map(|v| v.1).sum();
+    line += &format!("429 a turn {:.1}:", sum as f64 / turns);
+    for (m, (all, busy)) in &c.calls {
+        line += &format!(" {m} {:.1}/{:.1}", *busy as f64 / turns, *all as f64 / turns);
+    }
+    line += &format!(" | sent {:.1} | lands after", c.sent as f64 / turns);
+    for ix in [Ix::PostAnchorMulti, Ix::PostSeed, Ix::FoldOccupancy, Ix::PostBeacon, Ix::SkipQuiet] {
+        let mut v: Vec<f64> = c
+            .marks
+            .iter()
+            .filter(|m| m.1 == ix)
+            .filter_map(|m| {
+                let i = r.passes.partition_point(|p| p.0 + Duration::from_millis(600) <= m.0);
+                (i > 0).then(|| (m.0 - r.passes[i - 1].0).as_secs_f64())
+            })
+            .collect();
+        line += &format!(" {ix:?} {:.0}", mid(&mut v, 0.5));
+    }
+    let kinds: Vec<String> = c
+        .kinds
+        .iter()
+        .map(|(k, n)| format!("{k:?} {:.1} ({:.0} keys)", n.0 as f64 / turns, n.1 as f64 / n.0 as f64))
+        .collect();
+    drop(c);
+    let (after, lost) = r.revealed_after();
+    line += &format!(" | reveal {}, {} lost of {}", spread(&after), lost, after.len() + lost);
+    let spent: Vec<String> =
+        r.spent.iter().map(|(k, ms)| format!("{k} {:.0}", *ms as f64 / 1000.0 / turns)).collect();
+    line += &format!(" | s a turn: {} | reads a turn: {}", spent.join(", "), kinds.join(", "));
+    say(&format!("SWEEP {} | {line}", std::env::var("NAME").unwrap_or_default()));
 }
