@@ -27,6 +27,7 @@ import { digest, ReplayMismatch } from '../demo/src/save.mjs';
 import { canonical, warRecord, warHash } from '../demo/src/warhash.mjs';
 import { seatRep } from '../demo/src/warmask.mjs';
 import { createGuess, setPin, shouldLock, score, allyOf, schemeOf } from '../demo/src/guesspin.mjs';
+import { createNews } from './warport-news.mjs';
 import { createOrders } from './warport-orders.mjs';
 import { createPaths } from './warport-paths.mjs';
 import { validate, safeCode, BUILD_NAMES, EMOJI_IDS, PATH_KEYS, NATION_NAMES, AGENT_LABEL, POT_CURRENCY } from './warport-schema.mjs';
@@ -67,10 +68,12 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   let guess = createGuess('persona');
   // the news: built as the Port looks at the world (every call; every lockstep turn)
   const news = [];
-  const seen = { T: null, pact: 0, dip: 0, holders: null, threat: new Map(), ended: false };
+  const seen = { T: null, pact: 0, holders: null, threat: new Map(), ended: false };
 
   const T = b => b - posted;
-  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways });
+  // where the seat's armies on their way were sent (host → {p, q, tile, arrive}): an order's destination is sealed, only its sender knows it
+  const sent = new Map();
+  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways, sent }), own = createNews({ live, seat, posted, ways });
   const wall = () => Math.floor(clock.now());
   const summary = () => live.summary();
   // (realtime) The Port drives the world's wall: `clock.now()` is what the world reads, `clock.real()` the running clock.
@@ -125,10 +128,10 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     seen.T = Math.max(seen.T, nowT);
     const log = live.pactLog();
     for (; seen.pact < log.length; seen.pact++) { const e = pactNews(log[seen.pact]); if (e) for (const x of [].concat(e)) push(x); }
-    const dl = live.diplomacyLog?.() ?? [];
-    for (; seen.dip < dl.length; seen.dip++) if (dl[seen.dip].kind === 'session') push({ turn: T(dl[seen.dip].bell ?? s.turn), kind: 'council-session' });
+    for (const e of own.since(s)) push(e);
     const holders = g.castles.map(c => c.holder);
-    if (seen.holders) g.castles.forEach((c, i) => { if (holders[i] !== seen.holders[i]) push({ turn: nowT, kind: 'castle-changed', a: c.nation, ...(c.holder !== null ? { b: c.holder } : {}), castle: { p: c.p, q: c.q, tile: c.tile } }); });
+    // (the turn it changed hands, as the page says it, not the turn the Port looked: the world judges a turn two turns later)
+    if (seen.holders) g.castles.forEach((c, i) => { if (holders[i] !== seen.holders[i]) push({ turn: Number.isInteger(c.since) && c.since > 0 ? T(c.since) : nowT, kind: 'castle-changed', a: c.nation, ...(isNation(seen.holders[i]) ? { from: seen.holders[i] } : {}), ...(c.holder !== null ? { b: c.holder } : {}), castle: { p: c.p, q: c.q, tile: c.tile } }); });
     seen.holders = holders;
     if (!g.result) for (const t of threatsOf(g, s.turn)) for (const x of t.paths) {
       if (x.level !== 'near' && x.level !== 'check') continue;
@@ -152,7 +155,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       case 'offer': return x.b === seat ? { turn: t, kind: 'offer-received', a: x.a, b: x.b, what: x.what, offer: String(x.offer), ...sh } : null;
       case 'decline': return x.b === seat ? { turn: t, kind: 'offer-declined', a: x.a, b: x.b, what: x.what, offer: String(x.offer) } : null;
       case 'betray': return [{ turn: t, kind: 'betrayal', a: x.a, b: x.b, what: x.what, pact: String(x.pact), ...sh }, ...(x.mark ? [{ turn: t, kind: 'traitor-marked', a: x.a, until: T(x.until) }] : [])];
-      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b } : {}) };
+      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b } : {}), counts: [...x.counts] };
       case 'exiled': return { turn: t, kind: 'exiled', a: x.a, until: T(x.until) };
       case 'last-bell': return { turn: t, kind: 'last-bell' };
       case 'joint-came': case 'joint-missed': return mine ? { turn: t, kind: x.kind, a: x.a, b: x.b, castle: { nation: x.castle } } : null;
@@ -180,6 +183,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     return { tier: k.tier, stores: k.stores.map(x => Math.floor(x.value / MILLI)), perHour: k.stores.map(x => x.rate / MILLI),
       queue: k.queue.filter(q => q && q.doneAt > t).map(q => ({ kind: q.kind, arg: q.arg, doneIn: Math.round(q.doneAt - t) })) };
   }
+  /** The tiles of a province that scouts have looked at, whoever sent them: the world keeps one map for all. (summary().explored is the sample world's own home province, not the seat's.) */
+  const exploredAt = ([p, q]) => { const mask = live.province(p, q)?.exploredMask ?? 0n; return Array.from({ length: 61 }, (_, i) => i).filter(i => (mask >> BigInt(i)) & 1n); };
   function view(s, detail) {
     const g = s.goal, b = s.turn, rec = g.pact, full = detail === 'full';
     const me = s.me, tm = timing(s), V = settled(s);
@@ -205,6 +210,11 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     }
     const pacts = rec.pacts.map(p => ({ id: String(p.id), a: p.a, b: p.b, kind: p.kind, from: T(p.from), end: T(p.end), askedExtend: !!p.askedExtend, ...(p.kind === 'ally' && p.share ? { sharePct: p.share } : {}) }));
     const offer = o => ({ id: String(o.id), kind: o.kind, expires: T(o.expires), ...(o.kind === 'ally' ? { sharePct: o.share } : {}), ...(o.kind === 'joint' ? { castle: o.castle, arrive: T(o.arrive) } : {}) });
+    /** Whether an offer can be accepted now. (An accept the world refuses uses the offer up all the same.) */
+    const answerable = o => {
+      const at = { from: o.from, to: o.to, bell: b }, why = PA.offerWhy(st, { ...at, kind: o.kind, accepting: true }) ?? (o.kind === 'joint' ? PA.jointWhy(st, { ...at, castle: o.castle, arrive: o.arrive, bell: Math.min(b, o.arrive - st.rules.jointMinLead) }) : null);
+      return why ? { ok: false, reason: safeCode(why.code) } : { ok: true };
+    };
     const d = g.diplomacy;
     const prize = g.prize;
     const out = {
@@ -217,8 +227,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         queue: V.queue.map(q => ({ name: queuedName(q), ...q })).sort((x, y) => x.doneIn - y.doneIn),
         // (`marchFrom`: the first turn it can march on — null while it is on its way or being formed)
         hosts: me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, province: [...h.province], tile: h.tile, state: h.state, stamina: h.stamina, readyTurn: T(h.readyBell), marchFrom: menu.marchFrom(h, s) })),
-        marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell) })),
-        ...(full ? { explored: [...s.explored], land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
+        // (`arrived`: it is there; what became of it is told once the world has judged that turn)
+        marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell), ...(sent.get(x.host)?.arrive === x.arriveBell ? { dest: { p: sent.get(x.host).p, q: sent.get(x.host).q, tile: sent.get(x.host).tile } } : {}), ...(x.arriveBell <= b ? { arrived: true } : {}) })),
+        ...(full ? { explored: exploredAt(me.village), land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
         landFoodPerHour: ROUND((s.land?.upkeepMilliPerHour ?? 0) / MILLI),
         orders: { used: used.get(tm.turn) ?? 0, max: C.maxOrdersPerTurn } },
       race,
@@ -227,7 +238,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       nations,
       diplomacy: {
         pacts,
-        offersToYou: rec.offers.filter(o => o.to === seat).map(o => ({ ...offer(o), from: o.from })),
+        offersToYou: rec.offers.filter(o => o.to === seat).map(o => ({ ...offer(o), from: o.from, ...answerable(o) })),
         offersFromYou: rec.offers.filter(o => o.from === seat).map(o => ({ ...offer(o), to: o.to })),
         jointsPending: rec.joints.filter(j => j.state === 'pending' && (j.a === seat || j.b === seat)).map(j => ({ id: String(j.id), with: j.a === seat ? j.b : j.a, castle: j.castle, arrive: T(j.arrive) })),
         exileVote: { at: Number.isInteger(rec.exileVote?.at) ? T(rec.exileVote.at) : null, mine: rec.exileVote?.mine ?? null },
@@ -282,7 +293,11 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   }
   const post = (p, body) => recordAsync({ k: 'post', m: 'POST', p, b: JSON.stringify(body) }, () => live.relay('POST', p, body)).then(a => a?.body ?? { ok: false, code: 'NotAvailable' });
   const order = (name, data, pv) => record({ k: 'order', name, b: JSON.stringify(data), pv: pv ? { p: pv.p, q: pv.q } : null }, () => live.order(name, kernelData(data), pv));
-  const march = (host, dest) => record({ k: 'march', host, b: JSON.stringify(dest) }, () => live.testPlay.march(host, dest));
+  function march(host, dest) {
+    const r = record({ k: 'march', host, b: JSON.stringify(dest) }, () => live.testPlay.march(host, dest));
+    if (r?.ok) sent.set(host, { ...dest, arrive: r.arrive });
+    return r;
+  }
 
   /** One order → the world's answer `{ok, code?, …}`. */
   async function applyOrder(o, s) {
@@ -300,11 +315,13 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         const pv = { p: h.province[0], q: h.province[1] };
         return o.kind === 'dissolve' ? order('Dissolve', { host_id: o.host }, pv) : order('Explore', { host_id: o.host, n: o.n, tiles: [...o.tiles] }, pv);
       }
-      case 'march':
+      case 'march': {
         // (the headless world departs by its own sealed script at the EARLIEST arrival — a chosen later arrival cannot be
         //  reached without the page's seal worker: D-mcp-pr7a-3 / Q-MCP7A-5)
         if (o.arriveInTurns !== undefined) return { ok: false, code: 'NotAvailable' };
-        return march(o.host, { p: o.dest.p, q: o.dest.q, tile: o.dest.tile });
+        const h = hostAt(o.host), dest = { p: o.dest.p, q: o.dest.q, tile: o.dest.tile }, why = h ? menu.turnedBack(h, dest, s) : null;
+        return why ? { ok: false, code: why } : march(o.host, dest);
+      }
       case 'research': return post('/gw/f/sample/research', { tech: o.tech, amount: o.amount });
       case 'territory': return post('/gw/f/sample/territory', { p: o.p, q: o.q, tile: o.tile, ...witnessFor(s, o) });
       case 'plot': return post('/gw/f/sample/plot', { item: o.item, p: o.p, q: o.q, tile: o.tile });

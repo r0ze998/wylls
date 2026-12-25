@@ -18,7 +18,7 @@ import { homeOf, named, placeOf, tilesBetween } from './warport-paths.mjs';
 import { BUILD_NAMES, UNIT_NAMES, safeCode } from './warport-schema.mjs';
 import { GENESIS_TS, seasonRecord } from './world.mjs';
 import { DEPART_STAMINA, setDepartStamina } from '../../permutation-server/web/frontier/fmarch.mjs';
-import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { hexDistance, TILE_OFFSETS, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { forecast } from '../../permutation-server/web/frontier/hud/forecast.mjs';
 import { judgeTileClaim, nextClaimOre, sampleClaimRows } from '../../permutation-server/web/frontier/sampleland.mjs';
 
@@ -37,8 +37,8 @@ export const UNIT_FACTS = Object.freeze([
   ['melee', 10, 'mounted'], ['ranged', 10, 'melee'], ['mounted', 10, 'ranged'], ['melee', 22, 'mounted'], ['ranged', 22, 'melee'], ['mounted', 22, 'ranged'], ['scout', 0, null],
 ].map(([cls, strength, beats]) => Object.freeze({ cls, strength, beats })));
 
-/** `{live, seat, posted, ways}` (`ways`: createPaths' reading) → the seat's orders over a summary `s` (live.summary()). */
-export function createOrders({ live, seat, posted, ways }) {
+/** `{live, seat, posted, ways, sent}` (`ways`: createPaths' reading; `sent`: where the seat's armies on their way were sent, host → `{p, q, tile, arrive}`) → the seat's orders over a summary `s` (live.summary()). */
+export function createOrders({ live, seat, posted, ways, sent = new Map() }) {
   const K = kernel(), RINGS = seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed }));
   const T = b => b - posted;
   const marchCost = s => s.goal.war.rules.departStamina;
@@ -84,14 +84,31 @@ export function createOrders({ live, seat, posted, ways }) {
     return out;
   }
 
-  /** Why the world would refuse `n` spearmen for the garrison now, or null. (Garrison has no dry run: the village's allowance of actions is asked by a dry Harvest, the rest is liveworld.mjs Garrison's own rule.) */
+  /** Why the village can give no order at all now (its allowance of actions, asked by a dry Harvest), or null. */
+  const noOrders = s => { const home = homeOf(s), can = live.order('Harvest', { dry: true }, { p: home.p, q: home.q }); return can.ok ? null : can.code ?? 'Kernel'; };
+  /** Why the world would refuse `n` spearmen for the garrison now, or null. (Garrison has no dry run: this is liveworld.mjs Garrison's own rule.) */
   function garrisonCode(s, n) {
-    const home = homeOf(s), can = live.order('Harvest', { dry: true }, { p: home.p, q: home.q }), pv = live.province(home.p, home.q), m = pv?.siteMirror[s.me.village[2]];
-    if (!can.ok || !m) return can.code ?? 'Kernel';
+    const home = homeOf(s), none = noOrders(s), pv = live.province(home.p, home.q), m = pv?.siteMirror[s.me.village[2]];
+    if (none || !m) return none ?? 'Kernel';
     if (!R.residentOk(pv.resolvedNext, s.turn)) return 'NotResident';
     const waiting = [[m.pend0Bell, m.pend0Delta], [m.pend1Bell, m.pend1Delta]].filter(([, d]) => Number(d ?? 0) !== 0);
     if (n * R.MILLI > R.MAX_HOST_TROOPS - (m.garrison + waiting.reduce((a, [, d]) => a + Number(d), 0))) return 'Kernel';
     return waiting.length > 1 && !waiting.some(([b]) => b === s.turn) ? 'HostBusy' : null;
+  }
+
+  /** What an army can do besides marching: break up (its troops are in the reserve once the world has judged the turn), and an army of scouts looks at tiles nobody has explored (liveworld.mjs Dissolve and Explore: their own rules, they have no dry run). */
+  function armies(s) {
+    const none = noOrders(s), out = [];
+    for (const h of s.me.hosts) {
+      const at = placeOf(h), pv = live.province(at.p, at.q);
+      const code = none ?? (h.state !== 1 || !pv || !R.residentOk(pv.resolvedNext, s.turn) ? 'NotResident' : s.me.marches.some(m => m.host === h.id) ? 'HostInTransit' : h.pending ? 'HostBusy' : null);
+      out.push({ order: { kind: 'dissolve', host: h.id }, name: UNIT_NAMES[h.unit], reserveFrom: T(s.turn) + SETTLES, ...(code ? { code } : {}) });
+      if (h.unit !== R.SCOUT) continue;
+      const o = TILE_OFFSETS[at.tile], near = TILE_OFFSETS.map((x, tile) => ({ tile, far: hexDistance(o.q, o.r, x.q, x.r) })).filter(x => x.far <= 1), left = near.filter(x => !((pv?.exploredMask ?? 0n) >> BigInt(x.tile) & 1n)).sort((a, b) => a.far - b.far || a.tile - b.tile);
+      const tiles = (left.length ? left : near).slice(0, 2).map(x => x.tile), why = code ?? (s.me.explore ? 'HostBusy' : left.length ? null : 'Explored');
+      out.push({ order: { kind: 'explore', host: h.id, n: tiles.length, tiles }, works: [Math.min(tiles.length, s.me.floorLeft ?? 0) * R.WORKS_EXPLORE, tiles.length * R.WORKS_EXPLORE], ...(why ? { code: why } : {}) });
+    }
+    return out;
   }
 
   /** The first turn an army can march on (null: it is on the way, being formed or not settled where it arrived). */
@@ -105,6 +122,23 @@ export function createOrders({ live, seat, posted, ways }) {
     if (!plan.ok || !plan.value || !plan.value.dirs.length || plan.value.dirs.length > R.MAX_PATH_STEPS) return null;
     const early = K.call('earliest_arrival_bell', { genesis_ts: GENESIS_TS, depart_ts: Math.floor(live.now()), secs: R.travelSecs(seat, plan.value.secs) }).value;
     return Math.max(s.turn + R.MIN_ARRIVAL_LEAD_BELLS, early);
+  }
+  /**
+   * Why the world would turn an army that arrives at `dest` on bell `arrive` back unfought, with half its troops gone, or
+   * null. It says so only when the army is there; the page refuses these before it sends (fmarch.mjs checkMarch
+   * `arrivalTaken`, owner Q-LP70-1 (a)). One army of the seat's may arrive in a province on a turn, and a village under
+   * its shield (or one that marches from under its own) takes no army of another nation: in the War, all of them.
+   */
+  function barred(dest, arrive, s) {
+    if (s.me.marches.some(m => { const to = sent.get(m.host); return to && to.arrive === m.arriveBell && to.arrive === arrive && to.p === dest.p && to.q === dest.q; })) return 'ArrivalTaken';
+    const pv = live.province(dest.p, dest.q), m = pv?.siteMirror[pv.sites.indexOf(dest.tile)];
+    return m?.state === 1 && m.faction !== seat && Math.max(m.shieldUntilBell, s.me.shieldUntilBell) > arrive ? 'Shielded' : null;
+  }
+  /** The same for a march of army `h` sent now (null too when it cannot march now: the world says why). */
+  function turnedBack(h, dest, s) {
+    if (s.me.marches.length >= R.TRANSIT_SLOTS) return null;
+    const arrive = marchFrom(h, s) === T(s.turn) ? arrival(placeOf(h), dest, h.unit, s) : null;
+    return arrive === null ? null : barred(dest, arrive, s);
   }
   /** The two barbarian camps nearest the village that a march from it reaches. */
   function camps(s) {
@@ -147,7 +181,10 @@ export function createOrders({ live, seat, posted, ways }) {
         if (tilesBetween(placeOf(h), goal.dest) === 0) continue;
         const dest = { p: goal.dest.p, q: goal.dest.q, tile: goal.dest.tile }, arrive = arrival(placeOf(h), dest, h.unit, s), entry = { order: { kind: 'march', host: h.id, dest }, to: goal.to, ...(goal.nation !== undefined ? { nation: goal.nation } : {}) };
         if (arrive === null) out.push({ ...entry, code: 'Path' });
-        else out.push({ ...entry, arriveTurn: T(arrive), ...fight(h, goal, arrive, s), ...(goal.to === 'castle' && partner(goal.holder, arrive, s) ? { pact: partner(goal.holder, arrive, s).kind } : {}), ...(full ? { code: 'TransitState' } : {}) });
+        else {
+          const code = full ? 'TransitState' : barred(dest, arrive, s);
+          out.push({ ...entry, arriveTurn: T(arrive), ...fight(h, goal, arrive, s), ...(goal.to === 'castle' && partner(goal.holder, arrive, s) ? { pact: partner(goal.holder, arrive, s).kind } : {}), ...(code ? { code } : {}) });
+        }
       }
     }
     return out;
@@ -185,7 +222,7 @@ export function createOrders({ live, seat, posted, ways }) {
   /** The orders of this moment. `all`: also those that would be refused, each with its `reason`. */
   function orders(s, { all = false } = {}) {
     if (!s.me || s.goal.result) return [];
-    const v = village(), list = [...builds(s, v), ...trains(s, v), ...reserves(s), ...marches(s), ...research(s, v), ...caravan(s, v), ...land(s)];
+    const v = village(), list = [...builds(s, v), ...trains(s, v), ...reserves(s), ...marches(s), ...armies(s), ...research(s, v), ...caravan(s, v), ...land(s)];
     return (all ? list : list.filter(x => !x.code)).map(({ order, code, ...facts }) => ({ order, ok: !code, ...(code ? { reason: safeCode(code) } : {}), ...facts }));
   }
   /** What an order the world refused for want of stores or troops was short of: `{food: 30}`, or null when it was something else. */
@@ -209,5 +246,5 @@ export function createOrders({ live, seat, posted, ways }) {
       units: UNIT_NAMES.map((name, unit) => ({ unit, name, ...UNIT_FACTS[unit], per100: priced(R.trainCost(unit, 100)) })),
     };
   }
-  return { orders, marchFrom, shortOf, rules };
+  return { orders, marchFrom, turnedBack, shortOf, rules };
 }
