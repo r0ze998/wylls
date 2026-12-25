@@ -22,6 +22,12 @@
 //! panics at any other write. Anchors are archived one hour after they were
 //! posted instead of 48, so the long-run load of a world is in every run.
 //!
+//! Nobody marches in this world, but the node keeps the time a march would
+//! have: an anchor opens the reveal window of its turn, and the keeper can
+//! reveal once it has read the feed and looked at the provinces
+//! ([`Chain::looked`]). An anchor of an older turn sent before the feed was
+//! read is a panic.
+//!
 //! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
 //! checks the beacons [`Drand`] serves (`Rounds::unchecked`).
 
@@ -74,6 +80,11 @@ const LOST: u32 = 33;
 const RENT_PER_BYTE: u64 = 2_575;
 /// The program's `archive_after` in this world.
 const ARCHIVE_AFTER: i64 = 3_600;
+/// A march is revealed this long after its turn's anchor landed, or it loses
+/// half its troops.
+const WINDOW: Duration = Duration::from_secs(S1_DEVNET_WORLD4.base.reveal_window as u64);
+/// The keeper must be ready this long before: the reveals have to land.
+const TO_LAND: Duration = Duration::from_secs(30);
 
 /// The node's limit: this many calls of one method in this long.
 const LIMIT: usize = 10;
@@ -184,6 +195,13 @@ struct Chain {
     writes: BTreeMap<Ix, (u64, u64)>,
     /// When every province had passed turn 0, 1, 2, …
     through: Vec<Duration>,
+    /// Whether the keeper has read the history in this pass.
+    fed: bool,
+    /// When each anchor landed that the keeper has not looked at yet.
+    opened: Vec<Duration>,
+    /// How long after its anchor landed a turn's marches could be revealed:
+    /// until the keeper, with the feed read, looked at the provinces.
+    looked: Vec<Duration>,
 }
 
 impl Chain {
@@ -220,6 +238,7 @@ impl Chain {
         }
         let mut failed = None;
         let mut before: Vec<(Address, Option<Account>)> = vec![];
+        let opened = self.opened.len();
         for (i, ix) in m.instructions.iter().enumerate() {
             let id = m.account_keys[ix.program_id_index as usize];
             let a: Vec<Address> = ix
@@ -243,6 +262,7 @@ impl Chain {
                         None => self.accounts.remove(&k),
                     };
                 }
+                self.opened.truncate(opened);
                 failed = Some((i, code));
                 break;
             }
@@ -330,7 +350,9 @@ impl Chain {
         let mut d = testkit::bell_anchor(SEASON, bell, region, c.now, round);
         put(&mut d, an::SLOT, &c.slot.to_le_bytes());
         put(&mut d, an::RENT_TO, c.payer.as_ref());
-        self.create(c.payer, anchor, d)
+        self.create(c.payer, anchor, d)?;
+        self.opened.push(c.at);
+        Ok(())
     }
 
     /// One instruction of the program (accounts as `fclient::ix` orders
@@ -535,13 +557,19 @@ impl Chain {
             "getMultipleAccounts" => {
                 let keys = p[0].as_array().expect("keys");
                 assert!(keys.len() <= 100, "{} keys in one call", keys.len());
+                let mut provinces = false;
                 let found: Vec<Value> = keys
                     .iter()
                     .map(|k| {
                         let k: Address = k.as_str().expect("key").parse().expect("key");
-                        self.accounts.get(&k).map_or(Value::Null, account_json)
+                        let a = self.accounts.get(&k);
+                        provinces |= a.is_some_and(|a| a.data.starts_with(magic::PROVINCE));
+                        a.map_or(Value::Null, account_json)
                     })
                     .collect();
+                if provinces && self.fed {
+                    self.looked.extend(self.opened.drain(..).map(|at| now - at));
+                }
                 json!({"context": {"slot": slot}, "value": found})
             }
             "getLatestBlockhash" => {
@@ -557,6 +585,12 @@ impl Chain {
                 assert!(wire.len() <= abi::PACKET, "{} bytes", wire.len());
                 let t = tx::from_wire(&wire).expect("a transaction");
                 let sig = tx::signature(&t);
+                let turn = now.as_secs() / TURN.as_secs();
+                let old = |bell: u32| u64::from(bell) + 3 < turn;
+                assert!(
+                    self.fed || !anchored(&t, &self.program).any(old),
+                    "an old turn's anchor before the feed was read"
+                );
                 if self.rng.gen_range(0..LOST) > 0 && !self.landed.contains_key(&sig) {
                     self.sent += 1;
                     let at = now + Duration::from_millis(self.rng.gen_range(600..2_600));
@@ -582,6 +616,7 @@ impl Chain {
             }
             "getSignaturesForAddress" => {
                 assert_eq!(p[0], self.program.to_string());
+                self.fed = true;
                 let limit = p[1]["limit"].as_u64().expect("limit") as usize;
                 let from = match &p[1]["until"] {
                     Value::Null => 0,
@@ -640,6 +675,19 @@ impl Chain {
             _ => unreachable!("in METHODS"),
         }
     }
+}
+
+/// The turns whose anchors `t` posts.
+fn anchored<'a>(t: &'a Transaction, program: &'a Address) -> impl Iterator<Item = u32> + 'a {
+    let m = &t.message;
+    m.instructions
+        .iter()
+        .filter(|ix| m.account_keys[ix.program_id_index as usize] == *program)
+        .filter_map(|ix| match body::tag_of(&ix.data).ok()? {
+            Ix::PostAnchor => Some(body::PostAnchor::decode(&ix.data).ok()?.bell),
+            Ix::PostAnchorMulti => Some(body::PostAnchorMulti::decode(&ix.data).ok()?.bell),
+            _ => None,
+        })
 }
 
 struct Node(Mutex<Chain>);
@@ -799,6 +847,9 @@ fn chain(n: usize) -> Chain {
         calls: BTreeMap::new(),
         writes: BTreeMap::new(),
         through: vec![],
+        fed: false,
+        opened: vec![],
+        looked: vec![],
     }
 }
 
@@ -905,6 +956,7 @@ impl Run {
             if began >= at {
                 return;
             }
+            self.node.chain().fed = false;
             match self.k.tick().await {
                 Ok(r) if r.idle => continue,
                 Ok(_) => {}
@@ -932,6 +984,17 @@ impl Run {
         let mut v: Vec<Duration> = turns
             .map(|b| c.through.get(b).copied().unwrap_or(now) - end_of(b))
             .collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// How long after each anchor landed the marches of its turn could be
+    /// revealed, shortest first (not yet: so far).
+    fn revealed_after(&self) -> Vec<Duration> {
+        let now = self.node.now();
+        let c = self.node.chain();
+        let mut v = c.looked.clone();
+        v.extend(c.opened.iter().map(|at| now - *at));
         v.sort_unstable();
         v
     }
@@ -970,6 +1033,12 @@ impl Run {
             "  passes that ended in an error: {:?}",
             self.errors
         ));
+        drop(c);
+        say(&format!(
+            "  a march could be revealed after {} (its window: {} s)",
+            spread(&self.revealed_after()),
+            WINDOW.as_secs()
+        ));
     }
 }
 
@@ -996,10 +1065,12 @@ async fn fkc_pace_67_provinces_are_settled_every_turn() {
     let after = r.settled_after(1..16);
     say(&format!("  turns settled after {}", spread(&after)));
     assert!(after[after.len() - 1] < TURN, "{after:?}");
+    let reveals = r.revealed_after();
+    assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
 }
 
 /// The keeper stops for 100 turns and goes on: it settles them many times
-/// faster than new ones come.
+/// faster than new ones come, and it opens no reveal window it could miss.
 #[tokio::test(start_paused = true)]
 async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     let mut r = Run::start(67).await;
@@ -1018,6 +1089,8 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     say(&format!("  settled an hour: {}", (100 + took) * 6 / took));
     assert!(behind[took] <= 2 && took <= 12, "{behind:?}");
+    let reveals = r.revealed_after();
+    assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
 }
 
 /// The same figures over world sizes (a few minutes; run it by name with

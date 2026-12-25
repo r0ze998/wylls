@@ -2054,6 +2054,23 @@ impl Engine {
         report: &mut StepReport,
         kinds: Option<&[&str]>,
     ) {
+        self.send_some(port, payers, journal, slot, report, kinds, |_| true)
+            .await
+    }
+
+    /// keeper-pace: [`Self::send_kinds`] for the writes `only` lets through;
+    /// the others stay pending for a later send.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_some<P: ChainPort, K: PayerKey>(
+        &mut self,
+        port: &P,
+        payers: &mut Payers<K>,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+        kinds: Option<&[&str]>,
+        only: impl Fn(&WriteSpec) -> bool,
+    ) {
         // Library callers may skip Keeper::start; durable refusal still applies.
         if let Err(reason) = self
             .restore_feed_block(journal)
@@ -2088,7 +2105,7 @@ impl Engine {
                 chain_slot = None;
                 sends_on_hash = 0;
             }
-            let Some(p) = self.pending.get(&k) else {
+            let Some(p) = self.pending.get(&k).filter(|p| only(&p.spec)) else {
                 continue;
             };
             if p.provisional.is_some() || !p.journal_blocked.is_empty() {
