@@ -780,6 +780,39 @@ export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?
 export function buildPickShort(doc = globalThis.document) {
   return (doc.defaultView?.innerHeight ?? 900) <= 500 && !!doc.querySelector?.('#hand-pop[data-pick="build"]:not([hidden])');
 }
+/**
+ * (lane6-notices, 2026-12-26) Where the notices stand on a wide screen. 'corner': just above the goal card (the corner HUD,
+ * owner r0ze 2026-12-18), while the room between the top bar and the card holds the first notice whole. Else 'top': the
+ * right column under the top bar — the rule and the place the live page has for this (hud/livehud.mjs feedSpot, LI-6; the
+ * demo does not load that file). With the village bar and a sheet open the card begins right under the bar, and the
+ * notices above it were drawn behind the bar and past the screen's top: from 1280x800 to 1920x1080 a player saw 20-40 % of
+ * one notice and nothing of a second — also of "an enemy host is on its way to your castle".
+ * `cardTop` the card's top, `under` the top bar's foot, `first` the first notice's height, `whole` the column's, `across`
+ * the feet of what stands across the right column's head (a milestone's line, an error line, the dial of a narrow window),
+ * `keys` the top of what stands under it (the map's keys, an online room's card, a wide card of the bar). A column taller
+ * than its place scrolls inside (`cap`, 0: none). Pure.
+ */
+export const WIDE_NOTICE = 72;
+export function wideNotices({ cardTop, under, first, whole, across = [], keys }) {
+  const room = Math.floor(cardTop - under - 16), top = Math.ceil(Math.max(under + 12, ...across.map(b => b + 8))), right = Math.floor(keys - 8 - top);
+  const cap = r => (whole > r ? Math.max(40, r) : 0);
+  if (room >= Math.max(WIDE_NOTICE, first) || room >= right) return { spot: 'corner', top: 0, cap: cap(room) };
+  return { spot: 'top', top, cap: cap(right) };
+}
+/** The page's side of it: what is measured for `wideNotices`, or null without a notice or a window. */
+function wideSpot(doc, feed, cardTop) {
+  const win = doc.defaultView, vw = win?.innerWidth, vh = win?.innerHeight;
+  const list = [...(feed.children ?? [])].filter(e => shown(e) && !e.classList?.contains('leaving'));
+  if (!vw || !vh || !list.length) return null;
+  const boxes = sel => [...doc.querySelectorAll(sel)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  const w = feed.getBoundingClientRect().width, l = vw - 12 - w, r = vw - 12, meets = b => b.right > l && b.left < r;
+  const under = Math.max(0, ...boxes('.topbar').map(b => b.bottom));
+  return wideNotices({
+    cardTop, under, first: list[0].getBoundingClientRect().height, whole: feed.scrollHeight,
+    across: boxes('#mile-banner, #stale-banner, #error-line, .dial').filter(b => meets(b) && b.top < vh / 3).map(b => b.bottom),
+    keys: Math.min(vh, ...boxes('.lenses, .map-tools, .minimap, #war-next, #wylls-online.play, #hand-pop[data-mode="card"]').filter(b => meets(b) && b.top > under + 40).map(b => b.top)),
+  });
+}
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
@@ -798,12 +831,14 @@ export function placeNotices(card, doc = globalThis.document) {
       const viewH = doc.defaultView?.innerHeight ?? 0;
       const cr = card.getClientRects?.().length ? card.getBoundingClientRect() : null;
       const bottom = cr && cr.height > 0 && viewH ? Math.max(8, Math.ceil(viewH - cr.top + 8)) : 0;
-      feed.style.top = 'auto';
-      feed.style.right = 'auto';
-      feed.style.left = '12px';
-      feed.style.bottom = bottom ? `${bottom}px` : '';
+      // (lane6-notices: no room there for one notice, under the top bar at the right: wideNotices)
+      const at = bottom ? wideSpot(doc, feed, cr.top) : null, top = at?.spot === 'top';
+      feed.style.top = top ? `${at.top}px` : 'auto';
+      feed.style.right = top ? '12px' : 'auto';
+      feed.style.left = top ? 'auto' : '12px';
+      feed.style.bottom = top ? 'auto' : bottom ? `${bottom}px` : '';
       if (feed.style.marginTop) feed.style.marginTop = '';
-      capFeed(feed, 0);
+      capFeed(feed, at?.cap ?? 0);
       if (feed.style.zIndex) feed.style.zIndex = '';
       card.classList.remove('dpl-cap'); holdNotices(feed, buildPickShort(doc)); return;
     }
