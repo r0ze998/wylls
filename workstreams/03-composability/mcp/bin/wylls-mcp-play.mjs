@@ -16,7 +16,7 @@
 // What it sends: transactions it signed, to the public MCP server's play tools, which forward them to the operator's
 // sponsored relay inside daily caps (src/public-play.mjs). It reads its own records from the world's public herald.
 // stdout carries the MCP protocol only; notes go to stderr. `touch <dir>/HALT` stops every send.
-// One-time setup of a checkout: `(cd permutation-gateway && npm ci)` (the game's own modules).
+// It needs no npm package: a checkout and Node 20 or later are enough.
 import { startedAs } from '../src/started-as.mjs';
 import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync } from 'node:fs';

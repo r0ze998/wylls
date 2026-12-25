@@ -8,7 +8,7 @@
 //   node play.mjs --url <MCP_URL> … -- --dir <dir> --max-sends-day 20     options after `--` are the bridge's own
 //
 // Outside the repository add --bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs.
-// Once per checkout: (cd permutation-gateway && npm ci --ignore-scripts)
+// It needs no npm package: a checkout and Node 20 or later are enough.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
