@@ -25,6 +25,7 @@
 //   --supervisor FILE        the AI residents' supervisor-health.json
 //   --judges FILE            the judge's archive (its age is checked)
 //   --disk PATH[:WARN:FAIL]  free space there, in GiB (default: beside --state, 15:5)
+//   --backups DIR            the directory of the encrypted backups: how old is the newest?
 //   --alert-state FILE       alert.mjs's state: is a channel set, did the last message arrive?
 //   --rpc-url-env NAME       read the RPC URL from this environment variable (never printed); default the public devnet one
 //   --rpc-header-file FILE   one `Name: value` header line for it (never printed)
@@ -36,7 +37,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jst, judgesCheck, keeperChecks, netError,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jst, judgesCheck, keeperChecks, netError,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -75,9 +76,9 @@ export function loadWorld(which, read = (f) => fs.readFileSync(f, 'utf8')) {
 
 export function parseArgs(argv) {
   const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, ps: null, units: null, logs: {},
-    refusals: null, supervisor: null, judges: null, disk: null, alertState: null, rpcUrlEnv: null, rpcHeaderFile: null, rpcFallbackPublic: false, rpc: true };
+    refusals: null, supervisor: null, judges: null, disk: null, backups: null, alertState: null, rpcUrlEnv: null, rpcHeaderFile: null, rpcFallbackPublic: false, rpc: true };
   const named = { '--world': 'world', '--state': 'state', '--wallets': 'wallets', '--public-host': 'publicHost', '--public-host-file': 'publicHostFile', '--mcp-host': 'mcpHost', '--mcp-env': 'mcpEnv',
-    '--ps': 'ps', '--units': 'units', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
+    '--ps': 'ps', '--units': 'units', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--backups': 'backups', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => { const x = argv[++i]; return x === undefined || x.startsWith('--') ? refuse(`${a} needs a value`) : x; };
@@ -226,7 +227,7 @@ export function logGrowth(file, prev) {
 
 const IO = {
   fetch: (...a) => globalThis.fetch(...a), now: () => Math.floor(Date.now() / 1000), read: (f) => fs.readFileSync(f === '-' ? 0 : f, 'utf8'),
-  mtime: (f) => fs.statSync(f).mtimeMs / 1000, free: (p) => { const s = fs.statfsSync(p); return s.bavail * s.bsize; }, cert: certOf,
+  mtime: (f) => fs.statSync(f).mtimeMs / 1000, newest: (d) => { const t = fs.readdirSync(d).filter((f) => /^wylls-w\d+-.*\.tar\.cms$/.test(f)).map((f) => fs.statSync(path.join(d, f)).mtimeMs / 1000); return t.length ? Math.max(...t) : null; }, free: (p) => { const s = fs.statfsSync(p); return s.bavail * s.bsize; }, cert: certOf,
   sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }), env: process.env,
 };
 
@@ -350,6 +351,7 @@ function machinePart(o, world, prev, now, x) {
   if (o.judges) { let m = null; try { m = x.mtime(o.judges); } catch { /* judgesCheck says so */ } checks.push(judgesCheck({ mtime: m, now, limits: L.judgeMin })); }
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }
+  if (o.backups) try { let t = null; try { t = x.newest(o.backups); } catch (e) { if (e.code !== 'ENOENT') throw e; } checks.push(backupCheck({ mtime: t, now, limits: L.backupHours })); } catch (e) { checks.push(line('WARN', 'backup', `the backups' directory cannot be read (${e.code ?? 'error'})`, '控え（バックアップ）の置き場所が読めません')); }
   if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(channelCheck(a, prev?.at ?? null)); }
   return { checks, logs, processes, residents };
 }

@@ -103,7 +103,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     };
     const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]], J = 'var/lib/wylls/keeper/keeper.journal.sqlite';
     /** Everything of STATE on the server, as it must come back: contents, and for the journal its rows. */
-    const held = () => Object.fromEntries(STATE.filter((s) => !s.special).flatMap((s) => { const at = path.join(root, s.to); if (s.sqlite) return [[s.to, marches(at)]]; if (!fs.existsSync(at)) return []; return s.tree ? listFiles(at).filter((f) => !/^(HALT|supervisor-health\.json)$/.test(f)).map((f) => [`${s.to}/${f}`, sha(fs.readFileSync(path.join(at, f)))]) : [[s.to, sha(fs.readFileSync(at))]]; }));
+    const held = () => Object.fromEntries(STATE.filter((s) => !s.special).flatMap((s) => { const at = path.join(root, s.to); if (s.sqlite) return [[s.to, marches(at)]]; if (!fs.existsSync(at)) return []; return s.tree ? listFiles(at).filter((f) => f !== 'supervisor-health.json').map((f) => [`${s.to}/${f}`, sha(fs.readFileSync(path.join(at, f)))]) : [[s.to, sha(fs.readFileSync(at))]]; }));
     await ready('server 1');
     await step('server 1: the state is put in place', ...node('cutover', 'state', '--from', madeUpBundle(path.join(T, 'bundle')), '--go'));
     // the world goes on: the judge writes its history, a march is accepted, a stranger joins, a resident notes its turn
@@ -112,7 +112,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     for (let i = 0; i < 150 && !fs.statSync(history).size; i++) await new Promise((r) => { setTimeout(r, 100); });
     await run(...systemctl('stop', 'wylls-world4-judges.service')); check('… and has written history of its own', fs.statSync(history).size > 0);
     spawnSync('sqlite3', [path.join(root, J), "insert into march(note) values ('accepted later');"]); for (const x of ['-wal', '-shm']) fs.rmSync(path.join(root, J) + x, { force: true });
-    for (const [f, x] of [['var/lib/wylls/gateway/relay-state.json', '{"madeUp":true,"joined":1}\n'], ['var/lib/wylls/gateway/resident-turns/a/2.json', '{"turn":2}\n'], ['var/lib/wylls/ai-supervisor/made-up/notes/day-1.json', '{"seen":"a wood"}\n']]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), x); }
+    for (const [f, x] of [['var/lib/wylls/gateway/relay-state.json', '{"madeUp":true,"joined":1}\n'], ['var/lib/wylls/gateway/resident-turns/a/2.json', '{"turn":2}\n'], ['var/lib/wylls/ai-supervisor/made-up/notes/day-1.json', '{"seen":"a wood"}\n'], ['var/lib/wylls/ai-supervisor/HALT', 'the owner stopped them\n']]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), x); }
     const before = held(), kept = fs.readFileSync(history);
     check('server 1 holds something of every kind', STATE.filter((s) => !s.special && s.from !== 'judges/answer.json').every((s) => Object.keys(before).some((k) => k.startsWith(s.to))) && /accepted later/.test(before[`/${J}`]), JSON.stringify(Object.keys(before)));
     await step('server 1: the hourly backup, by its own unit', ...systemctl('start', 'wylls-backup.service'));
@@ -121,13 +121,17 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     await step('the drill: the backup can be opened', ...backup('check', file, '--key', key), { says: /OK +opened/ });
     await run(...systemctl('stop', 'wylls-herald.service')); fs.rmSync(root, { recursive: true, force: true }); roots.pop();
     check('server 1 is lost', !fs.existsSync(root));
-    freshServer('server2'); await ready('server 2');
+    freshServer('server2');
+    await step('server 2: harden.sh, SSH from one address only', ...go(harden), { env: { ADMIN_SSH_CIDR: '203.0.113.7/32' } }); await ready('server 2');
+    const rules = fs.readFileSync(path.join(T, 'ufw-rules'), 'utf8'); check('… and the second run did not open SSH to everybody', /from 203\.0\.113\.7\/32 to any port 22/.test(rules) && !/allow 22/.test(rules), rules);
     await step('the owner opens the backup', ...backup('open', file, '--key', key, '--to', path.join(T, 'opened')));
     await step('… it is not taken for the last copy of a move', ...node('cutover', 'state', '--from', path.join(T, 'opened'), '--go'), { want: 1, says: /still ran/ });
     await step('server 2: the state is restored', ...node('cutover', 'state', '--from', path.join(T, 'opened'), '--restore', '--go'));
     const after = held();
     check(`everything is back as it was (${Object.keys(before).length} files, and the later march)`, same(before, after), JSON.stringify([before, after]));
-    await step('server 2: every service starts on it', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the world runs here/ });
+    await step('server 2: every service starts on it, but the residents stay halted', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the residents are halted[\s\S]*the world runs here/ });
+    fs.rmSync(path.join(root, 'var/lib/wylls/ai-supervisor/HALT'));
+    await step('… until the owner lets them act', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /start +wylls-ai-supervisor/ });
     const now = fs.readFileSync(path.join(root, 'var/lib/wylls/world-goals/archive-w4.jsonl'));
     check('… and the judge took up its old history', sha(now.subarray(0, kept.length)) === sha(kept));
   }
@@ -156,7 +160,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     // --- a fresh server: the system's commands are stand-ins that write down what they were asked
     freshServer = (name) => {
     root = path.join(T, name); roots.push(root); fs.mkdirSync(root); env.WYLLS_ROOT = root; env.WYLLS_REHEARSAL_ROOT = root;
-    for (const f of fs.readdirSync(T)) if (/^(pkg-|group-|user-|ufw$)/.test(f)) fs.rmSync(path.join(T, f));
+    for (const f of fs.readdirSync(T)) if (/^(pkg-|group-|user-|ufw$|ufw-rules$)/.test(f)) fs.rmSync(path.join(T, f));
     const fresh = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
     fresh('etc/os-release', 'ID=ubuntu\nVERSION_ID="24.04"\n'); fresh('root/.ssh/authorized_keys', 'made up\n'); fresh('etc/nginx/nginx.conf', 'user www-data;\nevents {\n\tworker_connections 768;\n}\n'); fresh('etc/nginx/sites-enabled/default', 'server {}\n'); fresh('etc/ssh/sshd_config.d/50-cloud-init.conf', 'PasswordAuthentication yes\n');
     };
@@ -164,7 +168,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     const asked = path.join(T, 'asked');
     const fake = (n, body) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\necho "${n} $*" >> "${asked}"\n${body}\n`, { mode: 0o755 });
     fake('uname', 'if [ "$1" = -m ]; then echo x86_64; else /usr/bin/uname "$@"; fi'); fake('dpkg', `test -e "${T}/pkg-$2"`); fake('apt-get', `for p in "$@"; do touch "${T}/pkg-$p" 2>/dev/null; done; true`);
-    fake('ufw', `case "$1" in status) if [ -e "${T}/ufw" ]; then echo "Status: active"; else echo "Status: inactive"; fi ;; --force) touch "${T}/ufw" ;; esac`);
+    fake('ufw', `case "$1" in status) if [ -e "${T}/ufw" ]; then echo "Status: active"; else echo "Status: inactive"; fi ;; --force) touch "${T}/ufw" ;; show) cat "${T}/ufw-rules" 2>/dev/null ;; allow) echo "ufw $*" >> "${T}/ufw-rules" ;; esac`);
     fake('getent', `test -e "${T}/group-$2"`); fake('groupadd', `touch "${T}/group-\${@: -1}"`); fake('id', `test -e "${T}/user-\${@: -1}"`); fake('useradd', `touch "${T}/user-\${@: -1}"`);
     fake('install', 'a=(); m=755; while [ $# -gt 0 ]; do case "$1" in -d) shift ;; -o|-g) shift 2 ;; -m) m=$2; shift 2 ;; *) a+=("$1"); shift ;; esac; done; mkdir -p "${a[@]}"; chmod "$m" "${a[@]}"');
     fake('ssh-keygen', 'true'); fake('sshd', `[ "$1" = -T ] || exit 0; echo "port 22"; echo "passwordauthentication $(cat "$WYLLS_ROOT"/etc/ssh/sshd_config.d/*.conf | awk '$1=="PasswordAuthentication"{print $2; exit}')"`);
@@ -194,7 +198,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     await step('harden.sh --go', ...go(harden), { says: /SSH takes keys only/ });
     const first = snapshot(); fs.writeFileSync(asked, '');
     await step('harden.sh --go, twice', ...go(harden));
-    check('… the second time changes nothing', same(first, snapshot()) && !/(^|\n)(apt-get|useradd|groupadd|systemctl) |--force/.test(fs.readFileSync(asked, 'utf8')), fs.readFileSync(asked, 'utf8'));
+    check('… the second time changes nothing', same(first, snapshot()) && !/(^|\n)(apt-get|useradd|groupadd|ufw allow|systemctl (?!try-reload-or-restart ssh\n))|--force/.test(fs.readFileSync(asked, 'utf8')), fs.readFileSync(asked, 'utf8'));
 
     await step('install.sh of another commit is refused', 'bash', [path.join(repo, 'scripts/devnet/production/bootstrap/install.sh'), '--commit', 'c'.repeat(40), '--stage', stage], { want: 1, says: /from another commit/ });
     await step('install.sh without --go changes nothing', ...inst(...hosts), { says: /nothing was changed/ });
@@ -230,12 +234,17 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     for (const s of STATE.filter((x) => !x.tree && !x.special && fs.existsSync(path.join(bundle, x.from)))) { const f = path.join(root, s.to); check(`… ${s.to} is the old machine's, mode 0${s.mode.toString(8)}`, sha(fs.readFileSync(f)) === sha(fs.readFileSync(path.join(bundle, s.from))) && (fs.statSync(f).mode & 0o777) === s.mode); }
     check('… the marches in the keeper\'s journal are the old machine\'s', marches(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite')) === marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')) && marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')).length > 5);
     await step('cutover state, twice', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /done already/ });
+    fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
+    await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env/ });
+    check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && t.includes('reveal_floor = 36000000'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
     await step('cutover writers without the words is refused', ...node('cutover', 'writers', '--go'), { want: 1, says: /--old-machine-stopped/ });
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the world runs here/ });
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();
     await step('cutover writers, twice', ...node('cutover', 'writers', '--old-machine-stopped', '--go'));
     check('… the second time restarts nothing', before === pids());
+    const benv = path.join(root, 'etc/wylls/backup.env'), says = fs.readFileSync(benv, 'utf8'); fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND='));
+    await step('the door stays closed while a backup would not leave the server', ...node('cutover', 'public', '--go'), { want: 1, says: /WYLLS_BACKUP_SEND is empty/ }); fs.writeFileSync(benv, says);
     await step('cutover public', ...node('cutover', 'public', '--go'), { says: /the door is open/ });
     const started = fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
     check('every service was started, each once, in the right order', same(started, [...ORDER.readers, ...ORDER.writers, ...ORDER.public]), started.join(' '));
@@ -243,20 +252,30 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && !fs.existsSync(path.join(root, 'run/wylls/backup')), said);
     const seen = JSON.parse(fs.readFileSync(path.join(root, 'run/wylls/status/health.json'), 'utf8'));
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert)/.test(k));
-    check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
+    check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     await step('where', ...node('where'), { says: /OK +public/ });
 
     // --- and back
     await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });
     await step('back, twice', ...node('back', '--go'));
     check('every writer is stopped, and none had to be killed', !/killed/.test(fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8')) && ORDER.writers.every((u) => fs.readFileSync(path.join(root, '.units', `${u}.json`), 'utf8') === '{}'));
+    // the server's state goes back to the old machine, which goes on with its own settings
+    const toml = fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8'), J = 'var/lib/wylls/keeper/keeper.journal.sqlite', back2 = path.join(T, 'packed-back');
+    spawnSync('sqlite3', [path.join(root, J), "insert into march(note) values ('accepted on the server');"]); for (const x of ['-wal', '-shm']) fs.rmSync(path.join(root, J) + x, { force: true });
+    await step('the server\'s last copy', ...backup('pack', '--last', '--server', '--recipient', path.join(T, 'key.pub.pem'), '--out', back2), { says: /OK +packed/ });
+    await step('… opened', ...backup('open', only(back2), '--key', key, '--to', path.join(T, 'back')), { says: /the last copy of a move/ });
+    const laid = backup('lay', path.join(T, 'back'), ...was.args);
+    ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('it is not put on the old machine while a loop runs there', ...laid, { want: 1, says: /still runs here/ });
+    ps('nothing'); await step('… and then it is', ...laid, { says: /OK +laid/ });
+    check('the old machine has the march of the server, its own settings, and what it had before beside it', /accepted on the server/.test(marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite'))) && toml === fs.readFileSync(path.join(was.run, 'keeper-a/keeper.toml'), 'utf8') && fs.readdirSync(path.join(was.run, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
+
     const old = madeUpBundle(path.join(T, 'old'), { about: { takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString(), writersStopped: false } });
     await step('another state over the one that is there is refused', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is there already and is not the bundle's|is left from another journal/ });
     fs.writeFileSync(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite-wal'), 'left over');
     await step('… also when only a journal\'s -wal file is left', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is left from another journal/ });
     await step('an old backup put back, with --put-aside', ...node('cutover', 'state', '--from', old, '--restore', '--put-aside', '--go'), { says: /files are in place/ });
     const kept = fs.readdirSync(path.join(root, 'var/lib/wylls')).find((d) => d.startsWith('put-aside-')), j = 'var/lib/wylls/keeper/keeper.journal.sqlite', digest = (f) => sha(fs.readFileSync(f));
-    check('… the backup\'s journal is in place, the other one is kept, no -wal is beside it', digest(path.join(root, j)) === digest(path.join(old, 'keeper/keeper.journal.sqlite')) && digest(path.join(root, 'var/lib/wylls', kept, 'var_lib_wylls_keeper_keeper.journal.sqlite')) === digest(path.join(bundle, 'keeper/keeper.journal.sqlite')) && !fs.existsSync(path.join(root, `${j}-wal`)));
+    check('… the backup\'s journal is in place, the other one is kept, no -wal is beside it', digest(path.join(root, j)) === digest(path.join(old, 'keeper/keeper.journal.sqlite')) && /accepted on the server/.test(marches(path.join(root, 'var/lib/wylls', kept, 'var_lib_wylls_keeper_keeper.journal.sqlite'))) && !fs.existsSync(path.join(root, `${j}-wal`)));
     return { ok: true, steps, dir: T };
   } catch (e) {
     const logs = path.join(root, '.log'), starts = path.join(root, '.starts.jsonl'); let tail = fs.existsSync(starts) ? `\n--- what the service manager did\n${fs.readFileSync(starts, 'utf8')}` : '';

@@ -18,7 +18,8 @@ User=wylls-backup
 Group=wylls
 EnvironmentFile=/etc/wylls/backup.env
 StateDirectory=wylls/backup
-StateDirectoryMode=0700
+# (0750: the watch, in the same group, sees how old the newest file is. The files themselves are 0600; so must be what you add here)
+StateDirectoryMode=0750
 # the open copy lives here, in memory, and goes when this ends
 RuntimeDirectory=wylls/backup
 RuntimeDirectoryMode=0700
@@ -26,7 +27,7 @@ WorkingDirectory=/var/lib/wylls/backup
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
 # each service's state is readable by its own user only: root's script (+, no release file) copies it for this user
 ExecStartPre=+/usr/local/lib/wylls/backup-gather /run/wylls/backup
-ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/state-backup.mjs pack --gathered /run/wylls/backup/state --out /var/lib/wylls/backup $BACKUP_ARGS
+ExecStart=/opt/wylls/current/node/bin/node --preserve-symlinks-main /opt/wylls/current/src/scripts/devnet/production/state-backup.mjs pack --away --gathered /run/wylls/backup/state --out /var/lib/wylls/backup $BACKUP_ARGS
 TimeoutStartSec=900
 MemoryMax=768M
 TasksMax=64

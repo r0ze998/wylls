@@ -38,7 +38,7 @@ test('the private key on the server is refused; so is a program that does not se
   const c = fresh(); fs.writeFileSync(at('both.pem'), fs.readFileSync(at('key.pem'), 'utf8') + fs.readFileSync(at('pub.pem'), 'utf8'));
   refused(run(['pack', '--gathered', c.dir, '--recipient', at('both.pem'), '--out', c.out]), /PRIVATE key/);
   refused(c.pack('--send', '/usr/bin/false {}'), /NOT sent away/); assert.equal(fs.readdirSync(c.out).length, 1, 'it stays here');
-  refused(c.pack('--send', '/no/such/program {}'), /NOT sent away|of this very second/);
+  refused(fresh().pack('--send', '/no/such/program {}'), /NOT sent away/);
   refused(fresh().pack('--send', '/bin/cp'), /\{\} must stand/);
   refused(run(['pack', '--gathered', c.dir, '--server', '--recipient', at('pub.pem'), '--out', c.out]), /one of/);
 });
@@ -47,6 +47,13 @@ test('--keep removes older files of this tool and nothing else', () => {
   for (const f of ['wylls-w4-20261201T000000Z.tar.cms', 'wylls-w4-20261201T010000Z.tar.cms', 'wylls-w4-20261201T020000Z-last.tar.cms', 'notes.txt', 'wylls-w4-old.tar.cms']) fs.writeFileSync(path.join(c.out, f), 'x');
   const r = c.pack('--keep', '1'); assert.equal(r.status, 0, r.out); const made = /wylls-w4-\S+\.cms/.exec(r.out)[0];
   assert.deepEqual(fs.readdirSync(c.out).filter((f) => f !== made).sort(), ['notes.txt', 'wylls-w4-20261201T000000Z.tar.cms', 'wylls-w4-20261201T020000Z-last.tar.cms', 'wylls-w4-old.tar.cms'], 'the first of a day stays');
+});
+test('--away: a backup that has nowhere to go is told, `none` is an answer; a place that is away does not stop the tidying', () => {
+  const c = fresh(); refused(c.pack('--away'), /on this machine only/); assert.equal(fs.readdirSync(c.out).length, 1, 'it was made all the same');
+  const d = fresh(), r = d.pack('--away', '--send', 'none'); assert.equal(r.status, 0, r.out);
+  const e = fresh(); fs.mkdirSync(e.out); for (const h of ['00', '01', '02']) fs.writeFileSync(path.join(e.out, `wylls-w4-20261201T${h}0000Z.tar.cms`), 'x');
+  refused(e.pack('--keep', '1', '--send', '/usr/bin/false {}'), /NOT sent away/); assert.equal(fs.readdirSync(e.out).length, 2, 'the new one and the first of that day');
+  assert.match(run(['pack', '--gathered', fresh({ leave: ['mcp/keys.json'] }).dir, '--recipient', at('pub.pem'), '--out', at('o9')]).out, /NOTE left out +mcp\/keys\.json/);
 });
 test('open never writes over a directory that is there, and a Mac\'s own LibreSSL is named', () => {
   const c = fresh(); c.pack(); const f = path.join(c.out, fs.readdirSync(c.out)[0]);
@@ -65,6 +72,12 @@ test('backup-gather.sh takes everything that STATE names, from where STATE says'
   const root = at('srv'); server(root); const r = gather(root, at('g1')); assert.equal(r.status, 0, r.out);
   for (const s of STATE) assert.ok(fs.existsSync(at('g1/state', s.from)), s.from);
   const script = fs.readFileSync(path.join(PROD, 'backup-gather.sh'), 'utf8'); assert.equal((script.match(/^(file|tree) \S+ +\S+$/gm) ?? []).length, STATE.length - 1, 'and nothing else (the journal has its own lines)');
+});
+test('a file that vanishes while a directory is copied: the copy is made again', () => {
+  const root = at('srv4'), bin = at('bin4'); server(root); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'cp'), `#!/bin/sh\nif [ "$1" = -RP ] && [ ! -e "${at('once')}" ]; then touch "${at('once')}"; echo "cp: gone" >&2; exit 1; fi\nexec /bin/cp "$@"\n`, { mode: 0o755 });
+  const r = spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), (fs.mkdirSync(at('g4')), at('g4'))], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
+  assert.equal(r.status, 0, r.stderr); assert.ok(fs.existsSync(at('once')) && fs.existsSync(at('g4/state/gateway/resident-turns/a/1.json')));
 });
 test('backup-gather.sh never follows a link of a service, and stops on a damaged journal', () => {
   const root = at('srv2'); server(root); fs.writeFileSync(at('foreign'), 'not yours');

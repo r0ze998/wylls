@@ -109,6 +109,10 @@ export async function settings(o) {
   const rpc = rpcOf(t), toml = t.read(`${CRED}/keeper.toml`);
   if (!rpc) todo.push(`${CRED}/rpc.env: write the address of your RPC provider there (it holds the key; nobody else may read the file)`);
   else if (toml === null || (/CHANGE-ME/.test(toml) && !toml.startsWith(KEEPER_HEAD))) t.put(`${CRED}/keeper.toml`, keeperForServer('', keeperAnswers(t, rpc)).text, { group: 'root', mode: 0o400 });
+  else if (toml.startsWith(KEEPER_HEAD)) { // (rpc.env was changed since: a new key of the provider must reach the keeper too)
+    const k = keeperForServer(toml, keeperAnswers(t, rpc)); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`);
+    if (k.text !== toml) { t.put(`${CRED}/keeper.toml`, k.text, { group: 'root', mode: 0o400 }); t.say('NOTE', 'settings', 'keeper.toml follows rpc.env again. Services that run still use the old address: systemctl restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway'); }
+  }
   if (!parseEnv(t.read(`${CRED}/alert.env`) ?? '').WYLLS_ALERT_URL) t.say('WARN', 'settings', `${CRED}/alert.env names no channel: nobody will be told when the world stops`);
   if (!o.go) { t.say('NOTE', 'settings', 'nothing was changed (no --go)'); return { ok: true }; }
   for (const x of todo) t.say('TODO', 'settings', x);
@@ -172,8 +176,8 @@ async function state(o) {
   const rpc = rpcOf(t); if (!rpc) stop(`${CRED}/rpc.env is not filled`);
   const plan = []; // [abs, data, item]
   for (const s of STATE) {
-    if (s.tree) { for (const f of files.filter((x) => x.startsWith(`${s.from}/`))) { const rel = f.slice(s.from.length + 1); if (['HALT', 'supervisor-health.json'].includes(rel)) continue; plan.push([`${s.to}/${rel}`, fs.readFileSync(path.join(from, f)), { ...s, mode: 0o600 }]); } continue; }
-    if (!sums.has(s.from)) { if (s.from === 'mcp/keys.json') plan.push([s.to, '{\n  "v": 1,\n  "keys": []\n}\n', s]); else if (s.special !== 'residents') t.say('NOTE', 'state', `${s.from} is not in the bundle (${s.what})`); continue; }
+    if (s.tree) { for (const f of files.filter((x) => x.startsWith(`${s.from}/`))) { const rel = f.slice(s.from.length + 1); if (rel === 'supervisor-health.json') continue; if (rel === 'HALT' && !o.restore) { t.say('NOTE', 'state', `the residents were halted on the old machine (HALT): that is not carried over, they will act here. To keep them still: touch ${s.to}/HALT`); continue; } plan.push([`${s.to}/${rel}`, fs.readFileSync(path.join(from, f)), { ...s, mode: 0o600 }]); } continue; }
+    if (!sums.has(s.from)) { if (s.from === 'mcp/keys.json') { plan.push([s.to, '{\n  "v": 1,\n  "keys": []\n}\n', s]); t.say('NOTE', 'state', 'mcp/keys.json is not in the bundle: this server starts with NO key for AI players. If the old machine gave some, pack again with --mcp-keys'); } else if (s.special !== 'residents') t.say('NOTE', 'state', `${s.from} is not in the bundle (${s.what})`); continue; }
     let data = fs.readFileSync(path.join(from, s.from));
     if (s.special === 'keeper') { const k = keeperForServer(data.toString('utf8'), keeperAnswers(t, rpc)); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`); data = k.text; }
     if (s.special === 'residents') {
@@ -216,6 +220,9 @@ async function state(o) {
   return { ok: true };
 }
 
+/** Why this server's residents are to stay still, or ''. (With HALT there the supervisor ends at once: systemd would call that a crash) */
+const still = (t, done) => (!done.state?.residents ? 'this server runs no AI residents' : t.read('/var/lib/wylls/ai-supervisor/HALT') !== null ? 'the residents are halted (/var/lib/wylls/ai-supervisor/HALT). To let them act: remove that file, then systemctl enable --now wylls-ai-supervisor' : '');
+
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
@@ -225,7 +232,7 @@ async function writers(o) {
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {
-    if (u === 'wylls-ai-supervisor.service' && done.state && !done.state.residents) { t.say('NOTE', 'start', `${u}: this server runs no AI residents`); continue; }
+    if (u === 'wylls-ai-supervisor.service' && done.state && still(t, done)) { t.say('NOTE', 'start', `${u}: ${still(t, done)}`); continue; }
     const running = o.go && t.active(u);
     await bringUp(t, o, u, PROOFS[u](t, running ? 0 : Date.now() - 1000));
   }
@@ -240,13 +247,15 @@ async function openDoor(o) {
   for (const l of edge) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
   if (edge.some((l) => l.level === 'FAIL')) stop('the edge files are not right: the door stays closed');
   if (t.read(`${CRED}/cloudflared-tunnel.json`) === null) stop(`${CRED}/cloudflared-tunnel.json is missing (cloudflared tunnel create)`);
-  for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && !done.state?.residents) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
+  for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && still(t, done)) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
+  // the backup: only when the owner has given the public half of the backup key; and then it must go somewhere
+  const backup = t.read('/etc/wylls/backup-recipient.pem') !== null, away = parseEnv(t.read('/etc/wylls/backup.env') ?? '').WYLLS_BACKUP_SEND;
+  if (backup && !away) stop('/etc/wylls/backup.env: WYLLS_BACKUP_SEND is empty, so a backup would be lost together with this server. Say how it is sent away, or `none` if that is what you want');
   await bringUp(t, o, 'nginx.service', async () => ''); if (o.go) t.ctx.sc('reload', 'nginx.service');
   await bringUp(t, o, 'wylls-tunnel.service', async () => { const r = await t.ask(41160, '/ready'); return r.status === 200 ? '' : 'it is not connected to Cloudflare yet'; });
   await bringUp(t, o, 'wylls-status.timer', async () => '');
-  // the backup: only when the owner has given the public half of the backup key
-  const backup = t.read('/etc/wylls/backup-recipient.pem') !== null;
-  if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && t.ctx.sc('start', 'wylls-backup.service').status !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
+  // (sending may take longer than other commands get: as long as the unit itself may take)
+  if (backup) { await bringUp(t, o, 'wylls-backup.timer', async () => ''); if (o.go && context({ ...o, world: WORLD, dryRun: false, scTimeoutS: 960 }).sc('start', 'wylls-backup.service').status !== 0) stop('the first backup failed: journalctl -u wylls-backup.service -n 50'); } else t.say('TODO', 'backup', '/etc/wylls/backup-recipient.pem is missing: NO BACKUP is made (state-backup.mjs says how to make the key)');
   if (!o.go) return { ok: true };
   t.ctx.sc('start', 'wylls-status.service'); // the first look now, not in five minutes
   let last = null; try { last = JSON.parse(t.read('/var/lib/wylls/status/last.json')); } catch { /* none */ }
@@ -269,7 +278,7 @@ async function back(o) {
   const m = t.memory();
   if (m.state) { t.put(`/etc/wylls/backup/move-${new Date().toISOString().replace(/[-:.]/g, '')}.json`, `${JSON.stringify(m, null, 2)}\n`, { group: 'root', mode: 0o600 }); const { readers: r } = m; t.put(DONE, `${JSON.stringify(r ? { readers: r } : {}, null, 2)}\n`); }
   t.say('OK', 'back', 'nothing here writes any more, and nothing starts at a reboot. The files stay where they are');
-  t.say('TODO', 'back', 'if this server ever ran the writers, its state is the newer one: pack it here (state-backup.mjs pack --last), carry it to the old machine, and only then start the old keeper. An old journal has forgotten the marches of the meantime');
+  t.say('TODO', 'back', 'if this server ever ran the writers, its state is the newer one: pack it here (state-backup.mjs pack --last --server), open it, put it on the old machine (state-backup.mjs lay), and only then start the old keeper. An old journal has forgotten the marches of the meantime');
   return { ok: true };
 }
 

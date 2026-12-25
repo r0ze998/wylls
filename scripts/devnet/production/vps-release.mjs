@@ -234,7 +234,7 @@ export function context(o = {}) {
   /** Run a service command; → {status, stdout}. Under a rehearsal root without a stand-in nothing runs (status null). */
   const sc = (...args) => {
     if (o.dryRun || !systemctl) { say('PLAN', 'systemctl', `${args.join(' ')}${systemctl ? '' : ' (not run: no systemd under --root)'}`); return { status: null, stdout: '' }; }
-    const r = (o.spawn ?? spawnSync)(systemctl, args, { encoding: 'utf8', timeout: 120_000 });
+    const r = (o.spawn ?? spawnSync)(systemctl, args, { encoding: 'utf8', timeout: Number(o.scTimeoutS ?? 120) * 1000 });
     return { status: r.status, stdout: String(r.stdout ?? '').trim() };
   };
   return { o, root, say, lines, sc, dry: Boolean(o.dryRun), now: o.now ?? (() => new Date()), sleep: o.sleep ?? ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)),

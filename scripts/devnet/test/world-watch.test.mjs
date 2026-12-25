@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { fromHealth } from '../production/status-view.mjs';
@@ -357,6 +357,8 @@ test('judges, disk, channel: age, free space, and whether anybody is told', () =
   assert.deepEqual([10, 15, 30].map((m) => judgesCheck({ mtime: NOW - m * 60, now: NOW }).level), ['OK', 'WARN', 'FAIL']);
   assert.equal(judgesCheck({ mtime: null, now: NOW }).level, 'FAIL');
   assert.deepEqual([15, 14.9, 4.9].map((g) => diskCheck({ bytes: g * 2 ** 30 }).level), ['OK', 'WARN', 'FAIL']);
+  assert.deepEqual([null, 1, 3.1, 12.1].map((h) => backupCheck({ mtime: h === null ? null : NOW - h * 3600, now: NOW }).level), ['WARN', 'OK', 'WARN', 'FAIL']);
+  assert.equal(args('--backups', '/var/lib/x').backups, '/var/lib/x');
   const told = (a, lastLook) => channelCheck(a, lastLook).level;
   assert.deepEqual([null, { channel: 'none' }, { channel: 'slack', lastError: null }, { channel: 'slack', lastError: 'HTTP 404' }].map((a) => told(a)), ['WARN', 'WARN', 'OK', 'FAIL']);
   // alert.mjs runs after every look: a state from before the last one means that it no longer gets to its end

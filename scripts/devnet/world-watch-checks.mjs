@@ -20,6 +20,7 @@ export const DEFAULT_LIMITS = Object.freeze({
   certDays: { warn: 14, fail: 3 },
   judgeMin: { warn: 15, fail: 30 },
   disk: { warnGiB: 15, failGiB: 5 },
+  backupHours: { warn: 3, fail: 12 },
   // the residents' supervisor writes its file every few seconds
   supervisorStaleMin: 10,
   // a changed process id stays a warning this long
@@ -304,6 +305,13 @@ export function serviceCheck({ spec, units }) {
 export function diskCheck({ bytes, limits = DEFAULT_LIMITS.disk }) {
   const gib = bytes / 2 ** 30;
   return check(below(gib, { warn: limits.warnGiB, fail: limits.failGiB }), 'disk.free', `${round(gib)} GiB free (WARN below ${limits.warnGiB}, FAIL below ${limits.failGiB})`, `空き容量は${round(gib)} GiBです`);
+}
+
+/** The newest backup file's age (production/state-backup.mjs makes one every hour). `mtime` null = there is none. */
+export function backupCheck({ mtime, now, limits = DEFAULT_LIMITS.backupHours }) {
+  if (mtime === null) return check('WARN', 'backup', 'no backup of the world has been made here', '世界の控え（バックアップ）が一つもありません');
+  const h = (now - mtime) / 3600, level = h > limits.fail ? 'FAIL' : h > limits.warn ? 'WARN' : 'OK';
+  return check(level, 'backup', `the newest backup is ${round(h)} h old (WARN after ${limits.warn}, FAIL after ${limits.fail})`, `いちばん新しい控え（バックアップ）は${round(h)}時間前のものです`);
 }
 
 /** What alert.mjs wrote about itself: is anybody told at all? `a` = its state file (null: none), `lastLook` = when the watch ran

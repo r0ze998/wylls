@@ -21,7 +21,13 @@ file() { # file NAME-IN-THE-BUNDLE PLACE
 tree() {
   if [ -L "$root$2" ] || [ ! -d "$root$2" ]; then return 0; fi
   mkdir -p "$to/$(dirname "$1")"
-  cp -RP "$root$2" "$to/$1"
+  # the service goes on writing: a file may vanish between listing and copying. Then the whole directory again, a few times
+  for try in 1 2 3 4 5; do
+    rm -rf "${to:?}/$1"
+    if cp -RP "$root$2" "$to/$1"; then break; fi
+    [ "$try" != 5 ] || { echo "backup-gather: $2 could not be copied whole" >&2; exit 1; }
+    sleep 1
+  done
   find "$to/$1" ! -type f ! -type d -exec rm -f {} +
 }
 c=/etc/wylls/credentials v=/var/lib/wylls
