@@ -31,6 +31,12 @@ const NATIONS = [0, 1, 2, 3, 4, 5], isNation = n => NATIONS.includes(n), int = N
 const round = x => Math.round(x * 1000) / 1000;
 /** What of the news is the seat's or everybody's. (A caravan taken from another nation is the business of the two it concerns.) */
 const NEWS = new Set(['battle', 'army-arrived', 'marker-changed', 'council-session', 'caravan-delivered', 'caravan-taken']);
+/** One piece of news as `seat` may read it, or null. (The loot of a camp and the stops of an expedition are the person's own.) */
+export function tellable(x, seat) {
+  if (!NEWS.has(x.kind) || (x.kind === 'caravan-taken' && x.a !== seat)) return null;
+  const { loot: _loot, place, ...e } = x;
+  return place === undefined || place === 'stop' ? e : { ...e, place };
+}
 
 /**
  * `{live, K, seat}` (`live`: the page's world; `K`: the page's rules kernel) → `{facts, refuse, took}`:
@@ -160,9 +166,8 @@ export function createSeatFacts({ live, K, seat }) {
     for (const x of no.slice(read.refused)) news.push({ turn: x.turn, kind: 'order-refused', order: x.do, reason: x.code });
     read.refused = no.length;
     for (const x of reports.since(s)) {
-      if (!NEWS.has(x.kind) || (x.kind === 'caravan-taken' && x.a !== seat)) continue;
-      const { loot: _loot, place, ...e } = x;   // (the loot of a camp and the stops of an expedition are the person's own)
-      news.push(place === undefined || place === 'stop' ? e : { ...e, place });
+      const e = tellable(x, seat);
+      if (e) news.push(e);
     }
   }
 

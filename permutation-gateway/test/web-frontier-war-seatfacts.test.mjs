@@ -8,7 +8,7 @@ import { createLive, LIVE } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import { PERSONA_WAR } from '../screens/personaworld.mjs';
 import { kernel } from '../screens/kernel.mjs';
-import { createSeatFacts, SEAT_MARCH } from '../demo/src/seatfacts.mjs';
+import { createSeatFacts, SEAT_MARCH, tellable } from '../demo/src/seatfacts.mjs';
 import { seatView } from '../demo/src/seatview.mjs';
 import { startSeatBridge } from '../demo/src/seatbridge.mjs';
 import { actionBody, createTabMcp, scanSeat } from '../mcp/tab-mcp.mjs';
@@ -127,6 +127,16 @@ test('every army that arrived is told of, with what became of it, and nobody els
   for (const x of done) assert.ok(own.some(n => n.turn === x.arrive - posted && n.at.p === x.dest.p && n.at.q === x.dest.q && n.at.tile === x.dest.tile), JSON.stringify(x));
   for (const n of own) { assert.ok(n.yours.length >= 1 && n.yours.every(y => y.fate)); assert.ok(!('loot' in n) && n.place !== 'stop'); }
   assert.ok(!v.news.some(x => x.kind === 'march-failed'));
+});
+
+test('news of the person\'s own is left out of what the seat reads', () => {
+  const at = { p: 0, q: 1, tile: 7 }, won = { turn: 9, kind: 'battle', at, place: 'camp', yours: [], loot: { wood: 30 } };
+  assert.deepEqual(tellable(won, 2), { turn: 9, kind: 'battle', at, place: 'camp', yours: [] });
+  assert.deepEqual(tellable({ turn: 9, kind: 'army-arrived', at, place: 'stop', yours: [] }, 2), { turn: 9, kind: 'army-arrived', at, yours: [] });
+  const taken = { turn: 9, kind: 'caravan-taken', a: 2, b: 0, at, goods: { iron: 5 }, loot: { iron: 2 } };
+  assert.deepEqual(tellable(taken, 2), { turn: 9, kind: 'caravan-taken', a: 2, b: 0, at, goods: { iron: 5 } });
+  assert.equal(tellable(taken, 3), null, 'another nation\'s caravan');
+  assert.equal(tellable({ turn: 9, kind: 'something-new' }, 2), null, 'only the listed kinds');
 });
 
 /** The page's own side of the seat (seatbridge.mjs) on a real world, with a stand-in document. */
