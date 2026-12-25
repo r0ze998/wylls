@@ -200,3 +200,18 @@ test('A11 a full disk is said in the server\'s log, not once per request, and wh
   a.record(req('203.0.113.5'));
   assert.deepEqual([out.length, said.length], [2, 3]);
 });
+
+test('A12 a rehearsed write is counted like any other request: a crowd rehearsing does not fill the log', async () => {
+  const time = virtualTime(), out = [], tx = lookSigned({ signer: SESSION });
+  const gate = new PlayGate({ mode: 'dry-run', now: time.now, anonymousWrites: true });
+  const s = socketlessServer({ time, gate, gatewayFetch: judgingGateway({ time, good: () => true }).fetch, audit: createAudit({ write: l => out.push(JSON.parse(l)), salt: 's', server: 'public', now: time.now, budget: { ...PUBLIC_AUDIT_BUDGET, caller: { burst: 5, everySecs: 3600 } } }),
+    limits: { anonRate: { burst: 100_000, everySecs: 0.001 }, anonPerDay: 1_000_000, globalRate: { burst: 100_000, everySecs: 0.001 } } });
+  const c = s.from('203.0.113.5'); await c.open();
+  let rehearsed = 0;
+  for (let i = 0; i < 20; i++) {
+    const p = c.tool('submit_signed_act', { wallet: encode(new Uint8Array(32).fill(1)), name: 'Harvest', subject: { holding: { p: 2, q: 0, site: 3 } }, fields: {}, transaction_b64: tx });
+    await time.run(20_000); if ((await p).out?.dryRun) rehearsed++;
+  }
+  assert.equal(rehearsed, 20);
+  assert.ok(out.filter(l => l.tool === 'submit_signed_act').length <= 5, `${out.length} lines`);
+});

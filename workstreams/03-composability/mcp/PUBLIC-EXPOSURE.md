@@ -167,7 +167,7 @@ with `route: "(summary)"` says how many requests were left out (`leftOut`), thei
 the five that sent most, hashed as above. Beyond its first 10 lines (then one every 10 minutes) a caller without a key
 leaves half of these to callers that wrote little (2026-12-26, test A10). A line that cannot be written (a full disk) is
 counted and said in the server's own log, at most every ten minutes (A11). So no caller can push the others' lines out. A play write that was taken, or may
-have been, always has its own line. `gone: true`: the caller hung up before its answer was sent (tests A1–A11). **Retention in days (public server, 2026-12-02, §9 Q6):**
+have been, always has its own line; a rehearsed one (dry run) counts like any other request (A12). `gone: true`: the caller hung up before its answer was sent (tests A1–A12). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted (each of them) and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
@@ -362,7 +362,7 @@ routes do not carry them, and the bridge never offers them); any transaction the
 | session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
 | per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
 | playing sessions | 3 per client address, 200 in all. A session holds a place once one of its writes was taken; before that only while its try is in flight | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
-| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try in the last hour; all others together bring the gateway 8 at once, then one every 2 s); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
+| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try in the last hour, or where a player got in since; all others together bring the gateway 8 at once, then one every 2 s); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
 | per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
 | whole server | writes the gateway takes: 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
 | whole server, refused tries included | 60 at once then 5 a second reach the gateway (3 and 5 times `_PLAY_RATE`); newcomers leave the last quarter to sessions that play, networks with refused tries behind them the last half | follows `…_PLAY_RATE` |

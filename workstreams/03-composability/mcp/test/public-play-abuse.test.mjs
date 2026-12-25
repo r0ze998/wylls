@@ -16,6 +16,7 @@
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
 //   J13 the whole server's day count outlives a crowd of networks
 //   J14 a book full of sessions that ended long ago costs no live session
+//   J18 a network whose player got in is no longer counted among the strangers
 //   J17 a client that starts again takes its own earlier place; a full network is told when a place is free
 //   J16 a slow gateway: strangers whose tries were refused do not keep newcomers out, and few of their tries reach it
 //   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
@@ -342,4 +343,18 @@ test('J17 a client that starts again takes its own earlier place; a full network
   const before = s.gate.view().sessions.playing, j = s.from(home); await j.open();
   await during(s, 5 * MIN, j.tool('submit_signed_act', act(who(2, 4), JUNK)));
   assert.equal(s.gate.view().sessions.playing, before);
+});
+
+test('J18 a network whose player got in is no longer counted among the strangers', async () => {
+  const s = stage({ latencyMs: 1_000 }), home = '203.0.113.5';
+  const c = s.from(home); await c.open();
+  assert.equal((await during(s, 5 * MIN, c.tool('submit_signed_act', act(who(2, 1), JUNK)))).out?.status, 400, 'its first try is refused');
+  await s.time.run(MIN);
+  assert.equal((await during(s, 5 * MIN, c.tool('submit_signed_act', act(who(2, 1))))).out?.status, 200, 'its second is taken');
+  for (let n = 0; n < 300; n++) junk(s, net(n), { sessions: 3, everyMs: 3_000, startMs: n * 41, player: n });
+  await s.time.run(5 * MIN);
+  // others of the same house, while the strangers go on
+  const r = [];
+  for (const n of [2, 3]) { r.push(await during(s, 2 * MIN, honestWrite(s.time, s.from(home), 'submit_signed_act', act(who(2, n))))); await s.time.run(30_000); }
+  assert.deepEqual(r.filter(x => !x.ok).map(x => `${x.code}: ${x.message}`), []);
 });

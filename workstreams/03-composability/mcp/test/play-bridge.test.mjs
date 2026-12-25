@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createRemote, gatewayShim, createStdioHandler, serverUrl, heraldUrl, parseArgs, readToken, SHIM_BASE, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, SERVER_PLAY_TOOLS, DRY_RUN_AHEAD, DRY_RUN_SAYS, nationNote, nationOf, storeName, saidCode, mayAct, DRY_RUN_OUTCOME, NOT_OFFERED } from '../src/play-remote.mjs';
 import { PLAY_TOOLS } from '../src/public-play.mjs';
 import { startedAs } from '../src/started-as.mjs';
+import { GUIDE } from '../src/world-guide.mjs';
 import { scriptedGateway, playServer, lookSigned, PLAYER, SESSION, POOL } from './play-fixture.mjs';
 
 test('P1 arguments', () => {
@@ -248,6 +249,8 @@ test('P9 whether an order may go now: a HALT file, an open order and the bridge\
   assert.equal(DRY_RUN_OUTCOME, 'dry-run');
   assert.match(NOT_OFFERED, /[Mm]arch/); assert.match(NOT_OFFERED, /attack/);
   assert.match(BRIDGE_INSTRUCTIONS, /attack/);
+  // no promise about the page: a guest can march there only where the operator pays for it
+  assert.doesNotMatch(NOT_OFFERED + GUIDE.rules.march + GUIDE.rules.camp, /page/);
 });
 
 test('P10 a program started through a link to it, or to a folder above it, starts', () => {

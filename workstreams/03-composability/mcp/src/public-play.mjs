@@ -83,7 +83,7 @@ export const PLAY_DEFAULTS = Object.freeze({
   newcomerTries: 8, newcomerTriesPerAddress: 2,
   refusedPerSession: Object.freeze({ burst: 3, everySecs: 30 }),
   refusedPerAddress: Object.freeze({ burst: 10, everySecs: 30 }),
-  // (2026-12-26) a network is "known" for this long after a refused try of a newcomer there: its newcomers then get half of
+  // (2026-12-26) a network is "known" for this long after a refused try of a newcomer there, or until one there gets in: its newcomers then get half of
   // the room, and all such networks together this rate, so that a slow gateway is not kept busy by strangers
   knownSecs: 3600, knownRate: Object.freeze({ burst: 8, everySecs: 2 }),
   // everything "per client address" also holds for the IPv6 /48 around it, this many times as large
@@ -430,6 +430,7 @@ export class PlayGate {
       if (w.accepted++ === 0) {
         this.metrics.writers++;
         // (only now: the gateway took it, so it is signed by that player)
+        if (metric === 'accepted') { this.known.address.giveBack(addr); if (net !== addr) this.known.wide.giveBack(net); }
         if (metric !== 'unknown') for (const [id, o] of this.writers) if (o !== w && this.#earlier(o, player, addr)) this.writers.delete(id);
       }
       this.metrics[metric]++;
@@ -559,8 +560,8 @@ export function createPlay({ reader, gateway, gate, worldTtlMs = 15_000, now = D
 
   return {
     tools: PLAY_TOOLS, gate, argsError: playArgsError, instructions: PLAY_INSTRUCTIONS,
-    /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full. */
-    counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun === true || writeEnd(out) !== 'refused'),
+    /** Did this play tool's answer (or the error it threw) take a write, or perhaps send one? The audit keeps those in full (not a rehearsed one: nothing is taken, and a crowd's rehearsals would fill the log). */
+    counted: (name, out, error = null) => byName[name]?.kind === 'write' && (error ? error.extra?.sent === null : out?.dryRun !== true && writeEnd(out) !== 'refused'),
     runners: {
       async get_play_info(_a, ctx) {
         gate.admitRead(ctx);

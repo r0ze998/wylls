@@ -91,7 +91,7 @@ const RULES = {
     beats: 'Melee beats Mounted, Ranged beats Melee, Mounted beats Ranged (damage x1.5). Forest and hills help the defender.',
     stances: 'Assault beats Flank, Flank beats Brace, Brace beats Assault (+20 % damage). Hold neither wins nor loses. A march\'s stance is sealed until it arrives.',
   },
-  march: 'The bridge has no order for this yet; a player on the game\'s page has. A march costs 10 stamina + 2 per tile; a host holds 120 at most and gains 1 per turn. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest.',
+  march: 'The bridge has no order for this yet. A march costs 10 stamina + 2 per tile; a host holds 120 at most and gains 1 per turn. At most 32 tiles through 4 provinces. A tile takes 2 minutes, 3 in forest or hills, half of that for mounted units, half on roads. It arrives 2 turns after it leaves at the earliest.',
   keep: 'A province belongs to the nation that holds its keep. To take a keep, stand on its tile with no defender left on it for "required" turns in a row (72 as standard). Half of the largest host stays as the garrison, and the keep is then safe for a while. Keeps in a nation\'s heartland cannot be taken.',
   siege: 'A siege takes 36 turns + 1 for every 50 walls. It takes a second or third village and a free city; a player\'s first village stays its owner\'s and is only occupied: the occupier gets a part of what it makes for as long as it keeps a host there.',
   camp: 'A barbarian camp (100 to 400 troops, no walls) is a good first battle for a player who can march (the bridge cannot yet).',
