@@ -25,6 +25,7 @@ import { JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems, SPONSOR_
 import { loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } from '../src/frontier/routes/devnet-play.mjs';
 import { RouteError } from '../src/routes/errors.mjs';
+import { RENT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/frent.mjs';
 
 const V = JSON.parse(readFileSync(new URL('./fixtures/act-sponsor-vectors.json', import.meta.url), 'utf8'));
 // (the generator's constants, repeated: scripts/gen-act-sponsor-vectors.mjs VECTOR_PINS)
@@ -67,8 +68,8 @@ function chain({ citizen = citizenBytes(), balance = 5_000_000, moves = SPONSORE
     return { error: { code: -1 } };
   };
   const sponsor = sponsorOn ? { book, payers: { draw: () => payers[0], has: a => payers.includes(a), cosign: (a, m) => { assert.ok(payers.includes(a)); return standIn(m); } } } : null;
-  const flow = createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc, now: () => NOW, sponsor });
-  return { flow, book, store, calls, sims, sent };
+  const flowWith = r => createDevnetPlayAct({ cfg: { ...cfg, sponsorJoin: true, sponsorActs: sponsorOn }, rpc: r, now: () => NOW, sponsor });
+  return { flow: flowWith(rpc), flowWith, rpc, book, store, calls, sims, sent };
 }
 /** The submitted body of vector `id`: the session key's signature in slot 1, the payer's slot empty. */
 function bodyOf(id, { sig = null, message = null, over = {} } = {}) {
@@ -338,4 +339,44 @@ test('every refusal of the fee-paid act has its own Japanese and English text (n
       assert.equal(new Set(texts).size, texts.length, `${lang}: one text per code`);
     }
   } finally { setLang('ja'); }
+});
+
+// ---- launch lane 2: a limited RPC (rpc-pace.mjs) ---------------------------------------------------------------------
+/** The scripted chain with places to send: `busyAt` = the step that meets the limit ('read' | 'place' | 'late'). */
+function limited(busyAt) {
+  const h = chain(), log = [];
+  const busy = () => Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: 7_400 });
+  const inner = h.rpc;
+  const rpc = async (m, p, o) => { log.push([m, o?.priority]); assert.ok(o.deadline > Date.now()); if (busyAt === 'read' && m === 'getMultipleAccounts') throw busy(); return inner(m, p); };
+  rpc.permit = async o => { log.push(['place', o.priority]); if (busyAt === 'place') throw busy(); return { ok: () => busyAt !== 'late', retryInMs: () => 7_400, send: p => { log.push(['send', null]); return inner('sendTransaction', p); } }; };
+  return { ...h, log, flow: h.flowWith(rpc) };
+}
+test('a limited RPC: the act is refused BEFORE its send with 503, Retry-After and retryIn; nothing is counted and the same bytes may be sent again', async () => {
+  for (const at of ['read', 'place', 'late']) {
+    const h = limited(at);
+    const e = await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');
+    assert.deepEqual([e.status, e.extra, e.headers], [503, { retryIn: 8 }, { 'Retry-After': '8' }], at);
+    assert.equal(h.sent.length, 0, at); assert.equal(h.book.snapshot().acts.used.count, 0, at); assert.equal(h.book.snapshot().acts.inFlight.count, 0, at);
+    await code(h.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActRpcUnavailable');   // (not LocalActMessageUsed: the claim was given back)
+  }
+  const ok = limited(null);
+  assert.equal((await ok.flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted');
+  assert.deepEqual(ok.log.map(x => x[0]), ['getMultipleAccounts', 'place', 'getBalance', 'simulateTransaction', 'getBalance', 'send'], 'the place to send is taken before the measurement');
+  assert.ok(ok.log[2][1] > ok.log[1][1], 'and from there on the order goes first');
+  // a message sent before: 409 names its signature
+  const again = await code(ok.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed');
+  assert.equal(again.status, 409); assert.equal(again.detail.signature, encode(Buffer.from(ok.sent[0], 'base64').subarray(1, 65))); assert.equal(ok.sent.length, 1);
+});
+
+test('a display read with a kept good answer does not wait with a slow RPC; the slow read still refreshes it', async () => {
+  let hold = null, t = NOW, rate = 7_152_640;
+  const rpc = async () => { const v = rate; if (hold) await hold.p; return { result: v }; };
+  const flow = createDevnetPlayAct({ cfg, rpc, now: () => t });
+  const ask = () => flow.context({ schema: RENT_CONTEXT_SCHEMA }).then(v => v.holding_rent);
+  assert.equal(await ask(), '7152640');
+  t += 5 * 60_000 + 1; rate = 7_152_640 / 2; hold = {}; hold.p = new Promise(r => { hold.go = r; });   // (past the share: a new read, and it hangs)
+  const began = Date.now();
+  assert.equal(await ask(), '7152640'); assert.ok(Date.now() - began < 6_000);
+  hold.go(); await new Promise(r => setImmediate(r));
+  assert.equal(await ask(), '3576320');
 });
