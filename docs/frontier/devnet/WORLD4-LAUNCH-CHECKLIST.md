@@ -1,7 +1,7 @@
 # World 4 public launch: operator readiness checklist
 
-2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Nothing in this file has been bought, deployed, moved or
-announced, and writing it changed no running service. **DEVNET ONLY**: no mainnet or testnet endpoint, no real-money
+2026-12-23 (p2-public-launch-docs-readme). **PREPARE ONLY.** Writing this file bought, moved and
+announced nothing and changed no running service (what already runs is in the state paragraph below). **DEVNET ONLY**: no mainnet or testnet endpoint, no real-money
 prize. Every step that spends devnet SOL, starts or restarts a live service, opens a public address or announces one
 needs r0ze's OK first; those steps are marked **[r0ze]**.
 
@@ -61,7 +61,8 @@ State on 2026-12-25 (`main` at `3fa0d2929`). Re-read with `gh pr view <n>` befor
 | The herald's `/` and `/frontier/` lead to the game; chat and co-op answer quietly while they are off | #915 | merged |
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
-| Fixes for the launch itself (the keeper catching up, the gateway, wallet-free play, public pages) | draft pull requests, `gh pr list --draft` | **not on `main`** |
+| Fixes for the launch itself: keeper and herald, gateway, public MCP server, watching the world, public pages | drafts on 2026-12-25: #995, #996 · #987, #991, #997, #1001 · #985, #992–#994 · #999 · #986, #988–#990, #998, #1000 | **not on `main`** |
+| A march without SOL of one's own | no pull request yet (2026-12-25) | **missing** |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -187,9 +188,10 @@ Runbook: [SPONSORED-JOIN-RUNBOOK.md](SPONSORED-JOIN-RUNBOOK.md) (§2 limits, §2
       `{"schema":"frontier-devnet-play-act-info-v1"}` → `join.sponsored`, `first_village.sponsored`,
       `actions.sponsored` (RESIDENT-DEVNET-RUNBOOK §2).
 - [ ] Marches stay off (`--sponsor-marches` is its own switch, off by default; the page does not call the route). **So a
-      player who started without a wallet can harvest, build, train and muster, but cannot march, claim a tile or found a
-      second village**: those need devnet SOL in the player's own wallet, and the page refuses them in words. Decide
-      whether that is enough for the opening **[r0ze]**.
+      player who started without a wallet can harvest, build, train and muster, but cannot march, claim a tile, found a
+      second village or pledge to research**: those need devnet SOL in the player's own wallet, and the page refuses them
+      in words. Flag keeps and the unexplored marker need a march and science needs a pledge, so **such a player can work
+      on none of World 4's three goals**. Decide whether that is enough for the opening **[r0ze]**.
 - [ ] The off switch is known: restart the gateway without the switches (on the VPS: empty `GATEWAY_SPONSOR_ARGS`
       in `/etc/wylls/gateway.env`, then `systemctl restart wylls-gateway`); the public listener then answers
       `POST /f/join` with 403 `SponsorJoinOff` (§3). The state file keeps the day's counts.
@@ -287,6 +289,9 @@ supervisor). Program: `scripts/devnet/ai-supervisor.mjs`; template: `scripts/dev
 Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel-and-the-public-edge-item-4-rate-limiting),
 §9 (logs, health, alerts). Templates: `scripts/devnet/production/edge/`.
 
+- [ ] **The templates lead to World 3.** Every one of them (nginx, Caddy, cloudflared layout A) forwards to
+      `127.0.0.1:41140`, World 3's herald. For World 4 change each to **41240** before the edge starts, and check that the
+      page behind the address names World 4's program.
 - [ ] Every service stays bound to loopback; the firewall admits SSH only; TLS ends at the tunnel or proxy.
 - [ ] A proxy in front of the herald **replaces** `X-Forwarded-For` with the one visitor address (appending puts every
       visitor in one bucket).

@@ -34,9 +34,9 @@ below was read on 2026-12-19 from World 3's stack; World 4's is built the same w
 `env/world4/world.env.example` names (herald 41240, gateway 41230 operator / 41233 public, keeper 41250). World 4's state is
 in [WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md).
 
-The world-3 stack runs from `~/wylls-devnet-run` on r0ze's Mac as zsh `while true` supervisors (read 2026-12-19,
+The world-3 stack runs from the operator's run folder on the Mac as zsh `while true` supervisors (read 2026-12-19,
 nothing touched): `run-herald.sh`, `run-gateway.sh`, `run-keeper.sh`, `run-world-goals.sh`, `run-tunnel.sh` (quick
-tunnel), plus the health loop (`scripts/devnet/health-loop.sh`, operator copy under `wylls-grok-state/ops/devnet-health`)
+tunnel), plus the health loop (`scripts/devnet/health-loop.sh`, the operator keeps a copy of it)
 and, separately, the ③ public MCP (`workstreams/03-composability/mcp/deploy/devnet/run-devnet-mcp.sh`, #567).
 
 | Service | Mac today | VPS unit | User | Loopback port | State (VPS) | Secrets (VPS, by path) |
@@ -95,7 +95,7 @@ install -d -o root -g root  -m 0700 /etc/wylls/credentials
 
 ## 4. Binaries: build or copy, pinned by sha256
 
-The Mac's binaries (`~/wylls-devnet-run/bin/*`, `wylls-grok-state/bin-*`) are **Mach-O arm64** and do not run on
+The Mac's binaries are **Mach-O arm64** and do not run on
 Linux. A release is built for the VPS's target, then pinned:
 
 1. **Build** from a reviewed commit `<C>` of `main` on Linux x86_64. **CI (G-7, v1-linux-release)**:
@@ -253,10 +253,13 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 |---|---|---|---|---|
 | herald | WS `/h/ws` 64 sockets per IP; chat POST 30 then 1/s, chat sockets 16 per IP (loopback exempt; chat runs only with `--chat-dir`, which `wylls-herald.service` and the live herald do not pass: D-verify-pr809-13) | 8,192 WS total; WS message 64 KiB; `/gw` body 64 KiB, read within 30 s remote / 60 s loopback from the parsed head, else `408 RequestTimeout` + close (`--body-timeout`, v1-herald-gw-body: G-10), relay answer within 90 s; chat body 8 KiB; chat 3/turn 40/day per signer | loopback peer → **last** `X-Forwarded-For` entry; `CF-Connecting-IP`/`X-Real-IP`/`Forwarded` never read | 429/503 JSON; the rate and socket-cap 429s (`TooManyReads`, `TooManySocketsFromClient`, `SlowDown`) with `Retry-After` (v1-herald-harden; not the chat's per-signer `TurnLimit` / `DayLimit` / `ReportLimit`) |
 | | `/h/*` reads 600 then 60/s per IP (`--read-limit`, #811); header timeout 10 s remote / 120 s loopback (`--header-timeout`) | at most 16,384 HTTP connections (`--max-connections`; upgraded WS not counted); `/gw` body refused before it is kept (v1-herald-harden) | | |
-| gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (`GATEWAY_SPONSOR_ARGS` in `gateway.env`: empty = off in the generic set, world 3; world 4's set has the live gateway's switches and eight caps, `env/world4/gateway.env.example`) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day; body 64 KiB; head 10 s, whole request (head + body) 30 s → 408, checked every 1 s (v1-ops-gaps-3: before, a stalled body got 60 s, D-verify-pr818-2) | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` with `Retry-After` (the bucket's wait; passed on by `/gw`; v1-herald-harden) (sponsor: `retryAt` in the body) |
+| gateway (public 41133, via `/gw`) | per-route token buckets (`/f/relay` 40 then 2/s, `/f/join` 10 then 0.2/s, …, app.mjs), IPv6 per /64; per-signer buckets; sponsor caps (`GATEWAY_SPONSOR_ARGS` in `gateway.env`: empty = off in the generic set, world 3; world 4's set has the live gateway's switches and eight caps, `env/world4/gateway.env.example`) | keeper reveal/nudge 300/s global; per-citizen 40 tx/day in the first seven game days, then 20 (quota.mjs); body 64 KiB; head 10 s, whole request (head + body) 30 s → 408, checked every 1 s (v1-ops-gaps-3: before, a stalled body got 60 s, D-verify-pr818-2) | `X-Forwarded-For` last entry only from `--herald-peer` (127.0.0.1); strict mode with `--public-proxy xff` (forwarded loopback = one shared bucket) | 429 `RateLimited` with `Retry-After` (the bucket's wait; passed on by `/gw`; v1-herald-harden) (sponsor: `retryAt` in the body) |
 | public MCP | per **key** 30 then 1/s, 5,000 units/day (anonymous per-IP only if anonymous is on: on devnet it is refused unless the env file also says `WYLLS_MCP_DEVNET_OPEN_READS=1`, #902) | 200 then 50/s; body 16 KiB; answer 64 KiB; header 10 s, request 15 s, checked every 1 s (v1-herald-harden) | peer, or last XFF entry with `TRUST_PROXY=1` — only when it is an IP (else the peer); per-address limits group IPv6 by /64 like the gateway (G-8, v1-ops-gaps) | 429 **with** `retry-after` |
 
 ### 8.2 Proposed edge (templates in `edge/`)
+
+**The templates lead to World 3**: each forwards to `127.0.0.1:41140`. For World 4 change every one of those to its
+herald, **41240** (nginx has five such lines, Caddy one, cloudflared one for layout A).
 
 - **Layout A (minimum, = the Mac today with a named tunnel)**: Cloudflare edge → cloudflared → herald. Cloudflare
   appends the visitor to `X-Forwarded-For`; the herald reads the last entry. Add **one Cloudflare rate limiting rule**
@@ -325,10 +328,12 @@ see the other host; both would sign the same duties from the same payers.
 1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
    not gateway, not tunnel.
 2. Announce nothing. **Two worlds run on the Mac (§0): stop only the one that moves, World 4**, and leave World 3's
-   processes alone. World 4's are the ones whose command line or config file names program
-   `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` and the 412xx ports. On the Mac: stop its supervisors first, then its
-   processes (saved PIDs only; never by name): gateway, keeper. Check that no World 4 keeper is left before
-   step 3. Back up the keeper journal there (`sqlite3 … .backup`).
+   processes alone. World 4's servers name program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` or a
+   412xx port on their command line. **Its supervisors do not**: they are the scripts whose names end in `-w4.sh`
+   (`run-gateway-w4.sh`, `run-keeper-w4.sh`, `run-herald-w4.sh`, `run-world-goals-w4.sh`), and the AI residents' supervisor
+   shows only its config file. On the Mac: list both kinds and write down their PIDs, stop the supervisors first (a
+   supervisor left running starts its server again within seconds), then the servers: gateway, keeper. Stop by the saved
+   PIDs, never by a name pattern. Wait, then check that no World 4 keeper is left or has come back before step 3. Back up the keeper journal there (`sqlite3 … .backup`).
 3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
    `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
    `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its

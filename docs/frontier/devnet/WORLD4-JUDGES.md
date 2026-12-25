@@ -6,7 +6,7 @@ Q-W4RD-2 (inbox 2026-12-18-0403) — a devnet research judge for world 4 (world 
 
 ## State (2026-12-25)
 
-World 4 is deployed (#806). Its record on devnet says it was created on 2026-12-20 at 11:41 JST and that its first turn
+World 4 is deployed (#806 prepared its build). Its record on devnet says it was created on 2026-12-20 at 11:41 JST and that its first turn
 began at 11:57 JST.
 
 The judges run beside its herald on the operator's Mac since 2026-12-24 (11:08 JST), started with that herald, the RPC, a
