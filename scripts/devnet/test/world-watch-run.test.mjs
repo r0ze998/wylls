@@ -263,3 +263,15 @@ test('started through a link, as on a server, each program runs: by the units\' 
     }
   } finally { fs.rmSync(path.dirname(link), { recursive: true, force: true }); }
 });
+
+test('ai-supervisor --stay-on-halt: halted, it stays up, starts nobody and keeps saying so; the file gone, it ends so that systemd starts it afresh', async () => {
+  const dir = mk('halt'), state = path.join(dir, 'state'), halt = path.join(state, 'HALT'), health = path.join(state, 'supervisor-health.json'); fs.mkdirSync(state); fs.writeFileSync(halt, '');
+  fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ world: 'devnet-world4', gateway: 'http://127.0.0.1:1', herald: 'http://127.0.0.1:1', expectProgram: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr', expectSeason: '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ', stateRoot: state, pollIntervalMs: 100, residents: [{ id: 'made-up', nation: 1, enabled: true }] }));
+  const args = [path.join(DIR, 'ai-supervisor.mjs'), '--config', path.join(dir, 'c.json')], read = () => JSON.parse(fs.readFileSync(health, 'utf8'));
+  assert.equal((await run(process.execPath, args)).code, 0, 'without the option it ends at once, as before'); fs.rmSync(health);
+  let ended = false; const done = run(process.execPath, [...args, '--stay-on-halt']).then((r) => { ended = true; return r; });
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => { setTimeout(r, 100); }); assert.ok(ok()); };
+  await wait(() => fs.existsSync(health)); const first = read(); await wait(() => read().updatedAt !== first.updatedAt);
+  assert.equal(ended, false); assert.deepEqual([read().fleet.stopped, read().fleet.running], [1, 0]);
+  fs.rmSync(halt); assert.equal((await done).code, 0); assert.equal(read().fleet.running, 0, 'nobody was started by the one that ends');
+});

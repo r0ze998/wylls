@@ -32,7 +32,7 @@ import { validateConfig } from '../../ai-supervisor-lib.mjs';
 import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
-import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
+import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json';
@@ -110,8 +110,8 @@ export async function settings(o) {
   if (!rpc) todo.push(`${CRED}/rpc.env: write the address of your RPC provider there (it holds the key; nobody else may read the file)`);
   else if (toml === null || (/CHANGE-ME/.test(toml) && !toml.startsWith(KEEPER_HEAD))) t.put(`${CRED}/keeper.toml`, keeperForServer('', keeperAnswers(t, rpc)).text, { group: 'root', mode: 0o400 });
   else if (toml.startsWith(KEEPER_HEAD)) { // (rpc.env was changed since: a new key of the provider must reach the keeper too)
-    const k = keeperForServer(toml, keeperAnswers(t, rpc)); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`);
-    if (k.text !== toml) { t.put(`${CRED}/keeper.toml`, k.text, { group: 'root', mode: 0o400 }); t.say('NOTE', 'settings', 'keeper.toml follows rpc.env again. Services that run still use the old address: systemctl restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway'); }
+    const k = rpcOnly(toml, rpc); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`);
+    if (k.text !== toml) { t.put(`${CRED}/keeper.toml`, k.text, { group: 'root', mode: 0o400 }); t.say('NOTE', 'settings', 'keeper.toml follows rpc.env again. Services that run still use the old address: systemctl try-restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway (never `restart`: it would also start what must be off here)'); }
   }
   if (!parseEnv(t.read(`${CRED}/alert.env`) ?? '').WYLLS_ALERT_URL) t.say('WARN', 'settings', `${CRED}/alert.env names no channel: nobody will be told when the world stops`);
   if (!o.go) { t.say('NOTE', 'settings', 'nothing was changed (no --go)'); return { ok: true }; }
@@ -220,9 +220,6 @@ async function state(o) {
   return { ok: true };
 }
 
-/** Why this server's residents are to stay still, or ''. (With HALT there the supervisor ends at once: systemd would call that a crash) */
-const still = (t, done) => (!done.state?.residents ? 'this server runs no AI residents' : t.read('/var/lib/wylls/ai-supervisor/HALT') !== null ? 'the residents are halted (/var/lib/wylls/ai-supervisor/HALT). To let them act: remove that file, then systemctl enable --now wylls-ai-supervisor' : '');
-
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
@@ -232,7 +229,8 @@ async function writers(o) {
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {
-    if (u === 'wylls-ai-supervisor.service' && done.state && still(t, done)) { t.say('NOTE', 'start', `${u}: ${still(t, done)}`); continue; }
+    if (u === 'wylls-ai-supervisor.service' && done.state && !done.state.residents) { t.say('NOTE', 'start', `${u}: this server runs no AI residents`); continue; }
+    if (u === 'wylls-ai-supervisor.service' && t.read('/var/lib/wylls/ai-supervisor/HALT') !== null) t.say('NOTE', 'start', 'the residents are halted (/var/lib/wylls/ai-supervisor/HALT): their supervisor runs and starts nobody. To let them act: remove that file, then systemctl restart wylls-ai-supervisor');
     const running = o.go && t.active(u);
     await bringUp(t, o, u, PROOFS[u](t, running ? 0 : Date.now() - 1000));
   }
@@ -247,7 +245,7 @@ async function openDoor(o) {
   for (const l of edge) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
   if (edge.some((l) => l.level === 'FAIL')) stop('the edge files are not right: the door stays closed');
   if (t.read(`${CRED}/cloudflared-tunnel.json`) === null) stop(`${CRED}/cloudflared-tunnel.json is missing (cloudflared tunnel create)`);
-  for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && still(t, done)) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
+  for (const u of o.go ? ORDER.writers : []) if (!(u === 'wylls-ai-supervisor.service' && !done.state?.residents) && !t.active(u)) stop(`${u} does not run: strangers would find a broken world`);
   // the backup: only when the owner has given the public half of the backup key; and then it must go somewhere
   const backup = t.read('/etc/wylls/backup-recipient.pem') !== null, away = parseEnv(t.read('/etc/wylls/backup.env') ?? '').WYLLS_BACKUP_SEND;
   if (backup && !away) stop('/etc/wylls/backup.env: WYLLS_BACKUP_SEND is empty, so a backup would be lost together with this server. Say how it is sent away, or `none` if that is what you want');

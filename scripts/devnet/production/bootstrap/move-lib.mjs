@@ -121,6 +121,14 @@ export function keeperForServer(old, { program, season, apiPort, rpc }) {
   return { text: text.endsWith('\n') ? text : `${text}\n`, problems };
 }
 
+/** This server's own keeper.toml with another list of RPC addresses; every other line stays, also one that a person wrote here. */
+export function rpcOnly(text, rpc) {
+  const problems = rpc.some((u) => /["\\\n]/.test(u)) ? ['an RPC address holds a character that cannot be written'] : [];
+  const top = text.split(/^\s*\[/m)[0], lines = top.match(/^[ \t]*rpc[ \t]*=.*$/gm) ?? [];
+  if (lines.length !== 1 || !/^[ \t]*rpc[ \t]*=[ \t]*\[[^\]\n]*\][ \t]*(#.*)?$/.test(lines[0])) problems.push('its `rpc = [ … ]` is not one line: write the addresses of rpc.env there by hand');
+  return { text: problems.length ? text : text.replace(lines[0], () => `rpc = [${rpc.map((u) => `"${u}"`).join(', ')}]`), problems };
+}
+
 /** The residents' settings for this server: who they are stays; where they live and whom they ask is the server's. */
 export function residentsForServer(old, { heraldPort, gatewayPort, program, seasonAddress }) {
   const c = JSON.parse(old);

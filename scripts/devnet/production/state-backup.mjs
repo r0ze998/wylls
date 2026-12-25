@@ -18,6 +18,7 @@
 //   open FILE --key PEM --to NEW-DIR    decrypts and checks it; NEW-DIR is what `world-move.mjs cutover state --from` takes
 //   lay DIR --old-machine RUN-DIR [--residents-config FILE] [--mcp-keys FILE]    the way back: an opened last copy goes to its places on
 //                the machine that ran World 4 by hand. What is there is renamed (….before-<time>), its own settings files stay
+//      [--restore]  the server is lost for good and an hourly backup is all there is (as with `cutover state`)
 //   check FILE --key PEM                the same, then throws the opened copy away: do this now and then
 //
 // Encryption: `openssl cms`, AES-256-GCM, RSA-OAEP. OpenSSL 3 or newer (a Mac's own /usr/bin/openssl is not: brew install openssl;
@@ -168,7 +169,7 @@ export async function lay(o) {
   const dir = path.resolve(o.file), run = path.resolve(o.oldMachine), world = loadWorld(4);
   if (!fs.existsSync(run)) stop(`${run} is not there`);
   const w = writersHere(o); if (w.length) stop(`this still runs here: ${w.join(', ')}. Stop it, and whatever would start it again`);
-  const files = filesOf(dir), bad = bundleProblems({ about: JSON.parse(fs.readFileSync(path.join(dir, 'BUNDLE.json'), 'utf8')), sums: parseBundleSums(fs.readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8')), files, digest: (f) => sha(path.join(dir, f)), world: { world: world.world, program: world.program, season: world.world }, nowMs: Date.now() });
+  const files = filesOf(dir), bad = bundleProblems({ about: JSON.parse(fs.readFileSync(path.join(dir, 'BUNDLE.json'), 'utf8')), sums: parseBundleSums(fs.readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8')), files, digest: (f) => sha(path.join(dir, f)), world: { world: world.world, program: world.program, season: world.world }, nowMs: Date.now(), restore: o.restore });
   if (bad.length) stop(`it cannot be used:\n  - ${bad.join('\n  - ')}`);
   const places = oldPlaces(run, o), stamp = `.before-${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`;
   for (const s of STATE) {
@@ -194,7 +195,7 @@ export function parseBackupArgs([command, ...argv]) {
   if (!Object.hasOwn(COMMANDS, command ?? '')) stop('usage: state-backup.mjs pack | open | check | lay (see the head of this file)');
   const o = { command };
   for (let i = 0; i < argv.length; i++) {
-    if (['--last', '--server', '--away'].includes(argv[i])) o[argv[i].slice(2)] = true;
+    if (['--last', '--server', '--away'].includes(argv[i]) || (argv[i] === '--restore' && command === 'lay')) o[argv[i].slice(2)] = true;
     else if (Object.hasOwn(FLAGS, argv[i]) && argv[i + 1] !== undefined) { o[FLAGS[argv[i]]] = argv[i + 1]; i++; } else if (!argv[i].startsWith('-') && !o.file && command !== 'pack') o.file = argv[i]; else stop(`unknown argument, or its value is missing: ${argv[i]}`);
   }
   return o;

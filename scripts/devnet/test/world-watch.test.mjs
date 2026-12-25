@@ -324,6 +324,8 @@ test('refused RPC calls on a server: root hands over the words only; a journal t
 test('the residents: quiet for hours is not "running"; a pause at the daily limit is not quiet', () => {
   const s = (fleet, over = {}) => ({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date(NOW * 1000).toISOString(), operatorDay: 'd1', operatorDayEndsAt: 'midnight', residents: [], fleet: { totalResidents: 6, running: 6, pausedCap: 0, haltedFatal: 0, fleetCapHit: null, totalSendsToday: 10, ...fleet }, ...over });
   const r = (summary, prev = null) => residentsCheck({ summary, prev, now: NOW }).check.level;
+  const off = (stopped, disabled, ago = 0) => r({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date((NOW - ago) * 1000).toISOString(), operatorDay: 'd', fleet: { totalResidents: 3, running: 0, pausedCap: 0, haltedFatal: 0, stopped, disabled, totalSendsToday: 0 } });
+  assert.deepEqual([off(3, 0), off(2, 1), off(1, 1), off(0, 3), off(3, 0, 3600)], ['WARN', 'WARN', 'FAIL', 'FAIL', 'FAIL'], 'halted on purpose is said, not alarmed; a supervisor that is gone is');
   const quiet = (min) => ({ day: 'd1', sends: 10, movedAt: NOW - min * 60 });
   assert.deepEqual([r(s({}), quiet(119)), r(s({}), quiet(120)), r(s({}), quiet(240)), r(s({ totalSendsToday: 11 }), quiet(900))], ['OK', 'WARN', 'FAIL', 'OK']);
   // midnight sets the counter back to 0: that is not an order
