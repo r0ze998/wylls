@@ -99,13 +99,8 @@ own key has signed. So playing needs the player's **local bridge** from this rep
 play.mjs ── the bot picks ONE offered order ──▶ your local bridge (your two TEST keys, signs here) ──▶ the public MCP server ──▶ the world
 ```
 
-Once per checkout, in the repository root:
-
-```sh
-(cd permutation-gateway && npm ci --ignore-scripts)
-```
-
-See what it would order now. Nothing is asked for; the bridge makes its two test key files on the first run:
+It needs a checkout of this repository and Node, no `npm ci`. From the repository root, see what it would order now.
+Nothing is asked for; the bridge makes its two test key files on the first run:
 
 ```sh
 node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --once --dry-run

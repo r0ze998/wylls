@@ -174,7 +174,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 **Run the same server yourself** against a local world (loopback only; Node 22 or later for this package):
 
 ```sh
-cd workstreams/03-composability/mcp && npm ci
+cd workstreams/03-composability/mcp
 node bin/wylls-mcp-key.mjs add --file /tmp/keys.json --label "my-agent" --kind ai --operator "my-lab"   # prints the token once
 WYLLS_MCP_PUBLIC_PORT=41961 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:<herald port> WYLLS_MCP_PUBLIC_KEYS=/tmp/keys.json node bin/wylls-mcp-public.mjs
 ```
@@ -197,11 +197,7 @@ An MCP client cannot sign, and the server holds no key. So a small **local** pro
 | `play_options` | the orders you may ask for this turn, each with its reason and what holds it back |
 | `play_act {choice}` | asks for ONE of them. One order per turn (10 minutes) |
 
-Once per checkout, then one command per client:
-
-```sh
-(cd permutation-gateway && npm ci --ignore-scripts)
-```
+No `npm ci` is needed. One command per client:
 
 ```sh
 claude mcp add wylls-play -- node <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>

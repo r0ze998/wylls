@@ -143,7 +143,8 @@ needs a domain the operator owns (§3). Until then no document names one.
    list and nothing else. To turn such a list into lines:
    `… | python3 -c 'import json,sys; [print(p.get("ipv4Prefix") or p["ipv6Prefix"], "  # <provider>") for p in json.load(sys.stdin)["prefixes"]]' >> <the file>`
 2. In the checkout the server runs from: `(cd permutation-gateway && npm ci)` is **not** needed by the server; the MCP
-   package's own `npm ci` is (as §1). The play bridge on a player's machine needs the gateway's (`README.md`).
+   package's own `npm ci` is (as §1: the start script asks for it). The play bridge on a player's machine needs neither
+   (`README.md`).
 3. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp-w4/world4-mcp.env --check` → "… reads without a key: on; play: dry-run".
    The script refuses: `WYLLS_MCP_PUBLIC_ANONYMOUS` without `WYLLS_MCP_DEVNET_OPEN_READS=1`; play without the gateway's
    loopback public listener, a halt file or `WYLLS_MCP_PUBLIC_TRUST_PROXY=1`; writes without a key without the open-reads line.
@@ -160,7 +161,10 @@ needs a domain the operator owns (§3). Until then no document names one.
 
    `--max-behind 3`: turns settle a little after they end, up to 3 behind is usual. A world that stands still fails here, and
    that is the answer wanted before it is shown to anyone. The turns gone by since the data server last read the chain's clock
-   count too, and a data server that has read nothing for 30 minutes fails with any number, and without the option.
+   count too: from 10 minutes on that is a warning, and a data server that has read nothing for 30 minutes fails with any
+   number, and without the option. A world that is not open yet, or has not settled its first turn, fails with this command
+   as well ("not known"): run it again once the first turn is settled. If this machine's clock and the server's lie more than
+   two minutes apart, the pass says so and fails: put the wrong one right first.
 
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
    server's day (and 1 march where marches are open). `--reads-only` leaves the play tools out. Without `--max-behind` a
