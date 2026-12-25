@@ -35,7 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadWorld } from '../world-watch.mjs';
-import { BUNDLE_SCHEMA, bundleProblems, keepList, ORDER, parseBundleSums, runningWriters, STATE, wholeLines } from './bootstrap/move-lib.mjs';
+import { BUNDLE_SCHEMA, bundleProblems, forKeeping, keepList, ORDER, parseBundleSums, runningWriters, STATE, wholeLines } from './bootstrap/move-lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const stop = (m) => { throw Object.assign(new Error(m), { code: 'BACKUP' }); };
@@ -166,6 +166,8 @@ export async function pack(o) {
     const archive = path.join(dir, 'judges/archive-w4.jsonl');
     if (fs.existsSync(archive)) { const b = fs.readFileSync(archive), n = wholeLines(b).length; if (n !== b.length) fs.truncateSync(archive, n); }
     for (const f of ['gateway/relay-state.json', 'mcp/keys.json', 'judges/answer.json', 'residents/ai-residents.json']) if (fs.existsSync(path.join(dir, f))) try { JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { stop(`${f} is not whole JSON: run this again`); }
+    const relay = path.join(dir, 'gateway/relay-state.json');
+    if (fs.existsSync(relay)) { const k = forKeeping(fs.readFileSync(relay, 'utf8')); if (k.left.length) { fs.writeFileSync(relay, k.text); console.log(`NOTE left out  ${k.left.join(' and ')} of gateway/relay-state.json: with them the visitors' addresses of today could be worked back. A gateway makes new ones; today's counts by network begin again`); } }
     fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true });
     fs.writeFileSync(path.join(dir, 'BUNDLE.json'), `${JSON.stringify({ schema: BUNDLE_SCHEMA, world: world.world, program: world.program, season: world.world, takenAt: now.toISOString(), writersStopped: Boolean(o.last) }, null, 2)}\n`, { mode: 0o600 });
     const files = filesOf(dir);

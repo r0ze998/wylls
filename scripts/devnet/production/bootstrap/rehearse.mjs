@@ -5,16 +5,18 @@
 //
 //   … --restore      the other half: a server makes its encrypted backup, is lost, and an empty one is rebuilt from that file alone;
 //                    then another release is activated on it, rolled back, and a broken one goes back by itself
+//   … --no-key       no key exists anywhere: `openssl` is a stand-in too (rehearsal/fake-openssl.mjs), which encrypts nothing, and the
+//                    gateway's operator token is a line of text. For a place where no key may be made, not even one to throw away
 //
 // It really runs harden.sh, install.sh and world-move.mjs (every step twice, to prove that twice is safe), from a clone of the
 // commit that is checked out (plus your changes under scripts/devnet), and a small service manager starts every service from the
 // shipped unit files. Real programs: the judges, the public MCP server, the AI residents' supervisor (its residents switched off),
 // the watch, the alert, the status view; the gateway's settings reader. Stand-ins: herald, keeper, gateway, the tunnel's run, the
-// chain, apt/ufw/sshd/nginx. Nothing leaves this machine, no port of a real world is touched, no key is made.
+// chain, apt/ufw/sshd/nginx. Nothing leaves this machine, no port of a real world is touched. The world's seeds are lines of text; the
+// only key is the backup's own (`openssl req`, thrown away at the end), and with --no-key there is none.
 // NOT PROVEN here: Linux itself, users and rights, the hardening, restarts by systemd, a reboot, Cloudflare, a real chain.
 // Exit 0 = every step did what it should.
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -25,41 +27,11 @@ import { PRESETS } from '../../../../permutation-gateway/client/src/frontier/abi
 import { chainFetch, freezeWorld, GENESIS } from '../../test/fixtures/freeze-world.mjs';
 import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../vps-release.mjs';
 import { ORDER, STATE } from './move-lib.mjs';
+import { fakeOpenssl, madeUpPair } from './rehearsal/fake-openssl.mjs';
 import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
+import { madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
-const PROGRAM = 'Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes';
-const sha = (b) => createHash('sha256').update(b).digest('hex');
-
-/** A small real SQLite file with a made-up march in it. */
-function madeUpJournal(f) { const r = spawnSync('sqlite3', [f, `pragma journal_mode=wal; create table march(id integer primary key, note text); insert into march(note) values ('${randomBytes(8).toString('hex')}'); pragma journal_mode=delete;`], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`sqlite3: ${r.stderr}`); for (const x of ['-wal', '-shm']) fs.rmSync(f + x, { force: true }); fs.chmodSync(f, 0o600); }
-const marches = (f) => spawnSync('sqlite3', [`file:${f}?immutable=1`, 'select * from march;'], { encoding: 'utf8' }).stdout;
-/** The machine that ran the world by hand, as its run directory looks. */
-function oldMachine(dir) {
-  const b = madeUpBundle(path.join(dir, 'b')), run = path.join(dir, 'world4'), mv = (a, c) => { fs.mkdirSync(path.dirname(path.join(dir, c)), { recursive: true }); fs.renameSync(path.join(b, a), path.join(dir, c)); };
-  for (const f of ['keeper.seed', 'keeper.token', 'keeper.toml', 'keeper.journal.sqlite']) mv(`keeper/${f}`, `world4/keeper-a/${f}`);
-  for (const f of ['relay-master.seed', 'invite.secret', 'relay-state.json', 'resident-turns']) mv(`gateway/${f}`, `world4/relay/${f}`);
-  mv('judges/archive-w4.jsonl', 'world4/world-goals-4/archive-w4.jsonl'); mv('residents/state', 'residents'); mv('mcp/keys.json', 'mcp/keys.json');
-  fs.writeFileSync(path.join(dir, 'residents.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(b, 'residents/ai-residents.json'), 'utf8')), stateRoot: path.join(dir, 'residents') }));
-  fs.appendFileSync(path.join(run, 'world-goals-4/archive-w4.jsonl'), '{"half a li'); // (a judge was writing)
-  return { run, args: ['--old-machine', run, '--residents-config', path.join(dir, 'residents.json'), '--mcp-keys', path.join(dir, 'mcp/keys.json')] };
-}
-/** A bundle of made-up state, as state-backup.mjs writes one → its directory. `about` changes BUNDLE.json, `leave` leaves files out. */
-export function madeUpBundle(dir, { about = {}, leave = [], residents = [{ id: 'made-up', nation: 1, enabled: false }] } = {}) {
-  const w = (f, data) => { if (leave.includes(f)) return; fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), data, { mode: 0o600 }); };
-  w('keeper/keeper.seed', randomBytes(32)); w('keeper/keeper.token', `${randomBytes(32).toString('hex')}\n`);
-  w('keeper/keeper.toml', `# the old machine's\nprogram = "${PROGRAM}"\nseason = 4\nrpc = [\n  "https://old.rpc.rehearsal.invalid/x", # its own\n  "https://old2.rpc.rehearsal.invalid/x",\n]\ncluster = "devnet"\napi = "127.0.0.1:41250"\ntoken_file = "/Users/somebody/keeper.token"\nmaster_seed_file = "/Users/somebody/keeper.seed"\njournal = "/Users/somebody/keeper.journal.sqlite"\nreveal_floor = 36000000\n\n[roles]\nsettle = true\n`);
-  if (!leave.includes('keeper/keeper.journal.sqlite')) madeUpJournal(path.join(dir, 'keeper/keeper.journal.sqlite'));
-  w('gateway/relay-master.seed', randomBytes(32)); w('gateway/invite.secret', randomBytes(32).toString('hex')); w('gateway/relay-state.json', '{"madeUp":true}\n'); w('gateway/resident-turns/a/1.json', '{}\n');
-  w('judges/archive-w4.jsonl', ''); w('mcp/keys.json', '{\n  "v": 1,\n  "keys": []\n}\n');
-  w('residents/ai-residents.json', JSON.stringify({ world: 'world4', gateway: 'http://127.0.0.1:41233', herald: 'http://127.0.0.1:41240', stateRoot: '/Users/somebody/residents', residents }));
-  for (const r of residents) w(`residents/state/${r.id}/wallet.json`, 'made up: not a key\n');
-  w('residents/state/HALT', ''); w('residents/state/supervisor-health.json', '{"old":true}\n');
-  w('BUNDLE.json', `${JSON.stringify({ schema: 'wylls-state-bundle-v1', world: 4, program: PROGRAM, season: 4, takenAt: new Date().toISOString(), writersStopped: true, ...about }, null, 2)}\n`);
-  sums(dir); return dir;
-}
-export const sums = (dir) => { fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true }); fs.writeFileSync(path.join(dir, 'SHA256SUMS'), listFiles(dir).map((f) => `${sha(fs.readFileSync(path.join(dir, f)))}  ${f}\n`).join('')); };
-
 // One rehearsal has a block of 200 ports to itself: the world's own (411xx, 412xx), moved up by `shift`. The blocks lie outside the range
 // the system hands out by itself (macOS 49152-65535, Linux 32768-60999): in there, any connection may sit on a port that a service wants.
 const BLOCKS = process.platform === 'linux' ? { from: 19_900, count: 14 } : { from: 2_000, count: 17 }, CHAIN = 41299;
@@ -76,7 +48,7 @@ async function freeShift(ports) {
   throw new Error('no free ports');
 }
 
-export async function rehearsal({ keep = false, restore = false, modulesFrom = REPO, log = console.log } = {}) {
+export async function rehearsal({ keep = false, restore = false, noKey = false, modulesFrom = REPO, log = console.log } = {}) {
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wylls-move-'))), stage = path.join(T, 'stage'), repo = path.join(stage, 'repo'), bin = path.join(T, 'bin');
   let root = path.join(T, 'server'); const roots = [];
   for (const d of [stage, bin]) fs.mkdirSync(d);
@@ -206,11 +178,15 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     const tool = path.join(repo, 'scripts/devnet/production/state-backup.mjs'), packed = path.join(T, 'packed');
     backup = (...a) => [process.execPath, [tool, ...a]]; away = path.join(T, 'away');
     fs.mkdirSync(away);
-    for (const k of ['key', 'other']) { const x = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=made-up', '-keyout', path.join(T, `${k}.pem`), '-out', path.join(T, `${k}.pub.pem`)], { encoding: 'utf8' }); if (x.status !== 0) throw new Error(`openssl: ${x.stderr}`); }
+    if (noKey) { fakeOpenssl(bin); for (const k of ['key', 'other']) madeUpPair(T, k); }
+    else for (const k of ['key', 'other']) { const x = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=made-up', '-keyout', path.join(T, `${k}.pem`), '-out', path.join(T, `${k}.pub.pem`)], { encoding: 'utf8' }); if (x.status !== 0) throw new Error(`openssl: ${x.stderr}`); }
     key = path.join(T, 'key.pem'); only = (d) => { const f = fs.readdirSync(d); if (f.length !== 1) throw new Error(`${d}: ${f.length} files`); return path.join(d, f[0]); };
     /** What a person writes on the server between two runs of install.sh. (0400 files: root may write them, this user may not) */
+    const w = (f, data, mode) => { fs.rmSync(f, { force: true }); fs.writeFileSync(f, data, { mode }); };
+    /** (install.sh makes the gateway's operator token when there is none) */
+    const noToken = () => { if (noKey) w(path.join(root, 'etc/wylls/credentials/gateway-operator.token'), 'made-up-not-a-token-for-the-operator\n', 0o400); };
     byHand = () => {
-      const c = path.join(root, 'etc/wylls/credentials'), w = (f, data, mode) => { fs.rmSync(f, { force: true }); fs.writeFileSync(f, data, { mode }); };
+      const c = path.join(root, 'etc/wylls/credentials'); noToken();
       w(path.join(c, 'rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/made-up\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', 0o400);
       w(path.join(c, 'cloudflared-tunnel.json'), '{}\n', 0o400);
       w(path.join(root, 'etc/wylls/backup-recipient.pem'), fs.readFileSync(path.join(T, 'key.pub.pem')), 0o644);
@@ -227,7 +203,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     await step('harden.sh --go', ...go(harden), { says: /SSH takes keys only/ });
     check('… an outgoing rule is not taken for the one that lets SSH in', /^ufw allow 22\/tcp$/m.test(fs.readFileSync(path.join(T, 'ufw-rules'), 'utf8')));
     check('… the services\' ports are kept for them, now and after a restart', /^net\.ipv4\.ip_local_reserved_ports = 41100-41299$/m.test(fs.readFileSync(path.join(root, 'etc/sysctl.d/60-wylls-ports.conf'), 'utf8')) && /^sysctl -q -p \S+\/etc\/sysctl\.d\/60-wylls-ports\.conf$/m.test(fs.readFileSync(asked, 'utf8')));
-    const first = snapshot(); fs.writeFileSync(asked, '');
+    noToken(); const first = snapshot(); fs.writeFileSync(asked, '');
     await step('harden.sh --go, twice', ...go(harden));
     check('… the second time changes nothing', same(first, snapshot()) && !/(^|\n)(apt-get|useradd|groupadd|ufw allow|systemctl (?!try-reload-or-restart ssh\n))|--force/.test(fs.readFileSync(asked, 'utf8')), fs.readFileSync(asked, 'utf8'));
 
@@ -254,7 +230,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('… and while only the loop that starts it is there', ...lastCopy, { want: 1, says: /the loop run-keeper-w4\.sh/ });
     ps('/bin/zsh /somewhere/run-keeper.sh'); await step('the last copy, encrypted', ...lastCopy, { says: /OK +packed/ });
     const sent = only(packed), hurt = path.join(T, 'hurt.cms'), bytes = fs.readFileSync(sent); bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(hurt, bytes);
-    check('… nothing readable is in it', !bytes.includes(fs.readFileSync(path.join(was.run, 'keeper-a/keeper.token'), 'utf8').trim()) && !bytes.includes('keeper.seed'));
+    if (!noKey) check('… nothing readable is in it', !bytes.includes(fs.readFileSync(path.join(was.run, 'keeper-a/keeper.token'), 'utf8').trim()) && !bytes.includes('keeper.seed'));
     await step('another key does not open it', ...backup('open', sent, '--key', path.join(T, 'other.pem'), '--to', path.join(T, 'no1')), { want: 1, says: /cannot be opened/ });
     await step('one changed bit, and it does not open', ...backup('open', hurt, '--key', key, '--to', path.join(T, 'no2')), { want: 1, says: /cannot be opened/ });
     check('… and nothing of it is left behind', !fs.existsSync(path.join(T, 'no1')) && !fs.existsSync(path.join(T, 'no2')));
@@ -341,6 +317,6 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
 // (started through the link /opt/wylls/current, with or without the units' --preserve-symlinks-main: the one path or the other)
 if (process.argv[1] && fs.existsSync(process.argv[1]) && [process.argv[1], fs.realpathSync(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   const a = process.argv.slice(2), i = a.indexOf('--node-modules-from');
-  const r = await rehearsal({ keep: a.includes('--keep'), restore: a.includes('--restore'), ...(i >= 0 ? { modulesFrom: path.resolve(a[i + 1]) } : {}) });
-  console.log(r.ok ? `\nREHEARSAL PASSED: ${r.steps.length} checks` : '\nREHEARSAL FAILED'); process.exitCode = r.ok ? 0 : 1;
+  const noKey = a.includes('--no-key'), r = await rehearsal({ keep: a.includes('--keep'), restore: a.includes('--restore'), noKey, ...(i >= 0 ? { modulesFrom: path.resolve(a[i + 1]) } : {}) });
+  console.log(r.ok ? `\nREHEARSAL PASSED: ${r.steps.length} checks${noKey ? ' (no key: `openssl` was a stand-in, so the encryption itself is not shown)' : ''}` : '\nREHEARSAL FAILED'); process.exitCode = r.ok ? 0 : 1;
 }

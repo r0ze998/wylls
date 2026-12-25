@@ -13,6 +13,17 @@ const UNIT = /^wylls-.*\.(service|timer)$/;
 const under = (root, abs) => path.join(root, abs.replace(/^\/+/, ''));
 const list = (dir) => { try { return fs.readdirSync(dir).filter((f) => UNIT.test(f)).sort(); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 
+/** Every regular file under dir (symlinks are neither followed nor listed), sorted, relative paths. */
+export function listFiles(dir, rel = '') {
+  const out = [];
+  for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const r = path.join(rel, e.name);
+    if (e.isDirectory()) out.push(...listFiles(dir, r));
+    else if (e.isFile()) out.push(r);
+  }
+  return out;
+}
+
 /** A file whole or not at all: written beside its place, then renamed. (A settings file cut off in the middle would be taken for one that a person filled in, and kept for ever.) */
 export function writeWhole(f, data, mode) {
   const beside = `${f}.new-${process.pid}`;

@@ -60,6 +60,17 @@ export function runningWriters(ps, processes) {
   for (const n of ['keeper', 'gateway', 'world-goals']) if (lines.some((l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l))) out.push(`the loop run-${n}-w4.sh`); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
   return out;
 }
+/**
+ * relay-state.json as a backup may keep it → {text, left: what was taken out}. The gateway counts visitors' addresses under codes made with
+ * two random values of the day, and deletes those within a day; a copy that holds them would let its reader work the addresses back for as
+ * long as the copy is kept. A gateway that starts without them makes new ones: only that day's counts by network begin again.
+ */
+export function forKeeping(text) {
+  const s = JSON.parse(text), left = [];
+  if (s?.quotaSecret !== undefined) { delete s.quotaSecret; left.push('quotaSecret'); }
+  if (s?.sponsorJoin?.secret !== undefined) { delete s.sponsorJoin.secret; left.push('sponsorJoin.secret'); }
+  return { text: left.length ? `${JSON.stringify(s)}\n` : text, left };
+}
 /** A file of lines that was copied while it was written to → its whole lines. The last one may have been cut anywhere, also inside a letter. */
 export const wholeLines = (bytes) => bytes.subarray(0, bytes.lastIndexOf(10) + 1);
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */

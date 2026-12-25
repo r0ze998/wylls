@@ -72,6 +72,8 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away. Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
 3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
 
+Two values of the gateway's state stay out, and the tool says so: with `quotaSecret` or `sponsorJoin.secret` somebody could work out from the backup which addresses played that day. A gateway that starts without them makes new ones.
+
 While one of these commands works, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so.
 
 The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server, and:
@@ -96,5 +98,7 @@ Compare the paying wallets' addresses with the ones you know (`frontier-keeper -
 node scripts/devnet/production/bootstrap/rehearse.mjs             # the move, and back
 node scripts/devnet/production/bootstrap/rehearse.mjs --restore   # a server is lost and rebuilt from its backup
 ```
+
+With `--no-key` neither run makes a key: `openssl` is a stand-in that encrypts nothing, and the seeds are lines of text. Everything but the encryption is still shown.
 
 It runs all of the above, twice each, on a made-up machine in a temporary directory, with made-up secrets, and starts every service from the shipped unit files. The head of `rehearse.mjs` says what is real, what is a stand-in, and what only a real server can prove.

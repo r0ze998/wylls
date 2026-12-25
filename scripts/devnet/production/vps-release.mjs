@@ -66,7 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, putFiles, writeWhole } from './release-files.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, listFiles, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
@@ -120,21 +120,12 @@ const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'VPS_RELEASE
 
 // ---------- small pure helpers ----------
 
+export { listFiles };
+
 export const sha256File = (p) => createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 /** `<root>` + an absolute host path. */
 export const under = (root, abs) => path.join(root, abs.replace(/^\/+/, ''));
 const stampOf = (now = new Date()) => now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-
-/** Every regular file under dir (symlinks are neither followed nor listed), sorted, relative paths. */
-export function listFiles(dir, rel = '') {
-  const out = [];
-  for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const r = path.join(rel, e.name);
-    if (e.isDirectory()) out.push(...listFiles(dir, r));
-    else if (e.isFile()) out.push(r);
-  }
-  return out;
-}
 
 /** `sha256sum` text: `<hex>  <path>` lines → [[hex, path]]; throws on a malformed line. */
 export function parseSums(text) {
