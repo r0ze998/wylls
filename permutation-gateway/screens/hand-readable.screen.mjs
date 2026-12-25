@@ -157,6 +157,9 @@ describe('the hand', { concurrency: 4 }, () => { for (const [name, width, height
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
+      // (a page open for a minute without a new reading says so in a banner; on a slow machine it came in the middle of the
+      //  states and lay over the last card: not what is measured here)
+      await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#stale-banner { display: none !important; }'); document.adoptedStyleSheets.push(x); });
       for (const [state, sign] of Object.entries(STATES)) {
         if (ONLY && !ONLY.includes(state)) continue;
         // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
