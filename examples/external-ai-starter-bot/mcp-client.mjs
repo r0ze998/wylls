@@ -103,7 +103,7 @@ export function createMcpClient({ url, token = null, fetch: f = (...a) => global
       const rpcError = isObj(r.body) && isObj(r.body.error) ? r.body.error : null;
       if (r.status === 429) {
         // (refused before anything ran: always safe to ask again)
-        // (twice the server's wait, and longer with each try: the public server counts the request itself (1 unit)
+        // (twice the server's wait, and longer with each try: a public server from before 2026-12-25 counts the request itself (1 unit)
         //  before the tool's extra cost, and its Retry-After covers only the part that was missing — a client that
         //  waits exactly that long, again and again, spends every refilled unit on the request and is refused forever)
         const wait = r.retryAfterSecs !== null ? r.retryAfterSecs * 1000 * (attempt + 2) : backoff;
