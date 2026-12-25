@@ -455,6 +455,24 @@ test('preflight catches each blocker: another cluster, a repeated URL, a Mac bin
   assert.ok(levels(as3, 'FAIL').some((l) => /wylls-world4-judges\.service is the other world's judge/.test(l)));
 });
 
+// ---- the keeper's report (`health_file`): keeper.toml belongs to the host, the keeper to the release ----
+
+test('a keeper.toml that the release\'s keeper would refuse is told by preflight and stops activate and rollback; a report nobody can read is a WARN', async () => {
+  const LINE = 'health_file = "/run/wylls/keeper/health.json"', put = (root, line) => editCred(root, 'keeper.toml', (t) => t.replace(/^journal = .*$/m, (m) => `${m}\n${line}`));
+  const report = async (line, knows) => {
+    const { root, c3 } = readyHost(), ctx = ctxOf(root, { world: 4 });
+    fs.appendFileSync(path.join(root, 'opt/wylls/releases', c3, 'bin/frontier-keeper'), knows); put(root, line); // (its sum does not fit any more: that is another line of the preflight)
+    await preflight(ctx); return ['FAIL', 'WARN'].flatMap((l) => levels(ctx, l).filter((x) => x.startsWith('keeper.report: ')).map(() => l));
+  };
+  assert.deepEqual([await report('', ''), await report(LINE, ''), await report('', 'health_file'), await report(LINE, 'health_file')], [[], ['FAIL'], ['WARN'], []]);
+  // two releases whose keepers do not know the line: nothing is switched, nothing restarted
+  const { root, r, c3, paths } = readyHost(); r.w('svc/next.txt', 'next'); r.git('add', '-f', 'svc/next.txt'); r.git('commit', '-q', '-m', 'four'); const c4 = r.git('rev-parse', 'HEAD');
+  stageOne(root, r, c4, { paths, entries: ENTRY_POINTS }); put(root, LINE);
+  const link = () => fs.realpathSync(path.join(root, 'opt/wylls/current')), was = link();
+  assert.throws(() => activate(ctxOf(root, { release: c4 })), /health_file, which this release's keeper does not know[^]*Nothing was changed/); assert.equal(link(), was);
+  assert.throws(() => rollback(ctxOf(root, { to: c4 })), /health_file, which this release's keeper does not know[^]*Nothing was changed/); assert.equal(link(), was); assert.ok(was.endsWith(c3));
+});
+
 // ---- p2-vps-preflight-keeper-cluster: the templates and preflight follow the Rust herald / keeper of G-15 / G-16 ----
 
 test('(G-16) preflight accepts an empty WYLLS_RPC_FALLBACK: no fallback configured is one WARN line, never a FAIL', async () => {

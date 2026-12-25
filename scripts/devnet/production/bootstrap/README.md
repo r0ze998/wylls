@@ -41,7 +41,7 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 The move (players notice from here on):
 
-10. On the old machine: switch off whatever starts the keeper, gateway, judges and AI residents again (the restart jobs of `../mac/`: `launchctl bootout gui/$UID/local.wylls.w4.<name>`), stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
+10. On the old machine, let the keeper count its money once: `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory ends with 0 when it is enough and with 3 when it is not, and prints what to add (an older build does not know it). `--print-addresses` names the funders that the SOL goes to. Then switch off whatever starts the keeper, gateway, judges and AI residents again (the restart jobs of `../mac/`: `launchctl bootout gui/$UID/local.wylls.w4.<name>`), stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
 
     ```
     node scripts/devnet/production/state-backup.mjs pack --last --old-machine <run directory> \
@@ -51,7 +51,7 @@ The move (players notice from here on):
 
     Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
-12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other.
+12. `node $B/world-move.mjs cutover writers --old-machine-stopped --go`. **Say this only if it is true:** two keepers or two gateways with the same wallets spend against each other. At its end it prints what the keeper itself counts: days of money left, wallets that can pay.
 13. Watch one turn being settled.
 14. `node $B/world-move.mjs cutover public --go`
 15. Open the address on a phone that has never been there, with mobile data, and join. Restart the server once, and look again.

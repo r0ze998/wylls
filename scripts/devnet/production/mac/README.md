@@ -12,6 +12,8 @@ In front of each program stands `mac-job.sh`:
 - **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own. A last copy that was cut off before it was whole moved nothing: the jobs see that, and the world goes on here.
 - **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer.
 
+The keeper counts its own money (days left, wallets that can pay) in a file beside its journal. The watch hears it through the herald, so the herald's line in its loop script needs `--keeper-health <run directory>/keeper-a/keeper.journal.sqlite.health.json`; `mac-jobs.mjs` says NOTE while it is missing.
+
 The watch asks about the world, and also whether the MCP server answers and whether the AI residents act, when their jobs are in your settings. A watch loop that you started by hand does the looking alone: the job leaves it to that one.
 
 **To stop the AI residents yourself:** put an empty file `HALT` into their state directory. That is no alarm; the watch only mentions it. Delete the file, and they act again.
@@ -21,7 +23,7 @@ The watch asks about the world, and also whether the MCP server answers and whet
 - **Somebody must log in.** With FileVault on, a Mac that restarts waits at the password screen, and nothing of the world runs until the password is typed. After a power cut at night the world stands still until morning. Only a server solves this.
 - **A closed lid is sleep.** The `awake` job stops the Mac from falling asleep when nobody uses it. It does not help when the lid is closed or the battery is empty.
 - **The public link changes.** A quick tunnel gets a new name at every start. The `tunnel` job writes the new name into `public-host` and starts the herald's job again with it, but the link that players had is dead. A herald that you started by hand is left alone and refuses the new name: the tunnel's log then says so, and what to do. A fixed link needs a domain.
-- **An empty wallet stays empty.** The keeper's loop gives up after five quick deaths and then needs a person. The `keeper` job does not overrule that; the watch tells you.
+- **An empty wallet stays empty.** The keeper's loop gives up after five quick deaths and then needs a person. The `keeper` job does not overrule that; the watch tells you. Before you start a keeper that stood still for lack of money, look whether it is enough now (0: yes; 3: no, it prints what to add): `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory.
 
 ## Putting them in (a person does this)
 

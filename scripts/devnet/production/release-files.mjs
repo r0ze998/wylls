@@ -13,6 +13,27 @@ const UNIT = /^wylls-.*\.(service|timer)$/;
 const under = (root, abs) => path.join(root, abs.replace(/^\/+/, ''));
 const list = (dir) => { try { return fs.readdirSync(dir).filter((f) => UNIT.test(f)).sort(); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 
+/**
+ * Where the keeper writes its report (its money, its pace) for the herald, which serves it in /h/status: the watch asks there. Two users,
+ * so not beside the journal, whose directory nobody else may enter. wylls-keeper.service makes the directory, wylls-herald.service reads it.
+ */
+export const KEEPER_REPORT = '/run/wylls/keeper/health.json';
+/**
+ * What the keeper program `file` knows, by the words in it (keeper.toml belongs to the machine, the program to the release):
+ * `report`: the line `health_file`, which an older one refuses as unknown and then never starts.
+ * `ownReserve`: it keeps back what each write needs by itself; with an older one that is done by `reveal_floor` and `send_spare_lamports`.
+ */
+export function keeperKnows(file) {
+  let b; try { b = fs.readFileSync(file); } catch (e) { if (e.code === 'ENOENT') return { report: false, ownReserve: false }; throw e; }
+  return { report: b.includes('health_file'), ownReserve: b.includes('each write now keeps back what it needs itself') };
+}
+/** Do this keeper.toml and a keeper that `knows` fit? → null, or {level, why}. */
+export function keeperReportFits(toml, knows) {
+  const top = String(toml).split(/^[ \t]*\[/m)[0], line = `health_file = "${KEEPER_REPORT}"`, m = /^[ \t]*health_file[ \t]*=[ \t]*"([^"]*)"/m.exec(top);
+  if (!knows.report) return /^[ \t]*health_file[ \t]*=/m.test(top) ? { level: 'FAIL', why: 'keeper.toml has the line health_file, which this release\'s keeper does not know: it would not start. First take that line out' } : null;
+  return m?.[1] === KEEPER_REPORT ? null : { level: 'WARN', why: `the herald cannot read what the keeper reports (its money, its pace), so nobody is told before its wallets are dry. In keeper.toml, above the first [table]: ${line}` };
+}
+
 /** Every regular file under dir (symlinks are neither followed nor listed), sorted, relative paths. */
 export function listFiles(dir, rel = '') {
   const out = [];

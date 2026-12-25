@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keepOld, putFiles, writeWhole } from '../production/release-files.mjs';
+import { HOST_SCRIPTS, KEEPER_REPORT, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, putFiles, writeWhole } from '../production/release-files.mjs';
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
 after(() => fs.rmSync(T, { recursive: true, force: true }));
@@ -59,6 +59,17 @@ test('all or none: when one file cannot be put, the ones before it are the old o
   assert.deepEqual(all(root), before);
 });
 
+test('what a release\'s keeper knows is read from its program; a keeper.toml that it would refuse, or whose report nobody could read, is said', () => {
+  const f = path.join(T, 'keeper'), put = (t) => fs.writeFileSync(f, Buffer.concat([Buffer.from([0x7f, 0x45, 0, 0xff]), Buffer.from(t), Buffer.from([0, 0xfe])]));
+  put('unknown key `reveal_floor'); assert.deepEqual(keeperKnows(f), { report: false, ownReserve: false }); assert.deepEqual(keeperKnows(path.join(T, 'not there')), { report: false, ownReserve: false });
+  put('`health_file`: a file or "off"'); assert.deepEqual(keeperKnows(f), { report: true, ownReserve: false });
+  put('health_file SOL in every wallet that no write can use; each write now keeps back what it needs itself, so the line can go'); assert.deepEqual(keeperKnows(f), { report: true, ownReserve: true });
+  const line = `health_file = "${KEEPER_REPORT}"`, said = (toml, report) => { const r = keeperReportFits(toml, { report }); return r && [r.level, r.why]; };
+  assert.equal(said('program = "P"\n', false), null); assert.equal(said(`${line}\n[roles]\n`, true), null); assert.equal(said(`  ${line} # for the herald\n`, true), null);
+  const [level, why] = said(`program = "P"\n${line}\n`, false); assert.equal(level, 'FAIL'); assert.match(why, /would not start.*take that line out/);
+  assert.equal(said('# health_file = "x"\n[t]\nhealth_file = "x"\n', false), null, 'a comment, a table\'s own line');
+  for (const other of ['program = "P"\n', 'health_file = "off"\n', 'health_file = "/var/lib/wylls/keeper/h.json"\n', `# ${line}\n`, `[t]\n${line}\n`]) { const [l, w] = said(other, true); assert.equal(l, 'WARN', other); assert.ok(w.includes(line), 'the line to write is given'); }
+});
 test('a file is written whole or not at all, and nothing half-made stays beside it', () => {
   const d = dir('whole'), f = path.join(d, 'world.env');
   writeWhole(f, 'A=1\n', 0o640); assert.deepEqual(all(d), { 'world.env': '640 A=1\n' });

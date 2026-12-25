@@ -66,7 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, listFiles, putFiles, writeWhole } from './release-files.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, listFiles, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
@@ -575,6 +575,8 @@ export async function preflight(ctx) {
       if (guard === false) bad('keeper.cluster', 'keeper.toml names the cluster but the current release is from before G-15: its frontier-keeper refuses `cluster` / `expected_genesis_hash` as an unknown key and will not start (activate a newer release first)');
       else say('OK', 'keeper.cluster', kc.ok);
     }
+    const fit = relDir && keeperReportFits(toml, keeperKnows(path.join(relDir, 'bin/frontier-keeper')));
+    if (fit) (fit.level === 'FAIL' ? bad : (k, d) => say('WARN', k, d))('keeper.report', fit.why);
     const prog = /^\s*program\s*=\s*"([^"]*)"/m.exec(toml)?.[1];
     const season = /^\s*season\s*=\s*(\d+)/m.exec(toml)?.[1];
     if (prog !== prof.programId || season !== want.WYLLS_SEASON) bad('keeper.toml', `program / season are not world ${worldNo}'s (profile: ${String(prof.programId).slice(0, 8)}…, season ${want.WYLLS_SEASON})`);
@@ -679,6 +681,14 @@ function changeRelease(ctx, commit, other) {
   return undo;
 }
 
+/** keeper.toml stays when the release changes. A line that `commit`'s keeper does not know would keep it from starting: said before anything is changed. */
+function keeperFits(ctx, commit) {
+  let toml; try { toml = fs.readFileSync(ctx.p(`${ETC}/credentials/keeper.toml`), 'utf8'); } catch (e) { if (['ENOENT', 'EACCES'].includes(e.code)) return; throw e; }
+  const fit = keeperReportFits(toml, keeperKnows(path.join(releasesDir(ctx), commit, 'bin/frontier-keeper')));
+  if (fit?.level === 'FAIL') fail(`${commit.slice(0, 9)}: ${fit.why} (${ETC}/credentials/keeper.toml). Nothing was changed`);
+  if (fit) ctx.say('WARN', 'keeper.report', fit.why);
+}
+
 /** Point <root>/opt/wylls/current at releases/<commit> atomically (a new link renamed over the old one). */
 export function switchLink(ctx, commit) {
   const link = currentLink(ctx);
@@ -746,6 +756,7 @@ export function activate(ctx) {
   say('OK', 'activate.sums', `${v.files} files match SHA256SUMS`);
   const from = currentRelease(ctx);
   if (from === commit) { say('NOTE', 'activate', `${commit.slice(0, 9)} is the current release already: nothing switched, nothing restarted (was an activate cut off after the switch? \`rollback\`, then activate again)`); return { from, to: commit, switched: false, rolledBack: false }; }
+  keeperFits(ctx, commit);
   const other = filesFor(ctx, commit);
   if (ctx.dry) {
     say('PLAN', 'activate', `${OPT}/current: ${from ? from.slice(0, 9) : '(none)'} → ${commit.slice(0, 9)} (ln -sfn + rename), then restart in order: ${RESTART_ORDER.join(' → ')}`);
@@ -787,6 +798,7 @@ export function rollback(ctx) {
   if (!fs.existsSync(rel)) fail(`rollback: ${OPT}/releases/${to} is not on disk any more`);
   const v = verifySums(rel, to);
   if (v.problems.length) fail(`rollback: the old release does not match its SHA256SUMS (${v.problems.join('; ')})`);
+  keeperFits(ctx, to);
   const other = filesFor(ctx, to);
   if (ctx.dry) { say('PLAN', 'rollback', `${OPT}/current: ${cur ? cur.slice(0, 9) : '(none)'} → ${to.slice(0, 9)}, then restart in order`); return { from: cur, to, dryRun: true }; }
   changeRelease(ctx, to, other);

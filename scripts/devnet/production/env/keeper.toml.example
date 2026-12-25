@@ -23,3 +23,7 @@ api = "127.0.0.1:41150"
 token_file = "/run/credentials/wylls-keeper.service/keeper.token"
 master_seed_file = "/run/credentials/wylls-keeper.service/keeper.seed"
 journal = "/var/lib/wylls/keeper/keeper.journal.sqlite"
+# The keeper's report (how many days its money lasts, its pace), which the herald gives on in /h/status and the watch reads. Only for a keeper
+# that knows this line: an older one refuses it and does not start. world-move.mjs writes it when the release's keeper knows it, and
+# vps-release.mjs says so when the line and the keeper do not fit.
+# health_file = "/run/wylls/keeper/health.json"

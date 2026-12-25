@@ -28,6 +28,14 @@ test('the example, filled in, gives a job for every program; what is left out ha
   assert.match(plist(jobs().of('herald')), /^<\?xml[^]*<key>RunAtLoad<\/key>\n\s*<true\/>[^]*<\/plist>\n$/); assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
 });
 
+test('the keeper counts its own money: a herald that is not told where only gives a NOTE, and nothing is changed', () => {
+  // the loop script is the person's own file: it is read, never written
+  const notes = (loop, keeper = true) => { const said = []; jobsOf(filled(), { home: '/Users/p', exists: () => true, read: (f) => (/run-herald/.test(f) ? loop : f.endsWith('.mjs') ? "'--stay-on-halt='" : JSON.stringify({ stateRoot: '/r/state' })), keeperReports: () => keeper, note: (n) => said.push(n) }); return said.join('\n'); };
+  const line = 'exec bin/frontier-herald --data d';
+  assert.match(notes(line), /--keeper-health .*keeper-a\/keeper\.journal\.sqlite\.health\.json/); assert.match(notes(`# --keeper-health x\n${line}`), /--keeper-health/, 'a comment does nothing');
+  assert.equal(notes(`${line} \\\n  --keeper-health x`), ''); assert.equal(notes(line, false), '', 'a keeper that writes no report: nothing to say');
+});
+
 test('the owner stops the AI residents with the file HALT: no alarm, and they come back when it is gone', () => {
   // launchd starts again what did not end with 0
   assert.deepEqual(after(jobs().of('residents')).slice(-1), ['--stay-on-halt=75']); assert.deepEqual(jobs().notes, []); assert.deepEqual(jobs().of('residents').KeepAlive, { SuccessfulExit: false });

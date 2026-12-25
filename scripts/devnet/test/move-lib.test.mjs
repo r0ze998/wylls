@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { KEEPER_REPORT } from '../production/release-files.mjs';
 import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
@@ -48,6 +49,19 @@ test('keeper.toml: the server\'s lines replace the old machine\'s; roles, pools 
   const twice = mine.replace(/^(rpc = .*)$/m, '# was: $1\n$1'); assert.match(rpcOnly(twice, ['https://new.example']).text, /^# was: rpc = \["https:\/\/a\.example\/k".*\nrpc = \["https:\/\/new\.example"\]$/m);
   assert.equal(rpcOnly(mine, NEW.rpc).text, mine); assert.match(rpcOnly(mine.replace(/^rpc = \[/m, 'rpc = [\n'), NEW.rpc).problems.join(), /by hand/); assert.match(rpcOnly(mine, ['a"b']).problems.join(), /cannot be written/);
   assert.ok(text.startsWith(KEEPER_HEAD));
+});
+test('keeper.toml: a keeper that writes a report writes it where the herald can read it, and is not given lines that only park its money', () => {
+  const old = 'program = "P"\nseason = 4\nrpc = ["https://old.example"]\nhealth_file = "/Users/x/h.json"\nreveal_floor = 36000000 # 150 wallets\nsend_spare_lamports = 31861760\nfeed_shared_archive = "/Users/x/herald/findex/archive"\nfeed_shared_check_every = 16\nfunders = 4\n\n[limits]\nreveal_floor = 7\n';
+  const lines = (k, o) => keeperForServer(old, { ...NEW, ...k }).text.split('\n').filter((l) => o.test(l)), RESERVE = /^(reveal_floor|send_spare_lamports) = /, REPORT = /^health_file/;
+  // the keeper of today's main: it refuses `health_file` as an unknown key, and needs the two reserves
+  for (const k of [{}, { knows: {} }, { knows: { report: false, ownReserve: false } }]) assert.deepEqual([lines(k, REPORT), lines(k, RESERVE)], [[], ['reveal_floor = 36000000 # 150 wallets', 'send_spare_lamports = 31861760', 'reveal_floor = 7']]);
+  const knows = { report: true, ownReserve: true }, r = keeperForServer(old, { ...NEW, knows });
+  assert.deepEqual([lines({ knows }, REPORT), lines({ knows }, RESERVE)], [[`health_file = "${KEEPER_REPORT}"`], ['reveal_floor = 7']], 'a table\'s own line is another matter');
+  assert.deepEqual(lines({ knows: { report: true } }, RESERVE).length, 3, 'one that reports but still needs them keeps them');
+  // the herald's own archive: another user's files on a server. Never carried over, and no reason to stop the move
+  assert.deepEqual([r.problems, keeperForServer(old, NEW).problems], [[], []]); assert.ok(!/feed_shared/.test(r.text) && /^funders = 4$/m.test(r.text));
+  assert.deepEqual([r.left, keeperForServer(old, NEW).left], [['reveal_floor = 36000000', 'send_spare_lamports = 31861760', 'feed_shared_archive', 'feed_shared_check_every'], ['feed_shared_archive', 'feed_shared_check_every']], 'what is left out is said (no path of the old machine)');
+  assert.deepEqual([keeperForServer(r.text, { ...NEW, knows }).text, keeperForServer(r.text, { ...NEW, knows }).left], [r.text, []], 'doing it again changes nothing');
 });
 test('keeper.toml: another program, another season, a file of the old machine are said, not carried over', () => {
   const says = (t, re, n = NEW) => assert.match(keeperForServer(t, n).problems.join(), re);

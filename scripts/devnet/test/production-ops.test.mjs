@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DEVNET_GENESIS_HASH, HARDENING, PIN_CHECK, lintDir, lintUnit, parseUnit } from '../production/unit-lint.mjs';
 import os from 'node:os';
 import { AiSupervisor, validateConfig } from '../ai-supervisor-lib.mjs';
+import { KEEPER_REPORT } from '../production/release-files.mjs';
 import { STATUS_SCHEMA, fromHealth, fromSupervisor, fromUnits, healthAtMs, parseArgs, parseSystemctlShow, run } from '../production/status-view.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -254,6 +255,13 @@ test('whatever fails and hands its alarm to wylls-alert@ is asked about by the w
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(HERE, '../worlds/world-4.json'), 'utf8')).jobs.map((j) => j.unit), ['wylls-backup.service']);
 });
 
+test('the keeper\'s report (money, pace) reaches the herald: two users, one file in a directory that the keeper\'s unit makes', () => {
+  const s = (u) => parseUnit(fs.readFileSync(path.join(UNITS, u), 'utf8')).sections.Service, k = s('wylls-keeper.service'), dir = path.posix.dirname(KEEPER_REPORT);
+  assert.deepEqual(k.RuntimeDirectory.map((d) => `/run/${d}`), [dir]); assert.deepEqual(k.RuntimeDirectoryMode, ['0755'], 'the herald is another user');
+  assert.deepEqual(k.RuntimeDirectoryPreserve, ['yes'], 'a dead keeper leaves its last report: "silent" is a FAIL, "none" only a WARN');
+  assert.match(s('wylls-herald.service').ExecStart[0], new RegExp(` --keeper-health ${KEEPER_REPORT.replaceAll('.', '\\.')}( |$)`));
+  assert.notEqual(k.User[0], s('wylls-herald.service').User[0]);
+});
 test('the hourly backup: it must leave the machine, its failure is handed over, and the watch is told where the files are', () => {
   const b = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-backup.service'), 'utf8')).sections;
   assert.match(b.Service.ExecStart[0], /state-backup\.mjs pack --away /, 'without --away a backup that has nowhere to go would count as good');

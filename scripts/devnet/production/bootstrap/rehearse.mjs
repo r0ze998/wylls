@@ -143,6 +143,9 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('… the first release\'s unit is back, and all services run', unit(AI) === mine && await live(t0));
     t0 = Date.now(); await step('a broken release goes back by itself', ...release('activate', '--release', broken), { want: 1, says: /wylls-herald\.service did not come back[\s\S]*as they were: wylls-herald\.service/ });
     check('… its unit is gone again, and all services run', unit('wylls-herald.service') === heralds && await live(t0));
+    const before = make('c'.repeat(40), { 'bin/frontier-keeper': (t) => t.replace('health_file; ', '') }), files = snapshot();
+    await step('a release whose keeper would refuse this server\'s keeper.toml is not activated', ...release('activate', '--release', before), { want: 1, says: /health_file, which this release's keeper does not know[\s\S]*Nothing was changed/ });
+    check('… and nothing was changed', same(files, snapshot()) && fs.realpathSync(path.join(root, 'opt/wylls/current')) === fs.realpathSync(at(commit)));
   }
   try {
     // --- the files a person puts in the stage directory
@@ -154,7 +157,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     commit = git('-C', repo, 'rev-parse', 'HEAD');
     const art = path.join(T, 'art/wylls-linux-x86_64'), nd = path.join(T, 'nd/node-v20.99.0-linux-x64');
     fs.mkdirSync(path.join(art, 'bin'), { recursive: true }); fs.mkdirSync(path.join(nd, 'bin'), { recursive: true });
-    const standIn = (f, name) => fs.writeFileSync(f, `#!/bin/sh\nexec "${process.execPath}" "${path.join(HERE, 'rehearsal/programs.mjs')}" ${name} "$@"\n`, { mode: 0o755 });
+    // (the keeper's has the words in it by which the tools see what a keeper knows: keeperKnows in release-files.mjs)
+    const knows = '# health_file; each write now keeps back what it needs itself\n', standIn = (f, name) => fs.writeFileSync(f, `#!/bin/sh\n${name === 'frontier-keeper' ? knows : ''}exec "${process.execPath}" "${path.join(HERE, 'rehearsal/programs.mjs')}" ${name} "$@"\n`, { mode: 0o755 });
     for (const b of ['frontier-herald', 'frontier-keeper']) standIn(path.join(art, 'bin', b), b);
     standIn(path.join(stage, 'cloudflared-linux-amd64'), 'cloudflared');
     fs.writeFileSync(path.join(art, 'COMMIT'), `${commit}\n`); fs.writeFileSync(path.join(art, 'SHA256SUMS'), ['bin/frontier-herald', 'bin/frontier-keeper'].map((f) => `${sha(fs.readFileSync(path.join(art, f)))}  ${f}\n`).join(''));
@@ -237,15 +241,15 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('the owner\'s key opens it', ...backup('open', sent, '--key', key, '--to', bundle), { says: /the last copy of a move/ });
     await step('cutover state without --go changes nothing', ...node('cutover', 'state', '--from', bundle), { says: /files would be placed/ });
     check('… and it changed nothing', !fs.existsSync(path.join(root, 'etc/wylls/credentials/keeper.seed')));
-    await step('cutover state', ...node('cutover', 'state', '--from', bundle, '--go'));
+    await step('cutover state', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /NOTE +state +keeper\.toml: without reveal_floor = 36000000\. This keeper/ });
     for (const s of STATE.filter((x) => !x.tree && !x.special && fs.existsSync(path.join(bundle, x.from)))) { const f = path.join(root, s.to); check(`… ${s.to} is the old machine's, mode 0${s.mode.toString(8)}`, sha(fs.readFileSync(f)) === sha(fs.readFileSync(path.join(bundle, s.from))) && (fs.statSync(f).mode & 0o777) === s.mode); }
     check('… the marches in the keeper\'s journal are the old machine\'s', marches(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite')) === marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')) && marches(path.join(was.run, 'keeper-a/keeper.journal.sqlite')).length > 5);
     await step('cutover state, twice', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /done already/ });
     fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
     await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
-    check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && t.includes('reveal_floor = 36000000'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
+    check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && /^funders = 4$/m.test(t) && !t.includes('reveal_floor'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
     await step('cutover writers without the words is refused', ...node('cutover', 'writers', '--go'), { want: 1, says: /--old-machine-stopped/ });
-    await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /the world runs here/ });
+    await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ });
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();
     await step('cutover writers, twice', ...node('cutover', 'writers', '--old-machine-stopped', '--go'));
@@ -259,7 +263,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && !fs.existsSync(path.join(root, 'run/wylls/backup')), said);
     const seen = JSON.parse(fs.readFileSync(path.join(root, 'run/wylls/status/health.json'), 'utf8'));
     const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert)/.test(k));
-    check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
+    check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup', 'mcp.answer', 'keeper.report', 'funds.pools'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     await step('where', ...node('where'), { says: /OK +public/ });
 
     // --- a backup that is made but cannot be sent away must reach a person: the unit fails, alert-send leaves it to the watch, the watch tells

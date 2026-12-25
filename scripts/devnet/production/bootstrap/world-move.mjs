@@ -31,8 +31,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateConfig } from '../../ai-supervisor-lib.mjs';
 import { holes } from '../../alert.mjs';
+import { keeperChecks } from '../../world-watch-checks.mjs';
 import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
+import { keeperKnows } from '../release-files.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
 import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
 
@@ -110,7 +112,7 @@ export async function settings(o) {
   // the keeper's settings: only the lines that are this server's. The rest comes with the state
   const rpc = rpcOf(t), toml = t.read(`${CRED}/keeper.toml`);
   if (!rpc) todo.push(`${CRED}/rpc.env: write the address of your RPC provider there (it holds the key; nobody else may read the file)`);
-  else if (toml === null || (/CHANGE-ME/.test(toml) && !toml.startsWith(KEEPER_HEAD))) t.put(`${CRED}/keeper.toml`, keeperForServer('', keeperAnswers(t, rpc)).text, { group: 'root', mode: 0o400 });
+  else if (toml === null || (/CHANGE-ME/.test(toml) && !toml.startsWith(KEEPER_HEAD))) t.put(`${CRED}/keeper.toml`, keeperForServer('', keeperAnswers(t, rpc, o.commit)).text, { group: 'root', mode: 0o400 });
   else if (toml.startsWith(KEEPER_HEAD)) { // (rpc.env was changed since: a new key of the provider must reach the keeper too)
     const k = rpcOnly(toml, rpc); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`);
     if (k.text !== toml) { t.put(`${CRED}/keeper.toml`, k.text, { group: 'root', mode: 0o400 }); t.say('NOTE', 'settings', 'keeper.toml follows rpc.env again. Services that run still use the old address: systemctl try-restart wylls-herald wylls-keeper wylls-world4-judges wylls-gateway (never `restart`: it would also start what must be off here)'); }
@@ -126,7 +128,8 @@ export async function settings(o) {
   return { ok: true };
 }
 const rpcOf = (t) => { const e = parseEnv(t.read(`${CRED}/rpc.env`) ?? ''); return !e.WYLLS_RPC_PRIMARY || /CHANGE-ME/.test(e.WYLLS_RPC_PRIMARY) ? null : [e.WYLLS_RPC_PRIMARY, ...String(e.WYLLS_RPC_FALLBACK ?? '').split(',').map((s) => s.trim()).filter(Boolean)]; };
-const keeperAnswers = (t, rpc) => ({ program: t.env.WYLLS_PROGRAM, season: Number(t.env.WYLLS_SEASON), apiPort: t.port('KEEPER_API_PORT'), rpc });
+/** (`commit`: while the first release is installed there is no current one yet) */
+const keeperAnswers = (t, rpc, commit) => ({ program: t.env.WYLLS_PROGRAM, season: Number(t.env.WYLLS_SEASON), apiPort: t.port('KEEPER_API_PORT'), rpc, knows: keeperKnows(t.ctx.p(`/opt/wylls/releases/${currentRelease(t.ctx) ?? commit}/bin/frontier-keeper`)) });
 
 async function heraldProof(t, whole) {
   const s = await t.ask(t.port('HERALD_PORT'), '/h/season');
@@ -181,7 +184,12 @@ async function state(o) {
     if (s.tree) { for (const f of files.filter((x) => x.startsWith(`${s.from}/`))) { const rel = f.slice(s.from.length + 1); if (rel === 'supervisor-health.json') continue; if (rel === 'HALT' && !o.restore) { t.say('NOTE', 'state', `the residents were halted on the old machine (HALT): that is not carried over, they will act here. To keep them still: touch ${s.to}/HALT`); continue; } plan.push([`${s.to}/${rel}`, fs.readFileSync(path.join(from, f)), { ...s, mode: 0o600 }]); } continue; }
     if (!sums.has(s.from)) { if (s.from === 'mcp/keys.json') { plan.push([s.to, '{\n  "v": 1,\n  "keys": []\n}\n', s]); t.say('NOTE', 'state', 'mcp/keys.json is not in the bundle: this server starts with NO key for AI players. If the old machine gave some, pack again with --mcp-keys'); } else if (s.special !== 'residents') t.say('NOTE', 'state', `${s.from} is not in the bundle (${s.what})`); continue; }
     let data = fs.readFileSync(path.join(from, s.from));
-    if (s.special === 'keeper') { const k = keeperForServer(data.toString('utf8'), keeperAnswers(t, rpc)); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`); data = k.text; }
+    if (s.special === 'keeper') {
+      const k = keeperForServer(data.toString('utf8'), keeperAnswers(t, rpc)); if (k.problems.length) stop(`keeper.toml: ${k.problems.join('; ')}`); data = k.text;
+      const [shared, reserves] = [k.left.filter((x) => x.startsWith('feed_')), k.left.filter((x) => !x.startsWith('feed_'))];
+      if (shared.length) t.say('NOTE', 'state', `keeper.toml: without ${shared.join(' and ')}. They name the herald's own files, which the keeper's user cannot read here: the keeper reads the chain itself`);
+      if (reserves.length) t.say('NOTE', 'state', `keeper.toml: without ${reserves.join(' and ')}. This keeper keeps back what each write needs by itself; the ${reserves.length > 1 ? 'lines' : 'line'} would only leave money lying in its march wallets that could pay for turns. To have ${reserves.length > 1 ? 'them' : 'it'} all the same: write ${reserves.length > 1 ? 'them' : 'it'} into ${CRED}/keeper.toml, above the first [table], before the keeper starts`);
+    }
     if (s.special === 'residents') {
       const c = residentsForServer(data.toString('utf8'), { heraldPort: t.port('HERALD_PORT'), gatewayPort: t.port('GATEWAY_PUBLIC_PORT'), program: t.world.program, seasonAddress: t.world.seasonAddress });
       // a resident whose wallet stayed behind would start as somebody new, with an empty purse and no village
@@ -236,8 +244,18 @@ async function writers(o) {
     const running = o.go && t.active(u);
     await bringUp(t, o, u, PROOFS[u](t, running ? 0 : Date.now() - 1000));
   }
-  if (o.go) { t.remember('writers'); t.say('OK', 'cutover', 'the world runs here. Next: cutover public'); }
+  if (o.go) { await money(t, o); t.remember('writers'); t.say('OK', 'cutover', 'the world runs here. Next: cutover public'); }
   return { ok: true };
+}
+/** What the keeper itself says about its money, now that it runs (an older herald or keeper says nothing): a world whose keeper is short of SOL stands still some hours later. */
+async function money(t, o) {
+  let checks = [];
+  for (const until = Date.now() + Math.min(20, Number(o.waitS ?? 60)) * 1000; ;) {
+    const s = await t.ask(t.port('HERALD_PORT'), '/h/status'); checks = keeperChecks(s.body ?? {});
+    if (!checks.length || checks.some((c) => c.key === 'funds.pools') || Date.now() > until) break;
+    await new Promise((r) => { setTimeout(r, 1000); });
+  }
+  for (const c of checks) t.say(c.level === 'OK' ? 'OK' : 'WARN', c.key, `${c.detail}${c.key === 'funds.pools' && c.level !== 'OK' ? '. Send SOL to the keeper\'s funders before you open the door (frontier-keeper --config … --check-funding: how much; --print-addresses: to whom)' : ''}`);
 }
 
 async function openDoor(o) {

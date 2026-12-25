@@ -2,6 +2,8 @@
 // may be used, the keeper's settings rewritten for the server. No child process, no network, no key: test/move-lib.test.mjs runs in
 // the key-free CI job. (No file content is ever put in a message: names only.)
 
+import { KEEPER_REPORT } from '../release-files.mjs';
+
 export const BUNDLE_SCHEMA = 'wylls-state-bundle-v1';
 const CRED = '/etc/wylls/credentials', LIB = '/var/lib/wylls';
 
@@ -117,12 +119,16 @@ export function bundleProblems({ about, sums, files, digest, world, nowMs, resto
 
 const SERVER_KEYS = ['program', 'season', 'rpc', 'cluster', 'feed', 'api', 'token_file', 'master_seed_file', 'journal'];
 export const KEEPER_HEAD = '# made by world-move.mjs: the first lines are this server\'s, the others came with the keeper';
+/** Lines that only fit the old machine, or an older keeper. `feed_shared_archive`: the herald's own files, which the keeper's user cannot read here. */
+const SHARED = ['feed_shared_archive', 'feed_shared_check_every'], RESERVES = ['reveal_floor', 'send_spare_lamports'];
 /**
  * The old machine's keeper.toml for this server: its program, addresses and paths replaced, everything else (roles, pools, limits)
- * kept as it is. `rpc`: the server's own list. → {text, problems}
+ * kept as it is, but for SHARED and, when the server's keeper needs them no more, RESERVES. `rpc`: the server's own list. `knows`: what
+ * its keeper knows (keeperKnows in ../release-files.mjs). → {text, problems, left: the lines left out that are not simply the server's own}
  */
-export function keeperForServer(old, { program, season, apiPort, rpc }) {
-  const problems = [], kept = [], lines = String(old).split('\n'), said = {};
+export function keeperForServer(old, { program, season, apiPort, rpc, knows = {} }) {
+  const problems = [], left = [], kept = [], lines = String(old).split('\n'), said = {};
+  const plain = (v) => v?.replace(/\s+#.*$/, '').replace(/^"|"$/g, '');
   let top = true;
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*\[/.test(lines[i])) top = false;
@@ -134,9 +140,10 @@ export function keeperForServer(old, { program, season, apiPort, rpc }) {
     while (open > 0 && i + 1 < lines.length) open += depth(lines[++i]);
     if (open !== 0) problems.push(`${m[1]}: its brackets do not close`);
     said[m[1]] = m[2].trim();
-    if (![...SERVER_KEYS, 'rpc_header_file', 'health_file'].includes(m[1])) kept.push(...lines.slice(from, i + 1));
+    if (SHARED.includes(m[1])) left.push(m[1]);
+    else if (knows.ownReserve && RESERVES.includes(m[1])) left.push(`${m[1]} = ${plain(said[m[1]])}`);
+    else if (![...SERVER_KEYS, 'rpc_header_file', 'health_file'].includes(m[1])) kept.push(...lines.slice(from, i + 1));
   }
-  const plain = (v) => v?.replace(/\s+#.*$/, '').replace(/^"|"$/g, '');
   if (said.program !== undefined && !/CHANGE-ME/.test(said.program) && plain(said.program) !== program) problems.push('it is the keeper of another program');
   if (said.season !== undefined && plain(said.season) !== String(season) && !/CHANGE-ME/.test(said.program ?? '')) problems.push('it is the keeper of another season');
   for (const l of kept) if (!/^\s*#/.test(l) && /["'](?:\/|~)/.test(l)) problems.push(`${/^\s*([A-Za-z0-9_-]+)/.exec(l)?.[1] ?? 'a line'} names a file of the old machine: move that file and give its new place by hand`);
@@ -144,8 +151,8 @@ export function keeperForServer(old, { program, season, apiPort, rpc }) {
   while (kept.length && !kept[0].trim()) kept.shift();
   const own = '/run/credentials/wylls-keeper.service';
   const text = [KEEPER_HEAD, `program = "${program}"`, `season = ${season}`, `rpc = [${rpc.map((u) => `"${u}"`).join(', ')}]`, 'cluster = "devnet"', 'feed = "rpc"', `api = "127.0.0.1:${apiPort}"`,
-    `token_file = "${own}/keeper.token"`, `master_seed_file = "${own}/keeper.seed"`, `journal = "${LIB}/keeper/keeper.journal.sqlite"`, '', ...kept].join('\n');
-  return { text: text.endsWith('\n') ? text : `${text}\n`, problems };
+    `token_file = "${own}/keeper.token"`, `master_seed_file = "${own}/keeper.seed"`, `journal = "${LIB}/keeper/keeper.journal.sqlite"`, ...(knows.report ? [`health_file = "${KEEPER_REPORT}"`] : []), '', ...kept].join('\n');
+  return { text: text.endsWith('\n') ? text : `${text}\n`, problems, left };
 }
 
 /** This server's own keeper.toml with another list of RPC addresses; every other line stays, also one that a person wrote here. */

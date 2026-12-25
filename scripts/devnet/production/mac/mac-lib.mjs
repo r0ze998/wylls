@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keeperKnows } from '../release-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), DEVNET = path.resolve(HERE, '../..');
 const NODE = '/opt/homebrew/opt/node@20/bin/node', LABEL = (world, n) => `local.wylls.w${world}.${n}`;
@@ -20,8 +21,8 @@ export function plist(job) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${v(job, '')}\n</plist>\n`;
 }
 
-/** The settings → [job]. `exists` is asked for every file a job needs; `note` hears what a person should know about them. */
-export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = (f) => fs.readFileSync(f, 'utf8'), note = () => {} } = {}) {
+/** The settings → [job]. `exists` is asked for every file a job needs; `keeperReports` for the keeper program; `note` hears what a person should know about them. */
+export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = (f) => fs.readFileSync(f, 'utf8'), keeperReports = (f) => keeperKnows(f).report, note = () => {} } = {}) {
   const at = (p) => String(p).replace(/^~(?=\/|$)/, home), out = [];
   if (JSON.stringify({ ...c, _: 0 }).includes('CHANGE-ME')) stop('the settings still say CHANGE-ME');
   if (!Number.isInteger(c.world) || !exists(path.join(DEVNET, 'worlds', `world-${c.world}.json`))) stop('"world" must be the number of a world in scripts/devnet/worlds/');
@@ -40,6 +41,8 @@ export function jobsOf(c, { home = os.homedir(), exists = fs.existsSync, read = 
   const loop = (n) => need(path.join(run, c.loops?.[n] ?? stop(`"loops" does not name the ${n} loop`)));
   const alive = `${herald}/h/status`;
   job('herald', ['/bin/zsh', loop('herald')], { files: 65536, unless: [path.basename(loop('herald')), `${run}/bin/frontier-herald `] });
+  // the keeper's own count of its money goes beside its journal, and the herald gives it on when it is told where. The loop is the person's own file: only read
+  if (keeperReports(path.join(run, 'bin/frontier-keeper')) && !/^[^#\n]*--keeper-health\s/m.test(read(loop('herald')))) note(`the keeper counts the days its money lasts, and nobody hears of it: in ${loop('herald')} the herald needs --keeper-health ${run}/keeper-a/keeper.journal.sqlite.health.json`);
   // (the keeper's loop gives up on purpose after five quick deaths, "needs a person": launchd must not overrule that. The watch tells it)
   job('keeper', ['/bin/zsh', loop('keeper')], { files: 16384, unless: [path.basename(loop('keeper')), `${run}/bin/frontier-keeper `], wait: [NET, alive], keep: false });
   job('world-goals', ['/bin/zsh', loop('world-goals')], { unless: [path.basename(loop('world-goals')), `--dir ${run}/world-goals-${c.world}`], wait: [NET, alive] });
