@@ -246,7 +246,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     }
     // (the province the army stands in is a turn late: an army cannot leave it yet)
     else if (r.did === 'war-wait') Object.assign(res, { did: 'wait', sent: false, why: `not sent: ${r.why}. Ask again in a few minutes`, askAgainInSecs: ASK_AGAIN_SECS });
-    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
+    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why.replace('the provider chose a held candidate', 'this order is held back now')}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
     if (march) {
       Object.assign(res, { march }, marchNext(res.outcome, march, res.sent === true));

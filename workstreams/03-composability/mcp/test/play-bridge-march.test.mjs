@@ -264,7 +264,7 @@ test('M10 forming an army stays the player\'s choice where marches are open: onl
   // (asked for while it is held: the answer says why, without the war rule, which binds only the suggestion)
   const no = await g.ask('play_act', { choice: few.id });
   assert.ok(few.held.some(h => /^0 spearmen at home: .* beat a keep's guard$/.test(h)), JSON.stringify(few));
-  assert.equal(no.sent, false); assert.match(no.why, /^not sent: .*0 spearmen: a host needs 100$/); assert.doesNotMatch(JSON.stringify(no), /castle/i);
+  assert.equal(no.sent, false); assert.match(no.why, /^not sent: this order is held back now: .*0 spearmen: a host needs 100$/); assert.doesNotMatch(JSON.stringify(no), /castle/i);
   H.reserve[0] = 120; g.pass();
   const o = await g.until(r => r.canActNow && r.options.some(x => x.kind === 'muster' && !x.held)), m = o?.options.find(x => x.kind === 'muster');
   assert.ok(m, 'an army of 100 can be formed'); assert.match(m.why, /not suggested yet: 120 spearmen at home: an army of mine starts at 300, enough to beat a keep's guard/); assert.notEqual(o.suggested, m.id);
