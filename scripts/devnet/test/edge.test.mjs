@@ -33,6 +33,13 @@ test('the ports are world 4\'s everywhere: the profile, both env files, nginx, t
   assert.deepEqual(parseIngress(TUNNEL).map((r) => r.hostname), [WORLD, MCP, undefined]);
 });
 
+test('who visited: the template leaves nginx\'s own record on, says so, and names the one line that ends it', () => {
+  assert.doesNotMatch(NGINX, /^\s*access_log\b/m, 'the privacy page says what is written down: both change together'); assert.match(NGINX, /^# access_log off;$/m);
+  const off = NGINX.replace(/^# (access_log off;)$/m, '$1'); assert.notEqual(off, NGINX); assert.deepEqual(lintNginx(off, PORTS), []);
+  // for every server of the file: it stands above them, where conf.d is read into nginx's `http`
+  assert.ok(off.search(/^access_log off;$/m) < off.search(/^server \{/m));
+});
+
 test('each path gets its own size, time and limit: the numbers of the program behind it', () => {
   const k = 1024, got = (p, s) => { const r = at(p, s); return [r.match, r.body / k, r.readTimeout, r.limit?.zone]; };
   assert.deepEqual(got('/frontier/frontier/app.mjs'), ['/', 1, 30, 'wylls_page']);

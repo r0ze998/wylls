@@ -15,6 +15,12 @@
 # sockets, each one costs nginx two connections): set `worker_rlimit_nofile 32768;` and `events { worker_connections 8192; }`.
 # Docs: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, https://nginx.org/en/docs/http/ngx_http_realip_module.html
 
+# WHO VISITED. nginx writes down every request unless it is told not to: the visitor's own address, the time, the path (a player's public key can
+# stand in it) and the browser. This file leaves that on, and the privacy page says so (permutation-server/web/frontier/privacy.html). Whether to
+# keep such a record is the operator's decision; recommended: no. Then take the # off the next line, and shorten that sentence on the page in the
+# same change: the error log still names the address of a visitor who was refused.
+# access_log off;
+
 upstream wylls_herald { server 127.0.0.1:41240; }
 upstream wylls_mcp    { server 127.0.0.1:41246; }
 

@@ -6,7 +6,7 @@
 /** Directive → where it may stand. Only what the template uses: an unknown word is a mistake here, not a feature. */
 const NGINX = {
   upstream: ['http'], server: ['http', 'upstream'], map: ['http'], location: ['server'], if: ['server'],
-  set_real_ip_from: ['http'], real_ip_header: ['http'], limit_req_zone: ['http'], limit_conn_zone: ['http'], limit_req_status: ['http'], limit_conn_status: ['http'],
+  set_real_ip_from: ['http'], real_ip_header: ['http'], limit_req_zone: ['http'], limit_conn_zone: ['http'], limit_req_status: ['http'], limit_conn_status: ['http'], access_log: ['http', 'server'],
   listen: ['server'], server_name: ['server'], server_tokens: ['server'], return: ['server', 'location', 'if'],
   client_header_timeout: ['server'], client_body_timeout: ['server', 'location'], client_max_body_size: ['server', 'location'], send_timeout: ['server', 'location'], keepalive_timeout: ['server', 'location'],
   limit_conn: ['server', 'location'], limit_req: ['server', 'location'], add_header: ['server', 'location'], proxy_hide_header: ['server', 'location'],

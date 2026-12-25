@@ -27,6 +27,9 @@ plays the files of twenty visitors in ten seconds, and the orders of forty who s
 the same moment, then one more every two seconds. nginx has the same numbers, so it is never the stricter one. For an event, raise
 `--read-limit` of the herald and the `wylls_read` zone together.
 
+**Who visited:** nginx writes every request down with the visitor's own address, and the template leaves that on until the operator has
+decided (its head has the line that ends it; the privacy page has the sentence that goes with it). Caddy writes nothing down unless told to.
+
 Check the templates, or the filled files of a host:
 
     node scripts/devnet/production/edge/edge-check.mjs
