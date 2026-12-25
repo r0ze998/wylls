@@ -38,6 +38,7 @@
 import { pactCardModel, TEXT as PACT_TEXT } from './warpact-hud.mjs';
 import { threatRows } from './warvisuals.mjs';
 import { pinOf } from './guesspin.mjs';
+import { adviceOf } from '../../screens/demoadvice.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
@@ -550,7 +551,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       const live = await globalThis.__wyllsDemo?.world?.();
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
-      adviceNow = live?.advice ? live.advice() : null;
+      adviceNow = live?.advice ? live.advice(adviceOf) : null;
       ordersNow = takenOrders(live?.orders);
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }

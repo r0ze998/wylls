@@ -768,13 +768,15 @@ export const TEXT = {
 let late = null, lateAsked = null;
 export const loadLateWords = (get = () => import('./goalwords-late.mjs')) => (lateAsked ??= get().then(m => { const x = m.lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }); for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]); late = x; return true; })
   .catch(() => { setTimeout(() => { lateAsked = null; }, 30_000)?.unref?.(); return false; }));
-if (globalThis.document) loadLateWords();
+/** Loaded as a page's module (a test without a page asks when it wants them, and nothing waits for them there). */
+const IN_PAGE = !!globalThis.document;
+if (IN_PAGE) loadLateWords();
 /** Whether alert `a` is said with the late words only. */
 const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
 /** The card's model without what only the late words can say. */
-const plainModel = m => ({ ...m, unjudged: null, lateCastles: false, inbound: null, rivals: (m.rivals ?? []).map(({ open, ...r }) => r), ...(m.economy ? { economy: { ...m.economy, freeIn: null } } : {}), ...(m.exploration ? { exploration: { ...m.exploration, unjudged: null } } : {}) });
+const plainModel = m => ({ ...m, unjudged: null, lateCastles: false, inbound: null, rivals: (m.rivals ?? []).map(({ open, ...r }) => r), ...(m.exploration ? { exploration: { ...m.exploration, unjudged: null } } : {}) });
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
 
 /** How long a game took: real time at the demo's turn length, turns, and the demo clock (10 game minutes a turn). */
@@ -1031,7 +1033,7 @@ export function raidReachOf(FS, plan = planRoute) {
 }
 
 /** (lane6) The rest of a "caravans on the road" line when none can leave: when the next one can. HTML. Pure. */
-const roadFreeWords = (k, t) => (k === null || k === undefined ? '' : ` <span data-dg-road-free="${k}">${esc(t.roadFree(k))}</span>`);
+const roadFreeWords = (k, t) => (k === null || k === undefined || !t.roadFree ? '' : ` <span data-dg-road-free="${k}">${esc(t.roadFree(k))}</span>`);
 /** The great work's rows (HTML): the materials with their bars, the caravan button, the road, the rivals and the player's last caravans. Pure. */
 export function economyRows(em, t = T(), { busy = false, composing = false, over = false, canRaid = null } = {}) {
   const mats = em.cost.map((c, i) => `<li data-dg-mat="${i}"><span class="dg-name">${esc(t.matName[i])}<span class="dg-sub">${esc(`${num(em.delivered[i])} / ${num(c)}`)}</span><span class="dg-bar"><i style="width:${Math.round((100 * Math.min(em.delivered[i], c)) / c)}%"></i></span></span></li>`).join('');
@@ -3598,6 +3600,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
+  // (the world's advice is worked out by a part of its own, fetched now and not before the page is up; without it the start
+  //  buttons stand as they did before there was one — startCan)
+  let adviceOf = null;
+  import('../../screens/demoadvice.mjs').then(m => { adviceOf = m.adviceOf; }, () => {});
   let map = null, last = null, advice = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
@@ -3952,6 +3958,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   let liveRef = null;
   async function warn(live, g) {
+    if (!lateOver) return;
     // (Play again / Start over makes a new world: nothing of the old one is compared or told)
     if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); chron.clear(); ended = null; endedSci = null; endedEco = null; endedDip = null; if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
     // (fix-loop38, loop-play38 nit-4: the castles' changes of hands, also after a result, for the chronicle — screens/chronicle.mjs
@@ -4030,8 +4037,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  poll waiting in warn (attackedNow reads the clash records) could finish after a newer one — goalAlerts(newer, older),
   //  prevRec moved back.
   const poll = oneAtATime(pollOnce);
-  // (lane 6: the first look at a match waits for the late words, three seconds at most; they are asked for long before it)
-  const lateReady = Promise.race([loadLateWords(), new Promise(r => { setTimeout(r, 3_000)?.unref?.(); })]);
+  // (lane 6: what is told is compared from the first look that has the late words, or goes on without them once they cannot be had or have taken
+  //  three seconds — nothing is lost meanwhile: the record compared with stands. The card itself never waits)
+  let lateOver = !IN_PAGE || !!late;
+  setTimeout(() => { lateOver = true; }, 3_000)?.unref?.();
   async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
@@ -4040,9 +4049,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (war-turn-dial, owner r0ze 2026-12-13 §4.1: the war's page says the MATCH turn — the dial "T/75", every line that
       //  names a turn — from this record's own `posted` and the war's length; frontier/matchturn.mjs. Display only)
       if (setMatch(warMatch(last))) invalidate?.('all');
-      advice = live?.advice ? live.advice() : null;
-      loadLateWords();
-      if (last) { await lateReady; await warn(live, last); settleTails(live, last); }
+      advice = live?.advice && adviceOf ? live.advice(adviceOf) : null;
+      loadLateWords().then(() => { lateOver = true; });
+      if (last) { await warn(live, last); settleTails(live, last); }
       try { eco.step(last); } catch { /* the presentation only: never the poll */ }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)

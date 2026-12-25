@@ -94,7 +94,6 @@ import { FOG_RULES } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { inboundOf, stoodOf } from './demodefence.mjs';
 import * as WP from './demowin.mjs';
 import * as DW from './demowar.mjs';
-import { adviceOf } from './demoadvice.mjs';
 import * as DP from './demopot.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
@@ -2721,10 +2720,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     /** (`plots`, bld-impl-1) The viewer's plots and options (the record /h/me carries), or null when off or before the village. */
     plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
     /**
-     * (lane6-advice) What the seat on this page can order now and, for the rest, in how many turns and why (demoadvice.mjs);
-     * null without a match, before its first village stands and after its result. A read: nothing is written.
+     * (lane6-advice) What the seat on this page can order now and, for the rest, in how many turns and why; null without a match,
+     * before its first village stands and after its result. A read: nothing is written. `adviceOf`: demoadvice.mjs's, handed in by
+     * who asks — the page fetches it apart, so that it is not in the world's bundle, which every visitor waits for.
      */
-    advice: GOAL ? () => {
+    advice: GOAL ? adviceOf => {
       const t = Math.floor(settle()), b = bellOf(t);
       if (!ME || GOAL.posted === null || GOAL.result) return null;
       const at = provinces.get(key(ME.p, ME.q)), hosts = [];
