@@ -94,10 +94,10 @@ test('the Port changes nothing: its input log replayed by direct world calls mak
   assert.equal(canonical(b.goal), canonical(a.goal));
   assert.equal(canonical(b.me), canonical(a.me));
   assert.equal(canonical(re.live.pactLog()), canonical(m.live.pactLog()));
-  // a Port on the replayed world sees what the first saw (the pins are the seat's own notes, not the world's)
+  // a Port on the replayed world sees what the first saw (the pins and where an army was sent are the seat's own notes, not the world's)
   const p2 = createWarPort({ live: re.live, seat: 2, clock: re.clock, match: { id: 'solo-local-5-2', seed: 5, world: 'war-port' } });
   const s1 = m.port.state('full'), s2 = p2.state('full');
-  delete s1.match.stateHash; delete s2.match.stateHash; s1.pin.pins = {}; s2.pin.pins = {};
+  delete s1.match.stateHash; delete s2.match.stateHash; s1.pin.pins = {}; s2.pin.pins = {}; for (const x of s1.you.marches) delete x.dest;
   assert.equal(canonical(s2), canonical(s1));
 });
 
@@ -276,6 +276,34 @@ test('a castle of a pact partner: the march says so before it is sent, nobody th
   assert.deepEqual([there.holder, there.standing.find(x => x.nation === 4)], [n, { nation: 4, troops: 400 }], 'the whole army stands there, and the castle is still the partner\'s');
 });
 
+test('a march the world would turn back unfought, with half its troops gone, is refused before it is sent, as on the page: a second army in one province on one turn, a village of another nation', async () => {
+  const { port, live } = await createHeadlessMatch({ seed: 1, nation: 0 }), id = ids();
+  const send = (T, orders, commit = false) => port.submit({ requestId: id(), turn: T, orders, commit }), castle = (host, detail) => port.state(detail).allowedOrders.find(o => o.order.kind === 'march' && o.order.host === host && o.to === 'castle' && o.nation === 1);
+  const { tile, p, q } = port.state().you.village;
+  await send(0, [{ kind: 'train', unit: 0, n: 500 }, { kind: 'muster', unit: 0, troops: 300, tile }, { kind: 'muster', unit: 0, troops: 200, tile }], true);
+  await send(1, [], true);
+  const [a, b] = port.state().you.hosts.map(h => h.id), first = castle(a);
+  assert.equal(castle(b).arriveTurn, first.arriveTurn, 'the premise: both would arrive on the same turn');
+  assert.deepEqual((await send(2, [first.order])).refused, []);
+  assert.deepEqual(port.state().you.marches.map(m => [m.host, m.dest, m.arriveTurn]), [[a, first.order.dest, first.arriveTurn]], 'where it goes is told');
+  assert.deepEqual([castle(b), castle(b, 'full').ok, castle(b, 'full').reason], [undefined, false, 'ArrivalTaken']);
+  assert.deepEqual((await send(2, [{ ...first.order, host: b }])).refused, [{ index: 0, code: 'ArrivalTaken' }]);
+  // (the village of another nation nearest to the seat's: every village is under its shield for the whole war)
+  const pv = live.province(p, q), rival = pv.siteMirror.findIndex(m => m.state === 1 && m.faction !== 0);
+  assert.ok(rival >= 0, 'the premise: another nation has a village in this province');
+  assert.deepEqual((await send(2, [{ kind: 'march', host: b, dest: { p, q, tile: pv.sites[rival] } }])).refused, [{ index: 0, code: 'Shielded' }]);
+  assert.deepEqual((await send(2, [first.order])).refused.map(r => r.code), ['HostBusy'], 'an army that cannot march at all: the world\'s own word');
+  await send(2, [], true);
+  // a turn later it can go
+  const next = castle(b);
+  assert.equal(next.arriveTurn, first.arriveTurn + 1);
+  assert.deepEqual((await send(3, [next.order])).refused, []);
+  for (let T = 3; T < next.arriveTurn + 3; T++) await send(T, [], true);
+  const s = port.state(), there = s.castles[1].standing.find(x => x.nation === 0);
+  assert.deepEqual([s.castles[1].holder, s.you.hosts.length, there.troops > 450], [0, 2, true], 'both stand there');
+  assert.deepEqual(live.records(-1).filter(r => r.kind === 34 && [a, b].includes(String(r.fields.host_id))).map(r => r.fields.outcome), [0, 0], 'none was turned back');
+});
+
 test('what became of the seat\'s armies is news: an arrival, a battle with the troops of every side before and after, an army that fell where it stood, one that was thrown back; and the marker changing hands', async () => {
   const { port, live } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids();
   const pass = async (T, orders = []) => { const r = await port.submit({ requestId: id(), turn: T, orders, commit: true }); assert.deepEqual(r.refused, []); };
@@ -324,6 +352,18 @@ test('an army that loses where it stands steps to a tile beside it when another 
   const fell = (await port.events({ since: 0, limit: 200 })).events.filter(e => e.kind === 'battle').at(-1), now = port.state().you.hosts.find(h => h.id === a.id);
   assert.deepEqual([fell.place, fell.yours], ['marker', [{ host: a.id, unit: 0, troops: 400, left: now.troops, fate: 'steps-aside', to: beside }]]);
   assert.deepEqual([now.tile, now.troops < 400], [beside.tile, true], 'the army is still there, on the other tile');
+});
+
+test('with every march slot in use the list and the refusal give the same reason, though an army of the seat\'s arrives there on that turn', async () => {
+  const { port, live } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids(), { marker } = port.state().paths.exploration, from = { ...marker, tile: marker.tile === 30 ? 31 : 30 };
+  const hosts = [0, 1, 2, 3, 4].map(() => live.testPlay.standHost({ faction: 0, troops: 100, ...from })), castles = port.state().castles;
+  assert.ok(hosts.every(h => h.ok), JSON.stringify(hosts));
+  const dests = [marker, ...castles.filter(c => c.p !== marker.p || c.q !== marker.q).slice(0, 3).map(({ p, q, tile }) => ({ p, q, tile }))];
+  const r = await port.submit({ requestId: id(), turn: 0, orders: dests.map((dest, i) => ({ kind: 'march', host: hosts[i].id, dest })) });
+  assert.deepEqual([r.applied.length, r.refused], [4, []], 'the premise: four on their way');
+  const last = port.state('full').allowedOrders.find(o => o.order.kind === 'march' && o.order.host === hosts[4].id && o.to === 'marker');
+  assert.equal(last.reason, 'TransitState');
+  assert.deepEqual((await port.submit({ requestId: id(), turn: 0, orders: [last.order] })).refused, [{ index: 0, code: 'TransitState' }]);
 });
 
 test('no army of the seat\'s is gone without news: over whole matches of marches each one that leaves the state was told, with what is left of it and where; one thrown back on arrival is home again', async () => {

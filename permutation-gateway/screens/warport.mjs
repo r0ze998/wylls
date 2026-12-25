@@ -71,7 +71,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   const seen = { T: null, pact: 0, holders: null, threat: new Map(), ended: false };
 
   const T = b => b - posted;
-  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways }), own = createNews({ live, seat, posted, ways });
+  // where the seat's armies on their way were sent (host → {p, q, tile, arrive}): an order's destination is sealed, only its sender knows it
+  const sent = new Map();
+  const ways = createPaths({ live, seat, posted }), menu = createOrders({ live, seat, posted, ways, sent }), own = createNews({ live, seat, posted, ways });
   const wall = () => Math.floor(clock.now());
   const summary = () => live.summary();
   // (realtime) The Port drives the world's wall: `clock.now()` is what the world reads, `clock.real()` the running clock.
@@ -218,7 +220,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         queue: V.queue.map(q => ({ name: queuedName(q), ...q })).sort((x, y) => x.doneIn - y.doneIn),
         // (`marchFrom`: the first turn it can march on — null while it is on its way or being formed)
         hosts: me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, province: [...h.province], tile: h.tile, state: h.state, stamina: h.stamina, readyTurn: T(h.readyBell), marchFrom: menu.marchFrom(h, s) })),
-        marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell) })),
+        // (`arrived`: it is there; what became of it is told once the world has judged that turn)
+        marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell), ...(sent.get(x.host)?.arrive === x.arriveBell ? { dest: { p: sent.get(x.host).p, q: sent.get(x.host).q, tile: sent.get(x.host).tile } } : {}), ...(x.arriveBell <= b ? { arrived: true } : {}) })),
         ...(full ? { explored: [...s.explored], land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
         landFoodPerHour: ROUND((s.land?.upkeepMilliPerHour ?? 0) / MILLI),
         orders: { used: used.get(tm.turn) ?? 0, max: C.maxOrdersPerTurn } },
@@ -283,7 +286,11 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   }
   const post = (p, body) => recordAsync({ k: 'post', m: 'POST', p, b: JSON.stringify(body) }, () => live.relay('POST', p, body)).then(a => a?.body ?? { ok: false, code: 'NotAvailable' });
   const order = (name, data, pv) => record({ k: 'order', name, b: JSON.stringify(data), pv: pv ? { p: pv.p, q: pv.q } : null }, () => live.order(name, kernelData(data), pv));
-  const march = (host, dest) => record({ k: 'march', host, b: JSON.stringify(dest) }, () => live.testPlay.march(host, dest));
+  function march(host, dest) {
+    const r = record({ k: 'march', host, b: JSON.stringify(dest) }, () => live.testPlay.march(host, dest));
+    if (r?.ok) sent.set(host, { ...dest, arrive: r.arrive });
+    return r;
+  }
 
   /** One order → the world's answer `{ok, code?, …}`. */
   async function applyOrder(o, s) {
@@ -301,11 +308,13 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         const pv = { p: h.province[0], q: h.province[1] };
         return o.kind === 'dissolve' ? order('Dissolve', { host_id: o.host }, pv) : order('Explore', { host_id: o.host, n: o.n, tiles: [...o.tiles] }, pv);
       }
-      case 'march':
+      case 'march': {
         // (the headless world departs by its own sealed script at the EARLIEST arrival — a chosen later arrival cannot be
         //  reached without the page's seal worker: D-mcp-pr7a-3 / Q-MCP7A-5)
         if (o.arriveInTurns !== undefined) return { ok: false, code: 'NotAvailable' };
-        return march(o.host, { p: o.dest.p, q: o.dest.q, tile: o.dest.tile });
+        const h = hostAt(o.host), dest = { p: o.dest.p, q: o.dest.q, tile: o.dest.tile }, why = h ? menu.turnedBack(h, dest, s) : null;
+        return why ? { ok: false, code: why } : march(o.host, dest);
+      }
       case 'research': return post('/gw/f/sample/research', { tech: o.tech, amount: o.amount });
       case 'territory': return post('/gw/f/sample/territory', { p: o.p, q: o.q, tile: o.tile, ...witnessFor(s, o) });
       case 'plot': return post('/gw/f/sample/plot', { item: o.item, p: o.p, q: o.q, tile: o.tile });

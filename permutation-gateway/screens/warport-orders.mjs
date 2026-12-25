@@ -37,8 +37,8 @@ export const UNIT_FACTS = Object.freeze([
   ['melee', 10, 'mounted'], ['ranged', 10, 'melee'], ['mounted', 10, 'ranged'], ['melee', 22, 'mounted'], ['ranged', 22, 'melee'], ['mounted', 22, 'ranged'], ['scout', 0, null],
 ].map(([cls, strength, beats]) => Object.freeze({ cls, strength, beats })));
 
-/** `{live, seat, posted, ways}` (`ways`: createPaths' reading) → the seat's orders over a summary `s` (live.summary()). */
-export function createOrders({ live, seat, posted, ways }) {
+/** `{live, seat, posted, ways, sent}` (`ways`: createPaths' reading; `sent`: where the seat's armies on their way were sent, host → `{p, q, tile, arrive}`) → the seat's orders over a summary `s` (live.summary()). */
+export function createOrders({ live, seat, posted, ways, sent = new Map() }) {
   const K = kernel(), RINGS = seasonRecord().rings.map(r => ({ ring: r.d, seed: r.seed }));
   const T = b => b - posted;
   const marchCost = s => s.goal.war.rules.departStamina;
@@ -106,6 +106,23 @@ export function createOrders({ live, seat, posted, ways }) {
     const early = K.call('earliest_arrival_bell', { genesis_ts: GENESIS_TS, depart_ts: Math.floor(live.now()), secs: R.travelSecs(seat, plan.value.secs) }).value;
     return Math.max(s.turn + R.MIN_ARRIVAL_LEAD_BELLS, early);
   }
+  /**
+   * Why the world would turn an army that arrives at `dest` on bell `arrive` back unfought, with half its troops gone, or
+   * null. It says so only when the army is there; the page refuses these before it sends (fmarch.mjs checkMarch
+   * `arrivalTaken`, owner Q-LP70-1 (a)). One army of the seat's may arrive in a province on a turn, and a village under
+   * its shield (or one that marches from under its own) takes no army of another nation: in the War, all of them.
+   */
+  function barred(dest, arrive, s) {
+    if (s.me.marches.some(m => { const to = sent.get(m.host); return to && to.arrive === m.arriveBell && to.arrive === arrive && to.p === dest.p && to.q === dest.q; })) return 'ArrivalTaken';
+    const pv = live.province(dest.p, dest.q), m = pv?.siteMirror[pv.sites.indexOf(dest.tile)];
+    return m?.state === 1 && m.faction !== seat && Math.max(m.shieldUntilBell, s.me.shieldUntilBell) > arrive ? 'Shielded' : null;
+  }
+  /** The same for a march of army `h` sent now (null too when it cannot march now: the world says why). */
+  function turnedBack(h, dest, s) {
+    if (s.me.marches.length >= R.TRANSIT_SLOTS) return null;
+    const arrive = marchFrom(h, s) === T(s.turn) ? arrival(placeOf(h), dest, h.unit, s) : null;
+    return arrive === null ? null : barred(dest, arrive, s);
+  }
   /** The two barbarian camps nearest the village that a march from it reaches. */
   function camps(s) {
     const home = homeOf(s), out = [];
@@ -147,7 +164,10 @@ export function createOrders({ live, seat, posted, ways }) {
         if (tilesBetween(placeOf(h), goal.dest) === 0) continue;
         const dest = { p: goal.dest.p, q: goal.dest.q, tile: goal.dest.tile }, arrive = arrival(placeOf(h), dest, h.unit, s), entry = { order: { kind: 'march', host: h.id, dest }, to: goal.to, ...(goal.nation !== undefined ? { nation: goal.nation } : {}) };
         if (arrive === null) out.push({ ...entry, code: 'Path' });
-        else out.push({ ...entry, arriveTurn: T(arrive), ...fight(h, goal, arrive, s), ...(goal.to === 'castle' && partner(goal.holder, arrive, s) ? { pact: partner(goal.holder, arrive, s).kind } : {}), ...(full ? { code: 'TransitState' } : {}) });
+        else {
+          const code = full ? 'TransitState' : barred(dest, arrive, s);
+          out.push({ ...entry, arriveTurn: T(arrive), ...fight(h, goal, arrive, s), ...(goal.to === 'castle' && partner(goal.holder, arrive, s) ? { pact: partner(goal.holder, arrive, s).kind } : {}), ...(code ? { code } : {}) });
+        }
       }
     }
     return out;
@@ -209,5 +229,5 @@ export function createOrders({ live, seat, posted, ways }) {
       units: UNIT_NAMES.map((name, unit) => ({ unit, name, ...UNIT_FACTS[unit], per100: priced(R.trainCost(unit, 100)) })),
     };
   }
-  return { orders, marchFrom, shortOf, rules };
+  return { orders, marchFrom, turnedBack, shortOf, rules };
 }
