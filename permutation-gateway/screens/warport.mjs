@@ -258,7 +258,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     const bad = validate('get_match_state', detail && typeof detail === 'object' ? detail : detail === undefined ? {} : { detail });
     if (bad) return { ok: false, isError: true, refused: [bad] };
     const dt = typeof detail === 'object' ? detail.detail ?? 'compact' : detail;
-    const s = observe(), v = view(s, dt);
+    // (the tier as it stands now for all that is told, not as the world last wrote it)
+    const seenNow = observe(), s = { ...seenNow, me: { ...seenNow.me, tier: settled(seenNow).tier } }, v = view(s, dt);
     v.match.stateHash = hashOf(dt === 'full' ? v : view(s, 'full'));
     // (what follows from the state is told beside it and is no part of its hash)
     return { ...v, allowedOrders: menu.orders(s, { all: dt === 'full' }), ...(dt === 'full' ? { rules: menu.rules(s) } : {}) };

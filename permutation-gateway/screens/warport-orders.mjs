@@ -68,7 +68,8 @@ export function createOrders({ live, seat, posted, ways }) {
     const one = R.trainCost(unit, 100), hundreds = Math.min(300, ...one.map((c, i) => (c > 0 ? Math.floor((have[i] * R.MILLI) / c) : Infinity)));
     let n = hundreds * 100;
     while (n > 0 && !live.order('Train', { unit, n, dry: true }, null).ok) n -= 100;   // (a hundred's price is rounded down: more hundreds can cost a little more)
-    return { order: { kind: 'train', unit, n: n || 100 }, name, per100: priced(one), ...(n ? {} : { code: live.order('Train', { unit, n: 100, dry: true }, null).code ?? 'Kernel', short: missing(one, have) }) };
+    const lack = missing(one, have);
+    return { order: { kind: 'train', unit, n: n || 100 }, name, per100: priced(one), ...(n ? {} : { code: live.order('Train', { unit, n: 100, dry: true }, null).code ?? 'Kernel', ...(Object.keys(lack).length ? { short: lack } : {}) }) };
   });
 
   /** The reserve into armies (of 100 troops or more; they take orders two turns later) and spearmen into the village's garrison. */
@@ -79,8 +80,18 @@ export function createOrders({ live, seat, posted, ways }) {
       const order = { kind: 'muster', unit, troops: Math.min(n, R.MAX_HOST_TROOPS / R.MILLI), tile: home.tile }, dry = live.order('Muster', { unit, troops: order.troops, tile: home.tile, dry: true }, { p: home.p, q: home.q });
       out.push({ order, name: UNIT_NAMES[unit], ordersFrom: T(s.turn) + SETTLES, ...(dry.ok ? {} : { code: dry.code ?? 'Kernel' }) });
     });
-    if (s.me.reserve[0] > 0) out.push({ order: { kind: 'garrison', delta: s.me.reserve[0] }, name: UNIT_NAMES[0] });
+    if (s.me.reserve[0] > 0) { const code = garrisonCode(s, s.me.reserve[0]); out.push({ order: { kind: 'garrison', delta: s.me.reserve[0] }, name: UNIT_NAMES[0], ...(code ? { code } : {}) }); }
     return out;
+  }
+
+  /** Why the world would refuse `n` spearmen for the garrison now, or null. (Garrison has no dry run: the village's allowance of actions is asked by a dry Harvest, the rest is liveworld.mjs Garrison's own rule.) */
+  function garrisonCode(s, n) {
+    const home = homeOf(s), can = live.order('Harvest', { dry: true }, { p: home.p, q: home.q }), pv = live.province(home.p, home.q), m = pv?.siteMirror[s.me.village[2]];
+    if (!can.ok || !m) return can.code ?? 'Kernel';
+    if (!R.residentOk(pv.resolvedNext, s.turn)) return 'NotResident';
+    const waiting = [[m.pend0Bell, m.pend0Delta], [m.pend1Bell, m.pend1Delta]].filter(([, d]) => Number(d ?? 0) !== 0);
+    if (n * R.MILLI > R.MAX_HOST_TROOPS - (m.garrison + waiting.reduce((a, [, d]) => a + Number(d), 0))) return 'Kernel';
+    return waiting.length > 1 && !waiting.some(([b]) => b === s.turn) ? 'HostBusy' : null;
   }
 
   /** The first turn an army can march on (null: it is on the way, being formed or not settled where it arrived). */
@@ -115,15 +126,18 @@ export function createOrders({ live, seat, posted, ways }) {
   /** Who would stand against the army, and how many of it would be left, as the page's march card says before the march is sent. */
   function fight(h, goal, arrive, s) {
     const place = goal.dest, inSight = ways.sees(place, s), pv = live.province(place.p, place.q), camp = goal.camp ?? 0;
-    const foes = camp + ways.standing(place, s, goal.holder ?? null).filter(x => x.nation !== seat && !partner(x.nation, arrive, s)).reduce((n, x) => n + x.troops, 0), certain = inSight || goal.holder !== undefined || goal.camp !== undefined;
-    if (!foes || !pv || !(inSight || goal.holder !== undefined)) return { foes: certain ? foes : null };
+    // (a castle out of sight: its holder's troops only, an estimate, as on the page; with no nation holding it, nothing is known)
+    const guess = !inSight && goal.holder >= 0 && goal.holder < 6, others = ways.standing(place, s, goal.holder ?? null).filter(x => x.nation !== seat);
+    const foes = camp + others.filter(x => !partner(x.nation, arrive, s)).reduce((n, x) => n + x.troops, 0), friends = others.filter(x => partner(x.nation, arrive, s)).map(x => x.nation);
+    const told = { foes: inSight || guess || goal.camp !== undefined ? foes : null, ...(guess ? { estimate: true } : {}), ...(friends.length ? { partners: friends } : {}) };
+    if (!foes || !pv || !(inSight || guess)) return told;
     // (out of sight the page counts a castle's holder only; who is at peace is told for the turn of the arrival)
     const known = { ...pv, relations: peaceBits(s.goal.pact, arrive), ...(inSight ? {} : { entries: pv.entries.filter(e => e.tile !== place.tile || e.faction === goal.holder || e.faction === seat) }) }, was = DEPART_STAMINA;
+    let f;
     setDepartStamina(marchCost(s));
-    const f = forecast(K, { host: { id: h.id, unit: h.unit, troops: h.troops, staminaValue: h.stamina, staminaBell: s.turn }, dest: place, departBell: s.turn, arriveBell: arrive, stance: 0, retreat: 'never' }, known, seat);
-    setDepartStamina(was);
+    try { f = forecast(K, { host: { id: h.id, unit: h.unit, troops: h.troops, staminaValue: h.stamina, staminaBell: s.turn }, dest: place, departBell: s.turn, arriveBell: arrive, stance: 0, retreat: 'never' }, known, seat); } finally { setDepartStamina(was); }
     // (`stays`: how often it then stands there; else it is thrown back and what is left of it goes home)
-    return { foes, ...(f.ok ? { left: [f.troops.min, f.troops.max], stays: Math.round(((f.fates.Stays ?? 0) / f.runs) * 100) / 100 } : {}) };
+    return { ...told, ...(f.ok ? { left: [f.troops.min, f.troops.max], stays: Math.round(((f.fates.Stays ?? 0) / f.runs) * 100) / 100 } : {}) };
   }
   function marches(s) {
     const out = [], full = s.me.marches.length >= R.TRANSIT_SLOTS;
@@ -161,10 +175,12 @@ export function createOrders({ live, seat, posted, ways }) {
     if (!row) return [];
     // (a tile an army or a building took on its way — `auto` — is no claim of this turn)
     const judged = judgeTileClaim({ tile: row.tile, owner: 'nobody', nearest: { home: 0 }, owned: mine.length, claimsThisTurn: mine.filter(x => x.bell === s.turn && !x.auto).length, upkeepUnpaid: s.land.unpaidSince !== null, balance: s.me.stores[R.RES.Ore] });
-    return [{ order: { kind: 'territory', p: row.p, q: row.q, tile: row.tile }, cost: { ore: nextClaimOre(mine.length) }, adds: { perHour: { food: -row.upkeepMilli / R.MILLI } }, ...(judged.ok ? {} : { code: judged.code, ...(judged.code === 'Insufficient' ? { short: oreShort(s) } : {}) }) }];
+    return [{ order: { kind: 'territory', p: row.p, q: row.q, tile: row.tile }, cost: { ore: nextClaimOre(mine.length) }, adds: { perHour: { food: -row.upkeepMilli / R.MILLI } }, ...(judged.ok ? {} : { code: judged.code, ...(judged.code === 'Insufficient' ? { short: oreShort(s), ...harvestFirst(s) } : {}) }) }];
   }
   /** The ore the next claim lacks. The world judges a claim by the store as it was last written, not by the village settled to now. */
   const oreShort = s => { const n = nextClaimOre(s.land?.tiles.length) - s.me.stores[R.RES.Ore]; return n > 0 ? { ore: n } : {}; };
+  /** `{first: 'harvest'}`: the ore for the next claim is there once the village is settled (a finished mine counts from then on). Said before the claim is sent: a refused one settles the ore without the mine, and it is lost. */
+  const harvestFirst = s => (village().have[R.RES.Ore] >= nextClaimOre(s.land?.tiles.length) ? { first: 'harvest' } : {});
 
   /** The orders of this moment. `all`: also those that would be refused, each with its `reason`. */
   function orders(s, { all = false } = {}) {

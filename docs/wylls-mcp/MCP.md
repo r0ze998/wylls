@@ -43,11 +43,11 @@ Both details of `get_match_state` carry what the page's goal card and its tabs s
 | `paths.science` | `need` technologies, `techs[]` with `cost`, what the seat has `given`, `known`, `knownBy` |
 | `paths.economy` | what the great work needs, what is `delivered`, what it still `lack`s after the loads on the road, the `load` of one caravan, `onRoad` of `onRoadMax`, `roadTurns`, and who stands on the road (`blocked[]`: a caravan sent now is taken) |
 | `paths.exploration` | the `marker`'s place, its `holder` and `heldTurns` of `holdTurns`, `minTroops`, who stands there (in sight only), the `stops` of a longer way, armies `inbound` |
-| `diplomacy.council` | besides `nextSession` and `requests`: `meetings` (every meeting left before the turn limit), `needVotes` and `needInRow`, who was `chosen` and how often in a row, the `last` vote, how each ruler is `leaning`, their `opinions` of the seat, the seat's `favour`, what a vote costs and its own standing vote |
+| `diplomacy.council` | besides `nextSession` and `requests`: `meetings` (every meeting left before the turn limit), `needVotes` and `needInRow`, who was `chosen` and how often in a row, the `last` vote, how each ruler is `leaning`, their `opinions` of the seat, the seat's `favour`, what a vote costs and its own standing vote; `wars` to mediate, with `why` a mediation would be refused now and the turn `again` from which that pair may be mediated |
 
 ### What can be ordered now
 
-`allowedOrders` lists the orders the world takes at this moment, so that no caller has to guess a number or learn a price from a refusal. `compact` lists only what is possible (`ok: true`); `full` also lists what is not (`ok: false`), with the refusal's `reason` and what is `short`.
+`allowedOrders` lists the orders the world takes at this moment, so that no caller has to guess a number or learn a price from a refusal. The Port's own limit is beside it: `you.orders` says how many of the turn's 12 actions are used, and past them everything is `OrderCap`. `compact` lists only what is possible (`ok: true`); `full` also lists what is not (`ok: false`), with the refusal's `reason` and what is `short` (`first: harvest`: a claim is judged by the stores as the world last wrote them; the ore is there after a `harvest`, sent before the claim).
 
 | In every entry | |
 |---|---|
@@ -58,12 +58,12 @@ Both details of `get_match_state` carry what the page's goal card and its tabs s
 | `build` | `name`, `cost`, `turns` until it is finished (behind what stands in the queue: works go up one after another), what it `adds`, the `tile` it would stand on |
 | `train` | `name`, the price `per100` troops |
 | `muster`, `garrison` | `name`; an army takes orders from turn `ordersFrom` |
-| `march` | one for each army that can march and each place marches are for: `to` a `castle` (of `nation`), the `marker`, a `stop` on the way to it, a `road` that is blocked (by `nation`), a barbarian `camp`, `home`; `arriveTurn`; `foes`, the troops that stand against it there now (null: out of sight); `left [min, max]`, how many of the army would be left if nobody else comes, and `stays`, how often it then stands there, 0 to 1 (0: it is thrown back, and what is left of it goes home), as the page's march card says it (both missing in a turn in which the world cannot tell); `pact: ally \| truce` when the castle's holder is your partner: the castle stays your partner's while the pact stands |
+| `march` | one for each army that can march and each place marches are for: `to` a `castle` (of `nation`), the `marker`, a `stop` on the way to it, a `road` that is blocked (by `nation`), a barbarian `camp`, `home`; `arriveTurn`; `foes`, the troops that stand against it there now (null: out of sight; `estimate: true`: a castle out of sight, its holder's troops only, others may stand there); `partners`, nations you will have a pact with that stand there: they do not fight, and while one stands on the marker nobody holds it; `left [min, max]`, how many of the army would be left if nobody else comes, and `stays`, how often it then stands there, 0 to 1 (0: it is thrown back, and what is left of it goes home), as the page's march card says it (both missing for a camp out of sight and in a turn in which the world cannot tell); `pact: ally \| truce` when the castle's holder is your partner: the castle stays your partner's while the pact stands |
 | `research` | `name`, whether this amount `learns` it |
 | `caravan` | the `load`, `arriveTurn`, `taken: true` when the road is blocked |
 | `territory` | the nearest free tile, `cost`, the food it takes an hour (`adds`, negative) |
 
-Not listed: `harvest` (always possible, free), `dissolve`, `explore`, `plot`, a march to any other tile. The list follows from the state, so it is no part of `stateHash`. `rules` (`full` only) holds the numbers behind it: the turns of the war, the village's slots and room, what a march costs, and each kind of troops with its class, strength and price.
+Not listed: `harvest` (free), `dissolve`, `explore`, `plot`, a march to any other tile. The list follows from the state, so it is no part of `stateHash`. `rules` (`full` only) holds the numbers behind it: the turns of the war, the village's slots and room, what a march costs, and each kind of troops with its class, strength and price.
 
 **What happens on turn N is in the state on turn N + 2 at the latest** (`rules.turns.toldAfter`): an army's arrival and its battle, a caravan's load, a council meeting, the end. An army on its way is in `marches` and, from the turn after it has left, not in `hosts` until then; it is not lost.
 

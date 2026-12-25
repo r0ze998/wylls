@@ -81,7 +81,7 @@ export const ORDER_SCHEMAS = Object.freeze([
 /** send_diplomacy's actions. An alliance offer REQUIRES share_pct 20 | 35 | 50; a truce offer takes none. */
 export const DIPLOMACY_SCHEMAS = Object.freeze([
   says(obj({ op: { const: 'offer' }, to: NATION, kind: { const: 'ally' }, share_pct: { type: 'integer', enum: [...SHARE_PCTS] } }, ['op', 'to', 'kind', 'share_pct']), 'An alliance of 20 turns, from turn 10 on: your armies do not fight each other, and the one that wins passes the other share_pct of its prize. The answer takes a turn or two.'),
-  says(obj({ op: { const: 'offer' }, to: NATION, kind: { const: 'truce' } }, ['op', 'to', 'kind']), 'A truce of 10 turns: your armies do not fight each other. It has no share and is not extended.'),
+  says(obj({ op: { const: 'offer' }, to: NATION, kind: { const: 'truce' } }, ['op', 'to', 'kind']), 'A truce of 10 turns, from turn 10 on: your armies do not fight each other. It has no share and is not extended.'),
   says(obj({ op: { const: 'accept' }, offer: ID }, ['op', 'offer']), 'An offer made to you (diplomacy.offersToYou).'),
   says(obj({ op: { const: 'decline' }, offer: ID }, ['op', 'offer']), 'An offer made to you (diplomacy.offersToYou).'),
   says(obj({ op: { const: 'extend' }, pact: ID }, ['op', 'pact']), 'Your yes to 20 more turns of an alliance, in its last 3 turns; it takes the yes of both. Nothing outlasts turn 60, the last bell: every pact and every share ends there.'),
@@ -90,9 +90,9 @@ export const DIPLOMACY_SCHEMAS = Object.freeze([
   says(obj({ op: { const: 'betray' }, pact: ID }, ['op', 'pact']), 'Breaks a pact at once: your armies on that nation\'s ground fight this turn. For 10 turns you bear the traitor\'s mark: no new pacts, and you defend at 70 percent.'),
   says(obj({ op: { const: 'say' }, to: NATION, phrase: says({ type: 'integer', minimum: 1, maximum: 12 }, list(PHRASE_WORDS, 1)), emoji: { type: 'string', enum: [...EMOJI_IDS] } }, ['op', 'phrase']), 'A set phrase, to one nation or to all.'),
   says(obj({ op: { const: 'vote' }, to: NATION }, ['op', 'to']), 'Your vote to exile a nation, counted on turn 45. The one with the most votes, 3 at least, is exiled for 10 turns: it defends at 80 percent, and a pact with it may be broken without the mark.'),
-  says(obj({ op: { const: 'council' }, vote: NATION, buy: { type: 'integer', minimum: 0, maximum: 100 }, counter: NATION, counterVotes: { type: 'integer', minimum: 0, maximum: 100 } }, ['op']), 'For the next meeting (diplomacy.council): the nation you vote for, not your own; votes you buy for yourself; votes you strike from counter. 20 favour each, 2 in all. Chosen is who has the most then, but only with the votes of 3 other nations; bought and struck votes do not change those.'),
+  says(obj({ op: { const: 'council' }, vote: NATION, buy: { type: 'integer', minimum: 0, maximum: 100 }, counter: NATION, counterVotes: { type: 'integer', minimum: 0, maximum: 100 } }, ['op']), 'For the next meeting (diplomacy.council): the nation you vote for, not your own; votes you buy for yourself; votes you strike from counter. 20 favour each, 2 in all. Chosen is who has the most then, but only with the votes of 3 other nations; bought and struck votes do not change those. A tie goes to the one of them that has sent the most aid.'),
   says(obj({ op: { const: 'aid' }, request: ID }, ['op', 'request']), 'What a nation asks for (diplomacy.council.requests), from your stores, up to 120 by one caravan; 2 may be on the road. On arrival you gain favour, and that nation thinks better of you.'),
-  says(obj({ op: { const: 'mediate' }, a: NATION, b: NATION }, ['op', 'a', 'b']), 'A truce of 20 turns between two nations at war (diplomacy.council.wars). If it holds you gain 25 favour.'),
+  says(obj({ op: { const: 'mediate' }, a: NATION, b: NATION }, ['op', 'a', 'b']), 'A truce of 20 turns between two nations at war (diplomacy.council.wars; why there: it would be refused now). If it holds you gain 25 favour.'),
 ]);
 
 /** The six tools (PR 7B publishes these; the Port takes the same inputs). */

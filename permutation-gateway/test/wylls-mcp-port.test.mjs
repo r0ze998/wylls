@@ -250,7 +250,7 @@ test('a march is told as the page tells it before it is sent: when it arrives, w
 });
 
 test('a castle of a pact partner: the march says so before it is sent, nobody there is a foe, and the castle stays the partner\'s', async () => {
-  const { port } = await createHeadlessMatch({ seed: 2, nation: 4 }), id = ids();
+  const { port, live } = await createHeadlessMatch({ seed: 2, nation: 4 }), id = ids();
   const send = (T, orders, commit = false) => port.submit({ requestId: id(), turn: T, orders, commit });
   await send(0, [{ kind: 'train', unit: 0, n: 400 }, { kind: 'muster', unit: 0, troops: 400, tile: port.state().you.village.tile }]);
   for (let T = 0; T < 14; T++) {
@@ -262,10 +262,59 @@ test('a castle of a pact partner: the march says so before it is sent, nobody th
   assert.ok(n !== undefined && other !== undefined && to(n).arriveTurn < mine(n).end, `the premise: an ally holds its castle and is one still at the arrival, another nation in no pact holds its own (${n}, ${other})`);
   assert.deepEqual([to(n).pact, to(n).foes, to(n).left], ['ally', 0, undefined]);
   assert.ok(to(other).pact === undefined && to(other).foes === 110 && to(other).left[1] < 400, 'where no pact stands the guard fights');
+  // a castle out of sight is an estimate (its holder's troops only); in sight all are told, and a partner there by name
+  assert.deepEqual([to(other).estimate, to(other).partners], [true, undefined]);
+  // (hosts put on that castle: one of the seat's, so that it sees the place, and one of the partner's)
+  const c = s.castles[other];
+  for (const faction of [4, n]) assert.ok(live.testPlay.standHost({ faction, troops: 150, p: c.p, q: c.q, tile: c.tile }).ok);
+  const seen = port.state().allowedOrders.find(o => o.order.kind === 'march' && o.to === 'castle' && o.nation === other && o.order.host === s.you.hosts[0].id);
+  assert.deepEqual([seen.partners, seen.estimate, seen.foes], [[n], undefined, 110], 'the partner is named and is no foe');
   await send(14, [to(n).order], true);
   for (let T = 15; T < to(n).arriveTurn + 2; T++) await send(T, [], true);
   const there = port.state().castles[n];
   assert.deepEqual([there.holder, there.standing.find(x => x.nation === 4)], [n, { nation: 4, troops: 400 }], 'the whole army stands there, and the castle is still the partner\'s');
+});
+
+test('what the world would refuse is not told as possible: an empty allowance of actions, a war that cannot be mediated now; ore that a finished mine has made is there after a harvest', async () => {
+  const one = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids(), send = (p, T, orders, commit = false) => p.submit({ requestId: id(), turn: T, orders, commit });
+  await send(one.port, 0, [{ kind: 'train', unit: 0, n: 300 }]);
+  let hit = null;
+  for (let T = 0; T < 14 && !hit; T++) {
+    for (let k = 0; k < 11 && !hit; k++) {
+      const all = one.port.state('full').allowedOrders, e = all.find(o => o.order.kind === 'garrison'), r = await send(one.port, T, [{ kind: 'garrison', delta: 1 }]);
+      assert.equal(e.ok, r.refused.length === 0, `T${T}: told ${JSON.stringify(e)}, the world ${JSON.stringify(r.refused)}`);
+      if (r.refused.length) hit = { e, r, train: all.find(o => o.order.kind === 'train') };
+    }
+    await send(one.port, T, [], true);
+  }
+  assert.deepEqual([hit.e.reason, hit.r.refused[0].code, hit.train.reason, 'short' in hit.train], ['Bucket', 'Bucket', 'Bucket', false], 'the reason, and nothing told as short when nothing is');
+
+  const two = await createHeadlessMatch({ seed: 3, nation: 0 });
+  await send(two.port, 0, [{ kind: 'build', item: 3 }]);
+  for (let k = 0; k < 6; k++) { const t = two.port.state().allowedOrders.filter(o => o.order.kind === 'train').sort((a, b) => b.per100.ore - a.per100.ore)[0]; if (!t) break; await send(two.port, 0, [t.order]); }
+  for (let T = 0; T < 3; T++) await send(two.port, T, [], true);
+  const s = two.port.state('full'), claim = s.allowedOrders.find(o => o.order.kind === 'territory');
+  assert.deepEqual([claim.ok, claim.reason, claim.first, s.you.stores.ore >= claim.cost.ore], [false, 'Insufficient', 'harvest', true]);
+  assert.deepEqual((await send(two.port, 3, [{ kind: 'harvest' }, claim.order])).refused, []);
+
+  const three = await createHeadlessMatch({ seed: 2, nation: 4 }), said = new Set();
+  for (let T = 0; T < 76 && !three.port.state().result; T++) {
+    for (const w of three.port.state().diplomacy.council.wars) {
+      const r = await three.port.diplomacy({ requestId: id(), turn: T, action: { op: 'mediate', a: w.a, b: w.b } });
+      if (r.ok) break;
+      assert.equal(r.refused[0].code, w.why, `T${T}: ${JSON.stringify(w)}`); said.add(w.why); if (w.why === 'Recent') assert.ok(w.again > T);
+    }
+    await send(three.port, T, [], true);
+  }
+  assert.ok(said.size > 0, 'the premise: a mediation was refused');
+});
+
+test('a finished tier-up counts everywhere in the state, before the world has written the village', async () => {
+  const m = await createHeadlessMatch({ seed: 3, nation: 0 }), k = m.live.testPlay.kernel(), up = { ...k, tier: k.tier + 1 };
+  const live = { ...m.live, testPlay: { ...m.live.testPlay, kernel: () => structuredClone(up) } };
+  const was = m.port.state('full'), now = createWarPort({ live, seat: 0, clock: m.clock }).state('full');
+  assert.deepEqual([was.you.tier, now.you.tier, m.live.summary().me.tier], [0, 1, 0]);
+  assert.ok(now.rules.village.slots > was.rules.village.slots && now.rules.village.room > was.rules.village.room);
 });
 
 test('a refusal for want of stores or troops says what is short; what follows from the state is no part of its hash', async () => {
@@ -296,13 +345,13 @@ test('the names and numbers told are the world\'s and the page\'s: buildings, tr
   const act = (op, kind) => DIPLOMACY_SCHEMAS.find(x => x.properties.op.const === op && (kind === undefined || x.properties.kind.const === kind)).description, has = (text, ...words) => { for (const x of words) assert.ok(text.includes(x), `"${x}" in: ${text}`); }, P = DEMO_PACT, D = DEMO_DIPLOMACY;
   assert.ok(DIPLOMACY_SCHEMAS.every(x => typeof x.description === 'string'), 'every action says what it does');
   has(act('offer', 'ally'), `${P.allyBells} turns, from turn ${w.allyFrom}`);
-  has(act('offer', 'truce'), `${P.truceBells} turns`);
+  has(act('offer', 'truce'), `${P.truceBells} turns, from turn ${w.allyFrom}`);
   has(act('extend'), `${P.allyBells} more turns`, `last ${P.extendAsk} turns`, `turn ${w.lastBell}`);
   has(act('joint'), `${P.jointMinLead} turns ahead`);
   has(act('gift'), `once in ${P.giftEvery} turns`);
   has(act('betray'), `${P.traitorBells} turns`, `${P.traitorDefBps / 100} percent`);
   has(act('vote'), `turn ${w.exileAt}`, `${P.exileBells} turns`, `${P.exileDefBps / 100} percent`);
-  has(act('council'), `${D.favourPerVote} favour each`, `${D.maxSpend} in all`, `votes of ${D.needVotes} other nations`);
+  has(act('council'), `${D.favourPerVote} favour each`, `${D.maxSpend} in all`, `votes of ${D.needVotes} other nations`, 'sent the most aid'); assert.equal(D.tieBreak, 'aid');
   has(act('aid'), `up to ${D.capacity}`, `${D.maxOnRoad} may be on the road`);
   has(act('mediate'), `${D.truceBells} turns`, `${D.mediationFavour} favour`);
   assert.deepEqual(PHRASE_WORDS, PHRASES.en);
