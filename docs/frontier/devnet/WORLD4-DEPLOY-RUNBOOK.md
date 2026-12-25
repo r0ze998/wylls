@@ -256,3 +256,124 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 | OK-5 | CreateSeason (re-confirm right before) | live status + the local PW4 / P18 evidence |
 | OK-6 | research V1 → V2 switch (one-way) | the day (ERA-4 b) |
 
+## 10. World 4 stands still: repair it or start a new world **[r0ze decides; nothing in this section has been run]**
+
+> **要約（日本語、2026-12-26）**
+>
+> World 4 は 12 月 21 日からターンの決着が止まっています。道は 2 つです。**おすすめは新しいワールド**です。
+>
+> - **直す**：止まったターンを 1 つも飛ばさず、順番に全部決着させます。待つほど重くなります。1 日待つごとに、消える分が
+>   約 1.0 SOL、2 日後に戻る分が約 3.2 SOL 増えます。これだけ長い遅れを取り戻したことは、まだ一度もありません。
+> - **新しいワールド**：ターン 1 から始めます。待っても高くなりません。ただし、作るときに預ける 57 SOL は戻りません
+>   （終わりのないワールドは閉じられないからです。World 4 に預けた 57 SOL も戻りません）。
+>
+> どちらでも、先に keeper の修正（PR 995、996、1008、1015）を入れます。入れずに SOL だけ足すと、また止まります。
+>
+> 新しいワールドでは、**誰が入れるか（入場の門）・終わりを決めるか・預ける額**の 3 つを、作る前に決めます。
+> 作ったあとは変えられません（§10.4）。
+
+The last turn with an anchor is 85. A province settles every turn in order, and each turn needs its own anchor, so none
+of the missing turns can be skipped.
+
+### 10.1 First, whichever it is
+
+1. Merge the keeper's fixes (PRs 995, 996, 1008, 1015) and the archive's (PR 1017), and build keeper, herald and
+   operator from that commit. Without them the keeper parks most of its money where it is not needed, stops topping up
+   after one failed top-up, and settles more slowly than the clock at 67 provinces.
+2. `keeper.toml`: delete the lines `reveal_floor` and `send_spare_lamports` (the keeper works both out itself), and set
+   `feed_shared_archive` to the `findex/archive` directory of the herald on the same machine (it saves one RPC call for
+   every transaction).
+3. Start the herald with `--keeper-health <the keeper's journal>.health.json`, so that `/h/status` shows the keeper's
+   money and pace.
+4. `frontier-keeper --config … --check-funding` must exit 0 before the keeper starts.
+
+### 10.2 What each costs
+
+SOL at devnet's 2,575 lamports per byte, with 67 provinces. Fees are the means of World 4's own landed keeper
+transactions. "Repair" counts the gap on that day, 09:00 JST.
+
+| | repair on 12-26 | repair on 01-02 | new world |
+|---|---|---|---|
+| turns to catch up | 761 | 1,769 | 0 |
+| keeper: wallets and the first two days | 12.4 | 12.4 | 12.4 |
+| the gap: spent (fees, archive accounts) | 5.2 | 12.2 | – |
+| the gap: held for 48 h, then back (anchors, seed caches) | 17.1 | 39.6 | – |
+| program under its own id | – | – | 9.1 (9.0 back when it is closed) |
+| world setup | – | – | 57.1 (**never back** without an end, §10.4) |
+| relay pool of the gateway | as it is | as it is | 7.5 |
+| **on hand before the start** | **≈ 35** | **≈ 64** | **≈ 86** |
+| running afterwards | ≈ 1.2 a day | ≈ 1.2 a day | ≈ 1.2 a day |
+
+One turn of the gap: 16 anchors and 16 seed caches (0.0224 SOL, held), 0.0033 SOL of fees, 0.0036 SOL of archive
+accounts. Read the rent rate again before using these numbers.
+
+### 10.3 Repair
+
+1. §10.1, with World 4's keeper stopped. Keep its journal, master seed and token file: the wallets and the writes in
+   flight are in them.
+2. Move the SOL of §10.2 to the keeper's **funders** (OK-2 of §9, a new amount).
+3. Start the keeper. It needs no special mode: it settles the newest turns as they come and fills the gap from the
+   oldest turn on beside them.
+4. Watch `settling` in `/h/status`: `settledThrough` must rise in every province and `turnsPerHour` must stay well
+   above 6. If it does not within the first hour, stop and look. What is already held comes back only while the keeper
+   runs, 48 h after it was posted.
+5. Done when `state` is `ok`.
+
+| risk | |
+|---|---|
+| never done on a real chain | the longest gap in a test is 100 turns, against a model of the public RPC: caught up in about 70 minutes there. At that pace 761 turns take about 9 hours |
+| the public RPC | about 27,500 transactions, at most one a second. World 3's and World 4's services share the same limit |
+| it stops half-way | the world is as stuck as before, and the SOL is spent or held |
+
+### 10.4 New world
+
+**Settle these before the announcement.** They are part of the announced parameters, and no instruction changes them
+later.
+
+| setting | World 4 | choices |
+|---|---|---|
+| **who may join** (`join_gate`) | no gate: whoever pays for their own join is in | **a gate key**: every join must also be signed by that key (error 59 `JoinGate` without it), so the operator's server decides who comes in. One key for the life of the world: if it is lost, nobody can join any more; if it leaks, there is no gate. **No gate**: as World 4 |
+| **an end** | none | **none**: the world never ends, `EndSeason` is refused and the setup is never paid back. **An end** at most 4,032 turns (28 days) after the start: 72 h later the operator closes it and gets the setup back. World 4's rules exist only without an end; with one they need a new preset |
+| **the setup** | 57 = 36 (province funds) + 20 (defence pool) + 1 (bond) | 36 was sized for a rent of 5,080 to 6,960 lamports per byte. At 2,575 the check on the outermost ring needs 9.9 in all, but every province that opens is paid from it too. A smaller number needs a new preset |
+| start time | – | at least 24 h after the announcement, at most 7 days after the announced time |
+
+Fixed by the program, not a choice: 16 regions, 600-second turns, 48 hours before an anchor can be archived.
+
+**A gate needs code first.** Today nothing on devnet can create or serve a gated world:
+
+- `frontier-operator` takes the parameters from a fixed list of presets, and all of them have no gate;
+- the page refuses to join a world with a gate (`controller.mjs`, the `join` action of devnet play);
+- the gateway signs with the gate's key only against an invite (`POST /f/join`), not under its own limits for new
+  players;
+- the join of an AI resident and of an MCP player has not been checked with a gate.
+
+**Its own program id.** Two played seasons have never shared one program (seasons 1 and 2 of World 3's program were
+announced and aborted). The herald reads everything its program ever did, and the log records do not say which season
+they belong to, so a second season would mix World 4's events into the new world. World 4's program file can be
+deployed unchanged under a new id: no id is compiled into it, and nothing in the program has changed since.
+
+Steps, each with its own OK as in §9:
+
+1. §10.1, and the settings above. With a gate or a new preset: their code, with a whole run on the local chain.
+2. New keys for the new world only (deployer, authority, program, buffer), as §2.
+3. A copy of World 4's profile with the new program id, season id 5, the preset and the rent of the day; then
+   `preflight.mjs` and the operator with `--offline` for the exact SOL.
+4. Deploy the same bytes as §4 (`program_hash` `2b80f03f…10d6`, `--max-len 3497984`).
+5. Announce, wait 24 h, create, start the keeper, set the wide rules and the research, as §5 and §7. The keeper gets a
+   **new** master seed, token and journal.
+6. Services as §6 with new directories. Ports: World 4's, once its services are stopped, so that the public edge and
+   the watch keep their settings.
+7. Point the public link at the new world after its `settling` has been `ok` for 12 turns in a row and one guest has
+   joined through the page.
+8. World 4: keep the herald's archive. Closing its program later returns 9.0 SOL and cannot be undone.
+
+### 10.5 Recommendation: a new world
+
+- A repair costs 1.0 SOL and 3.2 held SOL more for every day it waits, and ends in the world as it is. Nothing a person
+  built is lost without it: only AI villages have joined, and there has been no march and no battle.
+- Catching up hundreds of turns would be a first, on the public RPC, in front of visitors.
+- Who may join, whether it ends and what it costs can only be chosen at the start.
+
+Against it: 57 SOL that never come back, a day of waiting after the announcement, and a new address for every service.
+
+If World 4 is to stay, repair it soon or not at all.
