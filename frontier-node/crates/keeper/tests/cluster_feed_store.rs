@@ -1,6 +1,6 @@
 //! keeper-feed-persist: the `feed = "rpc"` log persisted in a feed store
-//! (`clusterfeed` module note) against a loopback mock of a public RPC:
-//! ports 41850–41855 (this run's range).
+//! (`clusterfeed` module note) against a loopback mock of a public RPC, each
+//! on a free port of its own.
 //!
 //!   S1 a restart with a stored feed reads only the new tail (getTransaction
 //!      per NEW transaction only) and serves the SAME records, numbered the
@@ -98,9 +98,11 @@ fn answer(c: &mut Chain, q: &Value) -> (u16, Value) {
     (200, json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-fn mock(port: u16) -> Arc<Mutex<Chain>> {
-    let l = TcpListener::bind(("127.0.0.1", port))
-        .unwrap_or_else(|e| panic!("127.0.0.1:{port} must be free: {e}"));
+/// The node, and its URL. (A fixed port can be taken: Linux gives 32768 to
+/// 60999 to outgoing connections.)
+fn mock() -> (Arc<Mutex<Chain>>, String) {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
     let chain = Arc::new(Mutex::new(Chain::default()));
     let c2 = chain.clone();
     std::thread::spawn(move || {
@@ -136,7 +138,7 @@ fn mock(port: u16) -> Arc<Mutex<Chain>> {
             );
         }
     });
-    chain
+    (chain, url)
 }
 
 fn program() -> Address {
@@ -196,12 +198,11 @@ fn push(chain: &Arc<Mutex<Chain>>, from: u8, to: u8) {
 
 #[tokio::test]
 async fn s1_s2_restart_reads_only_the_new_tail_and_serves_nothing_unchecked() {
-    let chain = mock(41850);
+    let (chain, url) = mock();
     push(&chain, 1, 40);
-    let url = "http://127.0.0.1:41850";
     let root = scratch("s1");
     let dir = root.join("keeper.journal.sqlite.feed");
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Empty);
     let first = read_all(&p).await.unwrap();
     assert_eq!(first.len(), 40);
@@ -210,7 +211,7 @@ async fn s1_s2_restart_reads_only_the_new_tail_and_serves_nothing_unchecked() {
     // S1: a restart; 3 new transactions meanwhile.
     push(&chain, 41, 43);
     chain.lock().unwrap().gets = 0;
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(40));
     let again = read_all(&p).await.unwrap();
     assert_eq!(
@@ -232,14 +233,14 @@ async fn s1_s2_restart_reads_only_the_new_tail_and_serves_nothing_unchecked() {
     drop(p);
     // A restart with nothing new: no getTransaction at all.
     chain.lock().unwrap().gets = 0;
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(43));
     assert_eq!(read_all(&p).await.unwrap(), again);
     assert_eq!(chain.lock().unwrap().gets, 0);
     drop(p);
     // S2: the first poll after a restart fails: nothing restored is served.
     chain.lock().unwrap().throttle = true;
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     let e = p.feed(Cursor(0)).await.unwrap_err();
     assert!(matches!(e, PortError::Http(429)), "{e:?}");
     let e = p.feed(Cursor(0)).await.unwrap_err();
@@ -258,12 +259,11 @@ async fn s1_s2_restart_reads_only_the_new_tail_and_serves_nothing_unchecked() {
 
 #[tokio::test]
 async fn s3_a_forged_tip_is_a_gap_and_falls_back_to_a_full_read() {
-    let chain = mock(41851);
+    let (chain, url) = mock();
     push(&chain, 1, 10);
-    let url = "http://127.0.0.1:41851";
     let root = scratch("s3");
     let dir = root.join("feed");
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     assert_eq!(read_all(&p).await.unwrap().len(), 10);
     drop(p);
     // Forge: the node's history is another one (none of the stored
@@ -273,7 +273,7 @@ async fn s3_a_forged_tip_is_a_gap_and_falls_back_to_a_full_read() {
         c.sigs = (0..12u8).map(|i| (sig(200 + i), 500 + i as u64)).collect();
         c.gets = 0;
     }
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(10));
     let e = p.feed(Cursor(0)).await.unwrap_err();
     assert!(
@@ -295,19 +295,18 @@ async fn s3_a_forged_tip_is_a_gap_and_falls_back_to_a_full_read() {
     );
     drop(p);
     // The fresh store restores the new history.
-    let (_, o) = stored(url, &dir, program());
+    let (_, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(12));
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn s4_a_pruned_tip_is_a_gap() {
-    let chain = mock(41852);
+    let (chain, url) = mock();
     push(&chain, 1, 8);
-    let url = "http://127.0.0.1:41852";
     let root = scratch("s4");
     let dir = root.join("feed");
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     assert_eq!(read_all(&p).await.unwrap().len(), 8);
     drop(p);
     // The node no longer holds the stored last signature (8); 9 is new.
@@ -316,7 +315,7 @@ async fn s4_a_pruned_tip_is_a_gap() {
         c.sigs.retain(|(s, _)| *s != sig(8));
         c.sigs.push((sig(9), 109));
     }
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     let e = p.feed(Cursor(0)).await.unwrap_err();
     assert!(
         matches!(&e, PortError::Unavailable(m) if m.contains("history gap")),
@@ -334,17 +333,16 @@ async fn s4_a_pruned_tip_is_a_gap() {
 
 #[tokio::test]
 async fn s5_a_store_that_does_not_check_is_moved_aside_at_open() {
-    let chain = mock(41853);
+    let (chain, url) = mock();
     push(&chain, 1, 6);
-    let url = "http://127.0.0.1:41853";
     let root = scratch("s5");
     let dir = root.join("feed");
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     assert_eq!(read_all(&p).await.unwrap().len(), 6);
     drop(p);
     // Another program's keeper.toml over the same store.
     let other = Address::new_from_array([9; 32]);
-    let (_, o) = stored(url, &dir, other);
+    let (_, o) = stored(&url, &dir, other);
     match o {
         StoreOpened::Discarded(why, aside) => {
             assert!(why.contains("of program"), "{why}");
@@ -353,7 +351,7 @@ async fn s5_a_store_that_does_not_check_is_moved_aside_at_open() {
         o => panic!("{o:?}"),
     }
     // A damaged segment (shorter than its manifest entry).
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(
         o,
         StoreOpened::Empty,
@@ -373,7 +371,7 @@ async fn s5_a_store_that_does_not_check_is_moved_aside_at_open() {
         .unwrap()
         .set_len(len - 5)
         .unwrap();
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert!(
         matches!(o, StoreOpened::Discarded(ref w, _) if w.contains("cannot open")),
         "{o:?}"
@@ -385,7 +383,7 @@ async fn s5_a_store_that_does_not_check_is_moved_aside_at_open() {
     let mid = b.len() / 2;
     b[mid] ^= 0x55;
     std::fs::write(&seg, b).unwrap();
-    let (_, o) = stored(url, &dir, program());
+    let (_, o) = stored(&url, &dir, program());
     assert!(matches!(o, StoreOpened::Discarded(..)), "{o:?}");
     assert_eq!(asides(&root).len(), 3);
     let _ = std::fs::remove_dir_all(&root);
@@ -395,12 +393,11 @@ async fn s5_a_store_that_does_not_check_is_moved_aside_at_open() {
 #[tokio::test]
 async fn s6_a_failed_store_write_serves_nothing_and_loses_nothing() {
     use std::os::unix::fs::PermissionsExt;
-    let chain = mock(41854);
+    let (chain, url) = mock();
     push(&chain, 1, 4);
-    let url = "http://127.0.0.1:41854";
     let root = scratch("s6");
     let dir = root.join("feed");
-    let (p, _) = stored(url, &dir, program());
+    let (p, _) = stored(&url, &dir, program());
     assert_eq!(read_all(&p).await.unwrap().len(), 4);
     push(&chain, 5, 6);
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -449,7 +446,7 @@ async fn s6_a_failed_store_write_serves_nothing_and_loses_nothing() {
     );
     let live = read_all(&p).await.unwrap();
     drop(p);
-    let (p, o) = stored(url, &dir, program());
+    let (p, o) = stored(&url, &dir, program());
     assert_eq!(o, StoreOpened::Restored(8));
     assert_eq!(read_all(&p).await.unwrap(), live);
     let _ = std::fs::remove_dir_all(&root);
@@ -489,7 +486,7 @@ fn s7_keeper_toml_feed_store() {
 #[test]
 fn s7_localnet_port_has_nothing_to_persist() {
     let mut p = ClusterPort {
-        port: RpcPort::localnet("http://127.0.0.1:41855", program()),
+        port: RpcPort::localnet("http://127.0.0.1:1", program()),
         feed: None,
     };
     let root = scratch("s7");
