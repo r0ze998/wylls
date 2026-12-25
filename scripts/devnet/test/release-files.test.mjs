@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, keepOld, putFiles, writeWhole } from '../production/release-files.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keepOld, putFiles, writeWhole } from '../production/release-files.mjs';
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
 after(() => fs.rmSync(T, { recursive: true, force: true }));
@@ -31,6 +31,14 @@ test('what is installed against what a release has: its own, another\'s, only he
   const shipped = names(compareFiles({ root: dir('empty'), prod: PROD })).there;
   assert.deepEqual(shipped, [...fs.readdirSync(path.join(PROD, 'systemd')).sort(), ...Object.values(HOST_SCRIPTS).map((p) => path.basename(p))]);
   assert.equal(UNIT_DIR, '/etc/systemd/system');
+});
+
+test('a release that was cut off while it was put together is found again: only ours, and not one that is being made', () => {
+  const d = dir('releases'), c = 'c'.repeat(40); for (const f of [c, `${c}.staging-11`, `${c}.staging-22`, `${'d'.repeat(40)}.staging-11`, 'mine.staging-11', `${c}.staging-x`]) fs.mkdirSync(path.join(d, f));
+  fs.writeFileSync(path.join(d, `${'e'.repeat(40)}.staging-11`), 'a file'); fs.symlinkSync(T, path.join(d, `${'f'.repeat(40)}.staging-11`));
+  const found = halfStages(d, (pid) => pid === 22);
+  assert.deepEqual(found.left.map((f) => path.basename(f)), [`${c}.staging-11`, `${'d'.repeat(40)}.staging-11`]); assert.deepEqual(found.busy.map((f) => path.basename(f)), [`${c}.staging-22`]);
+  assert.deepEqual(halfStages(path.join(d, 'nowhere')), { left: [], busy: [] });
 });
 
 test('to an older release and back: its own files in place, the replaced ones kept, and undo() is exact', () => {

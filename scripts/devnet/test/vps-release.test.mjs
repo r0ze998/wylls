@@ -302,6 +302,13 @@ test('install: the last-resort sender lands outside the release; the settings th
   assert.deepEqual(none, []);
 });
 
+test('a run that was killed while it put a release together left it half: the next one takes that away and says so; one that is at work keeps its own', () => {
+  const root = mk('root'), r = makeRepo(), dir = path.join(root, 'opt/wylls/releases'), ended = spawnSync('true').pid;
+  const half = path.join(dir, `${r.c1}.staging-${ended}`), works = path.join(dir, `${r.c2}.staging-${process.pid}`); for (const d of [half, works]) { fs.mkdirSync(path.join(d, 'src'), { recursive: true }); fs.writeFileSync(path.join(d, 'src/x'), 'x'); }
+  const { ctx } = stageOne(root, r, r.c1);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [r.c1, path.basename(works)].sort()); assert.ok(levels(ctx, 'NOTE').some((l) => l.includes(`${path.basename(half)} is removed`)), JSON.stringify(ctx.lines));
+});
+
 test('install under `umask 077` (the runbook sets it when it makes the tokens): what other users must enter stays open to them', async () => {
   const root = mk('root'), before = process.umask(0o077);
   try { install(ctxOf(root, { world: 4 })); } finally { process.umask(before); }

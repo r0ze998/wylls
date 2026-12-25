@@ -35,7 +35,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadWorld } from '../world-watch.mjs';
-import { BUNDLE_SCHEMA, bundleProblems, keepList, ORDER, parseBundleSums, runningWriters, STATE } from './bootstrap/move-lib.mjs';
+import { BUNDLE_SCHEMA, bundleProblems, keepList, ORDER, parseBundleSums, runningWriters, STATE, wholeLines } from './bootstrap/move-lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const stop = (m) => { throw Object.assign(new Error(m), { code: 'BACKUP' }); };
@@ -164,7 +164,7 @@ export async function pack(o) {
     if (o.last) busy(); // (nothing may have come back while the files were read)
     // two files that are written to at any moment: the last line of the archive may be half, the state must be whole
     const archive = path.join(dir, 'judges/archive-w4.jsonl');
-    if (fs.existsSync(archive)) { const b = fs.readFileSync(archive), end = b.lastIndexOf(10) + 1; if (end !== b.length) fs.truncateSync(archive, end); }
+    if (fs.existsSync(archive)) { const b = fs.readFileSync(archive), n = wholeLines(b).length; if (n !== b.length) fs.truncateSync(archive, n); }
     for (const f of ['gateway/relay-state.json', 'mcp/keys.json', 'judges/answer.json', 'residents/ai-residents.json']) if (fs.existsSync(path.join(dir, f))) try { JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { stop(`${f} is not whole JSON: run this again`); }
     fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true });
     fs.writeFileSync(path.join(dir, 'BUNDLE.json'), `${JSON.stringify({ schema: BUNDLE_SCHEMA, world: world.world, program: world.program, season: world.world, takenAt: now.toISOString(), writersStopped: Boolean(o.last) }, null, 2)}\n`, { mode: 0o600 });

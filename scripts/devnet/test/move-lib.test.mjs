@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -44,6 +44,8 @@ test('keeper.toml: the server\'s lines replace the old machine\'s; roles, pools 
   assert.equal(keeperForServer(text, NEW).text, text, 'doing it again changes nothing');
   const mine = text.replace(/^cluster = /m, 'rpc_header_file = "/run/credentials/x"\nhealth_file = "/run/y"\ncluster = '), other = rpcOnly(mine, ['https://new.example/$&']);
   assert.deepEqual([other.problems, other.text], [[], mine.replace(/^rpc = .*$/m, () => 'rpc = ["https://new.example/$&"]')], 'another RPC address: every other line stays');
+  // the same words in a comment above it: the comment stays, the line itself is changed
+  const twice = mine.replace(/^(rpc = .*)$/m, '# was: $1\n$1'); assert.match(rpcOnly(twice, ['https://new.example']).text, /^# was: rpc = \["https:\/\/a\.example\/k".*\nrpc = \["https:\/\/new\.example"\]$/m);
   assert.equal(rpcOnly(mine, NEW.rpc).text, mine); assert.match(rpcOnly(mine.replace(/^rpc = \[/m, 'rpc = [\n'), NEW.rpc).problems.join(), /by hand/); assert.match(rpcOnly(mine, ['a"b']).problems.join(), /cannot be written/);
   assert.ok(text.startsWith(KEEPER_HEAD));
 });
@@ -63,10 +65,16 @@ test('the residents stay who they are; where they live and whom they ask is the 
   assert.deepEqual(r, { gateway: 'http://127.0.0.1:41233', herald: 'http://127.0.0.1:41240', stateRoot: '/var/lib/wylls/ai-supervisor', residents: [{ id: 'a' }], maxTotalSolDay: 1, expectProgram: 'P', expectSeason: 'S' });
 });
 
+test('the archive is copied while the judge writes: a half last line stays out, whole ones all come along', () => {
+  const b = (t) => Buffer.from(t), out = (t) => wholeLines(b(t)).toString();
+  assert.equal(out('{"a":1}\n{"b":2}\n{"half a li'), '{"a":1}\n{"b":2}\n'); assert.equal(out('{"a":1}\n'), '{"a":1}\n'); assert.equal(out('{"half'), ''); assert.equal(out(''), '');
+  // (bytes, not letters: a line may end inside one of three bytes)
+  assert.deepEqual(wholeLines(Buffer.concat([b('{"ja":"村"}\n{"ja":"'), b('村').subarray(0, 2)])), b('{"ja":"村"}\n'));
+});
 test('what a person types is checked; a filled file is left alone, a contradicting answer is said', () => {
   const good = { worldHost: 'world.example.net', mcpHost: 'mcp.example.net', tunnelId: '11111111-2222-3333-4444-555555555555', rulesetHash: 'a'.repeat(64) };
   assert.deepEqual(answersProblems(good), []); assert.deepEqual(answersProblems({}), []);
-  for (const bad of [{ worldHost: 'https://a.example' }, { worldHost: 'a.example/x' }, { worldHost: 'A.example' }, { worldHost: 'a.example; rm' }, { worldHost: 'x.CHANGE-ME.example' }, { worldHost: '$(id).example' }, { mcpHost: good.worldHost }, { tunnelId: 'x' }, { rulesetHash: 'ab' }]) assert.equal(answersProblems({ ...good, ...bad }).length, 1, JSON.stringify(bad));
+  for (const bad of [{ worldHost: 'https://a.example' }, { worldHost: 'a.example/x' }, { worldHost: 'A.example' }, { worldHost: 'a.example; rm' }, { worldHost: 'x.CHANGE-ME.example' }, { worldHost: '$(id).example' }, { worldHost: '203.0.113.7' }, { mcpHost: '10.0.0.1' }, { worldHost: 'a.example.7' }, { mcpHost: good.worldHost }, { tunnelId: 'x' }, { rulesetHash: 'ab' }]) assert.equal(answersProblems({ ...good, ...bad }).length, 1, JSON.stringify(bad));
   const pairs = [['CHANGE-ME-TUNNEL-UUID', 'tunnelId'], ['world.CHANGE-ME.example', 'worldHost']], text = '# world.CHANGE-ME.example\ntunnel: CHANGE-ME-TUNNEL-UUID\nhostname: world.CHANGE-ME.example\n';
   assert.deepEqual(fillText(text, pairs, { tunnelId: 'u' }).missing, ['worldHost']);
   const done = fillText(text, pairs, good); assert.deepEqual([done.missing, done.other], [[], []]); assert.ok(!/CHANGE-ME/.test(done.text));
@@ -105,6 +113,9 @@ test('the old machine\'s writers are seen in its process list, and so is a loop 
   for (const l of ['/x/world4/bin/frontier-keeper --config keeper-a/keeper.toml', `/x/node permutation-gateway/src/frontier/server.mjs --cluster devnet --program ${P} --port 1`, '/x/node permutation-gateway/src/frontier/devnet-world4-judges.mjs --dir y', '/x/node scripts/devnet/ai-supervisor.mjs --config /y', '/x/node /y/resident/devnet/client.mjs --gateway z', '/bin/zsh /x/world4/run-keeper-w4.sh', '/bin/zsh /x/run-gateway-w4.sh', '/bin/zsh /x/run-world-goals-w4.sh']) assert.equal(of(l), 1, l);
   // (the herald, the tunnel and world 3 may go on)
   assert.equal(of(`/x/world4/bin/frontier-herald --data y --program ${P}`, '/bin/zsh /x/run-herald-w4.sh', '/bin/zsh /x/run-keeper.sh', '/x/bin/frontier-keeper --config z.toml', 'vi run-keeper-w4.sh.md', 'cloudflared tunnel --url http://127.0.0.1:41240'), 0);
+  // a loop file that somebody only reads or edits runs nothing; a shell that goes on starting it does
+  assert.equal(of('less /x/world4/run-keeper-w4.sh', '/usr/bin/vim -p /x/run-gateway-w4.sh', '  tail -f /x/run-keeper-w4.sh', 'grep -n x /x/run-world-goals-w4.sh', '/opt/homebrew/bin/nano /x/run-keeper-w4.sh'), 0);
+  assert.equal(of('zsh -c while true; do /x/run-keeper-w4.sh; sleep 5; done', '/x/vi-like/zsh /x/run-gateway-w4.sh'), 2);
 });
 test('which backup files may go: never the newest, never the first of a day of the last two weeks, never the last copy of a move', () => {
   const n = (d, h, x = '') => `wylls-w4-202612${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}0000Z${x}.tar.cms`, all = [];

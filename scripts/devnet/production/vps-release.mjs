@@ -66,7 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, putFiles, writeWhole } from './release-files.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
@@ -402,6 +402,8 @@ function stageNow(ctx) {
     say('PLAN', 'stage', 'write COMMIT and SHA256SUMS (every file of bin/, node/bin/node, src/)');
     return { release: rel, dryRun: true };
   }
+  // what a run left that was killed while it did this: over 100 MB each time, and nothing else would ever take it away
+  for (const f of halfStages(releasesDir(ctx), stages).left) try { fs.rmSync(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); say('NOTE', 'stage', `${path.basename(f)} is removed: a run that was cut off had left it`); } catch (e) { say('WARN', 'stage', `${path.basename(f)} was left by a run that was cut off, and cannot be removed (${e.code ?? 'error'})`); }
   const tmp = `${rel}.staging-${process.pid}`;
   fs.mkdirSync(path.join(tmp, 'bin'), { recursive: true });
   try {
@@ -440,6 +442,9 @@ function stageNow(ctx) {
     return { release: rel, files: n };
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
+
+/** Is that number a run of this tool that is at work? (No answer from `ps`: then its directory is left alone.) */
+const stages = (pid) => { if (pid === process.pid) return true; const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }); return r.status === null || /vps-release/.test(r.stdout); };
 
 /** `fn` under the usual umask, whatever the shell's is: the runbook sets `umask 077` for the tokens, and with it the services' own users could not enter the directories made here. (A secret gets its mode by chmod.) */
 function publicModes(fn) { const before = process.umask(0o022); try { return fn(); } finally { process.umask(before); } }

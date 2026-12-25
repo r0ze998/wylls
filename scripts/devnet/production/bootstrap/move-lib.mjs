@@ -49,14 +49,19 @@ export function servicePort(port, { real, portShift }) {
   return port + n;
 }
 
+/** Programs that only show or change a file: a command line of theirs that names a loop script runs nothing of it. (mac/mac-job.sh has the same list.) */
+export const VIEWERS = Object.freeze(['bat', 'cat', 'code', 'diff', 'ed', 'emacs', 'git', 'grep', 'head', 'less', 'man', 'more', 'nano', 'nvim', 'open', 'rg', 'sed', 'shellcheck', 'tail', 'vi', 'view', 'vim', 'vimdiff', 'wc']);
+const viewed = new RegExp(`^\\s*(?:\\S*/)?(?:${VIEWERS.join('|')})\\s`);
 /** The old machine's writers in a `ps -Ao command` text → what runs, by name. A loop that sleeps between two starts counts: it would start its program again. */
 export function runningWriters(ps, processes) {
-  const lines = String(ps).split('\n'), out = [];
+  const lines = String(ps).split('\n').filter((l) => !viewed.test(l)), out = [];
   for (const p of processes.filter((x) => WRITERS.includes(x.key))) if (lines.some((l) => p.all.every((w) => l.includes(w)))) out.push(p.label);
   if (lines.some((l) => /\/resident\/devnet\/client\.mjs/.test(l))) out.push('an AI resident');
-  for (const n of ['keeper', 'gateway', 'world-goals']) if (lines.some((l) => new RegExp(`run-${n}-w4\\.sh(\\s|$)`).test(l))) out.push(`the loop run-${n}-w4.sh`);
+  for (const n of ['keeper', 'gateway', 'world-goals']) if (lines.some((l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l))) out.push(`the loop run-${n}-w4.sh`); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
   return out;
 }
+/** A file of lines that was copied while it was written to → its whole lines. The last one may have been cut anywhere, also inside a letter. */
+export const wholeLines = (bytes) => bytes.subarray(0, bytes.lastIndexOf(10) + 1);
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */
 export function keepList(names, keep, days = 14) {
   const all = [...names].sort(), stay = new Set(all.slice(-keep)), first = new Map();
@@ -137,7 +142,8 @@ export function rpcOnly(text, rpc) {
   const problems = rpc.some((u) => /["\\\n]/.test(u)) ? ['an RPC address holds a character that cannot be written'] : [];
   const top = text.split(/^\s*\[/m)[0], lines = top.match(/^[ \t]*rpc[ \t]*=.*$/gm) ?? [];
   if (lines.length !== 1 || !/^[ \t]*rpc[ \t]*=[ \t]*\[[^\]\n]*\][ \t]*(#.*)?$/.test(lines[0])) problems.push('its `rpc = [ … ]` is not one line: write the addresses of rpc.env there by hand');
-  return { text: problems.length ? text : text.replace(lines[0], () => `rpc = [${rpc.map((u) => `"${u}"`).join(', ')}]`), problems };
+  // (the line itself, not the first place where these words stand: a comment above may hold them too)
+  return { text: problems.length ? text : text.replace(/^[ \t]*rpc[ \t]*=.*$/m, () => `rpc = [${rpc.map((u) => `"${u}"`).join(', ')}]`), problems };
 }
 
 /** The residents' settings for this server: who they are stays; where they live and whom they ask is the server's. */
@@ -147,11 +153,12 @@ export function residentsForServer(old, { heraldPort, gatewayPort, program, seas
   return { ...c, gateway: `http://127.0.0.1:${gatewayPort}`, herald: `http://127.0.0.1:${heraldPort}`, expectProgram: program, expectSeason: seasonAddress, stateRoot: `${LIB}/ai-supervisor` };
 }
 
-const HOST = /^(?=.{4,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** A host name. Its last part holds a letter: 203.0.113.7 is an address, and no certificate or tunnel is made for one. */
+const HOST = /^(?=.{4,200}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+(?=[0-9-]*[a-z])[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 /** The settings a person gives, checked → problems. */
 export function answersProblems({ worldHost, mcpHost, tunnelId, rulesetHash }) {
   const bad = [];
-  for (const [k, v] of [['--world-host', worldHost], ['--mcp-host', mcpHost]]) if (v !== undefined && (!HOST.test(v) || /change-me/i.test(v))) bad.push(`${k}: a host name in small letters, without https:// and without a path`);
+  for (const [k, v] of [['--world-host', worldHost], ['--mcp-host', mcpHost]]) if (v !== undefined && (!HOST.test(v) || /change-me/i.test(v))) bad.push(`${k}: a host name in small letters (not an address in numbers), without https:// and without a path`);
   if (worldHost && worldHost === mcpHost) bad.push('--world-host and --mcp-host must be two names');
   if (tunnelId !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(tunnelId)) bad.push('--tunnel-id: the id `cloudflared tunnel create` printed');
   if (rulesetHash !== undefined && !/^[0-9a-f]{64}$/.test(rulesetHash)) bad.push('--ruleset-hash: 64 hex characters');

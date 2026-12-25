@@ -37,6 +37,17 @@ export function compareFiles({ root = '/', prod }) {
   return out;
 }
 
+const STAGING = /^[0-9a-f]{40}\.staging-(\d+)$/;
+/**
+ * Releases that were being put together below `dir` (vps-release.mjs stage: `<commit>.staging-<process>`, more than 100 MB each) → {left:
+ * their run has ended, nobody else takes them away, busy: `alive(process)` says that it is at work}. A whole release has no such name.
+ */
+export function halfStages(dir, alive) {
+  const out = { left: [], busy: [] }; let names; try { names = fs.readdirSync(dir).sort(); } catch (e) { if (e.code === 'ENOENT') return out; throw e; }
+  for (const n of names) { const pid = STAGING.exec(n)?.[1], f = path.join(dir, n); if (pid && fs.lstatSync(f, { throwIfNoEntry: false })?.isDirectory()) out[alive(Number(pid)) ? 'busy' : 'left'].push(f); }
+  return out;
+}
+
 /** The file as it is, into `dir`: nothing that was kept before is written over. */
 export function keepOld(f, dir) {
   fs.mkdirSync(dir, { recursive: true });
