@@ -757,11 +757,15 @@ impl Health {
 }
 
 /// Writes `v` beside `path` and renames it over: a reader never sees half.
+/// The herald that serves it may run as another user, and a service often
+/// writes private files (`UMask=0077`): this one is for everybody.
 fn put_file(path: &Path, v: &Value) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".new");
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, format!("{v}\n"))
+        .and_then(|()| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)))
         .and_then(|()| std::fs::rename(&tmp, path))
         .map_err(|e| e.to_string())
 }
@@ -1115,6 +1119,23 @@ mod tests {
             h.beat(facts(money, 1));
             assert_eq!(h.funding.as_ref().unwrap().level, want, "end {end_day}");
         }
+    }
+
+    /// The herald reads it as another user, whatever the keeper's umask is.
+    #[test]
+    fn fkc_health_another_user_can_read_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("keeper-health-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("h.json");
+        // What a strict umask leaves (the umask itself is the whole process's).
+        let new = dir.join("h.json.new");
+        std::fs::write(&new, "").unwrap();
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o600)).unwrap();
+        put_file(&path, &json!({"v": 1})).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(mode & 0o777, 0o644);
     }
 
     #[test]
