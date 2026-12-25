@@ -69,6 +69,14 @@ run install -d -o root -g root  -m 0755 "$R/opt/wylls" "$R/opt/wylls/releases" "
 run install -d -o root -g wylls -m 0750 "$R/etc/wylls"
 run install -d -o root -g root  -m 0700 "$R/etc/wylls/credentials" "$R/etc/wylls/backup"
 
+# --- the services' ports. They lie in the range Linux takes a port from for every outgoing connection (32768-60999): without this, a
+# service that restarts can find its own port in use by a connection between two other programs here, for as long as that one lasts
+put 0644 /etc/sysctl.d/60-wylls-ports.conf <<'CONF' || true
+# WYLLS: never hand these ports out by yourself. A program that asks for one of them still gets it.
+net.ipv4.ip_local_reserved_ports = 41100-41299
+CONF
+run sysctl -q -p "$R/etc/sysctl.d/60-wylls-ports.conf" || say "NOTE: this machine does not let me keep 41100-41299 for the services: after a restart one of them may have to try more than once"
+
 # --- SSH: keys only. Never without a key that somebody can log in with: that would lock everybody out.
 KEYS=0
 for f in "$R"/root/.ssh/authorized_keys "$R"/home/*/.ssh/authorized_keys; do if [ -s "$f" ] && ssh-keygen -l -f "$f" >/dev/null 2>&1; then KEYS=1; fi; done
