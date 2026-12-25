@@ -10,3 +10,37 @@ export const RELAY_STATUSES = Object.freeze(['unknown', 'submitted', 'finalized'
 
 /** The final answers of agent/fate.mjs `fateOf`. Its `pending` and `unknown` are not answers: the record stays open. */
 export const RELAY_OUTCOMES = Object.freeze(['landed', 'failed', 'expired']);
+
+/** Blocks a signed transaction can live after its blockhash was issued (Solana: 150). */
+export const TX_LIFETIME_BLOCKS = 150;
+/** How long a closed record is kept past the last block its transaction could land in: about a day of 0.4 s blocks. */
+export const CLOSED_KEEP_BLOCKS = 216_000;
+
+const isOpen = attempt => attempt.status !== 'finalized';
+/** The records whose outcome is not known yet. */
+export const openAttempts = attempts => Object.values(attempts ?? {}).filter(isOpen);
+/** The fee payers that wait for such an outcome. A record from before the per-payer records names none (it blocks all). */
+export const busyPayers = attempts => new Set(openAttempts(attempts).map(a => a.feePayer).filter(Boolean));
+
+/**
+ * A slot the transaction cannot have landed before, for `fateOf`'s history proof. Records hold the one read before the
+ * send; an old record has none, nor has one whose read failed (a limited RPC). Then it follows from the lifetime: the
+ * transaction can only be in the last TX_LIFETIME_BLOCKS blocks up to its last valid height, and a slot's number is
+ * never below the height of the block in it. Twice the lifetime is taken, to be on the safe side of any off-by-one.
+ */
+export const landingFloor = attempt => (Number.isSafeInteger(attempt.slotFloor) ? attempt.slotFloor
+  : Number.isSafeInteger(attempt.lastValidBlockHeight) ? Math.max(0, attempt.lastValidBlockHeight - 2 * TX_LIFETIME_BLOCKS) : null);
+
+/**
+ * Drop closed records whose transaction is long past its lifetime; an open one is never dropped. `expiry`: the last valid
+ * height of a transaction being sent NOW, so the chain is at least at `expiry - TX_LIFETIME_BLOCKS`. The record's job was
+ * to refuse the same bytes again, and the chain itself refuses them once their blockhash is that old. → how many went.
+ */
+export function pruneClosed(attempts, expiry, keep = CLOSED_KEEP_BLOCKS) {
+  if (!Number.isSafeInteger(expiry)) return 0;
+  let n = 0;
+  for (const [key, a] of Object.entries(attempts)) {
+    if (!isOpen(a) && Number.isSafeInteger(a.lastValidBlockHeight) && a.lastValidBlockHeight + keep < expiry - TX_LIFETIME_BLOCKS) { delete attempts[key]; n++; }
+  }
+  return n;
+}

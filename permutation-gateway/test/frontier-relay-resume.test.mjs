@@ -7,7 +7,10 @@ import path from 'node:path';
 import { createStateStore } from '../src/config.mjs';
 import { loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, validateAgentDepositSends, validateRelayRecords } from '../src/frontier/config.mjs';
 import { QUOTA, QuotaBook } from '../src/frontier/quota.mjs';
-import { sponsor } from '../src/frontier/routes/relay.mjs';
+import { relayRoutes, settleOpenSends, sponsor, SETTLE_ASK_AFTER_MS, SETTLE_EVERY_MS } from '../src/frontier/routes/relay.mjs';
+import { busyPayers, CLOSED_KEEP_BLOCKS, landingFloor, pruneClosed } from '../src/frontier/relay-attempts.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
+import { PayerPool } from '../src/frontier/payers.mjs';
 import { RateLimiter, ReplayCache } from '../src/guards.mjs';
 
 function fixture(t, extra = []) {
@@ -175,6 +178,84 @@ test('restart: a record no relay writes is still refused', t => {
   refused('no signature', a => { delete a.signature; });
   refused('no lifetime', a => { a.lastValidBlockHeight = null; });
   refused('a quota nobody can hold', (a, s) => { s.quota['addr:203.0.113.9'].left = 2 * QUOTA.burst + 1; });
+});
+
+// ---- launch lane 2: open sends are settled together, closed records go, and a waiting payer is not handed out ------------
+const sigOf = i => String.fromCharCode(65 + i).repeat(87);   // (told apart by the fakes only; nothing decodes them)
+const FINAL = { confirmationStatus: 'finalized', err: null };
+/** A pool of `n` stand-in payers P0… (addresses only: no key is derived). */
+function standInPool(n, pick = 0) {
+  const pool = Object.create(PayerPool.prototype);
+  return Object.assign(pool, { keys: Array.from({ length: n }, (_, i) => ({ publicKey: { toBase58: () => `P${i}` } })), balances: Array(n).fill(null), minLamports: 0, randomIndex: k => Math.min(pick, k - 1) });
+}
+
+test('GET /f/relay passes over a payer whose last send is not final yet, and starts settling the open sends', async t => {
+  const { store } = fixture(t);
+  Object.assign(store.state.relayPending, { a: openSend({ feePayer: 'P0', signature: sigOf(0) }), b: openSend({ feePayer: 'P1', signature: sigOf(1), status: 'finalized', outcome: 'landed' }) });
+  let asked = null;
+  const ctx = { store, pool: standInPool(3), programId: 'p', blockhashes: { latest: async () => ({ blockhash: 'h', lastValidBlockHeight: 150 }) }, chain: { season: async () => { throw new RouteError(503, 'no season read here', 'WorldUnavailable'); } },
+    connection: { getSignatureStatuses: async s => { asked = s; return { value: [FINAL] }; } }, quota: {}, log: () => {} };
+  const get = async () => (await relayRoutes['GET /f/relay'](ctx, { url: new URL('http://x/f/relay') })).body.feePayer;
+  assert.equal(await get(), 'P1', 'P0 waits; P1\'s send is final');
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(asked, [sigOf(0)]); assert.equal(store.state.relayPending.a.outcome, 'landed');
+  assert.equal(await get(), 'P0', 'settled without a player having met it');
+  // every payer waiting, or none funded: a payer is still named
+  const busy = new Set(['P0', 'P1', 'P2']);
+  assert.ok(standInPool(3).draw({ avoid: busy }));
+  const poor = standInPool(3); poor.minLamports = 5; poor.balances = [9, 1, 9];
+  assert.equal(poor.draw({ avoid: new Set(['P0']) }).publicKey.toBase58(), 'P2', 'a payer below the floor is not used instead');
+  assert.equal(poor.draw({ avoid: busy }).publicKey.toBase58(), 'P0');
+});
+
+test('settling: one status read closes what is final; a send the chain does not know is closed on proof only; a failed save changes nothing', async t => {
+  const { store, resume } = fixture(t);
+  const p = store.state.relayPending;
+  const keys = ['landed', 'failed', 'confirmed', 'lost'].map((_, i) => `msg:${String(i).repeat(64)}`);
+  keys.forEach((k, i) => { p[k] = openSend({ signature: sigOf(i), feePayer: `P${i}` }); });
+  let reads = 0, first = 999, down = false;
+  const rows = { [sigOf(0)]: FINAL, [sigOf(1)]: { confirmationStatus: 'finalized', err: { x: 1 } }, [sigOf(2)]: { confirmationStatus: 'confirmed', err: null } };
+  const lines = [];
+  const ctx = { store, log: l => lines.push(l), connection: { getSignatureStatuses: async s => { reads++; if (down) throw new Error('429'); return { value: s.map(x => rows[x] ?? null) }; }, getBlockHeight: async () => 151, getTransaction: async () => null, getFirstAvailableBlock: async () => first } };
+  const T = 1_000_000, state = () => keys.map(k => p[k].outcome ?? p[k].status);
+  const save = store.save; store.save = () => { throw new Error('disk full'); };
+  await assert.rejects(settleOpenSends(ctx, T), /disk full/);
+  assert.deepEqual(state(), ['submitted', 'submitted', 'submitted', 'submitted']);
+  store.save = save;
+  assert.equal(await settleOpenSends(ctx, T + 1), 0, 'not again at once'); assert.equal(reads, 1);
+  const both = await Promise.all([settleOpenSends(ctx, T + SETTLE_EVERY_MS), settleOpenSends(ctx, T + 2 * SETTLE_EVERY_MS)]);
+  assert.deepEqual(both, [2, 0], 'one at a time'); assert.equal(reads, 2);
+  assert.deepEqual(state(), ['landed', 'failed', 'submitted', 'submitted']);
+  assert.deepEqual([...busyPayers(p)], ['P2', 'P3']);
+  // past its lifetime but the node's history starts later: open, and said so once
+  await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS); await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS + SETTLE_EVERY_MS);
+  assert.equal(state()[3], 'submitted'); assert.equal(lines.length, 1); assert.match(lines[0], /P3/);
+  first = 50;
+  assert.equal(await settleOpenSends(ctx, T + SETTLE_ASK_AFTER_MS + 700_000), 1); assert.equal(state()[3], 'expired');
+  down = true; await assert.rejects(settleOpenSends(ctx, T + 2_000_000), /429/); down = false;
+  rows[sigOf(2)] = FINAL; assert.equal(await settleOpenSends(ctx, T + 3_000_000), 1, 'a failed read does not stop the next round');
+  keys.forEach(k => { p[k].signature = SIG; }); store.save();
+  assert.doesNotThrow(() => requireExistingRelayFiles(resume), 'what it wrote loads again');
+});
+
+test('a record without a slot (an old one, or its read failed) can still be proven dropped, from its lifetime; never from less history', async t => {
+  assert.deepEqual([landingFloor({ slotFloor: 77, lastValidBlockHeight: 9_000 }), landingFloor({ slotFloor: null, lastValidBlockHeight: 9_000 }), landingFloor({ lastValidBlockHeight: 100 }), landingFloor({})], [77, 8_700, 0, null]);
+  for (const [first, closes] of [[8_700, true], [8_701, false]]) {
+    const { store } = fixture(t);
+    const old = openSend({ lastValidBlockHeight: 9_000 }); delete old.feePayer; delete old.slotFloor;
+    store.state.relayPending[`sig:${SIG}`] = old;
+    const node = { getSignatureStatuses: async () => ({ value: [null] }), getBlockHeight: async () => 9_001, getTransaction: async () => null, getFirstAvailableBlock: async () => first };
+    if (closes) { await relayClosesOpenSend(store, node); assert.equal(old.outcome, 'expired'); }
+    else await assert.rejects(relayClosesOpenSend(store, node), /no finalized outcome/);
+  }
+});
+
+test('closed records go a day after their transaction could last land; an open one never does', () => {
+  const rec = (h, extra = {}) => openSend({ status: 'finalized', outcome: 'landed', lastValidBlockHeight: h, ...extra });
+  const now = 10_000_000, edge = now - CLOSED_KEEP_BLOCKS, make = () => ({ old: rec(edge - 1), edge: rec(edge), fresh: rec(now), open: openSend({ lastValidBlockHeight: 1 }), odd: rec(undefined) });
+  const p = make();
+  assert.equal(pruneClosed(p, now + 150), 1); assert.deepEqual(Object.keys(p), ['edge', 'fresh', 'open', 'odd']);
+  for (const bad of [undefined, null, NaN, 'x']) { const q = make(); assert.equal(pruneClosed(q, bad), 0); assert.equal(Object.keys(q).length, 5); }
 });
 
 test('agent resume refuses a missing or malformed signed-deposit journal', () => {

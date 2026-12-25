@@ -46,7 +46,7 @@ import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING
 import { layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 import { fateOf, slotFloorOf } from '../agent/fate.mjs';
-import { RELAY_OUTCOMES } from '../relay-attempts.mjs';
+import { RELAY_OUTCOMES, busyPayers, landingFloor, openAttempts, pruneClosed } from '../relay-attempts.mjs';
 export { residentTurnOf };
 
 /** Per-signer limits (on top of the per-address ones and the quotas). */
@@ -144,33 +144,77 @@ const residentTurnRouteError = e => (e instanceof ResidentTurnError
 // (Q-RPB-1 ★(c)) scope pending-finality blocking per fee payer; legacy persisted entries without feePayer block any payer.
 const attemptMatchesPayer = (attempt, feePayer) => !attempt.feePayer || !feePayer || attempt.feePayer === feePayer;
 
+/** Close `attempt` with its final `outcome` and save; a save that fails leaves it open. */
+function closeAttempts(ctx, closed) {
+  const before = closed.map(([attempt]) => ({ status: attempt.status, outcome: attempt.outcome }));
+  for (const [attempt, outcome] of closed) { attempt.status = 'finalized'; attempt.outcome = outcome; }
+  try { ctx.store.save(); } catch (e) {
+    closed.forEach(([attempt], i) => { attempt.status = before[i].status; if (before[i].outcome === undefined) delete attempt.outcome; else attempt.outcome = before[i].outcome; });
+    throw e;
+  }
+}
+
+const attemptFate = (ctx, attempt) => fateOf(ctx.connection, {
+  signature: attempt.signature,
+  lastValidBlockHeight: attempt.lastValidBlockHeight,
+  slotFloor: landingFloor(attempt),
+}, { fullHistory: Boolean(ctx.fullHistory) });
+
 /** RPC acknowledgement is submission, not finality. Block another sponsor
  * write on the same fee payer until its signed attempts have a finalized or
  * proven-expired chain outcome (Q-RPB-1 ★(c), Q-RPB-2 ★(a)). */
 async function requireNoUnfinalizedRelaySend(ctx, feePayer = null) {
   const attempts = ctx.store.state.relayPending ??= {};
-  for (const attempt of Object.values(attempts)) {
-    if (attempt.status === 'finalized' || !attemptMatchesPayer(attempt, feePayer)) continue;
-    const { fate } = await fateOf(ctx.connection, {
-      signature: attempt.signature,
-      lastValidBlockHeight: attempt.lastValidBlockHeight,
-      slotFloor: attempt.slotFloor ?? null,
-    }, { fullHistory: Boolean(ctx.fullHistory) });
+  for (const attempt of openAttempts(attempts)) {
+    if (!attemptMatchesPayer(attempt, feePayer)) continue;
+    const { fate } = await attemptFate(ctx, attempt);
+    if (attempt.status === 'finalized') continue;   // (settleOpenSends closed it meanwhile)
     if (!RELAY_OUTCOMES.includes(fate)) {
       throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: attempt.signature });
     }
-    attempt.status = 'finalized';
-    attempt.outcome = fate;
-    try { ctx.store.save(); } catch {
-      attempt.status = 'unknown';
-      delete attempt.outcome;
+    try { closeAttempts(ctx, [[attempt, fate]]); } catch {
       throw new RouteError(503, 'cannot durably record the final relay outcome', 'RelayPending', { signature: attempt.signature });
     }
   }
 }
 
+/** How often the open sends are looked at together, and when one the chain does not know is asked about in full. */
+export const SETTLE_EVERY_MS = 10_000, SETTLE_ASK_AFTER_MS = 90_000, SETTLE_ASK_AGAIN_MS = 600_000;
+/**
+ * Close the open sends the chain has an answer for, all with ONE status read. Before, only the next transaction with the
+ * same payer did that, so a payer kept its open send until a player drew it and was refused. A send the chain does not
+ * know is given to `fateOf` (one per round, after its lifetime): it is closed only on proof, never on time alone.
+ * Started by GET /f/relay and not waited for; at most one at a time. → how many were closed.
+ */
+export async function settleOpenSends(ctx, now = Date.now()) {
+  const w = ctx.relaySettle ??= { at: -Infinity, running: false, ask: new Map() };
+  if (w.running || now - w.at < SETTLE_EVERY_MS) return 0;
+  const open = openAttempts(ctx.store.state.relayPending).slice(0, 256);   // (the status read's own limit)
+  if (!open.length) return 0;
+  w.running = true; w.at = now;
+  try {
+    const rows = (await ctx.connection.getSignatureStatuses(open.map(a => a.signature), { searchTransactionHistory: true }))?.value ?? [];
+    const closed = [], silent = [];
+    open.forEach((a, i) => {
+      if (rows[i]?.confirmationStatus === 'finalized') closed.push([a, rows[i].err ? 'failed' : 'landed']);
+      else if (!rows[i]) { if (!w.ask.has(a.signature)) w.ask.set(a.signature, now + SETTLE_ASK_AFTER_MS); silent.push(a); }
+    });
+    const due = silent.filter(a => w.ask.get(a.signature) <= now).sort((a, b) => w.ask.get(a.signature) - w.ask.get(b.signature))[0];
+    if (due) {
+      w.ask.set(due.signature, now + SETTLE_ASK_AGAIN_MS);
+      const { fate, why } = await attemptFate(ctx, due);
+      if (RELAY_OUTCOMES.includes(fate)) closed.push([due, fate]);
+      else if (fate === 'unknown') ctx.log?.(`f/relay: the outcome of ${due.kind} ${due.signature} stays unknown (${why}); ${due.feePayer ? `payer ${due.feePayer} is` : 'it names no payer, so ALL payers are'} held back`);
+    }
+    const still = closed.filter(([a]) => a.status !== 'finalized');
+    if (still.length) closeAttempts(ctx, still);
+    for (const [a] of closed) w.ask.delete(a.signature);
+    return still.length;
+  } finally { w.running = false; }
+}
+
 function unfinalizedRelaySend(attempts, feePayer = null) {
-  return Object.values(attempts).find(attempt => attempt.status !== 'finalized' && attemptMatchesPayer(attempt, feePayer)) ?? null;
+  return openAttempts(attempts).find(attempt => attemptMatchesPayer(attempt, feePayer)) ?? null;
 }
 
 /** The game day and the lamport cap for quotas, from the chain. */
@@ -194,7 +238,7 @@ async function quotaFrame(ctx) {
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', lastValidBlockHeight, onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -280,7 +324,9 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     // Read again right before the bytes leave: a transfer that landed while this request was simulated refuses it.
     const late = await residentRefusal(ctx, residentCitizen, shape.authority);
     if (late) throw residentRouteError(late);
-    expiry = await blockhashes.expiryOf(tx.recentBlockhash, lastValidBlockHeight);
+    // (without the client's own `lastValidBlockHeight`: a too low one would let this send count as expired while it can
+    //  still land. For a blockhash this relay does not know, the latest one's bound is never too low.)
+    expiry = await blockhashes.expiryOf(tx.recentBlockhash);
     // Another request may have reached sendRawTransaction while this one
     // simulated. Check again immediately before the durable attempt write.
     const pending = unfinalizedRelaySend(attempts, shape.feePayer);
@@ -294,6 +340,8 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   }
   // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)).
   const slotFloor = await slotFloorOf(connection);
+  // (closed records whose bytes the chain itself refuses by now make room for the new one)
+  pruneClosed(attempts, expiry);
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
   attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
@@ -312,9 +360,11 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   if (signature !== signedSignature) {
     throw new RouteError(504, 'RPC returned a different signature; relay send outcome is unknown', 'RelayOutcomeUnknown', { signature: signedSignature });
   }
-  attempts[replayKey].status = 'submitted';
+  // (its outcome may be known already, when this answer was slow: a closed record stays closed)
+  const mine = attempts[replayKey];
+  if (mine.status !== 'finalized') mine.status = 'submitted';
   try { ctx.store.save(); } catch {
-    attempts[replayKey].status = 'unknown';
+    if (mine.status === 'submitted') mine.status = 'unknown';
     throw new RouteError(503, 'cannot durably record relay submission', 'RelayPending', { signature: signedSignature });
   }
   onSent?.({ signature, moved });
@@ -500,7 +550,8 @@ export const relayRoutes = {
     } catch (e) {
       if (!(e instanceof RouteError)) throw e;
     }
-    return { body: { feePayer: ctx.pool.draw().publicKey.toBase58(), blockhash, lastValidBlockHeight, programId: ctx.programId, quota: quotaView } };
+    settleOpenSends(ctx).catch(e => ctx.log?.(`f/relay: the open sends could not be settled: ${e.message}`));
+    return { body: { feePayer: ctx.pool.draw({ avoid: busyPayers(ctx.store?.state?.relayPending) }).publicKey.toBase58(), blockhash, lastValidBlockHeight, programId: ctx.programId, quota: quotaView } };
   },
 
   'GET /f/sponsor/join': async ctx => ({ body: ctx.joinSponsor ? ctx.joinSponsor.publicView() : { on: false } }),
@@ -512,11 +563,11 @@ export const relayRoutes = {
     // item25-1-village: the player's first village, when the operator pays for it (else the ordinary path, unchanged)
     const first = await firstVillageOf(ctx, shape);
     if (first) {
-      return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+      return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, ...hooks })) };
     }
     refusePublicRelayOutsideCap(ctx, req);
     const requester = shape.kind === 'settle' ? requesterOf(tx, b) : null;
-    return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+    return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, ...hooks })) };
   },
 
   'POST /f/join': async (ctx, req) => {
@@ -531,7 +582,7 @@ export const relayRoutes = {
     const named = shape.accounts.join_gate;
     if (!gated) {
       if (named !== undefined) throw new RouteError(400, 'relay refused: this season has no join gate; leave the gate account out', 'RelayRejected');
-      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', ...hooks })) };
     }
     if (named !== gate) throw new RouteError(400, 'relay refused: the Join must name the season\'s join gate as its last account (GET /f/season)', 'RelayRejected');
     if (!ctx.gateKey || ctx.gateKey.publicKey.toBase58() !== gate) throw new RouteError(503, 'this relay does not hold the season\'s join-gate key', 'GateUnavailable');
@@ -542,7 +593,7 @@ export const relayRoutes = {
     try {
       // ⑰ no AI residents in paid periods: an invite admits an operator member, marked on chain first.
       await markOperatorMember(ctx, shape.authority);
-      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight,
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join',
         onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n,
         // (item25-1: the free Join is counted first; an invite whose consume fails after it leaves one Join over-counted, never under)
         beforeSend: () => { hooks.beforeSend?.(); ctx.invites.consume(nonce); } })) };
