@@ -14,13 +14,16 @@ import { createLive } from '../screens/liveworld.mjs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
 import { attachMapChanges } from '../screens/demomapchanges-world.mjs';
 import * as PA from '../screens/demopact.mjs';
+import { readFileSync } from 'node:fs';
 import * as GOAL from '../demo/src/goalhud.mjs';
+import { lateWords } from '../demo/src/goalwords-late.mjs';
 import * as PACT from '../demo/src/warpact-hud.mjs';
 import { stripBadge } from '../demo/src/warvisuals-hud.mjs';
 import * as WAR from '../demo/src/warvisuals.mjs';
 import { nextSteps } from '../demo/src/nextbtn.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 
+await GOAL.loadLateWords();   // (most of the words below come in a chunk of their own; without it: the last tests)
 const EN = GOAL.TEXT.en, JA = GOAL.TEXT.ja;
 const NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], name = n => NAMES[n];
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
@@ -50,7 +53,7 @@ function holding(g, n, reach, x = {}) {
   const r = structuredClone(g), others = r.castles.filter(c => c.nation !== n).slice(0, 3), hold = r.rules.holdBells, longAt = r.posted + reach;
   for (const c of others) { c.holder = n; c.since = longAt - hold; }
   const p = r.progress.find(y => y.nation === n);
-  Object.assign(p, { captured: 3, capturedLong: r.turn >= longAt ? 3 : 0, reachAt: longAt, castles: others.map(c => ({ ...c, longAt, held: Math.min(hold, r.turn - c.since), long: r.turn >= longAt })) });
+  Object.assign(p, { captured: 3, capturedLong: r.turn >= longAt ? 3 : 0, reachAt: longAt, castles: others.map(c => ({ ...c, from: c.since, longAt, held: Math.min(hold, r.turn - c.since), long: r.turn >= longAt })) });
   return Object.assign(r, { arriving: [], ...x });
 }
 
@@ -313,4 +316,62 @@ test('every caravan on the road: the card says when the next one can leave', asy
   assert.match(card(on(full)), new RegExp(`Your caravans on the road: ${max} / ${max} Another can leave in 3 turns, when the first of them arrives\\.`));
   assert.match(card(on(full), JA), /いちばん早い隊商が3ターン後に着きます。着くと、次を送れます。/);
   assert.doesNotMatch(card(on([...full.slice(1), cart(9, 1, (me + 1) % 6)])), /Another can leave/, 'one can leave now');
+});
+
+// ------------------------------------------------------------------ the words that come later (goalwords-late.mjs, a chunk of its own)
+
+/** The records the tests above are made of: a whole war, with a hold that is complete, a rival's, the marker's, a full road, armies on their way and what they left. */
+async function moments() {
+  const war = await idleWar(), me = 2, out = war.filter((g, k) => k % 3 === 0 || g.turn - g.posted > 48);
+  for (const T of [49, 50, 51]) out.push(holding(at(war, T), me, 50), holding(at(war, T), 4, 50), holding(at(war, T), me, 50, { arriving: [] }));
+  const g = at(war, 50), e = g.exploration, c = g.castles[me];
+  if (e) out.push({ ...g, exploration: { ...e, holder: me, since: g.turn - e.rules.holdBells } });
+  out.push({ ...g, economy: { ...g.economy, onRoad: g.economy.rules.maxOnRoad, caravans: Array.from({ length: g.economy.rules.maxOnRoad }, (_, k) => ({ id: k, nation: me, hex: { q: 0, r: 0 }, load: 50, cargo: [50, 0, 0], arrive: g.turn + 2 + k, route: [] })) } });
+  out.push({ ...g, castles: g.castles.map(x => (x === c ? { ...x, holder: me } : x)), inbound: [{ castle: { nation: me, p: c.p, q: c.q, tile: c.tile }, nation: 0, troops: 183, arrive: g.turn + 2, guard: 110 }],
+    stood: [{ host: '9', nation: me, unit: 0, mine: true, what: 'castle', whose: me, at: { p: c.p, q: c.q, tile: c.tile }, had: 200, left: 40, end: 'home', by: [0], bell: g.turn - 1 }],
+    routs: [{ host: '7', unit: 0, bell: g.turn - 1, told: g.turn, what: 'village', nation: 4, at: { p: 1, q: 1, tile: 3 }, sent: 300, left: 150, why: 'Shielded', until: null }] });
+  return out;
+}
+
+test('before the late words are here, or without them: the card is whole, says nothing of them and nothing false; a notice made of them is not told', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const BARE = await import('../demo/src/goalhud.mjs?without-the-late-words'), words = { en: BARE.TEXT.en, ja: BARE.TEXT.ja };
+  assert.equal(await BARE.loadLateWords(() => Promise.reject(new Error('offline'))), false);
+  assert.equal(words.en.warnInbound, undefined);
+  const records = await moments(), was = lang(), broken = /undefined|NaN|\[object|null/;
+  let more = 0, held = 0, seen = new Set();
+  try {
+    for (const l of ['en', 'ja']) {
+      setLang(l);
+      for (const [i, g] of records.entries()) {
+        const bare = plain(BARE.cardHtml(BARE.cardModel(g), words[l])), full = plain(GOAL.cardHtml(GOAL.cardModel(g), GOAL.TEXT[l]));
+        assert.doesNotMatch(bare, broken); assert.doesNotMatch(full, broken);
+        assert.doesNotMatch(bare, /Not won yet|まだ勝ちは|No council meets again|会議はもう開かれません/);
+        if (/No council meets again|会議はもう開かれません/.test(full)) { held++; assert.doesNotMatch(bare, /Next council|次の会議/, 'and no council that never comes'); }
+        if (full.length > bare.length) more++;
+        for (const prev of [records[i - 1], { ...g, inbound: [], stood: [], routs: [] }].filter(Boolean)) for (const a of BARE.goalAlerts(prev, g)) {
+          if (!BARE.tellable(a)) { seen.add(a.kind); assert.ok(GOAL.tellable(a)); assert.doesNotMatch(GOAL.alertNotice(a).words[l], broken); continue; }
+          for (const w of Object.values(BARE.alertNotice(a).words)) assert.doesNotMatch(w, broken, a.kind);
+        }
+      }
+    }
+  } finally { setLang(was); }
+  assert.ok(more > 10 && held > 0, `the late words are in ${more} cards, ${held} of them after the last council`);
+  assert.ok(['held', 'castleIn', 'stoodLost', 'routed'].every(k => seen.has(k)), [...seen].join(' '));
+  // the chunk can be had again half a minute later: from then on everything is said
+  assert.equal(await BARE.loadLateWords(async () => ({ lateWords })), false, 'not asked for again at once');
+  t.mock.timers.tick(30_000);
+  assert.equal(await BARE.loadLateWords(async () => ({ lateWords })), true);
+  assert.equal(words.en.warnInbound('X', 'Y', 0), GOAL.TEXT.en.warnInbound('X', 'Y', 0));
+});
+
+test('the late words: the same entries in both languages, no word the player never sees; the page fetches them by import() only', () => {
+  const say = n => `${n} turns`, w = lateWords({ turnsEn: say, whenEn: say, whenJa: say, manyEn: () => false, num: String, nationName: String }).words, shape = x => (x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, shape(x[k])])) : typeof x);
+  assert.deepEqual(shape(w.en), shape(w.ja));
+  assert.equal(Object.keys(w.en).filter(k => k in (GOAL.TEXT.en)).length, Object.keys(w.en).length);
+  const src = f => readFileSync(new URL(`../demo/src/${f}`, import.meta.url), 'utf8'), late = src('goalwords-late.mjs'), [en, ja] = [late.slice(late.indexOf('\n  en: {'), late.indexOf('\n  ja: {')), late.slice(late.indexOf('\n  ja: {'))].map(x => x.replace(/^\s*\/\/.*$/gm, ''));
+  assert.doesNotMatch(en, /\bbell \d|\bsecret|beacon|\bsettle[ds]?\b|settlement|\bseed\b|site ticket|keeper|lamport|[\u3040-\u30ff\u4e00-\u9fff]/i);
+  assert.doesNotMatch(ja, /第[\d,]+鐘|秘密|ビーコン|精算|乱数|入植希望|キーパー|ランポート|区画|M1/);
+  assert.match(src('goalhud.mjs'), /import\('\.\/goalwords-late\.mjs'\)/);
+  assert.doesNotMatch(src('goalhud.mjs') + src('page-app.mjs'), /from '\.\/goalwords-late\.mjs'/);
 });

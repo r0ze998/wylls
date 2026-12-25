@@ -8,7 +8,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
-import { goalAlerts, alertNotice, alertsNotice, WARNING, toldRecord, restoredPrev } from '../demo/src/goalhud.mjs';
+import { goalAlerts, alertNotice, alertsNotice, loadLateWords, WARNING, toldRecord, restoredPrev } from '../demo/src/goalhud.mjs';
+
+await loadLateWords();   // (the words of these notices come in a chunk of their own)
 
 const ROUTED = 6;
 let seq = 0;
