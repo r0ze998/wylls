@@ -842,7 +842,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     },
 
     /** The chain's word on a march this gateway sent; `expired` once its blockhash is no longer valid and it is unknown. */
-    async marchStatus(body, name = 'Depart') {
+    async marchStatus(body, _meta, name = 'Depart') {   // (the routes hand every step a second argument, {ip})
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_MARCH_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) mfail('LocalMarchInvalid');
       const entry = [...seen.values()].find(e => e.signature === body.signature && e.name === name);
       if (!entry) mfail('LocalMarchUnknownSignature');
@@ -904,7 +904,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     async expeditionStatus(body) {
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_EXPEDITION_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) throw new LocalMarchError('LocalMarchInvalid');
       if (![...seen.values()].some(e => e.signature === body.signature && e.name === 'ExpeditionDepart')) throw new LocalMarchError('LocalMarchUnknownSignature');
-      return this.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature: body.signature }, 'ExpeditionDepart');
+      return this.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature: body.signature }, null, 'ExpeditionDepart');
     },
 
     stats: () => ({ history: seen.size }),
