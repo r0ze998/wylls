@@ -264,6 +264,19 @@ const BEACON_KINDS: [&str; 3] = ["anchor", "anchor-multi", "seed"];
 /// waited for it ([`BeaconDuty::plan_late`]).
 const ANCHOR_KINDS: [&str; 2] = ["anchor", "anchor-multi"];
 
+/// keeper-pace: a pass looks this often, this long apart, whether the anchors
+/// it has just sent have landed, before it goes on to the reveals. A march is
+/// revealed only once its anchor was seen; the last anchors of a catch-up's
+/// pass were still on their way when the pass looked, and the next look came
+/// up to eight minutes later, after their window of five.
+const ANCHOR_LOOKS: u32 = 3;
+const ANCHOR_LOOK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// keeper-pace: after this long a pass sends nothing more but reveals; what
+/// is left waits for the next one. So a march whose anchor landed late is
+/// looked at again in time.
+const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
 const BEACON_LOG_KINDS: [&str; 1] = ["beacon-log"];
@@ -1813,6 +1826,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
+                    let sent = r.sent;
                     self.engine
                         .send_kinds(
                             &self.port,
@@ -1823,6 +1837,18 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                             Some(&ANCHOR_KINDS),
                         )
                         .await;
+                    let looks = if r.sent > sent { ANCHOR_LOOKS } else { 0 };
+                    for _ in 0..looks {
+                        tokio::time::sleep(ANCHOR_LOOK_AFTER).await;
+                        let waits = self
+                            .beacon
+                            .see_landed(&t, &self.port, &mut self.engine)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        if !waits {
+                            break;
+                        }
+                    }
                     if rep.chain_at_send.is_none() && r.sent > 0 {
                         rep.chain_at_send = self.engine.last_send_chain_slot;
                     }
@@ -2069,14 +2095,17 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
             self.health.beat_from(false, e, p, None);
         };
+        let began = crate::clock::now();
+        let in_time = |w: &engine::WriteSpec| w.class == Class::W || began.elapsed() < SEND_FOR;
         self.engine
-            .send_watched(
+            .send_some(
                 &self.port,
                 &mut self.payers,
                 self.journal.as_ref(),
                 slot,
                 &mut r,
                 None,
+                in_time,
                 Some(&mut watch),
             )
             .await;
@@ -2124,12 +2153,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 phase(&mut rep, "closes", reads);
                 let sent = r.sent;
                 self.engine
-                    .send(
+                    .send_some(
                         &self.port,
                         &mut self.payers,
                         self.journal.as_ref(),
                         slot,
                         &mut r,
+                        None,
+                        in_time,
+                        None,
                     )
                     .await;
                 if rep.chain_at_send.is_none() && r.sent > sent {

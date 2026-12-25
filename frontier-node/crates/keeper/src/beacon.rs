@@ -428,6 +428,40 @@ impl BeaconDuty {
         Ok(())
     }
 
+    /// Reads the anchors that were sent and not seen on chain yet; whether
+    /// one is still missing. A march is revealed only after its anchor was
+    /// seen ([`crate::play`]), and the anchor opens the window when it lands.
+    pub async fn see_landed<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+    ) -> PortResult<bool> {
+        let chunks = self.chunks().len();
+        let next = self.next_bell.unwrap_or(0);
+        let sent: Vec<u32> = (next..self.looked_to)
+            .filter(|&b| {
+                (0..chunks).any(|i| engine.first_slot(&multi_key(b, i)).is_some())
+                    && !self.missing(b).is_empty()
+            })
+            .collect();
+        self.read_anchors(t, port, engine, &sent).await?;
+        self.advance();
+        // (those behind the scan window: a duty that needs one reads it)
+        let mut behind: Vec<Address> = vec![];
+        for k in engine.pending_keys() {
+            if let (Some(_), Some((b, _, Some(mask)))) =
+                (engine.first_slot(&k), parse_multi_key(&k))
+            {
+                let named = (0..16u8).filter(|r| mask & (1 << r) != 0);
+                behind.extend(named.map(|r| t.addrs.anchor(b, r)));
+            }
+        }
+        let unseen =
+            !behind.is_empty() && port.accounts(&behind, 0).await?.iter().any(Option::is_none);
+        Ok(unseen || sent.iter().any(|&b| !self.missing(b).is_empty()))
+    }
+
     /// The scan window: reads the anchors of its bells (each bell once; after
     /// that only the newest, and in [`Self::plan_late`] those in work) and
     /// plans the newest bells' missing ones.
