@@ -1,7 +1,7 @@
 //! v1-load-test: the per-client-address limit on the `/h/*` reads
-//! (`src/readlimit.rs`, `--read-limit`), over real loopback TCP on port 41827
-//! (the v1-load-test range 41826–41829). Behind the TLS proxy the client is
-//! the last `X-Forwarded-For` entry (the peer here is loopback).
+//! (`src/readlimit.rs`, `--read-limit`), over real loopback TCP on a free
+//! port. Behind the TLS proxy the client is the last `X-Forwarded-For` entry
+//! (the peer here is loopback).
 //!
 //!   R1 one address: BURST reads, then 429 TooManyReads with Retry-After
 //!   R2 another address has its own bucket; an IPv6 address shares its /64
@@ -11,7 +11,7 @@
 
 mod common;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use common::tmp;
 use fclient::ports::ChainInfo;
@@ -26,7 +26,8 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
-const PORT: u16 = 41827;
+/// The port the test's herald got.
+static PORT: OnceLock<u16> = OnceLock::new();
 
 fn drand() -> ChainInfo {
     ChainInfo {
@@ -70,7 +71,7 @@ fn app(name: &str) -> App {
 /// One request on its own connection; (status, head + body text).
 async fn get(path: &str, xff: Option<&str>) -> (u16, String) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", PORT))
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", *PORT.get().unwrap()))
             .await
             .unwrap();
         let fwd = xff.map_or(String::new(), |a| format!("X-Forwarded-For: {a}\r\n"));
@@ -116,9 +117,10 @@ async fn r1_r4_over_real_tcp() {
         burst: 5.0,
         per_second: 0.01,
     }));
-    let l = tokio::net::TcpListener::bind(("127.0.0.1", PORT))
+    let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
-        .unwrap_or_else(|e| panic!("127.0.0.1:{PORT} must be free: {e}"));
+        .unwrap();
+    PORT.set(l.local_addr().unwrap().port()).unwrap();
     tokio::spawn(server::serve(l, Arc::new(a)));
 
     // R1
