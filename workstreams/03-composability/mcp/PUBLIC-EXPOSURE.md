@@ -321,14 +321,27 @@ routes do not carry them, and the bridge never offers them); any transaction the
 | writes without a key | refused (`KeyRequired`) | `WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1` |
 | session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
 | per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
-| playing sessions | 3 per client address, 200 in all | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
+| playing sessions | 3 per client address, 200 in all. A session holds a place once one of its writes was taken; before that only while its try is in flight | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
+| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try behind them); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
 | per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
-| whole server | 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
+| whole server | writes the gateway takes: 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
+| whole server, refused tries included | 60 at once then 5 a second reach the gateway (3 and 5 times `_PLAY_RATE`); newcomers leave the last quarter to sessions that play, networks with refused tries behind them the last half | follows `…_PLAY_RATE` |
+| wider network | an IPv6 client counts by its /64; every "per client address" limit of this table also holds, three times as large, for the IPv6 /48 around it. Some mobile and hosting providers put many customers in one /48; those share it (6 entries a day at the default), so the factor is a setting | `…_PLAY_WIDE_FACTOR` |
 | world | the gateway must serve the program, cluster and world id of the herald this server is pinned to, else `WrongWorld` | the pin (§11) is required with play; devnet or localnet only |
 
-Rate tokens and a session's tries are never given back. A day unit is given back only when the gateway answered a
-refusal before sending anything (a 4xx, or a 5xx carrying its own code); a lost answer or an uncoded 5xx stays counted
-(it may have left). The day here is the UTC day; the gateway's book uses the operator's day (JST). All of it lives in
+**A refused try costs only the caller** (2026-12-25). When the gateway refused a write before sending anything (a 4xx, or
+its own coded 503), the playing place, the day's units and the server-wide token are given back; the caller's own tokens
+(session, address, /48) and the session's tries are not. The server-wide token is taken last, so a write that another
+rule stops never costs one. A write that may have been sent stays counted in full: a lost answer, an uncoded 5xx, a 504
+(`RelayOutcomeUnknown`) and a 502 (`LocalActSendRefused`, which the gateway answers after its send). While a try is in
+flight its day units are held, not used: when only such holds are in the way the answer is "try again in a moment"
+(`PlayRateLimited`), never `PlayDailyCap`. Refusals that are nobody's mistake (429, 503, and the 409s for a duplicate, an
+expired blockhash or a turn already used) do not count towards a newcomer's refused tries; any other
+409 does. Before, a refused try kept both its place and its server-wide token.
+
+In `dry-run` nothing is forwarded, so nothing tells junk from play: every well-formed write counts like a taken one.
+
+The day here is the UTC day; the gateway's book uses the operator's day (JST). All of it lives in
 memory: a restart starts the day again — the gateway's book, which is durable, is the money bound.
 
 **Why the server's own day caps are below the gateway's.** World 4's gateway pays for 60 Joins + first villages and
@@ -341,9 +354,11 @@ to them (Q-P1MCP-2).
 | Case | What stops it |
 |---|---|
 | Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
-| One network farming entries with fresh keys | 2 entries per address per day here; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player |
-| Many sessions from one address | 3 playing sessions per address; a session's cap and age; day caps are per address, not per session |
-| Garbage "transactions" to burn gateway time | shape check before any forward; session + address + server buckets; a session's 400 tries |
+| One network farming entries with fresh keys | 2 entries per address per day here, 6 per IPv6 /48; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player. The day's cap is a spending limit that everybody shares; it does not tell callers apart |
+| Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48; a session's cap and age; day caps are per address, not per session |
+| Garbage "transactions" to burn gateway time | shape check before any forward; session, address and /48 buckets; the server's bucket for all tries; the newcomers' small room and their wait after refused tries; a session's 400 tries |
+| Garbage "transactions" to keep others from playing | a refused try holds no place, no day unit and no server-wide token (above); newcomers from networks with no refused try keep half of the newcomers' room (test/public-play-abuse.test.mjs: a hundred junk networks next to honest players) |
+| A flood of `initialize` to push out other callers' sessions | 10,000 open sessions are kept; past that one older than a session may be goes first, then the oldest of the network that holds the most |
 | A forged `X-Forwarded-For` to dodge per-network limits | the server sends one value, taken from the right-most entry its own trusted proxy appended (§7), or the peer; a client-written entry is never forwarded |
 | Replaying a signed transaction | the gateway's replay barrier (durable `relayPending` + claim): 409 `Duplicate`, passed on as an answer |
 | A swapped herald or gateway | the world pin on the herald (§11) and the same-world check on the gateway before every write |
