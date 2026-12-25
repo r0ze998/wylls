@@ -134,6 +134,7 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
     };
     let (f, s) = (&v["funding"], &v["settling"]);
     let (sol, wallets) = (&f["sol"], &f["wallets"]);
+    let (stuck, lost) = (&v["stuck"], &v["lost"]);
     let age = (now - at).max(0);
     json!({
         "report": if age > SILENT_AFTER { "silent" } else { "fresh" },
@@ -169,6 +170,15 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "lagTurns": num(s, "lag_turns"),
             "lateProvinces": num(s, "late_provinces"),
             "turnsPerHour": num(s, "turns_per_hour"),
+        },
+        "stuck": {
+            "by": word(stuck, "by", &["journal", "node", "write", "pass"]),
+            "secs": num(stuck, "secs"),
+        },
+        "lost": {
+            "ordinary": num(lost, "ordinary"),
+            "wide": num(lost, "wide"),
+            "lastAt": num(lost, "last_at"),
         },
     })
 }
@@ -292,7 +302,21 @@ mod tests {
             }
         }
         walk(String::new(), &v, &mut nulls);
-        assert_eq!(nulls, [".funding.unpaidSince", ".settling.turnsPerHour"]);
+        nulls.sort();
+        let empty = [
+            ".funding.unpaidSince",
+            ".lost.lastAt",
+            ".settling.turnsPerHour",
+            ".stuck.by",
+            ".stuck.secs",
+        ];
+        assert_eq!(nulls, empty);
+        // A keeper that cannot send, and one whose word is not known here.
+        for (by, want) in [("journal", json!("journal")), ("T0P", Value::Null)] {
+            let file = json!({"v": 1, "at": 5, "stuck": {"by": by, "secs": 90}});
+            let v = keeper_json(Some(file.to_string().as_bytes()), 5);
+            assert_eq!(v["stuck"], json!({"by": want, "secs": 90}));
+        }
         // A keeper that stopped writing is silent.
         let v = keeper_json(Some(FILE), 6_000 + SILENT_AFTER + 1);
         assert_eq!(v["report"], "silent");

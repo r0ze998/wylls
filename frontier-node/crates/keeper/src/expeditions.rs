@@ -121,6 +121,9 @@ pub struct ExpeditionDuty {
     pub landed: Vec<(String, u64)>,
     /// Refused writes `(key, why)`.
     pub refused: Vec<(String, String)>,
+    /// keeper-silent: the marches lost since the keeper last took these: when
+    /// the window of each closed.
+    pub lost: Vec<i64>,
     /// Verified public signatures by round (T(arrive)).
     sigs: BTreeMap<u64, [u8; 48]>,
 }
@@ -380,6 +383,7 @@ impl ExpeditionDuty {
     /// Gives the Reveal of a march up (its other steps go on). Returns the
     /// decision's words.
     fn give_up(&mut self, id: MarchId, why: String, missed: Option<i64>) -> String {
+        self.lost.extend(missed);
         let words = format!("Reveal given up: {why}");
         self.unrevealed.insert(id, Unrevealed { why, missed });
         words
@@ -2389,6 +2393,7 @@ mod tests {
             assert_eq!(w.round().await, vec![]);
             let lost = &w.duty.unrevealed[&m.id()];
             assert_eq!(lost.missed, Some(bell_end() + 302), "{lost:?}");
+            assert_eq!(w.duty.lost, [bell_end() + 302]);
             assert!(w.duty.stopped.is_empty());
         }
     }

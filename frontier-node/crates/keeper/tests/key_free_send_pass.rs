@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 99] = [
+const SELECTED: [&str; 103] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -69,6 +69,8 @@ const SELECTED: [&str; 99] = [
     "health::tests::fkc_health_the_turns_behind_are_paid_first",
     // keeper-reserve: a top-up reaches the writes that need it
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
+    "health::tests::fkc_health_a_keeper_that_gets_nothing_done_says_why",
+    "health::tests::fkc_health_a_lost_march_is_said_once",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
     "front::tests::fkc_reserve_every_write_kind_is_listed",
     "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
@@ -84,6 +86,7 @@ const SELECTED: [&str; 99] = [
     "tests::fkc_marches_a_turn_opens_at_its_end_if_its_marches_are_known",
     "tests::fkc_marches_a_lost_anchor_goes_out_again_in_the_same_pass",
     "tests::fkc_pace_the_last_send_of_a_pass_posts_no_anchor",
+    "tests::fkc_loud_passes_that_all_fail_are_said",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
     "pace::fkc_pace_a_stop_of_100_turns_is_caught_up",
@@ -102,6 +105,7 @@ const SELECTED: [&str; 99] = [
     "engine::tests::fkc_marches_the_window_that_closes_first_goes_first",
     "engine::tests::fkc_marches_what_stands_on_chain_is_not_sent_again",
     "engine::tests::fkc_marches_a_reveal_is_repeated_when_it_could_have_landed",
+    "engine::tests::fkc_loud_sends_that_fail_are_remembered_until_one_works",
     "reads::tests::fkc_marches_a_failed_read_is_made_again",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_the_marches_of_a_turn_are_read_together",
     "play::reveal_secrecy_keyfree_tests::fkc_marches_only_open_windows_are_looked_at",
