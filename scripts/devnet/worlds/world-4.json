@@ -1,0 +1,30 @@
+{
+  "schema": "wylls-watch-world-v1",
+  "note": "What world-watch.mjs must see for WORLD 4. Program, season id and ports come from the profile; only what the profile lacks is here. No wallet address, no host name: those are the operator's (--wallets, --public-host).",
+  "world": 4,
+  "label": "World 4",
+  "profile": "../devnet-world4-profile.json",
+  "seasonAddress": "9uW8wKQrdVrUMNgFTCW7Rk6spALbeppocbc3cBBG5nwx",
+  "freeStart": true,
+  "funds": [
+    { "key": "keeper", "label": "keeper funders", "ja": "ターンを進める係（キーパー）の財布", "minSol": 1, "minEach": 0.1, "solPerDay": 2 },
+    { "key": "relay", "label": "wallet that fills the relay pool (it pays the players' fees)", "ja": "遊ぶ人の手数料を払う財布", "minSol": 0.3, "solPerDay": 0.3 }
+  ],
+  "processes": [
+    { "key": "herald", "label": "herald", "ja": "画面用サーバー（ヘラルド）", "all": ["frontier-herald ", "--program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes"] },
+    { "key": "gateway", "label": "gateway", "ja": "命令の受付（ゲートウェイ）", "all": ["frontier/server.mjs ", "--program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes"] },
+    { "key": "keeper", "label": "keeper A", "ja": "ターンを進める係（キーパー）", "all": ["world4/", "frontier-keeper --config "] },
+    { "key": "judges", "label": "judges", "ja": "目標の審判", "all": ["devnet-world4-judges.mjs "] },
+    { "key": "residents", "label": "AI residents' supervisor", "ja": "AI住民の見張り役", "all": ["ai-supervisor.mjs --config "] },
+    { "key": "tunnel", "label": "tunnel", "ja": "公開用のトンネル", "all": ["cloudflared", "127.0.0.1:41240"] }
+  ],
+  "units": [
+    { "key": "herald", "unit": "wylls-herald.service", "ja": "画面用サーバー（ヘラルド）" },
+    { "key": "gateway", "unit": "wylls-gateway.service", "ja": "命令の受付（ゲートウェイ）" },
+    { "key": "keeper", "unit": "wylls-keeper.service", "ja": "ターンを進める係（キーパー）" },
+    { "key": "judges", "unit": "wylls-world4-judges.service", "ja": "目標の審判" },
+    { "key": "mcp", "unit": "wylls-mcp-public.service", "ja": "AI用の接続口（MCP）" },
+    { "key": "residents", "unit": "wylls-ai-supervisor.service", "ja": "AI住民の見張り役" },
+    { "key": "tunnel", "unit": "wylls-tunnel.service", "ja": "公開用のトンネル" }
+  ]
+}

@@ -1,0 +1,363 @@
+// world-watch.mjs and its checks, one by one: limits on both sides, what must not be mistaken for progress, what must never be
+// printed. Made-up data only; no socket, no port, no key. (The night of the freeze as a whole: world-watch-freeze.test.mjs.)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+  residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
+import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
+import { fromHealth } from '../production/status-view.mjs';
+import { seasonPda } from '../../../permutation-gateway/client/src/frontier/addresses.mjs';
+import { DEVNET_GENESIS_HASH, GENESIS, PROGRAM, SEASON, answer, chainFetch, freezeWorld, heraldFetch } from './fixtures/freeze-world.mjs';
+
+const NOW = GENESIS + 100 * 600 + 30; // turn 100
+const season = { genesisTs: GENESIS, bellSecs: 600, statusName: 'Running', programId: PROGRAM, seasonAddress: SEASON };
+const level = (checks, key) => checks.find((c) => c.key === key)?.level;
+const WALLET = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
+const args = (...more) => parseArgs(['--world', '4', '--state', '/made-up/state.json', ...more]);
+const quietIo = (over = {}) => ({ now: () => NOW, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, cert: async () => ({ validTo: (NOW + 60 * 86400) * 1000, authorized: true }), ...over });
+const healthy = () => freezeWorld({ lateFrom: Infinity, stopAt: Infinity });
+
+test('the world files: right program, season address and loopback herald; another cluster or season is refused', () => {
+  for (const [n, port] of [['4', 41240], ['3', 41140]]) {
+    const w = loadWorld(n);
+    assert.equal(w.world, Number(n));
+    assert.equal(w.herald, `http://127.0.0.1:${port}`);
+    assert.equal(w.seasonAddress, seasonPda(w.program, w.world)[0], `world ${n}: the season address is the PDA of its program and season id`);
+    assert.ok(w.funds.length && w.processes.length && w.units.length);
+    const text = fs.readFileSync(new URL(`../worlds/world-${n}.json`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /\/Users\/|\/home\/|trycloudflare|https?:/, 'no path, host or URL of the operator in a public file');
+  }
+  const files = (world, profile) => (f) => JSON.stringify(f.endsWith('p.json') ? { cluster: 'devnet', programId: PROGRAM, operator: { seasonId: 4 }, services: { herald: { listen: '127.0.0.1:5' } }, ...profile } : { schema: 'wylls-watch-world-v1', world: 4, label: 'W', profile: 'p.json', ...world });
+  assert.equal(loadWorld('/x/w.json', files({}, {})).herald, 'http://127.0.0.1:5');
+  for (const [w, p, why] of [[{}, { cluster: 'mainnet-beta' }, /devnet only/], [{}, { operator: { seasonId: 3 } }, /profile says season 3/], [{}, { services: { herald: { listen: '10.0.0.1:5' } } }, /loopback/], [{ schema: 'x' }, {}, /is not a/], [{}, { programId: 'nope' }, /program id/]]) assert.throws(() => loadWorld('/x/w.json', files(w, p)), why);
+  assert.throws(() => loadWorld('99'), /cannot read world-99\.json/);
+});
+
+test('arguments: the world and the state file must be named; a URL is not a host; typos are refused', () => {
+  assert.throws(() => parseArgs(['--state', '/x']), /--world is required/);
+  assert.throws(() => parseArgs(['--world', '4']), /--state is required/);
+  for (const h of ['https://a.example', 'a.example/path', 'localhost', 'a..example', '-a.example', 'a.example:443']) assert.throws(() => args('--public-host', h), /host name only/, h);
+  assert.equal(args('--public-host', 'play.example').publicHost, 'play.example');
+  assert.throws(() => args('--wallet', 'x'), /unknown argument/);
+  assert.throws(() => args('--wallets'), /needs a value/);
+  assert.throws(() => args('--wallets', '--json'), /needs a value/);
+  assert.deepEqual(args('--disk', '/var/lib:15:5').disk, { path: '/var/lib', warnGiB: 15, failGiB: 5 });
+  assert.throws(() => args('--disk', 'relative'), /absolute path/);
+  assert.deepEqual(args('--log', 'keeper=/a', '--log', 'gateway=/b=c').logs, { keeper: '/a', gateway: '/b=c' });
+});
+
+test('turns: every limit on both sides', () => {
+  const at = (posted, behind) => turnsCheck({ season, nexts: { '0,0': 100 - behind, '1,0': 99 }, posted: [98, 100 - posted], lookedBack: 16, prev: { advancedAt: NOW - 60, next: { '1,0': 98 }, settled: 5, samples: [] }, now: NOW }).checks;
+  for (const [lag, want] of [[2, 'OK'], [4, 'OK'], [5, 'WARN'], [6, 'WARN'], [7, 'FAIL'], [40, 'FAIL']]) assert.equal(level(at(lag, 1), 'turns.posted'), want, `slowest region ${lag} late`);
+  for (const [lag, want] of [[1, 'OK'], [5, 'OK'], [6, 'WARN'], [11, 'WARN'], [12, 'FAIL']]) assert.equal(level(at(2, lag), 'turns.behind'), want, `furthest province ${lag} behind`);
+  const stall = (min, behind = 3) => level(turnsCheck({ season, nexts: { '0,0': 100 - behind }, prev: { advancedAt: NOW - min * 60, next: { '0,0': 100 - behind }, settled: 1, samples: [] }, now: NOW }).checks, 'turns.advance');
+  assert.deepEqual([14, 15, 24, 25].map((m) => stall(m)), ['OK', 'WARN', 'WARN', 'FAIL']);
+  assert.equal(stall(300, 2), 'OK', 'nobody is behind: nothing is due, so nothing stands still');
+});
+
+test('turns: only a settled turn is progress. New land, a province that could not be read, and the first look are not', () => {
+  const stuck = { '0,0': 60, '1,0': 70 };
+  const first = turnsCheck({ season, nexts: stuck, now: NOW }).rec;
+  const later = (nexts, min) => turnsCheck({ season, nexts, prev: { ...first, next: { ...first.next } }, now: NOW + min * 60 });
+  assert.equal(level(later(stuck, 30).checks, 'turns.advance'), 'FAIL');
+  assert.equal(level(later({ ...stuck, '2,0': 65 }, 30).checks, 'turns.advance'), 'FAIL', 'a province that opened is not a settled turn');
+  assert.equal(level(later({ '0,0': 60 }, 30).checks, 'turns.advance'), 'FAIL', 'a province that did not answer is not a settled turn');
+  // … and when the missing one comes back unchanged, that is not progress either
+  const gap = later({ '0,0': 60 }, 10).rec;
+  assert.equal(level(turnsCheck({ season, nexts: stuck, prev: gap, now: NOW + 40 * 60 }).checks, 'turns.advance'), 'FAIL');
+  assert.equal(level(later({ '0,0': 61, '1,0': 70 }, 30).checks, 'turns.advance'), 'OK');
+  const blind = turnsCheck({ season, nexts: {}, prev: first, now: NOW + 600 });
+  assert.deepEqual(blind.checks.map((c) => `${c.level} ${c.key}`), ['FAIL turns.read'], 'nothing readable is not "all is well"');
+  assert.equal(blind.rec, first, 'and the memory of the last look stays');
+});
+
+test('turns: our clock counts, not the herald\'s; a young or a stopped world is not late', () => {
+  const frozenHerald = { ...season, latestUnix: GENESIS + 600 };
+  assert.equal(level(turnsCheck({ season: frozenHerald, nexts: { '0,0': 1 }, now: NOW }).checks, 'turns.behind'), 'FAIL');
+  const young = (turn, posted, nexts = {}) => turnsCheck({ season, nexts, posted, lookedBack: Math.min(16, turn + 1), now: GENESIS + turn * 600 + 1 }).checks;
+  assert.deepEqual(young(3, [null, null]).map((c) => c.level), ['OK']);
+  assert.equal(level(young(3, [null, null], { '0,0': 0 }), 'turns.posted'), 'OK');
+  assert.equal(level(young(4, [null, null], { '0,0': 0 }), 'turns.posted'), 'WARN', '50 minutes old and nothing posted yet');
+  assert.equal(level(young(6, [null, 4], { '0,0': 4 }), 'turns.posted'), 'FAIL', 'one region has never been posted');
+  assert.deepEqual(turnsCheck({ season: { ...season, statusName: 'Announced' }, nexts: {}, now: NOW }).checks.map((c) => c.level), ['OK']);
+  assert.deepEqual(turnsCheck({ season, nexts: {}, now: GENESIS - 5 }).checks.map((c) => c.level), ['OK']);
+  assert.equal(level(turnsCheck({ season: { statusName: 'Running' }, nexts: {}, now: NOW }).checks, 'turns.advance'), 'WARN');
+});
+
+test('the herald\'s own words: another world is a FAIL, a failing chain read is one after 15 minutes, a settling state can only make it worse', () => {
+  const id = (s) => identityCheck({ season: { ...season, ...s }, program: PROGRAM, seasonAddress: SEASON, label: 'World 4' }).level;
+  assert.deepEqual([id({}), id({ programId: 'other' }), id({ seasonAddress: 'other' })], ['OK', 'FAIL', 'FAIL']);
+  const ingest = (g, alarms = {}) => ingestCheck({ ingest: g, alarms }, NOW).level;
+  assert.equal(ingest({ state: 'ok', failures: 0 }), 'OK');
+  assert.equal(ingest({ state: 'failing', failures: 3, sinceMs: (NOW - 14 * 60) * 1000 }), 'WARN');
+  assert.equal(ingest({ state: 'failing', failures: 9, sinceMs: (NOW - 15 * 60) * 1000 }), 'FAIL');
+  assert.equal(ingest({ state: 'stopped' }), 'FAIL');
+  assert.equal(ingest({ state: 'ok', failures: 0 }, { rewrites: 1 }), 'WARN');
+  assert.equal(ingestCheck(null, NOW).level, 'WARN', 'no status at all');
+  // `/h/status` `settling` and `keeper` as frontier-node/crates/herald/src/settling.rs writes them
+  const own = (state) => settlingCheck({ settling: { state, turn: 90, settledThrough: 80, lagTurns: 9, lateProvinces: 60 } });
+  assert.deepEqual(['ok', 'behind', 'stopped', 'something new'].map((s) => own(s).level), ['OK', 'WARN', 'FAIL', 'WARN']);
+  assert.match(own('stopped').detail, /says: stopped, the middle province 9 turns behind/);
+  assert.deepEqual([settlingCheck({}), settlingCheck({ settling: null })], [null, null], 'a herald that does not say it, or a world not begun: the lag is counted from the provinces');
+});
+
+test('the keeper\'s own report: silent is a FAIL, its money by its word AND by the days left, unpaid writes are said', () => {
+  const funding = { level: 'ok', unpaidWrites: 0, unpaidSince: null, daysLeft: 12.5, solPerDay: 1.03, basis: 'measured', solUsable: 6.3, solShort: 0, sol: { funders: 4, delay: 2.4, reveal: 0.9 }, wallets: { funders: 4, delay: 32, delayCanPay: 32, reveal: 150, revealCanPay: 150 } };
+  const look = (f = {}, k = {}) => Object.fromEntries(keeperChecks({ keeper: { report: 'fresh', ageSecs: 5, funding: { ...funding, ...f }, settling: {}, ...k } }).map((c) => [c.key, c]));
+  assert.deepEqual([keeperChecks({}), keeperChecks(null)], [[], []], 'a herald without it: nothing is said');
+  assert.deepEqual([look({}, { report: 'silent', ageSecs: 1200 })['keeper.report'].level, look({}, { report: 'none' })['keeper.report'].level], ['FAIL', 'WARN']);
+  assert.match(look({}, { report: 'silent', ageSecs: 1200 })['keeper.report'].detail, /nothing for 20 min/);
+  const money = (f) => look(f)['funds.pools'];
+  assert.deepEqual([money({}), money({ level: 'low', daysLeft: 9 }), money({ level: 'critical' }), money({ level: 'empty' }), money({ level: null })].map((c) => c.level), ['OK', 'WARN', 'FAIL', 'FAIL', 'WARN']);
+  assert.deepEqual([money({ daysLeft: 6.9 }), money({ daysLeft: 1.9 }), money({ daysLeft: null })].map((c) => c.level), ['WARN', 'FAIL', 'OK'], 'the same days as for the wallets read here');
+  // the night of 12-21: the pools full, the funders dry
+  assert.match(money({ level: 'empty', unpaidWrites: 312, daysLeft: 0, solShort: 7.5, wallets: { ...funding.wallets, revealCanPay: 0 } }).detail, /^the keeper's own count: empty, 0\.0 days left, 312 writes NOT paid for; wallets that can pay: delay 32\/32, reveal 0\/150; 7\.5 SOL short$/);
+});
+
+test('money: planning number first, then the measured one; a top-up is not spending; one dry wallet is a failure', () => {
+  const spec = { key: 'keeper', label: 'k', ja: 'k', minSol: 1, minEach: 0.1, solPerDay: 2 };
+  const f = (sols, samples = [], wallets = sols.map(() => 'w')) => fundsCheck({ spec, wallets, sols, samples, now: NOW }).check;
+  assert.deepEqual([[20], [13.9], [3.9], [0.9]].map((s) => f(s).level), ['OK', 'WARN', 'FAIL', 'FAIL'], '10 days, 6.95 days, 1.95 days, under the minimum');
+  assert.match(f([13.9]).detail, /about 7\.0 days left at 2\.00 SOL a day \(planning number/);
+  assert.equal(f([50, 0.05]).level, 'FAIL', 'the others are full, but its share of the regions stops');
+  assert.match(f([50, 0.05]).detail, /1 of them UNDER 0\.1 SOL/);
+  // 8 hours of readings, 1 SOL an hour, a top-up of 10 in the middle
+  const h = Array.from({ length: 9 }, (_, i) => [NOW - (8 - i) * 3600, 30 - i + (i >= 4 ? 10 : 0)]);
+  assert.ok(Math.abs(spentPerDay(h, NOW).perDay - 21) < 0.01, 'seven falling hours of eight');
+  assert.equal(f([32], h.slice(0, -1)).level, 'FAIL', '32 SOL are 1.5 days at that rate, whatever was planned');
+  assert.equal(spentPerDay(h.slice(-4), NOW), null, 'three hours are not enough to judge');
+  // the unread and the unlisted are holes in the watch: said, never "OK"
+  assert.equal(fundsCheck({ spec, wallets: ['w'], sols: undefined, now: NOW }).check.level, 'WARN');
+  assert.match(fundsCheck({ spec, wallets: undefined, sols: undefined, now: NOW }).check.detail, /nobody is told/);
+});
+
+test('the wallets file: public addresses of known purses only, and a key in it is refused without being repeated', () => {
+  assert.deepEqual(readWallets(JSON.stringify({ _note: 'x', keeper: [WALLET('A'), WALLET('A'), WALLET('B')] }), ['keeper']), { keeper: [WALLET('A'), WALLET('B')] });
+  assert.throws(() => readWallets(JSON.stringify({ keper: [WALLET('A')] }), ['keeper', 'relay']), /it has: keeper, relay/);
+  const secret = '5'.repeat(88);
+  for (const bad of [{ keeper: [secret] }, { keeper: [Array(64).fill(7)] }, { keeper: secret }]) assert.throws(() => readWallets(JSON.stringify(bad), ['keeper']), (e) => /public addresses/.test(e.message) && !e.message.includes('55555'));
+  assert.throws(() => readWallets(JSON.stringify({ keeper: 'ABCDEFGHJKLMN'.split('').map(WALLET) }), ['keeper']), /at most 12/);
+  assert.throws(() => readWallets('{', ['keeper']), /not JSON/);
+});
+
+test('a mistake in the wallets file is a failure of its own: the turns are still watched', async () => {
+  const w = healthy(), clock = { now: NOW };
+  const r = await watch(args('--wallets', '/w.json', '--no-rpc'), loadWorld('4'), null, quietIo({ fetch: heraldFetch(w, clock), read: () => '{"keeper": "oops"}' }));
+  assert.equal(level(r.report.checks, 'funds.list'), 'FAIL');
+  assert.equal(level(r.report.checks, 'turns.behind'), 'OK');
+});
+
+test('the RPC: four reads only, devnet proved first, a second apart, one wait on a 429, no redirect', async () => {
+  assert.deepEqual([...RPC_READS].sort(), ['getBalance', 'getGenesisHash', 'getProgramAccounts', 'getSlot']);
+  const calls = [], waits = [];
+  const clock = { now: NOW };
+  const chain = chainFetch(healthy(), clock, { calls });
+  const reader = (fetch, gapMs = 0) => createReader({ url: 'https://rpc.example.test/', fetch, sleep: async (ms) => { waits.push(ms); }, gapMs });
+  const call = reader(chain);
+  await assert.rejects(call('sendTransaction', []), /not one of the reads/);
+  assert.deepEqual(calls, [], 'refused before anything is sent');
+  await call('getSlot');
+  assert.deepEqual(calls, ['getGenesisHash', 'getSlot']);
+  // paced
+  const slow = reader(chain, 1000);
+  await slow('getSlot');
+  assert.ok(waits.length === 1 && waits[0] > 900 && waits[0] <= 1000);
+  // another chain
+  await assert.rejects(reader(async () => answer(200, { result: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' }))('getSlot'), /does not serve devnet/);
+  // one patient retry, then it says so
+  let n = 0;
+  waits.length = 0;
+  await reader(async () => (n++ === 0 ? answer(429, '', { 'retry-after': '7' }) : answer(200, { result: DEVNET_GENESIS_HASH })))('getGenesisHash');
+  assert.deepEqual(waits, [7000]);
+  await assert.rejects(reader(async () => answer(429, ''))('getSlot'), /refused \(429\)/);
+  let init;
+  await assert.rejects(reader(async (_u, i) => { init = i; return answer(302, ''); })('getSlot'), /HTTP 302/);
+  assert.equal(init.redirect, 'manual');
+});
+
+test('a herald that answers but whose land pages fail: that is unknown, not "stopped"; the stall clock goes on', async () => {
+  const w = healthy(), clock = { now: NOW }, good = heraldFetch(w, clock);
+  const look = async (prev, broken) => watch(args('--no-rpc'), loadWorld('4'), prev, quietIo({ now: () => clock.now, fetch: async (url) => (broken?.test(new URL(url).pathname) ? answer(500, { error: 'x' }) : good(url)) }));
+  const first = await look(null);
+  for (const [name, re] of [['provinces', /^\/h\/province\//], ['world', /^\/h\/world$/], ['rings', /^\/h\/world\/ring\//]]) {
+    const { report, state } = await look(first.state, re);
+    assert.deepEqual(report.checks.filter((c) => c.key.startsWith('turns.') && c.level !== 'OK').map((c) => `${c.level} ${c.key}`), ['FAIL turns.read'], name);
+    assert.equal(state.turns.advancedAt, first.state.turns.advancedAt, name);
+  }
+  // seed pages that fail are not "no seed": the regions that did answer are judged alone
+  const seeds = (await look(first.state, /^\/h\/bell\//)).report.checks.filter((c) => c.key.startsWith('turns.'));
+  assert.deepEqual(seeds.map((c) => `${c.level} ${c.key}`), ['OK turns.advance', 'OK turns.behind', 'WARN turns.read']);
+  const some = (await look(first.state, /^\/h\/bell\/\d+\/region\/3$/)).report.checks;
+  assert.deepEqual([some.find((c) => c.key === 'turns.posted').level, some.find((c) => c.key === 'turns.read').detail], ['OK', '1 of the herald\'s land and seed pages gave no answer this time']);
+});
+
+test('a dedicated RPC that fails: the public one answers and it says so; the secret URL and header are in no report and no state', async () => {
+  const w = healthy(), clock = { now: NOW };
+  const herald = heraldFetch(w, clock), chain = chainFetch(w, clock);
+  const URL_ = 'https://devnet.provider.example/v2/SECRET-KEY-IN-PATH', HEADER = 'x-token: SECRET-HEADER';
+  const seen = [];
+  const fetch = async (url, init) => { const h = new URL(url).host; if (h.startsWith('127.')) return herald(url); seen.push([h, init.headers['x-token']]); if (h === 'devnet.provider.example') throw new TypeError(`fetch failed for ${url} SECRET-HEADER`); return chain(url, init); };
+  const io = quietIo({ fetch, env: { MY_RPC: URL_ }, read: (f) => (f === '/hdr' ? `${HEADER}\n` : JSON.stringify({ keeper: [WALLET('A')] })) });
+  const o = args('--wallets', '/w.json', '--rpc-url-env', 'MY_RPC', '--rpc-header-file', '/hdr', '--rpc-fallback-public');
+  const r = await watch(o, loadWorld('4'), null, io);
+  assert.equal(level(r.report.checks, 'rpc.answer'), 'WARN');
+  assert.match(r.report.checks.find((c) => c.key === 'funds.keeper').detail, /SOL/);
+  assert.deepEqual(seen[0], ['devnet.provider.example', 'SECRET-HEADER']);
+  assert.ok(seen.slice(1).every(([h, x]) => h === 'api.devnet.solana.com' && x === undefined), 'the header goes to its own provider only');
+  assert.doesNotMatch(JSON.stringify(r), /SECRET/);
+  // without the permission to fall back, nothing else is asked
+  seen.length = 0;
+  const alone = await watch(args('--wallets', '/w.json', '--rpc-url-env', 'MY_RPC'), loadWorld('4'), null, io);
+  assert.ok(seen.every(([h]) => h === 'devnet.provider.example'));
+  assert.doesNotMatch(JSON.stringify(alone), /SECRET/);
+  // and never mainnet
+  const main = await watch(o, loadWorld('4'), null, { ...io, env: { MY_RPC: 'https://mainnet.provider.example/x' } });
+  assert.ok(!seen.some(([h]) => h.startsWith('mainnet')));
+  assert.match(main.report.checks.find((c) => c.key === 'rpc.answer').detail, /not an https devnet address/);
+});
+
+test('what a stranger sees: page, the right world behind it, the MCP, the certificate', async () => {
+  const w = healthy(), clock = { now: NOW };
+  const herald = heraldFetch(w, clock);
+  const run = async (outside, { cert, more = [] } = {}) => (await watch(args('--no-rpc', '--public-host', 'play.example.test', '--mcp-host', 'mcp.example.test', ...more), loadWorld('4'), null,
+    quietIo({ ...(cert ? { cert: async () => cert } : {}), fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); return outside(u); } }))).report.checks;
+  const good = async (u) => (u.host === 'mcp.example.test' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : answer(200, '<!doctype html>'));
+  const pub = (checks) => Object.fromEntries(checks.filter((c) => c.key.startsWith('public')).map((c) => [c.key, c.level]));
+  assert.deepEqual(pub(await run(good)), { 'public.page': 'OK', 'public.world': 'OK', 'public.cert': 'OK', 'public.mcp': 'OK', 'public.mcp-cert': 'OK' });
+  // (2026-12-25: both quick tunnels were gone and their names no longer resolved)
+  const gone = await run(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); });
+  assert.equal(level(gone, 'public.page'), 'FAIL');
+  assert.match(gone.find((c) => c.key === 'public.page').ja, /トンネルかドメインが消えています/);
+  assert.equal(level(await run(async (u) => (u.pathname === '/h/season' ? answer(200, { ...season, programId: 'WORLD-3' }) : good(u))), 'public.world'), 'FAIL');
+  assert.equal(level(await run(async (u) => (u.host === 'mcp.example.test' ? answer(530, '') : good(u))), 'public.mcp'), 'FAIL', 'a dead tunnel answers 530');
+  assert.equal(level(await run(async (u) => (u.pathname === '/' ? answer(302, '') : good(u))), 'public.page'), 'FAIL', 'a redirect is not the page');
+  const cert = (days, over = {}) => certCheck({ host: 'h', now: NOW, cert: { validTo: (NOW + days * 86400) * 1000, authorized: true, ...over } }).level;
+  assert.deepEqual([cert(15), cert(13), cert(2), cert(60, { authorized: false, reason: 'CERT_HAS_EXPIRED' })], ['OK', 'WARN', 'FAIL', 'FAIL']);
+  assert.equal(certCheck({ host: 'h', now: NOW, cert: { error: 'timeout' } }).level, 'FAIL');
+});
+
+test('the public address from a file (a quick tunnel changes its name): read every run; empty or missing is a FAIL, not a skip', async () => {
+  const w = healthy(), clock = { now: NOW };
+  const herald = heraldFetch(w, clock);
+  const run = async (read) => { const asked = []; const r = await watch(args('--no-rpc', '--public-host-file', '/host', '--mcp-env', '/mcp.env'), loadWorld('4'), null, quietIo({ read, fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); asked.push(u.host); return u.pathname === '/public/mcp' ? answer(405, '') : answer(200, season); } })); return { asked, checks: r.report.checks }; };
+  const ok = await run((f) => (f === '/host' ? 'https://quick.example.test/\n' : 'A=1\nWYLLS_MCP_PUBLIC_ORIGIN=https://mcp.example.test\n'));
+  assert.deepEqual([...new Set(ok.asked)].sort(), ['mcp.example.test', 'quick.example.test']);
+  assert.equal(level(ok.checks, 'public.page'), 'OK');
+  const missing = await run(() => { throw Object.assign(new Error('no'), { code: 'ENOENT' }); });
+  assert.deepEqual([level(missing.checks, 'public.page'), level(missing.checks, 'public.mcp')], ['FAIL', 'FAIL']);
+  assert.equal(level((await run(() => '\n')).checks, 'public.page'), 'FAIL');
+  // the running worlds' own files hold the herald's list: this machine first, then the public name
+  const list4 = await run((f) => (f === '/host' ? '127.0.0.1,quick.example.test\n' : ''));
+  assert.deepEqual([[...new Set(list4.asked)], level(list4.checks, 'public.page')], [['quick.example.test'], 'OK']);
+  assert.deepEqual(['a.example', 'https://a.example:8443/x', 'localhost, a.example b.example', '127.0.0.1', '127.0.0.1,localhost', '[::1]', ''].map(publicName), ['a.example', 'a.example', 'a.example', '', '', '', '']);
+  for (const list of [ok.checks, missing.checks]) assert.equal(new Set(list.map((c) => c.key)).size, list.length, 'one line per key');
+});
+
+test('the players\' door: a dead gateway is a FAIL; free starts off or used up are said', async () => {
+  const w = healthy(), clock = { now: NOW };
+  const herald = heraldFetch(w, clock);
+  const door = async (r) => (await watch(args('--no-rpc'), loadWorld('4'), null, quietIo({ fetch: async (url) => (new URL(url).pathname.startsWith('/gw/') ? r() : herald(url)) }))).report.checks.find((c) => c.key === 'gateway.answer');
+  assert.equal((await door(() => answer(200, { on: true, available: true }))).level, 'OK');
+  assert.equal((await door(() => answer(502, 'Bad gateway'))).level, 'FAIL');
+  assert.equal((await door(() => { throw Object.assign(new TypeError('x'), { cause: { code: 'ECONNREFUSED' } }); })).level, 'FAIL');
+  assert.equal((await door(() => answer(200, { on: false }))).level, 'WARN');
+  assert.match((await door(() => answer(200, { on: true, available: false, resetsAt: '2026-12-21T15:00:00Z' }))).detail, /used up until 2026-12-21/);
+});
+
+test('refused RPC calls: the summed lines count by their number, a rate decides, a rotated log starts again', () => {
+  assert.equal(countRefusals('fclient rpc: getAccountInfo throttled (429) x7 since the last line; it alone waits 500 ms\nServer responded with 429 Too Many Requests.  Retrying after 500ms delay...\nrpc: HTTP 429\nport 4290\nok\n'), 9);
+  assert.equal(countRefusals('settled 0,3 bell 429\n429 provinces\n{"code": 4290}\n'), 0, 'turn 429 is a turn like any other');
+  const r = (n, s) => refusalsCheck({ counts: { gateway: n }, seconds: s }).level;
+  assert.deepEqual([r(9, 300), r(10, 300), r(9999, null)], ['OK', 'WARN', 'OK'], '108 and 120 an hour; a first look has no rate yet');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ww-log-'));
+  try {
+    const f = path.join(dir, 'a.log');
+    fs.writeFileSync(f, 'old 429\n');
+    const a = logGrowth(f, null);
+    assert.equal(a.text, '', 'the past is not counted');
+    fs.appendFileSync(f, 'new 429\n');
+    const b = logGrowth(f, a.rec);
+    assert.equal(b.text, 'new 429\n');
+    fs.writeFileSync(f, 'cut\n');
+    assert.equal(logGrowth(f, b.rec).text, 'cut\n');
+    fs.renameSync(f, `${f}.1`); fs.writeFileSync(f, 'fresh file, longer than before\n');
+    assert.equal(logGrowth(f, b.rec).text, 'fresh file, longer than before\n');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('refused RPC calls on a server: root hands over the words only; a journal that could not be read is said, not counted as none', async () => {
+  const look = async (text) => (await watch(args('--no-rpc', '--refusals', 'refusals.txt'), loadWorld('4'), null, quietIo({ read: (f) => { if (f !== 'refusals.txt') throw Object.assign(new Error('x'), { code: 'ENOENT' }); if (text === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return text; } }))).report.checks.filter((c) => c.key.startsWith('rpc.refusals')).map((c) => `${c.level} ${c.key} ${c.detail}`);
+  assert.match((await look('seconds 300\nherald\ngateway\nkeeper\n'))[0], /^OK rpc\.refusals 0 RPC calls refused/);
+  assert.match((await look('seconds 300\nherald\nherald (429) x4\nherald (429) x4\ngateway\ngateway 429 Too Many\nkeeper\n'))[0], /^OK rpc\.refusals 108 .*: herald 96, gateway 12 /);
+  assert.match((await look('seconds 300\nherald\nherald (429) x10\n'))[0], /^WARN rpc\.refusals 120 /);
+  assert.match((await look('herald\ngateway\n'))[0], /^WARN rpc\.refusals\.read the journal could not be read/);
+  assert.match((await look(null))[0], /^WARN rpc\.refusals\.read cannot read refusals\.txt/);
+});
+
+test('the residents: quiet for hours is not "running"; a pause at the daily limit is not quiet', () => {
+  const s = (fleet, over = {}) => ({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date(NOW * 1000).toISOString(), operatorDay: 'd1', operatorDayEndsAt: 'midnight', residents: [], fleet: { totalResidents: 6, running: 6, pausedCap: 0, haltedFatal: 0, fleetCapHit: null, totalSendsToday: 10, ...fleet }, ...over });
+  const r = (summary, prev = null) => residentsCheck({ summary, prev, now: NOW }).check.level;
+  const quiet = (min) => ({ day: 'd1', sends: 10, movedAt: NOW - min * 60 });
+  assert.deepEqual([r(s({}), quiet(119)), r(s({}), quiet(120)), r(s({}), quiet(240)), r(s({ totalSendsToday: 11 }), quiet(900))], ['OK', 'WARN', 'FAIL', 'OK']);
+  // midnight sets the counter back to 0: that is not an order
+  assert.equal(r(s({ totalSendsToday: 0 }, { operatorDay: 'd2' }), quiet(240)), 'FAIL');
+  assert.equal(r(s({ fleetCapHit: 'sends' }), quiet(900)), 'OK');
+  assert.equal(r(s({ running: 0, pausedCap: 6 }), quiet(900)), 'OK');
+  assert.equal(r(s({ running: 0 })), 'FAIL');
+  assert.equal(r(s({ haltedFatal: 1 })), 'FAIL');
+  assert.equal(r(s({}, { updatedAt: new Date((NOW - 660) * 1000).toISOString() })), 'FAIL');
+  assert.equal(r(null), 'FAIL');
+  assert.equal(r({ schema: 'other' }), 'FAIL');
+});
+
+test('processes and services: gone, twice, restarted, crashed for good', () => {
+  const spec = { key: 'keeper', label: 'keeper', ja: 'k', all: ['world4/', 'frontier-keeper'], not: ['--dry'] };
+  const ps = parsePs('  12 01:00 /x/world4/bin/frontier-keeper --config a\n  13 02:00 /x/bin/frontier-keeper --config a\n 14 1-02:00:00 /x/world4/bin/frontier-keeper --dry\n');
+  const p = (procs, prev = null, now = NOW) => processCheck({ spec, procs, prev, now });
+  assert.deepEqual([p(ps).check.level, p(ps).rec.pid], ['OK', 12], 'world 3\'s keeper and the dry one are not it');
+  assert.equal(p([]).check.level, 'FAIL');
+  assert.equal(p([...ps, { pid: 15, cmd: '/x/world4/bin/frontier-keeper' }]).check.level, 'WARN');
+  const again = p(ps, { pid: 11, since: null });
+  assert.equal(again.check.level, 'WARN');
+  assert.equal(p(ps, again.rec, NOW + 31 * 60).check.level, 'OK', 'a restart is news for half an hour');
+  const unit = { key: 'herald', unit: 'wylls-herald.service', ja: 'h' };
+  const u = (o) => serviceCheck({ spec: unit, units: [{ Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }] }).level;
+  assert.deepEqual([u({}), u({ NRestarts: '3' }), u({ ActiveState: 'activating' }), u({ ActiveState: 'failed', Result: 'start-limit-hit' }), u({ LoadState: 'not-found', ActiveState: 'inactive' })], ['OK', 'OK', 'FAIL', 'FAIL', 'FAIL']);
+  assert.equal(serviceCheck({ spec: unit, units: [] }).level, 'FAIL');
+});
+
+test('judges, disk, channel: age, free space, and whether anybody is told', () => {
+  assert.deepEqual([10, 15, 30].map((m) => judgesCheck({ mtime: NOW - m * 60, now: NOW }).level), ['OK', 'WARN', 'FAIL']);
+  assert.equal(judgesCheck({ mtime: null, now: NOW }).level, 'FAIL');
+  assert.deepEqual([15, 14.9, 4.9].map((g) => diskCheck({ bytes: g * 2 ** 30 }).level), ['OK', 'WARN', 'FAIL']);
+  const told = (a, lastLook) => channelCheck(a, lastLook).level;
+  assert.deepEqual([null, { channel: 'none' }, { channel: 'slack', lastError: null }, { channel: 'slack', lastError: 'HTTP 404' }].map((a) => told(a)), ['WARN', 'WARN', 'OK', 'FAIL']);
+  // alert.mjs runs after every look: a state from before the last one means that it no longer gets to its end
+  assert.deepEqual([told({ channel: 'slack', at: NOW }, NOW), told({ channel: 'slack', at: NOW - 1 }, NOW), told(null, NOW), told({ channel: 'none', at: NOW + 2 }, NOW)], ['OK', 'FAIL', 'FAIL', 'WARN']);
+});
+
+test('one state file per world, and the report is what status-view.mjs reads', async () => {
+  const w4 = loadWorld('4');
+  const r = await watch(args('--no-rpc'), w4, null, quietIo({ fetch: heraldFetch(healthy(), { now: NOW }) }));
+  const file = JSON.stringify(r.state);
+  assert.equal(readState('/s', w4, () => file).at, NOW);
+  assert.throws(() => readState('/s', loadWorld('3'), () => file), /belongs to world 4/);
+  assert.equal(readState('/s', w4, () => file.slice(0, 40)), null, 'half a file: start again');
+  assert.equal(readState('/s', w4, () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); }), null);
+  const seen = fromHealth(r.report, { nowMs: NOW * 1000 + 5000, maxAgeS: 600 });
+  assert.equal(seen.level, r.report.overall.level);
+  assert.deepEqual(seen.alerts.map((a) => a.key), r.report.checks.filter((c) => c.level !== 'OK').map((c) => c.key));
+  assert.ok(r.report.checks.every((c) => c.ja && c.detail && !/undefined|NaN|null/.test(c.ja + c.detail)), JSON.stringify(r.report.checks));
+  assert.deepEqual(overallOf([{ level: 'OK' }, { level: 'WARN' }]), { level: 'WARN', n: { OK: 1, WARN: 1, FAIL: 0 } });
+});
+
+test('an error is said in words, never with its message: that may repeat a secret address', () => {
+  const e = (over) => netError(Object.assign(new TypeError('Failed to parse URL from https://x/SECRET'), over), 8);
+  assert.equal(e({ cause: { code: 'ENOTFOUND' } }).why, 'dns');
+  assert.equal(e({ cause: { code: 'CERT_HAS_EXPIRED' } }).why, 'cert');
+  assert.equal(e({ name: 'TimeoutError' }).why, 'timeout');
+  assert.doesNotMatch(JSON.stringify([e({}), e({ cause: { code: 'EPIPE' } })]), /SECRET/);
+});
