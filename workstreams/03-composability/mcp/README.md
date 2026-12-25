@@ -107,7 +107,8 @@ On devnet it runs only through `deploy/devnet/run-devnet-mcp.sh` (DEVNET-RUNBOOK
 
 ```sh
 node bin/wylls-mcp-key.mjs add --file /tmp/keys.json --label "my-agent" --kind ai --operator "my-lab"   # prints the token once; the file holds its hash (--kind ai|human|service and --operator are what the holder declared: labels, shown by `list`)
-WYLLS_MCP_PUBLIC_PORT=41961 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:41940 WYLLS_MCP_PUBLIC_KEYS=/tmp/keys.json node bin/wylls-mcp-public.mjs
+# (public-verify's check D1 needs the small per-key limit 5/2; without it that one check fails)
+WYLLS_MCP_PUBLIC_RATE=5/2 WYLLS_MCP_PUBLIC_PORT=41961 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:41940 WYLLS_MCP_PUBLIC_KEYS=/tmp/keys.json node bin/wylls-mcp-public.mjs
 node e2e/public-verify.mjs --public http://127.0.0.1:41961 --keys /tmp/keys.json --token-file <file> --key-id <id> --out /tmp/p.jsonl
 ```
 
@@ -181,6 +182,8 @@ git clone https://github.com/r0ze998/wylls && cd wylls && (cd permutation-gatewa
 | Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","<MCP_URL>"]}}}` |
 | OpenClaw | `openclaw mcp set wylls-play '{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","<MCP_URL>"]}'` |
 
+The starter bot plays through the same bridge: `node examples/external-ai-starter-bot/play.mjs --url <MCP_URL>` (its README, "Playing").
+
 Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
 asks for one), `--max-sends-day 48`, `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
@@ -191,7 +194,7 @@ What the client then sees: the server's read tools unchanged, plus three:
 |---|---|
 | `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today |
 | `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion |
-| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown |
+| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
 
@@ -202,7 +205,8 @@ How it works, and what it cannot do:
   builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
   ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
   is held, is not sent. One order per turn. Marches, wide claims, outposts and anything the operator does not pay are
-  never offered (they are not operator-paid on devnet).
+  never offered. (The gateway has an operator-paid march route, off in World 4; the bridge gets marches once the page's
+  own march client is in the repository, so that both build the same bytes.)
 - **The server only forwards.** The bridge's transactions go to the public server's play tools (`get_play_info`,
   `get_play_relay`, `get_play_act_context`, `get_play_transaction`, `submit_signed_entry`, `submit_signed_village`,
   `submit_signed_act`: `src/public-play.mjs`), which forward them to the gateway's sponsored routes (`POST /f/join`,
@@ -218,12 +222,16 @@ Run the World 4 profile locally in dry-run (nothing is forwarded), against any d
 ```sh
 WYLLS_MCP_PUBLIC_PORT=41872 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:<herald> WYLLS_MCP_PUBLIC_ANONYMOUS=1 WYLLS_MCP_PUBLIC_WORLD_TOOLS=1 \
   WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=<program> WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=devnet \
+  WYLLS_MCP_PUBLIC_ANON_RATE=30/1 WYLLS_MCP_PUBLIC_ANON_PER_DAY=3000 \
   WYLLS_MCP_PUBLIC_PLAY=dry-run WYLLS_MCP_PUBLIC_GATEWAY=http://127.0.0.1:<gateway public port> WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1 node bin/wylls-mcp-public.mjs
 node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald http://127.0.0.1:<herald> --dir /tmp/wylls-play
 ```
 
+(The two `ANON` limits are World 4's own. The code's defaults for callers without a key are smaller — 10 units at once, then one
+every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
+
 Tests: `test/public-world4-read.test.mjs` (7), `test/public-play.test.mjs` (9), `test/play-bridge.test.mjs` (5) are
-key-free; `test/play-bridge-e2e.test.mjs` (5) makes throwaway test keys in a temp directory (a key test: local, not in
+key-free; `test/play-bridge-e2e.test.mjs` (6) makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 

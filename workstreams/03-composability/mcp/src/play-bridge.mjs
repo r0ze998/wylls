@@ -27,7 +27,7 @@ import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizen
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, gatewayShim, heraldUrl } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, gatewayShim, heraldUrl } from './play-remote.mjs';
 
 export * from './play-remote.mjs';
 
@@ -114,7 +114,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const act = async ({ choice }) => {
     const W = await world();
     const st = W.store.state;
-    const from = lines.length;
+    const from = lines.length, dryBefore = dryRuns;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
     st.nextDecisionBell = -1;
     let offered = null, picked = null;
@@ -131,6 +131,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: !['refused', 'not-sent'].includes(r.outcome), code: acted?.code ?? null, detail: acted?.detail ?? null });
     else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why}` : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
+    // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
+    if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, why: DRY_RUN_SAYS });
     return { ...res, log: said };
   };
 
