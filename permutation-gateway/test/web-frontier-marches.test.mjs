@@ -250,6 +250,25 @@ test('an order sealed while the marches are being read stays in the book (the re
   } finally { await o.close(); }
 });
 
+test('... and one sealed while the reading waits for the turn a host of theirs forms in, its last wait, stays too', async () => {
+  let duringRead = null, formsIn = null;
+  // (the hook runs while the reading waits for the record of the turn the new host forms in: asked last, after the marches)
+  const o = await open({ herald: h => ({ ...h, bellRegion: async (b, region) => { const r = await h.bellRegion(b, region); if (b === formsIn) { const f = duringRead; duringRead = null; f?.(); } return r; } }) });
+  try {
+    await C.refresh();
+    const dest = destination(o.world), bell = o.world.turn();
+    const m = o.world.order('Muster', { unit: 0, troops: 200, tile: W.HOME.tile });
+    assert.equal(m.ok, true, `the world takes the Muster: ${m.code} ${m.error}`);
+    const sealed = { ...depart(o, dest, { arrive: bell + 3 }), state: 'sealed' };
+    o.to(bell + 1, 4);   // (that turn is over, its province not resolved yet: the host still forms)
+    formsIn = bell; duringRead = () => put(o, sealed);
+    await C.refresh();
+    assert.equal(duringRead, null, 'the reading did wait for that turn\'s record');
+    assert.equal(FS.formingBells.length, 1, 'for the host that forms');
+    assert.equal(mine(o)?.commit_hex, sealed.commit_hex, 'the sealed order is still in the book');
+  } finally { await o.close(); }
+});
+
 test('the order card follows the clock: its arrival turn moves on at the toll and in a turn\'s last seconds, and it says that it moved', async () => {
   const o = await open();
   try {
