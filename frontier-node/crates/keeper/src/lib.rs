@@ -4319,6 +4319,7 @@ mod tests {
             0,
         );
         k.cfg.roles.push("beacon".into());
+        k.cfg.r99_reveals = 150;
         k.cfg.reveal_floor = Some(36_000_000);
         k.cfg.delay_floor = 50_000_000;
         k.cfg.send_spare_lamports = 31_861_760;
@@ -4705,7 +4706,6 @@ mod tests {
     /// A [`devnet_keeper`] without the two lines that park money.
     fn reserve_keeper(each: u64) -> fkc::FkcKeeper {
         let mut k = devnet_keeper(each);
-        k.cfg.r99_reveals = 150;
         k.cfg.reveal_floor = None;
         k.cfg.send_spare_lamports = 0;
         k
@@ -4859,7 +4859,6 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn fkc_reserve_the_same_money_lasts_days_without_the_old_lines() {
         let mut old = devnet_keeper(2_500_000_000);
-        old.cfg.r99_reveals = 150;
         old.start().await.unwrap();
         let mut new = reserve_keeper(2_500_000_000);
         new.start().await.unwrap();
