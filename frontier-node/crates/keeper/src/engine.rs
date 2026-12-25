@@ -348,9 +348,11 @@ struct Pending {
     /// group sent in the same slot so a block lands them in rank order (W4-C).
     bonus_milli: u64,
     /// keeper-reserve: what this write takes from its payer besides the fee
-    /// when its kind does not say ([`Engine::set_front`]: a transfer's
-    /// lamports).
+    /// when its kind does not say ([`Engine::set_front`],
+    /// [`Engine::set_transfer`]).
     front: Option<u64>,
+    /// The wallet a transfer goes to.
+    to: Option<Address>,
 }
 
 /// What one step did.
@@ -884,6 +886,14 @@ impl Engine {
                 .any(|(kind, _)| kind == PAYER_CARE_KIND)
     }
 
+    /// keeper-reserve: a planned care transfer no pass has signed yet (one
+    /// call sends [`EngineParams::housekeeping_sends_per_call`]).
+    pub fn care_unsent(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.spec.kind == PAYER_CARE_KIND && p.versions.is_empty())
+    }
+
     pub fn care_settled_slot(&self) -> Option<u64> {
         self.care_settled_slot
     }
@@ -991,6 +1001,7 @@ impl Engine {
                 contested: false,
                 bonus_milli: 0,
                 front: None,
+                to: None,
                 spec,
             },
         );
@@ -1213,10 +1224,20 @@ impl Engine {
     }
 
     /// keeper-reserve: what a pending write takes from its payer besides the
-    /// fee, for a kind [`crate::front`] cannot know (a transfer's lamports).
+    /// fee, where its duty knows better than [`crate::front`] (the account it
+    /// could create is there already).
     pub fn set_front(&mut self, key: &str, lamports: u64) {
         if let Some(p) = self.pending.get_mut(key) {
             p.front = Some(lamports);
+        }
+    }
+
+    /// keeper-reserve: a pending transfer takes `lamports` from its payer
+    /// and brings them `to` another wallet of the keeper.
+    pub fn set_transfer(&mut self, key: &str, to: Address, lamports: u64) {
+        if let Some(p) = self.pending.get_mut(key) {
+            p.front = Some(lamports);
+            p.to = Some(to);
         }
     }
 
@@ -2210,52 +2231,15 @@ impl Engine {
             // Once the cap is exhausted, remove the pending write so
             // unrelated duties can continue, but hold this key until all
             // old signatures have a final status.
-            if !p.versions.is_empty()
-                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS)
+            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
+            let all_old = !p.versions.is_empty()
+                && p.versions.iter().all(|v| slot > v.sent_slot + EXPIRY_SLOTS);
+            if all_old
                 && (p.versions.len() as u32 >= self.params.max_versions
-                    || p.versions
-                        .iter()
-                        .map(|v| v.fee)
-                        .sum::<u64>()
-                        .saturating_add(fees::LAMPORTS_PER_SIGNATURE)
+                    || fees_out.saturating_add(fees::LAMPORTS_PER_SIGNATURE)
                         > self.params.per_write_cap)
             {
-                let err = format!(
-                    "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
-                    p.versions.len(),
-                    self.params.max_versions,
-                    self.params.per_write_cap
-                );
-                let unknown = p.versions.iter().any(|v| !p.settled.contains(&v.sig));
-                if let Some(j) = journal {
-                    // Keep the existing alert code consumed by itest/operator
-                    // checks; its detail now says what is actually known.
-                    let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
-                }
-                if unknown {
-                    self.pending.get_mut(&k).expect("pending").provisional =
-                        Some(Outcome::Failed {
-                            code: None,
-                            err: err.clone(),
-                            slot,
-                        });
-                    report.outcomes.push((k, Outcome::Unresolved { err, slot }));
-                } else {
-                    let p = self.pending.remove(&k).expect("pending");
-                    self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
-                    let n = self.failures.entry(k.clone()).or_default();
-                    *n = n.saturating_add(1);
-                    let wait = BACKOFF_SLOTS << (*n - 1).min(9);
-                    self.backoff.insert(k.clone(), slot + wait);
-                    report.outcomes.push((
-                        k,
-                        Outcome::Failed {
-                            code: None,
-                            err,
-                            slot,
-                        },
-                    ));
-                }
+                self.end_exhausted(k, journal, slot, report);
                 continue;
             }
             // One version per chain slot: a W write whose last version went
@@ -2271,7 +2255,6 @@ impl Engine {
                     }
                 }
             }
-            let fees_out: u64 = p.versions.iter().map(|v| v.fee).sum();
             if p.versions.len() as u32 >= self.params.max_versions {
                 self.mark_contested(&k, slot, journal, report);
                 continue;
@@ -2417,7 +2400,16 @@ impl Engine {
                 }
             };
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
-                continue; // wait on the versions already out (§8.2 duplicates bound)
+                // Wait on the versions already out (§8.2 duplicates bound);
+                // exhausted once none of them can land any more.
+                // keeper-pace: that was judged by a fee of one signature. A
+                // write of much compute pays 80 times that: an anchor with
+                // 45 versions lost in an hour of failed sends was neither
+                // sent again nor given up, and its bell never settled.
+                if all_old {
+                    self.end_exhausted(k, journal, slot, report);
+                }
+                continue;
             }
             let t = match tx::build(&ixs, &budget, &[&payer], &bh) {
                 Ok(t) => t,
@@ -2472,6 +2464,9 @@ impl Engine {
             // read the wallet counts as having paid both.
             payers.note_spend(&ctx.payer, fee.saturating_add(front));
             let p = self.pending.get_mut(&k).expect("pending");
+            if let Some(to) = &p.to {
+                payers.note_incoming(to, front);
+            }
             if p.spec.class == Class::W && !payers.in_pool(Class::W, &ctx.payer) {
                 self.march_borrowed += 1;
             }
@@ -2502,6 +2497,54 @@ impl Engine {
             }
             self.mark_contested(&k, slot, journal, report);
         }
+    }
+
+    /// Ends a write whose versions or fees are used up: its key is free for
+    /// a new write once every signature has a final status.
+    fn end_exhausted(
+        &mut self,
+        k: String,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+    ) {
+        let Some(p) = self.pending.get_mut(&k) else {
+            return;
+        };
+        let err = format!(
+            "{} {RETRY_WINDOW_UNRESOLVED} (cap {} versions, {} lamports)",
+            p.versions.len(),
+            self.params.max_versions,
+            self.params.per_write_cap
+        );
+        if let Some(j) = journal {
+            // Keep the existing alert code consumed by itest/operator
+            // checks; its detail now says what is actually known.
+            let _ = j.alert(slot, "write-expired", &format!("{k}: {err}"));
+        }
+        if p.versions.iter().any(|v| !p.settled.contains(&v.sig)) {
+            p.provisional = Some(Outcome::Failed {
+                code: None,
+                err: err.clone(),
+                slot,
+            });
+            report.outcomes.push((k, Outcome::Unresolved { err, slot }));
+            return;
+        }
+        let p = self.pending.remove(&k).expect("pending");
+        self.stats.entry(p.spec.kind.into()).or_default().failed += 1;
+        let n = self.failures.entry(k.clone()).or_default();
+        *n = n.saturating_add(1);
+        let wait = BACKOFF_SLOTS << (*n - 1).min(9);
+        self.backoff.insert(k.clone(), slot + wait);
+        report.outcomes.push((
+            k,
+            Outcome::Failed {
+                code: None,
+                err,
+                slot,
+            },
+        ));
     }
 
     /// loud-keeper: a write no wallet can pay for (none holds `need`) waits,
@@ -3104,9 +3147,9 @@ mod tests {
             let w = spec(&format!("n{i}"), Class::N, abi::tag::CLOSE_ARRIVAL_DAY);
             assert!(e.ensure(w, 0));
         }
-        // The wallets hold the least fee, not what these writes bid.
+        // The wallets are a lamport short of the least fee there is.
         for a in &wallets {
-            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE);
+            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE - 1);
         }
         let mut r = StepReport::default();
         e.send(&port, &mut payers, None, 0, &mut r).await;
@@ -3121,6 +3164,42 @@ mod tests {
         }
         e.send(&port, &mut payers, None, 2, &mut r).await;
         assert_eq!((r.sent, e.pending_len(), e.unpaid().len()), (2, 5, 0));
+    }
+
+    /// loud-keeper: the claim key signs and pays for its claims itself. It
+    /// belongs to no pool, so nobody read its balance, and its first claim
+    /// made it look empty: every later claim stayed unpaid while the process
+    /// ran, and after five minutes the report called the keeper `empty`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_the_claim_key_pays_for_more_than_one_claim() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        let key = crate::testkit::FakeSigner::payer("claim", 0);
+        let who = key.0;
+        payers.extra.push(key);
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut r = StepReport::default();
+        // Before the first balance read and after it.
+        for (i, slot) in [(0, 0), (1, 1), (2, 2)] {
+            let mut w = spec(&format!("c{i}"), Class::D, abi::tag::CLAIM_DEFENCE);
+            w.fixed_payer = Some(who);
+            assert!(e.ensure(w, slot));
+            e.send(&port, &mut payers, None, slot, &mut r).await;
+            assert_eq!(e.first_slot(&format!("c{i}")), Some(slot));
+            assert_eq!(e.unpaid().len(), 0);
+            if i == 1 {
+                payers.refresh(&port, slot).await.unwrap();
+                assert_eq!(payers.balance(&who), 10_000_000_000);
+            }
+        }
+        // Its real balance decides.
+        payers.set_balance(who, 0);
+        let mut w = spec("c3", Class::D, abi::tag::CLAIM_DEFENCE);
+        w.fixed_payer = Some(who);
+        assert!(e.ensure(w, 3));
+        e.send(&port, &mut payers, None, 3, &mut r).await;
+        assert_eq!(e.first_slot("c3"), None);
+        assert!(e.unpaid().contains_key("test"));
     }
 
     /// test-gaps-6 (#282): the BLOCKHASH_REFRESH_SECS timer. The first send
@@ -4921,6 +5000,33 @@ mod tests {
             EXPIRY_SLOTS + 3
         ));
         assert_eq!(j.in_flight().unwrap().len(), 1);
+    }
+
+    /// keeper-pace: a write of much compute that is lost again and again
+    /// (an hour of refused sends) is given up at the fee cap and planned
+    /// anew. Before, no version went out any more, as the next one cost too
+    /// much, and the write was not given up either: that was judged by the
+    /// price of a signature.
+    #[tokio::test]
+    async fn fkc_pace_a_dear_write_that_never_lands_is_planned_again() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::canonical(), EngineParams::default());
+        e.params.max_versions = u32::MAX; // (the fees decide)
+        let mut sent = vec![];
+        for i in 1..=200u64 {
+            let slot = i * 200;
+            port.blockhash_height.store(150 + slot, SeqCst);
+            e.ensure(spec("dear", Class::D, abi::tag::POST_ANCHOR_MULTI), slot);
+            if e.step(&port, &mut payers, None, slot).await.sent > 0 {
+                sent.push(i);
+            }
+        }
+        let stats = &e.stats["test"];
+        assert!(stats.writes > 1, "{stats:?}");
+        assert!(sent.last() > Some(&190), "{sent:?}");
     }
 
     /// W6-C (W5-B F4): a D write whose version is in flight gets the next

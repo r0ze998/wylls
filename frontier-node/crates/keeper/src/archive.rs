@@ -48,6 +48,9 @@ const FILL_WAIT: i64 = ARCHIVE_BATCH as i64 * BELL_SECS;
 /// due at once: in one pass they would hold the next one back for minutes,
 /// and with it the reveals of the turn. Nothing waits for an archive.
 const NEW_A_PASS: usize = 8;
+/// Archives read in one request ([`ArchiveDuty::look_for_archives`]; 6 KiB
+/// each): those of all regions in two half days.
+const ARCHIVES_PER_LOOK: usize = 32;
 
 /// One ArchiveAnchors transaction to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,6 +159,11 @@ pub struct ArchiveDuty {
     pub dup_requests: u64,
     /// Caches each closed in a transaction of its own ([`Self::split`]).
     close_alone: BTreeSet<(u32, u8, u8)>,
+    /// keeper-reserve: the archives, `(region, part)`, known to be on chain.
+    /// A batch into one of them creates no account.
+    there: BTreeSet<(u8, u32)>,
+    /// The archives looked for once ([`Self::look_for_archives`]).
+    looked: BTreeSet<(u8, u32)>,
 }
 
 impl ArchiveDuty {
@@ -189,9 +197,10 @@ impl ArchiveDuty {
                 t.addrs.clone(),
                 (batch.region, batch.part, batch.items.clone()),
             );
+            let key = batch_key(&batch);
             let added = engine.ensure(
                 WriteSpec {
-                    key: batch_key(&batch),
+                    key: key.clone(),
                     kind: "archive",
                     tag: tag::ARCHIVE_ANCHORS,
                     class: Class::D,
@@ -211,6 +220,13 @@ impl ArchiveDuty {
                 // group more under the same key only once this one is done.
                 self.track(&batch);
                 room -= 1;
+            }
+            // keeper-reserve: it brings back 1.4 M lamports a bell for the
+            // price of a fee. Priced like the first batch of its half day,
+            // it waited for a wallet with 16.5 M, and a keeper short of money
+            // never got its own rent back.
+            if self.there.contains(&(batch.region, batch.part)) {
+                engine.set_front(&key, 0);
             }
         }
         let cu = engine.budgets.get(tag::CLOSE_SEED_CACHE).cu_limit;
@@ -302,6 +318,8 @@ impl ArchiveDuty {
             let Some((region, bells)) = self.batches.remove(key) else {
                 return;
             };
+            self.there
+                .extend(bells.iter().map(|&b| (region, archive_part(b))));
             for b in bells {
                 if let Some(a) = anchors.get_mut(&(b, region)) {
                     if a.archived {
@@ -346,6 +364,7 @@ impl ArchiveDuty {
             }
             a.archived = true;
             self.archived_bells += 1;
+            self.there.insert((region, archive_part(b)));
             if let Some(c) = a.cache {
                 if !self
                     .to_close
@@ -357,6 +376,38 @@ impl ArchiveDuty {
                 self.dup_check.push((b, region, c.nonce));
             }
         }
+    }
+
+    /// keeper-reserve: which archives the due batches go into are on chain
+    /// already. Each is read once; the rest this process learns from its own
+    /// batches. A failed read is made again next pass.
+    pub async fn look_for_archives<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        anchors: &BTreeMap<(u32, u8), AnchorInfo>,
+    ) -> PortResult<()> {
+        if self.unsupported || !t.cfg.has_role("archive") {
+            return Ok(());
+        }
+        let due: BTreeSet<(u8, u32)> = plan_archive(anchors, t.now, t.clock.archive_after)
+            .iter()
+            .map(|b| (b.region, b.part))
+            .filter(|k| !self.looked.contains(k) && !self.there.contains(k))
+            .take(ARCHIVES_PER_LOOK)
+            .collect();
+        if due.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<Address> = due.iter().map(|&(r, p)| t.addrs.archive(r, p)).collect();
+        let got = port.accounts(&keys, 0).await?;
+        for (k, acct) in due.into_iter().zip(got) {
+            self.looked.insert(k);
+            if acct.is_some_and(|a| a.owner == t.addrs.program && a.lamports > 0) {
+                self.there.insert(k);
+            }
+        }
+        Ok(())
     }
 
     /// A second live cache of an archived bell (fix-fkfs2): closed like the

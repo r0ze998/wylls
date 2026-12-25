@@ -767,6 +767,9 @@ impl ExpeditionDuty {
                     t.slot,
                 ) {
                     engine.set_cu_limit(&key, CU_RESOLVE);
+                    if quiet {
+                        engine.set_front(&key, 0); // (no arrival, no new roster)
+                    }
                 }
                 Ok(Ok(format!(
                     "wide Resolve({}bell {bell}) of ({pk})",
