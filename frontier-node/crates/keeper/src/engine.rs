@@ -558,7 +558,7 @@ fn group_exempt(kind: &str, class: Class) -> bool {
 
 /// What an ended write says for the refusal hold: `Some(code)` when the
 /// program refused it deterministically, `None` otherwise.
-fn refusal_of(o: &Outcome) -> Option<Option<u32>> {
+pub(crate) fn refusal_of(o: &Outcome) -> Option<Option<u32>> {
     match o {
         Outcome::Failed { code: Some(c), .. } if transient_refusal(*c) => None,
         // A payer short of lamports is the payer's state (care tops it up and
@@ -754,14 +754,23 @@ impl Engine {
             .filter(|(_, p)| kinds.is_none_or(|ks| ks.contains(&p.spec.kind)))
             .map(|(k, p)| {
                 let duty = k.split_inclusive(':').next();
-                (send_rank(p.spec.kind, p.spec.class), duty, p.spec.bell, k)
+                let first = std::cmp::Reverse(p.bonus_milli);
+                (
+                    send_rank(p.spec.kind, p.spec.class),
+                    duty,
+                    p.spec.bell,
+                    first,
+                    k,
+                )
             })
             .collect();
         // keeper-pace: inside a rank duty by duty as before, and of one duty
         // the oldest turn first. A long pass is cut off, and by key alone
         // the same provinces' skips were left out each time: in a catch-up
         // the last province stood still for an hour, until the others had
-        // nothing left to skip.
+        // nothing left to skip. keeper-marches: of one turn's reveals those
+        // with the higher bid first (the larger march of a nation: the others
+        // name the place that is theirs once it has landed).
         c.sort();
         c.into_iter().map(|(.., k)| k.clone()).collect()
     }
@@ -1669,6 +1678,14 @@ impl Engine {
         r
     }
 
+    /// Whether a write of `kinds` is on its way: sent, and not known to have
+    /// landed or failed.
+    pub fn on_its_way(&self, kinds: &[&str]) -> bool {
+        self.pending
+            .values()
+            .any(|p| kinds.contains(&p.spec.kind) && !p.versions.is_empty())
+    }
+
     /// Signatures of `kind` still unresolved (pending versions + orphans).
     pub fn unresolved_of_kind(&self, kind: &str) -> usize {
         let pending: usize = self
@@ -2360,7 +2377,9 @@ impl Engine {
                     if chain_slot.is_none() {
                         chain_slot = port.clock().await.ok().map(|c| c.slot);
                     }
-                    match port.blockhash().await {
+                    // (keeper-marches: without one nothing of this call is
+                    // sent, the reveals of an open window included)
+                    match crate::reads::again(|| port.blockhash()).await {
                         Ok((h, height)) if height > 0 => {
                             blockhash = Some(h);
                             last_valid_block_height = Some(height);

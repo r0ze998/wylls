@@ -46,7 +46,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Duration;
 
 use rand::seq::SliceRandom;
 use solana_address::Address;
@@ -55,10 +54,11 @@ use fclient::abi::{tag, Class, BELL_SECS};
 use fclient::addr::archive_part;
 use fclient::decode::{AnchorArchive, BeaconLog, BellAnchor, SeedCache};
 use fclient::ix;
-use fclient::ports::{Account, ChainPort, DrandPort, PortResult};
+use fclient::ports::{ChainPort, DrandPort, PortResult};
 
 use crate::engine::{BuildCtx, CancelReason, Engine, WriteSpec};
 use crate::journal::Journal;
+use crate::reads::fetch;
 use crate::rounds::Rounds;
 use crate::Tick;
 
@@ -103,15 +103,6 @@ pub const LATE_BELLS: usize = 12;
 /// keeper-pace: seeds of older bells in work at a time. Only contested
 /// provinces, tickets and (two days later) the archive need them.
 pub const LATE_SEEDS: usize = 16;
-/// keeper-pace: how often a read of this duty is tried. The client repeats
-/// one the node was too busy for, not one answered with an error or cut off,
-/// and old anchors go out only when every read before them has succeeded: on
-/// a node that failed one read in three, a keeper 30 turns behind did not
-/// settle another turn.
-const READ_TRIES: u32 = 3;
-/// A read that took this long is not tried again: the reveals of the same
-/// pass wait behind it.
-const READ_HUNG: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheInfo {
@@ -166,24 +157,6 @@ fn parse_multi_key(k: &str) -> Option<(u32, usize, Option<u16>)> {
         Some(m) => Some(u16::from_str_radix(m.strip_prefix('m')?, 16).ok()?),
     };
     it.next().is_none().then_some((b, c, m))
-}
-
-/// The accounts at `keys`, 100 a call, a failed call tried again
-/// ([`READ_TRIES`]).
-async fn fetch<P: ChainPort>(port: &P, keys: &[Address]) -> PortResult<Vec<Option<Account>>> {
-    let mut found = Vec::with_capacity(keys.len());
-    for part in keys.chunks(100) {
-        let mut tries = 1;
-        let got = loop {
-            let began = crate::clock::now();
-            match port.accounts(part, 0).await {
-                Err(_) if tries < READ_TRIES && began.elapsed() < READ_HUNG => tries += 1,
-                got => break got?,
-            }
-        };
-        found.extend(got);
-    }
-    Ok(found)
 }
 
 /// One key per nonce, so the journal names the cache address each

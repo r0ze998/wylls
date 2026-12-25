@@ -37,6 +37,7 @@ use crate::beacon::AnchorInfo;
 use crate::engine::{BuildCtx, CancelReason, Engine, Outcome, WriteSpec};
 use crate::journal::Journal;
 use crate::playindex::{DepartRec, PlayIndex};
+use crate::reads::fetch;
 use crate::rounds::Rounds;
 use crate::seeds::SeedFinder;
 use crate::{Shared, Tick};
@@ -487,6 +488,19 @@ fn reveal_transient(code: u32) -> bool {
         code,
         abi::err::SLOT_MOVED | abi::err::NO_ANCHOR | abi::err::TOO_EARLY
     )
+}
+
+/// Whether `bell`'s bit is set in the ArrivalDay it is in.
+fn day_has(bits: &[u8; 18], bell: u32) -> bool {
+    let j = (bell % abi::BELLS_PER_DAY) as usize;
+    bits[j / 8] & (1 << (j % 8)) != 0
+}
+
+/// Whether the season takes the play duties' writes: it runs, or it has
+/// ended and is being settled.
+fn plays(t: &Tick<'_>) -> bool {
+    let eff = t.season.effective_status(t.now);
+    eff == status::RUNNING || eff == status::ENDED
 }
 
 /// Where a SkipQuiet from bell `b` ends at the latest: a whole batch, the
@@ -1050,110 +1064,57 @@ impl PlayDuty {
             self.anchors.insert(k, s);
             return Ok(Some(s));
         }
-        if let Some(a) = self.anchors.get(&k) {
-            return Ok(Some(*a));
-        }
-        if self.anchor_tried.get(&k).is_some_and(|&s| t.slot < s + 2) {
-            return Ok(None);
-        }
-        self.anchor_tried.insert(k, t.slot);
-        let got = port
-            .accounts(
-                &[
-                    t.addrs.anchor(bell, region),
-                    t.addrs.archive(region, fclient::addr::archive_part(bell)),
-                ],
-                0,
-            )
-            .await?;
-        // THE anchor of this season, bell and region only: a stale or
-        // wrong read is no anchor (⑱; the beacon duty checks the same).
-        if let Some(an) = got[0]
-            .as_ref()
-            .filter(|a| a.owner == t.addrs.program)
-            .and_then(|a| BellAnchor::decode(&a.data).ok())
-            .filter(|an| {
-                an.bell == bell && an.region == region && an.season_id == t.addrs.season_id
-            })
-        {
-            let s = AnchorSeen {
-                a: an.a,
-                slot: Some(an.slot),
-                archived: false,
-            };
-            self.anchors.insert(k, s);
-            return Ok(Some(s));
-        }
-        if let Some(ar) = got[1]
-            .as_ref()
-            .filter(|a| a.owner == t.addrs.program)
-            .and_then(|a| AnchorArchive::decode(&a.data).ok())
-        {
-            if ar.is_archived(bell) {
-                let e = ar.entries[bell as usize % ar.entries.len()];
-                let s = AnchorSeen {
-                    a: t.clock.genesis_ts + (bell as i64 + 1) * BELL_SECS + e.a_off as i64,
-                    slot: None,
-                    archived: true,
-                };
-                self.anchors.insert(k, s);
-                return Ok(Some(s));
-            }
-        }
-        Ok(None)
+        self.read_anchors(t, port, beacon, [k]).await?;
+        Ok(self.anchors.get(&k).copied())
     }
 
-    /// keeper-skip-fix: the anchors of `region`'s bells `[from, to)` not
-    /// known yet, read in ONE call (each bell's BellAnchor and the
-    /// AnchorArchive of every half day the range touches) instead of one
-    /// [`Self::anchor`] call per bell: a province far behind needs 24 per
-    /// SkipQuiet, and on a paced public RPC the per-bell reads alone cost
-    /// minutes a batch. A bell with neither is marked tried (as `anchor`
-    /// does), so the next `anchor` call does not read it again at once.
-    async fn prefetch_anchors<P: ChainPort>(
+    /// The anchors of `of` (`(bell, region)`) not known yet, read together:
+    /// each bell's BellAnchor and every AnchorArchive one of them may be in.
+    /// keeper-skip-fix read a province's run of bells in one call (one call
+    /// per bell cost minutes a batch on a paced public RPC), keeper-marches
+    /// the arrival bells of every march. A bell with neither is marked tried
+    /// and not read again at once.
+    async fn read_anchors<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         port: &P,
         beacon: &BTreeMap<(u32, u8), AnchorInfo>,
-        region: u8,
-        from: u32,
-        to: u32,
+        of: impl IntoIterator<Item = (u32, u8)>,
     ) -> PortResult<()> {
-        let bells: Vec<u32> = (from..to)
-            .filter(|&b| {
-                let k = (b, region);
-                !beacon.contains_key(&k)
-                    && !self.anchors.contains_key(&k)
-                    && self.anchor_tried.get(&k).is_none_or(|&s| t.slot >= s + 2)
+        let want: Vec<(u32, u8)> = of
+            .into_iter()
+            .filter(|k| {
+                !beacon.contains_key(k)
+                    && !self.anchors.contains_key(k)
+                    && self.anchor_tried.get(k).is_none_or(|&s| t.slot >= s + 2)
             })
             .collect();
-        if bells.len() < 2 {
-            return Ok(()); // `anchor` reads a single bell itself
-        }
-        let parts: Vec<u32> = bells
+        let parts: Vec<(u8, u32)> = want
             .iter()
-            .map(|&b| fclient::addr::archive_part(b))
-            .collect::<BTreeSet<u32>>()
+            .map(|&(b, r)| (r, fclient::addr::archive_part(b)))
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let mut keys: Vec<Address> = bells.iter().map(|&b| t.addrs.anchor(b, region)).collect();
-        keys.extend(parts.iter().map(|&p| t.addrs.archive(region, p)));
-        let got = port.accounts(&keys, 0).await?;
-        let (an_got, ar_got) = got.split_at(bells.len());
-        let archives: BTreeMap<u32, AnchorArchive> = parts
+        let mut keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
+        keys.extend(parts.iter().map(|&(r, part)| t.addrs.archive(r, part)));
+        let got = fetch(port, &keys).await?;
+        let (an_got, ar_got) = got.split_at(want.len());
+        let archives: BTreeMap<(u8, u32), AnchorArchive> = parts
             .iter()
             .zip(ar_got)
-            .filter_map(|(&p, a)| {
+            .filter_map(|(&(region, part), a)| {
                 let ar = a
                     .as_ref()
                     .filter(|a| a.owner == t.addrs.program)
                     .and_then(|a| AnchorArchive::decode(&a.data).ok())?;
-                (ar.region == region && ar.part == p && ar.season_id == t.addrs.season_id)
-                    .then_some((p, ar))
+                (ar.region == region && ar.part == part && ar.season_id == t.addrs.season_id)
+                    .then_some(((region, part), ar))
             })
             .collect();
-        for (&b, acct) in bells.iter().zip(an_got) {
+        for (&(b, region), acct) in want.iter().zip(an_got) {
             let k = (b, region);
+            // THE anchor of this season, bell and region only: a stale or
+            // wrong read is no anchor (⑱; the beacon duty checks the same).
             if let Some(an) = acct
                 .as_ref()
                 .filter(|a| a.owner == t.addrs.program)
@@ -1172,7 +1133,7 @@ impl PlayDuty {
                 );
                 continue;
             }
-            match archives.get(&fclient::addr::archive_part(b)) {
+            match archives.get(&(region, fclient::addr::archive_part(b))) {
                 Some(ar) if ar.is_archived(b) => {
                     let e = ar.entries[b as usize % ar.entries.len()];
                     self.anchors.insert(
@@ -1229,8 +1190,7 @@ impl PlayDuty {
             self.read_days(t, port, &[k]).await?;
         }
         let bits = self.days.get(&k).and_then(|x| x.0);
-        let j = (bell % abi::BELLS_PER_DAY) as usize;
-        Ok(bits.is_some_and(|b| b[j / 8] & (1 << (j % 8)) != 0))
+        Ok(bits.is_some_and(|b| day_has(&b, bell)))
     }
 
     /// Reads the ArrivalDays `(P, Q, day)` in one call.
@@ -1244,14 +1204,22 @@ impl PlayDuty {
             .iter()
             .map(|&(p, q, day)| t.addrs.arrival_day(p as i32, q as i32, day))
             .collect();
-        for (k, a) in days.iter().zip(port.accounts(&keys, 0).await?) {
-            let bits = a
-                .filter(|a| a.owner == t.addrs.program)
-                .and_then(|a| ArrivalDay::decode(&a.data).ok())
-                .map(|d| d.bits);
-            self.days.insert(*k, (bits, t.now));
+        for (&(p, q, day), a) in days.iter().zip(fetch(port, &keys).await?) {
+            self.take_day(t, (p, q), day * abi::BELLS_PER_DAY, a.as_ref());
         }
         Ok(())
+    }
+
+    /// Takes in the ArrivalDay just read of the day `bell` is in, and says
+    /// whether `bell`'s bit is set.
+    fn take_day(&mut self, t: &Tick<'_>, pq: (i16, i16), bell: u32, a: Option<&Account>) -> bool {
+        let bits = a
+            .filter(|a| a.owner == t.addrs.program)
+            .and_then(|a| ArrivalDay::decode(&a.data).ok())
+            .map(|d| d.bits);
+        let day = bell / abi::BELLS_PER_DAY;
+        self.days.insert((pq.0, pq.1, day), (bits, t.now));
+        bits.is_some_and(|b| day_has(&b, bell))
     }
 
     /// keeper-pace: reads together every ArrivalDay that planning `due`
@@ -1484,7 +1452,7 @@ impl PlayDuty {
             .collect();
         for chunk in want.chunks(100) {
             let keys: Vec<Address> = chunk.iter().map(|x| x.1).collect();
-            let got = port.accounts(&keys, 0).await?;
+            let got = fetch(port, &keys).await?;
             for ((k, _), a) in chunk.iter().zip(got) {
                 let st = self.transits.entry(*k).or_default();
                 st.holding_read_slot = t.slot.max(1);
@@ -1547,8 +1515,8 @@ impl PlayDuty {
         self.housekeeping(t, port, engine, beacon).await
     }
 
-    /// The duties a bell's latency waits on: decrypt, reveals, departures
-    /// and returns, gathers, resolves and skips, settlements.
+    /// The duties a bell's latency waits on: [`Self::plan_marches`], then
+    /// [`Self::plan_rest`].
     #[allow(clippy::too_many_arguments)]
     pub async fn plan_core<P: ChainPort, D: DrandPort>(
         &mut self,
@@ -1563,13 +1531,34 @@ impl PlayDuty {
         journal: Option<&Journal>,
         opened: &[(i32, i32)],
     ) -> PortResult<()> {
+        self.plan_marches(t, port, drand, rounds, engine, beacon, shared, journal)
+            .await?;
+        self.plan_rest(t, port, engine, beacon, seeds, journal, opened)
+            .await
+    }
+
+    /// keeper-marches: takes in the feed and what players handed over, then
+    /// decrypts and plans the Reveals. They have the minutes of a reveal
+    /// window, the other duties have hours: the keeper plans this part first
+    /// in its pass and sends it before anything else reads.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn plan_marches<P: ChainPort, D: DrandPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        drand: &D,
+        rounds: &mut Rounds,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        shared: &mut Shared,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
         if self.index.feed.blocked().is_some() {
             self.index.feed.gate(engine, journal)?;
             return Ok(());
         }
         self.rate.observe(t.slot, t.now);
-        let eff = t.season.effective_status(t.now);
-        if !(eff == status::RUNNING || eff == status::ENDED) {
+        if !plays(t) {
             return Ok(());
         }
         if !std::mem::take(&mut self.feed_read) {
@@ -1592,8 +1581,6 @@ impl PlayDuty {
             self.conquest.on_log(&log, slot, journal);
         }
         self.conquest.logs_dropped = self.index.cq_dropped;
-        self.read_provinces(t, port, opened).await?;
-        self.conquest.refresh_captured(t, port).await?;
         self.read_holdings(t, port).await?;
         if t.cfg.has_role("reveal") || t.cfg.has_role("settle") {
             self.decrypt(t, drand, rounds, journal).await?;
@@ -1602,6 +1589,27 @@ impl PlayDuty {
             self.reveals(t, port, drand, rounds, engine, beacon, shared)
                 .await?;
         }
+        Ok(())
+    }
+
+    /// The rest of [`Self::plan_core`]: reads the provinces and plans
+    /// departures and returns, gathers, resolves and skips, settlements.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn plan_rest<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        port: &P,
+        engine: &mut Engine,
+        beacon: &BTreeMap<(u32, u8), AnchorInfo>,
+        seeds: &mut SeedFinder,
+        journal: Option<&Journal>,
+        opened: &[(i32, i32)],
+    ) -> PortResult<()> {
+        if !self.index.feed.gate(engine, journal)? || !plays(t) {
+            return Ok(());
+        }
+        self.read_provinces(t, port, opened).await?;
+        self.conquest.refresh_captured(t, port).await?;
         if t.cfg.has_role("settle-departure") {
             self.settle_departures(t, port, engine).await?;
             self.returns(t, engine);
@@ -1859,6 +1867,15 @@ impl PlayDuty {
                 .or_default()
                 .push(*k);
         }
+        // keeper-marches: what the groups are looked at for is read together.
+        // One group after the other, a turn with 60 marches took 120 calls,
+        // and on a public RPC the windows closed before the last was planned.
+        let turns: BTreeSet<(u32, u8)> = groups
+            .keys()
+            .map(|g| (g.2, ix::region_of(g.0 as i32, g.1 as i32)))
+            .collect();
+        self.read_anchors(t, port, beacon, turns).await?;
+        let mut open: Vec<(G, Vec<(u64, u32)>, Option<i64>)> = vec![];
         for ((dp, dq, arrive, faction), members) in groups {
             // THE anchor first, even for a group in flight: `guard_reveals`
             // cancels by it (a keeper whose only role is `reveal` otherwise
@@ -1923,17 +1940,27 @@ impl PlayDuty {
             if self.provinces.get(&(dp, dq)).is_some_and(|s| s.rn > arrive) {
                 continue;
             }
-            let mut keys: Vec<Address> = (0..4u8)
-                .map(|i| {
-                    t.addrs
-                        .arrival_slot(dp as i32, dq as i32, arrive, faction, i)
-                })
-                .collect();
-            keys.push(t.addrs.clash_inputs(dp as i32, dq as i32, arrive));
-            let got = port.accounts(&keys, 0).await?;
+            open.push(((dp, dq, arrive, faction), members, close));
+        }
+        // The nation's four places in that turn, the turn's ClashInputs and
+        // the ArrivalDay.
+        const OF_GROUP: usize = 6;
+        let mut keys: Vec<Address> = Vec::with_capacity(open.len() * OF_GROUP);
+        for &((dp, dq, arrive, faction), _, _) in &open {
+            let (p, q) = (dp as i32, dq as i32);
+            keys.extend((0..4u8).map(|i| t.addrs.arrival_slot(p, q, arrive, faction, i)));
+            keys.push(t.addrs.clash_inputs(p, q, arrive));
+            keys.push(t.addrs.arrival_day(p, q, arrive / abi::BELLS_PER_DAY));
+        }
+        let accounts = fetch(port, &keys).await?;
+        for (((dp, dq, arrive, faction), members, close), got) in
+            open.into_iter().zip(accounts.chunks(OF_GROUP))
+        {
+            let region = ix::region_of(dp as i32, dq as i32);
             if present(&got[4], &t.addrs.program) {
                 continue;
             }
+            let day_set = self.take_day(t, (dp, dq), arrive, got[5].as_ref());
             let mut slots: [Option<SlotEntry>; 4] = [None; 4];
             for (i, a) in got[..4].iter().enumerate() {
                 if let Some(s) = a
@@ -2019,7 +2046,6 @@ impl PlayDuty {
                         .push((t.slot, format!("path not revealable host {}", d.host)));
                     continue;
                 };
-                let day_set = self.day_bit(t, port, (dp, dq), arrive, None).await?;
                 let (hp, hq, hs, _, _) = match fclient::addr::host_parts(d.host) {
                     Ok(x) => x,
                     Err(_) => continue,
@@ -2499,8 +2525,8 @@ impl PlayDuty {
             }
             let b = s.rn;
             // keeper-skip-fix: the run's anchors in one read.
-            self.prefetch_anchors(t, port, beacon, s.region, b, run_end(t, b, now_bell))
-                .await?;
+            let run = (b..run_end(t, b, now_bell)).map(|b| (b, s.region));
+            self.read_anchors(t, port, beacon, run).await?;
             let Some(an) = self.anchor(t, port, beacon, b, s.region).await? else {
                 // No anchor on chain nor archived for an ended bell: nothing
                 // can move this province past it until one is posted.
