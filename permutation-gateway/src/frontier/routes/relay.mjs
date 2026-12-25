@@ -46,6 +46,7 @@ import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING
 import { layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 import { fateOf, slotFloorOf } from '../agent/fate.mjs';
+import { RELAY_OUTCOMES } from '../relay-attempts.mjs';
 export { residentTurnOf };
 
 /** Per-signer limits (on top of the per-address ones and the quotas). */
@@ -155,7 +156,7 @@ async function requireNoUnfinalizedRelaySend(ctx, feePayer = null) {
       lastValidBlockHeight: attempt.lastValidBlockHeight,
       slotFloor: attempt.slotFloor ?? null,
     }, { fullHistory: Boolean(ctx.fullHistory) });
-    if (fate !== 'landed' && fate !== 'failed' && fate !== 'expired') {
+    if (!RELAY_OUTCOMES.includes(fate)) {
       throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: attempt.signature });
     }
     attempt.status = 'finalized';

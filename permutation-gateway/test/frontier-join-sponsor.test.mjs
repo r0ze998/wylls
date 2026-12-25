@@ -201,6 +201,18 @@ test('config: the relay flags parse and are checked with the rest', () => {
   assert.equal(env.sponsorJoinDailyCount, 5);
 });
 
+// launch lane 2 (2026-12-25): the relay's own words for a finished send, spelled out here on purpose. The restart tests
+// proper are frontier-relay-resume.test.mjs (a file CI's key-free jobs leave out); this one keeps the list in CI.
+test('resume: a landed, a failed and a dropped (expired) send all load again; an outcome no relay writes does not', () => {
+  const sig = '1'.repeat(64);
+  const state = over => ({ quota: {}, invitesUsed: {}, relayPending: { [`sig:${sig}`]: { status: 'finalized', signature: sig, lastValidBlockHeight: 150,
+    feePayer: W2, slotFloor: 77, kind: 'Join', quotaKey: 'addr:203.0.113.9', day: 3, moved: '2600960', ...over } } });
+  for (const outcome of ['landed', 'failed', 'expired']) assert.doesNotThrow(() => validateRelayRecords(state({ outcome })), outcome);
+  assert.doesNotThrow(() => validateRelayRecords(state({ status: 'submitted' })));
+  for (const outcome of ['pending', 'unknown', 'cleared', null]) assert.throws(() => validateRelayRecords(state({ outcome })), /signed-attempt record is invalid/, String(outcome));
+  assert.throws(() => validateRelayRecords(state({})), /signed-attempt record is invalid/, 'finalized without an outcome');
+});
+
 test('resume: a stored sponsored-Join ledger is checked like the other relay records', () => {
   const ok = { quota: {}, invitesUsed: {}, relayPending: {}, sponsorJoin: { day: '2026-12-07', count: 2, lamports: 20_000, wallets: { [W1]: 1, [W2]: 1 }, ips: { '0123456789abcdef': 2 }, guests: {} } };
   validateRelayRecords(ok);

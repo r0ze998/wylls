@@ -15,6 +15,7 @@ import { expeditionDepartPrepareConfigProblems } from './expedition-depart-prepa
 import { devnetPlayConfigProblems } from './devnet-play-act.mjs';
 import { sponsorJoinConfigProblems } from './join-sponsor.mjs';
 import { redactRpcUrl, rpcFallbackList, rpcFallbackProblems } from './rpc-fallback.mjs';
+import { RELAY_OUTCOMES, RELAY_STATUSES } from './relay-attempts.mjs';
 
 export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 
@@ -389,6 +390,9 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 // dependencies during a file-only resume preflight.
 const dailyOverride = Number(process.env.FRONTIER_RELAY_TXS_PER_DAY) || 0;
 const quotaBurst = dailyOverride > 0 ? Math.max(60, dailyOverride * 2) : 60;
+// The most one key can be left with: requests in flight over the game midnight (at most a burst of them, each took one)
+// are given back on top of the new day's allowance when they are refused (quota.mjs `refund`).
+const quotaMost = 2 * quotaBurst;
 
 /** Reject malformed persisted budgets and one-time grants before a resumed listener opens. */
 export function validateRelayRecords(state, { prize = false } = {}) {
@@ -426,9 +430,11 @@ export function validateRelayRecords(state, { prize = false } = {}) {
   for (const [key, attempt] of Object.entries(state.relayPending)) {
     const validReplayKey = key.startsWith('sig:') ? signature64(key.slice(4)) : /^msg:[0-9a-f]{64}$/.test(key);
     if (!validReplayKey || !isObject(attempt)
-        || !['unknown', 'submitted', 'finalized'].includes(attempt.status)
-        || (attempt.status === 'finalized' && !['landed', 'failed'].includes(attempt.outcome))
-        || (attempt.outcome !== undefined && (attempt.status !== 'finalized' || !['landed', 'failed'].includes(attempt.outcome)))
+        || !RELAY_STATUSES.includes(attempt.status)
+        // Finalized: always with an outcome. Open: usually without one, but a send whose RPC answer came late writes
+        // `submitted` over the record another request had closed meanwhile. That record is open again, so the relay asks
+        // the chain once more before it uses that payer; it is no reason to keep the whole gateway down.
+        || ((attempt.status === 'finalized' || attempt.outcome !== undefined) && !RELAY_OUTCOMES.includes(attempt.outcome))
         || !signature64(attempt.signature)
         || !nonnegative(attempt.lastValidBlockHeight)
         || typeof attempt.kind !== 'string' || !/^[A-Za-z0-9_]{1,64}$/.test(attempt.kind)
@@ -441,7 +447,7 @@ export function validateRelayRecords(state, { prize = false } = {}) {
   }
   for (const [key, record] of Object.entries(state.quota)) {
     if (!/^(citizen|addr):.{1,256}$/.test(key) || !isObject(record)
-        || !nonnegative(record.day) || !nonnegative(record.left) || record.left > quotaBurst
+        || !nonnegative(record.day) || !nonnegative(record.left) || record.left > quotaMost
         || !nonnegative(record.lamports)) {
       throw new Error('relay quota record is invalid; refusing resume');
     }
