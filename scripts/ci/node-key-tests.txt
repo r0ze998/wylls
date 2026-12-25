@@ -110,6 +110,7 @@ permutation-gateway/test/web-frontier-expedition-depart-prepare.test.mjs
 permutation-gateway/test/web-frontier-fix-loop25-chat-read.test.mjs
 permutation-gateway/test/web-frontier-fplay-profile.test.mjs
 permutation-gateway/test/web-frontier-fx.test.mjs
+permutation-gateway/test/web-frontier-guest-march-page.test.mjs
 permutation-gateway/test/web-frontier-local-march-open-other-village.test.mjs
 permutation-gateway/test/web-frontier-local-play-conquest.test.mjs
 permutation-gateway/test/web-frontier-local-play-depart.test.mjs
@@ -230,7 +231,6 @@ permutation-gateway/test/web-frontier-fix-loop12.test.mjs
 permutation-gateway/test/web-frontier-fix-loop29.test.mjs
 permutation-gateway/test/web-frontier-fix-war-relations-btn-1223.test.mjs
 permutation-gateway/test/web-frontier-guest-join.test.mjs
-permutation-gateway/test/web-frontier-guest-march-page.test.mjs
 permutation-gateway/test/web-frontier-infinite-zoomout.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs
 permutation-gateway/test/web-frontier-live.test.mjs
