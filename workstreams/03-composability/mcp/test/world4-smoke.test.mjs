@@ -202,6 +202,8 @@ test('S13 what should be there and is not is a failure, never an OK', async () =
     const r = await pass({}, { fetch: empty.fetch });
     assert.equal(row(r, `B${READS.indexOf(name) + 1}`).result, 'FAIL', name);
   }
+  // (goals too long for one answer: the server says `cut` in their place, and that is an answer)
+  for (const [goals, want] of [[{ cut: true }, []], [{ cut: false }, ['B15']]]) assert.deepEqual(failed(await pass({}, { fetch: spy({ get_world_goals: b => { b.result.structuredContent.goals = goals; } }).fetch })), want, JSON.stringify(goals));
   // lists that must not be empty
   const none = { get_standings: o => { o.standings.factions = []; }, get_nations: o => { o.nations.stances = []; }, get_map_ring: o => { o.provinces = []; }, get_events: o => { o.events = []; } };
   for (const [name, change] of Object.entries(none)) assert.deepEqual(failed(await pass({}, { fetch: spy({ [name]: b => change(b.result.structuredContent) }).fetch })), [`B${READS.indexOf(name) + 1}`], name);

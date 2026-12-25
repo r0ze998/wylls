@@ -54,7 +54,7 @@ const HOLDS = {
   get_war_report: o => isList(o.wars) && isList(o.sieges) && isList(o.contestedKeeps),
   get_chronicle: o => Number.isInteger(o.day) && isList(o.events),
   get_events: (o, seen) => isList(o.events, seen.events > 0 ? 1 : 0),
-  get_world_goals: o => isList(o.goals),
+  get_world_goals: o => isList(o.goals) || o.goals?.cut === true,
 };
 /** The tools a player's bridge uses to play (src/public-play.mjs PLAY_TOOLS). */
 const PLAYS = ['get_play_info', 'get_play_relay', 'get_play_act_context', 'get_play_transaction', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act'];
