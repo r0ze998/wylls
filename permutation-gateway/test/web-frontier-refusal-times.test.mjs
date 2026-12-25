@@ -158,6 +158,10 @@ test('a refused first village: a player without a wallet asks the operator again
       page.noteVillageRefusal(undefined);
       assert.equal(!!page.firstVillageVia(), guest, `${code}, ${guest ? 'no wallet' : 'a wallet'}`);
       Date.now = () => at(9, 12) * 1000 + 1; assert.ok(page.firstVillageVia(), `${code}: the operator is asked again after that time`); Date.now = () => NOW;
+      // this device's clock is five minutes fast, so the time named is over already: the press the notice promised is the wallet's all the same
+      FS.notice = { ok: false, code, retryAt: NOW / 1000 - 120, text: null }; page.noteVillageRefusal(undefined);
+      assert.equal(!!page.firstVillageVia(), guest, `${code}: a fast clock`);
+      Date.now = () => NOW + 61_000; assert.ok(page.firstVillageVia(), `${code}: and then the operator is asked again`); Date.now = () => NOW;
       FS.notice = { ok: false, code, text: null }; page.noteVillageRefusal(undefined);
       Date.now = () => NOW + 30 * 86_400_000; assert.equal(!!page.firstVillageVia(), guest, `${code}, no time named: as before`); Date.now = () => NOW;
     }
@@ -237,6 +241,20 @@ test('the start screen asks again by itself while nobody can start, so a place t
   const full = RW.sponsorAgainMs({ open: false, code: 'SponsorCapReached' }), lost = RW.sponsorAgainMs({ open: false, code: 'network' });
   assert.ok(full >= 60_000 && full <= 300_000, 'a full day: seldom'); assert.ok(lost >= 10_000 && lost < full, 'a read that failed: sooner');
   assert.match(CTL, /if \(!hidden\(\)\) askSponsorAgain\(\);/, 'asked from the page\'s own reading loop, never while it is hidden');
+});
+
+test('a restart of the gateway is not "closed": what the front server answers meanwhile is not known, is asked again, and takes nothing back', async () => {
+  io.setRelay('/gw');
+  const read = (status, body, headers) => ja(() => RW.sponsorStatus((m, p) => io.request(m, p, { fetch: answer(status, body, headers) })));
+  for (const [status, body] of [[502, { error: 'RelayUnavailable', code: 'RelayUnavailable' }], [504, { code: 'RelayTimeout' }], [502, { code: 'RelayAnswer' }], [502, { error: 'gateway unreachable' }], [503, 'x'], [500, { code: 'Internal' }], [429, { code: 'RateLimited' }], [429, 'x']]) {
+    const s = await read(status, body); assert.equal(s.open, false);
+    assert.deepEqual([RW.sponsorUnread(s), RW.sponsorAgainMs(s)], [true, 30_000], JSON.stringify([status, body]));
+    assert.equal(RW.guestEntry({ sponsored: true, wallets: 0, sponsor: s }).unread, true);
+  }
+  // an answer of the operator's, and a world that has no relay at all: closed, and not asked again
+  for (const [status, body] of [[404, { code: 'NotFound' }], [403, { code: 'SponsorJoinOff' }], [503, { code: 'NoRelay' }], [200, { ok: true, on: false }]]) {
+    const s = await read(status, body); assert.deepEqual([RW.sponsorUnread(s), RW.sponsorAgainMs(s)], [false, null], JSON.stringify([status, body]));
+  }
 });
 
 test('asking again: the old answer stays until a new one is there, a read that failed takes nothing back, and a page with a key asks nothing', async () => {
