@@ -118,6 +118,7 @@ import { seasonAddresses } from '../../../permutation-server/web/frontier/faddr.
 import { WIDE_CLAIM } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { createPacedRpc, paceOf, rpcOnce } from './rpc-pace.mjs';
 import { playSentRecord } from './play-sent.mjs';
+import { measureOrder } from './payer-measure.mjs';
 import { redactRpcUrl } from './rpc-fallback.mjs';
 import { LocalActError, localActAccountOf, localActAccountsCheck, localActHoldingAt, localActIntent, localActMessage, localActSubmit, runnerRejection, sendRefusalDetail } from './local-play-act.mjs';
 import { LOCALNET_PLAYABLE_LANE } from './playable-lane-profile.mjs';
@@ -590,15 +591,16 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       fee_payer: feePayer, fee: String(SPONSORED_ACT_FEE) };
   };
   /** item25-actions: the payer's balance as the chain reads it (a safe integer), or LocalActRpcUnavailable. */
-  const balanceOf = async (a, wait) => { const x = (await ask('getBalance', [a, { commitment: 'confirmed' }], wait)).result?.value; if (!Number.isSafeInteger(x) || x < 0) fail('LocalActRpcUnavailable'); return x; };
+  const balanceOf = async (a, wait) => { const r = (await ask('getBalance', [a, { commitment: 'confirmed' }], wait)).result, x = r?.value; if (!Number.isSafeInteger(x) || x < 0) fail('LocalActRpcUnavailable'); return { lamports: x, slot: r.context?.slot }; };
   /** item25-depart: the operator-paid march's refusal (an HTTP one, as the book's own). */
   const marchRefusal = (status, code, message, extra = {}) => new RouteError(status, `march refused: ${message}`, code, extra);
   /**
    * item25-actions / item25-depart: the shared tail of a fee-paid act and an operator-paid march, synchronous up to the
    * book: hold `worst` lamports in the book (a refusal there leaves nothing claimed), the pool payer co-signs, the
    * replay claim; ONE simulation (signatures verified) reads the payer's balance before and after, and the payer may lose
-   * at most `worst` (`over(moved)` is the refusal); the book's durable commit; ONE send; the book settles at what the
-   * simulation moved. Every refusal before the commit gives back the hold and the replay claim.
+   * at most `worst` (`over(moved)` is the refusal; it is measured again when something else moved the balance meanwhile);
+   * the book's durable commit; ONE send; the book settles at what the simulation moved. Every refusal before the commit
+   * gives back the hold and the replay claim.
    */
   const sponsoredSend = async ({ tx, feePayer, digest, wallet, ip, name, worst, march = false, over, entry, answer, wait }) => {
     const ticket = sponsor.book.reserveAct({ wallet, ip, worstLamports: worst, march });
@@ -615,14 +617,18 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       place = await sendPlace(wait, wallet, { needs: ['simulateTransaction'] });
       freshBlockhash(tx.recentBlockhash);
       const last = wait.last;
-      const before = await balanceOf(feePayer, last);
-      const sim = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }], last)).result?.value;
-      const after = await balanceOf(feePayer, last);
-      if (!sim || typeof sim !== 'object') fail('LocalActRpcUnavailable');
-      if (sim.err !== null && sim.err !== undefined) throw new LocalActError('LocalActRejected', { err: sim.err, logs: Array.isArray(sim.logs) ? sim.logs.slice(-12).map(String) : [] });
-      const post = sim.accounts?.[0]?.lamports;
-      if (!Number.isSafeInteger(post) || post < 0) fail('LocalActRpcUnavailable');
-      moved = Math.max(before, after) - post;
+      const { pre, post } = await measureOrder(async () => {
+        const before = await balanceOf(feePayer, last);
+        const { value: sim, context } = (await ask('simulateTransaction', [signed, { encoding: 'base64', sigVerify: true, commitment: 'confirmed', accounts: { encoding: 'base64', addresses: [feePayer] } }], last)).result ?? {};
+        const after = await balanceOf(feePayer, last);
+        if (!sim || typeof sim !== 'object') fail('LocalActRpcUnavailable');
+        if (sim.err !== null && sim.err !== undefined) throw new LocalActError('LocalActRejected', { err: sim.err, logs: Array.isArray(sim.logs) ? sim.logs.slice(-12).map(String) : [] });
+        const left = sim.accounts?.[0]?.lamports;
+        if (!Number.isSafeInteger(left) || left < 0) fail('LocalActRpcUnavailable');
+        // (the same balance before and after, read at slots around the simulation's: nothing else moved it)
+        return { pre: Math.max(before.lamports, after.lamports), post: left, alone: before.lamports === after.lamports && before.slot <= context?.slot && context.slot <= after.slot };
+      }, worst);
+      moved = pre - post;
       if (moved > worst) throw over(moved);
       sent = await sendOnce(place, { digest, entry: mine, tx: signed, wait, commit: () => ticket.commit() });
     } catch (e) {

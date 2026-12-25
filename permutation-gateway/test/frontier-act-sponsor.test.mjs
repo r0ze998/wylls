@@ -221,6 +221,22 @@ test('the simulation decides the money: a failed act or one that would make the 
   assert.equal(rent.sims.length, 2);
 });
 
+test('another order of the same payer lands while this one is measured: it is measured again and goes out at its own cost; a drain is refused all the same', async () => {
+  const lamportsMore = (r, more, slot) => ({ result: { context: { slot: slot ?? r.result.context.slot }, value: r.result.value + more } });
+  for (const [what, disturb] of [
+    ['it landed between the first reading and the simulation', (m, p, n, r) => (m === 'getBalance' && n === 1 ? lamportsMore(r, 10_000) : r)],
+    ['the simulation\'s node is ahead of the one that reads', (m, p, n, r) => (m === 'getBalance' && n <= 2 ? lamportsMore(r, 10_000, 90) : r)]]) {
+    const h = chain(), n = {};
+    const flow = h.flowWith(async (m, p) => { n[m] = (n[m] ?? 0) + 1; return disturb(m, p, n[m], await h.rpc(m, p)); });
+    assert.equal((await flow.sponsoredSubmit(bodyOf('harvest-9'))).status, 'submitted', what);
+    assert.deepEqual([h.sims.length, h.sent.length, h.store.state.sponsorJoin.acts.lamports], [2, 1, SPONSORED_ACT_FEE], what);
+  }
+  const drain = chain({ moves: 900_000 }); let n = 0;   // (the balance moves around every reading)
+  const flow = drain.flowWith(async (m, p) => { const r = await drain.rpc(m, p); return m === 'getBalance' ? lamportsMore(r, n++ * 1_000) : r; });
+  await code(flow.sponsoredSubmit(bodyOf('harvest-9')), 'SponsorActPaysRent');
+  assert.deepEqual([drain.sims.length, drain.sent.length, drain.book.snapshot().acts.used.count], [3, 0, 0]);
+});
+
 test('fail closed: when the book cannot be written nothing is sent (503 SponsorActBookUnavailable)', async () => {
   const store = memStore(); store.fail = true;
   const h = chain({ store });

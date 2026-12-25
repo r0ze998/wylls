@@ -47,6 +47,7 @@ import { layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 import { fateOf, slotFloorOf } from '../agent/fate.mjs';
 import { RELAY_OUTCOMES, busyPayers, landingFloor, openAttempts, pruneClosed } from '../relay-attempts.mjs';
+import { measureOrder } from '../payer-measure.mjs';
 import { giveBack } from '../join-sponsor.mjs';
 export { residentTurnOf };
 
@@ -359,11 +360,14 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     // The fee payer's balance around the simulation: the larger reading, so a
     // top-up landing in between can never hide a drain (it can only refuse).
     const balance = async () => BigInt(await connection.getBalance(new PublicKey(shape.feePayer), 'confirmed'));
-    const before = await balance();
-    const sim = await simulateWatching(connection, signed, [shape.feePayer], ctx.programId);
-    const after = await balance();
-    post = sim.post[0];
-    moved = drainGuard({ pre: before > after ? before : after, post, fee: feeOf(shape), allowance });
+    const m = await measureOrder(async () => {
+      const before = await balance();
+      const sim = await simulateWatching(connection, signed, [shape.feePayer], ctx.programId);
+      const after = await balance();
+      return { pre: before > after ? before : after, post: sim.post[0] };
+    }, feeOf(shape) + allowance);
+    post = m.post;
+    moved = drainGuard({ pre: m.pre, post, fee: feeOf(shape), allowance });
   } catch (e) {
     quota.refund(key, { day: frame.day, lamports: allowance });
     release();

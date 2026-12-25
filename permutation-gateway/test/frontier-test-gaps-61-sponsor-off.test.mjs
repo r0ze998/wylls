@@ -449,6 +449,21 @@ test('a free Join or first village that was dropped can be sent again, and is pa
   }
 });
 
+test('a free Join or first village is not refused because somebody\'s act moved the same payer while it was measured; one that takes too much is', async t => {
+  for (const [kind, cost] of KINDS) {
+    const { ctx, world, press, counted } = freeStart(t), before = counted().L.lamports; let reads = 0;
+    const balance = ctx.connection.getBalance; ctx.connection.getBalance = async k => (await balance(k)) + (++reads === 1 ? 10_000 : 0);
+    await press(kind, 0);
+    assert.deepEqual([world.sent.length, reads, counted().L.lamports - before], [1, 4, cost], `${kind}: sent once, counted at its own cost`);
+  }
+  for (const [kind] of KINDS) {
+    const { ctx, world, press, counted } = freeStart(t), before = counted(); let sims = 0;
+    const simulate = ctx.connection.simulateTransaction; ctx.connection.simulateTransaction = async (...a) => { sims++; world.moved = 9_000_000; return simulate(...a); };
+    await assert.rejects(press(kind, 0), refused('RelayRejected', 400));
+    assert.deepEqual([world.sent.length, sims], [0, 2]); assert.deepEqual(counted(), before);
+  }
+});
+
 test('the free first village of a dropped send is still there a day later, after a restart, and for another wallet of the same device', async t => {
   const stopped = freeStart(t);
   await stopped.press('village', 0);
