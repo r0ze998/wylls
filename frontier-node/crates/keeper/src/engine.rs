@@ -348,9 +348,11 @@ struct Pending {
     /// group sent in the same slot so a block lands them in rank order (W4-C).
     bonus_milli: u64,
     /// keeper-reserve: what this write takes from its payer besides the fee
-    /// when its kind does not say ([`Engine::set_front`]: a transfer's
-    /// lamports).
+    /// when its kind does not say ([`Engine::set_front`],
+    /// [`Engine::set_transfer`]).
     front: Option<u64>,
+    /// The wallet a transfer goes to.
+    to: Option<Address>,
 }
 
 /// What one step did.
@@ -884,6 +886,14 @@ impl Engine {
                 .any(|(kind, _)| kind == PAYER_CARE_KIND)
     }
 
+    /// keeper-reserve: a planned care transfer no pass has signed yet (one
+    /// call sends [`EngineParams::housekeeping_sends_per_call`]).
+    pub fn care_unsent(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.spec.kind == PAYER_CARE_KIND && p.versions.is_empty())
+    }
+
     pub fn care_settled_slot(&self) -> Option<u64> {
         self.care_settled_slot
     }
@@ -991,6 +1001,7 @@ impl Engine {
                 contested: false,
                 bonus_milli: 0,
                 front: None,
+                to: None,
                 spec,
             },
         );
@@ -1213,10 +1224,20 @@ impl Engine {
     }
 
     /// keeper-reserve: what a pending write takes from its payer besides the
-    /// fee, for a kind [`crate::front`] cannot know (a transfer's lamports).
+    /// fee, where its duty knows better than [`crate::front`] (the account it
+    /// could create is there already).
     pub fn set_front(&mut self, key: &str, lamports: u64) {
         if let Some(p) = self.pending.get_mut(key) {
             p.front = Some(lamports);
+        }
+    }
+
+    /// keeper-reserve: a pending transfer takes `lamports` from its payer
+    /// and brings them `to` another wallet of the keeper.
+    pub fn set_transfer(&mut self, key: &str, to: Address, lamports: u64) {
+        if let Some(p) = self.pending.get_mut(key) {
+            p.front = Some(lamports);
+            p.to = Some(to);
         }
     }
 
@@ -2472,6 +2493,9 @@ impl Engine {
             // read the wallet counts as having paid both.
             payers.note_spend(&ctx.payer, fee.saturating_add(front));
             let p = self.pending.get_mut(&k).expect("pending");
+            if let Some(to) = &p.to {
+                payers.note_incoming(to, front);
+            }
             if p.spec.class == Class::W && !payers.in_pool(Class::W, &ctx.payer) {
                 self.march_borrowed += 1;
             }
@@ -3104,9 +3128,9 @@ mod tests {
             let w = spec(&format!("n{i}"), Class::N, abi::tag::CLOSE_ARRIVAL_DAY);
             assert!(e.ensure(w, 0));
         }
-        // The wallets hold the least fee, not what these writes bid.
+        // The wallets are a lamport short of the least fee there is.
         for a in &wallets {
-            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE);
+            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE - 1);
         }
         let mut r = StepReport::default();
         e.send(&port, &mut payers, None, 0, &mut r).await;
@@ -3121,6 +3145,42 @@ mod tests {
         }
         e.send(&port, &mut payers, None, 2, &mut r).await;
         assert_eq!((r.sent, e.pending_len(), e.unpaid().len()), (2, 5, 0));
+    }
+
+    /// loud-keeper: the claim key signs and pays for its claims itself. It
+    /// belongs to no pool, so nobody read its balance, and its first claim
+    /// made it look empty: every later claim stayed unpaid while the process
+    /// ran, and after five minutes the report called the keeper `empty`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_the_claim_key_pays_for_more_than_one_claim() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        let key = crate::testkit::FakeSigner::payer("claim", 0);
+        let who = key.0;
+        payers.extra.push(key);
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut r = StepReport::default();
+        // Before the first balance read and after it.
+        for (i, slot) in [(0, 0), (1, 1), (2, 2)] {
+            let mut w = spec(&format!("c{i}"), Class::D, abi::tag::CLAIM_DEFENCE);
+            w.fixed_payer = Some(who);
+            assert!(e.ensure(w, slot));
+            e.send(&port, &mut payers, None, slot, &mut r).await;
+            assert_eq!(e.first_slot(&format!("c{i}")), Some(slot));
+            assert_eq!(e.unpaid().len(), 0);
+            if i == 1 {
+                payers.refresh(&port, slot).await.unwrap();
+                assert_eq!(payers.balance(&who), 10_000_000_000);
+            }
+        }
+        // Its real balance decides.
+        payers.set_balance(who, 0);
+        let mut w = spec("c3", Class::D, abi::tag::CLAIM_DEFENCE);
+        w.fixed_payer = Some(who);
+        assert!(e.ensure(w, 3));
+        e.send(&port, &mut payers, None, 3, &mut r).await;
+        assert_eq!(e.first_slot("c3"), None);
+        assert!(e.unpaid().contains_key("test"));
     }
 
     /// test-gaps-6 (#282): the BLOCKHASH_REFRESH_SECS timer. The first send

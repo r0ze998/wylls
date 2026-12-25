@@ -38,6 +38,10 @@ pub struct Payers<K = Keypair> {
     pub delay: Pool<K>,
     pub funders: Funders<K>,
     balances: HashMap<Address, u64>,
+    /// keeper-reserve: lamports on their way to a wallet, by transfers sent
+    /// since the last balance read. Nothing is paid from them; the report
+    /// counts them ([`Self::money`]).
+    incoming: HashMap<Address, u64>,
     pub refreshed_slot: Option<u64>,
     /// Keys that sign as fixed payers besides the pools (the claim key of
     /// ClaimDefence: the beneficiary, W4-C).
@@ -108,10 +112,11 @@ const FEE_ROOM: u64 = 1_000_000;
 
 /// keeper-reserve: the least a pool's floor can be: what a wallet needs to
 /// pay for one `kind` write (0 until the rent is read). Below it a wallet
-/// that payer care leaves alone could not do its pool's work.
-fn least_floor(kind: &str, rent: Option<&crate::rent::KeeperRent>) -> u64 {
+/// that payer care leaves alone could not do its pool's work. A `spare`
+/// (`send_spare_lamports`) no write touches, so the floor stands on it.
+fn least_floor(kind: &str, rent: Option<&crate::rent::KeeperRent>, spare: u64) -> u64 {
     rent.map_or(0, |r| {
-        crate::front::front(kind, Some(&r.sysvar))
+        crate::front::front(kind, Some(&r.sysvar)).max(spare)
             + r.sysvar.minimum_balance(0).unwrap_or(0)
             + FEE_ROOM
     })
@@ -120,8 +125,9 @@ fn least_floor(kind: &str, rent: Option<&crate::rent::KeeperRent>) -> u64 {
 /// The delay pool's floor: `keeper.toml`'s `delay_floor`, and at least what
 /// one anchor archive takes from its payer.
 pub fn delay_floor_for(cfg: &KeeperConfig, rent: Option<&crate::rent::KeeperRent>) -> u64 {
+    let dearest = crate::front::DEAREST_TURN_KIND;
     cfg.delay_floor
-        .max(least_floor(crate::front::DEAREST_TURN_KIND, rent))
+        .max(least_floor(dearest, rent, cfg.send_spare_lamports))
 }
 
 /// The Reveal a keeper of `cfg` may have to pay for: a wide world's slot and
@@ -147,7 +153,11 @@ pub fn reveal_floor_for(
 ) -> u64 {
     cfg.reveal_floor
         .unwrap_or_else(|| reveal_floor_priced(cfg, budgets, rent))
-        .max(least_floor(dearest_reveal(cfg), rent))
+        .max(least_floor(
+            dearest_reveal(cfg),
+            rent,
+            cfg.send_spare_lamports,
+        ))
 }
 
 /// The reveal pool's floor `F_r` priced at the Reveal `budgets` requests.
@@ -265,6 +275,7 @@ impl<K: Signer> Payers<K> {
             )?,
             funders: Funders::new_with(cfg.funders, cfg.dev, |i| key(payers::FUNDER_POOL, i))?,
             balances: HashMap::new(),
+            incoming: HashMap::new(),
             refreshed_slot: None,
             extra: vec![],
         })
@@ -282,11 +293,13 @@ impl<K: Signer> Payers<K> {
         self.balances.get(a).copied().unwrap_or(0)
     }
 
-    /// Every payer and funder address.
+    /// Every address a version can be paid from: the payers, the funders and
+    /// the fixed payers ([`Self::extra`]).
     pub fn all_addresses(&self) -> Vec<Address> {
         let mut v = self.reveal.addresses();
         v.extend(self.delay.addresses());
         v.extend(self.funders.keys.iter().map(|k| k.pubkey()));
+        v.extend(self.extra.iter().map(|k| k.pubkey()));
         v
     }
 
@@ -309,6 +322,7 @@ impl<K: Signer> Payers<K> {
         for (k, a) in keys.iter().zip(got) {
             self.balances.insert(*k, a.map(|a| a.lamports).unwrap_or(0));
         }
+        self.incoming.clear();
         self.refreshed_slot = Some(slot);
         Ok(())
     }
@@ -324,21 +338,35 @@ impl<K: Signer> Payers<K> {
     }
 
     /// loud-keeper: each pool's money by the last read balances.
+    ///
+    /// keeper-reserve: a transfer counts in the wallet it goes to from the
+    /// moment it is sent (it left the other one, [`Self::note_spend`]).
+    /// Missing from both, a refill made the keeper `critical` until the last
+    /// top-up had landed. Only a wallet that holds the money can pay.
     pub fn money(&self, needs: &WalletNeeds) -> Money {
-        let of = |ks: &[K]| -> Vec<u64> { ks.iter().map(|k| self.balance(&k.pubkey())).collect() };
+        let of = |ks: &[K], levels, keeps, need| {
+            let held: Vec<u64> = ks.iter().map(|k| self.balance(&k.pubkey())).collect();
+            let coming = |k: &K| self.incoming.get(&k.pubkey()).copied().unwrap_or(0);
+            let with: Vec<u64> = ks
+                .iter()
+                .zip(&held)
+                .map(|(k, b)| b.saturating_add(coming(k)))
+                .collect();
+            PoolMoney {
+                can_pay: held.iter().filter(|&&b| b >= need).count(),
+                ..pool_money(&with, levels, keeps, need)
+            }
+        };
         let pool = |p: &Pool<K>, need| {
-            pool_money(&of(&p.keys), Some((p.floor, p.ceiling)), needs.keeps, need)
+            let levels = Some((p.floor, p.ceiling));
+            of(&p.keys, levels, needs.keeps, need)
         };
         let keeps = needs.funder_keeps;
+        let need = keeps.saturating_add(fclient::fees::LAMPORTS_PER_SIGNATURE);
         Money {
             reveal: pool(&self.reveal, needs.march),
             delay: pool(&self.delay, needs.turn),
-            funders: pool_money(
-                &of(&self.funders.keys),
-                None,
-                keeps,
-                keeps.saturating_add(fclient::fees::LAMPORTS_PER_SIGNATURE),
-            ),
+            funders: of(&self.funders.keys, None, keeps, need),
         }
     }
 
@@ -403,10 +431,19 @@ impl<K: Signer> Payers<K> {
         self.balances.insert(a, lamports);
     }
 
-    /// Debits a version's fee and the rent it may take until the next refresh.
+    /// Debits a version's fee and the rent it may take until the next
+    /// refresh. A balance never read stays unknown: taken for 0, the claim
+    /// key could not pay for a second claim as long as the process ran.
     pub fn note_spend(&mut self, payer: &Address, lamports: u64) {
-        let b = self.balances.entry(*payer).or_default();
-        *b = b.saturating_sub(lamports);
+        if let Some(b) = self.balances.get_mut(payer) {
+            *b = b.saturating_sub(lamports);
+        }
+    }
+
+    /// keeper-reserve: `lamports` were sent to `to` (until the next refresh).
+    pub fn note_incoming(&mut self, to: &Address, lamports: u64) {
+        let b = self.incoming.entry(*to).or_default();
+        *b = b.saturating_add(lamports);
     }
 
     /// The keypair of a payer or funder.

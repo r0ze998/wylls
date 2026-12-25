@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 47] = [
+const SELECTED: [&str; 52] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -57,6 +57,7 @@ const SELECTED: [&str; 47] = [
     "engine::tests::fkc_loud_a_long_send_pass_is_watched",
     "engine::tests::fkc_loud_a_write_held_for_an_answer_is_not_unpaid",
     "engine::tests::fkc_loud_a_write_left_out_is_not_unpaid_once_a_wallet_can_pay",
+    "engine::tests::fkc_loud_the_claim_key_pays_for_more_than_one_claim",
     "health::tests::fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little",
     "health::tests::fkc_health_a_node_a_little_behind_does_not_wipe_the_samples",
     "tests::fkc_loud_the_measured_spending_survives_a_restart",
@@ -68,6 +69,10 @@ const SELECTED: [&str; 47] = [
     "tests::fkc_reserve_a_top_up_nobody_can_send_is_planned_again",
     "tests::fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay",
     "tests::fkc_reserve_each_write_keeps_back_what_it_creates",
+    "tests::fkc_reserve_only_the_first_archive_of_a_half_day_needs_a_full_wallet",
+    "tests::fkc_reserve_money_on_its_way_is_not_missing",
+    "tests::fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed",
+    "tests::fkc_reserve_a_wallet_at_its_floor_can_pay",
     "tests::fkc_reserve_the_same_money_lasts_days_without_the_old_lines",
     // keeper-pace: the whole keeper against a model of the public node
     "pace::fkc_pace_67_provinces_are_settled_every_turn",
