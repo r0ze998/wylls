@@ -11,6 +11,11 @@ import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import * as UI from '../../permutation-server/web/frontier/hud/worldgoals.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { answerOf, initialState, observationOf, stepFlags, WP } from '../src/frontier/wide-flags.mjs';
+import { initialJudges, stepJudges, world4Answer } from '../src/frontier/devnet-world4-judges.mjs';
+import { viewOf } from '../src/frontier/world-research.mjs';
+import { decodeResearchWorld, decodeNationResearch } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
+import { installDevnetResearch, DEVNET_RESEARCH_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/fdevnet-research.mjs';
+import { worldBytes, nationBytes } from './research-fixtures.mjs';
 
 const VIEWER = 3, ENEMY = 0;
 const HOME = { p: 2, q: 0, tile: 7 };
@@ -36,7 +41,7 @@ function page(anchors = [], { holdings = true } = {}) {
   return { mode: 'play', pin: { cluster: 'devnet', programId: 'P' }, season: { seasonId: '3' }, citizen: { faction: VIEWER }, wallet: { address: 'W' },
     holdings: holdings ? [{ p: 2, q: 0 }] : [] };
 }
-const run = f => { setLang('ja'); try { return f(); } finally { F.resetFogNow(); setLang('ja'); } };
+const run = async f => { setLang('ja'); try { return await f(); } finally { F.resetFogNow(); setLang('ja'); } };
 
 test('devnet page, no judge: the goals are shown as planned — not judged yet — in Japanese and English, with no season and no prize', () => run(() => {
   const FS = page();
@@ -150,4 +155,29 @@ test('verify-pr260: Free Cities cannot be taken on the devnet build (Q-PTWG-5 (b
     assert.doesNotMatch(en, /season/i);
   }
   assert.match(text(UI.render(FS, again)), /Each time a nation captures one and holds it for 144 turns/);
+}));
+
+// launch-lane3 (2026-12-25): World 4's page said 「世界初の技術…は、この世界にはまだありません」 and showed the world firsts right below.
+test('the goals the page says this world does not have are never ones it has: World 4 with research, with the mark, before and after its judge answers', () => run(async () => {
+  const records = { world: decodeResearchWorld(worldBytes({ first: { 1: 5 }, firstNations: { 1: 1 }, known: { 1: 1 } })), nations: Array.from({ length: 6 }, (_, f) => decodeNationResearch(nationBytes(f, f === 0 ? { learned: { 1: 5 } } : {}))) };
+  const w4 = over => ({ ...page(), season: { seasonId: '4' }, ...over }), judged = r => { const s = stepJudges(initialJudges(), { bell: 9, clockBell: 9, ...r }); return { read: 'ok', goals: { ok: true, ...world4Answer(initialState(), { seasonId: '4', programId: 'P' }, s) } }; };
+  const others = (FS, b) => { setLang('ja'); const ja = text(UI.render(FS, b)); setLang('en'); const en = text(UI.render(FS, b)); setLang('ja');
+    const line = /ほかの目標（([^）]*)）は、この世界にはまだありません/.exec(ja), e = /The other goals? \(([^)]*)\) (?:is|are) not in this world yet/.exec(en);
+    assert.ok(line && e, ja); assert.doesNotMatch(en, /[぀-ヿ一-鿿]/); return [line[1], e[1]]; };
+  const mark = { facts: [], rings: [], seed: '5a'.repeat(32) }, ALL = ['世界初の技術・大建造物・未踏の印', 'world-first technology, wonder, unexplored mark'];
+  // a world without either (World 3, or no answer yet): the sentence as it was
+  assert.deepEqual(others(page(), null), ALL); assert.deepEqual(others(page(), { read: 'ok', goals: answer([]) }), ALL);
+  // World 4's judge says what its world has, also before the page has read the research itself
+  assert.deepEqual(others(w4(), judged({ research: records })), ['大建造物・未踏の印', 'wonder, unexplored mark']);
+  assert.deepEqual(others(w4(), judged({ research: null, ...mark })), ['世界初の技術・大建造物', 'world-first technology, wonder']);
+  assert.deepEqual(others(w4(), judged({ research: records, ...mark })), ['大建造物', 'wonder']);
+  // the page's own read of the research, with no judge's answer: the card above names it no longer as missing
+  const post = async () => ({ schema: DEVNET_RESEARCH_CONTEXT_SCHEMA, bell: 9, context_slot: '100', research: { view: viewOf(records.world, records.nations, VIEWER, { bell: 9 }), history: [] } });
+  const reader = installDevnetResearch({ dp: { relay: 'https://w4.example', lane: { names: ['ResearchPledge', 'ResearchApply'] } }, nation: () => VIEWER, post, timers: { setTimeout: () => 0, clearTimeout() {} } });
+  try {
+    await new Promise(r => setImmediate(r));
+    const FS = w4();
+    assert.match(String(UI.render(FS, null)), /data-devnet-research="1"/, 'the world firsts are on the page');
+    assert.deepEqual(others(FS, null), ['大建造物・未踏の印', 'wonder, unexplored mark']);
+  } finally { reader.stop(); }
 }));
