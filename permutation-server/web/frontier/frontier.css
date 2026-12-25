@@ -3525,6 +3525,9 @@ body.dpl-play #feed>.toast{animation:none;transition:none}
 body.dpl-play #feed>.toast.leaving{transform:none}
 }
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) and (max-width: 759px){
+/* (an English word parted for the narrow key of a phone held upright (hud/hand.mjs wordLines) stands on one line here, where the key is wide enough) */
+:is(body.opening-low,body.dpl-play.dpl-sideways-ok) .hand .hand-word:has(br){white-space:normal;text-wrap:balance}
+:is(body.opening-low,body.dpl-play.dpl-sideways-ok) .hand .hand-word br{display:none}
 body.dpl-play.dpl-sideways-ok .hand :is(.hand-fig,.hand-why),body.dpl-play.dpl-sideways-ok .hand .hand-note{display:none}
 body.dpl-play.dpl-sideways-ok .hand .hand-btn{grid-template-columns:22px auto;grid-template-rows:auto;justify-items:start;justify-content:center;align-content:center;align-items:center;column-gap:6px;min-height:44px;padding:2px 4px}
 body.dpl-play.dpl-sideways-ok #panel[data-drawer="closed"][data-sheet="peek"] #panel-body:has(>.plate>.plate-main){display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-items:center;column-gap:8px;padding-bottom:4px}

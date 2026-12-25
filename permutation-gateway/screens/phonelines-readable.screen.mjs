@@ -73,7 +73,10 @@ function bar([min, row]) {
     if (r.height < min || r.width < min) out.push(`${name}: ${Math.round(r.width)} x ${Math.round(r.height)}`);
     if (r.left < 0 || r.right > innerWidth || (i && r.left < box(keys[i - 1]).right - .5 && r.top < box(keys[i - 1]).bottom)) out.push(`${name}: over its neighbour or the edge`);
     if (b.left < r.left || b.right > r.right || b.bottom > r.bottom + .5 || w.scrollWidth > w.clientWidth + 1) out.push(`${name}: its word is cut`);
-    if (g.getClientRects().length > 1) out.push(`${name}: its word is on two lines`);
+    // (held upright a long English label stands on two lines, parted at a space ("Form a / host", hand.mjs wordLines): never inside a word, and sideways on one)
+    const lines = () => new Set([...g.getClientRects()].filter(x => x.width > 1).map(x => Math.round(x.top / 6))).size, tw = document.createTreeWalker(w, NodeFilter.SHOW_TEXT);
+    if (row && lines() > 1) out.push(`${name}: its word is on two lines`);
+    for (let n; (n = tw.nextNode());) for (const m of n.data.matchAll(/\S+/g)) { g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); if (lines() > 1) out.push(`${name}: "${m[0]}" is on two lines`); }
     if (row && b.left < ic.right) out.push(`${name}: its word on its icon`);
     if (!k.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))) out.push(`${name}: under something`);
   });
@@ -94,8 +97,10 @@ describe('the notices of a phone during play', { concurrency: 6 }, () => { for (
     await page.waitForFunction(async p => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell) && (!p || document.body.classList.contains('dpl-play')); }, phone, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const words = lang === 'ja' ? 'あなたの村に向かって、シンダーの軍勢 12,345 が来ています。第 1,234 ターンに着きます' : 'A host of 12,345 from Cinder is marching on your village. It arrives on turn 1,234';
-    const show = async (id, kind) => { await page.evaluate(put, { id, kind, text: words }); await page.locator(`${CARD}[data-key="n:${id}"]`).waitFor({ state: 'attached' }); await page.waitForTimeout(350); };
-    const gone = id => page.locator(`${CARD}[data-key="n:${id}"]`).waitFor({ state: 'detached', timeout: 8000 });
+    // (a line leaves after 4 s, sooner than a busy machine has measured it: the page's own hold — a march being composed sets it — stands while it is looked at)
+    const hold = on => page.evaluate(on => document.querySelector('#feed').toggleAttribute('data-dpl-hold', on), on);
+    const show = async (id, kind, held = true) => { await hold(held); await page.evaluate(put, { id, kind, text: words }); await page.locator(`${CARD}[data-key="n:${id}"]`).waitFor({ state: 'attached' }); await page.waitForTimeout(350); };
+    const gone = async id => { await hold(false); await page.locator(`${CARD}[data-key="n:${id}"]`).waitFor({ state: 'detached', timeout: 15_000 }); };
     const look = async label => {
       const m = await page.evaluate(measure, [CARD, min]); faults.push(...m.out.map(x => `${label}: ${x}`));
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${label.replace(/\W+/g, '-')}.png` });
@@ -114,7 +119,7 @@ describe('the notices of a phone during play', { concurrency: 6 }, () => { for (
       }
       await show(`${id}-line`, 'build');
       assert.equal((await look(where)).line, phone, phone ? 'a phone during play shows a line' : 'a desktop never does');
-      if (!phone) { await page.waitForTimeout(4600); assert.equal(await page.locator(CARD).count(), 1, 'a desktop\'s notice does not leave after 4 s'); continue; }
+      if (!phone) { await hold(false); await page.waitForTimeout(4600); assert.equal(await page.locator(CARD).count(), 1, 'a desktop\'s notice does not leave after 4 s'); continue; }
       await gone(`${id}-line`);
       // a warning stays; a tap on its words opens the whole card, and its "View" can be reached
       await show(`${id}-open`, 'incoming'); await page.evaluate(q => document.querySelector(q).click(), `${CARD} .toast-text`); await page.waitForTimeout(300);
@@ -127,9 +132,9 @@ describe('the notices of a phone during play', { concurrency: 6 }, () => { for (
     if (phone) {
       // behind an open card of the bar it waits, and is then shown for its whole time
       await page.evaluate(put, null); await page.locator('#hand .hand-btn').nth(1).tap(); await page.locator('#hand-pop').waitFor(); await page.waitForTimeout(300);
-      await show('behind', 'build'); await page.waitForTimeout(4600);
+      await show('behind', 'build', false); await page.waitForTimeout(4600);
       if (!await page.locator(CARD).count()) faults.push('behind a card: it left without having been seen');
-      else { await page.locator('#hand-pop .pop-x').tap(); await page.locator('#hand-pop').waitFor({ state: 'hidden' }); await page.waitForTimeout(700); await look('after the card'); await gone('behind'); }
+      else { await hold(true); await page.locator('#hand-pop .pop-x').tap(); await page.locator('#hand-pop').waitFor({ state: 'hidden' }); await page.waitForTimeout(700); await look('after the card'); await gone('behind'); }
     }
     assert.deepEqual(faults, []);
     assert.deepEqual([errors, posts], [[], []]);
