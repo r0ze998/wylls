@@ -9,6 +9,7 @@
 //   F6 the mark costs the herald one read for all callers together, and a herald that hangs does not hold an answer
 //   F7 the largest ring fits the size cap
 //   F8 wars in words; the chronicle's default day is the newest settled one; "before the first turn" is not turn 4294967295
+//   F10 a province where nothing happens: one date in the answer, and what runs by itself is counted at that date
 //   F9 the guide needs no herald; a wrong topic is refused with the right ones
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -115,7 +116,7 @@ test('F3 one province: names, only what is there, a fraction of the size; the wh
     const v = (await s.tool('get_map_view', { p: 2, q: 0 })).out;
     assert.deepEqual(v.keep, { tile: 1, nation: 'Dunmar', garrison: 100, contender: 'Ember', progress: 7, required: 36 });
     assert.deepEqual(v.villages, [{ site: 0, tile: 35, nation: 'Dunmar', tier: 'Town', garrison: 250, walls: 200, shieldedUntilTurn: 300, siege: { state: 'siege', by: 'Ember', progress: 5, required: 40 } }]);
-    assert.deepEqual(v.hosts, [{ id: '77', nation: 'Ember', unit: 'Crossbowman', troops: 1250, tile: 9, stamina: 50 }, { id: '78', nation: 'Dunmar', unit: 'Spearman', troops: 100, tile: 35, stamina: 120, forming: true }], 'troops in whole men; a host that left is not there');
+    assert.deepEqual(v.hosts, [{ id: '77', nation: 'Ember', unit: 'Crossbowman', troops: 1250, tile: 9, stamina: 100 }, { id: '78', nation: 'Dunmar', unit: 'Spearman', troops: 100, tile: 35, stamina: 120, forming: true }], 'troops in whole men; a host that left is not there');
     assert.deepEqual([v.camp, v.structures], [{ tile: 49, troops: 239 }, [{ kind: 'watchtower', tile: 12, nation: 'Dunmar' }]]);
     assert.deepEqual(v.freePlaces.map(x => x.site), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 'a reserved place is not free; a given-up one is');
     assert.deepEqual([v.land.tiles.length, v.land.tiles.slice(0, 7), v.land.resources], [61, 'GPFHMWG', [{ tile: 7, resource: 'Wheat' }, { tile: 22, resource: 'Iron' }, { tile: 47, resource: 'Horses' }]]);
@@ -225,5 +226,20 @@ test('F9 the guide needs no herald; a wrong topic is refused with the right ones
     assert.match(bad.body.error.message, /topic must be one of start, rules, names/);
     const listed = (await s.call('tools/list')).body.result.tools.map(t => t.name);
     for (const name of JSON.stringify(GUIDE).match(/get_[a-z_]+[a-z]/g)) assert.ok(listed.includes(name), `the guide names ${name}: it is listed`);
+  } finally { await s.close(); }
+});
+
+test('F10 a province where nothing happens: one date in the answer, and what runs by itself is counted at that date', async () => {
+  // (the fixture herald gives every province as settled through turn 29; the world is settled through 79)
+  const quiet = province({ entries: fill(56, entry, [entry({ id: 5n, state: 1, faction: 2, tile: 3, troops: 100_000, staminaValue: 10, staminaBell: 28 })]),
+    siteMirror: fill(12, site, [site({ state: 1, faction: 3, shieldUntilBell: 60 }), site({ state: 1, faction: 3, shieldUntilBell: 90 })]) });
+  const row = ringRow(0, { owners: [3, 3, ...Array(10).fill(7)], sites: [1, 1, ...Array(10).fill(0)], occupiers: [4, ...Array(11).fill(7)] });
+  const s = await serverAt(81, { state: { ...world(), provinces: { '2,0': quiet }, rings: { 2: [row] } } });
+  try {
+    const v = (await s.tool('get_map_view', { p: 2, q: 0 })).out, r = (await s.tool('get_map_ring', { ring: 2 })).out;
+    assert.deepEqual([v.asOf.turn, 'turn' in v, r.asOf.turn, 'asOfTurn' in r], [79, false, 79, false], 'asOf is the only date');
+    assert.equal(v.hosts[0].stamina, 62, '10 at turn 28, one more each turn, at the opening of turn 80');
+    assert.deepEqual(v.villages.map(x => x.shieldedUntilTurn ?? null), [null, 90], 'a shield that ended is not shown');
+    assert.deepEqual(r.provinces[0].villages, [{ site: 0, nation: 'Dunmar', occupiedBy: 'Ember' }, { site: 1, nation: 'Dunmar' }]);
   } finally { await s.close(); }
 });

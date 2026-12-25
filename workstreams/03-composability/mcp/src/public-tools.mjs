@@ -136,7 +136,7 @@ export class PublicReader {
   constructor({ herald = null, base = null, fetch: f = globalThis.fetch, now = Date.now, seasonTtlMs = 15_000, expect = null } = {}) {
     this.h = herald ?? createHerald({ base, fetch: (...a) => f(...a) });
     // (p1-mcp-world4-public) the few public JSON reads the herald client has no method for (WORLD_TOOLS)
-    this.base = base ? String(base).replace(/\/+$/, '') : null; this.f = f; this.goals = null; this.goalsAt = -Infinity; this.kept = new Map();
+    this.base = base ? String(base).replace(/\/+$/, '') : null; this.f = f; this.goals = null; this.goalsAt = -Infinity; this.kept = new Map(); this.nextTurnOf = new WeakMap();
     this.now = now; this.seasonTtlMs = seasonTtlMs; this.seasonAt = -Infinity; this.season = null;
     this.expect = expect && Object.values(expect).some(v => v !== null && v !== undefined) ? expect : null;
   }
@@ -239,9 +239,9 @@ export class PublicReader {
   async asOf(name, out) {
     if (name === 'get_world_guide' || name === 'get_season_final') return null;
     const [world, clock] = await Promise.all([this.settledTurn(), this.clockTurn()]);
-    const next = name === 'get_map_view' && out?.kind === 'province' ? turnOrNull(out.turn) : null;
+    const next = name === 'get_map_view' && out?.kind === 'province' ? this.nextTurnOf.get(out) ?? turnOrNull(out.turn) : null;
     const dates = { get_standings: () => out?.standings?.bell, get_sieges: () => out?.sieges?.bell, get_war_report: () => out?.turn };
-    const own = next !== null ? next - 1 : name === 'get_map_ring' ? turnOrNull(out?.asOfTurn ?? out?.overview?.bell) : null;
+    const own = next !== null ? next - 1 : name === 'get_map_ring' ? turnOrNull(out?.overview?.bell) : null;
     const known = [world, own].filter(t => t !== null);
     const settled = dates[name] ? turnOrNull(dates[name]()) : known.length ? Math.max(...known) : null;
     // (a local test world's clock may be set apart from this machine's on purpose: its reading has no age)
@@ -275,7 +275,14 @@ export class PublicReader {
     if (ring <= 128) {
       const r = await this.h.province(p, q);
       if (!r.ok) throw PublicReader.fail(r, `province ${p},${q}`);
-      if (want !== 'full') return { kind: 'province', p, q, ring, turn: r.bell ?? null, ...plain(provinceSummary({ ...r.province, p, q }, r.bell ?? null)) };
+      if (want !== 'full') {
+        // (a quiet province's own record stays at an earlier turn: what grows or runs out by itself is counted at the world's.
+        //  No `turn` in it: `asOf` is the one date of a short answer)
+        const world = await this.settledTurn(), next = turnOrNull(r.bell);
+        const out = { kind: 'province', p, q, ring, ...plain(provinceSummary({ ...r.province, p, q }, world === null ? next : Math.max(next ?? 0, world + 1))) };
+        this.nextTurnOf.set(out, next);
+        return out;
+      }
       return { kind: 'province', p, q, ring, turn: r.bell ?? null, slot: plain(r.slot ?? null), province: plain(r.province ?? null), ...(r.land ? { land: plain(r.land) } : {}) };
     }
     // (p2-mcp-starter-bot-e2e: the herald client takes a wide place as canonical decimal STRINGS — map/wide.mjs parseWideInt —
@@ -292,7 +299,7 @@ export class PublicReader {
     if (!r.ok) throw PublicReader.fail(r, `ring ${ring}`);
     const { provinces, ...head } = r;
     delete head.ok;
-    if (want !== 'full') return { ring, asOfTurn: turnOrNull(head.bell), provinces: plain((provinces ?? []).map(overviewSummary)) };
+    if (want !== 'full') return { ring, provinces: plain((provinces ?? []).map(overviewSummary)) };
     return { ring, overview: plain(head), provinces: plain(provinces ?? []) };
   }
 

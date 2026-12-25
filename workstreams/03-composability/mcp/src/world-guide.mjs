@@ -129,7 +129,7 @@ export const turnOrNull = v => { const n = num(v); return n === null || !Number.
 
 /**
  * One province as a person would tell it: names instead of ids, only what is there (no empty slots), one letter per tile.
- * `pv` is the herald client's decoded Province; `turn` the first turn not settled in it. Codes: frontier-abi
+ * `pv` is the herald client's decoded Province; `turn` the first turn not settled (stamina and shields are counted at it). Codes: frontier-abi
  * layout/province.rs (site STATE 1 holding, 3 released, 0 free, 5 free city; entry STATE 1 on the map, 2 forming, 3 left;
  * troops in thousandths), v2/layout/province.rs (structures, keep, conquest).
  */
@@ -171,7 +171,7 @@ export function provinceSummary(pv, turn) {
 
 /** One province of a ring overview (herald.mjs decodeOverview / decodeOverviewV2): what is there, named. */
 export function overviewSummary(r) {
-  const villages = (r.sites ?? []).flatMap((s, site) => (s === 1 ? [{ site, nation: nation(r.owners?.[site]), ...(['siege', 'siege paused', 'capture due'][(r.siegeStates?.[site] ?? 0) - 1] ? { siege: ['siege', 'siege paused', 'capture due'][r.siegeStates[site] - 1] } : {}) }] : []));
+  const villages = (r.sites ?? []).flatMap((s, site) => (s === 1 ? [{ site, nation: nation(r.owners?.[site]), ...(r.occupiers?.[site] <= 5 ? { occupiedBy: nation(r.occupiers[site]) } : {}), ...(['siege', 'siege paused', 'capture due'][(r.siegeStates?.[site] ?? 0) - 1] ? { siege: ['siege', 'siege paused', 'capture due'][r.siegeStates[site] - 1] } : {}) }] : []));
   const hosts = (r.hosts ?? []).slice(0, 6).flatMap((n, f) => (n > 0 ? [{ nation: nation(f), hosts: n }] : []));
   return { p: r.p, q: r.q, ...(r.keepTile === null || r.keepTile === undefined ? {} : { keepGarrison: num(r.keepTroops) }), villages, hosts,
     ...(r.hosts?.[6] > 0 ? { camp: true } : {}), ...(r.clash ? { battleThisTurn: true } : {}), ...(r.dormant ? { dormant: true } : {}) };
