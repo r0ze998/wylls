@@ -50,6 +50,7 @@ import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey,
 import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
 import { territoryMapReads } from './controller.mjs';
 import { placeHomeNotice } from './controller.mjs';
+import { noWayTo } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -1777,6 +1778,16 @@ function refusalText(code, hit = null) {
   if (code === 'NoPath') return () => L`道がありません（山や水にふさがれています）`;
   if (code === 'PlannerBudget') return () => L`道を調べきれませんでした（届かないとは限りません）`;
   return NOTE_TEXT.unreachable;
+}
+/**
+ * (launch-lane3 2026-12-25) A tile the open order certainly cannot go to — water, a mountain, no way round them, too far — is
+ * answered on the map with the rule, as it is for a host in hand (mapTap), and the draft keeps the place it had: it took the
+ * tile, and the order then stood with no road and its seal off. True when it was said.
+ */
+function saidNoWay(hit) {
+  const no = noWayTo({ p: hit.p, q: hit.q, tile: hit.idx });
+  if (no) mapNote(hit, refusalText(no, hit));
+  return !!no;
 }
 /** The map's live line (`#map-summary`): `say()` gives its words, again when the language changes. */
 let summarySay = null;
@@ -4784,6 +4795,8 @@ export const HUD_ACTIONS = {
   'proto-march-best': d => protoMarchBest({ p: num(d.p), q: num(d.q), tile: num(d.tile) }),
   'proto-more': () => { FS.hand = { ...(FS.hand ?? {}), more: FS.hand?.more ? undefined : true }; invalidate('panel'); renderHand(); },
   'proto-ticker': () => { if (FS.proto) { FS.proto.tickerOpen = !FS.proto.tickerOpen; renderProto(); } },
+  // (launch-lane3) the inspector's 「ここを進軍の行き先にする」: a tile no march can reach is answered on the map, as a tap on it is
+  'dest-from-map': () => (FS.compose && Number.isInteger(FS.selected?.idx) && saidNoWay(FS.selected) ? undefined : ACTIONS['dest-from-map']()),
   // ---- the hand (hud/hand.mjs): the bar's buttons and its cards
   'hand-pop': d => { const sub = hand.subjectOf(FS); if (!sub) return; setPop(d.pop && hand.popOf(FS, sub) !== d.pop ? d.pop : null); },
   'hand-host': d => handHost(d.host || null),
@@ -6196,7 +6209,7 @@ export async function boot() {
         const c = FS.compose;
         // (2026-11-17, ⑦: the refusal is said only by the request that asked for THIS place of THIS draft in THIS world —
         //  draftAims: the place's own object, taken before the wait — not for a place the person chose since)
-        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile)) {
+        if (FS.mode === 'play' && c && !c.sending && Number.isInteger(hit.idx) && !(hit.p === c.origin.p && hit.q === c.origin.q && hit.idx === c.host.tile) && !saidNoWay(hit)) {
           const world = momentWorld(), going = ACTIONS['dest-from-map'](), aim = c.dest;
           Promise.resolve(going).then(() => { if (draftAims(c, aim, world) && c.routeError) mapNote(hit, refusalText(c.routeError, hit)); }).catch(() => {});
         }
