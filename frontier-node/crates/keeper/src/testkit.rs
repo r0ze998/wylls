@@ -35,6 +35,9 @@ pub struct FakePort {
     pub statuses: Mutex<HashMap<Signature, Status>>,
     /// `accounts()` fails while set (an RPC that does not answer).
     pub fail_reads: std::sync::atomic::AtomicBool,
+    /// keeper-marches: each read (the same keys) fails so many times before
+    /// it is answered.
+    pub fail_first: AtomicU64,
     /// An explicit JSON-RPC error for API error-detail tests.
     pub rpc_error: Mutex<Option<String>>,
     /// `simulate()` calls (the wire bytes go to the RPC there too).
@@ -98,6 +101,13 @@ impl ChainPort for FakePort {
         }
         if self.fail_reads.load(Ordering::SeqCst) {
             return Err(PortError::Io("injected: RPC down".into()));
+        }
+        let fails = self.fail_first.load(Ordering::SeqCst);
+        if fails > 0 {
+            let calls = self.calls.lock().unwrap();
+            if calls.iter().filter(|c| c[..] == *keys).count() as u64 <= fails {
+                return Err(PortError::Io("injected: cut off".into()));
+            }
         }
         let m = self.accounts.lock().unwrap();
         Ok(keys.iter().map(|k| m.get(k).cloned()).collect())
