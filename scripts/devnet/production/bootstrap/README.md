@@ -4,7 +4,7 @@ Three programs, run in this order on a fresh Ubuntu 24.04 x86_64 server. Each on
 
 | program | what it does |
 |---|---|
-| `harden.sh` | packages, users, directories, SSH with keys only, firewall, nginx basics, log sizes |
+| `harden.sh` | packages, users, directories, SSH with keys only, firewall, the services' ports kept for them, nginx basics, log sizes |
 | `install.sh` | one commit = one build: checks the build, Node and cloudflared against their sha256, makes the release, puts units and settings in place, fills what you give it |
 | `world-move.mjs` | the move itself (`settings`, `cutover readers`, `state`, `writers`, `public`), `back`, `where` |
 

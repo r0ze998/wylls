@@ -182,7 +182,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     fake('getent', `test -e "${T}/group-$2"`); fake('groupadd', `touch "${T}/group-\${@: -1}"`); fake('id', `test -e "${T}/user-\${@: -1}"`); fake('useradd', `touch "${T}/user-\${@: -1}"`);
     fake('install', 'a=(); m=755; while [ $# -gt 0 ]; do case "$1" in -d) shift ;; -o|-g) shift 2 ;; -m) m=$2; shift 2 ;; *) a+=("$1"); shift ;; esac; done; mkdir -p "${a[@]}"; chmod "$m" "${a[@]}"');
     fake('ssh-keygen', 'true'); fake('sshd', `[ "$1" = -T ] || exit 0; echo "port 22"; echo "passwordauthentication $(cat "$WYLLS_ROOT"/etc/ssh/sshd_config.d/*.conf | awk '$1=="PasswordAuthentication"{print $2; exit}')"`);
-    for (const n of ['timedatectl', 'nginx', 'systemctl']) fake(n, 'true');
+    for (const n of ['timedatectl', 'nginx', 'systemctl', 'sysctl']) fake(n, 'true');
 
     // --- the owner's backup key (made up, for this directory only), and a place away from the server
     const tool = path.join(repo, 'scripts/devnet/production/state-backup.mjs'), packed = path.join(T, 'packed');
@@ -208,6 +208,7 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     fs.writeFileSync(path.join(T, 'ufw-rules'), 'ufw allow out to any port 22 proto tcp\n'); // (going out over SSH is not coming in)
     await step('harden.sh --go', ...go(harden), { says: /SSH takes keys only/ });
     check('… an outgoing rule is not taken for the one that lets SSH in', /^ufw allow 22\/tcp$/m.test(fs.readFileSync(path.join(T, 'ufw-rules'), 'utf8')));
+    check('… the services\' ports are kept for them, now and after a restart', /^net\.ipv4\.ip_local_reserved_ports = 41100-41299$/m.test(fs.readFileSync(path.join(root, 'etc/sysctl.d/60-wylls-ports.conf'), 'utf8')) && /^sysctl -q -p \S+\/etc\/sysctl\.d\/60-wylls-ports\.conf$/m.test(fs.readFileSync(asked, 'utf8')));
     const first = snapshot(); fs.writeFileSync(asked, '');
     await step('harden.sh --go, twice', ...go(harden));
     check('… the second time changes nothing', same(first, snapshot()) && !/(^|\n)(apt-get|useradd|groupadd|ufw allow|systemctl (?!try-reload-or-restart ssh\n))|--force/.test(fs.readFileSync(asked, 'utf8')), fs.readFileSync(asked, 'utf8'));

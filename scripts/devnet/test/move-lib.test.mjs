@@ -104,3 +104,11 @@ test('which backup files may go: never the newest, never the first of a day of t
   for (let d = 7; d <= 20; d++) assert.ok(stay.includes(n(d, 0)), `the first of day ${d}`);
   assert.deepEqual(keepList([], 48), []); assert.deepEqual(keepList([n(1, 1)], 1), []);
 });
+test('the ports harden.sh keeps for the services hold every port the shipped settings of a server name', () => {
+  const read = (f) => readFileSync(new URL(`../production/${f}`, import.meta.url), 'utf8');
+  const [, lo, hi] = /^net\.ipv4\.ip_local_reserved_ports = (\d+)-(\d+)$/m.exec(read('bootstrap/harden.sh')).map(Number);
+  const named = ['env/world.env.example', 'env/world4/world.env.example', 'env/tunnel.env.example', 'edge/nginx-wylls.conf.example', 'edge/cloudflared.yml.example']
+    .flatMap((f) => [...read(f).matchAll(/^[^#\n]*?(?:_PORT=|127\.0\.0\.1:)(\d+)/gm)].map((m) => Number(m[1])));
+  assert.deepEqual([...new Set(named)].sort(), [41130, 41133, 41140, 41146, 41150, 41160, 41170, 41230, 41233, 41240, 41246, 41250]);
+  for (const p of named) assert.ok(p >= lo && p <= hi, `${p} is outside ${lo}-${hi}`);
+});
