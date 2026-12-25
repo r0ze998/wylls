@@ -34,8 +34,11 @@
 > authority-world4（`8e987ys…`、upgrade と season の authority）、program-world4（`Eei9CDj…`）、buffer-world4（`9ciFP6u…`）。
 > world 3 の `authority.json`・`deployer.json`・program id はどの手順にも出てきません。
 
-Status: **not run.** Every step below needs r0ze's go for that exact step (deploy, announce, create, keeper start,
-public URL). Nothing here was sent to devnet by world4-build. Numbers are measured locally unless marked otherwise.
+Status: **run.** World 4 is deployed (the SBPF v3 build of #806) and its Season 4 was initialized on devnet on
+2026-12-20 at 12:01 JST; its turns have not been settled since 2026-12-21 (§10). The steps below stand as they were
+written on 2026-12-18, before the run. Whoever repeats one (for a new world: §10.4) needs r0ze's go for that exact step
+again (deploy, announce, create, keeper start, public URL). Nothing here was sent to devnet by world4-build. Numbers
+are measured locally unless marked otherwise.
 Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WORLD4-DRYRUN.md` (dry run),
 `NEW-WORLD-RUNBOOK.md` (how world 3 was made; the same steps, a second time, on a second program).
 
@@ -282,9 +285,10 @@ of the missing turns can be skipped.
    after one failed top-up, and settles more slowly than the clock at 67 provinces.
 2. `keeper.toml`: delete the lines `reveal_floor` and `send_spare_lamports` (the keeper works both out itself), and set
    `feed_shared_archive` to the `findex/archive` directory of the herald on the same machine (it saves one RPC call for
-   every transaction).
+   every transaction), where the keeper's user may read it.
 3. Start the herald with `--keeper-health <the keeper's journal>.health.json`, so that `/h/status` shows the keeper's
-   money and pace.
+   money and pace. Where the two run as two users (the systemd units do), put the file in a directory both can enter
+   (`health_file` in `keeper.toml`); the keeper makes the file itself readable. `keeper.report` must say `fresh`.
 4. `frontier-keeper --config … --check-funding` must exit 0 before the keeper starts.
 
 ### 10.2 What each costs
@@ -322,7 +326,7 @@ accounts. Read the rent rate again before using these numbers.
 
 | risk | |
 |---|---|
-| never done on a real chain | the longest gap in a test is 100 turns, on a fake RPC with the public one's limits. A model of the same case takes about 70 minutes; at that pace 761 turns take about 9 hours |
+| never done on a real chain | only in a test with 67 provinces, on a fake RPC with the public one's limits: 300 turns were caught up after 4 hours, 761 turns after 14 |
 | the public RPC | about 27,500 transactions for 761 turns, at most one a second, and about 3,000 more two days later to close the accounts. World 3's and World 4's services share the same limit |
 | it stops half-way | the world is as stuck as before, and the SOL is spent or held |
 
