@@ -3,7 +3,7 @@
 // no network, no process, no chain, nothing is signed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPacedRpc, paceOf, rpcOnce, RpcBusy, RPC_PUBLIC_PACE } from '../src/frontier/rpc-pace.mjs';
+import { createPacedRpc, paceOf, rpcOnce, RpcBusy, RPC_PACE, RPC_PUBLIC_PACE } from '../src/frontier/rpc-pace.mjs';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 /**
@@ -331,4 +331,23 @@ test('what became of an order can be asked while the line is full', async () => 
   }
   await w.pass(12_000);
   assert.deepEqual([seen, refused], [160, 0]); assert.ok(w.count('getSignatureStatuses') <= 20, `${w.count('getSignatureStatuses')} calls for 160 questions`);
+});
+
+test('a flood of orders: what is kept of it has an end, and so has the queue; previews never take the room of orders', async () => {
+  assert.deepEqual([RPC_PACE.maxAway, RPC_PACE.maxWaiting], [2_000, 5_000]);
+  const pace = { ...RPC_PUBLIC_PACE, maxAway: 30, maxWaiting: 20 }, w = world({ ...PUBLIC, pace }), told = [];
+  const order = who => w.rpc.permit({ deadline: w.t + 1_000, priority: 1, who, needs: ['simulateTransaction'] }).then(p => p, e => { told.push(e.retryInMs); return null; });
+  for (let i = 0; i < 200; i++) { order(`F${i}`); if (i % 10 === 9) await w.pass(200); }
+  await w.pass(2_000);
+  assert.ok(told.length > 100); assert.ok(w.rpc.stats().promised <= 30, `${w.rpc.stats().promised} kept`);
+  assert.ok(told.every(ms => ms >= 1_000 && ms <= 60_000), 'and everybody is told a time');
+  // one that was told early still has its place
+  await w.pass(told[0]); assert.ok(w.rpc.stats().promised < 30);
+  // the queue: half of it for previews, the rest is there for orders
+  const v = world({ ...PUBLIC, pace }); v.mute = () => true;
+  const refusedAtOnce = async (n, o) => { let no = 0; for (let i = 0; i < n; i++) v.rpc('getSlot', [], { deadline: v.t + 9_000, ...o }).catch(e => { if (e instanceof RpcBusy) no++; }); await flush(); return no; };
+  const none = await refusedAtOnce(12, { priority: 0 }); assert.equal(none, 0, 'under way, not waiting');
+  assert.equal(await refusedAtOnce(15, { priority: 0 }), 5);
+  assert.equal(await refusedAtOnce(12, { priority: 2 }), 2);
+  assert.equal(v.rpc.stats().waiting, 20);
 });

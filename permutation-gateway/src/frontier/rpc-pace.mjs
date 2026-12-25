@@ -48,6 +48,9 @@ export const RPC_PACE = Object.freeze({
   /** The line of sends: how long after its time an order told to come back is still expected, and its place kept; and how
    *  many places one player may have kept. */
   lateMs: 5_000, keepMs: 120_000, maxKept: 3,
+  /** In a flood: how many places are kept in all, and how many calls may wait (previews: half of that). Whoever comes after that
+   *  is told at once to come back; without an end the bookkeeping itself would hold up everybody. */
+  maxAway: 2_000, maxWaiting: 5_000,
 });
 /** The public Solana RPC's published limits (40 requests per 10 s for one method, 100 in all, per address), a part of them kept
  *  free: the relay's own Connection and the operator's other programs use the same address and do not stand in this queue. */
@@ -154,13 +157,31 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
   // Who was told to come back → [{order: the place in the line, at}]. A place is kept, never held open: while one is away the
   // next one goes, and the one that comes back stands where it stood.
   const away = new Map();
-  const promise = (who, p) => { const l = away.get(who) ?? []; if (l.length < P.maxKept) away.set(who, [...l, p].sort((a, b) => a.order - b.order)); };
+  // (`expected`: those of them who are not late yet, right until `lapse`: it is put together again only when that changes)
+  let expected = [], kept = 0, lapse = -Infinity;
+  /** Keep the place `p` of `who`, while there is room. → was it kept? */
+  const promise = (who, p) => {
+    promised();
+    const l = away.get(who) ?? [];
+    if (l.length >= P.maxKept || kept >= P.maxAway) return false;
+    away.set(who, [...l, p].sort((a, b) => a.order - b.order)); kept++; expected.push(p); lapse = Math.min(lapse, p.at + P.lateMs);
+    return true;
+  };
   /** Forget what is long past; → those still expected. */
   const promised = () => {
-    const t = now(), out = [];
-    for (const [who, l] of away) { const live = l.filter(p => p.at + P.keepMs > t); if (live.length) away.set(who, live); else away.delete(who); out.push(...live.filter(p => p.at + P.lateMs > t)); }
-    return out;
+    const t = now();
+    if (t < lapse) return expected;
+    expected = []; kept = 0; lapse = Infinity;
+    for (const [who, l] of away) {
+      const live = l.filter(p => p.at + P.keepMs > t);
+      if (live.length) away.set(who, live); else away.delete(who);
+      kept += live.length;
+      for (const p of live) { const late = p.at + P.lateMs <= t; if (!late) expected.push(p); lapse = Math.min(lapse, p.at + (late ? P.keepMs : P.lateMs)); }
+    }
+    return expected;
   };
+  /** The place `who` was told to come back for, taken up again → its order in the line, or undefined. */
+  const returned = who => { promised(); const p = away.get(who)?.shift(); if (p) lapse = -Infinity; return p?.order; };
   /**
    * When an order with `n` orders before it has its place: what the sends, the methods it needs and all calls together allow.
    * (Of all calls an order takes its own, and what goes on beside the orders is not there for them: the merged reads at least.)
@@ -250,8 +271,10 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
   };
   const pump = () => {
     cancel?.(); cancel = null;
-    const todo = queue.sort((a, b) => b.priority - a.priority || a.order - b.order), ahead = new Map(), joined = new Set(), gone = promised();
-    standing = todo.filter(j => j.permit).length;
+    const todo = queue.sort((a, b) => b.priority - a.priority || a.order - b.order), ahead = new Map(), joined = new Set(), orders = todo.filter(j => j.permit);
+    standing = orders.length;
+    // (who may be here again before the last of the line gives up: all that the line itself has to look at)
+    const last = Math.max(...orders.map(j => j.deadline)), soon = standing ? promised().filter(p => p.at <= last) : [];
     let wake = Infinity, line = 0, calls = 0;   // (who stands before the one looked at, and how many calls of any kind wait before it)
     queue = [];
     todo.forEach((j, i) => {
@@ -271,15 +294,18 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
         return;
       }
       // Its turn: when its method opens, behind those before it at the present pace. In the line those are the orders before
-      // it, and of the ones told to come back (`gone`) those who will be here again by then; for an order that is not in the
+      // it, and of the ones told to come back (`promised`) those who will be here again by then; for an order that is not in the
       // line yet, all of them.
       const n = j.merge ? 0 : ahead.get(j.method) ?? 0;
-      const place = by => turnOf((j.permit ? line : standing) + gone.filter(p => (!j.permit || p.order < j.order) && p.at <= by).length, j.needs);
-      const turn = j.permit ? place(j.deadline) : Math.max(t, free, after(laneOf(j.method), n + 1), after(all, calls + 1));
+      const place = back => turnOf((j.permit ? line : standing) + back, j.needs);
+      const turn = j.permit ? place(soon.filter(p => p.order < j.order && p.at <= j.deadline).length) : Math.max(t, free, after(laneOf(j.method), n + 1), after(all, calls + 1));
       if (turn > j.deadline || t >= j.deadline) {
         let at = turn;
         if (j.permit) standing--;
-        if (j.permit || j.line) { const p = { order: j.order, at: at = Math.max(t + 1_000, place(Infinity)) }; gone.push(p); promise(j.who ?? p, p); }
+        if (j.permit || j.line) {
+          const back = promised(), p = { order: j.order, at: at = Math.max(t + 1_000, place(j.permit ? back.filter(x => x.order < j.order).length : back.length)) };
+          if (promise(j.who ?? p, p) && at <= last) soon.push(p);
+        }
         stats.busy++; j.reject(new RpcBusy(at - t));
         return;
       }
@@ -290,7 +316,11 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
     });
     if (wake < Infinity) cancel = later(pump, Math.max(1, wake - now()));
   };
-  const enqueue = job => new Promise((resolve, reject) => { queue.push({ order: order++, ...job, resolve, reject }); pump(); });
+  const full = priority => queue.length >= (priority > 0 ? P.maxWaiting : P.maxWaiting / 2);
+  const enqueue = job => new Promise((resolve, reject) => {
+    if (full(job.priority)) { stats.busy++; reject(new RpcBusy(P.windowMs)); return; }
+    queue.push({ order: order++, ...job, resolve, reject }); pump();
+  });
 
   const rpc = (method, params, { deadline = now() + RPC_CALL_TIMEOUT_MS, priority = 0, order: line = false } = {}) => {
     if (!/^get[A-Za-z]+$/.test(method) && method !== 'isBlockhashValid' && method !== 'simulateTransaction') return attempt(method, params, deadline);
@@ -298,8 +328,8 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
     return enqueue({ method: merge?.method ?? method, params, merge, deadline, priority, line });
   };
   rpc.permit = async ({ deadline = now() + RPC_CALL_TIMEOUT_MS, priority = 0, who, needs = [] } = {}) => {
-    promised();
-    const at = away.get(who)?.shift()?.order ?? order++;   // (told to come back before: the place it had then)
+    if (full(priority)) { stats.busy++; throw new RpcBusy(P.windowMs); }   // (a place that is kept stays kept)
+    const at = returned(who) ?? order++;   // (told to come back before: the place it had then)
     const taken = await enqueue({ method: 'sendTransaction', permit: true, merge: null, deadline, priority, who, needs, order: at });
     let used = false, kept = false;
     return Object.freeze({
