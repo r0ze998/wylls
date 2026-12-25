@@ -137,7 +137,8 @@ describe('the research card', { concurrency: 4 }, () => { for (const [name, widt
     // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
     await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
     // (a read that was under way may put the fixture's village back: then once more)
-    const look = async s => { for (let i = 0; i < 5; i++) { await show(s); const on = `${mine}:has(${STATES[s][1]})`; if (!await page.locator(on).count()) continue; const m = await page.evaluate(measure, [mine, min]).catch(() => null); if (m && await page.locator(on).count()) return m; } return { out: ['NOT ON THE SCREEN'], broken: [], keys: 0, text: '' }; };
+    // (the mouse goes into the corner first: it stays where the sheet's handle was pressed, and with some fonts a key came to lie there, in its colours for a pointer)
+    const look = async s => { await page.mouse.move(0, 0); for (let i = 0; i < 5; i++) { await show(s); const on = `${mine}:has(${STATES[s][1]})`; if (!await page.locator(on).count()) continue; const m = await page.evaluate(measure, [mine, min]).catch(() => null); if (m && await page.locator(on).count()) return m; } return { out: ['NOT ON THE SCREEN'], broken: [], keys: 0, text: '' }; };
     if (phone) { log['late, the sheet as it opens'] = await look('late'); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }
     for (const [state, [,,, wideOnly]] of Object.entries(STATES)) if (wide || !wideOnly) {
       log[state] = await look(state);

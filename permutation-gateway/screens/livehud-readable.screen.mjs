@@ -104,7 +104,8 @@ describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/livehud.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.clock.setFixedTime(new Date(LATEST_UNIX * 1000 + 500));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`);
-    await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && !!document.querySelector('.rail .waitp-tab'); }, null, { timeout: 60_000 });
+    // ("While you wait" stands over the map on a wide screen only: a phone has it in the village's sheet)
+    await until(page, async phone => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && !!FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && (phone || !!document.querySelector('.rail .waitp-tab')); }, phone, { timeout: 60_000 });
     await page.waitForTimeout(1000);
     const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
     // (the layout's slow pass comes once a second: what still stands after it is what a player sees)
