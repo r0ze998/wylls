@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// alert: tell a PERSON what world-watch.mjs found. Run it right after every world-watch run (world-watch-loop.sh and
+// wylls-status.service do).
+//
+//   node scripts/devnet/alert.mjs --from REPORT --state FILE [--env-file FILE] [--dry-run]
+//   node scripts/devnet/alert.mjs --test [--env-file FILE]            one harmless message, to prove that the channel works
+//
+// The channel is the operator's choice (Q-OPS-5). Without one this program sends nothing, and world-watch says so in every
+// report (alert.channel WARN). Settings, from the environment or from --env-file (KEY=VALUE lines, mode 0600):
+//   WYLLS_ALERT_FORMAT    discord | slack | ntfy | json     (json = the whole message as an object, for a relay of your own)
+//   WYLLS_ALERT_URL       the channel's https address. It is a SECRET (whoever has it can write there): never printed
+//   WYLLS_ALERT_TOKEN     optional, sent as `Authorization: Bearer …` (a protected ntfy topic, your own relay)
+//   WYLLS_ALERT_LANG      ja (default) | en
+//   WYLLS_HEARTBEAT_URL   optional: an outside "dead man's switch". It is fetched after each run that leaves no FAIL untold.
+//                         When this machine loses power or network, or the channel refuses our messages, or there is a FAIL and no
+//                         channel, the pings stop and that service tells you. Nothing on this machine can do that part
+//
+// When it speaks: a FAIL at once (what a network hiccup can cause: from the second run that sees it), again every 6 hours while
+// it lasts, and once when it is over (OK, not merely WARN, two runs in a row); a WARN from the third run (many are gone by then,
+// or have become a FAIL), at most once a day and only between 8:00 and 22:00 JST. What could not be delivered stays untold and is tried again on the next run. A missing or old report is itself
+// a FAIL: the watch has stopped.
+// Exit 0 = nothing left untold (or no channel), 1 = a message was not delivered, 2 = wrong settings.
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { healthAtMs } from './production/status-view.mjs';
+import { hidden, netError } from './world-watch-checks.mjs';
+import { writeAtomic } from './world-watch.mjs';
+
+export const ALERT_SCHEMA = 'wylls-alert-v1';
+export const FORMATS = Object.freeze(['discord', 'slack', 'ntfy', 'json']);
+const HOUR = 3600;
+const REMIND_S = 6 * HOUR;
+const WARN_EVERY_S = 24 * HOUR;
+/** A report older than this means that the watch no longer runs (it runs every 5 minutes). */
+export const STALE_S = 20 * 60;
+/** What one lost packet or one restart can cause is told from the second run that sees it. */
+const NEEDS_TWO = /^(public|gateway|herald\.answer|turns\.read|process|service|rpc)\b/;
+const MAX_TEXT = 1800; // Discord takes 2000 characters
+
+/** The last JSON line of the report file → the report; anything unreadable or old → one FAIL that says so. `blind`: it says nothing about the rest. */
+export function readReport(text, now) {
+  const dead = (detail, ja) => ({ label: null, blind: true, checks: [{ level: 'FAIL', key: 'watch.run', detail, ja }] });
+  let r = null;
+  try { r = JSON.parse(String(text ?? '').trim().split('\n').pop()); } catch { /* below */ }
+  if (!r || !Array.isArray(r.checks)) return dead('world-watch left no readable report: nobody is watching the world', '見張りの結果が読めません。今は誰も世界を見張っていません');
+  const age = now - healthAtMs(r.at) / 1000;
+  if (!(age <= STALE_S)) return { ...dead(`the last world-watch run is ${Number.isFinite(age) ? `${Math.round(age / 60)} min old` : 'of an unreadable time'}: the watch has stopped`, `見張りが止まっています${Number.isFinite(age) ? `（最後の確認は${Math.round(age / 60)}分前）` : ''}`), label: r.label ?? null };
+  return { label: r.label ?? null, blind: false, checks: r.checks };
+}
+
+/**
+ * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, detail, ja}}, warned: {key: {at, runs}}}.
+ * → {items: [{kind: 'fail'|'still'|'over'|'warn', key, detail, ja, since}], mem}: the memory BEFORE anything is told; settle()
+ * marks the items told once they were delivered.
+ */
+export function decide(report, mem, now) {
+  const open = structuredClone(mem?.open ?? {}), warned = structuredClone(mem?.warned ?? {});
+  const items = [];
+  // (whether the channel works cannot be told through the channel: world-watch and the unit's own alert say it)
+  const at = (level) => new Map(report.checks.filter((c) => c.level === level && c.key !== 'alert.channel').map((c) => [c.key, c]));
+  const fails = at('FAIL'), warns = at('WARN'), oks = at('OK');
+  for (const [key, c] of fails) {
+    const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, detail: c.detail, ja: c.ja ?? c.detail };
+    e.runs += 1;
+    if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : now - e.told >= REMIND_S) items.push({ kind: e.told === null ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
+  }
+  // A blind report (the watch itself is dead) says nothing about the others: they stay open. So does one that a second failure
+  // hides (turns are unknown while the herald is down): only a look that could see it can call it over. One may be luck: two.
+  for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
+    e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
+    if (e.gone < 2) continue;
+    if (e.told === null) delete open[key]; else items.push({ kind: 'over', key, detail: e.detail, ja: e.ja, since: e.since });
+  }
+  const hour = new Date((now + 9 * HOUR) * 1000).getUTCHours();
+  for (const [key, c] of warns) {
+    const w = warned[key] = { at: null, runs: 0, ...warned[key] };
+    w.runs += 1;
+    if (w.runs >= 3 && hour >= 8 && hour < 22 && (w.at === null || now - w.at >= WARN_EVERY_S)) items.push({ kind: 'warn', key, detail: c.detail, ja: c.ja ?? c.detail, since: now });
+  }
+  // (a warning that comes and goes is still told once a day only)
+  if (!report.blind) for (const [key, w] of Object.entries(warned)) if (!warns.has(key)) { if (w.at === null || now - w.at >= WARN_EVERY_S) delete warned[key]; else w.runs = 0; }
+  return { items, mem: { open, warned } };
+}
+
+/** The items were delivered at `now`: remember it. */
+export function settle(mem, items, now) {
+  const m = structuredClone(mem);
+  for (const it of items) if (it.kind === 'over') delete m.open[it.key]; else if (it.kind === 'warn') m.warned[it.key].at = now; else m.open[it.key].told = now;
+  return m;
+}
+
+const WORDS = {
+  ja: { fail: '対応が必要です', still: 'まだ直っていません', over: '直りました', warn: '早めに確認してください', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)}分` : `${Math.round(s / HOUR)}時間`), since: (t) => `（${t}前から）`, was: '解決: ', more: (n) => `…ほか${n}件`, next: '→ ' },
+  en: { fail: 'NEEDS A PERSON NOW', still: 'STILL not fixed', over: 'over', warn: 'look at this soon', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)} min` : `${Math.round(s / HOUR)} h`), since: (t) => ` (for ${t})`, was: 'was: ', more: (n) => `… and ${n} more`, next: '-> ' },
+};
+/** What to look at first, by the check's key or its first word. */
+const FIRST = {
+  turns: { ja: 'まず、ターンを進める係（キーパー）の財布の残りと、その記録を見てください', en: 'first the keeper\'s wallets, then its log' },
+  funds: { ja: 'その財布に devnet の SOL を足してください', en: 'send devnet SOL to that wallet' },
+  keeper: { ja: 'ターンを進める係（キーパー）の記録を見て、止まっていれば起動し直してください', en: 'read the keeper\'s log, and start it again if it stopped' },
+  public: { ja: 'トンネルとドメインを確かめてください', en: 'check the tunnel and the domain' },
+  gateway: { ja: '受付（ゲートウェイ）の記録を見てください', en: 'look at the gateway\'s log' },
+  herald: { ja: '画面用サーバー（ヘラルド）の記録を見てください', en: 'look at the herald\'s log' },
+  process: { ja: '止まった理由を記録で見てから、起動し直してください', en: 'read why it stopped in its log, then start it again' },
+  service: { ja: 'journalctl で止まった理由を見てから、起動し直してください', en: 'read why it stopped with journalctl, then start it again' },
+  disk: { ja: '古い記録や不要なファイルを片づけてください', en: 'free some space' },
+  watch: { ja: '見張りのタイマー（またはループ）を起動し直してください', en: 'start the watch timer (or loop) again' },
+};
+FIRST['turns.read'] = FIRST.herald;
+/** Items → {title, text, urgent}. The check's key is always there: the runbook and the log are searched by it. */
+export function compose({ items, label, now, lang = 'ja' }) {
+  const W = WORDS[lang], out = [];
+  for (const kind of ['fail', 'still', 'over', 'warn']) {
+    const list = items.filter((i) => i.kind === kind);
+    if (!list.length) continue;
+    out.push(`■ ${W[kind]}`);
+    for (const i of list) out.push(`・${kind === 'over' ? W.was : ''}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : ''} [${i.key}]`);
+    if (kind === 'fail') for (const f of new Set(list.map((i) => FIRST[i.key] ?? FIRST[i.key.split('.')[0]]))) if (f) out.push(`${W.next}${f[lang]}`);
+  }
+  const kept = [];
+  let size = 0;
+  for (const l of out) { size += l.length + 1; if (size > MAX_TEXT) break; kept.push(l); }
+  if (kept.length < out.length) kept.push(W.more(out.length - kept.length));
+  const urgent = items.some((i) => i.kind === 'fail' || i.kind === 'still');
+  return { title: `WYLLS ${label ?? 'watch'}: ${urgent ? 'FAIL' : items.some((i) => i.kind === 'warn') ? 'WARN' : 'OK'}`, text: kept.join('\n'), urgent };
+}
+
+/** The channel, checked: https (http only to this machine), a known format. Never repeats the URL: it is a secret. */
+export function channelOf(env) {
+  const format = (env.WYLLS_ALERT_FORMAT ?? '').trim().toLowerCase(), url = (env.WYLLS_ALERT_URL ?? '').trim(), lang = (env.WYLLS_ALERT_LANG ?? '').trim() || 'ja';
+  const check = (name, v) => { let u; try { u = new URL(v); } catch { throw new Error(`${name} is not a URL`); } if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) throw new Error(`${name} must be an https address`); return v; };
+  if (!(lang in WORDS)) throw new Error('WYLLS_ALERT_LANG must be ja or en');
+  const beat = (env.WYLLS_HEARTBEAT_URL ?? '').trim();
+  const heartbeat = beat ? check('WYLLS_HEARTBEAT_URL', beat) : null;
+  if (!format && !url || format === 'none') return { format: 'none', heartbeat, lang };
+  if (!FORMATS.includes(format)) throw new Error(`WYLLS_ALERT_FORMAT must be one of ${FORMATS.join(', ')}`);
+  return { format, url: check('WYLLS_ALERT_URL', url), token: (env.WYLLS_ALERT_TOKEN ?? '').trim() || null, heartbeat, lang };
+}
+
+/** One POST. → null when it was taken, else why not (no URL in it). */
+export async function deliver(ch, msg, items, fetch) {
+  const body = { discord: () => JSON.stringify({ content: `**${msg.title}**\n${msg.text}`, allowed_mentions: { parse: [] } }), slack: () => JSON.stringify({ text: `*${msg.title}*\n${msg.text}` }), ntfy: () => msg.text, json: () => JSON.stringify({ schema: ALERT_SCHEMA, title: msg.title, text: msg.text, urgent: msg.urgent, items }) }[ch.format]();
+  const headers = { 'content-type': ch.format === 'ntfy' ? 'text/plain; charset=utf-8' : 'application/json', ...(ch.token ? { authorization: `Bearer ${ch.token}` } : {}), ...(ch.format === 'ntfy' ? { title: msg.title.replace(/[^\x20-\x7e]/g, '?'), priority: msg.urgent ? 'urgent' : 'default' } : {}) };
+  try {
+    const r = await fetch(ch.url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15_000), headers, body });
+    await r.text?.().catch(() => {});
+    return r.status >= 200 && r.status < 300 ? null : `HTTP ${r.status}`;
+  } catch (e) { return netError(e, 15).en; }
+}
+
+/** One run: read, decide, send, remember. `io` = {fetch, now}. → {code, state, message} */
+export async function run({ reportText, state, env, dryRun = false }, { fetch = globalThis.fetch, now = Math.floor(Date.now() / 1000) } = {}) {
+  const ch = channelOf(env);
+  const report = readReport(reportText, now);
+  const { items, mem } = decide(report, state, now);
+  const base = { schema: ALERT_SCHEMA, at: now, channel: ch.format, label: report.label ?? state?.label ?? null };
+  const message = items.length ? compose({ items, label: base.label, now, lang: ch.lang }) : null;
+  if (dryRun) return { code: 0, state: null, message };
+  let error = null, told = mem;
+  if (message && ch.format !== 'none') { error = await deliver(ch, message, items, fetch); if (!error) told = settle(mem, items, now); }
+  // an "over" that nobody will ever be told (no channel) must not wait for ever
+  if (ch.format === 'none') told = settle(mem, items.filter((i) => i.kind === 'over'), now);
+  let beat = null;
+  const untold = error || (ch.format === 'none' && message?.urgent);
+  if (ch.heartbeat && !untold) try { const r = await fetch(ch.heartbeat, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); beat = r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { beat = netError(e, 10).en; }
+  return { code: error ? 1 : 0, message, state: { ...base, lastError: error ?? (ch.format !== 'none' && !message ? state?.lastError ?? null : null), lastSentAt: message && !error && ch.format !== 'none' ? now : state?.lastSentAt ?? null, heartbeat: beat, ...told } };
+}
+
+/** KEY=VALUE lines (no quotes, no expansion, as systemd's EnvironmentFile=). Only its owner may read the file. */
+export function readEnvFile(file) {
+  if (fs.statSync(file).mode & 0o077) throw new Error('the alert settings file can be read by others: chmod 600 it');
+  return Object.fromEntries(fs.readFileSync(file, 'utf8').split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]));
+}
+
+// (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
+if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
+  const o = {};
+  try {
+    for (let i = 2; i < process.argv.length; i++) {
+      const a = process.argv[i];
+      if (a === '--test' || a === '--dry-run') o[a.slice(2)] = true;
+      else if (['--from', '--state', '--env-file'].includes(a) && process.argv[i + 1]) o[a.slice(2)] = process.argv[++i];
+      else throw new Error(`unknown argument or missing value: ${a}`);
+    }
+    const env = o['env-file'] ? { ...process.env, ...readEnvFile(o['env-file']) } : process.env;
+    if (o.test) {
+      const ch = channelOf(env);
+      if (ch.format === 'none') throw new Error('no channel is set (WYLLS_ALERT_FORMAT, WYLLS_ALERT_URL)');
+      const why = await deliver(ch, { title: 'WYLLS watch: test', text: ch.lang === 'ja' ? 'これは試しの知らせです。届いていれば設定は正しいです。' : 'This is a test. If you can read it, the channel works.', urgent: false }, [], globalThis.fetch);
+      console.log(why ? `alert: the test message was NOT taken (${why})` : `alert: the ${ch.format} channel took the test message; look whether it arrived`);
+      process.exitCode = why ? 1 : 0;
+    } else {
+      if (!o.from || !o.state) throw new Error('--from and --state are required (or --test)');
+      const text = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+      let state = null; try { state = JSON.parse(text(o.state)); } catch { /* first run, or half a file */ }
+      const r = await run({ reportText: text(o.from), state: state?.schema === ALERT_SCHEMA ? state : null, env, dryRun: o['dry-run'] });
+      if (r.state) try { writeAtomic(o.state, `${JSON.stringify(r.state)}\n`); } catch (e) { throw new Error(`cannot remember what was told (${e.code ?? 'error'} on --state): the next run says it again`); }
+      if (r.message && (o['dry-run'] || r.state.channel === 'none')) console.log(`alert: ${o['dry-run'] ? 'would send' : 'NO CHANNEL SET, nobody was told'}:\n${r.message.title}\n${r.message.text}`);
+      else if (r.message) console.log(`alert: ${r.code ? `NOT delivered (${r.state.lastError}); tried again on the next run` : `sent by ${r.state.channel}`}: ${r.message.title}`);
+      process.exitCode = r.code;
+    }
+  } catch (e) { console.error(`alert: ${e.message}`); process.exitCode = 2; }
+}
+function realPath(p) { try { return fs.realpathSync(p); } catch { return p; } }

@@ -1,31 +1,64 @@
-# Caddyfile — PRODUCTION TEMPLATE (v1-ops-prep), the ALTERNATIVE edge: Caddy terminates TLS on the VPS itself
-# (no Cloudflare tunnel; ports 80/443 open). Not the recommended layout (runbook §8): stock Caddy has NO rate limiter;
-# per-IP limits need the third-party module github.com/mholt/caddy-ratelimit (an xcaddy build = a binary to pin).
-# Docs: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+# Caddyfile — PRODUCTION TEMPLATE, WORLD 4 (v1-ops-prep), the ALTERNATIVE edge: Caddy terminates TLS on the VPS itself
+# (no Cloudflare tunnel; ports 80/443 open; http → https by itself). Not the recommended layout (runbook §8): stock Caddy has NO
+# rate limiter; per-visitor limits need the third-party module github.com/mholt/caddy-ratelimit (an xcaddy build = a binary to pin).
+# Docs: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy, https://caddyserver.com/docs/caddyfile/options#timeouts
 # Direct-to-VPS layout: the TCP peer IS the visitor, so {client_ip} = the peer. Do NOT set client_ip_headers /
 # trusted_proxies here: that would let any visitor choose its own address with a forged X-Forwarded-For.
+# (World 3: 41140 and 41146.) Sizes are KiB: 64KB would be 64,000 bytes, less than the herald's own cap of 65,536.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 2m
+		}
+	}
+}
+
+(wylls_common) {
+	# a year of https only, for this name only (no includeSubDomains, no preload)
+	header >Strict-Transport-Security "max-age=31536000"
+}
+
+(wylls_visitor) {
+	# REPLACE, never append: the herald and the MCP read the LAST X-Forwarded-For entry (runbook §7 XFF rule)
+	header_up X-Forwarded-For {client_ip}
+	header_up -Forwarded
+	header_up -X-Real-IP
+}
 
 world.CHANGE-ME.example {
-	request_body {
-		max_size 64KB
+	import wylls_common
+	@gw path /gw/*
+	@chat path /h/chat/*
+	@reads not path /gw/* /h/chat/*
+	request_body @gw {
+		max_size 64KiB
 	}
-	reverse_proxy 127.0.0.1:41140 {
-		# REPLACE, never append: the herald reads the LAST X-Forwarded-For entry (runbook §7 XFF rule)
-		header_up X-Forwarded-For {client_ip}
-		header_up -Forwarded
-		header_up -X-Real-IP
+	request_body @chat {
+		max_size 8KiB
 	}
-	# with the caddy-ratelimit module only:
+	request_body @reads {
+		max_size 1KiB
+	}
+	reverse_proxy 127.0.0.1:41240 {
+		import wylls_visitor
+	}
+	# with the caddy-ratelimit module only (the numbers of nginx-wylls.conf.example):
 	# rate_limit {
-	# 	zone gw { match { path /gw/* } key {client_ip} events 40 window 10s }
+	# 	zone gw { match { path /gw/* } key {client_ip} events 100 window 10s }
 	# }
 }
 
 mcp.CHANGE-ME.example {
+	import wylls_common
 	@mcp path /public/mcp
 	handle @mcp {
-		reverse_proxy 127.0.0.1:41146 {
-			header_up X-Forwarded-For {client_ip}
+		request_body {
+			max_size 16KiB
+		}
+		reverse_proxy 127.0.0.1:41246 {
+			import wylls_visitor
 		}
 	}
 	handle {

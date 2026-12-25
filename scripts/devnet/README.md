@@ -28,12 +28,16 @@ its gate is open, and only r0ze opens it.
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
 | `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 42 tests with fakes (CI job `devnet-dry-run`) |
 | `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line (rewritten by #400) says it is the live world: announced 2026-11-25 05:29 JST, created 2026-11-26 12:14 JST |
-| `health.mjs`, `health-loop.sh`, `test/health.test.mjs` | The read-only health monitor of the live stack (below, "Live-stack health check") |
+| `world-watch.mjs`, `world-watch-checks.mjs`, `worlds/world-<N>.json`, `alert.mjs`, `world-watch-loop.sh` (+ 4 test files) | **Is a world playable, and who is told if not** (below): one named world, every 5 minutes, and a message to a person |
+| `health.mjs`, `health-loop.sh`, `test/health.test.mjs` | The older read-only monitor of **world 3's** stack on the operator's Mac (below, "Live-stack health check") |
 | `abort-season-1.mjs`, `abort-season-2.mjs` (+ tests) | One-off AbortSeason senders for seasons 1 and 2; both are done (seasons 1 and 2 aborted 11-24) and now refuse |
 | `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 test files, 24 tests) | The verifier watch that re-verifies the live world on a timer |
 | `keeper-journal-drop-expired.py` | A keeper-journal maintenance helper (see its header) |
 | `production/` (`systemd/`, `env/`, `rpc/`, `edge/`, `logrotate/`, `unit-lint.mjs`, `status-view.mjs`), `test/production-ops.test.mjs` | **Production VPS templates** (v1-ops-prep, PREPARE ONLY; placeholders, no key): hardened systemd units for herald / gateway / keeper / world-goals / public MCP / AI supervisor / tunnel / status, env and RPC-failover templates, edge (nginx / Caddy / Cloudflare) configs, the offline unit lint and the merged status view; runbook `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` |
 | `production/vps-release.mjs`, `production/env/world4/`, `production/systemd/wylls-world4-judges.service`, `test/vps-release.test.mjs` | **VPS release tool** (p1-vps-migration-blockers): `build` (Linux x86_64 only) / `stage` (checksums in, every file pinned) / `install` / `preflight` / `activate` (health-gated, automatic rollback) / `rollback` / `status`, rehearsable under `--root DIR` and `--dry-run`; the world-4 env set and judge unit. Runbook `docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md` §4, §6, §12 |
+| `production/bootstrap/` (`harden.sh`, `install.sh`, `world-move.mjs`, `rehearse.mjs`), `test/move-lib.test.mjs`, `test/server-move.test.mjs` | **World 4 onto a server, and back**: a fresh Ubuntu server made ready, one commit = one build put in place, the state carried over, every service started in order and proven before the next (AI residents and MCP server too). Says what it would do until `--go`; safe to run twice. `rehearse.mjs` runs the whole move on a made-up machine. Every step a person must do: `production/bootstrap/README.md` |
+| `production/mac/` (`mac-jobs.mjs`, `mac-job.sh`, `mac-tunnel.sh`, `mac.example.json`), `test/mac-jobs.test.mjs` | **Restart jobs for the Mac** (launchd), until a server runs the world: writes the job files and installs nothing. `production/mac/README.md` |
+| `production/state-backup.mjs`, `production/backup-gather.sh`, `production/systemd/wylls-backup.{service,timer}`, `production/env/backup.env.example`, `test/state-backup.test.mjs` | **Encrypted backup** of the world's state, every hour and away from the server; the server can write one and cannot read it. A restore onto an empty server is rehearsed by `production/bootstrap/rehearse.mjs --restore` |
 | `mcp-starter-bot-e2e-smoke.mjs` | **Local smoke of the external-agent loop** (p2-mcp-starter-bot-e2e): the starter bot (`examples/external-ai-starter-bot`) against the real public MCP server and its play tools, over a loopback fixture of the herald and the gateway. Reads without a key, sponsored entry / village / acts over several turns, the session cap, clean shutdown. Loopback and ephemeral ports only; **never touches devnet or a running world**; no key, no `node_modules`. Tests: `examples/external-ai-starter-bot/test/mcp-starter-bot-e2e.test.mjs` |
 | `readonly-guard.mjs`, `test/readonly-guard.test.mjs` | The loopback guard of the read-only devnet runs (B5, #123): a read-method allow-list, batches refused, devnet-only upstream with a genesis check, spacing, a hard request budget, a JSONL log; and its tests |
 
@@ -199,7 +203,52 @@ refused (exit 2) instead of exiting silently. There is no fast window unless bot
 Both tools refuse a profile in which two services share one port (#407): `preflight.mjs` prints `profile.shape` FAIL,
 `health.mjs` exits 2 (`HEALTH_CONFIG`) before any check.
 
+## Is a world playable, and who is told if not (`world-watch.mjs`, `alert.mjs`)
+
+World 4 stood still from 2026-12-21 02:38 JST and nobody was told for four days: its herald went on answering "Running,
+ingest ok, no alarm", and the monitor below watches world 3. `world-watch.mjs` looks at **one world, which you must name**, and
+`alert.mjs` tells a person. Both only read: no transaction, no key, nothing is started or stopped.
+
+    node scripts/devnet/world-watch.mjs --world 4 --state FILE            # one look; exit 0 OK, 1 WARN, 2 FAIL
+    WORLD=4 zsh scripts/devnet/world-watch-loop.sh                        # every 5 minutes, on a Mac (settings: its header)
+    node scripts/devnet/alert.mjs --test --env-file FILE                  # does my channel work?
+
+On a server `wylls-status.timer` runs the same two programs (`production/systemd/wylls-status.service`).
+
+| Checks | WARN | FAIL |
+|---|---|---|
+| `turns.posted`: the slowest region's public seed, in turns after a turn began | 5 | 7 |
+| `turns.behind`: the province furthest behind the clock, in turns | 6 | 12 |
+| `turns.advance`: minutes since any province settled a turn | 15 | 25 |
+| `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low | stopped, silent, critical |
+| `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
+| `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours) | 7 | 2, or one funder dry |
+| `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
+| `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer |
+| `residents.act`: minutes since an AI resident's order landed | 120 | 240 |
+| `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
+| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted; 15 min; 15 GiB | gone; 30 min; 5 GiB |
+
+The limits and where each comes from: `DEFAULT_LIMITS` in `world-watch-checks.mjs`; a world file can change them (`limits`).
+What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel.
+
+**Replay of that night.** `test/world-watch-freeze.test.mjs` plays a made-up world of the same shape minute by minute: the first
+message leaves 141 minutes *before* the last settled turn, a keeper that dies in a healthy world is told within 30 minutes, and
+288 looks at a healthy day raise nothing. Against the public turn archive of the real night the first FAIL comes at 23:57, 161
+minutes before the last settled turn; `health.mjs`, pointed at world 4 by hand, says FAIL 64 minutes after it.
+
+**Who is told, and when.** The channel is the operator's choice: Discord, Slack, ntfy or any https address that takes JSON
+(`production/env/alert.env.example`). A FAIL is told at once (from the second look when a network hiccup can cause it), again
+every 6 hours while it lasts, and once when it is over; a WARN from the third look, once a day, between 8:00 and 22:00 JST. What
+could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
+switch", which tells you when the pings stop.
+
+**What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
+(`production/env/watch-wallets.json.example`), the public host name, the channel.
+
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
+
+World 3 only by default. For any world, and for messages to a person, use `world-watch.mjs` above.
 
 Read-only monitor for the devnet stack running on the operator's Mac (reports/devnet-deploy-2.md):
 season driver, gateway starter/gateway, herald, keeper A, Cloudflare quick tunnel, join check.

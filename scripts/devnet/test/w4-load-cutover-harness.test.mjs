@@ -250,7 +250,7 @@ test('cut-over dry run: the shipped World 4 templates are GO; without the sponso
     assert.ok(go.findings.every(f => f.id === 'F-2') && go.findings.length <= 1, 'F-2 (no World 4 judges unit) until the templates ship one');
     assert.match(go.checks.find(c => c.id === 'parity.sponsor-budget-arithmetic').detail, /300000000 lamports = 30 full onboardings .* count cap 60 = 30 onboardings/);
     assert.match(go.checks.find(c => c.id === 'state.without-the-state-file-the-caps-reset').detail, /gives the same wallet a second free Join/);
-    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status\.timer$/);
+    assert.match(go.checks.find(c => c.id === 'config.start-order').detail, /^herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status\.timer( → backup\.timer)?$/);
     assert.match(dryMarkdown(go), /^# World 4 VPS cut-over dry run \(zero VPS\) — GO/);
     assert.ok(go.notReal.some(x => /not permission to cut over/.test(x)));
     assert.deepEqual(fs.readdirSync(tmpRoot), [], 'the staging directories are removed');
@@ -337,7 +337,7 @@ test('command lines: arguments are checked, exit codes are 0 / 1 / 2, --out writ
 
 test('the harness files name no key API and bind nothing but loopback', () => {
   const files = fs.readdirSync(LOAD).filter(f => f.endsWith('.mjs')).sort();
-  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'vps-cutover-dryrun.mjs']);
+  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'v1-launch-preflight.mjs', 'vps-cutover-dryrun.mjs']);
   for (const f of files) {
     const src = fs.readFileSync(path.join(LOAD, f), 'utf8');
     assert.ok(!/0\.0\.0\.0|\[::\]|api\.(devnet|mainnet-beta|testnet)\.solana\.com(?!')/.test(src.replace(/'https:\/\/api\.mainnet-beta\.solana\.com'/g, '')), `${f}: no public bind, no live RPC host`);

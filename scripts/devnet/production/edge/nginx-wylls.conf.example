@@ -1,75 +1,155 @@
-# /etc/nginx/conf.d/wylls.conf — PRODUCTION TEMPLATE (v1-ops-prep), layout B: cloudflared → nginx (loopback) → herald.
-# Per-IP limits in front of the herald. The herald's own (/h/* read limit, header timeout, connection cap; runbook §8.1)
-# are a second line: behind this proxy every peer is loopback (120 s header timeout, one connection count), so only
-# nginx can time out a slow visitor quickly or count one visitor's connections. nginx listens on LOOPBACK only; every
-# request comes from cloudflared, so CF-Connecting-IP is trusted
-# only from 127.0.0.1. Needs ngx_http_realip_module (check: nginx -V 2>&1 | grep -o with-http_realip_module).
-# Docs: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, https://nginx.org/en/docs/http/ngx_http_realip_module.html
+# /etc/nginx/conf.d/wylls.conf — PRODUCTION TEMPLATE, WORLD 4 (v1-ops-prep; world 4 and the MCP: lane 8, 2026-12-25).
+# Layout B: Cloudflare → cloudflared → nginx (loopback) → herald, and → the public MCP. Check a filled copy with
+#   node scripts/devnet/production/edge/edge-check.mjs            (its own rules, then the real nginx / caddy / cloudflared)
+# World 3 on a host of its own: the two `server` lines of the upstreams become 41140 and 41146. Nothing else changes.
 #
-# XFF RULE (the important line): the herald takes the client from the LAST X-Forwarded-For entry when its peer is
-# loopback (herald server.rs client_ip). nginx must REPLACE the header with the one visitor address. Appending
-# ($proxy_add_x_forwarded_for) would make the last entry nginx's own view and every visitor one bucket.
+# What only this proxy can do: the herald and the MCP see one peer, 127.0.0.1. So they cannot time out a slow visitor quickly,
+# and the MCP limits per KEY only: whoever has no key is counted here alone. nginx listens on LOOPBACK, every request comes
+# from cloudflared, so CF-Connecting-IP is trusted from 127.0.0.1 only (needs ngx_http_realip_module, in Debian's and Ubuntu's nginx).
+#
+# XFF RULE (the important line): herald and MCP take the visitor from the LAST X-Forwarded-For entry when their peer is loopback.
+# nginx must REPLACE the header with the one visitor address. Appending ($proxy_add_x_forwarded_for) would pass a forged list on.
+# A location that sets one proxy_set_header inherits NONE from the server: that is why the socket locations repeat all of them.
+#
+# NOT in this file, because it belongs to nginx.conf itself: worker_connections. Debian's 768 is too few (a player holds two
+# sockets, each one costs nginx two connections): set `worker_rlimit_nofile 32768;` and `events { worker_connections 8192; }`.
+# Docs: https://nginx.org/en/docs/http/ngx_http_limit_req_module.html, https://nginx.org/en/docs/http/ngx_http_realip_module.html
+
+upstream wylls_herald { server 127.0.0.1:41240; }
+upstream wylls_mcp    { server 127.0.0.1:41246; }
 
 set_real_ip_from 127.0.0.1;
 set_real_ip_from ::1;
 real_ip_header CF-Connecting-IP;
 
-# 10 MB ≈ 80k addresses each (64-bit). Rates are per visitor IP; start loose, tighten from the logs.
-limit_req_zone  $binary_remote_addr zone=wylls_read:10m rate=20r/s;
-limit_req_zone  $binary_remote_addr zone=wylls_gw:10m   rate=4r/s;
-limit_req_zone  $binary_remote_addr zone=wylls_chat:10m rate=1r/s;
-limit_conn_zone $binary_remote_addr zone=wylls_conn:10m;
+# One visitor = one IPv4 address or one IPv6 /64, as the herald counts (readlimit.rs): a home line has a whole /64 to walk through.
+map $remote_addr $wylls_visitor {
+    default                                    $remote_addr;
+    "~^(?<wylls_net64>(?:[0-9a-f]+:){4})"      $wylls_net64;
+    "~^(?<wylls_net_short>[0-9a-f:]*?)::"      $wylls_net_short::;
+}
+
+# The page is ~390 small files (test/edge.test.mjs counts them), its pictures, and ~125 /h/ reads when it opens, and a whole room
+# can sit behind ONE address. A refused module is a blank page: the first limit stops floods, not players. The reads are as the
+# herald has them (four pages at once, then one every 2 s behind one address); to allow more, raise its --read-limit AND this line.
+limit_req_zone  $wylls_visitor zone=wylls_page:10m rate=1000r/s;
+limit_req_zone  $wylls_visitor zone=wylls_read:10m rate=60r/s;   # the herald's own: 600, then 60 a second
+limit_req_zone  $wylls_visitor zone=wylls_gw:10m   rate=10r/s;   # = the Cloudflare rule; the game's limits are the gateway's own
+limit_req_zone  $wylls_visitor zone=wylls_chat:10m rate=1r/s;    # the herald's own: 30, then 1 a second
+limit_req_zone  $wylls_visitor zone=wylls_mcp:10m  rate=50r/s;   # the MCP's own for all together (200, then 50): the people of one hosted
+                                                                 # AI service share its few addresses; the limit per person is the MCP's, per key
+limit_conn_zone $wylls_visitor zone=wylls_conn:10m;
 limit_req_status  429;
 limit_conn_status 429;
 
 map $http_upgrade $wylls_connection_upgrade { default upgrade; '' close; }
 
+# any other host name: nothing here
+server {
+    listen 127.0.0.1:41170 default_server;
+    server_name _;
+    server_tokens off;
+    return 404;
+}
+
 server {
     listen 127.0.0.1:41170;
     server_name world.CHANGE-ME.example;
+    server_tokens off;
 
-    client_max_body_size   64k;   # = the herald's /gw body cap; chat is 8 KiB (herald answers 413 itself)
+    # cloudflared says how the visitor came. (Cloudflare's own "Always Use HTTPS" may be on as well.)
+    if ($http_x_forwarded_proto = http) { return 308 https://$host$request_uri; }
+    # a year of https only, for this name only. No includeSubDomains, no preload: other names of the domain are not ours to bind
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    client_max_body_size   1k;    # reads have no body; the two places that take one say so below
     client_header_timeout  10s;
     client_body_timeout    10s;
     send_timeout           30s;
     keepalive_timeout      30s;
-    limit_conn wylls_conn  32;    # the herald allows 64 WS per IP; 32 open connections per visitor at the edge
+    limit_conn wylls_conn  1024;  # requests under way at once for one visitor (a browser opens up to 100; sockets count too)
 
+    proxy_http_version 1.1;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout    30s;
     proxy_set_header Host            $host;          # the herald's --public-host allow-list checks it
     proxy_set_header X-Forwarded-For $remote_addr;   # after realip = the visitor; REPLACES (see XFF RULE)
     proxy_set_header X-Real-IP       "";
     proxy_set_header Forwarded       "";
 
+    # the page's files, and / (the herald sends it on to /frontier/frontier/)
+    location / {
+        limit_req zone=wylls_page burst=20000 nodelay;
+        proxy_pass http://wylls_herald;
+    }
+    location /h/ {
+        limit_req zone=wylls_read burst=600 nodelay;
+        proxy_pass http://wylls_herald;
+    }
     location = /h/ws {
-        proxy_pass http://127.0.0.1:41140;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection $wylls_connection_upgrade;
+        limit_req zone=wylls_read burst=600 nodelay;
+        proxy_pass http://wylls_herald;
+        proxy_set_header Upgrade         $http_upgrade;
+        proxy_set_header Connection      $wylls_connection_upgrade;
         proxy_set_header Host            $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP       "";
+        proxy_set_header Forwarded       "";
         proxy_read_timeout 120s;      # the herald pings every 15 s
     }
     location /gw/ {
-        limit_req zone=wylls_gw burst=40 nodelay;   # the gateway's own per-IP buckets stay the real game limits
-        proxy_pass http://127.0.0.1:41140;
+        limit_req zone=wylls_gw burst=100 nodelay;
+        client_max_body_size 64k;     # = the herald's /gw body cap
+        proxy_pass http://wylls_herald;
         proxy_read_timeout 95s;       # the herald's /gw timeout is 90 s
     }
-    # (verify-pr809) the nation chat's socket: /h/chat/ below sets no Upgrade headers and limits to 1 r/s
+    location /h/chat/ {
+        limit_req zone=wylls_chat burst=30 nodelay;
+        client_max_body_size 8k;      # = the chat's body cap
+        proxy_pass http://wylls_herald;
+    }
+    # (verify-pr809) the nation chat's socket: /h/chat/ sets no Upgrade headers and allows 1 r/s
     location = /h/chat/ws {
-        proxy_pass http://127.0.0.1:41140;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection $wylls_connection_upgrade;
+        limit_req zone=wylls_read burst=600 nodelay;
+        proxy_pass http://wylls_herald;
+        proxy_set_header Upgrade         $http_upgrade;
+        proxy_set_header Connection      $wylls_connection_upgrade;
         proxy_set_header Host            $host;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP       "";
+        proxy_set_header Forwarded       "";
         proxy_read_timeout 120s;
     }
-    location /h/chat/ {
-        limit_req zone=wylls_chat burst=30 nodelay; # mirrors the herald's chat bucket (30 then 1/s)
-        proxy_pass http://127.0.0.1:41140;
+}
+
+# the ③ public MCP: exactly one path (owner rule 2026-12-07; DEVNET-RUNBOOK §3)
+server {
+    listen 127.0.0.1:41170;
+    server_name mcp.CHANGE-ME.example;
+    server_tokens off;
+
+    if ($http_x_forwarded_proto = http) { return 308 https://$host$request_uri; }
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    client_max_body_size   16k;   # = the MCP's body cap
+    client_header_timeout  10s;
+    client_body_timeout    10s;
+    send_timeout           30s;
+    keepalive_timeout      30s;
+    limit_conn wylls_conn  256;
+
+    location = /public/mcp {
+        limit_req zone=wylls_mcp burst=200 nodelay;
+        proxy_pass http://wylls_mcp;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout    100s;     # one play tool asks the gateway several times, up to 30 s each; Cloudflare waits 100 s
+        proxy_set_header Host            $host;          # the MCP's own allow-list checks it
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP       "";
+        proxy_set_header Forwarded       "";
     }
-    location / {
-        limit_req zone=wylls_read burst=80 nodelay;
-        proxy_pass http://127.0.0.1:41140;
-    }
+    location / { return 404; }
 }
