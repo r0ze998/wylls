@@ -2,28 +2,22 @@
 // that reached a key API would fail instead of using it.
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { hungRecord, LIMIT_S, runJobs } from './jobs.mjs';
 
 /** The most threads a run may take (this machine is shared). */
 export const MAX_WORKERS = 4;
 
-/** `jobs`: `[{style, seat, seed, watch?}]`; `onRecord(record, job)` as each one ends. Resolves when all have. */
-export function playAll({ dir, tree, jobs, workers = MAX_WORKERS, onRecord }) {
-  const n = Math.max(1, Math.min(MAX_WORKERS, workers, availableParallelism(), jobs.length)), todo = [...jobs];
-  if (!jobs.length) return Promise.resolve();
-  return Promise.all(Array.from({ length: n }, () => new Promise((done, fail) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { dir, tree } });
-    let job = null, over = false;
-    const next = () => { job = todo.shift() ?? null; if (job) w.postMessage(job); else { over = true; w.terminate().then(() => done(), fail); } };
-    w.on('message', m => { if (m.ready) return next(); try { onRecord(m.record, job); } catch (e) { fail(e); w.terminate(); return; } next(); });
-    w.on('error', fail);
-    w.on('exit', code => { if (!over) fail(new Error(`a playing thread stopped (${code}) at ${JSON.stringify(job)}`)); });
-  }))).then(() => {});
-}
+/**
+ * `jobs`: `[{style, seat, seed, watch?}]`; `onRecord(record, job)` as each one ends. Resolves when all have. A match that does not
+ * answer for `limit` seconds is recorded as one that hangs, and its thread replaced.
+ */
+export const playAll = ({ dir, tree, jobs, workers = MAX_WORKERS, limit = LIMIT_S, onRecord }) => runJobs({ jobs, n: Math.min(MAX_WORKERS, workers, availableParallelism()), limit: limit * 1000, onRecord,
+  open: () => new Worker(new URL(import.meta.url), { workerData: { dir, tree } }), hung: (job, seconds) => hungRecord(tree, job, seconds) });
 
 if (!isMainThread && workerData?.dir) {
   await import('../../ci/no-keys-guard.mjs');
-  const { openTree } = await import('./tree.mjs'), { playScripted } = await import('./play.mjs');
+  const { openTree } = await import('./tree.mjs'), { playAny } = await import('./openings.mjs');
   const X = await openTree(workerData.dir);
-  parentPort.on('message', async job => parentPort.postMessage({ record: await playScripted(X, workerData.tree, job) }));
+  parentPort.on('message', async job => parentPort.postMessage({ record: await playAny(X, workerData.tree, job) }));
   parentPort.postMessage({ ready: true });
 }

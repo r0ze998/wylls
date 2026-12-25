@@ -93,6 +93,14 @@ test('the betrayer betrays once, at T35–55 or as soon as its ally is near a wi
   for (let seed = 1; seed < 12; seed++) { const [t, ...more] = when('betrayer', null, seed); assert.ok(t >= 35 && t <= 58, `T${t}`); assert.equal(more.length, 0); const [n] = when('betrayer', 'near', seed); assert.ok(n >= 30 && n <= 33, `T${n}`); }
   assert.equal(when('explorer', 'near', 1).length, 0); assert.ok(when('explorer', 'check', 1).length > 0); assert.equal(when('builder', 'check', 1).length, 0);
 });
+test('the scientist builds three libraries, one a look, and gives all its science to the technology closest to done', () => {
+  const built = [], given = [], techs = [{ id: 0, cost: 60, pledged: 10 }, { id: 1, cost: 60, pledged: 40 }, { id: 2, cost: 60, pledged: 60, known: true }], X = { PE: { threatsOf: () => ({}), isNear: () => false } };
+  const run = style => { const p = createPlayer(X, { style, nation: ME, seed: 5 }); for (let T = 0; T < 20; T++) p.look({ pactLog: () => [], order: (name, d) => { built.push([name, d.item]); return { ok: built.length !== 2, code: 'QueueFull' }; }, goal: () => ({ science: { village: 30, techs } }), relay: (m, path, body) => { if (path.endsWith('research')) given.push(body); return Promise.resolve({ body: { ok: true } }); } },
+    { turn: 100 + T, me: { village: [0, 0] }, goal: { posted: 100, player: ME, pact: { pacts: [], offers: [], allyFrom: 10, lastBell: 60 } } }); };
+  run('scientist');
+  assert.deepEqual(built, [['Build', 5], ['Build', 5], ['Build', 5], ['Build', 5]], 'the refused one is asked for again, and three stand'); assert.ok(given.length > 3); assert.deepEqual(given[0], { tech: 1, amount: 20 });
+  built.length = given.length = 0; run('builder'); assert.deepEqual([built, given], [[], []]);
+});
 test('a style is played by goal-playtest\'s own player at a person\'s pace; what throws is kept, not hidden', async () => {
   let asked = null;
   const X = { GP: { PACE: {}, game: async o => { asked = o; o.onLook({}, { goal: null }); throw new Error('the world broke'); } }, pactworld: { attachPacts: 1 }, mapchanges: { attachMapChanges: 2 } };

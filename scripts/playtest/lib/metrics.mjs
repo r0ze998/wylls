@@ -1,6 +1,7 @@
 // What is read off a set of records: each number, how it is computed, and which direction is better. A direction is
 // given only where a player's complaint gives it (waiting, a match nobody finishes, one way to play that beats all);
 // the rest is a change to look at, not a verdict. PURE.
+import { isPerson } from './players.mjs';
 import { NATION_NAMES, WIN_PATHS } from './record.mjs';
 
 export const PERSONAS = Object.freeze(['oathkeeper', 'opportunist', 'backstabber', 'avenger', 'expander', 'mediator']);
@@ -12,13 +13,13 @@ export const decidingPath = r => (r.timeout ? r.ranks?.find(x => x.rank === 1)?.
 /** The first turn a nation was close to a win: some go straight to one step from it (`check`) and never are `near`. */
 const firstNear = r => { const at = [r.first?.near, r.first?.check].filter(Number.isInteger); return at.length ? Math.min(...at) : null; };
 
-/** The groups a set is cut into for the cells: everything, each style, each seat, each style × seat. */
-const human = r => r.style !== 'afk';
+/** Who is counted unless a measure says otherwise: everybody who stands for a person (not the control, not an opening or an honest explorer: players.mjs). */
+const human = r => isPerson(r.style);
 const cell = (key, of, on = human) => ({ key, of: r => (on(r) ? of(r) : null) });
 
 /** `[{key, label, unit, good, from}]` + the cells they need, for the styles present in the records. */
 export function metricSet(records) {
-  const styles = [...new Set(records.map(r => r.style))].sort(), people = styles.filter(s => s !== 'afk'), seats = [...new Set(records.map(r => r.seat))].sort();
+  const styles = [...new Set(records.map(r => r.style))].sort(), people = styles.filter(isPerson), seats = [...new Set(records.map(r => r.seat))].sort();
   const cells = [], stats = [];
   const add = (key, label, unit, good, of, on = human) => { cells.push(cell(key, of, on)); stats.push({ key, label, unit, good, from: m => m[key] }); };
   const quiet = (r, k) => (r.quiet ? ratio(r.quiet[k], r.quiet.of) : null);
@@ -45,6 +46,12 @@ export function metricSet(records) {
   // ---- prompts and refusals
   add('repeat', 'turns under a suggestion shown 5 turns or more in a row', '%', 'down', r => (r.prompts ? ratio(r.prompts.repeats.reduce((a, x) => a + x.n, 0), r.quiet.of) : null));
   add('deadPact', 'turns the page suggests an alliance after the last bell', 'turns', 'down', r => r.prompts?.pactAfterLastBell ?? null);
+  // (only a match on the page can say this: what its next-step button proposed was done as it says, and nothing came of it)
+  if (records.some(r => r.page)) {
+    add('nowhere', 'the page\'s suggestions that led nowhere (of the turns with one)', '%', 'down', r => (r.page ? ratio(r.page.stuckTurns, r.page.turns - r.page.watchOnly - r.page.noPrompt) : null));
+    add('nowhereAll', '… of all turns', '%', 'down', r => (r.page ? ratio(r.page.stuckTurns, r.page.turns) : null));
+    add('deadPress', 'presses on the page that changed nothing one can see', '%', 'down', r => (r.page ? ratio(r.page.deadPresses, r.page.presses) : null));
+  }
   // ---- who wins: the player by style and seat, and how far apart they are
   add('win', 'the player wins', '%', null, r => (ended(r) ? +(r.result === 'won') : null));
   for (const s of styles) add(`win.${s}`, `the player wins as ${s}`, '%', null, r => (ended(r) ? +(r.result === 'won') : null), r => r.style === s);
