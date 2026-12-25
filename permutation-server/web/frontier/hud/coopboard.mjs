@@ -77,6 +77,9 @@ export async function probeView({ fetch: f = (...a) => globalThis.fetch(...a), b
   return { read: 'ok', requests: j.requests };
 }
 
+/** (p3-coopboard-phone-readability) A count stays on the line of the words before it: 「判定できない | 123・届かなかった 1」 read as 123 not reached. */
+const counts = s => s.replace(/ (?=\d)/g, '\u00a0');
+
 /** The world a board read is of: its present context (program and Season), as `/coop/config` names it. */
 const worldKeyOf = b => (b?.read === 'ok' ? `${b.config.season.programId ?? ''}|${b.config.season.seasonId}` : null);
 
@@ -121,8 +124,8 @@ export function villageRequests(FS, b, v) {
     .filter(x => x.href.includes('&request='));
   return { links, lines: [
     L`この村あての依頼 ${mine.length} 件（受付中 ${mine.filter(q => q.stateNow === 'open').length}）`,
-    L`依頼量に届いた（下限で証明）${n('fulfilled')}・判定できない ${n('undetermined') + unknown}・届かなかった ${n('not-reached')}・まだ隊商がない ${n('none')}`,
-    ...(sends.length ? [L`送信 ${sends.length}：記録された ${c('landed')}・断られた ${c('failed')}・期限切れ ${c('expired')}・確かめが要る ${look}・まだ確かめられない ${notKnown}`] : []),
+    counts(L`依頼量に届いた（下限で証明）${n('fulfilled')}・判定できない ${n('undetermined') + unknown}・届かなかった ${n('not-reached')}・まだ隊商がない ${n('none')}`),
+    ...(sends.length ? [counts(L`送信 ${sends.length}：記録された ${c('landed')}・断られた ${c('failed')}・期限切れ ${c('expired')}・確かめが要る ${look}・まだ確かめられない ${notKnown}`)] : []),
   ] };
 }
 
