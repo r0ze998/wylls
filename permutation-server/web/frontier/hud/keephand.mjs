@@ -313,7 +313,12 @@ export function keepsModel(FS, r) {
  */
 export const keepLights = (model, hot = null) => (model?.state === 'ready' ? model.rows.map(x => ({ p: x.p, q: x.q, tile: x.tile, arriveTurn: model.wait ? null : x.arrive, holder: x.holder, defenders: x.troops, troops: x.troops, reachable: true, why: null, hot: x.key === hot })) : []);
 
-/** The card above the host's bar: the keeps it can reach, nearest first. */
+// (p3-keephand-phone-readability) A province's name in a row stands on one line and was cut where the column is narrower
+// ("Demo target Fjordal sid…"): it may go to a second line after its side, before the ring (`<wbr>` breaks inside `nowrap`).
+const rowName = name => { const at = /・|, /.exec(name); return at ? html`${name.slice(0, at.index + at[0].length)}<wbr>${name.slice(at.index + at[0].length)}` : name; };
+// (…and 「そろうまで」, which the browser's own phrase breaks part as そろ/うまで, is held in one piece)
+const whole = (text, word) => { const at = text.indexOf(word); return at < 0 ? text : html`${text.slice(0, at)}<span class="nowrap">${word}</span>${text.slice(at + word.length)}`; };
+/** The card above the host's bar: the keeps it can reach, nearest first. (`village-read`: borrowed for its one rule, no Japanese word broken over two lines, people/leaders.css.) */
 export function renderKeepsPop(FS, model, { head }) {
   const r = model.host, km = keepsModel(FS, r);
   const who = model.name;
@@ -331,7 +336,7 @@ export function renderKeepsPop(FS, model, { head }) {
   const row = x => html`<li><button type="button" class="kh-row kh-n${x.holder}${x.defend ? ' kh-row-defend' : ''}${off ? ' off' : ''}" data-act="cq-march" data-host="${r.id}" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile}" data-keep-row="${x.key}" ${raw(off ? 'aria-disabled="true"' : '')}
       aria-label="${rowLabel(x)}">
     <span class="kh-row-band" aria-hidden="true"></span>
-    <span class="kh-row-where">${crest(x.holder, 26)}<span class="kh-row-names"><strong class="kh-row-name">${x.demoFort ? html`<span class="kh-row-demo">${L`デモの目標`}</span> ` : ''}${x.name}</strong><span class="kh-row-holder">${x.defend ? L`あなたの国が保持` : L`${factionName(x.holder)}が保持`} · <span class="kh-coords">${x.coords}</span></span></span></span>
+    <span class="kh-row-where">${crest(x.holder, 26)}<span class="kh-row-names"><strong class="kh-row-name">${x.demoFort ? html`<span class="kh-row-demo">${L`デモの目標`}</span> <wbr>` : ''}${rowName(x.name)}</strong><span class="kh-row-holder">${x.defend ? L`あなたの国が保持` : L`${factionName(x.holder)}が保持`} · <wbr><span>${x.coords}</span></span></span></span>
     <span class="kh-fig kh-fig-def${x.fogged ? ' kh-fig-fog' : ''}">${icon('shield')}<span class="kh-fig-v num">${x.troops === null ? '—' : fmtNum(x.troops)}</span><span class="kh-fig-k">${x.fogged ? L`守備兵（霧の中）` : L`守備兵`}</span></span>
     ${x.defend ? html`<span class="kh-fig kh-fig-odds kh-odds-defend">${icon('shield')}<span class="kh-fig-v">${L`守りに向かう`}</span><span class="kh-fig-k">${L`マスに残れば占拠を止めます`}</span></span>`
       : html`<span class="kh-fig kh-fig-odds kh-odds-${x.odds?.odds ?? 'none'}">${icon('swords')}<span class="kh-fig-v">${odds(x)?.word ?? '—'}</span><span class="kh-fig-k">${odds(x)?.line ?? L`勝ち目`}</span></span>`}
@@ -341,7 +346,7 @@ export function renderKeepsPop(FS, model, { head }) {
   // (fix-loop12, LP12-2: a fresh world has no control snapshot until its first turn's records are complete — at 1× a few
   //  minutes into turn 2 — and the list waits for it; said, so the wait is not read as stuck)
   const firstRecords = km.state === 'loading' && FS.conquest?.status === 'loading' && !FS.conquest?.control;
-  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`}</p>` : ''}`
+  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${whole(L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`, 'そろうまで')}</p>` : ''}`
     : km.state === 'error' ? html`<p class="pop-line pop-why">${clientText(km.code)}</p>`
     : km.rows.length ? html`<ol class="kh-rows" aria-label="${L`${who}が届く砦`}">${km.rows.map(row)}</ol>`
     // (B9: keeps the page cannot place yet — a ring's village list not read — : the list is still being worked out)
@@ -368,9 +373,9 @@ export function renderKeepsPop(FS, model, { head }) {
   //  with a fixed least height (conquest-hand.css .kh-wait-slot) — the card is anchored at the bottom, so a line that came
   //  and went still moved the rows up and down by its own height each half turn, and one press meant for a row landed on
   //  the map and chose a tile as the destination)
-  return html`${head(L`砦へ進軍`, sub)}
+  return html`${head(L`砦へ進軍`, sub)}<div class="village-read">
     ${body}
     <div class="kh-wait-slot">${km.wait ? waitLine(km.wait) : ''}<div class="kh-wait-ghost" aria-hidden="true" inert>${waitLine({ why: 'settling', turn: FS.nowBell ?? 0, nudge: true }, true)}</div></div>
     <p class="pop-line pop-rule kh-rule">${L`砦のマスを ${fmtNum(holdTurns(FS))} ターン（${turnsLine(holdTurns(FS))}）続けて保つと、その州はあなたの国のものになります。行を選ぶと命令の紙が開きます（封をするまで何も送られません）。`}</p>
-    <p class="pop-line pop-rule">${L`勝ち目は、着いたターンの戦いを記録の守備兵と城壁と地形で計算した目安です。戦いの後に強さ（兵 × 1 人の強さ）が多く残った側がマスに残り、同じなら砦の側が残ります。運の揺れ（±10%）を含め、ほかの軍勢、教義の効果、道中の物見櫓で減る兵（最大 30%）は含みません。`}</p>`;
+    <p class="pop-line pop-rule">${L`勝ち目は、着いたターンの戦いを記録の守備兵と城壁と地形で計算した目安です。戦いの後に強さ（兵 × 1 人の強さ）が多く残った側がマスに残り、同じなら砦の側が残ります。運の揺れ（±10%）を含め、ほかの軍勢、教義の効果、道中の物見櫓で減る兵（最大 30%）は含みません。`}</p></div>`;
 }
