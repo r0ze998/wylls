@@ -651,6 +651,12 @@ pub const EXPIRED_MARGIN_BLOCKS: u64 = 300;
 /// silently (skipPreflight).
 pub const BLOCKHASH_REFRESH_SENDS: u32 = 16;
 pub const BLOCKHASH_REFRESH_SECS: u64 = 15;
+/// loud-keeper: a send pass calls its [`Watch`] about this often.
+pub const WATCH_EVERY_SECS: u64 = 30;
+/// Called from time to time while a send pass goes on, between two writes: a
+/// pass over a backlog can take an hour, and the log and the health file must
+/// not stand still that long.
+pub type Watch<'a, K> = &'a mut dyn FnMut(&Engine, &Payers<K>);
 /// Payer care uses plain System transfers. Unlike Frontier program writes,
 /// two separately signed versions can both succeed and move funds twice.
 pub const PAYER_CARE_KIND: &str = "payer-care";
@@ -2054,12 +2060,29 @@ impl Engine {
         report: &mut StepReport,
         kinds: Option<&[&str]>,
     ) {
-        self.send_some(port, payers, journal, slot, report, kinds, |_| true)
+        self.send_watched(port, payers, journal, slot, report, kinds, None)
             .await
     }
 
-    /// keeper-pace: [`Self::send_kinds`] for the writes `only` lets through;
-    /// the others stay pending for a later send.
+    /// [`Self::send_kinds`] with a [`Watch`] beside it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_watched<P: ChainPort, K: PayerKey>(
+        &mut self,
+        port: &P,
+        payers: &mut Payers<K>,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+        kinds: Option<&[&str]>,
+        watch: Option<Watch<'_, K>>,
+    ) {
+        let all = |_: &WriteSpec| true;
+        self.send_some(port, payers, journal, slot, report, kinds, all, watch)
+            .await
+    }
+
+    /// keeper-pace: [`Self::send_watched`] for the writes `only` lets
+    /// through; the others stay pending for a later send.
     #[allow(clippy::too_many_arguments)]
     pub async fn send_some<P: ChainPort, K: PayerKey>(
         &mut self,
@@ -2070,6 +2093,7 @@ impl Engine {
         report: &mut StepReport,
         kinds: Option<&[&str]>,
         only: impl Fn(&WriteSpec) -> bool,
+        mut watch: Option<Watch<'_, K>>,
     ) {
         // Library callers may skip Keeper::start; durable refusal still applies.
         if let Err(reason) = self
@@ -2095,7 +2119,14 @@ impl Engine {
         let mut hash_at = crate::clock::now();
         let mut housekeeping_sent: u32 = 0;
         let housekeeping_cap = self.params.housekeeping_sends_per_call;
+        let mut watched_at = crate::clock::now();
         for k in keys {
+            if watched_at.elapsed().as_secs() >= WATCH_EVERY_SECS {
+                if let Some(w) = watch.as_mut() {
+                    w(self, payers);
+                }
+                watched_at = crate::clock::now();
+            }
             if blockhash.is_some()
                 && (sends_on_hash >= BLOCKHASH_REFRESH_SENDS
                     || hash_at.elapsed().as_secs() >= BLOCKHASH_REFRESH_SECS)
@@ -2109,6 +2140,7 @@ impl Engine {
                 continue;
             };
             if p.provisional.is_some() || !p.journal_blocked.is_empty() {
+                self.unpaid.remove(&k); // it waits for an answer, not for money
                 continue;
             }
             // (class N only: capping the archive too left ArchiveAnchors
@@ -2118,6 +2150,9 @@ impl Engine {
             if housekeeping && housekeeping_cap > 0 && housekeeping_sent >= housekeeping_cap {
                 continue; // the next call goes on (keys stay pending)
             }
+            // Unpaid is what this pass finds unpaid. A write that waits for
+            // something else now would otherwise be counted for ever.
+            self.unpaid.remove(&k);
             if slot < p.spec.not_before_slot
                 || p.versions.last().is_some_and(|v| v.sent_slot >= slot)
             {
@@ -2365,7 +2400,6 @@ impl Engine {
                 self.leave_unpaid(k);
                 continue;
             };
-            self.unpaid.remove(&k);
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
                 continue; // wait on the versions already out (§8.2 duplicates bound)
             }
@@ -2982,6 +3016,61 @@ mod tests {
         port.height_step_per_fetch.store(0, SeqCst);
         e.poll(&port, Some(&j), 2).await;
         assert_eq!(e.never_landed, 16);
+    }
+
+    /// loud-keeper: a pass that takes long is watched between its writes,
+    /// and a short one is left alone.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_long_send_pass_is_watched() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        for (secs, want) in [(WATCH_EVERY_SECS - 1, 0), (WATCH_EVERY_SECS, 1)] {
+            let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+            tg6_writes(&mut e, 5);
+            *port.slow_next_send.lock().unwrap() = Some(std::time::Duration::from_secs(secs));
+            let mut seen = vec![];
+            let mut watch = |e: &Engine, p: &Payers<crate::testkit::FakeSigner>| {
+                seen.push((e.pending_len(), p.delay.keys.len()));
+            };
+            let mut r = StepReport::default();
+            e.send_watched(&port, &mut payers, None, 1, &mut r, None, Some(&mut watch))
+                .await;
+            assert_eq!(r.sent, 5);
+            assert_eq!(seen.len(), want, "a send of {secs} s");
+            assert!(seen.iter().all(|s| *s == (5, 32)), "{seen:?}");
+        }
+    }
+
+    /// loud-keeper: a write that could not be paid for, and now waits for the
+    /// answer to a version already out, is no longer unpaid. Counted on, it
+    /// kept a keeper with full wallets at `empty`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_write_held_for_an_answer_is_not_unpaid() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut w = spec("a", Class::D, abi::tag::POST_ANCHOR);
+        w.deadline_slot = Some(30);
+        assert!(e.ensure(w, 0));
+        let mut r = StepReport::default();
+        e.send(&port, &mut payers, None, 0, &mut r).await;
+        assert_eq!((r.sent, e.unpaid().len()), (1, 0));
+        // Its next version meets empty wallets.
+        let wallets: Vec<Address> = payers.delay.keys.iter().map(|k| k.pubkey()).collect();
+        for a in &wallets {
+            payers.set_balance(*a, 0);
+        }
+        e.send(&port, &mut payers, None, 20, &mut r).await;
+        assert_eq!((r.sent, e.unpaid().get("test")), (1, Some(&1)));
+        // The money comes, but the write's time is over.
+        for a in &wallets {
+            payers.set_balance(*a, 1_000_000_000);
+        }
+        e.send(&port, &mut payers, None, 30, &mut r).await;
+        assert!(e.is_pending("a"), "its version may still have landed");
+        assert_eq!((r.sent, e.unpaid().len()), (1, 0));
     }
 
     /// test-gaps-6 (#282): the BLOCKHASH_REFRESH_SECS timer. The first send

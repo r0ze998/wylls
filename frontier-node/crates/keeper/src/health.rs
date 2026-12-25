@@ -57,6 +57,13 @@ pub const SAMPLE_EVERY_SECS: i64 = 600;
 pub const SAMPLE_WINDOW_SECS: i64 = DAY;
 /// The measured spending is used once the samples span this long.
 pub const MEASURED_AFTER_SECS: i64 = 2 * 3_600;
+/// A sample this much older than the last one comes from another node of the
+/// same chain (a balanced RPC answers from nodes some slots apart) and is
+/// left out; an older one still is another chain's.
+pub const CLOCK_SKEW_SECS: i64 = 3_600;
+/// Two samples further apart than this with a restart between them: the
+/// keeper was down, and what it spent in that time says nothing.
+pub const DOWN_AFTER_SECS: i64 = 3 * SAMPLE_EVERY_SECS;
 /// The journal cursor the samples persist in.
 pub const SAMPLES_CURSOR: &str = "money_samples";
 
@@ -165,7 +172,7 @@ impl MoneyLog {
     /// [`SAMPLE_EVERY_SECS`]; true when kept (persist then).
     pub fn note(&mut self, s: Sample) -> bool {
         if let Some(l) = self.samples.back() {
-            if s.at < l.at {
+            if s.at < l.at - CLOCK_SKEW_SECS {
                 self.samples.clear(); // another chain's clock
             } else if s.at < l.at + SAMPLE_EVERY_SECS {
                 return false;
@@ -183,7 +190,10 @@ impl MoneyLog {
     ///
     /// Rent coming back (archived anchors, closed caches) lowers it; money
     /// arriving from outside does not: a rise larger than the process's own
-    /// closes explain is a deposit, and that interval is left out.
+    /// closes explain is a deposit, and that interval is left out. So is the
+    /// time the keeper was down ([`DOWN_AFTER_SECS`]): counted, a day with
+    /// twenty hours of it would make the money look good for six times as
+    /// long as it is.
     pub fn per_day(&self) -> Option<u64> {
         let (mut spent, mut secs) = (0i128, 0i64);
         for (a, b) in self.samples.iter().zip(self.samples.iter().skip(1)) {
@@ -193,7 +203,8 @@ impl MoneyLog {
             } else {
                 0
             };
-            if fell < 0 && -fell > back {
+            let down = a.run != b.run && b.at - a.at > DOWN_AFTER_SECS;
+            if down || (fell < 0 && -fell > back) {
                 continue;
             }
             spent += fell;
@@ -522,7 +533,7 @@ pub struct Health {
     pub lines: VecDeque<String>,
     /// The first beat's chain time.
     run: Option<i64>,
-    /// The last beat with the chain's own time, and when it was.
+    /// The chain's time as last read, and when that was.
     clock: Option<(i64, Instant)>,
     said_level: Option<Level>,
     said_pace: Option<Pace>,
@@ -558,24 +569,31 @@ impl Health {
         }
     }
 
-    /// The keeper's parts → one beat. `now`: the chain's time when it was
-    /// just read, else the last one plus the time since (no RPC call).
+    /// The chain's time, just read. Only a read sets it: a beat at the end
+    /// of a tick of an hour must not go back to the tick's beginning.
+    pub fn saw_clock(&mut self, now: i64) {
+        self.clock = Some((now, mono()));
+    }
+
+    /// The chain's time by the last read plus the time since (no RPC call).
+    pub fn now(&self) -> Option<i64> {
+        self.clock
+            .map(|(at, since)| at + since.elapsed().as_secs() as i64)
+    }
+
+    /// The keeper's parts → one beat, at [`Self::now`].
     pub fn beat_from<K: crate::pools::PayerKey>(
         &mut self,
-        now: Option<i64>,
         fresh: bool,
         engine: &crate::engine::Engine,
         payers: &crate::pools::Payers<K>,
         journal: Option<&crate::journal::Journal>,
     ) {
-        if let Some(t) = now {
-            self.clock = Some((t, mono()));
-        }
-        let Some((at, since)) = self.clock else {
+        let Some(now) = self.now() else {
             return;
         };
         let kept = self.beat(Reading {
-            now: at + since.elapsed().as_secs() as i64,
+            now,
             money: payers.money(&engine.wallet_needs()),
             fresh,
             unpaid: engine.unpaid(),
@@ -844,6 +862,45 @@ mod tests {
             run: 5
         }));
         assert_eq!(l.len(), 1);
+    }
+
+    /// Three hours of work, twenty hours down, a restart: the days the
+    /// money lasts come from the hours the keeper worked.
+    #[test]
+    fn fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little() {
+        let work = |from: i64, total: u64, run: i64| -> Vec<(i64, u64, u64, i64)> {
+            (0..=18)
+                .map(|i| (from + i * 600, total - i as u64 * S / 10, 0, run))
+                .collect()
+        };
+        let mut pts = work(0, 10 * S, 0);
+        let back = 18 * 600 + 20 * 3_600;
+        pts.push((back, 10 * S - 18 * S / 10, 0, back));
+        assert_eq!(log(&pts).per_day(), Some(144 * S / 10));
+        // A restart of a few minutes hides nothing: its spending counts.
+        let mut pts = work(0, 10 * S, 0);
+        pts.extend(work(19 * 600, 10 * S - 19 * S / 10, 19 * 600));
+        assert_eq!(log(&pts).per_day(), Some(144 * S / 10));
+    }
+
+    /// The next balance read answered by a node a second behind the last.
+    #[test]
+    fn fkc_health_a_node_a_little_behind_does_not_wipe_the_samples() {
+        let pts: Vec<_> = (0..=18)
+            .map(|i| (i * 600, 10 * S - i as u64 * S / 10, 0, 0))
+            .collect();
+        let mut l = log(&pts);
+        let had = l.clone();
+        for behind in [1, 60, CLOCK_SKEW_SECS] {
+            assert!(!l.note(Sample {
+                at: 18 * 600 - behind,
+                total: 8 * S,
+                back: 0,
+                run: 7
+            }));
+        }
+        assert_eq!(l, had);
+        assert_eq!(l.per_day(), Some(144 * S / 10));
     }
 
     #[test]

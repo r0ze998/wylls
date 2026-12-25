@@ -843,6 +843,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// landing ends the write, and read the payers' balances.
     pub async fn start(&mut self) -> Result<usize, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+        self.health.saw_clock(clock.unix_timestamp);
         // A status from the first moment (a restarted keeper answered
         // `null` until its first tick ended; W6T-2, R2).
         self.publish(clock.slot, clock.unix_timestamp, None);
@@ -934,7 +935,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.follow_rent(clock.slot).await;
         }
         self.set_reserve();
-        self.beat(clock.unix_timestamp, true);
+        self.beat(true);
         for w in self.parked_words() {
             self.health.say(format!("keeper.toml: {w}"));
         }
@@ -945,11 +946,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// loud-keeper: recomputes the money and the pace from what the keeper
     /// last read (no RPC call), says what is new in the log and rewrites the
     /// health file. `fresh`: the balances were just read from the chain.
-    fn beat(&mut self, now: i64, fresh: bool) {
+    fn beat(&mut self, fresh: bool) {
+        let now = self.health.now();
         let turn = self
             .season
             .as_ref()
-            .and_then(|s| SeasonClock::from_season(s).bell_at(now));
+            .and_then(|s| SeasonClock::from_season(s).bell_at(now?));
         // A Province that may rest (`KeeperConfig::rest`, off by default) is
         // left where it is on purpose.
         let rests = |s: &play::ProvState| match turn {
@@ -999,13 +1001,8 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 .map_or(frontier_abi::layout::RENT_PER_BYTE, |r| r.per_byte()),
             provinces,
         };
-        self.health.beat_from(
-            Some(now),
-            fresh,
-            &self.engine,
-            &self.payers,
-            self.journal.as_ref(),
-        );
+        self.health
+            .beat_from(fresh, &self.engine, &self.payers, self.journal.as_ref());
     }
 
     /// `--check-funding`: reads the season, the rent and the wallets once
@@ -1013,6 +1010,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     /// enough, pool by pool, and what to add for a week and a month.
     pub async fn check_funding(&mut self) -> Result<(health::Level, Vec<String>), String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+        self.health.saw_clock(clock.unix_timestamp);
         let got = self
             .port
             .accounts(&[self.addrs.season], 0)
@@ -1032,7 +1030,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             .await
             .map_err(|e| e.to_string())?;
         self.set_reserve();
-        self.beat(clock.unix_timestamp, true);
+        self.beat(true);
         let f = self.health.funding.as_ref().ok_or("no reading")?;
         let mut lines = f.table();
         lines.extend(
@@ -1341,6 +1339,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     pub async fn tick(&mut self) -> Result<TickReport, String> {
         let clock = self.port.clock().await.map_err(|e| e.to_string())?;
         let (slot, now) = (clock.slot, clock.unix_timestamp);
+        self.health.saw_clock(now);
         let mut rep = TickReport {
             slot,
             now,
@@ -1388,6 +1387,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                             &mut r,
                             Some(&BEACON_KINDS),
                             |w| beacon.goes_first(w),
+                            None,
                         )
                         .await;
                     rep.sent = r.sent;
@@ -1532,7 +1532,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // A care pass in the tick restarts the side cadence.
             self.care_side.note_tick_care();
         }
-        self.beat(now, self.payers.refreshed_slot == Some(slot));
+        self.beat(self.payers.refreshed_slot == Some(slot));
         phase(&mut rep, "care", 0);
         // (devnet-end-season) after the tombstone nothing is left to do: no duty plans, no write is sent.
         if self.season_closed {
@@ -1657,6 +1657,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // a restarted keeper re-reads it), and an anchor planned in its
             // publication slot but sent after them landed a slot late.
             let beacon = &self.beacon;
+            let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+                self.health.beat_from(false, e, p, None);
+            };
             self.engine
                 .send_some(
                     &self.port,
@@ -1666,6 +1669,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     &mut r,
                     Some(&BEACON_KINDS),
                     |w| beacon.goes_first(w),
+                    Some(&mut watch),
                 )
                 .await;
             if r.sent > 0 {
@@ -2059,16 +2063,21 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         // loud-keeper: the provinces were just read: say where they stand
         // before a send pass that may last minutes.
-        self.beat(now, false);
+        self.beat(false);
         phase(&mut rep, "play", 0);
         // Send the next versions.
+        let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+            self.health.beat_from(false, e, p, None);
+        };
         self.engine
-            .send(
+            .send_watched(
                 &self.port,
                 &mut self.payers,
                 self.journal.as_ref(),
                 slot,
                 &mut r,
+                None,
+                Some(&mut watch),
             )
             .await;
         if rep.chain_at_send.is_none() && r.sent > 0 {
@@ -2136,7 +2145,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.note_step(slot, &r);
         rep.outcomes = r.outcomes;
         rep.contested = r.contested;
-        self.beat(now, false);
+        self.beat(false);
         self.publish(slot, now, bell);
         Ok(rep)
     }
@@ -2230,6 +2239,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         while tried < CONTESTED_FOLLOWUP_ROUNDS && start.elapsed() < CONTESTED_FOLLOWUP_BUDGET {
             let clock = self.port.clock().await.map_err(|e| e.to_string())?;
             let (slot, now) = (clock.slot, clock.unix_timestamp);
+            self.health.saw_clock(now);
             let t = Tick {
                 slot,
                 now,
@@ -3583,6 +3593,8 @@ mod tests {
             pub searched: Mutex<Vec<Vec<Signature>>>,
             /// loud-keeper: the chain's clock goes on with the test's time.
             pub moving: AtomicBool,
+            /// loud-keeper: how long every send takes.
+            pub send_for: Mutex<Duration>,
         }
 
         impl CarePort {
@@ -3603,6 +3615,7 @@ mod tests {
                     calls: Mutex::new(vec![]),
                     searched: Mutex::new(vec![]),
                     moving: AtomicBool::new(false),
+                    send_for: Mutex::new(Duration::ZERO),
                 }
             }
             fn note(&self, m: &'static str) {
@@ -3654,6 +3667,10 @@ mod tests {
                     .lock()
                     .unwrap()
                     .push((self.t0.elapsed(), self.feed_done.load(SeqCst)));
+                let long = *self.send_for.lock().unwrap();
+                if !long.is_zero() {
+                    tokio::time::sleep(long).await;
+                }
                 self.inner.send(w).await
             }
             async fn statuses(
@@ -4613,6 +4630,54 @@ mod tests {
             .filter(|l| l.contains("turn 1"))
             .count();
         assert!(turns >= 10, "{:?}", k.health.lines);
+        // The tick's last beats do not go back to its beginning.
+        let now = k.health.now().unwrap();
+        let end = 60_000 + fkc::FEED_FOR.as_secs() as i64;
+        assert!(now >= end - 2, "{now} is before {end}");
+        let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(v["at"].as_i64().unwrap() >= end - 12, "{v}");
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// A tick whose sends take an hour (a backlog on a slow endpoint): the
+    /// log has its line every turn and the file stays young, or the herald
+    /// would call a keeper that works `silent`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_during_a_long_send_pass() {
+        let file = std::env::temp_dir().join(format!("fkc-sends-{}.json", std::process::id()));
+        let mut k = ksp_keeper(0, 750_000_000);
+        k.port
+            .moving
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        k.port.inner.set_clock(fkc::SLOT, 60_000);
+        k.play.provinces.insert((0, 0), a_province(99));
+        k.health.file = Some(file.clone());
+        k.start().await.unwrap();
+        ksp_writes(&mut k, 0, 180);
+        *k.port.send_for.lock().unwrap() = Duration::from_secs(20);
+        let t0 = tokio::time::Instant::now();
+        let hour = Duration::from_secs(3_600);
+        let watch = async {
+            let mut oldest = 0;
+            while t0.elapsed() < hour - Duration::from_secs(1) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+                oldest =
+                    oldest.max(60_000 + t0.elapsed().as_secs() as i64 - v["at"].as_i64().unwrap());
+            }
+            oldest
+        };
+        let (r, oldest) = tokio::join!(k.tick(), watch);
+        r.unwrap();
+        assert!(t0.elapsed() >= hour, "{:?}", t0.elapsed());
+        assert!(oldest <= 60, "the file was {oldest} s old");
+        let turns = k
+            .health
+            .lines
+            .iter()
+            .filter(|l| l.contains("turn 10"))
+            .count();
+        assert!(turns >= 6, "{:?}", k.health.lines);
         std::fs::remove_file(&file).unwrap();
     }
 
