@@ -172,7 +172,8 @@ export function readEnvFile(file) {
   return Object.fromEntries(fs.readFileSync(file, 'utf8').split('\n').map((l) => /^([A-Z_]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
+if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   const o = {};
   try {
     for (let i = 2; i < process.argv.length; i++) {
@@ -200,3 +201,4 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     }
   } catch (e) { console.error(`alert: ${e.message}`); process.exitCode = 2; }
 }
+function realPath(p) { try { return fs.realpathSync(p); } catch { return p; } }

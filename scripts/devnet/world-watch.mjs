@@ -384,7 +384,8 @@ export function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// (realpath: a server starts this through the link /opt/wylls/current, and import.meta.url is always the real path)
+if (process.argv[1] && [process.argv[1], realPath(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   try {
     const o = parseArgs(process.argv.slice(2));
     const world = loadWorld(o.world);
@@ -400,3 +401,4 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     process.exitCode = 2;
   }
 }
+function realPath(p) { try { return fs.realpathSync(p); } catch { return p; } }

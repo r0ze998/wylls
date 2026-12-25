@@ -331,3 +331,16 @@ test('status view reads the REAL AI supervisor summary (#807 buildHealthSummary,
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a program started through the link /opt/wylls/current must know that it was started', () => {
+  // Node gives a program its real path (releases/<commit>/…) in import.meta.url and the link's in argv[1]. Our programs compare
+  // the two to see whether they were started or imported: without the flag they see "imported", do nothing and exit 0.
+  const dir = new URL('../production/systemd/', import.meta.url);
+  let seen = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.service'))) {
+    for (const [, before] of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/^Exec\w+=.*?\/opt\/wylls\/current\/node\/bin\/node (.*?)\/opt\/wylls\/current\/src\/\S+\.mjs/gm)) {
+      seen++; assert.equal(before, '--preserve-symlinks-main ', f);
+    }
+  }
+  assert.ok(seen >= 9, `${seen} starts found`);
+});
