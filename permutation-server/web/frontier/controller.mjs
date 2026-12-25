@@ -76,7 +76,7 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
-import { askToKeep } from './fkeepvillage.mjs';
+import { askToKeep, loadKeepNotes } from './fkeepvillage.mjs';
 import { submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus } from './realworld.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
@@ -673,6 +673,7 @@ function browserKeyScopeNow() {
 function askSponsorOnce() {
   if (FS.sponsor !== undefined || FS.wallet || devnetPlay?.sponsoredVillage !== true) return;
   FS.sponsor = null;
+  loadKeepNotes(() => invalidate('panel'));   // (here already, unless it failed at the start)
   sponsorStatus(io.request).then(r => { FS.sponsor = r; invalidate('panel'); }, () => { FS.sponsor = { open: false, left: null, code: 'network' }; invalidate('panel'); });
 }
 /** A wide devnet season the page plays itself (rim first villages, the wide claim). */
@@ -5727,6 +5728,7 @@ export async function startPlay({ herald: h, cfg }) {
   localPlay = cfg.localPlay ?? null;
   FS.localPlay = localPlay;
   useHerald(h);
+  loadKeepNotes(() => invalidate('panel'));   // (launch-lane3: fkeepvillage-text.mjs, not waited for)
   devnetFeedsPending = !localPlay;   // (until this start has read the gateway's info, or failed to: prizeFeedState)
   Object.defineProperty(FS, 'localMarch', { configurable: true, enumerable: false, get: localMarchView });
   // (devnet-page-war-2) whether the march card offers the waiting send (local play's test entry, or a devnet page)

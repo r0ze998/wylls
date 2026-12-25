@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { askToKeep, forgetsInAWeek, fromAnIcon, insideAnApp } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
+import { askToKeep, keepNotes, loadKeepNotes } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
@@ -27,6 +27,18 @@ test('Firefox shows the visitor a question: only at the start itself, never agai
   const s = store(false, false);
   assert.equal(await askToKeep({ storage: s, ua: FIREFOX }), 'not-kept'); assert.equal(s.asked, 0);
   await askToKeep({ storage: s, ua: FIREFOX, first: true }); assert.equal(s.asked, 1);
+});
+
+let forgetsInAWeek, fromAnIcon, insideAnApp;
+test('before the notes are here (their file comes after the first load, or failed to come) the start screen keeps the line it had; then they come once, and never in the demo', async () => {
+  const draw = () => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' }));
+  assert.equal(keepNotes.html, undefined, 'the join screen does not bring them along');
+  assert.match(draw(), /あなたの鍵は、このブラウザが作って覚えておきます/); assert.doesNotMatch(draw(), /nc-guest-keep|undefined|null/); assert.match(draw(), /data-act="guest-join" ?>/);
+  globalThis.__wyllsDemo = {}; assert.equal(loadKeepNotes(() => assert.fail('the demo asks for nothing')), null); delete globalThis.__wyllsDemo;
+  let drawn = 0; const a = loadKeepNotes(() => { drawn++; }); assert.equal(loadKeepNotes(), a, 'one request at a time');
+  await a; assert.equal(drawn, 1); assert.equal(loadKeepNotes(), null, 'here: not asked again');
+  assert.match(draw(), /nc-guest-key/); assert.match(draw(), /nc-guest-keep/);
+  ({ forgetsInAWeek, fromAnIcon, insideAnApp } = await import('../../permutation-server/web/frontier/fkeepvillage-text.mjs'));
 });
 
 test('a screen inside another app is known by what it says of itself; the browsers and a home-screen page are not one', () => {
@@ -101,5 +113,6 @@ test('source: asked after the key is made, and at a return with a kept key; neit
   assert.ok(body.indexOf('askToKeep({ first: true });') > body.indexOf("openBrowserKey({ cluster: 'devnet', scope: scopeNow })"));
   assert.match(ctl, /create: false \}\)\)\?\.announce\(\); \} catch [^\n]+\n\s+if \(currentBrowserKey\(\)\) askToKeep\(\);\n/);
   assert.doesNotMatch(ctl, /await askToKeep/);
+  assert.equal((ctl.match(/  loadKeepNotes\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 2, 'as the page starts, and at the start screen\'s question');
   assert.doesNotMatch(readFileSync(new URL('../../permutation-server/web/frontier/fkeepvillage.mjs', import.meta.url), 'utf8'), /^import /m);
 });
