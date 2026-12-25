@@ -36,6 +36,22 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -A2 -E "passes, p50|marches: |turns behind|the slowest|^test |panicked" "$f" | cut -c1-900; done ;;
+  dies-*) # <times>: the keeper dies in the middle of a pass and another one starts
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for n in $(seq "${1#dies-}"); do for t in fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches \
+      fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      ( s=$SECONDS; cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1; echo "exit $? after $((SECONDS - s)) s" >> "$out/$t.$n" ) &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^ *(Compiling|Finished|Running)|^$|^running|RUST_BACKTRACE|^march [0-9]' "$f" | cut -c1-1500; done ;;
+  trace-*) # <times>: what a keeper does after a restart, step by step
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    a=0; b=0; c=0
+    for n in $(seq "${1#trace-}"); do for t in fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches \
+      fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march; do
+      echo "##### $t $n"; cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' | cut -c1-900
+    done; done ;;
   restwide)
     cargo test --locked --no-fail-fast -p keeper --features wide-world-experimental $(printf -- '--test %s ' wide_camp_observer wide_claim \
       wide_claim_preview wide_conquest_index wide_discovery wide_duties wide_economy_index wide_expedition wide_expedition_observer \

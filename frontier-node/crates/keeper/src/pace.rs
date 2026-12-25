@@ -41,13 +41,15 @@
 //! them. What follows a Reveal is left out: the clash and the way home cost a
 //! march about five more transactions, which have hours.
 //!
-//! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
-//! checks the beacons [`Drand`] serves (`Rounds::unchecked`). They open no
-//! seal, so the keeper finds the plan of each march in its journal, as after
-//! a restart.
+//! No key and no socket: the payers are [`FakeSigner`]s, and nobody checks
+//! the beacons [`Drand`] serves (`Rounds::unchecked`). They open no seal, so
+//! the keeper finds the plan of each march in its journal, as after a
+//! restart. One that is to die and start again ([`Run::dies`]) keeps the
+//! history it has read in a directory of its own; the others write no file.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -78,7 +80,7 @@ use permutation_rules::frontier::clash::SlotEntry;
 use permutation_rules::frontier::geometry::{locate, ring_provinces, ProvinceCoord};
 use permutation_rules::hex::Hex;
 
-use crate::clusterfeed::{self, ClusterPort};
+use crate::clusterfeed::{self, ClusterPort, StoreOpened};
 use crate::config::{FeedSource, KeeperConfig, PLAYABLE_LANE};
 use crate::journal::Journal;
 use crate::testkit::{self, put, FakeSigner};
@@ -915,6 +917,20 @@ impl Chain {
         }
     }
 
+    /// Of the history a new keeper knows the first `kept` transactions: it has
+    /// not read yet of the marches after them.
+    fn forget(&mut self, kept: usize) {
+        for sig in &self.history[kept..] {
+            let wire = &self.landed[sig].wire;
+            let m = tx::from_wire(wire).expect("a transaction").message;
+            for ix in &m.instructions {
+                if body::tag_of(&ix.data).ok() == Some(Ix::Depart) {
+                    self.marches[u32_at(&ix.data, 1) as usize].told = false;
+                }
+            }
+        }
+    }
+
     /// The node's answer to one request and how long it takes to arrive.
     fn answer(&mut self, req: &Value) -> (Duration, Response) {
         self.advance();
@@ -1375,19 +1391,34 @@ fn config(program: Address) -> KeeperConfig {
     c
 }
 
-/// A keeper over `node` with [`FakeSigner`] payers, every wallet full.
-fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
+/// A keeper over `node` with [`FakeSigner`] payers. As in `main.rs`, it goes
+/// on from an earlier one's journal and from the history that one has read
+/// and kept in `store`.
+fn keeper(
+    node: &Arc<Node>,
+    journal: Journal,
+    store: Option<&Path>,
+) -> Keeper<ClusterPort, Drand, FakeSigner> {
     let cfg = config(node.chain().program);
     let pacer = clusterfeed::pacer(&cfg);
     let mut port = ClusterPort::from_config(&cfg, URL, &pacer).unwrap();
     port.port.rpc.wire = Some(node.clone());
     let feed = port.feed.as_mut().expect("a polled feed").get_mut();
     feed.poll.rpc.wire = Some(node.clone());
-    let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    if let Some(dir) = store {
+        let opened = port.persist_feed(dir, cfg.program).unwrap();
+        let whole = !matches!(opened, StoreOpened::Discarded(..));
+        assert!(whole, "{opened:?}");
+    }
     let drand = Drand(node.clone());
     let mut k =
         Keeper::with_payer_keys(cfg, port, drand, Some(journal), FakeSigner::payer).unwrap();
     k.rounds.unchecked = true;
+    k
+}
+
+/// Every wallet of `k` is full.
+fn fill(node: &Node, k: &Keeper<ClusterPort, Drand, FakeSigner>) {
     let pools = &k.payers;
     for (keys, each) in [
         (&pools.funders.keys, 100_000_000_000),
@@ -1399,7 +1430,6 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
             node.chain().accounts.insert(at, wallet(each));
         }
     }
-    k
 }
 
 // ------------------------------------------------------------ a run
@@ -1408,6 +1438,8 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
 struct Run {
     node: Arc<Node>,
     k: Keeper<ClusterPort, Drand, FakeSigner>,
+    /// Where the keeper keeps the history for the next one ([`Self::dies`]).
+    store: Option<PathBuf>,
     /// When each pass (a tick that was not idle) began and how long it took.
     passes: Vec<(Duration, Duration)>,
     /// What the longest pass spent its time on ([`crate::TickReport`]), and
@@ -1429,12 +1461,28 @@ impl Run {
     }
 
     async fn with(provinces: usize, orders: u32, marching: u32) -> Run {
+        Run::on(None, provinces, orders, marching).await
+    }
+
+    /// [`Self::start`] with a keeper that can die: `name` is its directory's.
+    async fn mortal(name: &str) -> Run {
+        let dir = format!("wylls-keeper-pace-{name}-{}", std::process::id());
+        let store = std::env::temp_dir().join(dir);
+        let _ = std::fs::remove_dir_all(&store);
+        Run::on(Some(store), 67, ORDERS, ORDERS / 5).await
+    }
+
+    async fn on(store: Option<PathBuf>, provinces: usize, orders: u32, marching: u32) -> Run {
         let node = Arc::new(Node(Mutex::new(chain(provinces, orders, marching))));
-        let mut k = keeper(&node);
+        let journal = Journal::open(Path::new(":memory:")).unwrap();
+        let mut k = keeper(&node, journal, store.as_deref());
+        fill(&node, &k);
+        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
             k,
+            store,
             passes: vec![],
             longest: vec![],
             parts: BTreeMap::new(),
@@ -1476,6 +1524,7 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1484,6 +1533,37 @@ impl Run {
             }
             self.passes.push((began, took));
         }
+    }
+
+    /// The keeper's process dies at `at`, in the middle of whatever it does
+    /// then, and `gone` later another one starts from its journal and from the
+    /// history it has kept.
+    async fn dies(&mut self, at: Duration, gone: Duration) {
+        let left = at.saturating_sub(self.node.now());
+        let over = tokio::time::timeout(left, self.until(at + TURN)).await;
+        assert!(over.is_err(), "it was to die at {at:?}");
+        self.trace();
+        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
+        let journal = self.k.journal.take().expect("a journal");
+        self.k.port.feed = None; // (its files are closed)
+        tokio::time::sleep(gone).await;
+        self.k = keeper(&self.node, journal, self.store.as_deref());
+        let feed = self.k.port.feed.as_mut().expect("a polled feed");
+        let kept = feed.get_mut().len();
+        self.node.chain().forget(kept);
+        let adopted = self.k.start().await.unwrap();
+        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
+    }
+
+    fn trace(&self) {
+        let mut c = self.node.chain();
+        c.advance();
+        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
+        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
+        for (i, k) in c.provinces.iter().enumerate() {
+            *by.entry((i >= 37, n(k))).or_default() += 1;
+        }
+        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -1732,6 +1812,14 @@ impl Run {
     }
 }
 
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.store {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// p50, p90 and the largest of sorted `v`, in seconds.
 fn spread(v: &[Duration]) -> String {
     if v.is_empty() {
@@ -1881,6 +1969,49 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     let reads = r.node.chain().reads;
     assert!(reads > 3, "{reads}");
+    r.check();
+}
+
+/// systemd starts a keeper that has died again after five seconds.
+const RESTART: Duration = Duration::from_secs(5);
+
+/// The keeper's process dies once a turn, each time ten seconds later in the
+/// turn: before its anchors are sent, while they are on their way, in the
+/// middle of the Reveals. The next one knows what was on its way and what was
+/// not, and reveals the rest in time.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches() {
+    let mut r = Run::mortal("window").await;
+    let turns = 3..16;
+    for (n, b) in turns.clone().enumerate() {
+        let at = end_of(b) + Duration::from_secs(10 * n as u64);
+        r.dies(at, RESTART).await;
+    }
+    r.until(TURN * 18).await;
+    r.report("67 provinces for 3 h, and the keeper dies once a turn");
+    let after = r.settled_after(turns);
+    say(&format!("  turns settled after {}", spread(&after)));
+    assert!(after[after.len() - 1] < TURN * 2, "{after:?}");
+    r.check();
+}
+
+/// The same in a catch-up: a new keeper every six minutes.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march() {
+    let mut r = Run::mortal("catch-up").await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 20).await;
+    let back = r.node.now();
+    let mut behind = vec![r.lag(back)];
+    while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
+        let at = back + Duration::from_secs(360) * behind.len() as u32;
+        r.dies(at, RESTART).await;
+        behind.push(r.lag(at));
+    }
+    r.until(r.node.now() + TURN).await;
+    r.report("67 provinces, a stop of 20 turns, and the keeper dies every 6 min");
+    say(&format!("  turns behind, every 6 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     r.check();
 }
 

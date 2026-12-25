@@ -1537,6 +1537,10 @@ impl Engine {
     /// sibling cannot reconstruct its original fee cap from the in-flight
     /// journal rows alone. Keep polling the unknown signatures as orphans,
     /// but do not adopt them into a newly planned write with a fresh cap.
+    pub fn held_keys(&self) -> Vec<&String> {
+        self.held_replans.keys().collect()
+    }
+
     pub fn hold_adopted_until_known(&mut self, key: &str) {
         self.adopted_write_ids.remove(key);
         self.adopted_ambiguous.remove(key);

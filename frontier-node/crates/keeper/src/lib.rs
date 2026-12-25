@@ -1513,7 +1513,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.play.new_anchors();
         }
         let mut t_phase = crate::clock::now();
+        crate::clock::trace("pass".into());
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
+            crate::clock::trace(format!("  {name} took {} s", t_phase.elapsed().as_secs()));
             rep.phases
                 .push((name, t_phase.elapsed().as_millis() as u64, reads));
             t_phase = crate::clock::now();
@@ -1804,6 +1806,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // catch-up. No game write is sent until this shared gate runs.
             let feed_from = self.health.now();
             let result = self.refresh_discovery().await;
+            crate::clock::trace(format!("  feed read in {:?} s: {:?}", self.health.now().zip(feed_from).map(|(a, b)| a - b), result.as_ref().err()));
             // keeper-stall2: the feed just read names this engine's own
             // landings (finalized); end them now, with no RPC read, so this
             // tick's duties plan on them instead of on a write still "sent".
@@ -2285,6 +2288,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
         }
         self.beacon.marches = self.waiting();
+        crate::clock::trace(format!("    late anchors: marches wait {:?}", self.beacon.marches));
         let planned = self
             .beacon
             .plan_late(
@@ -2303,6 +2307,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // One that landed after the last look: its window is running. Its
         // marches first, then new anchors.
         let running = std::mem::take(&mut self.beacon.found) > 0;
+        crate::clock::trace(format!("    planned {:?}, running {running}, to send {:?}", planned.is_ok(), self.engine.send_candidates(Some(&ANCHOR_KINDS)).len()));
         if running && t.polled() {
             self.play.new_anchors();
         }
@@ -2486,6 +2491,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             tokio::time::sleep(LOOK_AFTER).await;
             self.play.feed_read = true; // (this pass has read it)
         }
+        crate::clock::trace(format!("    marches took {} s: served {served}, left {}, failed {failed:?}, held {:?}", began.elapsed().as_secs(), self.to_reveal(), self.engine.held_keys().len()));
         for why in failed {
             self.alert(t.slot, "marches", format!("not planned, retried: {why}"));
         }
