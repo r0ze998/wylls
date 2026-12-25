@@ -1540,7 +1540,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.play.new_anchors();
         }
         let mut t_phase = crate::clock::now();
+        crate::clock::trace("pass".into());
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
+            crate::clock::trace(format!("  {name} took {} s", t_phase.elapsed().as_secs()));
             rep.phases
                 .push((name, t_phase.elapsed().as_millis() as u64, reads));
             t_phase = crate::clock::now();
@@ -1831,6 +1833,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // catch-up. No game write is sent until this shared gate runs.
             let feed_from = self.health.now();
             let result = self.refresh_discovery(None).await;
+            crate::clock::trace(format!("  feed read in {:?} s: {:?}", self.health.now().zip(feed_from).map(|(a, b)| a - b), result.as_ref().err()));
             // keeper-stall2: the feed just read names this engine's own
             // landings (finalized); end them now, with no RPC read, so this
             // tick's duties plan on them instead of on a write still "sent".
@@ -2345,6 +2348,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
         }
         self.beacon.marches = self.waiting();
+        crate::clock::trace(format!("    late anchors: marches wait {:?}", self.beacon.marches));
         let planned = self
             .beacon
             .plan_late(
@@ -2363,6 +2367,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // One that landed after the last look: its window is running. Its
         // marches first, then new anchors.
         let running = std::mem::take(&mut self.beacon.found) > 0;
+        crate::clock::trace(format!("    planned {:?}, running {running}, to send {:?}", planned.is_ok(), self.engine.send_candidates(Some(&ANCHOR_KINDS)).len()));
         if running && t.polled() {
             self.play.new_anchors();
         }
@@ -2546,6 +2551,16 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             tokio::time::sleep(LOOK_AFTER).await;
             self.play.feed_read = true; // (this pass has read it)
         }
+        crate::clock::trace(format!("    marches took {} s: served {served}, left {}, failed {failed:?}, held {:?}", began.elapsed().as_secs(), self.to_reveal(), self.engine.held_keys().len()));
+        let bell = t.clock.bell_at(t.now).unwrap_or(0);
+        for (k, d) in self.play.index.departs.iter().filter(|(_, d)| d.arrive < bell) {
+            let st = self.play.transits.get(k).map(|s| (s.tstate, s.transit_slot, s.slot_moved, s.stands, s.refused, s.missed, s.reveal_done, s.outranked));
+            if st.is_some_and(|s| s.3 || s.6) || self.play.index.settled.contains_key(k) {
+                continue;
+            }
+            let open: Vec<u8> = self.beacon.anchors.keys().filter(|a| a.0 == d.arrive).map(|a| a.1).collect();
+            crate::clock::trace(format!("      open {k:?} of turn {} (anchors held of {} regions): {st:?}", d.arrive, open.len()));
+        }
         for why in failed {
             self.alert(t.slot, "marches", format!("not planned, retried: {why}"));
         }
@@ -2622,6 +2637,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         r: &mut crate::engine::StepReport,
     ) -> Result<(), String> {
         let kept = self.port.feed_kept().await;
+        crate::clock::trace(format!("  left open? {kept:?} kept, held {:?}", self.engine.held_keys().len()));
         // (a read that fails is made again in the next part)
         if kept == Cursor(0) || self.refresh_discovery(Some(kept)).await.is_err() {
             return Ok(());
@@ -2629,6 +2645,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         self.index.feed.caught_up();
         self.play.index.feed.caught_up();
         self.engine.set_feed_ready(true);
+        crate::clock::trace(format!("  left open: marches wait {:?}", self.waiting()));
         let served = self.marches(t, r).await;
         self.index.feed.begin_pull();
         self.play.index.feed.begin_pull();

@@ -55,6 +55,15 @@ case $1 in
       ( s=$SECONDS; cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture > "$out/$t.$n" 2>&1; echo "exit $? after $((SECONDS - s)) s" >> "$out/$t.$n" ) &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -vE '^ *(Compiling|Finished|Running)|^$|^running|RUST_BACKTRACE|^march [0-9]' "$f" | cut -c1-1500; done ;;
+  losttrace-*) # <times>: the catch-up in which the keeper dies, traced; the first two runs that lose a march in full
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0; t=fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march
+    for n in $(seq "${1#losttrace-}"); do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      cargo test --locked -p keeper --lib -- --exact "pace::$t" --nocapture 2>&1 | grep -vE 'throttled|money ok|^ *(Compiling|Finished|Running)' > "$out/$n" &
+    done; wait
+    grep -HE "^test |  marches: |the slowest: march|turns behind" "$out"/* | cut -c1-600
+    grep -lE "and [1-9][0-9]* lost" "$out"/* | head -2 | while read -r f; do echo "##### $f"; cut -c1-700 "$f"; done ;;
   trace-*) # <times>: what a keeper does after a restart, step by step
     cargo test --locked -p keeper --lib --no-run || exit 1
     a=0; b=0; c=0

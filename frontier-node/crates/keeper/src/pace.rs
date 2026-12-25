@@ -1576,6 +1576,7 @@ impl Run {
         tokio::time::sleep(TURN * age).await;
         let mut k = keeper(&node, journal, store.as_deref());
         fill(&node, &k);
+        let _ = crate::clock::T0.set(node.chain().t0);
         k.start().await.unwrap();
         Run {
             node,
@@ -1623,6 +1624,7 @@ impl Run {
                 }
             }
             let took = self.node.now() - began;
+            self.trace();
             for (name, ms, _) in &phases {
                 *self.parts.entry(*name).or_default() += *ms;
             }
@@ -1640,6 +1642,8 @@ impl Run {
         let left = at.saturating_sub(self.node.now());
         let over = tokio::time::timeout(left, self.until(at + TURN)).await;
         assert!(over.is_err(), "it was to die at {at:?}");
+        self.trace();
+        crate::clock::trace(format!("DIES, held {:?}", self.k.engine.held_keys()));
         let journal = self.k.journal.take().expect("a journal");
         self.k.port.feed = None; // (its files are closed)
         tokio::time::sleep(gone).await;
@@ -1647,7 +1651,19 @@ impl Run {
         let feed = self.k.port.feed.as_mut().expect("a polled feed");
         let kept = feed.get_mut().len();
         self.node.chain().forget(kept);
-        self.k.start().await.unwrap();
+        let adopted = self.k.start().await.unwrap();
+        crate::clock::trace(format!("STARTED, on their way {adopted}, held {:?}", self.k.engine.held_keys()));
+    }
+
+    fn trace(&self) {
+        let mut c = self.node.chain();
+        c.advance();
+        let n = |k: &Address| u32_at(&c.accounts[k].data, l::province::RESOLVED_NEXT);
+        let mut by: BTreeMap<(bool, u32), usize> = BTreeMap::new();
+        for (i, k) in c.provinces.iter().enumerate() {
+            *by.entry((i >= 37, n(k))).or_default() += 1;
+        }
+        crate::clock::trace(format!("  = settled up to (outer, next turn): {by:?}"));
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
