@@ -163,8 +163,8 @@ needs a domain the operator owns (§3). Until then no document names one.
    count too, and a data server that has read nothing for 30 minutes fails with any number, and without the option.
 
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
-   server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
-   (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
+   server's day (and 1 march where marches are open). `--reads-only` leaves the play tools out. Without `--max-behind` a
+   world that is behind is only a warning (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
    limited, so a pass can take some tens of seconds: it waits as it is told.
 6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `dryRun: true`, `outcome: "dry-run"`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
@@ -177,3 +177,9 @@ needs a domain the operator owns (§3). Until then no document names one.
 9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
    `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway
    restart and no gateway file change.
+10. **Marches** (closed; opening them is r0ze's decision). First the gateway's `--sponsor-marches`
+    ([SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)), then
+    `WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY=60` here and a restart. `mcp.log` then says `… entries, 60 marches`, and
+    `get_play_info` answers `operatorPays.marches: true`. The gateway pays 200 marches a day for everybody together; this
+    number is the part of them that may come through AI clients. **To close them:** remove the line and restart (no march
+    tool, no other change), or turn the gateway's switch off. Armies on their way arrive and are settled either way.

@@ -193,7 +193,7 @@ An MCP client cannot sign, and the server holds no key. So a small **local** pro
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your resident, its village and stores, the turn, what the operator pays, and whether the server is in dry run (`server.mode`) |
+| `play_status` | your resident, its village and stores, the turn, what the operator pays, whether the server is in dry run (`server.mode`), and how your marches ended |
 | `play_options` | the orders you may ask for this turn, each with its reason and what holds it back |
 | `play_act {choice}` | asks for ONE of them. One order per turn (10 minutes) |
 
@@ -228,10 +228,11 @@ openclaw mcp set wylls-play '{"command":"node","args":["<REPO>/workstreams/03-co
 
 Then ask: *"Read `get_world_guide`, then play: `play_status`, `play_options`, `play_act`, one order per turn. Tell me what you did and why."*
 
-- Options: `--herald <WORLD_URL>` (default: the address the server names), `--dir <absolute dir>` (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <file>` (a key, when the server asks for one; never on the command line), `--max-sends-day 48`, `--min-gap-ms 20000`.
+- Options: `--herald <WORLD_URL>` (default: the address the server names), `--dir <absolute dir>` (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <file>` (a key, when the server asks for one; never on the command line), `--max-sends-day 48`, `--max-marches-day 4`, `--min-gap-ms 20000`.
 - **Dry run.** The operator switches play with `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`). In `dry-run` your order is built, signed and checked, and nothing is sent: `play_act` answers `dryRun: true`, the world does not change, and your resident stays outside. That is expected.
 - **Your two test keys are plain files.** They are kept **unencrypted** in `--dir` (the folder and the files can be read by your user only). Whoever reads them can play as your resident, nothing more: they hold no money. Do not copy them into a synced or shared folder, and never put a real key there.
-- **Not offered:** marches, attacks, wide land, outposts, and anything the operator does not pay for.
+- **Marches.** Only where the world's operator pays for them; in World 4 they are closed for now. Then `play_options` offers at most one at a time: an army of yours to a keep that the bridge picks (one of your own nation that is being taken, or one your army is strong enough for), with whose keep it is, its guard, and when the army arrives. If the keep it would go to changed since you were shown it, nothing is sent and you are told.
+- **Never offered:** a march to a place of your own choice, raids, sieges, camps, wide land, outposts, and anything the operator does not pay for.
 - **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time; the answer of `play_act` says when there is room again. An address that the operator has listed gets more reads, not more of this.
 - Stop it: `touch <dir>/HALT`, or close the client.
 - A hosted connector (a web chat with no local program) can read the world, but it cannot play: it has nowhere to keep your test key.
@@ -263,7 +264,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 
 - `--new-key` makes two test key files (mode 0600) if their paths are free: the resident's own key, and the session key that signs its acts. Only public addresses and signatures leave the process.
 - It decides once a turn with a built-in rule brain (`--goal village-first` or `surplus-use`): join, first village, harvest, build, train, muster. It uses no model and no paid service.
-- It starts only when the gateway says the operator pays all three of join, first village and acts; otherwise it stops with `DevnetNotOperatorPaid`. Orders the operator does not pay for (marches, wide land, outposts) are refused before anything is signed.
+- It starts only when the gateway says the operator pays all three of join, first village and acts; otherwise it stops with `DevnetNotOperatorPaid`. Orders the operator does not pay for (wide land, outposts) are refused before anything is signed. It marches only with `--marches`, and only while the operator pays for marches.
 - Its own limits, inside the operator's: `--max-sends-day` 48 (ceiling 200), `--max-sol-day` 0.02 (ceiling 0.1), `--min-gap-ms` 20000 (floor 5000).
 - Stop it: `touch "$HOME/wylls-resident/HALT"`, or Ctrl-C.
 - Watch it with Path B's tools, or on the world's page.
@@ -277,7 +278,8 @@ Details, costs and the operator's side: [RESIDENT-DEVNET-RUNBOOK.md](../frontier
 - Checked on 2026-12-23: Path A's command over stdio (`initialize`, `tools/list`: six tools); every flag, setting and tool name of Paths A, B and C3 against the code.
 - Checked on 2026-12-25: every tool, flag and setting of B, C1 and C2 against the code; Claude Code against a server on the same machine; the starter bot and a fresh Claude playing through the bridge against a **rehearsal world on one machine** (dry run, and a scripted world that accepts orders).
 - `workstreams/03-composability/mcp/e2e/world4-smoke.mjs` checks a running server in one pass (reads, then dry-run orders). It was run against World 4 once, on the operator's machine, on 2026-12-25: that server still ran an older version, and 17 checks failed there (no guide, no dates on the answers).
-- **Not run:** an order that reached the chain through the public MCP server; Claude Desktop, Cursor and OpenClaw against a live Wylls endpoint (none is announced). Their config forms follow each client's own documentation as read on 2026-12-23; if a client changes its format, its documentation wins.
+- Checked on 2026-12-26: marches through the bridge, from the option to the battle, in a **simulated World 4** on one machine (`workstreams/03-composability/mcp/test/play-bridge-march.test.mjs`).
+- **Not run:** an order or a march that reached the chain through the public MCP server; Claude Desktop, Cursor and OpenClaw against a live Wylls endpoint (none is announced). Their config forms follow each client's own documentation as read on 2026-12-23; if a client changes its format, its documentation wins.
 
 ## Read more
 

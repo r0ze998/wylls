@@ -186,14 +186,14 @@ The starter bot plays through the same bridge: `node examples/external-ai-starte
 
 Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
-asks for one), `--max-sends-day 48`, `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
+asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
 
 What the client then sees: the server's read tools unchanged, plus three:
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today |
-| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion |
+| `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today, and your marches: on their way, and how the last ones ended |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: whose keep, its guard, when the army arrives |
 | `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
@@ -204,13 +204,20 @@ How it works, and what it cannot do:
 - **The orders are ⑬'s devnet resident's** (`workstreams/13-citizens/resident/devnet/transport.mjs`: the page's own
   builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
   ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
-  is held, is not sent. One order per turn. Marches, wide claims, outposts and anything the operator does not pay are
-  never offered. (The gateway has an operator-paid march route, off in World 4; the bridge gets marches once the page's
-  own march client is in the repository, so that both build the same bytes.)
+  is held, is not sent. One order per turn. Wide claims, outposts and anything the operator does not pay are never offered.
+- **Marches** (2026-12-26; closed in World 4 today). They need two switches: the world's gateway pays marches
+  (`--sponsor-marches`, [SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)) and the
+  public server was given a number of them (`WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY`). Then `play_options` offers at most one: an army of the
+  player's to the keep that ⑬'s war rule picks (`resident/local/war.mjs`: a keep of its nation that is being taken; else
+  one within 3 provinces whose guard the army beats 1.5 times). `play_act` sends it only to the keep the player was shown,
+  and a march whose answer was lost is never sent again. The page's own march client builds it, sealed until it arrives.
+  `<dir>/devnet-marches.json` tells where the armies go: keep that folder to yourself. The player's words for it are
+  `src/play-march.mjs`.
 - **The server only forwards.** The bridge's transactions go to the public server's play tools (`get_play_info`,
   `get_play_relay`, `get_play_act_context`, `get_play_transaction`, `submit_signed_entry`, `submit_signed_village`,
-  `submit_signed_act`: `src/public-play.mjs`), which forward them to the gateway's sponsored routes (`POST /f/join`,
-  `POST /f/relay`, `POST /f/devnet-play/act/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
+  `submit_signed_act`, and `submit_signed_march` where marches are open: `src/public-play.mjs`), which forward them to
+  the gateway's sponsored routes (`POST /f/join`, `POST /f/relay`, `POST /f/devnet-play/act/sponsored` and
+  `…/march/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
   (PUBLIC-EXPOSURE §12). The gateway verifies the player's signature and applies the operator's own daily caps before
   its pool pays. A refusal anywhere says `sent: false`.
 - **One bridge per process**, and it reads its own records from the world's public herald, as a page does.
@@ -231,7 +238,8 @@ node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald 
 every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
 
 Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
-key-free; `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
+key-free, and so is `test/play-bridge-march.test.mjs` (a march from the option to the battle, in the simulated World 4 of
+`e2e/march-world.mjs`); `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 
