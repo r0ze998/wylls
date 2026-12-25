@@ -279,6 +279,8 @@ test('a flood from one provider leaves whole starts for people from elsewhere, a
     assert.ok(came.slice(0, 15).every(Boolean), `${name}: half of the day's 30 starts went to them, one by one as they came (${came.map(Number).join('')})`);
     assert.ok(x.b.snapshot().used.count >= 59, 'and hardly a place is left unused');
   }
+  // people who have only joined so far count with the room kept for their villages: 15 of one provider are half of the day
+  const { join } = live(); assert.equal(passed(many(40, i => join(`J${i}`, `203.0.${i}.1`))), 15);
 });
 
 test('a flood from many unrelated networks: one start each while places are low, so people from new networks still find some', () => {

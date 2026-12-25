@@ -418,8 +418,8 @@ const citizenOf = (wallet, has = {}) => encodeAccount('Citizen', { SEASON_ID: 7n
 /** The relay with World 4's book (60 a day, 0.3 SOL), over a chain that takes every send and lands none until the test says so. */
 function freeStart(t, saved = OTHERS(), caps = {}) {
   const { store, onFile, startsAgain } = savedRelay(t, saved), lines = [], said = [];
-  // (`behind`: how many slots the node that answers for accounts is behind; slot = height + 1,000, as skipped slots make it)
-  const world = { now: DAY_1, height: 1, first: 1, status: new Map(), sent: [], down: new Set(), moved: 0, onSend: () => {}, countedAtSlotRead: null, citizens: new Map(), behind: 0, reads: [] };
+  // (`behind`: how many slots the node that answers for accounts is behind, `late`: how many blocks the one that names the slot; slot = height + 1,000, as skipped slots make it)
+  const world = { now: DAY_1, height: 1, first: 1, status: new Map(), sent: [], down: new Set(), moved: 0, onSend: () => {}, countedAtSlotRead: null, citizens: new Map(), behind: 0, late: 0, reads: [] };
   const read = (name, f) => async (...a) => { if (world.down.has(name)) throw new Error('429 Too Many Requests'); return f(...a); };
   const { ctx, go } = relaySend(store, {
     getBalance: async () => 50_000_000, simulateTransaction: async () => ({ value: { err: null, logs: [], accounts: [{ lamports: 50_000_000 - 10_000 - world.moved }] } }),
@@ -427,7 +427,7 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
     sendRawTransaction: async wire => { world.sent.push(signatureOf(wire)); await world.onSend(); return signatureOf(wire); },
     getSignatureStatuses: read('status', s => ({ value: s.map(x => world.status.get(x) ?? null) })), getBlockHeight: async () => world.height,
     getTransaction: read('transaction', () => null), getFirstAvailableBlock: async () => world.first,
-    getEpochInfo: read('epoch', level => { world.reads.push(['epoch', level]); return { absoluteSlot: world.height + 1_000, blockHeight: world.height }; }),
+    getEpochInfo: read('epoch', level => { const blockHeight = world.height - world.late; world.reads.push(['epoch', level]); return { absoluteSlot: blockHeight + 1_000, blockHeight }; }),
     getAccountInfoAndContext: read('account', (k, o) => {
       const slot = world.height + 1_000 - world.behind; world.reads.push(['account', k.toBase58(), o]);
       if (o.minContextSlot > slot && !world.ignoresMinSlot) throw new Error('Minimum context slot has not been reached');
@@ -620,6 +620,7 @@ test('a place comes back only when the wallet itself is shown to have nothing: a
     ...KINDS.flatMap(([k]) => [
       [k, 'the account cannot be read', w => w.down.add('account'), 'wait'],
       [k, 'the slot cannot be read', w => w.down.add('epoch'), 'wait'],
+      [k, 'the node that names the slot is not past the send itself', w => { w.late = 1; }, 'wait'],
       [k, 'the node that answers is a slot behind', w => { w.behind = 1; }, 'wait'],
       [k, 'and one that is behind and does not say so', w => { w.behind = 1; w.ignoresMinSlot = true; }, 'wait'],
       [k, 'the record is not one of this season', w => w.citizens.set(VILLAGE, new Uint8Array(384)), 'wait'],
@@ -636,7 +637,7 @@ test('a place comes back only when the wallet itself is shown to have nothing: a
     assert.deepEqual([record.status, record.gaveBack, 'sponsored' in record], answer === 'wait' ? ['submitted', undefined, true] : ['finalized', false, false], what);
     assert.doesNotThrow(startsAgain);
     if (answer === 'wait') {   // looked at again later: then it is proven, and the place is there
-      world.down.clear(); world.behind = 0; world.citizens.clear();
+      world.down.clear(); world.behind = world.late = 0; world.citizens.clear();
       if (kind === 'village') theirs({})(world);
       await press(kind, 1);
       assert.equal(world.sent.length, 2); assert.deepEqual(counted(), one);

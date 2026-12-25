@@ -14,7 +14,7 @@ const answered = (init, result) => new Response(JSON.stringify({ jsonrpc: '2.0',
 const slowReads = () => { const open = []; const read = () => new Promise((ok, no) => { open.push({ ok, no }); }); return { open, read }; };
 const turn = () => new Promise(r => setImmediate(r));
 
-test('the check of the operator\'s money waits for the RPC for a moment only, and the last balance counts until it answers', async () => {
+test('the check of the operator\'s money waits for the RPC for a moment only, and the last balance counts until it answers', { timeout: 20_000 }, async () => {
   let t = 0; const { open, read } = slowReads(), logs = [];
   const guard = new FundsGuard({ read, minLamports: 10, intervalMs: 30_000, waitMs: 40, now: () => t, log: m => logs.push(m) });
   const first = guard.check(); await turn(); open[0].ok(50); await first;
@@ -28,7 +28,7 @@ test('the check of the operator\'s money waits for the RPC for a moment only, an
   await assert.rejects(guard.check(), e => e.status === 503 && e.code === 'OperatorLowFunds'); assert.equal(logs.length, 1);
 });
 
-test('a late answer never replaces a newer one; with no answer at all yet the check lets orders pass, as after a failed read', async () => {
+test('a late answer never replaces a newer one; with no answer at all yet the check lets orders pass, as after a failed read', { timeout: 20_000 }, async () => {
   let t = 0; const { open, read } = slowReads();
   const guard = new FundsGuard({ read, minLamports: 10, intervalMs: 30_000, waitMs: 20, now: () => t });
   await guard.check();                                        // read 1: silent

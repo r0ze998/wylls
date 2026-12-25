@@ -19,7 +19,7 @@ import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_UNSPONSORED_ACTS, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_PATH, SPONSORED_ACT_FEE,
   DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_STATUS_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_STATUS_SCHEMA, DEVNET_ACT_SUBMIT_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
 import { localActIntent, localActMessage, LocalActError } from '../src/frontier/local-play-act.mjs';
 import { JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems, SPONSOR_ACT_CODES, SPONSOR_ACTS_DEFAULTS } from '../src/frontier/join-sponsor.mjs';
 import { loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
@@ -426,6 +426,24 @@ test('a limited RPC: the act is refused BEFORE its send with 503, Retry-After an
   // a message sent before: 409 names its signature
   const again = await code(ok.flow.sponsoredSubmit(bodyOf('harvest-9')), 'LocalActMessageUsed');
   assert.equal(again.status, 409); assert.equal(again.detail.signature, encode(Buffer.from(ok.sent[0], 'base64').subarray(1, 65))); assert.equal(ok.sent.length, 1);
+});
+
+test('a wallet-paid act that the RPC had no room for is not used up: nothing left, and the same bytes go out once there is room', async () => {
+  // (the wallet is the identity point of the curve: R = that point and S = 0 pass the signature check for every message, so no key is made or used)
+  const point = Uint8Array.of(1, ...new Uint8Array(31)), wallet = encode(point), at = A.of('Citizen', { wallet }), sig = Uint8Array.of(...point, ...new Uint8Array(32));
+  const citizen = citizenBytes(), holding = holdingBytes(); citizen.set(point, 64); citizen.set(decode(at).subarray(0, 8), 208); holding.set(decode(at), 72);
+  const { body: act, blockhash } = V.cases['harvest-9'], { message } = localActMessage(localActIntent(act, { wallet }), { ...PINS, wallet }, blockhash);
+  const body = { schema: DEVNET_ACT_SUBMIT_SCHEMA, ...act, transaction_b64: Buffer.from(wireTransaction(message, [sig])).toString('base64') };
+  let room = false, wait = 0; const sent = [], kept = [];
+  const rpc = async method => { assert.equal(method, 'getMultipleAccounts'); return { result: { context: { slot: 91 }, value: [row(citizen), row(holding)] } }; };
+  rpc.permit = async () => ({ keep: ms => kept.push(ms), send: async ([tx], before) => { if (!room) throw Object.assign(new Error('busy'), { code: 'RpcBusy', retryInMs: wait }); before(); sent.push(tx); return { result: encode(sig) }; } });
+  const { flowWith, store } = chain(), flow = flowWith(rpc);
+  // (the time it is told is the true one, also when that is more than a minute; ten minutes is the most that is ever named)
+  for (const [ms, secs] of [[7_400, 8], [95_000, 95], [3_600_000, 600]]) { wait = ms; const e = await code(flow.submit(body), 'LocalActRpcUnavailable'); assert.deepEqual([e.status, e.extra, e.headers], [503, { retryIn: secs }, { 'Retry-After': `${secs}` }]); }
+  assert.deepEqual([sent, kept, store.state.playSent], [[], [8_000, 95_000, 600_000], {}]);
+  room = true;
+  assert.equal((await flow.submit(body)).status, 'submitted'); assert.deepEqual(sent, [body.transaction_b64]);
+  await code(flow.submit(body), 'LocalActMessageUsed'); assert.equal(sent.length, 1);
 });
 
 test('a display read with a kept good answer does not wait with a slow RPC; the slow read still refreshes it', async () => {
