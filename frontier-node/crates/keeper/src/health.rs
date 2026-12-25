@@ -64,6 +64,10 @@ pub const CLOCK_SKEW_SECS: i64 = 3_600;
 /// Two samples further apart than this with a restart between them: the
 /// keeper was down, and what it spent in that time says nothing.
 pub const DOWN_AFTER_SECS: i64 = 3 * SAMPLE_EVERY_SECS;
+/// The sum may fall by this much between two samples without a landed write
+/// to explain it: fees, and writes that landed but were not seen yet. What
+/// fell more was taken out by somebody.
+pub const UNSEEN: u64 = 1_000_000_000;
 /// The journal cursor the samples persist in.
 pub const SAMPLES_CURSOR: &str = "money_samples";
 
@@ -157,8 +161,29 @@ pub struct Sample {
     /// The most rent this process's landed closes can have given back so
     /// far ([`rent_back`]); comparable inside one `run` only.
     pub back: u64,
+    /// The most rent its landed writes can have taken so far
+    /// ([`rent_taken`]); likewise.
+    pub taken: u64,
     /// The process that took it (its first sample's time).
     pub run: i64,
+}
+
+impl Sample {
+    /// What the sum fell by from `self` to `b` (negative: rose), and
+    /// whether the keeper's own writes explain it.
+    fn fell(&self, b: &Sample) -> (i128, bool) {
+        let fell = self.total as i128 - b.total as i128;
+        let (back, taken) = if self.run == b.run {
+            (
+                b.back.saturating_sub(self.back),
+                b.taken.saturating_sub(self.taken),
+            )
+        } else {
+            (0, 0)
+        };
+        let own = -(back as i128)..=taken.saturating_add(UNSEEN) as i128;
+        (fell, own.contains(&fell))
+    }
 }
 
 /// The samples of the last day.
@@ -189,22 +214,19 @@ impl MoneyLog {
     /// samples span [`MEASURED_AFTER_SECS`].
     ///
     /// Rent coming back (archived anchors, closed caches) lowers it; money
-    /// arriving from outside does not: a rise larger than the process's own
-    /// closes explain is a deposit, and that interval is left out. So is the
-    /// time the keeper was down ([`DOWN_AFTER_SECS`]): counted, a day with
-    /// twenty hours of it would make the money look good for six times as
-    /// long as it is.
+    /// that others move does not count: a rise larger than the process's own
+    /// closes explain is a deposit, a fall larger than its writes explain was
+    /// taken out, and that interval is left out. (Counted, 50 SOL taken out
+    /// once would make the rest look good for minutes, for a whole day.) So
+    /// is the time the keeper was down ([`DOWN_AFTER_SECS`]): counted, a day
+    /// with twenty hours of it would make the money look good for six times
+    /// as long as it is.
     pub fn per_day(&self) -> Option<u64> {
         let (mut spent, mut secs) = (0i128, 0i64);
         for (a, b) in self.samples.iter().zip(self.samples.iter().skip(1)) {
-            let fell = a.total as i128 - b.total as i128;
-            let back = if a.run == b.run {
-                b.back.saturating_sub(a.back) as i128
-            } else {
-                0
-            };
+            let (fell, own) = a.fell(b);
             let down = a.run != b.run && b.at - a.at > DOWN_AFTER_SECS;
-            if down || (fell < 0 && -fell > back) {
+            if down || !own {
                 continue;
             }
             spent += fell;
@@ -214,11 +236,20 @@ impl MoneyLog {
             .then(|| (spent.max(0) * DAY as i128 / secs as i128).min(u64::MAX as i128) as u64)
     }
 
-    /// `at:total:back:run,…` (the journal cursor).
+    /// What left the wallets between the last two samples, if no write of
+    /// the keeper's explains it.
+    pub fn taken_out(&self) -> Option<u64> {
+        let mut last = self.samples.iter().rev();
+        let (b, a) = (last.next()?, last.next()?);
+        let (fell, own) = a.fell(b);
+        (fell > 0 && !own).then_some(fell as u64)
+    }
+
+    /// `at:total:back:taken:run,…` (the journal cursor).
     pub fn encode(&self) -> String {
         self.samples
             .iter()
-            .map(|s| format!("{}:{}:{}:{}", s.at, s.total, s.back, s.run))
+            .map(|s| format!("{}:{}:{}:{}:{}", s.at, s.total, s.back, s.taken, s.run))
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -231,6 +262,7 @@ impl MoneyLog {
                 at: f.next()?.parse().ok()?,
                 total: f.next()?.parse().ok()?,
                 back: f.next()?.parse().ok()?,
+                taken: f.next()?.parse().ok()?,
                 run: f.next()?.parse().ok()?,
             };
             f.next().is_none().then_some(s)
@@ -271,6 +303,20 @@ fn bytes_back(kind: &str, n: u64) -> u64 {
 pub fn rent_back<'a>(landed: impl Iterator<Item = (&'a str, u64)>, per_byte: u64) -> u64 {
     landed
         .map(|(k, n)| bytes_back(k, n))
+        .sum::<u64>()
+        .saturating_mul(per_byte)
+}
+
+/// The most rent `(kind, landed)` writes can have taken from the keeper's
+/// wallets, in lamports ([`crate::front`]).
+pub fn rent_taken<'a>(landed: impl Iterator<Item = (&'a str, u64)>, per_byte: u64) -> u64 {
+    let of = |data: &usize| *data as u64 + fclient::rent::ACCOUNT_STORAGE_OVERHEAD;
+    let one = |kind| -> u64 {
+        let sizes = crate::front::creates(kind).unwrap_or(&[]);
+        sizes.iter().map(of).sum()
+    };
+    landed
+        .map(|(kind, n)| n * one(kind))
         .sum::<u64>()
         .saturating_mul(per_byte)
 }
@@ -620,8 +666,15 @@ impl Health {
                 at: r.now,
                 total: r.money.total(),
                 back: rent_back(r.landed.iter().copied(), self.world.per_byte),
+                taken: rent_taken(r.landed.iter().copied(), self.world.per_byte),
                 run,
             });
+        if let (true, Some(out)) = (kept, self.money_log.taken_out()) {
+            self.say(format!(
+                "WARNING: {} SOL left the keeper's wallets since the last reading, and none of its writes explains it (if you did not take it out, somebody else has the keys)",
+                sol(out)
+            ));
+        }
         let turn = self.world.turn(r.now);
         let funding = self.funding_of(&r);
         if let Some(t) = turn {
@@ -785,6 +838,7 @@ mod tests {
                 at,
                 total,
                 back,
+                taken: 0,
                 run
             }));
         }
@@ -835,6 +889,58 @@ mod tests {
         assert_eq!(log(&pts).per_day(), Some(144 * S / 10));
     }
 
+    /// Money somebody takes out is not spent. The owner moves 50 SOL out of
+    /// the funders: the keeper says so once, and goes on saying how long the
+    /// rest lasts at what it really spends.
+    #[test]
+    fn fkc_reserve_money_taken_out_is_not_money_spent() {
+        let per_byte = 2_575;
+        // An hour's anchors, seed caches and one archive, and a catch-up's.
+        let hour = [("anchor-multi", 18), ("seed", 96), ("archive", 1)];
+        let one = rent_taken(hour.into_iter(), per_byte);
+        assert!((S / 10..S / 3).contains(&one), "{one}");
+        assert_eq!(
+            rent_taken([("skip", 500), ("payer-care", 48)].into_iter(), per_byte),
+            0
+        );
+        let mut l = MoneyLog::default();
+        let mut total = 200 * S;
+        for i in 0..=30i64 {
+            let run = i64::from(i >= 25) * 25 * 600;
+            l.note(Sample {
+                at: i * 600,
+                total,
+                back: 0,
+                taken: i as u64 * one,
+                run,
+            });
+            // (the second time the keeper is started again in between)
+            assert_eq!(
+                l.taken_out(),
+                [None, Some(50 * S + S / 10)][usize::from(i == 10 || i == 25)]
+            );
+            total -= S / 10 + if i == 9 || i == 24 { 50 * S } else { 0 };
+        }
+        assert_eq!(l.per_day(), Some(144 * S / 10));
+        // What its own writes explain is spent, however much it is.
+        let pts = |taken: u64| {
+            let mut l = MoneyLog::default();
+            for i in 0..=18i64 {
+                let (n, run) = (i as u64, 0);
+                l.note(Sample {
+                    at: i * 600,
+                    total: 100 * S - n * 3 * S,
+                    back: 0,
+                    taken: n * taken,
+                    run,
+                });
+            }
+            (l.per_day(), l.taken_out())
+        };
+        assert_eq!(pts(2 * S), (Some(432 * S), None));
+        assert_eq!(pts(S), (None, Some(3 * S)));
+    }
+
     #[test]
     fn fkc_health_samples_keep_a_day_and_survive_a_restart() {
         let mut l = MoneyLog::default();
@@ -843,26 +949,29 @@ mod tests {
                 at: i * 600,
                 total: 100 * S,
                 back: 0,
+                taken: 0,
                 run: 0,
             });
             assert!(!l.note(Sample {
                 at: i * 600 + 599,
                 total: 1,
                 back: 0,
+                taken: 0,
                 run: 0
             }));
         }
         assert_eq!(l.len(), 145, "a day of 10-minute samples");
         assert_eq!(MoneyLog::decode(&l.encode()), l);
         assert!(MoneyLog::decode("").is_empty());
-        assert!(MoneyLog::decode("1:2:3").is_empty());
-        assert!(MoneyLog::decode("1:2:3:4:5").is_empty());
+        assert!(MoneyLog::decode("1:2:3:4").is_empty());
+        assert!(MoneyLog::decode("1:2:3:4:5:6").is_empty());
         assert!(MoneyLog::decode("no").is_empty());
         // A clock that went back is another chain: start over.
         assert!(l.note(Sample {
             at: 5,
             total: 1,
             back: 0,
+            taken: 0,
             run: 5
         }));
         assert_eq!(l.len(), 1);
@@ -900,6 +1009,7 @@ mod tests {
                 at: 18 * 600 - behind,
                 total: 8 * S,
                 back: 0,
+                taken: 0,
                 run: 7
             }));
         }
