@@ -52,7 +52,7 @@ right after the Join and costs the wallet about 0.0072 SOL — unless the gatewa
 
 Other answers: 400 `SponsorGuestProof` (a guest proof that is not the guest key's signature of **this** transaction's
 message), 503 `SponsorBookUnavailable` (the state file could not be written: nothing is sent), 403 `SponsorJoinOff` (see
-§3), 409 `Duplicate` (the same transaction again). The page has a Japanese and an English text for each
+§3), 409 `Duplicate` (the same transaction again), 503 `RelayPending` (the last one has no outcome yet, §9). The page has a Japanese and an English text for each
 (`web/frontier/fi18n.mjs`, `web/lang/en-frontier.mjs`).
 
 The guest proof is optional in this slice: the body may carry `guest` (base58 public key) and `guestSig` (base64 ed25519
@@ -63,11 +63,12 @@ The existing per-address rate limit of `POST /f/join` (burst 10, 0.2/s) and the 
 `OperatorLowFunds`.
 
 **Order of checks** (each refusal costs nobody anything): shape → season gate → the wallet's signature → replay (409) →
-guest proof → the book's reservation (count, SOL, wallet, network, guest) → the relay's quota → co-sign → simulation and
-drain guard → **the book's commit (written to the state file before the bytes leave)** → send → settle (the count of
-lamports drops from the reserved worst case to what the simulation moved). A refusal before the commit gives the
-reservation back. After the commit nothing is given back: an RPC timeout (`RelayOutcomeUnknown`) stays counted, because
-the Join may have landed.
+guest proof → what became of this wallet's (or device's) earlier free Join, if it is still open (§9) → the book's
+reservation (count, SOL, wallet, network, guest) → the relay's quota → co-sign → simulation and drain guard → **the book's
+commit (written to the state file before the bytes leave)** → send → settle (the count of lamports drops from the reserved
+worst case to what the simulation moved). A refusal before the commit gives the reservation back. After the commit an RPC
+timeout (`RelayOutcomeUnknown`) stays counted, because the Join may have landed. Only a Join that is **proven** to have never
+landed gives its place back (§9).
 
 **Rent on devnet.** The relay's drain guard allows the MODEL rent of a Citizen (5,080 lamports a byte, `fees.mjs`). When the
 cluster's own figure (`getMinimumBalanceForRentExemption`, read at most every 10 min) is higher, the sponsored Join is
@@ -88,9 +89,10 @@ With `--sponsor-first-village` (env `FRONTIER_SPONSOR_FIRST_VILLAGE=1`; refused 
   start is two units (Join + first village).
 - **Once per wallet and once per device guest key, ever** (not per day): `state.sponsorVillageDone = {wallets: {address:
   day}, guests: {key: day}}`. A wallet whose village is lost later (or whose rim ticket lost) places the next one
-  wallet-paid. Per client network: `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
-- Same order of checks as the Join (signature → replay 409 → guest proof → reservation → quota → simulation and drain
-  guard → durable commit before the bytes leave → send → settle); the cluster's Holding rent above the model is allowed
+  wallet-paid. A send that is proven to have never landed is not that once: the operator paid nothing for it, and it is
+  taken back (§9). Per client network: `--sponsor-join-per-ip` first villages a day (their own count beside the Joins').
+- Same order of checks as the Join (signature → replay 409 → guest proof → the earlier one, if open → reservation → quota →
+  simulation and drain guard → durable commit before the bytes leave → send → settle); the cluster's Holding rent above the model is allowed
   and counted, as the Citizen's is for the Join.
 - Refusals (nothing sent; JA/EN text each): 429 `SponsorVillageDailyCount` / `SponsorVillageDailySol` /
   `SponsorVillageIpLimit` (with `retryAt`), 429 `SponsorVillageUsed` / `SponsorVillageGuestUsed` — after these five the
@@ -355,6 +357,20 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
 - If an outcome cannot be proven, the log says `the outcome of … stays unknown`, with the payer it holds back. Do not edit
   the state file: point `--rpc` at an endpoint with longer history, or ask r0ze.
 - Closed records go about a day after their transaction could last land (216,000 blocks). Open ones are never removed.
+
+**A free Join or first village that never landed gives its place back.** Its open record keeps what was counted for it
+(`sponsored`: join or village, operator day, wallet, network tag, device key, lamports):
+
+- Closed as `expired`: all of that is taken back in the same write, so once — the day's count and SOL, the wallet's, network's
+  and device's numbers, and a first village's mark in `sponsorVillageDone`. After midnight only that mark is left to take
+  back. Log: `f/relay: the operator-paid PlaceHome … never landed (proven); its place is free again`.
+- Closed as `landed` or `failed`: it stays counted (a failed one did cost its fee).
+- Not decided yet, and the same wallet or device asks again: 503 `RelayPending` with `Retry-After: 15` (`retryIn` in the
+  body); nothing is sent. If it can never be proven, the answer is "used" (429), as for any other used place.
+- It cannot be paid twice: besides the proof, the relay pays only while the Citizen holds no village, and the program itself
+  gives a Citizen one first village, ever (`HOME_GRANTED`), and a wallet one Citizen.
+- A record from before this rule has no `sponsored` and gives nothing back. The same holds for the fee-paid acts (§7). An
+  invite used by a Join that never landed stays used.
 
 **Going back to an older version.** A gateway from before the `expired` outcome was accepted on start (it is written by
 versions since Q-RPB-2, 2026-12-21) refuses a state file that holds one: `relay signed-attempt record is invalid; refusing

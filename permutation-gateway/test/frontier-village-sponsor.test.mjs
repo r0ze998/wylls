@@ -5,7 +5,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEVNET_WORST, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, giveBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 import { firstVillageOf } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
@@ -74,6 +74,39 @@ test('once per wallet and once per guest key EVER (not per day); in-flight count
   assert.equal(store.state.sponsorJoin.count, 0, 'the day ledger rolled over; the once-ever record did not');
   // a Join of the same wallet is still its own (per day) limit
   assert.ok(b.reserve({ wallet: W1, worstLamports: 1 }));
+});
+
+test('giveBack: after a send that never landed the book is what it would be without it, on its own day and later', () => {
+  const W3 = 'SysvarRent111111111111111111111111111111111', G2 = 'Stake11111111111111111111111111111111111111', DAY = 86_400_000;
+  const sends = [   // `cost` null: the RPC never answered, so the worst case is what is counted
+    { wallet: W1, ip: '203.0.113.1', guest: G1, worst: 30_000, cost: 26_000 },
+    { wallet: W2, ip: '203.0.113.1', worst: 30_000, cost: null, dropped: true },
+    { kind: 'village', wallet: W1, ip: '203.0.113.1', guest: G1, worst: 70_000, cost: 69_000 },
+    { kind: 'village', wallet: W2, ip: '203.0.113.1', guest: G2, worst: 70_000, cost: 64_000, dropped: true },
+    { wallet: W3, ip: null, guest: G2, worst: 30_000, cost: 30_000, dropped: true },
+    { kind: 'village', wallet: W3, ip: '198.51.100.7', worst: 70_000, cost: 70_000 },
+  ];
+  const run = list => {
+    const clock = { at: T0 }, { b, store } = book({ limits: { dailyCount: 60, dailyLamports: 1_000_000, perIp: 3 }, now: () => clock.at });
+    const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }), { sponsored } = k.commit(); if (cost !== null) k.settle(cost); return dropped ? sponsored : null; }).filter(Boolean);
+    return { b, store, clock, receipts };
+  };
+  const never = run(sends.filter(s => !s.dropped));
+  for (const days of [0, 1]) {
+    const { b, store, clock, receipts } = run(sends);
+    for (const x of [{ b, clock }, never]) { x.clock.at = T0 + days * DAY; x.b.ledger(); }
+    const full = structuredClone(store.state), kept = structuredClone(receipts);
+    const undo = receipts.map(r => giveBack(store.state, r));
+    assert.deepEqual(store.state, never.store.state, `${days} days later`);
+    undo.reverse().forEach(f => f());
+    assert.deepEqual([store.state, receipts], [full, kept], 'the closing record could not be saved: all as before');
+    for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);   // (as read back from the file)
+    assert.deepEqual(store.state, never.store.state);
+  }
+  // a mark of another day belongs to another send
+  const state = { sponsorVillageDone: { wallets: { [W1]: '2026-12-09' }, guests: {} } };
+  giveBack(state, { kind: 'village', day: '2026-12-07', wallet: W1, lamports: 1 });
+  assert.deepEqual(state.sponsorVillageDone.wallets, { [W1]: '2026-12-09' });
 });
 
 test('per network per day: the first villages\' own count beside the Joins\'', () => {

@@ -394,6 +394,10 @@ const quotaBurst = dailyOverride > 0 ? Math.max(60, dailyOverride * 2) : 60;
 // are given back on top of the new day's allowance when they are refused (quota.mjs `refund`).
 const quotaMost = 2 * quotaBurst;
 
+/** What an open send keeps of the operator's book (join-sponsor.mjs `receipt`; absent in older files): what a send that never landed gives back. */
+const sponsorReceipt = r => isObject(r) && ['join', 'village'].includes(r.kind) && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day)
+  && [r.wallet, r.guest ?? 'x', r.network ?? 'x'].every(k => typeof k === 'string' && k.length >= 1 && k.length <= 64) && nonnegative(r.lamports);
+
 /** Reject malformed persisted budgets and one-time grants before a resumed listener opens. */
 export function validateRelayRecords(state, { prize = false } = {}) {
   if (!Number.isSafeInteger(quotaBurst) || !isObject(state) || !isObject(state.quota) || !isObject(state.invitesUsed)
@@ -441,7 +445,8 @@ export function validateRelayRecords(state, { prize = false } = {}) {
         || typeof attempt.quotaKey !== 'string' || attempt.quotaKey.length < 1 || attempt.quotaKey.length > 300
         || !nonnegative(attempt.day)
         || typeof attempt.moved !== 'string' || attempt.moved.length > 20 || !/^(0|[1-9][0-9]*)$/.test(attempt.moved)
-        || BigInt(attempt.moved) > 0xffff_ffff_ffff_ffffn) {
+        || BigInt(attempt.moved) > 0xffff_ffff_ffff_ffffn
+        || (attempt.sponsored !== undefined && !sponsorReceipt(attempt.sponsored))) {
       throw new Error('relay signed-attempt record is invalid; refusing resume');
     }
   }

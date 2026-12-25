@@ -19,8 +19,11 @@
 // simulation → `ticket.commit()` from `sponsor`'s `beforeSend` (synchronous, written to the state store BEFORE the bytes
 // leave; a failed write refuses the Join: fail closed) → `ticket.settle(actual)` after the RPC accepted it (lowers the
 // lamports from the reserved worst case to fee + moved). A refusal anywhere before the commit calls `ticket.release()`:
-// nothing is counted. After the commit nothing is given back — an ambiguous RPC outcome stays counted (it may have
-// landed), the safe direction for money.
+// nothing is counted. After the commit an ambiguous RPC outcome stays counted (it may have landed), the safe direction for
+// money. Only a send that is PROVEN to have never landed gives its place back (`giveBack`; the proof is agent/fate.mjs
+// `expired`, never time alone): the operator paid nothing for it, and without that a player whose first village was
+// dropped had their one free village paid zero times, for good. What was counted is in the receipt `commit()` returns; it
+// is kept in the send's own record (routes/relay.mjs), so this works after a restart too. The fee-paid acts below have none.
 //
 // item25-actions (r0ze Q-I25-3-3 (a), 2026-12-07 15:05: "the operator relay also pays in-game action fees under the SAME
 // daily cap"): with `--sponsor-acts` the same book also holds the fee-paid ACTS (devnet-play-act.mjs `sponsoredSubmit`
@@ -157,6 +160,38 @@ export function operatorDay(ms, offsetMinutes) {
 
 /** The stored tag of a client address for `day`: never the address itself. */
 export const ipTag = (day, ip) => createHash('sha256').update('wylls-sponsor-join-ip-v1').update('\0').update(day).update('\0').update(addressBucket(String(ip))).digest('hex').slice(0, 16);
+/**
+ * Count one sponsored Join or first village (`d` = 1), or take it back (−1), in every place it stands: the day's totals,
+ * its wallet, network and device, and for a first village the wallets and devices that ever had one. One function for both
+ * ways, so what is given back is exactly what was taken. `r`: the ticket's receipt.
+ */
+function tally(state, r, d) {
+  const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village';
+  const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) counts[k] = n; else delete counts[k]; };
+  const mark = (days, k) => { if (k === undefined || !days) return; if (d > 0) days[k] = r.day; else if (days[k] === r.day) delete days[k]; };
+  if (village) { mark(ever?.wallets, r.wallet); mark(ever?.guests, r.guest); }
+  if (L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
+  L.count = Math.max(0, L.count + d);
+  L.lamports = Math.max(0, L.lamports + d * r.lamports);
+  if (village) { L.villages.count = Math.max(0, L.villages.count + d); step(L.villages.ips, r.network); }
+  else { step(L.wallets, r.wallet); step(L.ips, r.network); step(L.guests, r.guest); }
+}
+/**
+ * Take back what the send with receipt `r` was counted as, in the relay's `state` (not saved here: routes/relay.mjs
+ * `closeAttempts` writes it together with the closed record, so it happens once or not at all). → undo().
+ */
+export function giveBack(state, r) {
+  const before = JSON.stringify([state.sponsorJoin ?? null, state.sponsorVillageDone ?? null]), lamports = r.lamports;
+  tally(state, r, -1);
+  r.lamports = 0;   // (an RPC answer that comes after this has nothing left to lower: `settle`)
+  return () => {
+    const [day, ever] = JSON.parse(before);
+    if (day) state.sponsorJoin = day;
+    if (ever) state.sponsorVillageDone = ever;
+    r.lamports = lamports;
+  };
+}
+
 const short = k => (typeof k === 'string' && k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : String(k));
 /** In flight, per kind: the Joins' per-key maps, and the first villages' (wallets / guests: once ever; ips: per day). */
 const emptyHeld = day => ({ count: 0, lamports: 0, wallets: new Map(), ips: new Map(), guests: new Map(),
@@ -241,7 +276,8 @@ export class JoinSponsorBook {
   /**
    * Hold one Join of `wallet` from `ip` (null: not limited by address — the operator listener) with optional verified
    * `guest` key, costing at most `worstLamports` (fee + allowance). Throws a 429/403 RouteError naming the limit; else
-   * returns the ticket `{commit(), settle(lamports), release(), committed}`.
+   * returns the ticket `{commit(), settle(lamports), release(), committed}`. `commit()` returns `{sponsored}`, the receipt of
+   * what it counted, for the send's own record: `giveBack` takes it when that send is proven to have never landed.
    */
   reserve({ kind = 'join', wallet, ip = null, guest = null, worstLamports }) {
     if (kind !== 'join' && kind !== 'village') throw new Error(`unknown sponsor kind ${kind}`);
@@ -277,8 +313,8 @@ export class JoinSponsorBook {
     hold(1);
     this.metrics.reserved++;
     const day = L.day, book = this;
+    const receipt = { kind, day, wallet, ...(tag === null ? {} : { network: tag }), ...(guest ? { guest } : {}), lamports: worst };
     let state = 'held';
-    let committedLamports = 0;
     return {
       kind,
       get committed() { return state === 'committed'; },
@@ -288,18 +324,7 @@ export class JoinSponsorBook {
         const { L: now, done: ever } = book.ledger();
         if (now.day !== day) throw book.refuse(503, R.dayChanged[0], say(R.dayChanged), {}, who);
         const before = JSON.stringify(now), beforeDone = JSON.stringify(ever);
-        now.count += 1;
-        now.lamports += worst;
-        if (V) {
-          now.villages.count += 1;
-          if (tag !== null) now.villages.ips[tag] = (now.villages.ips[tag] ?? 0) + 1;
-          ever.wallets[wallet] = day;
-          if (guest) ever.guests[guest] = day;
-        } else {
-          now.wallets[wallet] = (now.wallets[wallet] ?? 0) + 1;
-          if (tag !== null) now.ips[tag] = (now.ips[tag] ?? 0) + 1;
-          if (guest) now.guests[guest] = (now.guests[guest] ?? 0) + 1;
-        }
+        tally(book.store.state, receipt, 1);
         try { book.store.save(); } catch {
           book.store.state.sponsorJoin = JSON.parse(before);
           book.store.state.sponsorVillageDone = JSON.parse(beforeDone);
@@ -307,20 +332,20 @@ export class JoinSponsorBook {
         }
         hold(-1);
         state = 'committed';
-        committedLamports = worst;
         book.metrics.committed++;
         if (V) book.metrics.villages = (book.metrics.villages ?? 0) + 1;
+        return { sponsored: receipt };
       },
       /** After the RPC accepted it: what it really cost (fee + lamports moved), never above the reserved worst case. */
       settle(actual) {
         if (state !== 'committed') return;
-        const a = Math.min(Math.max(0, Number(actual)), committedLamports);
+        const a = Math.min(Math.max(0, Number(actual)), receipt.lamports), over = receipt.lamports - a;
         const { L: now } = book.ledger();
+        receipt.lamports = a;   // (what would be given back is what is counted, saved in the same write)
         if (now.day === day) {
-          now.lamports = Math.max(0, now.lamports - (committedLamports - a));
+          now.lamports = Math.max(0, now.lamports - over);
           try { book.store.save(); } catch { /* the larger figure stays counted: the safe direction */ }
         }
-        committedLamports = a;
         state = 'settled';
         book.metrics.settled++;
         book.log(`${V ? 'f/relay first village' : 'f/join'} sponsored (wallet ${short(wallet)}; day ${day} ${now.count}/${lim.dailyCount} sponsored, ${now.villages?.count ?? 0} first villages, ${now.lamports}/${lim.dailyLamports} lamports)`);
