@@ -39,6 +39,12 @@ function measure(min) {
   words.forEach(([a, n], i) => { for (const [b, m] of words.slice(i + 1, i + 40)) if (n !== m && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) out.push(`words over words: ${n.data.trim()} / ${m.data.trim()}`); });
   const oneLine = e => new Set(rects(e).map(r => Math.round(r.bottom / 8))).size <= 1;
   for (const e of body.querySelectorAll('.hl-go .muted, .mine-mark')) if (!oneLine(e)) out.push(`broken over two lines: ${say(e)} in "${say(e.closest('li'))}"`);
+  // a nation's mark stands on the line of the name after it (in the desktop's narrower drawer a long name still has no room beside it)
+  if (innerWidth < 760) for (const m of body.querySelectorAll('.war-digest .swatch')) {
+    const w = document.createTreeWalker(m.closest('li'), NodeFilter.SHOW_TEXT); w.currentNode = m; let n = w.nextNode(); while (n && !n.data.trim()) n = w.nextNode();
+    const at = n.data.search(/\S/), g = document.createRange(); g.setStart(n, at); g.setEnd(n, at + 1);
+    const a = m.getBoundingClientRect(), b = g.getBoundingClientRect(); if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 4) out.push(`a mark parted from its name: ${say(m.closest('li'))}`);
+  }
   let wrapped = 0;
   for (const s of body.querySelectorAll('.war-digest .hl-go > span')) {
     const lefts = new Map(); const tw = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
