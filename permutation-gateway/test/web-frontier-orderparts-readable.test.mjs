@@ -55,7 +55,13 @@ test('English is untouched', () => {
 
 test('the columns that hold them take them through whole(), the bar\'s button for every text it is given', () => {
   const hand = readFileSync(new URL('../../permutation-server/web/frontier/hud/hand.mjs', import.meta.url), 'utf8');
-  for (const s of ['const tookWords = secs => whole(tookSaid(secs)), unitGood = unit => whole(goodSaid(unit));', '<span class="hand-why">${whole(b.why)}</span>', '<span class="num">${whole(b.figure)}</span>', "${icon('hourglass')}${tookWords(o.secs)}</span>", '<span class="fan-why">${whole(own)}</span>', '<span class="unit-tok-good">${unitGood(unit)}</span>', '<span class="num">${whole(q.running ? leftWords(q.doneIn) :']) assert.equal(hand.split(s).length, 2, s);
+  for (const s of ['const tookWords = secs => whole(tookSaid(secs)), unitGood = unit => whole(goodSaid(unit));', '<span class="hand-why">${wholeSpans(b.why)}</span>', '<span class="num">${whole(b.figure)}</span>', "${icon('hourglass')}${tookWords(o.secs)}</span>", '<span class="fan-why">${wholeSpans(own)}</span>', '<span class="unit-tok-good">${unitGood(unit)}</span>', '<span class="num">${whole(q.running ? leftWords(q.doneIn) :']) assert.equal(hand.split(s).length, 2, s);
+});
+
+test('the village drawer takes them held too (every reason, time and use of the shared list), as spans: its text stays as written', () => {
+  const src = readFileSync(new URL('../../permutation-server/web/frontier/screens/holding.mjs', import.meta.url), 'utf8');
+  for (const s of ['${wholeSpans(tookWords(c.secs))}', '${wholeSpans(p.running ? leftWords(p.doneIn) : tookWords(p.secs))}', '${wholeSpans(shortWords(c.short))}', '${wholeSpans(shortWords(p.short))}', '${wholeSpans(shortWords(trainShort))}', '${wholeSpans(unitGood(x.unit))}', "${wholeSpans(whyText('QueueFull', { tier: Number(m.settled.tier ?? 0), freeIn }))}"]) assert.equal(src.split(s).length, 2, s);
+  assert.doesNotMatch(src, /\$\{(?:tookWords|leftWords|shortWords|unitGood|whyText)\(/, 'none of them drawn bare');
 });
 
 test('a cost names itself to a screen reader, and what is short is marked by more than its colour', () => {

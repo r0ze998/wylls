@@ -11,17 +11,17 @@ const TEXTS = Object.keys(EN), ENGLISH = Object.values(EN).filter(x => typeof x 
 /** A text as it reads: no joiner, no zero-width space, no span round a word, a no-break space as a space. */
 const read = x => [x].flat(Infinity).map(String).join('').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1').replace(/[\u2060\u200b]/g, '').replaceAll('\u00a0', ' ');
 
-test('the file gives four things and nothing else: a new one is to be held to the checks below', () => {
-  assert.deepEqual(Object.keys(JL).sort(), ['sideEnd', 'titleLines', 'unparted', 'whole']);
+test('the file gives five things and nothing else: a new one is to be held to the checks below', () => {
+  assert.deepEqual(Object.keys(JL).sort(), ['sideEnd', 'titleLines', 'unparted', 'whole', 'wholeSpans']);
   assert.ok(TEXTS.length > 3000 && ENGLISH.length > 3000, `${TEXTS.length} texts, ${ENGLISH.length} English`);
 });
 
 test('every Japanese text of the game reads the same after it', () => {
-  for (const f of ['whole', 'unparted', 'titleLines']) for (const s of TEXTS) assert.equal(read(JL[f](s)), read(s), `${f}: ${s}`);
+  for (const f of ['whole', 'wholeSpans', 'unparted', 'titleLines']) for (const s of TEXTS) assert.equal(read(JL[f](s)), read(s), `${f}: ${s}`);
 });
 
 test('every English text comes back as it is', () => {
-  for (const s of ENGLISH) { assert.equal(JL.whole(s), s); assert.equal(JL.titleLines(s), s); assert.deepEqual(JL.unparted(s), [s]); }
+  for (const s of ENGLISH) { assert.equal(JL.whole(s), s); assert.equal(JL.titleLines(s), s); assert.deepEqual(JL.unparted(s), [s]); assert.deepEqual(JL.wholeSpans(s), [s]); }
 });
 
 test('whole(): a word is held by joiners between its letters only, never two words together, never wider than a phone\'s button', () => {
@@ -32,7 +32,9 @@ test('whole(): a word is held by joiners between its letters only, never two wor
     for (const run of t.match(/(?:.\u2060)+./gu) ?? []) { held++; const w = read(run); assert.ok(w.replace(/^[\d,.]+ ?/, '').length <= 6, `${w} in ${s}`); }
   }
   assert.ok(held > 1000, String(held));
-  for (const x of [null, undefined, 3, { a: 1 }]) assert.equal(JL.whole(x), x, 'anything but a text passes');
+  for (const x of [null, undefined, 3, { a: 1 }]) { assert.equal(JL.whole(x), x, 'anything but a text passes'); assert.equal(JL.wholeSpans(x), x); }
+  // the spans hold the same words, and put no letter into the text
+  for (const s of TEXTS) assert.equal(JL.wholeSpans(s).map(String).join('').replace(/<span class="nowrap">([^<]*)<\/span>/g, (_, w) => [...w.replace(' ', '\u00a0')].join('\u2060')), JL.wholeSpans(s).some(x => typeof x !== 'string') ? JL.whole(s) : s, s);
 });
 
 test('sideEnd(): a province\'s name may be parted after its side, before its ring; a name of coordinates never', () => {

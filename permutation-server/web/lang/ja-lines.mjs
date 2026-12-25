@@ -17,6 +17,9 @@ const HELD = /[\d,]+ (?:ターン|つ)|[\d.]+倍|受け取る|動かせま(?:せ
 /** A text for such a column: those words held whole by U+2060 between their letters (no width, not drawn), and a number with its unit by U+00A0. Anything but a text passes. */
 export const whole = s => (typeof s === 'string' ? s.replace(HELD, w => [...w.replace(' ', '\u00a0')].join('\u2060')) : s);
 
+/** The same words held by a span, for a text that is read back from the page (a button's reason: app.mjs refuseInPlace says it and looks up its English): there it stays as it was written. */
+export const wholeSpans = s => (typeof s === 'string' ? s.split(new RegExp(`(${HELD.source})`)).map((x, i) => (i % 2 ? html`<span class="nowrap">${x}</span>` : x)) : s);
+
 /** A sentence under `auto-phrase`, with the words that rule parts (「と / なりの」, 「落と / して」, 「そろ / うまで」) each in one piece. By a span: a joiner would move the phrases around it. */
 export const unparted = s => String(s).split(/(となりの|落として|そろうまで)/).map((x, i) => (i % 2 ? html`<span class="nowrap">${x}</span>` : x));
 

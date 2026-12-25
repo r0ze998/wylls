@@ -84,7 +84,8 @@ async function measure({ min, place, code, only }) {
   if (place) {
     const X = { Resting: { turn: 1234 }, Stamina: { stamina: 3, need: 74, turn: 1234 }, QueueFull: { tier: 3, freeIn: 86_000 }, QueueFullWar: { tier: 3, freeIn: 9e6 }, Insufficient: { short: [0, 1, 2, 3, 4].map(r => ({ r, need: 29_999 })) }, AboveWalls: { walls: true } };
     const words = code === 'QueueFullWar' ? (() => { globalThis.__terms = { on: true, left: 3 }; const t = OP.whyText('QueueFull', X.QueueFullWar); globalThis.__terms = { on: false, left: null }; return t; })() : OP.whyText(code === 'AboveWalls' ? 'AboveCap' : code, X[code] ?? {});
-    if (place === 'fan') for (const k of document.querySelectorAll(/Walls/.test(code) ? '#hand-pop .fan-tok:last-child' : '#hand-pop .fan-tok')) { k.querySelector('.fan-why')?.remove(); const w = document.createElement('span'); w.className = 'fan-why'; w.textContent = words; k.append(w); k.classList.add('off'); k.setAttribute('aria-disabled', 'true'); }
+    if (place === 'fan') for (const k of document.querySelectorAll(/Walls/.test(code) ? '#hand-pop .fan-tok:last-child' : '#hand-pop .fan-tok')) { k.querySelector('.fan-why')?.remove(); const w = document.createElement('span'); w.className = 'fan-why'; w.innerHTML = String((await import('/util.mjs')).html`${(await import('/lang/ja-lines.mjs')).wholeSpans(words)}`);   // (as hud/hand.mjs draws it)
+      k.append(w); k.classList.add('off'); k.setAttribute('aria-disabled', 'true'); }
     else if (place === 'card') { document.querySelector('#hand-pop .pop-why').textContent = words; }
     else if (place === 'drawer') { let p = document.querySelector('#hp-build > .blocked'); if (!p) { p = document.createElement('p'); p.className = 'blocked'; document.querySelector('#hp-build').append(p); } p.textContent = words; }
     else {   // (a bar's button: the page's own renderer with the reason on it)
@@ -100,6 +101,9 @@ async function measure({ min, place, code, only }) {
   const nodes = []; for (const r of roots) { const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.data.trim() && shown(n.parentElement)) nodes.push(n); }
   const rects = (n, a, b) => { const g = document.createRange(); if (a === undefined) g.selectNodeContents(n); else { g.setStart(n, a); g.setEnd(n, b); } return [...g.getClientRects()].filter(r => r.width > 1); };
   const mine = nodes.filter(n => top.some(e => e.contains(n))), lines = nodes.flatMap(n => rects(n).map(r => [r, n]));
+  // (one text drawn in pieces, the words held by a span (lang/ja-lines.mjs wholeSpans) among them, is read as one: a word may stand across two pieces)
+  const runs = []; for (const n of nodes) { const own = n.parentElement.matches('span.nowrap') ? n.parentElement.parentElement : n.parentElement, last = runs.at(-1); if (last?.own === own) { last.nodes.push(n); last.data += n.data; } else runs.push({ own, nodes: [n], data: n.data }); }
+  const inRun = (u, a, b) => { const g = document.createRange(), to = (i, end) => { for (const n of u.nodes) { if (i < n.data.length || (end && i === n.data.length)) return [n, i]; i -= n.data.length; } }; g.setStart(...to(a, false)); g.setEnd(...to(b, true)); return [...g.getClientRects()].filter(r => r.width > 1); };
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
   for (const e of top) {
     for (let p = e; p && !roots.includes(p.parentElement); p = p.parentElement) { const s = getComputedStyle(p); if ((/hidden|clip/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) || (/hidden|clip/.test(s.overflowY) && p.scrollHeight > p.clientHeight + 2)) { out.push(`cut by ${p.className}: ${one(e.textContent)}`); break; } }
@@ -118,7 +122,7 @@ async function measure({ min, place, code, only }) {
   const units = /[\d.,:/]+\s?(?:ターン|時間|分|日|倍|つ|人|回)|×[\d.]+/g;
   // (「調べて | いない」 is a good break: the segmenter's own piece 「てい」 lies over it)
   // (the words are found in the text without its joiners, U+2060, and measured where they stand in the drawn one)
-  for (const n of mine) { const at = [...n.data].flatMap((c, i) => (c === '\u2060' ? [] : [i])), text = n.data.replaceAll('\u2060', '').replaceAll('\u00a0', ' '), whole = [...[...seg.segment(text)].filter(s => s.isWordLike && s.segment.length > 1 && s.segment !== 'てい').map(s => [s.index, s.segment]), ...[...text.matchAll(units)].map(m => [m.index, m[0]])]; for (const [i, w] of whole) if (new Set(rects(n, at[i], at[i + w.length - 1] + 1).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w} in ${one(text)}`); }
+  for (const n of runs.filter(u => u.nodes.some(x => mine.includes(x)))) { const at = [...n.data].flatMap((c, i) => (c === '\u2060' ? [] : [i])), text = n.data.replaceAll('\u2060', '').replaceAll('\u00a0', ' '), whole = [...[...seg.segment(text)].filter(s => s.isWordLike && s.segment.length > 1 && s.segment !== 'てい').map(s => [s.index, s.segment]), ...[...text.matchAll(units)].map(m => [m.index, m[0]])]; for (const [i, w] of whole) if (new Set(inRun(n, at[i], at[i + w.length - 1] + 1).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w} in ${one(text)}`); }
   // contrast: the colour of the words over what is painted behind them (translucent layers composited, a gradient by its nearer stop)
   const rgba = s => { const m = /rgba?\(([^)]+)\)/.exec(s); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [r, g, b, a]; };
   const lum = c => { const f = x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); }, over = (t, u) => [0, 1, 2].map(i => t[i] * t[3] + u[i] * (1 - t[3]));

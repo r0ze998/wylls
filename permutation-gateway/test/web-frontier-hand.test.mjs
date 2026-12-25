@@ -38,8 +38,8 @@ const FIX = new URL('fixtures/frontier/', import.meta.url);
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('season.json', FIX), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
 const id = seq => hostId({ p: 2, q: 0, site: 3, gen: 1, seq });
-// (as it reads: without the joiners and no-break spaces that keep a word on one line, lang/ja-lines.mjs)
-const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ');
+// (as it reads: without the joiners, the no-break spaces and the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 
 function world({ tier = 1, state = 2, finalTs = 0, reserve = [400, 0, 0, 0, 0, 0, 100, 0], queue = [], stores = [1220, 815, 662, 305, 122, 90, 40, 20], entries = null, transit = [], explore = null, now = 1_000, nowBell = 42 } = {}) {
   const base = [40, 30, 20, 15, 0, 15, 5, 0].map(b => BigInt(Math.floor((b * (100 + [0, 50, 100, 175][tier])) / 100) * 1000));

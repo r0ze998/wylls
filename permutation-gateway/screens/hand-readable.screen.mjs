@@ -106,6 +106,9 @@ function measure(min) {
   const all = sel => roots.flatMap(r => [...r.querySelectorAll(sel)]).filter(e => e.getClientRects().length && seen(e));
   const nodes = []; for (const r of roots) { const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.data.trim() && n.parentElement.getClientRects().length && seen(n.parentElement) && !n.parentElement.closest('option')) nodes.push(n); }
   const rects = (n, a, b) => { const g = document.createRange(); if (a === undefined) g.selectNodeContents(n); else { g.setStart(n, a); g.setEnd(n, b); } return [...g.getClientRects()].filter(r => r.width > 1); };
+  // (one text drawn in pieces, the words held by a span (lang/ja-lines.mjs wholeSpans) among them, is read as one: a word may stand across two pieces)
+  const runs = []; for (const n of nodes) { const own = n.parentElement.matches('span.nowrap') ? n.parentElement.parentElement : n.parentElement, last = runs.at(-1); if (last?.own === own) { last.nodes.push(n); last.data += n.data; } else runs.push({ own, nodes: [n], data: n.data }); }
+  const inRun = (u, a, b) => { const g = document.createRange(), to = (i, end) => { for (const n of u.nodes) { if (i < n.data.length || (end && i === n.data.length)) return [n, i]; i -= n.data.length; } }; g.setStart(...to(a, false)); g.setEnd(...to(b, true)); return [...g.getClientRects()].filter(r => r.width > 1); };
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
   for (const r of roots) { const b = r.getBoundingClientRect(); if (r.dataset.mode !== 'fan' && (b.left < -1 || b.right > innerWidth + 1 || b.top < 0 || b.bottom > innerHeight + 1)) out.push(`#${r.id} runs off the screen: ${[b.left, b.top, b.right, b.bottom].map(Math.round)}`); if (r.scrollWidth > r.clientWidth + 1) out.push(`#${r.id} scrolls sideways`); }
   const scrolls = e => { for (let p = e; p && !roots.includes(p); p = p.parentElement) if (p.scrollWidth > p.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(p).overflowX)) return p; return null; };
@@ -117,7 +120,7 @@ function measure(min) {
   const keys = all('button, a[href], input, select, summary');
   for (const k of keys) { const t = k.closest('label') ?? k, r = t.getBoundingClientRect(), q = k.getBoundingClientRect(); if (Math.max(r.height, q.height) < min - .5 || Math.max(r.width, q.width) < min - .5) out.push(`a key of ${q.width | 0} x ${q.height | 0}: ${k.dataset.bind ?? (say(k.textContent) || k.getAttribute('aria-label'))}`); }
   const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' }), broken = [];
-  for (const n of nodes) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && !s.segment.includes('\u00ad') && new Set(rects(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${s.segment} in ${say(n.data)}`);
+  for (const n of runs) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && !s.segment.includes('\u00ad') && new Set(inRun(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${s.segment} in ${say(n.data)}`);
   // contrast: the words' colour over what is painted behind them (translucent layers composited, a gradient by its worst stop)
   const rgba = s => { const m = /rgba?\(([^)]+)\)/.exec(s); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [r, g, b, a]; };
   const lum = c => { const f = x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); }, over = (t, u) => [0, 1, 2].map(i => t[i] * t[3] + u[i] * (1 - t[3]));

@@ -86,10 +86,13 @@ function measure([min, sel, want]) {
   const box = root.closest('#panel-body') ?? root, out = [], hid = e => !!e.closest('.visually-hidden, [aria-hidden="true"]') || getComputedStyle(e).visibility !== 'visible', say = s => s.replace(/\s+/g, ' ').trim().slice(0, 50);
   const nodes = []; { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.data.trim() && !hid(n.parentElement)) nodes.push(n); }
   const rects = (n, a, b) => { const g = document.createRange(); if (a === undefined) g.selectNodeContents(n); else { g.setStart(n, a); g.setEnd(n, b); } return [...g.getClientRects()].filter(r => r.width > 1); };
+  // (one text drawn in pieces, the words held by a span (lang/ja-lines.mjs wholeSpans) among them, is read as one: a word may stand across two pieces)
+  const runs = []; for (const n of nodes) { const own = n.parentElement.matches('span.nowrap') ? n.parentElement.parentElement : n.parentElement, last = runs.at(-1); if (last?.own === own) { last.nodes.push(n); last.data += n.data; } else runs.push({ own, nodes: [n], data: n.data }); }
+  const inRun = (u, a, b) => { const g = document.createRange(), to = (i, end) => { for (const n of u.nodes) { if (i < n.data.length || (end && i === n.data.length)) return [n, i]; i -= n.data.length; } }; g.setStart(...to(a, false)); g.setEnd(...to(b, true)); return [...g.getClientRects()].filter(r => r.width > 1); };
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
   if (box.scrollWidth > box.clientWidth + 1) out.push(`scrolls sideways: ${box.scrollWidth} > ${box.clientWidth}`);
   // the sentence itself: each line of it is on top where it stands, once brought to the middle of its box
-  const mine = nodes.filter(n => flat(want).includes(flat(n.data)) && flat(n.data).length > 5 || flat(n.data).includes(flat(want)));
+  const said = runs.filter(n => flat(want).includes(flat(n.data)) && flat(n.data).length > 5 || flat(n.data).includes(flat(want))), mine = said.flatMap(u => u.nodes);
   const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
   for (const n of mine) {
     const p = n.parentElement; p.scrollIntoView({ block: 'center' });
@@ -107,11 +110,11 @@ function measure([min, sel, want]) {
   const keys = [...root.querySelectorAll('button')].filter(k => k.getBoundingClientRect().width && !hid(k));
   for (const k of keys) { const r = k.getBoundingClientRect(); if (r.width < min - .5 || r.height < min - .5) out.push(`a key of ${Math.round(r.width)} x ${Math.round(r.height)}: ${say(k.textContent) || k.dataset.act}`); }
   const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' }), broken = [], lines = [];
-  for (const n of mine) {
-    for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && new Set(rects(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(s.segment);
-    let y = null; for (let i = 0; i < n.data.length; i++) { const r = rects(n, i, i + 1)[0]; if (!r) { if (lines.length) lines[lines.length - 1] += n.data[i]; continue; } if (y === null || r.top > y + 6) { lines.push(''); y = r.top; } lines[lines.length - 1] += n.data[i]; }
+  for (const n of said) {
+    for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && new Set(inRun(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(s.segment);
+    let y = null; for (let i = 0; i < n.data.length; i++) { const r = inRun(n, i, i + 1)[0]; if (!r) { if (lines.length) lines[lines.length - 1] += n.data[i]; continue; } if (y === null || r.top > y + 6) { lines.push(''); y = r.top; } lines[lines.length - 1] += n.data[i]; }
   }
-  return { out: [...new Set(out)], broken, lines, least: globalThis.__least, said: mine.length };
+  return { out: [...new Set(out)], broken, lines, least: globalThis.__least, said: said.length };
 }
 
 describe('the sentences of the first session', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) {

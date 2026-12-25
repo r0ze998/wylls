@@ -24,7 +24,7 @@
 // (controller.mjs). Every number comes from hud/rulebook.mjs.
 import { html, raw } from '../../util.mjs';
 import { L, t, fmtNum } from '../../lang.mjs';
-import { whole } from '../../lang/ja-lines.mjs';
+import { whole, wholeSpans } from '../../lang/ja-lines.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
@@ -312,7 +312,8 @@ const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${Strin
 // (p3-hand-phone-readability-1225, p3-orderparts-phone-readability-1225) A Japanese line of the bar's note and of its cards ends
 //  between phrases, not inside a word (「進｜軍の時間」): people/leaders.css says so of `.hand-note` and `.hand-pop`. A button of
 //  the bar, a unit's token and a building's are narrower than many a phrase, which would then run out of them: there `whole`
-//  holds single words (lang/ja-lines.mjs). Only as the text is drawn: a title, a label and a comparison have it as it is.
+//  holds single words (lang/ja-lines.mjs). Only as the text is drawn: a title, a label and a comparison have it as it is,
+//  and so has a reason (`wholeSpans`): app.mjs refuseInPlace reads it back from the button.
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 /** A button's word on two lines, parted at the space nearest its middle, where one line is wider than the button: "March on a keep" ran over its neighbours on a phone, "Prepare a boundary route" out of its button on a desktop. A word without a space (Japanese) stays as it is. */
 function wordLines(word) {
@@ -336,7 +337,7 @@ function button(b) {
   return html`<button type="button" class="hand-btn hand-${b.id}${b.proto ? ' hand-proto' : ''}${b.tone ? ` tone-${b.tone}` : ''}${b.quiet ? ' quiet' : ''}${off ? ' off' : ''}" data-act="${b.act}" data-hand="${b.id}" ${dataAttrs(b.data)}
     ${raw(off ? 'aria-disabled="true"' : '')} ${raw(b.pressed !== undefined ? `aria-pressed="${b.pressed && !off ? 'true' : 'false'}"` : '')} title="${off ? b.why : b.hint ?? ''}">
     <span class="hand-ic">${icon(b.icon)}</span><span class="hand-word">${wordLines(b.word)}</span>${b.proto ? proto.tagHtml() : ''}
-    ${b.why && !b.said ? html`<span class="hand-why">${whole(b.why)}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${whole(b.figure)}</span></span>`}
+    ${b.why && !b.said ? html`<span class="hand-why">${wholeSpans(b.why)}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${whole(b.figure)}</span></span>`}
   </button>`;
 }
 
@@ -388,7 +389,7 @@ function buildFan(model, FS = null) {
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
       <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
       ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
-      ${own ? html`<span class="fan-why">${whole(own)}</span>` : ''}</button>`;
+      ${own ? html`<span class="fan-why">${wholeSpans(own)}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
   const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${whole(q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`)}</span></li>`)}</ol>` : '';

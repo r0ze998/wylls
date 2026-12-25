@@ -22,6 +22,7 @@ import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, HOLDING_STATES, err
 import { storesAt, storeExactAt, holdingFacts, BUILD_ITEMS, buildItemOf, UNIT_ORDER, SETTLER, actionBlocks, ticketTimes, queueBuildingItem, trainingQuote, baseProduction, garrisonRoom } from '../fland.mjs';
 import { settled, buildOffers, promotionOffer, queueNow, queueSlots, trainCost, shortOf, ITEM_TIER_UP } from '../hud/rulebook.mjs';
 import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, whyText } from '../hud/orderparts.mjs';
+import { wholeSpans } from '../../lang/ja-lines.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { span, fullWords, NEAR_FULL_SECS, perRate } from '../hud/hud.mjs';
@@ -516,8 +517,8 @@ function buildRow(c, why, have, FS = null, queue = null) {
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
     <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
-    <span class="br-meta">${icon('hourglass')}${tookWords(c.secs)}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
-    ${c.short.length ? html`<span class="br-short">${shortWords(c.short)}</span>` : ''}
+    <span class="br-meta">${icon('hourglass')}${wholeSpans(tookWords(c.secs))}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
+    ${c.short.length ? html`<span class="br-short">${wholeSpans(shortWords(c.short))}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
 }
 
@@ -525,8 +526,8 @@ function buildRow(c, why, have, FS = null, queue = null) {
 function promotionRow(p, why, have) {
   return html`<li class="build-row promo-row${p.short.length ? ' short' : ''}"><span class="res-coin">${icon('tierup')}</span>
     <span class="br-main"><strong>${L`${TIERS[p.to]}への昇格`}</strong><span class="br-yield">${L`産出 +${p.gives.prodPct[1]}% · 蔵 ${fmtNum(p.gives.cap[1])} · 建設 ${p.gives.slots[1]} つ · 村のまわり ${p.gives.radius[1]} マス`}</span></span>
-    <span class="br-meta">${icon('hourglass')}${p.running ? leftWords(p.doneIn) : tookWords(p.secs)}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
-    ${p.short.length && !p.running ? html`<span class="br-short">${shortWords(p.short)}</span>` : ''}
+    <span class="br-meta">${icon('hourglass')}${wholeSpans(p.running ? leftWords(p.doneIn) : tookWords(p.secs))}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
+    ${p.short.length && !p.running ? html`<span class="br-short">${wholeSpans(shortWords(p.short))}</span>` : ''}
     ${p.running ? stamp(L`昇格中`, 'warn') : html`<button type="button" class="btn small br-go" data-act="build" data-item="${ITEM_TIER_UP}" aria-label="${L`${TIERS[p.to]}への昇格を始める`}" ${raw(why ? 'disabled' : '')}>${L`昇格`}</button>`}</li>`;
 }
 
@@ -538,7 +539,7 @@ function unitPicks(f, list, legend, { costs = false, have = null, selected = 0, 
   return html`<div class="unit-picks${costs ? ' unit-picks-costs' : ''}" role="radiogroup" aria-label="${legend}">${list.map((x, k) => html`<label class="unit-pick"><input type="radio" name="unit" value="${x.unit}" ${raw(x.unit === selected ? 'checked' : '')}>
     <img class="unit-card f${f}" src="${miniCardUrl(f, MINI_KINDS[x.unit])}" alt="" width="44" height="55" loading="lazy" decoding="async">
     <span class="unit-name">${UNITS[UNIT_ORDER[x.unit]]}</span>${x.troops !== undefined ? html`<span class="unit-n">${fmtNum(x.troops)}</span>` : ''}
-    ${costs ? html`<span class="unit-good">${unitGood(x.unit)}</span><span class="unit-cost">${L`100人`} ${costChips(trainCost(x.unit, 100, programVersion, techs), have)}</span>` : ''}</label>`)}</div>`;
+    ${costs ? html`<span class="unit-good">${wholeSpans(unitGood(x.unit))}</span><span class="unit-cost">${L`100人`} ${costChips(trainCost(x.unit, 100, programVersion, techs), have)}</span>` : ''}</label>`)}</div>`;
 }
 
 /**
@@ -746,7 +747,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
     <ul class="build-list">${shown.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}</ul>
     ${rest.length ? fold('v-build', L`ほかの建物（${fmtNum(rest.length)}）`, html`<ul class="build-list">${rest.map(c => buildRow(c, whyOf(c), m.have, FS, queueFull ? { freeIn } : null))}${s1On() && !workshopOffered(FS) ? html`<li class="muted" data-workshop="lane">${L`工房はこの試験世界では建てられません（工房を貸す・権利を出す試験世界 --coexist でだけ建てられます）。`}</li>` : ''}</ul>`) : ''}
     ${m.promotion ? html`<ul class="build-list">${promotionRow(m.promotion, whyOf(m.promotion), m.have)}</ul>` : ''}
-    ${queueFull ? html`<p class="blocked">${whyText('QueueFull', { tier: Number(m.settled.tier ?? 0), freeIn })}</p>` : ''}
+    ${queueFull ? html`<p class="blocked">${wholeSpans(whyText('QueueFull', { tier: Number(m.settled.tier ?? 0), freeIn }))}</p>` : ''}
     ${blockedLine(m.blocks.Build)}</section>`;
 
   // (the cheapest hundred the stores cannot pay for: the button says so instead of sending an order the program refuses)
@@ -758,7 +759,7 @@ ${full.length ? html`<span class="muted">${L`${full.map(s => RESOURCES[s.resourc
     <p class="muted training-hundred">${L`費用は100人ごとです。100人に満たない分も100人分かかります（10人でも100人分）。`}</p>
     <p class="muted">${L`いま訓練できる人数 ${fmtNum(training.max)}（一隊の上限まで）`}</p>
     <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Train.length || !training.affordable || trainN > 30000 || trainShort.length ? 'disabled' : '')}>${L`訓練する`}</button></div>
-    ${trainShort.length ? html`<p class="blocked">${shortWords(trainShort)}</p>` : ''}
+    ${trainShort.length ? html`<p class="blocked">${wholeSpans(shortWords(trainShort))}</p>` : ''}
     ${blockedLine(m.blocks.Train)}</form>`;
   const ms = musterShown(FS, m.rawHolding, reserve);
   const musterForm = html`<form class="vform" id="hp-muster" data-form="muster">
