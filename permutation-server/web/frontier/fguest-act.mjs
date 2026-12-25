@@ -15,11 +15,12 @@
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
 import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
-import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_MARCH_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
 import { L } from '../lang.mjs';
+import { againOf, againPart } from './fagain.mjs';
 
 export const SPONSORED_ACT_MAX_BYTES = 16 * 1024;
 export const SPONSORED_ACT_TIMEOUT_MS = 30_000;
@@ -35,14 +36,10 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
 
-/** The marches the gateway pays for, by its own info answer (`marches`), that this page can send (fguest-march.mjs); none = off, or a gateway from before the switch. */
-export const sponsoredMarchNames = info => Object.freeze(object(info?.marches) && info.marches.sponsored === true && Array.isArray(info.marches.commands)
-  ? info.marches.commands.filter(n => n === 'Depart' && DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
-
 /** The world does not pay marches (yet): said before anything is written, and after a refusal that says so. */
 export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
 
-/** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true`. */
+/** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true` and, where the relay names one, when to ask again (fagain.mjs). */
 export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);
 /** The same POST to `path` (the fee-paid march's route: fguest-march.mjs). */
 export async function postSponsored(origin, path, body, { fetch: fetcher = (...a) => globalThis.fetch(...a), timeoutMs = SPONSORED_ACT_TIMEOUT_MS } = {}) {
@@ -55,8 +52,7 @@ export async function postSponsored(origin, path, body, { fetch: fetcher = (...a
   } catch { fail('LocalActNoAnswer'); } finally { clearTimeout(timer); }
   check(typeof raw === 'string' && raw.length <= SPONSORED_ACT_MAX_BYTES, 'LocalActTooLarge');
   let value; try { value = JSON.parse(raw); } catch { fail('LocalActNoAnswer'); }
-  // (`retryAt`: when the day's limit is over, unix seconds — the operator's own words stand beside the code, not in `detail`)
-  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail, ...(Number.isSafeInteger(value?.retryAt) ? { retryAt: value.retryAt } : {}) });
+  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail, ...againOf(value, res.headers) });
   return value;
 }
 
@@ -103,12 +99,12 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
     return { ok: true, signature: answer.signature, message, feePayer: ctx.fee_payer, lastValidBlockHeight: height, bytes: wire.length, sponsored: true };
   } catch (e) {
     const code = codeOf(e, 'LocalActFailed');
-    if (!attempted) return no(code, statusOf(e));
+    if (!attempted) return no(code, { ...statusOf(e), ...againPart(e) });
     // A refusal the relay states: every one but "the send was refused" is made BEFORE its one send (the validation, the
     // caps, the simulation, the book). The runner's definite "not taken" carries the program's code.
     if (e?.refused === true && code !== 'LocalActSendRefused') {
       const pc = e.detail?.program_code;
-      return no(code, { ...statusOf(e), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) });
+      return no(code, { ...statusOf(e), ...againPart(e), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) });
     }
     // The send was attempted, or no believable answer came: with the relay's signature the act is followed, without it
     // nothing can be asked — said as that, and never built again by this call.

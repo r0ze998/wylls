@@ -7,12 +7,13 @@
 // (web-frontier-errors.test.mjs, W3-F, checks it; web-lang checks the
 // English).
 import { s1On } from './fs1.mjs';
-import { L, lazyTable, fmtNum } from '../lang.mjs';
+import { L, lang, lazyTable, fmtNum } from '../lang.mjs';
 import { CIV_NAMES } from '../i18n.mjs';
 import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
 import { ERRORS } from './abi.mjs';
 import { ERRORS as CQ_ERRORS } from '../sdk/frontier/abi-v2-errors.mjs';
+import { againAt, againText, clockText } from './fagain.mjs';
 
 /** The nations' colours: the Frontier's own table (palette.mjs: the colours of the six leaders' clothes), in v9's faction order. */
 export { NATION_FILL as FACTION_COLORS };
@@ -502,6 +503,8 @@ const CLIENT_TEXT = {
   LocalMarchShape: () => L`命令の内容の形が正しくありません。送っていません。`,
   LocalActNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
   LocalMarchNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  LocalActRpcUnavailable: () => CLIENT_TEXT.Unavailable(),   // (the gateway could not ask the chain: HTTP 503 too; with the wait it names, WHY_NOW)
+  LocalMarchRpcUnavailable: () => CLIENT_TEXT.Unavailable(),
   // (devnet gap P15, fdevnet-depart.mjs: the devnet boundary departure's own refusals; each before any send)
   DevnetDepartNotWide: () => L`境界の外への出発は、広い土地が開いた devnet の世界でだけ送れます。送っていません。`,
   DevnetDepartNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
@@ -611,7 +614,52 @@ export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : err
 export const CLIENT_CODES = Object.freeze(Object.keys(CLIENT_TEXT));
 
 /**
- * The text for a failed answer `{code, programCode?, httpStatus?}` from the
+ * (launch-lane3, 2026-12-26) The reason alone of a refusal that says when to ask again (fagain.mjs), for the time to
+ * follow it. The gateway refuses for the same codes at the end of a day's limit and before it (it shares the last places
+ * out), so these say how it is NOW: never "today", never "midnight" — but for a limit that is counted by the day.
+ */
+const WHY_NOW = {
+  SponsorDailyCount: () => L`無料で参加できる枠は、いまは空いていません。`,
+  SponsorDailySol: () => WHY_NOW.SponsorDailyCount(),
+  SponsorIpLimit: () => L`同じネットワークからの無料の参加は、いまは受け付けられません。`,
+  SponsorWalletLimit: () => CLIENT_TEXT.SponsorWalletLimit(),
+  SponsorGuestLimit: () => CLIENT_TEXT.SponsorGuestLimit(),
+  SponsorVillageDailyCount: () => L`最初の村を無料で置ける枠は、いまは空いていません。何も送っていません。`,
+  SponsorVillageDailySol: () => WHY_NOW.SponsorVillageDailyCount(),
+  SponsorVillageIpLimit: () => L`同じネットワークからの無料の最初の村は、いまは受け付けられません。何も送っていません。`,
+  // (for good, without a time: only a player without a wallet reads this one — with a wallet, the next press is paid by it)
+  SponsorVillageUsed: () => L`無料で置ける最初の村は、一人に一つです。この鍵ではもう使いました。何も送っていません。`,
+  SponsorVillageGuestUsed: () => WHY_NOW.SponsorVillageUsed(),
+  SponsorActDailyCount: () => L`運営が手数料を立て替える命令の枠は、いまは空いていません。`,
+  SponsorActDailySol: () => WHY_NOW.SponsorActDailyCount(),
+  SponsorActWalletLimit: () => L`あなたが手数料なしで送れる命令は、いまは残っていません。`,
+  SponsorActIpLimit: () => L`同じネットワークから手数料なしで送れる命令は、いまは残っていません。`,
+  SponsorMarchDailyCount: () => L`運営が費用を立て替える進軍の枠は、いまは空いていません。`,
+  SponsorMarchWalletLimit: () => L`あなたが費用なしで出せる進軍は、いまは残っていません。`,
+  QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。`,
+  RateLimited: () => L`送信が速すぎます。`,
+  RelayPending: () => L`前に送った分の結果を、まだ確かめています。今回は何も送っていません。`,
+  LocalActRpcUnavailable: () => L`世界とのやり取りが混み合っています。何も送っていません。`,
+  LocalMarchRpcUnavailable: () => WHY_NOW.LocalActRpcUnavailable(),
+  Unavailable: () => L`サーバーが応じませんでした。`,
+};
+
+/**
+ * The reason as it is now (WHY_NOW) and what to do about it, for a refusal that names when to ask again (fagain.mjs), and
+ * for every one of the operator's limits told to a player without a wallet (`guest`): their key holds nothing to pay
+ * with, so no sentence about the operator's gifts may offer that way. null: the code's ordinary text stands.
+ */
+function refusedNow(r) {
+  const why = WHY_NOW[r.code], again = againText(r), at = againAt(r), join = (...x) => x.filter(Boolean).join(lang() === 'en' ? ' ' : '');
+  if (!why) return null;
+  // (a first village and a wallet: no wait — the next press is paid by the wallet itself, r0ze Q-VPR562-1 (b), until the
+  //  operator can pay again; controller.mjs firstVillageVia)
+  if (!r.guest && /^SponsorVillage/.test(r.code)) return at === null ? null : join(why(), L`もう一度押すと、自分の鍵から手数料と家賃を払って村を置きます。${clockText(at)} を過ぎると、また運営が払えます。`);
+  return again || (r.guest && /^Sponsor(Village|Act|March)/.test(r.code)) ? join(why(), again) : null;
+}
+
+/**
+ * The text for a failed answer `{code, programCode?, httpStatus?, retryAt?, retryIn?, guest?}` from the
  * relay, the herald, the keeper link or this page (§9.6): a program error
  * by its number first (the relay passes `programCode`), then by name, then
  * this page's and the relay's own codes; `HTTP429`-style codes by status.
@@ -621,6 +669,8 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
+  const now = refusedNow(r);
+  if (now) return now;
   if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;

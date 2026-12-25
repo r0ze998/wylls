@@ -8,7 +8,7 @@ import { GENESIS_TS, RULESET_HASH, TIP } from './world.mjs';
 import { sha256 } from '../../../permutation-server/web/sdk/sha256.mjs';
 import { encode } from '../../../permutation-server/web/sdk/base58.mjs';
 import { parseTransaction, wireTransaction } from '../../../permutation-server/web/sdk/solana-tx.mjs';
-import { localActIntentOf, localActMessage } from '../../../permutation-server/web/frontier/flocalplay-act.mjs';
+import { localActIntentOf, localActMessage, DEVNET_ACT_NAMES } from '../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_MARCH_COMMANDS, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } from '../../../permutation-server/web/frontier/fsponsored-act.mjs';
 import { localMarchIntent, localMarchMessage } from '../../src/frontier/local-play-march.mjs';
 import { DEVNET_INFO_SCHEMA, operatorDay } from '../../../workstreams/13-citizens/resident/devnet/transport.mjs';
@@ -20,12 +20,12 @@ export const address = s => encode(sha256(text(s)));
 /** 64 bytes that name `who` and the message: no signature, and nothing takes it for one. */
 export const standIn = (who, bytes) => Uint8Array.from([...sha256(text(who), bytes), ...sha256(bytes, text(who))]);
 
-/** `over` (changed by a test): `marches`, `perWallet`, `perDay`, `refuse(body)` → `{status, code, …}`, `lose`: 'after' | 'before' the send. */
+/** `over` (changed by a test): `marches`, `perWallet`, `perDay`, `refuse(body)` and `context(body)` (the read before a send) → `{status, code, headers?, …}`, `lose`: 'after' | 'before' the send. */
 export function operatorOf(w, clock) {
-  const over = { marches: true, perWallet: 20, perDay: 200, refuse: null, lose: null }, payer = address('the operator\'s pool payer'), seen = { info: 0, contexts: 0, marches: [], tx: [], herald: [] }, used = new Set(), landed = new Map();
+  const over = { marches: true, perWallet: 20, perDay: 200, refuse: null, context: null, lose: null }, payer = address('the operator\'s pool payer'), seen = { info: 0, contexts: 0, marches: [], tx: [], herald: [] }, used = new Set(), landed = new Map();
   let n = 0;
   const height = () => 1_000_000 + Math.floor((clock.t - GENESIS_TS) * 2.5), day = () => operatorDay(clock.t * 1000);
-  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }), no = (status, code, more = {}) => json(status, { code, error: code, ...more });
+  const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } }), no = (status, code, { headers, ...more } = {}) => json(status, { code, error: code, ...more }, headers);
   const counted = (d, wallet = null) => seen.marches.filter(m => m.taken && m.day === d && (wallet === null || m.wallet === wallet)).length;
   function march(body) {
     if (!over.marches) return no(403, 'SponsorMarchOff');
@@ -64,11 +64,13 @@ export function operatorOf(w, clock) {
     const body = init.body ? JSON.parse(init.body) : null, g = p.slice(3);
     if (g === '/f/devnet-play/act/context' && body?.schema === DEVNET_INFO_SCHEMA) {
       seen.info++;
-      return json(200, { schema: DEVNET_INFO_SCHEMA, cluster: 'devnet', program: w.program, season: w.address, season_id: w.seasonId, ruleset_hash: RULESET_HASH, commands: ['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster'], join: { sponsored: true }, first_village: { sponsored: true },
+      return json(200, { schema: DEVNET_INFO_SCHEMA, cluster: 'devnet', program: w.program, season: w.address, season_id: w.seasonId, ruleset_hash: RULESET_HASH, commands: [...DEVNET_ACT_NAMES], join: { sponsored: true }, first_village: { sponsored: true },
         actions: { sponsored: true, commands: [...DEVNET_SPONSORED_ACT_COMMANDS] }, marches: over.marches ? { sponsored: true, commands: [...DEVNET_SPONSORED_MARCH_COMMANDS], tip: 'minimum' } : { sponsored: false, commands: [] } });
     }
     if (g === '/f/devnet-play/act/context' && body?.schema === DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA) {
       seen.contexts++;
+      const refused = over.context?.(body);
+      if (refused) { const { status, code, ...more } = refused; return no(status, code, more); }
       return json(200, { wallet: body.wallet, blockhash: { hash: nextHash(), last_valid_block_height: String(height() + 150), context_slot: String(w.herald('/h/status').json.live[0]) }, fee_payer: payer, fee: '10000' });
     }
     if (g === '/f/devnet-play/march/sponsored' && init.method === 'POST') return march(body);
