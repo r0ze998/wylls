@@ -46,9 +46,10 @@
 //! While chunks remain the feed answers `Unavailable` at the head (never an
 //! empty page, so game writes stay held), the tick ends there, and the next
 //! tick fetches the next chunk: in between every tick runs what it runs
-//! before the feed (outcome polls, payer care, the beacon's anchors and
-//! seed caches), so those no longer wait for the whole read. A progress
-//! line is logged at most once per [`PROGRESS_LOG_EVERY`].
+//! before the feed (outcome polls, payer care, seed caches), so those no
+//! longer wait for the whole read. The anchors do (keeper-pace): each opens
+//! a reveal window, and the marches to reveal are known only from the feed.
+//! A progress line is logged at most once per [`PROGRESS_LOG_EVERY`].
 //!
 //! **Rate limits.** A poll happens only when the keeper reads at the head
 //! of the log, at most once per `feed_poll_ms`; a failed poll waits a

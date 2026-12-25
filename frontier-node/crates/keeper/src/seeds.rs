@@ -10,9 +10,11 @@
 //!
 //! keeper-pace: a seed whose anchor the beacon duty knows and whose cache
 //! nobody has seen is that duty's to post. The finder reads nothing for it
-//! and says so ([`SeedFinder::waited`]): the duty posts these first.
+//! and says so ([`SeedFinder::waited`]): the duty posts these first. The
+//! same for an anchor on chain that the duty does not know: one so old that
+//! it lies behind the bells the duty follows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fclient::addr::{archive_part, Addresses};
 use fclient::decode::{AnchorArchive, BellAnchor, SeedCache};
@@ -71,6 +73,18 @@ impl SeedFinder {
         self.probed = self.probed.split_off(&(bell, 0));
         self.checked = self.checked.split_off(&(bell, 0));
         self.waited = self.waited.split_off(&(bell, 0));
+    }
+
+    /// The seeds asked for that nobody has posted yet, for the duty that
+    /// posts them ([`crate::beacon::BeaconDuty::seeds_waited`]); also those
+    /// whose anchor it does not know yet.
+    pub fn still_waited(
+        &mut self,
+        anchors: &BTreeMap<(u32, u8), AnchorInfo>,
+    ) -> BTreeSet<(u32, u8)> {
+        self.waited
+            .retain(|k, _| anchors.get(k).is_none_or(|a| a.cache.is_none()));
+        self.waited.keys().copied().collect()
     }
 
     /// Forgets `(bell, region)` so the next [`SeedFinder::find`] reads the
@@ -232,6 +246,7 @@ impl SeedFinder {
                 }
             }
         }
+        self.waited.entry(k).or_insert(slot);
         Ok(None)
     }
 

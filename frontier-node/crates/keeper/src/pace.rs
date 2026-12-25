@@ -25,13 +25,14 @@
 //! Nobody marches in this world, but the node keeps the time a march would
 //! have: an anchor opens the reveal window of its turn, and the keeper can
 //! reveal once it has read the feed and looked at the provinces
-//! ([`Chain::looked`]). An anchor of an older turn sent before the feed was
-//! read is a panic.
+//! ([`Chain::looked`]). An anchor sent before the feed was read, or after
+//! the provinces were looked at, is a panic: the next look may come after
+//! its window.
 //!
 //! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
 //! checks the beacons [`Drand`] serves (`Rounds::unchecked`).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -195,8 +196,16 @@ struct Chain {
     writes: BTreeMap<Ix, (u64, u64)>,
     /// When every province had passed turn 0, 1, 2, …
     through: Vec<Duration>,
-    /// Whether the keeper has read the history in this pass.
+    /// Whether the keeper has read the history in this pass, and then the
+    /// provinces.
     fed: bool,
+    seen: bool,
+    /// The node refuses transactions until then ([`Self::fault`]).
+    refuses: Duration,
+    /// Every third read that names one of these fails, between the keeper's
+    /// read of the history and of the provinces; how many there were.
+    flaky: HashSet<Address>,
+    reads: u64,
     /// When each anchor landed that the keeper has not looked at yet.
     opened: Vec<Duration>,
     /// How long after its anchor landed a turn's marches could be revealed:
@@ -525,14 +534,41 @@ impl Chain {
             return (trip, busy);
         }
         recent.push_back(now);
-        let result = self.result(method, &req["params"], now);
-        let answer = json!({"jsonrpc": "2.0", "id": req["id"], "result": result});
+        let answer = match self.fault(method, &req["params"], now) {
+            Some(why) => json!({"jsonrpc": "2.0", "id": req["id"],
+                "error": {"code": -32_005, "message": why}}),
+            None => {
+                let result = self.result(method, &req["params"], now);
+                json!({"jsonrpc": "2.0", "id": req["id"], "result": result})
+            }
+        };
         let ok = Response {
             status: 200,
             headers: vec![],
             body: serde_json::to_vec(&answer).expect("json"),
         };
         (trip, ok)
+    }
+
+    /// What a node in trouble says instead of an answer.
+    fn fault(&mut self, method: &str, p: &Value, now: Duration) -> Option<&'static str> {
+        if method == "sendTransaction" && now < self.refuses {
+            return Some("Node is behind by 42 slots");
+        }
+        let named = |k: &Value| {
+            let k: Address = k.as_str().expect("key").parse().expect("key");
+            self.flaky.contains(&k)
+        };
+        if method == "getMultipleAccounts"
+            && self.fed
+            && !self.seen
+            && !self.flaky.is_empty()
+            && p[0].as_array().expect("keys").iter().any(named)
+        {
+            self.reads += 1;
+            return (self.reads % 3 == 1).then_some("Internal error");
+        }
+        None
     }
 
     fn result(&mut self, method: &str, p: &Value, now: Duration) -> Value {
@@ -568,6 +604,7 @@ impl Chain {
                     })
                     .collect();
                 if provinces && self.fed {
+                    self.seen = true;
                     self.looked.extend(self.opened.drain(..).map(|at| now - at));
                 }
                 json!({"context": {"slot": slot}, "value": found})
@@ -585,11 +622,9 @@ impl Chain {
                 assert!(wire.len() <= abi::PACKET, "{} bytes", wire.len());
                 let t = tx::from_wire(&wire).expect("a transaction");
                 let sig = tx::signature(&t);
-                let turn = now.as_secs() / TURN.as_secs();
-                let old = |bell: u32| u64::from(bell) + 3 < turn;
                 assert!(
-                    self.fed || !anchored(&t, &self.program).any(old),
-                    "an old turn's anchor before the feed was read"
+                    (self.fed && !self.seen) || anchored(&t, &self.program).next().is_none(),
+                    "an anchor sent before the feed was read or after the last look"
                 );
                 if self.rng.gen_range(0..LOST) > 0 && !self.landed.contains_key(&sig) {
                     self.sent += 1;
@@ -781,7 +816,11 @@ fn season(r_max: u16) -> Vec<u8> {
     d
 }
 
-/// A world of the `n` innermost provinces, ring 3 settled, nobody marching.
+/// A world of the `n` innermost provinces, nobody marching. Ring 3 is
+/// settled, in a larger world also the rings after it: the keeper looks at
+/// the provinces up to three rings around a settled one. (One that somebody
+/// else opened further out it learns from the feed; this world's provinces
+/// were all there before the first transaction.)
 fn chain(n: usize) -> Chain {
     let program = Address::new_from_array([0x5f; 32]);
     let at = Addresses::new(program, SEASON);
@@ -795,11 +834,13 @@ fn chain(n: usize) -> Chain {
         d
     };
     let mut rings = 0u16;
+    let last = (0..).find(|r| 3 * r * (r + 1) >= n - 1).expect("a ring") as u16;
     while provinces.len() < n || rings <= u16::from(S1_DEVNET_WORLD4.base.genesis_ring) {
         for c in ring_provinces(u32::from(rings)) {
             if provinces.len() < n {
                 let mut d = testkit::province_v2(c.p as i16, c.q as i16, 0);
-                d[l::province::N_SITES_USED] = u8::from(rings == 3);
+                let settled = rings == 3 || (4..=last.saturating_sub(3)).contains(&rings);
+                d[l::province::N_SITES_USED] = u8::from(settled);
                 let k = at.province(c.p, c.q);
                 open(k, d);
                 provinces.push(k);
@@ -848,6 +889,10 @@ fn chain(n: usize) -> Chain {
         writes: BTreeMap::new(),
         through: vec![],
         fed: false,
+        seen: false,
+        refuses: Duration::ZERO,
+        flaky: HashSet::new(),
+        reads: 0,
         opened: vec![],
         looked: vec![],
     }
@@ -959,7 +1004,10 @@ impl Run {
             if began >= at {
                 return;
             }
-            self.node.chain().fed = false;
+            {
+                let mut c = self.node.chain();
+                (c.fed, c.seen) = (false, false);
+            }
             let mut phases = vec![];
             match self.k.tick().await {
                 Ok(r) if r.idle => continue,
@@ -974,6 +1022,20 @@ impl Run {
                 self.longest = phases;
             }
             self.passes.push((began, took));
+        }
+    }
+
+    /// Gives every funder `each`; 0 takes the turn wallets' money, too.
+    fn pay(&self, each: u64) {
+        let pools = &self.k.payers;
+        let mut c = self.node.chain();
+        for w in &pools.funders.keys {
+            c.accounts.insert(w.pubkey(), wallet(each));
+        }
+        if each == 0 {
+            for w in &pools.delay.keys {
+                c.accounts.insert(w.pubkey(), wallet(0));
+            }
         }
     }
 
@@ -1005,6 +1067,13 @@ impl Run {
         v.extend(c.opened.iter().map(|at| now - *at));
         v.sort_unstable();
         v
+    }
+
+    /// No pass ended in an error, and every march could be revealed in time.
+    fn check(&self) {
+        assert!(self.errors.is_empty(), "{:?}", self.errors);
+        let reveals = self.revealed_after();
+        assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
     }
 
     /// What the whole run cost, per turn of the clock.
@@ -1080,8 +1149,7 @@ async fn fkc_pace_67_provinces_are_settled_every_turn() {
     let after = r.settled_after(1..16);
     say(&format!("  turns settled after {}", spread(&after)));
     assert!(after[after.len() - 1] < TURN, "{after:?}");
-    let reveals = r.revealed_after();
-    assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
+    r.check();
 }
 
 /// The keeper stops for 100 turns and goes on: it settles them many times
@@ -1104,8 +1172,55 @@ async fn fkc_pace_a_stop_of_100_turns_is_caught_up() {
     say(&format!("  turns behind, every 10 min: {behind:?}"));
     say(&format!("  settled an hour: {}", (100 + took) * 6 / took));
     assert!(behind[took] <= 2 && took <= 12, "{behind:?}");
-    let reveals = r.revealed_after();
-    assert!(reveals[reveals.len() - 1] + TO_LAND < WINDOW, "{reveals:?}");
+    r.check();
+}
+
+/// What World 4 came to: the wallets are empty, and hours later somebody
+/// pays. By then the anchors of all the turns in between are waiting. Sent
+/// at once, they opened their windows for minutes before the first march
+/// could be revealed.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_wallets_filled_after_hours_open_no_window_in_vain() {
+    let mut r = Run::start(67).await;
+    r.until(TURN * 3).await;
+    r.pay(0);
+    let filled = TURN * 24;
+    r.until(filled).await;
+    let behind = r.lag(filled);
+    assert!(behind >= 20, "{behind}");
+    r.pay(20_000_000_000);
+    r.until(filled + TURN * 8).await;
+    r.report(&format!("67 provinces, {behind} turns without money"));
+    let now = r.lag(filled + TURN * 8);
+    say(&format!("  turns behind 80 min after the refill: {now}"));
+    assert!(now <= 2, "{now}");
+    r.check();
+}
+
+/// A catch-up on a node in trouble: for ten minutes it refuses every
+/// transaction, and later a read now and then. Turns settle later, and no
+/// march is lost.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
+    let mut r = Run::start(67).await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 30).await;
+    let back = r.node.now();
+    {
+        let mut c = r.node.chain();
+        let at = Addresses::new(c.program, SEASON);
+        c.refuses = back + TURN;
+        c.flaky = (0..36u32)
+            .flat_map(|b| (0..abi::REGIONS).map(move |r| (b, r)))
+            .map(|(b, r)| at.anchor(b, r))
+            .collect();
+    }
+    r.until(back + TURN * 9).await;
+    r.report("67 provinces, a stop of 30 turns and a failing node");
+    let (now, reads) = (r.lag(back + TURN * 9), r.node.chain().reads);
+    say(&format!("  turns behind after 90 min: {now}"));
+    assert!(now <= 2 && reads > 3, "{now} {reads}");
+    r.check();
 }
 
 /// How long a stop takes to catch up, by its length (some minutes; run it by
