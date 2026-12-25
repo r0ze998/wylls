@@ -194,6 +194,18 @@ export const DRY_RUN_SAYS = 'dry run: the server checked this order and it was i
 export const DRY_RUN_AHEAD = 'This server is in dry run (rehearsal): play_act has your order signed and checked, and nothing is sent. The world will not change, so you will not get past your first order until the operator switches play on.';
 /** Said with the entry, the one order that fixes the nation. */
 export const nationNote = nation => `You would enter ${NATION_NAMES[nation]} (nation ${nation}); this bridge has no order that changes it later. For another nation, start the bridge with --nation 0-5 before you enter: ${NATION_NAMES.slice(0, 6).map((n, i) => `${i} ${n}`).join(', ')}.`;
+/**
+ * The nation of this start. `state`: the player's stored state, or null on the first start; `asked`: --nation, or null;
+ * `own`: the one from the player's address. A nation can change until an entry may have left this machine; after that
+ * another one is refused with what to do. → a nation id.
+ */
+export function nationOf({ state, asked, own }) {
+  if (!state) return asked ?? own;
+  if (asked === null || asked === undefined || asked === state.nation) return state.nation;
+  const neverLeft = l => l.kind === 'join' && ['intended', 'refused', 'not-sent', 'failed'].includes(l.state);
+  if (Object.values(state.journal ?? {}).every(neverLeft)) return asked;
+  throw Object.assign(new Error(`this player already asked to enter ${NATION_NAMES[state.nation]} (nation ${state.nation}): start without --nation, or with a new --dir for a new player`), { code: 'NationFixed' });
+}
 /** A store's name as the guide and the page say it: this world's fifth store holds arms, whatever the record calls it. */
 export const storeName = resource => (resource === 'Horses' ? RESOURCE_NAMES[4] : resource);
 

@@ -23,11 +23,19 @@ if (a.help || a.error) {
 } else {
   // (an API key in WYLLS_MCP_KEY is for bot.mjs's own connection; the bridge takes one from a file: `-- --token-file <file>`)
   const { WYLLS_MCP_KEY: _unused, ...env } = process.env;
-  const child = spawn(process.execPath, [a.bridge, ...a.bridgeArgs], { stdio: ['pipe', 'pipe', 'inherit'], env });
+  // (its own process group: Ctrl-C stops the bot, and the bridge finishes an order under way. It ends when its stdin closes,
+  //  also when this process is killed)
+  const child = spawn(process.execPath, [a.bridge, ...a.bridgeArgs], { stdio: ['pipe', 'pipe', 'inherit'], env, detached: true });
   const closed = new Promise(r => { child.once('exit', r); child.once('error', r); });
   const stop = new AbortController();
+  let done = false, died = false;
+  // (without its bridge the bot has no player: say so and end, rather than fail every turn)
+  closed.then(() => { if (!done) { died = true; stop.abort(); } });
   for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => stop.abort());
-  process.exitCode = await main(a.bot, { fetch: stdioFetch(child), env: {}, signal: stop.signal });
+  const code = await main(a.bot, { fetch: stdioFetch(child), env: {}, signal: stop.signal });
+  done = true;
+  if (died) console.error('the local bridge has ended: stopping (its own message is above)');
+  process.exitCode = died ? 1 : code;
   child.stdin.end();   // (the bridge finishes what it is doing, then ends by itself)
   await closed;
 }
