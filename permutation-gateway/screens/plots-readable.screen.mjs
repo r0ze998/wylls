@@ -161,9 +161,13 @@ describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for 
     }
     for (const [tiles, b, far] of [['rich', false], ['rich', true], ['none', false], ...(phone ? [] : [['rich', true, true]])]) {
       const state = `fan-${tiles}${T(b)}${far ? '-card' : ''}`;
-      // (the list opens as a fan only once the map has drawn the village: on a slow machine that may be after the list)
+      // (the list opens as a fan only once the map has drawn the village, on a slow machine after the list; and the map makes room for
+      //  the fan once per opening, app.mjs placeHandPop: so the list is closed before it is opened again)
       const list = page.locator(`#hand-pop[data-mode="${phone || far ? 'card' : 'fan'}"] .fan-plot`).first();
-      for (let i = 0; i < 6; i++) { await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); if (await list.waitFor({ timeout: 2000 }).then(() => true, () => false)) break; }
+      for (let i = 0; i < 6; i++) {
+        if (i) await page.evaluate(async () => { const { FS, invalidate } = await import('/frontier/fstate.mjs'); FS.hand = null; invalidate('panel', 'tabs', 'rail', 'map'); await new Promise(ok => setTimeout(ok, 350)); });
+        await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); if (await list.waitFor({ timeout: 2000 }).then(() => true, () => false)) break;
+      }
       await list.waitFor(); await page.waitForTimeout(400);
       await look(state, ['#hand-pop .fan-plot', '.fan-tok', null, min]);
       assert.equal(log[state].lines, 6);

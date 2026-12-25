@@ -13,7 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { steady, until } from './until.mjs';
+import { noLines, steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#feed > .toast[data-key="tx"]:not(.leaving)';
@@ -162,6 +162,9 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
+    // (after a minute without a new reading the page says that it is behind, and the card stands 48 px lower, under that banner: on a
+    //  phone the last lines of 'refused-agent' lie under the half-open sheet's handle then. Not a matter of how long this check has run)
+    await noLines(page);
     if (place === 'village') { await page.locator('[data-tab="holding"]:visible').first().click(); await page.locator('#hp-harvest').waitFor(); await page.waitForTimeout(500); }
     const { kinds, codes } = await page.evaluate(make);
     /** The card stands still. (The column finds its place a pass after its card came: hud/livehud.mjs; until then the sheet's handle may lie on it.) */
@@ -170,9 +173,7 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     const draw = async state => {
       await page.evaluate(put, state); const ok = await page.locator(CARD).waitFor({ timeout: 5000 }).then(() => true, () => false);
       if (ok && place !== 'reasons') await rest();
-      let m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
-      // (what is wrong is looked at once more: on a slow machine the column may still be on its way, see `rest`)
-      if (m?.out.length && place !== 'reasons') { await page.waitForTimeout(700); m = await page.evaluate(measure, [CARD, min, false]) ?? m; }
+      const m = ok ? await page.evaluate(measure, [CARD, min, false]) : null;
       if (!m) { faults.push(`${state}: not on the screen`); return null; }
       // (a phone's half-open sheet covers the last lines of a tall card: hud/livehud.mjs places the card, the sheet closes. Its
       //  keys and what was not done must stand clear of it, so only the reason's lines may be there)
