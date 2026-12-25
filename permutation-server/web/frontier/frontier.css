@@ -62,8 +62,6 @@
   font: var(--t2)/1.5 var(--ui);
   line-break: strict; word-break: normal; overflow-wrap: break-word;
 }
-/* (strict is for Japanese; in an English line Safari reads it as leave to end the line after the slash of "+2.7/turn") */
-:root:not(:lang(ja)) { line-break: auto; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #0f1f1c; color: var(--ink); }
 html { -webkit-text-size-adjust: 100%; }
@@ -920,6 +918,8 @@ legend { padding: 0 4px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 /* recs-a11y (owner Q-A11Y-5 (b)): the player's own "Motion: Reduced / Off" (More → Settings) — the same rule (app.mjs syncMotionClass) */
 html.motion-calm, html.motion-calm * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+/* (:root, "line-break: strict", is for Japanese; in an English line Safari reads it as leave to end the line after the slash of "+2.7/turn") */
+:root:not(:lang(ja)) { line-break: auto; }
 
 /* ---- the selection inspector (hud/inspect.mjs): a compact card, the name first */
 p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }
