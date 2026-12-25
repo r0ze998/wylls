@@ -170,17 +170,20 @@ const attemptFate = (ctx, attempt) => fateOf(ctx.connection, {
   slotFloor: landingFloor(attempt),
 }, { fullHistory: Boolean(ctx.fullHistory) });
 
-/** Ask the chain about each open send that `asked` picks and close it with its final outcome; no outcome yet: `undecided` says what then. */
+/** Ask the chain about each open send that `asked` picks and close it with its final outcome; no outcome yet: `undecided` says what then. → is any of them final now? */
 async function settleEach(ctx, asked, undecided) {
+  let final = false;
   for (const attempt of openAttempts(ctx.store.state.relayPending ??= {})) {
     if (!asked(attempt)) continue;
     const answer = await attemptFate(ctx, attempt);
-    if (attempt.status === 'finalized') continue;   // (another request, or settleOpenSends, closed it meanwhile)
+    if (attempt.status === 'finalized') { final = true; continue; }   // (another request, or settleOpenSends, closed it meanwhile)
     if (!RELAY_OUTCOMES.includes(answer.fate)) { undecided(attempt, answer); continue; }
     try { closeAttempts(ctx, [[attempt, answer.fate]]); } catch {
       throw new RouteError(503, 'cannot durably record the final relay outcome', 'RelayPending', { signature: attempt.signature });
     }
+    final = true;
   }
+  return final;
 }
 
 /** RPC acknowledgement is submission, not finality. Block another sponsor
@@ -192,17 +195,39 @@ const requireNoUnfinalizedRelaySend = (ctx, feePayer = null) => settleEach(ctx, 
 
 /** About the time from a block to its finality (32 slots): when asking again is worth it. */
 const OWN_SEND_RETRY_SECS = 15;
+/** Reads that fail this often in a row, over at least this long, are no passing trouble: "wait" would then never end. */
+export const UNREAD_TRIES = 5, UNREAD_MS = 300_000;
+/** Open send → since when, and how often, the chain could not be asked about it (this process only). */
+const unread = new WeakMap();
 /**
- * Before the book weighs a free Join or first village: what became of the one this wallet (or device) sent before, if that is
- * still open? Landed or failed: it stays counted, and the book answers as ever. Never landed: its place is free again, and
- * this one may take it. Not decided yet: "wait", because "already used" sends a player without SOL away for good. Past its
- * lifetime with a node that cannot show what became of it: waiting may never help, so the book answers as ever.
+ * What became of the free Join or first village this wallet (or device) sent before, if that is still open? Not decided yet:
+ * "wait", because "already used" sends a player without SOL away for good. Past its lifetime with a node that cannot show
+ * what became of it, or that keeps failing to answer: waiting may never help, so the book's own answer stands (it lets a
+ * player with SOL pay for the village). → is any of them final now?
  */
-const settleOwnSend = (ctx, kind, wallet, guest) => settleEach(ctx, ({ sponsored: s }) => s?.kind === kind && (s.wallet === wallet || (guest !== null && s.guest === guest)), (attempt, { fate, queryFailed }) => {
-  if (fate === 'unknown' && !queryFailed) return;
+const settleOwnSend = (ctx, { kind, wallet, guest }) => settleEach(ctx, ({ sponsored: s }) => s?.kind === kind && (s.wallet === wallet || (guest !== null && s.guest === guest)), (attempt, { fate, queryFailed }) => {
+  if (queryFailed) {
+    const now = ctx.joinSponsor.now(), u = unread.get(attempt) ?? { since: now, tries: 0 };
+    unread.set(attempt, { since: u.since, tries: u.tries + 1 });
+    if (u.tries + 1 >= UNREAD_TRIES && now - u.since >= UNREAD_MS) return;
+  } else {
+    unread.delete(attempt);
+    if (fate === 'unknown') return;
+  }
   throw Object.assign(new RouteError(503, 'the one sent before has no final outcome yet; nothing was sent now, try again shortly', 'RelayPending', { signature: attempt.signature, retryIn: OWN_SEND_RETRY_SECS }),
     { headers: { 'Retry-After': String(OWN_SEND_RETRY_SECS) } });
 });
+/**
+ * The book's reservation for a free Join or first village. Only when a limit refuses it is the chain asked about the one
+ * sent before: a place that is free is never made to wait. Landed or failed: that one stays counted, and the refusal stands.
+ * Never landed: its place is free again, and this one may take it. (Such a first refusal is in the book's counters too.)
+ */
+async function reserveFree(ctx, order) {
+  try { return ctx.joinSponsor.reserve(order); } catch (e) {
+    if (!(e instanceof RouteError && e.status === 429 && await settleOwnSend(ctx, order))) throw e;
+  }
+  return ctx.joinSponsor.reserve(order);
+}
 
 /** How often the open sends are looked at together, and when one the chain does not know is asked about in full. */
 export const SETTLE_EVERY_MS = 10_000, SETTLE_ASK_AFTER_MS = 90_000, SETTLE_ASK_AGAIN_MS = 600_000;
@@ -479,14 +504,13 @@ export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
   // sponsor path's own claim below stays the barrier for copies that arrive together.
   refuseKnownCopy(ctx, tx, shape);
   const guest = guestOf(tx, b);
-  await settleOwnSend(ctx, 'join', shape.authority, guest);
   const fee = feeOf(shape);
   // The drain guard's Join allowance is the MODEL rent of a Citizen (fees.mjs, 5,080 lamports a byte); a cluster whose
   // rent is higher (devnet's rate moves in steps, SIMD-0437) would refuse every sponsored Join. The cluster's own
   // figure, when larger, is allowed on top (and counted against the operator's cap like the rest).
   const extraAllowance = await clusterCitizenRentExtra(ctx);
   const worst = fee + allowanceFor(shape, { season }) + extraAllowance;
-  const ticket = book.reserve({ wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  const ticket = await reserveFree(ctx, { kind: 'join', wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
     return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
@@ -549,7 +573,6 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
   if (!signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
   refuseKnownCopy(ctx, tx, shape);
   const guest = guestOf(tx, b);
-  await settleOwnSend(ctx, 'village', first.wallet, guest);
   const season = await ctx.chain.season();
   const fee = feeOf(shape);
   // The drain guard's allowance is the MODEL rent of a Holding (PlaceHome), or its shortfall over the Citizen's ticket
@@ -562,7 +585,7 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
     return (cluster > escrow ? cluster - escrow : 0n) - model;
   })();
   const worst = fee + model + extraAllowance;
-  const ticket = ctx.joinSponsor.reserve({ kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  const ticket = await reserveFree(ctx, { kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
     return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {

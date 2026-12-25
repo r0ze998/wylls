@@ -23,7 +23,7 @@ import path from 'node:path';
 import { loadFrontierConfig, checkFrontierConfig, FRONTIER_DEFAULTS, validateRelayRecords } from '../src/frontier/config.mjs';
 import { ipTag, JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems } from '../src/frontier/join-sponsor.mjs';
 import { sponsorOf } from '../src/frontier/app.mjs';
-import { settleOpenSends, SETTLE_ASK_AFTER_MS, SETTLE_ASK_AGAIN_MS, SETTLE_EVERY_MS, sponsor, withJoinSponsor, withActSponsor, withVillageSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
+import { settleOpenSends, SETTLE_ASK_AFTER_MS, SETTLE_ASK_AGAIN_MS, SETTLE_EVERY_MS, sponsor, UNREAD_MS, UNREAD_TRIES, withJoinSponsor, withActSponsor, withVillageSponsor, refusePublicRelayOutsideCap, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { JOIN_TAG, PLACE_HOME_TAG } from '../client/src/frontier/shapes.mjs';
 import { rulesetFor } from '../client/src/frontier/profile.mjs';
 import { busyPayers } from '../src/frontier/relay-attempts.mjs';
@@ -393,7 +393,7 @@ const OTHERS = () => ({ sponsorJoin: { day: '2026-12-25', count: 9, lamports: 40
 const KINDS = [['join', 2_610_960 - 1_000, 'SponsorWalletLimit'], ['village', 7_162_640 - 1_000, 'SponsorVillageUsed']];
 
 /** The relay with World 4's book (60 a day, 0.3 SOL), over a chain that takes every send and lands none until the test says so. */
-function freeStart(t, saved = OTHERS()) {
+function freeStart(t, saved = OTHERS(), caps = {}) {
   const { store, onFile, startsAgain } = savedRelay(t, saved), lines = [];
   const world = { now: DAY_1, height: 1, first: 1, status: new Map(), sent: [], down: new Set(), moved: 0, onSend: () => {}, countedAtSlotRead: null };
   const read = (name, f) => async (...a) => { if (world.down.has(name)) throw new Error('429 Too Many Requests'); return f(...a); };
@@ -405,7 +405,7 @@ function freeStart(t, saved = OTHERS()) {
     getTransaction: read('transaction', () => null), getFirstAvailableBlock: async () => world.first,
   });
   const book = new JoinSponsorBook({ store, now: () => world.now, log: () => {},
-    limits: sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.3 }) });
+    limits: sponsorJoinLimits({ cluster: 'devnet', sponsorJoin: true, sponsorFirstVillage: true, sponsorJoinDailyCount: 60, sponsorJoinDailySol: 0.3, ...caps }) });
   const counted = () => { const { L, done } = book.ledger(); return structuredClone({ L, done }); };
   Object.assign(ctx, { joinSponsor: book, cfg: { cluster: 'devnet' }, log: l => lines.push(l), pool: { has: () => true, keypair: () => null, note() {} },
     blockhashes: { expiryOf: async () => world.height + 150 }, chain: { season: async () => WORLD_4, clock: async () => ({ unixTimestamp: world.now / 1000 }) } });
@@ -482,6 +482,41 @@ test('while the chain has not decided about the first one the answer is "wait"; 
     change(world, world.sent[0]);
     await assert.rejects(press(kind, 1), e => (wait ? refused('RelayPending', 503)(e) && e.extra.signature === world.sent[0] && e.extra.retryIn === 15 && e.headers['Retry-After'] === '15' : refused(used, 429)(e)), `${kind}: ${what}`);
     assert.equal(world.sent.length, 1, what); assert.deepEqual(counted(), one, what);
+  }
+});
+
+test('a place that is free is never made to wait for an earlier send: a limit above one, or a new day', async t => {
+  const shared = freeStart(t, OTHERS(), { sponsorJoinPerWallet: 2, sponsorJoinPerGuest: 2 });
+  await shared.press('join', 0); await shared.press('join', 1);
+  assert.equal(shared.world.sent.length, 2, 'the second place of the device, with the first send still open');
+  await assert.rejects(shared.press('join', 2), refused('RelayPending', 503), 'both places taken: now its own open sends matter');
+  shared.world.height += 151;   // both dropped: two presses at once get both places, whichever of them closed the records
+  await Promise.all([shared.press('join', 2), shared.press('join', 3)]);
+  assert.equal(shared.world.sent.length, 4); assert.equal(shared.counted().L.wallets[WALLET], 2);
+  const night = freeStart(t);
+  await night.press('join', 0);
+  night.world.now += DAY;
+  await night.press('join', 1);
+  assert.equal(night.world.sent.length, 2); assert.equal(night.counted().L.count, 1);
+});
+
+test('"wait" ends when the node keeps failing to answer: then the limit\'s own answer, and a good read starts the count again', async t => {
+  for (const [kind, , used] of KINDS) for (const down of ['status', 'transaction']) {
+    const { world, press, counted } = freeStart(t);
+    await press(kind, 0);
+    const one = counted(), wait = () => assert.rejects(press(kind, 1), refused('RelayPending', 503), `${kind}, ${down}`);
+    world.height += 151; world.down.add(down);
+    for (let i = 0; i < UNREAD_TRIES + 2; i++) await wait();   // (often, but not for long)
+    world.now += UNREAD_MS;
+    await assert.rejects(press(kind, 1), refused(used, 429), `${kind}, ${down}`);
+    world.down.clear(); world.status.set(world.sent[0], { confirmationStatus: 'confirmed', err: null });
+    await wait();
+    world.status.clear(); world.down.add(down); world.now += UNREAD_MS;
+    await wait(); world.now += UNREAD_MS; await wait();   // (for long, but not often)
+    assert.equal(world.sent.length, 1); assert.deepEqual(counted(), one);
+    world.down.clear();
+    await press(kind, 1);   // the node answers again: proven dropped, and the place is taken anew
+    assert.equal(world.sent.length, 2); assert.deepEqual(counted(), one);
   }
 });
 
