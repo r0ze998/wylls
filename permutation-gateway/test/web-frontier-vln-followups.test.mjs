@@ -16,7 +16,7 @@ import { baseProduction } from '../../permutation-server/web/frontier/fland.mjs'
 import * as C from '../../permutation-server/web/frontier/clock.mjs';
 import { warTurnsLeftOf } from '../../permutation-server/web/frontier/matchturn.mjs';
 import * as WP from '../../permutation-server/web/frontier/hud/waitpanel.mjs';
-import { took, tookWords, leftWords, whyText } from '../../permutation-server/web/frontier/hud/orderparts.mjs';
+import * as OP from '../../permutation-server/web/frontier/hud/orderparts.mjs';
 import { span, fullWords, emptyWords, resourceTitle } from '../../permutation-server/web/frontier/hud/hud.mjs';
 import { waitWords } from '../../permutation-server/web/frontier/screens/march.mjs';
 import { dueText, dueHtml } from '../../permutation-server/web/frontier/screens/shell.mjs';
@@ -101,6 +101,8 @@ test('Q-VLN-4: pastWar — only with turn terms on and a known war; a count that
   assert.equal(C.warTurnsLeft(), null, 'not a whole number');
 });
 
+// (compared without the joiners that keep a word on one line: orderparts.mjs plain)
+const { took } = OP, [tookWords, leftWords, whyText] = [OP.tookWords, OP.leftWords, OP.whyText].map(f => (...a) => OP.plain(f(...a)));
 test('Q-VLN-4: every turn-count formatter says words past the war, numbers inside it (JA and EN, no CJK in EN)', () => {
   C.setTurnTerms(() => true);
   C.setWarLeft(() => 18);
