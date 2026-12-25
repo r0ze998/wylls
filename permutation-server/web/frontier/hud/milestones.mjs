@@ -101,13 +101,22 @@ export function newMilestones(record, reached, bell) {
   return { fresh, record: { v: 1, seen } };
 }
 
-/** The banner of one milestone: the viewer's character (the look of every player of that nation) and the nation's words. */
+/**
+ * A milestone's title ('' for a kind without words). A long Japanese one breaks after its 「：」 or between 「シンダー方面・」
+ * and 「第104輪の州」, never inside them (zero-width spaces and word joiners: a phone's lines ended 「シンダー方」 and 「第」).
+ */
+const titleOf = m => (TEXT[m.kind]?.title(m) ?? '').replace('：', '：\u200b').replace(/第(?=\d)/, '第\u2060').replace(/方面・(.+輪の)州/, '方\u2060面・\u200b$1\u2060州');
+
+/**
+ * The banner of one milestone: the viewer's character (the look of every player of that nation) and the nation's words.
+ * (`village-read`: Japanese words stay whole at a line's end, people/leaders.css; the timeline has it from its fold.)
+ */
 export function renderBanner(m, faction) {
   const t = TEXT[m.kind];
   if (!t) return '';
   const f = Number.isInteger(faction) ? faction : 0;
-  return html`<div class="mile-inner"><span class="mile-fig">${raw(leaderFigure(f))}</span><div class="mile-text">
-    <strong class="mile-title">${t.title(m)}</strong>
+  return html`<div class="mile-inner"><span class="mile-fig">${raw(leaderFigure(f))}</span><div class="mile-text village-read">
+    <strong class="mile-title">${titleOf(m)}</strong>
     <q class="mile-line">${t.line()}</q> <span class="muted">— ${factionName(f)}</span>${m.kind === 'first-host' && Number.isInteger(m.unit) ? html`<br><span class="mile-next">${unitCount(UNIT_ORDER[m.unit], m.troops)}${m.next ? html` · ${firstHostNextLine(m.next, { unit: m.unit, need: m.need })}` : ''}</span>` : ''}</div>
     <button type="button" class="btn small" data-act="mile-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
 }
@@ -117,7 +126,7 @@ export function renderTimeline(record) {
   const list = Object.entries(record?.seen ?? {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.bell - b.bell);
   if (!list.length) return '';
   return html`<section aria-labelledby="timeline-title"><h3 id="timeline-title">${L`世界の年表`}</h3>
-    <ol class="timeline">${list.map(x => html`<li class="tl-${x.kind}"><span class="tl-bell">${L`ターン ${fmtNum(x.bell)}`}</span> <span>${TEXT[x.kind]?.title(x) ?? x.id}</span>
+    <ol class="timeline">${list.map(x => html`<li class="tl-${x.kind}"><span class="tl-bell">${L`ターン ${fmtNum(x.bell)}`}</span> <span>${titleOf(x) || x.id}</span>
       ${Number.isInteger(x.p) ? html` <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}">${L`地図で見る`}</button>` : ''}</li>`)}</ol></section>`;
 }
 
