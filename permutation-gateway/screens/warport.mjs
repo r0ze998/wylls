@@ -27,6 +27,7 @@ import { digest, ReplayMismatch } from '../demo/src/save.mjs';
 import { canonical, warRecord, warHash } from '../demo/src/warhash.mjs';
 import { seatRep } from '../demo/src/warmask.mjs';
 import { createGuess, setPin, shouldLock, score, allyOf, schemeOf } from '../demo/src/guesspin.mjs';
+import { createPaths } from './warport-paths.mjs';
 import { validate, safeCode, EMOJI_IDS, PATH_KEYS, NATION_NAMES, AGENT_LABEL, POT_CURRENCY } from './warport-schema.mjs';
 
 /** The Port's numbers (handoff §3 / §7 D4: maxOrdersPerTurn 12 — reports/mcp-pr7a.md has the measurement). */
@@ -68,6 +69,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
   const seen = { T: null, pact: 0, dip: 0, holders: null, threat: new Map(), ended: false };
 
   const T = b => b - posted;
+  const ways = createPaths({ live, seat, posted });
   const wall = () => Math.floor(clock.now());
   const summary = () => live.summary();
   // (realtime) The Port drives the world's wall: `clock.now()` is what the world reads, `clock.real()` the running clock.
@@ -217,8 +219,9 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         ...(full ? { explored: [...s.explored], land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
         orders: { used: used.get(tm.turn) ?? 0, max: C.maxOrdersPerTurn } },
       race,
+      castles: ways.castles(s),
+      paths: ways.paths(s),
       nations,
-      ...(full ? { castles: g.castles.map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder })) } : {}),
       diplomacy: {
         pacts,
         offersToYou: rec.offers.filter(o => o.to === seat).map(o => ({ ...offer(o), from: o.from })),
@@ -226,7 +229,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         jointsPending: rec.joints.filter(j => j.state === 'pending' && (j.a === seat || j.b === seat)).map(j => ({ id: String(j.id), with: j.a === seat ? j.b : j.a, castle: j.castle, arrive: T(j.arrive) })),
         exileVote: { at: Number.isInteger(rec.exileVote?.at) ? T(rec.exileVote.at) : null, mine: rec.exileVote?.mine ?? null },
         council: { nextSession: Number.isInteger(d?.nextSession) ? T(d.nextSession) : null,
-          requests: (d?.requests ?? []).filter(r => r.lack > 0).map(r => ({ id: String(r.id), nation: r.nation, mat: r.mat, lack: r.lack, until: T(r.until) })) },
+          ...ways.council(s),
+          requests: (d?.requests ?? []).filter(r => r.lack > 0).map(r => ({ id: String(r.id), nation: r.nation, mat: r.mat, material: ways.aidMaterial(r.mat), lack: r.lack, until: T(r.until) })) },
         allowed,
         ...(full ? { phrases: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], emoji: [...EMOJI_IDS] } : {}),
       },
