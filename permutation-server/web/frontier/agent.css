@@ -1,4 +1,6 @@
 /* The owner's agent page: one column of cards. */
+/* Japanese breaks between phrases, not inside a word (a browser without the value keeps its own line breaks). */
+:root:lang(ja) { word-break: auto-phrase; }
 body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #0f1512; color: #e8efe9; }
 .agent-top { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #2a3a32; }
 .brand { color: #e8efe9; text-decoration: none; font-weight: 600; }
@@ -35,3 +37,20 @@ body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #0f1512; col
 /* Q16-3: what handing the village's key over (or re-issuing the token) stops, before it is sent */
 .agent-warn { margin: 8px 0; padding: 8px 10px; border: 1px dashed #b08a2a; border-radius: 6px; background: rgba(176,138,42,.14); color: #f3e3b5; }
 .agent-card .btn.danger { border-color: #b0573f; color: #ffd9cc; background: #3a1f19; }
+.agent-history .ws07-status-details { margin: 2px 0; padding-left: 1.5em; }
+.agent-form + .agent-form { margin-top: 12px; }
+
+/* A phone: every key and field is a 44 px target, 16 px type in the fields (a smaller one makes iOS zoom in), and a history
+   entry has its time, category and amount on one line and its words under them, over the whole card. */
+@media (max-width: 760px) {
+  html { -webkit-text-size-adjust: 100%; }
+  .brand { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .btn { min-height: 44px; margin: 4px 0; }
+  .agent-form input[type="text"], .agent-form input:not([type]) { box-sizing: border-box; min-height: 44px; font-size: 16px; }
+  .agent-check { min-width: 44px; min-height: 44px; }
+  .agent-check input { width: 20px; height: 20px; }
+  .agent-history, .agent-history :is(thead, tbody) { display: block; }
+  .agent-history tr { display: grid; grid-template-columns: 7em 8em 1fr; padding: 4px 0; border-bottom: 1px solid #22302a; }
+  .agent-history :is(th, td) { padding: 2px 0; border-bottom: 0; min-width: 0; overflow-wrap: anywhere; }
+  .agent-history :is(th, td):last-child { grid-column: 1 / -1; }
+}
