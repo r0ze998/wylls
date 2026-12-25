@@ -2,7 +2,7 @@
 // machine's settings is replaced. No child process, no network, no key; the whole move is rehearsed in server-move.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
 import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
@@ -85,6 +85,14 @@ test('the archive is copied while the judge writes: a half last line stays out, 
   // (bytes, not letters: a line may end inside one of three bytes)
   assert.deepEqual(wholeLines(Buffer.concat([b('{"ja":"村"}\n{"ja":"'), b('村').subarray(0, 2)])), b('{"ja":"村"}\n'));
 });
+test('every secret of the day that the gateway keeps beside its counts is one that a backup leaves out', () => {
+  const dir = new URL('../../../permutation-gateway/src/frontier/', import.meta.url), made = [];
+  for (const f of readdirSync(dir, { recursive: true })) if (f.endsWith('.mjs')) for (const l of readFileSync(new URL(f, dir), 'utf8').split('\n')) if (/\bnewSecret\(\)/.test(l) && !/^\s*(\/\/|\*)/.test(l)) made.push(`${f}: ${l.trim()}`);
+  // (a gateway from before the address tags makes none)
+  const known = [/^quota\.mjs: .*\bstate\.quotaSecret \?\?= \{[^}]*\bsecret: newSecret\(\)/, /^join-sponsor\.mjs: .*\bL\.secret = newSecret\(\)/];
+  assert.deepEqual(made.filter((l) => !known.some((k) => k.test(l))), [], 'a new one: forKeeping (production/bootstrap/move-lib.mjs) has to take it out as well');
+});
+
 test('what a person types is checked; a filled file is left alone, a contradicting answer is said', () => {
   const good = { worldHost: 'world.example.net', mcpHost: 'mcp.example.net', tunnelId: '11111111-2222-3333-4444-555555555555', rulesetHash: 'a'.repeat(64) };
   assert.deepEqual(answersProblems(good), []); assert.deepEqual(answersProblems({}), []);

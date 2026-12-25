@@ -80,7 +80,11 @@ test('the last copy marks the old machine before it looks, and takes the mark aw
   fs.mkdirSync(path.join(root, 'world-goals-4')); fs.copyFileSync(path.join(bundle, 'judges/archive-w4.jsonl'), path.join(root, 'world-goals-4/archive-w4.jsonl'));
   const mark = path.join(root, 'MOVED-TO-SERVER'), last = (line, ...more) => { fs.writeFileSync(ps, `#!/bin/sh\ntest -e "${mark}" || echo "run-keeper-w4.sh no mark yet"\necho "${line}"\n`, { mode: 0o755 }); return run(['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', c, ...more], { WYLLS_PS: ps }); };
   refused(last('/bin/zsh /x/run-gateway-w4.sh'), /still runs here: the loop run-gateway-w4\.sh/); assert.ok(!fs.existsSync(mark), 'nothing was packed: no mark');
-  refused(last('nothing', '--send', '/usr/bin/false {}'), /NOT sent away/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
+  // (this copy too lies about for as long as somebody keeps it)
+  const relay = path.join(root, 'relay/relay-state.json'), was = fs.readFileSync(relay); fs.writeFileSync(relay, JSON.stringify({ joined: 7, quotaSecret: { day: 7, at: 1, secret: 'made up' }, sponsorJoin: { day: '2026-12-26', secret: 'made up too' } }));
+  const sent = last('nothing', '--send', '/usr/bin/false {}'); refused(sent, /NOT sent away/); assert.ok(fs.existsSync(mark), 'packed but not sent: the mark stays');
+  const o = run(['open', path.join(c, fs.readdirSync(c)[0]), '--key', at('key.pem'), '--to', at('opened-last')]); assert.equal(o.status, 0, o.out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(at('opened-last/gateway/relay-state.json'), 'utf8')), { joined: 7, sponsorJoin: { day: '2026-12-26' } }, 'without the two secrets of the day'); fs.writeFileSync(relay, was);
 });
 // --- cut off: a program that never ends stands in for openssl or for the sending, and the tool is told to stop while it works
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
