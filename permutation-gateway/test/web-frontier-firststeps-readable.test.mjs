@@ -5,21 +5,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { whole } from '../../permutation-server/web/lang/ja-lines.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const src = web('frontier/hud/firststeps.mjs'), css = web('frontier/frontier.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const english = ['en-frontier', 'en-frontier-play', 'en-frontier-hand'].flatMap(f => web(`lang/${f}.mjs`).split('\n'));
 const JOINER = '\u2060';
 
-test('the short label of an idle "Form a host" keeps its words whole; the words are the same', () => {
-  const m = /export const allFormedShort = \(\) => L`([^`]+)`\.replace\(\/([^/]+)\/g, w => \[\.\.\.w\]\.join\('\\u2060'\)\);/.exec(src);
-  assert.ok(m, 'the label and what joins its words');
-  assert.equal(m[1], '全員編成済み：訓練で次の一隊へ');
-  const t = m[1].replace(new RegExp(m[2], 'g'), w => [...w].join(JOINER));
+test('the short label of an idle "Form a host" keeps its words whole on a button; the label itself is plain', () => {
+  const label = /export const allFormedShort = \(\) => L`([^`]+)`;/.exec(src)?.[1];
+  assert.equal(label, '全員編成済み：訓練で次の一隊へ');
+  assert.match(web('frontier/hud/hand.mjs'), /<span class="hand-why">\$\{whole\(b\.why\)\}<\/span>/, 'the button draws it through whole()');
+  const t = whole(label);
   // a line of the button (six letters on a phone, fourteen on a wide screen) may not end inside these
   for (const word of ['済み', '訓練で', '一隊へ']) assert.ok(t.includes([...word].join(JOINER)), word);
   assert.equal(t.split(JOINER).length, 6, 'and is free to break everywhere else');
-  assert.ok(english.some(l => l.includes(`'${m[1]}': 'All formed: train for another'`)), 'the English is found by the words as written');
+  assert.ok(english.some(l => l.includes(`'${label}': 'All formed: train for another'`)), 'the English is found by the words as written');
 });
 
 test('the reason on a button is whole: it wraps, is cut on no upright screen, and the button grows with it', () => {

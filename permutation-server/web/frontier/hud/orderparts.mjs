@@ -12,22 +12,13 @@ import { ticketTimes } from '../fland.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
 import { UNIT_STATS, QUEUE_SLOTS, TRANSIT_SLOTS, WALLS } from './rulebook.mjs';
 
-// (p3-orderparts-phone-readability-1225) The words below stand in the narrowest columns of the page (a phone's five buttons, the
-//  seven units side by side), where Japanese may break after any letter: 「あと 3 ター｜ン」, 「休｜息」, 「（1.5｜倍）」. These words are held
-//  whole by U+2060 (no width, not drawn), and a number keeps its unit (U+00A0 between them); every other place may still break, and one wider than
-//  its column breaks as before. English has none of them. The same words without the joiners: `plain`.
-const HELD = /[\d,]+ (?:ターン|つ)|[\d.]+倍|受け取る|動かせま(?:せん|す)|(?:空き|増やせ|でき|あり|い)ません|終わり|ません|より|長い|しましょう|仕上がり|いちばん|編成中|ターン|となり|ひとつ|あいだ|はじめ|ほかに|調べて|いない|待って|います|空きます|まだ|まで|から|です|マス|その|では|(?:食料|木材|石材|鉱石|科学|建設|同時|戦争|昇格|一度|城壁|工事|決着|段階|確定|控え|訓練|休息|体力|進軍|探索|結果|軍勢|近接|射撃|騎兵|上位|強い|時間|半分)/g;
-const held = text => text.replace(HELD, w => [...w.replace(' ', '\u00a0')].join('\u2060'));
-/** A line of this file without its joiners: to compare it, or to put it where a joiner has no business (a file, a search). */
-export const plain = text => String(text).replaceAll('\u2060', '').replaceAll('\u00a0', ' ');
-
 /**
  * (vln-followups, owner r0ze 2026-12-16 Q-VLN-4 (a)) Time left on a build, a promotion or the queue: 「あと 3 ターン」, or
  * 「この戦争では終わりません」 when it is longer than the war has left (clock.mjs pastWar; turn terms only).
  */
-export const leftWords = secs => held(pastWar(secs) ? L`この戦争では終わりません` : L`あと ${took(secs)}`);
+export const leftWords = secs => (pastWar(secs) ? L`この戦争では終わりません` : L`あと ${took(secs)}`);
 /** (Q-VLN-4 (a)) A build's or a promotion's length: took, or 「この戦争より長い」 when the war has fewer turns left. */
-export const tookWords = secs => held(pastWar(secs) ? L`この戦争より長い` : took(secs));
+export const tookWords = secs => (pastWar(secs) ? L`この戦争より長い` : took(secs));
 
 /** A length of time in words: "12:30" under an hour, "1時間30分" under a day, else days (hud/hud.mjs `span`, kept here so the drawer's cards need not load the HUD). */
 export function took(secs) {
@@ -49,9 +40,9 @@ export function exploreResultTurn(FS, bell = FS?.nowBell) {
   try { return FS?.clock && Number.isInteger(bell) ? bellAt(FS.clock.genesisTs, ticketTimes(FS.clock, bell).resultAbout) : null; } catch { return null; }
 }
 /** When an exploration's result comes, in words: 「結果はターン 44 のはじめに出ます」 (null turn: that it follows that turn). */
-export const exploreResultWords = turn => held(Number.isInteger(turn) ? L`結果はターン ${fmtNum(turn)} のはじめに出ます` : L`結果は、探索したターンの決着のあとに出ます`);
+export const exploreResultWords = turn => (Number.isInteger(turn) ? L`結果はターン ${fmtNum(turn)} のはじめに出ます` : L`結果は、探索したターンの決着のあとに出ます`);
 /** The same as a sentence of its own (a card's line). */
-export const exploreResultLine = turn => held(Number.isInteger(turn) ? L`結果はターン ${fmtNum(turn)} のはじめに出ます。` : L`結果は、探索したターンの決着のあとに出ます。`);
+export const exploreResultLine = turn => (Number.isInteger(turn) ? L`結果はターン ${fmtNum(turn)} のはじめに出ます。` : L`結果は、探索したターンの決着のあとに出ます。`);
 
 /** A cost in words: 「木材 80 · 石材 40」 (`cost` by resource, kernel order, whole units). */
 export const costWords = cost => (cost ?? []).map((c, i) => (c ? `${RESOURCES[RESOURCE_ORDER[i]]} ${fmtNum(c)}` : null)).filter(Boolean).join(' · ');
@@ -70,7 +61,7 @@ export function costChips(cost, have = null) {
 }
 
 /** What the stores lack, in words: 「足りない：木材 40 · 金 10」 (`short`: [{resource | r, need}]). */
-export const shortWords = short => held(L`足りない：${short.map(x => `${RESOURCES[x.resource ?? RESOURCE_ORDER[x.r]]} ${fmtNum(x.need)}`).join(' · ')}`);
+export const shortWords = short => L`足りない：${short.map(x => `${RESOURCES[x.resource ?? RESOURCE_ORDER[x.r]]} ${fmtNum(x.need)}`).join(' · ')}`;
 
 /**
  * What a unit is good at, one sentence per kind, each from the rules:
@@ -81,8 +72,7 @@ export const shortWords = short => held(L`足りない：${short.map(x => `${RES
  *   a Scout explores, does not fight   M1-CONTRACT 5.10 Explore (a Scout host only); units.rs strength 0
  * `unit` is the kernel's index (0–6).
  */
-export const unitGood = unit => held(goodAt(unit));
-function goodAt(unit) {
+export function unitGood(unit) {
   switch (UNIT_STATS[unit]?.unit) {
     case 'Spearman': return L`近接。騎兵に強い（1.5倍）。`;
     case 'Archer': return L`射撃。近接に強い（1.5倍）。`;
@@ -101,8 +91,7 @@ export const unitStrength = unit => { const s = UNIT_STATS[unit]?.strength ?? 0;
  * Why an order cannot be given now, as the rule says it (a refusal names the rule: UX design 14.2). `code` is the
  * program's error name (fi18n ERROR_TEXT is the fallback); `x` carries the numbers a sentence needs.
  */
-export const whyText = (code, x = {}) => held(why(code, x));
-function why(code, x) {
+export function whyText(code, x = {}) {
   switch (code) {
     case 'QueueFull': return Number.isInteger(x.tier) ? (x.freeIn > 0 ? (pastWar(x.freeIn) ? L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）。この戦争のあいだは空きません` : L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）。あと ${took(x.freeIn)} で空きます`) : L`建設は同時に ${QUEUE_SLOTS[x.tier]} つまで（${TIERS[x.tier]}）`) : errorText(code);
     case 'Promoting': return L`昇格は一度にひとつです`;

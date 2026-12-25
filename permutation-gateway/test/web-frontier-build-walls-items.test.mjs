@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildOffers, wallItemsBusy } from '../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { buildCards } from '../../permutation-server/web/frontier/screens/holding.mjs';
-import { whyText, plain } from '../../permutation-server/web/frontier/hud/orderparts.mjs';
+import { whyText } from '../../permutation-server/web/frontier/hud/orderparts.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const read = rel => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
@@ -62,7 +62,7 @@ test('buildCards takes the village\'s own site mirror (its province, its site, i
 });
 
 test('the reason, in both languages', () => {
-  assert.equal(plain(whyText('WallsBusy')), '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです');
+  assert.equal(whyText('WallsBusy'), '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです');
   setLang('en');
   try {
     const e = whyText('WallsBusy');

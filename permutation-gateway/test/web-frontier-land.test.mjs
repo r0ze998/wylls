@@ -240,7 +240,7 @@ test('the hosts that act for a selected tile: who may march, who may explore, an
   assert.equal(early[1].explore.ok, false);
   setLang('ja');
   // (lane B D1, 2026-11-16: the tag says the March check's own sentence, the one the tap's refusal says, so the map says it once)
-  assert.equal(ACT.blockText(early[0]).replaceAll('\u2060', ''), '村が確定してからです');
+  assert.equal(ACT.blockText(early[0]), '村が確定してからです');
   assert.equal(ACT.blockText(actors[0]), '');
   assert.equal(ACT.actorText(actors[0]), '槍兵 600');
   setLang('en');

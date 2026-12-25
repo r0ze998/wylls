@@ -182,8 +182,9 @@
 
 /* ---- the holding screen's lines (screens/holding.mjs, screens/sampleclaim.mjs; p3-holding-phone-readability-1225). Here
    because this sheet follows frontier.css on every page that draws the screen; each rule names that screen's own parts */
-/* a Japanese word is not broken over two lines */
-:lang(ja) :is(.village-head, .village-read, .village-hosts, #hp-harvest, #hp-wide, #hp-land-claim, #hp-build, #hp-train, #hp-muster, .vcard-folds, .village-research) { word-break: auto-phrase; }
+/* a Japanese word is not broken over two lines (the action bar's note and its cards too: hud/hand.mjs. On the card itself, not on a
+   box round what it shows: the demo folds the March card to its head by hiding the card's other children) */
+:lang(ja) :is(.village-head, .village-read, .hand-note, .hand-pop, .village-hosts, #hp-harvest, #hp-wide, #hp-land-claim, #hp-build, #hp-train, #hp-muster, .vcard-folds, .village-research) { word-break: auto-phrase; }
 /* a reason inside a line is one framed block: over two lines its dashed frame was drawn through the words */
 :is(#hp-wide, #hp-land-claim) span.blocked { display: inline-block; max-width: 100%; box-sizing: border-box; }
 /* a quarter of the sheet is too narrow for "Crossbowman" (it ran over the next kind's card) and for 「探索できます。」 kept whole */

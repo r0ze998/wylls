@@ -22,6 +22,7 @@
 // the page's own orders (`cq-march` → the composer; controller.mjs).
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
+import { unparted, sideEnd } from '../../lang/ja-lines.mjs';
 import { factionName, unitCount, clientText } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, actionBlocks } from '../fland.mjs';
 import { DEPART_STAMINA, DEPART_MARGIN_SECS, arrivalWindow, earliestBell, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
@@ -315,10 +316,8 @@ export const keepLights = (model, hot = null) => (model?.state === 'ready' ? mod
 
 // (p3-keephand-phone-readability) A province's name in a row stands on one line and was cut where the column is narrower
 // ("Demo target Fjordal sid…"): it may go to a second line after its side, before the ring (`<wbr>` breaks inside `nowrap`).
-const rowName = name => { const at = /・|, /.exec(name); return at ? html`${name.slice(0, at.index + at[0].length)}<wbr>${name.slice(at.index + at[0].length)}` : name; };
-// (…and 「そろうまで」, which the browser's own phrase breaks part as そろ/うまで, is held in one piece)
-const whole = (text, word) => { const at = text.indexOf(word); return at < 0 ? text : html`${text.slice(0, at)}<span class="nowrap">${word}</span>${text.slice(at + word.length)}`; };
-/** The card above the host's bar: the keeps it can reach, nearest first. (`village-read`: borrowed for its one rule, no Japanese word broken over two lines, people/leaders.css.) */
+const rowName = name => { const at = sideEnd(name); return at ? html`${name.slice(0, at)}<wbr>${name.slice(at)}` : name; };
+/** The card above the host's bar: the keeps it can reach, nearest first. (No Japanese word is broken over two lines: people/leaders.css, `.hand-pop`.) */
 export function renderKeepsPop(FS, model, { head }) {
   const r = model.host, km = keepsModel(FS, r);
   const who = model.name;
@@ -346,7 +345,7 @@ export function renderKeepsPop(FS, model, { head }) {
   // (fix-loop12, LP12-2: a fresh world has no control snapshot until its first turn's records are complete — at 1× a few
   //  minutes into turn 2 — and the list waits for it; said, so the wait is not read as stuck)
   const firstRecords = km.state === 'loading' && FS.conquest?.status === 'loading' && !FS.conquest?.control;
-  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${whole(L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`, 'そろうまで')}</p>` : ''}`
+  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${unparted(L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`)}</p>` : ''}`
     : km.state === 'error' ? html`<p class="pop-line pop-why">${clientText(km.code)}</p>`
     : km.rows.length ? html`<ol class="kh-rows" aria-label="${L`${who}が届く砦`}">${km.rows.map(row)}</ol>`
     // (B9: keeps the page cannot place yet — a ring's village list not read — : the list is still being worked out)
@@ -373,9 +372,9 @@ export function renderKeepsPop(FS, model, { head }) {
   //  with a fixed least height (conquest-hand.css .kh-wait-slot) — the card is anchored at the bottom, so a line that came
   //  and went still moved the rows up and down by its own height each half turn, and one press meant for a row landed on
   //  the map and chose a tile as the destination)
-  return html`${head(L`砦へ進軍`, sub)}<div class="village-read">
+  return html`${head(L`砦へ進軍`, sub)}
     ${body}
     <div class="kh-wait-slot">${km.wait ? waitLine(km.wait) : ''}<div class="kh-wait-ghost" aria-hidden="true" inert>${waitLine({ why: 'settling', turn: FS.nowBell ?? 0, nudge: true }, true)}</div></div>
     <p class="pop-line pop-rule kh-rule">${L`砦のマスを ${fmtNum(holdTurns(FS))} ターン（${turnsLine(holdTurns(FS))}）続けて保つと、その州はあなたの国のものになります。行を選ぶと命令の紙が開きます（封をするまで何も送られません）。`}</p>
-    <p class="pop-line pop-rule">${L`勝ち目は、着いたターンの戦いを記録の守備兵と城壁と地形で計算した目安です。戦いの後に強さ（兵 × 1 人の強さ）が多く残った側がマスに残り、同じなら砦の側が残ります。運の揺れ（±10%）を含め、ほかの軍勢、教義の効果、道中の物見櫓で減る兵（最大 30%）は含みません。`}</p></div>`;
+    <p class="pop-line pop-rule">${L`勝ち目は、着いたターンの戦いを記録の守備兵と城壁と地形で計算した目安です。戦いの後に強さ（兵 × 1 人の強さ）が多く残った側がマスに残り、同じなら砦の側が残ります。運の揺れ（±10%）を含め、ほかの軍勢、教義の効果、道中の物見櫓で減る兵（最大 30%）は含みません。`}</p>`;
 }

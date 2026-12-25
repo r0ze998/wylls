@@ -16,12 +16,10 @@ const store = (rows, more = {}) => ({ nowBell: 42, citizen: { faction: 0 }, seas
 const card = (rows, more) => String(renderKeepsPop(store(rows, more), { host: R, name: 'x' }, { head: t => t }));
 const text = m => m.replace(/<[^>]*>/g, '');
 
-test('a Japanese word of the card is not broken over two lines: everything under the title is in the page\'s own rule for it', () => {
-  for (const out of [card([row(12, -3)]), card([])]) {
-    assert.match(out, /^砦へ進軍<div class="village-read">/); assert.match(out, /<\/p><\/div>$/);
-  }
+test('a Japanese word of the card is not broken over two lines: the page\'s own rule for it names the card', () => {
+  for (const out of [card([row(12, -3)]), card([])]) assert.doesNotMatch(out, /village-read/, 'no box of its own round what stands under the title');
   const l = css('people/leaders.css').split('\n').filter(x => x.startsWith(':lang(ja) :is(.village-head'));
-  assert.equal(l.length, 1); assert.match(l[0], /\.village-read\b/); assert.match(l[0], /word-break: auto-phrase/);
+  assert.equal(l.length, 1); assert.match(l[0], /[ ,]\.hand-pop,/); assert.match(l[0], /word-break: auto-phrase/);
 });
 
 test('「そろうまで」, which the phrase breaks part, is held in one piece; the sentence is the same, and English has none', () => {

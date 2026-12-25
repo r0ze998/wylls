@@ -24,6 +24,7 @@
 // (controller.mjs). Every number comes from hud/rulebook.mjs.
 import { html, raw } from '../../util.mjs';
 import { L, t, fmtNum } from '../../lang.mjs';
+import { whole } from '../../lang/ja-lines.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
@@ -43,7 +44,7 @@ import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
-import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood as goodAgainst, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -305,14 +306,10 @@ export function sharedWhy(buttons) {
 
 // ------------------------------------------------------------------ the bar
 const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
-// (p3-hand-phone-readability-1225) A Japanese line of the bar's note and of its cards ends between phrases, not inside a word
-//  (「進｜軍の時間」): the class carries only that rule (people/leaders.css, :lang(ja)). An inline style would do nothing here: the
-//  page's CSP (style-src 'self') drops it.
-const inPhrases = markup => html`<div class="village-read">${markup}</div>`;
-// (a button of the bar is narrower than many a phrase, which would then run out of it: there these words alone are kept whole,
-//  by U+2060 between their letters — 「72 ターンで奪｜取」, 「先に訓練しま｜しょう」, 「ターン 113 か｜ら」)
-const WHOLE = /奪取|済み|しましょう|となり|(?<= )から/g;
-const whole = s => (typeof s === 'string' ? s.replace(WHOLE, w => [...w].join('\u2060')) : s);
+// (p3-hand-phone-readability-1225, p3-orderparts-phone-readability-1225) A Japanese line of the bar's note and of its cards ends
+//  between phrases, not inside a word (「進｜軍の時間」): people/leaders.css says so of `.hand-note` and `.hand-pop`. A button of
+//  the bar, a unit's token and a building's are narrower than many a phrase, which would then run out of them: there `whole`
+//  holds single words (lang/ja-lines.mjs). Only as the text is drawn: a title, a label and a comparison have it as it is.
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 /** A button's word on two lines, parted at the space nearest its middle, where one line is wider than the button: "March on a keep" ran over its neighbours on a phone, "Prepare a boundary route" out of its button on a desktop. A word without a space (Japanese) stays as it is. */
 function wordLines(word) {
@@ -323,7 +320,6 @@ function wordLines(word) {
 }
 /** A unit's name for the seven narrow columns of the training card: the one English name wider than its column may part, with a hyphen, only where it must. */
 const unitNameSoft = unit => UNITS[UNIT_ORDER[unit]].replace('Crossbowman', 'Cross\u00adbowman');
-const unitGood = unit => whole(goodAgainst(unit));
 const unitPic = (f, unit, size = 40) => html`<img class="unit-card f${f}" src="${miniCardUrl(f, MINI_KINDS[unit])}" alt="" width="${size}" height="${Math.round(size * 1.25)}" decoding="async">`;
 
 /** The slots of the build queue as small rings (a filled ring: something is under way, as far as its share). */
@@ -358,7 +354,7 @@ export function renderHand(model) {
         <button type="button" class="hand-tool" data-act="hand-info" aria-label="${L`くわしく見る`}" title="${L`くわしく見る`}">${icon('info')}</button>
         <button type="button" class="hand-tool" data-act="hand-close" aria-label="${L`選択をやめる`}" title="${L`選択をやめる`}">${icon('close')}</button>
       </span></div>
-    ${model.note ? inPhrases(html`<p class="hand-note${model.noteTone ? ` hand-note-${model.noteTone}` : ''}">${model.note}</p>`) : ''}
+    ${model.note ? html`<p class="hand-note${model.noteTone ? ` hand-note-${model.noteTone}` : ''}">${model.note}</p>` : ''}
     <div class="hand-acts" role="group" aria-label="${model.label}">${model.buttons.map(button)}</div>`;
 }
 
@@ -387,12 +383,12 @@ function buildFan(model, FS = null) {
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
-      <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
+      <span class="fan-time">${icon('hourglass')}${whole(tookWords(o.secs))}</span>
       ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
-      ${own ? html`<span class="fan-why">${own}</span>` : ''}</button>`;
+      ${own ? html`<span class="fan-why">${whole(own)}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
-  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`}</span></li>`)}</ol>` : '';
+  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${whole(q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`)}</span></li>`)}</ol>` : '';
   return html`${popHead(L`建てる`, L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}`)}
     ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : ''}
     <div class="fan" role="group" aria-label="${L`建てるもの`}">${m.offers.map(tok)}</div>`;
@@ -423,7 +419,7 @@ function trainPop(FS, model) {
     const c = trainCost(unit, 100, FS.season?.programVersion, model.m.techs), can = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs) >= 100;
     return html`<button type="button" class="unit-tok${can ? '' : ' short'}" data-act="hand-unit" data-unit="${unit}" aria-pressed="${unit === d.unit ? 'true' : 'false'}">
       ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${unitNameSoft(unit)}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
-      <span class="unit-tok-good">${unitGood(unit)}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
+      <span class="unit-tok-good">${whole(unitGood(unit))}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
   };
   // (the prototype's one line of why the guide opened this card stands first: a phone shows the list and the order, and puts the card's last lines away)
   return html`${popHead(L`訓練`, L`控え ${fmtNum(model.musterable)}`)}${proto.whyLine(FS)}
@@ -563,11 +559,6 @@ function marchPop(FS, model) {
  */
 export function renderPop(FS, model) {
   if (!model?.pop) return '';
-  const card = popCard(FS, model);
-  // (the list of lit tiles is laid out as the card's own children, frontier.css `#hand-pop[data-pick="build"] >`: not wrapped)
-  return !card || (model.pop === 'build' && FS?.buildPick) ? card : inPhrases(card);
-}
-function popCard(FS, model) {
   if (model.pop === EXPEDITION_POP) return expeditionPop(FS, model);
   if (model.pop === OUTBOUND_POP && model.kind === 'host') return outboundPop(FS, model);
   if (model.kind === 'village') {

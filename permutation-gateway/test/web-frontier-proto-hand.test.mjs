@@ -41,7 +41,8 @@ import * as orders from '../../permutation-server/web/frontier/proto/orders.mjs'
 afterEach(() => { setLang('ja'); orders.enable(false); });
 const WEB = new URL('../../permutation-server/web/', import.meta.url);
 const read = f => readFileSync(new URL(f, WEB), 'utf8');
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the joiners and no-break spaces that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ');
 const text = x => flat(x).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('fixtures/frontier/season.json', import.meta.url), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
@@ -905,7 +906,7 @@ test('a new village: while it is provisional the guide says so and offers no but
   FS = hamlet({ final: false, reserve: [100, 0, 0, 0, 0, 0, 0, 0] });
   g = pm.guideModel(FS);
   assert.equal(g.go, null); assert.match(g.text, /^あなたの村は、まだ仮の村です。軍勢を編成できるのは、村が確定してからです。確定したら、/);
-  assert.equal(hand.handModel(Object.assign(FS, { selected: { kind: 'tile', p: 2, q: 0, idx: 30 }, hand: { host: null, pop: null } })).buttons.find(b => b.id === 'muster').why.replaceAll('\u2060', ''), '村が確定してからです', 'the bar says the same of its own button');
+  assert.equal(hand.handModel(Object.assign(FS, { selected: { kind: 'tile', p: 2, q: 0, idx: 30 }, hand: { host: null, pop: null } })).buttons.find(b => b.id === 'muster').why, '村が確定してからです', 'the bar says the same of its own button');
   const n = protoHud.guideNext(FS);
   assert.equal(n.label, ''); assert.deepEqual(n.data, { go: 'steps' }, 'the one prompt opens the list of steps, never a dead order');
   assert.doesNotMatch(text(protoHud.guideStrip(FS)), /編成する/);
@@ -1313,7 +1314,7 @@ test('the truth of the words: territory only for the prototype\'s score, no chai
 
 // ------------------------------------------------------------------ from the last play-through (the basic game's own words, with or without the prototype)
 test('the harvest button says what an hour brings when nothing waits to be settled; an exploration\'s result is named by its true turn', async () => {
-  const { exploreResultTurn, exploreResultWords, plain } = await import('../../permutation-server/web/frontier/hud/orderparts.mjs');
+  const { exploreResultTurn, exploreResultWords } = await import('../../permutation-server/web/frontier/hud/orderparts.mjs');
   const { seasonClock } = await import('../../permutation-server/web/frontier/clock.mjs');
   const dialcard = await import('../../permutation-server/web/frontier/hud/dialcard.mjs');
   const { FS } = world({ proto: false });
@@ -1331,14 +1332,14 @@ test('the harvest button says what an hour brings when nothing waits to be settl
   const W = clock.window(turn), M = clock.margin;
   assert.equal(got, Math.floor(((turn + 1) * 600 + W + M) / 600), 'the turn in which that moment falls');
   assert.ok(got >= turn + 1, 'never the turn it was sent in');
-  assert.equal(plain(exploreResultWords(got)), `結果はターン ${got} のはじめに出ます`);
+  assert.equal(exploreResultWords(got), `結果はターン ${got} のはじめに出ます`);
   assert.equal(exploreResultTurn({ nowBell: 42 }, 42), null, 'without the season\'s clock no turn is named');
-  assert.equal(plain(exploreResultWords(null)), '結果は、探索したターンの決着のあとに出ます');
+  assert.equal(exploreResultWords(null), '結果は、探索したターンの決着のあとに出ます');
   // the Scout's card, the order's line and this turn's list say it; none says "after the next bell" any more
   FS.clock = clock; FS.nowBell = turn; FS.chain = { now: () => clock.genesisTs + turn * 600 + 10 };
   FS.selected = { kind: 'tile', p: 2, q: 0, idx: 30 }; FS.hand = { host: String(id(8)), pop: 'explore' };
-  assert.match(plain(text(hand.renderPop(FS, hand.handModel(FS)))), new RegExp(`結果はターン ${got} のはじめに出ます。`));
-  assert.equal(plain(turnlist.orderText(FS, { kind: 'explore', tiles: [1, 2], resultTurn: got })), `斥候を探索に出しました（2 マス）— 結果はターン ${got} のはじめに出ます`);
+  assert.match(text(hand.renderPop(FS, hand.handModel(FS))), new RegExp(`結果はターン ${got} のはじめに出ます。`));
+  assert.equal(turnlist.orderText(FS, { kind: 'explore', tiles: [1, 2], resultTurn: got }), `斥候を探索に出しました（2 マス）— 結果はターン ${got} のはじめに出ます`);
   for (const f of ['frontier/hud/hand.mjs', 'frontier/hud/turnlist.mjs', 'frontier/hud/dialcard.mjs', 'frontier/controller.mjs']) assert.doesNotMatch(read(f), /L`[^`]*結果は(次の)?鐘のあと/, f);
   // the dial's card speaks of it at the toll that brings it, not a toll sooner
   FS.holdings[0].explore = { state: 1, bell: turn, p: 2, q: 0 };

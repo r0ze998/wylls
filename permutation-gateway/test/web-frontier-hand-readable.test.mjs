@@ -9,7 +9,8 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const src = web('frontier/hud/hand.mjs'), css = f => web(`frontier/${f}`).replace(/\/\*[\s\S]*?\*\//g, '');
-const J = '\u2060';
+/** A word as a narrow column has it (lang/ja-lines.mjs). */
+const joined = w => [...w.replace(' ', '\u00a0')].join('\u2060');
 const button = o => ({ id: 'keeps', icon: 'flag', word: 'x', act: 'hand-pop', data: { pop: 'keeps' }, figure: '1', why: null, hint: '', ...o });
 const model = (buttons, o = {}) => ({ kind: 'village', key: 'v:0,0,0', name: 'Town', label: 'Town', sub: '', note: null, chips: [], buttons, orders: 0, ...o });
 const bar = (buttons, o) => String(hand.renderHand(model(buttons, o)));
@@ -28,21 +29,23 @@ test('on a phone an English button word of 11 letters or more stands on two line
   assert.equal(word('Prepare a boundary route'), 'Prepare a <br>boundary route');
 });
 
-test('in a button the Japanese words that broke are kept whole; the text is the same but for the joiners', () => {
+test('in a button the Japanese words that broke are kept whole; its title says the text as it is', () => {
   const fig = f => /<span class="num">(.*?)<\/span>/.exec(bar([button({ figure: f })]))[1], why = w => /<span class="hand-why">(.*?)<\/span>/.exec(bar([button({ why: w })]))[1];
-  assert.equal(fig('72 ターンで奪取'), `72 ターンで奪${J}取`);
-  assert.equal(why('控えの兵がいません：先に訓練しましょう'), `控えの兵がいません：先に訓練し${J}ま${J}し${J}ょ${J}う`);
-  assert.equal(why('体力 3/74 — ターン 113 から'), `体力 3/74 — ターン 113 か${J}ら`);
-  assert.equal(why('村が確定してからです'), '村が確定してからです', 'other words are not touched');
+  assert.equal(fig('72 ターンで奪取'), `${joined('72 ターン')}で${joined('奪取')}`);
+  // (the words of the bar, #965, and of the shared order pieces, #984, are one list: 「いません」 stands in both)
+  assert.equal(why('控えの兵がいません：先に訓練しましょう'), `${joined('控え')}の兵が${joined('いません')}：先に${joined('訓練')}${joined('しましょう')}`);
+  assert.equal(why('体力 3/74 — ターン 113 から'), `${joined('体力')} 3/74 — ${joined('ターン')} 113 ${joined('から')}`);
   assert.equal(why('Not enough stamina'), 'Not enough stamina');
+  assert.match(bar([button({ why: '先に訓練しましょう' })]), / title="先に訓練しましょう"/, 'a title is not a narrow column');
 });
 
-test('the note and every card wrap Japanese between phrases, by a class the page already has and no inline style', () => {
-  assert.match(bar([button()], { note: 'n', noteTone: 'why' }), /<div class="village-read"><p class="hand-note hand-note-why">n<\/p><\/div>/);
-  assert.match(css('people/leaders.css'), /:lang\(ja\) :is\([^{]*\.village-read[,)][^{]*\{ word-break: auto-phrase; \}/);
-  assert.doesNotMatch(bar([button()]), /hand-acts[^"]*village-read/, 'not the buttons: a phrase is wider than a phone\'s button and ran out of it');
-  // the tile list of the walletless demo is laid out as the card's own children: not wrapped
-  assert.match(src, /return !card \|\| \(model\.pop === 'build' && FS\?\.buildPick\) \? card : inPhrases\(card\);/);
+test('the note and every card wrap Japanese between phrases, by a rule of the sheet and with no box of their own', () => {
+  const out = bar([button()], { note: 'n', noteTone: 'why' });
+  assert.match(out, /<\/div>\s*<p class="hand-note hand-note-why">n<\/p>/, 'the note is the bar\'s own child');
+  assert.doesNotMatch(src, /village-read/);
+  const rule = /:lang\(ja\) :is\(([^{]*)\) \{ word-break: auto-phrase; \}/.exec(css('people/leaders.css'))?.[1].split(',').map(s => s.trim()) ?? [];
+  assert.ok(rule.includes('.hand-note') && rule.includes('.hand-pop'), rule.join(' '));
+  for (const s of ['.hand', '.hand-acts', '.hand-btn', '#hand']) assert.ok(!rule.includes(s), `not ${s}: a phrase is wider than a phone's button and ran out of it`);
 });
 
 test('a chip says a whole host; a title beside a place keeps its line; P and Q stay with their fields', () => {
