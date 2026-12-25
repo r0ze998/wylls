@@ -252,6 +252,12 @@ pub trait ChainPort: Send + Sync {
     }
     /// Program transactions (incl. failed) after `after`, in slot order.
     fn feed(&self, after: Cursor) -> impl Future<Output = PortResult<Vec<TxRecord>>> + Send;
+    /// The last record that an earlier process has left on this disk:
+    /// [`ChainPort::feed`] hands back those up to it without fetching one.
+    /// Default: none (keeper-marches).
+    fn feed_kept(&self) -> impl Future<Output = Cursor> + Send {
+        async { Cursor(0) }
+    }
     /// [`ChainPort::feed`] and, from the same read, how far the source's
     /// ledger was scanned for it ([`FeedScan`]); `None` when the source does
     /// not say (then nothing past the records themselves is known to have
