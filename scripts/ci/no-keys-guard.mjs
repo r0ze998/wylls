@@ -14,10 +14,25 @@
 // (sign, getPublicKey, utils.randomPrivateKey / randomSecretKey) and the vendored noble BLS12-381
 // of the web SDK (sign, getPublicKey). Not covered (limits): any other ed25519 implementation a test
 // brings itself; the guard does not prove absence, it refuses what it knows.
+//
+// It also refuses a run without a test list. `node --test` with no file after it (an empty glob, an empty $(cat list), a
+// `split` that made no part) runs every test it finds from there down, the ones with keys and the ones that open a
+// world's ports too. The runner starts each file in a process of its own with this guard first: a file that the runner's
+// command line does not name stops here, before its first line.
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { basename, join } from 'node:path';
+
+if (process.env.NODE_TEST_CONTEXT && process.argv[1]) {
+  let runner = '';   // the parent's command line; not readable: nothing is known, nothing is refused
+  try { runner = process.platform === 'linux' ? readFileSync(`/proc/${process.ppid}/cmdline`, 'utf8').replaceAll('\0', ' ') : execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* as said */ }
+  if (/\s--test(?:\s|$)/.test(runner) && !runner.includes(basename(process.argv[1]))) {
+    console.error(`NoTestList: ${basename(process.argv[1])} is not named on the command line of node --test: a run without a list of files finds every test and runs it. Name the files (scripts/ci/node-keyfree.sh). Not run.`);
+    process.exit(7);
+  }
+}
 
 const refuse = what => function noKeys() {
   const e = new Error(`NoKeysGuard: ${what} is refused in a key-free CI run`);

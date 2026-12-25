@@ -83,11 +83,13 @@
 - **Node の試験**：`scripts/ci/node-keyfree.sh` で動かします。仕組みは三段です。
   1. 一覧 `scripts/ci/node-key-tests.txt`にあるファイルは動かしません（2026-11-06 の時点で 98 件：`scripts/ci/scan-node-key-tests.mjs` が、ファイルと、それが import する test helper を辿って作った 87 件と、guard が実行中に止めた 11 件。**2026-12-03 の main（3d570a545）では 581 件**です。数は増え続けるので、いまの数は一覧そのものを見てください）。一覧にあっても、呼び出しの道すじを人が読んで鍵に届かないと確かめたファイルは、`scripts/ci/node-key-reviewed.txt`（2026-12-03 で 206 件、2026-12-04 の main（6a06cc888）で 223 件。#546（2026-12-07）が、鍵に届かないと読んだ 185 件を `node-key-tests.txt` からこちらへ移し、2026-12-08 の main（d3196aea1）では `node-key-reviewed.txt` 456 件・`node-key-tests.txt` 399 件、同じ日の 833d01d29 では 462 件・399 件。1 件ごとに `closure=` で読んだ範囲の digest を固定）に書けば動きます。
      - `node-keyfree.sh` はほかにも断ります。走査が読まない場所のファイルは exit 4（`scan-node-key-tests.mjs --covers`）。この checkout ではない木を指す `WS*_ROOT`、`<変数>_SHA256` のない `RUNEXEC_BIN`・`RUNEXEC_VIEW_BIN` は exit 6 です（走査が読めないコードを動かさないため）。
+     - **動かす試験の一覧が無いときも断ります（exit 7、2026-12-25）**：パターンが 1 つも無い、どれかのパターンに合うファイルが無い（名前を変えた、書き間違えた、空の `$(...)`）、合ったファイルが全部 `node-key-tests.txt` にあって 1 本も残らない、の 3 つです。前は「0 files」と書いて成功で終わっていたので、試験が 1 本も動かない段が緑になりえました。
   2. 一覧が古い（走査の結果と違う）か、一覧にないのに鍵の API の名前を含むファイルがあれば、その時点で失敗します。
   3. 動かす全ファイルに `scripts/ci/no-keys-guard.mjs` を先に読み込ませます。import の先で鍵の操作に届いても、その場で `NoKeysGuard` として拒否されます。
      - 対象は次のとおりです。node:crypto の鍵生成・署名・導出、WebCrypto の generateKey・sign・deriveKey・deriveBits・秘密鍵の importKey、web3.js の Keypair.generate・fromSeed・fromSecretKey と Transaction の sign、@noble/curves と、web の sdk に同梱した noble の BLS12-381 の sign・getPublicKey・randomPrivateKey。
      - 確認：6 種の呼び出しを、6/6 実行前に拒否しました。
      - 限界：この guard は、知っている API を拒否するだけです。試験が自前で持ち込んだ別の実装は拒否できません。
+     - 一覧の無い `node --test` も止めます（2026-12-25）。`node --test` は、うしろにファイルの名前が無いと、そこから下の試験を全部さがして動かします（空の glob、空の `$(cat …)`、`split` が部品を作らなかったとき。鍵を使う試験や、手もとの世界の port を開く試験も入ります）。guard を読み込んだ子プロセスは、動かした側の `node --test` のコマンドラインに自分のファイルの名前が無ければ、ファイルの 1 行目より前に `NoTestList` で終わります。ディレクトリの名前だけでも同じです。試験は `scripts/tests/test_node_keyfree.py`。
 - **新しい job `exec-native`**：④ の `e2e-native`（本物の prize と game の program を host で動かす。鍵なし）。
 - **gateway job の Node の試験（2026-11-30 追加、test-gaps-20）**：`node-key-reviewed.txt` に、呼び出しの道すじを読んで鍵に届かないと確かめた 8 ファイルを足しました。これまで `node-key-tests.txt` の「through src/」（import の先に鍵の API の名前があるだけで外す、保守的な除外）に入っていて、push・PR の CI では 1 件も動いていませんでした。
   - #377（㉔-1）：`web-frontier-hand`・`web-frontier-land`・`web-frontier-next-host-other-village` と、新しい `web-frontier-test-gaps-20-ux24-1`。
