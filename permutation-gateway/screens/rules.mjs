@@ -143,10 +143,17 @@ export function settleHolding(h, now) {
   settleStores(h, now);
 }
 /**
- * The program's holding touch (prog/holding.rs:381-430 `settle_tiered`, `touch`): the settle split at each finished
- * tier-up so the new tier's base production starts when the tier does; `touch_owner(now)`; `commit_walls(now)`.
+ * The program's `settle_tiered` (prog/holding.rs:381-430): the settle split at each finished tier-up, so the new tier's
+ * base production starts when the tier does.
+ *
+ * (lane6-stores, playtest problem 8) A world that reads or changes a village's stores settles the WHOLE village with
+ * this — never one store alone, never `settleHolding` alone. `settleHolding` keeps the program's own premise that the
+ * eight stores share one `t0`, Food's (holding.rs `check_consistent` refuses a village whose stores do not). Once Food
+ * was settled by itself (the land's upkeep, every turn), a building finished before that counted for no store until
+ * then: its goods were gone. And a tier-up that `settleHolding` applied by itself never brought the new tier's base
+ * production. To settle more often changes nothing: the remainder is carried, every completion counts from its own time.
  */
-export function touchHolding(h, now) {
+export function settleTiered(h, now) {
   for (;;) {
     const ups = h.queue.filter(q => q && q.kind === QK.TIER_UP && q.doneAt <= now).map(q => q.doneAt);
     if (!ups.length) break;
@@ -158,13 +165,30 @@ export function touchHolding(h, now) {
     applyRates(h, t);
   }
   settleHolding(h, now);
+}
+/** `Holding::commit_walls(now)` (holding.rs:511-529): finished Walls items leave the queue. */
+function commitWalls(h, now) {
+  if (now <= h.wallsCommittedBefore) return;
+  h.queue.forEach((q, i) => { if (q && q.kind === QK.WALLS && q.doneAt < now) { h.walls = Math.min(MAX_WALLS, h.walls + q.delta); h.queue[i] = null; } });
+  h.wallsCommittedBefore = now;
+}
+/**
+ * A village's economy as an order at `now` would find it — every building, tier and wall finished by then counted from
+ * its own time —, on a copy: `h` is only read. The page reads the account the same way (web/frontier/fland.mjs projectedHolding).
+ */
+export function settledCopy(h, now) {
+  const k = { tier: h.tier, lastOwnerAction: h.lastOwnerAction, foodShortfall: h.foodShortfall, walls: h.walls, wallsCommittedBefore: h.wallsCommittedBefore,
+    stores: h.stores.map(s => ({ ...s })), production: [...h.production], upkeep: [...h.upkeep], queue: [...h.queue] };
+  settleTiered(k, now);
+  commitWalls(k, now);
+  return k;
+}
+/** The program's holding touch (prog/holding.rs:381-430 `touch`): `settle_tiered`; `touch_owner(now)`; `commit_walls(now)`. */
+export function touchHolding(h, now) {
+  settleTiered(h, now);
   h.lastOwnerAction = now;           // touch_owner (holding.rs:576-581)
   applyRates(h, now);
-  // commit_walls(now) (holding.rs:511-529): finished Walls items leave the queue
-  if (now > h.wallsCommittedBefore) {
-    h.queue.forEach((q, i) => { if (q && q.kind === QK.WALLS && q.doneAt < now) { h.walls = Math.min(MAX_WALLS, h.walls + q.delta); h.queue[i] = null; } });
-    h.wallsCommittedBefore = now;
-  }
+  commitWalls(h, now);
 }
 /** `Holding::pay` (holding.rs:622-632): all of the cost or nothing. */
 export function pay(h, cost) {
