@@ -183,6 +183,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     return { tier: k.tier, stores: k.stores.map(x => Math.floor(x.value / MILLI)), perHour: k.stores.map(x => x.rate / MILLI),
       queue: k.queue.filter(q => q && q.doneAt > t).map(q => ({ kind: q.kind, arg: q.arg, doneIn: Math.round(q.doneAt - t) })) };
   }
+  /** The tiles of a province that scouts have looked at, whoever sent them: the world keeps one map for all. (summary().explored is the sample world's own home province, not the seat's.) */
+  const exploredAt = ([p, q]) => { const mask = live.province(p, q)?.exploredMask ?? 0n; return Array.from({ length: 61 }, (_, i) => i).filter(i => (mask >> BigInt(i)) & 1n); };
   function view(s, detail) {
     const g = s.goal, b = s.turn, rec = g.pact, full = detail === 'full';
     const me = s.me, tm = timing(s), V = settled(s);
@@ -208,6 +210,11 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
     }
     const pacts = rec.pacts.map(p => ({ id: String(p.id), a: p.a, b: p.b, kind: p.kind, from: T(p.from), end: T(p.end), askedExtend: !!p.askedExtend, ...(p.kind === 'ally' && p.share ? { sharePct: p.share } : {}) }));
     const offer = o => ({ id: String(o.id), kind: o.kind, expires: T(o.expires), ...(o.kind === 'ally' ? { sharePct: o.share } : {}), ...(o.kind === 'joint' ? { castle: o.castle, arrive: T(o.arrive) } : {}) });
+    /** Whether an offer can be accepted now. (An accept the world refuses uses the offer up all the same.) */
+    const answerable = o => {
+      const at = { from: o.from, to: o.to, bell: b }, why = PA.offerWhy(st, { ...at, kind: o.kind, accepting: true }) ?? (o.kind === 'joint' ? PA.jointWhy(st, { ...at, castle: o.castle, arrive: o.arrive, bell: Math.min(b, o.arrive - st.rules.jointMinLead) }) : null);
+      return why ? { ok: false, reason: safeCode(why.code) } : { ok: true };
+    };
     const d = g.diplomacy;
     const prize = g.prize;
     const out = {
@@ -222,7 +229,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
         hosts: me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, province: [...h.province], tile: h.tile, state: h.state, stamina: h.stamina, readyTurn: T(h.readyBell), marchFrom: menu.marchFrom(h, s) })),
         // (`arrived`: it is there; what became of it is told once the world has judged that turn)
         marches: me.marches.map(x => ({ slot: x.slot, host: x.host, state: x.state, departTurn: T(x.departBell), arriveTurn: T(x.arriveBell), ...(sent.get(x.host)?.arrive === x.arriveBell ? { dest: { p: sent.get(x.host).p, q: sent.get(x.host).q, tile: sent.get(x.host).tile } } : {}), ...(x.arriveBell <= b ? { arrived: true } : {}) })),
-        ...(full ? { explored: [...s.explored], land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
+        ...(full ? { explored: exploredAt(me.village), land: (s.land?.tiles ?? []).map(x => ({ p: x.p, q: x.q, tile: x.tile })) } : { landTiles: s.land?.tiles?.length ?? 0 }),
         landFoodPerHour: ROUND((s.land?.upkeepMilliPerHour ?? 0) / MILLI),
         orders: { used: used.get(tm.turn) ?? 0, max: C.maxOrdersPerTurn } },
       race,
@@ -231,7 +238,7 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       nations,
       diplomacy: {
         pacts,
-        offersToYou: rec.offers.filter(o => o.to === seat).map(o => ({ ...offer(o), from: o.from })),
+        offersToYou: rec.offers.filter(o => o.to === seat).map(o => ({ ...offer(o), from: o.from, ...answerable(o) })),
         offersFromYou: rec.offers.filter(o => o.from === seat).map(o => ({ ...offer(o), to: o.to })),
         jointsPending: rec.joints.filter(j => j.state === 'pending' && (j.a === seat || j.b === seat)).map(j => ({ id: String(j.id), with: j.a === seat ? j.b : j.a, castle: j.castle, arrive: T(j.arrive) })),
         exileVote: { at: Number.isInteger(rec.exileVote?.at) ? T(rec.exileVote.at) : null, mine: rec.exileVote?.mine ?? null },
