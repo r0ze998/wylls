@@ -23,6 +23,7 @@ import { lootOf } from '../screens/demoeconomy.mjs';
 import { timeoutRanks } from '../screens/demowar.mjs';
 import { BUILDINGS, ITEM_TIER_UP } from '../screens/rules.mjs';
 import { BUILD_ITEMS } from '../../permutation-server/web/frontier/fland.mjs';
+import { DIRECTIONS, locate, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { UNIT_STATS, BEATS } from '../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { canonical } from '../demo/src/warhash.mjs';
 import * as W from '../screens/world.mjs';
@@ -448,7 +449,7 @@ test('what became of the seat\'s armies is news: an arrival, a battle with the t
 });
 
 test('an army that loses where it stands steps to a tile beside it when another of the seat\'s stands there: the news says where it is now, not that it stays', async () => {
-  const { port, live } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids(), { marker } = port.state().paths.exploration, beside = { ...marker, tile: marker.tile === 30 ? 31 : 30 };
+  const { port, live } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids(), { marker } = port.state().paths.exploration, at0 = tileHex(marker.p, marker.q, marker.tile), beside = DIRECTIONS.map(([q, r]) => locate(at0.q + q, at0.r + r)).filter(l => l.p === marker.p && l.q === marker.q).map(l => ({ p: l.p, q: l.q, tile: l.idx }))[0];
   const pass = async T => { await port.submit({ requestId: id(), turn: T, orders: [], commit: true }); };
   const [a, b] = [marker, beside].map(at => live.testPlay.standHost({ faction: 0, troops: 400, ...at }));
   assert.ok(a.ok && b.ok && live.testPlay.standHost({ faction: 3, troops: 420, ...marker }).ok);
@@ -460,9 +461,10 @@ test('an army that loses where it stands steps to a tile beside it when another 
 
 test('with every march slot in use the list and the refusal give the same reason, though an army of the seat\'s arrives there on that turn', async () => {
   const { port, live } = await createHeadlessMatch({ seed: 11, nation: 0 }), id = ids(), { marker } = port.state().paths.exploration, from = { ...marker, tile: marker.tile === 30 ? 31 : 30 };
-  const hosts = [0, 1, 2, 3, 4].map(() => live.testPlay.standHost({ faction: 0, troops: 100, ...from })), castles = port.state().castles;
+  const hosts = [0, 1, 2, 3, 4].map(() => live.testPlay.standHost({ faction: 0, troops: 100, ...from }));
   assert.ok(hosts.every(h => h.ok), JSON.stringify(hosts));
-  const dests = [marker, ...castles.filter(c => c.p !== marker.p || c.q !== marker.q).slice(0, 3).map(({ p, q, tile }) => ({ p, q, tile }))];
+  // (four places the first army can march to, each in a province of its own)
+  const dests = port.state().allowedOrders.filter(o => o.order.kind === 'march' && o.order.host === hosts[0].id).map(o => o.order.dest).filter((d, i, all) => all.findIndex(x => x.p === d.p && x.q === d.q) === i && (d.p !== marker.p || d.q !== marker.q)).slice(0, 3).concat({ ...marker });
   const r = await port.submit({ requestId: id(), turn: 0, orders: dests.map((dest, i) => ({ kind: 'march', host: hosts[i].id, dest })) });
   assert.deepEqual([r.applied.length, r.refused], [4, []], 'the premise: four on their way');
   const last = port.state('full').allowedOrders.find(o => o.order.kind === 'march' && o.order.host === hosts[4].id && o.to === 'marker');
