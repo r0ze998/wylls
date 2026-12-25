@@ -319,6 +319,9 @@ test('status view: systemctl show blocks; start-limit-hit and failed are FAIL, r
   const txt = 'Id=wylls-herald.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=0\n\nId=wylls-keeper.service\nActiveState=failed\nSubState=failed\nResult=start-limit-hit\nNRestarts=5\n\nId=wylls-gateway.service\nActiveState=active\nSubState=running\nResult=success\nNRestarts=2\n\nId=wylls-status.service\nActiveState=inactive\nSubState=dead\nResult=success\nNRestarts=0\n';
   const units = parseSystemctlShow(txt);
   assert.equal(units.length, 4);
+  // a server has the judge of its own world: the other world's is "not-found", and that is no failure (it was one, at every run)
+  const gone = { Id: 'wylls-world-goals.service', LoadState: 'not-found', ActiveState: 'inactive', SubState: 'dead', Result: 'success', NRestarts: '0' }, fine = { Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0' };
+  assert.deepEqual([fromUnits([fine, gone]).level, fromUnits([fine, gone]).detail, fromUnits([gone]).level], ['OK', '1 unit(s), 0 not OK; not installed: wylls-world-goals.service', 'FAIL']);
   const r = fromUnits(units);
   assert.equal(r.level, 'FAIL');
   assert.deepEqual(r.alerts.map((a) => [a.key, a.level]), [['wylls-keeper.service', 'FAIL'], ['wylls-gateway.service', 'WARN']]);

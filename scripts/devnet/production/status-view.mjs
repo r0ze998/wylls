@@ -76,9 +76,11 @@ export function parseSystemctlShow(text) {
   return String(text).split(/\n\s*\n/).map((block) => Object.fromEntries(block.split('\n').map((l) => /^([A-Za-z]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]))).filter((u) => u.Id);
 }
 
-/** systemd unit states → { level, detail, alerts }. A .timer-driven oneshot is fine inactive with Result=success. */
-export function fromUnits(units) {
-  const alerts = [];
+/** systemd unit states → { level, detail, alerts }. A .timer-driven oneshot is fine inactive with Result=success. A unit that is not
+ *  installed is named, not judged: the list holds the judge of both worlds, a server has one (world-watch.mjs knows which it needs). */
+export function fromUnits(all) {
+  const alerts = [], units = all.filter((u) => u.LoadState !== 'not-found'), gone = all.filter((u) => u.LoadState === 'not-found').map((u) => u.Id);
+  if (!units.length) alerts.push({ level: 'FAIL', source: 'systemd', key: 'units', detail: 'none of the units is installed here' });
   for (const u of units) {
     const add = (level, detail) => alerts.push({ level, source: 'systemd', key: u.Id, detail });
     const oneshotOk = u.ActiveState === 'inactive' && u.Result === 'success' && /^wylls-(status|alert@)/.test(u.Id);
@@ -88,7 +90,7 @@ export function fromUnits(units) {
     else if (Number(u.NRestarts) > 0) add('WARN', `${u.NRestarts} restart(s) since the unit was started`);
   }
   const level = worst(alerts.map((a) => a.level));
-  return { level, at: null, detail: `${units.length} unit(s), ${alerts.length} not OK`, alerts };
+  return { level, at: null, detail: `${units.length} unit(s), ${alerts.length} not OK${gone.length ? `; not installed: ${gone.join(', ')}` : ''}`, alerts };
 }
 
 /** Merge the sources. `prev` = the previous overall level (or null). */

@@ -38,7 +38,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, netError, noAnswer,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -142,7 +142,7 @@ export async function readHerald(world, { fetch, now }) {
   const signal = AbortSignal.timeout(45_000);
   const at = (p, seconds = 8) => get(fetch, `${world.herald}${p}`, { seconds, signal });
   const season = await at('/h/season');
-  if (season.error || !season.ok || !season.body?.genesisTs) return { season: null, why: season.error ? netError(season.error, 8) : { en: season.body?.code === 'NoSeasonYet' ? 'it has no season yet' : `HTTP ${season.status}`, ja: season.body?.code === 'NoSeasonYet' ? 'まだ世界を読み込んでいません' : `HTTP ${season.status}` } };
+  if (season.error || !season.ok || !season.body?.genesisTs) return { season: null, why: season.body?.code === 'NoSeasonYet' ? { en: 'it has no season yet', ja: 'まだ世界を読み込んでいません' } : noAnswer(season, 8) };
   const status = (await at('/h/status')).body;
   const rings = ((await at('/h/world')).body?.rings ?? []).map((r) => r.d);
   const land = (await pooled(rings, 8, async (d) => (await at(`/h/world/ring/${d}`)).body?.provinces ?? null));
@@ -167,14 +167,15 @@ export async function readHerald(world, { fetch, now }) {
   return { season: season.body, status, nexts, posted: posted.filter((x) => x !== undefined), lookedBack, clock, unread };
 }
 
-/** A paced, read-only devnet RPC: allowed methods only, genesis checked first, ≥ 1 s between calls, one wait on a 429. */
-export function createReader({ url, header = null, fetch, sleep, gapMs = 1000 }) {
+/** A paced, read-only devnet RPC: allowed methods only, genesis checked first, ≥ 1 s between calls, one wait on a 429. `heard` gets the time (unix seconds) written in each answer. */
+export function createReader({ url, header = null, fetch, sleep, gapMs = 1000, heard = () => {} }) {
   let id = 0, last = 0, known = false;
   async function once(method, params) {
     const wait = last + gapMs - Date.now();
     if (last && wait > 0) await sleep(wait);
     last = Date.now();
     const r = await fetch(url, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json', ...(header ?? {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    const at = Date.parse(r.headers?.get?.('date') ?? ''); if (Number.isFinite(at)) heard(Math.floor(at / 1000));
     if (r.status === 429) return { retry: Math.min(retryAfterMs(r.headers?.get?.('retry-after')) ?? 5000, 12_000) };
     if (r.status !== 200) throw new ReadError(`HTTP ${r.status}`);
     const j = await r.json();
@@ -237,7 +238,7 @@ const line = (level, key, detail, ja) => ({ level, key, detail, ja });
 /** Money and "who is late": the only part that asks the chain. `late` = the herald looked late. */
 async function chainPart(o, world, h, late, prev, now, x) {
   const checks = [], sols = {}, funds = { ...(prev?.funds ?? {}) };
-  let purses = {};
+  let purses = {}, clock = null;
   // a mistake in this file must not blind the rest of the watch: it is a failure of its own
   if (o.wallets) try { purses = readWallets(x.read(o.wallets), world.funds.map((f) => f.key)); } catch (e) { checks.push(line('FAIL', 'funds.list', e instanceof ConfigError ? e.message : `cannot read the wallets file (${e.code ?? 'error'})`, '見張る財布の一覧が読めません')); }
   if (o.rpc) {
@@ -249,7 +250,7 @@ async function chainPart(o, world, h, late, prev, now, x) {
       if (!u || u.protocol !== 'https:' || /mainnet|testnet/i.test(u.host)) { trouble = 'its URL is not an https devnet address'; continue; }
       try {
         const m = i === 0 && own && o.rpcHeaderFile ? /^([A-Za-z0-9-]+):\s*(\S.*)$/.exec(x.read(o.rpcHeaderFile).trim()) : null;
-        const call = createReader({ url, header: m ? { [m[1]]: m[2] } : null, fetch: x.fetch, sleep: x.sleep, gapMs: x.gapMs });
+        const call = createReader({ url, header: m ? { [m[1]]: m[2] } : null, fetch: x.fetch, sleep: x.sleep, gapMs: x.gapMs, heard: (outside) => { clock ??= { own: x.now(), outside }; } });
         for (const [k, list] of Object.entries(purses)) if (!sols[k]) {
           const v = [];
           for (const w of list) { const n = (await call('getBalance', [w]))?.value; if (!Number.isFinite(n)) throw new ReadError('no balance in the answer'); v.push(n / 1e9); }
@@ -263,14 +264,14 @@ async function chainPart(o, world, h, late, prev, now, x) {
       } catch (e) { trouble = e instanceof ReadError ? e.message : netError(e, 20).en; }
     }
     if (trouble) checks.push(line('WARN', 'rpc.answer', `the chain could not be read: ${trouble}`, 'チェーンの窓口（RPC）から読めませんでした'));
-    if (blame) checks.push(blame);
+    if (blame) checks.push(blame); else if (h.season && !late) checks.push(line('OK', 'turns.cause', 'no turn is late: no cause to look for', '遅れているターンはありません'));
   }
   for (const f of world.funds) {
     const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], seen: funds[f.key] ?? null, now, limits: world.limits.days });
     funds[f.key] = r.seen;
     checks.push(r.check);
   }
-  return { checks, funds };
+  return { checks, funds, clock: clock && clockCheck({ ...clock, limits: world.limits.clockMin }) };
 }
 
 /** The world as its own herald shows it, and the door behind it. */
@@ -331,7 +332,7 @@ async function publicPart(o, world, now, x) {
 
 /** This machine: refused RPC calls, processes or services, residents, judges, free space, the alert channel. */
 function machinePart(o, world, prev, now, x) {
-  const L = world.limits, checks = [], logs = { ...(prev?.logs ?? {}) }, processes = { ...(prev?.processes ?? {}) }, jobs = { ...(prev?.jobs ?? {}) };
+  const L = world.limits, checks = [], logs = { ...(prev?.logs ?? {}) }, processes = { ...(prev?.processes ?? {}) }, jobs = { ...(prev?.jobs ?? {}) }, services = { ...(prev?.services ?? {}) };
   let residents = prev?.residents ?? null;
   const named = (file, key, ja, level = 'FAIL') => { try { return x.read(file); } catch (e) { checks.push(line(level, key, `cannot read ${file === '-' ? 'stdin' : path.basename(file)} (${e.code ?? 'error'})`, `${ja}が読めません`)); return null; } };
   const counts = {};
@@ -347,7 +348,7 @@ function machinePart(o, world, prev, now, x) {
   if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of world.processes ?? []) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, restartMin: L.restartMin }); processes[spec.key] = r.rec; checks.push(r.check); } }
   /** A list of systemd's states → each unit the world names, and any other that failed. */
   const states = (file, key, ja, specs, one) => { const t = named(file, key, ja); if (t === null) return; const units = parseSystemctlShow(t); checks.push(...specs.map((spec) => one(spec, units)), ...strayChecks(units, specs)); };
-  if (o.units) states(o.units, 'service.list', 'サービスの一覧', world.units ?? [], (spec, units) => serviceCheck({ spec, units }));
+  if (o.units) states(o.units, 'service.list', 'サービスの一覧', world.units ?? [], (spec, units) => { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, limits: L.diesADay }); services[spec.key] = r.rec; return r.check; });
   if (o.jobs) states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧', world.jobs ?? [], (spec, units) => { const r = jobCheck({ spec, units, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; return r.check; });
   else if (o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
   if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(r.check); }
@@ -356,7 +357,7 @@ function machinePart(o, world, prev, now, x) {
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }
   if (o.backups) try { let t = null; try { t = x.newest(o.backups); } catch (e) { if (e.code !== 'ENOENT') throw e; } checks.push(backupCheck({ mtime: t, now, limits: L.backupHours })); } catch (e) { checks.push(line('WARN', 'backup', `the backups' directory cannot be read (${e.code ?? 'error'})`, '控え（バックアップ）の置き場所が読めません')); }
   if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(...[channelCheck, heartbeatCheck].map((f) => f(a, prev?.at ?? null)).filter(Boolean)); }
-  return { checks, logs, processes, jobs, residents };
+  return { checks, logs, processes, jobs, services, residents };
 }
 
 /** One look at the world. `prev` = the last run's state (null: first run). → {report, state} */
@@ -368,9 +369,10 @@ export async function watch(o, world, prev = null, io = {}) {
     publicPart(o, world, now, x),
   ]);
   const m = machinePart(o, world, prev, now, x);
-  const checks = [...w.checks, ...c.checks, ...pub, ...m.checks];
+  // (the clock first: when it is wrong, the lines below it may be)
+  const checks = [...(c.clock ? [c.clock] : []), ...w.checks, ...c.checks, ...pub, ...m.checks];
   return { report: { schema: REPORT_SCHEMA, at: jst(now), world: world.world, label: world.label, overall: overallOf(checks), checks },
-    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, residents: m.residents } };
+    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, services: m.services, residents: m.residents } };
 }
 
 /** The last run's state, or null. Another world's file is refused: comparing two worlds would hide a stall. */

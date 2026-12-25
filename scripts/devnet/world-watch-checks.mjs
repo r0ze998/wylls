@@ -26,6 +26,10 @@ export const DEFAULT_LIMITS = Object.freeze({
   supervisorStaleMin: 10,
   // a changed process id stays a warning this long
   restartMin: 30,
+  // times a day that systemd had to start a dead service again: fewer than its own limit counts (5 in 10 minutes), more than chance
+  diesADay: { warn: 3 },
+  // this machine's clock against the outside's. Everything here is measured with ours
+  clockMin: { warn: 1, fail: 5 },
 });
 
 export const RANK = Object.freeze({ OK: 0, WARN: 1, FAIL: 2 });
@@ -40,6 +44,17 @@ const round = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
 
 /** Unix seconds → `2026-12-21 02:38:00 JST` (the stamp health.mjs writes; status-view.mjs reads it back). */
 export const jst = (s) => new Date((s + 9 * 3600) * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' JST');
+
+/**
+ * Is this machine's clock right? `own` = our time when an answer of the RPC came in, `outside` = the time written in that answer (its HTTP
+ * Date; null: none was written). An hour ahead, and every world looks an hour late; an hour behind, and a stop is told an hour late.
+ */
+export function clockCheck({ own, outside, limits = DEFAULT_LIMITS.clockMin }) {
+  if (!Number.isFinite(outside)) return null;
+  const off = (own - outside) / 60, lv = atLeast(Math.abs(off), limits), min = round(Math.abs(off), 0);
+  if (lv === 'OK') return check(lv, 'clock', `this machine's clock is right (${round(Math.abs(off * 60), 0)} s from the outside's)`, 'このマシンの時計は合っています');
+  return check(lv, 'clock', `this machine's clock is ${min} min ${off > 0 ? 'ahead' : 'behind'}: every "late" and "ago" here is counted with it, so the other lines may be wrong`, `このマシンの時計が${min}分${off > 0 ? '進んでいます' : '遅れています'}。ほかの知らせの「遅れ」は、時計のせいかもしれません`);
+}
 
 // ---------------------------------------------------------------------------------------------------- turns
 
@@ -163,15 +178,16 @@ export function addSample(samples, now, sol) {
   if (s.length >= 2 && s.at(-1)[0] - s.at(-2)[0] < STEP_S) s.pop();
   return [...s, [now, Math.round(sol * 1e9) / 1e9]];
 }
-/** SOL a day a group of wallets loses over the last day (or the 6+ hours there are): only decreases count, a top-up is not "negative spending". */
+/** SOL a day a group of wallets loses over the last day (or the 6+ hours there are): only decreases count, a top-up is not "negative spending".
+ *  `once`: a single payment larger than all others together, left out of `perDay`. After a refill the keeper fills its pools in one go,
+ *  and for a day that looked like what every day costs. */
 export function spentPerDay(samples, now, windowS = DAY) {
   const s = samples.filter((x) => now - x[0] <= windowS + STEP_S);
   if (s.length < 2) return null;
   const span = s.at(-1)[0] - s[0][0];
   if (span < 6 * 3600) return null;
-  let spent = 0;
-  for (let i = 1; i < s.length; i++) spent += Math.max(0, s[i - 1][1] - s[i][1]);
-  return { perDay: (spent * DAY) / span, hours: span / 3600 };
+  const falls = s.slice(1).map((x, i) => Math.max(0, s[i][1] - x[1])), all = falls.reduce((a, b) => a + b, 0), most = Math.max(...falls), once = most * 2 > all ? most : 0;
+  return { perDay: ((all - once) * DAY) / span, hours: span / 3600, once };
 }
 
 /**
@@ -190,9 +206,10 @@ export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEF
   const hist = addSample(seen?.who === who ? seen.samples : [], now, sol);
   const m = spentPerDay(hist, now);
   const days = { ...limits, ...(spec.days ?? {}) };
-  const perDay = m && m.perDay > 1e-6 ? m.perDay : spec.solPerDay ?? 0;
+  const plan = spec.solPerDay ?? 0, known = m && m.perDay > 1e-6 && !(m.once && plan > m.perDay), perDay = known ? m.perDay : plan;
   const left = perDay > 0 ? sol / perDay : Infinity;
-  const why = m && m.perDay > 1e-6 ? `measured over ${round(m.hours, 0)} h` : m ? 'nothing spent lately; planning number' : 'planning number until 6 h of readings';
+  const apart = m?.once ? ` without one payment of ${round(m.once, 2)} SOL` : '';
+  const why = known ? `measured over ${round(m.hours, 0)} h${apart}` : apart ? `planning number; ${round(m.hours, 0)} h${apart} show less` : m ? 'nothing spent lately; planning number' : 'planning number until 6 h of readings';
   const dry = spec.minEach ? sols.filter((x) => x < spec.minEach).length : 0;
   const low = sol < (spec.minSol ?? 0);
   const lv = worst([low || dry ? 'FAIL' : 'OK', left === Infinity ? 'OK' : below(left, days)]);
@@ -332,14 +349,22 @@ export function processCheck({ spec, procs, prev = null, now, restartMin = DEFAU
   return { check: check(fresh ? 'WARN' : 'OK', key, `${spec.label} pid ${pid}${fresh ? `, restarted ${round((now - rec.since) / 60, 0)} min ago or less` : ''}`, fresh ? `${spec.ja}が再起動しました` : `${spec.ja}は動いています`), rec };
 }
 
-/** A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. */
-export function serviceCheck({ spec, units }) {
+/**
+ * A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. systemd starts a dead one
+ * again and gives up only when it dies fast: one that dies every few minutes and always comes back would look well for ever.
+ * `prev` = {n, at}: systemd's count of such starts at the last look, and when it grew. → {check, rec}
+ */
+export function serviceCheck({ spec, units, prev = null, now, limits = DEFAULT_LIMITS.diesADay }) {
   const key = `service.${spec.key}`;
   const u = units.find((x) => x.Id === spec.unit);
-  if (!u || u.LoadState === 'not-found') return check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`);
-  if (u.Result === 'start-limit-hit') return check('FAIL', key, `${spec.unit} crashed again and again and was stopped: it needs a person`, `${spec.ja}が何度も落ちて止まりました。人の手が必要です`);
-  if (u.ActiveState !== 'active') return check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`);
-  return check('OK', key, `${spec.unit} active${Number(u.NRestarts) > 0 ? `, ${u.NRestarts} restarts since it was started` : ''}`, `${spec.ja}は動いています`);
+  if (!u || u.LoadState === 'not-found') return { check: check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`), rec: prev };
+  // (a count that fell was begun anew by a person's start; at the first look nothing says when the ones before it were)
+  const n = Number(u.NRestarts) || 0, more = !prev ? 0 : n >= prev.n ? n - prev.n : n;
+  const rec = { n, at: [...(prev?.at ?? []), ...Array(Math.min(more, 50)).fill(now)].filter((t) => now - t < DAY).slice(-50) }, died = rec.at.length;
+  if (u.Result === 'start-limit-hit') return { check: check('FAIL', key, `${spec.unit} crashed again and again and was stopped: it needs a person`, `${spec.ja}が何度も落ちて止まりました。人の手が必要です`), rec };
+  if (u.ActiveState !== 'active') return { check: check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`), rec };
+  if (atLeast(died, limits) !== 'OK') return { check: check(atLeast(died, limits), key, `${spec.unit} active, but it died and was started again ${died} times in 24 h`, `${spec.ja}は動いていますが、24時間に${died}回落ちて、そのたびに起動し直しています`), rec };
+  return { check: check('OK', key, `${spec.unit} active${n > 0 ? `, ${n} restarts since it was started` : ''}`, `${spec.ja}は動いています`), rec };
 }
 
 /**

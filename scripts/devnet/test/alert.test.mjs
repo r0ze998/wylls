@@ -79,10 +79,21 @@ test('what a second failure hides is unknown, not fixed: "over" needs a look tha
   assert.deepEqual([kinds(), kinds()], [[], ['over']]);
 });
 
+test('a stop that began and ended while nobody could be told is told afterwards; a hiccup is not', async () => {
+  const F = [c('FAIL', 'turns.behind')], ok = [c('OK', 'turns.behind')], dead = (from, to) => (i) => (i >= from && i < to ? new TypeError('x') : { status: 204 });
+  const long = [...Array(3).fill(ok), ...Array(16).fill(F), ...Array(30).fill(ok)]; // 80 minutes of trouble inside an outage of 3.5 hours
+  const told = texts(await runs(long, { reply: dead(0, 42) })); assert.equal(told.length, 1); assert.match(told[0], /^42: ■ 直りました ・解決: turns\.behind の説明（80分続きました。その間は知らせを送れませんでした） \[turns\.behind\]$/);
+  const en = await runs(long, { reply: dead(0, 42), env: { ...SECRET, WYLLS_ALERT_LANG: 'en' } }); assert.match(texts(en)[0], /was: turns\.behind detail \(it lasted 80 min, and no message could be sent then\)/);
+  assert.equal((await runs([...Array(60).fill(ok)], { reply: dead(0, 42) })).sent.length, 0);
+  assert.equal((await runs([[c('FAIL', 'public.page')], ...Array(9).fill([c('OK', 'public.page')])], { reply: dead(0, 4) })).sent.length, 0, 'nothing was held back: one look is a hiccup');
+  assert.deepEqual(texts(await runs([F, F, ok, ok, ok])).map((t) => /送れませんでした/.test(t)), [false, false], 'told in time: nothing to add');
+});
+
 test('a FAIL comes with what to look at first, once per thing to look at', () => {
   const hints = (...keys) => compose({ items: decide({ checks: keys.map((k) => c('FAIL', k)) }, { open: Object.fromEntries(keys.map((k) => [k, { since: NOON, runs: 5, told: null, gone: 0 }])) }, NOON).items, label: 'World 4', now: NOON, lang: 'en' }).text.split('\n').filter((l) => l.startsWith('-> '));
   assert.deepEqual(hints('turns.advance', 'turns.behind'), ['-> first the keeper\'s wallets, then its log']);
   assert.deepEqual(hints('turns.read', 'herald.answer'), ['-> look at the herald\'s log']);
+  assert.match(hints('clock', 'turns.behind')[0], /^-> set this machine\'s clock/);
   assert.deepEqual(hints('funds.keeper', 'keeper.report', 'something.new').length, 2);
 });
 

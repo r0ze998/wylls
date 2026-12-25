@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupCheck, certCheck, channelCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { fromHealth } from '../production/status-view.mjs';
@@ -134,6 +134,11 @@ test('money: planning number first, then the measured one; a top-up is not spend
   assert.ok(Math.abs(spentPerDay(h, NOW).perDay - 21) < 0.01, 'seven falling hours of eight');
   assert.equal(f([32], h.slice(0, -1)).level, 'FAIL', '32 SOL are 1.5 days at that rate, whatever was planned');
   assert.equal(spentPerDay(h.slice(-4), NOW), null, 'three hours are not enough to judge');
+  // after a refill the keeper fills its pools at once, 9 SOL in one go: a payment made once is not what a day costs
+  const filled = Array.from({ length: 11 }, (_, i) => [NOW - (10 - i) * 3600, i < 2 ? 0.05 : i === 2 ? 20 : 11 - (i - 3) * 0.08]), after = f([10.36], filled.slice(0, -1));
+  assert.equal(after.level, 'WARN', after.detail); assert.match(after.detail, /about 5\.2 days left at 2\.00 SOL a day .*without one payment of 9\.00 SOL/); assert.doesNotMatch(after.ja + after.en, /SOL/);
+  // but money that goes in several such steps, or steadily, is what a day costs
+  const steps = Array.from({ length: 11 }, (_, i) => [NOW - (10 - i) * 3600, 30 - Math.floor(i / 3) * 4]); assert.ok(spentPerDay(steps, NOW).perDay > 25);
   // what a person is sent (`ja`, `en`) says how long it lasts, never how much is there: a channel may be read by strangers
   const said = (...a) => { const c = f(...a); for (const t of [c.ja, c.en]) assert.doesNotMatch(t, /SOL/); return `${c.ja} | ${c.en}`; };
   assert.equal(said([13.9]), 'kの残り: あと約7.0日分 | k: about 7.0 days left');
@@ -313,6 +318,34 @@ test('the public address from a file (a quick tunnel changes its name): read eve
   for (const list of [ok.checks, missing.checks]) assert.equal(new Set(list.map((c) => c.key)).size, list.length, 'one line per key');
 });
 
+test('a service that dies again and again and always comes back: said from the third time in a day, forgotten a day after the last', () => {
+  const unit = { key: 'keeper', unit: 'wylls-keeper.service', ja: 'k' }; let rec = null;
+  const look = (n, now) => { const r = serviceCheck({ spec: unit, units: [{ Id: unit.unit, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: String(n) }], prev: rec, now }); rec = r.rec; return r.check; };
+  assert.equal(look(7, NOW).level, 'OK', 'what it did before the first look has no time');
+  // one death every 8 minutes never reaches systemd's limit
+  assert.deepEqual([8, 9, 10].map((n, i) => look(n, NOW + (i + 1) * 480).level), ['OK', 'OK', 'WARN']);
+  const c = look(12, NOW + 2400); assert.match(c.detail, /wylls-keeper\.service active, but it died and was started again 5 times in 24 h/); assert.match(c.ja, /24時間に5回/);
+  assert.equal(look(12, NOW + 12 * 3600).level, 'WARN'); assert.equal(look(12, NOW + 26 * 3600).level, 'OK');
+  // a person starts it anew: the count begins at 0 again, and that is no death
+  assert.deepEqual([look(0, NOW + 27 * 3600).level, look(1, NOW + 28 * 3600).level, rec.at.length], ['OK', 'OK', 1]);
+});
+
+test('a wrong clock of this machine is said first of all: every "minutes late" below it is counted with that clock', async () => {
+  assert.deepEqual([[0, 0], [59, 0], [60, 1], [-60, 1], [299, 1], [300, 2], [-3600, 2]].map(([d]) => ['OK', 'WARN', 'FAIL'].indexOf(clockCheck({ own: NOW + d, outside: NOW }).level)), [0, 0, 1, 1, 1, 2, 2]);
+  assert.equal(clockCheck({ own: NOW, outside: null }), null, 'nobody said the time');
+  const w = healthy(), look = async (off) => { const clock = { now: NOW }, chain = chainFetch(w, clock, { sol: () => [9, 9, 9, 9] }), herald = heraldFetch(w, clock);
+    return (await watch(args('--wallets', '/w.json'), loadWorld('4'), null, quietIo({ now: () => NOW + off, read: () => JSON.stringify({ keeper: [WALLET('A')] }), fetch: async (u, i) => { if (u.startsWith('http://127.')) return herald(u); const a = await chain(u, i); a.headers.set('date', new Date(NOW * 1000).toUTCString()); return a; } }))).report.checks; };
+  assert.equal(level(await look(2), 'clock'), 'OK');
+  const ahead = await look(3600); assert.deepEqual([ahead[0].key, ahead[0].level], ['clock', 'FAIL']); assert.match(ahead[0].detail, /60 min ahead/); assert.match(ahead[0].ja, /60分進んでいます/);
+  assert.match((await look(-3600))[0].ja, /60分遅れています/);
+});
+
+test('the herald answers with a page that is not JSON: that is said, not "HTTP 200"; no late turn is no cause to look for', async () => {
+  const w = healthy(), clock = { now: NOW }, herald = heraldFetch(w, clock), io = (season) => quietIo({ fetch: async (u, i) => (!u.startsWith('http://127.') ? chainFetch(w, clock)(u, i) : season && u.endsWith('/h/season') ? answer(200, PAGE) : herald(u)) });
+  const r = (await watch(args(), loadWorld('4'), null, io(true))).report.checks; assert.match(r.find((c) => c.key === 'herald.answer').detail, /does not answer: its answer is not the one expected/);
+  assert.equal(level((await watch(args(), loadWorld('4'), null, io(false))).report.checks, 'turns.cause'), 'OK');
+});
+
 test('the players\' door: a dead gateway is a FAIL; free starts off or used up are said', async () => {
   const w = healthy(), clock = { now: NOW };
   const herald = heraldFetch(w, clock);
@@ -383,9 +416,9 @@ test('processes and services: gone, twice, restarted, crashed for good', () => {
   assert.equal(again.check.level, 'WARN');
   assert.equal(p(ps, again.rec, NOW + 31 * 60).check.level, 'OK', 'a restart is news for half an hour');
   const unit = { key: 'herald', unit: 'wylls-herald.service', ja: 'h' };
-  const u = (o) => serviceCheck({ spec: unit, units: [{ Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }] }).level;
+  const u = (o) => serviceCheck({ spec: unit, units: [{ Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', ...o }], now: NOW }).check.level;
   assert.deepEqual([u({}), u({ NRestarts: '3' }), u({ ActiveState: 'activating' }), u({ ActiveState: 'failed', Result: 'start-limit-hit' }), u({ LoadState: 'not-found', ActiveState: 'inactive' })], ['OK', 'OK', 'FAIL', 'FAIL', 'FAIL']);
-  assert.equal(serviceCheck({ spec: unit, units: [] }).level, 'FAIL');
+  assert.equal(serviceCheck({ spec: unit, units: [] }).check.level, 'FAIL');
 });
 
 test('what a timer starts: between two runs it is "inactive", and that is well. How the last run ended is what counts, also while the next one runs', () => {

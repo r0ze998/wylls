@@ -18,8 +18,8 @@
 //
 // When it speaks: a FAIL at once (what a network hiccup can cause: from the second run that sees it), again every 6 hours while
 // it lasts, and once when it is over (OK, not merely WARN, two runs in a row); a WARN from the third run (many are gone by then,
-// or have become a FAIL), at most once a day and only between 8:00 and 22:00 JST. What could not be delivered stays untold and is tried again on the next run. A missing or old report is itself
-// a FAIL: the watch has stopped.
+// or have become a FAIL), at most once a day and only between 8:00 and 22:00 JST. What could not be delivered stays untold and is tried again on the next run;
+// what was over by then is told as over, with how long it lasted. A missing or old report is itself a FAIL: the watch has stopped.
 // Exit 0 = nothing left untold (or no channel), 1 = a message was not delivered, 2 = wrong settings.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -54,9 +54,10 @@ export function readReport(text, now) {
 const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b)/g, '…'); return { detail: dry(c.en ?? c.detail), ja: dry(c.ja ?? c.en ?? c.detail) }; };
 
 /**
- * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, detail, ja}}, warned: {key: {at, runs}}}.
- * → {items: [{kind: 'fail'|'still'|'over'|'warn', key, detail, ja, since}], mem}: the memory BEFORE anything is told; settle()
- * marks the items told once they were delivered.
+ * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, detail, ja}}, warned: {key: {at, runs}}}.
+ * → {items: [{kind: 'fail'|'still'|'over'|'warn', key, detail, ja, since, late?}], mem}: the memory BEFORE anything is told; settle()
+ * marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an "over" whose beginning was
+ * never told: how long it lasted (seconds).
  */
 export function decide(report, mem, now) {
   const open = structuredClone(mem?.open ?? {}), warned = structuredClone(mem?.warned ?? {});
@@ -73,8 +74,9 @@ export function decide(report, mem, now) {
   // hides (turns are unknown while the herald is down): only a look that could see it can call it over. One may be luck: two.
   for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
     e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
+    if (e.gone === 1) e.end = now;
     if (e.gone < 2) continue;
-    if (e.told === null) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since });
+    if (e.told === null && !e.tried) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since, ...(e.told === null ? { late: (e.end ?? now) - e.since } : {}) });
   }
   const hour = new Date((now + 9 * HOUR) * 1000).getUTCHours();
   for (const [key, c] of warns) {
@@ -94,12 +96,20 @@ export function settle(mem, items, now) {
   return m;
 }
 
+/** A dead channel refused these: a trouble that is over before anybody could hear of it must still be told. */
+export function notTaken(mem, items) {
+  const m = structuredClone(mem);
+  for (const it of items) if (it.kind === 'fail') m.open[it.key].tried = true;
+  return m;
+}
+
 const WORDS = {
-  ja: { fail: '対応が必要です', still: 'まだ直っていません', over: '直りました', warn: '早めに確認してください', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)}分` : `${Math.round(s / HOUR)}時間`), since: (t) => `（${t}前から）`, was: '解決: ', more: (n) => `…ほか${n}件`, next: '→ ' },
-  en: { fail: 'NEEDS A PERSON NOW', still: 'STILL not fixed', over: 'over', warn: 'look at this soon', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)} min` : `${Math.round(s / HOUR)} h`), since: (t) => ` (for ${t})`, was: 'was: ', more: (n) => `… and ${n} more`, next: '-> ' },
+  ja: { fail: '対応が必要です', still: 'まだ直っていません', over: '直りました', warn: '早めに確認してください', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)}分` : `${Math.round(s / HOUR)}時間`), since: (t) => `（${t}前から）`, late: (t) => `（${t}続きました。その間は知らせを送れませんでした）`, was: '解決: ', more: (n) => `…ほか${n}件`, next: '→ ' },
+  en: { fail: 'NEEDS A PERSON NOW', still: 'STILL not fixed', over: 'over', warn: 'look at this soon', time: (s) => (s < 2 * HOUR ? `${Math.round(s / 60)} min` : `${Math.round(s / HOUR)} h`), since: (t) => ` (for ${t})`, late: (t) => ` (it lasted ${t}, and no message could be sent then)`, was: 'was: ', more: (n) => `… and ${n} more`, next: '-> ' },
 };
 /** What to look at first, by the check's key or its first word. */
 const FIRST = {
+  clock: { ja: 'まず、このマシンの時計を合わせてください（サーバーなら timedatectl）。合うまで、ほかの知らせは当てになりません', en: 'set this machine\'s clock first (on a server: timedatectl); until then the other lines cannot be trusted' },
   turns: { ja: 'まず、ターンを進める係（キーパー）の財布の残りと、その記録を見てください', en: 'first the keeper\'s wallets, then its log' },
   funds: { ja: 'その財布に devnet の SOL を足してください', en: 'send devnet SOL to that wallet' },
   keeper: { ja: 'ターンを進める係（キーパー）の記録を見て、止まっていれば起動し直してください', en: 'read the keeper\'s log, and start it again if it stopped' },
@@ -122,7 +132,7 @@ export function compose({ items, label, now, lang = 'ja' }) {
     const list = items.filter((i) => i.kind === kind);
     if (!list.length) continue;
     out.push(`■ ${W[kind]}`);
-    for (const i of list) out.push(`・${kind === 'over' ? W.was : ''}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : ''} [${i.key}]`);
+    for (const i of list) out.push(`・${kind === 'over' ? W.was : ''}${lang === 'ja' ? i.ja : i.detail}${kind === 'still' ? W.since(W.time(now - i.since)) : i.late !== undefined ? W.late(W.time(i.late)) : ''} [${i.key}]`);
     if (kind === 'fail') for (const f of new Set(list.map((i) => FIRST[i.key] ?? FIRST[i.key.split('.')[0]]))) if (f) out.push(`${W.next}${f[lang]}`);
   }
   const kept = [];
@@ -197,7 +207,7 @@ export async function run({ reportText, state, env, dryRun = false }, { fetch = 
   const message = items.length ? compose({ items, label: base.label, now, lang: ch.lang }) : null;
   if (dryRun) return { code: 0, state: null, message };
   let error = null, told = mem;
-  if (message && ch.format !== 'none') { error = await deliver(ch, message, items, fetch); if (!error) told = settle(mem, items, now); }
+  if (message && ch.format !== 'none') { error = await deliver(ch, message, items, fetch); told = error ? notTaken(mem, items) : settle(mem, items, now); }
   // an "over" that nobody will ever be told (no channel) must not wait for ever
   if (ch.format === 'none') told = settle(mem, items.filter((i) => i.kind === 'over'), now);
   let beat = null;
