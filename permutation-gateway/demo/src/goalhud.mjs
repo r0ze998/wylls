@@ -3450,6 +3450,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
+  // (the world's advice is worked out by a part of its own, fetched now and not before the page is up; without it the start
+  //  buttons stand as they did before there was one — startCan)
+  let adviceOf = null;
+  import('../../screens/demoadvice.mjs').then(m => { adviceOf = m.adviceOf; }, () => {});
   let map = null, last = null, advice = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
@@ -3890,7 +3894,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (war-turn-dial, owner r0ze 2026-12-13 §4.1: the war's page says the MATCH turn — the dial "T/75", every line that
       //  names a turn — from this record's own `posted` and the war's length; frontier/matchturn.mjs. Display only)
       if (setMatch(warMatch(last))) invalidate?.('all');
-      advice = live?.advice ? live.advice() : null;
+      advice = live?.advice && adviceOf ? live.advice(adviceOf) : null;
       if (last) { await warn(live, last); settleTails(live, last); }
       try { eco.step(last); } catch { /* the presentation only: never the poll */ }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read

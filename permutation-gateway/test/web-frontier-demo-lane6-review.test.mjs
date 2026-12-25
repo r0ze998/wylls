@@ -40,12 +40,12 @@ test('every march record in use: a rested host waits for the first to be free, n
 test('in the world: after a march the turns it says run down to the turn the host can be ordered again', async () => {
   const { live, port } = await createHeadlessMatch({ seed: 1, nation: 0 });
   await step(port, [{ kind: 'train', unit: 0, n: 300 }]);
-  for (let k = 0; k < 12 && !live.advice().march.ok; k++) { const a = live.advice(), me = live.summary().me; await step(port, a.muster.ok ? [{ kind: 'muster', unit: 0, troops: a.muster.n, tile: me.tile }] : []); }
-  const id = live.advice().march.host, c = live.goal().castles.find(x => x.nation === 0);
+  for (let k = 0; k < 12 && !live.advice(adviceOf).march.ok; k++) { const a = live.advice(adviceOf), me = live.summary().me; await step(port, a.muster.ok ? [{ kind: 'muster', unit: 0, troops: a.muster.n, tile: me.tile }] : []); }
+  const id = live.advice(adviceOf).march.host, c = live.goal().castles.find(x => x.nation === 0);
   assert.equal(live.testPlay.march(id, { p: c.p, q: c.q, tile: c.tile }).ok, true);
   const said = [];
   for (let k = 0; k < 20; k++) {
-    const x = live.advice().hosts[id]; said.push(x);
+    const x = live.advice(adviceOf).hosts[id]; said.push(x);
     if (!x || !['road', 'result'].includes(x.why)) break;
     await step(port);
   }
@@ -60,7 +60,7 @@ test('out of orders for the moment: said so, with the turn it ends — never "no
   const me = live.summary().me, home = { p: me.village[0], q: me.village[1] };
   for (let k = 0; k < 500 && live.order('Harvest', {}, home).ok; k++);
   assert.equal(live.order('Harvest', { dry: true }, home).code, 'Bucket');
-  const a = live.advice(), library = startCan(a, 'science');
+  const a = live.advice(adviceOf), library = startCan(a, 'science');
   assert.ok(!library.ok && library.turns >= 1 && !a.train.ok && a.train.turns >= 1, JSON.stringify([library, a.train]));
   assert.ok(a.builds.filter(x => x.turns !== null).length >= 5 && a.builds.some(x => x.why === 'orders'), JSON.stringify(a.builds));
   const part = { started: true, known: 0, techs: [{ pledged: 0 }], share: 0, onRoad: 0 };
