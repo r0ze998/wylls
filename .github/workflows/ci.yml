@@ -414,6 +414,12 @@ jobs:
       - name: AI-player metrics tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
+      # The playtest tools (scripts/playtest, launch-lane5): whole matches of the in-page world played by the script's rules,
+      # what is recorded of them and what is compared. No browser, no network, no key. (Skipped until the folder is there.)
+      - name: Playtest tools tests (key-free)
+        working-directory: .
+        if: hashFiles('scripts/playtest/test/*.test.mjs') != ''
+        run: scripts/ci/node-keyfree.sh scripts/playtest 'test/*.test.mjs'
       # The external AI starter bot (examples/external-ai-starter-bot, p2-external-ai-starter-bot-1223): a no-dependency MCP
       # client, a pure strategy and a CLI, tested end to end against a mock MCP server on an ephemeral loopback port.
       # No real network, no key, no npm package.
