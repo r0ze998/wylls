@@ -305,6 +305,14 @@
 }
 @media (max-width: 349px) { .hand-pop .pop-count { flex-wrap: wrap; } .hand-pop .pop-presets { flex: 1 1 auto; margin-left: 0; } .hand-pop .pop-presets .btn { flex: 1 1 auto; } }
 
+/* ---- the guide's one sentence in a phone's resting sheet (hud/hud.mjs renderNextRow; one line there, frontier.css): on a phone narrower
+   than the 390 px it was measured at, 「この野営地へ進軍を準備する」 ended in "…". A size down, as in English, and 8 px more room. */
+@media (max-width: 389px) {
+  .next-row-go { gap: 6px; padding-inline: 6px; }
+  .panel[data-sheet="peek"] .next-row-t strong { font-size: var(--t2); letter-spacing: 0; }
+  html[lang="en"] .panel[data-sheet="peek"] .next-row-t strong { letter-spacing: -.02em; }
+}
+
 /* ---- the demo sheet (`?fx=hand-…`: a sample from real records, under the demo tag; hud/handdemo.mjs) */
 .hand-demo { position: fixed; z-index: 60; right: var(--edge); top: calc(var(--strip) + var(--edge)); width: var(--drawer-w); max-height: calc(100dvh - var(--strip) - 2 * var(--edge)); overflow: auto; padding: 12px; border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: var(--paper-edge), var(--shadow); font: var(--t2)/1.5 var(--ui); }
 .hand-demo-root [data-tag]::before { content: attr(data-tag); position: absolute; left: 8px; top: -11px; z-index: 2; padding: 1px 10px; border-radius: 9px; background: #5d1c12; color: #fff; font: 700 11px/1.6 var(--ui); letter-spacing: .05em; white-space: nowrap; pointer-events: none; }
