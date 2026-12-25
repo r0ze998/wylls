@@ -144,13 +144,22 @@ test('the relay lets its records of what was sent go after about a day, and keep
   assert.match(relay('server.mjs'), /everyMinute\(apps\.ctx\)/); assert.match(relay('server.mjs'), /setInterval\(minute, 60_000\)/);
   assert.ok(ja.includes('その日のうちは、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。それがだれのものか、わかることもあります。おそくとも一日ほどで（サーバーが止まっていたときは、次に動いたときに）、この回数も、符号も、符号を作るのに使ったでたらめな数も消します。'));
   assert.ok(en.includes('During that day, whoever holds this record can, with some effort, work out the original IP address, and sometimes whose it is. Within about a day (or when the server next starts, if it was stopped), the counts, the codes and the random number the codes were made with are all deleted.'));
-  const blocks = +src('permutation-gateway/src/frontier/relay-attempts.mjs').match(/^export const CLOSED_KEEP_BLOCKS = ([\d_]+);$/m)[1].replaceAll('_', '');
+  // A joining, a first village and the like: the record waits about a day, and then only the next send of that kind clears it. No
+  // order inside a village does, nor the clean-up of every minute: if nobody comes, it stays.
+  const blocks = +relay('relay-attempts.mjs').match(/^export const CLOSED_KEEP_BLOCKS = ([\d_]+);$/m)[1].replaceAll('_', '');
   assert.ok(Math.round(blocks * 0.4 / 86_400) === 1, `${blocks} blocks of 0.4 s are about a day`);
-  assert.ok(ja.includes('届いたかどうかが決まってから、およそ一日で消します') && en.includes('It is deleted about a day after it is certain whether it arrived'));
-  const [, orders, ms] = src('permutation-gateway/src/frontier/play-sent.mjs').match(/^export const PLAY_SENT_KEEP = Object\.freeze\(\{ orders: ([\d_]+), ms: ([\d_]+) \}\);$/m);
+  assert.equal(sends.match(/^  pruneClosed\(attempts, expiry\);$/gm)?.length, 1); assert.doesNotMatch(relay('devnet-play-act.mjs') + minute, /pruneClosed/);
+  assert.ok(ja.includes('届いたかどうかが決まり、約一日たったものは、次にだれかが参加や最初の村などを送ったときに消えます。だれも送らなければ、残ります。'));
+  assert.ok(en.includes('Once it is certain whether it arrived and about a day has passed, it is deleted the next time anyone sends a joining, a first village or the like. If nobody does, it stays.'));
+  // What the game's page sends: the newest ones; what is older than a day goes with the next order of that kind (note) or at the start (entries).
+  const played = relay('play-sent.mjs'), [, orders, ms] = played.match(/^export const PLAY_SENT_KEEP = Object\.freeze\(\{ orders: ([\d_]+), ms: ([\d_]+) \}\);$/m);
   const newest = (+orders.replaceAll('_', '')).toLocaleString('en-US');
   assert.equal(+ms.replaceAll('_', ''), 86_400_000, 'one day');
-  assert.ok(ja.includes(`新しい ${newest} 件までを一日だけ残し`) && en.includes(`We keep the newest ${newest} for one day`));
+  assert.equal(played.match(/^      trim\(rec\);$/gm)?.length, 2); assert.doesNotMatch(sends + minute, /playSent/);
+  assert.ok(ja.includes(`新しい ${newest} 件までを残します。一日たったものは、次にだれかがこの種類の操作を送ったときか、サーバーを起動したときに消えます。どちらもなければ、残ります。`));
+  assert.ok(en.includes(`We keep the newest ${newest}. Those older than a day are deleted the next time anyone sends an action of this kind, or when the server starts. If neither happens, they stay.`));
+  // Left out of the page on purpose: with agent wallets on, the operator's own address is written down (agent/gateway.mjs). World 4 has none.
+  assert.doesNotMatch(src('scripts/devnet/production/env/world4/gateway.env.example'), /--agent-wallet/);
 });
 
 test('both pages say how a village started without a wallet can be lost', () => {

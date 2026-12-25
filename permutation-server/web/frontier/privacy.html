@@ -15,11 +15,14 @@
      the browser's storage: fbrowserkey.mjs, controller.mjs (SESSION_DAYS), lang.mjs, permutation-gateway/demo/src/; its end: WebKit's
      https://webkit.org/tracking-prevention/ (7 days without a touch), MDN "Storage quotas and eviction criteria";
      Play online: demo/src/matchnet.mjs; fees the operator pays, what was sent and the log: permutation-gateway/src/frontier/
-     join-sponsor.mjs, routes/relay.mjs, relay-attempts.mjs (a day), play-sent.mjs (a day, 2,000), quota.mjs + shapes.mjs quotaKeyOf
-     (no end; the bare address when the sender is not confirmed); the web server's own log: scripts/devnet/production/edge/
+     join-sponsor.mjs, routes/relay.mjs, relay-attempts.mjs (a day, then at the next send of that kind), play-sent.mjs (2,000; a day,
+     then at the next order of that kind or at the start), quota.mjs + shapes.mjs quotaKeyOf (no end; under a code of the day,
+     address-tags.mjs, when the sender is not confirmed); the web server's own log: scripts/devnet/production/edge/
      nginx-wylls.conf.example (it does not switch it off); marches: frontier-node/crates/keeper/src/journal.rs owner_material; chat:
      frontier-node/crates/herald/src/chat.rs (KEEP_DAYS, REPORT_KEEP_DAYS); AI connections: workstreams/03-composability/mcp/src/
-     audit.mjs, api-keys.mjs, bin/public-settings.mjs. -->
+     audit.mjs, api-keys.mjs, bin/public-settings.mjs.
+     Left out on purpose: with agent wallets on, the OPERATOR's own network address is written down when they settle an open call by
+     hand (agent/gateway.mjs settleUnresolved). It is no player's, and World 4 runs without agent wallets. -->
 <header>
 <nav aria-label="Languages">
 <a href="#ja" lang="ja" data-twin>日本語</a>
@@ -80,8 +83,8 @@
 <p>あなたの操作は、運営者のサーバーを通って、公開の記録に送られます。参加、最初の村、ウォレットなしで遊ぶ人の操作は、手数料も運営者が払います。届いたかを確かめ、一人が使いすぎるのを防ぐために、次のものを保存します。</p>
 <ul>
 <li>最初の村の手数料を立て替えた番号（公開鍵）と、その日付。二度目を防ぐため、期限なく残します。</li>
-<li>参加や最初の村などを送った記録：種類、取引の番号、日付、あなたの番号。IP アドレス（ネットのつなぎ先を表す番号）は書きません。だれの操作か確かめられないときは、あなたの番号も書きません。届いたかどうかが決まってから、およそ一日で消します（次にだれかの参加や最初の村などを送るときに、まとめて消します）。自分で作ったプログラムで遊ぶと、ほかの操作も、このように一つずつ残ることがあります。</li>
-<li>ゲームのページから送った操作（収穫、建設、進軍など。自分のウォレットで手数料を払うときも）の記録：種類、取引の番号、時刻。新しい 2,000 件までを一日だけ残し、そのあとは、次にだれかがこの種類の操作を送るときに消します。あなたの番号は書きませんが、取引の番号がわかると、公開の記録であなたの番号もわかります。</li>
+<li>参加や最初の村などを送った記録：種類、取引の番号、日付、あなたの番号。IP アドレス（ネットのつなぎ先を表す番号）は書きません。だれの操作か確かめられないときは、あなたの番号も書きません。届いたかどうかが決まり、約一日たったものは、次にだれかが参加や最初の村などを送ったときに消えます。だれも送らなければ、残ります。自分で作ったプログラムで遊ぶと、ほかの操作も、このように一つずつ残ることがあります。</li>
+<li>ゲームのページから送った操作（収穫、建設、進軍など。自分のウォレットで手数料を払うときも）の記録：種類、取引の番号、時刻。新しい 2,000 件までを残します。一日たったものは、次にだれかがこの種類の操作を送ったときか、サーバーを起動したときに消えます。どちらもなければ、残ります。あなたの番号は書きませんが、取引の番号がわかると、公開の記録であなたの番号もわかります。</li>
 <li>送れる回数の残り：参加や最初の村などを送った人の番号ごとに、最後に送った日、残りの回数、かかった手数料。期限なく残ります。だれの操作か確かめられないときは、次に書く符号ごとに数え、おそくとも一日ほどで消します。</li>
 <li>その日に使った回数：あなたの番号ごと、接続元（IP アドレス）ごと、その接続元が入る大きなまとまり（ネットの会社など）ごとに数えます。IP アドレスそのものは書かず、その日だけの符号にして数えます。その日のうちは、この記録を持つ人が手間をかければ、もとの IP アドレスを割り出せます。それがだれのものか、わかることもあります。おそくとも一日ほどで（サーバーが止まっていたときは、次に動いたときに）、この回数も、符号も、符号を作るのに使ったでたらめな数も消します。そのあとは、この記録からは、だれにも割り出せません。</li>
 </ul>
@@ -183,8 +186,8 @@
 <p>Your actions go through the operator's server to the public record. For joining, the first village and what players without a wallet do, the operator also pays the fee. To see whether an action arrived, and so that one person cannot use too much, we save:</p>
 <ul>
 <li>The address (public key) whose first village the operator paid for, and the day. This stays without an end date, to prevent a second time.</li>
-<li>The record of sending your joining, your first village and the like: its kind, the number of the transaction, the day and your address. Your IP address (the number of your internet connection) is not in it. If it cannot be confirmed whose action it was, your address is not in it either. It is deleted about a day after it is certain whether it arrived (when the server next sends anyone's joining, first village or the like). If you play with a program of your own, your other actions can be recorded one by one like this too.</li>
-<li>The record of what you send from the game's page (harvesting, building, marching and the like, also when your own wallet pays the fee): its kind, the number of the transaction and the time. We keep the newest 2,000 for one day; after that they are deleted when anyone next sends an action of this kind. Your address is not in it, but whoever knows the number of the transaction can find your address in the public record.</li>
+<li>The record of sending your joining, your first village and the like: its kind, the number of the transaction, the day and your address. Your IP address (the number of your internet connection) is not in it. If it cannot be confirmed whose action it was, your address is not in it either. Once it is certain whether it arrived and about a day has passed, it is deleted the next time anyone sends a joining, a first village or the like. If nobody does, it stays. If you play with a program of your own, your other actions can be recorded one by one like this too.</li>
+<li>The record of what you send from the game's page (harvesting, building, marching and the like, also when your own wallet pays the fee): its kind, the number of the transaction and the time. We keep the newest 2,000. Those older than a day are deleted the next time anyone sends an action of this kind, or when the server starts. If neither happens, they stay. Your address is not in it, but whoever knows the number of the transaction can find your address in the public record.</li>
 <li>How many sends are left: for the address of each person whose joining, first village or the like was sent, the day of the last one, how many are left and what it cost. This stays without an end date. If it cannot be confirmed whose action it was, we count for a code as described in the next point, and delete that count within about a day.</li>
 <li>How often it was used that day, for each address, for each connection (IP address) and for the larger network it is part of (such as your internet company's). The IP address itself is not saved, only a code made from it for that day. During that day, whoever holds this record can, with some effort, work out the original IP address, and sometimes whose it is. Within about a day (or when the server next starts, if it was stopped), the counts, the codes and the random number the codes were made with are all deleted. After that, nobody can work it out from this record.</li>
 </ul>
