@@ -58,8 +58,9 @@ function gateway({ gcfg = cfg, holdingOwner = CITIZEN_AT, blockhashValid = true,
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes(holdingOwner)) : a === PROVINCE_AT ? row(provinceBytes()) : null)) } };
     if (method === 'sendTransaction') { if (sendError) return { error: sendError }; sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [statusValue] } };
+    // (a blockhash is no longer valid 150 slots later, at the earliest)
+    if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
     return { error: { code: -1 } };
   } });
   const routeOf = { [DD.DEVNET_DEPART_CONTEXT_PATH]: 'context', [DD.DEVNET_DEPART_SUBMIT_PATH]: 'expeditionSubmit', [DD.DEVNET_DEPART_STATUS_PATH]: 'expeditionStatus' };

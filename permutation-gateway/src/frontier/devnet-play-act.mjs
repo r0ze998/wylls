@@ -397,7 +397,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     };
   };
   const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
-  // (the blockhashes handed out → their last block, the latest thousand; and the height the chain had at the newest read)
+  // (the blockhashes handed out → `{lastValid, slot}`, the latest thousand; and the height the chain had at the newest read)
   const handed = new Map(); let height = 0;
   /** The cluster's latest blockhash at `confirmed`, checked → `{hash, lastValid, slot}` (shared: DEVNET_BLOCKHASH_SHARE_MS). */
   const latestBlockhash = (wait = readWait()) => blockhashShare(async () => {
@@ -405,13 +405,15 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     const v = r.result?.value, slot = r.result?.context?.slot;
     if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
     height = Math.max(height, v.lastValidBlockHeight - BLOCKHASH_BLOCKS);
-    handed.delete(v.blockhash); handed.set(v.blockhash, v.lastValidBlockHeight); if (handed.size > 1_000) handed.delete(handed.keys().next().value);
+    handed.delete(v.blockhash); handed.set(v.blockhash, { lastValid: v.lastValidBlockHeight, slot }); if (handed.size > 1_000) handed.delete(handed.keys().next().value);
     return Object.freeze({ hash: v.blockhash, lastValid: v.lastValidBlockHeight, slot });
   });
   /** An order signed on a blockhash the chain is past can never land: the answer its simulation would give (sign on a new one),
    *  without asking, so an order that came back late keeps its place in the line for the one signed anew. */
-  const pastBlockhash = hash => handed.get(hash) < height;
+  const pastBlockhash = hash => handed.get(hash)?.lastValid < height;
   const freshBlockhash = hash => { if (pastBlockhash(hash)) throw new LocalActError('LocalActRejected', { err: 'BlockhashNotFound', logs: [] }); };
+  /** A slot at which a march's blockhash was known: that of the answer it was handed out from, or of the march's own account read. */
+  const knownAt = (hash, slot) => handed.get(hash)?.slot ?? slot;
   const rentPreviewLastGood = lastGood(DEVNET_RENT_STALE_MS);
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
@@ -840,7 +842,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const answer = expedition ? { message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status } : { ...sealBinding(accountsIntent), status_route: DEVNET_MARCH_ROUTES.status };
       return sponsoredSend({ tx, wait, feePayer, digest, wallet: pins.wallet, ip: meta.ip ?? null, name: body.name, worst, march: true,
         over: moved => marchRefusal(403, 'SponsorMarchOverCost', `this ${body.name} would make the operator's payer pay ${moved} lamports (more than its fee and escrow ${worst}); send it wallet-paid`, { moved: String(moved), worst: String(worst) }),
-        entry: { blockhash: tx.recentBlockhash }, answer: { cost: String(worst), ...answer } });
+        entry: { blockhash: tx.recentBlockhash, slot: knownAt(tx.recentBlockhash, slot) }, answer: { cost: String(worst), ...answer } });
     },
 
     async status(body) {
@@ -876,25 +878,28 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
       if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const binding = sealBinding(ok.intent);
-      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, at: now() } });
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature: ok.signature, name: 'Depart', blockhash: ok.blockhash, slot: knownAt(ok.blockhash, slot), at: now() } });
       if (sent === null) return { status: 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, ok.signature));
       return { status: sent?.result === ok.signature ? 'submitted' : 'unknown', name: 'Depart', signature: ok.signature, ...binding, status_route: DEVNET_MARCH_ROUTES.status };
     },
 
-    /** The chain's word on a march this gateway sent; `expired` once its blockhash is no longer valid and it is unknown. */
+    /** The chain's word on a march this gateway sent; `expired` once its blockhash is no longer valid and it is unknown: the page
+     *  then lets the player send it again, so no answer of a node that is behind may count as that. */
     async marchStatus(body, _meta, name = 'Depart') {   // (the routes hand every step a second argument, {ip})
       if (!(exact(body, ['schema', 'signature']) && body.schema === DEVNET_MARCH_STATUS_SCHEMA && typeof body.signature === 'string' && body.signature.length <= 100)) mfail('LocalMarchInvalid');
       const entry = [...seen.values()].find(e => e.signature === body.signature && e.name === name);
       if (!entry) mfail('LocalMarchUnknownSignature');
       const q = (m, p) => ask(m, p, { ...readWait(), priority: 2 }, 'LocalMarchRpcUnavailable');
       const v = await q('isBlockhashValid', [entry.blockhash, { commitment: 'processed' }]);
-      const expired = v.result?.value === false;
+      // (a blockhash lives for 150 blocks: "not valid" less than 150 slots after it was known is a node that does not know it yet)
+      const gone = v.result?.value === false && v.result.context?.slot >= entry.slot + BLOCKHASH_BLOCKS ? v.result.context.slot : Infinity;
       const r = await q('getSignatureStatuses', [[body.signature], { searchTransactionHistory: true }]);
       const value = r.result?.value, slot = r.result?.context?.slot;
       if (!Number.isSafeInteger(slot) || slot < 0 || !Array.isArray(value) || value.length !== 1) mfail('LocalMarchRpcUnavailable');
       const s = value[0];
-      if (s === null) return { signature: body.signature, status: expired ? 'expired' : 'pending', context_slot: slot };
+      // (and "not found" counts only at a node that has seen every block it could be in)
+      if (s === null) return { signature: body.signature, status: slot >= gone ? 'expired' : 'pending', context_slot: slot };
       if (typeof s !== 'object' || Array.isArray(s) || !Object.hasOwn(s, 'err') || !Number.isSafeInteger(s.slot) || s.slot < 0
           || !['processed', 'confirmed', 'finalized'].includes(s.confirmationStatus)) mfail('LocalMarchRpcUnavailable');
       return { signature: body.signature, status: s.err !== null ? 'failed' : s.confirmationStatus, err: s.err, slot: s.slot, context_slot: slot };
@@ -933,7 +938,7 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       const place = await sendPlace(wait, pins.wallet, { code: 'LocalMarchRpcUnavailable' });
       if (seen.has(digest)) mfail('LocalMarchMessageUsed');   // (re-checked after the await; claimed at once)
       const signature = encode(signed.signature);
-      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature, name: 'ExpeditionDepart', blockhash: body.blockhash, at: now() } });
+      const sent = await sendOnce(place, { digest, wait, code: 'LocalMarchRpcUnavailable', tx: body.transaction_b64, entry: { signature, name: 'ExpeditionDepart', blockhash: body.blockhash, slot: knownAt(body.blockhash, slot), at: now() } });
       if (sent === null) return { status: 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };
       if (sent?.error) throw new LocalMarchError(runnerRejection(sent.error) ? 'LocalMarchRejected' : 'LocalMarchSendRefused', sendRefusalDetail(sent.error, signature));
       return { status: sent?.result === signature ? 'submitted' : 'unknown', name: 'ExpeditionDepart', signature, message_digest: digest, status_route: DEVNET_EXPEDITION_ROUTES.status };

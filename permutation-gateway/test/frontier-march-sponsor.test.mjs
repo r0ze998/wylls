@@ -251,6 +251,26 @@ test('a restart: a march sent before it still has its status, on its own route o
   }
 });
 
+test('`expired` only once the march can no longer land: never from a node that does not know its blockhash yet, or that is behind', async () => {
+  // (read at slot 91: a blockhash of then lives until slot 241 at least)
+  for (const [id, own, schema] of [['depart-9', 'marchStatus', DEVNET_MARCH_STATUS_SCHEMA], ['expedition-9', 'expeditionStatus', DEVNET_EXPEDITION_STATUS_SCHEMA]]) {
+    const c = chain(), { signature } = await c.flow.sponsoredMarchSubmit(bodyOf(id)), word = async (valid, status, flow = c.flow) => { Object.assign(c.at, { valid, status }); return (await flow[own]({ schema, signature })).status; };
+    assert.equal(await word([92, false], [95, null]), 'pending', 'a node that does not know the blockhash yet');
+    assert.equal(await word([240, false], [240, null]), 'pending');
+    assert.equal(await word([241, false], [241, null]), 'expired');
+    assert.equal(await word([300, false], [299, null]), 'pending', '"not found" at a node that has not seen every block it could be in');
+    assert.equal(await word([300, true], [300, null]), 'pending');
+    assert.equal(await word([300, false], [300, { slot: 230, confirmationStatus: 'finalized', err: null }]), 'finalized');
+    const next = chain({ store: restarted(c.store), valid: [92, false], status: [95, null] });
+    assert.equal((await next.flow[own]({ schema, signature })).status, 'pending', 'and so after a restart');
+    next.at.valid = [241, false]; next.at.status = [241, null]; assert.equal((await next.flow[own]({ schema, signature })).status, 'expired');
+  }
+  // a blockhash this gateway handed out: its life counts from there, not from the march's own read later on
+  const c = chain(); c.at.handed = 60; await c.flow.context({ schema: 'frontier-devnet-play-act-context-v1', wallet: WALLET });
+  const { signature } = await c.flow.sponsoredMarchSubmit(bodyOf('depart-9'));
+  for (const [slot, want] of [[209, 'pending'], [210, 'expired']]) { Object.assign(c.at, { valid: [slot, false], status: [slot, null] }); assert.equal((await c.flow.marchStatus({ schema: DEVNET_MARCH_STATUS_SCHEMA, signature })).status, want); }
+});
+
 test('through the ROUTES, as a page asks: a march this gateway sent has a status; each kind answers on its own route only', async () => {
   // (the routes call every step as step(body, {ip}); the tests above call the steps themselves and cannot see that)
   for (const [id, own, schema, other, otherSchema] of [

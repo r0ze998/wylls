@@ -53,8 +53,9 @@ function joined({ province = row(provinceBytes()), blockhashValid = true, status
     if (method === 'getLatestBlockhash') return { result: { context: { slot: 90 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } } };
     if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : a === HOLDING_AT ? row(holdingBytes()) : a === PROVINCE_AT ? province : null)) } };
     if (method === 'sendTransaction') { sent.push(params[0]); return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) }; }
-    if (method === 'isBlockhashValid') return { result: { context: { slot: 94 }, value: blockhashValid } };
-    if (method === 'getSignatureStatuses') return { result: { context: { slot: 95 }, value: [statusValue] } };
+    // (a blockhash is no longer valid 150 slots later, at the earliest)
+    if (method === 'isBlockhashValid') return { result: { context: { slot: blockhashValid ? 94 : 244 }, value: blockhashValid } };
+    if (method === 'getSignatureStatuses') return { result: { context: { slot: blockhashValid ? 95 : 245 }, value: [statusValue] } };
     return { error: { code: -1 } };
   }) });
   const routeOf = { [P.DEVNET_MARCH_SUBMIT_PATH]: 'marchSubmit', [P.DEVNET_MARCH_STATUS_PATH]: 'marchStatus', '/gw/f/devnet-play/act/context': 'context' };
