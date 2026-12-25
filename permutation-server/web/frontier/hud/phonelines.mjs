@@ -72,11 +72,59 @@ export function lineRule(key, item = null) {
 /**
  * (phone-play) Whether a one-line notice shown since `since` (ms) leaves now: after LINE_MS, never while it is `open` (the
  * player tapped it: the whole card), nor while `busy` — a pointer rests on it, the keyboard's focus is in it, the notices
- * are held (a march is composed), the page is hidden (WCAG 2.2 SC 2.2.1: the reader can stop the limit; no focus is lost
+ * are held (a march is composed), the page is hidden, a sheet or a card lies over it (WCAG 2.2 SC 2.2.1: the reader can stop the limit; no focus is lost
  * to a card that leaves). `stay`: a rule of 'stay' never leaves by itself. Pure.
  */
 export const lineDue = (since, now, { open = false, busy = false, stay = false } = {}) => !open && !busy && !stay && Number.isFinite(since) && now - since >= LINE_MS;
-const lineState = { since: new Map(), open: new Set(), timer: null, watching: null };
+const lineState = { since: new Map(), open: new Set(), timer: null, watching: null, placed: null };
+/** (p3-phonelines-phone-readability-1225) What lies over the notices on a phone: a sheet, the village bar, a card of the bar. */
+const COVERS = '#panel, #hand, #hand-pop';
+/** Whether one of them lies over the middle of `node` now: it cannot be read, so its time stands still (lineToasts `busy`). */
+function covered(node, doc) {
+  if (typeof node.getBoundingClientRect !== 'function' || typeof doc.elementFromPoint !== 'function') return false;
+  const r = node.getBoundingClientRect();
+  return r.width > 0 && !!doc.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest?.(COVERS);
+}
+const GAP = 8;
+/**
+ * (p3-phonelines-phone-readability-1225) A phone held sideways with the sheet layout, the live map: where the notice stands
+ * (`y`, px) when its box (`top`, `h` high) meets what stands at the foot (`low`: the top of the village bar or of the
+ * resting sheet). It ends GAP above that: under the turn dial (`under`: the first free px there) when it fits, else beside
+ * the dial, from the top bar's foot (`head`) down, and one still too tall is `cap` px high there and scrolls inside, as at
+ * 844 x 390 (hud/livehud.mjs sideCap). null: it is clear as it is, or not even a finger's 44 px are free. Pure.
+ */
+export function sideLift({ top, h, low, under, head }) {
+  if (top + h <= low) return null;
+  if (low - GAP - h >= under) return { y: Math.floor(low - GAP - h), beside: false, cap: 0 };
+  const y = Math.ceil(Math.max(head, low - GAP - h)), room = Math.floor(low - y);
+  return room < 44 ? null : { y, beside: true, cap: h > room ? room : 0 };
+}
+/**
+ * The live map's notice on such a phone, kept in sight: at 667 x 375 it stood at y 162–212 with the village bar at 158–317,
+ * so it was never seen (no z-index lifts it: the bar is outside `main`). It stands between the map's keys at the two sides.
+ * While a card of the bar or a sheet is open it waits behind it (`covered`). The demo places its own
+ * (demo/src/phonelayout.mjs placeNotices).
+ */
+function placeSide(feed, first, doc, on) {
+  const was = lineState.placed, scrolled = first?.scrollTop ?? 0;
+  if (was) { for (const k of ['translate', 'marginLeft', 'marginRight']) was.feed.style[k] = ''; was.first.style.maxHeight = was.first.style.overflowY = ''; lineState.placed = null; }
+  if (!on || !first || PAGE_FS.sample?.demo || !globalThis.matchMedia?.(SIDE_SHEET).matches || doc.body.dataset.drawer === 'open') return;
+  const boxes = q => [...doc.querySelectorAll(q)].filter(e => e.checkVisibility?.({ visibilityProperty: true })).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  const f = feed.getBoundingClientRect(), low = Math.min(...boxes('#panel, #hand').map(r => r.top)), dial = boxes('#bell-pill')[0];
+  if (!dial || !Number.isFinite(low) || !f.height || f.bottom <= low || boxes('#hand-pop').length) return;
+  const foot = (q, gap) => Math.max(0, ...boxes(q).map(r => r.bottom)) + gap, banner = foot('#stale-banner, #error-line', GAP);
+  const under = Math.max(banner, foot('#bell-pill, #bell-pill *', GAP)), head = Math.max(banner, foot('.topbar > .plaque', 2));
+  const keys = boxes('.hud-tl button, .map-tools button'), mid = (f.left + f.right) / 2;
+  const left = Math.max(f.left, ...keys.filter(r => r.right < mid).map(r => r.right + GAP)), right = Math.min(f.right, ...keys.filter(r => r.left > mid).map(r => r.left - GAP));
+  lineState.placed = { feed, first };
+  // (its height is read at the width it would have: narrower, an opened card may take a line more)
+  const at = r => { feed.style.marginLeft = `${Math.ceil(left - f.left)}px`; feed.style.marginRight = `${Math.ceil(f.right - r)}px`; return sideLift({ top: f.top, h: feed.getBoundingClientRect().height, low, under, head }); };
+  let p = at(right);
+  if (p?.beside) p = at(Math.min(right, dial.left - GAP));
+  if (!p) { feed.style.marginLeft = feed.style.marginRight = ''; return; }
+  feed.style.translate = `0 ${p.y - Math.round(f.top)}px`;
+  if (p.cap) { first.style.maxHeight = `${p.cap}px`; first.style.overflowY = 'auto'; if (first.scrollTop !== scrolled) first.scrollTop = scrolled; }
+}
 /** (phone-play) A tap on a one-line notice's words or mark (not its ×) — or, with `focus`, the keyboard's focus on any of its controls: its key is marked open. → whether it was one. */
 function lineTap(target, focus = false) {
   const node = target?.closest?.('#feed > .toast[data-dpl-line]');
@@ -113,9 +161,10 @@ export function lineToasts(doc = globalThis.document) {
   }
   for (const k of [...lineState.since.keys()]) if (!live.has(k) || first?.dataset.key !== k) lineState.since.delete(k);
   for (const k of [...lineState.open]) if (!live.has(k)) lineState.open.delete(k);
+  placeSide(feed, first, doc, on);
   clearTimeout(lineState.timer); lineState.timer = null;
   if (!on || !first?.hasAttribute('data-dpl-line')) return;
-  const key = first.dataset.key, busy = feed.hasAttribute('data-dpl-hold') || doc.hidden === true || first.matches?.(':hover') || first.contains(doc.activeElement);
+  const key = first.dataset.key, busy = feed.hasAttribute('data-dpl-hold') || doc.hidden === true || first.matches?.(':hover') || first.contains(doc.activeElement) || covered(first, doc);
   // (while it is busy its time stands still: it gets its whole LINE_MS again afterwards)
   if (busy || !lineState.since.has(key)) lineState.since.set(key, now);
   if (lineDue(lineState.since.get(key), now, { busy, stay: first.getAttribute('data-dpl-line') === 'stay' })) {
