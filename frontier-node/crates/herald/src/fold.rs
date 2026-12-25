@@ -334,6 +334,10 @@ pub struct Fold {
     /// (`crate::settling`; live views only, never folded into files or
     /// checkpoints: a restarted herald watches anew).
     pub settle: fclient::settling::SettleLog,
+    /// loud-keeper: the chain time at which the source last had nothing more
+    /// for the fold (`Ingest::note_whole`). The fold says nothing about the
+    /// turns after it.
+    pub whole_at: Option<i64>,
     /// The recorded wide world (`crate::wide`, feature
     /// `wide-world-experimental`): derived from the captured Provinces like
     /// `provinces`, moved only when one is first captured or closed; not
@@ -390,6 +394,7 @@ impl Fold {
             // MC hook end
             rest: Default::default(),
             settle: Default::default(),
+            whole_at: None,
         };
         // Keep every capture available: wide index replay reads its slot from
         // State. The index hooks must not mutate accounts. Seek strictly after

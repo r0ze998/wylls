@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 40] = [
+const SELECTED: [&str; 45] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -52,6 +52,11 @@ const SELECTED: [&str; 40] = [
     "tests::fkc_loud_unpaid_writes_are_said_until_money_comes",
     "tests::fkc_loud_settled_turns_and_the_lag_are_said_every_turn",
     "tests::fkc_loud_during_a_long_first_tick",
+    "tests::fkc_loud_during_a_long_send_pass",
+    "engine::tests::fkc_loud_a_long_send_pass_is_watched",
+    "engine::tests::fkc_loud_a_write_held_for_an_answer_is_not_unpaid",
+    "health::tests::fkc_health_time_the_keeper_was_down_is_not_time_it_spent_little",
+    "health::tests::fkc_health_a_node_a_little_behind_does_not_wipe_the_samples",
     "tests::fkc_loud_the_measured_spending_survives_a_restart",
     "tests::fkc_loud_check_funding_only_reads",
     // keeper-reserve: a top-up reaches the writes that need it
