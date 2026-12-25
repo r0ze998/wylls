@@ -11,6 +11,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { channelOf } from '../alert.mjs';
 import { jst } from '../world-watch-checks.mjs';
 import { parseUnit } from '../production/unit-lint.mjs';
 import { GENESIS, freezeWorld, heraldFetch } from './fixtures/freeze-world.mjs';
@@ -210,6 +211,11 @@ test('alert-send: speaks only when the watch is dead, once in 6 hours a unit, in
   assert.deepEqual([JSON.parse(c.got[1].body).urgent, c.got[1].headers.authorization, c.got[0].headers.authorization], [true, 'Bearer T', undefined]);
   assert.match(c.got[2].body, /^c\.service が止まり/); assert.deepEqual([c.got[2].headers.title, c.got[2].headers.priority], ['WYLLS watch: FAIL', 'urgent']);
   assert.match(JSON.parse(c.got[3].body).content, / unknown が止まり/);
+  // the same spelling as alert.mjs takes: capitals and stray blanks do not silence the last resort
+  c.got.length = 0;
+  assert.equal(channelOf({ WYLLS_ALERT_FORMAT: ' Slack ', WYLLS_ALERT_URL: `${c.url} ` }).format, 'slack');
+  assert.equal((await send('g.service', { WYLLS_ALERT_FORMAT: ' Slack ', WYLLS_ALERT_URL: `${c.url} ` })).code, 0); assert.equal((await send('h.service', { WYLLS_ALERT_FORMAT: 'NTFY' })).code, 0);
+  assert.match(JSON.parse(c.got[0].body).text, /g\.service/); assert.equal(c.got[1].headers.priority, 'urgent');
   // refused: exit 1, not remembered as told. No channel: quiet. A wrong format: exit 2
   c.status = 500;
   const lost = await send('d.service'); assert.equal(lost.code, 1); assert.match(lost.err, /NOT delivered \(curl exit 22\)/); assert.ok(!fs.existsSync(path.join(dir, 'alert-send.d.service')));

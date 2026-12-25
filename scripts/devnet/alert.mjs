@@ -11,9 +11,9 @@
 //   WYLLS_ALERT_URL       the channel's https address. It is a SECRET (whoever has it can write there): never printed
 //   WYLLS_ALERT_TOKEN     optional, sent as `Authorization: Bearer …` (a protected ntfy topic, your own relay)
 //   WYLLS_ALERT_LANG      ja (default) | en
-//   WYLLS_HEARTBEAT_URL   optional: an outside "dead man's switch". It is fetched after each run that leaves nothing untold.
-//                         When this machine loses power or network, or the channel refuses our messages, the pings stop and
-//                         that service tells you. Nothing on this machine can do that part
+//   WYLLS_HEARTBEAT_URL   optional: an outside "dead man's switch". It is fetched after each run that leaves no FAIL untold.
+//                         When this machine loses power or network, or the channel refuses our messages, or there is a FAIL and no
+//                         channel, the pings stop and that service tells you. Nothing on this machine can do that part
 //
 // When it speaks: a FAIL at once (what a network hiccup can cause: from the second run that sees it), again every 6 hours while
 // it lasts, and once when it is over (OK, not merely WARN, two runs in a row); a WARN from the third run (many are gone by then,
@@ -161,7 +161,8 @@ export async function run({ reportText, state, env, dryRun = false }, { fetch = 
   // an "over" that nobody will ever be told (no channel) must not wait for ever
   if (ch.format === 'none') told = settle(mem, items.filter((i) => i.kind === 'over'), now);
   let beat = null;
-  if (ch.heartbeat && !error) try { const r = await fetch(ch.heartbeat, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); beat = r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { beat = netError(e, 10).en; }
+  const untold = error || (ch.format === 'none' && message?.urgent);
+  if (ch.heartbeat && !untold) try { const r = await fetch(ch.heartbeat, { redirect: 'manual', signal: AbortSignal.timeout(10_000) }); await r.text?.().catch(() => {}); beat = r.status < 300 ? 'ok' : `HTTP ${r.status}`; } catch (e) { beat = netError(e, 10).en; }
   return { code: error ? 1 : 0, message, state: { ...base, lastError: error ?? (ch.format !== 'none' && !message ? state?.lastError ?? null : null), lastSentAt: message && !error && ch.format !== 'none' ? now : state?.lastSentAt ?? null, heartbeat: beat, ...told } };
 }
 

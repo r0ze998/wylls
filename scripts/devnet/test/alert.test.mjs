@@ -115,6 +115,16 @@ test('not delivered: kept, tried again, and the outside heartbeat stops so that 
   assert.deepEqual((await runs([[]], { env: { WYLLS_HEARTBEAT_URL: env.WYLLS_HEARTBEAT_URL } })).pings, [0]);
 });
 
+test('no channel, only the outside heartbeat: it stops while a FAIL has nobody to go to, and not for a warning or a hiccup', async () => {
+  const env = { WYLLS_HEARTBEAT_URL: 'https://beat.example.test/SECRET' }, F = [c('FAIL', 'turns.advance')];
+  assert.deepEqual((await runs([[], F, F, [], []], { env })).pings, [0, 3, 4], 'silent from the FAIL on, back when it is gone');
+  assert.deepEqual((await runs([[c('FAIL', 'public.page')], [], []], { env })).pings, [0, 1, 2], 'one lost packet is no alarm');
+  assert.deepEqual((await runs([1, 2, 3, 4].map(() => [c('WARN', 'funds.keeper')]), { env })).pings, [0, 1, 2, 3]);
+  // told while there was a channel, still broken 6 hours later, the channel gone
+  const told = await runs([F], {});
+  assert.deepEqual((await runs([F, F], { env, state: told.state, from: NOON + 6 * 3600 })).pings, []);
+});
+
 test('no channel: nothing is sent, nothing counts as told; the day a channel is set, what is open is told', async () => {
   const F = [c('FAIL', 'turns.advance')];
   const none = await runs([F, F], { env: {} });
