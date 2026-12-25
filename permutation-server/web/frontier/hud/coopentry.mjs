@@ -35,10 +35,10 @@ export function renderCoopSlot(FS) {
   let d = null;
   try { d = typeof entry.detail === 'function' ? entry.detail(FS) : null; } catch { d = null; }
   const detail = d && Array.isArray(d.lines) && d.lines.length ? html`<div class="coop-detail">${d.lines.map(x => html`<p>${String(x)}</p>`)}</div>` : '';
-  // (2026-11-17) and links into what it opens (`detail(FS).links` → [{href, text}]): a path on this origin only, in a new tab
+  // (2026-11-17) and links into what it opens (`detail(FS).links` → [{href, text}]): a path on this origin only, in a new tab; `.actions` keeps them apart and on one left edge
   const sameOrigin = h => typeof h === 'string' && h.startsWith('/') && !h.startsWith('//') && !h.includes('\\');
   const links = d && Array.isArray(d.links) ? d.links.filter(x => x && sameOrigin(x.href) && typeof x.text === 'string') : [];
-  const linkRow = links.length ? html`<div class="coop-links">${links.map(x => html`<a class="btn small" href="${x.href}" target="_blank" rel="noopener">${x.text}</a>`)}</div>` : '';
+  const linkRow = links.length ? html`<div class="coop-links actions">${links.map(x => html`<a class="btn small" href="${x.href}" target="_blank" rel="noopener">${x.text}</a>`)}</div>` : '';
   return html`<div class="ws07-coop" data-coop="${entry.id}"><button type="button" class="btn" data-act="coop-open" data-id="${entry.id}" ${raw(st.available ? '' : 'disabled')}>${String(entry.title())}</button>${why}${detail}${linkRow}</div>`;
 }
 
