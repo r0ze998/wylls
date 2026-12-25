@@ -1,17 +1,16 @@
 # Operator-paid Join and act fees on devnet: ops runbook (item 25 slice 1 + item25-actions)
 
-**Status (2026-12-09):** the code is on main (#554 sponsored Join, #563 the public relay's 403, #561 act fees; merge train 1,
-#624). **Every switch is off by default** (`config.mjs`: `sponsorJoin: false`, `sponsorActs: false`) **and none is on in
-the live devnet world** (owner, 2026-12-08 23:32: not enabled). Players pay their own test SOL. Turning it on, and
-funding the relay pool, still need r0ze's OK (§5, §7.5). The operator-paid first village (#562) is a separate draft, not
-on main.
+**Status (2026-12-25):** the code is on main, the first village (§2a), act fees (§7) and marches (§8) included. **Every
+switch is off by default** (`config.mjs`). In the live devnet World 4 the sponsored Join, the first village and act fees are
+on, with 60 a day and 0.3 SOL a day (§2a); operator-paid marches (§8) are off. Any change to a running gateway, and funding
+the relay pool, needs r0ze's OK (§5, §7.5, §8.4).
 
 **日本語の要約（5行）**
 1. r0ze 決定 Q1 b（2026-12-07）：devnet の「参加（Join）」の手数料と家賃（Citizen の rent）を運営が立て替える。1日の上限つき。
 2. ゲートウェイ（`permutation-gateway/src/frontier/server.mjs`）に `--sponsor-join` を付けたときだけ有効。上限は件数と SOL の両方を必ず指定（devnet）。
 3. 乱用対策：ウォレットごと・ネットワーク（IP、IPv6 は /64）ごと・端末の鍵ごとに1日の回数制限。同じ取引の再送は 409 Duplicate。断るときは理由ごとのコードと日英の文。
 4. 記録はリレーの状態ファイル（`sponsorJoin`）に、送る前に書く（書けなければ送らない）。IP はそのまま残さず、日ごとのハッシュだけ。
-5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり（既定はオフ）、今の devnet では有効にしていません（2026-12-08 23:32 オーナー）。
+5. **devnet で動かすこと・運営の devnet SOL を使うことは、r0ze の別の OK が必要**（inbox の Q-I25-1-1）。コードは main にあり、既定はオフ。World 4 では参加・最初の村・行動の手数料がオン、行軍はオフです（2026-12-25 時点）。
 
 **最初の村の追加（item25-1-village、r0ze Q-I25-1-2 b）**：`--sponsor-first-village`（`--sponsor-join` と一緒に）で、まだ村のない住民の
 最初の村（中心地の PlaceHome か辺境の FileTicket）も、ウォレットごと・端末の鍵ごとに一度きり、同じ1日の上限（件数と SOL）の中で運営が払う。
@@ -343,3 +342,20 @@ acts, it needs the Privy device session key first (Q-I25-3-1).
   `test/fixtures/march-sponsor-vectors.json`, written by `scripts/gen-march-sponsor-vectors.mjs` — public key and
   signatures only). It pins the program lines above, the off switch, honest Depart and ExpeditionDepart, every refusal
   before the send, the over-cost refusal, the limits, the configuration and the page texts.
+
+## 9. Sends without an answer yet (`state.relayPending`)
+
+Every `POST /f/join` and `POST /f/relay` is written to the state file before its bytes leave. Its record is **open** until
+the chain's answer is final (`landed`, `failed`) or it is proven that it can never land (`expired`: past its lifetime, and
+the RPC shows it holds the history of that time and has no such transaction). Time alone closes nothing.
+
+- An open record holds back **its own payer** only (503 `RelayPending`). `GET /f/relay` hands out another payer meanwhile,
+  and starts one shared status read (at most every 10 s) that closes what has become final.
+- A record from before 2026-12-21 names no payer and holds back **all** of them while it is open. It closes the same way.
+- If an outcome cannot be proven, the log says `the outcome of … stays unknown`, with the payer it holds back. Do not edit
+  the state file: point `--rpc` at an endpoint with longer history, or ask r0ze.
+- Closed records go about a day after their transaction could last land (216,000 blocks). Open ones are never removed.
+
+**Going back to an older version.** A gateway from before the `expired` outcome was accepted on start (it is written by
+versions since Q-RPB-2, 2026-12-21) refuses a state file that holds one: `relay signed-attempt record is invalid; refusing
+resume`. Do not go back past that fix once a file holds `expired`; go forward to a version that has it.
