@@ -213,7 +213,7 @@ does so quietly.
 
 | where | what |
 |---|---|
-| `frontier-keeper --config keeper-a/keeper.toml --check-funding` | reads the Season, the rent and the wallets once and prints each pool (wallets, how many can pay, SOL now / when filled / missing), the days the money lasts and what to add to the funders for 7 and for 30 days. Signs, sends and writes nothing, takes no lock: run it before the first start and beside a running keeper. Exit code 0 enough, 3 not enough, 2 could not read |
+| `frontier-keeper --config keeper-a/keeper.toml --check-funding` | reads the Season, the rent, the wallets, how far the inner provinces are settled and the last two days' anchors once and prints each pool (wallets, how many can pay, SOL now / when filled / missing), what the turns that are behind cost, the days the money lasts after them and what to add to the funders for 7 and for 30 days. Signs, sends and writes nothing, takes no lock: run it before the first start and beside a running keeper. Exit code 0 enough, 3 not enough, 2 could not read |
 | the log | one line at the start and one per turn: `turn 120: settled through 118, lag 1, 67 provinces, 6.0 turns an hour (the clock: 6) \| money ok: about 8.4 days left at 1.142 SOL a day (measured); SOL: funders …, turn wallets … (32 of 32 can pay), march wallets … (150 of 150 can pay)`. It begins with `WARNING:` when the money is low or a province is late, comes at once when a state changes, and again every five minutes while the money is critical |
 | `/v1/status` (token) | `funding` and `settling`: the same numbers |
 | `/metrics` | `frontier_keeper_pool_lamports{pool=…}`, `_unpaid_writes`, `_money_days_left`, `_money_level` (0 ok, 1 low, 2 critical, 3 empty), `_turns_behind`, `_provinces_late` |
@@ -227,8 +227,11 @@ does so quietly.
 | settling `behind` | the middle province is more than 3 turns behind the clock | look at the money first, then at the RPC (429 in the log) |
 | settling `stopped` | behind, and no province has moved for 3 turns | the keeper is dead, unpaid or cut off |
 
-The days left are an estimate until the keeper has seen two hours of its own spending, and measured from then on (the
-samples are in the journal and survive a restart; time the keeper was down is left out). `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
+The days left are what remains once the turns that are behind are paid for. A turn is counted at what it costs for
+good: an estimate from the rent and World 4's fees, or, once the keeper has settled twelve turns, its own spending if
+that is more (by turns, not by hours: a keeper that stood still has spent nothing and has everything still to pay; the
+samples are in the journal and survive a restart). The rent of anchors and seed caches comes back after two days: it is
+counted as locked, not as spent. `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
 `<journal>.health.json`, `"off"` for none; numbers and words only, no address, key or path).
 
 ## 6b. What the keeper's wallets need (keeper-reserve)

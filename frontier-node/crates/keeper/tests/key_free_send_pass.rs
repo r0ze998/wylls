@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 59] = [
+const SELECTED: [&str; 64] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -62,6 +62,11 @@ const SELECTED: [&str; 59] = [
     "health::tests::fkc_health_a_node_a_little_behind_does_not_wipe_the_samples",
     "tests::fkc_loud_the_measured_spending_survives_a_restart",
     "tests::fkc_loud_check_funding_only_reads",
+    "tests::fkc_loud_check_funding_counts_the_turns_behind",
+    "tests::fkc_loud_the_rent_of_the_last_two_days_is_known",
+    "health::tests::fkc_health_the_days_left_are_the_days_that_are_left",
+    "health::tests::fkc_health_a_catch_up_does_not_look_cheap",
+    "health::tests::fkc_health_the_turns_behind_are_paid_first",
     // keeper-reserve: a top-up reaches the writes that need it
     "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
     "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
