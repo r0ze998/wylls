@@ -194,7 +194,7 @@ export default {
   '終わると、村のまわりの土地がひとまわり広がります。': 'When it is done, your village\'s land grows by one ring.',
   '建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。': 'It takes one place in the building queue. When it is done, your village\'s land grows by one ring.',
   '建設の列をひとつ使います。': 'It takes one place in the building queue.',
-  '産出 +{0}% · 蔵 {1} · 建設 {2} つ · 村のまわり {3} マス': 'Production +{0}% · stores {1} · {2} under way · village land {3} tiles out',
+  '産出 +{0}% · 蔵 {1} · 建設 {2} つ · 村のまわり {3} マス': (a, b, s, r) => `Production +{0}% · stores {1} · ${plural(s, '{2} build at once', '{2} builds at once')} · village land ${plural(r, '{3} tile', '{3} tiles')} out`,
 
   // ---- exploring, dissolving, marching
   'となりのマスを 2 つまで': 'Up to two neighbouring tiles',
@@ -219,7 +219,7 @@ export default {
   '建設は同時に {0} つまで（{1}）': 'At most {0} things under way at once ({1})',
   '建設は同時に {0} つまで（{1}）。あと {2} で空きます': 'At most {0} things under way at once ({1}). A place is free in {2}',
   '昇格は一度にひとつです': 'One promotion at a time',
-  '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです': 'At most two works on the walls ahead. Once an earlier one is finished and its turn is resolved',
+  '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです': 'Already two works on the walls. Order the next when one is finished and its turn is resolved',
   'いちばん上の段階です': 'This is the highest tier',
   '城壁はこれ以上高くできません（{0} まで）': 'The walls cannot be raised further ({0} at most)',
   'これ以上は増やせません': 'No more can be added',
