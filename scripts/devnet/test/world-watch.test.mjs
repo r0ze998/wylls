@@ -18,6 +18,7 @@ const level = (checks, key) => checks.find((c) => c.key === key)?.level;
 const WALLET = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
 const args = (...more) => parseArgs(['--world', '4', '--state', '/made-up/state.json', ...more]);
 const quietIo = (over = {}) => ({ now: () => NOW, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, cert: async () => ({ validTo: (NOW + 60 * 86400) * 1000, authorized: true }), ...over });
+const PAGE = '<!doctype html>\n<html lang="ja"><title>made up</title></html>';
 const healthy = () => freezeWorld({ lateFrom: Infinity, stopAt: Infinity });
 
 test('the world files: right program, season address and loopback herald; another cluster or season is refused', () => {
@@ -119,7 +120,7 @@ test('the keeper\'s own report: silent is a FAIL, its money by its word AND by t
 
 test('money: planning number first, then the measured one; a top-up is not spending; one dry wallet is a failure', () => {
   const spec = { key: 'keeper', label: 'k', ja: 'k', minSol: 1, minEach: 0.1, solPerDay: 2 };
-  const f = (sols, samples = [], wallets = sols.map(() => 'w')) => fundsCheck({ spec, wallets, sols, samples, now: NOW }).check;
+  const f = (sols, samples = [], wallets = sols.map(() => 'w')) => fundsCheck({ spec, wallets, sols, seen: { who: wallets.join(' '), samples }, now: NOW }).check;
   assert.deepEqual([[20], [13.9], [3.9], [0.9]].map((s) => f(s).level), ['OK', 'WARN', 'FAIL', 'FAIL'], '10 days, 6.95 days, 1.95 days, under the minimum');
   assert.match(f([13.9]).detail, /about 7\.0 days left at 2\.00 SOL a day \(planning number/);
   assert.equal(f([50, 0.05]).level, 'FAIL', 'the others are full, but its share of the regions stops');
@@ -134,9 +135,31 @@ test('money: planning number first, then the measured one; a top-up is not spend
   assert.match(fundsCheck({ spec, wallets: undefined, sols: undefined, now: NOW }).check.detail, /nobody is told/);
 });
 
+test('money: another list of wallets starts the readings again: an address taken off or put on is not spending', async () => {
+  const w = healthy(), clock = { now: NOW }, all = ['A', 'B', 'C', 'D'].map(WALLET);
+  let list = all, state = null;
+  const herald = heraldFetch(w, clock);
+  // ten made-up SOL in each, nothing spent
+  const io = () => quietIo({ now: () => clock.now, read: () => JSON.stringify({ keeper: list }), fetch: async (u, i) => (u.startsWith('http://127.') ? herald(u) : chainFetch(w, clock, { sol: () => [10, 10, 10, 10] })(u, i)) });
+  const look = async () => { const r = await watch(args('--wallets', '/w.json'), loadWorld('4'), state, io()); state = r.state; clock.now += 3600; return r.report.checks.find((c) => c.key === 'funds.keeper'); };
+  for (let i = 0; i < 12; i++) await look();
+  assert.match((await look()).detail, /nothing spent lately/);
+  list = all.slice(0, 3);
+  const fewer = await look();
+  assert.equal(fewer.level, 'OK', fewer.detail);
+  assert.match(fewer.detail, /30\.000 SOL, about 15\.0 days left at 2\.00 SOL a day \(planning number until 6 h/);
+  for (let i = 0; i < 7; i++) assert.equal((await look()).level, 'OK');
+  // the same wallets in another order are the same purse
+  list = [...list].reverse();
+  assert.match((await look()).detail, /nothing spent lately/);
+});
+
 test('the wallets file: public addresses of known purses only, and a key in it is refused without being repeated', () => {
   assert.deepEqual(readWallets(JSON.stringify({ _note: 'x', keeper: [WALLET('A'), WALLET('A'), WALLET('B')] }), ['keeper']), { keeper: [WALLET('A'), WALLET('B')] });
   assert.throws(() => readWallets(JSON.stringify({ keper: [WALLET('A')] }), ['keeper', 'relay']), /it has: keeper, relay/);
+  // the one template serves both worlds: a list that is empty names nothing, so it cannot be a mistake
+  const template = fs.readFileSync(new URL('../production/env/watch-wallets.json.example', import.meta.url), 'utf8');
+  for (const n of ['3', '4']) { const keys = loadWorld(n).funds.map((f) => f.key); assert.deepEqual(readWallets(template, keys), Object.fromEntries(keys.map((k) => [k, []])), `world ${n}`); }
   const secret = '5'.repeat(88);
   for (const bad of [{ keeper: [secret] }, { keeper: [Array(64).fill(7)] }, { keeper: secret }]) assert.throws(() => readWallets(JSON.stringify(bad), ['keeper']), (e) => /public addresses/.test(e.message) && !e.message.includes('55555'));
   assert.throws(() => readWallets(JSON.stringify({ keeper: 'ABCDEFGHJKLMN'.split('').map(WALLET) }), ['keeper']), /at most 12/);
@@ -224,7 +247,7 @@ test('what a stranger sees: page, the right world behind it, the MCP, the certif
   const herald = heraldFetch(w, clock);
   const run = async (outside, { cert, more = [] } = {}) => (await watch(args('--no-rpc', '--public-host', 'play.example.test', '--mcp-host', 'mcp.example.test', ...more), loadWorld('4'), null,
     quietIo({ ...(cert ? { cert: async () => cert } : {}), fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); return outside(u); } }))).report.checks;
-  const good = async (u) => (u.host === 'mcp.example.test' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : answer(200, '<!doctype html>'));
+  const good = async (u) => (u.host === 'mcp.example.test' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : u.pathname === '/' ? answer(302, '', { location: '/frontier/frontier/' }) : u.pathname === '/frontier/frontier/' ? answer(200, PAGE) : answer(404, ''));
   const pub = (checks) => Object.fromEntries(checks.filter((c) => c.key.startsWith('public')).map((c) => [c.key, c.level]));
   assert.deepEqual(pub(await run(good)), { 'public.page': 'OK', 'public.world': 'OK', 'public.cert': 'OK', 'public.mcp': 'OK', 'public.mcp-cert': 'OK' });
   // (2026-12-25: both quick tunnels were gone and their names no longer resolved)
@@ -233,7 +256,8 @@ test('what a stranger sees: page, the right world behind it, the MCP, the certif
   assert.match(gone.find((c) => c.key === 'public.page').ja, /トンネルかドメインが消えています/);
   assert.equal(level(await run(async (u) => (u.pathname === '/h/season' ? answer(200, { ...season, programId: 'WORLD-3' }) : good(u))), 'public.world'), 'FAIL');
   assert.equal(level(await run(async (u) => (u.host === 'mcp.example.test' ? answer(530, '') : good(u))), 'public.mcp'), 'FAIL', 'a dead tunnel answers 530');
-  assert.equal(level(await run(async (u) => (u.pathname === '/' ? answer(302, '') : good(u))), 'public.page'), 'FAIL', 'a redirect is not the page');
+  // (the herald sends `/` on to /frontier/frontier/, server.rs home(): `good` does the same, and the watch asks what players open)
+  for (const [a, why] of [[answer(302, ''), 'a redirect is not the page'], [answer(200, '{"error":"x"}'), 'an answer that is no page'], [answer(200, ''), 'an empty one'], [answer(404, 'NoWebClient'), 'a herald without the game']]) assert.equal(level(await run(async (u) => (u.pathname === '/frontier/frontier/' ? a : good(u))), 'public.page'), 'FAIL', why);
   const cert = (days, over = {}) => certCheck({ host: 'h', now: NOW, cert: { validTo: (NOW + days * 86400) * 1000, authorized: true, ...over } }).level;
   assert.deepEqual([cert(15), cert(13), cert(2), cert(60, { authorized: false, reason: 'CERT_HAS_EXPIRED' })], ['OK', 'WARN', 'FAIL', 'FAIL']);
   assert.equal(certCheck({ host: 'h', now: NOW, cert: { error: 'timeout' } }).level, 'FAIL');
@@ -242,7 +266,7 @@ test('what a stranger sees: page, the right world behind it, the MCP, the certif
 test('the public address from a file (a quick tunnel changes its name): read every run; empty or missing is a FAIL, not a skip', async () => {
   const w = healthy(), clock = { now: NOW };
   const herald = heraldFetch(w, clock);
-  const run = async (read) => { const asked = []; const r = await watch(args('--no-rpc', '--public-host-file', '/host', '--mcp-env', '/mcp.env'), loadWorld('4'), null, quietIo({ read, fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); asked.push(u.host); return u.pathname === '/public/mcp' ? answer(405, '') : answer(200, season); } })); return { asked, checks: r.report.checks }; };
+  const run = async (read) => { const asked = []; const r = await watch(args('--no-rpc', '--public-host-file', '/host', '--mcp-env', '/mcp.env'), loadWorld('4'), null, quietIo({ read, fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); asked.push(u.host); return u.pathname === '/public/mcp' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : answer(200, PAGE); } })); return { asked, checks: r.report.checks }; };
   const ok = await run((f) => (f === '/host' ? 'https://quick.example.test/\n' : 'A=1\nWYLLS_MCP_PUBLIC_ORIGIN=https://mcp.example.test\n'));
   assert.deepEqual([...new Set(ok.asked)].sort(), ['mcp.example.test', 'quick.example.test']);
   assert.equal(level(ok.checks, 'public.page'), 'OK');

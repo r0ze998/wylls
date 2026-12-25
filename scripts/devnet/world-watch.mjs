@@ -102,6 +102,8 @@ export function readWallets(text, purses) {
   const out = {};
   for (const [k, v] of Object.entries(j)) {
     if (k.startsWith('_')) continue;
+    // (one template serves every world: an empty list of a purse this world lacks names nothing)
+    if (!purses.includes(k) && Array.isArray(v) && !v.length) continue;
     if (!purses.includes(k)) refuse(`the wallets file names a purse this world does not have (it has: ${purses.join(', ')})`);
     if (!Array.isArray(v) || !v.every((a) => typeof a === 'string' && ADDRESS.test(a))) refuse(`the wallets file: "${k}" must list public addresses (never a key file, never a secret)`);
     out[k] = [...new Set(v)];
@@ -129,7 +131,7 @@ async function get(fetch, url, { seconds, signal } = {}) {
     const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.any(signals) });
     const text = await r.text();
     let body = null; try { body = JSON.parse(text); } catch { /* a page */ }
-    return { status: r.status, ok: r.status === 200, body, ms: Date.now() - t0 };
+    return { status: r.status, ok: r.status === 200, body, html: /<html/i.test(text), ms: Date.now() - t0 };
   } catch (error) { return { error }; }
 }
 
@@ -262,8 +264,8 @@ async function chainPart(o, world, h, late, prev, now, x) {
     if (blame) checks.push(blame);
   }
   for (const f of world.funds) {
-    const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], samples: funds[f.key] ?? [], now, limits: world.limits.days });
-    funds[f.key] = r.samples;
+    const r = fundsCheck({ spec: f, wallets: purses[f.key], sols: sols[f.key], seen: funds[f.key] ?? null, now, limits: world.limits.days });
+    funds[f.key] = r.seen;
     checks.push(r.check);
   }
   return { checks, funds };
@@ -298,8 +300,11 @@ async function publicPart(o, world, now, x) {
   const named = (file, key, ja) => { try { return x.read(file); } catch (e) { checks.push(line('FAIL', key, `cannot read ${path.basename(file)} (${e.code ?? 'error'})`, `${ja}のファイルが読めません`)); return null; } };
   const page = async (host) => {
     if (!HOST.test(host)) { checks.push(line('FAIL', 'public.page', 'the public address is empty or not a host name: there is no way in', '公開アドレスが空です。外から入れません')); return; }
-    const r = await get(x.fetch, `https://${host}/`, { seconds: 15 });
-    checks.push(reachCheck({ key: 'public.page', name: 'the public page', ja: '公開ページ', url: `https://${host}/`, r }));
+    // the game itself, where the herald's `/` sends a visitor (server.rs GAME_HOME)
+    const url = `https://${host}/frontier/frontier/`;
+    const r = await get(x.fetch, url, { seconds: 15 });
+    if (r.ok && !r.html) checks.push(line('FAIL', 'public.page', `the public page ${url} answers, but not with the game's page`, '公開アドレスは答えますが、ゲームのページではありません'));
+    else checks.push(reachCheck({ key: 'public.page', name: 'the public page', ja: '公開ページ', url, r }));
     if (r.error) return;
     const s = await get(x.fetch, `https://${host}/h/season`, { seconds: 15 });
     const right = s.ok && s.body?.programId === world.program && (!world.seasonAddress || s.body.seasonAddress === world.seasonAddress);

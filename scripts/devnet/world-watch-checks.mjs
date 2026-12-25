@@ -174,13 +174,16 @@ export function spentPerDay(samples, now, windowS = DAY) {
  * One purse: `spec` = {key, label, ja, minSol, minEach?, solPerDay?, days?}, `wallets` = its public addresses, `sols` = their
  * balances. FAIL below `minSol`, below `days.fail`, or when ONE wallet is under `minEach` (the others may be full: it stops its
  * share all the same). A purse nobody listed is a WARN: that is a watch with a hole, and it must show.
+ * `seen` = {who, samples}: the readings so far and the addresses they are of. Another list starts them again: a wallet taken off it
+ * is not money spent.
  */
-export function fundsCheck({ spec, wallets, sols, samples = [], now, limits = DEFAULT_LIMITS.days }) {
+export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEFAULT_LIMITS.days }) {
   const key = `funds.${spec.key}`;
-  if (!wallets?.length) return { check: check('WARN', key, `${spec.label}: no address listed, so nobody is told when it runs dry (add "${spec.group ?? spec.key}" to the wallets file)`, `${spec.ja}の住所が登録されておらず、残高を見張れていません`), samples };
-  if (!sols || sols.length !== wallets.length || !sols.every(Number.isFinite)) return { check: check('WARN', key, `${spec.label}: balance not read this time`, `${spec.ja}の残高を今回は読めませんでした`), samples };
+  if (!wallets?.length) return { check: check('WARN', key, `${spec.label}: no address listed, so nobody is told when it runs dry (add "${spec.group ?? spec.key}" to the wallets file)`, `${spec.ja}の住所が登録されておらず、残高を見張れていません`), seen };
+  if (!sols || sols.length !== wallets.length || !sols.every(Number.isFinite)) return { check: check('WARN', key, `${spec.label}: balance not read this time`, `${spec.ja}の残高を今回は読めませんでした`), seen };
   const sol = sols.reduce((a, b) => a + b, 0);
-  const hist = addSample(samples, now, sol);
+  const who = [...wallets].sort().join(' ');
+  const hist = addSample(seen?.who === who ? seen.samples : [], now, sol);
   const m = spentPerDay(hist, now);
   const days = { ...limits, ...(spec.days ?? {}) };
   const perDay = m && m.perDay > 1e-6 ? m.perDay : spec.solPerDay ?? 0;
@@ -191,7 +194,7 @@ export function fundsCheck({ spec, wallets, sols, samples = [], now, limits = DE
   const lv = worst([low || dry ? 'FAIL' : 'OK', left === Infinity ? 'OK' : below(left, days)]);
   const leftText = left === Infinity ? '' : left > 99 ? ', more than 99 days left' : `, about ${round(left)} days left at ${round(perDay, 2)} SOL a day (${why})`;
   return { check: check(lv, key, `${spec.label} (${wallets.length}): ${sol.toFixed(3)} SOL${dry ? `, ${dry} of them UNDER ${spec.minEach} SOL` : ''}${leftText}; FAIL below ${spec.minSol ?? 0} SOL or ${days.fail} days, WARN below ${days.warn} days`,
-    `${spec.ja}の残り${sol.toFixed(2)} SOL${left === Infinity || left > 99 ? '' : `、あと約${round(left)}日分`}${low ? `（最低${spec.minSol} SOLを下回りました）` : ''}${dry ? `（${wallets.length}個のうち${dry}個が空です）` : ''}`), samples: hist };
+    `${spec.ja}の残り${sol.toFixed(2)} SOL${left === Infinity || left > 99 ? '' : `、あと約${round(left)}日分`}${low ? `（最低${spec.minSol} SOLを下回りました）` : ''}${dry ? `（${wallets.length}個のうち${dry}個が空です）` : ''}`), seen: { who, samples: hist } };
 }
 
 // ---------------------------------------------------------------------------------------------------- what the public sees
