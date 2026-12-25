@@ -1,0 +1,256 @@
+// (2026-12-25, launch) Junk callers next to honest ones at the READ limits (src/public-mcp.mjs), in virtual time
+// (test/junk-sim.mjs). KEY-FREE: the "key" of these tests is a random public API key (src/api-keys.mjs), nothing that signs.
+//   R1 one IPv6 /48 with hundreds of /64 networks cannot empty the server's bucket: others go on reading
+//   R2 callers without a key, however many, leave a quarter of the server's bucket to key holders
+//   R3 a crowd of addresses does not start a key's day again (audit L-10)
+//   R4 forty people behind one hosted connector's address all read when the operator lists it; unlisted they share one
+//   R5 one greedy session of that address does not use up the others' share, and the address has an end of its own
+//   R6 the file of shared ranges: both formats, what it refuses, and that it is followed while the server runs
+//   R7 its settings
+//   R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit
+//   R9 the sentence of a refusal says how long to wait: an AI reads the sentence, its client keeps the header
+//   R10 a client can connect while its address, its key, a shared address or the whole server is over its reads: one that is
+//      refused then has no tools for as long as it runs
+//   R11 connecting has an end of its own for one address, one IPv6 /48 and the whole server, and takes nothing from readers
+//   R12 a caller that is over cannot pile up half-sent bodies or keep others from connecting with them, and an aborted one
+//      writes no line into the log
+//   R13 behind a shared address one session cannot use up what the others connect with
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { virtualTime, socketlessServer } from './junk-sim.mjs';
+import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
+import { publicSettings } from '../bin/public-settings.mjs';
+import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+
+const MIN = 60_000;
+/** World 4's values (deploy/devnet/world4-mcp.env.example). */
+const W4 = { anonRate: { burst: 30, everySecs: 1 }, anonPerDay: 3_000, keyRate: { burst: 30, everySecs: 1 }, keyPerDay: 5_000, globalRate: { burst: 200, everySecs: 0.02 } };
+const TOKEN = `wylls_pk_${'0'.repeat(16)}_${'a'.repeat(43)}`;
+/** A key ring of one key, in memory. */
+const ring = (o = {}) => ({ size: 1, verify: t => (t === TOKEN ? { key: { id: 'k1', scopes: [PUBLIC_SCOPE], tools: null, rate: null, perDay: null, ...o } } : { error: 'invalid_token', message: 'no' }) });
+const stage = (o = {}) => { const time = virtualTime(); return { time, ...socketlessServer({ time, ...o, limits: { ...W4, ...o.limits } }) }; };
+const status = async c => (await c.rpc('ping')).status;
+/** Sends `n` pings at once from `address(i)` and counts the answers by status. */
+async function flood(s, n, address) { const by = {}; for (let i = 0; i < n; i++) { const st = await status(s.from(address(i))); by[st] = (by[st] ?? 0) + 1; } return by; }
+
+test('R1 one IPv6 /48 cannot empty the server\'s bucket', async () => {
+  const s = stage();
+  const junk = await flood(s, 2_000, i => `2001:db8:5:${(i % 500).toString(16)}::1`);
+  assert.ok(junk[200] <= 90, `one /48 got ${junk[200]} answers at once`);
+  assert.equal(await status(s.from('203.0.113.5')), 200);
+  assert.equal(await status(s.from('2001:db8:77:1::9')), 200, 'nor is another /48 held back');
+});
+
+test('R2 callers without a key leave a quarter of the server\'s bucket to key holders', async () => {
+  const s = stage({ keys: ring() });
+  const junk = await flood(s, 1_000, i => `198.18.${i >> 8}.${i & 255}`);
+  assert.equal(junk[200], 150, 'a thousand addresses at once');
+  const holder = s.from('203.0.113.5', { token: TOKEN });
+  for (let i = 0; i < 20; i++) assert.equal(await status(holder), 200, `the key holder's call ${i}`);
+  // a server without keys keeps nothing back
+  assert.equal((await flood(stage(), 1_000, i => `198.18.${i >> 8}.${i & 255}`))[200], 200);
+});
+
+test('R3 a crowd of addresses does not start a key\'s day again', async () => {
+  const s = stage({ keys: ring({ perDay: 2 }), limits: { globalRate: { burst: 1_000_000, everySecs: 0.001 } } });
+  const holder = s.from('203.0.113.5', { token: TOKEN });
+  for (let i = 0; i < 2; i++) assert.equal((await holder.tool('get_world_status')).status, 200);
+  assert.equal((await holder.tool('get_world_status')).code, 'quota');
+  for (let i = 0; i < 10_050; i++) await s.from(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`).tool('get_world_status');
+  assert.equal((await holder.tool('get_world_status')).code, 'quota', 'the day is still used up');
+});
+
+const connector = rangeMatcher(parseRanges('192.0.2.0/24'));
+/** Forty people of one hosted connector open the world within a minute: initialize, the tool list, two reads each. */
+async function people(s, n = 40) {
+  let served = 0;
+  await Promise.all(Array.from({ length: n }, (_, i) => new Promise(done => s.time.at(i * 1_500, async () => {
+    const c = s.from('192.0.2.7');
+    const all = [(await c.open()).status, (await c.rpc('tools/list')).status, (await c.tool('get_world_status')).status, (await c.tool('get_world_status')).status];
+    if (all.every(x => x === 200)) served++;
+    done();
+  }))).concat(s.time.run(n * 1_500)));
+  return served;
+}
+test('R4 forty people behind one hosted connector all read when its range is listed', async () => {
+  assert.equal(await people(stage({ more: { shared: connector } })), 40);
+  assert.ok(await people(stage()) < 40, 'unlisted, they share one person\'s allowance');
+});
+
+test('R5 one greedy session does not use up the others\' share; the shared address has an end of its own', async () => {
+  const s = stage({ more: { shared: connector } });
+  const greedy = s.from('192.0.2.7'), other = s.from('192.0.2.7');
+  await greedy.open(); await other.open();
+  let got = 0;
+  for (let i = 0; i < 300; i++) if (await status(greedy) === 200) got++;
+  assert.equal(got, 30, 'one session: what one address without a key may do');
+  assert.equal(await status(other), 200);
+  // two hundred sessions at once: the address's own 60 at once, so the server's bucket is not theirs alone
+  await s.time.run(MIN);
+  const many = await flood(s, 400, () => '192.0.2.7');
+  assert.equal(many[200], 60);
+  assert.equal(await status(s.from('203.0.113.5')), 200);
+  // an unlisted address gains nothing from made-up session ids
+  let made = 0;
+  for (let i = 0; i < 200; i++) if (await status(s.from('203.0.113.6', { session: i.toString(16).padStart(32, '0') })) === 200) made++;
+  assert.equal(made, 30);
+});
+
+test('R6 the file of shared ranges: both formats, what it refuses, and that it is followed', () => {
+  const m = rangeMatcher(parseRanges('# a provider\n192.0.2.0/24   # one block\n\n2001:db8::/32\n'));
+  assert.deepEqual(['192.0.2.255', '192.0.3.0', '::ffff:192.0.2.9', '2001:db8:1::1', '2001:db9::1', 'unknown'].map(m), [true, false, true, true, false, false]);
+  assert.deepEqual(parseRanges('{"creationTime":"x","prefixes":[{"ipv4Prefix":"192.0.2.0/28"},{"ipv6Prefix":"2001:db8::/48"}]}').map(r => r.prefix), [28, 48]);
+  for (const bad of ['', '# only a comment', '0.0.0.0/0', '10.0.0.0/8', '::/0', '192.0.2.0', '192.0.2.0/33', 'host.example/24', '{"a":1}', '{', '{"prefixes":[{}]}']) assert.throws(() => parseRanges(bad), Error, bad);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'shared-ranges-')), file = path.join(dir, 'ranges.txt'), said = [];
+  try {
+    assert.throws(() => sharedRanges(path.join(dir, 'none')));
+    let t = 0;
+    writeFileSync(file, '192.0.2.0/24\n');
+    const f = sharedRanges(file, { now: () => t, log: x => said.push(x) });
+    assert.equal(f('192.0.2.1'), true);
+    writeFileSync(file, '198.51.100.0/24\n192.0.2.0/25\n');
+    assert.equal(f('198.51.100.1'), false, 'read again once a minute');
+    t += 60_000;
+    assert.deepEqual([f('198.51.100.1'), f('192.0.2.200')], [true, false]);
+    writeFileSync(file, 'everybody\n');
+    t += 60_000;
+    assert.equal(f('198.51.100.1'), true, 'a broken file: the last good list stays');
+    t += 60_000; f('198.51.100.1');
+    assert.equal(said.length, 1, 'and is complained about once');
+    // a file that cannot be read for a moment is tried again, also when its time and size are the same afterwards
+    writeFileSync(file, '203.0.113.0/24\n');
+    chmodSync(file, 0o000);
+    t += 60_000;
+    assert.equal(f('203.0.113.9'), false);
+    t += 60_000; f('203.0.113.9');
+    assert.equal(said.length, 2, 'said once more, not every minute');
+    chmodSync(file, 0o600);
+    t += 60_000;
+    assert.equal(f('203.0.113.9'), true, 'readable again: the new list counts');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('R7 the settings of the shared ranges', () => {
+  const env = { WYLLS_MCP_PUBLIC_HERALD: 'http://127.0.0.1:9', WYLLS_MCP_PUBLIC_ANONYMOUS: '1' };
+  const s = publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RANGES: '/etc/wylls/ranges.txt', WYLLS_MCP_PUBLIC_SHARED_RATE: '80/0.2', WYLLS_MCP_PUBLIC_SHARED_PER_DAY: '9000', WYLLS_MCP_PUBLIC_ANON_WIDE_FACTOR: '5' });
+  assert.deepEqual([s.sharedRanges, s.limits.sharedRate, s.limits.sharedPerDay, s.limits.anonWideFactor], ['/etc/wylls/ranges.txt', { burst: 80, everySecs: 0.2 }, 9_000, 5]);
+  assert.equal(publicSettings(env).sharedRanges, null, 'off unless set');
+  assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RANGES: 'ranges.txt' }).error, /absolute/);
+  assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RATE: '80/0.2' }).error, /only with/);
+  assert.match(publicSettings({ WYLLS_MCP_PUBLIC_HERALD: env.WYLLS_MCP_PUBLIC_HERALD, WYLLS_MCP_PUBLIC_KEYS: '/k', WYLLS_MCP_PUBLIC_SHARED_RANGES: '/r' }).error, /ANONYMOUS=1/);
+});
+
+test('R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit', async () => {
+  const s = stage();
+  for (const [name, args] of [['get_standings', {}], ['get_war_report', {}]]) {
+    const c = s.from(name === 'get_standings' ? '203.0.113.5' : '2001:db8:9::1');
+    while (await status(c) === 200);
+    const waits = [];
+    let r;
+    // (the first wait is for the request itself: its cost is not known before the body is read)
+    for (let i = 0; i < 3 && (r = await c.tool(name, args)).status === 429; i++) { waits.push(Number(r.headers['retry-after'])); await s.time.run(waits.at(-1) * 1000); }
+    assert.equal(r.status, 200, `${name}: still refused after waiting ${waits.join(' + ')} s`);
+    assert.ok(waits.length <= 2, `${waits.length} waits`);
+  }
+});
+
+test('R9 a limited caller reads in the sentence itself how long to wait, and it is what the header says', async () => {
+  const told = r => ({ status: r.status, reason: r.body.error.data.reason, says: r.body.error.message, header: r.headers['retry-after'] });
+  // its own allowance, by a request and by a tool that costs more than one unit
+  const s = stage(), greedy = s.from('203.0.113.9');
+  await flood(s, 29, () => '203.0.113.9');
+  const dear = told(await greedy.tool('get_map_ring', { ring: 2 }));
+  assert.deepEqual([dear.status, dear.reason], [429, 'rate']);
+  assert.equal(dear.says, `rate limited: wait ${dear.header} s, then ask again`);
+  await flood(s, 30, () => '203.0.113.9');
+  const own = told(await greedy.rpc('ping'));
+  assert.deepEqual([own.status, own.reason, own.says], [429, 'rate', `rate limited: wait ${own.header} s, then ask again`]);
+  // the whole server's
+  const full = stage({ limits: { globalRate: { burst: 1, everySecs: 5 } } });
+  await full.from('203.0.113.1').rpc('ping');
+  const busy = told(await full.from('203.0.113.2').rpc('ping'));
+  assert.deepEqual([busy.status, busy.reason, busy.says], [429, 'global', `the server is busy: wait ${busy.header} s, then ask again`]);
+  // the day's: hours away, so it says when the next day starts
+  const day = stage({ limits: { anonPerDay: 1 } }), used = day.from('203.0.113.3');
+  await used.tool('get_world_status');
+  const over = told(await used.tool('get_world_status'));
+  assert.deepEqual([over.status, over.reason, over.says], [429, 'quota', 'daily quota used up: the next day starts at 00:00 UTC']);
+});
+
+/** Connects as a client does: `initialize`, its notification, the tool list. → the caller and how many tools it has (0: refused). */
+async function connect(s, address, o) {
+  const c = s.from(address, o), got = [await c.open(), await c.rpc('notifications/initialized'), await c.rpc('tools/list')];
+  return { c, tools: got.every(r => r.status === 200 || r.status === 202) ? got[2].body.result.tools.length : 0 };
+}
+test('R10 a client connects while its address, its key, a shared address or the whole server is over its reads', async () => {
+  // somebody else behind the same address (an office, an event) reads without a pause
+  const s = stage();
+  await flood(s, 40, () => '203.0.113.9');
+  const late = await connect(s, '203.0.113.9');
+  assert.equal(late.tools, 15, 'the newcomer has its tools');
+  const r = await late.c.tool('get_world_status');
+  assert.deepEqual([r.status, r.code], [429, 'rate'], 'its reads wait their turn as before');
+  await s.time.run(Number(r.headers['retry-after']) * 1000);
+  assert.equal((await late.c.tool('get_world_status')).status, 200);
+  // a key that is over its own rate
+  const k = stage({ keys: ring() });
+  for (let i = 0; i < 40; i++) await status(k.from('203.0.113.5', { token: TOKEN }));
+  assert.equal((await connect(k, '203.0.113.5', { token: TOKEN })).tools, 15);
+  // the one address of a hosted AI service: twenty of its people at once
+  const h = stage({ more: { shared: connector } });
+  await flood(h, 100, () => '192.0.2.7');
+  for (let i = 0; i < 20; i++) assert.equal((await connect(h, '192.0.2.7')).tools, 15, `person ${i}`);
+  // everybody together
+  const busy = stage();
+  await flood(busy, 1_000, i => `198.18.${i >> 8}.${i & 255}`);
+  assert.equal(await status(busy.from('203.0.113.9')), 429);
+  assert.equal((await connect(busy, '203.0.113.10')).tools, 15);
+});
+
+test('R11 connecting has an end for one address, one IPv6 /48 and the whole server, and takes nothing from readers', async () => {
+  const hellos = async (s, n, address) => { let ok = 0; for (let i = 0; i < n; i++) if ((await s.from(address(i)).open()).status === 200) ok++; return ok; };
+  const s = stage();
+  assert.equal(await hellos(s, 500, () => '203.0.113.9'), 30 + 15, 'its own allowance, then five connections');
+  assert.equal(await hellos(s, 1_000, i => `2001:db8:5:${(i % 250).toString(16)}::1`), 90 + 15, 'one /48, however many networks it has');
+  // (200 at once for the whole server: the 120 above, and 80 are left. The connections beyond a caller's own took none of them)
+  assert.equal((await flood(s, 300, i => `198.18.${i >> 8}.${i & 255}`))[200], 80);
+  const all = stage({ limits: { globalRate: { burst: 10, everySecs: 100 } } });
+  assert.equal(await hellos(all, 1_000, i => `198.18.${i >> 8}.${i & 255}`), 10 + 150, 'the whole server');
+  // only the messages of a connection: a flood of anything else does not use it up
+  const f = stage();
+  await flood(f, 2_000, () => '203.0.113.9');
+  assert.equal((await connect(f, '203.0.113.9')).tools, 15);
+});
+
+test('R12 a caller that is over cannot pile up half-sent bodies, and an aborted one writes no line into the log', async () => {
+  const lines = [], s = stage({ more: { log: l => lines.push(l) } }), address = '203.0.113.9';
+  await flood(s, 40, () => address);
+  let finish, answered = 0;
+  const rest = new Promise(r => { finish = r; });
+  const slow = Array.from({ length: 200 }, () => s.request({ address, body: async function* () { yield Buffer.from('{"method":'); await rest; } }).then(r => { answered++; return r.status; }));
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.equal(answered, 200 - 8, 'all but 8 are refused at once');
+  // meanwhile: a newcomer behind another address that is over its reads
+  await flood(s, 40, () => '203.0.113.77');
+  assert.equal((await connect(s, '203.0.113.77')).tools, 15, 'somebody else still connects');
+  finish();
+  assert.deepEqual([...new Set(await Promise.all(slow))], [429]);
+  assert.equal((await s.request({ address, body: async function* () { yield Buffer.from('{'); throw new Error('aborted'); } })).status, 429);
+  assert.deepEqual(lines, []);
+  assert.equal((await connect(s, address)).tools, 15, 'and connecting works again');
+});
+
+test('R13 behind a shared address one session cannot use up what the others connect with', async () => {
+  const s = stage({ more: { shared: connector } }), address = '192.0.2.7';
+  const greedy = s.from(address);
+  await greedy.open();
+  await flood(s, 100, () => address);   // the address is over its reads
+  let listed = 0;
+  for (let i = 0; i < 500; i++) if ((await greedy.rpc('tools/list')).status === 200) listed++;
+  assert.equal(listed, 15, 'what one connection allowance holds');
+  assert.equal((await connect(s, address)).tools, 15, 'a newcomer behind the same address');
+});

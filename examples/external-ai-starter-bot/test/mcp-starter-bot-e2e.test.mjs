@@ -63,7 +63,7 @@ test('E1 read, no key: the bot\'s CLI reads the world in its own process; discov
     assert.ok(s.mcp.requests.every(q => !q.authorization));
     assert.ok(s.world.seen.every(q => q.method === 'GET' && q.path.startsWith('/h/')), JSON.stringify(s.world.seen));
 
-    // discovery: the fourteen read tools, all read-only; no play tool while the operator's switch is off
+    // discovery: the fifteen read tools, all read-only; no play tool while the operator's switch is off
     const c = createMcpClient({ url: s.mcp.url, fetch: s.fetch });
     const opened = await c.initialize();
     assert.equal(opened.serverInfo.name, 'wylls-mcp-public'); assert.match(opened.instructions, /read-only/);
@@ -216,7 +216,8 @@ test('E7 the endpoint\'s own limits: a rate the bot cannot wait out, a wait it c
     const caps = capabilities(await client.listTools());
     const r = await tick({ client, caps, opts: { mode: 'observe', nation: null, dryRun: false } });
     assert.deepEqual([r.ok, r.missing, r.world.turn, r.ranking.length], [true, [], 30, 6]);
-    assert.deepEqual(waits, [4000, 4000, 4000, 4000], 'bounded: one wait of twice the Retry-After per read');
+    // (the clock costs 1 unit, 2 s; the others 2 units: since 2026-12-25 the server names the wait for the whole cost, 4 s)
+    assert.deepEqual(waits, [4000, 8000, 8000, 8000], 'bounded: one wait of twice the Retry-After per read');
   } finally { await finish(b); }
 
   // (c) 10 units a day: the quota runs out inside the second tick; the bot skips what would fail the same way and stops itself
