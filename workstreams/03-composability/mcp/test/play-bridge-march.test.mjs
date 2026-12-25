@@ -76,7 +76,7 @@ test('M1 where marches are open: offered with whose keep and how strong, sent on
   assert.match(readFileSync(path.join(p.dir, 'decisions.jsonl'), 'utf8'), /"step":"decide".*"candidates":/);
 }));
 
-test('M2 a server in dry run: the march is checked, nothing leaves, the army is not held as perhaps on its way', () => run({ mode: 'dry-run', limits: MARCHES }, async g => {
+test('M2 a server in dry run: the march is checked, nothing leaves, the army is not held as perhaps on its way, and goes once the operator switches play on', () => run({ mode: 'dry-run', limits: MARCHES }, async g => {
   const p = g.player('m2');
   g.bridge(p);
   const m = armyOf(await g.until(mayMarch)), r = await g.ask('play_act', { choice: m.id });
@@ -84,8 +84,15 @@ test('M2 a server in dry run: the march is checked, nothing leaves, the army is 
   assert.deepEqual([g.op.seen.marches.length, departs(g).length], [0, 0]);
   g.pass();
   const o = await g.ask('play_options'), s = await g.ask('play_status');
-  assert.ok(!(armyOf(o)?.held ?? []).some(h => /not known yet/.test(h)), JSON.stringify(armyOf(o)));
+  assert.ok(!(armyOf(o)?.held ?? []).some(h => /not known yet|refus/.test(h)), JSON.stringify(armyOf(o)));
+  assert.deepEqual([s.lastOrders[0].order, s.lastOrders[0].state, s.lastOrders[0].code], ['Depart', 'dry-run', null]);
   assert.deepEqual([s.marches.sentToday, [].concat(s.marches.onTheWay)[0] ?? 0], [0, 0]);
+  // (what is left of the rehearsal then is the port's own gap between two marches)
+  g.server.gate.mode = 'on';
+  assert.doesNotMatch(JSON.stringify(armyOf(await g.ask('play_options'))), /rehears/);
+  assert.equal(armyOf(await g.until(mayMarch, { turns: 4 }))?.id, m.id);
+  assert.equal((await g.ask('play_act', { choice: m.id })).outcome, 'landed');
+  assert.deepEqual([g.op.seen.marches.length, departs(g).length], [1, 1]);
 }));
 
 test('M3 closed: no march is offered and the player is told why; one that closes half way costs nothing, and the turn is not used', async () => {

@@ -242,7 +242,7 @@ every 3 seconds — and every client on one machine shares them: one client conn
 Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
 key-free, and so are two that run the real bridge and the real server in front of the simulated World 4 of `e2e/march-world.mjs`:
 `test/play-bridge-march.test.mjs` (a march from the option to the battle) and `test/play-bridge-answers.test.mjs` (what a player
-hears when an entry or a village act does not land); `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
+hears when an entry, a first village or a village act does not land, or was only rehearsed); `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 

@@ -119,8 +119,8 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
 - The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600). The operator pays the
   fees: never send anything to these addresses, and never put a real key there. `touch <that folder>/HALT` stops every send.
 - `--dry-run` is the bot's: it asks for nothing. A **server** can be in dry-run mode too: then the order is signed and checked,
-  nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so it
-  offers the same first step again next turn.
+  nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so the
+  same first step comes again a few turns later, and at once when the operator switches play on.
 - An order is never repeated after it may have reached the server: a lost answer is reported, not retried.
 - **Marches.** Where the world's operator pays for them (not in World 4 yet), the bridge offers at most one at a time and picks the
   keep. The bot sends an army when the bridge suggests it, and first of all when a keep of its own nation is being taken. A turn

@@ -32,7 +32,7 @@ import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizen
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { MARCH_LIMITS, MARCH_ORDER, turnKeptFor } from '../../../13-citizens/resident/local/war.mjs';
 import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.mjs';
-import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
+import { localCandidates, localRule, failKey, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
@@ -55,6 +55,10 @@ const TOLD_MS = 300_000;
  */
 export const otherThanTold = (told, now) => told !== null && (told.turn === now.turn || now.at - told.at < TOLD_MS)
   && (told.choice !== now.choice || (isMarch(now.choice) && !sameAim(told.aim, now.aim)));
+/** The code under which an order that was only rehearsed is kept. The transport takes a dry run for a refusal (nothing left); the player is not told one. */
+const REHEARSED = 'McpDryRun';
+/** ⑬'s texts in the words of this player: a castle is a keep, and a rehearsal was no refusal. */
+const inWords = text => (typeof text === 'string' ? keepWords(text).replace(/held after \d+ refusal\(s\) until turn (\d+) \(McpDryRun\)/g, 'an order like this was rehearsed in this dry run and was in order: offered again in turn $1') : text);
 /** `detail` of an order that the relay took: its transaction has a name, only its landing is not confirmed. */
 const TAKEN = /^transaction [1-9A-HJ-NP-Za-km-z]{64,90}$/;
 /** The `march` lines at the end of this player's decision log (the last half megabyte: months of play); [] when it cannot be read. */
@@ -149,8 +153,17 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     : `not sent: what is suggested has changed: you were told ${was === rule.choice ? 'of another march (its keep, its guard or the way there was another)' : was === 'wait' ? 'to wait' : `"${was}"`}, now it is "${rule.choice}" (${line?.why ?? rule.why}). Ask for "${rule.choice}" to send it`);
   /** Where the player's own armies go: by the port's word, or by what it keeps of those that left. */
   const placesOf = W => { try { return W.marches?.places?.() ?? placesKept(dir, W.w.identity.seasonAddress); } catch { return null; } };
-  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: keepWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(keepWords) } : {}) });
-  const journalTail = st => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([, l]) => ({ turn: l.bell, order: l.order, state: l.state, code: l.code ?? null }));
+  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: keepWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(inWords) } : {}) });
+  const journalTail = st => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([, l]) => ({ turn: l.bell, order: l.order, ...(l.code === REHEARSED ? { state: DRY_RUN_OUTCOME, code: null } : { state: l.state, code: l.code ?? null }) }));
+  /** What was only rehearsed leaves its line in the journal and a short hold (so that the next turn has something else to suggest), and counts for nothing else. */
+  const rehearsed = (W, signature) => {
+    const st = W.store.state, line = Object.values(st.journal).find(l => l.signature && l.signature === signature);
+    if (!line) return;
+    const hold = st.failures[failKey({ kind: line.kind, order: { name: line.order, fields: line.fields } })];
+    line.code = REHEARSED; if (hold) Object.assign(hold, { count: 0, code: REHEARSED });
+    st.day.acts -= 1; if (line.kind === 'home') st.triedHomes = st.triedHomes.slice(0, -1);
+    W.store.save();
+  };
 
   async function look() {
     const W = await world();
@@ -168,7 +181,12 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     return war.on && !paysMarches(W) ? { on: false, why: 'the operator pays no march in this world now' } : war;
   };
   /** The server's own view (mode, paused, what is left today), read again: it changes while the bridge lives. */
-  const refresh = async W => { const fresh = await remote.call('get_play_info', {}).catch(() => null); if (fresh?.ok) W.server = fresh.value; };
+  const refresh = async W => {
+    const fresh = await remote.call('get_play_info', {}).catch(() => null); if (fresh?.ok) W.server = fresh.value;
+    // (the operator has switched play on: what was only rehearsed is held no longer)
+    const { failures } = W.store.state;
+    if (W.server?.server?.mode === 'on') for (const k of Object.keys(failures)) if (failures[k].code === REHEARSED) delete failures[k];
+  };
   const status = async () => {
     const { W, obs } = await look();
     await refresh(W);
@@ -246,7 +264,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     }
     // (the province the army stands in is a turn late: an army cannot leave it yet)
     else if (r.did === 'war-wait') Object.assign(res, { did: 'wait', sent: false, why: `not sent: ${r.why}. Ask again in a few minutes`, askAgainInSecs: ASK_AGAIN_SECS });
-    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${decide.why.replace('the provider chose a held candidate', 'this order is held back now')}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
+    else if (r.did === 'wait') Object.assign(res, { sent: false, why: decide?.by === 'refused' ? `not sent: ${inWords(decide.why).replace('the provider chose a held candidate', 'this order is held back now')}` : picked === 'wait' ? waited(rule) : (decide?.why || 'nothing was chosen'), ...(offered && !offered.some(x => x.id === picked) ? { offered: offered.map(x => x.id) } : {}) });
     else Object.assign(res, { sent: false });
     if (march) {
       Object.assign(res, { march }, marchNext(res.outcome, march, res.sent === true));
@@ -254,9 +272,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     }
     if (r.did === 'act' && res.sent !== false) told = null;
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
-    if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS });
-    // (what the built-in rule saw and weighed is in decisions.jsonl, line by line: the answer has the order's own lines only)
-    return { ...res, log: said.map(({ seen, assessment, candidates, ...l }) => l) };
+    const dry = dryRuns > dryBefore;
+    if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }
+    // (what the built-in rule saw, weighed and decided is in decisions.jsonl: the answer has only the lines of what was done)
+    return { ...res, log: said.filter(l => l.step !== 'decide').map(({ seen, ...l }) => (dry && l.step === 'act' ? { ...l, outcome: DRY_RUN_OUTCOME, code: null } : l)) };
   };
 
   const isHalted = () => existsSync(path.join(dir, 'HALT'));

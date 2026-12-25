@@ -235,7 +235,7 @@ export function mayAct({ halted = false, blocked = null, wait = null, now }) {
 /** `outcome` of a rehearsed order: the transport calls it refused, for the player it worked. */
 export const DRY_RUN_OUTCOME = 'dry-run';
 /** What `play_act` says when the server is only rehearsing (`dryRun: true`). */
-export const DRY_RUN_SAYS = 'dry run: the server checked this order and it was in order, but the server is in rehearsal mode and sends nothing, so the world does not change and you stay where you were. This is a success, not an error; asking again now shows nothing new. The bridge holds the same order for a few turns, then offers it again.';
+export const DRY_RUN_SAYS = 'dry run: the server checked this order and it was in order, but the server is in rehearsal mode and sends nothing, so the world does not change and you stay where you were. This is a success, not an error; asking again now shows nothing new. The bridge holds the same order for a few turns, then offers it again; once the operator switches play on, it is offered at once (a march after those few turns).';
 /** The first line of `play_status` and `play_options` on such a server, before anything is asked. */
 export const DRY_RUN_AHEAD = 'This server is in dry run (rehearsal): play_act has your order signed and checked, and nothing is sent. The world will not change, so you will not get past your first order until the operator switches play on.';
 /** Said with the entry, the one order that fixes the nation. */

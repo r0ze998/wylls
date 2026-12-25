@@ -1,9 +1,10 @@
-// (2026-12-26, launch) What a player who plays through the local bridge hears when an order does NOT simply land, for an entry and
-// for a village act: the REAL bridge, the REAL public server on a loopback port, and behind them the simulated World 4
+// (2026-12-26, launch) What a player who plays through the local bridge hears when an order does NOT simply land, for an entry,
+// a first village and a village act: the REAL bridge, the REAL public server on a loopback port, and behind them the simulated World 4
 // (e2e/march-world.mjs). KEY-FREE: nobody has a key, nothing signs. An entry that lands is not here: the player's client accepts
 // only the relay's real signature on it (play-bridge-e2e.test.mjs has that; it makes keys and is not in the ordinary run).
-//   A1 a dry run is a rehearsal that worked       A2 the server's day is used up: its own word, nothing left, the player waits
-//   A3 the operator's own cap keeps its own word  A4 an answer that does not say whether the order left: not known, and never sent twice
+//   A1 a dry run is a rehearsal that worked, nowhere told as a refusal, and it goes at once when the operator switches play on
+//   A2 the server's day is used up: its own word, nothing left, the player waits     A3 the operator's own cap keeps its own word
+//   A4 an answer that does not say whether the order left: not known, and never sent twice
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,9 +18,10 @@ const said = r => [r.did, r.outcome ?? null, r.sent, r.code ?? null];
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 /** The best order of the village that may go now (no army). */
 const act = async g => (await g.until(r => r.canActNow && r.options.some(o => !o.held && o.kind !== 'muster'), { turns: 3 })).options.find(o => !o.held && o.kind !== 'muster').id;
-/** Both kinds of order: the start of a player whose next order it is → its choice. */
+/** The three kinds of order: the start of a player whose next order it is → its choice. */
 const ORDERS = [
   ['an entry', async g => { g.bridge(g.newcomer('a')); return 'join'; }, '/f/join', 'SponsorDailyCount'],
+  ['a first village', async g => { g.bridge(g.citizen('a')); return (await g.ask('play_options')).options[0].id; }, '/f/relay', 'SponsorVillageDailyCount'],
   ['a village act', async g => { g.bridge(g.player('a')); return act(g); }, '/f/devnet-play/act/sponsored', 'SponsorActDailyCount'],
 ];
 
@@ -30,6 +32,28 @@ for (const [what, begin, route, cap] of ORDERS) {
     assert.deepEqual(g.handed, []);
     const s = await g.ask('play_status');
     assert.deepEqual([s.server.mode, s.dryRunsSeen, s.you.entered], ['dry-run', 1, what !== 'an entry']);
+    // nowhere is it told as a refusal: not in the answer's own lines, not in the last orders, not in why it is not offered again at once
+    assert.deepEqual([r.log.at(-1).step, r.log.at(-1).outcome, r.log.at(-1).code], ['act', 'dry-run', null]);
+    assert.deepEqual([s.lastOrders[0].state, s.lastOrders[0].code], ['dry-run', null]);
+    g.pass();
+    const o = await g.ask('play_options'), again = await g.ask('play_act', { choice });
+    assert.match(o.options.find(x => x.id === choice).held.join(' | '), /^an order like this was rehearsed in this dry run and was in order: offered again in turn \d+$/);
+    assert.deepEqual([again.did, again.sent], ['wait', false]); assert.match(again.why, /^not sent: this order is held back now: an order like this was rehearsed/);
+    assert.doesNotMatch(JSON.stringify([r, s, o, again]), /refus|BadRequest/);
+  }));
+
+  test(`A1b ${what} that was rehearsed again and again: held for the same few turns each time, and for none once the operator switches play on`, () => run({ mode: 'dry-run', limits: { addressEntriesPerDay: 9 } }, async g => {
+    const choice = await begin(g), waits = [], free = o => o.canActNow && !o.options.find(x => x.id === choice)?.held;
+    for (let i = 0; i < 3; i++) {
+      const at = g.w.turn();
+      assert.equal((await g.ask('play_act', { choice })).outcome, 'dry-run');
+      assert.ok(await g.until(free, { turns: 8, every: 200 }), `rehearsal ${i + 1}`); waits.push(g.w.turn() - at);
+    }
+    assert.deepEqual(waits, [4, 4, 4]);
+    await g.ask('play_act', { choice }); g.server.gate.mode = 'on'; g.pass();
+    assert.ok(free(await g.ask('play_options')), 'one turn after its last rehearsal');
+    await g.ask('play_act', { choice });
+    assert.deepEqual(g.handed, [route]);
   }));
 
   test(`A2 ${what} when the server's day is used up: its own word, nothing left, and the player waits before it asks again`, () => run({}, async g => {
@@ -64,6 +88,13 @@ for (const [what, begin, route, cap] of ORDERS) {
     }));
   }
 }
+
+test('A1c what was only rehearsed is none of this player\'s orders of the day', () => run({ mode: 'dry-run' }, async g => {
+  g.bridge(g.player('a'), { limits: { maxSendsDay: 1 } });
+  assert.equal((await g.ask('play_act', { choice: await act(g) })).outcome, 'dry-run');
+  g.pass(); g.server.gate.mode = 'on';
+  assert.equal((await g.ask('play_act', { choice: await act(g) })).outcome, 'landed');
+}));
 
 test('A5 a HALT file in the player\'s folder is said before an order is tried, and stops it', () => run({}, async g => {
   const p = g.player('a'), say = createStdioHandler(g.bridge(p)), choice = await act(g);

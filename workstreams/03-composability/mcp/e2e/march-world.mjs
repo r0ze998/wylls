@@ -67,6 +67,8 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     handed: [], says: null,
     /** Somebody who has not entered. */
     newcomer: (name, nation = 2) => ({ name, nation, dir: path.join(root, name), keys: keysOf(name) }),
+    /** Somebody who has entered and has no village yet. */
+    citizen(name, nation = 2) { const p = me.newcomer(name, nation); w.join({ wallet: p.keys.wallet.address, session: p.keys.session.address, nation }); return p; },
     /** A player with a village of `nation` (its starter army of 500 spearmen) near a keep it could take, or at `home`. */
     player(name, { nation = 2, near = v => keepsNear(w, v, nation).length > 0, home = null, village = {} } = {}) {
       const v = home ?? w.provinces().find(x => x.ring >= 2 && x.ring <= 3 && w.nationOf(x.p, x.q) === nation && freeSite(x) !== undefined && near(x));
