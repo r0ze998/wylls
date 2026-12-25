@@ -82,7 +82,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   const check = (name, ok, detail = '') => { steps.push({ name, ok: Boolean(ok), ms: 0 }); log(`${ok ? 'OK  ' : 'FAIL'} ${name}`); if (!ok) throw new Error(`${name} ${detail}`); };
   const move = [path.join(repo, 'scripts/devnet/production/bootstrap/world-move.mjs')], M = () => ['--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--port-shift', String(shift), '--any-arch', '--wait-s', '15'];
   const node = (...a) => [process.execPath, [...move, ...a, ...M()]];
-  const snapshot = () => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
+  const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let commit, inst, hosts, harden, go, byHand, backup, away, key, only; // (set below; used by the restore half)
   async function lostAndRebuilt() {
@@ -147,9 +147,11 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     check('… the first release\'s unit is back, and all services run', unit(AI) === mine && await live(t0));
     t0 = Date.now(); await step('a broken release goes back by itself', ...release('activate', '--release', broken), { want: 1, says: /wylls-herald\.service did not come back[\s\S]*as they were: wylls-herald\.service/ });
     check('… its unit is gone again, and all services run', unit('wylls-herald.service') === heralds && await live(t0));
-    const before = make('c'.repeat(40), { 'bin/frontier-keeper': (t) => t.replace('health_file; ', '') }), files = snapshot();
-    await step('a release whose keeper would refuse this server\'s keeper.toml is not activated', ...release('activate', '--release', before), { want: 1, says: /health_file, which this release's keeper does not know[\s\S]*Nothing was changed/ });
-    check('… and nothing was changed', same(files, snapshot()) && fs.realpathSync(path.join(root, 'opt/wylls/current')) === fs.realpathSync(at(commit)));
+    const before = make('c'.repeat(40), { 'bin/frontier-keeper': (t) => t.replace('health_file; ', '') });
+    // (the services run and write into var/: what `activate` could have changed is the rest, and through the service manager what runs)
+    const touched = () => [snapshot((f) => !f.startsWith('var/')), fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8')], was = touched();
+    await step('a release whose keeper would refuse this server\'s keeper.toml is not activated', ...release('activate', '--release', before), { want: 2, says: /health_file, which this release's keeper does not know[\s\S]*Nothing was changed/ });
+    check('… and nothing was changed', same(was, touched()) && fs.realpathSync(path.join(root, 'opt/wylls/current')) === fs.realpathSync(at(commit)));
   }
   try {
     // --- the files a person puts in the stage directory
