@@ -222,8 +222,8 @@ export function eventsFromConquest(events) {
 // and nobody to fear. A candidate that names a nation — `meta.against` (an order that harms it) or `meta.with` (one that
 // helps or trades with it) — is weighed by the stance toward that nation: `weakened` on top for a rival or wary
 // neighbour that just lost something (pile on), `coalition` for the nation a friend is being hit by.
-// (Today's orders — brain.mjs — name no nation: a village's orders, land, research, the wide land. The `against` /
-//  `with` weights are for the candidates that will: the report's "remaining gaps".)
+// (Of today's orders — brain.mjs — only a march names a nation, the holder of the castle it goes to (local/war.mjs): a
+//  village's orders, land, research and the wide land name none, and nothing names one it would help.)
 export const REACTIONS = Object.freeze({
   default: Object.freeze({ threat: Object.freeze({ muster: 0.3, train: 0.2 }), calm: Object.freeze({}),
     against: Object.freeze({ rival: 0.3, wary: 0.1, cordial: -0.4, ally: -1 }), with: Object.freeze({ rival: -0.6, wary: -0.2, cordial: 0.2, ally: 0.3 }), weakened: 0.1, coalition: 0.2, reserve: 1 }),

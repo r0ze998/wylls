@@ -29,7 +29,7 @@ export const ARCHETYPES = Object.freeze({
   expansionist: Object.freeze({
     words: 'spread: plan further ahead, keep little in reserve, take land before anything else',
     goal: Object.freeze({ planDepth: 3, reserve: 30 }),
-    weights: Object.freeze({ build: Object.freeze({ Food: 0.45, Wood: 0.45 }), tile: 0.8, wideclaim: 0.3, expedition: 0.3 }),
+    weights: Object.freeze({ build: Object.freeze({ Food: 0.45, Wood: 0.45 }), tile: 0.8, wideclaim: 0.3, expedition: 0.3, march: 0.3 }),
     // (the chronicle voice's leaning toward other nations, narrator.mjs stanceOf: -1 hostile … +1 friendly)
     disposition: 0.1,
   }),
@@ -49,7 +49,7 @@ export const ARCHETYPES = Object.freeze({
     words: 'strike: ore and spearmen first, a thin reserve, an army before a granary',
     goal: Object.freeze({ reserve: 20 }),
     // (train 1.6: above even an ore building that is the plan's next — 1.1 + 0.45 — whenever idle stock pays for a hundred)
-    weights: Object.freeze({ build: Object.freeze({ Ore: 0.45 }), train: 1.6, muster: 0.5, expedition: 0.6 }),
+    weights: Object.freeze({ build: Object.freeze({ Ore: 0.45 }), train: 1.6, muster: 0.5, expedition: 0.6, march: 0.6 }),
     disposition: -0.6,
   }),
 });

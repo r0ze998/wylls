@@ -11,11 +11,14 @@
 //   village acts   POST /f/devnet-play/act/sponsored         item25-actions (#561): Harvest / Build / Train / Muster and
 //                  (context: …-act-sponsored-context-v1)     the wide-village acts and TerritoryClaim, the session key
 //                                                            signs as actor, a pool payer pays the fee only
+//   a march        POST /f/devnet-play/march/sponsored      item25-depart (Q-I25-D-1 (a)), ONLY with `marches` (march.mjs,
+//                  (context: as an act's)                    the client's `--marches`) and while the operator pays marches:
+//                                                            the session key signs, a pool payer pays the fee and the escrow
 //   follow         GET /f/tx/{signature}                    the chain's word (finalized), for every route above
 //
-// Anything else (marches, WideClaim, outposts, SetSession) is NOT operator-paid on devnet (#561 DEVNET_UNSPONSORED_ACTS,
-// #564 / Q-I25-D-1 open): it is refused HERE before anything is built or signed (`ResidentNotOperatorPaid`), never
-// sent wallet-paid. A gateway that does not sponsor Joins, acts and first villages is refused at discovery.
+// Anything else (WideClaim, outposts, SetSession — and marches without `marches`) is NOT operator-paid for a resident:
+// it is refused HERE before anything is built or signed (`ResidentNotOperatorPaid`), never sent wallet-paid. A gateway
+// that does not sponsor Joins, acts and first villages is refused at discovery.
 //
 // The bytes are the page's own: fplay.mjs `submit` (relay path: message checks, wallet signature, the relay's
 // co-signature verified) for the Join and the first village; flocalplay-act.mjs `localActIntentOf` / `localActMessage`
@@ -38,6 +41,7 @@ import { wireTransaction, parseMessage } from '../../../../permutation-server/we
 import { verify } from '../../../../permutation-server/web/session.mjs';
 import { encode, decode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { toBase64 } from '../../../../permutation-server/web/sdk/bytes.mjs';
+import { MARCH_ORDER } from '../local/war.mjs';
 
 export const DEVNET_INFO_SCHEMA = 'frontier-devnet-play-act-info-v1';
 /** The gateway paths (under the gateway base: `https://<host>/gw` through the herald, or a gateway's own origin). */
@@ -55,6 +59,8 @@ export const WORST_LAMPORTS = Object.freeze({ Join: 2_610_960, village: 7_162_64
 /** Refusal codes after which the resident waits for the operator's next day (the caps), not the next turn. */
 export const DAILY_CAP_CODES = Object.freeze(['SponsorDailyCount', 'SponsorDailySol', 'SponsorWalletLimit', 'SponsorIpLimit', 'SponsorGuestLimit',
   'SponsorActDailyCount', 'SponsorActDailySol', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit']);
+/** The operator's limits for MARCHES alone: they stop this resident's marches until the operator's next day, and nothing else it does. */
+export const MARCH_CAP_CODES = Object.freeze(['SponsorMarchDailyCount', 'SponsorMarchWalletLimit']);
 /** Refusal codes that mean "the operator will not pay this, ever, for this wallet": the resident stops (it never pays itself). */
 export const NEVER_PAID_CODES = Object.freeze(['SponsorJoinOff', 'SponsorActOff', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorGuestRequired',
   'SponsorVillageGuestRequired', 'SponsorActNotSession', 'SponsorActSessionExpired']);
@@ -183,7 +189,13 @@ export function createBudget({ dir, maxSends = 48, maxLamports = 20_000_000, min
   };
 }
 
-/** The worst-case lamports the operator counts for `order` (null: not an operator-paid order of a resident). */
+/** The chain's word on a transaction (`GET /f/tx/`, asked once): `'landed' | 'failed' | null` (pending, or not known). */
+export async function txWord(signature) {
+  const r = await track(signature, { tries: 1, every: 0, read: s => io.txStatus(s) });
+  return r.ok && r.state === 'landed' ? 'landed' : r.state === 'failed' ? 'failed' : null;
+}
+
+/** The worst-case lamports the operator counts for `order` (null: not an operator-paid order of a resident; a march's: march.mjs `worst`). */
 export function worstOf(order, { holding = false } = {}) {
   if (order.name === 'Join') return WORST_LAMPORTS.Join;
   if (FIRST_VILLAGE_ORDERS.includes(order.name)) return holding ? null : WORST_LAMPORTS.village;
@@ -196,8 +208,9 @@ export function worstOf(order, { holding = false } = {}) {
  * `wallet`: `{address, signMessage}` (the Join authority and first village's actor; holds no SOL);
  * `session`: `{address, signMessage}` (the session key the Join names; signs every act).
  * `world`: discoverDevnet's answer. `hasHolding()`: whether the resident holds a village now (its first is sponsored once).
+ * `marches`: the march port (march.mjs createDevnetMarches), or null (the default): then a march is refused here.
  */
-export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, fetch: f = (...a) => globalThis.fetch(...a) }) {
+export function createDevnetTransport({ gateway, world, wallet, session, budget, sigs, hasHolding = () => false, marches = null, log = () => {}, followTries = 12, followEveryMs = 2500, relayPendingWaitMs = RELAY_PENDING_WAIT_MS, fetch: f = (...a) => globalThis.fetch(...a) }) {
   if (wallet.address === session.address) throw new Error('the session key must not be the wallet (a sponsored act is signed by the session key)');
   const { identity, rulesetHash, lane } = world;
   io.setRelay(gateway);
@@ -275,11 +288,11 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
   };
 
   /** Follow by the chain's word: `'landed' | 'failed' | null` (pending, unknown, or no transaction signature known). */
-  const follow = async provisional => {
+  //  (a march: by its book and the herald too, march.mjs — its answer may be lost while the army is on its way)
+  const follow = async (provisional, name = null) => {
+    if (name === MARCH_ORDER && marches) return marches.follow(provisional);
     const tx = sigs.get(provisional);
-    if (!tx) return null;
-    const r = await track(tx, { tries: 1, every: 0, read: s => io.txStatus(s) });
-    return r.ok && r.state === 'landed' ? 'landed' : r.state === 'failed' ? 'failed' : null;
+    return tx ? txWord(tx) : null;
   };
 
   /**
@@ -287,13 +300,21 @@ export function createDevnetTransport({ gateway, world, wallet, session, budget,
    * The resident's budget is asked first; a send is counted before its bytes leave.
    */
   const send = async (order, { onSigned }) => {
-    const worst = worstOf(order, { holding: hasHolding() });
-    if (worst === null) return no('ResidentNotOperatorPaid', `${order.name} is not operator-paid on devnet (Join, the first village and ${OPERATOR_PAID_ACTS.join(' / ')} are): a devnet resident never sends it from its own wallet`);
-    if (!FIRST_VILLAGE_ORDERS.includes(order.name) && order.name !== 'Join' && !world.acts.includes(order.name)) return no('ResidentNotOperatorPaid', `this gateway pays no fee for ${order.name}`);
-    const wait = budget.check(worst);
+    const march = order.name === MARCH_ORDER && marches !== null;
+    const worst = march ? marches.worst() : worstOf(order, { holding: hasHolding() });
+    if (worst === null) return no('ResidentNotOperatorPaid', march ? 'the operator pays no march of mine now' : `${order.name} is not operator-paid on devnet (Join, the first village and ${OPERATOR_PAID_ACTS.join(' / ')} are): a devnet resident never sends it from its own wallet`);
+    if (!march && !FIRST_VILLAGE_ORDERS.includes(order.name) && order.name !== 'Join' && !world.acts.includes(order.name)) return no('ResidentNotOperatorPaid', `this gateway pays no fee for ${order.name}`);
+    const wait = budget.check(worst) ?? (march ? marches.check() : null);
     if (wait) return no('ResidentBudget', wait.why, { untilMs: wait.untilMs });
     budget.spend(worst);
-    const r = order.name === 'Join' || FIRST_VILLAGE_ORDERS.includes(order.name) ? await viaRelay(order, onSigned) : await viaSponsoredAct(order, onSigned);
+    const r = march ? await marches.send(order, { onSigned, onSent: (own, tx) => sigs.set(own, tx) })
+      : order.name === 'Join' || FIRST_VILLAGE_ORDERS.includes(order.name) ? await viaRelay(order, onSigned) : await viaSponsoredAct(order, onSigned);
+    if (r.outcome === 'refused' && MARCH_CAP_CODES.includes(r.code)) {
+      const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
+      marches?.pause(until, `the operator's limit on marches: ${r.code}`);
+      r.passing = true;
+      log('budget', { what: 'marches-paused', code: r.code, until: new Date(until).toISOString(), why: 'the operator\'s limit on marches answered: no march is sent before it resets; everything else goes on' });
+    }
     if (r.outcome === 'refused' && DAILY_CAP_CODES.includes(r.code)) {
       const until = Number.isSafeInteger(r.retryAt) ? r.retryAt * 1000 : operatorDay(Date.now()).endsAtMs;
       budget.pause(until, `the operator's cap: ${r.code}`);
