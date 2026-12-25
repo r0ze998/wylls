@@ -21,7 +21,7 @@ import * as R from '../../permutation-server/web/frontier/hud/rulebook.mjs';
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
 import * as turnlist from '../../permutation-server/web/frontier/hud/turnlist.mjs';
 import * as dialcard from '../../permutation-server/web/frontier/hud/dialcard.mjs';
-import { whyText, unitGood, costWords, took } from '../../permutation-server/web/frontier/hud/orderparts.mjs';
+import { whyText as whySaid, unitGood, costWords, took, plain } from '../../permutation-server/web/frontier/hud/orderparts.mjs';
 import { drawerOf, closeDrawer } from '../../permutation-server/web/frontier/hud/drawer.mjs';
 import { createCamKeep } from '../../permutation-server/web/frontier/hud/camkeep.mjs';
 import { holdingModel } from '../../permutation-server/web/frontier/screens/holding.mjs';
@@ -38,7 +38,8 @@ const FIX = new URL('fixtures/frontier/', import.meta.url);
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('season.json', FIX), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
 const id = seq => hostId({ p: 2, q: 0, site: 3, gen: 1, seq });
-const flat = x => [x].flat(Infinity).map(String).join('');
+const flat = x => plain([x].flat(Infinity).map(String).join(''));   // (without the joiners that keep a word on one line)
+const whyText = (...a) => plain(whySaid(...a));
 
 function world({ tier = 1, state = 2, finalTs = 0, reserve = [400, 0, 0, 0, 0, 0, 100, 0], queue = [], stores = [1220, 815, 662, 305, 122, 90, 40, 20], entries = null, transit = [], explore = null, now = 1_000, nowBell = 42 } = {}) {
   const base = [40, 30, 20, 15, 0, 15, 5, 0].map(b => BigInt(Math.floor((b * (100 + [0, 50, 100, 175][tier])) / 100) * 1000));
@@ -222,7 +223,7 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   const prov = world({ tier: 0, state: 1, finalTs: 9_000, reserve: [0, 0, 0, 0, 0, 0, 0, 0], entries: [] }).FS;
   prov.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
   const pm = hand.handModel(prov);
-  assert.deepEqual(pm.buttons.filter(b => b.why).map(b => [b.id, b.why]), [['muster', '村が確定してからです']]);
+  assert.deepEqual(pm.buttons.filter(b => b.why).map(b => [b.id, plain(b.why)]), [['muster', '村が確定してからです']]);
   assert.equal(pm.sub, '仮の村');
   // (round 21: Form a host only opens its card — reading it sends nothing —, so its reason is said on it but the press is
   //  not refused: the card says the same and its own confirm is refused there)
@@ -238,7 +239,7 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   const busy = world({ queue: [{ DONE_AT: 4_600n, KIND: 1, ARG: 0, DELTA: 12_000n }] }).FS;
   busy.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
   const b = hand.handModel(busy).buttons[0];
-  assert.deepEqual([b.figure, b.rings.map(r => r.on)], ['あと 1時間', [true, false, false]]);
+  assert.deepEqual([plain(b.figure), b.rings.map(r => r.on)], ['あと 1時間', [true, false, false]]);
 });
 
 test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, the next host — only what this host can do (㉔-1); a tired host says its stamina and the turn it is back', () => {
@@ -260,7 +261,7 @@ test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, th
   tired.selected = { kind: 'tile', p: 2, q: 0, idx: 12 };
   const t = hand.handModel(tired);
   assert.equal(DEPART_STAMINA, 74);
-  assert.equal(t.buttons[0].why, '体力 46/74 — ターン 70 から');
+  assert.equal(plain(t.buttons[0].why), '体力 46/74 — ターン 70 から');
   assert.equal(t.armed, false);
   assert.match(t.buttons[1].figure, /^\d+ マス先$/, 'how far home is');
   // (㉔-1: the only host — 次の軍勢 is not offered; 村へ戻す, possible but not with this stamina, stays and is refused)
@@ -268,8 +269,8 @@ test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, th
   // (the English recording of 2026-10-11: one reason that two buttons share is said once, on the bar's own line under the
   // host's name, and those buttons keep their figures — the same sentence stood on each of them in two lines, and the bar
   // grew wider than its place: its last button was cut off)
-  assert.equal(hand.sharedWhy(t.buttons), '体力 46/74 — ターン 70 から');
-  assert.equal(t.note, '体力 46/74 — ターン 70 から'); assert.deepEqual(t.buttons.map(b => !!b.said), [true, true, false]);
+  assert.equal(plain(hand.sharedWhy(t.buttons)), '体力 46/74 — ターン 70 から');
+  assert.equal(plain(t.note), '体力 46/74 — ターン 70 から'); assert.deepEqual(t.buttons.map(b => !!b.said), [true, true, false]);
   const tb = flat(hand.renderHand(t));
   assert.equal(tb.split('体力 46/74 — ターン 70 から').length - 1, 3, 'once on the bar\'s line, and in the two buttons\' titles');
   assert.match(tb, /<p class="hand-note hand-note-why">体力 46\/74 — ターン 70 から<\/p>/);
@@ -282,7 +283,7 @@ test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, th
   // a host that is forming up
   const forming = world({ entries: [{ ID: id(9), FACTION: 0, UNIT: 0, TILE: 31, STATE: 2, TROOPS: 300_000, STAMINA_VALUE: 120, STAMINA_BELL: 43, READY_BELL: 0, FROM_BELL: 43 }] }).FS;
   forming.selected = { kind: 'tile', p: 2, q: 0, idx: 31 };
-  assert.equal(hand.handModel(forming).buttons[0].why, '編成中です。次のターンから動かせます');
+  assert.equal(plain(hand.handModel(forming).buttons[0].why), '編成中です。次のターンから動かせます');
   // (its state under its name says so already: no second line, and the buttons keep their figures)
   { const fm = hand.handModel(forming); assert.equal(fm.note, null); assert.ok(fm.buttons.filter(b => b.said).length >= 2); assert.doesNotMatch(flat(hand.renderHand(fm)), /class="hand-why">編成中です/); }
   // the hosts in the order 次の軍勢 goes through: those that can act this turn first

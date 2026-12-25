@@ -101,7 +101,7 @@ test('the village drawer: five short parts, the stores as a ruled ledger, the co
   assert.equal((shown.match(/data-act="build"/g) ?? []).length, holdingScreen.BUILD_SHOWN);
   assert.equal((folded.match(/data-act="build" data-item="[0-6]"/g) ?? []).length, 7 - holdingScreen.BUILD_SHOWN);
   assert.match(folded, /<strong>都市への昇格<\/strong>[\s\S]*data-act="build" data-item="7"/, 'the promotion to the next tier');
-  assert.match(shown, /1時間30分/, 'a first copy takes ninety minutes (catalog build_secs(1))');
+  assert.match(shown.replaceAll('\u2060', ''), /1時間30分/, 'a first copy takes ninety minutes (catalog build_secs(1))');
   assert.doesNotMatch(shown, /data-act="build" data-item="\d" aria-label="[^"]*" disabled/, 'what stands in sight can be built');
   // troops: a reserve of 400 → muster is the open form, training waits behind its fold
   const troops = String(cards[3]);
