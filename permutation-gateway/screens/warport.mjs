@@ -155,7 +155,8 @@ export function createWarPort({ live, seat, clock, caps = {}, match = {}, log = 
       case 'offer': return x.b === seat ? { turn: t, kind: 'offer-received', a: x.a, b: x.b, what: x.what, offer: String(x.offer), ...sh } : null;
       case 'decline': return x.b === seat ? { turn: t, kind: 'offer-declined', a: x.a, b: x.b, what: x.what, offer: String(x.offer) } : null;
       case 'betray': return [{ turn: t, kind: 'betrayal', a: x.a, b: x.b, what: x.what, pact: String(x.pact), ...sh }, ...(x.mark ? [{ turn: t, kind: 'traitor-marked', a: x.a, until: T(x.until) }] : [])];
-      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b } : {}), counts: [...x.counts] };
+      // (the vote is secret: the page says who is voted out and with how many votes, and nothing of the votes for anybody else)
+      case 'exile-vote': return { turn: t, kind: 'exile-vote', ...(isNation(x.b) ? { b: x.b, votes: x.counts[x.b] } : {}) };
       case 'exiled': return { turn: t, kind: 'exiled', a: x.a, until: T(x.until) };
       case 'last-bell': return { turn: t, kind: 'last-bell' };
       case 'joint-came': case 'joint-missed': return mine ? { turn: t, kind: x.kind, a: x.a, b: x.b, castle: { nation: x.castle } } : null;
