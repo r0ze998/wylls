@@ -42,7 +42,7 @@ Both details of `get_match_state` carry what the page's goal card and its tabs s
 | `paths.territory` | `need` castles of other nations, each held `holdTurns` turns; `heldLong[n]`: how many nation `n` has held that long |
 | `paths.science` | `need` technologies, `techs[]` with `cost`, what the seat has `given`, `known`, `knownBy` |
 | `paths.economy` | what the great work needs, what is `delivered`, what it still `lack`s after the loads on the road, the `load` of one caravan, `onRoad` of `onRoadMax`, `roadTurns`, and who stands on the road (`blocked[]`: a caravan sent now is taken) |
-| `paths.exploration` | the `marker`'s place, its `holder` and `heldTurns` of `holdTurns`, `minTroops`, who stands there (in sight only), the `stops` of a longer way, armies `inbound` |
+| `paths.exploration` | the `marker`'s place, its `holder` and `heldTurns` of `holdTurns`, `minTroops`, who stands there (in sight only), the `stops` of a longer way, and, only while you hold it, the armies marching on it (`inbound`: nation, troops, and `arriveTurn` when the march ends there) |
 | `diplomacy.council` | besides `nextSession` and `requests`: `meetings` (every meeting left before the turn limit), `needVotes` and `needInRow`, who was `chosen` and how often in a row, the `last` vote, how each ruler is `leaning`, their `opinions` of the seat, the seat's `favour`, what a vote costs and its own standing vote; `wars` to mediate, with `why` a mediation would be refused now and the turn `again` from which that pair may be mediated |
 
 ### What can be ordered now

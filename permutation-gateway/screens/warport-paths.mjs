@@ -44,6 +44,9 @@ export function createPaths({ live, seat, posted }) {
   const castles = s => s.goal.castles.map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder,
     ...(isNation(c.holder) && c.holder !== c.nation ? { heldTurns: Math.max(0, s.turn - Math.max(c.since, posted)) } : {}), standing: standing(c, s, c.holder) }));
 
+  /** The armies on the march to the marker the seat holds, as the page warns its holder of them; nobody else is told, and none that has not left. */
+  const inbound = x => (x.inbound ?? []).filter(i => i.moving !== false).map(i => ({ nation: i.nation, troops: i.troops, ...(Number.isInteger(i.arrive) ? { arriveTurn: T(i.arrive) } : {}) }));
+
   function paths(s) {
     const g = s.goal, e = g.economy, x = g.exploration, road = e?.roads?.find(r => r.own) ?? null, stops = x?.legs ?? [];
     return {
@@ -52,7 +55,7 @@ export function createPaths({ live, seat, posted }) {
       ...(e ? { economy: { need: named(e.rules.cost), delivered: named(e.delivered), lack: named(e.lack), load: e.rules.capacity, onRoad: e.onRoad, onRoadMax: e.rules.maxOnRoad,
         roadTurns: road?.turns ?? null, blocked: (road?.blocked ?? []).map(b => ({ nation: b.nation, troops: b.troops, p: b.p, q: b.q, tile: b.tile })) } } : {}),
       ...(x ? { exploration: { marker: at(x.marker), holdTurns: x.rules.holdBells, minTroops: x.rules.minTroops, holder: x.holder, heldTurns: x.held, ...(x.marker ? { standing: standing(x.marker, s) } : {}),
-        ...(stops.length > 1 ? { stops: stops.map(at) } : {}), inbound: (x.inbound ?? []).map(i => ({ nation: i.nation, troops: i.troops })) } } : {}),
+        ...(stops.length > 1 ? { stops: stops.map(at) } : {}), ...(x.holder === seat ? { inbound: inbound(x) } : {}) } } : {}),
     };
   }
 
