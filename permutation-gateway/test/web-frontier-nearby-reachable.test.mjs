@@ -94,7 +94,7 @@ function scene({ withKernel = true, list = [...world4().no, ...world4().yes], mo
   return host;
 }
 const open = host => C.ACTIONS.compose({ host: String(host.id), stay: 'map' });
-const until = async (what, say) => { for (let i = 0; i < 400; i++) { if (what()) return; await new Promise(r => setTimeout(r, 5)); } assert.fail(say); };
+const until = async (what, say) => { for (const end = Date.now() + 20_000; Date.now() < end; await new Promise(r => setTimeout(r, 5))) if (what()) return; assert.fail(say); };
 const form = v => ({ elements: Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value }])), dataset: { form: 'dest' } });
 
 test('the fixture: camps the host can walk to, and camps inside the planner\'s limits that it cannot', () => {
@@ -178,8 +178,9 @@ test('R3 the walletless demo has an order of its own (the camps this host beats 
 
 test('a place with a road whose arrival is past the last turn an order may name is not offered: the list says what the guide says', async () => {
   const c = open(scene({ more: { season: { ...SEASON(), maxLead: 6 } } }));
-  await new Promise(r => setTimeout(r, 400));
   const row = { ...HOME, tile: homeTile(), unit: 0 }, says = d => campReach(FS, row, d), want = world4().yes.filter(d => says(d) === true), late = world4().yes.filter(d => says(d) === false);
+  await until(() => c.quick.filter(d => d.kind === 'camp').length >= want.length, 'every place in time joins the list');   // (it grows between frames: a busy machine needs longer)
+  await new Promise(r => setTimeout(r, 400));   // and nothing after them
   assert.ok(want.length >= 1 && late.length >= 1, JSON.stringify({ want: want.length, late: late.length }));
   assert.deepEqual(c.quick.filter(d => d.kind === 'camp').map(key).sort(), want.map(key).sort());
 });
