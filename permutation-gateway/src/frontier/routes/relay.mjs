@@ -188,7 +188,8 @@ const NO_TICKET = 0xffff_ffff, HAD_VILLAGE = 4 | 8 | 16 | 32;
  */
 async function placeFree(ctx, attempt) {
   const { sponsored: receipt, quotaKey } = attempt, { connection, addresses } = ctx, join = receipt?.kind === 'join';
-  const address = receipt ? addresses.citizen(receipt.wallet) : quotaKey.slice('citizen:'.length);
+  // (the Citizen the transaction itself names: an NFT resident's is not the one of its owner's wallet)
+  const address = quotaKey.slice('citizen:'.length);
   const { absoluteSlot: slot, blockHeight } = await connection.getEpochInfo('finalized');
   if (!(blockHeight > attempt.lastValidBlockHeight)) throw new Error('the node is behind');
   const { context, value } = await connection.getAccountInfoAndContext(new PublicKey(address), { commitment: 'finalized', minContextSlot: slot });

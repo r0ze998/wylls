@@ -441,14 +441,15 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
     blockhashes: { known, latest: async () => ({ lastValidBlockHeight: world.height + 150 }), expiryOf: async hash => known.get(hash) ?? world.height + 150 },
     chain: { season: async () => WORLD_4, clock: async () => ({ unixTimestamp: world.now / 1000 }) } });
   /** Press number `n` (0 to 5): the wallet's signed bytes, through the wrapper their route uses. `guest`: with the device's proof. `age`: the blocks since this relay gave out its blockhash (null: it did not). */
-  const press = (kind, n, { wallet = WALLET, guest = true, age = 0, surface = 'public', ip = IP } = {}) => {
+  const press = (kind, n, { wallet = WALLET, guest = true, age = 0, surface = 'public', ip = IP, nft = null } = {}) => {
     const village = kind === 'village', [message, signature] = PRESSES[n], feePayer = n % 2 ? W1 : PAYER, req = { surface, ip };
     world.moved = (village ? 7_152_640 : 2_600_960) - 1_000;
     if (village && !world.citizens.has(ADDRESSES.citizen(wallet))) world.citizens.set(ADDRESSES.citizen(wallet), citizenOf(wallet));   // (it has joined)
     const tx = parseTransaction(wireTransaction(message, [null, signature]));
     if (age === null) known.delete(tx.recentBlockhash); else known.set(tx.recentBlockhash, world.height - age + 150);
     const b = guest ? { guest: WALLET, guestSig: Buffer.from(signature).toString('base64') } : {};
-    const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: ADDRESSES.season, citizen: ADDRESSES.citizen(wallet) } };
+    const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: ADDRESSES.season, citizen: nft ?? ADDRESSES.citizen(wallet) },
+      ...(nft ? { name: 'JoinResident', wrapper: 'JoinResident' } : {}) };
     const send = hooks => sponsor(ctx, req, { tx, wire: null, shape, limitKind: village ? 'relay' : 'join', sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n + 1), signature]), ...hooks });
     return village ? withVillageSponsor(ctx, req, { b, tx, shape, first: { wallet, citizen: { TICKET_ESCROW: 0n } } }, send) : withJoinSponsor(ctx, req, { b, tx, shape, season: WORLD_4 }, send);
   };
@@ -641,6 +642,18 @@ test('a place comes back only when the wallet itself is shown to have nothing: a
   const { world, press } = freeStart(t);
   await press('village', 0); world.height += 151; await press('village', 1);
   assert.deepEqual(world.reads, [['epoch', 'finalized'], ['account', VILLAGE, { commitment: 'finalized', minContextSlot: 1_152 }]]);
+});
+
+test('the free Join of an NFT resident is judged by the Citizen it makes, not by its owner\'s own', async t => {
+  const nft = ADDRESSES.citizen(OTHER), owner = ADDRESSES.citizen(WALLET);   // (the resident's Citizen is another account than the owner's)
+  // it is there: the place stays used, although the owner has no Citizen of their own
+  const there = freeStart(t); await there.press('join', 0, { nft });
+  there.world.height += 151; there.world.citizens.set(nft, citizenOf(OTHER));
+  await assert.rejects(there.press('join', 1, { nft }), refused('SponsorWalletLimit', 429)); assert.equal(there.world.sent.length, 1);
+  // it is not: the place is free again, although the owner has one
+  const gone = freeStart(t); await gone.press('join', 0, { nft });
+  gone.world.height += 151; gone.world.citizens.set(owner, citizenOf(WALLET));
+  await gone.press('join', 1, { nft }); assert.equal(gone.world.sent.length, 2);
 });
 
 /** A saved gateway from before the receipts: the first village of WALLET (and of its own key as the device) is counted, and its send is on record as `status`, `outcome`. */
