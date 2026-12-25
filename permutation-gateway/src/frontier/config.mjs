@@ -413,11 +413,9 @@ const quotaMost = 2 * quotaBurst;
 /** What an open send keeps of the operator's book (join-sponsor.mjs `receipt`; absent in older files): what a send that never landed gives back. */
 const shortText = k => typeof k === 'string' && k.length >= 1 && k.length <= 64;
 const sponsorReceipt = r => isObject(r) && ['join', 'village'].includes(r.kind) && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day)
-  && [r.wallet, r.guest ?? 'x', r.network ?? 'x'].every(shortText) && nonnegative(r.lamports)
-  // (fair shares: what it was counted under, and the room for its village)
-  && (r.shares === undefined || (Array.isArray(r.shares) && r.shares.length <= 4 && r.shares.every(shortText))) && (r.room === undefined || sponsorRoom(r.room));
-/** Fair shares: the place kept for a village: until when (unix seconds), and its provider's tag. */
-const sponsorRoom = r => isObject(r) && nonnegative(r.until) && (r.group === undefined || shortText(r.group));
+  && [r.wallet, r.guest ?? 'x'].every(shortText) && nonnegative(r.lamports) && (r.room === undefined || sponsorRoom(r.room));
+/** Fair shares: the place kept for the village of a receipt's or a room's wallet, until when (unix seconds). */
+const sponsorRoom = r => isObject(r) && nonnegative(r.until);
 
 /** Reject malformed persisted budgets and one-time grants before a resumed listener opens. */
 export function validateRelayRecords(state, { prize = false } = {}) {

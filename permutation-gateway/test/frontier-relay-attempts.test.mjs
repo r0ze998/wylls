@@ -46,7 +46,7 @@ test('a first village from before the receipts is told from every other record, 
   const village = extra => record('finalized', { outcome: 'expired', kind: 'PlaceHome', quotaKey: 'citizen:C', moved: '7152640', lastValidBlockHeight: 1, ...extra });
   const old = { closed: village(), ticket: village({ kind: 'FileTicket' }), open: { ...village({ status: 'submitted' }), outcome: undefined } };
   for (const [what, a] of Object.entries(old)) assert.equal(isOldVillage(a), true, what);
-  for (const extra of [{ outcome: 'landed' }, { outcome: 'failed' }, { gaveBack: false }, { gaveBack: true }, { sponsored: {} }, { moved: '0' }, { kind: 'Join' }, { kind: 'Harvest' }, { quotaKey: 'addr:203.0.113.9' }]) assert.equal(isOldVillage(village(extra)), false, JSON.stringify(extra));
+  for (const extra of [{ outcome: 'landed' }, { outcome: 'failed' }, { gaveBack: false }, { gaveBack: true }, { sponsored: {} }, { moved: '0' }, { kind: 'Join' }, { kind: 'Harvest' }, { quotaKey: 'address' }]) assert.equal(isOldVillage(village(extra)), false, JSON.stringify(extra));
   const p = { ...old, looked: village({ gaveBack: false }) };
   assert.equal(pruneClosed(p, 10_000_000), 1); assert.deepEqual(Object.keys(p), ['closed', 'ticket', 'open']);
 });

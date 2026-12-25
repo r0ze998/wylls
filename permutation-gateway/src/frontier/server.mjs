@@ -55,7 +55,7 @@ import { attachAgentWallet } from './agent/gateway.mjs';
 import { AgentKeyring } from './agent/keyring.mjs';
 import { AgentObserver, AgentScheduler, llmDecider, ruleDecider } from './agent/runner.mjs';
 import { createLlm } from '../../citizens/mind/llm.mjs';
-import { createFrontierApps } from './app.mjs';
+import { createFrontierApps, everyMinute } from './app.mjs';
 import { readFallbackFetch, fallbackLogger, rpcHealthOf, timedFetch } from './rpc-fallback.mjs';
 import { FRONTIER_DIR, OPERATOR_TOKEN_FILE, existingKeypair, loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, runIdentity, sameRun, secretFile,
   validateAgentDepositSends, validateRelayRecords } from './config.mjs';
@@ -166,9 +166,14 @@ export async function startFrontierRelay(cfg, { log = console.log, connection = 
   const pub = cfg.publicPort ? createPublicServer(apps.public) : null;
   const ports = { operator: await listen(operator, cfg.port, '127.0.0.1') };
   if (pub) ports.public = await listen(pub, cfg.publicPort, cfg.publicHost);
+  // (only now: a gateway started a second time by mistake gets no ports, and must not write the running one's file)
+  const tidy = everyMinute(apps.ctx), minute = () => { try { tidy(); } catch (e) { log(`frontier relay: the state file could not be written: ${e.message}`); } };
+  minute();
+  const minutes = setInterval(minute, 60_000);
+  minutes.unref();
   log(`frontier relay: program ${cfg.programId} season ${cfg.seasonId} (${apps.ctx.addresses.season}); pool ${pool.size} payers; `
     + `operator 127.0.0.1:${ports.operator}${pub ? `, public ${cfg.publicHost}:${ports.public}` : ''}${gateKey ? `; join gate ${gateKey.publicKey.toBase58()}` : ''}`);
-  const close = () => { agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };
+  const close = () => { clearInterval(minutes); agents?.stop(); apps.ctx.expeditionPreview?.close(); apps.ctx.expeditionPrepare?.close(); apps.ctx.expeditionDepartPrepare?.close(); return Promise.all([operator, pub].filter(Boolean).map(s => new Promise(r => s.close(r)))); };
   return { ctx: apps.ctx, servers: { operator, public: pub }, ports, close, agents };
 }
 

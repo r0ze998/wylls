@@ -42,7 +42,8 @@ import { parseWire, signatureOf, signedBy } from '../../cosign.mjs';
 import { RouteError } from '../../routes/errors.mjs';
 import { simulateWatching } from '../chain.mjs';
 import { markOperatorMember } from './prize.mjs';
-import { dailyTxs, dayEnd, gameDay } from '../quota.mjs';
+import { addressBucket } from '../../guards.mjs';
+import { chargedTo, dailyTxs, dayEnd, gameDay } from '../quota.mjs';
 import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING_RENT, lamportsPerDay, quotaKeyOf } from '../shapes.mjs';
 import { decodeAccount, layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
@@ -387,7 +388,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     const citizen = ['FileTicket','FileOutpost'].includes(shape.name) ? await chain.citizen(shape.accounts.citizen) : null;
     // (item25-actions `feeOnly`: an act whose fee the operator's book pays may move nothing beyond the fee — no rent)
     allowance = feeOnly ? 0n : allowanceFor(shape, { season: frame.season, citizen }) + BigInt(extraAllowance);
-    key = quotaKeyOf(shape, { requesterCitizen: settleCitizen, ip: req.ip });
+    key = quotaKeyOf(shape, { requesterCitizen: settleCitizen }) ?? quota.addressKey(addressBucket(req.ip), frame.day);
     quota.check(key, { day: frame.day, lamports: allowance, lamportsCap: frame.lamportsCap, genesisTs: frame.genesisTs });
     // One action per resident per bell: the chain's bell of the chain's clock (the same reads as the quota day). Claimed
     // synchronously after the last await above, so concurrent writers for one resident cannot both pass.
@@ -457,8 +458,9 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   pruneClosed(attempts, expiry);
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
+  // (a send charged to an address says only that: neither the record nor the log says which, or has its tag)
   const mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
-    feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: key, day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
+    feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
   if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
   try { ctx.store.save(); } catch {
     throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
@@ -481,7 +483,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     throw new RouteError(503, 'cannot durably record relay submission', 'RelayPending', { signature: signedSignature });
   }
   onSent?.({ signature, moved });
-  ctx.log?.(`f/relay ${shape.name} ${signature} (fee payer ${shape.feePayer}, quota ${key}, moved ${moved})`);
+  ctx.log?.(`f/relay ${shape.name} ${signature} (fee payer ${shape.feePayer}, quota ${chargedTo(key)}, moved ${moved})`);
   return { ok: true, signature };
 }
 

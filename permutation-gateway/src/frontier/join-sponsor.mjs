@@ -58,10 +58,12 @@
 //     (`VILLAGE_ROOM_SECS`), then anybody's again: joining and doing nothing costs the others one place, as without the shares.
 //     A player who takes longer still places it while any place is free, whatever the shares.
 //
-// What is stored (state.sponsorJoin): the day, the two totals, and per-key counts for that day only. Client addresses
-// are never stored or logged as such: only tags (`ipTag`: sha256 of a fixed domain, the day and the bucket, 16 hex). Wallet and
-// guest keys are public keys (a wallet is on chain anyway); logs show them shortened.
+// What is stored (state.sponsorJoin): the day, the two totals, and per-key counts for that day only. Client addresses are
+// never stored or logged: they are counted under tags keyed with a secret that goes with the day's record (`ipTag`,
+// address-tags.mjs), and no tag stands beside a player's keys, in the file or in the log. Wallet and guest keys are public
+// keys (a wallet is on chain anyway); logs show them shortened.
 import { createHash } from 'node:crypto';
+import { isSecret, newSecret, put, sortKeys, tagOf } from './address-tags.mjs';
 import { addressBucket } from '../guards.mjs';
 import { RouteError } from '../routes/errors.mjs';
 
@@ -191,9 +193,28 @@ export function operatorDay(ms, offsetMinutes) {
   return { day, endsAt: Math.floor(end / 1000) };
 }
 
-const tagOf = (domain, day, what) => createHash('sha256').update(domain).update('\0').update(day).update('\0').update(what).digest('hex').slice(0, 16);
-/** The stored tag of a client address for `day`: never the address itself. */
-export const ipTag = (day, ip) => tagOf('wylls-sponsor-join-ip-v1', day, addressBucket(String(ip)));
+/** What an older gateway stored of an address: a hash anybody can compute. Now only the inner half of a tag, so that the counts in such a file go on (`rekey`). */
+const plainHash = (domain, day, what) => createHash('sha256').update(domain).update('\0').update(day).update('\0').update(what).digest('hex').slice(0, 16);
+/** The tag a client address is counted under in the day's record `L` (state.sponsorJoin): never the address itself. */
+export const ipTag = (L, ip) => tagOf(L.secret, plainHash('wylls-sponsor-join-ip-v1', L.day, addressBucket(String(ip))));
+/** Every count by address in a day's record. */
+const addressCounts = L => [L.ips, L.villages?.ips, L.groups, L.returns, L.acts?.ips, L.acts?.groups].filter(Boolean);
+/** Gives a day's record its secret. The counts an older gateway left under plain hashes go on under tags: no limit begins again on the day of an update, and the hashes are gone with the next save. */
+function rekey(L) {
+  if (!isSecret(L.secret)) L.secret = newSecret();
+  for (const counts of addressCounts(L)) {
+    const old = Object.entries(counts).filter(([k]) => /^[0-9a-f]{16}$/.test(k));
+    for (const [k, n] of old) { const tag = tagOf(L.secret, k); delete counts[k]; counts[tag] = (counts[tag] ?? 0) + n; }
+    if (old.length) sortKeys(counts);
+  }
+}
+/** A gateway without the book counts nobody by address: what an earlier start left of that goes (the day's other counts stay, for the book's next start). */
+export function forgetAddresses(state) {
+  const L = state?.sponsorJoin;
+  if (!L) return;
+  for (const counts of addressCounts(L)) for (const k of Object.keys(counts)) delete counts[k];
+  delete L.secret;
+}
 
 // ---- fair shares (see the head of this file)
 const wider = (ip, v4, v6) => {
@@ -206,7 +227,15 @@ export const networkOf = ip => wider(ip, 32, 3);
 /** The provider a network belongs to: an IPv4 /16, or an IPv6 /32 (what one provider is given). */
 export const groupOf = ip => wider(ip, 16, 2);
 /** What the shares count a request of `kind` under: its network (starts, villages and acts apart) and its provider (all of them). */
-const shareTags = (day, kind, ip) => (ip === null ? [] : [tagOf('wylls-sponsor-share-v1', day, `${kind} ${networkOf(ip)}`), tagOf('wylls-sponsor-share-v1', day, groupOf(ip))]);
+const shareTags = (L, kind, ip) => (ip === null ? [] : [`${kind} ${networkOf(ip)}`, groupOf(ip)].map(what => tagOf(L.secret, plainHash('wylls-sponsor-share-v1', L.day, what))));
+/**
+ * Which tags a free start was counted under (by its receipt), and which provider a kept room belongs to (by the room): in this
+ * process only. Receipts and rooms are saved beside the player's account, and the file does not say from which network an
+ * account came. So a start that is given back after a restart leaves its network's own counts as they are until midnight (the
+ * day, the player and the device get theirs back all the same), and a room kept before a restart is no provider's for the
+ * minutes it has left.
+ */
+const tagsOf = new WeakMap();
 
 const DAY_SECS = 86_400;
 /**
@@ -226,20 +255,20 @@ const firstYes = (passes, s, endsAt) => { let no = s, yes = endsAt; while (yes -
  * what stands for good, not the day's counts.
  */
 function tally(state, r, d, day = true) {
-  const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village';
-  const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) counts[k] = n; else delete counts[k]; };
+  const L = state.sponsorJoin, ever = state.sponsorVillageDone, village = r.kind === 'village', { network, shares = [] } = tagsOf.get(r) ?? {};
+  const step = (counts, k) => { if (k === undefined) return; const n = (counts[k] ?? 0) + d; if (n > 0) put(counts, k, n); else delete counts[k]; };
   const mark = (days, k) => { if (k === undefined || !days) return; if (d > 0) days[k] = r.day; else if (days[k] === r.day) delete days[k]; };
   if (village) { mark(ever?.wallets, r.wallet); mark(ever?.guests, r.guest); }
   if (!day || L?.day !== r.day) return;   // (its day is over, and the day's counts with it)
   L.count = Math.max(0, L.count + d);
   L.lamports = Math.max(0, L.lamports + d * r.lamports);
-  for (const tag of r.shares ?? []) step(L.groups ??= {}, tag);
+  for (const tag of shares) step(L.groups ??= {}, tag);
   // (the room for a village: there from its Join on, used up by the village, there again when that is given back; never for a
   //  wallet whose Join does not count any more)
   const opens = village ? d < 0 && Object.hasOwn(L.wallets, r.wallet) : d > 0;
   if (r.room && opens) (L.rooms ??= {})[r.wallet] = r.room; else if (L.rooms) delete L.rooms[r.wallet];
-  if (village) { L.villages.count = Math.max(0, L.villages.count + d); step(L.villages.ips, r.network); }
-  else { step(L.wallets, r.wallet); step(L.ips, r.network); step(L.guests, r.guest); }
+  if (village) { L.villages.count = Math.max(0, L.villages.count + d); step(L.villages.ips, network); }
+  else { step(L.wallets, r.wallet); step(L.ips, network); step(L.guests, r.guest); }
 }
 /**
  * Take back what the send with receipt `r` was counted as, in the relay's `state` (not saved here: routes/relay.mjs
@@ -248,11 +277,12 @@ function tally(state, r, d, day = true) {
  * keeps its count, and only the first village itself is there again. → undo(), or null when nothing came back.
  */
 export function giveBack(state, r, { most = Infinity } = {}) {
-  const undo = remembered(state), lamports = r.lamports, L = state.sponsorJoin;
-  const had = r.network === undefined || L?.day !== r.day ? null : L.returns?.[r.network] ?? 0, day = had === null || had < most;
+  const undo = remembered(state), lamports = r.lamports, L = state.sponsorJoin, network = tagsOf.get(r)?.network;
+  // (a network that is not known any more, after a restart, keeps its count: nothing goes round with it)
+  const had = network === undefined || L?.day !== r.day ? null : L.returns?.[network] ?? 0, day = had === null || had < most;
   if (!day && r.kind !== 'village') return null;
   tally(state, r, -1, day);
-  if (day && had !== null) (L.returns ??= {})[r.network] = had + 1;
+  if (day && had !== null) put(L.returns ??= {}, network, had + 1);
   r.lamports = 0;   // (an RPC answer that comes after this has nothing left to lower: `settle`)
   return () => { undo(); r.lamports = lamports; };
 }
@@ -354,6 +384,9 @@ export class JoinSponsorBook {
     this.metrics = { reserved: 0, committed: 0, settled: 0, released: 0, refused: {} };
     this.actMetrics = { reserved: 0, committed: 0, settled: 0, released: 0, refused: {} };
     this.lastRefusalLog = new Map();
+    /** The day's record this process works with. */
+    this.record = null;
+    if (store?.state?.sponsorJoin) this.ledger();   // (what an older gateway saved of addresses goes with the next save, whoever makes it)
   }
 
   /** The stored ledger for the current operator day (a new day starts empty). */
@@ -361,6 +394,7 @@ export class JoinSponsorBook {
     const { day, endsAt } = operatorDay(this.now(), this.limits.dayOffsetMinutes);
     const s = this.store.state ??= {};
     if (!s.sponsorJoin || s.sponsorJoin.day !== day) s.sponsorJoin = { day, count: 0, lamports: 0, wallets: {}, ips: {}, guests: {} };
+    if (this.record !== s.sponsorJoin) rekey(this.record = s.sponsorJoin);
     if (this.held.day !== day) this.held = emptyHeld(day);
     if (this.heldActs.day !== day) this.heldActs = emptyHeldActs(day);
     // (item25-1-village: the first villages of the day, and the wallets / guest keys that ever had one sponsored)
@@ -379,7 +413,7 @@ export class JoinSponsorBook {
   rooms(L, done, s) {
     if (!this.limits.shares) return [];
     return [...Object.entries(L.rooms ?? {}), ...this.held.rooms]
-      .filter(([w, r]) => r.until > s && !Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)).map(([wallet, r]) => ({ wallet, group: r.group }));
+      .filter(([w, r]) => r.until > s && !Object.hasOwn(done.wallets, w) && !this.held.village.wallets.has(w)).map(([wallet, r]) => ({ wallet, group: tagsOf.get(r)?.provider }));
   }
 
   refuse(status, code, message, extra = {}, who = {}) {
@@ -387,7 +421,7 @@ export class JoinSponsorBook {
     const t = this.now(), last = this.lastRefusalLog.get(code) ?? 0;
     if (t - last >= 60_000) {
       this.lastRefusalLog.set(code, t);
-      this.log(`f/join sponsor refused ${code} (wallet ${short(who.wallet)}${who.ip ? `, ip#${who.ip}` : ''}${who.guest ? `, guest ${short(who.guest)}` : ''}; refused so far ${this.metrics.refused[code]})`);
+      this.log(`f/join sponsor refused ${code} (wallet ${short(who.wallet)}${who.guest ? `, guest ${short(who.guest)}` : ''}; refused so far ${this.metrics.refused[code]})`);
     }
     return new RouteError(status, message, code, extra);
   }
@@ -438,13 +472,13 @@ export class JoinSponsorBook {
     const { L, endsAt } = this.ledger();
     const lim = this.limits, h = this.held, V = kind === 'village';
     const R = REFUSAL[kind];
-    const tag = ip === null ? null : ipTag(L.day, ip);
-    const who = { wallet, ip: tag, guest, kind };
+    const tag = ip === null ? null : ipTag(L, ip);
+    const who = { wallet, guest, kind };
     const worst = Number(worstLamports);
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
     const say = (r, n) => (typeof r[1] === 'function' ? r[1](n) : r[1]);
     if (V) this.villageWorst = Math.max(this.villageWorst, worst);
-    const shares = lim.shares ? shareTags(L.day, kind, ip) : [], s = Math.floor(this.now() / 1000), asked = { kind, wallet, tag, shares, guest, worst };
+    const shares = lim.shares ? shareTags(L, kind, ip) : [], s = Math.floor(this.now() / 1000), asked = { kind, wallet, tag, shares, guest, worst };
     const why = this.whyNot(asked, s);
     if (why) {
       const forGood = why === 'guestRequired' || (V && (why === 'wallet' || why === 'guest'));
@@ -452,7 +486,8 @@ export class JoinSponsorBook {
         forGood ? {} : { retryAt: firstYes(x => this.whyNot(asked, x) === null, s, endsAt) }, who);
     }
     // (the room for its village: a Join makes one, a first village uses its wallet's up)
-    const room = !lim.shares || !lim.firstVillage ? undefined : V ? L.rooms?.[wallet] : { until: s + VILLAGE_ROOM_SECS, ...(shares.length ? { group: shares[1] } : {}) };
+    const room = !lim.shares || !lim.firstVillage ? undefined : V ? L.rooms?.[wallet] : { until: s + VILLAGE_ROOM_SECS };
+    if (!V && room) tagsOf.set(room, { provider: shares[1] });
     const maps = V ? h.village : h;
     const hold = d => {
       h.count += d; h.lamports += d * worst; bump(maps.wallets, wallet, d); bump(maps.ips, tag, d); bump(maps.guests, guest, d); for (const x of shares) bump(h.groups, x, d);
@@ -461,7 +496,8 @@ export class JoinSponsorBook {
     hold(1);
     this.metrics.reserved++;
     const day = L.day, book = this;
-    const receipt = { kind, day, wallet, ...(tag === null ? {} : { network: tag }), ...(guest ? { guest } : {}), ...(shares.length ? { shares } : {}), ...(room ? { room } : {}), lamports: worst };
+    const receipt = { kind, day, wallet, ...(guest ? { guest } : {}), ...(room ? { room } : {}), lamports: worst };
+    tagsOf.set(receipt, { network: tag ?? undefined, shares });
     let state = 'held';
     return {
       kind,
@@ -595,19 +631,18 @@ export class JoinSponsorBook {
       const t = this.now(), last = this.lastRefusalLog.get(code) ?? 0;
       if (t - last >= 60_000) {
         this.lastRefusalLog.set(code, t);
-        this.log(`f/act sponsor refused ${code} (wallet ${short(wallet)}${tag ? `, ip#${tag}` : ''}; refused so far ${this.actMetrics.refused[code]})`);
+        this.log(`f/act sponsor refused ${code} (wallet ${short(wallet)}; refused so far ${this.actMetrics.refused[code]})`);
       }
       return new RouteError(status, message, code, extra);
     };
-    let tag = null;
     if (!acts) throw refused(403, 'SponsorActOff', 'act refused: this relay does not pay act fees (the operator has not turned on --sponsor-acts)');
     if (march && !acts.marches) throw refused(403, 'SponsorMarchOff', 'march refused: this relay does not fund marches (the operator has not turned on --sponsor-marches)');
     const { L, endsAt } = this.ledger();
     const h = this.heldActs, fair = !!this.limits.shares;
-    tag = ip === null ? null : ipTag(L.day, ip);
+    const tag = ip === null ? null : ipTag(L, ip);
     const worst = Number(worstLamports);
     if (!Number.isSafeInteger(worst) || worst < 0) throw new Error('worstLamports must be a non-negative safe integer');
-    const shares = fair ? shareTags(L.day, 'act', ip) : [], s = Math.floor(this.now() / 1000), asked = { wallet, tag, shares, worst, march };
+    const shares = fair ? shareTags(L, 'act', ip) : [], s = Math.floor(this.now() / 1000), asked = { wallet, tag, shares, worst, march };
     const why = this.whyNotAct(asked, s);
     if (why) throw refused(429, ACT_REFUSAL[why][0], ACT_REFUSAL[why][1](acts), { retryAt: firstYes(x => this.whyNotAct(asked, x) === null, s, endsAt) });
     const hold = d => {
@@ -637,8 +672,8 @@ export class JoinSponsorBook {
         a.count += 1;
         a.lamports += worst;
         a.wallets[wallet] = (a.wallets[wallet] ?? 0) + 1;
-        if (tag !== null) a.ips[tag] = (a.ips[tag] ?? 0) + 1;
-        for (const x of shares) { const g = a.groups ??= {}; g[x] = (g[x] ?? 0) + 1; }
+        if (tag !== null) put(a.ips, tag, (a.ips[tag] ?? 0) + 1);
+        for (const x of shares) put(a.groups ??= {}, x, (a.groups[x] ?? 0) + 1);
         if (march) { const m = a.marches ??= { count: 0, wallets: {} }; m.count += 1; m.wallets[wallet] = (m.wallets[wallet] ?? 0) + 1; if (fair) m.lamports = (m.lamports ?? 0) + worst; }
         try { book.store.save(); } catch {
           book.store.state.sponsorJoin = JSON.parse(before);

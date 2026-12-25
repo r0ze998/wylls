@@ -305,7 +305,7 @@ test('the book\'s act ledger: commit before the bytes leave, settle to what move
   assert.equal(store.saves, 0, 'nothing written while held');
   k.commit(); assert.equal(store.saves, 1); k.settle(5_000);
   assert.equal(store.state.sponsorJoin.acts.lamports, 5_000);
-  assert.deepEqual(Object.keys(store.state.sponsorJoin.acts.ips).map(x => x.length), [16], 'an address tag, never the address');
+  assert.deepEqual(Object.keys(store.state.sponsorJoin.acts.ips).map(x => x.length), [24], 'an address tag, never the address');
   const relayState = sj => ({ quota: {}, invitesUsed: {}, relayPending: {}, sponsorJoin: sj });
   assert.doesNotThrow(() => validateRelayRecords(relayState(JSON.parse(JSON.stringify(store.state.sponsorJoin)))));
   assert.throws(() => validateRelayRecords(relayState({ ...store.state.sponsorJoin, acts: { count: -1, lamports: 0, wallets: {}, ips: {} } })), /sponsored-act record is invalid/);

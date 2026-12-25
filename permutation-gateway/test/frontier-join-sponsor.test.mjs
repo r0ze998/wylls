@@ -4,7 +4,7 @@
 // no network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEVNET_WORST, JoinSponsorBook, VILLAGE_ROOM_SECS, groupOf, ipTag, networkOf, operatorDay, releasedNow, sponsorJoinConfigProblems, sponsorJoinLimits, SPONSOR_JOIN_MAX_DAILY_SOL } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, forgetAddresses, JoinSponsorBook, VILLAGE_ROOM_SECS, groupOf, ipTag, networkOf, operatorDay, releasedNow, sponsorJoinConfigProblems, sponsorJoinLimits, SPONSOR_JOIN_MAX_DAILY_SOL } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
 
 const W1 = '11111111111111111111111111111112';
@@ -100,8 +100,8 @@ test('per wallet, per address (IPv6 by /64), per guest key; the operator listene
   assert.equal(snap.used.networks, 2);
   assert.ok(!JSON.stringify(snap).includes('2001:db8'), 'no address in the metrics');
   assert.ok(!JSON.stringify(b.store.state).includes('2001:db8'), 'no address in the stored ledger');
-  assert.equal(ipTag('2026-12-07', '2001:db8:1:2::10'), ipTag('2026-12-07', '2001:db8:1:2:ffff::1'));
-  assert.notEqual(ipTag('2026-12-07', '2001:db8:1:2::10'), ipTag('2026-12-08', '2001:db8:1:2::10'), 'the tag changes daily');
+  const L = b.store.state.sponsorJoin;
+  assert.equal(ipTag(L, '2001:db8:1:2::10'), ipTag(L, '2001:db8:1:2:ffff::1')); assert.ok(L.ips[ipTag(L, '2001:db8:1:2::10')] > 0);
 });
 
 test('requireGuest refuses a Join without the proof (403)', () => {
@@ -157,7 +157,7 @@ test('refusal log lines are rate-limited per code and carry no address', () => {
   assert.equal(logs.filter(l => l.includes('SponsorWalletLimit')).length, 2);
   assert.equal(b.metrics.refused.SponsorWalletLimit, 6);
   assert.ok(logs.every(l => !l.includes('203.0.113')));
-  assert.ok(logs.some(l => /ip#[0-9a-f]{16}/.test(l)));
+  assert.ok(logs.some(l => l.includes('(wallet ')) && logs.every(l => !/ip#|\b[0-9a-f]{16,}\b/.test(l)), 'nor a tag of one beside the player');
 });
 
 test('publicView says only whether a free Join is likely now', () => {
@@ -233,9 +233,8 @@ const far = i => `${20 + i}.7.7.7`;   // unrelated networks: each its own provid
 test('fair shares: networks are an IPv4 address or an IPv6 /48, providers an IPv4 /16 or an IPv6 /32; the limits themselves go on counting an IPv6 /64', () => {
   assert.deepEqual(['203.0.113.9', '::ffff:203.0.113.9', '2001:db8:1:2::9', '2001:0DB8:0001:ffff::1', '::1'].map(networkOf), ['203.0.113.9', '203.0.113.9', '2001:db8:1::/48', '2001:db8:1::/48', '0:0:0::/48']);
   assert.deepEqual(['203.0.113.9', '::ffff:203.0.113.9', '2001:db8:1:2::9', 'unknown'].map(groupOf), ['203.0.0.0/16', '203.0.0.0/16', '2001:db8::/32', 'unknown']);
-  assert.notEqual(ipTag('2026-12-07', '2001:db8:1:2::9'), ipTag('2026-12-07', '2001:db8:1:3::9'));
-  assert.equal(ipTag('2026-12-07', '2001:db8:1:2::9'), ipTag('2026-12-07', '2001:db8:1:2::a'));
-  assert.deepEqual(['203.0.113.9', '2001:db8:1:2::9'].map(ip => ipTag('2026-12-07', ip)), ['7a7bfadfb46a417c', 'f3cfd96f92768778'], 'the tags of a file written before the shares: its counts go on');
+  const tag = ip => ipTag({ day: '2026-12-07', secret: 'ab'.repeat(32) }, ip);
+  assert.notEqual(tag('2001:db8:1:2::9'), tag('2001:db8:1:3::9')); assert.equal(tag('2001:db8:1:2::9'), tag('2001:db8:1:2::a'));
 });
 
 test('an ordinary day: people who share a carrier, a school or a building start as without the shares', () => {
@@ -259,7 +258,7 @@ test('--sponsor-fair-shares off: every answer and every stored count is what it 
   assert.equal(passed(many(10, i => x.join(`P${i}`, `2001:db8:77:${i + 1}::1`))), 10, 'an IPv6 /64 is a network, as before');
   assert.equal(x.join('P10', '2001:db8:77:1::2'), null); assert.equal(x.join('P11', '2001:db8:77:1::3'), null); assert.equal(x.join('P12', '2001:db8:77:1::4').code, 'SponsorIpLimit');
   y.join('A', '1.1.1.1');
-  assert.deepEqual(Object.keys(y.store.state.sponsorJoin), ['day', 'count', 'lamports', 'wallets', 'ips', 'guests', 'villages']);
+  assert.deepEqual(Object.keys(y.store.state.sponsorJoin), ['day', 'count', 'lamports', 'wallets', 'ips', 'guests', 'secret', 'villages']);
   assert.equal('kept' in y.b.snapshot() || 'shares' in y.b.snapshot(), false);
   // the last unit goes to a Join, with or without room for its village
   const z = live(OFF); assert.deepEqual([passed(many(61, i => z.join(`J${i}`, far(i)))), z.b.publicView().available], [60, false]);
@@ -350,9 +349,9 @@ test('fair shares: a refusal names the first second at which the same request pa
       const e = x.one(kind, w, ip); if (e === null || e.extra.retryAt === undefined) continue;
       const at = e.extra.retryAt; assert.ok(at * 1000 > x.clock.t && at <= hours(24) / 1000);
       if (at === hours(24) / 1000) continue;
-      const copy = t => { const y = live({}, t); y.store.state = structuredClone(x.store.state); return y.one(kind, w, ip); };
-      assert.notEqual(copy(at * 1000 - 1), null, `${who} ${kind} at ${h}: refused until then`);
-      assert.equal(copy(at * 1000), null, `${who} ${kind} at ${h}: passes in that very second`); checked++;
+      const now = x.clock.t, asks = t => { x.clock.t = t; try { x.b.reserve({ kind, wallet: w, ip, worstLamports: DEVNET_WORST[kind] }).release(); return null; } catch (r) { return r; } finally { x.clock.t = now; } };
+      assert.notEqual(asks(at * 1000 - 1), null, `${who} ${kind} at ${h}: refused until then`);
+      assert.equal(asks(at * 1000), null, `${who} ${kind} at ${h}: passes in that very second`); checked++;
     }
   }
   assert.ok(checked >= 20, `${checked}`);
@@ -455,5 +454,50 @@ test('fair shares: what they store survives a restart, holds no address, and a f
   const old = structuredClone(saved); for (const k of ['groups', 'rooms']) delete old.sponsorJoin[k]; delete old.sponsorJoin.acts.groups; delete old.sponsorJoin.acts.marches.lamports;
   validateRelayRecords(relay(old));
   new JoinSponsorBook({ limits: b.limits, store: { state: old, save() {} }, now: () => hours(1), log() {} }).reserve({ wallet: 'B', ip: '203.0.113.10', worstLamports: 1 }).commit();
-  for (const mut of [s => { s.groups = { x: 0 }; }, s => { s.acts.groups = []; }, s => { s.acts.marches.lamports = -1; }, s => { s.rooms = []; }, s => { s.rooms.C.until = 'soon'; }, s => { s.rooms.C.group = 7; }]) { const s = structuredClone(saved); mut(s.sponsorJoin); assert.throws(() => validateRelayRecords(relay(s)), /record is invalid/); }
+  for (const mut of [s => { s.groups = { x: 0 }; }, s => { s.acts.groups = []; }, s => { s.acts.marches.lamports = -1; }, s => { s.rooms = []; }, s => { s.rooms.C.until = 'soon'; }]) { const s = structuredClone(saved); mut(s.sponsorJoin); assert.throws(() => validateRelayRecords(relay(s)), /record is invalid/); }
+});
+
+// ---- launch lane 2: the day's secret (address-tags.mjs) ---------------------------------------------------------------------
+/** The gateway stopped and started again, `h` hours into the day: what is on file, in a new process. */
+const restarted = (x, h) => { const y = live({}, hours(h)); y.store.state = JSON.parse(JSON.stringify(x.store.state)); return y; };
+
+test('addresses: the limits go on over a restart; at the operator\'s midnight the secret goes, with everything that was counted by address', () => {
+  const x = live(), me = '203.0.113.9';
+  assert.equal(passed(many(4, i => x.start(`P${i}`, me))), 3); x.act('P0', me);
+  const y = restarted(x, 20), was = structuredClone(y.store.state.sponsorJoin);
+  assert.deepEqual([y.start('P9', me).code, y.act('P9', me), y.start('P9', '203.0.113.10')], ['SponsorIpLimit', null, null]);
+  assert.equal(y.store.state.sponsorJoin.acts.ips[ipTag(was, me)], 2);
+  y.clock.t = hours(24); y.b.ledger();
+  const { sponsorJoin: L } = y.store.state;
+  assert.match(was.secret, /^[0-9a-f]{64}$/); assert.match(L.secret, /^[0-9a-f]{64}$/); assert.notEqual(L.secret, was.secret);
+  assert.deepEqual([L.ips, L.villages.ips, L.groups, L.acts], [{}, {}, undefined, undefined]);
+  assert.equal(y.start('Q0', me), null); assert.ok(!Object.keys(was.ips).includes(Object.keys(L.ips)[0]), 'the same address, another tag');
+});
+
+test('addresses: what an older gateway counted under plain hashes goes on under tags, also when it ran in between', () => {
+  // (sha256 of a fixed text, the day and the address: whoever has the file can try every address)
+  const PLAIN = { '203.0.113.9': '7a7bfadfb46a417c', '2001:db8:1:2::9': 'f3cfd96f92768778' }, [v4, v6] = Object.keys(PLAIN), counts = o => Object.values(o).sort();
+  const old = { day: '2026-12-07', count: 5, lamports: 9, wallets: { A: 1, B: 1, C: 1 }, ips: { [PLAIN[v4]]: 3 }, guests: {}, villages: { count: 2, ips: { [PLAIN[v6]]: 2 } }, acts: { count: 4, lamports: 1, wallets: { A: 4 }, ips: { [PLAIN[v4]]: 4 } } };
+  const x = live({}, hours(1)); x.store.state = { sponsorJoin: structuredClone(old) };
+  assert.equal(x.join('D', v4).code, 'SponsorIpLimit'); assert.equal(x.start('D', v6), null); assert.equal(x.act('D', v4), null);
+  const { sponsorJoin: L } = x.store.state;
+  assert.deepEqual([L.ips, L.villages.ips, L.acts.ips].map(counts), [[1, 3], [3], [5]]);
+  L.ips[PLAIN[v4]] = 1; L.ips[PLAIN[v6]] = 2;   // (the older gateway again: it counts anew, beside the tags it does not know)
+  const y = restarted(x, 2); assert.equal(y.join('E', v6).code, 'SponsorIpLimit');
+  assert.deepEqual(counts(y.store.state.sponsorJoin.ips), [3, 4]);
+  assert.ok(!Object.values(PLAIN).some(h => JSON.stringify([L.villages, L.acts, y.store.state]).includes(h)));
+  // a secret that is none: a new one, never a reason to stay down
+  for (const wrong of [undefined, null, 7, 'x']) { const z = restarted(y, 3); z.store.state.sponsorJoin.secret = wrong; assert.equal(z.start('F', '198.51.100.1'), null); assert.match(z.store.state.sponsorJoin.secret, /^[0-9a-f]{64}$/); }
+});
+
+test('addresses: no order tells whose tag is whose, and a gateway without the book keeps none', () => {
+  const x = live(); many(12, i => { x.start(`P${i}`, far(i)); x.act(`P${i}`, far(i)); });
+  const state = JSON.parse(JSON.stringify(x.store.state)), { sponsorJoin: L } = state;
+  for (const o of [L.ips, L.villages.ips, L.groups, L.acts.ips, L.acts.groups]) assert.deepEqual(Object.keys(o), Object.keys(o).sort());
+  assert.notDeepEqual(Object.keys(L.ips), many(12, i => ipTag(L, far(i))));
+  forgetAddresses(state);
+  assert.deepEqual([L.ips, L.villages.ips, L.groups, L.acts.ips, L.acts.groups, L.secret], [{}, {}, {}, {}, {}, undefined]);
+  assert.deepEqual([L.count, L.villages.count, L.acts.count, Object.keys(L.wallets).length], [24, 12, 12, 12]);
+  validateRelayRecords({ quota: {}, invitesUsed: {}, relayPending: {}, ...state });
+  for (const none of [{}, null, undefined]) assert.doesNotThrow(() => forgetAddresses(none));
 });

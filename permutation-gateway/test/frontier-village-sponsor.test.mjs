@@ -78,6 +78,7 @@ test('once per wallet and once per guest key EVER (not per day); in-flight count
 
 test('giveBack: after a send that never landed the book is what it would be without it, on its own day and later', () => {
   const W3 = 'SysvarRent111111111111111111111111111111111', G2 = 'Stake11111111111111111111111111111111111111', DAY = 86_400_000;
+  const SECRET = '5e'.repeat(32);   // (one for both books: two gateways never have the same tags)
   const sends = [   // `cost` null: the RPC never answered, so the worst case is what is counted
     { wallet: W1, ip: '203.0.113.1', guest: G1, worst: 30_000, cost: 26_000 },
     { wallet: W2, ip: '203.0.113.1', worst: 30_000, cost: null, dropped: true },
@@ -88,6 +89,7 @@ test('giveBack: after a send that never landed the book is what it would be with
   ];
   const run = (list, fair) => {
     const clock = { at: T0 }, { b, store } = book({ limits: { ...(fair ? { shares: { from: 50, perNetwork: 3 } } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
+    b.ledger().L.secret = SECRET;
     const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }), { sponsored } = k.commit(); if (cost !== null) k.settle(cost); return dropped ? sponsored : null; }).filter(Boolean);
     return { b, store, clock, receipts };
   };
@@ -96,7 +98,7 @@ test('giveBack: after a send that never landed the book is what it would be with
     const never = run(sends.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(sends, fair);
     if (fair) assert.deepEqual([store, never.store].map(x => Object.values(x.state.sponsorJoin.groups).sort()), [[1, 1, 2, 2, 4], [1, 1, 1, 1, 2]]);
     for (const x of [{ b, clock }, never]) {
-      x.clock.at = T0 + days * DAY; x.b.ledger();
+      x.clock.at = T0 + days * DAY; x.b.ledger().L.secret = SECRET;
       if (days) x.b.reserve({ wallet: W2, ip: '203.0.113.1', guest: G2, worstLamports: 200_000 }).commit();   // (the new day has a send of its own: its counts stay)
     }
     const full = structuredClone(store.state), kept = structuredClone(receipts);
@@ -107,8 +109,12 @@ test('giveBack: after a send that never landed the book is what it would be with
     assert.deepEqual(store.state, never.store.state, `${days} days later`);
     undo.reverse().forEach(f => f());
     assert.deepEqual([store.state, receipts], [full, kept], 'the closing record could not be saved: all as before');
-    for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);   // (as read back from the file)
-    returns(); assert.deepEqual(store.state, never.store.state);
+    // as read back from the file, which does not say from which network they came: the networks' own counts stay until midnight
+    for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);
+    const want = structuredClone(never.store.state), { ips, groups, villages } = full.sponsorJoin;
+    Object.assign(want.sponsorJoin, { ips, ...(groups ? { groups } : {}) }).villages.ips = villages.ips;
+    assert.deepEqual([returns(), store.state], [[], want], `${days} days later, after a restart`);
+    if (!days) assert.notDeepEqual(ips, never.store.state.sponsorJoin.ips);
   }
   // a dropped village gives its player the room back too, for as long as it was theirs
   const { b, store } = book({ limits: { shares: { from: 50, perNetwork: 1 }, dailyCount: 60, dailyLamports: 100_000_000 } });
