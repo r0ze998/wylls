@@ -85,12 +85,24 @@ test('the archive is copied while the judge writes: a half last line stays out, 
   // (bytes, not letters: a line may end inside one of three bytes)
   assert.deepEqual(wholeLines(Buffer.concat([b('{"ja":"村"}\n{"ja":"'), b('村').subarray(0, 2)])), b('{"ja":"村"}\n'));
 });
+/** The random secrets that the gateway's source ([file, text] pairs) puts beside its counts, and that forKeeping does not know. */
+const unknownSecrets = (sources) => {
+  const known = [/^quota\.mjs: .*\bstate\.quotaSecret \?\?= \{[^}]*\bsecret: newSecret\(\)/, /^join-sponsor\.mjs: .*\bL\.secret = newSecret\(\)/], out = [];
+  for (const [f, text] of sources) for (const l of text.split('\n')) {
+    if (!/\bnewSecret\(\)/.test(l) || /^\s*(\/\/|\*)/.test(l) || known.some((k) => k.test(`${f}: ${l.trim()}`))) continue;
+    // (a constant of the process that goes into tags and nowhere else is in no file: the request limits have one)
+    const name = /^const (\w+) = newSecret\(\);/.exec(l)?.[1];
+    if (!name || new RegExp(`\\b${name}\\b`).test(text.replace(l, '').replaceAll(`tagOf(${name}, `, ''))) out.push(`${f}: ${l.trim()}`);
+  }
+  return out;
+};
 test('every secret of the day that the gateway keeps beside its counts is one that a backup leaves out', () => {
-  const dir = new URL('../../../permutation-gateway/src/frontier/', import.meta.url), made = [];
-  for (const f of readdirSync(dir, { recursive: true })) if (f.endsWith('.mjs')) for (const l of readFileSync(new URL(f, dir), 'utf8').split('\n')) if (/\bnewSecret\(\)/.test(l) && !/^\s*(\/\/|\*)/.test(l)) made.push(`${f}: ${l.trim()}`);
+  const dir = new URL('../../../permutation-gateway/src/frontier/', import.meta.url), files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.mjs')); assert.ok(files.includes('app.mjs'));
   // (a gateway from before the address tags makes none)
-  const known = [/^quota\.mjs: .*\bstate\.quotaSecret \?\?= \{[^}]*\bsecret: newSecret\(\)/, /^join-sponsor\.mjs: .*\bL\.secret = newSecret\(\)/];
-  assert.deepEqual(made.filter((l) => !known.some((k) => k.test(l))), [], 'a new one: forKeeping (production/bootstrap/move-lib.mjs) has to take it out as well');
+  assert.deepEqual(unknownSecrets(files.map((f) => [f, readFileSync(new URL(f, dir), 'utf8')])), [], 'a new one: forKeeping (production/bootstrap/move-lib.mjs) has to take it out as well');
+  const inMemory = 'const S = newSecret();\nlimiter.check(tagOf(S, ip));\n', saved = '  store.state.third ??= newSecret();';
+  assert.deepEqual(unknownSecrets([['app.mjs', inMemory], ['quota.mjs', '    const s = this.store.state.quotaSecret ??= { day, at: this.now(), secret: newSecret() };'], ['join-sponsor.mjs', '  if (!isSecret(L.secret)) L.secret = newSecret();']]), []);
+  assert.deepEqual(unknownSecrets([['app.mjs', `${inMemory}store.state.s = S;\n`], ['play.mjs', saved]]), ['app.mjs: const S = newSecret();', `play.mjs: ${saved.trim()}`]);
 });
 
 test('what a person types is checked; a filled file is left alone, a contradicting answer is said', () => {
