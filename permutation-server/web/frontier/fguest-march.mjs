@@ -26,12 +26,16 @@ import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMa
 import { guestMarchClosedText, postSponsored } from './fguest-act.mjs';
 import { loadBook, saveBook, mark } from './marchbook.mjs';
 import { failureText } from './fi18n.mjs';
-import { againPart, againText } from './fagain.mjs';
-import { L } from '../lang.mjs';
+import { againPart } from './fagain.mjs';
+import { againText } from './fagain-text.mjs';
+import { L, addEnglish } from '../lang.mjs';
+import marchEn from '../lang/en-frontier-march.mjs';
 import { esc } from '../util.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
+
+addEnglish({ 'frontier-march': marchEn });
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
@@ -252,7 +256,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 
 const SAY = {
   closed: guestMarchClosedText,
-  // (the operator's limits: whose it is, and from when marches can be sent again — fi18n.mjs WHY_NOW)
+  // (the operator's limits: whose it is, and from when marches can be sent again — fagain-text.mjs WHY_NOW)
   limit: r => failureText({ ...r, guest: true }),
   later: r => { const again = againText(r); return again ? L`いまは送れませんでした。${again}` : L`いまは送れませんでした。少し待ってから、もう一度押してください。`; },
   otherKey: () => L`この村は、いまは別の鍵で動いています。このブラウザからは送れません。`,

@@ -78,7 +78,7 @@ import * as devnetPlayMod from './fdevnetplay.mjs';
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
 import { guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
-import { againText, keptRefusal } from './fagain.mjs';
+import { keptRefusal, loadAgainTexts, waitNamed } from './fagain.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
 import { waitForOwnRecord } from './fown-wait.mjs';
 import { outpostCost } from './fdevnet-outpost.mjs';
@@ -174,6 +174,7 @@ const setNotice = n => { FS.notice = n; invalidate('panel'); };
 const busy = text => setNotice({ busy: true, text });
 const done = text => setNotice({ ok: true, text });
 const failed = r => {
+  loadAgainTexts(() => invalidate('panel'));   // (launch-lane3: here already, unless it failed at the start)
   if (FS.guest && r) r = { ...r, guest: true };   // (launch-lane3: told to a player without a wallet — fi18n.mjs failureText)
   if (r?.code === 'InviteRequired') FS.inviteRequired = true;
   // The village is handed to the owner's agent (its key is the session): say so, not only "a signature is missing".
@@ -765,6 +766,7 @@ function askSponsorAgain() {
   if (s !== sponsorSeen) { sponsorSeen = s; sponsorSeenAt = Date.now(); }
   if (wait === null || Date.now() - sponsorSeenAt < wait) return;
   sponsorSeenAt = Date.now();
+  loadAgainTexts(() => invalidate('panel'));
   sponsorStatus(io.request).then(r => { if (FS.sponsor === s && !sponsorUnread(r)) { FS.sponsor = r; invalidate('panel'); } }, () => {});
 }
 /** A wide devnet season the page plays itself (rim first villages, the wide claim). */
@@ -972,7 +974,7 @@ async function actOnce(name, { v, fields, signer, requester, label, after, onSen
     // (2026-11-17) a refusal answered after the page moved is not said on the new page
     if (!r.ok && moved()) { code = r.code ?? null; quiet(); return { ...r, scopeChanged: true }; }
     // (launch-lane3: a refusal that says when to ask again says it in the turn's list and on the village's card too)
-    if (!r.ok && order && againText(r)) order = { ...order, why: failureText({ ...r, guest: FS.guest }) };
+    if (!r.ok && order && waitNamed(r)) order = { ...order, why: failureText({ ...r, guest: FS.guest }) };
     if (!r.ok) { code = r.code ?? null; return failed(r); }
     // sent, and the chain says it failed or it expired: definitely not landed (an unknown outcome is neither)
     if (!t.ok && (t.state === 'failed' || t.state === 'expired')) onLost?.(t);
@@ -3080,7 +3082,7 @@ async function nextFreeHome(faction, not) {
  */
 function villageRefusal(r) {
   const x = r?.ok ? null : r?.code ? r : FS.notice?.ok === false ? FS.notice : null;
-  return x && (SPONSOR_VILLAGE_REFUSALS.includes(x.code) || againText(x)) ? keptRefusal(x) : null;
+  return x && (SPONSOR_VILLAGE_REFUSALS.includes(x.code) || waitNamed(x)) ? keptRefusal(x) : null;
 }
 /** Once the card says it, the notice with the same refusal goes (one live region, as autoTicket does). */
 const onceOnly = kept => { if (kept && FS.homeChoice?.error?.code === kept.code && FS.notice?.ok === false && FS.notice.code === kept.code) setNotice(null); };
@@ -5857,6 +5859,7 @@ export async function startPlay({ herald: h, cfg }) {
   localPlay = cfg.localPlay ?? null;
   FS.localPlay = localPlay;
   useHerald(h);
+  loadAgainTexts(() => invalidate('panel'));   // (launch-lane3: fagain-text.mjs, not waited for)
   devnetFeedsPending = !localPlay;   // (until this start has read the gateway's info, or failed to: prizeFeedState)
   Object.defineProperty(FS, 'localMarch', { configurable: true, enumerable: false, get: localMarchView });
   // (devnet-page-war-2) whether the march card offers the waiting send (local play's test entry, or a devnet page)

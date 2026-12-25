@@ -20,7 +20,7 @@ import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
 import { L } from '../lang.mjs';
-import { againOf, againPart } from './fagain.mjs';
+import { againOf, againPart, againTexts } from './fagain.mjs';
 
 export const SPONSORED_ACT_MAX_BYTES = 16 * 1024;
 export const SPONSORED_ACT_TIMEOUT_MS = 30_000;
@@ -36,8 +36,8 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
 
-/** The world does not pay marches (yet): said before anything is written, and after a refusal that says so. */
-export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;
+/** The world does not pay marches (yet), in fagain-text.mjs's words; without them only that it was not sent, which is as true. */
+export const guestMarchClosedText = () => againTexts.marchShut?.() ?? L`いまは送れませんでした。`;
 
 /** One bounded POST of JSON to the fee-paid act route; never a retry, never credentials. A refusal throws its code with `refused: true` and, where the relay names one, when to ask again (fagain.mjs). */
 export const postSponsoredAct = (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_ACT_PATH, body, opts);

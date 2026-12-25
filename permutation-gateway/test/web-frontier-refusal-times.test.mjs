@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { encode } from '../client/src/base58.mjs';
 import * as io from '../../permutation-server/web/frontier/fchainio.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
-import { againText, keptRefusal } from '../../permutation-server/web/frontier/fagain.mjs';
+import { againTexts, keptRefusal, loadAgainTexts, waitNamed } from '../../permutation-server/web/frontier/fagain.mjs';
 import { submitSponsoredAct, postSponsoredAct } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { submitLocalAct, postLocalAct, devnetLane, DEVNET_ACT_CONTEXT_PATH } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
@@ -40,6 +40,28 @@ const relayed = (status, body, headers) => { io.setRelay('/gw'); return ja(() =>
 
 /** The words that are wrong beside a time: the day is over only for some of these refusals, and a wallet is no way out for a player without one. */
 const DAY = /今日の|日本時間|0時|日付が変わ|明日|midnight|today|tomorrow|reset/i, WALLET = /ウォレット|自分の鍵|wallet|your own key/i;
+
+test('before the sentences are here (their file comes after the first load, or failed to come): nothing false, no way to pay for a player without a wallet; then they come once, and never in the demo', async () => {
+  assert.equal(againTexts.refusedNow, undefined, 'fi18n.mjs, the join screen and the orders do not bring them along');
+  const limits = ['SponsorVillageDailyCount', 'SponsorVillageIpLimit', 'SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorActDailyCount', 'SponsorActWalletLimit', 'SponsorActIpLimit', 'SponsorMarchDailyCount', 'SponsorMarchWalletLimit'];
+  for (const say of [ja, en]) {
+    for (const code of limits) for (const when of [{}, { retryAt: at(9, 12) }]) {
+      const t = say(() => failureText({ code, httpStatus: 429, guest: true, ...when }));
+      assert.doesNotMatch(t, WALLET, `${code}: ${t}`); assert.doesNotMatch(t, DAY, code); assert.ok(t.length > 5 && !/不明なエラー|Unknown error/.test(t), code);
+    }
+    // "today" is wrong beside a time that is not the day's end; a wallet's own next press for a village stays said
+    for (const code of ['SponsorDailyCount', 'SponsorIpLimit', 'SponsorActDailyCount', 'SponsorMarchDailyCount']) assert.doesNotMatch(say(() => failureText({ code, retryAt: at(9, 12) })), DAY, code);
+    assert.match(say(() => failureText({ code: 'SponsorVillageDailyCount', retryAt: at(9, 12) })), WALLET);
+    // the start screen while the read failed: it does not say "closed", nor "full"
+    const g = RW.guestEntry({ sponsored: true, wallets: 0, sponsor: { open: false, left: null, code: 'network' } }), card = say(() => String(guestJoin({ walletList: [] }, g, { faction: 2, name: 'Cinder' })));
+    assert.doesNotMatch(card, /undefined|null|受け付けていません|いっぱい|not open|full/i);
+  }
+  globalThis.__wyllsDemo = {}; assert.equal(loadAgainTexts(() => assert.fail('the demo asks for nothing')), null); delete globalThis.__wyllsDemo;
+  let drawn = 0; const a = loadAgainTexts(() => { drawn++; }); assert.equal(loadAgainTexts(), a, 'one request at a time');
+  await a; assert.equal(drawn, 1); assert.equal(typeof againTexts.refusedNow, 'function'); assert.equal(loadAgainTexts(), null, 'here: not asked again');
+  // the page asks for them as it starts, and again at a refusal and while nobody can start, should that have failed
+  assert.equal((CTL.match(/  loadAgainTexts\(\(\) => invalidate\('panel'\)\);/g) ?? []).length, 3);
+});
 
 test('a refused join says when the next one can be made, rounded up to the minute, in the player\'s own clock', async () => {
   const r = await relayed(429, { error: 'join refused', code: 'SponsorDailyCount', retryAt: at(9, 11, 20) });
@@ -195,7 +217,7 @@ function cut(from, to, names, use) {
 test('the first village\'s card keeps the refusal itself, and the notice that says the same goes; any other failure keeps the card\'s line', () => {
   const FS = { notice: null, homeChoice: {} }, said = [];
   const { villageRefusal, onceOnly } = cut('function villageRefusal(r) {', 'setNotice(null); };', 'villageRefusal, onceOnly',
-    { FS, SPONSOR_VILLAGE_REFUSALS: ['SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit'], againText, keptRefusal, setNotice: n => { said.push(n); FS.notice = n; } });
+    { FS, SPONSOR_VILLAGE_REFUSALS: ['SponsorVillageUsed', 'SponsorVillageGuestUsed', 'SponsorVillageDailyCount', 'SponsorVillageDailySol', 'SponsorVillageIpLimit'], waitNamed, keptRefusal, setNotice: n => { said.push(n); FS.notice = n; } });
   FS.notice = { ok: false, code: 'SponsorVillageIpLimit', httpStatus: 429, retryAt: at(9, 12), guest: true, text: null };
   assert.deepEqual(ja(() => villageRefusal(undefined)), { code: 'SponsorVillageIpLimit', retryAt: at(9, 12), guest: true });
   FS.homeChoice.error = { text: null, ...ja(() => villageRefusal(undefined)) }; onceOnly(FS.homeChoice.error);
@@ -262,7 +284,7 @@ test('asking again: the old answer stays until a new one is there, a read that f
   let answer = { open: false, left: null, code: 'network' }, now = NOW;
   const was = Date.now; Date.now = () => now;
   try {
-    const { askSponsorAgain } = cut('let sponsorSeen = null, sponsorSeenAt = 0;', '\n}\n', 'askSponsorAgain', { FS, sponsorAgainMs: RW.sponsorAgainMs, sponsorUnread: RW.sponsorUnread, io: { request: 'relay' }, invalidate: k => drawn.push(k),
+    const { askSponsorAgain } = cut('let sponsorSeen = null, sponsorSeenAt = 0;', '\n}\n', 'askSponsorAgain', { FS, sponsorAgainMs: RW.sponsorAgainMs, sponsorUnread: RW.sponsorUnread, io: { request: 'relay' }, invalidate: k => drawn.push(k), loadAgainTexts,
       sponsorStatus: async r => { asks.push(r); return answer; } });
     const tick = async ms => { now += ms; askSponsorAgain(); await null; await null; };
     await tick(0); await tick(600_000); assert.equal(asks.length, 0, 'not asked yet: the first question is askSponsorOnce\'s');
