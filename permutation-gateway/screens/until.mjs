@@ -14,9 +14,17 @@ export async function until(page, fn, arg = null, { timeout = 60_000 } = {}) {
  * The page's own lines are not drawn from here on: the red "Could not connect." (a read that has waited for 12 s), "the view is
  * behind" (a minute without a new reading: the fixture's chain stands still) and a milestone's banner, which comes when it comes.
  * On a slow machine they lay over what a check was looking at. Where they stand is the matter of banners-room.screen.mjs and
- * livehud-readable.screen.mjs.
+ * livehud-readable.screen.mjs. Out of sight is not enough: frontier.css keeps their room free as long as they are not `hidden`
+ * (`:has(.banner:not([hidden])) .feed`), so a notice stood 48 px lower for each of them, its last line under a phone's sheet.
  */
-export const noLines = page => page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#mile-banner, #stale-banner, #error-line { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
+export const noLines = page => page.evaluate(() => {
+  const ids = ['mile-banner', 'stale-banner', 'error-line'], x = new CSSStyleSheet();
+  x.replaceSync(`${ids.map(i => `#${i}`).join(', ')} { display: none !important; }`); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x];
+  for (const e of ids.map(i => document.getElementById(i)).filter(Boolean)) {
+    const off = () => { if (!e.hidden) e.hidden = true; };
+    off(); new MutationObserver(off).observe(e, { attributes: true, attributeFilter: ['hidden'] });
+  }
+});
 
 /** From here on the page's own reads wait: they would draw the world's records over a state that a check has put in the store. (The page says so: `noLines`.) */
 export async function still(page) {

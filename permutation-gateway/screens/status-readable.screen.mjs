@@ -162,8 +162,8 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading' && FS.mode === 'play' && FS.holdings?.length && Number.isInteger(FS.nowBell); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
-    // (after a minute without a new reading the page says that it is behind, and the card stands 48 px lower, under that banner: on a
-    //  phone the last lines of 'refused-agent' lie under the half-open sheet's handle then. Not a matter of how long this check has run)
+    // (after a minute without a new reading the page says that it is behind, and keeps 48 px free for that banner: on a phone the
+    //  last line of 'refused-agent' lies under the half-open sheet's handle then. Not a matter of how long this check has run)
     await noLines(page);
     if (place === 'village') { await page.locator('[data-tab="holding"]:visible').first().click(); await page.locator('#hp-harvest').waitFor(); await page.waitForTimeout(500); }
     const { kinds, codes } = await page.evaluate(make);
