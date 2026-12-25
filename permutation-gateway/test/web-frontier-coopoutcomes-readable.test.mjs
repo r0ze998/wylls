@@ -49,3 +49,12 @@ test('a turn\'s stamp is written in an ink that stands out from the paper (4.5:1
 test('no style attribute: the page\'s CSP (style-src \'self\') would drop it', () => {
   assert.doesNotMatch(card(SHOWN + 1) + unread(), /\sstyle=/);
 });
+
+test('the browser check draws every title there is, in the evaluator\'s own words: its copy is workstream 15\'s table, no more and no less', () => {
+  // (read as text: no code outside workstreams/ imports the evaluator, workstreams/15-coop-outcomes/test/live.test.mjs)
+  const copy = JSON.parse(readFileSync(new URL('fixtures/frontier/coop-titles.json', import.meta.url), 'utf8'));
+  const live = readFileSync(new URL('../../workstreams/15-coop-outcomes/src/live.mjs', import.meta.url), 'utf8');
+  const table = live.slice(live.indexOf('export const TITLES'), live.indexOf('\n});', live.indexOf('export const TITLES'))), q = s => s.replaceAll("'", "\\'");
+  for (const [goal, t] of Object.entries(copy)) assert.ok(table.includes(`\n  '${goal}': {\n    title: { ja: '${q(t.title.ja)}', en: '${q(t.title.en)}' },\n    reason: { ja: '${q(t.reason.ja)}', en: '${q(t.reason.en)}' },\n  },`), goal);
+  assert.deepEqual([...table.matchAll(/^  '([^']+)': \{$/gm)].map(m => m[1]), Object.keys(copy));
+});

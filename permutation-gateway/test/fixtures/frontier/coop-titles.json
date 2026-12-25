@@ -1,0 +1,12 @@
+{
+ "J-north-fort": {"title":{"ja":"北方の砦の共同建設者","en":"Co-builder of the Northern Fort"},"reason":{"ja":"三つ以上の国の材料で砦が完成し、二つ以上の国の人に使われた。その材料を届けた","en":"A fort was completed with materials from three or more nations and used by people of two or more nations; their materials went into it"}},
+ "N-build-use": {"title":{"ja":"人のための建物の国","en":"Nation that builds for others"},"reason":{"ja":"国の建物が完成し、ほかの人に使われた","en":"One of the nation's buildings was completed and used by someone else"}},
+ "N-hold": {"title":{"ja":"砦を守り通した国","en":"Nation that held its keeps"},"reason":{"ja":"砦を持ち続けたターンが、国の人数に応じた目標に届いた","en":"Held keeps for as many turns as its target, scaled by its size"}},
+ "N-joint-share": {"title":{"ja":"共同の砦の参加国","en":"Partner nation in a joint fort"},"reason":{"ja":"共同の砦に、条件を満たす国として材料を入れた","en":"Put materials into a joint fort as a qualifying nation"}},
+ "P-supplier": {"title":{"ja":"材料の届け手","en":"Supplier"},"reason":{"ja":"完成した計画に、自分の材料を最小量以上入れた（資源ごとに数え、合計しない）","en":"Put at least the minimum of one resource from one's own stores into a completed plan (each resource counted on its own)"}},
+ "P-cross-user": {"title":{"ja":"他国の建物の利用者","en":"Guest of another nation"},"reason":{"ja":"ほかの国の人の建物を使った","en":"Used a building of someone from another nation"}},
+ "P-founder": {"title":{"ja":"計画の発起人","en":"Founder"},"reason":{"ja":"開いた計画が、ほかの二人以上の材料で完成した","en":"Opened a plan that was completed with materials from two or more others"}},
+ "P-raider": {"title":{"ja":"他国の隊商を襲った者","en":"Raider of foreign caravans"},"reason":{"ja":"ほかの国の隊商から、一つの資源で最小量以上を奪った（国内の襲撃は数えない）","en":"Took at least the minimum of one resource from another nation's caravans (raids at home do not count)"}},
+ "P-scout": {"title":{"ja":"物見","en":"Scout"},"reason":{"ja":"物見櫓の目撃が、ほかの人に使われた","en":"Kept a watchtower whose sighting was used by someone else"}},
+ "P-board-helper": {"title":{"ja":"依頼に応えた","en":"Answered a request"},"reason":{"ja":"ほかの国の人の協力の依頼に、自分の隊商で荷を届け、その依頼が依頼量に届いた（数えた量の下限で証明）","en":"Sent the caravan that delivered goods to a co-op request from someone of another nation, and the request reached its amount (proven by the lower bound counted)"}}
+}

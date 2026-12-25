@@ -1,7 +1,8 @@
 // The titles of cooperation between nations (hud/coopoutcomes.mjs, the card 「称号と記録」 after the chronicle under "More")
 // are readable (p3-coopoutcomes-phone-readability, 2026-12-25): the real game page on the fixture server (server.mjs: a
 // FIXTURE herald, no chain; ws07/nokey-page.mjs: no key), at 390 x 844 and 1440 x 900, in both languages. The page's own
-// reader asks /coop/outcomes, answered here with every title workstream 15's evaluator can give (its own words, src/live.mjs).
+// reader asks /coop/outcomes, answered here with every title workstream 15's evaluator can give: its own words, by copy (no code
+// outside workstreams/ imports it, 15-coop-outcomes/test/live.test.mjs; web-frontier-coopoutcomes-readable.test.mjs keeps the copy true).
 // Measured: nothing is cut, runs out of the sheet or lies over other words, no word is on two lines, the fold is large
 // enough and shows its arrow, every line can be brought clear of the bars, and words stand out from their ground (4.5:1,
 // the ground read from the picture). Muted; nothing is signed or sent.
@@ -13,10 +14,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { TITLES } from '../../workstreams/15-coop-outcomes/src/live.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel .coop-titles';
+const TITLES = JSON.parse(await readFile(new URL('../test/fixtures/frontier/coop-titles.json', import.meta.url), 'utf8'));
 let srv, browser, port;
 before(async () => {
   srv = await startServer({ port: Number(process.env.PORT ?? 0), keyless: true }); srv.stage('holding'); port = Number(new URL(srv.url).port);
