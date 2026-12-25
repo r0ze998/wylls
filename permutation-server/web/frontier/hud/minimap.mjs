@@ -37,6 +37,9 @@ const CENTRE_TILE = TILE_OFFSETS.findIndex(o => o.q === 0 && o.r === 0);
 /** The survey's materials at this size (map/survey.mjs): the chart, surveyed land out of sight, land in sight, the viewer's gold. */
 export const MINI_SURVEY = Object.freeze({ chart: '#d8caa5', line: 'rgba(96,80,48,.45)', surveyed: '#7d8a70', sight: '#8fb866', you: '#f3d58a' });
 
+/** The dark rim of the gold and red marks (the pins' own): they are the chart's and two nations' colours, and were lost on them. */
+export const MINI_RIM = '#3a2a08';
+
 /** The faction that holds most of a province's sites in an overview record, or null. */
 export function majority(rec) {
   const n = Array(6).fill(0);
@@ -79,6 +82,8 @@ function paintMinimapBase(ctx, { recs, rings, own, px, dpr, lens, survey, seeded
   // 128 alone is its 768 provinces, not the 49,537 of a full disk: the rings between lie under the plate's own dark)
   const has = Array.isArray(seeded) ? new Set(seeded) : null;
   for (let d = 1; d < rings; d++) if (!has || has.has(d)) for (const pr of ringProvinces(d)) all.push({ ...pr, d });
+  // (the lenses' marks go down last: painted with their province, its neighbours cut into them and the tiles in sight covered them)
+  const marks = [];
   for (const pr of all) {
     const c = (pp => fr.toPx(pp.x, pp.y))(provincePixel(pr.p, pr.q));
     const rec = recs.get(`${pr.p},${pr.q}`) ?? null;
@@ -94,9 +99,9 @@ function paintMinimapBase(ctx, { recs, rings, own, px, dpr, lens, survey, seeded
     if (sv && (lens === 'settle' ? sv.max < 2 : survey.levelOf(pr.p, pr.q, CENTRE_TILE) < 3)) continue;
     if (lens === 'settle' && rec) {
       const free = rec.sites.filter(s => s === 0).length;
-      if (free) { ctx.fillStyle = '#f3d58a'; ctx.beginPath(); ctx.arc(c.x, c.y, Math.min(r * 0.6, 1 + free * 0.5), 0, Math.PI * 2); ctx.fill(); }
+      if (free) marks.push(['#f3d58a', c, Math.min(r * 0.6, 1 + free * 0.5)]);
     }
-    if (rec?.clash && (lens === 'war' || lens === 'realm')) { ctx.fillStyle = '#ff5a3c'; ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(1.6, r * 0.32), 0, Math.PI * 2); ctx.fill(); }
+    if (rec?.clash && (lens === 'war' || lens === 'realm')) marks.push(['#ff5a3c', c, Math.max(1.6, r * 0.32)]);
   }
   if (limited) {
     // the surveyed tiles, one small mark each: muted where out of sight, bright where in sight
@@ -116,6 +121,11 @@ function paintMinimapBase(ctx, { recs, rings, own, px, dpr, lens, survey, seeded
   } else for (const o of own) {
     const c = (pp => fr.toPx(pp.x, pp.y))(provincePixel(o.p, o.q));
     ctx.strokeStyle = '#fffaf0'; ctx.lineWidth = 2; hex(c.x, c.y, r * 1.05); ctx.stroke();
+  }
+  for (const [colour, c, size] of marks) {
+    ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(c.x, c.y, size, 0, Math.PI * 2); ctx.fill();
+    // (in a world of many rings a mark is a point: a rim would be all of it)
+    if (size >= 1.5) { ctx.strokeStyle = MINI_RIM; ctx.lineWidth = Math.min(1.2, size * 0.4); ctx.stroke(); }
   }
 }
 
@@ -163,24 +173,24 @@ export function paintMinimap(ctx, { recs, rings, own = [], view = null, size = n
   // the viewer's pins: gold dots with a dark rim
   for (const pn of pins) {
     const c = (pp => fr.toPx(pp.x, pp.y))(provincePixel(pn.p, pn.q));
-    ctx.fillStyle = '#f3d58a'; ctx.strokeStyle = '#3a2a08'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(c.x, c.y, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3d58a'; ctx.strokeStyle = MINI_RIM; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(c.x, c.y, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   // the part of the world the map shows: under a tilted board a trapezoid (`quad`: its four corners in world px, map.viewQuad())
+  // (gold over a dark line: gold alone was lost where the frame crosses the chart)
+  const dark = () => { ctx.strokeStyle = MINI_RIM; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = '#f3d58a'; ctx.lineWidth = 1.6; };
   if (quad?.length === 4) {
     const lim = v => Math.max(1, Math.min(px - 1, v));
-    ctx.strokeStyle = '#f3d58a'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
-    ctx.beginPath();
+    ctx.lineJoin = 'round'; ctx.beginPath();
     quad.forEach((w, i) => { const c = fr.toPx(w.x, w.y); i ? ctx.lineTo(lim(c.x), lim(c.y)) : ctx.moveTo(lim(c.x), lim(c.y)); });
-    ctx.closePath(); ctx.stroke();
+    ctx.closePath(); dark(); ctx.stroke();
   } else if (view && size) {
     const a = fr.toPx(view.x - size.width / 2 / view.zoom, view.y - size.height / 2 / view.zoom);
     const b = fr.toPx(view.x + size.width / 2 / view.zoom, view.y + size.height / 2 / view.zoom);
-    ctx.strokeStyle = '#f3d58a'; ctx.lineWidth = 1.6;
     // Intersect, rather than draw a negative-sized rectangle when the camera is
     // beyond the minimap. Canvas reverses negative sizes and paints a false frame.
     const left = Math.max(1, a.x), top = Math.max(1, a.y);
     const right = Math.min(px - 2, b.x), bottom = Math.min(px - 2, b.y);
-    if (right > left && bottom > top) ctx.strokeRect(left, top, right - left, bottom - top);
+    if (right > left && bottom > top) { ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); dark(); ctx.strokeRect(left, top, right - left, bottom - top); }
   }
   // where the viewer is: the active village, in gold, breathing
   const home = limited && survey.home ? tileHex(survey.home.p, survey.home.q, survey.home.tile) : null;
