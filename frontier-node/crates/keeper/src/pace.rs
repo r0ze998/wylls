@@ -13,7 +13,9 @@
 //!   answered 429 with `Retry-After: 10`. Other processes behind the same
 //!   address take some of them all the time ([`METHODS`]) and all of them
 //!   now and then ([`BURST_EVERY`]), and the herald reads every transaction
-//!   of the program, as the keeper does, and the accounts it wrote;
+//!   of the program, as the keeper does, and the accounts it wrote. How
+//!   much the others take was not measured: it is set so that the keeper as
+//!   it was does here what it did in World 4 ([`BURST_EVERY`]);
 //! - an answer takes 150 to 400 ms ([`METHODS`]);
 //! - a transaction lands 0.6 to 2.6 s after it was sent, one in 33 never.
 //!   Its status is `finalized` 13 s later, the status cache forgets it after
@@ -109,7 +111,7 @@ const LIMIT_FOR: Duration = Duration::from_secs(10);
 /// ([`Chain::herald_reads`]).
 const METHODS: [(&str, u64, usize); 7] = [
     ("getAccountInfo", 150, 2),
-    ("getMultipleAccounts", 350, 1),
+    ("getMultipleAccounts", 350, 2),
     ("getLatestBlockhash", 150, 1),
     ("getSignatureStatuses", 250, 1),
     ("getSignaturesForAddress", 400, 7),
@@ -120,7 +122,21 @@ const METHODS: [(&str, u64, usize); 7] = [
 /// About this often the others use up all of a method's limit, and for
 /// [`LIMIT_FOR`] nothing is left: World 4's keeper got a 429 for one in ten
 /// to one in three of the calls it seldom makes.
-const BURST_EVERY: Duration = Duration::from_secs(60);
+///
+/// This and the others' part of `getMultipleAccounts`, `getTransaction` and
+/// `sendTransaction` in [`METHODS`] are fitted: of 162 combinations these
+/// brought the keeper before keeper-pace closest to World 4's own record of
+/// its hours 1 to 8 (37 provinces, hardly an order, no archive yet).
+///
+/// | | World 4 | that keeper here |
+/// |---|---|---|
+/// | passes that sent something, an hour | 29.7 | 28.9 |
+/// | their length, p50 and p90 | 119 s, 188 s | 117 s, 211 s |
+/// | 429s a turn | 33 | 34 |
+/// | transactions a turn | 76 | 76 |
+///
+/// With a burst every minute it made 8 to 15 passes an hour.
+const BURST_EVERY: Duration = Duration::from_secs(180);
 
 fn slot_at(at: Duration) -> u64 {
     SLOT0 + at.as_millis() as u64 / SLOT_MS
