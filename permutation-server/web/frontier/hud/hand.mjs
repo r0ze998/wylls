@@ -43,7 +43,7 @@ import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
-import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood as goodAgainst, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -305,6 +305,25 @@ export function sharedWhy(buttons) {
 
 // ------------------------------------------------------------------ the bar
 const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
+// (p3-hand-phone-readability-1225) A Japanese line of the bar's note and of its cards ends between phrases, not inside a word
+//  (「進｜軍の時間」): the class carries only that rule (people/leaders.css, :lang(ja)). An inline style would do nothing here: the
+//  page's CSP (style-src 'self') drops it.
+const inPhrases = markup => html`<div class="village-read">${markup}</div>`;
+// (a button of the bar is narrower than many a phrase, which would then run out of it: there these words alone are kept whole,
+//  by U+2060 between their letters — 「72 ターンで奪｜取」, 「先に訓練しま｜しょう」, 「ターン 113 か｜ら」)
+const WHOLE = /奪取|済み|しましょう|となり|(?<= )から/g;
+const whole = s => (typeof s === 'string' ? s.replace(WHOLE, w => [...w].join('\u2060')) : s);
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
+/** A button's word on two lines, parted at the space nearest its middle, where one line is wider than the button: "March on a keep" ran over its neighbours on a phone, "Prepare a boundary route" out of its button on a desktop. A word without a space (Japanese) stays as it is. */
+function wordLines(word) {
+  const w = String(word), mid = w.length / 2;
+  if (w.length < (narrow() ? 11 : 24) || !w.includes(' ')) return word;
+  const at = [...w.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+  return html`${w.slice(0, at + 1)}<br>${w.slice(at + 1)}`;
+}
+/** A unit's name for the seven narrow columns of the training card: the one English name wider than its column may part, with a hyphen, only where it must. */
+const unitNameSoft = unit => UNITS[UNIT_ORDER[unit]].replace('Crossbowman', 'Cross\u00adbowman');
+const unitGood = unit => whole(goodAgainst(unit));
 const unitPic = (f, unit, size = 40) => html`<img class="unit-card f${f}" src="${miniCardUrl(f, MINI_KINDS[unit])}" alt="" width="${size}" height="${Math.round(size * 1.25)}" decoding="async">`;
 
 /** The slots of the build queue as small rings (a filled ring: something is under way, as far as its share). */
@@ -317,12 +336,13 @@ function button(b) {
   // (a button that cannot be pressed stays in the tab order and says why: `aria-disabled`, never the `disabled` attribute)
   return html`<button type="button" class="hand-btn hand-${b.id}${b.proto ? ' hand-proto' : ''}${b.tone ? ` tone-${b.tone}` : ''}${b.quiet ? ' quiet' : ''}${off ? ' off' : ''}" data-act="${b.act}" data-hand="${b.id}" ${dataAttrs(b.data)}
     ${raw(off ? 'aria-disabled="true"' : '')} ${raw(b.pressed !== undefined ? `aria-pressed="${b.pressed && !off ? 'true' : 'false'}"` : '')} title="${off ? b.why : b.hint ?? ''}">
-    <span class="hand-ic">${icon(b.icon)}</span><span class="hand-word">${b.word}</span>${b.proto ? proto.tagHtml() : ''}
-    ${b.why && !b.said ? html`<span class="hand-why">${b.why}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${b.figure}</span></span>`}
+    <span class="hand-ic">${icon(b.icon)}</span><span class="hand-word">${wordLines(b.word)}</span>${b.proto ? proto.tagHtml() : ''}
+    ${b.why && !b.said ? html`<span class="hand-why">${whole(b.why)}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${whole(b.figure)}</span></span>`}
   </button>`;
 }
 
-const chipHtml = c => html`<button type="button" class="hand-chip${c.ready ? ' ready' : ''}" data-act="hand-host" data-host="${c.id}" title="${c.state.text}" aria-label="${L`${c.text}を選ぶ（${c.state.text}）`}">${icon(c.unit === SCOUT ? 'scout' : 'sword')}<span>${c.text}</span></button>`;
+// (the text is not a `span`: a phone cuts a chip's span at 9em, and "29,999 Crossbowmen" lost its end)
+const chipHtml = c => html`<button type="button" class="hand-chip${c.ready ? ' ready' : ''}" data-act="hand-host" data-host="${c.id}" title="${c.state.text}" aria-label="${L`${c.text}を選ぶ（${c.state.text}）`}">${icon(c.unit === SCOUT ? 'scout' : 'sword')}<bdi>${c.text}</bdi></button>`;
 
 /** The action bar (`#hand`): who has the hand, its buttons, and the way back to the dock. */
 export function renderHand(model) {
@@ -338,12 +358,13 @@ export function renderHand(model) {
         <button type="button" class="hand-tool" data-act="hand-info" aria-label="${L`くわしく見る`}" title="${L`くわしく見る`}">${icon('info')}</button>
         <button type="button" class="hand-tool" data-act="hand-close" aria-label="${L`選択をやめる`}" title="${L`選択をやめる`}">${icon('close')}</button>
       </span></div>
-    ${model.note ? html`<p class="hand-note${model.noteTone ? ` hand-note-${model.noteTone}` : ''}">${model.note}</p>` : ''}
+    ${model.note ? inPhrases(html`<p class="hand-note${model.noteTone ? ` hand-note-${model.noteTone}` : ''}">${model.note}</p>`) : ''}
     <div class="hand-acts" role="group" aria-label="${model.label}">${model.buttons.map(button)}</div>`;
 }
 
 // ------------------------------------------------------------------ the cards above the bar
-const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="pop-title">${title}</strong>${sub ? html`<span class="pop-sub">${sub}</span>` : ''}
+// (beside a line that names a place the title keeps its own line: 「編成」 stood as 編 over 成)
+const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="pop-title${sub ? ' nowrap' : ''}">${title}</strong>${sub ? html`<span class="pop-sub">${sub}</span>` : ''}
   <button type="button" class="hand-tool pop-x" data-act="hand-pop" data-pop="" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
 
 /** The build fan: the six buildings and the walls, each with the next copy's real cost, what it adds and how long it takes; one tap orders. */
@@ -401,7 +422,7 @@ function trainPop(FS, model) {
   const tok = unit => {
     const c = trainCost(unit, 100, FS.season?.programVersion, model.m.techs), can = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs) >= 100;
     return html`<button type="button" class="unit-tok${can ? '' : ' short'}" data-act="hand-unit" data-unit="${unit}" aria-pressed="${unit === d.unit ? 'true' : 'false'}">
-      ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[unit]]}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
+      ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${unitNameSoft(unit)}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
       <span class="unit-tok-good">${unitGood(unit)}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
   };
   // (the prototype's one line of why the guide opened this card stands first: a phone shows the list and the order, and puts the card's last lines away)
@@ -458,7 +479,7 @@ function musterPop(FS, model) {
   const line = waiting ? L`送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(FS.musterWait.untilBell)} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。` + (loadNote ? ' ' + loadNote + ' ' + L`決着が追いつくまで、送信待ちは自動で延ばします。` : '')
     : waitable ? (loadNote ? loadNote + ' ' : '') + L`${why} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。` : null;
   // (a low card: the board above it is where the tile is chosen)
-  return html`${popHead(L`編成`, html`${icon('pin')}${L`集める場所：`}<strong>${at}</strong>`)}
+  return html`${popHead(L`編成`, html`${icon('pin')}<span class="nowrap">${L`集める場所：`}</span><strong>${at}</strong>`)}
     <div class="pop-foot pop-muster">
       <div class="unit-toks unit-toks-row" role="group" aria-label="${L`兵種`}">${model.reserve.map(r => html`<button type="button" class="unit-tok unit-tok-small${r.troops < HOST_TROOPS.min ? ' short' : ''}" data-act="hand-unit" data-unit="${r.unit}" aria-pressed="${r.unit === d.unit ? 'true' : 'false'}">
         ${unitPic(f, r.unit, 30)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[r.unit]]}</strong><span class="unit-tok-str num">${fmtNum(r.troops)}</span></button>`)}</div>
@@ -542,6 +563,11 @@ function marchPop(FS, model) {
  */
 export function renderPop(FS, model) {
   if (!model?.pop) return '';
+  const card = popCard(FS, model);
+  // (the list of lit tiles is laid out as the card's own children, frontier.css `#hand-pop[data-pick="build"] >`: not wrapped)
+  return !card || (model.pop === 'build' && FS?.buildPick) ? card : inPhrases(card);
+}
+function popCard(FS, model) {
   if (model.pop === EXPEDITION_POP) return expeditionPop(FS, model);
   if (model.pop === OUTBOUND_POP && model.kind === 'host') return outboundPop(FS, model);
   if (model.kind === 'village') {
@@ -856,8 +882,8 @@ function expeditionPop(FS, model) {
     <p class="pop-line">${L`読み取り専用です。P,Q は確認する場所であり、行き先でも現在地の証明でもありません。`}</p>
     ${model.kind === 'village' ? html`<p class="pop-line">${L`この村が発行した軍勢の番号を入力してください。番号 0 も有効です。これは現在地や生存の証明ではありません。`}</p>
       <label class="pop-line">${L`軍勢の発行番号`} <input type="text" inputmode="numeric" autocomplete="off" maxlength="10" data-bind="expedition-sequence" value="${state.sequence ?? ''}"></label>` : html`<p class="pop-line">${L`選択した軍勢`}: ${model.host.id}</p>`}
-    <div class="pop-line"><label>P <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-p" value="${state.p ?? ''}" aria-label="P"></label>
-      <label>Q <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-q" value="${state.q ?? ''}" aria-label="Q"></label></div>
+    <div class="pop-line"><label class="nowrap">P <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-p" value="${state.p ?? ''}" aria-label="P"></label>
+      <label class="nowrap">Q <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-q" value="${state.q ?? ''}" aria-label="Q"></label></div>
     <p class="pop-line">${L`リング 128 より外の整数を、先頭のゼロや空白なしで入力してください。`}</p>
     <p class="pop-line">${L`接続したウォレットを支払者の候補として表示するだけです。署名・支払い・送信は行いません。`}</p>
     <div class="pop-foot"><button type="button" class="btn primary" data-act="expedition-inspect" ${raw(unavailable ? 'aria-disabled="true"' : '')}>${state.status === 'loading' ? L`もう一度確認` : L`確認する`}</button></div>
