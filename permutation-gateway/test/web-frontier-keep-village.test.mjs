@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { askToKeep, insideAnApp } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
+import { askToKeep, forgetsInAWeek, insideAnApp } from '../../permutation-server/web/frontier/fkeepvillage.mjs';
 import { guestJoin } from '../../permutation-server/web/frontier/screens/join.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 
@@ -34,6 +34,34 @@ test('a screen inside another app is known by what it says of itself; the browse
     ['Facebook', `${IPHONE} Mobile/15E148 [FBAN/FBIOS;FBAV/520.0]`], ['an Android web view', CHROME.replace('Pixel 9)', 'Pixel 9; wv)')], ['another iPhone app', `${IPHONE} Mobile/15E148`]]) assert.equal(insideAnApp({ ua, standalone: false }), true, name);
   for (const ua of [SAFARI, CHROME, FIREFOX, '']) assert.equal(insideAnApp({ ua, standalone: false }), false, ua);
   assert.equal(insideAnApp({ ua: `${IPHONE} Mobile/15E148`, standalone: true }), false, 'kept on the home screen');
+});
+
+const APPLE = 'Apple Computer, Inc.';
+test('the browsers built on WebKit forget a page after a week without a touch; the engine decides, not the name; a page that runs as an app of its own is spared', () => {
+  for (const [vendor, standalone, want] of [[APPLE, false, true], [APPLE, true, false], ['Google Inc.', false, false], ['', false, false]]) assert.equal(forgetsInAWeek({ vendor, standalone }), want, `${vendor} ${standalone}`);
+  assert.equal(forgetsInAWeek(), false, 'no browser at all');
+});
+
+test('the start screen names the week where the browser keeps one: what to do about it, and nothing about a home-screen icon, which an iPhone before iOS 26 opens in the browser again', t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), as = (ua, more = {}) => Object.defineProperty(globalThis, 'navigator', { value: { userAgent: ua, ...more }, configurable: true });
+  t.after(() => { own ? Object.defineProperty(globalThis, 'navigator', own) : delete globalThis.navigator; delete globalThis.matchMedia; setLang('ja'); });
+  const draw = () => String(guestJoin({}, { show: true, nation: null, asking: false, open: true, why: null, walletShown: false, arrived: false, wallets: 0 }, { faction: 2, name: 'X' })).replace(/<[^>]+>/g, ' ').replaceAll('&#39;', "'");
+  const WEEK = /7 日間さわらないページのデータを自動で消すことがあります。7 日に一度は開いて、どこかを押してください。/, SOME = /長く開かないと、データを自動で消すブラウザもあります/;
+  for (const [name, ua, more, week] of [['Safari on an iPhone', SAFARI, { vendor: APPLE, standalone: false }, true], ['Chrome on an iPhone', `${IPHONE} CriOS/140.0.7339.101 Mobile/15E148 Safari/604.1`, { vendor: APPLE, standalone: false }, true],
+    ['Safari on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15', { vendor: APPLE }, true], ['the home-screen page', SAFARI, { vendor: APPLE, standalone: true }, false],
+    ['Chrome', CHROME, { vendor: 'Google Inc.' }, false], ['Firefox', FIREFOX, { vendor: '' }, false], ['LINE on an iPhone', `${IPHONE} Mobile/15E148 Safari Line/15.6.0`, { vendor: APPLE, standalone: false }, false]]) {
+    as(ua, more);
+    for (const l of ['ja', 'en']) {
+      setLang(l); const text = draw();
+      assert.match(text, l === 'ja' ? /閲覧データを消すと、村には戻れません/ : /you cannot get back to the village/, name);
+      assert.equal((l === 'ja' ? WEEK : /delete a page's data by itself after 7 days without a tap on it\. Open the page and tap it at least once every 7 days\./).test(text), week, `${name}, ${l}`);
+      assert.equal((l === 'ja' ? SOME : /Some browsers clear the data by themselves/).test(text), !week, `${name}, ${l}`);
+      assert.doesNotMatch(text, /ホーム画面|Home Screen/i);
+    }
+  }
+  // (a Mac's page in the Dock says so only through its display mode)
+  as(SAFARI.replace('iPhone; CPU iPhone OS 18_5 like Mac OS X', 'Macintosh; Intel Mac OS X 10_15_7'), { vendor: APPLE }); globalThis.matchMedia = q => ({ matches: q === '(display-mode: standalone)' }); setLang('ja');
+  assert.doesNotMatch(draw(), WEEK);
 });
 
 test('the start screen says what loses the village, in both languages, only where a start is open; the app hint only inside an app', t => {
