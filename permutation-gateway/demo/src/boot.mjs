@@ -16,6 +16,7 @@ import { createLive as makeLive } from '../../screens/liveworld.mjs';
 import { keyFromSeed, verify } from '../../../permutation-server/web/session.mjs';
 import { initKernel } from './kernel.mjs';
 import { WAR_SAVE_KEY, adoptLegacy, createClock, createRecorder, openSlot, readSave, replay, slotKey, worldOf } from './save.mjs';
+import { loadBook, revealMaterial } from '../../../permutation-server/web/frontier/marchbook.mjs';
 import { pageMode, parseSeed, newSeed, rematchUrl } from './warmode.mjs';
 import { DEMO } from 'demo:config';
 
@@ -256,7 +257,34 @@ ready().catch(e => log.errors.push(`world: ${e?.message ?? e}`));   // (made at 
  */
 const withDemo = (body, crypto) => (body && typeof body === 'object' && body.sample ? { ...body, sample: { ...body.sample, demo: { live: DEMO.liveUrl, save: { ...SAVER.state(), restore: RESTORE, ...SWAP }, crypto, war: WAR } } } : body);
 
+/**
+ * (lane6-asleep) A march is sealed, and the page opens the seal in the first seconds of its arrival turn. A tab in the
+ * back or a locked phone opened nothing, and the player lost half the army without a fight. So right after a march is
+ * sent its material — the page's own march book, in this browser's storage — is left with the demo's world, which opens
+ * it at the arrival turn if the page has not (screens/liveworld.mjs keepRoute). An input of the world as every POST:
+ * the save replays it. Not in a room: there a march is no sealed order of this page.
+ */
+const KEEP_PATH = '/gw/f/sample/keep';
+const LEFT = new Set();
+async function leaveMarches(live) {
+  if (ONLINE || live.orders.at(-1)?.name !== 'Depart' || !live.orders.at(-1).ok) return;
+  for (const k of Object.keys(LS ?? {}).filter(k => k.startsWith('ps-fmarch:'))) {
+    for (const e of loadBook({ get: x => LS.getItem(x) }, k)) {
+      if (['revealed', 'settled', 'failed'].includes(e.state) || e.arriveBell < live.turn() || LEFT.has(e.commit_hex)) continue;
+      const body = JSON.stringify(revealMaterial(e));
+      const r = await SAVER.post('POST', KEEP_PATH, body, () => live.relay('POST', KEEP_PATH, JSON.parse(body)));
+      if (r?.body?.ok) LEFT.add(e.commit_hex);
+    }
+  }
+}
+
 async function route(method, url, bodyText) {
+  const r = await serve(method, url, bodyText);
+  // (a march that could not be left is still opened by the page itself: said in the log, never the player's error)
+  if (method === 'POST' && url.pathname.endsWith('/gw/f/relay') && r?.body?.ok) await leaveMarches((await ready()).live).catch(e => log.errors.push(`keep: ${e?.message ?? e}`));
+  return r;
+}
+async function serve(method, url, bodyText) {
   const path = url.pathname.replace(/^.*\/null(?=\/)/, '');
   if (path === '/coop/config') return { status: 204 };
   if (path.startsWith('/coop/')) return json(404, { code: 'NotFound' });
