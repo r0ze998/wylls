@@ -25,7 +25,9 @@ test('the host table fits the paper: names whole, the stance and the result may 
   assert.match(css, /@supports not \(word-break: auto-phrase\) \{\s*:lang\(ja\) \.report \.stores td \{ word-break: keep-all; \}/);
   assert.match(css, /:lang\(ja\) \.report :is\([^{]*\) \{ word-break: auto-phrase; \}/);
   // a phone of 360 px or less: four columns of 14 px letters need up to 336 px of its 332
-  assert.match(css, /@media \(max-width: 374px\) \{ \.report \.stores \{ font-size: var\(--t1\); \} \}/);
+  const small = css.match(/@media \(max-width: 374px\) \{\n([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.match(small, /\.report \.stores \{[^}]*font-size: var\(--t1\); \}/); assert.match(small, /\.report \.stores :is\(th, td\) \{ padding-left: 2px; padding-right: 2px; \}/);
+  assert.match(small, /\.report \.doc-titles \{ flex-basis: 100%; \}/, 'the province does not run under the turn');
 });
 
 test('on a phone "Copy" is 44 px high', () => {

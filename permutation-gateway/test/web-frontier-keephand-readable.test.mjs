@@ -41,6 +41,13 @@ test('a row\'s name and its holder may go to a second line where they were cut; 
   for (const box of ['name', 'holder']) { const rule = css('conquest-hand.css').match(new RegExp(`\\n\\.kh-row-${box} \\{([^}]*)\\}`))?.[1]; assert.ok(rule); assert.doesNotMatch(rule, /white-space/, `.kh-row-${box} itself wraps`); }
 });
 
+test('on a phone of 375 px or less the odds are not squeezed out by the figures beside them, and at 320 px they have a line of their own', () => {
+  const sheet = css('conquest-hand.css'), at = w => { const i = sheet.indexOf(`@container (max-width: ${w}px) { .kh-row {`); assert.ok(i > 0, `${w} px`); return sheet.slice(i, sheet.indexOf('\n', i)); };
+  assert.ok(sheet.indexOf('@container (max-width: 679px) { .kh-row {') < sheet.indexOf('@container (max-width: 339px) { .kh-row {'), 'the narrower rule comes later');
+  assert.match(at(339), /\.kh-row \{ grid-template-columns: auto minmax\(min-content, 1fr\) max-content; \} \.kh-fig-odds \{ grid-template-columns: 16px minmax\(min-content, 1fr\); \}/);
+  assert.match(at(309), /\.kh-row \{ grid-template-columns: minmax\(0, 1fr\) auto; \} \.kh-fig-odds \{ grid-column: 1 \/ -1; order: 1; \}/);
+});
+
 test('a province named by its coordinates alone is not parted', () => { assert.match(card([row(0, 0)]), /<span class="nowrap">州 0,0<\/span><\/strong>/); });
 
 test('the coordinates are as clear as the words before them (they were faded to 3.9 : 1)', () => assert.doesNotMatch(card([row(12, -3)]), /kh-coords/));
