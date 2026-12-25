@@ -1,0 +1,87 @@
+// (2026-12-26, launch) A MARCH FROM END TO END on this machine: the simulated World 4 and its scripted operator
+// (permutation-gateway/screens/w4: World 4's own season numbers, land, keeps and battles, in memory), the REAL public MCP
+// server in front of them on a loopback port, and a player's REAL local bridge (src/play-bridge.mjs) that talks to that
+// server and reads that world. No chain, no network beyond 127.0.0.1, no installed package.
+// KEY-FREE: nobody here has a key. What a player or the operator's payer "signs" is a fixed stand-in that names them and
+// the message (screens/w4/operator.mjs `standIn`), and this gateway compares messages byte for byte, never a signature.
+//
+// What the operator of screens/w4 does not serve, the village acts, is served here, as its own march route does it.
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createW4, GENESIS_TS, FIRST_TURN, TURN_SECS } from '../../../../permutation-gateway/screens/w4/world.mjs';
+import { HOST, GATEWAY as OPERATOR, address, standIn, operatorOf } from '../../../../permutation-gateway/screens/w4/operator.mjs';
+import { provinceDistance, REACH_PROVINCES } from '../../../../permutation-gateway/src/frontier/local-play-operator-march.mjs';
+import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
+import { parseTransaction, wireTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
+import { playServer, GATEWAY, HERALD } from '../test/play-fixture.mjs';
+import { createRemote } from '../src/play-remote.mjs';
+import { createBridge } from '../src/play-bridge.mjs';
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const freeSite = v => Array.from({ length: v.siteCount }, (_, s) => s).find(s => v.siteMirror[s].state === 0);
+/** Keeps of other nations within `d` provinces of `x` that can be taken at all (those of the heartland cannot). */
+export const keepsNear = (w, x, nation, d = REACH_PROVINCES) => w.provinces().filter(v => v.keep.tile !== null && !(v.keep.flags & 1) && v.keep.holder !== nation && provinceDistance(v, x) <= d);
+/** Every keep but those of `keep` is too strong for anybody here. */
+export const onlyKeeps = (w, keep) => { for (const v of w.provinces()) v.keep.troops = keep.some(k => k.p === v.p && k.q === v.q) ? Math.min(v.keep.troops, 100) : 5_000; };
+
+/**
+ * → `{w, op, clock, server, player, bridge, ask, until, pass, close}`. `clock.t`: the world's time in seconds (nothing moves by
+ * itself); `op`: the operator (`op.over`: its switches, `op.seen.marches`: what it was asked); `mode`, `limits`: the server's
+ * play settings; `keeper()`: seconds after a turn's end until a province is resolved.
+ */
+export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 400, keeper = null, mode = 'on', limits = {} } = {}) {
+  const real = globalThis.fetch, clock = { t: GENESIS_TS + TURN_SECS * turn + into };
+  const w = await createW4({ seed, now: () => clock.t, ...(keeper ? { resolveAfter: keeper } : {}) }), op = operatorOf(w, clock);
+  const landed = new Map(), acts = [];
+  function act(body) {
+    const wire = Buffer.from(body.transaction_b64, 'base64'), tx = parseTransaction(wire), [payer, session] = tx.accountKeys, dry = w.dry(wire);
+    if (dry.err) return json(422, { code: 'LocalActRejected', error: 'LocalActRejected', detail: { err: dry.err } });
+    const r = w.submit(wireTransaction(tx.message, { [payer]: standIn('payer', tx.message), [session]: tx.signatures[1] }));
+    landed.set(r.signature, r.err ? 'failed' : 'landed'); acts.push({ name: body.name, wallet: body.wallet, turn: r.turn });
+    return json(200, { status: 'submitted', name: body.name, signature: r.signature, sponsored: true });
+  }
+  /** The server's one way out: the operator's gateway, and the world's herald. */
+  const gw = { fetch: async (url, init = {}) => {
+    const u = new URL(String(url)), rest = `${u.pathname}${u.search}`;
+    if (u.origin !== GATEWAY) return op.fetch(`${HOST}${rest}`, init);
+    if (u.pathname === '/f/devnet-play/act/sponsored' && init.method === 'POST') return act(JSON.parse(init.body));
+    const own = u.pathname.startsWith('/f/tx/') ? landed.get(decodeURIComponent(u.pathname.slice(6))) : null;
+    return own ? json(200, { state: own, slot: 9 }) : op.fetch(`${OPERATOR}${rest}`, init);
+  } };
+  const server = await playServer(gw, { mode, limits, program: w.program, clock: { get t() { return clock.t * 1000; } }, worldUrl: HOST, herald: createHerald({ base: HERALD, fetch: gw.fetch }) });
+  // (the player's own computer: the world's public address, the server on its port, and nothing else)
+  globalThis.fetch = async (url, init) => { const { origin } = new URL(String(url)); if (origin === HOST) return op.fetch(url, init); if (origin === server.origin) return real(url, init); throw new TypeError(`${origin}: nothing else is asked`); };
+  const root = mkdtempSync(path.join(tmpdir(), 'mcp-march-'));
+  let live = null;
+  const ask = async (name, args = {}) => (await live.callTool(name, args)).structuredContent;
+  return {
+    w, op, clock, server, acts,
+    /** A player with a village of `nation` (its starter army of 500 spearmen) near a keep it could take, or at `home`. */
+    player(name, { nation = 2, near = v => keepsNear(w, v, nation).length > 0, home = null, village = {} } = {}) {
+      const v = home ?? w.provinces().find(x => x.ring >= 2 && x.ring <= 3 && w.nationOf(x.p, x.q) === nation && freeSite(x) !== undefined && near(x));
+      if (!v) throw new Error(`no home for nation ${nation}`);
+      const at = home ?? { p: v.p, q: v.q, site: freeSite(v) }, wallet = address(`${name}: its wallet`), session = address(`${name}: its session key`);
+      w.join({ wallet, session, nation });
+      const H = w.found({ wallet, ...at, ...village });
+      return { name, nation, home: at, H, dir: path.join(root, name), keys: { wallet: { address: wallet, signMessage: b => standIn(`${name}: its wallet`, b) }, session: { address: session, signMessage: b => standIn(name, b) } } };
+    },
+    /** Its bridge, started (again, over the same directory: after a restart). One at a time. */
+    bridge(p, { limits: own = {}, deps = {} } = {}) {
+      live?.close();
+      mkdirSync(p.dir, { recursive: true });
+      live = createBridge({ remote: createRemote({ url: server.url, wait: async () => {} }), keys: p.keys, dir: p.dir, nation: p.nation, now: () => clock.t * 1000, limits: own,
+        deps: { followTries: 2, relayPendingWaitMs: 0, marches: { tries: 2, every: 0 }, ...deps } });
+      return live;
+    },
+    ask,
+    /** Asks `tool` every `every` seconds of the world's time, for `turns` turns at most. → the first answer that is `ok`, or null. */
+    async until(ok, { tool = 'play_options', turns = 8, every = 60 } = {}) {
+      for (const end = w.turn() + turns; w.turn() < end; clock.t += every) { const r = await ask(tool); if (ok(r)) return r; }
+      return null;
+    },
+    /** Time goes on by `secs` (a turn is TURN_SECS). */
+    pass(secs = TURN_SECS) { clock.t += secs; w.settle(); },
+    async close() { live?.close(); globalThis.fetch = real; rmSync(root, { recursive: true, force: true }); await server.close(); },
+  };
+}

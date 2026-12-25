@@ -8,9 +8,10 @@
 //        [--nation 0-5]                          the nation to enter (default: from the player's address)
 //        [--token-file <file>]                   a public API key, when the server asks for one (never on argv)
 //        [--max-sends-day 48] [--min-gap-ms 20000]   the player's OWN limits, inside the server's and the operator's
+//        [--max-marches-day 4]                   … and of its marches, where the operator pays them (0-10; 0: none)
 //
 // What it holds: two TEST-only key files it makes itself on first run (mode 0600, in --dir): the player's key (signs the
-// entry and the first village; holds no SOL and is never funded) and its session key (signs every act). Only public
+// entry and the first village; holds no SOL and is never funded) and its session key (signs every act and march). Only public
 // addresses and signatures ever leave this process; no tool shows a key. TEST network only: never put a real key here.
 // What it sends: transactions it signed, to the public MCP server's play tools, which forward them to the operator's
 // sponsored relay inside daily caps (src/public-play.mjs). It reads its own records from the world's public herald.
@@ -38,7 +39,7 @@ export async function main(argv = process.argv.slice(2)) {
   } catch (e) { note(e.message); return 2; }
   note(`player ${keys.wallet.address} (session ${keys.session.address}); files in ${o.dir}; server ${o.server}`);
   const remote = createRemote({ url: o.server, token });
-  const bridge = createBridge({ remote, keys, dir: o.dir, herald: o.herald, nation: o.nation, limits: { maxSendsDay: o.maxSendsDay, minGapMs: o.minGapMs } });
+  const bridge = createBridge({ remote, keys, dir: o.dir, herald: o.herald, nation: o.nation, limits: { maxSendsDay: o.maxSendsDay, maxMarchesDay: o.maxMarchesDay, minGapMs: o.minGapMs } });
   const handle = createStdioHandler(bridge);
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   let pending = Promise.resolve();

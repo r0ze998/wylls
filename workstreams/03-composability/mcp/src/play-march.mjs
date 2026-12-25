@@ -1,0 +1,111 @@
+// (2026-12-26) The MARCHES of the local play bridge, as its player hears of them. PURE: no file, no socket, no clock, no
+// key, no package.
+//
+// The march itself (which keep, the route, the sealed order, its one send, what became of it) is ⑬'s march port,
+// workstreams/13-citizens/resident/devnet/march.mjs, over the page's own march flow; whether one may be ordered now is ⑬'s
+// rule (resident/local/war.mjs). The port keeps to itself WHERE an army goes, because a resident's log is public. This
+// bridge talks to the one player whose army it is, on that player's own machine: it says all the port tells it
+// (`places()`: `{next: {id, to} | null, marches: [{host, kind, to, troops, turn, arriveBell, end}]}`; a port without it is
+// fine: then the nation, the guard and the distance are said).
+import { NATION_NAMES } from './world-guide.mjs';
+
+const nation = id => NATION_NAMES[id] ?? null;
+const whole = n => (Number.isFinite(Number(n)) ? Math.floor(Number(n)) : null);
+const turns = n => `${n} turn${n === 1 ? '' : 's'}`;
+const spot = to => ({ p: to.p, q: to.q, tile: to.tile });
+const idOf = m => `${m.kind === 'defend' ? 'defend' : 'march'}:${m.host}`;
+/** A choice of `play_act` that sends an army. */
+export const isMarch = choice => /^(march|defend):/.test(String(choice));
+
+/** What the one march of a look (`war`) is aimed at, enough to know it again; null without one. `places`: the port's `places()`, or null. */
+export function aimOf(war, places = null) {
+  const m = war?.march;
+  if (!m) return null;
+  const to = places?.next?.id === m.id ? places.next.to : null;
+  return { id: idOf(m), holder: m.holder, guard: m.guard, to: to ? spot(to) : null };
+}
+/** The same keep as far as can be known: by its place, or without one by who holds it and its guard. */
+export function sameAim(a, b) {
+  if (!a || !b || a.id !== b.id || a.holder !== b.holder) return false;
+  return a.to && b.to ? a.to.p === b.to.p && a.to.q === b.to.q && a.to.tile === b.to.tile : a.guard === b.guard;
+}
+
+/** The march of a look in the player's words: `{why, march}` for its line in `play_options`. */
+export function tellMarch(war, places = null) {
+  const m = war.march, { to } = aimOf(war, places), keep = to ? `the keep of province ${to.p},${to.q}` : 'a keep';
+  const way = `${turns(m.turns)} away, arrives in turn ${m.arriveBell}`;
+  return {
+    why: m.kind === 'defend' ? `your army of ${whole(m.troops)} to ${keep} of your own nation, which another nation is taking (${way})`
+      : `your army of ${whole(m.troops)} to ${keep} held by ${nation(m.holder)}, guarded by ${whole(m.guard)} (${way}); it has to stand there until the keep is taken`,
+    march: { kind: m.kind, troops: whole(m.troops), heldBy: nation(m.holder), guard: whole(m.guard), turnsAway: m.turns, arriveTurn: m.arriveBell, ...(to ? { to } : {}) },
+  };
+}
+
+/** The note of `play_options` on marches when none is among the options, else null. `war`: the look; null: this bridge was started without marches. */
+export function marchNote(war) {
+  if (war === null) return 'Marches: none, this bridge was started with --max-marches-day 0.';
+  if (!war.on) return `Marches: none now (${war.why ?? 'not known'}).`;
+  if (war.march) return null;
+  const why = war.why ?? (war.hosts > 0 && war.ready === 0 ? 'no army of yours is ready to leave' : 'no keep in reach that your nation sees and an army of yours is strong enough for (1.5 times its guard)');
+  return `Marches: open here, none to order now (${why}).`;
+}
+/** What to expect after a march that left, or that may have; nothing to add for one that did not. */
+export function marchNext(outcome, march) {
+  if (outcome === 'landed') return { next: `It is on its way and arrives in turn ${march.arriveTurn}; where it goes stays sealed until then. play_status says how it ended.` };
+  if (outcome === 'unknown') return { next: 'Whether it left is not known yet: no other march is ordered until it is. play_status says what became of it.' };
+  return {};
+}
+/** What this bridge never offers, though the guide explains it. */
+export const NEVER_OFFERED = 'Never offered by this bridge: marching to a keep of your own choice, raiding or besieging villages, camps, and wide land. The guide explains them because you see them on the map.';
+
+/** How a march can end (the rules\' eight outcomes), as a player reads it. */
+const ENDS = Object.freeze({ Stays: 'held the field and stands there', Withdrew: 'lost the field and withdrew to the next tile', Bounced: 'was pushed back home without loss', Retreated: 'retreated home',
+  Destroyed: 'was destroyed', BouncedUnranked: 'was sent home without loss: too many armies of your nation arrived there', Routed: 'was routed: half its troops and stamina are lost', BadSeal: 'was lost: its seal did not open' });
+/** What became of a march whose answer was lost. */
+const FOUND = Object.freeze({ landed: 'it did leave and is on its way', other: 'that army is on its way under another order', failed: 'the world refused it; the army did not move',
+  expired: 'it never left; the army is where it was', never: 'it never left; the army is where it was', past: 'its arrival turn is over and nothing of it is left to see; look where the army stands' });
+
+/** One line of the port's log (`step: 'march'`) as news for the player: `{turn, says, …}`, or null for a line that is none. */
+export function marchNews(l) {
+  if (l?.step !== 'march') return null;
+  const at = typeof l.to === 'string' ? l.to.split(',').map(Number) : null, keep = at ? `the keep of province ${at[0]},${at[1]}` : 'the keep', c = l.castle ?? null;
+  const more = { ...(at ? { to: spot({ p: at[0], q: at[1], tile: at[2] }) } : {}),
+    ...(c ? { keep: { heldBy: nation(c.holder), guard: whole(c.guard), ...(nation(c.contender) ? { beingTakenBy: nation(c.contender), turnsHeld: c.progress, turnsNeeded: c.of } : {}) } } : {}) };
+  if (l.what === 'answered') return { turn: l.turn ?? null, says: `the march whose answer was lost: ${FOUND[l.state] ?? l.state}` };
+  if (l.what === 'ended') return { turn: l.arrived ?? l.turn, says: `your army of ${whole(l.sent)} reached ${keep} and ${ENDS[l.end] ?? l.end}: ${whole(l.left)} left${l.stands === 'home' ? ', at home now' : ''}`, ...more };
+  if (l.what === 'taken') return { turn: l.turn, says: `${keep} belongs to your nation now`, ...more };
+  if (l.what === 'not-taken') return { turn: l.turn, says: `${keep} was not taken: your army stands there no longer`, ...more };
+  return null;
+}
+
+/** The marches of `play_status`. `view`: the port's; `news`: marchNews of this start, oldest first. */
+export function marchesView(view, places, news) {
+  const under = places?.marches?.filter(m => !m.end).map(m => ({ kind: m.kind, troops: whole(m.troops), to: spot(m.to), leftInTurn: m.turn, arriveTurn: m.arriveBell }));
+  return { open: view.paidNow, sentToday: view.sentToday, myLimitPerDay: view.perDay, onTheWay: under ?? view.onTheWay, ...(news.length ? { news: news.slice(-5) } : {}) };
+}
+
+/**
+ * ⑬'s march port for ONE order the player asked for (`play_act {choice}`). ⑬'s runner keeps a turn back for a march that a
+ * late province still holds up, and plans the march anew at every look: right for a resident that decides by itself, but
+ * here somebody has decided.
+ *   another order    no march is put before the runner, so its turn is not kept back for one
+ *   march, defend    only to the keep the player was shown (`shown`: id → aimOf); else nothing is sent, and `changed()` is
+ *                    what is on offer now: `{why, aim, march: tellMarch()}` (the caller notes it as shown once it has told it)
+ *   suggested        the rule's own pick: the port as it is
+ */
+export function chosenWar({ port, choice, shown, places = () => null }) {
+  let changed = null;
+  return {
+    changed: () => changed,
+    async look(obs) {
+      changed = null;
+      const w = await port.look(obs);
+      if (!w?.on || choice === 'suggested') return w;
+      if (!isMarch(choice)) return { ...w, march: null, ...(choice.startsWith('muster:') ? {} : { muster: null }) };
+      const now = aimOf(w, places());
+      if (!now || sameAim(shown.get(choice), now)) return w;
+      changed = { why: now.id !== choice ? 'that march is not on offer any more; this one is' : shown.has(choice) ? 'this army would go to another keep now than the one you were shown' : 'you had not been shown yet where this army goes', aim: now, march: tellMarch(w, places()) };
+      return { ...w, march: null };
+    },
+  };
+}
