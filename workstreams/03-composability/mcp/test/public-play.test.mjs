@@ -85,7 +85,7 @@ test('W2 on: listed with honest annotations; only allow-listed routes are reache
     const session = init.headers.get('mcp-session-id');
     const xff = { 'x-forwarded-for': '198.51.100.9, 203.0.113.5' };   // (the right-most entry is the proxy's word)
     const info = await s.tool('get_play_info', {}, { session, headers: xff });
-    assert.deepEqual(info.out.operatorPays, { entry: true, firstVillage: true, acts: true, actCommands: ['Harvest', 'Build', 'Train', 'Muster', 'TerritoryClaim'], fee: '10000' });
+    assert.deepEqual(info.out.operatorPays, { entry: true, firstVillage: true, acts: true, actCommands: ['Harvest', 'Build', 'Train', 'Muster', 'TerritoryClaim'], fee: '10000', marches: false });
     assert.equal(info.out.server.mode, 'on'); assert.equal(info.out.worldUrl, 'https://world.example'); assert.equal(info.out.sponsorToday.available, true);
     assert.equal((await s.tool('get_play_relay', {}, { session, headers: xff })).out.body.feePayer, POOL);
     assert.equal((await s.tool('get_play_act_context', { wallet: PLAYER }, { session, headers: xff })).out.body.fee_payer, POOL);
