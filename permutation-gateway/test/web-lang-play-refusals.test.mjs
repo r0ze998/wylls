@@ -41,15 +41,15 @@ test('the refusals never say "settle" on the play screen, nor "holding" for a vi
 
 test('the reworded refusals say what the Japanese says', () => {
   const want = {
-    CapturePending: 'The capture is being processed. Act once its result is confirmed.',
+    CapturePending: 'The capture is being processed. Wait until its result is confirmed.',
     RaidState: 'There is no raid on this caravan waiting to be resolved, or it is already resolved.',
     StakeUnsettled: 'The siege\'s result has not been collected yet.',
     SiegeBusy: 'This host is already taking part in a siege.',
     HoldingsFull: 'You already hold as many villages as you can.',
     NotBesiegeable: 'This village cannot be besieged now.',
     FrontierProtected: 'This village is in its frontier protection period.',
-    VaultSite: 'A storehouse cannot be built on this tile (impassable, a village, the keep, a camp or a storehouse already).',
-    StructureSite: 'This structure cannot be built on this tile (impassable, a village, the keep, a camp or a structure already).',
+    VaultSite: 'A storehouse cannot be built on this tile (impassable, a place for a village, the keep, a camp or a storehouse already).',
+    StructureSite: 'This structure cannot be built on this tile (impassable, a place for a village, the keep, a camp or a structure already).',
   };
   for (const [n, e] of Object.entries(want)) {
     assert.ok(ERROR_NAMES.includes(n), n);

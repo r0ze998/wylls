@@ -1441,7 +1441,7 @@ export default {
   '記録の署名': 'Record signature',
   '第{0}ターンから：{1}が砦のマスを占拠中': 'From turn {0}: {1} holds the keep\'s tile',
   '第{0}〜{1}ターン：{2}が砦のマスを占拠': 'Turns {0}–{1}: {2} held the keep\'s tile',
-  '{0} ターン': n => plural(n, '{0} turn', '{0} turns'), '（守りきられた）': '(the keep held)',
+  '{0} ターン': n => plural(n, '{0} turn', '{0} turns'), '（守りきられた）': '(the keep did not fall)',
   '占領：チェーンの記録を読んだものです（このブラウザでは計算し直していません）': 'Capture: read from its chain record (not recomputed here)',
   'あなたの国が保持': 'Held by your nation',
   '敵の軍勢が砦のマスを {0} ターン続けて保つと、州はその国のものになります。': 'A hostile host that holds the keep\'s tile for {0} consecutive turns takes the province for its nation.',

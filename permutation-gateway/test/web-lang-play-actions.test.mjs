@@ -69,7 +69,7 @@ test('an undecided cost is "undecided", never "unsettled"', () => {
 test('the walls block says when another work on the walls can be ordered', () => {
   assert.ok(src('hud/orderparts.mjs').includes("case 'WallsBusy': return L`城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです`;"));
   assert.equal(en(() => L`城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです`),
-    'At most two works on the walls can wait at once. Another can be ordered once an earlier one is finished and its turn is resolved.');
+    'Already two works on the walls. Order the next when one is finished and its turn is resolved');
 });
 
 // 守備兵 N and the turns to take a border tile: one of a thing is singular, and a keep whose garrison nobody has read
