@@ -21,14 +21,12 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 import { FrontierMap } from '../../permutation-server/web/frontier/map/fmap.mjs';
 import { redrawLoop } from '../demo/src/redraw.mjs';
 import { goalAlerts, FLASH_MS } from '../demo/src/goalhud.mjs';
-import { startGoalHud, loadLateWords } from '../demo/src/goalhud.mjs';
+import { startGoalHud } from '../demo/src/goalhud.mjs';
 import { startCampHud } from '../demo/src/camphud.mjs';
 import { startTravelHud } from '../demo/src/travelhud.mjs';
 // (lazy-pathfx: the goal card waits for the path effects' chunk before its first record; loaded here first, so a
 //  hand-called poll finds it in the module cache — in the page it is fetched beside the card's start)
 import '../demo/src/pathfx-lazy.mjs';
-// (lane 6: the notices' later words are a chunk of their own as well, there before the first look)
-await loadLateWords();
 
 const SEASON = /season|シーズン/i;
 

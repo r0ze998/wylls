@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
-import { adviceOf } from '../screens/demoadvice.mjs';
+import { adviceOf } from '../demo/src/demoadvice.mjs';
 import * as R from '../screens/rules.mjs';
 import * as N from '../demo/src/nextbtn.mjs';
 import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';

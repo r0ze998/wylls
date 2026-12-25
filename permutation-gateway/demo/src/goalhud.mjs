@@ -760,21 +760,30 @@ export const TEXT = {
   },
 };
 /**
- * (lane 6, 2026-12-26: the page's first load) The words that are only needed later in a match, and the sentences made of them, come in a chunk of their
- * own (goalwords-late.mjs); the words are put beside TEXT when they are here. Without them — the first moments, or a chunk that cannot be had — the card
- * says what it said before there were such words (`plainModel`), and a notice made of them is not told (`tellable`); nothing else waits. Asked for again
- * half a minute after a failure (pollOnce). → a promise: whether they are here.
+ * (lane 6, 2026-12-26: the page's first load) The words that are only needed later in a match, and the sentences made of them, come in the page's late
+ * chunk (goalwords-late.mjs, by pathfx-lazy.mjs; pathModsOf puts them beside TEXT). The card's first record waits for that chunk's first try, so they are
+ * there from the first look. Without them — that try failed; there is one more — the card says what it said before there were such words (`plainModel`),
+ * and a notice made of them waits for them (`tellable`; startGoalHud's `owed`): it is told late, or not at all, but nothing false is said instead.
  */
-let late = null, lateAsked = null;
-export const loadLateWords = (get = () => import('./goalwords-late.mjs')) => (lateAsked ??= get().then(m => { const x = m.lateWords({ turnsEn, whenEn, whenJa, manyEn, num, nationName }); for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]); late = x; return true; })
-  .catch(() => { setTimeout(() => { lateAsked = null; }, 30_000)?.unref?.(); return false; }));
-/** Loaded as a page's module (a test without a page asks when it wants them, and nothing waits for them there). */
-const IN_PAGE = !!globalThis.document;
-if (IN_PAGE) loadLateWords();
+let late = null;
+export function takeLateWords(make) {
+  const x = make({ turnsEn, whenEn, whenJa, manyEn, num, nationName });
+  for (const l of ['en', 'ja']) Object.assign(TEXT[l], x.words[l]);
+  late = x;
+}
 /** Whether alert `a` is said with the late words only. */
-const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
+const needsLate = a => ['held', 'decides', 'endgame', 'ruin', 'castleIn', 'stoodLost', 'stoodHeld', 'routed'].includes(a.kind) || (a.kind === 'captured' && !!a.late) || ((a.kind === 'dipRival' || a.kind === 'dipChosen') && !!a.last);
 /** Whether alert `a` can be told now: it needs none of the late words, or they are here. */
 export const tellable = a => !!late || !needsLate(a);
+/**
+ * What is news between the records `base` and `g` and not told yet (goalAlerts). A notice whose words are not here is not told; `owed` is then the record it
+ * was missed at, and once the words are here what is still so since then is told too. → `{fresh, owed}`. Pure but for the words.
+ */
+export function newsOf(base, g, attacked, opt, told, owed = null) {
+  const news = (b, hits) => goalAlerts(b, g, hits, opt).filter(a => !told.has(a.key) && tellable(a)), fresh = news(base, attacked);
+  if (late && owed) fresh.push(...news(owed, []).filter(a => needsLate(a) && !fresh.some(b => b.key === a.key)));
+  return { fresh, owed: late ? null : owed ?? base };
+}
 /** The card's model without what only the late words can say. */
 const plainModel = m => ({ ...m, unjudged: null, lateCastles: false, inbound: null, rivals: (m.rivals ?? []).map(({ open, ...r }) => r), ...(m.exploration ? { exploration: { ...m.exploration, unjudged: null } } : {}) });
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -2294,7 +2303,7 @@ function alertWords(a, fact = false) {
   if (a.kind === 'lostOwn') return `${t.warnLostOwn(cn, nationName(a.holder), a.bell)}${there}`;
   if (a.kind === 'ownMoved') return t.warnOwnMoved(cn, nationName(a.holder), nationName(a.from), a.bell);
   if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
-  if (a.kind === 'captured') return ((a.late && t.tookCastleLate) || t.tookCastle)(cn, a.bell, a.hold ?? 20);
+  if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
   if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
   return `${t.warnLost(cn, nationName(a.holder), a.bell)}${there}`;
 }
@@ -2656,7 +2665,11 @@ let pathModsP = null;
  *  (fix-lp76, Q-LP76-2 (a): the chunk is asked for once more after a failed fetch — pathfx-load.mjs, on `online` or ~15 s
  *   later; the card does not wait for that: when it arrives the next poll makes the economy presentation and the next
  *   render draws the marker standard) */
-const pathModsOf = x => ({ createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents });
+//  (lane 6: adviceOf, what the seat can order now, comes with it; without it the start buttons stand as they did before there was one — startCan)
+const pathModsOf = x => {
+  if (x.lateWords) takeLateWords(x.lateWords);
+  return { createEconomyFx: x.createEconomyFx, markerStandardSvg: x.markerStandardSvg, pathEvents: x.pathEvents, adviceOf: x.adviceOf };
+};
 function pathFxReady() {
   pathModsP ??= pathFxFirst().then(x => {
     pathMods = x ? pathModsOf(x) : {};
@@ -3600,14 +3613,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
-  // (the world's advice is worked out by a part of its own, fetched now and not before the page is up; without it the start
-  //  buttons stand as they did before there was one — startCan)
-  let adviceOf = null;
-  import('../../screens/demoadvice.mjs').then(m => { adviceOf = m.adviceOf; }, () => {});
   let map = null, last = null, advice = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', platesHtml = '', recKey = '';
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
-  let prevRec = null, clashAfter = null, flashUntil = 0, guards = new Map();
+  // (owed: the record since which a notice waits for its words — newsOf)
+  let prevRec = null, owed = null, clashAfter = null, flashUntil = 0, guards = new Map();
   // (Q-V365-1 (b): the save's section of the last told record, read once — the page's first record is compared with it)
   const section = globalThis.__wyllsDemo?.section ?? null;
   let restored = null, toldKey = '';
@@ -3958,9 +3968,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   let liveRef = null;
   async function warn(live, g) {
-    if (!lateOver) return;
     // (Play again / Start over makes a new world: nothing of the old one is compared or told)
-    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); chron.clear(); ended = null; endedSci = null; endedEco = null; endedDip = null; if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
+    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; owed = null; told.clear(); alertAt.clear(); chron.clear(); ended = null; endedSci = null; endedEco = null; endedDip = null; if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = owed = null; }
     // (fix-loop38, loop-play38 nit-4: the castles' changes of hands, also after a result, for the chronicle — screens/chronicle.mjs
     //  chronicleRows `castles`; oldest first, as the conquest keeps' events. No redraw is asked for them: a castle changes
     //  hands in a clash, whose own CLASH record the page's chronicle poll reads and draws — and the panel is asked to redraw
@@ -3988,11 +3997,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-0730-ui: a phone waits for the turn banner — not when the result came with it: no turn banner is written then)
     const cbOnPhone = cbs.length && cbPhone() ? cbs.at(-1) : null;
     if (cbs.length) showCouncil(cbs.at(-1), cbOnPhone && !g.result ? COUNCIL_PHONE_WAIT_MS : 0);
-    const fresh = goalAlerts(base, g, attacked, { canMarch: !!advice?.march?.ok }).filter(a => !told.has(a.key) && tellable(a));
+    const news = newsOf(base, g, attacked, { canMarch: !!advice?.march?.ok }, told, owed), { fresh } = news;
+    owed = news.owed;
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)
     const rec = toldRecord(g, ended, endedSci, endedEco, endedDip), k = rec ? JSON.stringify({ c: rec.castles, p: rec.progress, a: rec.routs ?? null, s: rec.stood ?? null, i: rec.inbound ?? null, d: rec.dug ?? null, r: !!g.result, e: rec.end ?? null }) : '';
-    if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
+    // (not while a notice waits for its words: a reload looks for it again)
+    if (rec && k !== toldKey && (!owed || g.result)) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);
     // (fix-0730-ui, Q-LP77-2 ★a: on a phone the council's choice is told once — by its banner; no notice with the same
@@ -4037,10 +4048,6 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  poll waiting in warn (attackedNow reads the clash records) could finish after a newer one — goalAlerts(newer, older),
   //  prevRec moved back.
   const poll = oneAtATime(pollOnce);
-  // (lane 6: what is told is compared from the first look that has the late words, or goes on without them once they cannot be had or have taken
-  //  three seconds — nothing is lost meanwhile: the record compared with stands. The card itself never waits)
-  let lateOver = !IN_PAGE || !!late;
-  setTimeout(() => { lateOver = true; }, 3_000)?.unref?.();
   async function pollOnce() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
@@ -4049,8 +4056,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (war-turn-dial, owner r0ze 2026-12-13 §4.1: the war's page says the MATCH turn — the dial "T/75", every line that
       //  names a turn — from this record's own `posted` and the war's length; frontier/matchturn.mjs. Display only)
       if (setMatch(warMatch(last))) invalidate?.('all');
-      advice = live?.advice && adviceOf ? live.advice(adviceOf) : null;
-      loadLateWords().then(() => { lateOver = true; });
+      advice = live?.advice && pathMods?.adviceOf ? live.advice(pathMods.adviceOf) : null;
       if (last) { await warn(live, last); settleTails(live, last); }
       try { eco.step(last); } catch { /* the presentation only: never the poll */ }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read

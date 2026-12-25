@@ -1,12 +1,13 @@
 // What the demo's next-step button may recommend (lane 6, playtest problem 2 of 2026-12-26: on 68 % of the turns it led to
 // an order that could not be given). The world itself says what can be ordered now and, for the rest, in how many turns and
-// why (screens/demoadvice.mjs, liveworld.mjs `advice`). Here: what it calls possible is accepted and what it calls
+// why (demo/src/demoadvice.mjs, liveworld.mjs `advice`). Here: what it calls possible is accepted and what it calls
 // impossible is refused, over whole matches; and the turns it promises come true when nothing else is ordered.
 // Keyless: the keyless viewer, no server, no browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHeadlessMatch } from '../mcp/headless-match.mjs';
-import { adviceOf } from '../screens/demoadvice.mjs';
+import { adviceOf } from '../demo/src/demoadvice.mjs';
 import * as R from '../screens/rules.mjs';
 
 let seq = 0;
@@ -86,4 +87,16 @@ test('a host: forming, on the road, resting and short of stamina are told apart,
   assert.equal(of([h({ stamina: 20 }), h({ id: '2', stamina: 53 })]).march.host, '2');
   assert.deepEqual([of([h({ stamina: 20 })], [], 10).march.turns, of([h({ unit: 6 })]).march.why], [null, 'none']);
   assert.equal(of([h({ open: false })]).march.ok, false, 'its province is still settling the last turn');
+});
+
+test('the page has the advice from its one late chunk: no part of the first load, and asked for once more after a failed fetch', async () => {
+  const src = f => readFileSync(new URL(f, import.meta.url), 'utf8'), dir = '../demo/src/';
+  assert.match(src(`${dir}pathfx-lazy.mjs`), /^export \{ adviceOf \} from '\.\/demoadvice\.mjs';$/m);
+  assert.equal((await import('../demo/src/pathfx-lazy.mjs')).adviceOf, adviceOf);
+  for (const f of readdirSync(new URL(dir, import.meta.url)).filter(f => f.endsWith('.mjs') && f !== 'pathfx-lazy.mjs')) assert.doesNotMatch(src(dir + f), /(?:from |import\()'[^']*demoadvice\.mjs'/, f);
+  assert.doesNotMatch(src('../screens/liveworld.mjs'), /(?:from |import\()'[^']*demoadvice\.mjs'/, 'the world\'s bundle, which every visitor waits for');
+  // the card and the button take it from the shared loader, and stand as they did before there was advice when it cannot be had
+  assert.match(src(`${dir}goalhud.mjs`), /advice = live\?\.advice && pathMods\?\.adviceOf \? live\.advice\(pathMods\.adviceOf\) : null;/);
+  assert.match(src(`${dir}nextbtn.mjs`), /pathFxChunk\(\)\.then\(x => \{ adviceOf = x\.adviceOf; \}, \(\) => \{/);
+  assert.match(src(`${dir}nextbtn.mjs`), /adviceNow = live\?\.advice && adviceOf \? live\.advice\(adviceOf\) : null;/);
 });

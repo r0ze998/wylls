@@ -38,7 +38,7 @@
 import { pactCardModel, TEXT as PACT_TEXT } from './warpact-hud.mjs';
 import { threatRows } from './warvisuals.mjs';
 import { pinOf } from './guesspin.mjs';
-import { adviceOf } from '../../screens/demoadvice.mjs';
+import { pathFxChunk } from './pathfx-load.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = Number.isInteger;
@@ -448,7 +448,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   doc.body.appendChild(btn);
   let g = null, steps = [], key = '', list = null, timer = null, longDone = false, lastFirst = '', summaryNow = null, listSteps = [];
   // (lane6) the world's advice; how long the first step stands (standDown); the press whose order is waited for
-  let adviceNow = null, ordersNow = 0, asked = null, guidePassed = false;
+  //  (worked out by demoadvice.mjs, which comes in the page's late chunk; without it the button is what it was before there was advice)
+  let adviceOf = null, adviceNow = null, ordersNow = 0, asked = null, guidePassed = false;
+  pathFxChunk().then(x => { adviceOf = x.adviceOf; }, () => { /* no chunk: no advice */ });
   const mem = { id: null, from: 0, back: {} };
 
   const q = sel => { try { return doc.querySelector(sel); } catch { return null; } };
@@ -551,7 +553,7 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
       const live = await globalThis.__wyllsDemo?.world?.();
       g = live?.goal ? live.goal() : null;
       summaryNow = live?.summary ? live.summary() : null;
-      adviceNow = live?.advice ? live.advice(adviceOf) : null;
+      adviceNow = live?.advice && adviceOf ? live.advice(adviceOf) : null;
       ordersNow = takenOrders(live?.orders);
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
     if (g && !g.war) { btn.hidden = true; return; }
