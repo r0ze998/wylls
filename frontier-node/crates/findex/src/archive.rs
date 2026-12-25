@@ -28,7 +28,9 @@
 //!   one past the end, every segment but the last is sealed, and a `sha256` is a string, null or absent;
 //! - files: a named segment that is there is a regular file, and so is a leftover `manifest.json.tmp`. That one and the
 //!   open segment are written into, so neither may have a second name (a hard link; the count is read on Unix only).
-//!   A second name for a sealed segment is fine: it is only read.
+//!   A second name for a sealed segment is fine: it is only read;
+//! - segments with no `manifest.json` beside them. The writer writes the manifest first, so these are an archive that
+//!   lost it, not a new one: every segment would be removed as a file the manifest does not name.
 //!
 //! This is checked once, at open. Frames are not read there: damage inside one is found by the reads and by
 //! [`Archive::verify`].
@@ -260,6 +262,22 @@ fn segment_name(k: u64) -> String {
     format!("seg-{k:06}.log")
 }
 
+/// The names of the segment files in `dir`.
+fn segment_files(dir: &Path) -> io::Result<Vec<String>> {
+    let mut out = vec![];
+    for e in fs::read_dir(dir)? {
+        // (a name that is not text is not the writer's)
+        let Ok(name) = e?.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with("seg-") && name.ends_with(".log") {
+            out.push(name);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// The JSON payload of one archived transaction.
 pub fn record_to_json(r: &TxRecord) -> Value {
     let mut v = json!({
@@ -417,6 +435,11 @@ impl Archive {
             }
             Manifest::from_json(&v).map_err(io_err)?
         } else {
+            if let Some(name) = segment_files(dir)?.first() {
+                return Err(io_err(format!(
+                    "{name} is there and manifest.json is not: refused, nothing changed"
+                )));
+            }
             Manifest {
                 version: MANIFEST_VERSION,
                 segment_bytes: segment_bytes.max(1),
@@ -451,14 +474,9 @@ impl Archive {
         }
         // Segment files of a batch that rolled and crashed before its
         // manifest: not named, so not ours; their records are re-ingested.
-        for e in fs::read_dir(dir)? {
-            let e = e?;
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("seg-")
-                && name.ends_with(".log")
-                && !manifest.segments.iter().any(|s| s.name == name)
-            {
-                fs::remove_file(e.path())?;
+        for name in segment_files(dir)? {
+            if !manifest.segments.iter().any(|s| s.name == name) {
+                fs::remove_file(dir.join(name))?;
             }
         }
         let a = Archive {
@@ -1380,6 +1398,30 @@ mod tests {
             .contains("not a regular file"));
         assert_eq!(snapshot(&d), before);
         assert_eq!(fs::read(&outside).unwrap(), bytes);
+    }
+
+    #[test]
+    fn segments_that_lost_their_manifest_are_refused_and_kept() {
+        let r = root("lost-manifest");
+        let d = r.0.join("archive");
+        let mut a = Archive::open(&d, 600).unwrap();
+        let recs: Vec<TxRecord> = (1..=9).map(rec).collect();
+        a.append(&recs, json!({"after": 9})).unwrap();
+        drop(a);
+        let kept = r.0.join("manifest.kept");
+        fs::rename(d.join("manifest.json"), &kept).unwrap();
+        let before = snapshot(&d);
+        assert!(before.len() >= 3, "600-B segments roll");
+        let e = Archive::open(&d, 600).err().expect("opened");
+        assert!(e.to_string().contains("manifest.json is not"), "{e}");
+        assert_eq!(snapshot(&d), before, "every segment is still there");
+        fs::rename(&kept, d.join("manifest.json")).unwrap();
+        assert_eq!(Archive::open(&d, 600).unwrap().verify(), Ok(9));
+        // No segment, no manifest (a crash of the very first open): a new archive, as before.
+        let e = r.0.join("new");
+        fs::create_dir(&e).unwrap();
+        fs::write(e.join("manifest.json.tmp"), b"{ partial").unwrap();
+        assert_eq!(Archive::open(&e, 600).unwrap().last_seq(), 0);
     }
 
     #[test]
