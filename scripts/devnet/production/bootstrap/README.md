@@ -70,6 +70,12 @@ The move (players notice from here on):
 
     `/etc/wylls/mcp-shared-ranges.txt` names addresses that many people share (hosted AI services, an office, an event), so that the first few do not use up everybody's reads. It says how to add a line; that needs no restart.
 
+18. Afterwards, so that what the privacy page says is true (server logs about 30 days, backups about 14):
+    - Now: `grep -E 'daily|weekly|monthly|rotate|maxage' /etc/logrotate.d/nginx`. nginx's own record holds addresses; together these lines must come to 30 days or less. The services' logs are limited already (`MaxRetentionSec=30day` in `/etc/systemd/journald.conf.d/wylls.conf`).
+    - Now: give the place that backups are sent to a rule that deletes them after 14 days (`/etc/wylls/backup.env` says more).
+    - When the server has run well for 14 days: delete the last copy of the move (`wylls-w4-…-last.tar.cms`). No tool ever does. It is on the old machine, on your own computer, and wherever you sent it.
+    - 30 days after the move: delete the logs on the old machine (`../mac/README.md`, "Logs").
+
 If it goes wrong: `node $B/world-move.mjs back --go` stops everything that writes or lets people in. If the server's keeper or gateway ever ran, the server's state is the newer one: carry it back before the old keeper starts, or the marches accepted here are forgotten. On the server: `state-backup.mjs pack --last --server --recipient /etc/wylls/backup-recipient.pem --out <directory>`. On your own computer: `open`. On the old machine: `state-backup.mjs lay <opened directory> --old-machine <run directory> --residents-config … --mcp-keys …`; it keeps that machine's own settings files and renames what was there. Then start the old loops.
 
 ## Backup, and what to do when the server is lost
@@ -77,7 +83,7 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 `../state-backup.mjs` makes one encrypted file of everything that cannot be made again (`STATE` in `move-lib.mjs`). `wylls-backup.timer` runs it every hour once the server has the public half of your key.
 
 1. On your own computer, once: make the key (the command is in the head of `../state-backup.mjs`). Keep the key file and its passphrase in two places. **Without them nobody can open a backup, you neither.**
-2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away. Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
+2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away (and give that place a rule that deletes after 14 days: here old files go by themselves, there they do not). Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
 3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
 
 What the keeper has read of the chain is in it too, up to 256 MB (`WYLLS_BACKUP_FEED_MAX_MB` in `/etc/wylls/backup.env`; the last copy of a move always has it). When it cannot be copied, an hourly backup is made without it and says so. A world that is rebuilt without it works, but its keeper first reads the whole history again, about one transaction a second (`rpc_feed_gap_ms` in `keeper.toml`; no faster than your RPC plan allows), and settles nothing until it is through.

@@ -52,6 +52,17 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 **Before the last copy for a move**, `bootout` the keeper, world-goals, gateway and residents jobs instead of killing their programs: a killed one is started again.
 
+## Logs
+
+Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. The privacy page says "about 30 days", and that is true for a server only. So the page should come out after the move. If it comes out while World 4 still runs here, somebody must remove what is older by hand, every month.
+
+After the move the logs here are no longer written to. 30 days later, look at them and then delete them (the second line; `<log directory>` is `logDir` of your settings, and the run directory has some too). Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
+
+```
+find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +30
+find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +30 -delete
+```
+
 ## Test
 
 `test/mac-lib.test.mjs` reads what stands in the jobs. `test/mac-jobs.test.mjs` writes them for a made-up run directory and starts what they name, as launchd would: after a restart, a second time, with a program already running, and after the move. `test/mac-scripts.test.mjs` runs the scripts in front of them. launchd itself takes no part, and no real restart was made.
