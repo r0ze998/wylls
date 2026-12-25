@@ -150,7 +150,8 @@ function measure([sel, min]) {
   const words = nodes.flatMap(n => rects(n).map(r => [r, n]));
   words.forEach(([a, n], i) => {
     const b = (n.parentElement.closest('button, li, .proto-tag, section, .plate-proto') ?? n.parentElement).getBoundingClientRect();
-    if (a.left < b.left - 1 || a.right > b.right + 1) out.push(`out of its box by ${Math.max(b.left - a.left, a.right - b.right).toFixed(1)}: ${say(n.data)}`);
+    // (a closing bracket at a line's end is half air: with an Android phone's font it reaches 1.5 px over)
+    if (a.left < b.left - 1 || a.right > b.right + 2) out.push(`out of its box by ${Math.max(b.left - a.left, a.right - b.right).toFixed(1)}: ${say(n.data)}`);
     for (const [c, m] of words.slice(i + 1)) if (n !== m && Math.min(a.right, c.right) - Math.max(a.left, c.left) > 1 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 4) out.push(`words over words: ${say(n.data)} / ${say(m.data)}`);
   });
   for (const e of all('*')) if (e.clientWidth && getComputedStyle(e).overflowX !== 'visible' && (e.scrollWidth > e.clientWidth + 1)) out.push(`cut (${e.clientWidth} of ${e.scrollWidth}): ${e.className}: ${say(e.textContent)}`);

@@ -159,6 +159,8 @@ describe('the shared order pieces', { concurrency: 8 }, () => { for (const [name
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
+      // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
       const look = async (label, state, sign, extra = {}) => {
         if (!new RegExp(ONLY).test(label)) return;
         let m = null;

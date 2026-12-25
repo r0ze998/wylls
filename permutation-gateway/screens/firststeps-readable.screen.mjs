@@ -76,7 +76,7 @@ async function put([place, say]) {
   if (closed) return F.marchClosedReasonText(say.replace('-plain', ''));
   if (say.startsWith('allFormed')) return place === 'bar' ? F.allFormedShort() : F.allFormedText();
   if (say === 'rule') return F.musterRuleText();
-  const r = hostRows(FS).find(x => String(x.id) === String(id)); if (F.formingPhase(FS, r).phase !== phase) return `not ${phase}: ${F.formingPhase(FS, r).phase}`;
+  const r = hostRows(FS).find(x => String(x.id) === String(id)); if (!r) return 'the host is gone'; if (F.formingPhase(FS, r).phase !== phase) return `not ${phase}: ${F.formingPhase(FS, r).phase}`;
   return say === 'train' || say === 'build' ? F.whileWaitingLine(say === 'train' ? { kind: 'train', short: 1 } : { kind: 'build', free: 1 }).split(/[：:]/)[0] : F.formingLine(FS, r);
 }
 /** What is wrong with the box `sel` as drawn (null: not there, or without `want`); words broken over two lines apart. */
@@ -126,10 +126,12 @@ describe('the sentences of the first session', { concurrency: 4 }, () => { for (
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
+      // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
       // (a constructed sheet: the page's CSP takes no <style>)
       const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
       for (const [place, say] of STATES) {
-        // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
+        // (a read that was under way may still draw its records over the state: put again until it stands)
         let want = null;
         const look = async () => { let m = null; for (let i = 0; i < 5 && !m; i++) { want = await page.evaluate(put, [place, say]); await page.waitForTimeout(100); m = await page.evaluate(measure, [min, PLACES[place], want]); } return m; };
         const m = await look(), at = `${place} ${say}`;

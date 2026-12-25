@@ -103,6 +103,8 @@ describe('the guide on the map', { concurrency: 4 }, () => { for (const [name, w
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
+      // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
       const press = l => (phone ? l.tap() : l.click());
       // (a constructed sheet: the page's CSP takes no <style>)
       const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
@@ -110,7 +112,7 @@ describe('the guide on the map', { concurrency: 4 }, () => { for (const [name, w
       const LINE = phone ? '#panel .next-row' : '.strip-r:has(.next-btn)';
       for (const [state, want] of Object.entries(STATES)) for (const card of [false, true]) {
         const sel = card ? CARD : LINE, at = `${state}${card ? '' : ', on the map'}`;
-        // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
+        // (a read that was under way may still draw its records over the state: put again until it stands)
         let m = null, s = null, low = [];
         for (let i = 0; i < 6 && !m; i++) {
           s = await page.evaluate(put, [state, card]);

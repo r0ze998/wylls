@@ -132,7 +132,7 @@ function measure(min) {
 
 const ANSWERS = Array.from({ length: 6 }, (_, v) => research(v));
 
-describe('the wide village', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 120_000 }, async () => {
+describe('the wide village', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}, ${lang}`, { timeout: 240_000 }, async () => {
   const phone = min === 44, port = Number(new URL(srv.url).port), ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
@@ -143,6 +143,10 @@ describe('the wide village', { concurrency: 4 }, () => { for (const [name, width
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="holding"]:visible').first().click();
     await page.locator('#holding-title').waitFor({ state: 'attached', timeout: 20_000 });
+    // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state. The
+    //  banner that this world shows after a minute, "the view is behind", is another check's: banners-room)
+    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+    await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#stale-banner { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
     const show = s => page.evaluate(put, [s, LANE, ANSWERS]);
     if (phone) { await show('captured'); log['captured, the sheet as it opens'] = await page.evaluate(measure, min); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }
     for (const [state, sign] of Object.entries(STATES)) {

@@ -169,7 +169,10 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
     await page.locator('.mcc-row').first().waitFor();
     await page.locator('.mc-outlook .mo-fc').filter({ hasText: /\d/ }).waitFor();
     for (const state of Object.keys(STATES).filter((_, i) => i % 3 === k)) {
-      await page.evaluate(put, state); await page.locator(`#panel-body ${STATES[state]}`).first().waitFor({ state: 'attached', timeout: 5000 }); await page.waitForTimeout(250);
+      // (the page's own next read may draw the world's record over the state: put again until it stands)
+      const sign = page.locator(`#panel-body ${STATES[state]}`).first();
+      for (let i = 0; i < 4; i++) { await page.evaluate(put, state); if (await sign.waitFor({ state: 'attached', timeout: 3000 }).then(() => true, () => false)) break; }
+      await sign.waitFor({ state: 'attached', timeout: 5000 }); await page.waitForTimeout(250);
       await page.evaluate(() => { for (const d of document.querySelectorAll('.order details')) d.open = true; });
       for (const low of phone ? [false, true] : [false]) {
         await sheet(low ? 'peek' : 'full'); const id = low ? `${state}-low` : state;

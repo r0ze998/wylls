@@ -184,8 +184,8 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
       m.contrast = []; log[label] = m;
       for (let i = 0, from = 0; i < 6; i++) {
         // (the sheet may still be moving, or its pictures arriving: looked at once it stands)
-        if (!await page.evaluate(inkNow, [sel, from])) break;
-        await page.waitForTimeout(60); const w = await page.evaluate(inkNow, [sel, from]);
+        let w = await page.evaluate(inkNow, [sel, from]); if (!w) break;
+        for (let n = 0, was = ''; n < 20 && was !== JSON.stringify(w); n++) { was = JSON.stringify(w); await page.waitForTimeout(60); w = await page.evaluate(inkNow, [sel, from]); }
         const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${file}-${label}${i ? `-${i}` : ''}.png` } : {});
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }

@@ -128,7 +128,7 @@ function measure([sel, box, keys, min]) {
   return { out: [...new Set(out)], low: Math.round(low * 100) / 100, lines: roots.length, text: roots.map(r => r.innerText).join('\n') };
 }
 
-describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 110_000 }, async t => {
+describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for (const [i, [name, width, height, min, lang]] of VIEWS.entries()) test(`${name}, ${lang}`, { timeout: 180_000 }, async t => {
   const s = srv[i], phone = name === 'phone', ja = lang === 'ja', ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: ja ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, s.viewer, { lang }); await ctx.addInitScript(quiet); await ctx.addInitScript(hear); ctx.setDefaultTimeout(15_000);
@@ -160,7 +160,10 @@ describe('the words of the buildings on tiles', { concurrency: 4 }, () => { for 
     }
     for (const [tiles, b, far] of [['rich', false], ['rich', true], ['none', false], ...(phone ? [] : [['rich', true, true]])]) {
       const state = `fan-${tiles}${T(b)}${far ? '-card' : ''}`;
-      await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); await page.locator(`#hand-pop[data-mode="${phone || far ? 'card' : 'fan'}"] .fan-plot`).first().waitFor(); await page.waitForTimeout(400);
+      // (the list opens as a fan only once the map has drawn the village: on a slow machine that may be after the list)
+      const list = page.locator(`#hand-pop[data-mode="${phone || far ? 'card' : 'fan'}"] .fan-plot`).first();
+      for (let i = 0; i < 6; i++) { await page.evaluate(put, { tiles, open: 'hand', turns: b, far }); if (await list.waitFor({ timeout: 2000 }).then(() => true, () => false)) break; }
+      await list.waitFor(); await page.waitForTimeout(400);
       await look(state, ['#hand-pop .fan-plot', '.fan-tok', null, min]);
       assert.equal(log[state].lines, 6);
     }

@@ -90,7 +90,8 @@ function measure([sel, min, line]) {
       for (const [b, m] of words.slice(i + 1)) if (n !== m && over(a, b, 4)) out.push(`words over words: ${say(n.data)} / ${say(m.data)}`);
     });
     const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' });
-    for (const n of nodes) for (const w of seg.segment(n.data)) if (w.isWordLike && w.segment.length > 1 && new Set(rects(n, w.index, w.index + w.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w.segment} in ${say(n.data.slice(Math.max(0, w.index - 14)))}`);
+    // (もう｜一度 is a break between two phrases: the segmenter takes them for one word)
+    for (const n of nodes) for (const w of seg.segment(n.data)) if (w.isWordLike && w.segment.length > 1 && w.segment !== 'もう一度' && new Set(rects(n, w.index, w.index + w.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${w.segment} in ${say(n.data.slice(Math.max(0, w.index - 14)))}`);
   }
   const keys = all.filter(e => e.matches('button, summary, a[href]'));
   for (const k of keys) {

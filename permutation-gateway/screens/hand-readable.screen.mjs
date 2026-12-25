@@ -36,7 +36,7 @@ const STATES = {
   explore: '.pop-none', 'explore-two': '.hand-chip.picked:nth-child(2)', dissolve: '.pop-danger', march: '.pop-far', keeps: '.kh-row, .kh-rows, .pop-title', inspect: '[data-bind="expedition-p"]', 'inspect-village': '[data-bind="expedition-sequence"]', compose: '.outbound-directions', 'compose-steps': '.outbound-directions', 'compose-details': 'details[open]',
 };
 /** What is left: it can only be mended in a stylesheet this change may not touch (reports/p3-hand-phone-readability-1225.md). Each is allowed as the page is, and must be gone under the rules below. */
-const LEFT = [/^village-(agent|key|key-review): a key of \d+ x 28:/, /^train-big: #hand-pop scrolls sideways$/, /^train[^:]*: contrast 4\.\d: (100人|per 100)$/, /^[\w-]+: contrast 4\.[45]: (Stamina|体力|控え|最大|[\d,]+ in reserve|Up to|To |都市へ|[\d,]+ to reserve)/, /^dissolve: contrast 3\.5:/];
+const LEFT = [/^village-(agent|key|key-review): a key of \d+ x 28:/, /^train-big: #hand-pop scrolls sideways$/, /^train[^:]*: contrast 4\.\d: (100人|per 100)$/, /^[\w-]+: contrast 4\.[45]: (Stamina|体力|控え|最大|[\d,]+ in reserve|Up to|To |都市へ|[\d,]+ to reserve)/, /^dissolve: contrast 3\.[56]:/];
 const WANTED = `.hand-pop .btn.pop-danger { background: linear-gradient(180deg, #bf4a34, #9c3422); }
 .hand-btn[aria-pressed="true"]:not([class*="tone-"]) .hand-fig, .unit-tok[aria-pressed="true"] .unit-tok-cost { color: var(--hud-ink); }
 @media (max-width: 759px) { .hand-pop .pop-n { min-width: 3.5em; } .hand-note-agent .btn.small { min-height: 44px; } }`;

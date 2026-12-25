@@ -33,7 +33,11 @@ function quiet() {
 /** One notice in the page's store, just come (null: none). */
 async function put(n) {
   const { FS, invalidate } = await import('/frontier/fstate.mjs');
-  if (!globalThis.__hold) { globalThis.__hold = []; Object.defineProperty(FS, 'feed', { configurable: true, enumerable: true, get: () => globalThis.__hold, set: () => {} }); }
+  if (!globalThis.__hold) {
+    globalThis.__hold = []; Object.defineProperty(FS, 'feed', { configurable: true, enumerable: true, get: () => globalThis.__hold, set: () => {} });
+    // (the fixture's world stands still: after a minute the page says it is behind, and that banner takes the notice's room. Its own check: banners-room.screen.mjs)
+    Object.defineProperty(FS, 'stale', { configurable: true, enumerable: true, get: () => ({ stale: false, behind: 0 }), set: () => {} });
+  }
   const { p, q } = FS.holdings[0];
   globalThis.__hold = n ? [{ p, q, bell: FS.nowBell, at: Date.now(), ...n }] : []; FS.feedDismissed = new Set(); invalidate('hud');
 }

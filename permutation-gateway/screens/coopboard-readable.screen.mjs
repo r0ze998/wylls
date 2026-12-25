@@ -66,7 +66,7 @@ function measure([sel, min]) {
   const rects = (n, a = 0, b = n.data.length) => { const g = document.createRange(); g.setStart(n, a); g.setEnd(n, b); return [...g.getClientRects()].filter(r => r.width > 1); };
   if (box.scrollWidth > box.clientWidth + 1) out.push(`the sheet scrolls sideways: ${box.scrollWidth} > ${box.clientWidth}`);
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page is wider than the screen');
-  for (const e of all) if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push(`cut: ${say(e.textContent)}`);
+  for (const e of all) if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) out.push(`cut (${e.scrollWidth} > ${e.clientWidth}): ${say(e.textContent)}`);
   const words = nodes.flatMap(n => rects(n).map(r => [r, n]));
   words.forEach(([a, n], i) => {
     if (a.left < B.left - .5 || a.right > B.left + box.clientLeft + box.clientWidth + .5) out.push(`out of the sheet: ${say(n.data)}`);

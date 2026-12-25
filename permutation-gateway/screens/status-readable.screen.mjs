@@ -109,7 +109,7 @@ function measure([sel, min, line]) {
     // (three notices may be taller than their column, which scrolls: hud/livehud.mjs setCap)
     if (body || e.closest('[data-live-cap]')) e.scrollIntoView({ block: 'center' });
     const q = [...e.getClientRects()].find(r => r.width > 1), hit = q && document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2);
-    if (q && !e.contains(hit) && !hit?.contains(e)) out.push(`${e.matches('.tx-why') && !e.querySelector('button, a') ? 'the reason ' : ''}under ${hit?.id || hit?.className || hit?.tagName}: ${say(e.textContent)}`);
+    if (q && !e.contains(hit) && !hit?.contains(e)) out.push(`${e.matches('.tx-why') ? 'the reason ' : ''}under ${hit?.id || hit?.className || hit?.tagName}: ${say(e.textContent)}`);
   }
   // a key of the page under a notice
   const hidden = [];
