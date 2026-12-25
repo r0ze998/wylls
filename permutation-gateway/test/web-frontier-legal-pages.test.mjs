@@ -227,7 +227,7 @@ test('the relay lets its records of what was sent go after about a day, and keep
   // order inside a village does, nor the clean-up of every minute: if nobody comes, it stays.
   const blocks = +relay('relay-attempts.mjs').match(/^export const CLOSED_KEEP_BLOCKS = ([\d_]+);$/m)[1].replaceAll('_', '');
   assert.ok(Math.round(blocks * 0.4 / 86_400) === 1, `${blocks} blocks of 0.4 s are about a day`);
-  assert.equal(sends.match(/^  pruneClosed\(attempts, expiry\);$/gm)?.length, 1); assert.doesNotMatch(relay('devnet-play-act.mjs') + minute, /pruneClosed/);
+  assert.equal(sends.match(/^ +pruneClosed\(attempts, expiry\);$/gm)?.length, 1); assert.doesNotMatch(relay('devnet-play-act.mjs') + minute, /pruneClosed/);
   assert.ok(ja.includes('届いたかどうかが決まり、約一日たったものは、次にだれかが参加や最初の村などを送ったときに消えます。だれも送らなければ、残ります。'));
   assert.ok(en.includes('Once it is certain whether it arrived and about a day has passed, it is deleted the next time anyone sends a joining, a first village or the like. If nobody does, it stays.'));
   // What the game's page sends: the newest ones; what is older than a day goes with the next order of that kind (note) or at the start (entries).
