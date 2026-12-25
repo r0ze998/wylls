@@ -124,14 +124,15 @@ export async function tick({ client, caps, opts, first = true }) {
   if (!options.ok) { play.error = options.error; return report; }
   play.offered = (Array.isArray(options.value?.options) ? options.value.options : []).slice(0, 50).map(o => ({ id: String(o?.id ?? '').slice(0, 64), kind: String(o?.kind ?? '').slice(0, 24), held: !!o?.held }));
   const picked = choose(options.value, report.advice);
-  Object.assign(play, { choice: picked.choice, why: picked.why });
+  Object.assign(play, { choice: picked.choice, why: picked.why, ...(picked.againSecs ? { againSecs: picked.againSecs } : {}) });
   if (picked.choice === null) return report;
   if (opts.dryRun) { play.wouldAsk = { tool: 'play_act', arguments: { choice: picked.choice } }; return report; }
   // (an order: never repeated by the client after it may have reached the server)
   const acted = await read('play_act', { choice: picked.choice }, { idempotent: false });
   if (!acted.ok) { play.error = acted.error; return report; }
   const v = acted.value ?? {};
-  Object.assign(play, { sent: v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
+  // (`null`: no answer came back, so it may have been sent)
+  Object.assign(play, { sent: v.sent === null ? null : v.sent === true, ...(v.dryRun === true ? { rehearsed: true } : {}), did: String(v.did ?? '').slice(0, 24), outcome: v.outcome === undefined ? null : String(v.outcome).slice(0, 40), ...(v.why ? { result: String(v.why).slice(0, 200) } : {}) });
   return report;
 }
 
@@ -164,7 +165,7 @@ export function render(r) {
     else if (p.dryRun) L.push(`  play (dry run): would ask for ${p.choice} — ${p.why}`);
     else if (p.rehearsed && !p.sent) L.push(`  play: asked for ${p.choice} — checked, not sent: the server is in dry-run mode`);
     // (a refusal's code — the leading word of the bridge's answer, e.g. SessionCap — is shown; its free text is not)
-    else L.push(`  play: asked for ${p.choice} — ${p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${!p.sent && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
+    else L.push(`  play: asked for ${p.choice} — ${p.sent === null ? 'no answer: it may have been sent, and is not asked for again' : p.sent ? 'sent' : 'not sent'}${p.outcome ? ` (${p.outcome})` : ''}${p.sent === false && /^[A-Za-z][A-Za-z0-9]{1,39}:/.test(p.result ?? '') ? ` — ${p.result.slice(0, p.result.indexOf(':'))}` : ''}`);
   }
   return L;
 }
@@ -196,7 +197,8 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
     // (stopped during the tick: an abort that has already happened would not end the wait)
     if (signal?.aborted) break;
-    await sleep(opts.intervalMs, signal);
+    // (a turn kept for an army: the next look comes sooner, and the turns after it are looked at from there on)
+    await sleep(Math.min(opts.intervalMs, (last.play?.againSecs ?? Infinity) * 1000), signal);
   }
   return last?.ok ? 0 : 1;
 }

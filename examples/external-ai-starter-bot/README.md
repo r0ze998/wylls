@@ -127,7 +127,9 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
   nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so it
   offers the same first step again next turn.
 - An order is never repeated after it may have reached the server: a lost answer is reported, not retried.
-- Marches are not offered yet.
+- **Marches.** Where the world's operator pays for them (not in World 4 yet), the bridge offers at most one at a time and picks the
+  keep. The bot sends an army when the bridge suggests it, and first of all when a keep of its own nation is being taken. A turn
+  that the bridge keeps for an army is looked at again after two minutes. `-- --max-marches-day 0` turns marches off.
 
 ## Make it yours
 

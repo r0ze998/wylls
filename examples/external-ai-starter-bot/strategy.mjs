@@ -21,14 +21,14 @@ export const WORLD_READS = Object.freeze(['get_world_guide', 'get_world_status',
 /** Play tools a server may offer: a turn loop that picks among offered orders (status → options → act). */
 export const PLAY_LOOP = Object.freeze(['play_status', 'play_options', 'play_act']);
 /** Play tools that only FORWARD a transaction the player's own key already made. This kit holds no key, so it never calls them. */
-export const PLAY_FORWARD = Object.freeze(['submit_signed_entry', 'submit_signed_village', 'submit_signed_act']);
+export const PLAY_FORWARD = Object.freeze(['submit_signed_entry', 'submit_signed_village', 'submit_signed_act', 'submit_signed_march']);
 
 export const NATIONS = 6;
 export const STANCE_WAR = 0, STANCE_ALLY = 2;
 const LIST_MAX = 100;
 const CHOICE = /^[A-Za-z0-9:._,-]{1,64}$/;
-/** With nothing better to go on: the order of kinds the starter prefers (first things first, then economy, then army). */
-export const KIND_ORDER = Object.freeze(['join', 'home', 'harvest', 'build', 'train', 'muster', 'research', 'tile', 'apply']);
+/** With nothing better to go on: the order of kinds the starter prefers (first things first, a keep of its own nation that is being taken, then economy, then army). */
+export const KIND_ORDER = Object.freeze(['join', 'home', 'defend', 'harvest', 'build', 'train', 'muster', 'march', 'research', 'tile', 'apply']);
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const int = (v, min, max) => (Number.isSafeInteger(v) && v >= min && v <= max ? v : null);
@@ -201,7 +201,8 @@ export function advise(view, { nation: me = null, inspections = [] } = {}) {
 
 /**
  * Which offered order to ask for this turn. `options`: the answer of `play_options`
- * (`{canActNow, blocked?, options: [{id, kind, held?}], suggested}`). → `{choice: id | null, why}`.
+ * (`{canActNow, blocked?, options: [{id, kind, held?}], suggested, askAgainInSecs?}`). → `{choice: id | null, why, againSecs?}`
+ * (`againSecs`: look again then, this turn is not over; bot.mjs does).
  * Only an id the server offered and does not hold back is ever chosen.
  */
 export function choose(options, advice = null) {
@@ -214,16 +215,20 @@ export function choose(options, advice = null) {
   // 1. the first steps always come first
   const start = first(['join', 'home']);
   if (start) return { choice: start.id, why: `${start.kind} comes before anything else` };
-  // 2. under threat: an army before the economy
+  // 2. a turn the server keeps for an army that can leave in some minutes: it is worth more than anything free now
+  const again = options.suggested === 'wait' ? int(options.askAgainInSecs, 30, 600) : null;
+  if (again !== null) return { choice: null, why: `this turn is kept for an army: looking again in ${again} s`, againSecs: again };
+  // 3. under threat: an army before the economy
   const top = advice?.priorities?.[0];
   if (top && (top.action === 'defend-keep' || top.action === 'defend-site' || top.action === 'hold-the-line')) {
-    const army = first(['train', 'muster']);
+    // (an army that can go to the keep now is worth more than one that is still to be raised)
+    const army = first(['defend', 'train', 'muster']);
     if (army) return { choice: army.id, why: `${top.action}: ${army.kind} first` };
   }
-  // 3. the server's own suggestion, when it is one of the free orders
+  // 4. the server's own suggestion, when it is one of the free orders
   const hint = free.find(o => o.id === options.suggested);
   if (hint) return { choice: hint.id, why: 'the server\'s suggested order' };
-  // 4. the starter's fixed order of kinds, then the smallest id
+  // 5. the starter's fixed order of kinds, then the smallest id
   const pick = first(KIND_ORDER) ?? [...free].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
   return { choice: pick.id, why: `first free order by the starter's order of kinds (${pick.kind || 'other'})` };
 }

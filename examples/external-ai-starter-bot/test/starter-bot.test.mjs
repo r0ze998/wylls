@@ -27,7 +27,7 @@ const WORLD = Object.freeze({
 });
 const READ_TOOLS = ['get_world_season', 'get_standings', 'get_nations', 'get_sieges', 'get_season_final', 'get_public_holding'];
 const LOOP_TOOLS = ['play_status', 'play_options', 'play_act'];
-const FORWARD_TOOLS = ['get_play_info', 'get_play_relay', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act'];
+const FORWARD_TOOLS = ['get_play_info', 'get_play_relay', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act', 'submit_signed_march'];
 const PLAY = Object.freeze({
   play_status: { you: { address: 'You1111111111111111111111111111111111111111', nation: 2, entered: true, village: { p: 1, q: -1, site: 3 } }, world: { turn: 79 } },
   play_options: { turn: 79, canActNow: true, oneOrderPerTurn: true, suggested: 'harvest:wood', suggestedWhy: 'stores are low',
@@ -608,4 +608,34 @@ test('tick() can be driven directly with your own client (the seam for your own 
   // a client that throws anything at all is reported, not thrown on
   const broken = await tick({ client: { callTool: async () => { throw new Error('boom'); } }, caps: capabilities(READ_TOOLS), opts: parseArgs(['--url', 'http://127.0.0.1:1']).opts });
   assert.deepEqual({ ok: broken.ok, error: broken.error }, { ok: false, error: { code: 'Failed', message: 'boom' } });
+});
+
+test('strategy: armies — a keep of its own nation first, a turn kept for an army is waited for, a march when it is suggested', () => {
+  const free = (...ids) => ids.map(id => ({ id, kind: id.split(':')[0] })), at = (options, more = {}) => choose({ canActNow: true, options, suggested: null, ...more }, more.advice);
+  const threat = { priorities: [{ action: 'defend-keep' }] };
+  assert.deepEqual(at(free('train:0', 'defend:7'), { advice: threat }), { choice: 'defend:7', why: 'defend-keep: defend first' });
+  assert.equal(at(free('build:1', 'defend:7')).choice, 'defend:7');
+  assert.equal(at(free('march:7', 'train:0')).choice, 'train:0', 'without a hint an army is raised before it is sent');
+  assert.deepEqual(at(free('march:7', 'train:0'), { suggested: 'march:7' }), { choice: 'march:7', why: 'the server\'s suggested order' });
+  // the server keeps this turn for an army that can leave in some minutes
+  const kept = at([...free('build:1'), { id: 'march:7', kind: 'march', held: ['late'] }], { suggested: 'wait', askAgainInSecs: 120, advice: threat });
+  assert.deepEqual([kept.choice, kept.againSecs], [null, 120]); assert.match(kept.why, /kept for an army/);
+  // (a plain "wait", or a number out of all bounds, keeps nothing: the bot goes by its own order)
+  for (const more of [{}, { askAgainInSecs: 0 }, { askAgainInSecs: 1e9 }, { askAgainInSecs: '120' }]) assert.equal(at(free('build:1'), { suggested: 'wait', ...more }).choice, 'build:1', JSON.stringify(more));
+  assert.equal(at(free('join'), { suggested: 'wait', askAgainInSecs: 120 }).choice, 'join');
+});
+
+test('the loop: a turn kept for an army is looked at again sooner, once; an order whose answer was lost is told as that', async () => {
+  const waiting = { ...PLAY.play_options, options: [{ id: 'march:7', kind: 'march', held: ['late'] }], suggested: 'wait', askAgainInSecs: 120 };
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_options: waiting } }, async m => {
+    const r = await run(m, ['--json', '--mode', 'play', '--max-ticks', '2']);
+    assert.deepEqual([r.sleeps, r.json.map(j => [j.play.choice, j.play.againSecs, j.play.sent])], [[120_000], [[null, 120, false], [null, 120, false]]]);
+    assert.deepEqual((await run(m, ['--json', '--mode', 'play', '--max-ticks', '2', '--interval-ms', '30000'])).sleeps, [30_000], 'never later than the interval');
+    assert.ok(m.calls.every(c => c.name !== 'play_act'));
+  });
+  await withMock({ tools: [...READ_TOOLS, ...LOOP_TOOLS], answers: { play_act: { did: 'act', turn: 79, order: 'Depart', outcome: 'unknown', sent: null } } }, async m => {
+    const [j] = (await run(m, ['--once', '--json', '--mode', 'play'])).json;
+    assert.deepEqual([j.play.sent, j.play.outcome], [null, 'unknown']);
+    assert.match(render(j).join('\n'), /play: asked for train:1 — no answer: it may have been sent, and is not asked for again \(unknown\)$/m);
+  });
 });
