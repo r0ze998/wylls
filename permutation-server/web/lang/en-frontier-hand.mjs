@@ -585,4 +585,6 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
+  'いまは送れませんでした。': 'It could not be sent just now.',
 };

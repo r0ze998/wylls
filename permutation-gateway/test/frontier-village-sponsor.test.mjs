@@ -262,7 +262,7 @@ test('controller: the first village takes the relay only when sponsored, signed 
 test('page behaviour (r0ze Q-VPR562-1 b): a cap refusal sends nothing, and the SAME wallet\'s next press is wallet-paid at once', () => {
   // Run controller.mjs's own firstVillageVia / noteVillageRefusal (sliced from the source) against a stub page state.
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
-  const from = src.indexOf('const sponsorVillageRefused = new Set();');
+  const from = src.indexOf('const sponsorVillageRefused = new Map();');
   const to = src.indexOf('/** Local play\'s orders that were sent and are not confirmed yet');
   assert.ok(from > 0 && to > from && to - from < 2_000);
   const body = src.slice(from, to).replace('export const SPONSOR_VILLAGE_REFUSALS', 'const SPONSOR_VILLAGE_REFUSALS');

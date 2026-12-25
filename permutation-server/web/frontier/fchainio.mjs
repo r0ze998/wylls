@@ -13,7 +13,8 @@
 // Frontier instruction of an allowed tag, the recent blockhash; after the
 // relay co-signs, the message must come back unchanged.
 //
-// Every call answers `{…body, ok, httpStatus, code, error}` and never rejects.
+// Every call answers `{…body, ok, httpStatus, code, error}` and never rejects; a refusal that names when to ask again
+// (fagain.mjs) keeps it as `retryAt` or `retryIn`.
 import { isResidentTag } from '../sdk/frontier/resident.mjs';
 import { equal, toBase64 } from '../sdk/bytes.mjs';
 import { COMPUTE_BUDGET_PROGRAM, messageOf, parseMessage, pubkeyString } from '../sdk/solana-tx.mjs';
@@ -21,6 +22,7 @@ import { profileForHash } from '../sdk/frontier/profile.mjs';
 import { classify, REVEAL_TAG, relayLoadedLimit } from '../sdk/frontier/shapes.mjs';
 import { TAGS as TAGS_V2 } from '../sdk/frontier/abi-v2-tags.mjs';
 import { seasonAddresses } from './faddr.mjs';
+import { againOf } from './fagain.mjs';
 import { L } from '../lang.mjs';
 
 // ------------------------------------------------------------------ base URL and pins
@@ -77,8 +79,10 @@ export async function request(method, path, { body, fetch: f = (...a) => globalT
   try { json = await r.json(); } catch { /* not JSON */ }
   const b = json && typeof json === 'object' && !Array.isArray(json) ? json : {};
   const ok = r.ok && b.ok !== false;
-  const code = ok ? (b.code ?? null) : (b.code ?? ({ 429: 'QuotaExceeded', 503: 'Unavailable' })[r.status] ?? `HTTP${r.status}`);
-  return { ...b, ok, httpStatus: r.status, code, error: ok ? null : String(b.error ?? `HTTP ${r.status}`) };
+  const again = ok ? {} : againOf(b, r.headers);
+  // (a 429 without a code that says when to come back is a server in between, not the relay's quota, which names itself)
+  const code = ok ? (b.code ?? null) : (b.code ?? ({ 429: again.retryIn || again.retryAt ? 'RateLimited' : 'QuotaExceeded', 503: 'Unavailable' })[r.status] ?? `HTTP${r.status}`);
+  return { ...b, ok, httpStatus: r.status, code, error: ok ? null : String(b.error ?? `HTTP ${r.status}`), ...again };
 }
 
 /** GET /f/relay: a fee payer from the pool, a blockhash, the quota. The program must be the pinned one. */
