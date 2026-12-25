@@ -23,6 +23,7 @@ import { devnetPlayRoutes, DEVNET_PLAY_PUBLIC_ROUTES, DEVNET_PLAY_IP_LIMITS } fr
 import { FRONTIER_PUBLIC_ROUTES } from '../src/frontier/app.mjs';
 import { expeditionDepartPrepareReport, canonicalDepartProposal } from '../src/frontier/expedition-depart-prepare.mjs';
 import { LocalMarchError } from '../src/frontier/local-play-march.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 
 // ------------------------------------------------------------------ TEST keys (node:crypto; never printed)
 function testKey() {
@@ -68,7 +69,8 @@ function gateway({ gcfg = cfg, holdingOwner = CITIZEN_AT, blockhashValid = true,
   const post = async (origin, path, body) => {
     posts.push([origin, path, JSON.stringify(body)]);
     try { return JSON.parse(JSON.stringify(await flow[routeOf[path]](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalMarchError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalMarchError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   return { flow, rpc, sent, posts, post };
 }
