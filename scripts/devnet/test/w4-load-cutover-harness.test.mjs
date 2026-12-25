@@ -308,11 +308,6 @@ test('cut-over parts: pin check, the §11 order model, the start order against A
   const alt = { ...units, 'wylls-a2.service': { sections: { Unit: { After: ['network-online.target'], Conflicts: ['wylls-a.service'] }, Service: {} } } };
   assert.deepEqual(startOrderProblems(['a', 'b'], alt), []);
   assert.deepEqual(startOrderProblems(['b'], alt).filter(x => x.startsWith('a2')), ['a2 is not in the start order']);
-  // a timer's own job may be missing from the line, as long as nothing waits for it and it really is a job
-  const job = (type, more = {}) => ({ ...units, 'wylls-j.timer': { sections: { Timer: {} } }, 'wylls-j.service': { sections: { Unit: { After: ['network-online.target'] }, Service: { Type: [type] } } }, ...more });
-  assert.deepEqual(startOrderProblems(['a', 'b'], job('oneshot')), []);
-  assert.deepEqual(startOrderProblems(['a', 'b'], job('simple')), ['j is not in the start order']);
-  assert.equal(startOrderProblems(['a', 'b', 'c'], job('oneshot', { 'wylls-c.service': unit('wylls-j.service') })).length, 2);
 });
 
 test('command lines: arguments are checked, exit codes are 0 / 1 / 2, --out writes JSON + markdown', () => {

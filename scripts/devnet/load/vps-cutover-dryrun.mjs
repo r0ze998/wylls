@@ -188,9 +188,7 @@ export function startOrderProblems(order, units) {
   for (const [file, p] of Object.entries(units)) {
     if (!file.endsWith('.service') || file.includes('@')) continue;
     const me = name(file);
-    // (a job its timer starts, that no unit waits for, may be missing from the line: wylls-backup)
-    const job = units[`wylls-${me}.timer`] && (p.sections.Service?.Type ?? []).includes('oneshot') && !Object.values(units).some((x) => wylls(x, 'After').includes(me));
-    if (!at.has(me)) { if (!job) out.push(`${me} is not in the start order`); continue; }
+    if (!at.has(me)) { out.push(`${me} is not in the start order`); continue; }
     for (const dep of wylls(p, 'After')) {
       if (!at.has(dep)) out.push(`${me} starts after ${dep}, which is not in the start order`);
       else if (at.get(dep) > at.get(me)) out.push(`${me} is started before ${dep}, but its unit says After=${dep}`);
