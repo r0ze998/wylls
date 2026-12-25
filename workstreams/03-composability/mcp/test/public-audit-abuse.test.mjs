@@ -7,6 +7,8 @@
 //   A7 a crowd without keys does not keep a key holder's lines out
 //   A8 the people behind one listed shared address have their own lines, by session; no session id is written
 //   A9 a caller that hangs up before the answer has its line too (a real socket on this machine)
+//   A10 a few callers with many refused requests do not keep the refused lines of others out
+//   A11 a full disk: the operator reads it in the server's own log, once, with the number of lines lost
 //   A6 an AI that plays every turn for two weeks has every line; without a budget nothing changes; the settings
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -170,4 +172,31 @@ test('A9 a caller that hangs up before the answer has its line too', async () =>
     await new Promise(r => setTimeout(r, 20));
     assert.deepEqual(out.slice(1).map(l => [l.outcome, l.gone]), [['ok', undefined]], 'an ordinary request: one line, as before');
   } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+test('A10 ten callers with 200 refused requests each do not keep the refused lines of others out', () => {
+  let t = T0; const out = [];
+  const a = createAudit({ write: l => out.push(JSON.parse(l)), salt: 's', server: 'public', now: () => t, budget: PUBLIC_AUDIT_BUDGET });
+  const refused = (addr, o = {}) => a.record(req(addr, { status: 400, outcome: 'rpc32602', ...o }));
+  for (let j = 0; j < 200; j++) { t += 1_000; for (let i = 0; i < 10; i++) refused(`198.18.0.${i}`); }
+  for (let i = 0; i < 40; i++) { t += 1_000; refused(`203.0.113.${i}`, { bytes: 7_000 }); }
+  assert.equal(out.filter(l => l.bytes === 7_000).length, 40);
+  // and they do not get there by going on for a day
+  for (let j = 0; j < 1_440; j++) { t += 60_000; for (let i = 0; i < 10; i++) refused(`198.18.0.${i}`); }
+  refused('203.0.113.99', { bytes: 8_000 });
+  assert.equal(out.filter(l => l.bytes === 8_000).length, 1);
+});
+
+test('A11 a full disk is said in the server\'s log, not once per request, and what was lost is counted', () => {
+  let t = T0, full = true; const out = [], said = [];
+  const a = createAudit({ write: l => { if (full) throw Object.assign(new Error('no space left on device, write'), { code: 'ENOSPC' }); out.push(l); }, salt: 's', server: 'public', now: () => t, log: m => said.push(m) });
+  for (let i = 0; i < 500; i++) { t += 1_000; a.record(req('203.0.113.5')); }
+  assert.equal(said.length, 1, said.join(' | '));
+  assert.match(said[0], /audit.*could not be written.*ENOSPC/);
+  t += 600_000; a.record(req('203.0.113.5'));
+  assert.deepEqual([said.length, /\b501\b/.test(said[1])], [2, true], said[1]);
+  full = false; a.record(req('203.0.113.5'));
+  assert.match(said[2], /written again.*\b501\b/);
+  a.record(req('203.0.113.5'));
+  assert.deepEqual([out.length, said.length], [2, 3]);
 });

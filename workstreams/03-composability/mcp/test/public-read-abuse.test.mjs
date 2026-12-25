@@ -15,6 +15,8 @@
 //   R12 a caller that is over cannot pile up half-sent bodies or keep others from connecting with them, and an aborted one
 //      writes no line into the log
 //   R13 behind a shared address one session cannot use up what the others connect with
+//   R14 a caller that hangs up in the middle of its request writes nothing into the server's own log, and that log has an end
+//   R15 when the server is crowded, those who asked for little are served before those who ask without pause
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +26,7 @@ import { virtualTime, socketlessServer } from './junk-sim.mjs';
 import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+import { limitedLog } from '../src/rate-limit.mjs';
 
 const MIN = 60_000;
 /** World 4's values (deploy/devnet/world4-mcp.env.example). */
@@ -253,4 +256,27 @@ test('R13 behind a shared address one session cannot use up what the others conn
   for (let i = 0; i < 500; i++) if ((await greedy.rpc('tools/list')).status === 200) listed++;
   assert.equal(listed, 15, 'what one connection allowance holds');
   assert.equal((await connect(s, address)).tools, 15, 'a newcomer behind the same address');
+});
+
+test('R14 half a request writes nothing into the server\'s own log; the log says so when it leaves lines out', async () => {
+  const lines = [], s = stage({ more: { log: l => lines.push(l) } });
+  for (let i = 0; i < 20; i++) assert.equal((await s.request({ address: `203.0.113.${i}`, body: async function* () { yield Buffer.from('{'); throw new Error('aborted'); } })).status, 400);
+  assert.deepEqual(lines, []);
+  let t = 0; const said = [], log = limitedLog(l => said.push(l), { now: () => t });
+  for (let i = 0; i < 1_000; i++) log(`line ${i}`);
+  assert.equal(said.length, 40);
+  t += 60_000; log('later');
+  assert.deepEqual(said.slice(40), ['later (960 lines before this one were left out)']);
+});
+
+test('R15 three hundred addresses that ask without pause do not take the answers of those who ask for little', async () => {
+  // (irregular on purpose, from a fixed seed: in lockstep the crowd would take every freed place first, or never)
+  let seed = 7; const chance = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const s = stage(), served = { junk: 0 };
+  for (let i = 0; i < 300; i++) { const c = s.from(`198.18.${i >> 8}.${i & 255}`); const again = async () => { if (await status(c) === 200) served.junk++; s.time.at(500 + 1_000 * chance(), again); }; s.time.at(i * 3, again); }
+  await s.time.run(3 * MIN);
+  const got = [];
+  for (let n = 0; n < 10; n++) { const c = s.from(`203.0.113.${n}`); assert.equal((await c.open()).status, 200); for (let i = 0; i < 12; i++) { { const r = await c.tool('get_world_status'); got.push(r.status === 200 ? 200 : `${n}/${i} ${r.body?.error?.message}`); } await s.time.run(1_500 + 1_000 * chance()); } }
+  assert.deepEqual(got.filter(x => x !== 200), [], `${got.filter(x => x !== 200).length} of ${got.length} refused`);
+  assert.ok(served.junk > 5_000, `the others are still served from what is left: ${served.junk}`);
 });
