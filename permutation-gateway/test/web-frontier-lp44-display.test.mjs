@@ -80,13 +80,14 @@ test('Q-LP44-1 (a) the wait panel in the demo: the next 200 troops and the idle 
   const wm = waitModel(fs);
   assert.deepEqual(wm.outlook.map(x => x.kind), ['troops', 'idle']);
   setLang('en');
-  const html = String(renderWaitPanel(fs, wm, { open: true }));
+  // (its no-break spaces and joiners read as plain words: web-frontier-outlook-readable.test.mjs)
+  const html = String(renderWaitPanel(fs, wm, { open: true })).replace(/\u2060/g, '').replace(/\u00a0/g, ' ');
   assert.match(html, /<h3 class="waitp-sub" id="waitp-ahead">Looking ahead<\/h3>/);
   assert.match(html, /data-wait-outlook="troops">Next 200 Spearmen: Food 81\/120 · Ore 45\/40 ✓ · Gold 155\/20 ✓ — ready about turn 125\./);
   assert.match(html, /data-wait-outlook="idle">Idle in your village: Wood 630 · Stone 420\. It can pay for: Farm, Mine, Library\./);
   assert.doesNotMatch(html, BANNED);
   setLang('ja');
-  const ja = String(renderWaitPanel(fs, wm, { open: true }));
+  const ja = String(renderWaitPanel(fs, wm, { open: true })).replace(/\u2060/g, '').replace(/\u00a0/g, ' ');
   assert.match(ja, /この先の見込み/);
   assert.match(ja, /次の 槍兵 200：食料 81\/120 · 鉱石 45\/40 ✓ · 金 155\/20 ✓ — ターン 125 ごろにそろいます。/);
   assert.match(ja, /使われずに貯まっています：木材 630 · 石材 420。使い道：農場・鉱山・書庫。/);
@@ -127,10 +128,10 @@ test('Q-LP44-2 (c) the wait panel\'s science line: the village, a turn\'s growth
   const fs = world({ entries: [host(home())], digest });
   const wm = waitModel(fs);
   assert.deepEqual(wm.outlook.map(x => x.kind), ['science', 'idle']);
-  const line = outlookLine(wm.outlook[0]);
+  const line = outlookLine(wm.outlook[0]).replace(/\u2060/g, '').replace(/\u00a0/g, ' ');
   assert.equal(line, 'Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn 127. Science grows on its own; nothing is lost by waiting.');
   setLang('ja');
-  assert.equal(outlookLine(waitModel(world({ entries: [host(home())], digest: outlookDigest(goalRec()) })).outlook[0]), '科学：村に 34（1ターン +1.8）。次の技術（石工、あと 48）はターン 127 ごろに届きます。科学はひとりでに増え、待っても損はしません。');
+  assert.equal(outlookLine(waitModel(world({ entries: [host(home())], digest: outlookDigest(goalRec()) })).outlook[0]).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), '科学：村に 34（1ターン +1.8）。次の技術（石工、あと 48）はターン 127 ごろに届きます。科学はひとりでに増え、待っても損はしません。');
   // enough in the village now
   setLang('en');
   const rich = outlookDigest(goalRec({ science: { ...SCIENCE, village: 60 } }));
