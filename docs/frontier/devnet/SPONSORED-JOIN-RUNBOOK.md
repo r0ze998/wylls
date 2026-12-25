@@ -195,7 +195,8 @@ pool would have paid for any Join within the per-Citizen quota. `DEVNET-DEPLOY-R
     the start writes it anew without them. An older gateway loads the new file, but counts that day's networks from zero and writes
     addresses again.
 - `playSent = {message digest: {signature, name, at, …}}`: the last 2,000 orders of the last 24 hours of the play routes (§7, §8,
-  and the wallet-paid ones); an older one goes with the next such order, or at a start. With it the same bytes are refused after a restart too (nothing leaves twice, the book counts it
+  and the wallet-paid ones); an older one goes with the next such order, or at a start. With it the same bytes are refused
+  after a restart too (nothing leaves twice, the book counts it
   once), and `march/status` / `expedition/status` still know what was sent before it. No player or network address in it.
 - Log lines: `f/join sponsored (wallet AbCd…WxYz; day 2026-12-25 5/60 sponsored, 2 first villages, 22158160/300000000 lamports)`,
   for a first village `f/relay first village sponsored (…)` with the same counts;
@@ -441,9 +442,10 @@ the RPC shows it holds the history of that time and has no such transaction). Ti
   further send it stays. Open ones are never removed.
 
 **A free Join or first village that provably never landed gives its place back** (r0ze 2026-12-25). Its record keeps what was
-counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came). The
-count and the record are ONE write, before the bytes leave: whenever the gateway dies (`kill -9`, a power cut), no place is lost.
+counted for it (`sponsored`: join or village, operator day, wallet, device key, lamports; not from which network it came).
 
+- **One write** holds the count and the record, before the bytes leave: whenever the gateway dies (`kill -9`, a power cut), no
+  place is lost.
 - **Proof**, all at finalized: the send's lifetime is over, the RPC has no such transaction although it holds the history of that
   time, and the wallet's own record on the chain shows that it has nothing (a Join: no Citizen; a village: no village now or
   ever, no ticket), read from a node that is past that lifetime. An RPC error, a timeout or a node that is behind proves nothing:
