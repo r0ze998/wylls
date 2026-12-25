@@ -589,4 +589,7 @@ export default {
   "ほかの目標（大建造物・未踏の印）は、この世界にはまだありません": "The other goals (wonder, unexplored mark) are not in this world yet",
   "ほかの目標（世界初の技術・大建造物）は、この世界にはまだありません": "The other goals (world-first technology, wonder) are not in this world yet",
   "ほかの目標（大建造物）は、この世界にはまだありません": "The other goal (wonder) is not in this world yet",
+  // (launch-lane3: the start screen says what the village's key depends on: fkeepvillage.mjs)
+  "この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。": "Only this browser can open this village. If you clear its browsing data, you cannot get back to the village. Some browsers clear the data by themselves after a long time away.",
+  "ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。": "This page seems to be open inside another app. A village started here cannot be opened in your usual browser. Open the page in Safari or Chrome first, then start.",
 };

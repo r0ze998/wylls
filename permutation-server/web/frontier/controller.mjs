@@ -76,6 +76,7 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
+import { askToKeep } from './fkeepvillage.mjs';
 import { submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus } from './realworld.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
@@ -5175,6 +5176,7 @@ export const ACTIONS = {
       let key;
       try { key = await openBrowserKey({ cluster: 'devnet', scope: scopeNow }); key.announce(); }
       catch (e) { return failed({ code: ['NoIndexedDB', 'NoEd25519', 'StoredKeyInvalid'].includes(e?.code) ? `BrowserKey${e.code}` : 'BrowserKeyFailed' }); }
+      askToKeep({ first: true });   // (launch-lane3: the key is in this browser only — it is asked not to throw it away; not waited for)
       connectingWallet = true;
       try { await wallet.connect(key.wallet, { chain: wallet.chainOf('devnet') }); }
       catch { return failed({ code: 'BrowserKeyFailed' }); }
@@ -5904,6 +5906,7 @@ export async function startPlay({ herald: h, cfg }) {
     //  devnet world is offered again, so the reconnect below finds it; a browser that kept none makes nothing here)
     if (last === BROWSER_KEY_NAME && browserKeyScopeNow()) {
       try { (await openBrowserKey({ cluster: 'devnet', scope: browserKeyScopeNow(), create: false }))?.announce(); } catch (e) { console.error('frontier browser key:', e?.code ?? e); }
+      if (currentBrowserKey()) askToKeep();
     }
     const entry = last && (FS.walletList ?? []).find(w => w.name === last && !w.why);
     if (entry) {

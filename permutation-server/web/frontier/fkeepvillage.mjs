@@ -1,0 +1,28 @@
+// KEEPING A VILLAGE STARTED WITHOUT A KEY APP (launch-lane3 2026-12-25). Its key lives in this browser only and cannot be
+// copied (fbrowserkey.mjs: by design). What this module does needs no key and changes nothing about it: it asks the browser
+// not to throw the page's data away, and knows the screens inside other apps, whose data an ordinary browser never sees.
+// A leaf: no import, no key, no chain.
+
+/**
+ * Ask the browser to keep this page's data (StorageManager.persist). → 'kept' | 'not-kept' | 'unknown' (no such request here,
+ * or it failed). Never throws, never blocks a start. Firefox asks the visitor, so there it is made only at the start
+ * itself (`first`), not again at every return; other browsers decide in silence, and more readily for a page used often.
+ */
+export async function askToKeep({ storage = globalThis.navigator?.storage, ua = globalThis.navigator?.userAgent ?? '', first = false } = {}) {
+  try {
+    if (typeof storage?.persist !== 'function') return 'unknown';
+    if (await storage.persisted?.()) return 'kept';
+    if (!first && /\bFirefox\//.test(ua)) return 'not-kept';
+    return (await storage.persist()) ? 'kept' : 'not-kept';
+  } catch { return 'unknown'; }
+}
+
+/**
+ * Whether the page is open inside another app (X, LINE, Instagram, Facebook, an Android web view, an iPhone app's own web
+ * view): its data is that app's. A page kept on the home screen (`standalone`) is not one. Not every such screen can be told
+ * (an iPhone app that opens Safari's own sheet looks like Safari), so this only words a hint and closes nothing.
+ */
+export function insideAnApp({ ua = globalThis.navigator?.userAgent ?? '', standalone = globalThis.navigator?.standalone === true } = {}) {
+  if (/\bFBA[NV]\/|\bInstagram\b|\bLine\/\d|\bTwitter\b|\bMicroMessenger\/|; wv\)/.test(ua)) return true;
+  return !standalone && /\b(iPhone|iPad|iPod)\b/.test(ua) && /AppleWebKit\//.test(ua) && !/\bSafari\//.test(ua);
+}
