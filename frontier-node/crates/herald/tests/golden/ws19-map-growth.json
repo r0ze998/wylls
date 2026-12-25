@@ -125,6 +125,7 @@
           "sealBond": "20000",
           "season": "5",
           "seasonAddress": "A4VZmyYX8pUhyckjg1KNGLRUthH9xK8KbxdL2bDJevCS",
+          "settling": null,
           "slot": 2001,
           "status": 2,
           "statusName": "Seeded",
@@ -419,6 +420,21 @@
           "sealBond": "20000",
           "season": "5",
           "seasonAddress": "A4VZmyYX8pUhyckjg1KNGLRUthH9xK8KbxdL2bDJevCS",
+          "settling": {
+            "asOf": 1800000600,
+            "lagTurns": 1,
+            "lastSettledAt": null,
+            "lateProvinces": 0,
+            "provinces": 6,
+            "settledThrough": -1,
+            "state": "ok",
+            "turn": 1,
+            "turnsPerHour": null,
+            "worst": {
+              "province": "(-1,0)",
+              "settledThrough": -1
+            }
+          },
           "slot": 2001,
           "status": 3,
           "statusName": "Running",
@@ -734,6 +750,21 @@
           "sealBond": "20000",
           "season": "5",
           "seasonAddress": "A4VZmyYX8pUhyckjg1KNGLRUthH9xK8KbxdL2bDJevCS",
+          "settling": {
+            "asOf": 1800000660,
+            "lagTurns": 1,
+            "lastSettledAt": null,
+            "lateProvinces": 0,
+            "provinces": 8,
+            "settledThrough": -1,
+            "state": "ok",
+            "turn": 1,
+            "turnsPerHour": null,
+            "worst": {
+              "province": "(-1,0)",
+              "settledThrough": -1
+            }
+          },
           "slot": 2001,
           "status": 3,
           "statusName": "Running",
