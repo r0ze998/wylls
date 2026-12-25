@@ -356,7 +356,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   }
   // Signature first: a forged transaction naming someone's key costs that key nothing.
   if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
-  const replayKey = shape.authority ? `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}` : `msg:${createHash('sha256').update(tx.message).digest('hex')}`;
+  const replayKey = replayKeyOf(tx, shape);
   await requireNoUnfinalizedRelaySend(ctx, shape.feePayer);
   const attempts = ctx.store.state.relayPending;
   if (Object.hasOwn(attempts, replayKey)) {
@@ -540,9 +540,12 @@ export const clusterCitizenRentExtra = ctx => clusterRentExtra(ctx, CITIZEN_BYTE
 /** item25-1-village: the same for a Holding (the first village's record, or the FileTicket escrow that pays for it). */
 export const clusterHoldingRentExtra = ctx => clusterRentExtra(ctx, HOLDING_BYTES, HOLDING_RENT);
 
+/** What names a transaction in the records: its authority's signature, or (nobody signs a settle) its message. */
+const replayKeyOf = (tx, shape) => (shape.authority ? `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}` : `msg:${createHash('sha256').update(tx.message).digest('hex')}`);
+
 /** A copy of a transaction already sent is answered as one (409 Duplicate), before any sponsor limit is looked at. */
 function refuseKnownCopy(ctx, tx, shape) {
-  const replayKey = `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}`;
+  const replayKey = replayKeyOf(tx, shape);
   const pending = ctx.store.state.relayPending?.[replayKey];
   if (pending || ctx.relayed.has(replayKey)) {
     throw new RouteError(409, 'this exact transaction was already submitted or remains unresolved', 'Duplicate', pending ? { signature: pending.signature } : {});
@@ -609,6 +612,7 @@ export async function withActSponsor(ctx, req, { tx, shape }, run) {
     throw new RouteError(403, 'relay refused: this relay does not pay act fees on this cluster (the operator has not turned on --sponsor-acts)', 'SponsorActOff');
   }
   if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
+  refuseKnownCopy(ctx, tx, shape);
   await requireFreshBlockhash(ctx, req, tx);
   const fee = feeOf(shape);
   const ticket = book.reserveAct({ wallet: shape.authority ?? 'settle', ip: req.ip ?? null, worstLamports: fee });

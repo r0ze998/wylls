@@ -364,8 +364,16 @@ test('POST /f/relay on a live public listener obeys the same book: off → 403 S
   await assert.rejects(withActSponsor({ cfg: { cluster: 'devnet' }, joinSponsor: joinOnly }, { surface: 'public', ip: '192.0.2.1' }, { tx: null, shape }, run), e => e.code === 'SponsorActOff');
   const book = new JoinSponsorBook({ limits: limitsOf(), store: memStore(), now: () => NOW, log: () => {} });
   // (a blockhash this relay gave out with time left to land: one that is about to expire would only hold a payer)
-  const tx = { recentBlockhash: 'fresh' }, ctx = { cfg: { cluster: 'devnet' }, joinSponsor: book, blockhashes: { latest: async () => ({ lastValidBlockHeight: 1_150 }), known: new Map([['fresh', 1_100], ['old', 1_010]]) } };
-  for (const recentBlockhash of ['old', 'unknown']) await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: { recentBlockhash }, shape }, run), e => e.status === 409 && e.code === 'BlockhashExpired');
+  const message = Uint8Array.of(1, 2, 3), tx = { recentBlockhash: 'fresh', message }, relayPending = {}, ctx = { store: { state: { relayPending } }, relayed: new Set(), cfg: { cluster: 'devnet' }, joinSponsor: book, blockhashes: { latest: async () => ({ lastValidBlockHeight: 1_150 }), known: new Map([['fresh', 1_100], ['old', 1_010]]) } };
+  for (const recentBlockhash of ['old', 'unknown']) await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: { recentBlockhash, message }, shape }, run), e => e.status === 409 && e.code === 'BlockhashExpired');
+  // a copy of what was sent already is answered as one, with its signature, also when its blockhash is old by now: never "nothing was sent"
+  const one = Object.values(V.cases)[0], sig = Buffer.from(one.session_sig_b64, 'base64'), signed = { recentBlockhash: 'old', message: Buffer.from(one.message_b64, 'base64'), signers: [PAYER, SESSION], signatures: [null, sig] };
+  relayPending[`msg:${createHash('sha256').update(message).digest('hex')}`] = { signature: 'SETTLED' };
+  relayPending[`sig:${encode(sig)}`] = { signature: 'ACTED' };
+  for (const [copy, of, signature] of [[{ recentBlockhash: 'old', message }, shape, 'SETTLED'], [signed, { authority: SESSION, signers: [PAYER, SESSION] }, 'ACTED']]) {
+    await assert.rejects(withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx: copy, shape: of }, run), e => e.status === 409 && e.code === 'Duplicate' && e.extra.signature === signature);
+  }
+  for (const k of Object.keys(relayPending)) delete relayPending[k];
   const hooks = await withActSponsor(ctx, { surface: 'public', ip: '192.0.2.1' }, { tx, shape }, run);
   assert.equal(hooks.feeOnly, true);
   assert.equal(book.snapshot().acts.used.count, 0, 'the run returned before beforeSend: given back');
