@@ -163,6 +163,35 @@ test('the privacy page\'s numbers and names are the code\'s', () => {
   assert.equal(ja.includes('<strong>IP アドレスそのもの</strong>'), logs); assert.equal(en.includes('<strong>the IP address itself</strong>'), logs);
 });
 
+// The operator's answers of 2026-12-26 that the servers have to keep: change a setting, and this says which sentence is wrong now. It reads
+// the settings for the server only. The templates for a Mac (scripts/devnet/production/mac) delete no log, and nothing deletes a backup
+// that was sent to another place: whoever publishes the page looks after those two.
+test('what the operator answered is what the server settings do', () => {
+  const says = (page, l, start) => +(part(PAGES[page], l).match(new RegExp(`<p>${start}[^\\n]*(?:残す期間：|Kept for: )\\D*(\\d+)[^\\n]*</p>`))?.[1] ?? NaN), open = [...left(PAGES.terms), ...left(PAGES.privacy)];
+  if (!open.includes('log-days')) {
+    const days = +src('scripts/devnet/production/logrotate/journald-wylls.conf.example').match(/^MaxRetentionSec=(\d+)day$/m)[1];
+    for (const [l, start] of [['ja', 'サーバーは、次のことを書き残します。'], ['en', 'The servers write down the following\\.']]) assert.equal(says('privacy', l, start), days, `${l}: the servers' log is kept for ${days} days (journald-wylls.conf.example)`);
+  }
+  if (!open.includes('backup-days')) {
+    const days = +src('docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md').match(/ hourly, keep 48 \+ daily (\d+) /)[1], tool = 'scripts/devnet/production/bootstrap/move-lib.mjs';
+    if (existsSync(new URL(`../../${tool}`, import.meta.url))) assert.equal(+src(tool).match(/^export function keepList\(names, keep, days = (\d+)\)/m)[1], days, 'the backup tool keeps what the runbook says');
+    for (const [l, start] of [['ja', 'こわれたときに戻せるように、'], ['en', 'We copy the servers\' records']]) assert.equal(says('privacy', l, start), days, `${l}: a backup is kept for ${days} days (PRODUCTION-VPS-RUNBOOK.md)`);
+  }
+  // a rule by country would stand in front of the servers
+  const edge = 'scripts/devnet/production/edge/', all = part(PAGES.terms, 'ja').includes('断っている国や地域は、今はありません') || part(PAGES.terms, 'en').includes('refuses no country or region');
+  if (all) for (const f of readdirSync(new URL(`../../${edge}`, import.meta.url)).filter(f => /\.(?:example|json)$/.test(f))) assert.doesNotMatch(src(edge + f), /geoip|ip\.src\.country|cf-?ipcountry/i, `${f} refuses a country, and the terms say that none is refused`);
+});
+
+test('the pages say nothing on the number of a device as long as no page and no server for AI players sends one', () => {
+  // The gateway keeps the public key of a device (guest, guestSig: join-sponsor.mjs) when a program sends one. The day the game does, the
+  // privacy page needs a sentence on it: that it is kept, what for, and for how long.
+  assert.match(src('permutation-gateway/src/frontier/join-sponsor.mjs'), /\bguestSig\b/);
+  for (const d of ['permutation-server/web/', 'workstreams/03-composability/mcp/src/', 'permutation-gateway/mcp/']) {
+    const files = readdirSync(new URL(`../../${d}`, import.meta.url), { recursive: true }).filter(f => f.endsWith('.mjs') && !f.includes('node_modules'));
+    assert.ok(files.length > 0, d); assert.deepEqual(files.filter(f => /\bguestSig\b/.test(src(d + f))), [], `${d}: this sends the number of a device now, and the privacy page does not say so`);
+  }
+});
+
 // These sentences are true only of a gateway that has address-tags.mjs: on a tree without it this one test is red, on purpose. It is a
 // reminder and holds nothing back: pages-demo.yml publishes every merge that touches the pages, also when CI is red, and the stop in
 // demo/check.mjs looks at the blanks alone. So people keep the order: that gateway on main, then running for World 4, its old logs and
