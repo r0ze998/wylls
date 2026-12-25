@@ -136,6 +136,9 @@ pub struct App {
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
     /// v1-load-test: the per-address limit on the `/h/*` reads (`crate::readlimit`; `--read-limit`).
     pub reads: crate::readlimit::ReadLimiter,
+    /// This herald has no world to show (its archive is damaged): the code every `/h/*` read is refused with. The
+    /// page itself is served, so a visitor is told, instead of finding a dead address.
+    pub down: Option<&'static str>,
     /// v1-herald-harden: the accept loop's header timeout and connection cap (`crate::conn`;
     /// `--header-timeout`, `--max-connections`).
     pub conn: crate::conn::ConnCfg,
@@ -323,6 +326,7 @@ impl App {
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
             reads: crate::readlimit::ReadLimiter::new(Some(crate::readlimit::READ_LIMIT_DEFAULT)),
+            down: None,
             conn: crate::conn::ConnCfg::default(),
         }
     }
@@ -380,6 +384,7 @@ pub fn router(app: Shared) -> Router {
         .route("/gw", any(gw))
         .route("/gw/{*path}", any(gw))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "NotFound") })
+        .layer(middleware::from_fn_with_state(app.clone(), down_guard))
         .layer(middleware::from_fn_with_state(reads, read_guard))
         .layer(middleware::from_fn_with_state(guard, host_guard))
         .layer(middleware::from_fn(security_headers))
@@ -419,6 +424,16 @@ async fn read_guard(State(app): State<Shared>, req: Request, next: Next) -> Resp
         }
     }
     next.run(req).await
+}
+
+/// `503` with [`App::down`]'s code for every `/h/*` read of a herald without a world.
+async fn down_guard(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    match app.down {
+        Some(code) if req.uri().path().starts_with("/h/") => {
+            err(StatusCode::SERVICE_UNAVAILABLE, code)
+        }
+        _ => next.run(req).await,
+    }
 }
 
 /// Serves `router(app)` on `listener` until the future is dropped, with
