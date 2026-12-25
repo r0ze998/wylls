@@ -1,0 +1,64 @@
+// The files that belong to a release but live outside it (production/release-files.mjs). Key-free: temporary directories only.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, keepOld, putFiles, writeWhole } from '../production/release-files.mjs';
+
+const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
+after(() => fs.rmSync(T, { recursive: true, force: true }));
+let n = 0; const dir = (name) => { const d = path.join(T, `${++n}-${name}`); fs.mkdirSync(d); return d; };
+const tree = (d, files) => { for (const [f, [text, mode = 0o644]] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), text); fs.chmodSync(path.join(d, f), mode); } return d; };
+/** A made-up release's production directory; its residents' unit says who it is. */
+const release = (who, more = {}) => tree(dir(who), { 'systemd/wylls-ai-supervisor.service': [`${who} residents`], 'systemd/wylls-herald.service': ['herald'], 'systemd/README': ['not a unit'], 'alert-send.sh': [`${who} sender`], ...more });
+const E = 'etc/systemd/system', L = 'usr/local/lib/wylls';
+const server = (who) => tree(dir('server'), { [`${E}/wylls-ai-supervisor.service`]: [`${who} residents`], [`${E}/wylls-herald.service`]: ['herald'], [`${E}/ssh.service`]: ['the system\'s'], [`${L}/alert-send`]: [`${who} sender`, 0o755] });
+const all = (d) => Object.fromEntries(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath ?? e.path, e.name); return [path.relative(d, f), `${(fs.statSync(f).mode & 0o777).toString(8)} ${fs.readFileSync(f, 'utf8')}`]; }).sort());
+const names = (c) => ({ ...c, other: c.other.map((x) => x.name) });
+
+test('what is installed against what a release has: its own, another\'s, only here, only there', () => {
+  const root = server('newer');
+  assert.deepEqual(names(compareFiles({ root, prod: release('newer') })), { same: ['wylls-ai-supervisor.service', 'wylls-herald.service', 'alert-send'], other: [], here: [], there: [] });
+  // the older release has no backup; the newest has one that is not installed yet
+  tree(root, { [`${E}/wylls-backup.timer`]: ['timer'] });
+  assert.deepEqual(names(compareFiles({ root, prod: release('older') })), { same: ['wylls-herald.service'], other: ['wylls-ai-supervisor.service', 'alert-send'], here: ['wylls-backup.timer'], there: [] });
+  assert.deepEqual(names(compareFiles({ root: dir('empty'), prod: release('newer', { 'backup-gather.sh': ['x'] }) })), { same: [], other: [], here: [], there: ['wylls-ai-supervisor.service', 'wylls-herald.service', 'alert-send', 'backup-gather'] });
+  // a release without a single unit says nothing about what is installed: not "all of them are only here"
+  assert.equal(compareFiles({ root, prod: dir('no-units') }), null);
+  // what this repository ships is found whole
+  const shipped = names(compareFiles({ root: dir('empty'), prod: PROD })).there;
+  assert.deepEqual(shipped, [...fs.readdirSync(path.join(PROD, 'systemd')).sort(), ...Object.values(HOST_SCRIPTS).map((p) => path.basename(p))]);
+  assert.equal(UNIT_DIR, '/etc/systemd/system');
+});
+
+test('to an older release and back: its own files in place, the replaced ones kept, and undo() is exact', () => {
+  const root = server('newer'), before = all(root), older = release('older'), backup = path.join(dir('kept'), 'stamp');
+  fs.chmodSync(path.join(root, E, 'wylls-ai-supervisor.service'), 0o600); // (somebody had changed its mode: undo gives that back too)
+  const undo = putFiles(compareFiles({ root, prod: older }).other, { root, backup });
+  assert.deepEqual(all(root), { ...before, [`${E}/wylls-ai-supervisor.service`]: '644 older residents', [`${L}/alert-send`]: '755 older sender' });
+  assert.deepEqual(Object.keys(all(backup)), ['alert-send', 'wylls-ai-supervisor.service']); assert.match(all(backup)['wylls-ai-supervisor.service'], /newer residents/);
+  undo(); assert.deepEqual(all(root), { ...before, [`${E}/wylls-ai-supervisor.service`]: '600 newer residents' });
+  // twice within one second: the first copy is not written over
+  putFiles(compareFiles({ root, prod: older }).other, { root, backup }); assert.deepEqual(Object.keys(all(backup)), ['alert-send', 'alert-send.2', 'wylls-ai-supervisor.service', 'wylls-ai-supervisor.service.2']);
+});
+
+test('all or none: when one file cannot be put, the ones before it are the old ones again', () => {
+  const root = server('newer'), before = all(root), older = release('older'), { other } = compareFiles({ root, prod: older });
+  assert.equal(other.at(-1).name, 'alert-send'); fs.rmSync(other.at(-1).from);
+  assert.throws(() => putFiles(other, { root, backup: dir('kept') }), { code: 'ENOENT' });
+  assert.deepEqual(all(root), before);
+});
+
+test('a file is written whole or not at all, and nothing half-made stays beside it', () => {
+  const d = dir('whole'), f = path.join(d, 'world.env');
+  writeWhole(f, 'A=1\n', 0o640); assert.deepEqual(all(d), { 'world.env': '640 A=1\n' });
+  fs.writeFileSync(`${f}.new-${process.pid}`, 'left by a run that was cut off'); fs.chmodSync(`${f}.new-${process.pid}`, 0o400);
+  const seen = []; const real = fs.renameSync; fs.renameSync = (a, b) => { seen.push(all(d)); return real(a, b); };
+  try { writeWhole(f, 'A=2\n', 0o400); } finally { fs.renameSync = real; }
+  assert.equal(seen[0]['world.env'], '640 A=1\n', 'the old one stays until the new one is complete');
+  assert.deepEqual(all(d), { 'world.env': '400 A=2\n' });
+  fs.mkdirSync(path.join(d, 'full')); assert.throws(() => writeWhole(path.join(d, 'full'), 'x', 0o644)); assert.deepEqual(Object.keys(all(d)), ['world.env']);
+  assert.throws(() => keepOld(path.join(d, 'nothing'), path.join(d, 'kept')), { code: 'ENOENT' });
+});

@@ -3,7 +3,8 @@
 //
 //   node scripts/devnet/production/bootstrap/rehearse.mjs [--keep] [--node-modules-from REPO]
 //
-//   … --restore      the other half: a server makes its encrypted backup, is lost, and an empty one is rebuilt from that file alone
+//   … --restore      the other half: a server makes its encrypted backup, is lost, and an empty one is rebuilt from that file alone;
+//                    then another release is activated on it, rolled back, and a broken one goes back by itself
 //
 // It really runs harden.sh, install.sh and world-move.mjs (every step twice, to prove that twice is safe), from a clone of the
 // commit that is checked out (plus your changes under scripts/devnet), and a small service manager starts every service from the
@@ -22,7 +23,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PRESETS } from '../../../../permutation-gateway/client/src/frontier/abi-v2-presets.mjs';
 import { chainFetch, freezeWorld, GENESIS } from '../../test/fixtures/freeze-world.mjs';
-import { listFiles, NPM_DIRS, SOURCE_PATHS } from '../vps-release.mjs';
+import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../vps-release.mjs';
 import { ORDER, STATE } from './move-lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
@@ -144,6 +145,31 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
     check('… and their supervisor is up all the same', (await run(...systemctl('is-active', 'wylls-ai-supervisor.service'))).status === 0);
     const now = fs.readFileSync(path.join(root, 'var/lib/wylls/world-goals/archive-w4.jsonl'));
     check('… and the judge took up its old history', sha(now.subarray(0, kept.length)) === sha(kept));
+    await otherReleases(systemctl);
+  }
+  /** An older release and back, then a broken one: the units come and go with the programs that they start. */
+  async function otherReleases(systemctl) {
+    const P = 'src/scripts/devnet/production', AI = 'wylls-ai-supervisor.service', at = (c, f = '') => path.join(root, 'opt/wylls/releases', c, f), unit = (u) => fs.readFileSync(path.join(root, 'etc/systemd/system', u), 'utf8');
+    /** A copy of the release that runs, under another name, with a few of its files changed. */
+    const make = (c, edits) => {
+      fs.cpSync(at(commit), at(c), { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+      for (const [f, change] of Object.entries({ COMMIT: () => `${c}\n`, 'src/COMMIT': () => `${c}\n`, ...edits })) { const old = fs.readFileSync(at(c, f), 'utf8'), t = change(old); if (t === old) throw new Error(`${f}: nothing to change`); fs.writeFileSync(at(c, f), t); }
+      writeSums(at(c), c); return c;
+    };
+    // the older one's residents do not know the option that this one's unit gives them: with the wrong unit they are dead
+    const older = make('a'.repeat(40), { [`${P}/systemd/${AI}`]: (t) => t.replace(/ --stay-on-halt$/m, ''), 'src/scripts/devnet/ai-supervisor.mjs': (t) => t.replaceAll("'--stay-on-halt'", "'--not-invented-yet'") });
+    const broken = make('b'.repeat(40), { [`${P}/systemd/wylls-herald.service`]: (t) => t.replace(/^ExecStart=/m, 'ExecStartPre=/usr/bin/false\nExecStart=') });
+    const release = (...a) => [process.execPath, [path.join(repo, 'scripts/devnet/production/vps-release.mjs'), ...a, '--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--wait-s', '10']];
+    const health = path.join(root, 'var/lib/wylls/ai-supervisor/supervisor-health.json'), stamp = () => { try { return fs.statSync(health).mtimeMs; } catch { return 0; } };
+    const live = async (since) => { for (let i = 0; i < 150 && stamp() <= since; i++) await new Promise((r) => { setTimeout(r, 100); }); const up = await Promise.all(RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service').map(async (u) => (await run(...systemctl('is-active', u))).status === 0)); return stamp() > since && up.every(Boolean); };
+    fs.rmSync(path.join(root, 'var/lib/wylls/ai-supervisor/HALT')); await step('the owner lets the residents act again', ...systemctl('restart', AI));
+    const mine = unit(AI), heralds = unit('wylls-herald.service'); let t0 = Date.now();
+    await step('another release is activated: its own residents\' unit comes with it', ...release('activate', '--release', older), { says: /wylls-ai-supervisor\.service is aaaaaaaaa's own now/ });
+    check('… the unit is that release\'s, and all services run, the residents\' supervisor too', unit(AI) === fs.readFileSync(at(older, `${P}/systemd/${AI}`), 'utf8') && unit(AI) !== mine && await live(t0));
+    t0 = Date.now(); await step('rollback', ...release('rollback'), { says: new RegExp(`wylls-ai-supervisor\\.service is ${commit.slice(0, 9)}'s own now`) });
+    check('… the first release\'s unit is back, and all services run', unit(AI) === mine && await live(t0));
+    t0 = Date.now(); await step('a broken release goes back by itself', ...release('activate', '--release', broken), { want: 1, says: /wylls-herald\.service did not come back[\s\S]*as they were: wylls-herald\.service/ });
+    check('… its unit is gone again, and all services run', unit('wylls-herald.service') === heralds && await live(t0));
   }
   try {
     // --- the files a person puts in the stage directory

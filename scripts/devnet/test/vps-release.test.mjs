@@ -689,6 +689,34 @@ test('activate: a unit that does not come back → automatic rollback to the rel
   assert.ok(sd.up.has('wylls-gateway.service'), 'the manual rollback starts the unit the failed activate left dead');
 });
 
+test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {
+  const r = makeRepo(), root = mk('root'), P = 'scripts/devnet/production', AI = 'wylls-ai-supervisor.service';
+  const real = fs.readFileSync(path.join(PROD, 'systemd', AI), 'utf8'), old = real.replace(/ --stay-on-halt$/m, ''); assert.notEqual(old, real);
+  r.w(`${P}/systemd/${AI}`, old); r.w(`${P}/alert-send.sh`, '#!/bin/sh\n# older\n'); r.git('add', 'scripts'); r.git('commit', '-q', '-m', 'three'); const c3 = r.git('rev-parse', 'HEAD');
+  r.w(`${P}/systemd/${AI}`, real); r.w(`${P}/systemd/wylls-new.timer`, '[Timer]\n'); r.w(`${P}/alert-send.sh`, '#!/bin/sh\n# newer\n'); r.git('add', 'scripts'); r.git('commit', '-q', '-m', 'four'); const c4 = r.git('rev-parse', 'HEAD');
+  stageOne(root, r, c3); stageOne(root, r, c4);
+  const etc = path.join(root, 'etc/systemd/system'), sender = path.join(root, 'usr/local/lib/wylls/alert-send'), unit = () => fs.readFileSync(path.join(etc, AI), 'utf8');
+  fs.mkdirSync(etc, { recursive: true }); fs.mkdirSync(path.dirname(sender), { recursive: true }); fs.writeFileSync(path.join(etc, AI), old); fs.writeFileSync(sender, '#!/bin/sh\n# older\n', { mode: 0o755 });
+  const sd = fakeSystemd(root, { dieOn: { [c4]: ['wylls-gateway.service'] } }), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4, now: () => new Date('2026-12-24T03:04:05Z') };
+  assert.equal(activate(ctxOf(root, { ...o, release: c3 })).switched, true); assert.ok(!sd.calls.includes('daemon-reload'), 'they were its own already');
+  // the newer one does not come up: its unit goes again with it, before the services are started again
+  const failed = ctxOf(root, { ...o, release: c4 }); sd.calls.length = 0;
+  assert.equal(activate(failed).rolledBack, true); assert.equal(unit(), old); assert.match(fs.readFileSync(sender, 'utf8'), /older/);
+  assert.deepEqual(sd.calls.filter((c) => c === 'daemon-reload' || c === 'restart wylls-herald.service'), ['daemon-reload', 'restart wylls-herald.service', 'daemon-reload', 'restart wylls-herald.service']);
+  assert.ok(levels(failed, 'NOTE').some((l) => /has wylls-new\.timer, which is not installed here/.test(l)));
+  // it stays with --no-auto-rollback; `rollback` brings the older release's own back, and keeps what it replaces
+  activate(ctxOf(root, { ...o, release: c4, noAutoRollback: true })); assert.equal(unit(), real); assert.equal(fs.statSync(sender).mode & 0o777, 0o755);
+  fs.writeFileSync(path.join(etc, 'wylls-new.timer'), '[Timer]\n'); const back = ctxOf(root, { ...o, now: () => new Date('2026-12-24T05:06:07Z') });
+  assert.equal(rollback(back).to, c3); assert.equal(unit(), old); assert.match(fs.readFileSync(path.join(root, 'etc/wylls/backup/20261224T050607Z', AI), 'utf8'), / --stay-on-halt$/m);
+  assert.ok(levels(back, 'NOTE').some((l) => /wylls-new\.timer stays installed, but [0-9a-f]{9} does not have it/.test(l)));
+  // install.sh of a newer commit while this one runs: a unit of the running release waits for `activate`; anything else is replaced as before
+  const inst = ctxOf(root, { world: 4 }); install(inst); assert.equal(unit(), old); assert.ok(levels(inst, 'NOTE').some((l) => l.includes(`${AI} stays the one of the release that runs`)));
+  fs.appendFileSync(path.join(etc, AI), '# by hand\n'); assert.deepEqual(install(ctxOf(root, { world: 4 })).units, [AI]); assert.equal(unit(), real);
+  // and --dry-run says it without doing it
+  const dry = ctxOf(root, { release: c4, dryRun: true }); activate(dry); fs.writeFileSync(path.join(etc, AI), old); const again = ctxOf(root, { release: c4, dryRun: true }); activate(again);
+  assert.deepEqual([dry, again].map((c) => levels(c, 'PLAN').filter((l) => l.startsWith(`units: ${AI}`)).length), [0, 1]); assert.equal(unit(), old);
+});
+
 test('rehearsal safety: under a --root without --systemctl no service command runs; --dry-run changes nothing', () => {
   const r = makeRepo();
   const root = mk('root');

@@ -8,7 +8,13 @@ Three programs, run in this order on a fresh Ubuntu 24.04 x86_64 server. Each on
 | `install.sh` | one commit = one build: checks the build, Node and cloudflared against their sha256, makes the release, puts units and settings in place, fills what you give it |
 | `world-move.mjs` | the move itself (`settings`, `cutover readers`, `state`, `writers`, `public`), `back`, `where` |
 
-A newer release on a server that already runs is `../vps-release.mjs activate` and `rollback`.
+A newer release on a server that already runs: put its files into the stage directory, check `repo/` out at its commit, run `install.sh` for that commit (while another release runs, its units stay as they are), then, with `T=repo/scripts/devnet/production`:
+
+```
+node $T/vps-release.mjs activate --release <40 hex>
+```
+
+It changes the programs, the unit files and root's two scripts together, keeps the replaced ones in `/etc/wylls/backup/`, restarts one service after the other, and goes back by itself when one does not come up. `node $T/vps-release.mjs rollback` goes back to the release before. Neither changes a settings file, and neither restarts the tunnel.
 
 ## Every step a person must do
 

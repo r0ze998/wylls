@@ -26,7 +26,8 @@
 //   install    the unit and env templates → <root>/etc/systemd/system/, <root>/etc/wylls/ (--world 3|4 picks the
 //              judge unit and env/world4/), alert-send.sh → <root>/usr/local/lib/wylls/. An existing env / credential
 //              file is NEVER overwritten; a unit (or alert-send) that differs is first copied to
-//              <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`.
+//              <root>/etc/wylls/backup/<stamp>/. Then `systemctl daemon-reload`. While another release runs, a unit
+//              that is that release's own stays: `activate` changes it, together with the programs.
 //   preflight  read-only checks of the installed host: units lint, no CHANGE-ME left, world.env = the world's profile,
 //              RPC URL rules (https, no credentials, never a mainnet / testnet host; an EMPTY WYLLS_RPC_FALLBACK is
 //              "no fallback", a WARN, since the herald of G-16 reads it so), keeper.toml's cluster = "devnet" (G-15:
@@ -35,13 +36,15 @@
 //              cluster line) FAILs on the two things its binaries refuse: the cluster key, an empty fallback.
 //              Exit 1 on any FAIL.
 //                --rpc-genesis       also ask every configured RPC URL its genesis hash (must be devnet's)
-//   activate   --release C: verify the release's sums, switch <root>/opt/wylls/current atomically, then restart the
+//   activate   --release C: verify the release's sums, put its own unit files (and root's two scripts) in the places of
+//              the installed ones that differ (the old ones → <root>/etc/wylls/backup/<stamp>/), switch
+//              <root>/opt/wylls/current atomically, `systemctl daemon-reload`, then restart the
 //              running services one at a time in start order, each must be active again within --wait-s (default 60).
-//              A unit that does not come back → the link goes back and the restarted units are restarted again
+//              A unit that does not come back → units and link go back and the restarted units are restarted again
 //              (automatic rollback; --no-auto-rollback keeps the failed state for inspection). The keeper is stopped,
 //              its journal copied to /var/lib/wylls/keeper/backup/<stamp>-<from>/, then started (a newer keeper's
 //              journal may not be readable by an older one).
-//   rollback   [--to C]: back to the release before the last activate (or C), restarted the same way. The keeper
+//   rollback   [--to C]: back to the release before the last activate (or C), its unit files too, restarted the same way. The keeper
 //              journal is NOT restored by itself (an old journal forgets what the newer keeper sent): the path of
 //              the backup is printed; restoring it is the operator's decision (runbook §12).
 //   status     the current and previous release, the releases on disk, the last history lines.
@@ -63,7 +66,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
+
+export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '../../..');
@@ -71,7 +77,6 @@ export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 /** The release's absolute home on the VPS (the units name it; SHA256SUMS names it). */
 export const OPT = '/opt/wylls';
 export const ETC = '/etc/wylls';
-export const UNIT_DIR = '/etc/systemd/system';
 export const KEEPER_STATE = '/var/lib/wylls/keeper';
 /** The Rust binaries the units start (linux-release.yml builds exactly these). */
 export const RUST_BINARIES = Object.freeze(['frontier-herald', 'frontier-keeper']);
@@ -110,8 +115,6 @@ export const ENV_TARGETS = Object.freeze({
   'rpc.env.example': [`${ETC}/credentials/rpc.env`, 0o400], 'keeper.toml.example': [`${ETC}/credentials/keeper.toml`, 0o400],
   'alert.env.example': [`${ETC}/credentials/alert.env`, 0o400],
 });
-/** Root's scripts outside the release: the alert must work when the release does not (wylls-alert@.service), and nothing of a release may run as root (wylls-backup.service). */
-export const HOST_SCRIPTS = Object.freeze({ 'alert-send.sh': '/usr/local/lib/wylls/alert-send', 'backup-gather.sh': '/usr/local/lib/wylls/backup-gather' });
 const HEX40 = /^[0-9a-f]{40}$/;
 const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'VPS_RELEASE' }); };
 
@@ -454,6 +457,8 @@ function installNow(ctx) {
   const done = { units: [], env: [], kept: [], backedUp: [] };
   const mkdir = (abs, mode) => { if (!ctx.dry) { fs.mkdirSync(ctx.p(abs), { recursive: true, mode }); } };
   for (const [d, m] of [[UNIT_DIR, 0o755], [ETC, 0o750], [`${ETC}/credentials`, 0o700], [`${OPT}/releases`, 0o755], ...Object.values(HOST_SCRIPTS).map((t) => [path.dirname(t), 0o755])]) mkdir(d, m);
+  // what belongs to the release that runs now (another one than these templates'): the units change with the programs, in `activate`
+  const cur = currentRelease(ctx), running = new Set(cur ? compareFiles({ root: ctx.root, prod: prodOf(ctx, cur) })?.same : []);
   /** The repository's file in its place; one that differs is kept in the backup first → false when it was there already. */
   const put = (from, target, mode, key) => {
     const f = path.basename(target);
@@ -461,8 +466,9 @@ function installNow(ctx) {
     const dst = ctx.p(target);
     const old = fs.existsSync(dst) ? fs.readFileSync(dst) : null;
     if (old && old.equals(src)) { done.kept.push(f); return false; }
+    if (old && running.has(f)) { done.kept.push(f); say('NOTE', key, `${f} stays the one of the release that runs (${cur.slice(0, 9)}): \`activate\` changes it, together with the programs`); return false; }
     if (old) { done.backedUp.push(f); if (!ctx.dry) { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(dst, path.join(backupDir, f)); } }
-    if (!ctx.dry) { fs.writeFileSync(dst, src, { mode }); fs.chmodSync(dst, mode); }
+    if (!ctx.dry) writeWhole(dst, src, mode);
     say(ctx.dry ? 'PLAN' : 'OK', key, `${f}${old ? ` (the old one → ${ETC}/backup/${stamp}/)` : ''}`);
     return true;
   };
@@ -479,7 +485,7 @@ function installNow(ctx) {
     const dst = ctx.p(target);
     if (fs.existsSync(dst)) { done.kept.push(target); say('NOTE', 'install.env', `${target} exists: kept as it is (never overwritten)`); continue; }
     if (!ctx.dry) {
-      fs.writeFileSync(dst, fs.readFileSync(src), { mode }); fs.chmodSync(dst, mode);
+      writeWhole(dst, fs.readFileSync(src), mode); // (never half: what is there is kept as filled in)
       // root:wylls, the group of /etc/wylls (runbook §2): the watch opens mcp-public.env and watch-wallets.json itself
       if ((mode & 0o040) && (o.uid ?? process.getuid?.()) === 0) (o.chown ?? fs.chownSync)(dst, 0, fs.statSync(ctx.p(ETC)).gid);
     }
@@ -620,6 +626,8 @@ export async function preflight(ctx) {
   if (listed !== null) try { purses = readWallets(listed, purseKeys); } catch (e) { bad('alert.wallets', `${ETC}/watch-wallets.json: ${e.message}`); }
   const unlisted = purseKeys.filter((k) => !purses?.[k]?.length);
   if (unlisted.length) say('WARN', 'alert.wallets', `${ETC}/watch-wallets.json lists no address for: ${unlisted.join(', ')} (nobody is told when that purse runs dry)`);
+  const strange = relDir ? compareFiles({ root: ctx.root, prod: prodOf(ctx, cur) })?.other.map((x) => x.name).filter((x) => /\.(service|timer)$/.test(x)) ?? [] : [];
+  if (strange.length) say('WARN', 'units.release', `not the current release's own: ${strange.join(', ')} (changed by hand, or an activate was cut off): its programs may not fit them; run install from that release`);
   for (const [f, target] of Object.entries(HOST_SCRIPTS)) {
     const want = fs.readFileSync(relDir && fs.existsSync(path.join(relDir, 'src/scripts/devnet/production', f)) ? path.join(relDir, 'src/scripts/devnet/production', f) : path.join(HERE, f), 'utf8');
     if (read(target) !== want) say('WARN', 'alert.script', `${target} is missing or not the release's: a release that fails its pin check could not raise its alert (run install)`);
@@ -650,6 +658,31 @@ export async function preflight(ctx) {
 
 // ---------- activate / rollback ----------
 
+const prodOf = (ctx, commit) => path.join(releasesDir(ctx), commit, 'src/scripts/devnet/production');
+
+/**
+ * What of the installed units and root's scripts is not `commit`'s own, and must become it together with the programs. Says what a person
+ * must know: files that only one side has are left alone, and a changed tunnel is not restarted.
+ */
+function filesFor(ctx, commit) {
+  const { say } = ctx, short = commit.slice(0, 9), c = compareFiles({ root: ctx.root, prod: prodOf(ctx, commit) });
+  if (!c) { say('NOTE', 'units', `${short} has no unit files of its own: the installed ones stay`); return []; }
+  if (!c.same.length && !c.other.length) return []; // (nothing is installed yet: `install`)
+  for (const n of c.here) say('NOTE', 'units', `${n} stays installed, but ${short} does not have it: what it starts may be missing there (switch it off until a release has it again: systemctl disable --now ${n})`);
+  for (const n of c.there.filter((x) => !WORLDS[ctx.o.world ?? 4].skipUnits.includes(x))) say('NOTE', 'units', `${short} has ${n}, which is not installed here: \`install\` from that release puts it there`);
+  if (c.other.some((x) => x.name === 'wylls-tunnel.service')) say('NOTE', 'units', 'wylls-tunnel.service changes too but is not restarted, it would cut the players off for a moment: systemctl restart wylls-tunnel.service when it suits');
+  if (ctx.dry) for (const x of c.other) say('PLAN', 'units', `${x.name}: ${short}'s own (the old one → ${ETC}/backup/)`);
+  return c.other;
+}
+/** Those files, then the link, then systemd reads them again → undo(): the files as they were (the link is the caller's). Until its reload systemd goes by the old ones: cut off before the link moves, nothing has changed for the services, and the same command again does it all. */
+function changeRelease(ctx, commit, other) {
+  const backup = `${ETC}/backup/${stampOf(ctx.now())}`, undo = publicModes(() => putFiles(other, { root: ctx.root, backup: ctx.p(backup) }));
+  for (const x of other) ctx.say('OK', 'units', `${x.name} is ${commit.slice(0, 9)}'s own now (the old one → ${backup}/)`);
+  try { switchLink(ctx, commit); } catch (e) { undo(); throw e; }
+  if (other.length) ctx.sc('daemon-reload');
+  return undo;
+}
+
 /** Point <root>/opt/wylls/current at releases/<commit> atomically (a new link renamed over the old one). */
 export function switchLink(ctx, commit) {
   const link = currentLink(ctx);
@@ -672,7 +705,7 @@ function restartAll(ctx, { from, backupJournal, must = [] }) {
   for (const u of RESTART_ORDER) {
     const active = sc('is-active', u);
     if (active.status === null) { say('PLAN', 'restart', `${u}: restart if active, then wait until active (≤ ${waitS} s)`); continue; }
-    if (active.status !== 0 && !must.includes(u)) { say('NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone`); continue; }
+    if (active.status !== 0 && !must.includes(u)) { const died = active.stdout === 'failed'; say(died ? 'WARN' : 'NOTE', 'restart', `${u} is not running (${active.stdout || 'inactive'}): left alone${died ? `. Nobody stopped it, it died: systemctl reset-failed ${u} && systemctl start ${u}` : ''}`); continue; }
     if (active.status !== 0) sc('reset-failed', u);
     if (u === 'wylls-keeper.service' && backupJournal) {
       sc('stop', u);
@@ -716,18 +749,24 @@ export function activate(ctx) {
   if (v.problems.length) fail(`activate: the release does not match its SHA256SUMS (${v.problems.join('; ')}): not activated`);
   say('OK', 'activate.sums', `${v.files} files match SHA256SUMS`);
   const from = currentRelease(ctx);
-  if (from === commit) { say('NOTE', 'activate', `${commit.slice(0, 9)} is the current release already: nothing switched`); return { from, to: commit, switched: false, rolledBack: false }; }
+  if (from === commit) { say('NOTE', 'activate', `${commit.slice(0, 9)} is the current release already: nothing switched, nothing restarted (was an activate cut off after the switch? \`rollback\`, then activate again)`); return { from, to: commit, switched: false, rolledBack: false }; }
+  const other = filesFor(ctx, commit);
   if (ctx.dry) {
     say('PLAN', 'activate', `${OPT}/current: ${from ? from.slice(0, 9) : '(none)'} → ${commit.slice(0, 9)} (ln -sfn + rename), then restart in order: ${RESTART_ORDER.join(' → ')}`);
     return { from, to: commit, switched: false, dryRun: true };
   }
-  switchLink(ctx, commit);
+  const undo = changeRelease(ctx, commit, other);
   addHistory(ctx, { action: 'activate', from, to: commit });
   say('OK', 'activate', `${OPT}/current → releases/${commit}${from ? ` (was ${from.slice(0, 9)})` : ''}`);
   const r = restartAll(ctx, { from, backupJournal: !o.noJournalBackup });
   if (r.failed && from && !o.noAutoRollback) {
     say('WARN', 'activate', `${r.failed} failed on ${commit.slice(0, 9)}: rolling back to ${from.slice(0, 9)}`);
     switchLink(ctx, from);
+    if (other.length) {
+      const list = other.map((x) => x.name).join(', ');
+      try { undo(); say('OK', 'units', `as they were: ${list}`); } catch (e) { say('FAIL', 'units', `could not be put back (${e.code ?? e.message}): ${list}. The old ones are in ${ETC}/backup/, the newest directory`); }
+      ctx.sc('daemon-reload');
+    }
     addHistory(ctx, { action: 'auto-rollback', from: commit, to: from, failed: r.failed, journalBackup: r.journalBackup });
     const back = restartAll(ctx, { from: commit, backupJournal: false, must: r.restarted });
     if (r.journalBackup) say('NOTE', 'keeper.journal', `the pre-upgrade journal is at ${r.journalBackup}; it was NOT restored (restoring forgets what the newer keeper sent: runbook §12)`);
@@ -752,8 +791,9 @@ export function rollback(ctx) {
   if (!fs.existsSync(rel)) fail(`rollback: ${OPT}/releases/${to} is not on disk any more`);
   const v = verifySums(rel, to);
   if (v.problems.length) fail(`rollback: the old release does not match its SHA256SUMS (${v.problems.join('; ')})`);
+  const other = filesFor(ctx, to);
   if (ctx.dry) { say('PLAN', 'rollback', `${OPT}/current: ${cur ? cur.slice(0, 9) : '(none)'} → ${to.slice(0, 9)}, then restart in order`); return { from: cur, to, dryRun: true }; }
-  switchLink(ctx, to);
+  changeRelease(ctx, to, other);
   addHistory(ctx, { action: 'rollback', from: cur, to });
   say('OK', 'rollback', `${OPT}/current → releases/${to}${cur ? ` (was ${cur.slice(0, 9)})` : ''}`);
   // a unit the failed activate left dead (--no-auto-rollback) is brought up again on the old release
