@@ -170,6 +170,8 @@ const FREE_QUEUE = Object.freeze({ doneAt: 0, kind: 0, arg: 0, delta: 0 });
 const queueItem = ({ doneAt, kind, arg, delta }) => ({ doneAt, kind, arg, delta });
 /** `bell_from` (prog/citizen.rs:728-731): the first bell at or after `t`. */
 const bellFrom = t => Math.floor((Math.max(0, t - GENESIS_TS) + 599) / 600);
+/** (lane6-routs) The goal record carries the player's last routed marches, this many at most. */
+const ROUTS_TOLD = 8;
 /** The fixture roster's tag of a held site (world.mjs `rosterBytes`): the neighbours are people of the roster. */
 const rosterTag = (p, q, site) => 0x5eed0000n + BigInt((p + 64) * 4096 + (q + 64) * 16 + site);
 const VIEWER_TAG = 0x5eed_0001n;
@@ -666,6 +668,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   // (off by default: every other caller's world is what it was. Needs `nations` and `territory`: one AI village per
   //  nation stands its castle's guard, and a castle's holder is its tile's arrival-control owner)
   const GOAL = goal && nations && territory ? createGoal(typeof goal === 'object' ? goal : {}) : null;
+  /**
+   * (lane6-routs, playtest problem 11) The marches that were not let in where they arrived. The program routs such a march
+   * (no arrival slot in a resolved turn: half its troops and all its stamina are gone); nobody fought, so there is no
+   * battle report, and the page never said a word. `barred`: host → the last refusal of its reveal; `log`: what became of
+   * each. The player's own are in the goal record (`routs`). Display only: who is routed is as it was.
+   */
+  const ROUTS = GOAL ? { barred: new Map(), log: [] } : null;
   // Online matches: every person has a village. The set is the same on every browser. Who the page calls "you" is only ME.
   let humans = new Set();
   const homes = new Map();
@@ -1481,10 +1490,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     }
     // (fix-bh7, owner Q-BH7-2 (b), r0ze 2026-12-07 18:55) `waveLeaderTroops`: the rival leader's host of the card's wave —
     //  goalWaveOf marches it at min(waveCap, base × (1 + leaderBonusBps)); the other hosts of that wave march `waveTroops`
+    // (lane6-routs: the player's own marches that were not let in — the world keeps every village's —, only once there is one)
+    const routs = ME ? ROUTS.log.filter(x => x.village === `${ME.p},${ME.q},${ME.site}`).slice(-ROUTS_TOLD).map(({ village, ...x }) => x) : [];
     // (lane6-stores: what the cards say the village has is the settled village — a building done since the last order counts)
     const mine = ME && (ECO || SCI) ? R.settledCopy(ME, Math.floor(t)) : null;
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player, judgeNext: st.next.resolve, judgeTurn: bellOf(resolveAt(st.next.resolve)),
-      castles, arriving, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
+      castles, arriving, ...(routs.length ? { routs } : {}), progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result || (WAR && !WAR.waves) ? null : cardWaveBell(b), waveTroops: G.waveTroops(cardWaveNo(b), GOAL.rules), waveLeaderTroops: Math.min(GOAL.rules.waveCap, Math.round(G.waveTroops(cardWaveNo(b), GOAL.rules) * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && cardWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
       paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
       ...(DIP ? { diplomacy: diploRecord(b) } : {}),
@@ -2011,28 +2022,36 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (!K.call('plaintext_validate', { plain, host_id: tr.hostId, arrive_bell: tr.arriveBell }).ok) return no('BadPlaintext', 'the plaintext is not this march\'s order');
     if (toHex(sealRootOf(sealCommit(plain, salt), ctHash)) !== hexOf(tr.sealRoot)) return no('CommitMismatch', 'the material is not what was sealed at departure');
     const p = unpack(plain), arrive = tr.arriveBell, pv = provinces.get(key(p.destP, p.destQ));
+    // (lane6-routs: from here on the material is this march's own — a refusal says why it is not let in, and where. A try
+    //  after the window closed does not hide why the first one was refused)
+    const barred = (code, text, why = code, more = {}) => {
+      const id = String(tr.hostId), late = code === 'WindowClosed' || code === 'LatchClosed';
+      if (ROUTS && !(late && ROUTS.barred.has(id))) ROUTS.barred.set(id, { why, dest: { p: p.destP, q: p.destQ, tile: p.destTile }, ...more });
+      return no(code, text);
+    };
     // the window: open until THE anchor's A + W (before the anchor exists nothing closes it)
-    if (t >= anchorAt(arrive) && t >= closeAt(arrive)) return no('WindowClosed', 'the reveal window of the arrival bell has closed');
-    if (!pv) return no('BadAccount', 'the destination is not an opened province');
-    if (st.clashes.has(`${pv.p},${pv.q},${arrive}`) || pv.resolvedNext > arrive) return no('LatchClosed', 'the arrival bell is resolved already');
+    if (t >= anchorAt(arrive) && t >= closeAt(arrive)) return barred('WindowClosed', 'the reveal window of the arrival bell has closed');
+    if (!pv) return barred('BadAccount', 'the destination is not an opened province');
+    if (st.clashes.has(`${pv.p},${pv.q},${arrive}`) || pv.resolvedNext > arrive) return barred('LatchClosed', 'the arrival bell is resolved already');
     // the path: the rules' own walk and price (kernel `path_cost`), its end the destination tile, then the arrival bell
     const dirs = Array.from({ length: p.pathLen }, (_, i) => pathStep(p.path, i));
     const cost = K.call('path_cost', { start: tileHex(tr.originP, tr.originQ, tr.originTile), dirs, unit: tr.unit, seeds: RINGS });
     const dest = tileHex(p.destP, p.destQ, p.destTile);
-    if (!cost.ok || !dest || cost.value.end.q !== dest.q || cost.value.end.r !== dest.r) return no('Path', 'the path does not lead from the host to the destination over passable land');
-    if (!K.call('check_arrival_bell', { genesis_ts: GENESIS_TS, depart_ts: tr.departTs, secs: R.travelSecs(tr.faction, cost.value.secs), chosen: arrive }).ok) return no('ArrivalBell', 'the host cannot be there by that bell');
+    if (!cost.ok || !dest || cost.value.end.q !== dest.q || cost.value.end.r !== dest.r) return barred('Path', 'the path does not lead from the host to the destination over passable land');
+    if (!K.call('check_arrival_bell', { genesis_ts: GENESIS_TS, depart_ts: tr.departTs, secs: R.travelSecs(tr.faction, cost.value.secs), chosen: arrive }).ok) return barred('ArrivalBell', 'the host cannot be there by that bell');
     const site = siteOfTile(pv, p.destTile), m = site >= 0 ? pv.siteMirror[site] : null;
     if (m && m.state === 1 && m.faction !== tr.faction) {
-      if (m.shieldUntilBell > arrive) return no('Shielded', 'that village is under its founding shield');
-      if (H.shieldUntil > bs(arrive) && !(t >= H.lastOwnerAction + R.DORMANT_AFTER)) return no('Shielded', 'a host of a shielded village may not march on another nation\'s village');
+      if (m.shieldUntilBell > arrive) return barred('Shielded', 'that village is under its founding shield', 'Shielded', { until: m.shieldUntilBell });
+      if (H.shieldUntil > bs(arrive) && !(t >= H.lastOwnerAction + R.DORMANT_AFTER)) return barred('Shielded', 'a host of a shielded village may not march on another nation\'s village', 'OwnShield', { until: bellFrom(H.shieldUntil) });
     }
     const mine = slotsOf(pv.p, pv.q, arrive).filter(s => s.faction === tr.faction);
     if (mine.some(s => same(s.hostId, tr.hostId))) return no('AlreadyDone');
-    if (mine.some(s => s.citizenTag === H.citizen.tag) || mine.length >= 4) return no('QuotaRefused', 'the nation\'s arrival slots of that bell are taken (the sample world does not rank and displace)');
+    if (mine.some(s => s.citizenTag === H.citizen.tag) || mine.length >= 4) return barred('QuotaRefused', 'the nation\'s arrival slots of that bell are taken (the sample world does not rank and displace)', mine.some(s => s.citizenTag === H.citizen.tag) ? 'SameTurn' : 'NationFull');
     const i = [0, 1, 2, 3].find(x => !mine.some(s => s.i === x));
     slotPut({ p: pv.p, q: pv.q, bell: arrive, faction: tr.faction, i, unit: tr.unit, stance: p.stance, tile: p.destTile, retreatBps: p.retreatBps, hostId: tr.hostId, citizenTag: H.citizen.tag, depMass: tr.depMass, dealtBps: R.dealtBps(tr.faction, true, p.stance),
       ...(proto || SMALL ? { route: routeTiles(tileHex(tr.originP, tr.originQ, tr.originTile), dirs) } : {}) });
     emit(31, bellOf(t), { p: pv.p, q: pv.q, arrive, faction: tr.faction, i, host_id: tr.hostId, tile: p.destTile, stance: p.stance, retreat: p.retreatBps });
+    ROUTS?.barred.delete(String(tr.hostId));
     return { ok: true, i };
   }
 
@@ -2165,6 +2184,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       readyBell: Math.max(tr.departBell + tr.readyBellOff, nowBell + 1), fromBell: nowBell + 1 });
     pv.rosterEpoch++;
   }
+  /** (lane6-routs) What stands on a tile, as every player may read it: another nation's flag castle or village (`nation`: whose), else land. */
+  function whatAt({ p, q, tile }) {
+    const c = GOAL?.castles.find(x => x.p === p && x.q === q && x.tile === tile), pv = provinces.get(key(p, q)), k = pv ? siteOfTile(pv, tile) : -1, m = k >= 0 ? pv.siteMirror[k] : null;
+    return c ? { what: 'castle', nation: c.nation } : m && m.state === 1 ? { what: 'village', nation: m.faction } : { what: 'land' };
+  }
   /** SettleTransit (contract §5.11, prog/transit.rs): `{ok}` or the program's refusal. The seal is taken as valid (SIMPLER). */
   function settleTransit(H, slot, t) {
     const tr = H.transit[slot];
@@ -2192,6 +2216,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       // no slot in a resolved set: never revealed (or the reveal was refused): routed, half its troops, no stamina
       outcome = OUTCOME.ROUTED; troops = R.routSurvivors(tr.troopsAfter);
       returnHome(H, tr, troops, 0, nowBell, nowBell);
+      if (ROUTS) {
+        const x = ROUTS.barred.get(String(tr.hostId));
+        ROUTS.log.push({ village: `${H.p},${H.q},${H.site}`, host: String(tr.hostId), unit: tr.unit, sent: Math.floor(tr.troopsAfter / MILLI), left: troops < R.DESTROYED_BELOW ? 0 : Math.floor(troops / MILLI),
+          bell: b, told: nowBell, why: x?.why ?? 'Unopened', at: x?.dest ?? null, ...(x ? whatAt(x.dest) : {}), ...(x?.until !== undefined ? { until: x.until } : {}) });
+        ROUTS.barred.delete(String(tr.hostId));
+      }
     }
     H.escrow -= BigInt(tr.tip) + BigInt(SEASON.marchFee) + BigInt(SEASON.sealBond);
     if (H.escrow < 0n) H.escrow = 0n;
