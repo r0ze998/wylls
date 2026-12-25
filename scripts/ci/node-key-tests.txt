@@ -271,6 +271,7 @@ permutation-nft-resident-spike/test/browser.mint.test.mjs
 permutation-nft-resident-spike/test/real-bytes.test.mjs
 permutation-nft-resident-spike/test/sale-terms.test.mjs
 scripts/devnet/test/server-move.test.mjs
+scripts/devnet/test/state-backup.test.mjs
 workstreams/01-national-strategy/test/coop.continuity.test.mjs
 workstreams/01-national-strategy/test/coop.destination.test.mjs
 workstreams/01-national-strategy/test/coop.e2e.test.mjs
