@@ -3008,6 +3008,9 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
 .inspect > .c-head h3 { overflow-wrap: break-word; text-wrap: balance; }
 /* (a name longer than its column parts inside it; it ran under the nation's chip on a phone 320 px wide) */
 .inspect > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+/* (a far village's place has numbers of up to nineteen digits: the line under the title pushed the title under the stamp) */
+.wide-village > .c-head .c-titles { grid-template-columns: minmax(0, 1fr); }
+.wide-village > .c-head .c-sub { overflow-wrap: anywhere; }
 
 /* ---- the spectator's standings on the rail: what is so now comes first (when the season ends, the scores or that they
    are being read, the key that reads them again), and the rule that explains the score closes the card as its small
