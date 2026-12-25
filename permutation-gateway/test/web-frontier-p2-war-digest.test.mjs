@@ -137,15 +137,39 @@ test('the card: three parts, each line a button to its place, both languages, th
   assert.match(ja, /data-act="chron-go" data-p="2" data-q="0"/);
   assert.match(text(ja), /最近の戦いと広がり いま戦っている国 ボレアリス 対 ダンマール （あなたの国） ターン 74 （2 回）/);
   assert.match(text(ja), /ダンマールがエンバーの城を奪った/);
-  assert.match(text(ja), /ダンマールがボレアリスの砦を奪った（.+）/);
+  assert.match(text(ja), /ダンマール （あなたの国） がボレアリスの砦を奪った（.+）/);
   assert.match(text(ja), /勢いのある国 ダンマール 奪った拠点 2/);
   setLang('en');
   const en = text(D.renderDigest(FS));
   assert.match(en, /Recent wars & expansions Who is fighting whom Borealis vs Dunmar \(your nation\) Turn 74 \(2 times\)/);
-  assert.match(en, /Castles and keeps that changed hands Dunmar took Borealis's keep \(.+\) \(your nation\) Turn 74/);
+  assert.match(en, /Castles and keeps that changed hands Dunmar \(your nation\) took Borealis's keep \(.+\) Turn 74/);
   assert.match(en, /Dunmar took Ember's castle/);
   assert.match(en, /Nations on the rise Dunmar strongholds taken: 2/);
   assert.doesNotMatch(en, /[぀-ヿ一-鿿]/, 'no Japanese left in the English card');
+});
+
+test('「（あなたの国）」 stands right after the viewer\'s own nation, whichever side it is on, in both languages', () => {
+  const NAMES = { ja: ['アステル', 'ボレアリス', 'シンダー', 'ダンマール', 'エンバー', 'フィヨルダル'], en: ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'] };
+  const part = (h, k) => text(h.split(`data-part="${k}"`)[1].split('</ol>')[0]);
+  for (let me = 0; me < 6; me++) for (let foe = 0; foe < 6; foe++) for (const l of ['ja', 'en']) {
+    if (foe === me) continue;
+    setLang(l);
+    const N = NAMES[l], other = [0, 1, 2, 3, 4, 5].find(f => f !== me && f !== foe), mark = l === 'en' ? '(your nation)' : '（あなたの国）';
+    const castle = (nation, holder) => ({ key: `castle:${nation}:${holder}:71`, bell: 71, nation, holder, from: null, mine: true, p: 0, q: -1, tile: 30, words: { ja: `${N[holder]}が${N[nation]}の城を奪った`, en: `${N[holder]} took ${N[nation]}'s castle` } });
+    const keep = (bell, from, to) => ({ bell, kind: 'keep_taken', p: 2, q: 0, from, to });
+    const h = String(D.renderDigest({ nowBell: 80, citizen: { faction: me }, conquest: { events: [keep(74, foe, me), keep(73, me, foe), keep(72, foe, other)] }, demoCastles: [castle(foe, me), castle(me, foe)] }));
+    const fights = part(h, 'fights'), changes = part(h, 'changes');
+    assert.ok(fights.includes(`${N[me]} ${mark}`) && !fights.includes(`${N[foe]} ${mark}`) && !fights.includes(`${N[other]} ${mark}`), fights);
+    assert.equal(fights.split(mark).length, 2, fights);
+    assert.equal(changes.split(mark).length, 5, changes);
+    for (const line of l === 'en' ? [`${N[me]} ${mark} took ${N[foe]}'s keep (`, `${N[foe]} took ${N[me]}'s keep ${mark} (`, `${N[me]} ${mark} took ${N[foe]}'s castle Turn 71`, `${N[foe]} took ${N[me]}'s castle ${mark} Turn 71`]
+      : [`${N[me]} ${mark} が${N[foe]}の砦を奪った（`, `${N[foe]}が${N[me]} ${mark} の砦を奪った（`, `${N[me]} ${mark} が${N[foe]}の城を奪った`, `${N[foe]}が${N[me]} ${mark} の城を奪った`]) assert.ok(changes.includes(line), `${line} in ${changes}`);
+  }
+  // words that do not name the viewer's nation keep the mark at their end; nobody's nation, no mark
+  setLang('en');
+  const odd = [{ ...CASTLES[0], mine: true, words: { ja: '城が奪われた', en: 'A castle fell' } }];
+  assert.match(text(D.renderDigest({ nowBell: 80, citizen: { faction: 3 }, demoCastles: odd })), /A castle fell \(your nation\) Turn 73/);
+  assert.doesNotMatch(text(D.renderDigest(WORLD())), /your nation/);
 });
 
 test('the chronicle carries the digest over its card; the spectator shows it once, at the top', () => {
