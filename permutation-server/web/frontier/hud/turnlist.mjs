@@ -92,17 +92,20 @@ export function turnModel(FS, { next = [], now = FS.chain?.now?.() ?? 0, endBell
 const see = (go, battle = null) => (battle ? html`<button type="button" class="btn small go" data-act="battle-play" data-p="${battle.p}" data-q="${battle.q}" data-bell="${battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : go && Number.isInteger(go.p) ? html`<button type="button" class="btn small go" data-act="turn-see" data-p="${go.p}" data-q="${go.q}" data-tile="${Number.isInteger(go.tile) ? go.tile : ''}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : '');
 // (`send`: a banner of the viewer's under threat, prototype rule "banners": the answer is a march that wins the tile)
 const sendTo = s => (s && Number.isInteger(s.tile) ? html`<button type="button" class="btn small primary" data-act="proto-send" data-p="${s.p}" data-q="${s.q}" data-tile="${s.tile}">${L`軍勢を送る`}</button>` : '');
-const row = (x, extra = '') => html`<li class="tl-row${x.refused ? ' refused' : ''}${x.unconfirmed ? ' unconfirmed' : ''}${x.tone === 'warn' ? ' warn' : ''}">${icon(x.icon)}<span class="tl-text">${x.text}${x.why ? html`<span class="tl-why">${x.why}</span>` : ''}</span><span class="tl-acts">${extra}${sendTo(x.send)}${see(x.go, x.battle ?? null)}</span></li>`;
+// (p3-turnlist-phone-readability: a warning's row is `tl-warn`, not `warn`: the page's general `.warn` (frontier.css) is a pale
+//  box for dark words on paper, and under this card's light words it left 3.4:1. The triangle says it is a warning)
+const row = (x, extra = '') => html`<li class="tl-row${x.refused ? ' refused' : ''}${x.unconfirmed ? ' unconfirmed' : ''}${x.tone === 'warn' ? ' tl-warn' : ''}">${icon(x.icon)}<span class="tl-text">${x.text}${x.why ? html`<span class="tl-why">${x.why}</span>` : ''}</span><span class="tl-acts">${extra}${sendTo(x.send)}${see(x.go, x.battle ?? null)}</span></li>`;
 
 /** The three parts of the list (a part with nothing to say is said in one quiet line, never left out: the player asked what the turn holds). */
 export function renderTurnList(model) {
   if (!model || !Number.isInteger(model.turn) || model.past) return '';
   const battle = x => (x.battle ? html`<button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>` : '');
-  return html`<section class="turn-list" aria-label="${L`このターン`}">
+  // (`village-read` keeps a Japanese word on one line: people/leaders.css)
+  return html`<div class="village-read"><section class="turn-list" aria-label="${L`このターン`}">
     <h4 class="dial-pop-h">${L`このターンに出した命令`}<span class="tl-n num">${fmtNum(model.orders.length)}</span></h4>
     ${model.orders.length ? html`<ol class="tl">${model.orders.map(x => row(x))}</ol>` : html`<p class="dial-pop-none">${L`このターンは、まだ何も命じていません。`}</p>`}
     ${model.over ? '' : html`<h4 class="dial-pop-h">${L`次のターンで`}</h4>
     ${model.next.length ? html`<ul class="tl">${model.next.map(x => row(x))}</ul>` : html`<p class="dial-pop-none">${L`次のターンであなたに届くものは、いまはありません。`}</p>`}`}
     ${model.happened.length ? html`<h4 class="dial-pop-h">${L`このターンに起きたこと`}</h4><ul class="tl">${model.happened.map(x => row(x, battle(x)))}</ul>` : ''}
-  </section>`;
+  </section></div>`;
 }
