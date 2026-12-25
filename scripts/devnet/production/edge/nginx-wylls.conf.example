@@ -23,10 +23,15 @@ set_real_ip_from ::1;
 real_ip_header CF-Connecting-IP;
 
 # One visitor = one IPv4 address or one IPv6 /64, as the herald counts (readlimit.rs): a home line has a whole /64 to walk through.
+# nginx writes the longest run of zeros as "::", so a home whose own part ends in zeros comes in two forms (2001:db8:1::1 and
+# 2001:db8:1:0:a:1:2:3): each line below writes the first four groups out. The first line that fits counts.
 map $remote_addr $wylls_visitor {
-    default                                    $remote_addr;
-    "~^(?<wylls_net64>(?:[0-9a-f]+:){4})"      $wylls_net64;
-    "~^(?<wylls_net_short>[0-9a-f:]*?)::"      $wylls_net_short::;
+    default                                                                                    $remote_addr;
+    "~^(?<wylls_n4>(?:[0-9a-f]+:){4})"                                                         "$wylls_n4";
+    "~^(?<wylls_n3>(?:[0-9a-f]+:){3}):"                                                        "${wylls_n3}0:";
+    "~^(?<wylls_n2>(?:[0-9a-f]+:){2}):"                                                        "${wylls_n2}0:0:";
+    "~^(?<wylls_n1>[0-9a-f]+:):(?<wylls_g4>[0-9a-f]+:)(?:[0-9a-f]+:){3}[0-9a-f]+$"             "${wylls_n1}0:0:${wylls_g4}";
+    "~^(?<wylls_n0>[0-9a-f]+:):"                                                               "${wylls_n0}0:0:0:";
 }
 
 # The page is ~390 small files (test/edge.test.mjs counts them), its pictures, and ~125 /h/ reads when it opens, and a whole room
@@ -34,7 +39,9 @@ map $remote_addr $wylls_visitor {
 # herald has them (four pages at once, then one every 2 s behind one address); to allow more, raise its --read-limit AND this line.
 limit_req_zone  $wylls_visitor zone=wylls_page:10m rate=1000r/s;
 limit_req_zone  $wylls_visitor zone=wylls_read:10m rate=60r/s;   # the herald's own: 600, then 60 a second
-limit_req_zone  $wylls_visitor zone=wylls_gw:10m   rate=10r/s;   # = the Cloudflare rule; the game's limits are the gateway's own
+limit_req_zone  $wylls_visitor zone=wylls_gw:10m   rate=30r/s;   # forty people behind one address who send orders together: the page asks for each
+                                                                 # order's state every 1.5 s. The Cloudflare rule lets the same through; the
+                                                                 # game's own limits (orders, SOL, per wallet and address) are the gateway's
 limit_req_zone  $wylls_visitor zone=wylls_chat:10m rate=1r/s;    # the herald's own: 30, then 1 a second
 limit_req_zone  $wylls_visitor zone=wylls_mcp:10m  rate=50r/s;   # the MCP's own for all together (200, then 50): the people of one hosted
                                                                  # AI service share its few addresses; the limit per person is the MCP's, per key
@@ -99,7 +106,7 @@ server {
         proxy_read_timeout 120s;      # the herald pings every 15 s
     }
     location /gw/ {
-        limit_req zone=wylls_gw burst=100 nodelay;
+        limit_req zone=wylls_gw burst=300 nodelay;
         client_max_body_size 64k;     # = the herald's /gw body cap
         proxy_pass http://wylls_herald;
         proxy_read_timeout 95s;       # the herald's /gw timeout is 90 s

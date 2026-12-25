@@ -14,14 +14,14 @@ Ports are world 4's (herald 41240, MCP 41246); each file says what world 3 needs
 |---|---|---|---|
 | the page's files | 20,000 at once, then 1,000 a second | 1 KiB | 30 s |
 | `/h/` reads | 600, then 60 a second (the herald's own) | 1 KiB | 30 s |
-| `/gw/` orders | 100, then 10 a second | 64 KiB | 95 s |
+| `/gw/` orders | 300, then 30 a second (the Cloudflare rule: 600 in 10 s) | 64 KiB | 95 s |
 | `/h/chat/` | 30, then 1 a second (the herald's own) | 8 KiB | 30 s |
 | sockets | counted with the reads | 1 KiB | 120 s of silence |
 | `/public/mcp` | 200, then 50 a second (what the MCP allows all together; per key it is 30, then 1) | 16 KiB | 100 s |
 
 A visitor is one IPv4 address or one IPv6 /64. The limits are there for floods. One page load is about 390 files, its pictures and
 125 reads, and a school or an event sits behind one address: `test/edge.test.mjs` counts the files of the page in this repository and
-plays the files of twenty visitors in ten seconds through nginx's algorithm.
+plays the files of twenty visitors in ten seconds, and the orders of forty who send at the same time, through nginx's algorithm.
 
 **What does not fit yet:** the reads of such a room. The herald itself allows one address 600 reads, then 60 a second: four pages at
 the same moment, then one more every two seconds. nginx has the same numbers, so it is never the stricter one. For an event, raise
