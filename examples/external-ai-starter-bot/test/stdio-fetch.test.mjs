@@ -77,6 +77,15 @@ test('a bridge that ends, or does not answer in time: an order is reported as no
   assert.match(err[0], /could not open the MCP session .*Network/);
 });
 
+test('a stop that comes while an order is under way: the order is finished and told, then the bot ends without waiting a turn', async () => {
+  const stop = new AbortController(), out = [];
+  const b = bridge({ play_options: OPTIONS, play_act: () => { stop.abort(); return { did: 'act', order: 'Join', outcome: 'landed', sent: true }; } });
+  const naps = [];
+  const code = await main(['--url', 'https://mcp.example', '--mode', 'play'], { out: l => out.push(l), err() {}, env: {}, fetch: stdioFetch(b), signal: stop.signal, sleep: async ms => { naps.push(ms); } });
+  assert.deepEqual([code, naps], [0, []]);
+  assert.match(out.at(-1), /asked for join — sent \(landed\)/);
+});
+
 test('the command line of play.mjs', () => {
   const a = playArgs(['--url', 'https://mcp.example', '--nation', '2', '--once', '--', '--dir', '/tmp/x'], { defaultBridge: '/r/bridge.mjs' });
   assert.deepEqual(a, { bridge: '/r/bridge.mjs', server: 'https://mcp.example/public/mcp', bot: ['--mode', 'play', '--url', 'https://mcp.example', '--nation', '2', '--once', '--timeout-ms', '300000'],

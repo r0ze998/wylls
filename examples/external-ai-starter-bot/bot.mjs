@@ -194,6 +194,8 @@ export async function main(argv, { out = s => process.stdout.write(`${s}\n`), er
     else for (const line of render(last)) out(line);
     if (opts.once || (opts.maxTicks !== null && n + 1 >= opts.maxTicks)) break;
     if (!last.ok && (last.error?.code === 'QuotaExceeded' || last.error?.code === 'NotAllowed')) { err(`stopping: ${last.error.code} — ${last.error.message}`); break; }
+    // (stopped during the tick: an abort that has already happened would not end the wait)
+    if (signal?.aborted) break;
     await sleep(opts.intervalMs, signal);
   }
   return last?.ok ? 0 : 1;
