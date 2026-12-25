@@ -7,6 +7,7 @@
 //   R5 one greedy session of that address does not use up the others' share, and the address has an end of its own
 //   R6 the file of shared ranges: both formats, what it refuses, and that it is followed while the server runs
 //   R7 its settings
+//   R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -134,4 +135,18 @@ test('R7 the settings of the shared ranges', () => {
   assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RANGES: 'ranges.txt' }).error, /absolute/);
   assert.match(publicSettings({ ...env, WYLLS_MCP_PUBLIC_SHARED_RATE: '80/0.2' }).error, /only with/);
   assert.match(publicSettings({ WYLLS_MCP_PUBLIC_HERALD: env.WYLLS_MCP_PUBLIC_HERALD, WYLLS_MCP_PUBLIC_KEYS: '/k', WYLLS_MCP_PUBLIC_SHARED_RANGES: '/r' }).error, /ANONYMOUS=1/);
+});
+
+test('R8 a caller that waits exactly as long as it is told is let in, also by a tool that costs more than one unit', async () => {
+  const s = stage();
+  for (const [name, args] of [['get_standings', {}], ['get_war_report', {}]]) {
+    const c = s.from(name === 'get_standings' ? '203.0.113.5' : '2001:db8:9::1');
+    while (await status(c) === 200);
+    const waits = [];
+    let r;
+    // (the first wait is for the request itself: its cost is not known before the body is read)
+    for (let i = 0; i < 3 && (r = await c.tool(name, args)).status === 429; i++) { waits.push(Number(r.headers['retry-after'])); await s.time.run(waits.at(-1) * 1000); }
+    assert.equal(r.status, 200, `${name}: still refused after waiting ${waits.join(' + ')} s`);
+    assert.ok(waits.length <= 2, `${waits.length} waits`);
+  }
 });

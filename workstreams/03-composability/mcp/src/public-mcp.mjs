@@ -168,6 +168,8 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       ...(net === p.addr ? [] : [{ bucket: wideBuckets, quota: anonQuota, key: `n:${net}`, perDay: L.anonPerDay * L.anonWideFactor }])];
   };
   const spend = (p, cost) => { for (const a of allowances(p)) { const r = a.bucket.take(a.key, cost); if (!r.ok) return r; } return { ok: true }; };
+  /** The seconds until `cost` can be spent at once from every allowance (at least 1: something was refused just now). */
+  const waitFor = (p, cost) => Math.max(1, ...allowances(p).map(a => a.bucket.wait(a.key, cost)));
   const spendDay = (p, cost) => { for (const a of allowances(p)) { const r = a.quota.take(a.key, cost, a.perDay); if (!r.ok) return r; } return { ok: true }; };
 
   // (only from a listed shared address, whose requests the provider's own client writes; elsewhere a caller could make up ids)
@@ -228,7 +230,9 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       note(req, { rpc: typeof msg.method === 'string' ? msg.method : undefined, tool: msg.method === 'tools/call' && msg.params?.name !== undefined ? (mcp.tools.includes(msg.params.name) ? msg.params.name : '(unknown)') : undefined });
       // the tool's cost beyond the 1 already spent, and the daily quota (the whole cost)
       const charge = (pr, tool) => {
-        if (tool.cost > 1) { const x = spend(pr, tool.cost - 1); if (!x.ok) return { status: 429, reason: 'rate', retryAfterSecs: x.retryAfterSecs }; }
+        // (the 1 is gone when the rest is refused, and the next try needs the whole cost again: the wait is for all of it. For
+        //  the rest alone, a caller that waited as told was refused each time, for as long as it kept trying)
+        if (tool.cost > 1 && !spend(pr, tool.cost - 1).ok) return { status: 429, reason: 'rate', retryAfterSecs: waitFor(pr, tool.cost) };
         const q = spendDay(pr, tool.cost);
         return q.ok ? null : { status: 429, reason: 'quota', retryAfterSecs: q.retryAfterSecs, resetAt: q.resetAt };
       };
