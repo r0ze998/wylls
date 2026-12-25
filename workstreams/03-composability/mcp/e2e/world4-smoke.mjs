@@ -227,7 +227,8 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   }
   if (!counted) return end({ world, asOf, play });
   const after = await tool('get_play_info'), left = [play.today?.writesLeft, after.out?.server?.today?.writesLeft];
-  check('C8', 'the dry run was counted against the day', Number.isFinite(left[0]) && left[1] < left[0], { detail: `${left[0]} → ${left[1]} orders left today` });
+  // (a rehearsing server goes on when its day is used up: then there is nothing left to count down)
+  check('C8', 'the dry run was counted against the day', Number.isFinite(left[0]) && (left[1] < left[0] || (left[0] === 0 && left[1] === 0)), { detail: `${left[0]} → ${left[1]} orders left today` });
   return end({ world, asOf, play });
 }
 

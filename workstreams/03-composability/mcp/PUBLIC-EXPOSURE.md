@@ -360,7 +360,7 @@ routes do not carry them, and the bridge never offers them); any transaction the
 | session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
 | per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
 | playing sessions | 3 per client address, 200 in all. A session holds a place once one of its writes was taken; before that only while its try is in flight | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
-| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try behind them); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
+| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try in the last hour; all others together bring the gateway 8 at once, then one every 2 s); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
 | per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
 | whole server | writes the gateway takes: 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
 | whole server, refused tries included | 60 at once then 5 a second reach the gateway (3 and 5 times `_PLAY_RATE`); newcomers leave the last quarter to sessions that play, networks with refused tries behind them the last half | follows `…_PLAY_RATE` |
@@ -377,7 +377,10 @@ flight its day units are held, not used: when only such holds are in the way the
 expired blockhash or a turn already used) do not count towards a newcomer's refused tries; any other
 409 does. Before, a refused try kept both its place and its server-wide token.
 
-In `dry-run` nothing is forwarded, so nothing tells junk from play: every well-formed write counts like a taken one.
+In `dry-run` nothing is forwarded and nothing is spent, and nothing tells junk from play (2026-12-26). So the limits that
+belong to everybody together (the whole server's day, its rate, its playing places) are counted and shown there, and refuse
+nobody; each caller's own limits hold as in `on`. When the playing places are full, the session that has been quiet for the
+longest gives its place back.
 
 The day here is the UTC day; the gateway's book uses the operator's day (JST). All of it lives in
 memory: a restart starts the day again — the gateway's book, which is durable, is the money bound.

@@ -16,6 +16,8 @@
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
 //   J13 the whole server's day count outlives a crowd of networks
 //   J14 a book full of sessions that ended long ago costs no live session
+//   J16 a slow gateway: strangers whose tries were refused do not keep newcomers out, and few of their tries reach it
+//   J15 dry run: strangers can use up neither the whole server's day nor its playing places, and each caller's own limits hold
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PlayGate, PLAY_TOOLS, PLAY_DEFAULTS } from '../src/public-play.mjs';
@@ -61,7 +63,8 @@ function junk(s, address, { everyMs = 5_000, startMs = 0, player = 0, tool = 'su
 async function during(s, ms, p) { let v, done = false; p.then(x => { v = x; done = true; }); for (let t = 0; t < ms && !done; t += 1_000) await s.time.run(1_000); assert.ok(done, `not finished in ${ms} ms`); return v; }
 
 test('J1 playing places: 210 sessions whose one try was refused hold none; an honest newcomer plays at once', async () => {
-  const s = stage();
+  // (without the limit on what known networks may bring to the gateway together, J16: all 210 are to be refused there)
+  const s = stage({ limits: { knownRate: { burst: 1_000, everySecs: 0.001 } } });
   for (let n = 0; n < 70; n++) junk(s, net(n), { sessions: 3, everyMs: 1_000, startMs: n * 2_500, player: n, max: 6 });
   await s.time.run(10 * MIN);
   const r = await during(s, MIN, honestWrite(s.time, s.from('203.0.113.5'), 'submit_signed_act', act(who(1, 1))));
@@ -269,4 +272,52 @@ test('J13 the whole server\'s day count outlives a crowd of networks', () => {
   for (let n = 0; n < 11_000; n++) d.hold(`w:a:n${n}`, 150).drop();
   assert.deepEqual([d.hold('e:all', 20).ok, d.used('e:all')], [false, 20]);
   assert.ok(d.m.size <= 10_000, 'the networks\' counts stay bounded');
+});
+
+test('J15 dry run: nothing is forwarded, so nobody can use up the server for the others; a caller\'s own limits hold', async () => {
+  // (a) ten strangers with two made-up entries each, the whole day's 20; then an honest entry
+  const s = stage({ mode: 'dry-run' });
+  for (let n = 0; n < 10; n++) junk(s, net(n), { tool: 'submit_signed_entry', args: { tx: JUNK }, max: 2, everyMs: 20_000, player: n });
+  await s.time.run(5 * MIN);
+  assert.equal(s.gate.view().today.entriesLeft, 0, 'they are counted');
+  const c = s.from('203.0.113.7'); await c.open();
+  const r = await c.tool('submit_signed_entry', { tx: HONEST });
+  assert.deepEqual([r.code, r.out?.dryRun, r.out?.sent], [null, true, false], r.out?.error?.message);
+  // (its own two entries a day hold as before)
+  await s.time.run(MIN); assert.equal((await c.tool('submit_signed_entry', { tx: HONEST })).out.dryRun, true);
+  await s.time.run(MIN); assert.equal((await c.tool('submit_signed_entry', { tx: HONEST })).code, 'PlayDailyCap');
+
+  // (b) 80 networks with three rehearsing sessions each: more than the 200 places there are
+  const p = stage({ mode: 'dry-run' });
+  const early = p.from('203.0.113.8'); await early.open();
+  assert.equal((await early.tool('submit_signed_act', act(who(1, 5)))).out.dryRun, true);
+  for (let n = 0; n < 80; n++) junk(p, net(n), { sessions: 3, everyMs: 1_000, startMs: n * 100, player: n, max: 3 });
+  await p.time.run(MIN);
+  assert.ok(p.gate.view().sessions.playing <= PLAY_DEFAULTS.maxSessions, 'the book does not grow past its size');
+  for (const x of [early, p.from('203.0.113.9')]) { if (!x.session) await x.open(); const y = await x.tool('submit_signed_act', act(who(1, x === early ? 5 : 6))); assert.equal(y.out?.dryRun, true, JSON.stringify(y.out)); }
+  // (three sessions of one address stay the most, and one session stays one player's)
+  const home = Array.from({ length: 4 }, () => p.from('203.0.113.20')), got = [];
+  for (const [i, x] of home.entries()) { await x.open(); got.push((await x.tool('submit_signed_act', act(who(3, i)))).code); }
+  assert.deepEqual(got, [null, null, null, 'TooManySessions']);
+
+  // (c) three hundred strangers, an order every ten seconds each: the server's rate is not theirs to use up either
+  const f = stage({ mode: 'dry-run' });
+  for (let n = 0; n < 300; n++) junk(f, net(n), { everyMs: 10_000, startMs: n * 33, player: n });
+  await f.time.run(3 * MIN);
+  for (let i = 0; i < 5; i++) { const x = f.from(`203.0.113.${30 + i}`); await x.open(); assert.equal((await x.tool('submit_signed_act', act(who(4, i)))).out?.dryRun, true); await f.time.run(7_000); }
+  assert.equal(f.gw.counts.taken + f.gw.counts.refused + s.gw.counts.taken + p.gw.counts.refused, 0, 'and nothing was forwarded');
+});
+
+test('J16 a gateway that needs seconds to refuse: strangers do not keep newcomers out, and few of their tries reach it', async () => {
+  for (const [strangers, latencyMs] of [[40, 8_000], [100, 4_000], [300, 1_000]]) {
+    const s = stage({ latencyMs });
+    for (let n = 0; n < strangers; n++) junk(s, net(n), { sessions: 3, everyMs: 3_000, startMs: n * 41, player: n });
+    // (the first minutes, while nothing is known about any of them, are theirs)
+    await s.time.run(5 * MIN);
+    const results = [], from = s.gw.counts.refused;
+    for (let i = 0; i < 20; i++) { await s.time.run(30_000); results.push(await during(s, 2 * MIN, honestWrite(s.time, s.from(`203.0.113.${10 + i}`), 'submit_signed_act', act(who(2, i))))); }
+    assert.deepEqual(results.filter(r => !r.ok).map(r => `${r.code}: ${r.message}`), [], `${strangers} strangers, ${latencyMs} ms`);
+    const perMinute = (s.gw.counts.refused - from) / ((s.time.now() - Date.UTC(2026, 11, 25, 3, 5, 0)) / MIN);
+    assert.ok(perMinute <= 40, `${strangers} strangers, ${latencyMs} ms: ${Math.round(perMinute)} of their tries a minute reached the gateway`);
+  }
 });

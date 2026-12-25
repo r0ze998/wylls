@@ -43,6 +43,9 @@
 //                   customers in one /48, and those share it: the factor is a setting)
 //   input           closed schemas; a transaction is ≤ 1,232 bytes of base64, parses as a legacy transaction, is signed by
 //                   more than its fee payer, and (acts) the declared player is not its fee payer
+//   dry-run         (2026-12-26) nothing is forwarded, so nothing tells a stranger's made-up write from an honest rehearsal, and
+//                   nothing is spent: the limits that belong to everybody together (the day of the whole server, its rate, its
+//                   playing places) are counted and shown, and stop nobody. Each caller's own limits hold as in `on`
 //   world           the gateway must serve the same program / cluster / world id as the herald this server is pinned to
 // Every refusal here happens before anything reaches the gateway, and says so (`sent: false`).
 import { randomBytes } from 'node:crypto';
@@ -80,6 +83,9 @@ export const PLAY_DEFAULTS = Object.freeze({
   newcomerTries: 8, newcomerTriesPerAddress: 2,
   refusedPerSession: Object.freeze({ burst: 3, everySecs: 30 }),
   refusedPerAddress: Object.freeze({ burst: 10, everySecs: 30 }),
+  // (2026-12-26) a network is "known" for this long after a refused try of a newcomer there: its newcomers then get half of
+  // the room, and all such networks together this rate, so that a slow gateway is not kept busy by strangers
+  knownSecs: 3600, knownRate: Object.freeze({ burst: 8, everySecs: 2 }),
   // everything "per client address" also holds for the IPv6 /48 around it, this many times as large
   wideFactor: 3,
   // every write that goes to the gateway, refused or not: this many times `globalRate`, at once and per second (never given back)
@@ -272,11 +278,16 @@ export class PlayGate {
     this.triesBucket = buckets({ burst: L.globalRate.burst * L.triesFactor.burst, everySecs: L.globalRate.everySecs / L.triesFactor.rate }, { maxKeys: 1 });
     this.readBuckets = buckets(L.readRate);
     this.refusedTries = { session: buckets(L.refusedPerSession), address: buckets(L.refusedPerAddress), wide: buckets(wide(L.refusedPerAddress)) };
+    /** Networks with a refused try of a newcomer in the last `knownSecs`; and the tries of all of them together. */
+    this.known = { address: buckets({ burst: 1, everySecs: L.knownSecs }), wide: buckets({ burst: L.wideFactor, everySecs: L.knownSecs / L.wideFactor }) };
+    this.knownBucket = buckets(L.knownRate, { maxKeys: 1 });
     this.day = new DayCounts({ now, pinned: ['w:all', 'e:all'] });
     this.metrics = { issued: 0, writers: 0, accepted: 0, refusedHere: {}, refusedByGateway: 0, unknown: 0, dryRun: 0 };
   }
 
   get on() { return this.mode !== 'off'; }
+  /** Nothing is forwarded: what is shared by all callers is counted, never refused. */
+  get rehearsal() { return this.mode === 'dry-run'; }
 
   /** A new session id for `initialize` (always issued; a write later needs it). */
   open(addr) {
@@ -289,6 +300,15 @@ export class PlayGate {
   #sweep() {
     const t = this.now();
     for (const [id, w] of this.writers) if (!w.inFlight && (t - w.lastAt > this.L.sessionIdleSecs * 1000 || t - w.firstAt > this.L.sessionTtlSecs * 1000)) this.writers.delete(id);
+  }
+
+  /** The rehearsing session that has been quiet for the longest gives its place back (it stays open, and may go on). */
+  #rest() {
+    let id = null, quiet = null;
+    for (const [k, w] of this.writers) if (!w.inFlight && (!quiet || w.lastAt < quiet.lastAt)) { id = k; quiet = w; }
+    if (!quiet) return;
+    this.writers.delete(id);
+    this.issued.set(id, { addr: quiet.addr, net: quiet.net, accepted: 0, attempts: quiet.attempts });
   }
 
   #no(code, message, extra = {}) {
@@ -322,13 +342,15 @@ export class PlayGate {
       return { trying, busy: trying >= tries || (needsPlace && holding >= places) };
     };
     const network = n => `${n} playing sessions are already open from this network`;
-    const all = scope(() => true, L.maxSessions, L.newcomerTries, 'this server\'s playing sessions are all in use; try later');
+    const all = scope(() => true, this.rehearsal ? Infinity : L.maxSessions, L.newcomerTries, 'this server\'s playing sessions are all in use; try later');
     const here = scope(w => w.addr === addr, L.sessionsPerAddress, L.newcomerTriesPerAddress, network(L.sessionsPerAddress));
     const wide = net === addr ? here : scope(w => w.net === net, L.sessionsPerAddress * L.wideFactor, L.newcomerTriesPerAddress * L.wideFactor, network(L.sessionsPerAddress * L.wideFactor));
     // half of the room is kept for networks with no refused try behind them
-    const clean = charged.slice(1).every(([b, k], i) => b.left(k) + (i ? wide : here).trying >= b.burst);
+    const K = this.known, clean = K.address.left(addr) >= 1 && (net === addr || K.wide.left(net) >= 1);
+    const later = clean || this.rehearsal ? 0 : this.knownBucket.wait('all');
+    if (later) throw this.#wait('other first tries are still being checked; try again in a moment', Math.max(later, BUSY_SECS));
     if (all.busy || here.busy || wide.busy || (!clean && all.trying >= Math.ceil(L.newcomerTries / 2))) throw this.#wait('other first tries are still being checked; try again in a moment', BUSY_SECS);
-    return { charged, leave: Math.ceil(this.triesBucket.burst / (clean ? 4 : 2)) };
+    return { charged, clean, leave: Math.ceil(this.triesBucket.burst / (clean ? 4 : 2)) };
   }
 
   admit({ sessionId, addr, tool, player, principal = { kind: 'key' } }) {
@@ -345,8 +367,8 @@ export class PlayGate {
     if (w && w.player !== player) throw this.#no('SessionPlayer', 'this session already plays for another address: one session, one player');
     if (known.accepted >= L.sessionWrites) throw this.#no('SessionCap', `this session has used its ${L.sessionWrites} writes; \`initialize\` a new session later`, { retryable: true });
     if (known.attempts >= L.sessionAttempts) throw this.#no('SessionCap', `this session has used its ${L.sessionAttempts} tries`, { retryable: true });
-    const { charged, leave } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, needsPlace: !w });
-    const crowded = this.triesBucket.wait('all', leave + 1);
+    const { charged, leave, clean = true } = known.accepted ? { charged: [], leave: 0 } : this.#newcomer({ sessionId, addr, net, needsPlace: !w });
+    const crowded = this.rehearsal ? 0 : this.triesBucket.wait('all', leave + 1);
     if (crowded) throw this.#wait('the server is busy with play writes', crowded);
     // the caller's own rates (never given back): session, then address, then the IPv6 /48 around it
     const rs = this.sessionBuckets.take(sessionId, 1);
@@ -368,19 +390,22 @@ export class PlayGate {
     const wideCap = cap => cap * L.wideFactor;
     hold(`w:a:${addr}`, L.addressWritesPerDay, `${L.addressWritesPerDay} play writes came from this network today (UTC)`);
     if (net !== addr) hold(`w:n:${net}`, wideCap(L.addressWritesPerDay), `${wideCap(L.addressWritesPerDay)} play writes came from this wider network (IPv6 /48) today (UTC)`);
-    hold('w:all', L.globalWritesPerDay, 'this server\'s play writes for today (UTC) are used up');
+    const shared = cap => (this.rehearsal ? Infinity : cap);
+    hold('w:all', shared(L.globalWritesPerDay), 'this server\'s play writes for today (UTC) are used up');
     if (tool.entry) {
       hold(`e:a:${addr}`, L.addressEntriesPerDay, `${L.addressEntriesPerDay} entries came from this network today (UTC)`);
       if (net !== addr) hold(`e:n:${net}`, wideCap(L.addressEntriesPerDay), `${wideCap(L.addressEntriesPerDay)} entries came from this wider network (IPv6 /48) today (UTC)`);
-      hold('e:all', L.globalEntriesPerDay, 'this server\'s entries for today (UTC) are used up');
+      hold('e:all', shared(L.globalEntriesPerDay), 'this server\'s entries for today (UTC) are used up');
     }
     // the whole server's rate last: only a write that every other rule lets through takes from it, a refused one gives it back
     const rg = this.globalBucket.take('all', 1);
-    if (!rg.ok) { back(); throw this.#wait('the server is busy with play writes', rg.retryAfterSecs); }
+    if (!rg.ok && !this.rehearsal) { back(); throw this.#wait('the server is busy with play writes', rg.retryAfterSecs); }
     this.triesBucket.take('all', 1);
+    if (!clean) this.knownBucket.take('all', 1);
     for (const [b, k] of charged) b.take(k, 1);
     if (!w) {
       this.issued.delete(sessionId);
+      if (this.rehearsal && this.writers.size >= L.maxSessions) this.#rest();
       w = { addr, net, player, accepted: 0, attempts: known.attempts, inFlight: 0, firstAt: t, lastAt: t };
       this.writers.set(sessionId, w);
     }
@@ -401,6 +426,7 @@ export class PlayGate {
         back();
         this.globalBucket.giveBack('all', 1);
         if (!fault) forgive();
+        else if (charged.length) { this.known.address.take(addr, 1); if (net !== addr) this.known.wide.take(net, 1); }
         this.metrics.refusedByGateway++;
         // a session that has not played keeps no place
         if (!w.accepted && !w.inFlight && this.writers.get(sessionId) === w) { this.writers.delete(sessionId); this.issued.set(sessionId, { addr, net, accepted: 0, attempts: w.attempts }); }
