@@ -28,7 +28,8 @@ LoadCredential=keeper.seed:/etc/wylls/credentials/keeper.seed
 StateDirectory=wylls/keeper
 StateDirectoryMode=0700
 # the keeper's report for the herald (its money and its pace: no address, no key), /run/wylls/keeper/health.json = `health_file` in
-# keeper.toml. The herald is another user and may not enter the state directory. Preserve: a dead keeper leaves its last report behind,
+# keeper.toml. The herald is another user and may not enter the state directory; UMask below would hide the file from it, so the keeper
+# itself gives it the mode 0644. Preserve: a dead keeper leaves its last report behind,
 # and the herald says "silent" (the watch: FAIL), not "none" (a WARN)
 RuntimeDirectory=wylls/keeper
 RuntimeDirectoryMode=0755

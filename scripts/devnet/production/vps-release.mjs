@@ -66,7 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, listFiles, putFiles, writeWhole } from './release-files.mjs';
+import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
@@ -677,7 +677,8 @@ function changeRelease(ctx, commit, other) {
   const backup = `${ETC}/backup/${stampOf(ctx.now())}`, undo = publicModes(() => putFiles(other, { root: ctx.root, backup: ctx.p(backup) }));
   for (const x of other) ctx.say('OK', 'units', `${x.name} is ${commit.slice(0, 9)}'s own now (the old one → ${backup}/)`);
   try { switchLink(ctx, commit); } catch (e) { undo(); throw e; }
-  if (other.length) ctx.sc('daemon-reload');
+  // (also when this run had nothing to replace: one before it may have put the files and been cut off here)
+  ctx.sc('daemon-reload');
   return undo;
 }
 
@@ -769,11 +770,14 @@ export function activate(ctx) {
   if (r.failed && from && !o.noAutoRollback) {
     say('WARN', 'activate', `${r.failed} failed on ${commit.slice(0, 9)}: rolling back to ${from.slice(0, 9)}`);
     switchLink(ctx, from);
-    if (other.length) {
-      const list = other.map((x) => x.name).join(', ');
-      try { undo(); say('OK', 'units', `as they were: ${list}`); } catch (e) { say('FAIL', 'units', `could not be put back (${e.code ?? e.message}): ${list}. The old ones are in ${ETC}/backup/, the newest directory`); }
-      ctx.sc('daemon-reload');
-    }
+    let list = other.map((x) => x.name).join(', ');
+    try {
+      undo(); if (other.length) say('OK', 'units', `as they were: ${list}`);
+      const rest = leftBehind({ root: ctx.root, failed: prodOf(ctx, commit), back: prodOf(ctx, from) }); list = rest.map((x) => x.name).join(', ');
+      publicModes(() => putFiles(rest, { root: ctx.root, backup: ctx.p(`${ETC}/backup/${stampOf(ctx.now())}`) }));
+      if (rest.length) say('OK', 'units', `${from.slice(0, 9)}'s own again: ${list} (an earlier activate, cut off, had put them)`);
+    } catch (e) { say('FAIL', 'units', `could not be put back (${e.code ?? e.message}): ${list}. The old ones are in ${ETC}/backup/, the newest directory`); }
+    ctx.sc('daemon-reload');
     addHistory(ctx, { action: 'auto-rollback', from: commit, to: from, failed: r.failed, journalBackup: r.journalBackup });
     const back = restartAll(ctx, { from: commit, backupJournal: false, must: r.restarted });
     if (r.journalBackup) say('NOTE', 'keeper.journal', `the pre-upgrade journal is at ${r.journalBackup}; it was NOT restored (restoring forgets what the newer keeper sent: runbook §12)`);

@@ -22,7 +22,7 @@ if (me === 'frontier-herald') {
   need(!/CHANGE-ME/.test(argv.join(' ')), 'a setting is not filled');
   fs.mkdirSync(arg('--data'), { recursive: true });
   /** `keeper` of /h/status from the file that the keeper writes, as frontier-herald's settling.rs gives it on. */
-  const report = () => { let v; try { v = JSON.parse(fs.readFileSync(arg('--keeper-health'), 'utf8')); } catch { return { report: 'none' }; } const age = Math.floor(Date.now() / 1000) - v.at, f = v.funding, w = f.wallets; return { report: age > 900 ? 'silent' : 'fresh', ageSecs: age, funding: { level: f.level, unpaidWrites: f.unpaid_writes, daysLeft: f.days_left, solPerDay: f.sol_per_day, basis: f.basis, solUsable: f.sol_usable, solShort: f.sol_short, wallets: { funders: w.funders, delay: w.delay, delayCanPay: w.delay_can_pay, reveal: w.reveal, revealCanPay: w.reveal_can_pay } } }; };
+  const report = () => { let v; try { const f = arg('--keeper-health'); if (!(fs.statSync(f).mode & 0o004)) throw new Error('the keeper is another user'); v = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { report: 'none' }; } const age = Math.floor(Date.now() / 1000) - v.at, f = v.funding, w = f.wallets; return { report: age > 900 ? 'silent' : 'fresh', ageSecs: age, funding: { level: f.level, unpaidWrites: f.unpaid_writes, daysLeft: f.days_left, solPerDay: f.sol_per_day, basis: f.basis, solUsable: f.sol_usable, solShort: f.sol_short, wallets: { funders: w.funders, delay: w.delay, delayCanPay: w.delay_can_pay, reveal: w.reveal, revealCanPay: w.reveal_can_pay } } }; };
   // a healthy world, its clock set so that it is some hours old now
   const world = freezeWorld({ minutes: 1000, stopAt: Infinity }), begun = Date.now(), get = heraldFetch(world, { get now() { return GENESIS + 600 * 60 + Math.floor((Date.now() - begun) / 1000); } });
   const late = Number(process.env.WYLLS_REHEARSAL_HERALD_READS_MS ?? 0);
@@ -39,9 +39,10 @@ if (me === 'frontier-herald') {
   const toml = fs.readFileSync(arg('--config'), 'utf8'), val = (k) => new RegExp(`^${k} = "?([^"\\n]*)"?$`, 'm').exec(toml)?.[1];
   for (const k of ['token_file', 'master_seed_file', 'journal']) { const f = path.join(ROOT, val(k)); need(fs.existsSync(f) && fs.statSync(f).size > 0, `${k} is not there`); if (k === 'journal') fs.accessSync(f, fs.constants.W_OK); }
   need(val('cluster') === 'devnet' && !/CHANGE-ME/.test(toml.replace(/^\s*#.*$/gm, '')), 'keeper.toml is not filled');
-  // its report for the herald: into the directory that its unit makes, by rename, readable for everybody (frontier-node/crates/keeper/src/health.rs)
+  // its report for the herald: into the directory that its unit makes, by rename, readable for everybody whatever the unit's UMask is (the
+  // real one sets 0644 since lane 1's 3764ce16c, frontier-node/crates/keeper/src/health.rs; one that leaves it to the umask is unreadable)
   need(val('health_file') === KEEPER_REPORT, 'no health_file'); const file = path.join(ROOT, KEEPER_REPORT);
-  const write = () => { fs.writeFileSync(`${file}.tmp`, JSON.stringify({ v: 1, at: Math.floor(Date.now() / 1000), turn: 60, funding: { level: 'ok', unpaid_writes: 0, unpaid_kinds: {}, unpaid_since: null, days_left: 21.4, sol_per_day: 1.1, basis: 'estimate', sol_usable: 23.5, sol_short: 0, sol: { funders: 20, delay: 2.5, reveal: 1 }, wallets: { funders: 4, delay: 32, delay_can_pay: 32, reveal: 150, reveal_can_pay: 150 } }, settling: {} }), { mode: 0o644 }); fs.renameSync(`${file}.tmp`, file); };
+  const write = () => { fs.writeFileSync(`${file}.tmp`, JSON.stringify({ v: 1, at: Math.floor(Date.now() / 1000), turn: 60, funding: { level: 'ok', unpaid_writes: 0, unpaid_kinds: {}, unpaid_since: null, days_left: 21.4, sol_per_day: 1.1, basis: 'estimate', sol_usable: 23.5, sol_short: 0, sol: { funders: 20, delay: 2.5, reveal: 1 }, wallets: { funders: 4, delay: 32, delay_can_pay: 32, reveal: 150, reveal_can_pay: 150 } }, settling: {} })); fs.chmodSync(`${file}.tmp`, 0o644); fs.renameSync(`${file}.tmp`, file); };
   write(); setInterval(write, 2000).unref();
   http.createServer((q, r) => { r.writeHead(q.headers.authorization ? 200 : 401); r.end('{}'); }).listen(Number(val('api').split(':')[1]), '127.0.0.1');
 } else if (me === 'cloudflared') {

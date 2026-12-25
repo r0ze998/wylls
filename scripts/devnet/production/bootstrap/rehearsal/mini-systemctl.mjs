@@ -48,7 +48,9 @@ function pins(argv) { // /usr/bin/sha256sum --check: here, because the list name
 }
 /** A oneshot's end stays visible until its next start, as with systemd. */
 const ended = (unit, ok) => { save(unit, ok ? { ended: true } : { failed: 'exit-code', ended: true }); return ok ? 0 : 1; };
-function start(unit) {
+/** Under the unit's own UMask, as systemd does it: a file that another service must read is only readable when its writer says so. */
+function start(unit) { const before = process.umask(); try { return startUnit(unit); } finally { process.umask(before); } }
+function startUnit(unit) {
   if (active(unit)) return 0;
   if (!unit.startsWith('wylls-') || unit.endsWith('.timer')) { save(unit, { flag: true }); note(unit, 'flag'); return 0; }
   const file = path.join(ROOT, 'etc/systemd/system', unit);
@@ -68,6 +70,7 @@ function start(unit) {
   const envs = { PATH: process.env.PATH, HOME: ROOT, LANG: 'C', NODE_OPTIONS: process.env.WYLLS_REHEARSAL_NODE_OPTIONS, WYLLS_ROOT: ROOT };
   for (const [k, v] of Object.entries(process.env)) if (k.startsWith('WYLLS_REHEARSAL_')) envs[k] = v;
   for (const [k, v] of Object.entries(env)) envs[k] = here(v);
+  if (one('UMask')) process.umask(Number.parseInt(one('UMask'), 8)); // (what the unit starts inherits it)
   const opt = { cwd: here(one('WorkingDirectory') ?? '/var/lib/wylls'), env: envs, stdio: ['ignore', log, log] };
   const cut = (l) => { const m = /^([-+!@:]*)(.*)$/s.exec(l); return [m[1], words(m[2], env, unit)]; };
   for (const l of s.ExecStartPre ?? []) {

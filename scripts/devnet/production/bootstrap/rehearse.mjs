@@ -30,6 +30,7 @@ import { ORDER, STATE } from './move-lib.mjs';
 import { fakeOpenssl, madeUpPair } from './rehearsal/fake-openssl.mjs';
 import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
 import { madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
+import { BROKEN, OLDER } from './rehearsal/other-releases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
 // One rehearsal has a block of 200 ports to itself: the world's own (411xx, 412xx), moved up by `shift`. The blocks lie outside the range
@@ -129,9 +130,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
       for (const [f, change] of Object.entries({ COMMIT: () => `${c}\n`, 'src/COMMIT': () => `${c}\n`, ...edits })) { const old = fs.readFileSync(at(c, f), 'utf8'), t = change(old); if (t === old) throw new Error(`${f}: nothing to change`); fs.writeFileSync(at(c, f), t); }
       writeSums(at(c), c); return c;
     };
-    // the older one's residents do not know the option that this one's unit gives them: with the wrong unit they are dead
-    const older = make('a'.repeat(40), { [`${P}/systemd/${AI}`]: (t) => t.replace(/ --stay-on-halt$/m, ''), 'src/scripts/devnet/ai-supervisor.mjs': (t) => t.replaceAll("'--stay-on-halt'", "'--not-invented-yet'") });
-    const broken = make('b'.repeat(40), { [`${P}/systemd/wylls-herald.service`]: (t) => t.replace(/^ExecStart=/m, 'ExecStartPre=/usr/bin/false\nExecStart=') });
+    const src = (edits) => Object.fromEntries(Object.entries(edits).map(([f, change]) => [`src/${f}`, change]));
+    const older = make('a'.repeat(40), src(OLDER)), broken = make('b'.repeat(40), src(BROKEN));
     const release = (...a) => [process.execPath, [path.join(repo, 'scripts/devnet/production/vps-release.mjs'), ...a, '--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--wait-s', '10']];
     const health = path.join(root, 'var/lib/wylls/ai-supervisor/supervisor-health.json'), stamp = () => { try { return fs.statSync(health).mtimeMs; } catch { return 0; } };
     const live = async (since) => { for (let i = 0; i < 150 && stamp() <= since; i++) await new Promise((r) => { setTimeout(r, 100); }); const up = await Promise.all(RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service').map(async (u) => (await run(...systemctl('is-active', u))).status === 0)); return stamp() > since && up.every(Boolean); };

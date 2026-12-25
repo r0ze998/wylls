@@ -87,6 +87,15 @@ export function keepOld(f, dir) {
   fs.copyFileSync(f, to, fs.constants.COPYFILE_EXCL); return to;
 }
 
+/**
+ * After `failed` (a release's production directory) did not come up and `back` runs again: what still lies here as `failed`'s own and is not
+ * `back`'s → as `other` above. undo() below gives back only what its own run replaced; a run that was cut off before it had placed files too.
+ */
+export function leftBehind({ root = '/', failed, back }) {
+  const theirs = new Set(compareFiles({ root, prod: failed })?.same);
+  return (compareFiles({ root, prod: back })?.other ?? []).filter((x) => theirs.has(x.name));
+}
+
 /** The release's files (`other` above) into their places, the old ones kept in `backup` first: all of them or none → undo(): the old ones, back as they were. */
 export function putFiles(other, { root = '/', backup }) {
   const done = [], undo = () => { while (done.length) { const { f, old, mode } = done.pop(); writeWhole(f, old, mode); } };

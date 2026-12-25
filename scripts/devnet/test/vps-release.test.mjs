@@ -723,12 +723,15 @@ test('the units follow the release: activate, an activate that fails, rollback; 
   const etc = path.join(root, 'etc/systemd/system'), sender = path.join(root, 'usr/local/lib/wylls/alert-send'), unit = () => fs.readFileSync(path.join(etc, AI), 'utf8');
   fs.mkdirSync(etc, { recursive: true }); fs.mkdirSync(path.dirname(sender), { recursive: true }); fs.writeFileSync(path.join(etc, AI), old); fs.writeFileSync(sender, '#!/bin/sh\n# older\n', { mode: 0o755 });
   const sd = fakeSystemd(root, { dieOn: { [c4]: ['wylls-gateway.service'] } }), o = { spawn: sd.spawn, systemctl: 'x', waitS: 4, now: () => new Date('2026-12-24T03:04:05Z') };
-  assert.equal(activate(ctxOf(root, { ...o, release: c3 })).switched, true); assert.ok(!sd.calls.includes('daemon-reload'), 'they were its own already');
+  assert.equal(activate(ctxOf(root, { ...o, release: c3 })).switched, true); assert.equal(sd.calls.filter((c) => c === 'daemon-reload').length, 1, 'they were its own already, perhaps from a run that was cut off before systemd was told');
   // the newer one does not come up: its unit goes again with it, before the services are started again
   const failed = ctxOf(root, { ...o, release: c4 }); sd.calls.length = 0;
   assert.equal(activate(failed).rolledBack, true); assert.equal(unit(), old); assert.match(fs.readFileSync(sender, 'utf8'), /older/);
   assert.deepEqual(sd.calls.filter((c) => c === 'daemon-reload' || c === 'restart wylls-herald.service'), ['daemon-reload', 'restart wylls-herald.service', 'daemon-reload', 'restart wylls-herald.service']);
   assert.ok(levels(failed, 'NOTE').some((l) => /has wylls-new\.timer, which is not installed here/.test(l)));
+  // the same after a run that was cut off when it had put the files: this one replaces nothing, and still leaves nothing of the failed release behind
+  fs.writeFileSync(path.join(etc, AI), real); fs.writeFileSync(sender, '#!/bin/sh\n# newer\n'); sd.calls.length = 0;
+  assert.equal(activate(ctxOf(root, { ...o, release: c4 })).rolledBack, true); assert.equal(unit(), old); assert.match(fs.readFileSync(sender, 'utf8'), /older/); assert.equal(sd.calls.filter((c) => c === 'daemon-reload').length, 2);
   // it stays with --no-auto-rollback; `rollback` brings the older release's own back, and keeps what it replaces
   activate(ctxOf(root, { ...o, release: c4, noAutoRollback: true })); assert.equal(unit(), real); assert.equal(fs.statSync(sender).mode & 0o777, 0o755);
   fs.writeFileSync(path.join(etc, 'wylls-new.timer'), '[Timer]\n'); const back = ctxOf(root, { ...o, now: () => new Date('2026-12-24T05:06:07Z') });

@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HOST_SCRIPTS, KEEPER_REPORT, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, putFiles, writeWhole } from '../production/release-files.mjs';
+import { HOST_SCRIPTS, KEEPER_REPORT, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, putFiles, writeWhole } from '../production/release-files.mjs';
+import { BROKEN, OLDER } from '../production/bootstrap/rehearsal/other-releases.mjs';
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
 after(() => fs.rmSync(T, { recursive: true, force: true }));
@@ -50,6 +51,29 @@ test('to an older release and back: its own files in place, the replaced ones ke
   undo(); assert.deepEqual(all(root), { ...before, [`${E}/wylls-ai-supervisor.service`]: '600 newer residents' });
   // twice within one second: the first copy is not written over
   putFiles(compareFiles({ root, prod: older }).other, { root, backup }); assert.deepEqual(Object.keys(all(backup)), ['alert-send', 'alert-send.2', 'wylls-ai-supervisor.service', 'wylls-ai-supervisor.service.2']);
+});
+
+test('a release that failed leaves none of its files behind, also those that an earlier, cut-off run had put there', () => {
+  const root = server('newer'), newer = release('newer'), older = release('older'), names2 = (l) => l.map((x) => x.name);
+  // the first run put the files and was cut off; the second finds them in place: it replaces nothing, so its undo() gives nothing back
+  assert.deepEqual(compareFiles({ root, prod: newer }).other, []);
+  const left = leftBehind({ root, failed: newer, back: older }); assert.deepEqual(names2(left), ['wylls-ai-supervisor.service', 'alert-send']);
+  putFiles(left, { root, backup: dir('kept') }); assert.deepEqual(names(compareFiles({ root, prod: older })).other, []); assert.deepEqual(leftBehind({ root, failed: newer, back: older }), []);
+  // what a person changed by hand is neither release's: it stays
+  fs.writeFileSync(path.join(root, E, 'wylls-ai-supervisor.service'), 'by hand'); assert.deepEqual(leftBehind({ root, failed: newer, back: older }), []);
+  assert.deepEqual(leftBehind({ root, failed: newer, back: dir('no-units') }), [], 'nothing is known of it');
+});
+
+test('systemd is told to read the units again whenever the release changes: a run before this one may have put them there', () => {
+  const text = fs.readFileSync(path.join(PROD, 'vps-release.mjs'), 'utf8'), body = /^function changeRelease\([^]*?^}/m.exec(text)[0], back = /^    switchLink\(ctx, from\);[^]*?restartAll/m.exec(text)[0];
+  for (const t of [body, back]) { assert.match(t, /^ +ctx\.sc\('daemon-reload'\);$/m); assert.doesNotMatch(t, /if \(other\.length\) ctx\.sc/); }
+  assert.match(back, /leftBehind\(/); assert.ok(!/if \(other\.length\) \{[^]*daemon-reload/.test(back), 'not only when this run replaced a file');
+});
+
+test('the made-up older and broken releases of the rehearsal really differ from this one', () => {
+  for (const edits of [OLDER, BROKEN]) { assert.ok(Object.keys(edits).length); for (const [f, change] of Object.entries(edits)) { const t = fs.readFileSync(path.join(PROD, '../../..', f), 'utf8'); assert.notEqual(change(t), t, f); } }
+  const older = OLDER['scripts/devnet/ai-supervisor.mjs'](fs.readFileSync(path.join(PROD, '../ai-supervisor.mjs'), 'utf8')), re = /const STAY = \/(.*)\/, stay/.exec(older)[1];
+  assert.ok(!new RegExp(re).test('--stay-on-halt'), 'the older residents refuse the option of the newer unit');
 });
 
 test('all or none: when one file cannot be put, the ones before it are the old ones again', () => {
