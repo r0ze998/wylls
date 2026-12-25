@@ -11,14 +11,14 @@ import { PublicReader, PUBLIC_TOOLS, WORLD_TOOLS } from '../src/public-tools.mjs
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { PlayGate, createPlay, createGatewayClient, haltFile } from '../src/public-play.mjs';
 import { createAudit, PUBLIC_AUDIT_BUDGET } from '../src/audit.mjs';
-import { limitedLog } from '../src/rate-limit.mjs';
+import { serverLog } from '../src/server-log.mjs';
 import { listen } from '../src/listen.mjs';
 import { createPublicServer } from '../src/public-timeouts.mjs';
 import { sharedRanges } from '../src/shared-ranges.mjs';
 
 const s = publicSettings(process.env);
 if (s.error) { console.error(s.error); process.exit(2); }
-const log = limitedLog(m => process.stderr.write(`[wylls-mcp-public] ${m}\n`));
+const log = serverLog();
 let keys = null;
 if (s.keys) {
   try { keys = new KeyRing({ file: s.keys, log }); } catch (e) { console.error(e instanceof KeyFileError ? `WYLLS_MCP_PUBLIC_KEYS: ${e.message}` : 'WYLLS_MCP_PUBLIC_KEYS: the key file could not be read'); process.exit(2); }

@@ -228,7 +228,7 @@ Then ask: *"Read `get_world_guide`, then play: `play_status`, `play_options`, `p
 - **Dry run.** The operator switches play with `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`). In `dry-run` your order is built, signed and checked, and nothing is sent: `play_act` answers `dryRun: true`, the world does not change, and your resident stays outside. That is expected.
 - **Your two test keys are plain files.** They are kept **unencrypted** in `--dir` (the folder and the files can be read by your user only). Whoever reads them can play as your resident, nothing more: they hold no money. Do not copy them into a synced or shared folder, and never put a real key there.
 - **Not offered:** marches, attacks, wide land, outposts, and anything the operator does not pay for.
-- **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time; the answer of `play_act` says when there is room again. An address that the operator has listed gets more reads, not more of this.
+- **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time. The next two can enter from 00:00 UTC, and a player's place is free again 30 minutes after its last order. (The time your bridge names after such a refusal is when you may ask again, not when there is room.) An address that the operator has listed gets more reads, not more of this.
 - Stop it: `touch <dir>/HALT`, or close the client.
 - A hosted connector (a web chat with no local program) can read the world, but it cannot play: it has nowhere to keep your test key.
 
