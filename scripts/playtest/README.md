@@ -27,9 +27,12 @@ node scripts/playtest/compare.mjs <before> <after>
 ```
 
 Pairs every match with the same player, seat and seed, and prints each measure before and after, the difference with its
-95 % range, and a verdict: better, worse, changed, or *no change shown* with the size of a change that could still hide.
+95 % range, and a verdict: better, worse, changed, or *no change shown* with the size of a change that could still hide. A
+measure that rests on fewer than five seeds gets its values and no verdict: give browser and Claude sets five seeds when a
+verdict is wanted. The engine's digest covers the match engine; whether the page or the Match Port differ is said apart.
 
-To check a set (its files against `SHA256SUMS`, and a sample of its matches played again, watched and unwatched):
+To check a set (its files against `SHA256SUMS`, its summary against its records, and, for scripted matches, a sample played
+again, watched and unwatched):
 
 ```bash
 node scripts/playtest/verify.mjs <set> --tree <the checkout it was made on>
@@ -53,8 +56,14 @@ page's own 12 seconds a turn; the default moves the match's clock on when the pl
 ## Claude matches
 
 `seat.mjs new | do | finish` play one match, `seat.mjs collect <set> <game> …` makes a set of the finished ones. The seat
-says what the page says, no less and no more: names, costs, effects, what is possible now and why not, the outlook of a march,
-the fog of war. `--view port` gives the player the six Match Port tools instead, exactly as an outside agent gets them.
+tells what the page tells in words: names, costs, effects, what is possible now and why not, the outlook of a march, the fog of
+war. `--view port` gives the player the six Match Port tools instead, with their schemas.
+
+Where the chair is not the page, so that a complaint about it is not one about the page (it stays as it is while sets played on
+it are compared: a change of it is a change of the player): the council card names who leans to whom, not the count of votes; the
+rules name the last bell before it rings; a joint attack is told as "both armies came" for both sides; the aid card does not
+say how many caravans are out; `end n` can stop without saying why; a `;` inside a note ends the note, and what follows is read
+as a command; `council buy 2 for ember` buys without a word about Ember. `--view port` does not show the server's instructions.
 
 ## What a set is
 

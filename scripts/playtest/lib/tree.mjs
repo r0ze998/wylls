@@ -3,7 +3,7 @@
 // very same game (every match is a pure function of engine, style, seed and seat).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -50,6 +50,13 @@ export function engineDigest(dir) {
 export function harnessDigest() {
   const h = createHash('sha256');
   for (const f of ['styles.mjs', 'watch.mjs', 'record.mjs', 'play.mjs']) h.update(f).update('\0').update(readFileSync(join(REPO, 'scripts/playtest/lib', f))).update('\n');
+  return h.digest('hex');
+}
+
+/** SHA-256 over a built page (every file's path and bytes): the engine's digest does not see a change of the page itself. */
+export function pageDigest(dir) {
+  const h = createHash('sha256'), all = at => readdirSync(at, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? all(join(at, e.name)) : [join(at, e.name)]));
+  for (const f of all(resolve(dir)).sort()) h.update(relative(resolve(dir), f)).update('\0').update(createHash('sha256').update(readFileSync(f)).digest()).update('\n');
   return h.digest('hex');
 }
 

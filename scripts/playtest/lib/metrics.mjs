@@ -9,6 +9,9 @@ const ratio = (k, n) => (n > 0 ? k / n : null);
 /** The path that decided the match: the winner's, or the first place's best one at a time-up. */
 export const decidingPath = r => (r.timeout ? r.ranks?.find(x => x.rank === 1)?.path ?? null : r.paths?.[0] ?? null);
 
+/** The first turn a nation was close to a win: some go straight to one step from it (`check`) and never are `near`. */
+const firstNear = r => { const at = [r.first?.near, r.first?.check].filter(Number.isInteger); return at.length ? Math.min(...at) : null; };
+
 /** The groups a set is cut into for the cells: everything, each style, each seat, each style × seat. */
 const human = r => r.style !== 'afk';
 const cell = (key, of, on = human) => ({ key, of: r => (on(r) ? of(r) : null) });
@@ -29,7 +32,7 @@ export function metricSet(records) {
   add('longestStill', 'longest unchanged run in a match (mean)', 'turns', 'down', r => r.quiet?.longest ?? null);
   for (const [i, name] of ['T1–25', 'T26–50', 'T51–75'].entries()) add(`still${i}`, `unchanged turns in ${name}`, 'turns', 'down', r => r.quiet?.thirds?.[i] ?? null);
   add('stuck', 'turns with no order the player could give', '%', 'down', r => (r.stuck ? ratio(r.stuck.turns, r.quiet.of) : null));
-  for (const [k, label] of [['castle', 'first castle to change hands'], ['pact', 'first alliance'], ['near', 'first nation near a win'], ['betrayal', 'first betrayal']]) add(`first.${k}`, label, 'turn', null, r => r.first?.[k] ?? null);
+  for (const [k, label] of [['castle', 'first castle to change hands'], ['pact', 'first alliance'], ['near', 'first nation near a win'], ['betrayal', 'first betrayal']]) add(`first.${k}`, label, 'turn', null, r => (k === 'near' ? firstNear(r) : r.first?.[k] ?? null));
   // ---- the race
   // (`lead.sole`: the winner alone in front, for good; null: it never was — a level first place)
   add('leadLate', 'matches whose winner went ahead for good only in the last 5 turns', '%', null, r => (ended(r) && r.lead ? +(r.lead.sole === null || r.T - r.lead.sole <= 5) : null));
@@ -46,7 +49,7 @@ export function metricSet(records) {
   add('win', 'the player wins', '%', null, r => (ended(r) ? +(r.result === 'won') : null));
   for (const s of styles) add(`win.${s}`, `the player wins as ${s}`, '%', null, r => (ended(r) ? +(r.result === 'won') : null), r => r.style === s);
   for (const n of seats) add(`win.seat${n}`, `the player wins as ${NATION_NAMES[n]}`, '%', null, r => (ended(r) ? +(r.result === 'won') : null), r => human(r) && r.seat === n);
-  const spread = (key, label, keys) => { if (keys.length > 1) stats.push({ key, label, unit: 'points', good: 'down', from: m => { const v = keys.map(k => m[k]).filter(x => x !== null && x !== undefined); return v.length > 1 ? Math.max(...v) - Math.min(...v) : null; } }); };
+  const spread = (key, label, keys) => { if (keys.length > 1) stats.push({ key, label, unit: 'points', good: 'down', cells: keys, from: m => { const v = keys.map(k => m[k]).filter(x => x !== null && x !== undefined); return v.length > 1 ? Math.max(...v) - Math.min(...v) : null; } }); };
   spread('spread.style', 'gap between the best and the worst style', people.map(s => `win.${s}`));
   spread('spread.seat', 'gap between the best and the worst nation to play', seats.map(n => `win.seat${n}`));
   // ---- the five paths (owner Q-JL-8 (b): each decides ≥ 5 % of the human-style matches) and the rulers (Q-JL-3 D3)

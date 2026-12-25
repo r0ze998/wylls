@@ -52,7 +52,10 @@ export const REPEAT_FROM = 5;
 const idle = p => !p || !p.id || ['watch', 'pick', 'result'].includes(p.kind);
 const count = (map, k, x) => { const q = map.get(k) ?? { ...x, n: 0 }; q.n++; map.set(k, q); };
 
-/** The page's part of a record from the turns of one match (`[{T, prompts, presses, hidden, covered, stuck, refused, sweep, sent}]`). */
+/**
+ * The page's part of a record from the turns of one match (`[{T, prompts, presses, hidden, covered, stuck, refused, sweep,
+ * sent}]`). `stuckTurns`: a suggestion of the turn led nowhere; `stuckButSent`: … though an order the game took went out too.
+ */
 export function pageNotes(turns) {
   const dead = new Map(), hidden = new Map(), covered = new Map(), stuck = new Map(), refused = new Map();
   let presses = 0, sent = 0, putAway = 0;
@@ -73,7 +76,7 @@ export function pageNotes(turns) {
   const list = map => [...map.values()].sort((a, b) => b.n - a.n || a.T - b.T);
   return {
     turns: turns.length, presses, sent, putAway, dead: list(dead), hidden: list(hidden), covered: list(covered), stuck: list(stuck), refused: list(refused),
-    deadPresses: list(dead).reduce((a, x) => a + x.n, 0), hiddenTurns: turns.filter(t => t.hidden?.length).length, coveredTurns: turns.filter(t => t.covered).length, stuckTurns: turns.filter(t => t.stuck).length, stuckWhy: turns.reduce((a, t) => { if (t.stuck) { const k = t.stuck.why ?? '?'; a[k] = (a[k] ?? 0) + 1; } return a; }, {}),
+    deadPresses: list(dead).reduce((a, x) => a + x.n, 0), hiddenTurns: turns.filter(t => t.hidden?.length).length, coveredTurns: turns.filter(t => t.covered).length, stuckTurns: turns.filter(t => t.stuck).length, stuckButSent: turns.filter(t => t.stuck && (t.sent ?? 0) > (t.refused ?? []).reduce((a, r) => a + r.orders.length, 0)).length, stuckWhy: turns.reduce((a, t) => { if (t.stuck) { const k = t.stuck.why ?? '?'; a[k] = (a[k] ?? 0) + 1; } return a; }, {}),
     noPrompt: turns.filter(t => t.prompts?.[0]?.how === 'none').length, watchOnly: turns.filter(t => t.prompts?.[0]?.kind === 'watch').length,
     repeats: runs.filter(r => r.k && r.n >= REPEAT_FROM).map(r => ({ prompt: r.k, from: r.from, n: r.n, followed: r.followed })),
   };

@@ -11,12 +11,16 @@ const parse = text => text.split('\n').filter(Boolean).map((l, i) => { try { ret
 /** One digest for everything that was played (no timing in it): the same code and jobs give the same digest anywhere. */
 export const playsDigest = records => sha256(sortRecords(records).map(playText).join('\n'));
 
-/** The finished matches of an interrupted run (a torn last line is dropped). */
+/**
+ * The finished matches of an interrupted run. A torn last line is dropped, from the file too: the next record would be
+ * written on the end of it otherwise, and both be lost.
+ */
 export function readPartial(dir) {
   const f = join(dir, PARTIAL);
   if (!existsSync(f)) return [];
-  const lines = readFileSync(f, 'utf8').split('\n').filter(Boolean), out = [];
+  const text = readFileSync(f, 'utf8'), lines = text.split('\n').filter(Boolean), out = [];
   lines.forEach((l, i) => { try { out.push(JSON.parse(l)); } catch (e) { if (i !== lines.length - 1) throw e; } });
+  if (text && !text.endsWith('\n')) writeFileSync(f, lines.slice(0, out.length).map(l => `${l}\n`).join(''));
   return out;
 }
 export const appendPartial = (dir, r) => appendFileSync(join(dir, PARTIAL), `${canonical(r)}\n`);

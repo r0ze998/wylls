@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Checks a set of scripted matches: the files against SHA256SUMS, summary.md against the records, and a sample of the
-// matches played again.
+// Checks a set: the files against SHA256SUMS, set.json and summary.md against the records and, for scripted matches, a
+// sample of them played again.
 //
 //   node scripts/playtest/verify.mjs <set> [--tree <checkout>] [--sample 42]
 //
 // Each sampled match is played twice on the tree: watched (its record must be the same to the last field but the time it
 // took) and unwatched (the watch must not have changed the match). Exit 1 when anything differs.
+// Browser and Claude matches are not played again here (their turns and calls lie beside the records): the output says so.
 import { existsSync, readFileSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,7 +25,7 @@ if (meta.plays !== playsDigest(records)) problems.push('the plays digest in set.
 const told = join(dir, 'summary.md');
 if (existsSync(told) && readFileSync(told, 'utf8') !== `${summarize(records, meta).text}\n`) problems.push('summary.md is not what these records say');
 const scripted = records.filter(r => r.kind === 'scripted'), n = Math.min(scripted.length, Math.max(1, Number(o.sample) || 42));
-if (!scripted.length) problems.push('no scripted match to play again');
+if (!scripted.length) { if (meta.kind === 'scripted' || !records.length) problems.push('no scripted match to play again'); else console.log(`NOTHING WAS PLAYED AGAIN: these are ${meta.kind} matches; only the files, the digest and the summary were checked`); }
 else if (scripted[0].engine !== tree.engine) problems.push(`this tree plays another game (engine ${tree.engine.slice(0, 12)}, the set's ${scripted[0].engine.slice(0, 12)}): give the checkout it was made on with --tree`);
 else {
   try { setPriority(10); } catch { /* a courtesy */ }

@@ -29,7 +29,8 @@ test('an order the game refused is written down with what the page said, and is 
   const lib = [{ id: 'path:science', kind: 'path', label: 'Science: Build a Library (best tile)' }], no = { prompt: 'Science: Build a Library (best tile)', orders: ['Build:Insufficient'], said: ['Not enough wood'] };
   const n = pageNotes([1, 2, 3, 4, 5, 6].map(T => ({ T, prompts: lib, presses: [{ on: 'next-step', gave: 'text' }, { on: 'village-build', gave: 'sent' }, ...(T === 3 ? [{ on: 'drawer-close', gave: 'text', away: true }] : [])], sent: 1, ...(T < 6 ? { refused: [no], stuck: { prompt: no.prompt, why: 'refused' } } : {}) })));
   assert.deepEqual(n.refused, [{ prompt: no.prompt, orders: no.orders, said: no.said, T: 1, n: 5 }]);
-  assert.deepEqual([n.stuckTurns, n.stuckWhy, n.putAway], [5, { refused: 5 }, 1]);
+  assert.deepEqual([n.stuckTurns, n.stuckWhy, n.putAway, n.stuckButSent], [5, { refused: 5 }, 1, 0], 'a refused order is no order');
+  assert.equal(pageNotes([{ T: 1, prompts: lib, sent: 1, stuck: { prompt: 'x', why: 'grey' } }, { T: 2, prompts: lib, sent: 0, stuck: { prompt: 'x', why: 'grey' } }]).stuckButSent, 1);
   assert.deepEqual(n.repeats, [{ prompt: 'path: Science: Build a Library (best tile)', from: 1, n: 6, followed: 1 }], 'pressed six times, done once');
 });
 test('of several shares the standard one is taken', () => {

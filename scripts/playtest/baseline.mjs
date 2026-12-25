@@ -25,7 +25,7 @@ const die = text => { console.error(text); process.exit(64); };
 const numbers = text => String(text).split(',').filter(Boolean).flatMap(x => { const m = /^(\d+)\.\.(\d+)$/.exec(x.trim()); return m ? Array.from({ length: Math.max(0, Number(m[2]) - Number(m[1]) + 1) }, (_, i) => Number(m[1]) + i) : [Number(x)]; });
 if (!o.out) die('--out <dir> is needed');
 const styles = o.styles.split(',').filter(Boolean), seats = numbers(o.seats), seeds = numbers(o.seeds), out = resolve(o.out);
-if (!styles.length || styles.some(s => !STYLE_NAMES.includes(s))) die(`styles: ${STYLE_NAMES.join(', ')}`);
+if (!styles.length || styles.some(s => !STYLE_NAMES.includes(s)) || new Set(styles).size !== styles.length) die(`--styles takes each of these once: ${STYLE_NAMES.join(', ')}`);
 if (seeds.some(s => !Number.isInteger(s)) || !seeds.length || new Set(seeds).size !== seeds.length) die('--seeds takes numbers and ranges, each seed once (1..200, 3, 7)');
 if (seats.some(s => !(Number.isInteger(s) && s >= 0 && s < 6)) || !seats.length || new Set(seats).size !== seats.length) die('--seats takes 0 to 5, each once');
 if (existsSync(join(out, MATCHES))) die(`${out} already holds a finished set: give another --out`);
@@ -34,7 +34,8 @@ try { setPriority(10); } catch { /* a lower priority is a courtesy to the machin
 const tree = describeTree(o.tree);
 mkdirSync(out, { recursive: true });
 const jobs = seeds.flatMap(seed => styles.flatMap(style => seats.map(seat => ({ style, seat, seed })))), want = new Set(jobs.map(j => pairKey({ kind: 'scripted', ...j })));
-const records = readPartial(out).filter(r => want.has(pairKey(r)));
+const records = readPartial(out), others = records.filter(r => !want.has(pairKey(r))).length;
+if (others) die(`${out} holds ${others} matches this command does not ask for (another run was interrupted there): finish that one, or give another --out`);
 if (records.some(r => r.engine !== tree.engine || r.harness !== tree.harness)) die(`${out} holds matches of another engine or harness: give another --out`);
 const have = new Set(records.map(pairKey)), todo = jobs.filter(j => !have.has(pairKey({ kind: 'scripted', ...j }))), t0 = Date.now();
 console.log(`${jobs.length} matches (${styles.length} styles × ${seats.length} seats × ${seeds.length} seeds)${have.size ? `, ${have.size} already played` : ''} on ${tree.commit?.slice(0, 12)}${tree.dirty ? ' + local changes' : ''}, engine ${tree.engine.slice(0, 12)}`);

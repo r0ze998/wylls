@@ -18,6 +18,7 @@
 // other request is refused and written down), one browser at a time. The match's clock is moved on turn by turn, so a
 // match takes a few minutes, not fifteen. Records: scripts/playtest/lib/record.mjs, kind "browser"; the same watch as the
 // headless matches runs beside the page. → <set>/matches.jsonl.gz, set.json, turns/<match>.jsonl, SHA256SUMS
+// A run that was interrupted, or in which a match failed, goes on with the missing matches when the command is given again.
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ import { parseArgs } from 'node:util';
 import { assertMuted, muted } from '../../scripts/browser/muted.mjs';
 import { base, pairKey, sha256 } from '../../scripts/playtest/lib/record.mjs';
 import { appendPartial, MATCHES, readPartial, writeSet } from '../../scripts/playtest/lib/store.mjs';
-import { describeTree, REPO } from '../../scripts/playtest/lib/tree.mjs';
+import { describeTree, pageDigest, REPO } from '../../scripts/playtest/lib/tree.mjs';
 import { fits, pageNotes, pickOf, samePrompt, stuckWhy, wantsOf } from '../../scripts/playtest/lib/pagenotes.mjs';
 import { serveStatic } from './serve.mjs';
 import { playerEyes, quietPage } from './whole-match-page.mjs';
@@ -309,7 +310,12 @@ async function playMatch(srv, browser, watch, { device, seat, seed }, log) {
 
 mkdirSync(join(out, 'turns'), { recursive: true });
 const jobs = seeds.flatMap(seed => seats.flatMap(seat => devices.map(device => ({ device, seat, seed }))));
-const records = readPartial(out), have = new Set(records.map(pairKey));
+const records = readPartial(out), have = new Set(records.map(pairKey)), want = new Set(jobs.map(j => pairKey({ kind: 'browser', style: o.player, ...j })));
+// (what an unfinished set was played on: a match of another page, game or player must not slip in beside the first ones)
+const PLAYED = join(out, 'played-on.json'), played = { engine: tree.engine, harness: tree.harness, page: pageDigest(o.dir), code: CODE, pace: o.pace, lang: o.lang, turns: TURNS, wait: WAIT };
+if (records.length && (!existsSync(PLAYED) || readFileSync(PLAYED, 'utf8') !== JSON.stringify(played))) die(`${out} holds matches of another page, game or player: give another --out`);
+if ([...have].some(k => !want.has(k))) die(`${out} holds matches this command does not ask for (another run was interrupted there): finish that one, or give another --out`);
+writeFileSync(PLAYED, JSON.stringify(played));
 const srv = await serveStatic({ dir: resolve(o.dir), port: 0, prefix: '/wylls/' }), watch = await watchScript();
 console.log(`${jobs.length} matches (${o.player}; ${devices.join(', ')}; seats ${seats.join(',')}; seeds ${seeds.join(',')}) on ${tree.commit?.slice(0, 12)}${tree.dirty ? ' + local changes' : ''}`);
 for (const j of jobs) {
@@ -322,7 +328,7 @@ for (const j of jobs) {
     const { record } = await playMatch(srv, browser, watch, j, row => appendFileSync(file, `${JSON.stringify(row)}\n`));
     records.push(record); appendPartial(out, record);
     const P = record.page;
-    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} ${JSON.stringify(P.stuckWhy)}, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
+    console.log(`${name}: ${record.result} at T${record.T}${record.timeout ? ' (time)' : ` (${record.paths.join('+')})`}, winners ${record.winners.join(',')}; presses ${P.presses}, dead ${P.dead.length}, hidden ${P.hidden.length}, stuck turns ${P.stuckTurns} of ${P.turns} (${P.stuckButSent} with an order sent all the same) ${JSON.stringify(P.stuckWhy)}, errors ${record.errors.length}; ${(record.ms / 1000).toFixed(0)} s`);
   } catch (e) {
     console.log(`${name}: NOT PLAYED TO THE END — ${String(e?.message ?? e).split('\n')[0]}`);
     writeFileSync(join(out, 'turns', `${name}.failed.txt`), `${e?.stack ?? e}\n`);
@@ -330,4 +336,6 @@ for (const j of jobs) {
   } finally { await browser.close(); }
 }
 await srv.close?.();
-if (records.length) { const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, pace: o.pace, devices, seats, seeds: o.seeds, lang: o.lang }); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }
+const missing = [...want].filter(k => !records.some(r => pairKey(r) === k));
+if (missing.length) { console.log(`NOT FINISHED: ${missing.length} of ${jobs.length} matches are missing (${missing.join(', ')}). Give the same command again to play them.`); process.exitCode = 1; }
+else { rmSync(PLAYED, { force: true }); const set = writeSet(out, records, { kind: 'browser', commit: tree.commit, dirty: tree.dirty, engine: tree.engine, harness: tree.harness, player: o.player, code: CODE, page: played.page, pace: o.pace, devices, seats, seeds: o.seeds, lang: o.lang }); console.log(`${records.length} records, plays ${set.plays}\nwritten: ${out}`); }

@@ -1,15 +1,16 @@
 // The records of a playtest and the arithmetic over them: a whole record, sets on disk, pairs, ranges, verdicts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decidingPath, metricSet, show } from '../lib/metrics.mjs';
 import { pairUp } from '../lib/pairs.mjs';
 import { base, canonical, check, NATION_NAMES, pairKey, playText, resultPart, sortRecords } from '../lib/record.mjs';
 import { compareText, otherChanges, playersText, summarize } from '../lib/report.mjs';
-import { compare, estimate, mean, means, quantile, tally, verdict } from '../lib/stats.mjs';
+import { compare, estimate, mean, means, MIN_SEEDS, quantile, tally, verdict } from '../lib/stats.mjs';
 import { appendPartial, badSums, MATCHES, PARTIAL, playsDigest, readPartial, readSet, writeSet } from '../lib/store.mjs';
+import { pageDigest } from '../lib/tree.mjs';
 
 const TREE = { commit: 'a'.repeat(40), dirty: false, engine: 'b'.repeat(64), harness: 'c'.repeat(64) };
 /** A whole record; `x` overrides. */
@@ -59,6 +60,10 @@ test('an interrupted run is taken up again; only a torn LAST line is dropped', t
   assert.deepEqual(readPartial(d), []);
   appendPartial(d, rec('builder', 0, 1)); appendPartial(d, rec('builder', 1, 1)); appendFileSync(join(d, PARTIAL), '{"v":1,"ki');
   assert.equal(readPartial(d).length, 2);
+  // (the torn line is gone from the file: the next match is not written on the end of it)
+  appendPartial(d, rec('builder', 2, 1)); assert.equal(readPartial(d).length, 3); appendPartial(d, rec('builder', 3, 1)); assert.equal(readPartial(d).length, 4);
+  // … and a whole line cut just before its line end is kept
+  writeFileSync(join(d, PARTIAL), readFileSync(join(d, PARTIAL), 'utf8').trimEnd()); assert.equal(readPartial(d).length, 4); appendPartial(d, rec('builder', 4, 1)); assert.equal(readPartial(d).length, 5);
   writeFileSync(join(d, PARTIAL), `{"torn\n${readFileSync(join(d, PARTIAL), 'utf8')}`);
   assert.throws(() => readPartial(d));
   rmSync(join(d, PARTIAL)); assert.throws(() => readSet(d), new RegExp(MATCHES));
@@ -104,6 +109,15 @@ test('a comparison is paired: what both sides share does not widen the range', (
   assert.deepEqual([c.diff, c.lo, c.hi].map(x => +x.toFixed(9)), [-2, -2, -2]);
   assert.throws(() => compare(a, set('builder', [1]), cells, stats), /same seeds/);
 });
+test('a few seeds give a value, never a range or a verdict', () => {
+  const few = Array.from({ length: MIN_SEEDS - 1 }, (_, i) => i + 1), cells = [{ key: 'T', of: r => r.T }], stats = [{ key: 'T', good: 'down', from: m => m.T }];
+  const at = seeds => compare(set('builder', seeds), set('builder', seeds, s => ({ T: 70 + s })), cells, stats, { rounds: 50 }).T;
+  assert.deepEqual([at([1]).diff, at([1]).lo, verdict(at([1]), 'down')], [2.5, null, 'too few seeds']); assert.equal(verdict(at(few), 'down'), 'too few seeds'); assert.equal(verdict(at([...few, MIN_SEEDS]), 'down'), 'worse');
+  // what counts are the seeds a measure rests on: one style played on one seed has no range in a set of many
+  const mixed = [...set('builder', [1, 2, 3, 4, 5, 6]), ...set('newcomer', [1], () => won(0)).slice(0, 1)], M = metricSet(mixed), e = estimate(mixed, M.cells, M.stats, { rounds: 50 });
+  assert.deepEqual([e['win.newcomer'].value, e['win.newcomer'].lo, e['win.newcomer'].seeds, e['win.builder'].lo, e['spread.style'].lo], [1, null, 1, 0, null]);
+  assert.match(summarize(mixed, {}, { rounds: 50 }).text, /\| newcomer \|.*none \(1 seed\)/);
+});
 test('verdicts: better and worse only where a direction is set and the range leaves zero out', () => {
   assert.equal(verdict({ diff: -2, lo: -3, hi: -1 }, 'down'), 'better'); assert.equal(verdict({ diff: 2, lo: 1, hi: 3 }, 'down'), 'worse'); assert.equal(verdict({ diff: 2, lo: 1, hi: 3 }, 'up'), 'better');
   assert.equal(verdict({ diff: 2, lo: 1, hi: 3 }, null), 'changed'); assert.equal(verdict({ diff: 2, lo: -1, hi: 5 }, 'down'), 'no change shown'); assert.equal(verdict({ diff: 0, lo: 0, hi: 0 }, 'down'), 'identical'); assert.equal(verdict({ diff: null, lo: null, hi: null }, 'down'), 'not measured');
@@ -118,6 +132,9 @@ test('the measures: who is counted, and what a time-up is decided by', () => {
   // a winner that never was ahead alone is a late lead; twenty turns ahead is an early one
   const late = r => { const s = metricSet([r]), q = means(tally([r], s.cells)); return [q.leadLate, q.leadEarly]; };
   assert.deepEqual(late(rec('builder', 0, 1, { lead: { sole: null, changes: 0, behind: null } })), [1, 0]); assert.deepEqual(late(rec('builder', 0, 1, { lead: { sole: 50, changes: 0, behind: null } })), [0, 1]); assert.deepEqual(late(rec('builder', 0, 1, { lead: { sole: 60, changes: 0, behind: null } })), [0, 0]);
+  // (some go from nowhere to one step from a win: that is a near win too)
+  const near = first => { const r = rec('builder', 0, 1, { first }), s = metricSet([r]); return means(tally([r], s.cells))['first.near']; };
+  assert.deepEqual([near({ near: 40, check: 50 }), near({ near: 50, check: 40 }), near({ check: 33 }), near({})], [40, 40, 33, null]);
   assert.deepEqual([show(null, '%'), show(0.123, '%'), show(1.234, 'times'), show(1.25, 'turns')], ['–', '12.3', '1.23', '1.3']);
 });
 test('the tables name every style and nation, and the comparison says how many measures it looked at', () => {
@@ -126,12 +143,17 @@ test('the tables name every style and nation, and the comparison says how many m
   for (const w of [...NATION_NAMES, 'builder', 'Every measure', 'Build:QueueFull', 'pact:#']) assert.ok(text.includes(w), w);
   assert.doesNotMatch(text, /undefined|NaN/);
   const { cells, stats } = metricSet(list), c = compare(list, list, cells, stats, { rounds: 20 }), rows = stats.map(s => ({ ...s, ...c[s.key], says: verdict(c[s.key], s.good) })), said = compareText(rows, { a: TREE, b: TREE, pairs: 12, dropped: 0, same: 12 });
-  assert.match(said, /same code/); assert.match(said, new RegExp(`${rows.length} measures were looked at`)); assert.doesNotMatch(said, /undefined|NaN/); assert.match(said, /## Better: 0/);
+  assert.match(said, /The match engine is the same code on both sides\.\*\* So is the rest: it is one commit/); assert.match(said, new RegExp(`${rows.length} measures were looked at`)); assert.doesNotMatch(said, /undefined|NaN/); assert.match(said, /## Better: 0/);
 });
 test('the players\' own words are kept with their turn', () => {
   const player = { view: 'page', commands: 40, refused: [{ T: 3, line: 'march 1 to ember', code: 'Path' }], notes: [{ T: 12, kind: 'bored', text: 'nothing\n happens' }], answers: { fun: 2, again: 'no', stuck: 'the first march' }, quit: null };
   const text = playersText([{ ...rec('warrior', 0, 2), kind: 'claude', player }]);
   for (const w of ['warrior, Aster, seed 2, T12: nothing happens', 'would play again: 0 of 1', '2.00 on average', 'the first march', 'march: Path', '1 of 40']) assert.ok(text.includes(w), w);
+});
+test('the same engine is not called the same game: the page and the Match Port are other files', t => {
+  const said = (a, b) => compareText([], { a: { ...TREE, ...a }, b: { ...TREE, ...b }, pairs: 1, dropped: 0, same: 0 });
+  assert.match(said({}, { commit: 'd'.repeat(40) }), /The page and the Match Port are not part of that digest/); assert.match(said({ page: 'x' }, { page: 'y' }), /The built page is NOT/); assert.match(said({ page: 'x' }, { page: 'x' }), /engine and the page are the same code/);
+  const d = dirOf(t); mkdirSync(join(d, 'a')); writeFileSync(join(d, 'a', 'x.js'), '1'); const one = pageDigest(d); assert.equal(pageDigest(d), one); writeFileSync(join(d, 'a', 'x.js'), '2'); assert.notEqual(pageDigest(d), one);
 });
 test('two sets played by different players are not compared in silence', () => {
   const a = { kind: 'browser', commit: 'a', engine: 'e1', harness: 'h', player: 'guided', code: 'c', pace: 'skip' };
