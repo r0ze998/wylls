@@ -1467,45 +1467,6 @@ jobs:
       - name: Build runexec, run 04's tests and 06's connect-live tests
         run: scripts/ci/ws04-runexec-live.sh
 
-  # TEMPORARY (launch-lane7, 2026-12-25; removed again in this pull request once its numbers are read): how often 04's own
-  # concurrency tests fail on a busy runner, with the test file of main (before) and of this branch (after). Key-free: the
-  # simulated world. Network: crates.io only.
-  ws04-stress-probe:
-    name: TEMPORARY, 04 concurrency tests up to 300 times beside 8 busy loops (${{ matrix.side }})
-    runs-on: ubuntu-24.04
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [before, after]
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Rust toolchain
-        run: rustup toolchain install 1.89.0 --profile minimal
-      - name: The test file of main
-        if: matrix.side == 'before'
-        run: git show 3fa0d2929e0b6d6e6958217187d83e2b66e7fe4a:workstreams/04-execution/tests/concurrency.rs > workstreams/04-execution/tests/concurrency.rs
-      - name: Build once, run up to 300 times (30 minutes at most)
-        working-directory: workstreams/04-execution
-        run: |
-          cargo test --release --locked --test concurrency --no-run 2>&1 | tee "$RUNNER_TEMP/build.txt"
-          bin="$(sed -n 's/.*(\(.*release\/deps\/concurrency-[0-9a-f]*\)).*/\1/p' "$RUNNER_TEMP/build.txt" | tail -1)"
-          test -x "$bin"
-          for _ in 1 2 3 4 5 6 7 8; do (while :; do :; done) & done
-          bad=0 n=0 start=$SECONDS
-          # (by count and by time: the number is printed well before the job's own limit; one run that hangs is a failed run)
-          while [ "$n" -lt 300 ] && [ $((SECONDS - start)) -lt 1800 ]; do
-            n=$((n + 1))
-            timeout 120 "$bin" > "$RUNNER_TEMP/run.txt" 2>&1 || { bad=$((bad + 1)); echo "run $n failed"; grep -A3 'panicked at' "$RUNNER_TEMP/run.txt" | head -12; }
-          done
-          kill $(jobs -p)
-          echo "${{ matrix.side }}: $bad of $n runs failed in $((SECONDS - start)) s"
-          test "${{ matrix.side }}" = before || { test "$bad" = 0 && test "$n" -ge 50; }
-
   # ------------------------------------------------------------ key tests
   # Every check that generates, derives or signs with a key, unchanged from
   # the jobs above. Never started by a push or a pull request.
