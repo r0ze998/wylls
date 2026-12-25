@@ -877,8 +877,8 @@ mod tests {
         h
     }
 
-    /// The money a devnet world was started with: the wallets' floors asked
-    /// for more than the funders held. It is critical before the first turn.
+    /// The wallets' floors ask for more than the funders hold: critical
+    /// before the first turn.
     #[test]
     fn fkc_health_a_world_whose_floors_ask_for_more_than_it_has_is_critical_at_once() {
         let spare = 31_861_760 + 329_600;

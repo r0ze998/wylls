@@ -4314,10 +4314,10 @@ mod tests {
         }
     }
 
-    /// The start of a devnet world whose keeper died three days later: the
-    /// wallets' floors asked for 10.5 SOL and it was given 10. It started
-    /// without a word. Now the log, the status and the health file say so
-    /// before the first write.
+    /// A keeper whose wallets' floors ask for a little more than its funders
+    /// hold. One like it started without a word and stopped settling days
+    /// later. Now the log, the status and the health file say so before the
+    /// first write.
     #[tokio::test(start_paused = true)]
     async fn fkc_loud_short_money_is_said_before_the_first_write() {
         let file = std::env::temp_dir().join(format!("fkc-loud-{}.json", std::process::id()));

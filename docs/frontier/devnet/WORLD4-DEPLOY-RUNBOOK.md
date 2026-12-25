@@ -197,8 +197,39 @@ second keeper + herald on the same endpoint can starve world 3 again (11-30 inci
 world 4's services with world 3's settings and watch world 3's health (`keeper.landed`) for the first hours; a
 dedicated RPC is r0ze's choice (account/key) — **Q-W4BLD-3**.
 
+**The keeper's file for the herald:** give the herald `--keeper-health <keeper A's journal>.health.json` (§6a).
+
 Health / verifier: `scripts/devnet/health.mjs --profile scripts/devnet/devnet-world4-profile.json` (a second health
 loop, its own state dir), and a second verifier watch only after r0ze's OK (it costs RPC).
+
+## 6a. Is the keeper paid and on time? (loud-keeper)
+
+> **日本語：** keeper は、お金が足りないときと、ターンの決着が遅れたときに、自分から言います。起動の前に
+> `--check-funding` で「何日もつか・いくら足せばよいか」が分かります（読むだけで、送金も記録もしません）。動いている間は、
+> 毎ターン 1 行をログに出し、足りないと `WARNING:` で始まります。同じ内容が herald の `/h/status` にも出ます。
+
+A keeper short of money starts and keeps running (money sent to its funders revives it without a restart), but it never
+does so quietly.
+
+| where | what |
+|---|---|
+| `frontier-keeper --config keeper-a/keeper.toml --check-funding` | reads the Season, the rent and the wallets once and prints each pool (wallets, how many can pay, SOL now / when filled / missing), the days the money lasts and what to add to the funders for 7 and for 30 days. Signs, sends and writes nothing, takes no lock: run it before the first start and beside a running keeper. Exit code 0 enough, 3 not enough, 2 could not read |
+| the log | one line at the start and one per turn: `turn 120: settled through 118, lag 1, 67 provinces, 6.0 turns an hour (the clock: 6) \| money ok: about 8.4 days left at 1.142 SOL a day (measured); SOL: funders …, turn wallets … (32 of 32 can pay), march wallets … (150 of 150 can pay)`. It begins with `WARNING:` when the money is low or a province is late, comes at once when a state changes, and again every five minutes while the money is critical |
+| `/v1/status` (token) | `funding` and `settling`: the same numbers |
+| `/metrics` | `frontier_keeper_pool_lamports{pool=…}`, `_unpaid_writes`, `_money_days_left`, `_money_level` (0 ok, 1 low, 2 critical, 3 empty), `_turns_behind`, `_provinces_late` |
+| the herald's `/h/status` | `settling`: from the chain alone, so it is right when the keeper is dead (also in `/h/season`, which the page reads); `keeper`: the keeper's own report, copied number by number from its health file (`report` is `silent` when the file is older than 15 minutes) |
+
+| state | means | do |
+|---|---|---|
+| money `low` | fewer than `funding_warn_days` (default 3) days left | add what `--check-funding` says, to the **funders** |
+| money `critical` | under a day left, or the funders cannot fill the wallets below their floor | the same, now |
+| money `empty` | writes are waiting that no wallet can pay for; turns stop | the same; the keeper goes on by itself once the money is there |
+| settling `behind` | the middle province is more than 3 turns behind the clock | look at the money first, then at the RPC (429 in the log) |
+| settling `stopped` | behind, and no province has moved for 3 turns | the keeper is dead, unpaid or cut off |
+
+The days left are an estimate until the keeper has seen two hours of its own spending, and measured from then on (the
+samples are in the journal and survive a restart). `keeper.toml`: `funding_warn_days = 3`, `health_file = "…"` (default
+`<journal>.health.json`, `"off"` for none; numbers and words only, no address, key or path).
 
 ## 7. Research (era 2/3 V2) on devnet (world4-research-driver, Q-W4BLD-1 b)
 
