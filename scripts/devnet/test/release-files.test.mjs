@@ -97,7 +97,7 @@ test('what a release\'s keeper knows is read from its program; a keeper.toml tha
 });
 test('the terms and the privacy page: a blank that only the operator can fill in, or a page that is not there, keeps a release from being made', () => {
   const page = (body) => [`<!doctype html><link rel="stylesheet" href="legal.css"><link rel="icon" href="art/logo.svg">\n<!-- what is open is a <mark data-blank="note">［未記入：note］</mark> -->\n${body}\n<a href="terms.html#ja">a</a> <a href="privacy.html#en">b</a> <a href="https://example.org/x">c</a> <a href="#en">d</a>`];
-  const whole = { 'terms.html': page('<p>Wylls is run by Somebody.</p>'), 'privacy.html': page('<p>Kept for: 30 days. The [to fill in] parts are gone.</p>'), 'legal.css': ['p{}'], 'art/logo.svg': ['<svg/>'], 'index.html': ['<p>'], 'devnetnotice.mjs': ['// terms.html, privacy.html\n'] };
+  const whole = { 'terms.html': page('<p>Wylls is run by Somebody.</p>'), 'privacy.html': page('<p>Kept for: 30 days. The [to fill in] parts are gone.</p>'), 'legal.css': ['p{}'], 'art/logo.svg': ['<svg/>'], 'index.html': ['<p>'], 'devnetnotice.mjs': ["const link = (page) => html`<a href=\"${page}.html\">`; [link('terms'), link('privacy')];\n"] };
   const say = (change = {}) => pageProblems(tree(dir('page'), Object.fromEntries(Object.entries({ ...whole, ...change }).filter(([, v]) => v !== null))));
   assert.deepEqual(say(), []);
   const open = page('<mark data-blank="operator">［未記入：運営者の名前］</mark> <mark data-blank="contact">[to fill in: contact]</mark> <mark data-blank="operator">[to fill in: the name]</mark>');
@@ -107,8 +107,9 @@ test('the terms and the privacy page: a blank that only the operator can fill in
   assert.deepEqual(say({ 'privacy.html': null }), ['terms.html links to privacy.html, which is missing', 'privacy.html is missing, and the game links to it']);
   assert.deepEqual(say({ 'legal.css': null }), ['terms.html links to legal.css, which is missing', 'privacy.html links to legal.css, which is missing']);
   // from before these pages: neither they nor a word about them. (A page folder that is not there at all is another check's)
-  assert.deepEqual([say({ 'terms.html': null, 'privacy.html': null, 'devnetnotice.mjs': ['the notice alone'] }), pageProblems(path.join(T, 'nowhere'))], [[], []]);
-  assert.deepEqual(say({ 'terms.html': null, 'privacy.html': null }), ['terms.html is missing, and the game links to it', 'privacy.html is missing, and the game links to it']);
+  const neither = { 'terms.html': null, 'privacy.html': null }, gone = ['terms.html is missing, and the game links to it', 'privacy.html is missing, and the game links to it'];
+  assert.deepEqual([say({ ...neither, 'devnetnotice.mjs': ['// Full terms and privacy text (terms.html) wait for the owner'] }), pageProblems(path.join(T, 'nowhere'))], [[], []]);
+  assert.deepEqual([say(neither), say({ ...neither, 'devnetnotice.mjs': null, 'index.html': ['<a href="terms.html#ja">a</a> <a href="privacy.html">b</a>'] })], [gone, gone]);
   // the rehearsal answers for the operator, in its own copy
   assert.deepEqual(say({ 'terms.html': [filledIn(open[0])] }), []);
   // the tool asks twice: before it makes a release, and before anything of one is started

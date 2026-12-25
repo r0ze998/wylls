@@ -44,7 +44,8 @@ export const PAGE_DIR = 'permutation-server/web/frontier';
 export function pageProblems(dir) {
   const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
   const both = ['terms.html', 'privacy.html'].map((f) => [f, read(f)]), game = `${read('index.html')}${read('devnetnotice.mjs')}`;
-  if (both.every(([f, html]) => html === null && !game.includes(f))) return [];
+  // (the game's notice says link('terms', …) and puts .html to it; a word about a page in a comment is no link)
+  if (both.every(([f, html]) => html === null && !new RegExp(`["'\`]${f.replace('.html', '')}(\\.html\\b|["'\`])`).test(game))) return [];
   return both.flatMap(([f, html]) => {
     if (html === null) return [`${f} is missing, and the game links to it`];
     const shown = html.replace(/<!--[^]*?-->/g, ''), marks = [...shown.matchAll(/data-blank(?:="([^"]*)")?/g)].map((m) => m[1] || 'one without a name'), out = [];
