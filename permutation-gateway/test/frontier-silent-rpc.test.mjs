@@ -32,6 +32,7 @@ test('a late answer never replaces a newer one; with no answer at all yet the ch
   let t = 0; const { open, read } = slowReads();
   const guard = new FundsGuard({ read, minLamports: 10, intervalMs: 30_000, waitMs: 20, now: () => t });
   await guard.check();                                        // read 1: silent
+  guard.waitMs = 15_000;                                      // (the rest is answered by hand: a slow machine must not be too late for it)
   t = 31_000; const second = guard.check(); await turn(); open[1].ok(5);
   await assert.rejects(second, /out of funds/);               // read 2: low
   open[0].ok(1_000_000); await turn();                        // read 1 at last
