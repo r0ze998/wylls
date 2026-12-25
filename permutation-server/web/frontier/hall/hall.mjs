@@ -94,7 +94,9 @@ export function render(doc, hall, lang, text, ids = new Map()) {
     const top = el(doc, 'p', 'hall-card-top');
     top.append(el(doc, 'span', `hall-tier tier-${c.tier}`, T.tier[c.tier] ?? c.tier), el(doc, 'span', 'hall-gen', label(b.general)), el(doc, 'span', 'hall-pts', `${c.points} ${T.points}`));
     box.append(top);
-    box.append(el(doc, 'p', 'hall-meta', `${T.world} ${b.match.world} · ${T.nation} ${b.match.nation} · ${T.acts} ${b.fairPlay.acts} · ${T.timeouts} ${b.fairPlay.timeouts}${b.fairPlay.flagged ? ` · ${T.flagged}` : ''}`));
+    const facts = el(doc, 'p', 'hall-meta', `${T.world} ${b.match.world} · ${T.nation} ${b.match.nation} · ${T.acts} ${b.fairPlay.acts} · ${T.timeouts} ${b.fairPlay.timeouts}`);
+    if (b.fairPlay.flagged) facts.append(' · ', el(doc, 'span', 'hall-flag', T.flagged));
+    box.append(facts);
     // (Q-AIM-3 (c): the nation's result is half of what a match is worth: keeps held at the end, the world goal)
     const r = b.match.result;
     if (r) box.append(el(doc, 'p', 'hall-meta', `${T.land} ${r.keepsHeld} / ${r.keepsTotal}${r.goal === 'achieved' ? ` · ${T.goalAchieved}` : ''}${c.score ? ` · ${T.points}: ${c.score.points} + ${c.score.land} + ${c.score.goal}` : ''}`));
@@ -173,6 +175,7 @@ async function idsOf(hall) {
 async function start() {
   const lang = langOf(location.search, navigator.language);
   const status = document.getElementById('hall-status');
+  document.documentElement.lang = lang; // (also while the files are read, and when one is missing)
   const base = new URL('../', import.meta.url);
   let text = null;
   try {
