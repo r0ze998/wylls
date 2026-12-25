@@ -12,6 +12,7 @@
 import { html } from '../../util.mjs';
 import { L, fmtNum, lang } from '../../lang.mjs';
 import { factionName } from '../fi18n.mjs';
+import { titleLines } from '../../lang/ja-lines.mjs';
 import { homeNation } from '../fgeo.mjs';
 import { keepEventSide } from '../fconquest.mjs';
 import { viewRecord, viewClash, keepTileIn, fogNow } from '../map/fog.mjs';
@@ -181,7 +182,8 @@ export function renderDigest(FS, { faction = null, bell = null, showEmpty = fals
   const d = warDigest(FS, { faction, bell });
   const head = cardHead({ id: 'digest-title', ic: 'swords', title: scope ? L`最近の戦いと広がり（${scope}）` : L`最近の戦いと広がり` });
   if (d.empty) return showEmpty ? html`<section class="vcard war-digest" aria-labelledby="digest-title" data-empty="1">${head}<p class="muted">${L`まだ大きな動きはありません`}</p></section>` : '';
-  const where = (p, q) => provinceName(FS, p, q), me = FS?.citizen?.faction ?? null;
+  // (a place's name breaks between its side and its ring, nowhere else: 「シンダー方面・｜第12輪の州」, "Ember side, | ring 9")
+  const where = (p, q) => titleLines(provinceName(FS, p, q)).replace(/ring (?=\d)/, 'ring\u00a0'), me = FS?.citizen?.faction ?? null;
   return html`<section class="vcard war-digest" aria-labelledby="digest-title">${head}
     ${part('fights', 'swords', L`いま戦っている国`, d.fights.map(f => line('clash', f, html`${side(f.a, f.mine ? me : null)} ${L`対`} <span class="nowrap">${side(f.b, f.mine ? me : null)}</span>${stamp(f.bell)}${f.count > 1 ? html` <span class="muted">${L`（${fmtNum(f.count)} 回）`}</span>` : ''}`)))}
     ${part('changes', 'flag', L`持ち主が変わった城と砦`, d.changes.map(c => line('settle', c, html`${swatch(c.to)}${markedWords(c, changeText(c, where), me)}${stamp(c.bell)}`)))}

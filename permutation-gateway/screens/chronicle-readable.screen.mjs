@@ -45,6 +45,10 @@ function measure(min) {
     const at = n.data.search(/\S/), g = document.createRange(); g.setStart(n, at); g.setEnd(n, at + 1);
     const a = m.getBoundingClientRect(), b = g.getBoundingClientRect(); if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 4) out.push(`a mark parted from its name: ${say(m.closest('li'))}`);
   }
+  // a province's ring is one piece (「第12輪の州」, "ring 9")
+  for (const li of body.querySelectorAll('.war-digest li')) for (let w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT), n; (n = w.nextNode());) for (const m of n.data.matchAll(/第\u2060?\d+輪の\u2060?州|ring\s\d+/g)) {
+    const g = document.createRange(); g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); if (new Set([...g.getClientRects()].filter(r => r.width > 1).map(r => Math.round(r.bottom / 8))).size > 1) out.push(`a ring on two lines: ${say(li)}`);
+  }
   let wrapped = 0;
   for (const s of body.querySelectorAll('.war-digest .hl-go > span')) {
     // (a line that begins with the second nation begins with its mark; the first nation's mark hangs before the words)
