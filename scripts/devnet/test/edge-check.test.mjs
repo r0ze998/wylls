@@ -1,5 +1,6 @@
 // edge-check.mjs with the real programs where they are installed (cloudflared, nginx, caddy), and with stand-ins that fail.
-// It starts child processes, so the key scan lists it and CI does not run it: run it by hand.
+// CI's machine has an nginx: there the real one reads the template. No port is opened, no network, no key. (It starts programs, so CI runs it
+// only once somebody has looked that none of them touches a key: scripts/ci/node-key-reviewed.txt.)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

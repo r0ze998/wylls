@@ -1,7 +1,7 @@
 // The watch and its alerts as PROGRAMS: exit codes, the loop of the Mac, the last-resort sender of a server and the journal line
 // of wylls-status.service. A made-up herald and a made-up channel listen on 127.0.0.1, on ports the system picks; no chain, no
-// wallet, no live port. These tests start processes, so CI's key-free run leaves this file out (scripts/ci/node-key-tests.txt);
-// what they prove about the rules themselves is in world-watch.test.mjs and alert.test.mjs, which CI does run.
+// wallet, no live port. These tests start programs, so CI runs this file only once somebody has looked that none of them touches a key
+// (scripts/ci/node-key-reviewed.txt). The rules themselves: world-watch.test.mjs and alert.test.mjs.
 //   node --import ./scripts/ci/no-keys-guard.mjs --test scripts/devnet/test/world-watch-run.test.mjs
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
