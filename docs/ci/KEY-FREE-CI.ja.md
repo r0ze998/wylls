@@ -92,6 +92,7 @@
      - 確認：6 種の呼び出しを、6/6 実行前に拒否しました。
      - 限界：この guard は、知っている API を拒否するだけです。試験が自前で持ち込んだ別の実装は拒否できません。
      - 一覧の無い `node --test` も止めます（2026-12-25）。`node --test` は、うしろにファイルの名前が無いと、そこから下の試験を全部さがして動かします（空の glob、空の `$(cat …)`、`split` が部品を作らなかったとき。鍵を使う試験や、手もとの世界の port を開く試験も入ります）。guard を読み込んだ子プロセスは、動かした側の `node --test` のコマンドラインに自分のファイルの名前が無ければ、ファイルの 1 行目より前に `NoTestList` で終わります。ディレクトリの名前だけでも同じです。試験は `scripts/tests/test_node_keyfree.py`。
+     - 試験が一時フォルダに残したものは、その試験と一緒に消えます（2026-12-25）。guard が試験のファイルごとに専用の一時フォルダを作って `TMPDIR` に入れ、そのファイルが終わると（失敗でも）消します。前は、gateway の鍵なしの試験を 1 回動かすと 19 ファイルが 173 個のフォルダを残し、workstream 12 の 1 ファイルは 42,144 個を残していました。中身を見たいときは `WYLLS_KEEP_TEST_TMP=1`（消さずに、場所を表示します）。限界：kill された試験のぶんは残ります。
 - **新しい job `exec-native`**：④ の `e2e-native`（本物の prize と game の program を host で動かす。鍵なし）。
 - **gateway job の Node の試験（2026-11-30 追加、test-gaps-20）**：`node-key-reviewed.txt` に、呼び出しの道すじを読んで鍵に届かないと確かめた 8 ファイルを足しました。これまで `node-key-tests.txt` の「through src/」（import の先に鍵の API の名前があるだけで外す、保守的な除外）に入っていて、push・PR の CI では 1 件も動いていませんでした。
   - #377（㉔-1）：`web-frontier-hand`・`web-frontier-land`・`web-frontier-next-host-other-village` と、新しい `web-frontier-test-gaps-20-ux24-1`。
