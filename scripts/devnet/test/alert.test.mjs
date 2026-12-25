@@ -85,6 +85,14 @@ test('a FAIL comes with what to look at first, once per thing to look at', () =>
   assert.deepEqual(hints('funds.keeper', 'keeper.report', 'something.new').length, 2);
 });
 
+test('a check may have its own text for the person (`en`); an amount of SOL never leaves, whichever check forgets it', async () => {
+  const F = [{ ...c('FAIL', 'funds.keeper', 'the wallet: 12.345 SOL', '財布は十分ではありません'), en: 'the wallet: about 2 days left' }];
+  const go = async (list, lang) => (await runs(list, { env: { ...SECRET, WYLLS_ALERT_FORMAT: 'json', WYLLS_ALERT_LANG: lang } })).sent.map((s) => JSON.parse(s.body));
+  for (const [lang, text] of [['en', /^・the wallet: about 2 days left \[/m], ['ja', /^・財布は十分ではありません \[/m]]) { const [m] = await go([F], lang); assert.match(m.text, text); assert.equal(m.items[0].detail, 'the wallet: about 2 days left'); }
+  const old = [c('FAIL', 'funds.new', 'left: 12.345 SOL, 3 days', '残り1,234.5 SOL、3日分')];
+  for (const lang of ['ja', 'en']) { const all = await go([old, [], []], lang); assert.equal(all.length, 2, 'the news and its end'); assert.doesNotMatch(JSON.stringify(all), /\d\s*SOL/); assert.match(JSON.stringify(all), /3 days|3日分/); }
+});
+
 test('each channel gets its own shape; nobody can be pinged by a text; a redirect is not followed', async () => {
   const send = async (format, extra = {}) => (await runs([[c('FAIL', 'turns.advance', '@everyone <script>')]], { env: { ...SECRET, WYLLS_ALERT_FORMAT: format, WYLLS_ALERT_LANG: 'en', ...extra } })).sent[0];
   const discord = await send('discord');

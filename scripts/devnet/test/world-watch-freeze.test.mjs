@@ -5,7 +5,7 @@ import './fixtures/no-network.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld, parseArgs, watch } from '../world-watch.mjs';
-import { run as alertRun } from '../alert.mjs';
+import { FORMATS, run as alertRun } from '../alert.mjs';
 import { GENESIS, STOP_MINUTE, TROUBLE_MINUTE, answer, chainFetch, freezeWorld, heraldFetch, purse } from './fixtures/freeze-world.mjs';
 
 const WORLD = loadWorld('4');
@@ -22,16 +22,16 @@ async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null
   const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
     fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {};
-  let state = null;
+  let state = null, report = null;
   for (let m = from; m <= to; m += 5) {
     clock.now = GENESIS + m * 60;
     const r = await watch(o, WORLD, state, io);
-    state = r.state;
+    ({ state, report } = r);
     for (const c of r.report.checks) if (c.level !== 'OK') first[`${c.level} ${c.key}`] ??= m;
     const a = await alertRun({ reportText: JSON.stringify(r.report), state: memory, env }, { now: clock.now, fetch: async (u, init) => { if (init.method === 'POST') sent.push({ minute: m, text: JSON.parse(init.body).text }); return answer(200, 'ok'); } });
     memory = a.state;
   }
-  return { sent, first };
+  return { sent, first, report, now: clock.now };
 }
 /** The messages that say that something is broken NOW. */
 const alarms = (sent) => sent.filter((s) => s.text.includes('対応が必要です'));
@@ -50,9 +50,15 @@ test('the freeze: from the turns alone a person is told hours before the last tu
 });
 
 test('the freeze: with the wallets listed the empty purse is told many hours earlier (and the chain is asked whose fault it is)', async () => {
-  const { sent, first } = await replay(freezeWorld(), { to: STOP_MINUTE + 60, args: ['--wallets', '/made-up/wallets.json'], wallets: WALLETS });
+  const { sent, first, report, now } = await replay(freezeWorld(), { to: STOP_MINUTE + 60, args: ['--wallets', '/made-up/wallets.json'], wallets: WALLETS });
   assert.ok(first['FAIL funds.keeper'] <= 6 * 60 + 15, `minute ${first['FAIL funds.keeper']}: six hours of readings are enough`);
   assert.match(alarms(sent)[0].text, /ターンを進める係（キーパー）の財布の残り/);
+  // how long it lasts, never how much is there: a channel may be read by strangers. Every message of the night, every format, both languages
+  assert.match(report.checks.find((c) => c.key === 'funds.keeper').detail, /\d SOL/, 'the log on this machine keeps the numbers');
+  const left = sent.map((s) => s.text);
+  for (const f of FORMATS) for (const lang of ['ja', 'en']) await alertRun({ reportText: JSON.stringify(report), state: null, env: { ...CHANNEL, WYLLS_ALERT_FORMAT: f, WYLLS_ALERT_LANG: lang } }, { now, fetch: async (_u, init) => { left.push(init.body); return answer(200, 'ok'); } });
+  assert.ok(left.length >= 2 + 2 * FORMATS.length && left.slice(-1)[0].includes('funds.keeper'));
+  assert.deepEqual(left.filter((t) => /\d\s*SOL\b/.test(t)), []);
   // the numbers of the made-up purse, not of any real wallet
   assert.ok(Math.abs(purse(360).reduce((a, b) => a + b, 0) - 11.9) < 0.1);
   assert.ok(first['FAIL turns.cause'] > TROUBLE_MINUTE && first['FAIL turns.cause'] < STOP_MINUTE, 'the chain says: the keeper, not the herald');

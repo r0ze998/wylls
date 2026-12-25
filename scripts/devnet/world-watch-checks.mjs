@@ -1,7 +1,8 @@
 // world-watch-checks: what world-watch.mjs decides, as pure functions (no file, no network, no clock of their own).
 //
-// Every check is `{level: 'OK'|'WARN'|'FAIL', key, detail, ja}`: `detail` is the English line of the log, `ja` one plain
-// Japanese sentence for the person who gets the message (alert.mjs). Limits come from the world file (worlds/world-<n>.json);
+// Every check is `{level: 'OK'|'WARN'|'FAIL', key, detail, ja, en?}`: `detail` is the English line of the log on this machine, `ja` one
+// plain Japanese sentence for the person who gets the message (alert.mjs), `en` the same in English where `detail` holds what must not
+// leave this machine: how much is in a wallet. Limits come from the world file (worlds/world-<n>.json);
 // DEFAULT_LIMITS says where each number comes from.
 
 export const DEFAULT_LIMITS = Object.freeze({
@@ -33,7 +34,7 @@ export const worst = (levels) => levels.reduce((a, b) => (RANK[b] > RANK[a] ? b 
 export const atLeast = (v, l) => (v >= (l.fail ?? Infinity) ? 'FAIL' : v >= (l.warn ?? Infinity) ? 'WARN' : 'OK');
 /** Below `fail` → FAIL, below `warn` → WARN. */
 export const below = (v, l) => (v < (l.fail ?? -Infinity) ? 'FAIL' : v < (l.warn ?? -Infinity) ? 'WARN' : 'OK');
-const check = (level, key, detail, ja) => ({ level, key, detail, ja });
+const check = (level, key, detail, ja, en = null) => ({ level, key, detail, ja, ...(en === null ? {} : { en }) });
 const DAY = 86400;
 const round = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
 
@@ -117,9 +118,11 @@ export function keeperChecks(status, limits = DEFAULT_LIMITS.days) {
   const f = k.funding ?? {}, w = f.wallets ?? {}, days = Number.isFinite(f.daysLeft) ? f.daysLeft : null, unpaid = Number(f.unpaidWrites) || 0;
   const lv = worst([{ ok: 'OK', low: 'WARN', critical: 'FAIL', empty: 'FAIL' }[f.level] ?? 'WARN', days === null ? 'OK' : below(days, limits)]);
   const can = [['delay', w.delayCanPay, w.delay], ['reveal', w.revealCanPay, w.reveal]].filter(([, a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  const count = `the keeper's own count: ${f.level ?? '?'}${days !== null ? `, ${days.toFixed(1)} days left` : ''}${unpaid ? `, ${unpaid} writes NOT paid for` : ''}${can.length ? `; wallets that can pay: ${can.map(([n, a, b]) => `${n} ${a}/${b}`).join(', ')}` : ''}`;
   return [check('OK', 'keeper.report', 'the keeper reports', 'ターンを進める係（キーパー）は報告を続けています'),
-    check(lv, 'funds.pools', `the keeper's own count: ${f.level ?? '?'}${days !== null ? `, ${days.toFixed(1)} days left` : ''}${unpaid ? `, ${unpaid} writes NOT paid for` : ''}${can.length ? `; wallets that can pay: ${can.map(([n, a, b]) => `${n} ${a}/${b}`).join(', ')}` : ''}${f.solShort > 0 ? `; ${f.solShort} SOL short` : ''}`,
-      `キーパー自身の計算: ${days !== null ? `あと約${days.toFixed(1)}日分` : '残り日数は不明'}${unpaid ? `。残高不足で書けなかった処理が${unpaid}件あります` : ''}${f.solShort > 0 ? `。あと${f.solShort} SOL足りません` : ''}`)];
+    check(lv, 'funds.pools', `${count}${f.solShort > 0 ? `; ${f.solShort} SOL short` : ''}`,
+      `キーパー自身の計算: ${days !== null ? `あと約${days.toFixed(1)}日分` : '残り日数は不明'}${unpaid ? `。残高不足で書けなかった処理が${unpaid}件あります` : ''}${f.solShort > 0 ? '。足りない分の補充が必要です' : ''}`,
+      `${count}${f.solShort > 0 ? '; more has to be sent' : ''}`)];
 }
 
 /** Is it this world the herald serves? Watching the wrong world is how the freeze of 12-21 went unseen. */
@@ -194,8 +197,12 @@ export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEF
   const low = sol < (spec.minSol ?? 0);
   const lv = worst([low || dry ? 'FAIL' : 'OK', left === Infinity ? 'OK' : below(left, days)]);
   const leftText = left === Infinity ? '' : left > 99 ? ', more than 99 days left' : `, about ${round(left)} days left at ${round(perDay, 2)} SOL a day (${why})`;
+  // what leaves this machine says how long it lasts, never how much is there
+  const lasts = left === Infinity || left > 99 ? null : round(left);
+  const person = (parts, between, enough) => parts.filter(Boolean).join(between) || enough;
   return { check: check(lv, key, `${spec.label} (${wallets.length}): ${sol.toFixed(3)} SOL${dry ? `, ${dry} of them UNDER ${spec.minEach} SOL` : ''}${leftText}; FAIL below ${spec.minSol ?? 0} SOL or ${days.fail} days, WARN below ${days.warn} days`,
-    `${spec.ja}の残り${sol.toFixed(2)} SOL${left === Infinity || left > 99 ? '' : `、あと約${round(left)}日分`}${low ? `（最低${spec.minSol} SOLを下回りました）` : ''}${dry ? `（${wallets.length}個のうち${dry}個が空です）` : ''}`), seen: { who, samples: hist } };
+    `${spec.ja}の残り: ${person([lasts && `あと約${lasts}日分`, low && '決めてある最低額を下回りました', dry && `${wallets.length}個のうち${dry}個が空です`], '、', '足りています')}`,
+    `${spec.label}: ${person([lasts && `about ${lasts} days left`, low && 'below the fixed minimum', dry && `${dry} of ${wallets.length} wallets empty`], ', ', 'enough')}`), seen: { who, samples: hist } };
 }
 
 // ---------------------------------------------------------------------------------------------------- what the public sees

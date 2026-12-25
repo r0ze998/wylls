@@ -117,6 +117,9 @@ test('the keeper\'s own report: silent is a FAIL, its money by its word AND by t
   assert.deepEqual([money({ daysLeft: 6.9 }), money({ daysLeft: 1.9 }), money({ daysLeft: null })].map((c) => c.level), ['WARN', 'FAIL', 'OK'], 'the same days as for the wallets read here');
   // the night of 12-21: the pools full, the funders dry
   assert.match(money({ level: 'empty', unpaidWrites: 312, daysLeft: 0, solShort: 7.5, wallets: { ...funding.wallets, revealCanPay: 0 } }).detail, /^the keeper's own count: empty, 0\.0 days left, 312 writes NOT paid for; wallets that can pay: delay 32\/32, reveal 0\/150; 7\.5 SOL short$/);
+  const said = money({ level: 'empty', unpaidWrites: 312, daysLeft: 0, solShort: 7.5, wallets: { ...funding.wallets, revealCanPay: 0 } });
+  for (const t of [said.ja, said.en]) assert.doesNotMatch(t, /SOL|7\.5/);
+  assert.match(said.en, /312 writes NOT paid for; wallets that can pay: delay 32\/32, reveal 0\/150; more has to be sent$/); assert.match(said.ja, /書けなかった処理が312件あります。足りない分の補充が必要です$/);
 });
 
 test('money: planning number first, then the measured one; a top-up is not spending; one dry wallet is a failure', () => {
@@ -131,6 +134,12 @@ test('money: planning number first, then the measured one; a top-up is not spend
   assert.ok(Math.abs(spentPerDay(h, NOW).perDay - 21) < 0.01, 'seven falling hours of eight');
   assert.equal(f([32], h.slice(0, -1)).level, 'FAIL', '32 SOL are 1.5 days at that rate, whatever was planned');
   assert.equal(spentPerDay(h.slice(-4), NOW), null, 'three hours are not enough to judge');
+  // what a person is sent (`ja`, `en`) says how long it lasts, never how much is there: a channel may be read by strangers
+  const said = (...a) => { const c = f(...a); for (const t of [c.ja, c.en]) assert.doesNotMatch(t, /SOL/); return `${c.ja} | ${c.en}`; };
+  assert.equal(said([13.9]), 'kの残り: あと約7.0日分 | k: about 7.0 days left');
+  assert.equal(said([50, 0.05]), 'kの残り: あと約25.0日分、2個のうち1個が空です | k: about 25.0 days left, 1 of 2 wallets empty');
+  assert.equal(said([0.9]), 'kの残り: あと約0.5日分、決めてある最低額を下回りました | k: about 0.5 days left, below the fixed minimum');
+  assert.equal(said([500]), 'kの残り: 足りています | k: enough');
   // the unread and the unlisted are holes in the watch: said, never "OK"
   assert.equal(fundsCheck({ spec, wallets: ['w'], sols: undefined, now: NOW }).check.level, 'WARN');
   assert.match(fundsCheck({ spec, wallets: undefined, sols: undefined, now: NOW }).check.detail, /nobody is told/);

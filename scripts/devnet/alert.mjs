@@ -49,6 +49,10 @@ export function readReport(text, now) {
   return { label: r.label ?? null, blind: false, checks: r.checks };
 }
 
+/** A check, or what is remembered of one → the two texts a person may get. How much is in a wallet stays on this machine: a channel may be read
+ *  by strangers (an ntfy topic by everybody who knows its name). The checks have texts without it (`en`); this holds for one that forgot. */
+const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b)/g, '…'); return { detail: dry(c.en ?? c.detail), ja: dry(c.ja ?? c.en ?? c.detail) }; };
+
 /**
  * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, detail, ja}}, warned: {key: {at, runs}}}.
  * → {items: [{kind: 'fail'|'still'|'over'|'warn', key, detail, ja, since}], mem}: the memory BEFORE anything is told; settle()
@@ -61,7 +65,7 @@ export function decide(report, mem, now) {
   const at = (level) => new Map(report.checks.filter((c) => c.level === level && c.key !== 'alert.channel').map((c) => [c.key, c]));
   const fails = at('FAIL'), warns = at('WARN'), oks = at('OK');
   for (const [key, c] of fails) {
-    const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, detail: c.detail, ja: c.ja ?? c.detail };
+    const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, ...said(c) };
     e.runs += 1;
     if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : now - e.told >= REMIND_S) items.push({ kind: e.told === null ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
   }
@@ -70,13 +74,13 @@ export function decide(report, mem, now) {
   for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
     e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
     if (e.gone < 2) continue;
-    if (e.told === null) delete open[key]; else items.push({ kind: 'over', key, detail: e.detail, ja: e.ja, since: e.since });
+    if (e.told === null) delete open[key]; else items.push({ kind: 'over', key, ...said(e), since: e.since });
   }
   const hour = new Date((now + 9 * HOUR) * 1000).getUTCHours();
   for (const [key, c] of warns) {
     const w = warned[key] = { at: null, runs: 0, ...warned[key] };
     w.runs += 1;
-    if (w.runs >= 3 && hour >= 8 && hour < 22 && (w.at === null || now - w.at >= WARN_EVERY_S)) items.push({ kind: 'warn', key, detail: c.detail, ja: c.ja ?? c.detail, since: now });
+    if (w.runs >= 3 && hour >= 8 && hour < 22 && (w.at === null || now - w.at >= WARN_EVERY_S)) items.push({ kind: 'warn', key, ...said(c), since: now });
   }
   // (a warning that comes and goes is still told once a day only)
   if (!report.blind) for (const [key, w] of Object.entries(warned)) if (!warns.has(key)) { if (w.at === null || now - w.at >= WARN_EVERY_S) delete warned[key]; else w.runs = 0; }
