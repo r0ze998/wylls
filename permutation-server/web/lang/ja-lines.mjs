@@ -13,7 +13,7 @@ import { html } from '../util.mjs';
  * The words that broke in the narrow columns: 「あと 3 ター｜ン」, 「休｜息」, 「（1.5｜倍）」, 「72 ターンで奪｜取」. None is wider than a
  * phone's button (six letters), and between two of them the line may still break. A longer word stands before one it begins with.
  */
-const HELD = /[\d,]+ (?:ターン|つ)|[\d.]+倍|受け取る|動かせま(?:せん|す)|(?:空き|増やせ|でき|あり|い)ません|終わり|ません|より|長い|しましょう|仕上がり|いちばん|編成中|ターン|となり|ひとつ|あいだ|はじめ|ほかに|調べて|いない|待って|います|空きます|まだ|まで|から|です|マス|その|では|訓練で(?=次)|一隊へ|(?:食料|木材|石材|鉱石|科学|建設|同時|戦争|昇格|一度|城壁|工事|決着|段階|確定|控え|訓練|休息|体力|進軍|探索|結果|軍勢|近接|射撃|騎兵|上位|強い|時間|半分|奪取|済み)/g;
+const HELD = /[\d,]+ (?:ターン後?|つ)|[\d.]+倍|受け取る|動かせま(?:せん|す)|(?:空き|増やせ|でき|あり|い)ません|終わり|ません|より|長い|しましょう|仕上がり|いちばん|編成中|ターン|となり|ひとつ|あいだ|はじめ|ほかに|調べて|いない|待って|います|空きます|まだ|まで|から|です|マス|その|では|訓練で(?=次)|一隊へ|(?:食料|木材|石材|鉱石|科学|建設|同時|戦争|昇格|一度|城壁|工事|決着|段階|確定|控え|訓練|休息|体力|進軍|探索|結果|軍勢|近接|射撃|騎兵|上位|強い|時間|半分|奪取|済み)/g;
 /** A text for such a column: those words held whole by U+2060 between their letters (no width, not drawn), and a number with its unit by U+00A0. Anything but a text passes. */
 export const whole = s => (typeof s === 'string' ? s.replace(HELD, w => [...w.replace(' ', '\u00a0')].join('\u2060')) : s);
 

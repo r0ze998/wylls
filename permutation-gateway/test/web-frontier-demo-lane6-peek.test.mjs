@@ -22,7 +22,7 @@ test('without a destination the nearby places stay, with their heading, in one r
   assert.match(open.body, /display: block/);
   assert.match(others.body, /display: none/);
   assert.ok(folded.at < open.at);
-  assert.match(row.body, /flex-wrap: nowrap/);
+  assert.match(row.body, /display: grid; grid-auto-flow: column; grid-auto-columns: max-content/, 'each place as wide as its words');
   assert.match(row.body, /overflow-x: auto/);
   // …and the foot's two lines share one, so that the map keeps its room
   assert.match(rule(`${PEEK} .order-empty .order-foot`).body, /display: flex/);

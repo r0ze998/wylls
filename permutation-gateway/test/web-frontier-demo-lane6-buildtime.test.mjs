@@ -16,7 +16,7 @@ import * as holdingScreen from '../../permutation-server/web/frontier/screens/ho
 import * as hand from '../../permutation-server/web/frontier/hud/hand.mjs';
 
 const flat = x => [x].flat(Infinity).map(String).join('');
-const plain = m => flat(m).replace(/<[^>]*>/g, ' ').replace(/[\u2060]/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = m => flat(m).replace(/<[^>]*>/g, '').replace(/[\u2060]/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 const LIBRARY = 5, WAIT = { ja: '時間は、先の建設が終わるのを待つ分も入れています。', en: 'Times include the wait for what is already being built.' };
 afterEach(() => { setLang('ja'); C.setTurnTerms(() => false); C.setWarLeft(() => null); });
 const war = left => { C.setTurnTerms(() => true); C.setWarLeft(() => left); };

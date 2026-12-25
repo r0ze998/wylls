@@ -524,7 +524,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
   const plot = FS && c.kind === 'building' && plotsOn(FS) ? { line: plotBestLine(FS, c.item), none: plotNoTile(FS, c.item) } : null;
   return html`<li class="build-row${c.short.length ? ' short' : ''}${plot?.none ? ' no-plot' : ''}">${resCoin(c.resource)}
     <span class="br-main"><strong>${name}</strong><span class="br-yield">${c.perHour ? (turnTermsOn() ? L`${RESOURCES[c.resource]} +${fmtNum(perTurnRate(c.perHour))}/ターン` : L`${RESOURCES[c.resource]} +${c.perHour}/時`) : L`守り +100`}</span>${queued ? html`<span class="br-plot br-plot-queue">${queued}</span>` : plot ? html`<span class="br-plot${plot.none ? ' br-plot-none' : ''}">${plot.line}</span>` : ''}</span>
-    <span class="br-meta">${icon('hourglass')}<span class="nowrap">${doneWords(c)}</span>${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
+    <span class="br-meta">${icon('hourglass')}${wholeSpans(doneWords(c))}${c.intro ? html` ${stamp(L`初めての建設`, 'ok')}` : ''} · ${costChips(c.cost, have)}${c.kind === 'building' && c.copies ? html` <span class="br-nth">${L`（${fmtNum(c.copies + 1)}つ目）`}</span>` : ''}</span>
     ${c.short.length ? html`<span class="br-short">${wholeSpans(shortWords(c.short))}</span>` : ''}
     <button type="button" class="btn small br-go" data-act="build" data-item="${c.item}" aria-label="${L`${name}を建てる`}" ${raw(why ? 'disabled' : '')}>${L`建てる`}</button></li>`;
 }
@@ -533,7 +533,7 @@ function buildRow(c, why, have, FS = null, queue = null) {
 function promotionRow(p, why, have) {
   return html`<li class="build-row promo-row${p.short.length ? ' short' : ''}"><span class="res-coin">${icon('tierup')}</span>
     <span class="br-main"><strong>${L`${TIERS[p.to]}への昇格`}</strong><span class="br-yield">${L`産出 +${p.gives.prodPct[1]}% · 蔵 ${fmtNum(p.gives.cap[1])} · 建設 ${p.gives.slots[1]} つ · 村のまわり ${p.gives.radius[1]} マス`}</span></span>
-    <span class="br-meta">${icon('hourglass')}<span class="nowrap">${p.running ? leftWords(p.doneIn) : doneWords(p)}</span>${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
+    <span class="br-meta">${icon('hourglass')}${wholeSpans(p.running ? leftWords(p.doneIn) : doneWords(p))}${p.running ? '' : html` · ${costChips(p.cost, have)}`}</span>
     ${p.short.length && !p.running ? html`<span class="br-short">${wholeSpans(shortWords(p.short))}</span>` : ''}
     ${p.running ? stamp(L`昇格中`, 'warn') : html`<button type="button" class="btn small br-go" data-act="build" data-item="${ITEM_TIER_UP}" aria-label="${L`${TIERS[p.to]}への昇格を始める`}" ${raw(why ? 'disabled' : '')}>${L`昇格`}</button>`}</li>`;
 }

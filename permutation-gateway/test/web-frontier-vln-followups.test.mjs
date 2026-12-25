@@ -169,7 +169,7 @@ test('Q-VLN-4: the page wiring and the labels it builds (source)', () => {
   assert.match(h, /pastWar\(f\.dormantIn\) \? L`この戦争では休眠しません`/);
   assert.match(h, /<span class="ledger-fullin">\$\{fullWords\(/);
   // (lane6, 2026-12-26: behind the build queue the time is the one until it is done; alone, its own length as before)
-  assert.match(h, /\$\{icon\('hourglass'\)\}<span class="nowrap">\$\{doneWords\(c\)\}<\/span>/);
+  assert.match(h, /\$\{icon\('hourglass'\)\}\$\{wholeSpans\(doneWords\(c\)\)\}/);
   assert.match(h, /const doneWords = c => \(c\.doneIn > c\.secs \? \(pastWar\(c\.doneIn\) \? L`この戦争のあと` : L`\$\{took\(c\.doneIn\)\}後`\) : tookWords\(c\.secs\)\);/);
   assert.match(h, /pastWar\(queue\.freeIn\) \? L`建設の列がいっぱい（この戦争のあいだは空きません）`/);
   const hand = src('hud/hand.mjs');
