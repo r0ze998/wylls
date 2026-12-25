@@ -18,7 +18,8 @@ held).
 - The program and the world record are on devnet, but the world has **no public address**: the temporary tunnel names used
   for smoke tests no longer resolve, and no other address exists.
 - **Its turns stand still.** By the clock the world is past turn 770, while its 67 inner provinces were last brought up to
-  date at turns 69–84. An address before the keeper has caught up would open a map that does not move.
+  date at turns 69–84. An address before the keeper has caught up would open a map that does not move. Repairing it or
+  starting a new world is the owner's choice (draft #1023).
 - Its services, the judges (§6) and the AI residents' supervisor (§7) run on the operator's Mac, not on a VPS.
 - There are no approved terms, privacy text or contact address (§8).
 
@@ -40,12 +41,12 @@ held).
 
 ## 1. Gate: what must be on `main` first
 
-State on 2026-12-25 (`main` at `3fa0d2929`). Re-read with `gh pr view <n>` before using this table.
+State on 2026-12-26 (`main` at `b964b02bc`). Re-read with `gh pr view <n>` before using this table.
 
 | What | Where | State |
 |---|---|---|
 | VPS release tool, World 4 unit and env set, gateway RPC breaker and cluster guard | #900 | merged |
-| Public MCP for World 4: reads without a key, eight more read tools, operator-paid play, the one-command bridge | #902 | merged |
+| Public MCP for World 4: reads without a key, more read tools (nine today), operator-paid play, the one-command bridge | #902 | merged |
 | AI resident archetypes, chronicle voice, "recent wars and expansions" digest | #903 | merged |
 | Soak harness, RPC failover drill, cut-over dry run | #904 | merged |
 | This checklist, the root README and the agent quick start for the public launch | #905 | merged |
@@ -61,8 +62,9 @@ State on 2026-12-25 (`main` at `3fa0d2929`). Re-read with `gh pr view <n>` befor
 | The herald's `/` and `/frontier/` lead to the game; chat and co-op answer quietly while they are off | #915 | merged |
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
-| Fixes for the launch itself, as of the evening of 2026-12-25 (`gh pr list --draft` shows the current ones) | keeper and herald #995, #996; gateway #987, #991, #997, #1001, #1005; public MCP server #992–#994, #1002, #1004; watching the world and the edge #999, #1003; public pages #986, #988–#990, #998, #1000 | drafts, **not on `main`** |
-| A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page cannot send one yet | none for the page (2026-12-25) | **missing** |
+| Public MCP before strangers reach it: no address in the docs that nobody owns, limits that one caller cannot use up for the others, an audit log that one caller cannot flood, a guide for an AI that arrives cold, one smoke pass, one way to play | #985, #992, #993, #994, #1002, #1004, #1006 | merged |
+| Fixes for the launch itself: keeper and herald, gateway, the page, the edge, watching and moving the world, backups, the public texts | `gh pr list --repo r0ze998/wylls --state open --limit 200 --search "head:claude/ created:>=2026-12-25"` lists them | drafts on 2026-12-26, **not on `main`** |
+| A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page on `main` cannot send one | #1025 | draft on 2026-12-26, **not on `main`** |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 
 - [ ] Each pull request the launch depends on is merged with CI green and an independent verification (a browser
@@ -203,7 +205,7 @@ Runbooks: `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md` (setup, keys, tun
 [QUICKSTART.md](../../wylls-mcp/QUICKSTART.md).
 
 **Stage 1 — read-only (on `main`).** With the VPS template: six read tools, keys only, pinned to World 4. Two switches
-widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds eight more read tools, and
+widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds nine more read tools, and
 `WYLLS_MCP_PUBLIC_ANONYMOUS=1` together with `WYLLS_MCP_DEVNET_OPEN_READS=1` lets callers without a key read
 (`deploy/devnet/world4-mcp.env.example` sets all three).
 
@@ -219,7 +221,7 @@ widen it, both off in that template: `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds eight
 - [ ] Smoke test: `node workstreams/03-composability/mcp/e2e/devnet-smoke.mjs --url <origin> --token-file <file>
       --expect-program Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes --expect-cluster devnet` → 17 pass, 0 fail; first
       against loopback, then through the tunnel. (It expects 401 without a key and exactly the six
-      tools: it fits this template, not a server with open reads or the eight extra tools.)
+      tools: it fits this template, not a server with open reads or the nine extra tools. That one has its own, Stage 2.)
 - [ ] The MCP host forwards exactly one path (`^/public/mcp$`) and answers 404 for everything else.
 
 **Stage 2 — play in `dry-run` (#902, on `main`).** It puts play behind
@@ -229,6 +231,9 @@ in `dry-run`. Its own runbook holds the commands; in outline:
 - [ ] **[r0ze]** Q-P1MCP-1..5 answered (reads without a key, the MCP day caps, dry-run first, the host, the package).
 - [ ] The server runs beside the gateway with a halt file and `TRUST_PROXY=1`; its caps sit **in front of** the
       gateway's (defaults: 20 entries and 600 writes a day through MCP).
+- [ ] One whole pass as a stranger's AI, against loopback: `e2e/world4-smoke.mjs` with `--max-behind 3` (the command is in
+      DEVNET-RUNBOOK §7, step 5) → exit 0. It reads everything once and tries the play tools in dry run; it plays nothing.
+      While the world's turns stand still it fails, as it should.
 - [ ] In `dry-run` every check runs and every counter counts, and **nothing is forwarded**: run the bridge from a
       second machine, call `play_act`, and confirm 0 transaction POSTs reached the gateway.
 - [ ] Read the audit log and the counters for at least one operator day: sessions, entries, refusals by reason.

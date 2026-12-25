@@ -333,21 +333,35 @@ see the other host; both would sign the same duties from the same payers.
 1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
    not gateway, not tunnel.
 2. Announce nothing. **Two worlds run on the Mac (§0): stop only the one that moves, World 4**, and leave World 3's
-   processes alone. How to tell them apart in `ps -Ao pid,ppid,command`:
-   - **The keeper names no world.** Both worlds' keepers show `frontier-keeper --config keeper-a/keeper.toml`. World 4's is
-     the program in the folder `world4/bin/`, and `run-keeper-w4.sh` is its parent.
-   - World 4's gateway, herald, judges and tunnel name program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` or a 412xx
-     port. Its public MCP server (`wylls-mcp-public.mjs`) names neither; its parent `run-devnet-mcp.sh` names World 4's
-     settings file.
-   - The supervisors: the scripts whose names end in `-w4.sh` (`run-gateway-w4.sh`, `run-keeper-w4.sh`,
-     `run-herald-w4.sh`, `run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`,
-     which shows only its config file.
+   processes alone.
+
+   **The keepers.** Their command lines do not say which world they serve: both read
+   `frontier-keeper --config keeper-a/keeper.toml`, with no program and no port. The settings file must name the program, so
+   ask that. This lists every keeper on the machine with its parent and its program; it only reads:
+
+   ```sh
+   for p in $(pgrep -x frontier-keeper); do
+     f=$(ps -ww -o command= -p $p | sed -n 's/.* --config \([^ ]*\).*/\1/p')
+     case $f in /*) ;; *) f=$(lsof -a -p $p -d cwd -Fn | sed -n 's/^n//p')/$f ;; esac
+     echo "keeper $p, parent $(ps -o ppid= -p $p): $(grep '^ *program *=' "$f")"
+   done
+   ```
+
+   World 4's is the one with program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes`; its parent is its supervisor. **Before
+   anything is stopped, the list must show the keepers of both worlds.** If one is missing, the list cannot be trusted: stop
+   here.
+
+   **The others** (`ps -Awwo pid,ppid,command`). World 4's gateway, herald, judges and tunnel name that program or a 412xx
+   port. Its public MCP server (`wylls-mcp-public.mjs`) names neither; its parent `run-devnet-mcp.sh` names World 4's settings
+   file. The supervisors are the scripts whose names end in `-w4.sh` (`run-gateway-w4.sh`, `run-keeper-w4.sh`,
+   `run-herald-w4.sh`, `run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`, which
+   shows only its config file.
 
    Write down the PIDs of all of them first: once a supervisor is gone, its server has no parent to tell it by. Stop the
    supervisors first (one left running starts its server again: gateway, herald and keeper after 5 seconds, the judges after
    30, the MCP server after 10 seconds to 5 minutes), then the servers: gateway, keeper. Stop by the saved PIDs, never by a
-   name pattern. Wait half a minute, then check **by the folder `world4/bin/`** that no World 4 keeper is left or has come
-   back before step 3. Back up the keeper journal there (`sqlite3 … .backup`).
+   name pattern. Wait half a minute, then **list the keepers again: World 3's must still be there, and no line may name
+   World 4's program.** Only then go on to step 3. Back up the keeper journal there (`sqlite3 … .backup`).
 3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
    `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
    `/etc/wylls/credentials/` / `/var/lib/wylls/keeper/`). The gateway's state moves **together with its seed** (its
