@@ -410,11 +410,13 @@ pub struct Engine {
     pass: u64,
     /// Holds lifted early because the duty planned a different instruction.
     pub refusal_resets: u64,
-    /// verify-pr192: keys an open group turned away this pass, per kind …
-    refusal_asked: BTreeMap<&'static str, BTreeSet<String>>,
+    /// verify-pr192: keys an open group turned away this pass and their
+    /// regions, per kind …
+    refusal_asked: BTreeMap<&'static str, BTreeMap<String, Option<u8>>>,
     /// … and the one chosen at the pass start to take the kind's next probe
-    /// (a key outside the group first, else the one refused longest ago),
-    /// so a refused key planned before healthy ones cannot take every probe.
+    /// (of the region refused least often; a key outside the group first,
+    /// else the one refused longest ago), so a refused key planned before
+    /// healthy ones cannot take every probe.
     refusal_pick: BTreeMap<&'static str, String>,
     /// Versions whose write is gone (cancelled, adopted after a restart):
     /// polled until resolved so the journal is complete.
@@ -627,6 +629,8 @@ pub struct Refusal {
 pub struct RefusalGroup {
     /// Distinct keys refused since the kind last landed.
     pub keys: BTreeSet<String>,
+    /// keeper-pace: refusals since then by region.
+    pub regions: BTreeMap<u8, u32>,
     /// Refusals of the group while open (the probe interval doubles).
     pub probes_failed: u32,
     pub next_probe_slot: u64,
@@ -1030,22 +1034,27 @@ impl Engine {
         // that asked last pass (duties re-plan every pass). Plan order would
         // otherwise hand every probe to the first key planned: a stuck
         // region-0 batch ahead of healthy ones closed the kind for good.
+        // keeper-pace: the region refused least often is asked first. One
+        // refused for good has a new batch every eight turns, so there was
+        // always another of its keys that had not been tried.
         self.refusal_pick.clear();
         let min = self.params.refusal_group_min as usize;
         for (kind, asked) in std::mem::take(&mut self.refusal_asked) {
-            let members: BTreeSet<&String> = self
+            let open: Vec<&RefusalGroup> = self
                 .refusal_groups
                 .iter()
                 .filter(|(gk, g)| gk.0 == kind && min > 0 && g.keys.len() >= min)
-                .flat_map(|(_, g)| g.keys.iter())
+                .map(|(_, g)| g)
                 .collect();
-            let pick = asked.iter().find(|k| !members.contains(k)).or_else(|| {
-                asked
-                    .iter()
-                    .min_by_key(|k| self.refusals.get(*k).map_or(0, |r| r.last_slot))
+            let pick = asked.iter().min_by_key(|(key, region)| {
+                let of = |g: &&RefusalGroup| region.and_then(|r| g.regions.get(&r).copied());
+                let often: u32 = open.iter().filter_map(of).sum();
+                let member = open.iter().any(|g| g.keys.contains(*key));
+                let last = self.refusals.get(*key).map_or(0, |r| r.last_slot);
+                (often, member, last)
             });
-            if let Some(k) = pick {
-                self.refusal_pick.insert(kind, k.clone());
+            if let Some((key, _)) = pick {
+                self.refusal_pick.insert(kind, key.clone());
             }
         }
     }
@@ -1134,7 +1143,7 @@ impl Engine {
         self.refusal_asked
             .entry(spec.kind)
             .or_default()
-            .insert(spec.key.clone());
+            .insert(spec.key.clone(), spec.region);
         false
     }
 
@@ -1185,6 +1194,9 @@ impl Engine {
         let g = self.refusal_groups.entry((spec.kind, code)).or_default();
         let was_open = g.keys.len() >= min;
         g.keys.insert(key.to_string());
+        if let Some(r) = spec.region {
+            *g.regions.entry(r).or_default() += 1;
+        }
         if g.probing.as_deref() == Some(key) {
             // The probe was refused the same way: the next one waits longer.
             g.probing = None;

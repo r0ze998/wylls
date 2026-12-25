@@ -112,6 +112,22 @@ fn ripe(
     b.items.len() >= ARCHIVE_BATCH || b.items.iter().any(waited)
 }
 
+/// One of each region, then a second one of each, …: a region whose
+/// transactions the program refuses for good takes its share of a pass and
+/// no more. (Region by region, a refused region 0 was asked first in every
+/// pass, and the others never got a turn.)
+fn in_turns<T>(by_region: BTreeMap<u8, Vec<T>>) -> Vec<T> {
+    let mut regions: Vec<_> = by_region.into_values().map(Vec::into_iter).collect();
+    let mut out = vec![];
+    loop {
+        let had = out.len();
+        out.extend(regions.iter_mut().filter_map(|r| r.next()));
+        if out.len() == had {
+            return out;
+        }
+    }
+}
+
 pub fn batch_key(b: &ArchiveBatch) -> String {
     format!(
         "archive:{}:{}:{}",
@@ -185,13 +201,16 @@ impl ArchiveDuty {
             return;
         }
         let after = t.clock.archive_after;
-        let mut room = NEW_A_PASS;
+        let mut due: BTreeMap<u8, Vec<ArchiveBatch>> = BTreeMap::new();
         for batch in plan_archive(anchors, t.now, after) {
+            if ripe(&batch, anchors, t.now, after) {
+                due.entry(batch.region).or_default().push(batch);
+            }
+        }
+        let mut room = NEW_A_PASS;
+        for batch in in_turns(due) {
             if room == 0 {
                 break;
-            }
-            if !ripe(&batch, anchors, t.now, after) {
-                continue;
             }
             let (a, (r, d, items)) = (
                 t.addrs.clone(),
@@ -275,9 +294,9 @@ impl ArchiveDuty {
     /// Those of a close still in `engine` are left out.
     fn closes(&self, engine: &Engine) -> Vec<Vec<Close>> {
         let mut by: BTreeMap<(u8, u32), Vec<Close>> = BTreeMap::new();
-        let mut out = vec![];
+        let mut out: BTreeMap<u8, Vec<Vec<Close>>> = BTreeMap::new();
         if self.to_close.is_empty() {
-            return out;
+            return vec![];
         }
         let keys = engine.pending_keys();
         let sent: BTreeSet<(u32, u8, u8)> = keys.iter().flat_map(|k| caches_of(k)).collect();
@@ -287,16 +306,17 @@ impl ArchiveDuty {
                 continue;
             }
             if self.close_alone.contains(&name) {
-                out.push(vec![c]);
+                out.entry(c.1).or_default().push(vec![c]);
             } else {
                 by.entry((c.1, archive_part(c.0))).or_default().push(c);
             }
         }
-        for mut group in by.into_values() {
+        for ((region, _), mut group) in by {
             group.sort_by_key(|c| (c.0, c.2));
-            out.extend(group.chunks(CLOSE_BATCH).map(<[_]>::to_vec));
+            let groups = group.chunks(CLOSE_BATCH).map(<[_]>::to_vec);
+            out.entry(region).or_default().extend(groups);
         }
-        out
+        in_turns(out)
     }
 
     /// The answer to a transaction of several closes is one cache's: a
@@ -647,10 +667,8 @@ mod tests {
             }
         }
 
-        /// One pass `turn` turns after genesis: the writes it added.
-        fn pass(&mut self, turn: u32) -> Vec<String> {
-            self.slot += 100;
-            let had = self.engine.pending_keys();
+        /// The duty plans, `turn` turns after genesis.
+        fn plan(&mut self, turn: u32) {
             let t = Tick {
                 slot: self.slot,
                 now: i64::from(turn) * 600 + 10,
@@ -660,6 +678,13 @@ mod tests {
                 cfg: &self.cfg,
             };
             self.duty.plan(&t, &self.anchors, &mut self.engine);
+        }
+
+        /// One pass `turn` turns after genesis: the writes it added.
+        fn pass(&mut self, turn: u32) -> Vec<String> {
+            self.slot += 100;
+            let had = self.engine.pending_keys();
+            self.plan(turn);
             let mut new = self.engine.pending_keys();
             new.retain(|k| !had.contains(k));
             new.sort();
@@ -671,6 +696,62 @@ mod tests {
             let done = crate::engine::CancelReason::ChainStateObserved;
             self.engine.cancel(key, done);
             self.duty.on_landed(key, &mut self.anchors);
+        }
+
+        /// Whole passes of one minute at `turn`, on a chain that refuses
+        /// for good what names an archive of `regions`, until the others
+        /// have nothing `left`: how many.
+        async fn passes(
+            &mut self,
+            turn: u32,
+            regions: std::ops::Range<u8>,
+            left: impl Fn(&World, u8) -> bool,
+        ) -> usize {
+            use crate::engine::Outcome;
+            use frontier_abi::error::FrontierError;
+            let port = testkit::FakePort::default();
+            let mut payers = testkit::fake_payers(&self.cfg, &Budgets::canonical());
+            for k in payers.all_addresses() {
+                let mut a = testkit::acct(fclient::addr::system_program(), vec![]);
+                a.lamports = 10_000_000_000;
+                port.put(k, a);
+            }
+            payers.refresh(&port, self.slot).await.unwrap();
+            let refused: BTreeSet<Address> = (regions.clone())
+                .flat_map(|r| (0..8).map(move |p| (r, p)))
+                .map(|(r, p)| self.addrs.archive(r, p))
+                .collect();
+            for n in 0..400 {
+                if !(0..16).any(|r| !regions.contains(&r) && left(self, r)) {
+                    return n;
+                }
+                self.slot += 250;
+                self.engine.begin_pass(self.slot);
+                let mut r = self.engine.poll(&port, None, self.slot).await;
+                for (k, o) in std::mem::take(&mut r.outcomes) {
+                    match o {
+                        Outcome::Landed { .. } => self.duty.on_landed(&k, &mut self.anchors),
+                        Outcome::Failed { code, .. } => self.duty.on_failed(&k, code),
+                        o => panic!("{k}: {o:?}"),
+                    }
+                }
+                self.plan(turn);
+                let (e, slot) = (&mut self.engine, self.slot);
+                e.send(&port, &mut payers, None, slot, &mut r).await;
+                let sent = std::mem::take(&mut *port.sent.lock().unwrap());
+                assert!(sent.len() <= 2 * NEW_A_PASS, "{} a pass", sent.len());
+                for t in sent {
+                    let bad = t.message.account_keys.iter().any(|k| refused.contains(k));
+                    let answer = fclient::ports::Status {
+                        slot: self.slot,
+                        err: bad.then(|| "InstructionError(2, Custom)".into()),
+                        code: bad.then_some(FrontierError::BadAccount.code()),
+                    };
+                    let sig = fclient::tx::signature(&t);
+                    port.statuses.lock().unwrap().insert(sig, answer);
+                }
+            }
+            panic!("not in 400 passes");
         }
     }
 
@@ -722,6 +803,53 @@ mod tests {
             w.pass(501);
         }
         assert_eq!((w.duty.caches_closed, w.duty.to_close.len()), (2_304, 0));
+    }
+
+    /// The program refuses everything of some regions for good, and the
+    /// others lose no more than their share of the passes: region 0 (18
+    /// batches of each region, 270 to go, 8 a pass), then half of them (9 of
+    /// each region, 72 to go; one landing opens the kind, the next four
+    /// refusals close it again). Asked region by region, no batch of
+    /// another region went out in 400 passes. The same for the closes.
+    #[tokio::test]
+    async fn fkc_pace_a_region_refused_for_good_takes_its_share_only() {
+        let world = |bells: std::ops::Range<u32>| {
+            let mut w = World::new(0..16, bells);
+            let params = EngineParams {
+                refusal_max_slots: w.cfg.refusal_max_slots,
+                refusal_max_passes: w.cfg.refusal_max_passes,
+                refusal_group_min: w.cfg.refusal_group_min,
+                ..EngineParams::default()
+            };
+            w.engine = Engine::new(Budgets::canonical(), params);
+            w
+        };
+        let anchors = |w: &World, r: u8| w.anchors.iter().any(|(k, a)| k.1 == r && !a.archived);
+        let caches = |w: &World, r: u8| w.duty.to_close.iter().any(|c| c.1 == r);
+        let mut took = vec![];
+        for (bells, refused) in [(0..144, 0..1), (0..72, 0..8)] {
+            took.push(
+                world(bells.clone())
+                    .passes(500, refused.clone(), anchors)
+                    .await,
+            );
+            // Everything is archived; closing the caches is what is refused.
+            let mut w = world(bells);
+            while w.duty.archived_bells < w.anchors.len() as u64 {
+                for k in w.pass(500) {
+                    w.lands(&k);
+                }
+                w.duty.to_close.clear();
+            }
+            for (&(b, r), a) in &w.anchors {
+                let c = a.cache.expect("cache");
+                w.duty.to_close.push((b, r, c.nonce, c.rent_to));
+            }
+            took.push(w.passes(500, refused, caches).await);
+        }
+        println!("passes until the healthy regions are done: {took:?}");
+        assert!(took[0] <= 40 && took[2] <= 30, "{took:?}");
+        assert!(took[1] <= 60 && took[3] <= 60, "{took:?}");
     }
 
     /// Several closes fail together, and "already done" is one cache's
