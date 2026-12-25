@@ -7,6 +7,7 @@
 //   A4 an answer that does not say whether the order left: not known, and never sent twice
 //   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
+//   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -133,4 +134,33 @@ test('A6 a client that starts again for every order keeps one place, and is neve
   for (let i = 0; i < 5; i++) { g.bridge(p); outcomes.push((await g.ask('play_act', { choice: await act(g) })).outcome); g.pass(); }
   assert.deepEqual(outcomes, Array(5).fill('landed'));
   assert.equal([...g.server.gate.writers.values()].filter(w => w.accepted).length, 1);
+}));
+
+const tell = async (bridge, name, args = {}) => (await bridge.callTool(name, args)).structuredContent;
+const RICH = { village: { stores: Array(6).fill(1500) } };
+
+test('A7 two clients of one player on one computer: each knows what the other did, with one order a turn and one day\'s limit for both', () => run({}, async g => {
+  const p = g.player('a', RICH), limits = { maxSendsDay: 3 }, one = g.bridge(p, { limits });
+  await tell(one, 'play_options');
+  const two = g.bridge(p, { limits });   // (a second window: what the first one has in its memory stays there)
+  assert.equal((await tell(two, 'play_act', { choice: await act(g) })).outcome, 'landed');
+  const o = await tell(one, 'play_options'), r = await tell(one, 'play_act', { choice: 'suggested' });
+  assert.deepEqual([o.canActNow, r.sent, g.handed.length], [false, false, 1]); assert.match(o.blocked, /^already acted in turn \d+/);
+  for (let i = 0; i < 4; i++) {
+    g.pass();
+    for (const window of [one, two]) { const { canActNow, options } = await tell(window, 'play_options'), free = options.find(x => !x.held && x.kind !== 'muster'); if (canActNow && free) await tell(window, 'play_act', { choice: free.id }); }
+  }
+  assert.deepEqual(g.acts.map(a => a.turn), [0, 1, 2].map(i => g.acts[0].turn + i), 'one a turn, and three in the day');
+  const [a, b] = [await tell(one, 'play_status'), await tell(two, 'play_status')];
+  assert.deepEqual([a.mySendsToday.sends, a.lastOrders.length, a.lastOrders], [3, 3, b.lastOrders]);
+}));
+
+test('A8 two clients of one player at the same moment: one order goes, and the other client is told why its own does not', () => run({}, async g => {
+  const p = g.player('a', RICH), one = g.bridge(p); await tell(one, 'play_options');
+  const two = g.bridge(p); await tell(two, 'play_options');
+  // (the order is under way for longer than the other client waits between two looks at the turn)
+  g.says = () => new Promise(r => setTimeout(r, 700, null));
+  const said = await Promise.all([one, two].map(b => tell(b, 'play_act', { choice: 'suggested' })));
+  assert.deepEqual([g.handed.length, said.filter(r => r.outcome === 'landed').length], [1, 1], JSON.stringify(said));
+  assert.match(said.find(r => r.outcome !== 'landed').why, /^already acted in turn \d+/);
 }));

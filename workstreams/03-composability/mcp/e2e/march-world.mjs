@@ -46,7 +46,7 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
   const gw = { fetch: async (url, init = {}) => {
     const u = new URL(String(url)), rest = `${u.pathname}${u.search}`;
     if (u.origin !== GATEWAY) return op.fetch(`${HOST}${rest}`, init);
-    if (init.method === 'POST' && !u.pathname.endsWith('/context')) { me.handed.push(u.pathname); const r = me.says?.(u.pathname); if (r) return r; }
+    if (init.method === 'POST' && !u.pathname.endsWith('/context')) { me.handed.push(u.pathname); const r = await me.says?.(u.pathname); if (r) return r; }
     if (u.pathname === '/f/devnet-play/act/sponsored' && init.method === 'POST') return act(JSON.parse(init.body));
     if (u.pathname === '/f/relay' && init.method !== 'POST') return json(200, { feePayer: op.payer, blockhash: op.nextHash(), lastValidBlockHeight: 1_000_150, programId: w.program, quota: { left: 20 } });
     const own = u.pathname.startsWith('/f/tx/') ? landed.get(decodeURIComponent(u.pathname.slice(6))) : null;
@@ -63,7 +63,7 @@ export async function marchWorld({ seed = 'w4', turn = FIRST_TURN + 1, into = 40
     w, op, clock, server, acts,
     /** true: the gateway names every act's transaction and does not see it land. */
     quiet: false,
-    /** The writes that reached the gateway (their paths), and what it says to one instead of its own word (`path => Response | null`). */
+    /** The writes that reached the gateway (their paths), and what it says to one instead of its own word (`path => Response | null`, or a promise of it: a slow gateway). */
     handed: [], says: null,
     /** Somebody who has not entered. */
     newcomer: (name, nation = 2) => ({ name, nation, dir: path.join(root, name), keys: keysOf(name) }),

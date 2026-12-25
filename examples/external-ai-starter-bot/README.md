@@ -118,6 +118,8 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
 - If you copied this folder elsewhere, add `--bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs`.
 - The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600, **unencrypted**). The operator pays the
   fees: never send anything to these addresses, and never put a real key there. `touch <that folder>/HALT` stops every send.
+  An AI program on this computer that plays through the bridge on the same server uses the same folder: it is the same
+  resident, and the two share one order a turn.
 - `--dry-run` is the bot's: it asks for nothing. A **server** can be in dry-run mode too: then the order is signed and checked,
   nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so the
   same first step comes again a few turns later, and at once when the operator switches play on.

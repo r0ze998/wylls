@@ -220,9 +220,14 @@ How it works, and what it cannot do:
   `…/march/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
   (PUBLIC-EXPOSURE §12). The gateway verifies the player's signature and applies the operator's own daily caps before
   its pool pays. A refusal anywhere says `sent: false`.
-- **One bridge per process**, and it reads its own records from the world's public herald, as a page does.
+- **One bridge per process; several clients may share one player.** Every window of an AI program starts a bridge of its own,
+  and without `--dir` all of them use the same folder: the same player. They take turns in it, one call at a time
+  (`<dir>/bridge.turn`), and each reads what the others did, so one order a turn and one set of daily limits count for all of
+  them. When another client's call takes longer than 30 seconds, the answer is `PlayerBusy` and nothing was done.
+- The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
-  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository).
+  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);
+  `src/player-turn.mjs` is the turn that several clients of one player take.
 
 Run the World 4 profile locally in dry-run (nothing is forwarded), against any devnet-shaped herald and gateway:
 

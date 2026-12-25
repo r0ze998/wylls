@@ -18,6 +18,8 @@
 // (resident/devnet/march.mjs) adds at most one to the options: an army of the player's to the keep that the war rule
 // picks. src/play-march.mjs is what the player hears of it; everything about the march itself is the port's.
 //
+// (2026-12-26) Several clients on one computer may play the same player, each through a bridge of its own: src/player-turn.mjs.
+//
 // The only difference from ⑬'s client: its gateway requests are not sent to the gateway but to the public MCP server's
 // play tools (`gatewayShim`: one gateway route ↔ one tool), so the server's sessions, rates, day caps and halt apply.
 // The package-free plumbing (arguments, the server client, the shim, the tool texts, stdio) is src/play-remote.mjs.
@@ -37,6 +39,7 @@ import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, hera
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
 import { BUILDINGS, UNITS } from './world-guide.mjs';
+import { playerTurn } from './player-turn.mjs';
 import { queueNow } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 
 export * from './play-remote.mjs';
@@ -102,7 +105,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const patched = (url, init) => (String(url instanceof Request ? url.url : url).startsWith(`${SHIM_BASE}/`) ? shim(url, init) : realFetch(url, init));
   globalThis.fetch = patched;
   const logFile = path.join(dir, 'decisions.jsonl');
-  const lines = [], before = marchLines(logFile);
+  const lines = [], turn = playerTurn(dir);
+  let before = [];
   const out = (step, extra = {}) => { const l = plain({ at: new Date(now()).toISOString(), step, ...extra }); lines.push(l); try { appendFileSync(logFile, `${JSON.stringify(l)}\n`, { mode: 0o600 }); } catch { /* the answer still says it */ } log(step, l); };
 
   /** Connect once (and again after a failure): the world, the state, the observer, the transport. */
@@ -270,8 +274,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   };
 
   const isHalted = () => existsSync(path.join(dir, 'HALT'));
-  // one tool call at a time: a second play_act never overlaps the first one's signing and journal
-  const serial = fn => { const p = busy.then(fn, fn); busy = p.catch(() => {}); return p; };
+  /** Another client of this player was at work since the last call here (or since this one was started): what it did is in the player's files, not in this memory. */
+  const afresh = () => { up = null; before = marchLines(logFile); lines.length = 0; };
+  // one play tool at a time, in this client and in every other one of this player: a second play_act never overlaps the
+  // first one's signing and journal
+  const serial = fn => { const one = () => turn.alone(({ changed }) => { if (changed) afresh(); return fn(); }), p = busy.then(one, one); busy = p.catch(() => {}); return p; };
   const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
   const failed = e => { const o = { ok: false, error: { code: e?.code ?? 'BridgeError', message: String(e?.message ?? e).slice(0, 400), sent: false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
   const own = { play_status: status, play_options: options, play_act: act };

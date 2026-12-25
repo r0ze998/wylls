@@ -9,6 +9,7 @@
 //   M8 only while it is the march it was shown   M9 the words     M10 an army of 100 can still be formed
 //   M11 how a march ended is told after a restart too     M12 taken by the relay is sent     M13 a turn that can only be waited out
 //   M14 "suggested" goes only while it is what the player was last told     M15 what the player has: works, reserve, armies
+//   M16 an army that another client of the same player sent on this computer
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, appendFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -416,4 +417,24 @@ test('M15c a march that did not leave is never told with the place of an older o
   g.op.over.marches = false;
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.outcome, r.sent, r.march], ['not-sent', false, m.march], JSON.stringify(r));
+}));
+
+test('M16 an army that another client of this player sent on this computer: told here too, where it goes and how it ended', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m16'), late = g.bridge(p), one = g.bridge(p), here = async (b = one) => (await b.callTool('play_status', {})).structuredContent;
+  await here();
+  g.bridge(p);   // (a second window of the AI program: from here on `g.ask` asks that one)
+  const m = armyOf(await g.until(mayMarch));
+  assert.equal((await g.ask('play_act', { choice: m.id })).outcome, 'landed');
+  const s = await here();
+  assert.deepEqual([s.marches.sentToday, s.marches.onTheWay.map(x => x.to), s.you.armies.map(x => x.to), s.lastOrders.map(x => x.order)], [1, [m.march.to], [m.march.to], ['Depart']]);
+  const there = await g.until(x => x.marches?.news?.length > 0, { tool: 'play_status', turns: m.march.turnsAway + 3 });
+  assert.ok(there, 'the end of the march is told'); assert.deepEqual((await here()).marches.news, there.marches.news);
+  // (the client that noted the end reads the player's files again once the other one has given an order: told once, not twice)
+  g.pass();
+  const free = other((await one.callTool('play_options', {})).structuredContent);
+  assert.equal((await one.callTool('play_act', { choice: free.id })).structuredContent.outcome, 'landed');
+  const last = await g.ask('play_status');
+  assert.deepEqual([last.lastOrders[0].order, last.marches.news], [free.order, there.marches.news]);
+  // (a window that was open all the time and is asked for the first time now)
+  assert.deepEqual((await here(late)).marches.news, there.marches.news);
 }));
