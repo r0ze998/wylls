@@ -84,6 +84,8 @@ pub mod holdings;
 pub mod journal;
 pub mod landindex;
 pub mod nations;
+#[cfg(test)]
+mod pace;
 pub mod payerlist;
 pub mod play;
 pub mod playindex;

@@ -33,8 +33,25 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 /// v0 one already was (it no longer stops the read).
 pub const MAX_TX_VERSION: u8 = 1;
 
+/// Carries a client's requests instead of HTTP (keeper-pace): a test's
+/// model of a node, with its limits and delays, so the pacer, the retries
+/// and the decoders above it run as they do against a real one. No
+/// configuration sets it.
+pub trait Wire: Send + Sync {
+    /// One POST of `req` to `url`: the HTTP response once it has arrived.
+    fn post<'a>(&'a self, url: &'a str, req: &'a Value) -> WireResponse<'a>;
+}
+
+/// What [`Wire::post`] gives back.
+pub type WireResponse<'a> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = PortResult<crate::http::Response>> + Send + 'a>,
+>;
+
 pub struct RpcClient {
     pub url: String,
+    /// Who carries the requests ([`Wire`], tests only); `None` (default):
+    /// HTTP POSTs.
+    pub wire: Option<Arc<dyn Wire>>,
     id: AtomicU64,
     max_response_bytes: Option<usize>,
     /// Options of an `https://` URL's POSTs (trust anchor, limits).
@@ -547,6 +564,7 @@ impl RpcClient {
     pub fn new(url: impl Into<String>) -> RpcClient {
         RpcClient {
             url: url.into(),
+            wire: None,
             id: AtomicU64::new(1),
             max_response_bytes: None,
             https: crate::https::PostOpts::default(),
@@ -897,8 +915,12 @@ impl RpcClient {
             if let Some(p) = pacer {
                 p.turn_for(method).await;
             }
-            let resp =
-                crate::http::post_json_with(url, req, self.max_response_bytes, https).await?;
+            let resp = match &self.wire {
+                Some(w) => w.post(url, req).await?,
+                None => {
+                    crate::http::post_json_with(url, req, self.max_response_bytes, https).await?
+                }
+            };
             let busy = matches!(resp.status, 429 | 503);
             let hint = resp
                 .header("retry-after")
@@ -1433,7 +1455,7 @@ pub struct RpcPort {
     /// Least time between two history searches ([`HISTORY_EVERY`] for a
     /// remote URL, zero on loopback: a local node answers at once).
     pub history_every: Duration,
-    history_last: std::sync::Mutex<Option<std::time::Instant>>,
+    history_last: std::sync::Mutex<Option<tokio::time::Instant>>,
 }
 
 impl RpcPort {
@@ -1486,7 +1508,7 @@ impl RpcPort {
     /// Whether a history search may run now (and, if so, marks it run).
     fn history_due(&self) -> bool {
         let mut last = self.history_last.lock().unwrap_or_else(|e| e.into_inner());
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < self.history_every) {
             return false;
         }
