@@ -56,11 +56,15 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 Nothing on this Mac deletes a log: neither the `launchd-w4-*.log` files nor those of loops that you started by hand. And a gateway whose code does not know `quotaSecret` yet writes visitors' addresses into its log. The privacy page says that logs are kept for about 30 days and that the gateway writes no address. So the page comes out after the move, and once these logs are gone.
 
-After the move nothing writes to World 4's logs any more. Look at what is there (first line), then delete it (second line: everything that the first one has named). `<log directory>` is `logDir` of your settings; the run directory has some too. A log that something still writes to, such as another world's, is left alone (`-mtime +1`). Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
+After the move, look at what is there (first and third line), then delete it (second and fourth: everything that the line before has named). `<log directory>` is `logDir` of your settings; the run directory has some too. World 4's jobs still write one line into their logs at each login, so those go whatever their age. Any other log goes if nothing has written to it for a day (`-mtime +1`): another world's that still runs stays. Keep the `-maxdepth 1`: further down, `seg-….log` files are no logs but what the keeper and the herald have read of the chain.
+
+The MCP server deletes lines older than 14 days only while it runs. So once it is stopped here for good, its record goes by hand, together with the `.salt.` file beside it: with both, somebody could work out the callers' addresses. `<audit file>` is `WYLLS_MCP_PUBLIC_AUDIT` in its settings file. (No MCP server here: leave out the last two lines.)
 
 ```
-find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +1
-find <log directory> <run directory> -maxdepth 1 -name '*.log' -mtime +1 -delete
+find <log directory> <run directory> -maxdepth 1 \( -name 'launchd-w4-*.log' -o -name '*.log' -mtime +1 \)
+find <log directory> <run directory> -maxdepth 1 \( -name 'launchd-w4-*.log' -o -name '*.log' -mtime +1 \) -delete
+ls -l <audit file>*
+rm <audit file>*
 ```
 
 ## Test
