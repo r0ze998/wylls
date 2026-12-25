@@ -15,7 +15,7 @@
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
 import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
-import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_SPONSORED_MARCH_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
@@ -35,10 +35,6 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 
 /** The acts of `listed` (the gateway's `actions.commands`) this page can send fee-paid: those the shared list names too. */
 export const sponsoredActNames = listed => Object.freeze((Array.isArray(listed) ? listed : []).filter(n => typeof n === 'string' && DEVNET_SPONSORED_ACT_COMMANDS.includes(n)));
-
-/** The marches the gateway pays for, by its own info answer (`marches`), that this page can send (fguest-march.mjs); none = off, or a gateway from before the switch. */
-export const sponsoredMarchNames = info => Object.freeze(object(info?.marches) && info.marches.sponsored === true && Array.isArray(info.marches.commands)
-  ? info.marches.commands.filter(n => n === 'Depart' && DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
 
 /** The world does not pay marches (yet): said before anything is written, and after a refusal that says so. */
 export const guestMarchClosedText = () => L`この世界の進軍は、まだ開放されていません。開放されたら、ここからそのまま出せます。収穫・建設・訓練・編成は、いまもできます。`;

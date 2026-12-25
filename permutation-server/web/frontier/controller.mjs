@@ -76,7 +76,7 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
-import { guestMarchClosedText, sponsoredMarchNames, submitSponsoredAct } from './fguest-act.mjs';
+import { guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
 import { againText, keptRefusal } from './fagain.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
@@ -672,22 +672,21 @@ const browserKeyPays = name => !!browserKeyNow() && devnetPlay.sponsoredActs.inc
 Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get: () => browserKeyNow() !== null });
 /**
  * (launch-lane3) THE MARCH of a player who started with the browser key (fguest-march.mjs): the operator pays it only
- * while the gateway's own info says so (`marches`, off by default). `marchPays`: what that answer said last — the one
- * the page starts on, noted on its way (`infoPost`) —; asked again when such a player opens an order card while it is
- * off (at most every MARCH_PAYS_EVERY_MS), and after a refusal that says it is off. The file is loaded only for such a
- * player in a world that pays (or that holds a march sent before): `guestMarch` is it once it is there.
+ * while the gateway's own info says so (fdevnetplay.mjs `sponsoredMarches`, off by default). `marchPays`: what that
+ * answer said last; asked again when such a player opens an order card while it is off (at most every
+ * MARCH_PAYS_EVERY_MS), and after a refusal that says it is off. The file is loaded only for such a player in a world
+ * that pays (or that holds a march sent before): `guestMarch` is it once it is there.
  */
 export const MARCH_PAYS_EVERY_MS = 60_000;
-let marchPays = Object.freeze([]), marchPaysSeen = marchPays, marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
+let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
-/** The POST of the gateway's info (fdevnetplay.mjs readDevnetPlay `post`), its march switch noted; the answer goes on as it came, to be checked there. */
-const infoPost = async (...a) => { marchPaysAt = Date.now(); const v = await localAct.postLocalAct(...a); marchPaysSeen = sponsoredMarchNames(v); return v; };
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
 function askMarchPays({ force = false } = {}) {
   if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < MARCH_PAYS_EVERY_MS)) return;
   const was = marchPaysNow();
-  marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash, post: infoPost })
-    .then(dp => { if (dp) marchPays = marchPaysSeen; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
+  marchPaysAt = Date.now();
+  marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
+    .then(dp => { if (dp) marchPays = dp.sponsoredMarches; if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
 /** The march file, loaded once, for the player who needs it (`kept`: this browser holds a march sent before); null for everybody else. */
 async function guestMarchReady(kept = false) {
@@ -5958,8 +5957,8 @@ export async function startPlay({ herald: h, cfg }) {
     // DEVNET PLAY (devnet gap P1): one read of the gateway's devnet play info; on only for exactly the pinned devnet
     // world (fdevnetplay.mjs readDevnetPlay). Never in local play; elsewhere null and nothing changes.
     if (!localPlay && io.pinned()?.cluster === 'devnet') {
-      try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash, post: infoPost }); } finally { devnetFeedsPending = false; }
-      marchPays = devnetPlay ? marchPaysSeen : Object.freeze([]);
+      try { devnetPlay = await devnetPlayMod.readDevnetPlay({ origin: cfg.herald, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash }); } finally { devnetFeedsPending = false; }
+      marchPays = devnetPlay?.sponsoredMarches ?? []; marchPaysAt = Date.now();
       FS.devnetPlay = devnetPlay;
       askSponsorOnce();
       // (a gateway that does not say "no prize pool" — an older one, or none read — is asked now, as it was at the start)
