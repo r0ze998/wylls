@@ -827,6 +827,7 @@ test('an older gateway\'s file: its counts go on, and what it says about address
 
 test('every minute, also when nobody plays: an older file is written anew at the start, and a day that is over leaves the file with its secret', async t => {
   const { ctx, store, onFile, startsAgain, world, press, settle } = freeStart(t, BEFORE(), { sponsorJoinPerIp: 9 }), minute = everyMinute(ctx), text = () => readFileSync(store.file, 'utf8');
+  ctx.limiter.now = () => world.now;   // (from the start: never the machine's clock beside this fixed day)
   minute();
   noTraces(text(), 'the file'); assert.equal(tagsIn(onFile()).length, 5); assert.doesNotThrow(startsAgain);
   await press('join', 0); world.status.set(world.sent[0], FINAL); await settle(1); minute();
@@ -844,7 +845,7 @@ test('every minute, also when nobody plays: an older file is written anew at the
   // ... and the day after, when not even a page asks
   world.now += DAY; minute(); assert.equal(onFile().sponsorJoin.day, '2026-12-27'); assert.ok(!text().includes(next.sponsorJoin.secret));
   // the request limits forget whoever has been quiet
-  ctx.limiter.now = () => world.now; ctx.limiter.check('someone', { burst: 2, perSecond: 1 }); minute(); assert.equal(ctx.limiter.buckets.has('someone'), true);
+  ctx.limiter.check('someone', { burst: 2, perSecond: 1 }); minute(); assert.equal(ctx.limiter.buckets.has('someone'), true);
   world.now += 2_000; minute(); assert.equal(ctx.limiter.buckets.size, 0);
 });
 
