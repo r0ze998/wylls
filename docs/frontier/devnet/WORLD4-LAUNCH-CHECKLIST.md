@@ -61,7 +61,7 @@ State on 2026-12-25 (`main` at `3fa0d2929`). Re-read with `gh pr view <n>` befor
 | The herald's `/` and `/frontier/` lead to the game; chat and co-op answer quietly while they are off | #915 | merged |
 | **Start without a wallet** on the World 4 page (the browser makes the key; the operator pays the join and the first village) | #916 | merged |
 | No prize line on the demo's start screen; buildings visibly at work; AI residents' diplomatic memory | #917, #918, #919 | merged |
-| Fixes for the launch itself, as of the evening of 2026-12-25 (`gh pr list --draft` shows the current ones) | keeper and herald #995, #996; gateway #987, #991, #997, #1001, #1005; public MCP server #985, #992–#994, #1002, #1004; watching the world and the edge #999, #1003; public pages #986, #988–#990, #998, #1000 | drafts, **not on `main`** |
+| Fixes for the launch itself, as of the evening of 2026-12-25 (`gh pr list --draft` shows the current ones) | keeper and herald #995, #996; gateway #987, #991, #997, #1001, #1005; public MCP server #992–#994, #1002, #1004; watching the world and the edge #999, #1003; public pages #986, #988–#990, #998, #1000 | drafts, **not on `main`** |
 | A march without SOL of one's own: the gateway can pay it (`--sponsor-marches`, off in World 4), but the page cannot send one yet | none for the page (2026-12-25) | **missing** |
 | Domain and named tunnel | #506 | draft, held until a domain is bought and resolves |
 

@@ -220,8 +220,9 @@ Before the first start of `wylls-mcp-public` (D-verify-pr809-11): its unit's `--
 and `StateDirectory=` does not exist yet — create it once: `install -d -o wylls-mcp -g wylls -m 0700 /var/lib/wylls/mcp`,
 then write `keys.json` there (0600, owner `wylls-mcp`; `workstreams/03-composability/mcp/DEVNET-RUNBOOK.md`).
 
-Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer`
-(`systemctl enable --now …`). The tunnel last: nothing is public until every check below passes.
+Start order: `herald → keeper → world-goals → gateway → mcp-public → ai-supervisor → tunnel → status.timer → backup.timer`
+(`systemctl enable --now …`; `backup.timer` comes with #1019, before that there is none to start). The tunnel after every
+server: nothing is public until every check below passes.
 
 Checks before the tunnel (the ports of the generic env set, World 3's; **with the World 4 set use 41240, 41250 and
 41233**): `curl -s http://127.0.0.1:41140/h/season` names the expected program/world;
@@ -258,8 +259,9 @@ Checks before the tunnel (the ports of the generic env set, World 3's; **with th
 
 ### 8.2 Proposed edge (templates in `edge/`)
 
-**For World 4 every forward is 41240 (herald) or 41246 (public MCP).** The templates from before #1003 lead to World 3:
-41140 and 41146. #1003 changes them and adds `edge/edge-check.mjs`, which checks the filled files.
+**For World 4 every forward ends at 41240 (herald) or 41246 (public MCP)**; in layout B cloudflared goes to nginx on 41170
+first. The templates from before #1003 lead to World 3: 41140 and 41146. #1003 changes them and adds
+`edge/edge-check.mjs`, which checks the filled files.
 
 - **Layout A (minimum, = the Mac today with a named tunnel)**: Cloudflare edge → cloudflared → herald. Cloudflare
   appends the visitor to `X-Forwarded-For`; the herald reads the last entry. Add **one Cloudflare rate limiting rule**
@@ -331,12 +333,20 @@ see the other host; both would sign the same duties from the same payers.
 1. Build + install a release on the VPS (§4, §6); start herald (it syncs from the chain), judges, MCP — not keeper,
    not gateway, not tunnel.
 2. Announce nothing. **Two worlds run on the Mac (§0): stop only the one that moves, World 4**, and leave World 3's
-   processes alone. World 4's servers name program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` or a
-   412xx port on their command line. **Its supervisors do not**: they are the scripts whose names end in `-w4.sh`
-   (`run-gateway-w4.sh`, `run-keeper-w4.sh`, `run-herald-w4.sh`, `run-world-goals-w4.sh`), and the AI residents' supervisor
-   (`ai-supervisor.mjs`) shows only its config file. On the Mac: list both kinds and write down their PIDs; stop the
-   supervisors first (one left running starts its server again after 5 seconds), then the servers: gateway, keeper. Stop
-   by the saved PIDs, never by a name pattern. Wait half a minute, then check that no World 4 keeper is left or has come
+   processes alone. How to tell them apart in `ps -Ao pid,ppid,command`:
+   - **The keeper names no world.** Both worlds' keepers show `frontier-keeper --config keeper-a/keeper.toml`. World 4's is
+     the program in the folder `world4/bin/`, and `run-keeper-w4.sh` is its parent.
+   - World 4's gateway, herald, judges and tunnel name program `Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes` or a 412xx
+     port. Its public MCP server (`wylls-mcp-public.mjs`) names neither; its parent `run-devnet-mcp.sh` names World 4's
+     settings file.
+   - The supervisors: the scripts whose names end in `-w4.sh` (`run-gateway-w4.sh`, `run-keeper-w4.sh`,
+     `run-herald-w4.sh`, `run-world-goals-w4.sh`), that `run-devnet-mcp.sh`, and the AI residents' `ai-supervisor.mjs`,
+     which shows only its config file.
+
+   Write down the PIDs of all of them first: once a supervisor is gone, its server has no parent to tell it by. Stop the
+   supervisors first (one left running starts its server again: gateway, herald and keeper after 5 seconds, the judges after
+   30, the MCP server after 10 seconds to 5 minutes), then the servers: gateway, keeper. Stop by the saved PIDs, never by a
+   name pattern. Wait half a minute, then check **by the folder `world4/bin/`** that no World 4 keeper is left or has come
    back before step 3. Back up the keeper journal there (`sqlite3 … .backup`).
 3. Copy `keeper.seed`, `keeper.token`, `relay-master.seed`, the Mac gateway's operator token (as
    `gateway-operator.token`, the token alone on one line) and the journal backup to the VPS over SSH (`scp` into
