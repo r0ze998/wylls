@@ -1692,24 +1692,17 @@ async function readMarches() {
     if (record === null) continue;
     looseFacts.set(t.slot, { dest, slot, env, record, pipeline: pipeline(FS.clock, t.arriveBell, { now: now(), ...facts }).state });
   }
-  // (from here to the write nothing waits: the book is read as it stands and written at once)
-  const held = book.loadBook(store, key);
   // A live transit this device has no entry for (another device, cleared
   // storage): a card with entry null, so the tracker says keepers reveal it.
+  const known = book.loadBook(store, key);
   for (const t of transits.filter(x => x.state >= 1 && x.state <= 3)) {
     if (marches.some(m => m.transit && m.transit.slot === t.slot)) continue;
-    if (held.some(e => e.transitSlot === t.slot && e.host === String(t.hostId) && e.state !== 'settled')) continue;
+    if (known.some(e => e.transitSlot === t.slot && e.host === String(t.hostId) && e.state !== 'settled')) continue;
     // (fix-loop24, BREAK-2: the destination this device sent it to, from the departure on — sentMarchDest)
     const lf = looseFacts.get(t.slot) ?? null, lu = looseUnread.get(t.slot) ?? null, dest = lf?.dest ?? sentMarchDest(t, at.scope);
     marches.push({ entry: null, transit: t, facts: { nowBell: b, pipeline: lf?.pipeline ?? null, slotPresent: !!lf?.slot, settleReady: false }, record: lf?.record ?? null, slot: lf?.slot ?? null, env: lf?.env ?? null,
       dest, region: dest ? regionOf(dest.p, dest.q) : null, unread: lu ? { slot: lu.slot, facts: lu.facts, code: lu.code } : null, readDest: lu?.dest ?? null });
   }
-  // (a free transit record means "settled" only once the march's arrival turn has ended: no transit is settled
-  // before that (contract §5.11). The Holding a reading holds may be older than the book — it was asked for before
-  // the send flow marked the march `landed`, or the herald is a moment behind the relay — and a march that had just
-  // landed was then written off as settled: never revealed by this device, its card left to "the keepers")
-  const entries = book.reconcile(held, { transits, revealedHosts: revealed, complete: !!holding })
-    .map((e, i) => (e.state === 'settled' && held[i].state !== 'settled' && !(b > e.arriveBell) ? held[i] : e));
   // (the viewer's forming hosts: the herald's facts of each muster turn, read like an arrival's once that turn has
   // ended, so the page says where the turn really is — hud/firststeps.mjs formingPhase. A read, nothing is sent)
   const forming = [];
@@ -1744,6 +1737,16 @@ async function readMarches() {
     marches.push(...localExpedition.expeditionRows(FS));
   }
   if (key !== bookKey() || !same()) return;
+  // (from here to the write nothing waits: the book is read as it stands and written at once. launch-lane3: it was read
+  //  before the two waits above — the forming hosts' turns, the expeditions — and an order sealed or sent meanwhile was
+  //  written over: gone from this device, never revealed by it, and a second seal could take its place)
+  const held = book.loadBook(store, key);
+  // (a free transit record means "settled" only once the march's arrival turn has ended: no transit is settled
+  // before that (contract §5.11). The Holding a reading holds may be older than the book — it was asked for before
+  // the send flow marked the march `landed`, or the herald is a moment behind the relay — and a march that had just
+  // landed was then written off as settled: never revealed by this device, its card left to "the keepers")
+  const entries = book.reconcile(held, { transits, revealedHosts: revealed, complete: !!holding })
+    .map((e, i) => (e.state === 'settled' && held[i].state !== 'settled' && !(b > e.arriveBell) ? held[i] : e));
   FS.formingBells = forming;
   book.saveBook(store, key, entries);
   FS.book = entries;
