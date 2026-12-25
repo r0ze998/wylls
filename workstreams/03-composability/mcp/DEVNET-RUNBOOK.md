@@ -4,7 +4,7 @@
 tunnel only for this devnet MCP; report the URL before announcing it anywhere"). Policy, threat model and the owner's
 earlier decisions (MCP-1..11): PUBLIC-EXPOSURE.md. Code wins over this text.
 
-*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, eight more read
+*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, nine more read
 tools, play through the sponsored relay, each by its own env line — is §7.)*
 
 ## 0. What runs
@@ -106,6 +106,8 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
 
 - **Read the audit log** (MCP-8: keep the defaults, read the log): per key, calls and refusals —
   `python3 -c 'import json,collections,sys; c=collections.Counter((r.get("who",{}).get("id"),r.get("outcome")) for r in map(json.loads,open(sys.argv[1]))); print(c.most_common(20))' ~/wylls-devnet-mcp/audit.jsonl`
+  A line with `route: "(summary)"` stands for requests over the log's line budget: `leftOut` of them, by outcome, and the
+  callers that sent most (PUBLIC-EXPOSURE.md §6). Add its numbers to the counts.
 - **429s** for a key: its own rate; `reason: "global"`: the whole server (raise nothing before reading who).
 - **Herald cost**: each tool call is one loopback GET of the herald's public `/h/*` (the MCP server itself makes no
   Solana RPC call and holds no RPC URL); the world record is reused for 15 s.
@@ -123,7 +125,8 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
 ## 7. World 4: open reads, world tools and sponsored play (p1-mcp-world4-public, 2026-12-23)
 
 Policy and limits: PUBLIC-EXPOSURE.md §12. World 3's deployment above is unchanged (its env file sets none of the new
-lines). World 4 gets its **own** server process, directory, port, audit log and (planned) host `mcp.wylls.xyz`.
+lines). World 4 gets its **own** server process, directory, port, audit log and host name. **It has no host name yet**: it
+needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
    edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
@@ -137,6 +140,21 @@ lines). World 4 gets its **own** server process, directory, port, audit log and 
    `/public/mcp`). `mcp.log` says `play: dry-run (nothing is forwarded); world gateway http://127.0.0.1:41233; …`.
 5. Check with any MCP client (README "Connect"), or by hand: `initialize` (keep the `Mcp-Session-Id`), `tools/call
    get_play_info` → `operatorPays` all true, `server.mode` `dry-run`.
+   Then the whole pass (no key, no npm package; exit 0 when nothing failed):
+
+   ```sh
+   node e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-cluster devnet --max-behind 3 \
+        --expect-program <the world's program> --expect-world <the world's id> --out /tmp/world4-smoke.json
+   ```
+
+   `--max-behind 3`: turns settle a little after they end, up to 3 behind is usual. A world that stands still fails here, and
+   that is the answer wanted before it is shown to anyone. The turns gone by since the data server last read the chain's clock
+   count too, and a data server that has read nothing for 30 minutes fails with any number, and without the option.
+
+   It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
+   server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
+   (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
+   limited, so a pass can take some tens of seconds: it waits as it is told.
 6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
    set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.
