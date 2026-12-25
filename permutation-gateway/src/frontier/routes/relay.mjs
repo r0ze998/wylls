@@ -10,7 +10,7 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //   POST /f/join  {tx, invite?, guest?, guestSig?}  the wallet-signed Join → {ok, signature}
 //                   (item25-1: with --sponsor-join, inside the operator's daily caps and per-wallet / per-address /
 //                   per-guest-key limits, join-sponsor.mjs; without it a live cluster's public listener pays for none)
-//   GET  /f/sponsor/join                            {on, day, resetsAt, available, requireGuest, firstVillage?} | {on: false}
+//   GET  /f/sponsor/join                            {on, day, resetsAt, available, retryAt?, requireGuest, firstVillage?} | {on: false}
 //   (item25-1-village: with --sponsor-first-village too, POST /f/relay's PlaceHome / FileTicket of a Citizen that has no
 //    holding yet — the player's FIRST village — goes through the same book: once per wallet and per guest key, in the
 //    same daily caps; body {tx, guest?, guestSig?}. Any other village keeps the ordinary path, as before.)
@@ -706,7 +706,8 @@ export const relayRoutes = {
     const { wire, tx, shape } = await parseAndClassify(ctx, b);
     if (shape.tag === JOIN_TAG || shape.wrapper === 'JoinResident') throw new RouteError(400, 'relay refused: a Join goes through POST /f/join', 'RelayRejected');
     // item25-1-village: the player's first village, when the operator pays for it (else the ordinary path, unchanged)
-    const first = await firstVillageOf(ctx, shape);
+    // (whose record cannot be read now; one that was already sent is still answered as such, not "nothing was sent")
+    const first = await firstVillageOf(ctx, shape).catch(e => { refuseKnownCopy(ctx, tx, shape); throw e; });
     if (first) {
       return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, ...hooks })) };
     }

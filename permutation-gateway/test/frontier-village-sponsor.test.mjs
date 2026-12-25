@@ -253,16 +253,23 @@ test('a first village whose player cannot be read, or is not there yet, is told 
   const order = (name, fields) => ({ tx: toBase64(wireTransaction(shapeMessage({ programId: W1, name, recentBlockhash: G1, feePayer: W2, fields, loadedLimit: relayLoadedLimit('devnet'),
     accounts: { actor: G1, season: addresses.season, citizen: addresses.citizen(G1), holding: addresses.holding(home.p, home.q, home.site), province: addresses.province(home.p, home.q), frontier: addresses.frontier, joinshard: addresses.joinShardFor(2, G1) } }),
   [null, null])) });
-  b.ledger(); const before = structuredClone(store.state);
-  for (const [name, fields] of [['PlaceHome', home], ['FileTicket', { sites: [home] }]]) for (const [read, says] of [[async () => { throw new Error('429 Too Many Requests'); }, /could not be read/], [async () => null, /is not there/]]) {
-    const ctx = { cfg: { cluster: 'devnet' }, programId: W1, addresses, joinSponsor: b, chain: { season: async () => ({ LAYOUT_VERSION: 1 }), citizen: async at => { asked.push(at); return read(); } },
-      connection: new Proxy({}, { get: (_, what) => { throw new Error(`asked for ${String(what)}`); } }) };
-    const e = await relayRoutes['POST /f/relay'](ctx, { surface: 'public', ip: '203.0.113.1', json: async () => order(name, fields) }).then(() => null, x => x);
+  const press = (name, fields, read, state = store.state, relayed = new Set()) => relayRoutes['POST /f/relay']({ cfg: { cluster: 'devnet' }, programId: W1, addresses, joinSponsor: b, store: { state }, relayed,
+    chain: { season: async () => ({ LAYOUT_VERSION: 1 }), citizen: async at => { asked.push(at); return read(); } }, connection: new Proxy({}, { get: (_, what) => { throw new Error(`asked for ${String(what)}`); } }) },
+  { surface: 'public', ip: '203.0.113.1', json: async () => order(name, fields) }).then(() => null, x => x);
+  b.ledger(); const before = structuredClone(store.state), limited = async () => { throw new Error('429 Too Many Requests'); };
+  for (const [name, fields] of [['PlaceHome', home], ['FileTicket', { sites: [home] }]]) for (const [read, says] of [[limited, /could not be read/], [async () => null, /is not there/]]) {
+    const e = await press(name, fields, read);
     assert.deepEqual([e?.status, e?.code, e?.extra, e?.headers], [503, 'Unavailable', { retryIn: 5 }, { 'Retry-After': '5' }], `${name}: ${e?.message}`);
     assert.match(e.message, says); assert.match(e.message, /nothing was sent/);
   }
   assert.deepEqual(asked, Array(4).fill(addresses.citizen(G1)));
   assert.deepEqual([store.state, b.snapshot().inFlight.count, b.snapshot().acts.inFlight.count], [before, 0, 0]);
+  // the same bytes again after a lost answer: that one WAS sent, and its signature is told, also while the player cannot be read
+  const key = `sig:${base58(new Uint8Array(64))}`;
+  for (const [state, relayed, extra] of [[{ relayPending: { [key]: { signature: 'SENT' } } }, undefined, { signature: 'SENT' }], [{}, new Set([key]), {}]]) {
+    const e = await press('PlaceHome', home, limited, state, relayed);
+    assert.deepEqual([e?.status, e?.code, e?.extra], [409, 'Duplicate', extra], e?.message);
+  }
 });
 
 test('the cluster\'s rent: a read that failed is no figure to keep for ten minutes; the last one read stands until the next', async t => {
