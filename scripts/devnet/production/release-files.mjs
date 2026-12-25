@@ -34,6 +34,28 @@ export function keeperReportFits(toml, knows) {
   return m?.[1] === KEEPER_REPORT ? null : { level: 'WARN', why: `the herald cannot read what the keeper reports (its money, its pace), so nobody is told before its wallets are dry. In keeper.toml, above the first [table]: ${line}` };
 }
 
+/** Where the game's page lies in the repository, and so in a release's src/. */
+export const PAGE_DIR = 'permutation-server/web/frontier';
+/**
+ * Why nobody may be shown the page in `dir` yet → a line for each reason, [] when there is none. The terms and the privacy page have blanks that
+ * only the operator can fill in: <mark data-blank="contact">, or its words without the mark (their own rule: permutation-gateway/demo/legalpages.mjs).
+ * They and their sheet are linked to and never imported, so a look at the imports misses them. A page from before them neither has nor names them.
+ */
+export function pageProblems(dir) {
+  const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+  const both = ['terms.html', 'privacy.html'].map((f) => [f, read(f)]), game = `${read('index.html')}${read('devnetnotice.mjs')}`;
+  if (both.every(([f, html]) => html === null && !game.includes(f))) return [];
+  return both.flatMap(([f, html]) => {
+    if (html === null) return [`${f} is missing, and the game links to it`];
+    const shown = html.replace(/<!--[^]*?-->/g, ''), marks = [...shown.matchAll(/data-blank(?:="([^"]*)")?/g)].map((m) => m[1] || 'one without a name'), out = [];
+    const blanks = [...new Set(marks.length ? marks : shown.match(/［未記入：[^］]*］|\[to fill in: [^\]]*\]/g) ?? [])];
+    if (blanks.length) out.push(`${f} still has ${blanks.length > 1 ? `${blanks.length} blanks` : 'a blank'} that only the operator can fill in: ${blanks.join(', ')}`);
+    const dead = [...new Set([...shown.matchAll(/(?:href|src)="(?![a-z][a-z0-9+.-]*:|[/#])([^"#?]+)/gi)].map((m) => m[1]))].filter((x) => !fs.existsSync(path.join(dir, x)));
+    if (dead.length) out.push(`${f} links to ${dead.join(', ')}, which ${dead.length > 1 ? 'are' : 'is'} missing`);
+    return out;
+  });
+}
+
 /** Every regular file under dir (symlinks are neither followed nor listed), sorted, relative paths. */
 export function listFiles(dir, rel = '') {
   const out = [];

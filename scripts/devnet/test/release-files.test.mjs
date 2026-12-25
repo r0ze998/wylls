@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HOST_SCRIPTS, KEEPER_REPORT, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, putFiles, writeWhole } from '../production/release-files.mjs';
+import { HOST_SCRIPTS, KEEPER_REPORT, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, pageProblems, putFiles, writeWhole } from '../production/release-files.mjs';
+import { filledIn } from '../production/bootstrap/rehearsal/made-up-state.mjs';
 import { BROKEN, OLDER } from '../production/bootstrap/rehearsal/other-releases.mjs';
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
@@ -93,6 +94,27 @@ test('what a release\'s keeper knows is read from its program; a keeper.toml tha
   const [level, why] = said(`program = "P"\n${line}\n`, false); assert.equal(level, 'FAIL'); assert.match(why, /would not start.*take that line out/);
   assert.equal(said('# health_file = "x"\n[t]\nhealth_file = "x"\n', false), null, 'a comment, a table\'s own line');
   for (const other of ['program = "P"\n', 'health_file = "off"\n', 'health_file = "/var/lib/wylls/keeper/h.json"\n', `# ${line}\n`, `[t]\n${line}\n`]) { const [l, w] = said(other, true); assert.equal(l, 'WARN', other); assert.ok(w.includes(line), 'the line to write is given'); }
+});
+test('the terms and the privacy page: a blank that only the operator can fill in, or a page that is not there, keeps a release from being made', () => {
+  const page = (body) => [`<!doctype html><link rel="stylesheet" href="legal.css"><link rel="icon" href="art/logo.svg">\n<!-- what is open is a <mark data-blank="note">［未記入：note］</mark> -->\n${body}\n<a href="terms.html#ja">a</a> <a href="privacy.html#en">b</a> <a href="https://example.org/x">c</a> <a href="#en">d</a>`];
+  const whole = { 'terms.html': page('<p>Wylls is run by Somebody.</p>'), 'privacy.html': page('<p>Kept for: 30 days. The [to fill in] parts are gone.</p>'), 'legal.css': ['p{}'], 'art/logo.svg': ['<svg/>'], 'index.html': ['<p>'], 'devnetnotice.mjs': ['// terms.html, privacy.html\n'] };
+  const say = (change = {}) => pageProblems(tree(dir('page'), Object.fromEntries(Object.entries({ ...whole, ...change }).filter(([, v]) => v !== null))));
+  assert.deepEqual(say(), []);
+  const open = page('<mark data-blank="operator">［未記入：運営者の名前］</mark> <mark data-blank="contact">[to fill in: contact]</mark> <mark data-blank="operator">[to fill in: the name]</mark>');
+  assert.deepEqual(say({ 'terms.html': open }), ['terms.html still has 2 blanks that only the operator can fill in: operator, contact']);
+  assert.deepEqual(say({ 'privacy.html': page('<p>Kept for: [to fill in: how many days]</p>') }), ['privacy.html still has a blank that only the operator can fill in: [to fill in: how many days]'], 'also one that lost its mark');
+  assert.deepEqual(say({ 'terms.html': page('<mark data-blank>x</mark>') }), ['terms.html still has a blank that only the operator can fill in: one without a name']);
+  assert.deepEqual(say({ 'privacy.html': null }), ['terms.html links to privacy.html, which is missing', 'privacy.html is missing, and the game links to it']);
+  assert.deepEqual(say({ 'legal.css': null }), ['terms.html links to legal.css, which is missing', 'privacy.html links to legal.css, which is missing']);
+  // from before these pages: neither they nor a word about them. (A page folder that is not there at all is another check's)
+  assert.deepEqual([say({ 'terms.html': null, 'privacy.html': null, 'devnetnotice.mjs': ['the notice alone'] }), pageProblems(path.join(T, 'nowhere'))], [[], []]);
+  assert.deepEqual(say({ 'terms.html': null, 'privacy.html': null }), ['terms.html is missing, and the game links to it', 'privacy.html is missing, and the game links to it']);
+  // the rehearsal answers for the operator, in its own copy
+  assert.deepEqual(say({ 'terms.html': [filledIn(open[0])] }), []);
+  // the tool asks twice: before it makes a release, and before anything of one is started
+  const text = fs.readFileSync(path.join(PROD, 'vps-release.mjs'), 'utf8'), body = (name) => new RegExp(`^(?:export )?(?:async )?function ${name}\\([^]*?^}`, 'm').exec(text)[0];
+  for (const name of ['stageNow', 'preflight']) assert.match(body(name), /pageProblems\(path\.join\(\w+, 'src', PAGE_DIR\)\)/, name);
+  assert.ok(fs.existsSync(path.join(PROD, '../../..', PAGE_DIR, 'index.html')), 'the folder is where the game\'s page is');
 });
 test('a file is written whole or not at all, and nothing half-made stays beside it', () => {
   const d = dir('whole'), f = path.join(d, 'world.env');

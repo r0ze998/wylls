@@ -66,7 +66,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { HOST_SCRIPTS, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, putFiles, writeWhole } from './release-files.mjs';
+import { HOST_SCRIPTS, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, pageProblems, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 export { HOST_SCRIPTS, UNIT_DIR } from './release-files.mjs';
@@ -415,6 +415,8 @@ function stageNow(ctx) {
     fs.writeFileSync(path.join(tmp, 'COMMIT'), commit + '\n');
     const miss = missingImports(path.join(tmp, 'src'), o.entries ?? ENTRY_POINTS);
     if (miss.length) fail(`stage: the archived source is not complete: ${miss.slice(0, 5).join('; ')}`);
+    const page = pageProblems(path.join(tmp, 'src', PAGE_DIR));
+    if (page.length) fail(`stage: nobody may be shown this page yet: ${page.join('; ')}. Put it right in the repository (${PAGE_DIR}), and make the release from that commit`);
     if (!o.skipNpm) {
       const node = path.join(tmp, 'node/bin/node');
       const npm = path.join(tmp, 'node/bin/npm');
@@ -649,6 +651,7 @@ export async function preflight(ctx) {
     for (const d of NPM_DIRS) if (!fs.existsSync(path.join(relDir, 'src', d, 'node_modules'))) bad('release.npm', `src/${d}/node_modules is missing (staged with --skip-npm?)`);
     const miss = ENTRY_POINTS.filter((e) => !fs.existsSync(path.join(relDir, 'src', e)));
     if (miss.length) bad('release.src', `missing: ${miss.join(', ')}`);
+    for (const p of pageProblems(path.join(relDir, 'src', PAGE_DIR))) bad('release.page', `${p}. Make a release from a commit in which that is right`);
   }
   say(fails ? 'FAIL' : 'OK', 'preflight', fails ? `${fails} problem(s): do not start the services` : 'ready');
   return { ok: fails === 0, fails };

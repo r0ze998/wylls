@@ -23,7 +23,7 @@ Before:
 1. Rent the server (Ubuntu 24.04, x86_64) with your SSH key; log in once with the key.
 2. Get the domain and put it on Cloudflare. On your own computer: `cloudflared tunnel login`, `cloudflared tunnel create wylls`, and one DNS route for each of the two names (`cloudflared tunnel route dns wylls <name>`). Keep the tunnel's JSON file and its id.
 3. Get a devnet address from an RPC provider.
-4. Run the workflow `linux-release.yml` on the commit you want, and download its build. On your own computer, make the backup key ("Backup" below, step 1) and choose where backups go. The move needs the key too.
+4. Run the workflow `linux-release.yml` on the commit you want, and download its build. (A commit whose terms or privacy page still has a blank that only you can fill in is refused in step 7.) On your own computer, make the backup key ("Backup" below, step 1) and choose where backups go. The move needs the key too.
 5. Put into one directory on the server, for example `/root/wylls-stage`: the build with `SHA256SUMS.tarball`; Node 20 for linux-x64 with `SHASUMS256.txt`; `cloudflared-linux-amd64` with `cloudflared.sha256` (the value the release page shows); `ruleset-hash` (`rulesetHash` in the running world's `/h/season`); and `repo/`, a clone checked out at that commit and owned by root.
 
 On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
@@ -107,6 +107,6 @@ node scripts/devnet/production/bootstrap/rehearse.mjs             # the move, an
 node scripts/devnet/production/bootstrap/rehearse.mjs --restore   # a server is lost and rebuilt from its backup
 ```
 
-With `--no-key` neither run makes a key: `openssl` is a stand-in that encrypts nothing, and the seeds are lines of text. Everything but the encryption is still shown.
+With `--no-key` neither run makes a key: `openssl` is a stand-in that encrypts nothing, and the key guard of the CI (`scripts/ci/no-keys-guard.mjs`) is in every Node program. The encryption is then not tested, and the output says so; everything else is.
 
 It runs all of the above, twice each, on a made-up machine in a temporary directory, with made-up secrets, and starts every service from the shipped unit files. The head of `rehearse.mjs` says what is real, what is a stand-in, and what only a real server can prove.

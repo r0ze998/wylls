@@ -5,8 +5,9 @@
 //
 //   … --restore      the other half: a server makes its encrypted backup, is lost, and an empty one is rebuilt from that file alone;
 //                    then another release is activated on it, rolled back, and a broken one goes back by itself
-//   … --no-key       no key exists anywhere: `openssl` is a stand-in too (rehearsal/fake-openssl.mjs), which encrypts nothing, and the
-//                    gateway's operator token is a line of text. For a place where no key may be made, not even one to throw away
+//   … --no-key       no key exists anywhere: `openssl` is a stand-in too (rehearsal/fake-openssl.mjs), which encrypts nothing, the gateway's
+//                    operator token is a line of text, and CI's guard against keys is in every Node program. For a place where no key may
+//                    be made, not even one to throw away. The encryption is then NOT TESTED, and every line it touches says so
 //
 // It really runs harden.sh, install.sh and world-move.mjs (every step twice, to prove that twice is safe), from a clone of the
 // commit that is checked out (plus your changes under scripts/devnet), and a small service manager starts every service from the
@@ -25,11 +26,12 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PRESETS } from '../../../../permutation-gateway/client/src/frontier/abi-v2-presets.mjs';
 import { chainFetch, freezeWorld, GENESIS } from '../../test/fixtures/freeze-world.mjs';
+import { PAGE_DIR } from '../release-files.mjs';
 import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../vps-release.mjs';
 import { ORDER, STATE } from './move-lib.mjs';
 import { fakeOpenssl, madeUpPair } from './rehearsal/fake-openssl.mjs';
 import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
-import { madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
+import { filledIn, madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
 import { BROKEN, OLDER } from './rehearsal/other-releases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
@@ -66,10 +68,12 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     WYLLS_REHEARSAL_ROOT: root, WYLLS_REHEARSAL_SHIFT: String(shift), WYLLS_REHEARSAL_RPC_PORT: String(chain.address().port), WYLLS_REHEARSAL_OWNER: String(process.pid), WYLLS_REHEARSAL_HERALD_READS_MS: '4000',
     WYLLS_REHEARSAL_FIXTURES: path.join(REPO, 'scripts/devnet/test/fixtures'), WYLLS_REHEARSAL_CLOUDFLARED: which('cloudflared'), WYLLS_REHEARSAL_NODE_OPTIONS: `--import ${pathToFileURL(guard)} --import ${pathToFileURL(path.join(HERE, 'rehearsal/inside.mjs'))}` };
   delete env.NODE_OPTIONS;
+  if (noKey) { await import(pathToFileURL(guard).href); env.NODE_OPTIONS = `--import ${pathToFileURL(guard)}`; log('No key is made: `openssl` is a stand-in that encrypts nothing. The encryption is not tested.'); }
   const run = (cmd, args, o = {}) => new Promise((res) => { const c = spawn(cmd, args, { env: { ...env, ...o.env }, cwd: T, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; for (const s of [c.stdout, c.stderr]) s.on('data', (d) => { out += d; }); c.on('error', (e) => res({ status: -1, out: e.message })); c.on('close', (status) => res({ status, out })); });
   let freshServer;
   /** One step: it must end as expected (`want` = exit code) and say `says`. */
   const step = async (name, cmd, args, { want = 0, says = null, env: e } = {}) => {
+    if (noKey && /\/state-backup\.mjs$/.test(args[0])) name += ' [stand-in for openssl: the encryption was not tested]';
     const at = Date.now(), r = await run(cmd, args, { env: e }), ok = r.status === want && (!says || says.test(r.out));
     steps.push({ name, ok, ms: Date.now() - at }); log(`${ok ? 'OK  ' : 'FAIL'} ${name} (${((Date.now() - at) / 1000).toFixed(1)} s)`);
     if (!ok) throw Object.assign(new Error(`${name}: ended ${r.status}, expected ${want}${says ? ` and ${says}` : ''}\n${r.out.slice(-3000)}`), { out: r.out });
@@ -153,6 +157,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     git('clone', '-q', '--shared', '--no-checkout', REPO, repo); git('-C', repo, 'sparse-checkout', 'set', ...SOURCE_PATHS.filter((x) => !x.startsWith('permutation-server'))); git('-C', repo, 'checkout', '-q', '--detach', git('-C', REPO, 'rev-parse', 'HEAD'));
     fs.cpSync(path.join(REPO, 'scripts/devnet'), path.join(repo, 'scripts/devnet'), { recursive: true });
     git('-C', repo, 'add', 'scripts/devnet');
+    // (stage refuses a commit with a blank in its terms or privacy page: in this copy somebody has filled them in)
+    for (const f of ['terms.html', 'privacy.html'].map((x) => `${PAGE_DIR}/${x}`)) { const r = spawnSync('git', ['-C', repo, 'show', `HEAD:${f}`], { encoding: 'utf8' }); if (r.status !== 0) continue; fs.mkdirSync(path.join(repo, PAGE_DIR), { recursive: true }); fs.writeFileSync(path.join(repo, f), filledIn(r.stdout)); git('-C', repo, 'add', '--sparse', f); }
     git('-C', repo, '-c', 'user.name=rehearsal', '-c', 'user.email=rehearsal@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'rehearsal');
     commit = git('-C', repo, 'rev-parse', 'HEAD');
     const art = path.join(T, 'art/wylls-linux-x86_64'), nd = path.join(T, 'nd/node-v20.99.0-linux-x64');
@@ -322,5 +328,5 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && [process.argv[1], fs.realpathSync(process.argv[1])].some((p) => import.meta.url === pathToFileURL(p).href)) {
   const a = process.argv.slice(2), i = a.indexOf('--node-modules-from');
   const noKey = a.includes('--no-key'), r = await rehearsal({ keep: a.includes('--keep'), restore: a.includes('--restore'), noKey, ...(i >= 0 ? { modulesFrom: path.resolve(a[i + 1]) } : {}) });
-  console.log(r.ok ? `\nREHEARSAL PASSED: ${r.steps.length} checks${noKey ? ' (no key: `openssl` was a stand-in, so the encryption itself is not shown)' : ''}` : '\nREHEARSAL FAILED'); process.exitCode = r.ok ? 0 : 1;
+  console.log(r.ok ? `\nREHEARSAL PASSED: ${r.steps.length} checks${noKey ? ' (no key was made: `openssl` was a stand-in, the encryption was not tested)' : ''}` : '\nREHEARSAL FAILED'); process.exitCode = r.ok ? 0 : 1;
 }

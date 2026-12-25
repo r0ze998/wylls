@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, HOST_SCRIPTS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
   context, currentRelease, importClosure, install, keeperClusterProblems, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, releaseKnowsClusterGuard,
-  rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums } from '../production/vps-release.mjs';
+  rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums, writeSums } from '../production/vps-release.mjs';
 import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
 
 const TOOL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'production', 'vps-release.mjs');
@@ -658,7 +658,7 @@ test('activate → upgrade → rollback: atomic link, restart order, keeper jour
   const up = activate(ctxOf(root, { release: r.c2, spawn: sd.spawn, systemctl: 'systemctl-stand-in', now: () => new Date('2026-12-24T03:04:05Z') }));
   assert.equal(up.switched, true); assert.equal(up.failed, null); assert.equal(currentRelease(ctxOf(root)), r.c2);
   const acts = sd.calls.filter((c) => !c.startsWith('is-active'));
-  assert.deepEqual(acts, ['restart wylls-herald.service', 'stop wylls-keeper.service', 'start wylls-keeper.service',
+  assert.deepEqual(acts, ['daemon-reload', 'restart wylls-herald.service', 'stop wylls-keeper.service', 'start wylls-keeper.service',
     'restart wylls-world4-judges.service', 'restart wylls-gateway.service', 'restart wylls-mcp-public.service', 'restart wylls-ai-supervisor.service']);
   assert.ok(!sd.calls.some((c) => /tunnel|status|world-goals\.service$/.test(c) && !c.startsWith('is-active')), 'the tunnel, the timer and a unit that is not running are left alone');
   assert.equal(up.journalBackup, `/var/lib/wylls/keeper/backup/20261224T030405Z-${r.c1.slice(0, 12)}`);
@@ -671,7 +671,7 @@ test('activate → upgrade → rollback: atomic link, restart order, keeper jour
   const rb = ctxOf(root, { spawn: sd.spawn, systemctl: 'x' });
   const back = rollback(rb);
   assert.equal(back.to, r.c1); assert.equal(currentRelease(ctxOf(root)), r.c1);
-  assert.deepEqual(sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.split(' ')[0]), ['restart', 'restart', 'restart', 'restart', 'restart', 'restart']);
+  assert.deepEqual(sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.split(' ')[0]), ['daemon-reload', 'restart', 'restart', 'restart', 'restart', 'restart', 'restart']);
   assert.equal(fs.readFileSync(path.join(ks, 'keeper.journal.sqlite'), 'utf8'), 'journal-at-c2', 'never restored by the tool');
   assert.ok(levels(rb, 'NOTE').some((l) => l.includes(up.journalBackup) && /NOT restored/.test(l)));
   assert.deepEqual(readHistory(ctxOf(root)).map((h) => h.action), ['activate', 'activate', 'journal-backup', 'rollback']);
@@ -699,8 +699,8 @@ test('activate: a unit that does not come back → automatic rollback to the rel
   assert.equal(res.rolledBack, true); assert.equal(res.failed, 'wylls-gateway.service'); assert.equal(res.rollbackFailed, null);
   assert.equal(currentRelease(ctxOf(root)), r.c1, 'the link is back');
   const acts = sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.replace(/wylls-|\.service/g, ''));
-  assert.deepEqual(acts, ['restart herald', 'stop keeper', 'start keeper', 'restart world4-judges', 'restart gateway',
-    'restart herald', 'restart keeper', 'restart world4-judges', 'reset-failed gateway', 'restart gateway', 'restart mcp-public', 'restart ai-supervisor'],
+  assert.deepEqual(acts, ['daemon-reload', 'restart herald', 'stop keeper', 'start keeper', 'restart world4-judges', 'restart gateway',
+    'daemon-reload', 'restart herald', 'restart keeper', 'restart world4-judges', 'reset-failed gateway', 'restart gateway', 'restart mcp-public', 'restart ai-supervisor'],
   'the upgrade stops at the gateway; the rollback restarts everything on the old release, the dead gateway included');
   assert.ok(sd.up.has('wylls-gateway.service'), 'the gateway runs again on the old release');
   assert.ok(levels(ctx, 'FAIL').some((l) => /wylls-gateway\.service did not come back within 4 s/.test(l)));
@@ -743,6 +743,21 @@ test('the units follow the release: activate, an activate that fails, rollback; 
   // and --dry-run says it without doing it
   const dry = ctxOf(root, { release: c4, dryRun: true }); activate(dry); fs.writeFileSync(path.join(etc, AI), old); const again = ctxOf(root, { release: c4, dryRun: true }); activate(again);
   assert.deepEqual([dry, again].map((c) => levels(c, 'PLAN').filter((l) => l.startsWith(`units: ${AI}`)).length), [0, 1]); assert.equal(unit(), old);
+});
+
+test('a page that only the operator can finish: stage refuses the commit and leaves nothing, preflight stops at a release that has it', async () => {
+  const { root, r, paths } = readyHost(), web = 'permutation-server/web/frontier', page = (blank) => `<!doctype html><p>${blank ? '<mark data-blank="contact">[to fill in: contact]</mark>' : 'write to somebody'}</p>\n`;
+  const add = (blank) => { r.w(`${web}/terms.html`, page(blank)); r.w(`${web}/privacy.html`, page(false)); r.git('add', '-f', web); r.git('commit', '-q', '-m', `blank ${blank}`); return r.git('rev-parse', 'HEAD'); };
+  const c4 = add(true), c5 = add(false), more = { paths, entries: ENTRY_POINTS };
+  assert.throws(() => stageOne(root, r, c4, more), /stage: nobody may be shown this page yet: terms\.html still has a blank that only the operator can fill in: contact\. .*commit/);
+  assert.ok(!fs.readdirSync(path.join(root, 'opt/wylls/releases')).some((f) => f.startsWith(c4)), 'nothing half-made is left');
+  const cf = path.join(mk('cf'), 'cloudflared'); fs.writeFileSync(cf, elf(62, 'cloudflared'));
+  stageOne(root, r, c5, { ...more, cloudflared: cf, cloudflaredSha256: sha(fs.readFileSync(cf)) }); activate(ctxOf(root, { release: c5 }));
+  const look = async () => { const ctx = ctxOf(root, { world: 4 }); return [(await preflight(ctx)).ok, levels(ctx, 'FAIL')]; };
+  assert.deepEqual(await look(), [true, []]);
+  // one that was made by a tool from before this look
+  const rel = path.join(root, 'opt/wylls/releases', c5); fs.writeFileSync(path.join(rel, 'src', web, 'terms.html'), page(true)); writeSums(rel, c5);
+  const [ok, fails] = await look(); assert.equal(ok, false); assert.match(fails.join('\n'), /release\.page: terms\.html still has a blank that only the operator can fill in: contact/);
 });
 
 test('rehearsal safety: under a --root without --systemctl no service command runs; --dry-run changes nothing', () => {
