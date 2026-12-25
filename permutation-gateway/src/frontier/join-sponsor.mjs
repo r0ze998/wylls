@@ -23,7 +23,7 @@
 // money. Only a send that is PROVEN to have never landed gives its place back (`giveBack`; the proof is agent/fate.mjs
 // `expired`, never time alone, and the wallet's own record on the chain, routes/relay.mjs `placeFree`): the operator paid
 // nothing for it, and without that a player whose first village was dropped had their one free village paid zero times, for
-// good (r0ze 2026-12-25). What was counted is in the receipt `commit()` returns; it is kept in the send's own record
+// good (r0ze 2026-12-25). What was counted is in the ticket's `receipt`; it is kept in the send's own record
 // (routes/relay.mjs), so this works after a restart too. The fee-paid acts below have none.
 // Letting sends expire on purpose gains nothing: a place comes back only after its payer is free again, so a network never
 // has more places or payers at a time than its share; it gets no more places a day back than it has; and a send leaves only
@@ -463,8 +463,9 @@ export class JoinSponsorBook {
   /**
    * Hold one Join of `wallet` from `ip` (null: not limited by address — the operator listener) with optional verified
    * `guest` key, costing at most `worstLamports` (fee + allowance). Throws a 429/403 RouteError naming the limit; else
-   * returns the ticket `{commit(), settle(lamports), release(), committed}`. `commit()` returns `{sponsored}`, the receipt of
-   * what it counted, for the send's own record: `giveBack` takes it when that send is proven to have never landed.
+   * returns the ticket `{receipt, commit(), settle(lamports), release(), committed}`. `receipt`: what `commit()` will count,
+   * for the send's own record: `giveBack` takes it when that send is proven to have never landed. That record is put into the
+   * state first, so `commit()` writes both in one go; it returns the store it wrote, `{saved}`.
    */
   reserve({ kind = 'join', wallet, ip = null, guest = null, worstLamports }) {
     if (kind !== 'join' && kind !== 'village') throw new Error(`unknown sponsor kind ${kind}`);
@@ -500,7 +501,7 @@ export class JoinSponsorBook {
     tagsOf.set(receipt, { network: tag ?? undefined, shares });
     let state = 'held';
     return {
-      kind,
+      kind, receipt,
       get committed() { return state === 'committed'; },
       /** Count it durably (before its bytes leave). Throws 503 Sponsor(Village)BookUnavailable (still held) when the write fails. */
       commit() {
@@ -518,7 +519,7 @@ export class JoinSponsorBook {
         state = 'committed';
         book.metrics.committed++;
         if (V) book.metrics.villages = (book.metrics.villages ?? 0) + 1;
-        return { sponsored: receipt };
+        return { saved: book.store };
       },
       /** After the RPC accepted it: what it really cost (fee + lamports moved), never above the reserved worst case. */
       settle(actual) {
@@ -669,7 +670,7 @@ export class JoinSponsorBook {
           renewed = book.reserveAct({ wallet, ip, worstLamports, march });
           try { renewed.commit(); } catch (e) { renewed.release(); throw e; }
           state = 'committed';
-          return;
+          return { saved: book.store };
         }
         const before = JSON.stringify(now);
         const a = now.acts ??= { count: 0, lamports: 0, wallets: {}, ips: {} };
@@ -687,6 +688,7 @@ export class JoinSponsorBook {
         state = 'committed';
         committedLamports = worst;
         book.actMetrics.committed++;
+        return { saved: book.store };
       },
       /** After the RPC accepted it: what the act really cost, never above the reserved worst case. */
       settle(actual) {

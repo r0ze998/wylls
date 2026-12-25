@@ -341,14 +341,16 @@ async function quotaFrame(ctx) {
  * right before the bytes leave (the agent wallet re-checks its mode and
  * records the signature) whose throw refuses the transaction, charging
  * nothing. A callback may consume a one-time permission before sending;
- * such a permission remains used if the RPC outcome is ambiguous. What it
- * returns as `sponsored` (the receipt of a free Join or first village,
- * join-sponsor.mjs) stays in the send's record until that is closed.
+ * such a permission remains used if the RPC outcome is ambiguous. The send's
+ * record stands in the state by then: a callback that saves the state file
+ * (the operator's book, with its count) returns it as `saved`, and both are
+ * on file in one write. `sponsored`: the receipt of a free Join or first
+ * village (join-sponsor.mjs); it stays in the record until that is closed.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
  * `sign`: puts the relay keys' signatures on the message (a test that may use no key passes its own; no route does).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, sponsored = null, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -431,7 +433,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // Charged: the transaction and the lamports it really moves.
   quota.refund(key, { day: frame.day, lamports: allowance - moved, txs: 0 });
   if (post !== null) pool.note(shape.feePayer, post);
-  let expiry, slotFloor, sponsored;
+  let expiry, mine = null, onFile = false;
   const signedSignature = signatureOf(signed);
   try {
     // Read again right before the bytes leave: a transfer that landed while this request was simulated refuses it.
@@ -440,30 +442,34 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     // (without the client's own `lastValidBlockHeight`: a too low one would let this send count as expired while it can
     //  still land. For a blockhash this relay does not know, the latest one's bound is never too low.)
     expiry = await blockhashes.expiryOf(tx.recentBlockhash);
-    // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)). From here to the
-    // saved record nothing is awaited: a gateway stopped in between would keep a place as used, with no record to prove it by.
-    slotFloor = await slotFloorOf(connection);
+    // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)).
+    const slotFloor = await slotFloorOf(connection);
     // Another request may have reached sendRawTransaction while this one
     // simulated. Check again immediately before the durable attempt write.
     const pending = unfinalizedRelaySend(attempts, shape.feePayer);
     if (pending) throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: pending.signature });
-    sponsored = beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry })?.sponsored;
+    // (closed records whose bytes the chain itself refuses by now make room for the new one)
+    pruneClosed(attempts, expiry);
+    // The record comes first and the operator's count with it, nothing awaited, in ONE write: a gateway that died between two
+    // would keep a place as used, with no record to prove by that nothing left.
+    // (a send charged to an address says only that: neither the record nor the log says which, or has its tag)
+    mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
+      feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
+    if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
+    onFile = beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry })?.saved === ctx.store;
   } catch (e) {
     // Every failure above is before the RPC call; these bytes were not sent.
+    if (mine) delete attempts[replayKey];
     quota.refund(key, { day: frame.day, lamports: moved });
     release();
     throw e;
   }
-  // (closed records whose bytes the chain itself refuses by now make room for the new one)
-  pruneClosed(attempts, expiry);
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
-  // (a send charged to an address says only that: neither the record nor the log says which, or has its tag)
-  const mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
-    feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
-  if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
-  try { ctx.store.save(); } catch {
-    throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
+  if (!onFile) {
+    try { ctx.store.save(); } catch {
+      throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
+    }
   }
   ctx.sent.set(signedSignature, { lastValidBlockHeight: expiry, kind: shape.name });
   turn?.sent(signedSignature);   // (from here the bytes may leave: the resident's turn is spent)
@@ -592,7 +598,7 @@ export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
   const worst = fee + allowanceFor(shape, { season }) + extraAllowance;
   const ticket = await reserveFree(ctx, { kind: 'join', wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
-    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+    return await run({ extraAllowance, sponsored: ticket.receipt, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
     ticket.release();   // (a no-op once committed: a Join whose bytes may have left stays counted until the chain proves it never landed)
   }
@@ -677,7 +683,7 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
   const worst = fee + model + extraAllowance;
   const ticket = await reserveFree(ctx, { kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
-    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+    return await run({ extraAllowance, sponsored: ticket.receipt, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
     ticket.release();   // (a no-op once committed)
   }
@@ -740,7 +746,7 @@ export const relayRoutes = {
       // ⑰ no AI residents in paid periods: an invite admits an operator member, marked on chain first.
       await markOperatorMember(ctx, shape.authority);
       return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join',
-        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n,
+        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n, sponsored: hooks.sponsored,
         // (item25-1: the free Join is counted first; an invite whose consume fails after it leaves one Join over-counted, never under)
         beforeSend: () => { const counted = hooks.beforeSend?.(); ctx.invites.consume(nonce); return counted; } })) };
     } finally {

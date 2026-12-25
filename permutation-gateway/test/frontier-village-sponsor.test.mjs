@@ -93,7 +93,7 @@ test('giveBack: after a send that never landed the book is what it would be with
   const run = (list, fair) => {
     const clock = { at: T0 }, { b, store } = book({ limits: { ...(fair ? { shares: { from: 50, perNetwork: 3 } } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
     b.ledger().L.secret = SECRET;
-    const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }), { sponsored } = k.commit(); if (cost !== null) k.settle(cost); return dropped ? sponsored : null; }).filter(Boolean);
+    const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }); k.commit(); if (cost !== null) k.settle(cost); return dropped ? k.receipt : null; }).filter(Boolean);
     return { b, store, clock, receipts };
   };
   // (with the fair shares: what the network and its provider had, and the room a Join keeps for its village)
@@ -122,9 +122,9 @@ test('giveBack: after a send that never landed the book is what it would be with
   // a dropped village gives its player the room back too, for as long as it was theirs
   const { b, store } = book({ limits: { shares: { from: 50, perNetwork: 1 }, dailyCount: 60, dailyLamports: 100_000_000 } });
   b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 30_000 }).commit();
-  const { rooms } = structuredClone(store.state.sponsorJoin), v = b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.1', worstLamports: 70_000 }).commit();
+  const { rooms } = structuredClone(store.state.sponsorJoin), v = b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.1', worstLamports: 70_000 }); v.commit();
   assert.deepEqual([Object.keys(rooms), store.state.sponsorJoin.rooms], [[W1], {}]);
-  giveBack(store.state, v.sponsored); assert.deepEqual(store.state.sponsorJoin.rooms, rooms);
+  giveBack(store.state, v.receipt); assert.deepEqual(store.state.sponsorJoin.rooms, rooms);
   // a mark of another day belongs to another send
   const state = { sponsorVillageDone: { wallets: { [W1]: '2026-12-09' }, guests: {} } };
   giveBack(state, { kind: 'village', day: '2026-12-07', wallet: W1, lamports: 1 });
@@ -133,7 +133,7 @@ test('giveBack: after a send that never landed the book is what it would be with
 
 test('giveBack: a network gets `most` places of a day back; after that a Join stays used for the day, and a village is there again but the day keeps its count', () => {
   const { b, store } = book({ limits: { dailyCount: 60, dailyLamports: 100_000_000, perIp: 9 } });
-  const send = (kind, wallet) => b.reserve({ kind, wallet, ip: '203.0.113.1', guest: wallet, worstLamports: 70_000 }).commit().sponsored;
+  const send = (kind, wallet) => { const t = b.reserve({ kind, wallet, ip: '203.0.113.1', guest: wallet, worstLamports: 70_000 }); t.commit(); return t.receipt; };
   const first = send('join', W1), join = send('join', W2), village = send('village', W2);
   assert.equal(typeof giveBack(store.state, first, { most: 1 }), 'function');
   const day = structuredClone(store.state.sponsorJoin);

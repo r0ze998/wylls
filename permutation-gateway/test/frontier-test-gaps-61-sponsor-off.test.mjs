@@ -443,10 +443,10 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
   Object.assign(ctx, { joinSponsor: book, cfg: { cluster: 'devnet' }, log: l => lines.push(l), addresses: ADDRESSES, pool: { has: () => true, keypair: () => null, note() {} },
     blockhashes: { known, latest: async () => ({ lastValidBlockHeight: world.height + 150 }), expiryOf: async hash => known.get(hash) ?? world.height + 150 },
     chain: { season: async () => WORLD_4, clock: async () => ({ unixTimestamp: world.now / 1000 }) } });
-  /** Press number `n` (0 to 5): the wallet's signed bytes, through the wrapper their route uses. `guest`: with the device's proof. `age`: the blocks since this relay gave out its blockhash (null: it did not). */
+  /** Press number `n` (0 to 5) of a 'join', a 'village' or an 'act': the wallet's signed bytes, through the wrapper their route uses. `guest`: with the device's proof. `age`: the blocks since this relay gave out its blockhash (null: it did not). */
   const press = (kind, n, { wallet = WALLET, guest = true, age = 0, surface = 'public', ip = IP, nft = null } = {}) => {
-    const village = kind === 'village', [message, signature] = PRESSES[n], feePayer = n % 2 ? W1 : PAYER, req = { surface, ip };
-    world.moved = (village ? 7_152_640 : 2_600_960) - 1_000;
+    const village = kind === 'village', act = kind === 'act', [message, signature] = PRESSES[n], feePayer = n % 2 ? W1 : PAYER, req = { surface, ip };
+    world.moved = act ? 0 : (village ? 7_152_640 : 2_600_960) - 1_000;
     if (village && !world.citizens.has(ADDRESSES.citizen(wallet))) world.citizens.set(ADDRESSES.citizen(wallet), citizenOf(wallet));   // (it has joined)
     const tx = parseTransaction(wireTransaction(message, [null, signature]));
     if (age === null) known.delete(tx.recentBlockhash); else known.set(tx.recentBlockhash, world.height - age + 150);
@@ -454,6 +454,7 @@ function freeStart(t, saved = OTHERS(), caps = {}) {
     const shape = { name: village ? 'PlaceHome' : 'Join', kind: 'player', tag: village ? PLACE_HOME_TAG : JOIN_TAG, authority: WALLET, feePayer, signers: [feePayer, WALLET], accounts: { season: ADDRESSES.season, citizen: nft ?? ADDRESSES.citizen(wallet) },
       ...(nft ? { name: 'JoinResident', wrapper: 'JoinResident' } : {}) };
     const send = hooks => sponsor(ctx, req, { tx, wire: null, shape, limitKind: village ? 'relay' : 'join', sign: x => wireTransaction(x.message, [new Uint8Array(64).fill(n + 1), signature]), ...hooks });
+    if (act) return withActSponsor(ctx, req, { tx, shape: Object.assign(shape, { name: 'SetVigil', tag: 0 }) }, send);
     return village ? withVillageSponsor(ctx, req, { b, tx, shape, first: { wallet, citizen: { TICKET_ESCROW: 0n } } }, send) : withJoinSponsor(ctx, req, { b, tx, shape, season: WORLD_4 }, send);
   };
   /** A settle nobody signed for, from `more.ip`: it costs the fee of its one signature (a press has two). */
@@ -485,6 +486,36 @@ test('a free Join or first village that was dropped can be sent again, and is pa
     assert.equal(world.sent.length, 2); assert.deepEqual(counted(), one);
     assert.deepEqual(Object.values(onFile().relayPending).map(a => [a.outcome, 'sponsored' in a]), [['expired', false], ['landed', false]]);
     assert.doesNotThrow(startsAgain);
+  }
+});
+
+// A gateway that died between two writes kept the place as used, with no record to prove by that nothing had left: a first
+// village was gone for good. (Found by the independent check, which let the gateway die at every step.)
+test('the count of a free Join, first village or act and the record of its send are ONE write: whenever the gateway dies or the disk is full, no place is lost', async t => {
+  // (`wait`: how long the chain takes to answer; an act that waited over the operator's midnight is one of the new day's)
+  for (const [kind, code, wait = 0] of [['join', 'SponsorBookUnavailable'], ['village', 'SponsorVillageBookUnavailable'], ['act', 'SponsorActBookUnavailable'], ['act', 'SponsorActBookUnavailable', DAY]]) {
+    const records = f => Object.keys(f.relayPending ?? {}).length, counted = f => (kind === 'act' ? f.sponsorJoin.acts?.count ?? 0 : f.sponsorJoin.count - 9);
+    const relay = saved => { const r = freeStart(t, saved, { sponsorActs: true }), { getSlot } = r.ctx.connection; r.ctx.connection.getSlot = () => { r.world.now += wait; return getSlot(); }; return r; };
+    const first = relay(OTHERS()), save = first.store.save, files = [first.onFile()]; let atSend = 0;
+    first.store.save = () => { save.call(first.store); files.push(first.onFile()); };
+    first.world.onSend = () => { atSend = files.filter(records).length; };
+    await first.press(kind, 0);
+    assert.deepEqual(files.map(counted), files.map(records), `${kind}: what is on file after each write`);
+    assert.deepEqual([counted(files[0]), counted(files.at(-1)), atSend], [0, 1, 1], `${kind}: one write before the bytes leave`);
+    // it died right after that write, and nothing ever landed: the next gateway gives the place to the next press
+    for (const [i, file] of kind === 'act' ? [] : files.entries()) {
+      const { world, press, onFile, startsAgain } = relay(structuredClone(file));
+      assert.doesNotThrow(startsAgain); world.height += 151;
+      await press(kind, 1);
+      assert.deepEqual([world.sent.length, counted(onFile())], [1, 1], `${kind}: died after write ${i}`);
+    }
+    // the write fails: nothing is counted, recorded or sent, and the same press goes when there is room again
+    const full = relay(OTHERS()), write = full.store.save;
+    full.store.save = () => { if (records(full.store.state)) throw new Error('disk full'); write.call(full.store); };
+    await assert.rejects(full.press(kind, 0), refused(code, 503));
+    assert.deepEqual([full.world.sent.length, counted(full.store.state), records(full.store.state), records(full.onFile())], [0, 0, 0, 0], kind);
+    full.store.save = write; await full.press(kind, 0);
+    assert.deepEqual([full.world.sent.length, counted(full.onFile()), records(full.onFile())], [1, 1, 1], kind);
   }
 });
 
