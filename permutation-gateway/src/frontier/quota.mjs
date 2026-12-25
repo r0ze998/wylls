@@ -10,7 +10,8 @@
 // transaction names (I-51; v1.3: an unverified key gets no bucket of its own). Nothing is charged for a transaction whose simulation failed: the
 // routes hold one transaction and the kind's allowance while they check,
 // give it all back on a refusal, and keep only what they send (the lamports
-// the simulation really moved). The game
+// the simulation really moved). A key's record never goes back a day, whatever is charged or given back late around the
+// game midnight: set back, it would be filled up a second time. The game
 // day is the Clock's (`day = ⌊(now − genesis_ts) / 86,400⌋`), never the
 // wall clock; it resets at the game midnight.
 import { RouteError } from '../routes/errors.mjs';
@@ -73,19 +74,27 @@ export class QuotaBook {
     }
   }
 
-  /** Spend one transaction and `lamports` of the key's quota (held while a transaction is checked; `refund` gives it back). */
+  /**
+   * Spend one transaction and `lamports` of the key's quota (held while a transaction is checked; `refund` gives it back).
+   * One that was looked at before midnight counts on the new day when that has begun for this key.
+   */
   charge(key, { day, lamports = 0 }) {
     const v = this.view(key, day);
-    this.entries[key] = { day, left: v.left - 1, lamports: v.lamports + Number(lamports) };
-    this.prune(day);
+    this.entries[key] = { day: v.day, left: v.left - 1, lamports: v.lamports + Number(lamports) };
+    this.prune(v.day);
     this.store.save?.();
   }
 
-  /** Give back `txs` transactions and `lamports` held by `charge` (a refused transaction, or the unused part of an allowance). */
+  /**
+   * Give back `txs` transactions and `lamports` held by `charge` on `day` (a refused transaction, or the unused part of an
+   * allowance). After midnight the transactions carry over as unused ones do, up to the burst; the lamports were the old
+   * day's and leave the new day's alone.
+   */
   refund(key, { day, lamports = 0, txs = 1 }) {
+    if (!Object.hasOwn(this.entries, key)) return;   // (`prune` forgot it since: a new day gives this key all it can have)
     const v = this.view(key, day);
-    const l = BigInt(v.lamports) - BigInt(lamports);
-    this.entries[key] = { day, left: v.left + txs, lamports: Number(l > 0n ? l : 0n) };
+    const l = v.day > day ? BigInt(v.lamports) : BigInt(v.lamports) - BigInt(lamports);
+    this.entries[key] = { day: v.day, left: Math.min(QUOTA.burst, v.left + txs), lamports: Number(l > 0n ? l : 0n) };
     this.store.save?.();
   }
 
