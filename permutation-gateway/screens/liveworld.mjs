@@ -2674,7 +2674,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
     /**
      * (lane6-advice) What the seat on this page can order now and, for the rest, in how many turns and why; null without a match,
-     * before its first village stands and after its result. A read: nothing is written. `adviceOf`: demoadvice.mjs's, handed in by
+     * before its first village stands and after its result. A read: nothing is written. `adviceOf`: demo/src/demoadvice.mjs's, handed in by
      * who asks — the page fetches it apart, so that it is not in the world's bundle, which every visitor waits for.
      */
     advice: GOAL ? adviceOf => {

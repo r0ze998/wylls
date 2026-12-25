@@ -37,3 +37,6 @@ export { installBuildingWork } from '../../../permutation-server/web/frontier/ma
 // page-app.mjs when charMotionWanted() (?charmotion=off leaves it out); the shared painters read people/charmotion-hook.mjs,
 // null without it
 export { installCharMotion } from '../../../permutation-server/web/frontier/people/charmotion.mjs';
+// (lane 6: what the seat can order now, and in how many turns the rest — demoadvice.mjs, read by the goal card and by the next-step button; not a path
+//  effect, but not needed before the first record either, and this chunk is asked for once more after a failed fetch)
+export { adviceOf } from './demoadvice.mjs';
