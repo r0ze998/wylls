@@ -62,6 +62,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf } from '../alert.mjs';
+import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -351,7 +352,8 @@ export function importClosure(src, entries = ENTRY_POINTS) {
 }
 export const missingImports = (src, entries = ENTRY_POINTS) => importClosure(src, entries).missing;
 
-export function stage(ctx) {
+export const stage = (ctx) => publicModes(() => stageNow(ctx));
+function stageNow(ctx) {
   const { o, say } = ctx;
   const commit = o.commit;
   if (!HEX40.test(String(commit))) fail('stage: --commit needs the full 40-hex commit (the release is named by it)');
@@ -408,8 +410,11 @@ export function stage(ctx) {
       if (!fs.existsSync(path.join(tmp, 'node/bin/node'))) fail('stage: the node tarball has no bin/node');
     }
     fs.mkdirSync(path.join(tmp, 'src'));
-    const tar = git(['archive', '--format=tar', commit, '--', ...paths], { encoding: 'buffer' });
-    execFileSync('tar', ['-xf', '-', '-C', path.join(tmp, 'src')], { input: tar, stdio: ['pipe', 'ignore', 'inherit'] });
+    // (through a file, not a pipe: a run of the tests died once of EPIPE here, tar being gone before all of the input was written)
+    const tarFile = path.join(tmp, 'src.tar');
+    git(['archive', '--format=tar', `--output=${path.resolve(tarFile)}`, commit, '--', ...paths]);
+    execFileSync('tar', ['-xf', tarFile, '-C', path.join(tmp, 'src')], { stdio: ['ignore', 'ignore', 'inherit'] });
+    fs.rmSync(tarFile);
     fs.writeFileSync(path.join(tmp, 'src/COMMIT'), commit + '\n');
     fs.writeFileSync(path.join(tmp, 'COMMIT'), commit + '\n');
     const miss = missingImports(path.join(tmp, 'src'), o.entries ?? ENTRY_POINTS);
@@ -433,9 +438,13 @@ export function stage(ctx) {
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
 
+/** `fn` under the usual umask, whatever the shell's is: the runbook sets `umask 077` for the tokens, and with it the services' own users could not enter the directories made here. (A secret gets its mode by chmod.) */
+function publicModes(fn) { const before = process.umask(0o022); try { return fn(); } finally { process.umask(before); } }
+
 // ---------- install (templates) ----------
 
-export function install(ctx) {
+export const install = (ctx) => publicModes(() => installNow(ctx));
+function installNow(ctx) {
   const { o, say } = ctx;
   const world = WORLDS[o.world ?? 4];
   if (!world) fail('install: --world 3 or 4');
@@ -598,13 +607,23 @@ export async function preflight(ctx) {
     if (format === 'none') say('WARN', 'alert', `nobody is told when the world stops: ${ETC}/credentials/alert.env names no channel`);
     else say('OK', 'alert', `channel: ${format} (prove it: scripts/devnet/alert.mjs --test, see env/alert.env.example)`);
   } catch (e) { bad('alert', `${ETC}/credentials/alert.env: ${e.message}`); } // (never the address itself)
+  // and is it THIS world that is watched? (a watch on world 3 is how world 4's freeze of 2026-12-21 went unseen)
+  const statusEnv = parseEnv(read(`${ETC}/status.env`) ?? '');
+  if (!statusEnv.WATCH_EXTRA_ARGS) bad('watch', `WATCH_EXTRA_ARGS is not set in ${ETC}/status.env${statusEnv.HEALTH_EXTRA_ARGS ? ': HEALTH_EXTRA_ARGS is of the older health.mjs and no longer read' : ''}: the watch would not start (copy the line from env/${world.envDir ? `${world.envDir}/` : ''}status.env.example)`);
+  else try {
+    const w = watchArgs([...statusEnv.WATCH_EXTRA_ARGS.split(/\s+/), '--state', 'given-by-the-unit']);
+    if (String(w.world) !== String(worldNo)) bad('watch', `${ETC}/status.env watches world ${w.world}, this host is world ${worldNo}`);
+    else say('OK', 'watch', `watches world ${worldNo}`);
+  } catch (e) { bad('watch', `${ETC}/status.env WATCH_EXTRA_ARGS: ${e.message}`); }
+  const purseKeys = loadWorld(worldNo).funds.map((f) => f.key), listed = read(`${ETC}/watch-wallets.json`);
   let purses = null;
-  try { purses = JSON.parse(read(`${ETC}/watch-wallets.json`)); } catch { /* missing or broken: said below */ }
-  const unlisted = ['keeper', 'relay'].filter((k) => !purses?.[k]?.length);
+  if (listed !== null) try { purses = readWallets(listed, purseKeys); } catch (e) { bad('alert.wallets', `${ETC}/watch-wallets.json: ${e.message}`); }
+  const unlisted = purseKeys.filter((k) => !purses?.[k]?.length);
   if (unlisted.length) say('WARN', 'alert.wallets', `${ETC}/watch-wallets.json lists no address for: ${unlisted.join(', ')} (nobody is told when that purse runs dry)`);
   for (const [f, target] of Object.entries(HOST_SCRIPTS)) {
     const want = fs.readFileSync(relDir && fs.existsSync(path.join(relDir, 'src/scripts/devnet/production', f)) ? path.join(relDir, 'src/scripts/devnet/production', f) : path.join(HERE, f), 'utf8');
     if (read(target) !== want) say('WARN', 'alert.script', `${target} is missing or not the release's: a release that fails its pin check could not raise its alert (run install)`);
+    else for (const p of [path.dirname(target), target]) { const mode = fs.statSync(ctx.p(p)).mode & 0o777; if ((mode & 0o005) !== 0o005) say('WARN', 'alert.script', `${path.basename(target)} cannot be run by wylls-status (${p} is 0${mode.toString(8)}): chmod 0755 it`); }
   }
 
   // the release

@@ -302,6 +302,53 @@ test('install: the last-resort sender lands outside the release; the settings th
   assert.deepEqual(none, []);
 });
 
+test('install under `umask 077` (the runbook sets it when it makes the tokens): what other users must enter stays open to them', async () => {
+  const root = mk('root'), before = process.umask(0o077);
+  try { install(ctxOf(root, { world: 4 })); } finally { process.umask(before); }
+  const mode = (f) => (fs.statSync(path.join(root, f)).mode & 0o777).toString(8);
+  assert.deepEqual(['usr/local/lib/wylls', 'usr/local/lib/wylls/alert-send', 'opt/wylls', 'opt/wylls/releases', 'etc/systemd/system', 'etc/wylls', 'etc/wylls/credentials'].map(mode), ['755', '755', '755', '755', '755', '750', '700']);
+  // the release itself: every service's user reads and enters it
+  const r = makeRepo(), rr = mk('root'), node = makeNode();
+  const release = ctxOf(rr, { commit: r.c1, repo: r.repo, artefact: makeArtefact(r.c1), nodeTarball: node.tarball, nodeShasums: node.shasums, skipNpm: true, paths: PATHS, entries: ENTRIES }), mask = process.umask(0o077);
+  try { stage(release); } finally { process.umask(mask); }
+  const shut = [], walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name), need = e.isDirectory() ? 0o005 : 0o004; if ((fs.statSync(f).mode & need) !== need) shut.push(path.relative(rr, f)); if (e.isDirectory()) walk(f); } };
+  walk(path.join(rr, 'opt')); assert.deepEqual(shut, []);
+  // a directory that was there keeps the mode its owner gave it
+  fs.chmodSync(path.join(root, 'etc/wylls'), 0o700); install(ctxOf(root, { world: 4 })); assert.equal(mode('etc/wylls'), '700');
+  // and preflight, which runs as root and could read it anyway, says when the sender's own user cannot
+  const host = readyHost().root, dir = path.join(host, 'usr/local/lib/wylls');
+  const said = async () => { const ctx = ctxOf(host, { world: 4 }); await preflight(ctx); return levels(ctx, 'WARN').filter((l) => l.startsWith('alert.script')); };
+  assert.deepEqual(await said(), []);
+  fs.chmodSync(dir, 0o700); assert.match((await said()).join(), /alert-send cannot be run by wylls-status \(\/usr\/local\/lib\/wylls is 0700\)/);
+  fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'alert-send'), 0o700); assert.match((await said()).join(), /alert-send is 0700/);
+});
+
+test('preflight: the watch must name THIS world: settings from before world-watch.mjs, another world, a typo and no settings are all a stop', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/status.env'), good = fs.readFileSync(file, 'utf8');
+  const look = async (text, world = 4) => { if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text); const ctx = ctxOf(root, { world }); const { ok } = await preflight(ctx); return { ok, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('watch')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('watch')) }; };
+  const ready = await look(good);
+  assert.deepEqual([ready.ok, ready.fails, ready.oks.length], [true, [], 1]);
+  for (const [text, why] of [
+    [good.replace('WATCH_EXTRA_ARGS=', 'HEALTH_EXTRA_ARGS='), /WATCH_EXTRA_ARGS is not set.*HEALTH_EXTRA_ARGS.*no longer read/],
+    [good.replace('--world 4', '--world 3'), /watches world 3, this host is world 4/],
+    [good.replace('--world 4 ', ''), /--world is required/],
+    [good.replace('--wallets', '--walets'), /unknown argument --walets/],
+    [null, /WATCH_EXTRA_ARGS is not set/],
+  ]) { const r = await look(text); assert.equal(r.ok, false); assert.match(r.fails.join('\n'), why); }
+  assert.match((await look(good, 3)).fails.join(), /watches world 4, this host is world 3/);
+});
+
+test('preflight: it asks only for the purses of its world, and stops at a wallets file the watch would refuse', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/watch-wallets.json');
+  const look = async (world, j) => { fs.writeFileSync(file, JSON.stringify(j)); const ctx = ctxOf(root, { world }); await preflight(ctx); const of = (l) => levels(ctx, l).filter((x) => x.startsWith('alert.wallets')).join(); return { warn: of('WARN'), fail: of('FAIL') }; };
+  const A = '11111111111111111111111111111112';
+  assert.match((await look(3, { keeper: [], relay: [] })).warn, /no address for: keeper \(/);
+  assert.deepEqual(await look(3, { keeper: [A], relay: [] }), { warn: '', fail: '' });
+  assert.match((await look(4, { keeper: [A], relay: [] })).warn, /no address for: relay \(/);
+  const bad = await look(4, { keeper: ['5'.repeat(88)] });
+  assert.match(bad.fail, /must list public addresses/); assert.ok(!bad.fail.includes('55555'));
+});
+
 test('preflight: it says when nobody would be told (no channel, no wallet listed, no last-resort sender), and is quiet when all is set', async () => {
   const look = async (root) => { const ctx = ctxOf(root, { world: 4 }); const r = await preflight(ctx); return { r, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('alert')), warns: levels(ctx, 'WARN').filter((l) => l.startsWith('alert')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('alert')), all: JSON.stringify(ctx.lines) }; };
   const { root } = readyHost();
