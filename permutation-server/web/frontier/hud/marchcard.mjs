@@ -195,7 +195,7 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   const fcTag = fc?.estimate ? html`<span class="state-tag state-forecast">${L`予測（推定）`}</span>` : html`<span class="state-tag state-forecast">${L`予測`}</span>`;
   // (a forecast of a march nobody opposes says only that the host arrives whole: no cell for it)
   const fcCell = !def?.total ? '' : fc?.pending ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`計算中…`, '', 'mo-fc')
-    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅`.replace(/(?<=\d) (?=\p{sc=Han})/u, '\u00a0') : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
+    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅`.replace(/(\d) (?=\p{sc=Han})/u, '$1\u00a0') : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
     : fc?.why === 'OutOfSight' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`出しません`, L`見えていない土地です（ほかの軍勢がいるかわかりません）`, 'mo-fc')
     : fc?.why === 'PalisadeOnRoad' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`この道は通れません`, L`戦争中の国の柵が道にあります。封が開くときに進軍は認められません`, 'mo-fc')
     : fc?.unread ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`見込みはまだわかりません`, fc.why === 'NoRecord' ? L`行き先の州の記録をまだ読めていません` : L`規則を読めていません`, 'mo-fc')
