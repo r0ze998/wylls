@@ -8,6 +8,7 @@
 import { html, raw } from '../../util.mjs';
 import { icon } from './icons.mjs';
 import { L, fmtNum } from '../../lang.mjs';
+import { titleLines } from '../../lang/ja-lines.mjs';
 import { factionName, unitCount } from '../fi18n.mjs';
 import { leaderFigure } from '../people/leaders.mjs';
 import { holdingName } from '../people/ui.mjs';
@@ -101,11 +102,8 @@ export function newMilestones(record, reached, bell) {
   return { fresh, record: { v: 1, seen } };
 }
 
-/**
- * A milestone's title ('' for a kind without words). A long Japanese one breaks after its 「：」 or between 「シンダー方面・」
- * and 「第104輪の州」, never inside them (zero-width spaces and word joiners: a phone's lines ended 「シンダー方」 and 「第」).
- */
-const titleOf = m => (TEXT[m.kind]?.title(m) ?? '').replace('：', '：\u200b').replace(/第(?=\d)/, '第\u2060').replace(/方面・(.+輪の)州/, '方\u2060面・\u200b$1\u2060州');
+/** A milestone's title as it is drawn ('' for a kind without words): a long Japanese one breaks where a reader would. */
+const titleOf = m => titleLines(TEXT[m.kind]?.title(m) ?? '');
 
 /**
  * The banner of one milestone: the viewer's character (the look of every player of that nation) and the nation's words.

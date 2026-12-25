@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { unparted } from '../../permutation-server/web/lang/ja-lines.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const src = web('frontier/hud/inspect.mjs'), css = web('frontier/frontier.css').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -17,9 +18,9 @@ test('a Japanese word of the card, and of the one line on a dock screen, is not 
   assert.match(line ?? '', /word-break: auto-phrase/);
   for (const page of ['index', 'spectate']) assert.match(web(`frontier/${page}.html`), /<link rel="stylesheet" href="people\/leaders\.css">/);
   // the two words the phrase breaking still cuts are kept whole
-  assert.match(src, /split\(\/\(となりの\|落として\)\/\)/);
-  assert.match(src, /chip\(whole\(turnTermsOn\(\)/);
-  assert.match(src, /whole\(L`前に見た範囲です。土地と村を、色を落として描きます。`\)/);
+  assert.match(src, /chip\(unparted\(turnTermsOn\(\)/);
+  assert.match(src, /unparted\(L`前に見た範囲です。土地と村を、色を落として描きます。`\)/);
+  assert.equal(String(unparted('色を落として描きます。となりの農場は')[1]), '<span class="nowrap">落として</span>'); assert.equal(String(unparted('。となりの農場は')[1]), '<span class="nowrap">となりの</span>');
   assert.match(rule('.nowrap'), /white-space: nowrap/);
 });
 

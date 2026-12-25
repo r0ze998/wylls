@@ -9,6 +9,7 @@
 import { icon } from './icons.mjs';
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
+import { unparted } from '../../lang/ja-lines.mjs';
 import { factionName, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, hostsIn } from '../fland.mjs';
 import { miniCardUrl } from '../people/minis.mjs';
@@ -268,9 +269,6 @@ export function renderBrief(FS, terrainOf) {
     <button type="button" class="btn small" data-act="sel-open">${L`詳しく見る`}</button><button type="button" class="btn small quiet" data-act="sel-clear" aria-label="${L`選択を外す`}">${icon('close')}</button></div>`;
 }
 
-/** (p3-inspect-phone-readability) Two Japanese words the browser's own phrase breaking still cuts (「と / なりの」, 「落と / して」), kept whole; any other text as it is. */
-const whole = text => String(text).split(/(となりの|落として)/).map((s, i) => (i % 2 ? html`<span class="nowrap">${s}</span>` : s));
-
 /**
  * The inspector: a compact card with the name first (the village, the camp or the land, then
  * where it is), who holds it, the actions that make sense there, the hosts on the tile and what
@@ -323,7 +321,7 @@ export function render(FS, terrainOf, activities = null) {
   const waterRule = t?.terrain === 'Water' && Number.isFinite(FS?.sample?.water?.fish) ? FS.sample.water : null;
   // (war-per-turn-rates, owner Q-LPT-8 (a): every figure of it is a rate — per turn in the War, clock.mjs rateShown)
   const wr = n => fmtNum(rateShown(n));
-  if (waterRule) chips.push(chip(whole(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
+  if (waterRule) chips.push(chip(unparted(turnTermsOn() ? L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${wr(waterRule.fish)}/ターン（最大 +${wr(waterRule.fishMax)}）。となりの農場は食料 +${wr(waterRule.farm)}、造幣所は金 +${wr(waterRule.mint)}`
     : L`湖：${fmtNum(waterRule.fishReach)} マス以内の村は食料 +${fmtNum(waterRule.fish)}/時（最大 +${fmtNum(waterRule.fishMax)}）。となりの農場は食料 +${fmtNum(waterRule.farm)}、造幣所は金 +${fmtNum(waterRule.mint)}`), 'ok', 'check'));
   // every chip explains itself (UX design 12.6; the second check: the viewer's own village carried 「シンダー 敵対」 with
   // nothing to say whose stance toward whom). On another nation's village the chip says how that nation stands toward
@@ -361,7 +359,7 @@ export function render(FS, terrainOf, activities = null) {
     ${cardHead({ id: 'inspect-title', ic: mark, pic: held ? villageDrawn(site.faction, site.tier ?? 0) : null, title: name ?? provinceName(FS, m.p, m.q), sub: name ? where : m.wide ? wideRingText(m.ring) : ringText(m.place, m.ring), side })}
     ${site?.owner ? html`<p class="inspect-owner">${personChip(site.owner, site.faction, { size: 44, full: true, own: !!site.mine, note: L`この村の領主` })}</p>` : ''}
     ${chips.length ? html`<p class="fact-chips">${chips}</p>` : ''}
-    ${m.opened && m.level < 3 ? html`<p class="insp-survey">${chip(m.level === 2 ? L`測量済み` : L`未測量`, '', 'chart')} <span class="muted">${m.level === 2 ? whole(L`前に見た範囲です。土地と村を、色を落として描きます。`) : L`まだ見ていない範囲です。地形だけを図にしています。`}</span></p>` : ''}
+    ${m.opened && m.level < 3 ? html`<p class="insp-survey">${chip(m.level === 2 ? L`測量済み` : L`未測量`, '', 'chart')} <span class="muted">${m.level === 2 ? unparted(L`前に見た範囲です。土地と村を、色を落として描きます。`) : L`まだ見ていない範囲です。地形だけを図にしています。`}</span></p>` : ''}
     ${main.length ? html`<div class="actions insp-acts">${main.map((a, i) => btn({ ...a, primary: a.primary && i === main.findIndex(x => x.primary) }))}</div>` : ''}
     ${hosts}${doing}
     ${s1On() && FS.mode === 'play' && t && (m.level === 3 || ownHostsOn(FS, m.p, m.q, t.idx).length || raidOffers(FS).some(r => r.p === m.p && r.q === m.q && r.tile === t.idx)) ? renderS1Tile(FS, { p: m.p, q: m.q, idx: t.idx }) : ''}

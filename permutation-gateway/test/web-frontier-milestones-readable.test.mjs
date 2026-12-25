@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { titleLines } from '../../permutation-server/web/lang/ja-lines.mjs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const bare = f => web(f).replace(/\/\*[\s\S]*?\*\//g, ''), css = bare('frontier/frontier.css'), src = web('frontier/hud/milestones.mjs');
@@ -20,8 +21,10 @@ test('Japanese words stay whole at the end of a line, in the banner and in the t
 });
 
 test('every title goes through titleOf, which keeps the words of a place whole', () => {
-  const body = src.match(/const titleOf = m => (.*);\n/)?.[1] ?? '';
-  for (const rule of ["'：\\u200b'", "'第\\u2060'", "'方\\u2060面・\\u200b$1\\u2060州'"]) assert.ok(body.includes(rule), rule);
+  assert.match(src, /const titleOf = m => titleLines\(TEXT\[m\.kind\]\?\.title\(m\) \?\? ''\);\n/);
+  assert.equal(titleLines('最初の勝利：シンダー方面・第104輪の州'), '最初の勝利：\u200bシンダー方\u2060面・\u200b第\u2060104輪の\u2060州');
+  assert.equal(titleLines('第12輪がひらいた'), '第\u206012輪がひらいた');
+  assert.equal(titleLines('First victory: Cinder side, ring 104'), 'First victory: Cinder side, ring 104');
   assert.equal(src.match(/\btitleOf\((m|x)\)/g).length, 2, 'the banner and the timeline');
   assert.equal(src.match(/\.title\(/g).length, 1, 'no other way to a title');
 });
