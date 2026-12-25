@@ -6,9 +6,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createStateStore } from '../src/config.mjs';
 import { loadFrontierConfig, persistInitialRelayState, requireExistingRelayFiles, validateAgentDepositSends, validateRelayRecords } from '../src/frontier/config.mjs';
-import { QUOTA, QuotaBook } from '../src/frontier/quota.mjs';
-import { sponsor } from '../src/frontier/routes/relay.mjs';
-import { RateLimiter, ReplayCache } from '../src/guards.mjs';
 
 function fixture(t, extra = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'relay-resume-'));
@@ -82,99 +79,6 @@ test('resume rejects malformed budget, used-invite and faucet values while accep
     writeFileSync(resume.stateFile, JSON.stringify(state));
     assert.throws(() => requireExistingRelayFiles(resume), /invalid; refusing resume/);
   }
-});
-
-// launch lane 2 (2026-12-25): whatever the relay itself writes must let the same gateway start again. The relay learned a
-// third final outcome, `expired` (a dropped send, proven by fateOf: Q-RPB-2 (a)), and the loader did not, so ONE dropped
-// send kept a restarted gateway down.
-const SIG = '1'.repeat(64); // fixed 64-byte test value
-const PAYER = '11111111111111111111111111111111';
-const openSend = extra => ({ status: 'submitted', signature: SIG, lastValidBlockHeight: 150, feePayer: PAYER, slotFloor: 77,
-  kind: 'Join', quotaKey: 'addr:203.0.113.9', day: 3, moved: '2600960', ...extra });
-
-/** The relay's own path closes the open send of PAYER while it takes another transaction; stops before anything is signed. */
-async function relayClosesOpenSend(store, connection) {
-  const ctx = {
-    store, connection, addresses: { season: 'season' }, pool: { has: k => k === PAYER },
-    relayed: new ReplayCache(), limiter: new RateLimiter(), quota: new QuotaBook({ store }), blockhashes: {},
-    chain: { season: async () => { throw new Error('stop: far enough'); } },
-  };
-  const shape = { name: 'Harvest', kind: 'settle', authority: null, feePayer: PAYER, accounts: { season: 'season' } };
-  await assert.rejects(sponsor(ctx, { ip: '203.0.113.9' }, { tx: { message: new Uint8Array([1]), signers: [], signatures: [] }, wire: null, shape }), /stop: far enough/);
-}
-
-test('restart: the relay closes a landed, a failed and a dropped send, and a gateway holding any of them starts again', async t => {
-  const chain = { getBlockHeight: async () => 151, getTransaction: async () => null, getFirstAvailableBlock: async () => 50 };
-  for (const [outcome, status] of [['landed', { confirmationStatus: 'finalized', err: null }], ['failed', { confirmationStatus: 'finalized', err: { InstructionError: [0, 'Custom'] } }], ['expired', null]]) {
-    const { resume, store } = fixture(t);
-    store.state.relayPending[`sig:${SIG}`] = openSend();
-    store.save();
-    assert.doesNotThrow(() => requireExistingRelayFiles(resume), 'the open send itself never stopped a restart');
-    await relayClosesOpenSend(store, { ...chain, getSignatureStatuses: async () => ({ value: [status] }) });
-    const saved = JSON.parse(readFileSync(resume.stateFile, 'utf8')).relayPending[`sig:${SIG}`];
-    assert.deepEqual([saved.status, saved.outcome], ['finalized', outcome], 'written by the relay itself');
-    assert.doesNotThrow(() => requireExistingRelayFiles(resume), `restart with a send that ${outcome}`);
-  }
-});
-
-test('restart: a send whose RPC answer came after another request had closed it stays open and does not stop a restart', async t => {
-  // sponsor() writes `submitted` when its own RPC answer arrives; a slow answer finds the record already closed.
-  for (const status of ['submitted', 'unknown']) {
-    const { resume, store } = fixture(t);
-    store.state.relayPending[`sig:${SIG}`] = openSend({ status, outcome: 'landed' });
-    store.save();
-    assert.doesNotThrow(() => requireExistingRelayFiles(resume), status);
-    // …and it is open: the relay asks the chain again before it uses that payer
-    let asked = 0;
-    await relayClosesOpenSend(store, { getSignatureStatuses: async () => { asked++; return { value: [{ confirmationStatus: 'finalized', err: null }] }; } });
-    assert.equal(asked, 1);
-    assert.equal(store.state.relayPending[`sig:${SIG}`].status, 'finalized');
-  }
-});
-
-test('restart: a state file from before the per-payer records loads (no feePayer, no slotFloor, open and closed sends together)', t => {
-  const { resume, store } = fixture(t);
-  const old = i => ({ signature: SIG, lastValidBlockHeight: 400_000_000 + i, kind: i % 2 ? 'PlaceHome' : 'Join', quotaKey: `citizen:${PAYER}`, day: 1, moved: i % 2 ? '7152640' : '2600960' });
-  for (let i = 0; i < 11; i++) store.state.relayPending[`msg:${String(i).padStart(64, '0')}`] = { status: 'finalized', outcome: 'landed', ...old(i) };
-  store.state.relayPending[`sig:${SIG}`] = { status: 'submitted', ...old(12) };
-  store.state.quota[`citizen:${PAYER}`] = { day: 4, left: 60, lamports: 0 };
-  store.state.sponsorJoin = { day: '2026-12-25', count: 0, lamports: 0, wallets: {}, ips: {}, guests: {}, villages: { count: 0, ips: {} },
-    acts: { count: 84, lamports: 840_000, wallets: { [PAYER]: 84 }, ips: { '0123456789abcdef': 84 } } };
-  store.state.sponsorVillageDone = { wallets: { [PAYER]: '2026-12-20' }, guests: {} };
-  store.save();
-  assert.doesNotThrow(() => requireExistingRelayFiles(resume));
-});
-
-test('restart: transactions given back over the game midnight leave a quota above the burst, and the gateway starts again', t => {
-  const { resume, store } = fixture(t);
-  const quota = new QuotaBook({ store }), key = 'addr:203.0.113.9', day = 9;
-  store.state.quota[key] = { day, left: QUOTA.burst, lamports: 0 };
-  for (let i = 0; i < 3; i++) quota.charge(key, { day });          // three being checked when the day ends
-  quota.charge(key, { day: day + 1 });                                // the first one of the new day
-  for (let i = 0; i < 3; i++) quota.refund(key, { day });          // the three are refused, each given back
-  assert.ok(store.state.quota[key].left > QUOTA.burst, `${store.state.quota[key].left}`);
-  store.save();
-  assert.doesNotThrow(() => requireExistingRelayFiles(resume));
-});
-
-test('restart: a record no relay writes is still refused', t => {
-  const { resume, store } = fixture(t);
-  const refused = (what, mutate) => {
-    const state = structuredClone(store.state);
-    state.relayPending[`sig:${SIG}`] = openSend({ status: 'finalized', outcome: 'expired' });
-    state.quota['addr:203.0.113.9'] = { day: 3, left: 5, lamports: 0 };
-    mutate(state.relayPending[`sig:${SIG}`], state);
-    writeFileSync(resume.stateFile, JSON.stringify(state));
-    assert.throws(() => requireExistingRelayFiles(resume), /invalid; refusing resume/, what);
-  };
-  for (const outcome of ['pending', 'unknown', 'cleared', 'Expired', '', null, undefined, 1, ['expired']]) {
-    refused(`finalized as ${JSON.stringify(outcome)}`, a => { a.outcome = outcome; });
-    if (outcome !== undefined) refused(`open with ${JSON.stringify(outcome)}`, a => { a.status = 'submitted'; a.outcome = outcome; });
-  }
-  refused('an unknown status', a => { a.status = 'expired'; });
-  refused('no signature', a => { delete a.signature; });
-  refused('no lifetime', a => { a.lastValidBlockHeight = null; });
-  refused('a quota nobody can hold', (a, s) => { s.quota['addr:203.0.113.9'].left = 2 * QUOTA.burst + 1; });
 });
 
 test('agent resume refuses a missing or malformed signed-deposit journal', () => {
