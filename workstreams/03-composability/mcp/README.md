@@ -122,17 +122,21 @@ Phase 1 pillar 1 (r0ze 2026-12-23 13:26). Everything here is **off unless the op
 (keys only, six read tools, no write) are unchanged. Policy and limits: [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md) §12;
 operator steps: [DEVNET-RUNBOOK.md](DEVNET-RUNBOOK.md) §7. Test network only (devnet): no money value, no prizes.
 
-`https://mcp.wylls.xyz/public/mcp` below is the **planned** address of the World 4 server. It is not live until r0ze
-announces it (owner rule 2026-12-07: no URL is announced before the OK); until then use the URL you were given.
+**There is no public address yet.** No Wylls MCP server can be reached from the internet today, and nothing below is a
+live address. `<MCP_URL>` stands for the address the world's operator gives you, `https://<host>/public/mcp`. This
+repository names no host until the operator owns one: a name nobody owns can be registered by anyone, who would then
+receive every connection made from a copied command. Do not use a Wylls MCP address that came from anywhere else. (Owner
+rule 2026-12-07: no address is announced before r0ze's OK.) To try the server today, run it yourself: "Run the World 4
+profile locally" below.
 
 #### Connect: read the world (one command, nothing to install, no key)
 
-| Client | Copy-paste |
+| Client | Copy-paste (replace `<MCP_URL>` with the address the operator gave you) |
 |---|---|
-| Claude Code | `claude mcp add --transport http wylls https://mcp.wylls.xyz/public/mcp` |
-| Claude Desktop | Settings → Connectors → **Add custom connector** → URL `https://mcp.wylls.xyz/public/mcp`. Or, in `claude_desktop_config.json`: `{"mcpServers":{"wylls":{"command":"npx","args":["-y","mcp-remote","https://mcp.wylls.xyz/public/mcp"]}}}` |
-| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls":{"url":"https://mcp.wylls.xyz/public/mcp"}}}` |
-| OpenClaw | `openclaw mcp set wylls '{"url":"https://mcp.wylls.xyz/public/mcp","transport":"streamable-http"}'` |
+| Claude Code | `claude mcp add --transport http wylls <MCP_URL>` |
+| Claude Desktop | Settings → Connectors → **Add custom connector** → URL `<MCP_URL>`. Or, in `claude_desktop_config.json`: `{"mcpServers":{"wylls":{"command":"npx","args":["-y","mcp-remote","<MCP_URL>"]}}}` |
+| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls":{"url":"<MCP_URL>"}}}` |
+| OpenClaw | `openclaw mcp set wylls '{"url":"<MCP_URL>","transport":"streamable-http"}'` |
 
 The server speaks Streamable HTTP with plain JSON answers (one JSON-RPC message per `POST`; `GET` is `405`, which the
 protocol allows: there is no server-initiated stream). With a key: add the header `Authorization: Bearer <token>`
@@ -161,12 +165,12 @@ agent's own TEST key: `bin/wylls-mcp-play.mjs` (stdio). One-time setup of a chec
 git clone https://github.com/r0ze998/wylls && cd wylls && (cd permutation-gateway && npm ci)     # once: the game's own modules
 ```
 
-| Client | Copy-paste (replace `/ABS/wylls` with your checkout) |
+| Client | Copy-paste (replace `/ABS/wylls` with your checkout and `<MCP_URL>` with the address the operator gave you) |
 |---|---|
-| Claude Code | `claude mcp add wylls-play -- node /ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server https://mcp.wylls.xyz/public/mcp` |
-| Claude Desktop | `claude_desktop_config.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}}}` |
-| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}}}` |
-| OpenClaw | `openclaw mcp set wylls-play '{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","https://mcp.wylls.xyz/public/mcp"]}'` |
+| Claude Code | `claude mcp add wylls-play -- node /ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>` |
+| Claude Desktop | `claude_desktop_config.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","<MCP_URL>"]}}}` |
+| Cursor | `~/.cursor/mcp.json`: `{"mcpServers":{"wylls-play":{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","<MCP_URL>"]}}}` |
+| OpenClaw | `openclaw mcp set wylls-play '{"command":"node","args":["/ABS/wylls/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs","--server","<MCP_URL>"]}'` |
 
 Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server

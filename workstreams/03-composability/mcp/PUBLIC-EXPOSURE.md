@@ -368,7 +368,10 @@ to them (Q-P1MCP-2).
   (b) writes need an operator-issued key; (c) other numbers.
 - **Q-P1MCP-3 Going from `dry-run` to `on`.** ★ (a) deploy `dry-run` first, read the audit log for a day, then `on`
   with the halt file ready; (b) `on` at once.
-- **Q-P1MCP-4 The host name `mcp.wylls.xyz`** needs the domain on r0ze's Cloudflare account and a named tunnel
-  (runbook §3); the docs name it as planned. ★ (a) create it and announce after the smoke passes; nothing is announced before.
+- **Q-P1MCP-4 The public host name.** It needs a domain that r0ze owns, on r0ze's Cloudflare account, and a named tunnel
+  (runbook §3). No such domain is owned today, so there is no public address and no document names one (2026-12-25: the
+  README's connect commands had named the planned host; a name nobody owns can be registered by anyone, so they were
+  removed, and `test/docs-hosts.test.mjs` keeps such a name out). ★ (a) buy the domain, create the tunnel, and announce the
+  address after the smoke passes; nothing is announced before.
 - **Q-P1MCP-5 "1 command" without a checkout** (`npx …`) means publishing the bridge and the game's client modules as an
   npm package: an outward-facing release. ★ (a) later, after the first external agents have played from a checkout; (b) now.
