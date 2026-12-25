@@ -123,7 +123,8 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
 ## 7. World 4: open reads, world tools and sponsored play (p1-mcp-world4-public, 2026-12-23)
 
 Policy and limits: PUBLIC-EXPOSURE.md §12. World 3's deployment above is unchanged (its env file sets none of the new
-lines). World 4 gets its **own** server process, directory, port, audit log and (planned) host `mcp.wylls.xyz`.
+lines). World 4 gets its **own** server process, directory, port, audit log and host name. **It has no host name yet**: it
+needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
    edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
