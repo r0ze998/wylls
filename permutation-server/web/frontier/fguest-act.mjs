@@ -15,7 +15,8 @@
 // ordinary devnet act status route. When the POST gets no answer at all there is nothing to follow — that is said as
 // such (`SponsoredActNoAnswer`), never as "not sent".
 import { localActIntentOf, localActMessage, postLocalAct, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
-import { DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_PATH, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_COMMANDS, sponsoredActMessage } from './fsponsored-act.mjs';
+import { localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch } from './flocalplay-march.mjs';
 import { wireTransaction } from '../sdk/solana-tx.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64 } from '../sdk/bytes.mjs';
@@ -113,3 +114,12 @@ export async function submitSponsoredAct({ name, v, fields }, { allowed, identit
     return no('SponsoredActNoAnswer', { sent: true });
   }
 }
+
+/**
+ * (launch-lane3) What fguest-march.mjs uses of the files above, handed to it as `parts` (createSponsoredMarchSender): it comes
+ * after the first load, and importing them itself would cut the page's one big file into pieces, 2 KiB more for every visitor.
+ * `postSponsoredMarch`: one bounded POST to the fee-paid march route (never a retry, never credentials).
+ */
+export const SPONSORED_MARCH_PARTS = Object.freeze({ contextSchema: DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, submitSchema: DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA,
+  sponsoredActMessage, localMarchIntentOf, localMarchMessageOf, localMarchBinding, postLocalMarch,
+  postSponsoredMarch: (origin, body, opts = {}) => postSponsored(origin, DEVNET_SPONSORED_MARCH_PATH, body, opts) });

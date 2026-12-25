@@ -76,7 +76,7 @@ import * as localAct from './flocalplay-act.mjs';
 import * as devnetPlayMod from './fdevnetplay.mjs';
 // (p2-w4-guest-join-jp-audit: a devnet visitor with no key app — the browser key, and the fee-paid acts it sends)
 import { BROWSER_KEY_NAME, browserKeyScope, currentBrowserKey, openBrowserKey } from './fbrowserkey.mjs';
-import { guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
+import { SPONSORED_MARCH_PARTS, guestMarchClosedText, submitSponsoredAct } from './fguest-act.mjs';
 import { sponsorStatus, sponsorAgainMs, sponsorUnread } from './realworld.mjs';
 import { keptRefusal, loadAgainTexts, waitNamed } from './fagain.mjs';
 import * as devnetResearch from './fdevnet-research.mjs';
@@ -822,7 +822,7 @@ async function devnetMarchSenderNow() {
   if (guest && (!kit || !browserKeyNow() || bk.wallet !== FS.wallet?.address)) return null;
   if (!devnetMarchSender || devnetMarchKey !== `${bk.wallet}|${key}|${guest}`) {
     devnetMarchKey = `${bk.wallet}|${key}|${guest}`;
-    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ allowed: devnetGate, on: marchPaysNow,
+    devnetMarchSender = guest ? Object.freeze({ book: bk, guest: true, sender: kit.createSponsoredMarchSender({ parts: SPONSORED_MARCH_PARTS, allowed: devnetGate, on: marchPaysNow,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null, session: () => browserKeyNow()?.session ?? null,
       lane: localMarch.devnetMarchLane(devnetPlay.seasonId), storage: bk.storage, bookKey: key, flush: () => bk.flush() }) }) : Object.freeze({ book: bk, sender: localMarch.createLocalMarchSender({ allowed: devnetGate, open: () => devnetGate().ok === true,
       identity: () => devnetOwn()?.identity ?? null, rulesetHash: seasonRulesetHex, signer: () => devnetOwn()?.signer ?? null,
