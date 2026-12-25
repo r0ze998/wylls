@@ -192,7 +192,7 @@ What the client then sees: the server's read tools unchanged, plus three:
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today, and your marches: on their way, and how the last ones ended |
+| `play_status` | your public address and nation, whether you have entered and have a village, its stores, works and reserve, your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, and how your last marches ended |
 | `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: whose keep, its guard, when the army arrives |
 | `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
@@ -210,7 +210,8 @@ How it works, and what it cannot do:
   public server was given a number of them (`WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY`). Then `play_options` offers at most one: an army of the
   player's to the keep that ⑬'s war rule picks (`resident/local/war.mjs`: a keep of its nation that is being taken; else
   one within 3 provinces whose guard the army beats 1.5 times). `play_act` sends it only while whose keep it is, its guard and how far it is
-  are still what the player was shown (the port keeps the keep's place to itself),
+  are still what the player was shown (the port keeps the keep's place to itself; once the army has left, the bridge tells it from
+  the port's memory in the player's own folder),
   and a march whose answer was lost is never sent again. The page's own march client builds it, sealed until it arrives.
   `<dir>/devnet-marches.json` tells where the armies go: keep that folder to yourself. The player's words for it are
   `src/play-march.mjs`.

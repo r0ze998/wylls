@@ -6,14 +6,17 @@
 // rule (resident/local/war.mjs). The port keeps to itself WHERE an army goes, because a resident's log is public. This
 // bridge talks to the one player whose army it is, on that player's own machine: it says all the port tells it
 // (`places()`: `{next: {id, to} | null, marches: [{host, kind, to, troops, turn, arriveBell, end}]}`; a port without it is
-// fine: then the nation, the guard and the distance are said).
-import { NATION_NAMES } from './world-guide.mjs';
+// fine: then the nation, the guard and the distance are said, and once the army has left, the place, from the port's memory
+// in the player's own folder).
+import { NATION_NAMES, UNITS } from './world-guide.mjs';
 
 const nation = id => NATION_NAMES[id] ?? null;
 const whole = n => (Number.isFinite(Number(n)) ? Math.floor(Number(n)) : null);
 const turns = n => `${n} turn${n === 1 ? '' : 's'}`;
 const spot = to => ({ p: to.p, q: to.q, tile: to.tile });
 const idOf = m => `${m.kind === 'defend' ? 'defend' : 'march'}:${m.host}`;
+/** ⑬'s and the page's texts say castle, the guide and everything else here keep. */
+export const keepWords = text => (typeof text === 'string' ? text.replace(/castle/g, 'keep') : text);
 /** A choice of `play_act` that sends an army. */
 export const isMarch = choice => /^(march|defend):/.test(String(choice));
 
@@ -47,7 +50,7 @@ export function tellMarch(war, places = null) {
  */
 export function musterFor(rule, own) {
   if (!rule.held || !own || own.held) return rule;
-  return { ...own, why: `${own.why ?? 'form an army'} (not suggested yet: ${rule.held.join('; ').replace(/castle/g, 'keep')})` };
+  return { ...own, why: `${own.why ?? 'form an army'} (not suggested yet: ${rule.held.join('; ')})` };
 }
 
 /** The note of `play_options` on marches when none is among the options, else null. `war`: the look; null: this bridge was started without marches. */
@@ -60,7 +63,7 @@ export function marchNote(war) {
 }
 /** What to expect after a march that left, or that may have; nothing to add for one that did not. `taken`: the relay took it and named its transaction. */
 export function marchNext(outcome, march, taken = false) {
-  if (outcome === 'landed') return { next: `It is on its way and arrives in turn ${march.arriveTurn}; where it goes stays sealed until then. play_status says how it ended.` };
+  if (outcome === 'landed') return { next: `It is on its way${march.to ? ` to the keep of province ${march.to.p},${march.to.q}` : ''} and arrives in turn ${march.arriveTurn}; ${march.to ? 'nobody else sees where it goes' : 'where it goes stays sealed'} until then. play_status says how it ended.` };
   if (outcome === 'unknown' && taken) return { next: 'The operator\'s relay took it, and the chain has not confirmed it yet: no other march is ordered until it has. play_status says what became of it.' };
   if (outcome === 'unknown') return { next: 'Whether it left is not known yet: no other march is ordered until it is. play_status says what became of it.' };
   return {};
@@ -95,6 +98,23 @@ export function marchNews(l) {
  * tool was asked then, and a desktop client starts a new bridge with every session, so lines of earlier starts count too.
  */
 export const newsOf = (lines, season) => lines.filter(l => l?.season === season).map(marchNews).filter(Boolean);
+
+/** The states of an army in its player's record (frontier-abi layout/province.rs, entry STATE); 1: it stands there. */
+const FORMING = 2, GONE = 3;
+/**
+ * The player's own armies in turn `turn` for `play_status`, from the herald's record of the player (`/h/me`: `hosts`,
+ * `transits`): where each one stands or forms, or when it arrives and, as far as `places` says, where. In the turn it leaves the
+ * record still has it at home, and after its arrival `transits` holds it a little longer: the turn it arrives in tells the two apart.
+ */
+export function armiesOf(record, turn, places = null) {
+  const on = new Map((record?.hosts ?? []).map(h => [String(h.id), h])), way = new Map((record?.transits ?? []).map(t => [String(t.host), t]));
+  return [...new Set([...on.keys(), ...way.keys()])].map(id => {
+    const h = on.get(id), t = way.get(id), m = places?.marches?.findLast(x => !x.end && String(x.host) === id) ?? null, unit = UNITS[h?.unit]?.name;
+    const what = { id, ...(unit ? { unit } : {}), ...(h ? { troops: whole(h.troops / 1000) } : m ? { troops: whole(m.troops) } : {}) };
+    if (!h || h.state === GONE || turn <= t?.arriveBell) return { ...what, onTheWay: true, ...(m ? { to: spot(m.to) } : {}), ...(t ? { arriveTurn: t.arriveBell } : {}) };
+    return { ...what, at: { p: h.province[0], q: h.province[1], tile: h.tile }, ...(h.state === FORMING ? { forming: true } : {}) };
+  });
+}
 
 /** The marches of `play_status`. `view`: the port's; `news`: newsOf. */
 export function marchesView(view, places, news) {

@@ -23,7 +23,7 @@
 // The package-free plumbing (arguments, the server client, the shim, the tool texts, stdio) is src/play-remote.mjs.
 // KEY-FREE module: the two keys are `{address, signMessage}` objects made by the caller (bin: key files, mode 0600).
 import path from 'node:path';
-import { existsSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
+import { existsSync, appendFileSync, readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { chainSecondsOf } from '../examples/external-resident/public.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
@@ -35,7 +35,9 @@ import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.
 import { localCandidates, localRule, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
-import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, chosenWar } from './play-march.mjs';
+import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
+import { BUILDINGS, UNITS } from './world-guide.mjs';
+import { queueNow } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 
 export * from './play-remote.mjs';
 export * from './play-march.mjs';
@@ -65,6 +67,24 @@ function marchLines(file, most = 512 * 1024) {
     // (a line cut in two, at the start of the piece or by a crash, is none)
     return b.toString('utf8').split('\n').flatMap(t => { try { const l = JSON.parse(t); return l?.step === 'march' ? [l] : []; } catch { return []; } });
   } catch { return []; } finally { if (fd !== null) closeSync(fd); }
+}
+
+/**
+ * Where this player's marches go, from the march port's own memory in the player's folder (13-citizens resident/devnet/march.mjs
+ * openMarchMemory), in the shape of its `places()`; null when there is none for this world or it is of another format. The keep
+ * of the march on offer is not in it.
+ */
+function placesKept(dir, season) {
+  try {
+    const m = JSON.parse(readFileSync(path.join(dir, 'devnet-marches.json'), 'utf8'));
+    return m.schema === 'ws13-devnet-marches-v1' && m.season === season ? { next: null, marches: m.marches } : null;
+  } catch { return null; }
+}
+/** What the village has under way, and its troops that are in no army (`obs`: the observation). */
+function villageNow(obs) {
+  const name = item => (item === 7 ? 'the next village tier' : BUILDINGS.find(b => b.item === item)?.name ?? null);
+  return { building: queueNow(obs.settled, obs.nowSecs).map(w => ({ what: name(w.item), doneInTurn: bellOf(obs.genesisTs, w.doneAt) })),
+    reserve: Object.fromEntries(UNITS.map(u => [u.name, Number(obs.settled?.reserve?.[u.id] ?? 0)]).filter(([, n]) => n > 0)) };
 }
 
 /**
@@ -111,7 +131,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
       const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;
       let lastObs = null;
-      const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: perDay > 0, deps: { getJson } });
+      const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, deps: { getJson } });   // (`war`: with the player's own record, its armies are in it)
       const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) lastObs = x; return x; };
       const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs: createSigMap(dir), hasHolding: () => !!lastObs?.holding, marches, log: out, fetch: shim,
         ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
@@ -127,9 +147,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   /** The same where the suggestion has become another one than the player was told (`was`: that one's id; `rule`: the one of now; `line`: its line in the options). */
   const moved = (was, rule, line) => (rule.choice === 'wait' ? `nothing was sent: what is suggested has changed: you were told "${was}", now it is to wait (${rule.why}); play_options says what holds each order back`
     : `not sent: what is suggested has changed: you were told ${was === rule.choice ? 'of another march (its keep, its guard or the way there was another)' : was === 'wait' ? 'to wait' : `"${was}"`}, now it is "${rule.choice}" (${line?.why ?? rule.why}). Ask for "${rule.choice}" to send it`);
-  /** Where the port says the player's own armies go, or null (a port without that word). */
-  const placesOf = W => { try { return W.marches?.places?.() ?? null; } catch { return null; } };
-  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: c.why ?? null, ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held } : {}) });
+  /** Where the player's own armies go: by the port's word, or by what it keeps of those that left. */
+  const placesOf = W => { try { return W.marches?.places?.() ?? placesKept(dir, W.w.identity.seasonAddress); } catch { return null; } };
+  const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: keepWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(keepWords) } : {}) });
   const journalTail = st => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([, l]) => ({ turn: l.bell, order: l.order, state: l.state, code: l.code ?? null }));
 
   async function look() {
@@ -155,9 +175,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     await warOf(W, obs);   // (how the marches that arrived ended is found by a look)
     const st = W.store.state, sv = W.server?.server ?? null, mv = W.marches?.view();
     return { ...(sv?.mode === 'dry-run' ? { dryRun: DRY_RUN_AHEAD } : {}), you: { address: keys.wallet.address, sessionAddress: keys.session.address, nation: W.nation, entered: obs.joined === true, village: obs.holding ?? null,
-      stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null },
+      stores: obs.stores ? obs.stores.map(s => ({ resource: storeName(s.resource), value: Math.floor(Number(s.value)), perHour: s.perHour, cap: s.cap })) : null,
+      ...(obs.holding ? { ...villageNow(obs), armies: armiesOf(obs.me?.record, obs.bell, placesOf(W)) } : {}) },
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
-    operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today } : null,
+    operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together' } : null,
     ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
     mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
     notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
@@ -210,7 +231,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
     const decide = said.find(l => l.step === 'decide'), acted = said.find(l => l.step === 'act');
     const res = { did: r.did, turn: r.bell ?? null, ...(r.why ? { why: r.why } : {}), ...(r.until !== undefined ? { until: r.until } : {}) };
-    const changed = war?.changed() ?? null, march = r.order === MARCH_ORDER ? offered?.find(x => x.id === picked)?.march ?? null : null;
+    const changed = war?.changed() ?? null, line = r.order === MARCH_ORDER ? offered?.find(x => x.id === picked)?.march ?? null : null;
+    // (an army that left just now, or may have, is in the port's memory with the place it goes to; one that did not is not)
+    const gone = line && placesOf(W)?.marches?.findLast(m => !m.end && m.turn >= r.bell && String(m.host) === picked.split(':')[1]), march = line && gone ? { ...line, to: { ...gone.to } } : line;
     if (r.did === 'act') Object.assign(res, { order: r.order, outcome: r.outcome, sent: r.outcome === 'unknown' ? (TAKEN.test(acted?.detail ?? '') ? true : null) : !['refused', 'not-sent'].includes(r.outcome), code: saidCode(acted?.code, acted?.detail), detail: acted?.detail ?? null });
     else if (changed && r.did === 'wait') {
       Object.assign(res, { sent: false, why: `not sent: ${changed.why}. Ask for "${changed.aim.id}" to send it`, nowOnOffer: { id: changed.aim.id, ...changed.march } });
@@ -232,7 +255,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     if (r.did === 'act' && res.sent !== false) told = null;
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     if (dryRuns > dryBefore) Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS });
-    return { ...res, log: said };
+    // (what the built-in rule saw and weighed is in decisions.jsonl, line by line: the answer has the order's own lines only)
+    return { ...res, log: said.map(({ seen, assessment, candidates, ...l }) => l) };
   };
 
   const isHalted = () => existsSync(path.join(dir, 'HALT'));

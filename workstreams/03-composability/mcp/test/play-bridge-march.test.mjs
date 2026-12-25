@@ -8,13 +8,13 @@
 //   M6 the answer is lost: never sent again     M7 what the player chose is not put off for a march; a late province is told
 //   M8 only while it is the march it was shown   M9 the words     M10 an army of 100 can still be formed
 //   M11 how a march ended is told after a restart too     M12 taken by the relay is sent     M13 a turn that can only be waited out
-//   M14 "suggested" goes only while it is what the player was last told
+//   M14 "suggested" goes only while it is what the player was last told     M15 what the player has: works, reserve, armies
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { marchWorld, keepsNear, onlyKeeps } from '../e2e/march-world.mjs';
-import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, otherThanTold } from '../src/play-bridge.mjs';
+import { marchRefusal, chosenWar, aimOf, sameAim, tellMarch, marchNote, marchNews, marchNext, marchesView, newsOf, musterFor, armiesOf, otherThanTold } from '../src/play-bridge.mjs';
 import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
 
@@ -48,21 +48,31 @@ test('M1 where marches are open: offered with whose keep and how strong, sent on
   assert.ok(!o.notes.some(n => /^Marches: /.test(n)), 'no word on marches being closed');
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.order, r.outcome, r.sent, r.code], ['act', 'Depart', 'landed', true, null], JSON.stringify(r));
-  assert.deepEqual(r.march, m.march); assert.match(r.next, new RegExp(`arrives in turn ${m.march.arriveTurn}\\b`));
+  // (where it goes is told once it has left, not before)
+  const { to, ...rest } = r.march, id = m.id.split(':')[1];
+  assert.deepEqual(rest, m.march); assert.ok(Number.isInteger(to.p) && Number.isInteger(to.tile), JSON.stringify(r.march));
+  assert.equal(r.next, `It is on its way to the keep of province ${to.p},${to.q} and arrives in turn ${m.march.arriveTurn}; nobody else sees where it goes until then. play_status says how it ended.`);
   // one POST, paid by the operator; of the player's two only the session key's stand-in is on it
   assert.deepEqual([g.op.seen.marches.length, departs(g).length, departs(g)[0].err, departs(g)[0].signers], [1, 1, null, [g.op.payer, p.keys.session.address]]);
   const again = await g.ask('play_options');
   assert.equal(again.canActNow, false, 'one order a turn');
-  const now = (await g.ask('play_status')).marches;
+  const { marches: now, you } = await g.ask('play_status');
   assert.deepEqual([now.open, now.sentToday, now.myLimitPerDay, now.news], [true, 1, 4, undefined]);
+  assert.deepEqual(now.onTheWay, [{ kind: 'march', troops: 500, to, leftInTurn: o.turn, arriveTurn: m.march.arriveTurn }]);
+  assert.deepEqual(you.armies, [{ id, unit: 'Spearman', troops: 500, onTheWay: true, to, arriveTurn: m.march.arriveTurn }]);
   // it arrives and fights, and the player hears how it ended
   const s = await g.until(x => x.marches?.news?.length > 0, { tool: 'play_status', turns: m.march.turnsAway + 3 });
   assert.ok(s, 'the end of the march is told');
   const [news] = s.marches.news, left = Math.floor(g.w.army(m.id.split(':')[1]).troops);
   assert.match(news.says, /^your army of 500 reached the keep of province -?\d+,-?\d+ and held the field and stands there: \d+ left$/);
   assert.ok(left > 400 && left < 500 && news.says.endsWith(`: ${left} left`), `${left}: ${news.says}`);
-  assert.deepEqual([news.keep.heldBy, news.keep.beingTakenBy, news.keep.turnsNeeded], [m.march.heldBy, 'Cinder', 36]);
+  assert.deepEqual([news.keep.heldBy, news.keep.beingTakenBy, news.keep.turnsNeeded, news.to], [m.march.heldBy, 'Cinder', 36, to]);
+  assert.deepEqual(s.you.armies.map(a => [a.id, a.onTheWay, a.at]), [[id, undefined, to]], 'it stands at the keep it was sent to');
   assert.equal(departs(g).length, 1);
+  // (one word for one thing, and an answer that is about the order; the rest is in the player's own log)
+  assert.doesNotMatch(JSON.stringify([o, r, s]), /castle/i);
+  assert.ok(JSON.stringify(r).length < 1500, `${JSON.stringify(r).length} characters`);
+  assert.match(readFileSync(path.join(p.dir, 'decisions.jsonl'), 'utf8'), /"step":"decide".*"candidates":/);
 }));
 
 test('M2 a server in dry run: the march is checked, nothing leaves, the army is not held as perhaps on its way', () => run({ mode: 'dry-run', limits: MARCHES }, async g => {
@@ -250,7 +260,11 @@ test('M9 the words: every end of a march, a keep taken or lost, and what is told
 test('M10 forming an army stays the player\'s choice where marches are open: only the suggestion waits for 300 spearmen', () => run({ limits: MARCHES }, async g => {
   const p = g.player('m10'), H = p.H;
   g.bridge(p);
-  assert.ok(await g.until(mayMarch));
+  const few = (await g.until(mayMarch)).options.find(x => x.kind === 'muster');
+  // (asked for while it is held: the answer says why, without the war rule, which binds only the suggestion)
+  const no = await g.ask('play_act', { choice: few.id });
+  assert.ok(few.held.some(h => /^0 spearmen at home: .* beat a keep's guard$/.test(h)), JSON.stringify(few));
+  assert.equal(no.sent, false); assert.match(no.why, /^not sent: .*0 spearmen: a host needs 100$/); assert.doesNotMatch(JSON.stringify(no), /castle/i);
   H.reserve[0] = 120; g.pass();
   const o = await g.until(r => r.canActNow && r.options.some(x => x.kind === 'muster' && !x.held)), m = o?.options.find(x => x.kind === 'muster');
   assert.ok(m, 'an army of 100 can be formed'); assert.match(m.why, /not suggested yet: 120 spearmen at home: an army of mine starts at 300, enough to beat a keep's guard/); assert.notEqual(o.suggested, m.id);
@@ -336,3 +350,65 @@ test('M14b what counts as told: in its turn, and some minutes after it; an order
   const march = { choice: 'march:7', aim, turn: 40, at };
   assert.deepEqual([otherThanTold(march, now({ choice: 'march:7', aim: { ...aim } })), otherThanTold(march, now({ choice: 'march:7', aim: { ...aim, holder: 4 } })), otherThanTold({ ...march, choice: 'build:1' }, now({ choice: 'build:1', aim: { ...aim, holder: 4 } }))], [false, true, false]);
 });
+
+test('M15 play_status says what the player has: the works and when each is done, the reserve, every army and where it is', async () => {
+  // (with marches closed, and with a bridge that was started without them, all the same)
+  for (const own of [{}, { maxMarchesDay: 0 }]) await run({}, async g => {
+    const p = g.player('m15');
+    g.bridge(p, { limits: own });
+    const at = { p: p.home.p, q: p.home.q, tile: p.H.tile }, first = (await g.ask('play_status')).you;
+    assert.deepEqual([first.building, first.reserve, first.armies.map(a => [a.unit, a.troops, a.at])], [[], {}, [['Spearman', 500, at]]], JSON.stringify(first));
+    const o = await g.until(r => r.canActNow && r.options.some(x => x.id === 'build:3' && !x.held));
+    assert.equal((await g.ask('play_act', { choice: 'build:3' })).outcome, 'landed');
+    p.H.reserve[0] = 120;
+    const { you } = await g.ask('play_status'), [mine] = you.building;
+    assert.deepEqual([you.building.length, mine.what, you.reserve, you.armies.length], [1, 'Mine', { Spearman: 120 }, 1], JSON.stringify(you));
+    assert.ok(mine.doneInTurn > o.turn && mine.doneInTurn < o.turn + 20, `${mine.doneInTurn}`);
+    g.pass((mine.doneInTurn - g.w.turn() + 1) * 600);
+    assert.deepEqual((await g.ask('play_status')).you.building, [], 'done, and off the list');
+  });
+});
+
+test('M15b the armies of a record of the real world\'s herald; a march memory of another format is not read', () => run({ limits: MARCHES }, async g => {
+  const dir = new URL('../../../../frontier-node/crates/agents/fixtures/herald-recorded/h/me/', import.meta.url), records = readdirSync(dir).map(f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))).filter(r => r.hosts?.length);
+  assert.ok(records.length > 3, `${records.length} recorded players with an army`);
+  for (const r of records) for (const [i, a] of armiesOf(r, 0).entries()) {
+    const h = r.hosts[i];
+    assert.deepEqual([a.id, a.troops * 1000 <= h.troops && h.troops < (a.troops + 1) * 1000, typeof a.unit], [h.id, true, 'string'], JSON.stringify(h));
+    assert.ok(a.onTheWay || (a.at.p === h.province[0] && a.at.q === h.province[1] && a.at.tile === h.tile), JSON.stringify(a));
+  }
+  assert.deepEqual(armiesOf(null, 5), []);
+  assert.deepEqual(armiesOf({ hosts: [{ id: '7', province: [1, 2], tile: 3, state: 2, unit: 1, troops: 100_000 }], transits: [{ host: '8', departBell: 4, arriveBell: 9 }] }, 5, { marches: [{ host: '8', to: { p: 0, q: 1, tile: 2 }, troops: 300, end: 'Stays' }] }),
+    [{ id: '7', unit: 'Archer', troops: 100, at: { p: 1, q: 2, tile: 3 }, forming: true }, { id: '8', onTheWay: true, arriveTurn: 9 }], 'where an older march of the same army ended is not where it goes now');
+  // (the turn it leaves in the record has it at home still; the turn after its arrival it stands there, though its march is not wound up yet)
+  const to = { p: 1, q: 2, tile: 3 }, seen = (turn, province, tile, troops, state = 1) => armiesOf({ hosts: [{ id: '9', province, tile, state, unit: 0, troops }], transits: [{ host: '9', departBell: 4, arriveBell: 9 }] }, turn, { marches: [{ host: '9', to, troops: 500 }] });
+  const going = [{ id: '9', unit: 'Spearman', troops: 500, onTheWay: true, to, arriveTurn: 9 }];
+  assert.deepEqual([seen(4, [0, 2], 7, 500_000), seen(5, [0, 2], 7, 500_000, 3), seen(10, [1, 2], 3, 487_300)], [going, going, [{ id: '9', unit: 'Spearman', troops: 487, at: to }]]);
+  assert.deepEqual(armiesOf({ hosts: [{ id: '9', province: [0, 2], tile: 7, state: 3, unit: 0, troops: 500_000 }], transits: [] }, 5), [{ id: '9', unit: 'Spearman', troops: 500, onTheWay: true }]);
+  const p = g.player('m15b');
+  g.bridge(p);
+  const m = armyOf(await g.until(mayMarch));
+  assert.ok((await g.ask('play_act', { choice: m.id })).march.to);
+  const file = path.join(p.dir, 'devnet-marches.json'), kept = JSON.parse(readFileSync(file, 'utf8'));
+  for (const other of [{ ...kept, schema: 'another-v2' }, { ...kept, season: 'another' }]) {
+    writeFileSync(file, JSON.stringify(other));
+    const { marches, you } = await g.ask('play_status');
+    assert.deepEqual([marches.onTheWay, you.armies.map(a => [a.onTheWay, a.to])], [1, [[true, undefined]]]);
+  }
+}));
+
+test('M15c a march that did not leave is never told with the place of an older one of the same army', () => run({ limits: MARCHES }, async g => {
+  const p = g.player('m15c');
+  g.bridge(p);
+  const [{ id }] = (await g.ask('play_status')).you.armies, file = path.join(p.dir, 'devnet-marches.json');
+  // (an older march whose end was never heard of, as the port keeps it)
+  const older = { own: 'x', host: id, kind: 'march', nation: 2, to: { p: 7, q: 1, tile: 5 }, troops: 500, turn: 1, arriveBell: 5 };
+  writeFileSync(file, JSON.stringify({ schema: 'ws13-devnet-marches-v1', wallet: p.keys.wallet.address, season: g.w.address, day: null, sent: 0, lastTurn: null, pausedUntilMs: 0, why: null, marches: [older], book: {} }));
+  g.bridge(p);
+  const m = armyOf(await g.until(mayMarch));
+  assert.equal(m.id, `march:${id}`);
+  assert.deepEqual((await g.ask('play_status')).marches.onTheWay.map(x => x.to), [older.to], 'the older one is read');
+  g.op.over.marches = false;
+  const r = await g.ask('play_act', { choice: m.id });
+  assert.deepEqual([r.outcome, r.sent, r.march], ['not-sent', false, m.march], JSON.stringify(r));
+}));
