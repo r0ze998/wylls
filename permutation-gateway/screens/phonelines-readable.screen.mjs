@@ -1,10 +1,11 @@
 // The notices of a phone during play (hud/phonelines.mjs) are readable (p3-phonelines-phone-readability, 2026-12-25): the
 // real game page on the fixture server (server.mjs: a FIXTURE herald, no chain; ws07/nokey-page.mjs: no key) at 390 x 844,
-// at 667 x 375 (a phone held sideways: the village bar is one row) and at 1440 x 900 (never a one-line notice), in both
-// languages. With the page at rest and with the village bar up: the one-line notice is in sight, one line, its × large
-// enough and in the clear, over no key of the page, its words stand out (4.5:1, the ground read from the picture); it leaves
-// after ~4 s; a tap opens the whole card, whose "View" can be reached. A notice that comes behind an open card of the bar
-// waits there and leaves only after it was in sight. The opened card's own line breaks: hud/feed.mjs (#952), not here.
+// at 667 x 375 (a phone held sideways: the village bar is one row; once more in a browser without `checkVisibility`: that is
+// an iPhone 8, which has this screen and no Safari 17.4) and at 1440 x 900 (never a one-line notice), in both languages.
+// With the page at rest and with the village bar up: the one-line notice is in sight, one line, its × large enough and in
+// the clear, over no key of the page, its words stand out (4.5:1, the ground read from the picture); it leaves after ~4 s; a
+// tap opens the whole card, whose "View" can be reached. A notice that comes behind an open card of the bar waits there and
+// leaves only after it was in sight. The opened card's own line breaks: hud/feed.mjs (#952), not here.
 // The notices are put in the page's store, not reached by play. Muted; nothing is signed or sent.
 //   PORT=<port> (default: any free one)   SHOTS=<directory for pictures>
 //   SCREEN_FILE=<another phonelines.mjs to try instead: the one before this check shows the faults>
@@ -50,7 +51,7 @@ function measure([sel, min]) {
   if (line && r.height > 56) out.push(`a one-line notice ${Math.round(r.height)} px high`);
   if (line && getComputedStyle(text).textOverflow !== 'ellipsis') out.push('cut without "…"');
   if (!line && text.scrollWidth > text.clientWidth + 1) out.push('its words are cut');
-  for (const k of document.querySelectorAll('button, a[href], input')) { const b = k.getBoundingClientRect(); if (b.width && !t.contains(k) && k.checkVisibility({ visibilityProperty: true }) && t.contains(at(k))) out.push(`it lies over the page's key "${say(k)}"`); }
+  for (const k of document.querySelectorAll('button, a[href], input')) { const b = k.getBoundingClientRect(); if (b.width && !t.contains(k) && (k.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(k).visibility === 'visible') && t.contains(at(k))) out.push(`it lies over the page's key "${say(k)}"`); }
   const w = text.getBoundingClientRect();
   return { line, out, ink: getComputedStyle(text).color, box: { x: w.x, y: w.y, width: w.width, height: Math.min(w.height, r.bottom - w.y - 2) } };
 }
@@ -83,12 +84,13 @@ function bar([min, row]) {
   return out;
 }
 
-const SCREENS = [['phone', 390, 844], ['sideways', 667, 375], ['desktop', 1440, 900]];
-describe('the notices of a phone during play', { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const [name, width, height] of SCREENS) test(`${name}, ${lang}`, { timeout: 120_000 }, async () => {
+const SCREENS = [['phone', 390, 844], ['sideways', 667, 375], ['sideways-old', 667, 375, true], ['desktop', 1440, 900]];
+describe('the notices of a phone during play', { concurrency: 6 }, () => { for (const lang of ['ja', 'en']) for (const [name, width, height, old] of SCREENS) test(`${name}, ${lang}`, { timeout: 120_000 }, async () => {
   const phone = name !== 'desktop', min = phone ? 44 : 24, faults = [];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(15_000);
+    if (old) await ctx.addInitScript(() => { delete Element.prototype.checkVisibility; });
     const page = await ctx.newPage(), errors = [], posts = [];
     page.on('pageerror', e => errors.push(String(e)));
     page.on('request', r => { if (r.method() !== 'GET' && r.method() !== 'HEAD') posts.push(new URL(r.url()).pathname); });
@@ -115,7 +117,7 @@ describe('the notices of a phone during play', { concurrency: 6 }, () => { for (
         const y = await page.evaluate(() => { const r = document.querySelector('#frontier-map canvas, canvas').getBoundingClientRect(); return r.top + r.height / 2; });
         for (const [dx, dy] of [[0, 0], [0, -12], [0, 12], [-14, 0], [14, 0]]) { await (phone ? page.touchscreen.tap(width / 2 + dx, y + dy) : page.mouse.click(width / 2 + dx, y + dy, { delay: 90 })); if (await page.waitForFunction(() => document.body.dataset.hand === 'village', null, { timeout: 1500 }).then(() => true, () => false)) break; }
         assert.equal(await page.evaluate(() => document.body.dataset.hand), 'village', 'the village bar did not come up');
-        await page.waitForTimeout(600); faults.push(...(await page.evaluate(bar, [min, name === 'sideways'])).map(x => `the bar: ${x}`));
+        await page.waitForTimeout(600); faults.push(...(await page.evaluate(bar, [min, phone && width > height])).map(x => `the bar: ${x}`));
       }
       await show(`${id}-line`, 'build');
       assert.equal((await look(where)).line, phone, phone ? 'a phone during play shows a line' : 'a desktop never does');
