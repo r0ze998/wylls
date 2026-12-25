@@ -140,6 +140,16 @@ needs a domain the operator owns (§3). Until then no document names one.
    `/public/mcp`). `mcp.log` says `play: dry-run (nothing is forwarded); world gateway http://127.0.0.1:41233; …`.
 5. Check with any MCP client (README "Connect"), or by hand: `initialize` (keep the `Mcp-Session-Id`), `tools/call
    get_play_info` → `operatorPays` all true, `server.mode` `dry-run`.
+   Then the whole pass (no key, no npm package; exit 0 when nothing failed):
+
+   ```sh
+   node e2e/world4-smoke.mjs --url http://127.0.0.1:41246 --expect-cluster devnet \
+        --expect-program <the world's program> --expect-world <the world's id> --out /tmp/world4-smoke.json
+   ```
+
+   It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
+   server's day. `--reads-only` leaves the play tools out. A world that is behind its clock is a warning; `--max-behind <turns>`
+   makes it a failure. Callers without a key are limited, so a pass can take some tens of seconds: it waits as it is told.
 6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `refused … McpDryRun`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
    set `WYLLS_MCP_PUBLIC_PLAY=on` and restart the supervisor — only after r0ze's OK.
