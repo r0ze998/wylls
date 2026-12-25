@@ -394,6 +394,28 @@ pub struct StepReport {
     pub unfunded: usize,
 }
 
+/// Something the keeper tries again and again in vain: since when, how
+/// often, and the last error.
+#[derive(Clone, Debug)]
+pub struct Stuck {
+    pub since: crate::clock::Instant,
+    pub times: u64,
+    pub why: String,
+}
+
+impl Stuck {
+    /// `times` more failures, of what is stuck already or of something new.
+    pub(crate) fn again(stuck: &mut Option<Stuck>, times: u64, why: &str) {
+        let s = stuck.get_or_insert_with(|| Stuck {
+            since: crate::clock::now(),
+            times: 0,
+            why: String::new(),
+        });
+        s.times += times;
+        s.why = why.into();
+    }
+}
+
 /// Counters per duty kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KindStats {
@@ -418,6 +440,9 @@ pub struct Engine {
     /// that failed as a whole (total, in a row, the last error). Before,
     /// a failed read was dropped silently and nothing ever landed.
     pub status_read_errors: (u64, u64, Option<String>),
+    /// keeper-silent: nothing has gone out since a send failed. (On a full
+    /// disk nothing is sent at all, and only tests ever read the errors.)
+    pub stuck: Option<Stuck>,
     feed_block: Option<crate::feedguard::FeedBlock>,
     feed_ready: bool,
     pending: BTreeMap<String, Pending>,
@@ -695,6 +720,7 @@ impl Engine {
     pub fn new(budgets: Budgets, params: EngineParams) -> Engine {
         Engine {
             status_read_errors: (0, 0, None),
+            stuck: None,
             feed_block: None,
             feed_ready: true,
             pending: BTreeMap::new(),
@@ -1996,6 +2022,7 @@ impl Engine {
                         ..
                     } => {
                         self.failures.remove(&k);
+                        self.stuck = None; // (its send seemed to fail)
                         s.landed += 1;
                         s.latency_slots.push(ls.saturating_sub(*first_slot));
                     }
@@ -2184,6 +2211,29 @@ impl Engine {
     /// through; the others stay pending for a later send.
     #[allow(clippy::too_many_arguments)]
     pub async fn send_some<P: ChainPort, K: PayerKey>(
+        &mut self,
+        port: &P,
+        payers: &mut Payers<K>,
+        journal: Option<&Journal>,
+        slot: u64,
+        report: &mut StepReport,
+        kinds: Option<&[&str]>,
+        only: impl Fn(&WriteSpec) -> bool,
+        watch: Option<Watch<'_, K>>,
+    ) {
+        let (sent, errors) = (report.sent, report.send_errors.len());
+        self.send_versions(port, payers, journal, slot, report, kinds, only, watch)
+            .await;
+        let failed = &report.send_errors[errors..];
+        if report.sent > sent {
+            self.stuck = None;
+        } else if let Some((_, why)) = failed.last() {
+            Stuck::again(&mut self.stuck, failed.len() as u64, why);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send_versions<P: ChainPort, K: PayerKey>(
         &mut self,
         port: &P,
         payers: &mut Payers<K>,
@@ -5116,6 +5166,34 @@ mod tests {
                 "close:slot:1,0:7",
             ]
         );
+    }
+
+    /// keeper-silent: on a full disk not one transaction goes out, and
+    /// nobody was told why. The errors are kept from the first one until
+    /// something goes out.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_sends_that_fail_are_remembered_until_one_works() {
+        use std::time::Duration;
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        e.ensure(spec("w", Class::D, abi::tag::POST_ANCHOR), 10);
+        let memory = std::path::Path::new(":memory:");
+        let full = Journal::open(memory).unwrap();
+        full.conn.execute_batch("DROP TABLE attempts").unwrap();
+        for slot in [10, 20] {
+            let r = e.step(&port, &mut payers, Some(&full), slot).await;
+            assert_eq!(r.sent, 0);
+            tokio::time::advance(Duration::from_secs(60)).await;
+        }
+        let s = e.stuck.clone().unwrap();
+        assert!(s.why.starts_with("journal before send"), "{s:?}");
+        assert_eq!((s.times, s.since.elapsed().as_secs()), (2, 120));
+        let j = Journal::open(memory).unwrap();
+        let r = e.step(&port, &mut payers, Some(&j), 30).await;
+        assert_eq!(r.sent, 1);
+        assert!(e.stuck.is_none());
     }
 
     /// keeper-marches: the Reveal whose window closes first goes first,
