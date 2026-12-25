@@ -3085,9 +3085,9 @@ mod tests {
             let w = spec(&format!("n{i}"), Class::N, abi::tag::CLOSE_ARRIVAL_DAY);
             assert!(e.ensure(w, 0));
         }
-        // The wallets hold the least fee, not what these writes bid.
+        // The wallets are a lamport short of the least fee there is.
         for a in &wallets {
-            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE);
+            payers.set_balance(*a, fees::LAMPORTS_PER_SIGNATURE - 1);
         }
         let mut r = StepReport::default();
         e.send(&port, &mut payers, None, 0, &mut r).await;
@@ -3102,6 +3102,42 @@ mod tests {
         }
         e.send(&port, &mut payers, None, 2, &mut r).await;
         assert_eq!((r.sent, e.pending_len(), e.unpaid().len()), (2, 5, 0));
+    }
+
+    /// loud-keeper: the claim key signs and pays for its claims itself. It
+    /// belongs to no pool, so nobody read its balance, and its first claim
+    /// made it look empty: every later claim stayed unpaid while the process
+    /// ran, and after five minutes the report called the keeper `empty`.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_the_claim_key_pays_for_more_than_one_claim() {
+        let port = Script::default();
+        let mut payers = key_free_payers();
+        let key = crate::testkit::FakeSigner::payer("claim", 0);
+        let who = key.0;
+        payers.extra.push(key);
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        let mut r = StepReport::default();
+        // Before the first balance read and after it.
+        for (i, slot) in [(0, 0), (1, 1), (2, 2)] {
+            let mut w = spec(&format!("c{i}"), Class::D, abi::tag::CLAIM_DEFENCE);
+            w.fixed_payer = Some(who);
+            assert!(e.ensure(w, slot));
+            e.send(&port, &mut payers, None, slot, &mut r).await;
+            assert_eq!(e.first_slot(&format!("c{i}")), Some(slot));
+            assert_eq!(e.unpaid().len(), 0);
+            if i == 1 {
+                payers.refresh(&port, slot).await.unwrap();
+                assert_eq!(payers.balance(&who), 10_000_000_000);
+            }
+        }
+        // Its real balance decides.
+        payers.set_balance(who, 0);
+        let mut w = spec("c3", Class::D, abi::tag::CLAIM_DEFENCE);
+        w.fixed_payer = Some(who);
+        assert!(e.ensure(w, 3));
+        e.send(&port, &mut payers, None, 3, &mut r).await;
+        assert_eq!(e.first_slot("c3"), None);
+        assert!(e.unpaid().contains_key("test"));
     }
 
     /// test-gaps-6 (#282): the BLOCKHASH_REFRESH_SECS timer. The first send
