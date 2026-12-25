@@ -4,7 +4,7 @@
 // Offline: `--check` only (no listen, no herald, no network); temp files only, removed at the end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -78,4 +78,35 @@ test('play: only on purpose, beside the gateway, with a halt file and the proxy 
   const full = check(0o600, { noKeys: true, extra: [...W4, ...PLAY.map(x => x.replace('dry-run', 'on')), 'WYLLS_MCP_DEVNET_OPEN_READS=1', 'WYLLS_MCP_PUBLIC_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_PLAY_ANONYMOUS=1', 'WYLLS_MCP_PUBLIC_WORLD_URL=https://world.example.invalid'] });
   assert.match(full, passed('reads without a key: on; play: on'), full);
   assert.match(check(0o600, { extra: [...PLAY, 'WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=mainnet-beta'] }), /must be devnet/, 'still devnet only');
+});
+
+test('the server\'s own log is turned over once it is over 10 MB, one older log is kept, and a first start has nothing to complain of', async () => {
+  // a package folder of its own: this script between two stand-ins, so that nothing has to be installed and no real server starts
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-run-log-')), at = (...p) => path.join(dir, ...p), LIMIT = 10_485_760;
+  let running = null;
+  try {
+    for (const d of ['pkg/deploy/devnet', 'pkg/bin', 'pkg/node_modules/@modelcontextprotocol/sdk', 'state']) fs.mkdirSync(at(d), { recursive: true });
+    fs.copyFileSync(SCRIPT, at('pkg/deploy/devnet/run.sh'));
+    fs.writeFileSync(at('pkg/bin/public-settings.mjs'), 'export const publicSettings = () => ({});\n');
+    fs.writeFileSync(at('pkg/bin/wylls-mcp-public.mjs'), 'console.error("the stand-in ran");\n');
+    fs.writeFileSync(at('set.env'), ['WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:1', 'WYLLS_MCP_PUBLIC_EXPECT_PROGRAM=11111111111111111111111111111111', 'WYLLS_MCP_PUBLIC_EXPECT_CLUSTER=devnet', 'WYLLS_MCP_PUBLIC_PORT=1',
+      'WYLLS_MCP_PUBLIC_ORIGIN=https://mcp.example.invalid', 'WYLLS_MCP_DEVNET_OPEN_READS=1', 'WYLLS_MCP_PUBLIC_ANONYMOUS=1', `WYLLS_MCP_PUBLIC_AUDIT=${at('state/audit.jsonl')}`, `WYLLS_MCP_DEVNET_STATE=${at('state')}`, `WYLLS_MCP_DEVNET_NODE=${process.execPath}`, ''].join('\n'));
+    const log = at('state/mcp.log'), size = f => (fs.existsSync(f) ? fs.statSync(f).size : null);
+    const read = f => { try { return fs.readFileSync(f, 'latin1'); } catch { return ''; } };   // (gone for a moment while the script renames it)
+    /** One start with a log of so many bytes, stopped again as an operator does it. → what it wrote on its own standard error */
+    const start = async bytes => {
+      if (bytes) fs.writeFileSync(log, Buffer.alloc(bytes, 'x'));
+      const own = fs.openSync(at('stderr.txt'), 'w');
+      running = spawn('bash', [at('pkg/deploy/devnet/run.sh'), at('set.env')], { stdio: ['ignore', 'ignore', own] });
+      const ended = new Promise(r => running.once('exit', r));
+      for (let i = 0; i < 600 && !/server exited rc=0\n$/.test(read(log).slice(-200)); i++) await new Promise(r => setTimeout(r, 50));
+      running.kill('SIGTERM'); await ended; running = null; fs.closeSync(own);
+      return read(at('stderr.txt'));
+    };
+    assert.equal(await start(0), '', 'the very first start');
+    assert.match(read(log), /server start .*\nthe stand-in ran\n.*server exited rc=0\n.*supervisor stopped\n$/s);
+    await start(LIMIT);
+    assert.deepEqual([size(log) > LIMIT, size(`${log}.1`)], [true, null], 'at the limit it stays');
+    for (const more of [1, 7]) { await start(LIMIT + more); assert.deepEqual([size(log) < 1_000, size(`${log}.1`)], [true, LIMIT + more], 'over it, it becomes the one older log'); }
+  } finally { running?.kill('SIGTERM'); fs.rmSync(dir, { recursive: true, force: true }); }
 });

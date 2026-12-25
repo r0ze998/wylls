@@ -116,7 +116,7 @@ node examples/external-ai-starter-bot/play.mjs --url <MCP_URL> --nation 2
   `… -- --dir /absolute/dir --max-sends-day 20 --token-file /absolute/key-file`. The bridge does not read `WYLLS_MCP_KEY`:
   a server that asks for a key gets it from `--token-file` (mode 0600).
 - If you copied this folder elsewhere, add `--bridge <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs`.
-- The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600). The operator pays the
+- The keys are TEST keys in the bridge's folder (default `~/.wylls-mcp-play/<server host>`, mode 0600, **unencrypted**). The operator pays the
   fees: never send anything to these addresses, and never put a real key there. `touch <that folder>/HALT` stops every send.
 - `--dry-run` is the bot's: it asks for nothing. A **server** can be in dry-run mode too: then the order is signed and checked,
   nothing is sent, and the bot prints `checked, not sent: the server is in dry-run mode`. The world does not change, so the

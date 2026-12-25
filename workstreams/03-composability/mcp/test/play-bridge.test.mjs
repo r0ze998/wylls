@@ -7,7 +7,7 @@
 //   P4 MCP over stdio by hand: initialize, tools/list, tools/call, ping, notifications, bad lines; HALT stops play_act only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -289,4 +289,9 @@ test('P11 a march through the shim: open only where this server says so; a refus
   answer = { ok: false, error: { code: 'GatewayUnavailable', message: 'x', sent: null } }; await assert.rejects(go(), TypeError);
   answer = { ok: true, value: { status: 504, body: { code: 'RelayOutcomeUnknown', error: 'x' } } };
   assert.deepEqual((await go())[1].code, 'RelayOutcomeUnknown'); assert.equal(told.length, 2);
+});
+
+test('P12 the bridge\'s first line says where the two test keys are, and that they are not encrypted', () => {
+  const bin = readFileSync(new URL('../bin/wylls-mcp-play.mjs', import.meta.url), 'utf8');
+  assert.match(bin, /note\(`player \$\{.*files in \$\{o\.dir\} \(its two TEST keys too, unencrypted\)/);
 });

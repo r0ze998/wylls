@@ -12,6 +12,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { marchWorld } from '../e2e/march-world.mjs';
 import { createStdioHandler } from '../src/play-bridge.mjs';
+import { NEVER_OFFERED } from '../src/play-march.mjs';
 
 const run = async (o, play) => { const g = await marchWorld(o); try { await play(g); } finally { await g.close(); } };
 const said = r => [r.did, r.outcome ?? null, r.sent, r.code ?? null];
@@ -101,6 +102,7 @@ test('A5 a HALT file in the player\'s folder is said before an order is tried, a
   writeFileSync(path.join(p.dir, 'HALT'), '');   // (the bridge is running)
   const o = await g.ask('play_options');
   assert.equal(o.canActNow, false); assert.match(o.blocked, /HALT/);
+  assert.ok(o.notes.includes(NEVER_OFFERED), 'and what is never offered stands beside the options');
   const { result } = JSON.parse(await say(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'play_act', arguments: { choice } } })));
   assert.deepEqual([result.isError, JSON.parse(result.content[0].text).error.code, g.handed], [true, 'Halted', []]);
 }));

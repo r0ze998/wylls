@@ -198,7 +198,7 @@ What the client then sees: the server's read tools unchanged, plus three:
 
 How it works, and what it cannot do:
 
-- **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600): the
+- **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600, **unencrypted**): the
   player's key (signs the entry and the first village; holds no SOL, is never funded) and its session key (signs every
   act). Only public addresses and signatures leave the process; no tool shows a key. Never put a real key there.
 - **The orders are ⑬'s devnet resident's** (`workstreams/13-citizens/resident/devnet/transport.mjs`: the page's own

@@ -153,6 +153,9 @@ test('S10 a used-up day, a pause or a key wanted is a warning; another world tha
   const refuse = code => ({ submit_signed_entry: b => { if (b.result) b.result = { isError: true, structuredContent: { ok: false, error: { code, message: 'x', sent: false } } }; } });
   for (const code of ['WritesPaused', 'KeyRequired', 'TooManySessions']) assert.deepEqual([failed(await pass({}, { fetch: spy(refuse(code)).fetch })), code], [[], code]);
   assert.deepEqual(failed(await pass({}, { fetch: spy(refuse('InternalError')).fetch })), ['C5']);
+  // a rehearsing server goes on when its day is used up: 0 before and 0 after; one that does not count at all is a fault
+  const left = n => pass({}, { fetch: spy({ get_play_info: b => { b.result.structuredContent.server.today.writesLeft = n; } }).fetch });
+  assert.deepEqual([failed(await left(0)), failed(await left(5))], [[], ['C8']]);
   const w = spy(), other = await pass({}, { expect: { world: '999' }, fetch: w.fetch });
   assert.deepEqual([failed(other), other.play.tested, w.tools.some(t => t.startsWith('submit_'))], [['W-world'], false, false]);
   const noId = await pass({}, { fetch: spy({ get_world_status: b => { delete b.result.structuredContent.world.programId; }, get_play_info: b => { delete b.result.structuredContent.world.program; } }).fetch });

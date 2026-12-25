@@ -37,7 +37,7 @@ export async function main(argv = process.argv.slice(2)) {
     keys = { wallet: keyOf(file('player.key.json')), session: keyOf(file('session.key.json')) };
     if (o.tokenFile) token = readToken(o.tokenFile);
   } catch (e) { note(e.message); return 2; }
-  note(`player ${keys.wallet.address} (session ${keys.session.address}); files in ${o.dir}; server ${o.server}`);
+  note(`player ${keys.wallet.address} (session ${keys.session.address}); files in ${o.dir} (its two TEST keys too, unencrypted); server ${o.server}`);
   const remote = createRemote({ url: o.server, token });
   const bridge = createBridge({ remote, keys, dir: o.dir, herald: o.herald, nation: o.nation, limits: { maxSendsDay: o.maxSendsDay, maxMarchesDay: o.maxMarchesDay, minGapMs: o.minGapMs } });
   const handle = createStdioHandler(bridge);
