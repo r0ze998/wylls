@@ -3218,6 +3218,8 @@ html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { gri
 }
 .nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
 .nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
+/* (on a low screen the opened rules leave no room for the rest: "Send" hung under the panel, off the screen of a phone of 320 x 568) */
+.nchat-panel { overflow-y: auto; overscroll-behavior: contain; }
 .nchat-panel[hidden] { display: none; }
 .nchat-head { display: flex; align-items: center; gap: 8px; }
 .nchat-title { flex: 1; margin: 0; font: 700 var(--t3)/1.2 var(--ui); }
