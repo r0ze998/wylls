@@ -211,7 +211,7 @@ export function guestJoin(FS, g, pick, busy = false) {
     <p class="nc-early" role="status">${status}</p>
     ${g.open ? html`<p class="nc-early nc-guest-key">${L`あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。`}</p>` : ''}
     ${g.open ? html`<p class="nc-early nc-guest-keep">${L`この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。`}</p>` : ''}
-    ${g.open && insideAnApp() ? html`<p class="notice nc-guest-app" role="status">${L`ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。`}</p>` : ''}
+    ${g.open && insideAnApp() ? html`<p class="nc-early nc-guest-app" role="status"><strong>${L`ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。`}</strong></p>` : ''}
     ${g.walletShown ? html`<div class="nc-wallet"><span class="nc-wallet-k">${L`自分の鍵で参加する：`}</span>${walletButtons(FS)}</div>`
       : g.wallets === 0 ? ''
       : html`<button type="button" class="btn small nc-guest-alt" data-act="guest-wallet">${L`代わりに自分の鍵で参加する`}</button>`}

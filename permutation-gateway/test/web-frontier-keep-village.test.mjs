@@ -44,7 +44,8 @@ test('the start screen says what loses the village, in both languages, only wher
   assert.match(draw(), /閲覧データを消すと、村には戻れません/); assert.doesNotMatch(draw(), /nc-guest-app/);
   assert.doesNotMatch(draw({ open: false, why: 'SponsorClosed' }), /nc-guest-keep|nc-guest-app/);
   as(`${IPHONE} Mobile/15E148 Safari Line/15.6.0`);
-  assert.match(draw(), /先に Safari や Chrome で開き直してから始めてください/); assert.match(draw(), /data-act="guest-join" ?>/, 'a hint: the start is not closed');
+  assert.match(draw(), /先に Safari や Chrome で開き直してから始めてください/); assert.doesNotMatch(draw(), /class="notice/, 'the paper\'s pale box takes the dark plate\'s light ink: not readable');
+  assert.match(draw(), /data-act="guest-join" ?>/, 'a hint: the start is not closed');
   setLang('en');
   assert.match(draw(), /If you clear its browsing data, you cannot get back/); assert.match(draw(), /Open the page in Safari or Chrome first/);
   assert.doesNotMatch(draw(), /[\u3040-\u30ff\u4e00-\u9fff]/, 'no Japanese left'); assert.doesNotMatch(draw().replace(/<[^>]+>/g, ' '), /wallet|connect|sign.?up/i);
