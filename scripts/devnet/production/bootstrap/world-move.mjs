@@ -300,7 +300,7 @@ export function parseMoveArgs(argv) {
     if (Object.hasOwn(BOOLS, argv[i])) o[BOOLS[argv[i]]] = true;
     else if (Object.hasOwn(FLAGS, argv[i]) && argv[i + 1] !== undefined) { o[FLAGS[argv[i]]] = argv[i + 1]; i++; } else stop(`unknown argument, or its value is missing: ${argv[i]}`);
   }
-  for (const [k, lo, hi] of [['waitS', 1, 3600], ['portShift', 1, 20000]]) if (o[k] !== undefined && !(Number.isInteger(Number(o[k])) && o[k] >= lo && o[k] <= hi)) stop(`--${k === 'waitS' ? 'wait-s' : 'port-shift'}: ${lo} to ${hi}`);
+  for (const [k, lo, hi] of [['waitS', 1, 3600], ['portShift', 1, 24000]]) if (o[k] !== undefined && !(Number.isInteger(Number(o[k])) && o[k] >= lo && o[k] <= hi)) stop(`--${k === 'waitS' ? 'wait-s' : 'port-shift'}: ${lo} to ${hi}`);
   return o;
 }
 export const main = (argv, extra = {}) => { const o = { ...parseMoveArgs(argv), ...extra }; return COMMANDS[o.command](o); };

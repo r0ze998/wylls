@@ -11,7 +11,8 @@ import { NPM_DIRS } from '../production/vps-release.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const missing = NPM_DIRS.filter((d) => !fs.existsSync(path.join(REPO, d, 'node_modules')));
-const opt = { skip: missing.length ? `npm ci --ignore-scripts first in ${missing.join(', ')}` : false, timeout: 300_000, concurrency: 2 };
+// (one to two minutes on a quiet Mac; 293 s were measured on a busy one)
+const opt = { skip: missing.length ? `npm ci --ignore-scripts first in ${missing.join(', ')}` : false, timeout: 900_000, concurrency: 2 };
 const passes = async (o, least) => {
   const lines = [], r = await rehearsal({ ...o, log: (l) => lines.push(l) });
   assert.ok(r.ok, lines.join('\n').slice(-6000)); assert.ok(r.steps.length >= least, `${r.steps.length} checks`);

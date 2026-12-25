@@ -58,12 +58,15 @@ export function madeUpBundle(dir, { about = {}, leave = [], residents = [{ id: '
 }
 export const sums = (dir) => { fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true }); fs.writeFileSync(path.join(dir, 'SHA256SUMS'), listFiles(dir).map((f) => `${sha(fs.readFileSync(path.join(dir, f)))}  ${f}\n`).join('')); };
 
+// One rehearsal has a block of 200 ports to itself: the world's own (411xx, 412xx), moved up by `shift`. The blocks lie outside the range
+// the system hands out by itself (macOS 49152-65535, Linux 32768-60999): in there, any connection may sit on a port that a service wants.
+const BLOCKS = process.platform === 'linux' ? { from: 19_900, count: 14 } : { from: 2_000, count: 17 }, CHAIN = 41299;
 async function freeShift(ports) {
   const open = (p) => new Promise((r) => { const s = net.createServer(); s.once('error', () => r(null)); s.listen(p, '127.0.0.1', () => r(s)); });
-  for (let k = 0; k < 17; k++) {
-    const shift = 2000 + 300 * ((process.pid + k) % 17);
+  for (let k = 0; k < BLOCKS.count; k++) {
+    const shift = BLOCKS.from + 300 * ((process.pid + k) % BLOCKS.count);
     // held until this process ends: the services take their ports only minutes later, and another rehearsal must not choose the same ones
-    const mine = await open(40000 + shift); if (!mine) continue;
+    const mine = await open(41100 + shift); if (!mine) continue;
     const got = await Promise.all(ports.map((p) => open(p + shift))); for (const s of got) if (s) await new Promise((r) => { s.close(r); });
     if (got.every(Boolean)) { mine.unref(); return shift; }
     mine.close();
@@ -79,8 +82,9 @@ export async function rehearsal({ keep = false, restore = false, modulesFrom = R
   const chain = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', async () => { try { const a = await answer(q.url, { body: t }); r.writeHead(200, { 'content-type': 'application/json' }); r.end(await a.text()); } catch { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'not in the made-up chain' } })); } }); });
   const world = freezeWorld({ minutes: 1000, stopAt: Infinity }), t0 = Date.now(), answer0 = chainFetch(world, { get now() { return GENESIS + 600 * 60 + Math.floor((Date.now() - t0) / 1000); } }, { sol: () => [5, 5, 5, 5] });
   const answer = async (u, i) => { const a = await answer0(u, i); return { text: async () => JSON.stringify(await a.json()) }; };
-  await new Promise((r) => { chain.listen(0, '127.0.0.1', r); });
-  const shift = await freeShift([41230, 41233, 41240, 41246, 41250, 41160]);
+  const shift = await freeShift([41160, 41230, 41233, 41240, 41246, 41250, CHAIN]);
+  // (not a port the system picks: on Linux that can be a 411xx or 412xx, and inside.mjs leads those elsewhere)
+  await new Promise((r, bad) => { chain.once('error', bad).listen(CHAIN + shift, '127.0.0.1', r); });
   const which = (c) => spawnSync('/bin/sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).stdout.trim();
   const guard = path.join(REPO, 'scripts/ci/no-keys-guard.mjs');
   const env = { ...process.env, PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`, WYLLS_ROOT: root, WYLLS_SYSTEMCTL: path.join(HERE, 'rehearsal/mini-systemctl.mjs'), WYLLS_STAGE_ARGS: '--any-arch',
