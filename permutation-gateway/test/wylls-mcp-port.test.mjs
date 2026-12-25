@@ -182,6 +182,33 @@ test('the castles and the five ways to win are in the compact state, as the worl
   assert.deepEqual(scanOutput(s), []);
 });
 
+test('an army on its way to the marker is told to the nation that holds the marker and to no other, as on the page; one that has not left yet is told to nobody', async () => {
+  const pass = (m, id, s) => m.port.submit({ requestId: id(), turn: s.match.turn, orders: [], commit: true });
+  // a seat that never holds the marker: the world's own record names armies meant for it, with their troops; the seat hears of none
+  const a = await createHeadlessMatch({ seed: 1, nation: 0 }), ia = ids(), world = { going: 0, forming: 0 };
+  for (let s = a.port.state(); !s.result; s = a.port.state()) {
+    const x = a.live.goal().exploration;
+    assert.notEqual(x.holder, 0, 'the premise: this seat holds it at no time');
+    for (const i of x.inbound) world[i.moving ? 'going' : 'forming']++;
+    for (const d of ['compact', 'full']) assert.ok(!('inbound' in a.port.state(d).paths.exploration), `T${s.match.turn} ${d}: ${JSON.stringify(x.inbound)}`);
+    await pass(a, ia, s);
+  }
+  assert.ok(world.going > 0 && world.forming > 0, `the premise: armies were sent to the marker (${JSON.stringify(world)})`);
+  // the seat that holds it: every army on the march there, with the turn it arrives once its march ends there
+  const b = await createHeadlessMatch({ seed: 1, nation: 0 }), ib = ids(), posted = b.live.goal().posted, seen = { told: 0, dated: 0, untold: 0 };
+  assert.ok(b.live.testPlay.standHost({ faction: 0, unit: 5, troops: 29000, ...b.port.state().paths.exploration.marker }).ok);
+  for (let s = b.port.state(); !s.result; s = b.port.state()) {
+    const x = b.live.goal().exploration, told = s.paths.exploration.inbound;
+    if (x.holder !== 0) assert.equal(told, undefined, `T${s.match.turn}: not the holder`);
+    else {
+      assert.deepEqual(told, x.inbound.filter(i => i.moving).map(i => ({ nation: i.nation, troops: i.troops, ...(i.arrive === null ? {} : { arriveTurn: i.arrive - posted }) })), `T${s.match.turn}`);
+      seen.told += told.length; seen.dated += told.filter(i => i.arriveTurn >= s.match.turn).length; seen.untold += x.inbound.filter(i => !i.moving).length;
+    }
+    await pass(b, ib, s);
+  }
+  assert.ok(seen.told > 0 && seen.dated > 0 && seen.untold > 0, `the premise: some marched on it, some had not left (${JSON.stringify(seen)})`);
+});
+
 test('the troops on a place, as far as the seat may know: all of them in sight; out of sight its own and a castle holder\'s, never a third nation\'s', () => {
   const place = { p: 1, q: 0, tile: 30 }, e = (faction, troops, state = 1, tile = 30) => ({ faction, troops: troops * 1000, state, tile });
   const live = { province: () => ({ entries: [e(2, 110), e(3, 300), e(3, 40), e(4, 500, 2), e(5, 70, 1, 12)] }) };
