@@ -96,7 +96,7 @@ import { lastWalletName } from '../wallet.mjs';
 import { SEASON_STATUS_TEXT, clientText, factionName, TIERS, BUILDINGS, FATES, unitCount } from './fi18n.mjs';
 import { L, fmtNum, mountLangToggle, onLangChange, lang, t as tKey, EN, normalizeKey } from '../lang.mjs';
 import { toHex } from '../sdk/bytes.mjs';
-import { html, setHtml } from '../util.mjs';
+import { html, raw, setHtml } from '../util.mjs';
 import * as returnSum from './hud/returnsum.mjs';
 import * as returnWords from './hud/returnwords.mjs';
 import * as returnRead from './hud/awayread.mjs';
@@ -658,7 +658,8 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   if (d.kind === 'report') return [...parts, reportScreen.render(FS, mineOf(FS.holdings), { ownerOf: reportOwner, forecastOf: (id, bell) => forecastFor(uiStorage, scope()?.seasonId, id, bell) })];
   if (d.kind === 'march' || d.kind === 'inspect') {
     // an order being written on the map is the one document in the drawer (hud/marchcard.mjs); else what is selected
-    if (FS.compose) return [...parts, marchCard.render(FS)];
+    // (launch-lane3: a player who started with this browser's own key reads the card without its words about a wallet)
+    if (FS.compose) { const card = marchCard.render(FS), own = FS.guestCard; return [...parts, own ? raw(own(card)) : card]; }
     // tiles picked on the map for a Scout's exploration (map/actions.mjs): the explore card stands with the map too
     if (FS.explore?.host && FS.mode === 'play') return [...parts, exploreScreen.render(FS)];
     if (FS.selected) parts.push(inspect.render(FS, terrainRef, mapRef?.art?.activities ?? null), protoLandCard());
@@ -4789,7 +4790,7 @@ export const HUD_ACTIONS = {
   'hand-host': d => handHost(d.host || null),
   'hand-next': () => nextHost(1),
   // 進軍: the board is armed as soon as a host that can march has the hand; the button opens the line that says how far it may go
-  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host') setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
+  'hand-march': () => { const sub = hand.subjectOf(FS); if (sub?.kind === 'host' && !FS.marchShut?.()) setPop(hand.popOf(FS, sub) === 'march' ? null : 'march'); },
   // 村へ戻す: a march like any other, with the village as its destination; the order card is its confirmation
   'hand-return': async d => {
     const sub = hand.subjectOf(FS);
