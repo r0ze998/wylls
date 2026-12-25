@@ -80,11 +80,11 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away. Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
 3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
 
-What the keeper has read of the chain is in it too, up to 256 MB (`WYLLS_BACKUP_FEED_MAX_MB` in `/etc/wylls/backup.env`; the last copy of a move always has it). A world that is rebuilt without it works, but its keeper first reads the whole history again, about one transaction a second (`rpc_feed_gap_ms` in `keeper.toml`; no faster than your RPC plan allows), and settles nothing until it is through.
+What the keeper has read of the chain is in it too, up to 256 MB (`WYLLS_BACKUP_FEED_MAX_MB` in `/etc/wylls/backup.env`; the last copy of a move always has it). When it cannot be copied, an hourly backup is made without it and says so. A world that is rebuilt without it works, but its keeper first reads the whole history again, about one transaction a second (`rpc_feed_gap_ms` in `keeper.toml`; no faster than your RPC plan allows), and settles nothing until it is through.
 
 Two values of the gateway's state stay out, and the tool says so: with `quotaSecret` or `sponsorJoin.secret` somebody could work out from the backup which addresses played that day. A gateway that starts without them makes new ones.
 
-While one of these commands works, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so.
+While one of these commands works, the state lies open in a folder of its own. Ctrl-C and a closed window take it away; after a `kill -9` or a power cut run any of them once more, it removes what is left and says so. If you had put `TMPDIR=…` in front, do it again with the same one: a command looks only where it would put its own copy.
 
 The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server (the world stands still until its herald has read the season, so do not lose time before step 9), and:
 

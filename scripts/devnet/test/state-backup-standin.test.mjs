@@ -193,7 +193,7 @@ const server = (root) => { const b = madeUpBundle(`${root}-b`); for (const s of 
 test('backup-gather.sh takes everything that STATE names, from where STATE says', () => {
   const root = at('srv'); server(root); const r = gather(root, at('g1')); assert.equal(r.status, 0, r.out);
   for (const s of STATE) assert.ok(fs.existsSync(at('g1/state', s.from)), s.from);
-  const script = fs.readFileSync(path.join(PROD, 'backup-gather.sh'), 'utf8'); assert.equal((script.match(/^ *(file|tree) \S+ +\S+( manifest\.json)?$/gm) ?? []).length, STATE.length - 1, 'and nothing else (the journal has its own lines)');
+  const script = fs.readFileSync(path.join(PROD, 'backup-gather.sh'), 'utf8'); assert.equal((script.match(/^ *(file|tree) \S+ +\S+( manifest\.json \|\| missed=1)?$/gm) ?? []).length, STATE.length - 1, 'and nothing else (the journal has its own lines)');
 });
 test('the keeper goes on reading while its store is copied: the copy holds all that its list names. A very large store stays out of the hourly copy, never out of a last one', () => {
   const root = at('srv5'), bin = at('bin5'), feed = path.join(root, 'var/lib/wylls', FEED), grow = at('grow.mjs'); server(root); fs.mkdirSync(bin);
@@ -213,6 +213,27 @@ test('a file that vanishes while a directory is copied: the copy is made again',
   fs.writeFileSync(path.join(bin, 'cp'), `#!/bin/sh\nif [ "$1" = -RP ] && [ ! -e "${at('once')}" ]; then touch "${at('once')}"; echo "cp: gone" >&2; exit 1; fi\nexec /bin/cp "$@"\n`, { mode: 0o755 });
   const r = spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), (fs.mkdirSync(at('g4')), at('g4'))], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
   assert.equal(r.status, 0, r.stderr); assert.ok(fs.existsSync(at('once')) && fs.existsSync(at('g4/state/gateway/resident-turns/a/1.json')));
+});
+test('the keeper\'s store cannot be copied (no room, or the keeper moves it aside at that moment): it stays out, and everything that cannot be made again is in the backup. A last copy stops', () => {
+  const root = at('srv6'), bin = at('bin6'), feed = path.join(root, 'var/lib/wylls', FEED); server(root); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
+  for (const [k, broken] of [['tree', `[ "$1" = -RP ] && [ "$2" = "${feed}" ]`], ['list', `[ "$2" = "${feed}/manifest.json" ]`]]) {
+    fs.writeFileSync(path.join(bin, 'cp'), `#!/bin/sh\nif ${broken}; then [ "$1" != -RP ] || { mkdir -p "$3"; echo half > "$3/seg-000001.log"; }; echo "cp: No space left on device" >&2; exit 1; fi\nexec /bin/cp "$@"\n`, { mode: 0o755 });
+    const go = (d, ...more) => spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), (fs.mkdirSync(at(d)), at(d)), ...more], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
+    const r = go(`g6${k}`), has = (f) => fs.existsSync(at(`g6${k}/state`, f)); assert.equal(r.status, 0, `${k}: ${r.stderr}`); assert.match(r.stderr, /what the keeper has read of the chain could not be copied: left out/);
+    for (const s of STATE) assert.equal(has(s.from), s.from !== FEED, `${k}: ${s.from}`); assert.ok(!has('.list'));
+    const p = run(['pack', '--gathered', at(`g6${k}/state`), '--recipient', at('pub.pem'), '--out', at(`o6${k}`)]); assert.equal(p.status, 0, p.out); assert.match(p.out, /OK   packed/);
+    assert.notEqual(go(`w6${k}`, '--whole').status, 0, `${k}: a last copy has it or is none`);
+  }
+  // any other directory that cannot be copied still ends it: that one cannot be made again
+  fs.writeFileSync(path.join(bin, 'cp'), '#!/bin/sh\ncase "$*" in *"/gateway/resident-turns "*) exit 1;; esac\nexec /bin/cp "$@"\n', { mode: 0o755 });
+  const r = spawnSync('/bin/sh', [path.join(PROD, 'backup-gather.sh'), (fs.mkdirSync(at('g6o')), at('g6o'))], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WYLLS_ROOT: root } });
+  assert.notEqual(r.status, 0); assert.match(r.stderr, /resident-turns could not be copied whole/);
+});
+test('an open copy that was put into another place is looked for there only: the person is told, before it could be cut off', () => {
+  const root = at('srv7'); server(root); fs.mkdirSync(at('elsewhere')); fs.writeFileSync(at('idle7'), '#!/bin/sh\necho inactive\nexit 3\n', { mode: 0o755 });
+  const p = (o, env) => run(['pack', '--server', '--recipient', at('pub.pem'), '--out', at(o)], { WYLLS_ROOT: root, WYLLS_SYSTEMCTL: at('idle7'), ...env });
+  const r = p('o7', { TMPDIR: at('elsewhere') }); assert.equal(r.status, 0, r.out); const note = r.out.indexOf(`with TMPDIR=${at('elsewhere')} in front`); assert.ok(note >= 0 && note < r.out.indexOf('OK   packed'), r.out);
+  const u = p('o7u', { TMPDIR: at('tmp'), RUNTIME_DIRECTORY: at('elsewhere') }); assert.equal(u.status, 0, u.out); assert.doesNotMatch(u.out, /TMPDIR=/, 'the hourly unit has its own place');
 });
 test('backup-gather.sh never follows a link of a service, and stops on a damaged journal', () => {
   const root = at('srv2'); server(root); fs.writeFileSync(at('foreign'), 'not yours');

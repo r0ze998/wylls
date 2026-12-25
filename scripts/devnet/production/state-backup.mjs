@@ -23,7 +23,8 @@
 //
 // While it works, the state lies OPEN in a folder of its own: in memory on a server (/run), in your temporary folder on a Mac. Told to
 // stop (Ctrl-C, systemctl stop, a closed window) it takes that away before it ends. Killed without a warning (kill -9, a power cut)
-// it cannot: the next command does, and says so. So after such an end run any of these commands once.
+// it cannot: the next command does, and says so. So after such an end run any of these commands once, with the same TMPDIR in front if
+// you had given one: it looks only where it would put its own.
 //
 // Encryption: `openssl cms`, AES-256-GCM, RSA-OAEP. OpenSSL 3 or newer (a Mac's own /usr/bin/openssl is not: brew install openssl;
 // WYLLS_OPENSSL names another program). The encryption hides and detects damage; it does not prove who wrote the file, since anybody
@@ -167,9 +168,10 @@ export async function pack(o) {
   if (o.last) busy();
   fs.mkdirSync(o.out, { recursive: true, mode: 0o700 }); sweep(path.resolve(o.out), HALF);
   const tmp = privateDir(); let part = null;
+  if (o.server && process.env.TMPDIR && !process.env.RUNTIME_DIRECTORY) console.log(`NOTE open copy ${tmp}, until this ends. If it is cut off by a kill -9 or a power cut: run this again with TMPDIR=${process.env.TMPDIR} in front, or remove that directory. No other command looks there`);
   try {
     let dir = o.gathered && path.resolve(o.gathered);
-    if (o.server) { const r = await runs(path.join(HERE, 'backup-gather.sh'), [tmp, ...(o.last ? ['--whole'] : [])], { stdio: 'inherit', group: true }); if (r.status !== 0) stop('backup-gather failed (no room in memory? TMPDIR=<a directory that only root may read> in front of the command puts the open copy there)'); dir = path.join(tmp, 'state'); }
+    if (o.server) { const r = await runs(path.join(HERE, 'backup-gather.sh'), [tmp, ...(o.last ? ['--whole'] : [])], { stdio: 'inherit', group: true }); if (r.status !== 0) stop('backup-gather failed (no room in memory? TMPDIR=<a directory that only root may read> in front of the command puts the open copy there; after a kill -9 or a power cut only a command with the same TMPDIR takes it away)'); dir = path.join(tmp, 'state'); }
     if (o.oldMachine) { dir = path.join(tmp, 'state'); fs.mkdirSync(dir); await gatherOld(path.resolve(o.oldMachine), o, dir); }
     if (o.last) busy(); // (nothing may have come back while the files were read)
     // two files that are written to at any moment: the last line of the archive may be half, the state must be whole

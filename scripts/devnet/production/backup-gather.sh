@@ -18,22 +18,22 @@ file() { # file NAME-IN-THE-BUNDLE PLACE
   mkdir -p "$to/$(dirname "$1")"
   cp "$root$2" "$to/$1"
 }
-tree() { # tree NAME-IN-THE-BUNDLE PLACE [LIST]
+tree() { # tree NAME-IN-THE-BUNDLE PLACE [LIST]     (1: it could not be copied whole; that ends this script, unless the caller takes it)
   if [ -L "$root$2" ] || [ ! -d "$root$2" ]; then return 0; fi
   # LIST names the other files and is written after them: the copy gets the one from BEFORE they were copied, so all that it names is there
   if [ -n "${3:-}" ]; then
     if [ ! -f "$root$2/$3" ]; then return 0; fi
-    cp -P "$root$2/$3" "$to/.list"
+    cp -P "$root$2/$3" "$to/.list" || return 1
   fi
   mkdir -p "$to/$(dirname "$1")"
   # the service goes on writing: a file may vanish between listing and copying. Then the whole directory again, a few times
   for try in 1 2 3 4 5; do
     rm -rf "${to:?}/$1"
     if cp -RP "$root$2" "$to/$1"; then break; fi
-    [ "$try" != 5 ] || { echo "backup-gather: $2 could not be copied whole" >&2; exit 1; }
+    [ "$try" != 5 ] || { echo "backup-gather: $2 could not be copied whole" >&2; return 1; }
     sleep 1
   done
-  if [ -n "${3:-}" ]; then mv "$to/.list" "$to/$1/$3"; fi
+  if [ -n "${3:-}" ]; then mv "$to/.list" "$to/$1/$3" || return 1; fi
   find "$to/$1" ! -type f ! -type d -exec rm -f {} +
 }
 c=/etc/wylls/credentials v=/var/lib/wylls
@@ -49,15 +49,6 @@ file judges/answer.json        $v/world-goals/answer.json
 file residents/ai-residents.json /etc/wylls/ai-residents.json
 tree residents/state           $v/ai-supervisor
 file mcp/keys.json             $v/mcp/keys.json
-# what the keeper has read of the chain could be read again, but slowly, and the world would stand still meanwhile. A very large store stays
-# out of an hourly copy all the same: it must not crowd out what cannot be made again. The last copy of a move (--whole) always has it
-feed=$v/keeper/keeper.journal.sqlite.feed max=${WYLLS_BACKUP_FEED_MAX_MB:-256}
-case $max in *[!0-9]*) echo "backup-gather: WYLLS_BACKUP_FEED_MAX_MB is not a number" >&2; exit 1;; esac
-if [ "${2:-}" != --whole ] && [ -d "$root$feed" ] && [ "$(du -sk "$root$feed" | cut -f1)" -gt $((max * 1024)) ]; then
-  echo "backup-gather: what the keeper has read of the chain is larger than $max MB: left out" >&2
-else
-  tree keeper/keeper.journal.sqlite.feed $feed manifest.json
-fi
 # the keeper writes its journal all the time: SQLite's own copy is whole at one moment, a plain copy may not be
 j=$v/keeper/keeper.journal.sqlite
 if [ -f "$root$j" ] && [ ! -L "$root$j" ]; then
@@ -65,5 +56,20 @@ if [ -f "$root$j" ] && [ ! -L "$root$j" ]; then
   # (leaving WAL mode folds everything into the one file; the keeper goes back to it when it opens the journal)
   [ "$(sqlite3 "$to/keeper/keeper.journal.sqlite" 'pragma journal_mode=delete; pragma quick_check;' | tr '\n' ' ')" = 'delete ok ' ] || { echo "backup-gather: the copy of the keeper's journal is damaged" >&2; exit 1; }
   rm -f "$to/keeper/keeper.journal.sqlite-wal" "$to/keeper/keeper.journal.sqlite-shm" # (outside WAL mode they mean nothing; a Mac's sqlite3 leaves them)
+fi
+# what the keeper has read of the chain could be read again, but slowly, and the world would stand still meanwhile. It comes last, and one that
+# is very large or cannot be copied (no room left in memory) stays out of an hourly copy: it must not crowd out what cannot be made again.
+# The last copy of a move (--whole) has it, or is none
+feed=$v/keeper/keeper.journal.sqlite.feed max=${WYLLS_BACKUP_FEED_MAX_MB:-256} missed=
+case $max in *[!0-9]*) echo "backup-gather: WYLLS_BACKUP_FEED_MAX_MB is not a number" >&2; exit 1;; esac
+if [ "${2:-}" != --whole ] && [ -d "$root$feed" ] && [ "$(du -sk "$root$feed" | cut -f1)" -gt $((max * 1024)) ]; then
+  echo "backup-gather: what the keeper has read of the chain is larger than $max MB: left out" >&2
+else
+  tree keeper/keeper.journal.sqlite.feed $feed manifest.json || missed=1
+fi
+if [ -n "$missed" ]; then
+  rm -rf "$to/keeper/keeper.journal.sqlite.feed" "$to/.list"
+  if [ "${2:-}" = --whole ]; then exit 1; fi
+  echo "backup-gather: what the keeper has read of the chain could not be copied: left out" >&2
 fi
 [ -n "$root" ] || chown -R wylls-backup:wylls "$to"
