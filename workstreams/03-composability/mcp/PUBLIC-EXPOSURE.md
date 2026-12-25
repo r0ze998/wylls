@@ -1,7 +1,7 @@
 # ③ MCP public exposure for a devnet season (policy + what is implemented)
 
 2026-11-20. Status: **design + implementation behind settings, default OFF, loopback only. Nothing is exposed.**
-(2026-12-23: §12 adds what the Phase 1 pillar asks for World 4 — reads without a key, eight more read tools, and play
+(2026-12-23: §12 adds what the Phase 1 pillar asks for World 4 — reads without a key, nine more read tools, and play
 through the operator's sponsored relay — each behind its own setting, all off by default. Where §1–§11 say "no write
 tool" or "keys only", they describe the server with those settings unset, which is still the default.)
 The decisions only r0ze can take are listed at the end (§9) with recommendations; all were approved on 2026-12-02
@@ -283,7 +283,7 @@ each part changes of §1–§11, and what is still r0ze's to decide (Q-P1MCP-1..
 | Switch | What it turns on | Changes which earlier decision |
 |---|---|---|
 | `WYLLS_MCP_PUBLIC_ANONYMOUS=1` (existing) + on devnet the start script's own `WYLLS_MCP_DEVNET_OPEN_READS=1` | callers without a key may read, per client address, inside the anonymous limits (§4) | MCP-5 "anonymous off for the first season" (§9 Q5). The script still refuses one line without the other |
-| `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` | eight more read tools: `get_world_status`, `get_map_view`, `get_map_ring`, `get_keep_history`, `get_war_report`, `get_chronicle`, `get_events`, `get_world_goals` | §9 Q9 "more public tools: not in the first season; the event feed first". Still not included: any wallet's `/h/me`, whole-map files (control, roster, the whole territory answer) |
+| `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` | nine more read tools: `get_world_guide` (fixed text), `get_world_status`, `get_map_view`, `get_map_ring`, `get_keep_history`, `get_war_report`, `get_chronicle`, `get_events`, `get_world_goals` | §9 Q9 "more public tools: not in the first season; the event feed first". Still not included: any wallet's `/h/me`, whole-map files (control, roster, the whole territory answer) |
 | `WYLLS_MCP_PUBLIC_PLAY=dry-run\|on` (+ `WYLLS_MCP_PUBLIC_GATEWAY`) | the seven play tools of §12.3 | §11 "Write tools: none", runbook §0/§6. **§1's rule is kept**: nothing is signed with a player's key by any server, and no `NEVER_DELEGATED` action is delegated — the player's own key signs on the player's own machine |
 
 A key (§2) is still accepted everywhere and still carries only `wylls.public` (§9 Q2 unchanged: a key is never
@@ -297,10 +297,18 @@ public proxy of the gateway's public goals answer (`GET <herald>/gw/f/goals/stat
 30 s here because every caller of this server is one address there). It is checked as the page checks it (a
 `world-goals` answer of this world with `effects.money` and `effects.chain` = `none`) and refused otherwise.
 No fog (as §1). Each answer is filtered and bounded: byte fields are dropped, lists are cut and say so (`more`, `cut`),
-and the 64 KB cap still fails an answer rather than cutting it silently. Costs: 1 (`get_world_status`,
+and the 64 KB cap still fails an answer rather than cutting it silently. Costs: 1 (`get_world_guide`, `get_world_status`,
 `get_keep_history`), 2 (`get_map_view`, `get_chronicle`, `get_world_goals`), 3 (`get_map_ring`, `get_war_report`,
 `get_events`). The turn in `get_world_status` comes from the chain clock the herald read (`/h/status`), never from this
 machine's clock; no clock → `turn: null`.
+
+(2026-12-25, launch) **`asOf` on every world answer**: the MCP layer (`src/public-mcp.mjs`, `PublicReader.dated`) puts the
+last settled turn, the clock's turn and the turns between in front of each answer. The settled turn is the turn of
+`/h/sieges/latest.json` (the herald writes it once every province is past that turn; a resting province counts through its
+proven rest), or the answer's own when that is further; the standings, the sieges and the war report say their own turn (the standings are counted once an hour, so up to 9 turns is usual there). It costs the herald one `/h/status` read per 5 s and one sieges read
+per 15 s for all callers together, and is waited for at most 3 s: an answer never fails for it. This machine's clock is used
+for one thing only: to say that the herald's clock reading is over 30 minutes old. **Short answers:** `get_map_view` and
+`get_map_ring` give names and only what is there; `detail: "full"` gives the record as before.
 
 ### 12.3 The play tools: what the server does and does not do
 

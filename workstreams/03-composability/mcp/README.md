@@ -30,7 +30,7 @@ The design and the facts are in [../07-mcp.ja.md](../07-mcp.ja.md) (Japanese). T
 | `PUBLIC-EXPOSURE.md` | (2026-11-20) The public-exposure policy for a devnet season, r0ze's questions (§9; every recommendation approved 2026-12-02) and what of them is in code (§10). |
 | `DEVNET-RUNBOOK.md`, `deploy/devnet/` | (2026-12-07, owner OK 18:55) Running the public read server for devnet World 3: env example, start script with the devnet policy, world pin, named-tunnel config, smoke test (`e2e/devnet-smoke.mjs`). |
 | `bin/wylls-mcp-public.mjs`, `src/public-mcp.mjs`, `src/public-tools.mjs` | (2026-11-20) The **public read-only** server: `POST /public/mcp`, public herald data only, per-agent API keys (`src/api-keys.mjs`, `bin/wylls-mcp-key.mjs`), rate limits and quotas (`src/rate-limit.mjs`), audit log (`src/audit.mjs`). Off unless started; loopback only. |
-| `src/public-play.mjs`, `src/play-remote.mjs`, `src/play-bridge.mjs`, `bin/wylls-mcp-play.mjs`, `deploy/devnet/world4-mcp.env.example` | (2026-12-23, Phase 1 pillar 1) World 4: eight more public read tools (`WORLD_TOOLS` in `src/public-tools.mjs`), the server's **play** tools (player-signed transactions forwarded to the gateway's sponsored routes behind sessions, rates, day caps, a halt file and a dry-run mode; the server holds no key), and the local stdio bridge an MCP client starts with one command. All off by default. See "World 4" below. |
+| `src/public-play.mjs`, `src/play-remote.mjs`, `src/play-bridge.mjs`, `bin/wylls-mcp-play.mjs`, `deploy/devnet/world4-mcp.env.example` | (2026-12-23, Phase 1 pillar 1) World 4: nine more public read tools (`WORLD_TOOLS` in `src/public-tools.mjs`; the guide an AI reads first and the named map are `src/world-guide.mjs`), the server's **play** tools (player-signed transactions forwarded to the gateway's sponsored routes behind sessions, rates, day caps, a halt file and a dry-run mode; the server holds no key), and the local stdio bridge an MCP client starts with one command. All off by default. See "World 4" below. |
 | `e2e/external-resident-probes.mjs` | (⑤ B) What an external resident cannot do, checked against a running local world. |
 
 ## Test
@@ -142,19 +142,27 @@ The server speaks Streamable HTTP with plain JSON answers (one JSON-RPC message 
 protocol allows: there is no server-initiated stream). With a key: add the header `Authorization: Bearer <token>`
 (Claude Code: `--header "Authorization: Bearer $WYLLS_MCP_TOKEN"`; OpenClaw: `"headers":{"Authorization":"Bearer ${WYLLS_MCP_TOKEN}"}`).
 
-Read tools (`WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds the last eight; all read-only, all public chain data, **no fog**):
+Read tools (`WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` adds the last nine; all read-only, all public chain data, **no fog**):
 
 | Tool | What it answers |
 |---|---|
 | `get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding` | as before (above) |
+| `get_world_guide {topic?}` | **the first call for an AI that does not know the game**: what Wylls is and the first steps (`start`), the rules with their numbers (`rules`), what every id is called (`names`). Fixed text (`src/world-guide.mjs`), no read |
 | `get_world_status` | the world's id, the chain clock as the herald last read it, the turn (10 minutes) and when the next one starts |
-| `get_map_view {p, q}` | one province: sites, keep, hosts, land (rings ≤ 128: the province record; farther: the wide-land record of that place) |
-| `get_map_ring {ring}` | every province of one ring (1–24): who holds each site, hosts, clashes, the keep |
+| `get_map_view {p, q, detail?}` | one province with names: who holds the keep, villages, hosts, camp, free places, the land tile by tile, the neighbours (rings ≤ 128; farther: the wide-land record of that place). `detail: "full"`: the whole record with its codes, many times as long |
+| `get_map_ring {ring, detail?}` | every province of one ring (1–24): villages and hosts by nation, camps, battles, the keep's garrison |
 | `get_keep_history {p, q}` | one keep: holder, since when, garrison, past holders, contests, captures |
 | `get_war_report` | nations at war / allied (declared stances), sieges under way, contested keeps (each list cut at 100; a source not published yet is named under `unavailable`) |
-| `get_chronicle {day?}` | the chronicle of one game day (144 turns; default today), newest 150 entries |
+| `get_chronicle {day?}` | the chronicle of one game day (144 turns; default the newest day that is settled), newest 150 entries |
 | `get_events {after?, limit?}` | the event feed after a cursor (≤ 100 a call; pass `next` back as `after`) |
 | `get_world_goals` | the world's goals as the page shows them: live goals, flag keeps and holders, achievements, the research record. Titles only: no money, no chain effect |
+
+Every world answer (all of the above but the guide and the final results) begins with **`asOf`**: `turn` (the last turn
+the shown state is settled through), `clockTurn` (the turn on the chain's clock), `turnsBehind`, and `says`, one sentence
+for the reader. Up to 3 turns is the usual state (a turn is settled a little after it ends). Beyond that `says` tells the AI
+to say so to the person: a world whose settling has stopped keeps answering, and without the mark its last state reads as
+the present. A clock that could not be read, or was last read over 30 minutes ago, is said as such. The first 512
+characters of the server's instructions stand by themselves (some clients keep no more).
 
 #### Connect: play as your own resident (one command)
 

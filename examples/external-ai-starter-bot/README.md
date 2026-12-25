@@ -84,7 +84,7 @@ The bot reads the server's tool list at start and adapts. It never guesses a too
 | The server lists | The bot |
 |---|---|
 | the six public read tools (`get_world_season`, `get_standings`, `get_nations`, `get_sieges`, `get_season_final`, `get_public_holding`) — the public server today | observes and advises; `--mode play` runs as advisor and says "this server is read-only" |
-| also world tools (`get_world_status`, `get_keep_history`, `get_map_view`, …) | uses them when they are listed (a better clock, keep history for a contested keep) |
+| also world tools (`get_world_guide`, `get_world_status`, `get_keep_history`, `get_map_view`, …) | uses them when they are listed (a better clock, keep history for a contested keep) |
 | also a play loop (`play_status`, `play_options`, `play_act`) | `--mode play` chooses among the orders the server **offers** this turn |
 | only forward tools (`submit_signed_entry`, …) | `--mode play` runs as advisor: those tools carry an order already made by the player's own key, and this kit holds no key |
 

@@ -4,7 +4,7 @@
 tunnel only for this devnet MCP; report the URL before announcing it anywhere"). Policy, threat model and the owner's
 earlier decisions (MCP-1..11): PUBLIC-EXPOSURE.md. Code wins over this text.
 
-*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, eight more read
+*(2026-12-23: §0–§6 describe World 3's deployment, which is unchanged. World 4's — reads without a key, nine more read
 tools, play through the sponsored relay, each by its own env line — is §7.)*
 
 ## 0. What runs

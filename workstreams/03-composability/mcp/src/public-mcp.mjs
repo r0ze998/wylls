@@ -31,7 +31,7 @@ import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { toolNamed, unknownToolText } from './dispatch.mjs';
-import { PUBLIC_TOOLS, PUBLIC_INSTRUCTIONS, PUBLIC_NOTICE, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
+import { PUBLIC_TOOLS, publicInstructions, PUBLIC_NOTICE, MAX_RESULT_BYTES, PublicError, argsError } from './public-tools.mjs';
 import { PUBLIC_SCOPE, TOKEN } from './api-keys.mjs';
 import { hostChecker, originChecker } from './exposure.mjs';
 import { audited, clientAddress, clientBucket } from './audit.mjs';
@@ -65,9 +65,11 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
   const tools = play ? [...readTools, ...play.tools] : readTools;
   const byName = Object.fromEntries(tools.map(t => [t.name, t]));
   const listedFor = p => tools.filter(t => !p.tools || p.tools.includes(t.name)).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations }));
-  const runners = Object.fromEntries(tools.map(t => [t.name, playNames.has(t.name) ? (args, ctx) => play.runners[t.name](args, ctx) : args => reader[t.name](args)]));
+  const runners = Object.fromEntries(tools.map(t => [t.name, playNames.has(t.name) ? (args, ctx) => play.runners[t.name](args, ctx)
+    // (2026-12-25, launch) every world answer says how old it is (`asOf`): added here, the reader's own methods stay as they are
+    : async args => { const out = await reader[t.name](args); return typeof reader.dated === 'function' ? reader.dated(t.name, out) : out; }]));
   const serverInfo = play ? { ...PUBLIC_SERVER_INFO, title: PUBLIC_PLAY_TITLE } : PUBLIC_SERVER_INFO;
-  const instructions = play ? `${PUBLIC_INSTRUCTIONS} ${play.instructions}` : PUBLIC_INSTRUCTIONS;
+  const instructions = publicInstructions({ world: readTools.some(t => t.name === 'get_world_guide'), play: play?.instructions ?? null });
 
   /** @returns {Promise<{rpc: object|null, challenge?: {scopes: string[]}, refusal?: object}>} */
   async function handle(msg, principal, { charge = () => null, ctx = {} } = {}) {

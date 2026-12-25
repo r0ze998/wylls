@@ -40,7 +40,7 @@
 //   WYLLS_MCP_PUBLIC_EXPECT_WORLD=3           the record's world id (the "season" field)
 // (2026-12-23, p1-mcp-world4-public) More public READ tools for a continuous wide-land world (src/public-tools.mjs
 // WORLD_TOOLS: the world now, a map view, wars, the chronicle, the event feed, the world's goals). Off unless set.
-//   WYLLS_MCP_PUBLIC_WORLD_TOOLS=1              also list the eight WORLD tools (reads of the same public herald)
+//   WYLLS_MCP_PUBLIC_WORLD_TOOLS=1              also list the nine WORLD tools (a guide, and reads of the same public herald)
 //   WYLLS_MCP_PUBLIC_WORLD_URL=https://…        the world's own public address (its herald and page), told to clients by
 //                                               get_play_info so that a local play bridge can read its own records there
 // (2026-12-23, p1-mcp-world4-public) The PLAY tools (src/public-play.mjs): forwards of player-signed transactions to the
