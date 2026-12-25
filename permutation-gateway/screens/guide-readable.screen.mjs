@@ -17,6 +17,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import { CONTRAST } from './contrast.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const WANTED = ':lang(ja) .onboarding { word-break: auto-phrase; }';
@@ -104,10 +105,10 @@ describe('the guide on the map', { concurrency: 4 }, () => { for (const [name, w
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
-      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+      await still(page);
       const press = l => (phone ? l.tap() : l.click());
       // (a constructed sheet: the page's CSP takes no <style>)
-      const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
+      const wanted = on => page.evaluate(css => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(css); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; }, on ? WANTED : '');
       const keep = (at, m, low, own = () => true) => { log[at] = { ...m, low }; found.push(...m.out.map(x => `${at}: ${x}`), ...low.map(x => `${at}: contrast ${x.contrast}: ${x.text}`)); for (const x of m.broken) (own(x) ? broken : cardBroken).push(`${at}: ${x}`); };
       const LINE = phone ? '#panel .next-row' : '.strip-r:has(.next-btn)';
       for (const [state, want] of Object.entries(STATES)) for (const card of [false, true]) {

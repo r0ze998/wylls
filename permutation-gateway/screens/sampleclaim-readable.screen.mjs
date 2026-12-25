@@ -17,6 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { steady } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel #hp-land-claim';
@@ -168,7 +169,7 @@ describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i
       assert.ok(m, `${label}: ${sign} is not on the screen`);
       m.contrast = []; log[label] = m;
       for (let i = 0, from = 0; i < 9; i++) {
-        const w = await page.evaluate(inkNow, [CARD, from]), png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {});
+        const [w, png] = await steady(page, CARD, () => page.evaluate(inkNow, [CARD, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {}));
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }
       const unread = m.words.filter(x => !m.contrast.some(c => c.t === x)); if (unread.length) faults.push(`${label}: not read in any picture: ${unread.join(' / ')}`);

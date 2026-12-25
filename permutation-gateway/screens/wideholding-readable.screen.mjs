@@ -15,6 +15,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { devnetLane } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { decodeResearchWorld, decodeNationResearch } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
@@ -143,10 +144,8 @@ describe('the wide village', { concurrency: 4 }, () => { for (const [name, width
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="holding"]:visible').first().click();
     await page.locator('#holding-title').waitFor({ state: 'attached', timeout: 20_000 });
-    // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state. The
-    //  banner that this world shows after a minute, "the view is behind", is another check's: banners-room)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
-    await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#stale-banner { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
+    // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
+    await still(page);
     const show = s => page.evaluate(put, [s, LANE, ANSWERS]);
     if (phone) { await show('captured'); log['captured, the sheet as it opens'] = await page.evaluate(measure, min); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(400); }
     for (const [state, sign] of Object.entries(STATES)) {

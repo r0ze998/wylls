@@ -14,7 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { REPORT_SCHEMA, requestDigest } from '../../permutation-server/web/frontier/fexpedition.mjs';
 import { canonicalExpeditionAccounts, canonicalExpeditionRoles } from '../../permutation-server/web/frontier/fexpedition-identity.mjs';
@@ -156,8 +156,7 @@ describe('the expedition return card', { concurrency: 4 }, () => { for (const [n
       if (!m) { faults.push(`${state}: ${sign} is not on the screen: ${await page.evaluate(() => document.getElementById('hand-pop')?.innerText.slice(0, 300))}`); continue; }
       m.contrast = []; log[state] = m;
       for (let i = 0, from = 0; i < 5; i++) {
-        const w = await page.evaluate(inkNow, [POP, sign, from]); if (!w) break;
-        const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}${i ? `-${i}` : ''}.png` } : {});
+        const [w, png] = await steady(page, sign, () => page.evaluate(inkNow, [POP, sign, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}${i ? `-${i}` : ''}.png` } : {})); if (!w) break;
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }
       const seen = new Set(m.contrast.map(c => c.t));

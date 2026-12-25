@@ -14,7 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, PANEL = '#nchat-panel';
@@ -142,7 +142,7 @@ describe('the nation chat', { concurrency: 4 }, () => { for (const [name, width,
       await page.waitForTimeout(150);
       const m = await page.evaluate(measure, [PANEL, min, name === 'phone-low']);
       if (!m) { faults.push(`${state}: the panel is not on the screen`); return; }
-      const boxes = await page.evaluate(inkNow, PANEL), png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}.png` } : {});
+      const [boxes, png] = await steady(page, PANEL, () => page.evaluate(inkNow, PANEL), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${state}.png` } : {}));
       m.contrast = await contrast(blank, png, boxes, scale); log[state] = m;
       for (const x of m.out) faults.push(`${state}: ${x}`);
       for (const [t, w, h] of m.small) faults.push(`${state}: a key of ${w} x ${h}: ${t}`);

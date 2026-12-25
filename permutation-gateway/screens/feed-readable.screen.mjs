@@ -13,7 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, LIST = '#panel-body section[aria-labelledby="feed-title"]';
@@ -170,8 +170,8 @@ describe('the notices of what happened', { concurrency: 4 }, () => { for (const 
       if (!m) { faults.push(`${label}: not on the screen`); return; }
       log[label] = m; m.contrast = [];
       for (let i = 0, from = 0; ink && i < 12; i++) {
-        await page.evaluate(inkNow, [sel, from]); await page.waitForTimeout(60); const w = await page.evaluate(inkNow, [sel, from]);
-        const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {});
+        await page.evaluate(inkNow, [sel, from]); await page.waitForTimeout(60);
+        const [w, png] = await steady(page, sel, () => page.evaluate(inkNow, [sel, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${label}${i ? `-${i}` : ''}.png` } : {}));
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }
       if (ink && !m.contrast.length) faults.push(`${label}: no words were read from the picture`);

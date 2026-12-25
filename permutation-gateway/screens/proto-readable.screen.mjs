@@ -15,7 +15,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { still, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS = null, SCREEN_FILE } = process.env, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -199,7 +199,7 @@ describe('the prototype rule "banners"', { concurrency: 4 }, () => { for (const 
     await page.waitForTimeout(1500);
     const states = Object.entries(STATES).filter(([s, [, , only]]) => (!ONLY || ONLY.includes(s)) && (!only || phone));
     const press = async s => { const k = page.locator(s).first(); await (phone ? k.tap() : k.click()); };
-    const hold = async () => { await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300); };
+    const hold = () => still(page);
     const look = async (state, label = state) => {
       const [sel, must] = STATES[state]; let m = null;
       for (let i = 0; i < 6 && !m; i++) { await page.evaluate(put, state); if (await page.locator(sel).locator(must).count() || await page.locator(sel).and(page.locator(must)).count()) m = await page.evaluate(measure, [sel, min]); }

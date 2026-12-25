@@ -13,6 +13,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const WANTED = ':lang(ja) .onboarding { word-break: auto-phrase; }';
@@ -107,8 +108,9 @@ function measure([min, sel]) {
     for (const [b, n] of words) if (!k.contains(n.parentElement) && on(b)) out.push(`${name} over words: ${say(n.data)}`);
     for (const o of keys) if (o !== k && on(o.getBoundingClientRect())) out.push(`${name} over a key: ${say(o.textContent)}`);
   }
+  // (「軍勢にして」 comes back as 軍勢・にし・て: the splitter's mistake. A line may end after 「軍勢に」)
   const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' }), broken = [];
-  for (const n of nodes) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && new Set(rects(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${s.segment} in ${say(n.data)}`);
+  for (const n of nodes) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && s.segment !== 'にし' && new Set(rects(n, s.index, s.index + s.segment.length).map(r => Math.round(r.top / 6))).size > 1) broken.push(`${s.segment} in ${say(n.data)}`);
   for (const e of all('p, li, tr, h3, h4, h5, dd, button').filter(x => x.getBoundingClientRect().width)) {
     e.scrollIntoView({ block: 'center' });
     const q = e.getBoundingClientRect();
@@ -130,14 +132,14 @@ for (const [name, width, height] of [['phone', 390, 844], ['phone-full', 390, 84
       await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
-      // (the fixture's chain stands still: after a minute the page says that it is behind, over the sheet. Not this surface's,
-      //  no more than the turn's card and the passing notes)
-      await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed, #mile-banner, #stale-banner, .banner.error { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
+      // (the passing notes are not this surface's; no more are the page's own lines, and its next reads would draw over a state)
+      await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('#feed { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
+      await still(page);
       await page.evaluate(put, 'train'); await page.waitForTimeout(700);
       const sheet = () => page.locator('#panel').getAttribute('data-sheet'), h = page.locator('[data-sheet-handle]');
       for (let i = 0; full && i < 4 && await sheet() !== 'full'; i++) { const was = await sheet(); await h.click(); await page.waitForFunction(w => document.getElementById('panel').dataset.sheet !== w, was, { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
       if (full) assert.equal(await sheet(), 'full');
-      // (the page reads its records again on its own time and may draw them over the state: put again until it stands)
+      // (what the page drew last on its own may still come over the state: put again until it stands)
       const look = async (state, want) => {
         let m = null, s = null;
         for (let i = 0; i < 6 && !m; i++) {

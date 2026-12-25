@@ -171,8 +171,9 @@ describe('the sealed order card', { concurrency: 12 }, () => { for (const [name,
     for (const state of Object.keys(STATES).filter((_, i) => i % 3 === k)) {
       // (the page's own next read may draw the world's record over the state: put again until it stands)
       const sign = page.locator(`#panel-body ${STATES[state]}`).first();
-      for (let i = 0; i < 4; i++) { await page.evaluate(put, state); if (await sign.waitFor({ state: 'attached', timeout: 3000 }).then(() => true, () => false)) break; }
-      await sign.waitFor({ state: 'attached', timeout: 5000 }); await page.waitForTimeout(250);
+      let there = false; for (let i = 0; i < 6 && !there; i++) { await page.evaluate(put, state); there = await sign.waitFor({ state: 'attached', timeout: 3000 }).then(() => true, () => false); }
+      assert.ok(there, `${state}: not on the screen: ${there || JSON.stringify([await page.evaluate(async () => { const { FS } = await import('/frontier/fstate.mjs'); return { stage: document.body.dataset.stage, tab: FS.tab, order: !!FS.compose, says: document.getElementById('panel-body')?.innerText.slice(0, 200) }; }), errors])}`);
+      await page.waitForTimeout(250);
       await page.evaluate(() => { for (const d of document.querySelectorAll('.order details')) d.open = true; });
       for (const low of phone ? [false, true] : [false]) {
         await sheet(low ? 'peek' : 'full'); const id = low ? `${state}-low` : state;

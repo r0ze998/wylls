@@ -13,6 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { decodeResearchWorld, decodeNationResearch } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { viewOf } from '../src/frontier/world-research.mjs';
@@ -135,7 +136,7 @@ describe('the research card', { concurrency: 4 }, () => { for (const [name, widt
     const mine = `${CARD}${wide ? '[data-wide]' : ':not([data-wide])'}`;
     const show = s => page.evaluate(put, [s, wide, STATES[s][0], STATES[s][2], ANSWERS]);
     // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+    await still(page);
     // (a read that was under way may put the fixture's village back: then once more)
     // (the mouse goes into the corner first: it stays where the sheet's handle was pressed, and with some fonts a key came to lie there, in its colours for a pointer)
     const look = async s => { await page.mouse.move(0, 0); for (let i = 0; i < 5; i++) { await show(s); const on = `${mine}:has(${STATES[s][1]})`; if (!await page.locator(on).count()) continue; const m = await page.evaluate(measure, [mine, min]).catch(() => null); if (m && await page.locator(on).count()) return m; } return { out: ['NOT ON THE SCREEN'], broken: [], keys: 0, text: '' }; };

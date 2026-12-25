@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS = null, PAGE_DIR = null, ONLY = '' } = process.env;
@@ -53,7 +54,7 @@ const WANTED = `.hand-pop[data-mode="fan"] .fan-tok { translate: -50% -64px; }
 .hand-pop[data-mode="fan"] .pop-queue:has(li:nth-child(3)) + .fan-full { top: calc(var(--ay) + 214px); }
 .hand-fig .num { white-space: normal; }
 .hand-btn[aria-pressed="true"]:not([class*="tone-"]) .hand-fig, .unit-tok[aria-pressed="true"] .unit-tok-cost { color: var(--hud-ink); }`;
-const wanted = on => { const t = globalThis.__wanted ??= new CSSStyleSheet(); if (on) t.replaceSync(on); document.adoptedStyleSheets = on ? [t] : []; };
+const wanted = on => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(on || ''); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; };
 /** Put one state in the page's store, in the shapes the controller writes, and draw it. */
 async function put({ state, turns }) {
   const { FS, activeHolding, invalidate } = await import('/frontier/fstate.mjs');
@@ -160,7 +161,7 @@ describe('the shared order pieces', { concurrency: 8 }, () => { for (const [name
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
-      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+      await still(page);
       const look = async (label, state, sign, extra = {}) => {
         if (!new RegExp(ONLY).test(label)) return;
         let m = null;

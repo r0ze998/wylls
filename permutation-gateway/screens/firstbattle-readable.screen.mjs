@@ -17,7 +17,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { still, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const WANTED = ':lang(ja) :is(.onboarding, .order, .waitp, .report-nofight) { word-break: auto-phrase; }';
@@ -187,8 +187,8 @@ describe('the first battle', { concurrency: 6 }, () => { for (const [name, size,
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await until(page, async () => !!(await import('/frontier/fstate.mjs')).FS.kernel, null, { timeout: 60_000 }); await page.waitForTimeout(1500);
     // (while the states are looked at, the page's own next reads wait: they would draw over them)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
-    const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
+    await still(page);
+    const wanted = on => page.evaluate(css => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(css); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; }, on ? WANTED : '');
     const raise = async () => { for (let i = 0; size && i < 4 && await page.locator('#panel').getAttribute('data-sheet') !== size; i++) { await page.locator('[data-sheet-handle]').click(); await page.waitForTimeout(450); } };
     const look = async state => {
       const [sel, says, sign] = STATES[state]; let m = null;

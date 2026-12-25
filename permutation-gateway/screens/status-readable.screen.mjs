@@ -13,7 +13,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#feed > .toast[data-key="tx"]:not(.leaving)';
@@ -184,7 +184,7 @@ describe("the order's own status card", { concurrency: 6 }, () => { for (const l
       for (const x of m.hidden) faults.push(`${state}: lies over the page's key "${x}"`);
       // (the column finds its place a pass after its card came: hud/livehud.mjs)
       for (let i = 0, was = null; i < 20; i++) { const at = JSON.stringify(await page.locator(CARD).boundingBox()); if (at === was) break; was = at; await page.waitForTimeout(100); }
-      const w = await page.evaluate(inkNow, [CARD, 0]), png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${place}-${state}.png` } : {});
+      const [w, png] = await steady(page, CARD, () => page.evaluate(inkNow, [CARD, 0]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${place}-${state}.png` } : {}));
       m.contrast = await contrast(blank, png, w.boxes, scale);
       if (!m.contrast.length) faults.push(`${state}: no words were read from the picture`);
       for (const c of m.contrast) if (c.ratio < 4.5) faults.push(`${state}: contrast ${c.ratio}: ${c.t}`);

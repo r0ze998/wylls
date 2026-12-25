@@ -12,7 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { still, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS = null, SCREEN_FILE, CSS_FILE } = process.env, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -150,7 +150,7 @@ describe('the card "March on a keep"', { concurrency: 4 }, () => { for (const [n
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     // (while the states are looked at the page's own next reads wait: they would draw the fixture's world over the state)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+    await still(page);
     // (the fixture's records grow old while the states are looked at: the page's "this view is late" banner is not the card's)
     await page.evaluate(() => { const x = new CSSStyleSheet(); x.replaceSync('.banner { display: none !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; });
     const look = async (state, label = state) => {
@@ -186,7 +186,9 @@ describe('the card "March on a keep"', { concurrency: 4 }, () => { for (const [n
     }
     for (const x of left) t.diagnostic(`left to a stylesheet: ${x}`);
     // a row pressed opens the order (which holds the seal: nothing is sent)
-    await page.evaluate(put, 'one'); const row = page.locator('#hand-pop .kh-row').first(); await (phone ? row.tap() : row.click());
+    // (it does in a conquest season only: layout 2, version 3; the fixture's own has layout 1, and the press did nothing there)
+    await page.evaluate(put, 'one'); await page.evaluate(async () => { (await import('/frontier/fstate.mjs')).FS.season.layoutVersion = 2; });
+    const row = page.locator('#hand-pop .kh-row').first(); await (phone ? row.tap() : row.click());
     await until(page, async () => !!(await import('/frontier/fstate.mjs')).FS.compose, null, { timeout: 8_000 });
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.json`, JSON.stringify({ found, left, log }, null, 1));
     assert.deepEqual([...new Set(found)], []);

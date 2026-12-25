@@ -15,6 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const WANTED = ':lang(ja) :is(.hand-why, .hand-note, .pop-line, .onboarding) { word-break: auto-phrase; }';
@@ -127,9 +128,9 @@ describe('the sentences of the first session', { concurrency: 4 }, () => { for (
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)
-      await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+      await still(page);
       // (a constructed sheet: the page's CSP takes no <style>)
-      const wanted = on => page.evaluate(([css, on]) => { const e = new CSSStyleSheet(); e.replaceSync(css); document.adoptedStyleSheets = on ? [e] : []; }, [WANTED, on]);
+      const wanted = on => page.evaluate(css => { const t = globalThis.__wanted ??= new CSSStyleSheet(); t.replaceSync(css); if (!document.adoptedStyleSheets.includes(t)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, t]; }, on ? WANTED : '');
       for (const [place, say] of STATES) {
         // (a read that was under way may still draw its records over the state: put again until it stands)
         let want = null;

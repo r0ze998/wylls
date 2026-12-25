@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -134,7 +135,7 @@ describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size,
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.locator('.waitp').first().waitFor({ state: 'attached', timeout: 60_000 }); await page.waitForTimeout(1500);
     // (while the states are looked at, the page's own next reads wait: they would draw the panel anew)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+    await still(page);
     const sheet = page.locator('#panel'), handle = page.locator('[data-sheet-handle]');
     {
       for (let i = 0; size && i < 4 && await sheet.getAttribute('data-sheet') !== size; i++) { await handle.click(); await page.waitForTimeout(500); }

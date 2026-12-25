@@ -12,7 +12,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
-import { until } from './until.mjs';
+import { steady, until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel .inspect';
@@ -187,7 +187,7 @@ describe('the selection inspector', { concurrency: 4 }, () => { for (const [name
         // (the sheet may still be moving, or its pictures arriving: looked at once it stands)
         let w = await page.evaluate(inkNow, [sel, from]); if (!w) break;
         for (let n = 0, was = ''; n < 20 && was !== JSON.stringify(w); n++) { was = JSON.stringify(w); await page.waitForTimeout(60); w = await page.evaluate(inkNow, [sel, from]); }
-        const png = await page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${file}-${label}${i ? `-${i}` : ''}.png` } : {});
+        let png; [w, png] = await steady(page, sel, () => page.evaluate(inkNow, [sel, from]), () => page.screenshot(SHOTS ? { path: `${SHOTS}/${name}-${lang}-${file}-${label}${i ? `-${i}` : ''}.png` } : {})); if (!w) break;
         m.contrast.push(...await contrast(blank, png, w.boxes, scale)); if (!w.more) break; from += w.step;
       }
       for (const x of m.out) faults.push(`${label}: ${x}`);
