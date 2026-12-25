@@ -38,7 +38,8 @@ const FIX = new URL('fixtures/frontier/', import.meta.url);
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('season.json', FIX), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
 const id = seq => hostId({ p: 2, q: 0, site: 3, gen: 1, seq });
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the joiners, the no-break spaces and the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replaceAll('\u2060', '').replaceAll('\u00a0', ' ').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 
 function world({ tier = 1, state = 2, finalTs = 0, reserve = [400, 0, 0, 0, 0, 0, 100, 0], queue = [], stores = [1220, 815, 662, 305, 122, 90, 40, 20], entries = null, transit = [], explore = null, now = 1_000, nowBell = 42 } = {}) {
   const base = [40, 30, 20, 15, 0, 15, 5, 0].map(b => BigInt(Math.floor((b * (100 + [0, 50, 100, 175][tier])) / 100) * 1000));
@@ -239,6 +240,21 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   busy.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
   const b = hand.handModel(busy).buttons[0];
   assert.deepEqual([b.figure, b.rings.map(r => r.on)], ['あと 1時間', [true, false, false]]);
+});
+
+// The walletless demo folds the March card of a phone to its title row and its list of castles by hiding the card's other
+// children (demo/src/phonelayout.mjs, body.dpl-marchup): with everything in a box of its own the title and the × went too.
+test('the title row of every card, with its way out, is the card\'s own first child', () => {
+  setLang('ja');
+  const { FS } = world();
+  FS.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
+  const seen = [];
+  for (const [host, pops] of [[null, ['build', 'train', 'muster', 'promote']], [String(id(7)), ['march', 'dissolve']], [String(id(8)), ['explore']]]) for (const pop of pops) {
+    FS.hand = { host, pop };
+    const m = hand.handModel(FS), card = String(hand.renderPop(FS, pop === 'march' ? { ...m, pop } : m));
+    assert.match(card, /^<div class="pop-head"><strong class="pop-title[^>]*>[^<]+<\/strong>[\s\S]*?<button type="button" class="hand-tool pop-x"[\s\S]*?<\/button><\/div>/, pop); seen.push(pop);
+  }
+  assert.equal(seen.length, 7);
 });
 
 test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, the next host — only what this host can do (㉔-1); a tired host says its stamina and the turn it is back', () => {

@@ -84,7 +84,7 @@ test('Q-LP45-1 (a) the wait panel renders the presses: page orders as data-act (
   for (const l of ['en', 'ja']) {
     setLang(l);
     const html = String(renderWaitPanel(fs, wm, { open: true }));
-    assert.match(html, /<button type="button" class="btn small waitp-do-b" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
+    assert.match(html, /<button type="button" class="btn small waitp-do-b waitp-go" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
     // (bld-impl-1, owner Q-BLD-11 (a): the quick buttons carry `best` — in a world with buildings on tiles they build on the best tile)
     assert.match(html, /data-act="build" data-item="3" data-best="1" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
     assert.doesNotMatch(html, /data-act="build" data-item="0"/, `${l}: no Farm while food is the idle store (Q-LP45-2 (a))`);
@@ -145,11 +145,11 @@ test('Q-LP45-2 (a) food ≥ 300 not needed by the next troops is idle; no Farm t
   const fs = world({ digest: outlookDigest(goalRec()) });
   const x = waitModel(fs).outlook.find(o => o.kind === 'idle');
   setLang('en');
-  assert.equal(String(outlookLine(x)), 'Idle in your village: Food 816. It can pay for: Mine, Library, 200 Spearmen as a guard against a rival\'s castle win.');
+  assert.equal(String(outlookLine(x)).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), 'Idle in your village: Food 816. It can pay for: Mine, Library, 200 Spearmen as a guard against a rival\'s castle win.');
   assert.deepEqual(outlookActs(x).map(a => [a.act, a.label]), [['build', 'Build: Mine'], ['build', 'Build: Library'], ['train', 'Train 200 Spearmen']]);
   assert.deepEqual(outlookActs(x)[2].data, { unit: 0, n: 200 });
   setLang('ja');
-  assert.equal(String(outlookLine(x)), '使われずに貯まっています：食料 816。使い道：鉱山・書庫・ライバルの城の勝ちに備える 槍兵 200。');
+  assert.equal(String(outlookLine(x)).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), '使われずに貯まっています：食料 816。使い道：鉱山・書庫・ライバルの城の勝ちに備える 槍兵 200。');
 });
 
 // ================================================================== Q-LP46-1 (a)

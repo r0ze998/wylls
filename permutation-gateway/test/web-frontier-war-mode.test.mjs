@@ -371,7 +371,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.match(String(renderLedger(stores)), /<th scope="col">毎時<\/th>[\s\S]*\+40\/時[\s\S]*\+5\/時/);
     assert.equal(landUpkeepWords(990), '土地の維持費: 食料 0.99/時');
     assert.equal(TEXT.ja.sciVillage(3, 5), 'あなたの村の科学：3（毎時 +5。書庫1つで +3）');
-    assert.match(outlookLine(lever), /食料 \+12\/時/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /食料 \+12\/時/);
     // on (the War): per turn
     C.setTurnTerms(() => true);
     assert.equal(C.rateShown(40), 6.7);
@@ -388,7 +388,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.equal(foodStalledWords(-3), '食料の増え方はもう 0 以下です（−0.5/ターン）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。');
     assert.equal(landPart(landRow), '（土地 −0.165）');
     assert.equal(landSplit(landRow), '（村 +6.7 · 土地 −0.165）');
-    assert.match(outlookLine(lever), /食料 \+2\/ターン/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /食料 \+2\/ターン/);
     // the goal card's science: one figure, per turn — "+0.8 a turn" as the outlook's science line says it
     assert.equal(TEXT.en.sciVillageTurn(3, 5), 'Your village\'s science: 3 (+0.8 a turn; each Library adds 0.5)');
     assert.equal(TEXT.ja.sciVillageTurn(3, 5), 'あなたの村の科学：3（毎ターン +0.8。書庫1つで +0.5）');
@@ -399,7 +399,7 @@ test('Q-LPT-8: per-turn rates — the War says every rate per turn (÷ 6, one de
     assert.equal(H.perRate('+2.5'), '+2.5/turn');
     assert.match(String(renderLedger(stores)), /<th scope="col">Per turn<\/th>[\s\S]*\+6\.7\/turn/);
     assert.equal(landUpkeepWords(990), 'land upkeep: 0.165 food per turn');
-    assert.match(outlookLine(lever), /Food \+2 a turn/);
+    assert.match(outlookLine(lever).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), /Food \+2 a turn/);
   } finally { C.setTurnTerms(false); setLang('ja'); }
   assert.match(H.resourceTitle(food), /毎時 \+40/, 'off again: the hour');
   // the page's sources: every hourly rate line of the War's screens has its per-turn twin behind turn terms

@@ -75,24 +75,34 @@ export function plotYieldChips(FS, now) {
  * `parts` ({terrain, resource, adjacency}, fplots.mjs plotBonusParts): "12 + 3 grassland + 3 wheat" / 「12＋草原3＋小麦3」.
  * '' when the tile adds nothing (the number is the building's own) or the record carries no parts.
  */
-export function plotBreakdown(item, o) {
+export const plotBreakdown = (item, o) => breakdownBits(item, o).join('');
+/** The breakdown's pieces: the building's own number, then one for each thing the tile adds; [] when it adds nothing. */
+function breakdownBits(item, o) {
   const b = o?.parts, base = BUILD_ITEMS[item]?.perHour;
-  if (!b || !Number.isFinite(base)) return '';
+  if (!b || !Number.isFinite(base)) return [];
   // (water-rules W1/W3: `water` — a lake beside the tile, only in a world that plays the water rules)
   const t = Number(b.terrain) || 0, r = Number(b.resource) || 0, a = Number(b.adjacency) || 0, w = Number(b.water) || 0;
-  if (!t && !r && !a && !w) return '';
+  if (!t && !r && !a && !w) return [];
   // (names in lower case: English reads "3 grassland"; Japanese has no case and is left as it is)
   const bits = [rateNum(base)];
   if (t) bits.push(L`＋${plotTerrainName(o.terrain).toLowerCase()}${rateNum(t)}`);
   if (r) bits.push(L`＋${plotResourceName(o.resource).toLowerCase()}${rateNum(r)}`);
   if (a) bits.push(L`＋となり${rateNum(a)}`);
   if (w) bits.push(L`＋湖${rateNum(w)}`);
-  return bits.join('');
+  return bits;
 }
 /** The breakdown in parentheses after a number (" (12 + 3 grassland)" / 「（12＋草原3）」), or ''. */
 const breakdownTail = (item, o) => { const s = plotBreakdown(item, o); return s ? L`（${s}）` : ''; };
 /** (bld-impl-3, owner Q-BLD3-2 (b)) The one line under the tile list: the press builds, and the building stays there. */
 export const plotPermanentText = () => L`建てたあとは動かせません。`;
+
+/**
+ * (p3-plots-phone-readability-1225) A Japanese rate's unit stays on the line of its number: 「+3.3/」 ended one line of the
+ * Village card (and of the "started" notice) and 「ターン」 began the next. U+2060 after the slash: no width, no break, not read out.
+ */
+const unitKept = s => s.replace(/\/(?=[\p{sc=Han}\p{sc=Kana}])/u, '/\u2060');
+/** (p3-plots-phone-readability-1225) Whether the page is laid out for a phone held upright (frontier.css, the same width). */
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 
 /** The lens's tag over the lit tiles (a function: asked at every paint, in the page's language of that moment). */
 export const plotPickLabel = item => () => L`${buildingName(item)}を建てるマスを選ぶ`;
@@ -127,11 +137,11 @@ export const plotPlacedWords = (item, o) => {
   // (fix-smallstart-adjacent-build: a building on a free tile next to the land took that tile)
   if (plotNewLand(o)) return `${plotPlacedWords(item, { ...o, land: 'claim' })}${L`。このマスが村の土地になりました`}`;
   if (turnTermsOn()) {
-    return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン＝${sum}）`
-      : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン）`;
+    return unitKept(sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン＝${sum}）`
+      : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/ターン）`);
   }
-  return sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時＝${sum}）`
-    : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時）`;
+  return unitKept(sum ? L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時＝${sum}）`
+    : L`${buildingName(item)}を${plotTerrainName(o.terrain)}のマスに建て始めました（${res} +${n}/時）`);
 };
 /**
  * The build card's line for a building: where the next copy would go at best, and what it gives there (fix-lp66b, owner
@@ -142,11 +152,11 @@ export function plotBestLine(FS, item) {
   if (!o) return L`空いているマスがありません`;
   const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
   if (turnTermsOn()) {
-    return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${rateNum(plotPerHour(item, o))}/ターン`
-      : L`いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン`;
+    return unitKept(plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${rateNum(plotPerHour(item, o))}/ターン`
+      : L`いちばん良いマス：${ground} +${rateNum(plotPerHour(item, o))}/ターン`);
   }
-  return plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
-    : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`;
+  return unitKept(plotBestWhy(list) === 'nearest' ? L`いちばん良いマス（いちばん近い）：${ground} +${fmtNum(plotPerHour(item, o))}/時`
+    : L`いちばん良いマス：${ground} +${fmtNum(plotPerHour(item, o))}/時`);
 }
 /**
  * (bld-impl-3, owner Q-BLD3-1 (a)) The same in a few words for the hand's build fan, whose tokens are narrow: "Best:
@@ -176,25 +186,35 @@ export function plotRefusalText(code, item = null, small = false) {
     default: return L`このマスには建てられません`;
   }
 }
-/** A tap outside the lit set while a tile is picked for a building. */
-export const plotMissText = item => L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`;
+/**
+ * A tap outside the lit set while a tile is picked for a building. (p3-plots-phone-readability-1225) The map writes it on one
+ * line: at 390 px the Japanese one is wider than the screen and lost its beginning. A phone has no Esc key, and "Cancel"
+ * stands under the map there: the words about the key are left out.
+ */
+export const plotMissText = item => { const s = L`光っているマスを押すと、そこに${buildingName(item)}を建てます（Esc でやめます）`; return narrow() ? s.replace(/\s*\p{Ps}Esc[^\p{Pe}]*\p{Pe}/u, '') : s; };
 
 /**
  * The card that stands with the lens (the hand's build card, while a tile is picked — app.mjs startBuildPick): every lit
  * tile as a row, best first, with what it gives, and Cancel. A tap on a row builds there, as a tap on the tile does; on a
  * phone the rows are easier to hit than the hexes, and a sighted player reads each tile's yield here (the map shows it
  * for the tile the cursor is on). Rows are buttons: Tab reaches them, and the screen reader names each in full.
+ * (p3-plots-phone-readability-1225) On a phone a row's own children turn to a next line, each of them whole (frontier.css): the
+ * number, its breakdown and each neighbour it lifts are children of their own. As one child they ran out of the row and
+ * were cut ("Ore +1.7 (1 + 0.3 mountain + 0.3 iron) (ne").
  */
 export function plotPickCard(FS) {
   const item = FS.buildPick?.item;
   const list = plotOptions(FS, item);
   if (!Number.isInteger(item)) return '';
   const res = RESOURCES[BUILD_ITEMS[item].resource], near = plotBestWhy(list) === 'nearest';
+  // ("(2 + 0.5 grassland + 0.5 wheat + 0.3 lake)" reaches the edge of a phone's row: a breakdown that long gives its last part a line of its own)
+  const sum = o => { const s = breakdownTail(item, o), at = s.length > 40 && narrow() ? s.lastIndexOf(breakdownBits(item, o).at(-1)) : 0; return at > 0 ? html`${s.slice(0, at)}<br>${s.slice(at)}` : s; };
+  const lift = o => plotLiftWords(o).split(' · ').filter(Boolean).map((s, k) => html`<strong class="plot-lift">${k ? `· ${s}` : s}</strong>`);
   const row = (o, i) => {
     const ground = o.resource ? L`${plotTerrainName(o.terrain)}（${plotResourceName(o.resource)}）` : plotTerrainName(o.terrain);
     return html`<li><button type="button" class="btn small plot-row${i === 0 ? ' best' : ''}" data-act="plot-here" data-item="${item}" data-plot="${o.p},${o.q},${o.tile}" aria-label="${plotTileWords(FS, item, o)}">
       <span class="plot-where">${plotDirection(FS.plots?.village, o)}</span><span class="plot-ground">${ground}${o.stack ? L`、${fmtNum(o.level)}段目` : ''}</span>${plotNewLand(o) ? html`<span class="plot-new">${L`新しい土地`}</span>` : ''}
-      <strong class="plot-rate">${res} +${rateNum(plotPerHour(item, o))}${plotBreakdown(item, o) ? html`<span class="plot-sum">${breakdownTail(item, o)}</span>` : ''}${plotLiftWords(o)}</strong>${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
+      <strong class="plot-rate">${res} +${rateNum(plotPerHour(item, o))}</strong>${plotBreakdown(item, o) ? html`<span class="plot-sum">${sum(o)}</span>` : ''}${lift(o)}${i === 0 ? html`<span class="plot-best">${near ? L`いちばん良い：いちばん近い` : L`いちばん良い`}</span>` : ''}</button></li>`;
   };
   return html`<div class="pop-head"><strong class="pop-title">${plotPickLabel(item)()}</strong><span class="pop-sub">${L`地図の光っているマスか、下の行を押します`}</span></div>
     <ol class="plot-list" aria-label="${L`${buildingName(item)}を建てられるマス`}">${list.map(row)}</ol>

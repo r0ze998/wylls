@@ -24,6 +24,7 @@
 // (controller.mjs). Every number comes from hud/rulebook.mjs.
 import { html, raw } from '../../util.mjs';
 import { L, t, fmtNum } from '../../lang.mjs';
+import { whole, wholeSpans } from '../../lang/ja-lines.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
@@ -43,7 +44,7 @@ import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
-import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords as tookSaid, leftWords, unitGood as goodSaid, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -67,6 +68,11 @@ import { composerChoices } from '../screens/march.mjs';
 const int = Number.isInteger;
 const nowOf = FS => FS.chain?.now?.() ?? 0;
 const bellOf = FS => FS.nowBell ?? 0;
+// The build fan's times and the units' strong points as those narrow columns draw them: held whole (lang/ja-lines.mjs). What is
+// spoken, and the promotion card's sentence, take the words as they are (tookSaid).
+// (lane6) `doneSaid`: until a thing ordered now is done, behind what is under way — 「9 ターン後」 (screens/holding.mjs doneWords).
+const doneSaid = o => (o.doneIn > o.secs ? (pastWar(o.doneIn) ? L`この戦争のあと` : L`${took(o.doneIn)}後`) : tookSaid(o.secs));
+const doneWords = o => whole(doneSaid(o)), unitGood = unit => whole(goodSaid(unit));
 
 /**
  * The order's own word, 進軍 (an empty value gives it a key of its own: the dock's tab is the same word in Japanese
@@ -305,6 +311,21 @@ export function sharedWhy(buttons) {
 
 // ------------------------------------------------------------------ the bar
 const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
+// (p3-hand-phone-readability-1225, p3-orderparts-phone-readability-1225) A Japanese line of the bar's note and of its cards ends
+//  between phrases, not inside a word (「進｜軍の時間」): people/leaders.css says so of `.hand-note` and `.hand-pop`. A button of
+//  the bar, a unit's token and a building's are narrower than many a phrase, which would then run out of them: there `whole`
+//  holds single words (lang/ja-lines.mjs). Only as the text is drawn: a title, a label and a comparison have it as it is,
+//  and so has a reason (`wholeSpans`): app.mjs refuseInPlace reads it back from the button.
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
+/** A button's word on two lines, parted at the space nearest its middle, where one line is wider than the button: "March on a keep" ran over its neighbours on a phone, "Prepare a boundary route" out of its button on a desktop. A word without a space (Japanese) stays as it is. */
+function wordLines(word) {
+  const w = String(word), mid = w.length / 2;
+  if (w.length < (narrow() ? 11 : 24) || !w.includes(' ')) return word;
+  const at = [...w.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+  return html`${w.slice(0, at + 1)}<br>${w.slice(at + 1)}`;
+}
+/** A unit's name for the seven narrow columns of the training card: the one English name wider than its column may part, with a hyphen, only where it must. */
+const unitNameSoft = unit => UNITS[UNIT_ORDER[unit]].replace('Crossbowman', 'Cross\u00adbowman');
 const unitPic = (f, unit, size = 40) => html`<img class="unit-card f${f}" src="${miniCardUrl(f, MINI_KINDS[unit])}" alt="" width="${size}" height="${Math.round(size * 1.25)}" decoding="async">`;
 
 /** The slots of the build queue as small rings (a filled ring: something is under way, as far as its share). */
@@ -317,12 +338,13 @@ function button(b) {
   // (a button that cannot be pressed stays in the tab order and says why: `aria-disabled`, never the `disabled` attribute)
   return html`<button type="button" class="hand-btn hand-${b.id}${b.proto ? ' hand-proto' : ''}${b.tone ? ` tone-${b.tone}` : ''}${b.quiet ? ' quiet' : ''}${off ? ' off' : ''}" data-act="${b.act}" data-hand="${b.id}" ${dataAttrs(b.data)}
     ${raw(off ? 'aria-disabled="true"' : '')} ${raw(b.pressed !== undefined ? `aria-pressed="${b.pressed && !off ? 'true' : 'false'}"` : '')} title="${off ? b.why : b.hint ?? ''}">
-    <span class="hand-ic">${icon(b.icon)}</span><span class="hand-word">${b.word}</span>${b.proto ? proto.tagHtml() : ''}
-    ${b.why && !b.said ? html`<span class="hand-why">${b.why}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${b.figure}</span></span>`}
+    <span class="hand-ic">${icon(b.icon)}</span><span class="hand-word">${wordLines(b.word)}</span>${b.proto ? proto.tagHtml() : ''}
+    ${b.why && !b.said ? html`<span class="hand-why">${wholeSpans(b.why)}</span>` : html`<span class="hand-fig">${b.rings ? slotRings(b.rings) : ''}<span class="num">${whole(b.figure)}</span></span>`}
   </button>`;
 }
 
-const chipHtml = c => html`<button type="button" class="hand-chip${c.ready ? ' ready' : ''}" data-act="hand-host" data-host="${c.id}" title="${c.state.text}" aria-label="${L`${c.text}を選ぶ（${c.state.text}）`}">${icon(c.unit === SCOUT ? 'scout' : 'sword')}<span>${c.text}</span></button>`;
+// (the text is not a `span`: a phone cuts a chip's span at 9em, and "29,999 Crossbowmen" lost its end)
+const chipHtml = c => html`<button type="button" class="hand-chip${c.ready ? ' ready' : ''}" data-act="hand-host" data-host="${c.id}" title="${c.state.text}" aria-label="${L`${c.text}を選ぶ（${c.state.text}）`}">${icon(c.unit === SCOUT ? 'scout' : 'sword')}<bdi>${c.text}</bdi></button>`;
 
 /** The action bar (`#hand`): who has the hand, its buttons, and the way back to the dock. */
 export function renderHand(model) {
@@ -343,7 +365,8 @@ export function renderHand(model) {
 }
 
 // ------------------------------------------------------------------ the cards above the bar
-const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="pop-title">${title}</strong>${sub ? html`<span class="pop-sub">${sub}</span>` : ''}
+// (beside a line that names a place the title keeps its own line: 「編成」 stood as 編 over 成)
+const popHead = (title, sub = '') => html`<div class="pop-head"><strong class="pop-title${sub ? ' nowrap' : ''}">${title}</strong>${sub ? html`<span class="pop-sub">${sub}</span>` : ''}
   <button type="button" class="hand-tool pop-x" data-act="hand-pop" data-pop="" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
 
 /** The build fan: the six buildings and the walls, each with the next copy's real cost, what it adds and how long it takes; one tap orders. */
@@ -361,19 +384,19 @@ function buildFan(model, FS = null) {
     const own = code === 'QueueFull' ? null : why;
     const gives = o.kind === 'walls' ? L`守り +100` : turnTermsOn() ? L`${RESOURCES[o.resource]} +${fmtNum(rateShown(o.perHour))}/ターン` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
-      aria-label="${L`${name}を建てる：${gives}、${tookWords(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
+      aria-label="${L`${name}を建てる：${gives}、${doneSaid(o)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
-      <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
+      <span class="fan-time">${icon('hourglass')}${doneWords(o)}</span>
       ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
-      ${own ? html`<span class="fan-why">${own}</span>` : ''}</button>`;
+      ${own ? html`<span class="fan-why">${wholeSpans(own)}</span>` : ''}</button>`;
   };
   const full = (blockedAll ?? (m.queue.length >= m.slots ? 'QueueFull' : null)) === 'QueueFull' ? whyText('QueueFull', { tier, freeIn }) : null;
-  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`}</span></li>`)}</ol>` : '';
+  const queue = m.queue.length ? html`<ol class="pop-queue" aria-label="${L`建設中`}">${m.queue.map(q => html`<li>${ring(q.share ?? 0)}<span>${q.item === 7 ? L`昇格` : BUILDINGS[buildItemOf(q.item)?.resource] ?? ''}</span><span class="num">${whole(q.running ? leftWords(q.doneIn) : pastWar(q.doneIn) ? L`待ち（この戦争では終わりません）` : L`待ち（あと ${took(q.doneIn)}）`)}</span></li>`)}</ol>` : '';
   return html`${popHead(L`建てる`, L`建設中 ${fmtNum(m.queue.length)}/${fmtNum(m.slots)}`)}
-    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : ''}
+    ${queue}${full ? html`<p class="pop-line pop-why fan-full">${full}</p>` : m.queue.length ? html`<p class="pop-line pop-rule fan-full" data-build-wait>${L`時間は、先の建設が終わるのを待つ分も入れています。`}</p>` : ''}
     <div class="fan" role="group" aria-label="${L`建てるもの`}">${m.offers.map(tok)}</div>`;
 }
 
@@ -401,7 +424,7 @@ function trainPop(FS, model) {
   const tok = unit => {
     const c = trainCost(unit, 100, FS.season?.programVersion, model.m.techs), can = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs) >= 100;
     return html`<button type="button" class="unit-tok${can ? '' : ' short'}" data-act="hand-unit" data-unit="${unit}" aria-pressed="${unit === d.unit ? 'true' : 'false'}">
-      ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[unit]]}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
+      ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${unitNameSoft(unit)}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
       <span class="unit-tok-good">${unitGood(unit)}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
   };
   // (the prototype's one line of why the guide opened this card stands first: a phone shows the list and the order, and puts the card's last lines away)
@@ -458,7 +481,7 @@ function musterPop(FS, model) {
   const line = waiting ? L`送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(FS.musterWait.untilBell)} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。` + (loadNote ? ' ' + loadNote + ' ' + L`決着が追いつくまで、送信待ちは自動で延ばします。` : '')
     : waitable ? (loadNote ? loadNote + ' ' : '') + L`${why} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。` : null;
   // (a low card: the board above it is where the tile is chosen)
-  return html`${popHead(L`編成`, html`${icon('pin')}${L`集める場所：`}<strong>${at}</strong>`)}
+  return html`${popHead(L`編成`, html`${icon('pin')}<span class="nowrap">${L`集める場所：`}</span><strong>${at}</strong>`)}
     <div class="pop-foot pop-muster">
       <div class="unit-toks unit-toks-row" role="group" aria-label="${L`兵種`}">${model.reserve.map(r => html`<button type="button" class="unit-tok unit-tok-small${r.troops < HOST_TROOPS.min ? ' short' : ''}" data-act="hand-unit" data-unit="${r.unit}" aria-pressed="${r.unit === d.unit ? 'true' : 'false'}">
         ${unitPic(f, r.unit, 30)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[r.unit]]}</strong><span class="unit-tok-str num">${fmtNum(r.troops)}</span></button>`)}</div>
@@ -480,7 +503,7 @@ function promotePop(FS, model) {
   const small = !!smallStartOf(FS);
   // (a thing the promotion leaves as it is says so: "2 → 2" read as a gain)
   const row = (ic, k, a, b) => html`<li class="${a === b ? 'same' : ''}">${icon(ic)}<span class="gain-k">${k}</span><span class="gain-v">${a === b ? html`<span class="num">${L`${b}（変わりません）`}</span>` : html`<span class="num">${a}</span>${icon('next', 'gain-to')}<strong class="num">${b}</strong>`}</span></li>`;
-  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : tookWords(p.secs))}
+  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : doneSaid(p))}
     <ul class="gains" aria-label="${L`昇格で変わること`}">
       ${row('grain', L`村の基本の産出`, `+${fmtNum(g.prodPct[0])}%`, `+${fmtNum(g.prodPct[1])}%`)}
       ${row('crate', L`蔵の上限（資源ごと）`, fmtNum(g.cap[0]), fmtNum(g.cap[1]))}
@@ -856,8 +879,8 @@ function expeditionPop(FS, model) {
     <p class="pop-line">${L`読み取り専用です。P,Q は確認する場所であり、行き先でも現在地の証明でもありません。`}</p>
     ${model.kind === 'village' ? html`<p class="pop-line">${L`この村が発行した軍勢の番号を入力してください。番号 0 も有効です。これは現在地や生存の証明ではありません。`}</p>
       <label class="pop-line">${L`軍勢の発行番号`} <input type="text" inputmode="numeric" autocomplete="off" maxlength="10" data-bind="expedition-sequence" value="${state.sequence ?? ''}"></label>` : html`<p class="pop-line">${L`選択した軍勢`}: ${model.host.id}</p>`}
-    <div class="pop-line"><label>P <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-p" value="${state.p ?? ''}" aria-label="P"></label>
-      <label>Q <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-q" value="${state.q ?? ''}" aria-label="Q"></label></div>
+    <div class="pop-line"><label class="nowrap">P <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-p" value="${state.p ?? ''}" aria-label="P"></label>
+      <label class="nowrap">Q <input type="text" inputmode="text" autocomplete="off" maxlength="20" data-bind="expedition-q" value="${state.q ?? ''}" aria-label="Q"></label></div>
     <p class="pop-line">${L`リング 128 より外の整数を、先頭のゼロや空白なしで入力してください。`}</p>
     <p class="pop-line">${L`接続したウォレットを支払者の候補として表示するだけです。署名・支払い・送信は行いません。`}</p>
     <div class="pop-foot"><button type="button" class="btn primary" data-act="expedition-inspect" ${raw(unavailable ? 'aria-disabled="true"' : '')}>${state.status === 'loading' ? L`もう一度確認` : L`確認する`}</button></div>

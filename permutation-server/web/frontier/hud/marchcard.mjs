@@ -195,7 +195,7 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   const fcTag = fc?.estimate ? html`<span class="state-tag state-forecast">${L`予測（推定）`}</span>` : html`<span class="state-tag state-forecast">${L`予測`}</span>`;
   // (a forecast of a march nobody opposes says only that the host arrives whole: no cell for it)
   const fcCell = !def?.total ? '' : fc?.pending ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`計算中…`, '', 'mo-fc')
-    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅` : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
+    : fc?.ok ? cell(fcTag, L`残る兵 ${leftText(fc)}`, fc.estimate ? L`城の守備兵だけを相手に ${fmtNum(fc.runs)} 回試した幅`.replace(/(\d) (?=\p{sc=Han})/u, '$1\u00a0') : L`ルールで ${fmtNum(fc.runs)} 回試した幅`, 'mo-fc')
     : fc?.why === 'OutOfSight' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`出しません`, L`見えていない土地です（ほかの軍勢がいるかわかりません）`, 'mo-fc')
     : fc?.why === 'PalisadeOnRoad' ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`この道は通れません`, L`戦争中の国の柵が道にあります。封が開くときに進軍は認められません`, 'mo-fc')
     : fc?.unread ? cell(html`<span class="state-tag state-forecast">${L`予測`}</span>`, L`見込みはまだわかりません`, fc.why === 'NoRecord' ? L`行き先の州の記録をまだ読めていません` : L`規則を読めていません`, 'mo-fc')
@@ -246,7 +246,9 @@ export function stanceCompare(value, cmp, { faction = null, estimate = false } =
 /** The stances as pictures: `{act}` makes them buttons (the order), else radio buttons bound to `bind` (a form). */
 export function stancePicks(value, { act = 'mc-stance', bind = null, faction = null } = {}) {
   // (fix-lp70, Q-LP70-3 (a): the nation's drilled stance says its doctrine bonus — hud/doctrinetext.mjs drillTag)
-  const tag = i => (t => (t ? html`<span class="pick-drill">${t}</span>` : ''))(drillTag(faction, i));
+  // (p3-marchcard-phone-readability: the English tag is wider than its quarter of the sheet and ran out of it, cut, the
+  //  order scrolling sideways: its figure stands on a line of its own there)
+  const tag = i => (t => (t ? html`<span class="pick-drill">${t.length > 10 ? t.split(/ (?=\+)/).map((x, j) => html`${j ? raw('<br>') : ''}${x}`) : t}</span>` : ''))(drillTag(faction, i));
   return html`<div class="picks picks-4" role="radiogroup" aria-label="${L`構え`}">${STANCES.map((s, i) => (bind
     ? html`<label class="pick"><input type="radio" name="stance" data-bind="${bind}" value="${i}" ${raw(i === value ? 'checked' : '')}>${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</label>`
     : html`<button type="button" class="pick" role="radio" aria-checked="${i === value ? 'true' : 'false'}" data-act="${act}" data-v="${i}">${STANCE_PIC[s]?.() ?? ''}<span class="pick-name">${STANCE_TEXT[s]}</span><span class="pick-note">${cap(s)}</span>${tag(i)}</button>`))}</div>`;
@@ -270,7 +272,10 @@ function coordsForm(c) {
 // (waitWords — a wait in the card's words, the TEST clock named — lives in screens/march.mjs: the keep rows say it too)
 export { waitWords };
 
-/** The order (the drawer while a march is composed). */
+/**
+ * The order (the drawer while a march is composed). (p3-marchcard-phone-readability: `village-read` is borrowed for its
+ * one rule, no Japanese word broken over two lines, people/leaders.css)
+ */
 export function render(FS) {
   const c = FS.compose;
   if (!c?.host) return '';
@@ -370,7 +375,7 @@ export function render(FS) {
   // up — where to, the arrival turn, the stance — then the seal; a press on the line shows the whole order
   const foot = (sum, acts) => html`<footer class="order-foot">${sum}<div class="actions order-acts">${acts}</div></footer>`;
   if (!c.dest) {
-    return html`<section class="order order-empty" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
+    return html`<section class="order order-empty village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
       <p class="mc-hint">${icon('pin')}${L`地図で行き先のマスを選んでください。`}</p>
       <p class="muted">${L`光っているマスが、この軍勢の届く目安です。`}</p>
       ${quickList}
@@ -414,7 +419,7 @@ export function render(FS) {
   const fcNow = forecastNow(c);
   const sum = html`<button type="button" class="order-sum" data-act="order-open" aria-label="${w ? L`命令のまとめ：${destName}へ、ターン ${fmtNum(w.value)} に到着、構えは${stanceText}` : L`命令のまとめ：${destName}へ、構えは${stanceText}`}">
     <span class="os-main">${icon('pin', 'os-ic')}<strong class="os-dest">${destName}</strong></span>${w ? html`<span class="os-part">${icon('bell', 'os-ic')}${L`ターン ${fmtNum(w.value)}`}</span>` : ''}<span class="os-part">${icon('shield', 'os-ic')}${stanceText}</span>${icon('chevron', 'os-go')}</button>`;
-  return html`<section class="order" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
+  return html`<section class="order village-read" aria-labelledby="mc-title"><div class="order-body" data-scroll="order">${headBlock}
     ${label(L`行き先`)}
     <div class="mc-dest"><strong class="mc-dest-name">${destName}</strong>
       <span class="mc-route">${c.route ? routeLine(c.route) : c.routeError ? clientText(c.routeError) : L`道のりを探しています…`}${!c.route && NO_ROUTE.includes(c.routeError) && !territoryEnabled(FS) ? html` ${reachLink(FS)}` : ''}</span>

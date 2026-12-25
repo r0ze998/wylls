@@ -234,7 +234,8 @@ test('feed: changes between two polls become notifications; a turned bell folds 
   const s0 = FEED.snapshot(base);
   assert.deepEqual(FEED.diffFeed(null, s0), [], 'the first snapshot is not news');
   const next = { ...base, nowBell: 41, holdings: [{ ...base.holdings[0], state: 2, queue: [{ kind: 1, doneAt: 1n }] }], chain: { now: () => 10 },
-    incoming: [{ bell: 43, holding: { p: 2, q: 0 } }], chronicle: [{ record: { name: 'CLASH', p: 2, q: 0, bell: 40 } }],
+    // (lane6: the CLASH record of the march's own arrival too — without a record of it no battle is claimed)
+    incoming: [{ bell: 43, holding: { p: 2, q: 0 } }], chronicle: [{ record: { name: 'CLASH', p: 2, q: 0, bell: 40 } }, { record: { name: 'CLASH', p: 3, q: 0, bell: 41 } }],
     marches: [{ entry: { host: '7', arriveBell: 41 }, dest: { p: 3, q: 0 }, facts: { pipeline: 'resolved', slotPresent: true, settleReady: true } }] };
   const items = FEED.diffFeed(s0, FEED.snapshot(next));
   assert.deepEqual(items.map(x => x.kind).sort(), ['battle', 'battle', 'build', 'holding', 'incoming', 'march', 'march']);

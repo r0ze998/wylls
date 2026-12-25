@@ -21,6 +21,7 @@ import { html, raw } from '../../util.mjs';
 import { L, fmtNum, lang, inEachLang } from '../../lang.mjs';
 import { BUILDINGS, TIERS, factionName } from '../fi18n.mjs';
 import { queueItem, buildItemOf } from '../fland.mjs';
+import { TRANSIT_OUTCOMES } from '../flog.mjs';
 import { keepEventSide, keepFromProvince } from '../fconquest.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { playerFace } from '../people/faces.mjs';
@@ -69,6 +70,34 @@ export const marchLineId = (prefix, host, arrive) => `${prefix}:${host}@${Number
 export const marchArrive = m => m.entry?.arriveBell ?? m.transit?.arriveBell ?? m.expedition?.arriveBell ?? null;
 /** (fix-loop24) A march row's stage as the feed reads it: a kept expedition resolved or settled on chain is `resolved`. */
 const marchPipeline = m => m.facts?.pipeline ?? (['resolved', 'settled'].includes(m.expedition?.stage) ? 'resolved' : null);
+/** (lane6) How an arrival went by the engagements of its turn, or null while they are not known. */
+const wentBy = eng => (Number.isFinite(eng) ? { how: eng > 0 ? 'fought' : 'quiet', eng } : null);
+/** A transit's state when its host was destroyed at its origin, in a battle of the turn it left (frontier-abi transit STATE_DESTROYED_AT_ORIGIN). */
+const DESTROYED_AT_ORIGIN = 3;
+/** The outcomes (flog.mjs TRANSIT_OUTCOMES) of a march that was not let in where it arrived. */
+const NOT_LET_IN = new Set(['BouncedUnranked', 'Routed', 'BadSeal']);
+/**
+ * (lane6, 2026-12-26: every march whose turn was resolved was told as a battle, with a scene to watch, unless the chronicle's
+ *  CLASH record was read already and said that nobody fought — the chronicle is read AFTER the marches, and a turn nobody
+ *  arrived in has no such record at all. First seen on the S1 sample world on 2026-11-21.) What the destination's own record of
+ *  the arrival turn says, read together with the march (controller.mjs slotOf): `{how, eng}`, or null while it is not read.
+ *  It holds the province after that turn: its resolve summary is that turn's when anybody arrived, an older turn's when the
+ *  turn was passed over as quiet (clash.rs ResolveFromInputs, SkipQuiet), and its arrival slots hold every host that was let in.
+ *  'out': the viewer's host was not (its seal was not opened in time, the village was shielded, its nation's places were
+ *  taken): it takes part in nothing and goes home, whoever else fought there. 'lost': it never left. `eng`: the engagements
+ *  the viewer had part in.
+ */
+function arrivalRead(m, arrive, letIn) {
+  const pv = m.env?.province, s = pv?.resolveSummary;
+  if (m.transit?.state === DESTROYED_AT_ORIGIN) return { how: 'lost', eng: 0 };
+  if (!pv || !Number.isInteger(arrive) || !(Number(pv.resolvedNext) > arrive)) return null;
+  if (!letIn) return { how: 'out', eng: 0 };
+  return wentBy(s && Number(s.bell) === arrive ? Number(s.engagements ?? 0) : 0);
+}
+/** The same from the chronicle, for a march that has left the list or whose destination was not read: its own settle's record, else the CLASH record. */
+const arrivalLogged = (snap, host, dest, arrive) => (snap.sentHome?.get(host) > arrive ? { how: 'out', eng: 0 } : dest ? wentBy(snap.fights?.get(`${dest.p},${dest.q},${arrive}`)) : null);
+/** How many readings of the chronicle an arrival nobody has recorded yet waits for before it is told as that. */
+export const AWAIT_RECORD_READS = 2;
 
 /**
  * What the page knows now, reduced to what notifications compare. `prev` is the snapshot before this one: what a
@@ -76,6 +105,25 @@ const marchPipeline = m => m.facts?.pipeline ?? (['resolved', 'settled'].include
  * and a line was told twice), and its destination keeps the name it had while its arrival turn had not ended.
  */
 export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
+  const own = new Set((FS.holdings ?? []).map(h => `${h.p},${h.q}`));
+  // (`fights`: the engagements of every CLASH record read, by "p,q,bell". The program logs a CLASH for every turn
+  // of a province it resolves with arrivals, also when nobody stood against them: `engagements` 0 is an arrival
+  // with no fight, and is not told as a battle)
+  // (fix-loop14, LP14-7 — `still`: a CLASH record with no engagement AND no arrival's fate. The program also logs one
+  //  for every turn a host merely STANDS on a tile of the province (a host holding a road tile or a keep: resolved
+  //  again each turn), and each was told as 「…に軍勢が着きました。戦いはありませんでした」 — one line and one summary
+  //  every turn, though nothing arrived. A record without `fates` (an older herald) is taken as an arrival, as before)
+  // (lane6 — `sentHome`: the hosts whose march was not let in, with the turn that was recorded in)
+  const clashes = new Set(), fights = new Map(), still = new Set(), sentHome = new Map();
+  for (const x of FS.chronicle ?? []) {
+    const r = x.record ?? x;
+    if (r.name === 'TRANSIT_SETTLED' && NOT_LET_IN.has(TRANSIT_OUTCOMES[Number(r.outcome) - 1])) sentHome.set(String(r.host_id), Number(r.bell));
+    if (r.name !== 'CLASH') continue;
+    const k = `${Number(r.p)},${Number(r.q)},${Number(r.bell)}`;
+    fights.set(k, Number(r.engagements ?? 1));
+    if (Number(r.engagements ?? 1) === 0 && r.fates && typeof r.fates === 'object' && Object.values(r.fates).every(v => Number(v) === 0)) still.add(k);
+    if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);
+  }
   const marches = new Map();
   for (const m of FS.marches ?? []) {
     const k = marchKey(m);
@@ -96,10 +144,17 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     const ended = Number.isInteger(arrive) && Number.isInteger(FS.nowBell) && FS.nowBell > arrive;
     const kept = ended && was && was.bell === arrive && was.destName;
     const destName = kept ? was.destName : nameNow, destNames = kept ? was.destNames ?? null : namesNow;
-    const same = !!was && was.bell === arrive;
-    if (k) marches.set(k, { pipeline: same && was.pipeline === 'resolved' ? 'resolved' : marchPipeline(m),
-      revealed: !!m.facts?.slotPresent || (same && was.revealed), settle: !!m.facts?.settleReady,
-      dest, destName, destNames, bell: arrive, outcome: m.transit?.outcome ?? null });
+    const same = !!was && was.bell === arrive, revealed = !!m.facts?.slotPresent || (same && was.revealed);
+    let pipeline = same && was.pipeline === 'resolved' ? 'resolved' : marchPipeline(m), wait = null;
+    // (lane6: how the arrival went, once its turn is resolved. Neither record read yet: it stays as it was for the next
+    //  readings of the chronicle — FS.chronicleRead, a new object after each — and is told by what they say)
+    const went = pipeline !== 'resolved' ? null : (same && was.how ? { how: was.how, eng: was.eng } : null) ?? arrivalRead(m, arrive, revealed) ?? arrivalLogged({ sentHome, fights }, k, dest, arrive);
+    if (pipeline === 'resolved' && !went && same && was.pipeline !== 'resolved' && FS.chronicleRead) {
+      const read = FS.chronicleRead, reads = !was.wait ? 0 : was.wait.reads + (read !== was.wait.read && read.ok !== false ? 1 : 0);
+      if (reads < AWAIT_RECORD_READS) { pipeline = was.pipeline; wait = { read, reads }; }
+    }
+    if (k) marches.set(k, { pipeline, revealed, settle: !!m.facts?.settleReady,
+      dest, destName, destNames, bell: arrive, outcome: m.transit?.outcome ?? null, ...(went ?? {}), ...(wait ? { wait } : {}) });
   }
   const builds = new Set(), pendingBuilds = new Set(), holdings = new Map();
   for (const h of FS.holdings ?? []) {
@@ -109,23 +164,6 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
       const done = Number(q.doneAt ?? 0);
       if (done > 0) (done <= now ? builds : pendingBuilds).add(`${h.p},${h.q},${h.site},${queueItem(q) ?? -1},${done}`);
     }
-  }
-  const own = new Set((FS.holdings ?? []).map(h => `${h.p},${h.q}`));
-  // (`fights`: the engagements of every CLASH record read, by "p,q,bell". The program logs a CLASH for every turn
-  // of a province it resolves with arrivals, also when nobody stood against them: `engagements` 0 is an arrival
-  // with no fight, and is not told as a battle)
-  // (fix-loop14, LP14-7 — `still`: a CLASH record with no engagement AND no arrival's fate. The program also logs one
-  //  for every turn a host merely STANDS on a tile of the province (a host holding a road tile or a keep: resolved
-  //  again each turn), and each was told as 「…に軍勢が着きました。戦いはありませんでした」 — one line and one summary
-  //  every turn, though nothing arrived. A record without `fates` (an older herald) is taken as an arrival, as before)
-  const clashes = new Set(), fights = new Map(), still = new Set();
-  for (const x of FS.chronicle ?? []) {
-    const r = x.record ?? x;
-    if (r.name !== 'CLASH') continue;
-    const k = `${Number(r.p)},${Number(r.q)},${Number(r.bell)}`;
-    fights.set(k, Number(r.engagements ?? 1));
-    if (Number(r.engagements ?? 1) === 0 && r.fates && typeof r.fates === 'object' && Object.values(r.fates).every(v => Number(v) === 0)) still.add(k);
-    if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);
   }
   // (fix-loop36, loop-play36 nit-4) Whose hosts arrived where nobody fought, and which hosts stand in the viewer's
   // provinces now. "A host arrived in Province 2,-2. Nobody fought" came turn after turn and never said whose: the
@@ -173,7 +211,7 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   // null until the season's days are read, as `keeps`
   const mine = new Map((FS.holdings ?? []).map(h => [`${h.p},${h.q},${h.site}`, h]));
   const returns = Array.isArray(FS.conquest?.events) ? new Map((FS.conquest.returns ?? []).filter(e => mine.has(`${e.p},${e.q},${e.site}`)).map(e => [String(e.seq), e])) : null;
-  return { bell: FS.nowBell ?? null, now, keeps, returns, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, still, arrivers, present, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
+  return { bell: FS.nowBell ?? null, now, keeps, returns, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, sentHome, still, arrivers, present, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
 }
 
 /** How many of the viewer's own resolved marches the page keeps (`ownClashes`). */
@@ -187,9 +225,17 @@ export const OWN_CLASHES_MAX = 24;
  */
 export function ownClashesFrom(list, prev, next) {
   const out = [...(list ?? [])];
-  const add = (d, bell) => { if (d && Number.isInteger(bell) && !out.some(x => x.p === d.p && x.q === d.q && x.bell === bell)) out.unshift({ p: d.p, q: d.q, tile: d.tile ?? null, bell }); };
-  for (const m of next?.marches?.values() ?? []) if (m.pipeline === 'resolved') add(m.dest, m.bell);
-  for (const [k, m] of prev?.marches ?? []) if (!next?.marches?.has(k) && Number.isInteger(next?.bell) && Number.isInteger(m.bell) && next.bell > m.bell) add(m.dest, m.bell);
+  // (lane6: with the engagements the viewer had part in, where the march's own arrival is known — 0 for a host that met nobody
+  //  or was not let in, whoever else fought there that turn; of two hosts of the viewer's there, the one that fought)
+  const add = (d, bell, went) => {
+    if (!d || !Number.isInteger(bell)) return;
+    const eng = went ? { engagements: went.eng } : {}, i = out.findIndex(x => x.p === d.p && x.q === d.q && x.bell === bell);
+    if (i < 0) out.unshift({ p: d.p, q: d.q, tile: d.tile ?? null, bell, ...eng });
+    else if (went?.eng > 0 && !(out[i].engagements > 0)) out[i] = { ...out[i], ...eng };
+  };
+  const wentOf = (k, m) => (m.how ? m : arrivalLogged(next, k, m.dest, m.bell));
+  for (const [k, m] of next?.marches ?? []) if (m.pipeline === 'resolved') add(m.dest, m.bell, wentOf(k, m));
+  for (const [k, m] of prev?.marches ?? []) if (!next?.marches?.has(k) && Number.isInteger(next?.bell) && Number.isInteger(m.bell) && next.bell > m.bell) add(m.dest, m.bell, wentOf(k, m));
   // (fix-loop26: each keeps the engagements of its CLASH record once one is read — the snapshot's `fights` —, so a turn
   //  nobody fought stays known as that after the record has left the page's chronicle (its last 400 records: at ×60 with
   //  AI residents the record of the first march was gone by turn 69, and the guide counted the no-battle arrival as the
@@ -234,6 +280,20 @@ function diffFeedNow(prev, next) {
   // (a kept name in the language of this run when the snapshot has it in every language: B11 round 2)
   const named = (names, name) => names?.[lang()] ?? name ?? null;
   const destOf = m => named(m.destNames, m.destName) ?? noticeProvince(m.dest.p, m.dest.q);
+  /**
+   * The line of march `k` whose arrival turn is resolved: a battle only where a record says that somebody fought and the
+   * viewer's host was in it. With no engagement nobody stood there: the host simply arrived, and no battle is staged for it.
+   * (lane6: not let in — the host is on its way home —, and an arrival no record tells of: its report is offered, nothing claimed)
+   */
+  const resolvedLine = (k, m, name, more = {}) => {
+    const d = m.dest, n = fmtNum(m.bell), how = m.how ?? arrivalLogged(next, k, d, m.bell)?.how ?? null;
+    const at = { id: marchLineId('rs', k, m.bell), kind: 'march', bell, p: d.p, q: d.q }, record = { p: d.p, q: d.q, bell: m.bell };
+    if (how === 'fought') return { ...at, kind: 'battle', battle: record, ...more, text: L`${name}の衝突が決着しました（ターン ${n} の到着）` };
+    if (how === 'quiet') return { ...at, tile: d.tile, text: L`${name}に着きました。戦いはありませんでした（ターン ${n} の到着）` };
+    if (how === 'out') return { ...at, tile: d.tile, out: true, text: L`${name}に入れませんでした。軍勢は村へ戻ります（ターン ${n} の到着）` };
+    if (how === 'lost') return { ...at, tile: d.tile, out: true, text: L`${name}へ向かった軍勢は、着く前に壊滅しました（ターン ${n} に着く予定でした）` };
+    return { ...at, tile: d.tile, report: record, text: L`${name}への進軍が着きました。どうなったかは報告で見られます（ターン ${n} の到着）` };
+  };
   for (const [k, m] of next.marches) {
     const was = prev.marches.get(k);
     const d = m.dest;
@@ -241,11 +301,8 @@ function diffFeedNow(prev, next) {
     if (!was.revealed && m.revealed && d) out.push({ id: marchLineId('rv', k, m.bell), kind: 'march', bell, p: d.p, q: d.q, text: L`${destOf(m)}への進軍の封が開けられました` });
     if (was.pipeline !== 'resolved' && m.pipeline === 'resolved' && d) {
       // (the place by the name it had before the turn was resolved: a camp that this very clash cleared is still
-      // "the camp" in the line that tells of it. With no engagement in the record nobody stood there: the host
-      // simply arrived, and no battle is staged for it)
-      const name = named(was.destNames, was.destName) ?? destOf(m), quiet = next.fights?.get(`${d.p},${d.q},${m.bell}`) === 0;
-      if (quiet) out.push({ id: marchLineId('rs', k, m.bell), kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: L`${name}に着きました。戦いはありませんでした（ターン ${fmtNum(m.bell)} の到着）` });
-      else out.push({ id: marchLineId('rs', k, m.bell), kind: 'battle', bell, p: d.p, q: d.q, battle: { p: d.p, q: d.q, bell: m.bell }, text: L`${name}の衝突が決着しました（ターン ${fmtNum(m.bell)} の到着）` });
+      // "the camp" in the line that tells of it)
+      out.push(resolvedLine(k, m, named(was.destNames, was.destName) ?? destOf(m)));
     }
     if (!was.settle && m.settle && d) out.push({ id: marchLineId('st', k, m.bell), kind: 'march', bell, p: d.p, q: d.q, text: L`${destOf(m)}への進軍の結果を受け取れます` });
   }
@@ -255,20 +312,20 @@ function diffFeedNow(prev, next) {
   //  told now, as the same line with the same id, so it is said once)
   for (const [k, was] of prev.marches) {
     if (next.marches.has(k) || was.pipeline === 'resolved' || !was.dest || !Number.isInteger(was.bell) || !Number.isInteger(bell) || bell <= was.bell) continue;
-    const d = was.dest, name = named(was.destNames, was.destName) ?? noticeProvince(d.p, d.q), quiet = next.fights?.get(`${d.p},${d.q},${was.bell}`) === 0;
-    if (quiet) out.push({ id: marchLineId('rs', k, was.bell), kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: L`${name}に着きました。戦いはありませんでした（ターン ${fmtNum(was.bell)} の到着）` });
-    else out.push({ id: marchLineId('rs', k, was.bell), kind: 'battle', bell, p: d.p, q: d.q, battle: { p: d.p, q: d.q, bell: was.bell }, mine: true, text: L`${name}の衝突が決着しました（ターン ${fmtNum(was.bell)} の到着）` });
+    out.push(resolvedLine(k, was, destOf(was), { mine: true }));
   }
+  // (lane6: a clash that a march of the viewer's was told of at the look before, when the chronicle had no record of it yet)
+  const toldBefore = (p, q, b) => [...prev.marches.values()].some(m => m.pipeline === 'resolved' && ['fought', 'quiet'].includes(m.how) && m.bell === b && m.dest?.p === p && m.dest?.q === q);
   for (const c of next.clashes) {
     if (prev.clashes.has(c)) continue;
     const [p, q, b] = c.split(',').map(Number);
-    if (out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;
+    if (toldBefore(p, q, b) || out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;
     // (an arrival nobody fought: said as what it was, with no battle to watch; the viewer's own arrival there has its own line)
     // (`quiet`: kept in the list and counted in the turn's summary, not raised as a card over the map: in a province
     // with neighbours it would be raised every turn)
     if (next.still?.has(c)) continue;   // (LP14-7: nobody arrived and nobody fought — a host only stood there: not news)
     if (next.fights?.get(c) === 0) {
-      if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;
+      if (out.some(x => x.id.startsWith('rs:') && !x.out && x.p === p && x.q === q)) continue;
       // (fix-loop36, loop-play36 nit-4: said with whose hosts they were, and only for a host that was not standing in the
       //  province at the last look; with no entries read — or no arrival found in them — as before)
       const who = next.arrivers?.get(c) ?? [], fresh = who.filter(a => !prev.present?.has(`${p},${q},${a.id}`));
@@ -316,10 +373,12 @@ function diffFeedNow(prev, next) {
     out.push({ id: `in:${w}`, kind: 'incoming', bell, p, q, text: L`ターン ${fmtNum(b)} に、${villageIn(p, q)}へ敵が来るかもしれません` });
   }
   // A transaction can consume the completed queue before the next poll.
-  const completed = new Set([...next.builds, ...[...(prev.pendingBuilds ?? [])].filter(b => {
-    const parts = b.split(',');
-    return next.holdings.has(parts.slice(0, 3).join(',')) && Number(parts[4]) <= next.now;
-  })]);
+  // (lane6-buildtime, 2026-12-26: …and then the clock is not asked. A building under way at the last look that has left the
+  //  queue of a village still held is finished: no order takes one off. The page's clock may stand a moment behind the
+  //  world's in that look; asked as well, it kept the line back, and the look after it no longer knew the building: a
+  //  finished farm was never told)
+  const completed = new Set([...next.builds, ...[...(prev.pendingBuilds ?? [])].filter(b =>
+    next.holdings.has(b.split(',').slice(0, 3).join(',')) && !next.pendingBuilds?.has(b))]);
   for (const b of completed) {
     if (prev.builds.has(b)) continue;
     const [p, q, site, kind] = b.split(',').map(Number);
@@ -394,7 +453,7 @@ function itemActions(x) {
   if (x.battle) {
     acts.push(html`<button type="button" class="btn small go" data-act="battle-play" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button>`);
     acts.push(html`<button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>`);
-  } else if (Number.isInteger(x.p)) acts.push(html`<button type="button" class="btn small go" data-act="feed-go" data-id="${x.id}">${L`見る`}${icon('chevron', 'go-ic')}</button>`);
+  } else if (Number.isInteger(x.p)) acts.push(html`<button type="button" class="btn small go" data-act="feed-go" data-id="${x.id}">${L`見る`}${icon('chevron', 'go-ic')}</button>${x.report ? html`<button type="button" class="btn small" data-act="report-open" data-p="${x.report.p}" data-q="${x.report.q}" data-bell="${x.report.bell}">${L`報告`}</button>` : ''}`);
   // (the away summary: "seen" moves the player's own mark; closing it does not — hud/returnsum.mjs. With a gap in what
   // was read, or nothing new, there is no "seen": the notice says why, and × only closes it)
   if (x.kind === 'away' && x.away && x.away.ok !== false) acts.push(html`<button type="button" class="btn small primary" data-act="away-seen" data-id="${x.id}">${L`確認した`}</button>`);
@@ -466,11 +525,12 @@ export function stackOrder(strip, toasts, { alarmsFirst = false } = {}) {
  * WAI-ARIA APG / MDN live regions ("use sparingly", one region per message stream); WCAG 2.2 SC 4.1.3 Status Messages.
  */
 export const said = s => html`<span class="visually-hidden">${s}</span>`;
+// (`village-read`, here, on the turn's rows and on the list: Japanese breaks between phrases — people/leaders.css —, not 「ター / ン」)
 /** One toast ("what happened this turn": at most three cards over the map, each with "see"). */
 export function renderToast(x) {
   // (fix-loop7, LP7-8: a short sentence on the toast; its careful account, when the item has one, as the hover title)
   const kind = KIND_TEXT[x.kind]?.() ?? '', st = stamp(x);
-  return html`<div class="toast toast-${x.kind}"${x.hint ? html` title="${x.hint}"` : ''}>
+  return html`<div class="toast toast-${x.kind} village-read"${x.hint ? html` title="${x.hint}"` : ''}>
     <span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span>
     <span class="toast-text"><span class="toast-kind">${kind}${kind ? said(': ') : ''}${st}${st ? said('. ') : ''}</span>${noticeText(x)}${sideTag(x)}</span>
     <button type="button" class="toast-x" data-act="feed-dismiss" data-id="${x.id}" aria-label="${L`閉じる`}">${icon('close')}</button>
@@ -496,7 +556,7 @@ export function renderTurnStrip(strip, { now = -1, faction = null, over = false 
     ${face ? html`<span class="toast-face">${raw(face)}</span>` : html`<span class="toast-icon">${icon('bell')}</span>`}
     <span class="toast-text">${over ? '' : html`<span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span>`}</span>
     <button type="button" class="toast-x" data-act="turn-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button>
-    <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
+    <ol class="turn-rows village-read">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
   </div>`;
 }
 
@@ -516,7 +576,7 @@ export function renderCentre(feed, filter = 'all') {
   const list = feed.filter(x => inFilter(x, filter));
   const rowOf = x => html`<li class="feed-${x.kind}${x.over ? ' feed-over' : ''}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
   const first = list.slice(0, CENTRE_SHOWN), rest = list.slice(CENTRE_SHOWN);
-  return html`<section class="vcard" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
+  return html`<section class="vcard village-read" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
     <div class="seg" role="group" aria-label="${L`絞り込み`}">${FEED_FILTERS.map(f => html`<button type="button" class="seg-btn" data-act="feed-filter" data-f="${f}" aria-pressed="${f === filter ? 'true' : 'false'}">${FILTER_TEXT[f]()}</button>`)}</div>
     ${list.length ? html`<ol class="list feed-list">${first.map(rowOf)}</ol>${rest.length ? fold('feed-old', L`もっと見る（${fmtNum(rest.length)}）`, html`<ol class="list feed-list">${rest.map(rowOf)}</ol>`) : ''}`
       : html`<p class="muted">${L`まだお知らせはありません`}</p>`}</section>`;

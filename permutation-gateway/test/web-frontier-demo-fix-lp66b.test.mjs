@@ -137,7 +137,7 @@ test('Q-LP66-3 (a) + Q-LP66-1 (a): "Best: nearest" on ties; the card line "Best 
   for (const s of [P.plotBestLine(FS, 0), P.plotBestLine(FS, 5), P.plotTileWords(FS, 0, FS.plots.options[0][0]), String(P.plotPickCard(FS))]) assert.ok(!/season|\bAI\b|[ぁ-んァ-ン一-龯]/.test(s), s);
   setLang('ja');
   assert.match(P.plotTileWords(FS, 0, FS.plots.options[0][0]), /。いちばん良いマス：いちばん近い$/);
-  assert.equal(P.plotBestLine(FS, 0), 'いちばん良いマス（いちばん近い）：草原 +15/時');
+  assert.equal(P.plotBestLine(FS, 0), 'いちばん良いマス（いちばん近い）：草原 +15/\u2060時');
   assert.equal(P.plotBestLine(FS, 5), '空いているマスがありません');
   FS.buildPick = { item: 4, token: 3 };
   assert.match(String(P.plotPickCard(FS)), /<span class="plot-best">いちばん良い：いちばん近い<\/span>/);

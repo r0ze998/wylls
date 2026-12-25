@@ -22,6 +22,7 @@
 // the page's own orders (`cq-march` → the composer; controller.mjs).
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
+import { unparted, sideEnd } from '../../lang/ja-lines.mjs';
 import { factionName, unitCount, clientText } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, actionBlocks } from '../fland.mjs';
 import { DEPART_STAMINA, DEPART_MARGIN_SECS, arrivalWindow, earliestBell, arrivalStamina, ENGAGE_STAMINA } from '../fmarch.mjs';
@@ -313,7 +314,10 @@ export function keepsModel(FS, r) {
  */
 export const keepLights = (model, hot = null) => (model?.state === 'ready' ? model.rows.map(x => ({ p: x.p, q: x.q, tile: x.tile, arriveTurn: model.wait ? null : x.arrive, holder: x.holder, defenders: x.troops, troops: x.troops, reachable: true, why: null, hot: x.key === hot })) : []);
 
-/** The card above the host's bar: the keeps it can reach, nearest first. */
+// (p3-keephand-phone-readability) A province's name in a row stands on one line and was cut where the column is narrower
+// ("Demo target Fjordal sid…"): it may go to a second line after its side, before the ring (`<wbr>` breaks inside `nowrap`).
+const rowName = name => { const at = sideEnd(name); return at ? html`${name.slice(0, at)}<wbr>${name.slice(at)}` : name; };
+/** The card above the host's bar: the keeps it can reach, nearest first. (No Japanese word is broken over two lines: people/leaders.css, `.hand-pop`.) */
 export function renderKeepsPop(FS, model, { head }) {
   const r = model.host, km = keepsModel(FS, r);
   const who = model.name;
@@ -331,7 +335,7 @@ export function renderKeepsPop(FS, model, { head }) {
   const row = x => html`<li><button type="button" class="kh-row kh-n${x.holder}${x.defend ? ' kh-row-defend' : ''}${off ? ' off' : ''}" data-act="cq-march" data-host="${r.id}" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile}" data-keep-row="${x.key}" ${raw(off ? 'aria-disabled="true"' : '')}
       aria-label="${rowLabel(x)}">
     <span class="kh-row-band" aria-hidden="true"></span>
-    <span class="kh-row-where">${crest(x.holder, 26)}<span class="kh-row-names"><strong class="kh-row-name">${x.demoFort ? html`<span class="kh-row-demo">${L`デモの目標`}</span> ` : ''}${x.name}</strong><span class="kh-row-holder">${x.defend ? L`あなたの国が保持` : L`${factionName(x.holder)}が保持`} · <span class="kh-coords">${x.coords}</span></span></span></span>
+    <span class="kh-row-where">${crest(x.holder, 26)}<span class="kh-row-names"><strong class="kh-row-name">${x.demoFort ? html`<span class="kh-row-demo">${L`デモの目標`}</span> <wbr>` : ''}${rowName(x.name)}</strong><span class="kh-row-holder">${x.defend ? L`あなたの国が保持` : L`${factionName(x.holder)}が保持`} · <wbr><span>${x.coords}</span></span></span></span>
     <span class="kh-fig kh-fig-def${x.fogged ? ' kh-fig-fog' : ''}">${icon('shield')}<span class="kh-fig-v num">${x.troops === null ? '—' : fmtNum(x.troops)}</span><span class="kh-fig-k">${x.fogged ? L`守備兵（霧の中）` : L`守備兵`}</span></span>
     ${x.defend ? html`<span class="kh-fig kh-fig-odds kh-odds-defend">${icon('shield')}<span class="kh-fig-v">${L`守りに向かう`}</span><span class="kh-fig-k">${L`マスに残れば占拠を止めます`}</span></span>`
       : html`<span class="kh-fig kh-fig-odds kh-odds-${x.odds?.odds ?? 'none'}">${icon('swords')}<span class="kh-fig-v">${odds(x)?.word ?? '—'}</span><span class="kh-fig-k">${odds(x)?.line ?? L`勝ち目`}</span></span>`}
@@ -341,7 +345,7 @@ export function renderKeepsPop(FS, model, { head }) {
   // (fix-loop12, LP12-2: a fresh world has no control snapshot until its first turn's records are complete — at 1× a few
   //  minutes into turn 2 — and the list waits for it; said, so the wait is not read as stuck)
   const firstRecords = km.state === 'loading' && FS.conquest?.status === 'loading' && !FS.conquest?.control;
-  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`}</p>` : ''}`
+  const body = km.state === 'loading' ? html`<p class="pop-line kh-loading">${L`届く砦を調べています…`}</p>${firstRecords ? html`<p class="pop-line muted kh-first">${unparted(L`始まったばかりの世界では、最初のターンの決着がそろうまで（数分）届く砦の一覧は出ません。`)}</p>` : ''}`
     : km.state === 'error' ? html`<p class="pop-line pop-why">${clientText(km.code)}</p>`
     : km.rows.length ? html`<ol class="kh-rows" aria-label="${L`${who}が届く砦`}">${km.rows.map(row)}</ol>`
     // (B9: keeps the page cannot place yet — a ring's village list not read — : the list is still being worked out)
