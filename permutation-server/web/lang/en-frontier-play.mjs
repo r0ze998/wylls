@@ -3079,6 +3079,4 @@ export default {
   "自分の鍵で参加する：": "Join with your own key:",
   "国を選ぶだけで始められます。最初の村の場所は自動で決まります。": "Just choose a nation to begin. Your first village's place is chosen for you.",
   "あなたの鍵は、このブラウザが作って覚えておきます。同じブラウザで開けば、続きから遊べます。": "This browser makes your key and keeps it. Open this page in the same browser to carry on.",
-  "この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。": "Only this browser can open this village. If you clear its browsing data, you cannot get back to the village. Some browsers clear the data by themselves after a long time away.",
-  "ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。": "This page seems to be open inside another app. A village started here cannot be opened in your usual browser. Open the page in Safari or Chrome first, then start.",
 };

@@ -585,4 +585,7 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (launch-lane3: the start screen says what the village's key depends on: fkeepvillage.mjs)
+  "この村を開けるのは、このブラウザだけです。閲覧データを消すと、村には戻れません。長く開かないと、データを自動で消すブラウザもあります。": "Only this browser can open this village. If you clear its browsing data, you cannot get back to the village. Some browsers clear the data by themselves after a long time away.",
+  "ほかのアプリの中の画面で開いているようです。ここで始めた村は、ふだんのブラウザでは開けません。先に Safari や Chrome で開き直してから始めてください。": "This page seems to be open inside another app. A village started here cannot be opened in your usual browser. Open the page in Safari or Chrome first, then start.",
 };
