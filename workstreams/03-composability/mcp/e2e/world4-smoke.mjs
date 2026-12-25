@@ -9,7 +9,8 @@
 // It never plays. A write tool is called only after the server itself says its mode is `dry-run` (get_play_info), and what
 // it submits then only LOOKS filled in: made-up addresses and fixed bytes where a signature goes. No key exists here, so
 // even a server switched to `on` in that same second could only have it refused by the chain. In any other mode the play
-// part is skipped and said so. A dry run is counted like a real one: a pass uses 1 entry and 3 orders of the server's day.
+// part is skipped and said so. A dry run is counted like a real one: a pass uses 1 entry and 3 orders of the server's day,
+// and where this server forwards marches 1 march more.
 //
 // A world that is behind its clock is reported (WARN), and is a failure only over --max-behind: give it before an opening.
 // A data server that has stopped reading the chain, a file that should be there and is not, and an answer with nothing in
@@ -56,11 +57,12 @@ const HOLDS = {
   get_events: (o, seen) => isList(o.events, seen.events > 0 ? 1 : 0),
   get_world_goals: o => isList(o.goals) || o.goals?.cut === true,
 };
-/** The tools a player's bridge uses to play (src/public-play.mjs PLAY_TOOLS). */
+/** The tools a player's bridge uses to play (src/public-play.mjs PLAY_TOOLS), and the one a server lists only when its operator gave it marches. */
+const MARCH = 'submit_signed_march';
 const PLAYS = ['get_play_info', 'get_play_relay', 'get_play_act_context', 'get_play_transaction', 'submit_signed_entry', 'submit_signed_village', 'submit_signed_act'];
 
 /** Refusals of an order that say how the server is set or how much of its day is used. */
-const SET_SO = new Set(['PlayDailyCap', 'TooManySessions', 'WritesPaused', 'KeyRequired']);
+const SET_SO = new Set(['PlayDailyCap', 'PlayMarchCap', 'SponsorMarchOff', 'TooManySessions', 'WritesPaused', 'KeyRequired']);
 
 /** `--url`: https anywhere, http on this machine only; the path is `/public/mcp` when none is given. */
 export function smokeUrl(text) {
@@ -212,6 +214,8 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
   const who = encode(randomBytes(32)), tx = lookalike({ payer: pool, who, program, blockhash });
   const orders = [['C5', 'submit_signed_entry', { tx }, 'POST /f/join'], ['C6', 'submit_signed_village', { tx }, 'POST /f/relay'],
     ['C7', 'submit_signed_act', { wallet: who, name: 'Harvest', subject: {}, fields: {}, transaction_b64: tx }, 'POST /f/devnet-play/act/sponsored']];
+  // (listed, but the world's operator pays none: the server refuses it before anything is asked of the gateway, and this pass says so)
+  if (names.includes(MARCH)) orders.push(['C7b', MARCH, { wallet: who, name: 'Depart', subject: {}, fields: {}, transaction_b64: tx }, 'POST /f/devnet-play/march/sponsored']);
   play.sentNothing = true;
   let counted = 0;
   for (const [rid, name, a, route] of orders) {
@@ -236,9 +240,10 @@ export async function smoke({ url, token = null, readsOnly = false, maxBehind = 
 export const playLine = r => (!r.play?.tested ? 'Play: not tested.' : r.play.sentNothing ? 'Play: dry run only, nothing was sent.' : 'Play: THE DRY RUN FAILED, a trial order MAY HAVE LEFT the server: pause play and read its log.');
 
 /** A stand-in: the real MCP server over a scripted world (test helpers: no key, no chain, this machine only). */
-export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {} } = {}) {
-  const { playServer, scriptedGateway, worldRecord } = await import('../test/play-fixture.mjs');
+export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {}, marches = 0, paid = marches > 0 } = {}) {
+  const { playServer, scriptedGateway, gatewayInfo, worldRecord } = await import('../test/play-fixture.mjs');
   const gw = scriptedGateway({ goals: { ok: true, v: 1, kind: 'world-goals', ruleset: 'stand-in', effects: { money: 'none', chain: 'none' }, season: { seasonId: String(worldRecord().season) }, bell: null, goals: [{ id: 'stand-in', live: true }] } });
+  if (paid) gw.o.info = gatewayInfo({ marches: { sponsored: true, commands: ['Depart'] } });
   const record = worldRecord();
   gw.o.status = { live: [1, record.genesisTs + turn * 600 + 30], provinces: 7, events: 1 };
   const nat = [0, 1, 2, 3, 4, 5];
@@ -246,7 +251,7 @@ export async function standIn({ mode = 'dry-run', turn = 31, publicLimits = {} }
   const state = { record, standings: { v: 1, bell: 30, factions: nat.map(faction => ({ faction, provinces: 11 })) }, nations: { v: 1, stances: nat.map(() => Array(6).fill(1)), proposals: [], expelled: [], domesticRaids: [] },
     sieges: { v: 1, bell: 30, sieges: [], keeps: [] }, provinces: { '1,0': { p: 1, q: 0, siteCount: 12, sites: new Uint8Array(12), siteMirror: [], entries: [], terrain: new Uint8Array(61), resource: new Uint8Array(61), keep: { tile: 1, holder: 0, contender: 255, progress: 0, required: 36, troops: 100, flags: 0, consolidatedUntilBell: 0 } } },
     rings: { 2: ring }, keeps: { '1,0': { v: 1, p: 1, q: 0, holder: 0, holders: [] } }, days: { 0: [] }, events: [{ seq: '1', bell: 0, kind: 1, decoded: { name: 'ANNOUNCE' } }], wide: true };
-  const s = await playServer(gw, { mode, state, publicLimits });
+  const s = await playServer(gw, { mode, state, publicLimits, limits: marches ? { globalMarchesPerDay: marches } : {} });
   s.clock.t = (record.genesisTs + turn * 600 + 40) * 1000;
   return { url: s.url, gw, server: s, now: () => s.clock.t, close: s.close };
 }

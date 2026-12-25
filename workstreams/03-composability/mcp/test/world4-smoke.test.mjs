@@ -14,6 +14,7 @@
 //   S13 what should be there and is not: standings, nations, sieges, a day, an answer with nothing in it, old standings
 //   S14 it runs whatever path leads to it (a link, a linked folder), and only then
 //   S15 a play tool that is missing: nothing is submitted, and the last line does not say that an order may have left
+//   S18 marches: rehearsed too where they are open; a world that pays none is a warning; a server without them is asked nothing
 //   S8 the command line: http only on this machine, one target, whole numbers
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -247,4 +248,15 @@ test('S15 a play tool that is missing: nothing is submitted, and the last line d
   // (a server that broke, or did not answer: the order may have left)
   const broke = await pass({}, { fetch: spy({ submit_signed_village: b => { delete b.result; b.error = { code: -32603, message: 'internal error' }; } }).fetch });
   assert.match(playLine(broke), /MAY HAVE LEFT/);
+});
+
+test('S18 marches: rehearsed too where this server forwards them and the world pays them; a warning where it does not pay; nothing where none are listed', async () => {
+  const w = spy(), r = await pass({ marches: 60 }, { fetch: w.fetch });
+  assert.deepEqual([failed(r), row(r, 'C7b').result, r.play.operatorPays.marches, r.posts, w.tools.filter(t => t === 'submit_signed_march').length], [[], 'PASS', true, [], 1]);
+  assert.match(playLine(r), /nothing was sent/);
+  const unpaid = await pass({ marches: 60, paid: false });
+  assert.deepEqual([failed(unpaid), row(unpaid, 'C7b').result, row(unpaid, 'C8').result, unpaid.posts], [[], 'WARN', 'PASS', []]);
+  assert.match(row(unpaid, 'C7b').detail, /SponsorMarchOff/);
+  const without = spy(), plain = await pass({}, { fetch: without.fetch });
+  assert.deepEqual([plain.ok, row(plain, 'C7b'), without.tools.includes('submit_signed_march')], [true, undefined, false]);
 });
