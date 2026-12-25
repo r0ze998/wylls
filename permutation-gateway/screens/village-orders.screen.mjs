@@ -137,9 +137,11 @@ test('village B chosen in the hosts drawer while village A\'s card is up: no car
   await openCard(page, 0);
   assert.equal((await says(page)).card.tile, A.tile);
   await press(page, '#tabs [data-tab="hosts"]');
-  await press(page, `[data-act="hosts-village"][data-site="${B.site}"]`);
+  await page.locator(`[data-act="hosts-village"][data-site="${B.site}"]`).focus();   // (by the keyboard: it must not be thrown onto the map)
+  await page.keyboard.press('Enter'); await settle(page);
   await shot(page, '3-hosts');
   const s = await says(page);
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id ?? ''), 'frontier-map', 'the keyboard is not moved to the map');
   assert.equal(s.open, B.tile, 'village B is open');
   assert.ok(!s.card || s.card.tile === B.tile, 'the card of village A is not left in the bar');
 });

@@ -88,5 +88,8 @@ test('source: a village opened from outside the bar puts another village\'s card
     const s = fn(app, head, end), drop = s.indexOf('dropOtherVillageCard(i);'), opens = s.indexOf('FS.activeHolding = i;');
     assert.ok(drop > 0 && opens > drop, head);
   }
-  assert.match(fn(app, 'function dropOtherVillageCard(i) {'), /if \(sub\?\.kind === 'village' && sub\.holdingIndex !== i\) HUD_ACTIONS\['hand-close'\]\(\);/);
+  assert.match(fn(app, 'function dropOtherVillageCard(i) {'), /if \(sub\?\.kind === 'village' && sub\.holdingIndex !== i\) putHandAway\(\);/);
+  // (the keyboard stays on the button pressed: only 「閉じる」 itself gives it to the map)
+  assert.doesNotMatch(fn(app, 'function putHandAway() {', '\n'), /focus/);
+  assert.match(app, /'hand-close': \(\) => \{ putHandAway\(\); \$\('frontier-map'\)\?\.focus/);
 });

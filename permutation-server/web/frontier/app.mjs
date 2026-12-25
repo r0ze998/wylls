@@ -2280,13 +2280,16 @@ function handHost(id) {
 }
 /**
  * (launch-lane3 2026-12-25) Village `i` is about to be opened from outside the bar — its number on the plate, the plate pressed again,
- * the hosts and the exploration screens: a card of ANOTHER village still in the bar is put away, as its 「閉じる」 does. It would
- * order for `i`, or (renderHand) take the open village back. A host in hand stays: its orders go to its own village.
+ * the hosts and the exploration screens: a card of ANOTHER village still in the bar is put away, as its 「閉じる」 does — but the
+ * keyboard stays on what was pressed. It would order for `i`, or (renderHand) take the open village back. A host in hand stays: its
+ * orders go to its own village.
  */
 function dropOtherVillageCard(i) {
   const sub = hand.subjectOf(FS);
-  if (sub?.kind === 'village' && sub.holdingIndex !== i) HUD_ACTIONS['hand-close']();
+  if (sub?.kind === 'village' && sub.holdingIndex !== i) putHandAway();
 }
+/** What the hand holds is put away, with its card and its selection (「閉じる」, which then gives the keyboard to the map). */
+function putHandAway() { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); }
 /** Select one of the viewer's hosts wherever it stands: its tile is the selection and it has the hand. `fly`: bring it into view. */
 function selectHost(row, { fly = false } = {}) {
   if (!row) return false;
@@ -4829,7 +4832,7 @@ export const HUD_ACTIONS = {
   'hand-n': d => { FS.hand = { ...(FS.hand ?? {}), n: num(d.n) }; invalidate('panel'); },
   'hand-troops': d => { FS.hand = { ...(FS.hand ?? {}), troops: num(d.n), troopsAll: d.all === '1' }; invalidate('panel'); },
   'hand-info': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.inspectOpen = true; FS.hand = { ...(FS.hand ?? {}), pop: null }; FS.tab = 'map'; invalidate('map', 'panel', 'tabs', 'rail'); },
-  'hand-close': () => { clearInspection(FS); clearOutbound(FS); endPick(); FS.selected = null; FS.hand = null; FS.inspectOpen = false; FS.actor = null; FS.mapNote = null; FS.explore = null; invalidate('map', 'panel', 'tabs', 'rail'); $('frontier-map')?.focus?.({ preventScroll: true }); },
+  'hand-close': () => { putHandAway(); $('frontier-map')?.focus?.({ preventScroll: true }); },
   'hand-turn': () => { FS.dialOpen = true; closeTermPop(); renderDialPop(); $('dial-pop')?.querySelector('button')?.focus?.({ preventScroll: true }); },
   'hand-far': d => farChoice(d.how),
   // the orders of the bar and its cards: the controller's own, and the card closes once the order is accepted
