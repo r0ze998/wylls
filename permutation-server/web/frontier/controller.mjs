@@ -498,7 +498,8 @@ function noteVillageRefusal(r) {
   // (launch-lane3: never for a player without a wallet — their key has nothing to pay with, so every later press ended at
   //  "needs SOL" until the page was loaded again; the operator is asked at each press, and at each turn by itself)
   if (FS.guest || !FS.wallet?.address || !SPONSOR_VILLAGE_REFUSALS.includes(x?.code)) return;
-  sponsorVillageRefused.set(FS.wallet.address, Number.isSafeInteger(x.retryAt) ? x.retryAt : Infinity);
+  // (a minute at least: the notice promised that the next press is the wallet's, also where this device's clock is fast)
+  sponsorVillageRefused.set(FS.wallet.address, Number.isSafeInteger(x.retryAt) ? Math.max(x.retryAt, Date.now() / 1000 + 60) : Infinity);
 }
 
 /** Local play's orders that were sent and are not confirmed yet (flocalplay-act.mjs `createLocalActLedger`): page memory only. */
