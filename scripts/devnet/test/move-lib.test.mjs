@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -81,6 +81,15 @@ test('every CHANGE-ME of the shipped settings has somebody who fills it', () => 
     assert.doesNotMatch(left, /CHANGE-ME/, file);
   }
 });
+test('a rehearsal asks its own services, never the ones that run on this machine', () => {
+  assert.equal(servicePort(41240, { real: true }), 41240);
+  assert.equal(servicePort(41240, { real: false, portShift: 300 }), 41540);
+  for (const portShift of [undefined, null, 0, '0', '', 'x', -5, 1.5]) assert.throws(() => servicePort(41240, { real: false, portShift }), /--port-shift/, String(portShift));
+  assert.throws(() => servicePort(41240, { real: true, portShift: 300 }), /rehearsal/);
+  const text = readFileSync(new URL('../production/bootstrap/world-move.mjs', import.meta.url), 'utf8');
+  assert.equal([...text.matchAll(/http\.request\(/g)].length, 1); assert.match(text, /port: servicePort\(p, /, 'the one place that asks a service');
+});
+
 test('order: the herald first and alone, the door last; back stops every writer and the door before them; no unit is forgotten', () => {
   const unit = (n) => { try { return readFileSync(new URL(`../production/systemd/${n}`, import.meta.url), 'utf8'); } catch { return null; } };
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) assert.ok(u === 'nginx.service' || unit(u), u);

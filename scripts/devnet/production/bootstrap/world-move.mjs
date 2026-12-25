@@ -20,7 +20,8 @@
 // the bundle says its writers were stopped when it was taken (pack --last looks at the processes), and a person says it again.
 // A release that is replaced by a newer one on the same server is vps-release.mjs activate / rollback, not this.
 //
-// Rehearsal: --root DIR --systemctl CMD, as vps-release.mjs; --port-shift N asks the services N ports higher (only with --root).
+// Rehearsal: --root DIR --systemctl CMD, as vps-release.mjs; --port-shift N asks the services N ports higher (only with --root,
+// and there it must be given: without it a step would ask the services that run on this machine).
 // DEVNET ONLY. No secret is printed; the only secret made here is the operator token.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -33,7 +34,7 @@ import { holes } from '../../alert.mjs';
 import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
-import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
+import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json';
@@ -65,7 +66,7 @@ function tools(o) {
   const port = (k) => { const n = Number(env[k]); if (!(n > 0)) stop(`/etc/wylls/world.env has no ${k}: run install.sh`); return n; };
   /** GET/POST on loopback → {status, body} | {status: 0}. Never follows a redirect, never waits more than 5 s. */
   const ask = (p, url, { method = 'GET', headers = {}, body } = {}) => new Promise((done) => {
-    const req = http.request({ host: '127.0.0.1', port: p + Number(o.portShift ?? 0), path: url, method, headers, timeout: 5000 }, (r) => { let t = ''; r.setEncoding('utf8'); r.on('data', (d) => { if (t.length < 1e6) t += d; }); r.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } done({ status: r.statusCode, body: j }); }); r.on('error', () => done({ status: 0 })); });
+    const req = http.request({ host: '127.0.0.1', port: servicePort(p, { real, portShift: o.portShift }), path: url, method, headers, timeout: 5000 }, (r) => { let t = ''; r.setEncoding('utf8'); r.on('data', (d) => { if (t.length < 1e6) t += d; }); r.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* not JSON */ } done({ status: r.statusCode, body: j }); }); r.on('error', () => done({ status: 0 })); });
     req.on('timeout', () => req.destroy()); req.on('error', () => done({ status: 0 })); req.end(body);
   });
   const active = (u) => ctx.sc('is-active', u).status === 0;

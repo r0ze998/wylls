@@ -1,5 +1,6 @@
 // world-watch.mjs and its checks, one by one: limits on both sides, what must not be mistaken for progress, what must never be
 // printed. Made-up data only; no socket, no port, no key. (The night of the freeze as a whole: world-watch-freeze.test.mjs.)
+import './fixtures/no-network.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -313,7 +314,7 @@ test('refused RPC calls: the summed lines count by their number, a rate decides,
 });
 
 test('refused RPC calls on a server: root hands over the words only; a journal that could not be read is said, not counted as none', async () => {
-  const look = async (text) => (await watch(args('--no-rpc', '--refusals', 'refusals.txt'), loadWorld('4'), null, quietIo({ read: (f) => { if (f !== 'refusals.txt') throw Object.assign(new Error('x'), { code: 'ENOENT' }); if (text === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return text; } }))).report.checks.filter((c) => c.key.startsWith('rpc.refusals')).map((c) => `${c.level} ${c.key} ${c.detail}`);
+  const look = async (text) => (await watch(args('--no-rpc', '--refusals', 'refusals.txt'), loadWorld('4'), null, quietIo({ fetch: heraldFetch(healthy(), { now: NOW }), read: (f) => { if (f !== 'refusals.txt') throw Object.assign(new Error('x'), { code: 'ENOENT' }); if (text === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return text; } }))).report.checks.filter((c) => c.key.startsWith('rpc.refusals')).map((c) => `${c.level} ${c.key} ${c.detail}`);
   assert.match((await look('seconds 300\nherald\ngateway\nkeeper\n'))[0], /^OK rpc\.refusals 0 RPC calls refused/);
   assert.match((await look('seconds 300\nherald\nherald (429) x4\nherald (429) x4\ngateway\ngateway 429 Too Many\nkeeper\n'))[0], /^OK rpc\.refusals 108 .*: herald 96, gateway 12 /);
   assert.match((await look('seconds 300\nherald\nherald (429) x10\n'))[0], /^WARN rpc\.refusals 120 /);

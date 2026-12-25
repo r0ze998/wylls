@@ -1,5 +1,6 @@
 // alert.mjs: when a person is told, what the channel receives, what happens when it cannot be delivered, and that the channel's
 // address and token are never written anywhere. Made-up data; the channel is a function (no socket, no port, no key).
+import './fixtures/no-network.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

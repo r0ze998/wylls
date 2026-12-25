@@ -1,6 +1,7 @@
 // The night world 4 stopped (2026-12-21), replayed on made-up data of the same shape (fixtures/freeze-world.mjs) through the
 // real world-watch.mjs and alert.mjs, one look every 5 minutes, as they run in production. Nobody was told that night; here a
 // person must be told BEFORE the last turn is settled. In process: no socket, no port, no key, no file of a live world.
+import './fixtures/no-network.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld, parseArgs, watch } from '../world-watch.mjs';

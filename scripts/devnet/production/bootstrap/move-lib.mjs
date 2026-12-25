@@ -38,6 +38,17 @@ export const ORDER = Object.freeze({
 /** Everything that writes or lets people in, last started first: what `back` stops. The herald and nginx only read. */
 export const STOP_ORDER = Object.freeze(['wylls-tunnel.service', 'wylls-status.timer', 'wylls-backup.timer', ...[...ORDER.writers].reverse()]);
 
+/**
+ * The port a step asks a service on. A rehearsal (--root) runs its services `portShift` higher; without that number it would ask the ones
+ * that run on THIS machine, and on the machine of the world those are the live ones.
+ */
+export function servicePort(port, { real, portShift }) {
+  const n = Number(portShift ?? 0);
+  if (real) { if (n) throw new Error('--port-shift is for a rehearsal under --root'); return port; }
+  if (!Number.isInteger(n) || n <= 0) throw new Error('a rehearsal under --root needs --port-shift N: without it this step would ask the services that run on this machine');
+  return port + n;
+}
+
 /** The old machine's writers in a `ps -Ao command` text → what runs, by name. A loop that sleeps between two starts counts: it would start its program again. */
 export function runningWriters(ps, processes) {
   const lines = String(ps).split('\n'), out = [];
