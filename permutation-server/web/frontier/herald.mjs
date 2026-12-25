@@ -287,6 +287,21 @@ export function staleness({ latestUnix, chainNow, behind: measured }) {
   return { behind, stale: behind > STALE_AFTER };
 }
 
+/**
+ * Whether the world's turns are being resolved, from the season record (`settling`, a herald since 2026-12-25; crate
+ * herald `settling.rs`, computed from the chain alone, so it holds when the program that resolves them is dead):
+ * `{state: 'ok' | 'behind' | 'stopped', turn, through}` — the turn it is, and the last turn the middle province has
+ * resolved (−1: none yet). Null when the record does not say so (an older herald, no turn yet, a season that is closed)
+ * or says something else.
+ */
+export function settlingOf(record) {
+  const s = record?.settling;
+  if (!s || !['ok', 'behind', 'stopped'].includes(s.state)) return null;
+  const turn = s.turn, through = s.settledThrough;
+  if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(through) || turn < 0 || through < -1 || through > turn) return null;
+  return { state: s.state, turn, through };
+}
+
 // ------------------------------------------------------------------ `me` key checks
 /**
  * The viewer's own record must be the viewer's (W3-F, the deferred `me`

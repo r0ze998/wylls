@@ -603,6 +603,11 @@ export default {
   'この記録の世界設定と版を確認できません。操作を止めて記録を確認してください。': 'This record’s world mode and version cannot be verified. Stop and check the record before acting.',
   // ---- the shell
   '道を調べきれませんでした（届かないとは限りません）': 'The route search ran out before finding a way (that does not mean there is none).',
+  // (loud-keeper: the world's turns are resolved late or not at all, stale-banner.mjs settlingBannerView)
+  '（いまはターン {0}、決着はターン {1} まで）': ' (it is turn {0}; resolved through turn {1})',
+  '（いまはターン {0}、決着したターンはまだありません）': ' (it is turn {0}; none is resolved yet)',
+  'ターンの決着が止まっています{0}。再開するまで、戦いの結果は出ず、進軍と編成は通りません。': 'Turns are not being resolved{0}. Until this resumes there are no battle results, and marches and forming hosts are refused.',
+  'ターンの決着が遅れています{0}。追いつくまで、戦いの結果は遅れて出て、進軍と編成は通らないことがあります。': 'Turn results are late{0}. Until they catch up, battle results come late, and marches and forming hosts may be refused.',
   '表示が {0} 秒遅れています。最新の状態が必要な操作の前に再読み込みしてください。': 'This view is {0} s behind. Reload before doing anything that needs the latest state.',
   '表示が {0} 秒遅れています。再読み込みはしないでください（この世界の鍵が消え、続けられなくなります）。下のボタンで最新の状態を読み直せます。': 'This view is {0} s behind. Do not reload (this world\'s key would be lost and the world could not be continued). Use the button below to read the latest state.',
   '最新の状態を読み直す': 'Read the latest state',
