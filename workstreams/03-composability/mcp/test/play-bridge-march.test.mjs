@@ -18,11 +18,19 @@ import { SPONSORED_MARCH_NOT_SENT } from '../../../../permutation-server/web/fro
 import { TRANSIT_OUTCOMES } from '../../../../permutation-server/web/frontier/flog.mjs';
 
 const MARCHES = { globalMarchesPerDay: 60 };
+const NATIONS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const isArmy = id => /^(march|defend):/.test(id);
 const armyOf = r => r.options?.find(o => isArmy(o.id)) ?? null;
 /** An answer of play_options with a march that may be ordered now. */
 const mayMarch = r => r.canActNow === true && armyOf(r) !== null && !armyOf(r).held;
 const departs = g => g.w.sent.filter(x => x.name === 'Depart');
+/** Asked right after an order that was refused: the turn is not used, only this bridge's own gap between two sends is kept, as after every order. → the options once it is over. */
+async function afterGap(g) {
+  const r = await g.ask('play_options');
+  assert.equal(r.canActNow, false); assert.match(r.myLimit?.why ?? '', /^my own gap of 20000 ms between sends$/, JSON.stringify(r.blocked ?? null));
+  g.clock.t += 20;
+  return g.ask('play_options');
+}
 /** Something else to do in this turn: the best free order that is no march and no army. */
 const other = r => r.options.find(o => !o.held && !isArmy(o.id) && o.kind !== 'muster');
 const run = async (o, play) => { const g = await marchWorld(o); try { await play(g); } finally { await g.close(); } };
@@ -68,7 +76,7 @@ test('M2 a server in dry run: the march is checked, nothing leaves, the army is 
   assert.deepEqual([s.marches.sentToday, [].concat(s.marches.onTheWay)[0] ?? 0], [0, 0]);
 }));
 
-test('M3 closed: no march is offered and the player is told why; one that closes half way costs nothing, and the turn stays open', async () => {
+test('M3 closed: no march is offered and the player is told why; one that closes half way costs nothing, and the turn is not used', async () => {
   // (the server forwards none, the default; and a server that would, in a world whose operator pays none)
   for (const [what, o, close] of [['the server', {}, () => {}], ['the world', { limits: MARCHES }, g => { g.op.over.marches = false; }]]) {
     await run(o, async g => {
@@ -91,8 +99,8 @@ test('M3 closed: no march is offered and the player is told why; one that closes
     g.op.over.marches = false;
     const r = await g.ask('play_act', { choice: armyOf(o).id });
     assert.deepEqual([r.outcome, r.sent, r.code, r.next], ['not-sent', false, 'SponsorMarchOff', undefined], JSON.stringify(r));
-    const then = await g.ask('play_options');
-    assert.deepEqual([then.canActNow, armyOf(then)], [true, null]); assert.ok(then.notes.some(n => /^Marches: none now/.test(n)));
+    const then = await afterGap(g);
+    assert.deepEqual([then.canActNow, then.turn, armyOf(then)], [true, o.turn, null]); assert.ok(then.notes.some(n => /^Marches: none now/.test(n)));
     const act = await g.ask('play_act', { choice: other(then).id });
     assert.deepEqual([act.did, act.outcome, departs(g).length], ['act', 'landed', 0], JSON.stringify(act));
   });
@@ -117,8 +125,8 @@ test('M4 the server\'s marches of the day are used: said so, this march is not s
   const o = await g.until(mayMarch), r = await g.ask('play_act', { choice: armyOf(o).id });
   assert.deepEqual([r.outcome, r.sent, r.code], ['not-sent', false, 'PlayMarchCap'], JSON.stringify(r));
   assert.match(r.detail, /marches for today \(UTC\) are used up; every other order still goes/);
-  const then = await g.ask('play_options');
-  assert.deepEqual([then.canActNow, armyOf(then), g.op.seen.marches.length], [true, null, 1], JSON.stringify(then.notes));
+  const then = await afterGap(g);
+  assert.deepEqual([then.canActNow, then.turn, armyOf(then), g.op.seen.marches.length], [true, o.turn, null, 1], JSON.stringify(then.notes));
   assert.ok(then.notes.some(n => /^Marches: none now \(the operator's limit on marches/.test(n)), JSON.stringify(then.notes));
   assert.equal((await g.ask('play_act', { choice: other(then).id })).outcome, 'landed');
 }));
@@ -169,13 +177,13 @@ test('M7 a late province: the rule keeps the turn, and says so; what the player 
 });
 
 test('M8 an army goes only while it is the march its player was shown', () => run({ limits: MARCHES }, async g => {
-  const p = g.player('m8', { near: v => new Set(keepsNear(g.w, v, 2, 2).map(k => k.keep.holder)).size > 1 }), near = keepsNear(g.w, p.home, 2, 2), one = near[0], two = near.find(k => k.keep.holder !== one.keep.holder);
-  onlyKeeps(g.w, [one]);
+  // (Ember sees the keeps of four other nations around the centre)
+  const p = g.player('m8', { nation: 4, near: v => new Set(keepsNear(g.w, v, 4, 2).map(k => k.keep.holder)).size > 2 });
   g.bridge(p);
   const o = await g.until(mayMarch), m = armyOf(o);
   assert.equal(m.march.guard, 100);
-  // the world goes on: that keep is too strong now, and another nation's is not
-  onlyKeeps(g.w, [two]); g.pass();
+  // the world goes on: that nation's keeps are too strong now, and those of the others are not
+  onlyKeeps(g.w, g.w.provinces().filter(v => NATIONS[v.keep.holder] !== m.march.heldBy)); g.pass();
   const r = await g.ask('play_act', { choice: m.id });
   assert.deepEqual([r.did, r.sent, g.op.seen.marches.length], ['wait', false, 0], JSON.stringify(r));
   assert.match(r.why, /^not sent: this march is not the one you were shown any more \(another keep, or its guard or the way there changed\)\. Ask for "march:\d+" to send it$/);
