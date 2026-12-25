@@ -146,6 +146,69 @@ async fn without_a_cap_one_pull_takes_everything() {
     assert_eq!(RpcPoll::coverage(&poll)["heldBack"], 0);
 }
 
+/// keeper-marches: a batch handed back in pieces is listed once. What a
+/// caller has not asked for is still behind, what lands meanwhile comes with
+/// the next pull, and after an error or a restored cursor the batch is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_in_pieces_is_listed_once() {
+    let chain = Chain::with_transfers(130, 10);
+    let late: Vec<(String, u64)> = chain.sigs.lock().unwrap().split_off(120);
+    let url = chunk_rpc::start(chain.clone()).await;
+    let mut poll = RpcPoll::new(url, recipient()).with_max_batch(60);
+    poll.piece = 25;
+    let mut slots: Vec<u64> = vec![];
+    let mut take = |got: Vec<fclient::ports::TxRecord>| {
+        slots.extend(got.iter().map(|r| r.slot));
+        got.len()
+    };
+    let lists = |c: &Chain| c.count("getSignaturesForAddress");
+
+    assert_eq!(take(poll.pull().await.unwrap()), 25);
+    let listed = lists(&chain);
+    assert_eq!((poll.held_back(), poll.backlog()), (95, Some(95)));
+    chain.sigs.lock().unwrap().extend(late);
+    for (piece, behind) in [(25, 70), (10, 60), (0, 60), (0, 60)] {
+        assert_eq!(take(poll.pull_rest().await.unwrap()), piece);
+        assert_eq!(
+            (poll.held_back(), poll.backlog()),
+            (behind, Some(behind as u64))
+        );
+    }
+    assert_eq!(lists(&chain), listed, "one listing for the batch");
+
+    // The next batch. A restored cursor ends it: its rest belongs to another
+    // place in the history.
+    let before = poll.cursor();
+    assert_eq!(poll.pull().await.unwrap().len(), 25);
+    assert!(lists(&chain) > listed);
+    assert_eq!(poll.held_back(), 45, "with those that landed since");
+    poll.restore(&before);
+    assert!(poll.pull_rest().await.unwrap().is_empty());
+
+    // An error too, and what it leaves is not lost sight of.
+    assert_eq!(take(poll.pull().await.unwrap()), 25);
+    let next = chain.count("getTransaction") + 1;
+    chain
+        .fail_tx_call
+        .store(next, std::sync::atomic::Ordering::SeqCst);
+    assert!(poll.pull_rest().await.is_err());
+    assert_eq!(poll.held_back(), 45);
+    assert!(poll.pull_rest().await.unwrap().is_empty());
+    assert_eq!(poll.held_back(), 45);
+
+    // To the end: every transaction once, in order.
+    loop {
+        let mut got = take(poll.pull().await.unwrap());
+        while got > 0 {
+            got = take(poll.pull_rest().await.unwrap());
+        }
+        if poll.held_back() == 0 {
+            break;
+        }
+    }
+    assert_eq!(slots, (10..140).collect::<Vec<u64>>());
+}
+
 /// verify-pr288: the chunked archive holds exactly the records (`TxRecord`
 /// ==, seq and post-states included) of one unchunked run, also when
 /// account reads fail on a chunk's first or last read or mid-chunk: no

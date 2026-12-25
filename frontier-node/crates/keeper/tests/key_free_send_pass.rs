@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 99] = [
+const SELECTED: [&str; 101] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -111,6 +111,8 @@ const SELECTED: [&str; 99] = [
     "play::reveal_secrecy_keyfree_tests::fkc_marches_a_landing_the_village_shows_is_not_sent_again",
     "pace::fkc_pace_60_marches_a_turn_are_revealed_in_time",
     "pace::fkc_pace_a_stop_with_600_marches_in_the_air_loses_none",
+    "pace::fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches",
+    "pace::fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march",
     "expeditions::tests::fkc_exp_a_march_is_revealed_while_its_home_is_behind",
     "expeditions::tests::fkc_exp_marches_of_one_nation_take_their_places_in_order",
     "expeditions::tests::fkc_exp_the_four_places_go_to_the_four_largest",
@@ -158,7 +160,7 @@ const HELPERS: [(&str, &str); 7] = [
     ("engine.rs", "fn key_free_payers"),
     ("lib.rs", "pub fn keeper(port: CarePort"),
     ("lib.rs", "fn tg6_keeper(journal"),
-    ("pace.rs", "fn keeper(node"),
+    ("pace.rs", "fn keeper("),
     ("archive.rs", "async fn passes("),
     ("expeditions.rs", "fn new() -> World"),
     ("expeditions.rs", "fn depart(&mut self, n: u8"),

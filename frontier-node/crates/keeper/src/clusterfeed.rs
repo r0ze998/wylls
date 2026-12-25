@@ -37,12 +37,13 @@
 //! most `feed_pull_max` transactions (default 500; findex
 //! `RpcPoll::max_batch`, the herald's `--pull-max`), oldest first; the rest
 //! stay listed for the next polls. Each chunk is appended to the store
-//! (with the cursor after it) before it is served, so a keeper killed
-//! mid-read restarts from its last stored chunk (`Restored`, the checked
-//! tail read) instead of from 0. Before this a first read was ONE poll of
-//! the whole history and nothing was stored until it returned (world 3:
-//! ≈ 10 h for 20,970 transactions, all lost on a restart). The records,
-//! their numbers and the final cursor are the same as one unchunked poll's.
+//! (with the cursor after it, [`PIECE`] by [`PIECE`] as they come) before it
+//! is served, so a keeper killed mid-read restarts from its last stored
+//! piece (`Restored`, the checked tail read) instead of from 0. Before this
+//! a first read was ONE poll of the whole history and nothing was stored
+//! until it returned (world 3: ≈ 10 h for 20,970 transactions, all lost on a
+//! restart). The records, their numbers and the final cursor are the same as
+//! one unchunked poll's.
 //! While chunks remain the feed answers `Unavailable` at the head (never an
 //! empty page, so game writes stay held), the tick ends there, and the next
 //! tick fetches the next chunk: in between every tick runs what it runs
@@ -252,6 +253,13 @@ pub fn describe(o: &StoreOpened) -> String {
     }
 }
 
+/// keeper-marches: so many transactions of a chunk are stored together. On a
+/// public node each takes a second. A keeper that died before a chunk was
+/// complete read it all again: one that died every six minutes never got
+/// through the history of a stop, and one that died in the middle of a turn
+/// read a minute or two again while its reveal windows ran.
+pub const PIECE: usize = 25;
+
 /// The polled log behind [`ClusterPort::feed`].
 pub struct Polled {
     pub poll: RpcPoll,
@@ -276,7 +284,8 @@ pub struct Polled {
 pub const PROGRESS_LOG_EVERY: Duration = Duration::from_secs(60);
 
 impl Polled {
-    pub fn new(poll: RpcPoll, pacing: FeedPacing) -> Polled {
+    pub fn new(mut poll: RpcPoll, pacing: FeedPacing) -> Polled {
+        poll.piece = PIECE;
         Polled {
             poll,
             pacing,
@@ -416,9 +425,16 @@ impl Polled {
                 self.unproven = false;
                 self.backoff = Duration::ZERO;
                 self.last_err = None;
+                let had = self.log.len();
+                let rest = self.pull_rest().await;
+                got += self.log.len() - had;
                 self.held_back = self.poll.held_back();
                 self.chunked = self.held_back > 0 && got >= self.poll.max_batch;
                 self.next = Some(Instant::now() + self.pacing.poll);
+                // (what was stored before a failure is served all the same)
+                if let Err(e) = rest {
+                    self.back_off(&e);
+                }
                 self.note_progress();
                 if a < self.log.len() {
                     Ok(self.page(a))
@@ -437,14 +453,32 @@ impl Polled {
                 )))
             }
             Err(e) => {
-                self.backoff = (self.backoff * 2)
-                    .max(self.pacing.poll)
-                    .min(self.pacing.max_backoff);
-                self.next = Some(Instant::now() + self.backoff);
-                self.last_err = Some(e.to_string());
+                self.back_off(&e);
                 Err(e)
             }
         }
+    }
+
+    /// The rest of the chunk whose first piece was just stored: each piece is
+    /// stored before the next is fetched.
+    async fn pull_rest(&mut self) -> PortResult<()> {
+        loop {
+            let before = self.store.as_ref().map(|_| self.poll.cursor());
+            let recs = self.poll.pull_rest().await?;
+            if recs.is_empty() {
+                return Ok(());
+            }
+            self.keep(recs, before)?;
+        }
+    }
+
+    /// A poll failed: the next one waits, after each failure twice as long.
+    fn back_off(&mut self, e: &PortError) {
+        self.backoff = (self.backoff * 2)
+            .max(self.pacing.poll)
+            .min(self.pacing.max_backoff);
+        self.next = Some(Instant::now() + self.backoff);
+        self.last_err = Some(e.to_string());
     }
 
     /// One stderr line per [`PROGRESS_LOG_EVERY`] while the history is read

@@ -1,0 +1,35 @@
+# Throwaway. Compiles the keeper's march fixes and runs their key-free tests on GitHub's machines, while the machine they are
+# written on is busy. This branch has no pull request and is never merged. Read-only token, no secret; the tests here make and use
+# no key, and nothing is signed, sent or published.
+name: Lane 1 check (never merged)
+on:
+  push:
+    branches: ['claude/lane1-measure-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rust:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        what: [plain, playable, dies-6, rest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component clippy
+      - name: Restore the crates main has downloaded
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
+      - name: Check
+        run: bash .github/lane1-check/run.sh ${{ matrix.what }}

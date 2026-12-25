@@ -41,13 +41,15 @@
 //! them. What follows a Reveal is left out: the clash and the way home cost a
 //! march about five more transactions, which have hours.
 //!
-//! No key, no socket, no file: the payers are [`FakeSigner`]s, and nobody
-//! checks the beacons [`Drand`] serves (`Rounds::unchecked`). They open no
-//! seal, so the keeper finds the plan of each march in its journal, as after
-//! a restart.
+//! No key and no socket: the payers are [`FakeSigner`]s, and nobody checks
+//! the beacons [`Drand`] serves (`Rounds::unchecked`). They open no seal, so
+//! the keeper finds the plan of each march in its journal, as after a
+//! restart. One that is to die and start again ([`Run::dies`]) keeps the
+//! history it has read in a directory of its own; the others write no file.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -78,7 +80,7 @@ use permutation_rules::frontier::clash::SlotEntry;
 use permutation_rules::frontier::geometry::{locate, ring_provinces, ProvinceCoord};
 use permutation_rules::hex::Hex;
 
-use crate::clusterfeed::{self, ClusterPort};
+use crate::clusterfeed::{self, ClusterPort, StoreOpened};
 use crate::config::{FeedSource, KeeperConfig, PLAYABLE_LANE};
 use crate::journal::Journal;
 use crate::testkit::{self, put, FakeSigner};
@@ -101,7 +103,11 @@ const FINAL: Duration = Duration::from_secs(13);
 /// One transaction in this many is lost on its way.
 const LOST: u32 = 33;
 const RENT_PER_BYTE: u64 = 2_575;
-/// The program's `archive_after` in this world.
+/// The program's `archive_after` in a world whose keeper lives through the
+/// test: the archives are a part of its work, and 48 hours are too long to
+/// wait for them. (A keeper that starts again looks 256 turns back, and in a
+/// real world none of those is archived. Here it would find archived turns
+/// and post their anchors again.)
 const ARCHIVE_AFTER: i64 = 3_600;
 /// A march is revealed this long after its turn's anchor landed, or it loses
 /// half its troops.
@@ -195,10 +201,10 @@ fn sha(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// A `Program data:` line of the program about `host`.
-fn record(kind: Kind, bell: u32, host: u64, payload: &[u8]) -> String {
+/// A `Program data:` line of the program about a host or a province.
+fn record(kind: Kind, bell: u32, key: u64, payload: &[u8]) -> String {
     let mut b = [0u8; 512];
-    let n = write_body(kind, bell, &host.to_le_bytes(), payload, &mut b).expect("its widths");
+    let n = write_body(kind, bell, &key.to_le_bytes(), payload, &mut b).expect("its widths");
     let n = write_tail(&[], &mut b, n).expect("room");
     fclient::log::log_line(&b[..n])
 }
@@ -295,12 +301,13 @@ struct Chain {
     orders: u32,
     marching: u32,
     ordered: u32,
+    archive_after: i64,
     /// The provinces with a neighbour to the east.
     homes: Vec<(i32, i32)>,
     marches: Vec<March>,
     /// Of so many marches the keeper's journal has the plan.
     known: usize,
-    /// What the running transaction has logged.
+    /// What the running transaction (before all, the first) has logged.
     said: Vec<String>,
     landed: HashMap<Signature, Landed>,
     /// The program's transactions, oldest first, and each one's place.
@@ -792,7 +799,7 @@ impl Chain {
                         return Err(err::NO_ANCHOR);
                     }
                     let posted = self.anchor_time(&anchor, bell).expect("an anchor");
-                    if c.now < posted + ARCHIVE_AFTER {
+                    if c.now < posted + self.archive_after {
                         return Err(err::TOO_EARLY);
                     }
                     if !self.accounts.contains_key(&cache) {
@@ -912,6 +919,20 @@ impl Chain {
             }
             let more = !accounts && !failed;
             self.herald = (self.herald.0 + usize::from(!more), more, at + trip);
+        }
+    }
+
+    /// Of the history a new keeper knows the first `kept` transactions: it has
+    /// not read yet of the marches after them.
+    fn forget(&mut self, kept: usize) {
+        for sig in &self.history[kept..] {
+            let wire = &self.landed[sig].wire;
+            let m = tx::from_wire(wire).expect("a transaction").message;
+            for ix in &m.instructions {
+                if body::tag_of(&ix.data).ok() == Some(Ix::Depart) {
+                    self.marches[u32_at(&ix.data, 1) as usize].told = false;
+                }
+            }
         }
     }
 
@@ -1188,8 +1209,8 @@ impl DrandPort for Drand {
 
 // ------------------------------------------------------------ the world
 
-/// World 4's Season, running since the test began, with [`ARCHIVE_AFTER`].
-fn season(r_max: u16) -> Vec<u8> {
+/// World 4's Season, running since the test began.
+fn season(r_max: u16, archive_after: i64) -> Vec<u8> {
     use l::season as s;
     let (b, cq) = (&S1_DEVNET_WORLD4.base, S1_DEVNET_WORLD4.cq.to_bytes());
     let mut d = vec![0u8; size::SEASON];
@@ -1218,7 +1239,7 @@ fn season(r_max: u16) -> Vec<u8> {
         (s::WINDOW_NEXT, b.reveal_window),
         (s::WINDOW_FROM_BELL, u32::MAX),
         (s::SEED_MARGIN, b.seed_margin),
-        (s::ARCHIVE_AFTER, ARCHIVE_AFTER as u32),
+        (s::ARCHIVE_AFTER, archive_after as u32),
         (s::MIN_REVEAL_PRIORITY_MILLI, b.min_reveal_priority_milli),
         (s::REVEAL_CU_LIMIT, b.reveal_cu_limit),
         (s::REVEAL_LOADED_LIMIT, b.reveal_loaded_limit),
@@ -1239,11 +1260,10 @@ fn season(r_max: u16) -> Vec<u8> {
 
 /// A world of the `n` innermost provinces in which players send `orders` a
 /// turn, `marching` of them marches. Ring 3 is settled, in a larger world
-/// also the rings after it: the keeper looks at the provinces up to three
-/// rings around a settled one. (One that somebody else opened further out it
-/// learns from the feed; this world's provinces were all there before the
-/// first transaction.)
-fn chain(n: usize, orders: u32, marching: u32) -> Chain {
+/// also the rings after it: the keeper opens the provinces up to three rings
+/// around a settled one. Those beyond the genesis rings are in the history,
+/// in the first transaction.
+fn chain(n: usize, orders: u32, marching: u32, archive_after: i64) -> Chain {
     assert_eq!(marching as usize % TOGETHER, 0);
     let program = Address::new_from_array([0x5f; 32]);
     let at = Addresses::new(program, SEASON);
@@ -1258,6 +1278,7 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
         d
     };
     let mut rings = 0u16;
+    let mut beyond = vec![];
     let last = (0..).find(|r| 3 * r * (r + 1) >= n - 1).expect("a ring") as u16;
     while provinces.len() < n || rings <= u16::from(S1_DEVNET_WORLD4.base.genesis_ring) {
         for c in ring_provinces(u32::from(rings)) {
@@ -1269,6 +1290,13 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
                 open(k, d);
                 provinces.push(k);
                 homes.push((c.p, c.q));
+                if rings > u16::from(S1_DEVNET_WORLD4.base.genesis_ring) {
+                    let key = u64::from(c.p as u32) | u64::from(c.q as u32) << 32;
+                    let mut x = [0; 43];
+                    x[..2].copy_from_slice(&rings.to_le_bytes());
+                    x[3] = region_of(c.p, c.q);
+                    beyond.push(record(Kind::PROVINCE_OPEN, 0, key, &x));
+                }
             }
         }
         let mut d = short(magic::RING_SEED, size::RING_SEED);
@@ -1287,7 +1315,7 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
         d[l::beacon_log::REGION] = region;
         open(at.beacon_log(region), d);
     }
-    open(at.season, season(rings - 1));
+    open(at.season, season(rings - 1, archive_after));
     let mut rent = wallet(1);
     rent.data = [
         &RENT_PER_BYTE.to_le_bytes()[..],
@@ -1310,10 +1338,11 @@ fn chain(n: usize, orders: u32, marching: u32) -> Chain {
         orders,
         marching,
         ordered: 0,
+        archive_after,
         homes,
         marches: vec![],
         known: 0,
-        said: vec![],
+        said: beyond,
         landed: HashMap::new(),
         history: vec![],
         place: HashMap::new(),
@@ -1375,19 +1404,34 @@ fn config(program: Address) -> KeeperConfig {
     c
 }
 
-/// A keeper over `node` with [`FakeSigner`] payers, every wallet full.
-fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
+/// A keeper over `node` with [`FakeSigner`] payers. As in `main.rs`, it goes
+/// on from an earlier one's journal and from the history that one has read
+/// and kept in `store`.
+fn keeper(
+    node: &Arc<Node>,
+    journal: Journal,
+    store: Option<&Path>,
+) -> Keeper<ClusterPort, Drand, FakeSigner> {
     let cfg = config(node.chain().program);
     let pacer = clusterfeed::pacer(&cfg);
     let mut port = ClusterPort::from_config(&cfg, URL, &pacer).unwrap();
     port.port.rpc.wire = Some(node.clone());
     let feed = port.feed.as_mut().expect("a polled feed").get_mut();
     feed.poll.rpc.wire = Some(node.clone());
-    let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    if let Some(dir) = store {
+        let opened = port.persist_feed(dir, cfg.program).unwrap();
+        let whole = !matches!(opened, StoreOpened::Discarded(..));
+        assert!(whole, "{opened:?}");
+    }
     let drand = Drand(node.clone());
     let mut k =
         Keeper::with_payer_keys(cfg, port, drand, Some(journal), FakeSigner::payer).unwrap();
     k.rounds.unchecked = true;
+    k
+}
+
+/// Every wallet of `k` is full.
+fn fill(node: &Node, k: &Keeper<ClusterPort, Drand, FakeSigner>) {
     let pools = &k.payers;
     for (keys, each) in [
         (&pools.funders.keys, 100_000_000_000),
@@ -1399,7 +1443,6 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
             node.chain().accounts.insert(at, wallet(each));
         }
     }
-    k
 }
 
 // ------------------------------------------------------------ a run
@@ -1408,6 +1451,8 @@ fn keeper(node: &Arc<Node>) -> Keeper<ClusterPort, Drand, FakeSigner> {
 struct Run {
     node: Arc<Node>,
     k: Keeper<ClusterPort, Drand, FakeSigner>,
+    /// Where the keeper keeps the history for the next one ([`Self::dies`]).
+    store: Option<PathBuf>,
     /// When each pass (a tick that was not idle) began and how long it took.
     passes: Vec<(Duration, Duration)>,
     /// What the longest pass spent its time on ([`crate::TickReport`]), and
@@ -1429,12 +1474,32 @@ impl Run {
     }
 
     async fn with(provinces: usize, orders: u32, marching: u32) -> Run {
-        let node = Arc::new(Node(Mutex::new(chain(provinces, orders, marching))));
-        let mut k = keeper(&node);
+        Run::on(None, provinces, orders, marching).await
+    }
+
+    /// [`Self::start`] with a keeper that can die: `name` is its directory's.
+    async fn mortal(name: &str) -> Run {
+        let dir = format!("wylls-keeper-pace-{name}-{}", std::process::id());
+        let store = std::env::temp_dir().join(dir);
+        let _ = std::fs::remove_dir_all(&store);
+        Run::on(Some(store), 67, ORDERS, ORDERS / 5).await
+    }
+
+    async fn on(store: Option<PathBuf>, provinces: usize, orders: u32, marching: u32) -> Run {
+        let archive_after = match store {
+            None => ARCHIVE_AFTER,
+            Some(_) => S1_DEVNET_WORLD4.base.archive_after.into(),
+        };
+        let chain = chain(provinces, orders, marching, archive_after);
+        let node = Arc::new(Node(Mutex::new(chain)));
+        let journal = Journal::open(Path::new(":memory:")).unwrap();
+        let mut k = keeper(&node, journal, store.as_deref());
+        fill(&node, &k);
         k.start().await.unwrap();
         Run {
             node,
             k,
+            store,
             passes: vec![],
             longest: vec![],
             parts: BTreeMap::new(),
@@ -1484,6 +1549,23 @@ impl Run {
             }
             self.passes.push((began, took));
         }
+    }
+
+    /// The keeper's process dies at `at`, in the middle of whatever it does
+    /// then, and `gone` later another one starts from its journal and from the
+    /// history it has kept.
+    async fn dies(&mut self, at: Duration, gone: Duration) {
+        let left = at.saturating_sub(self.node.now());
+        let over = tokio::time::timeout(left, self.until(at + TURN)).await;
+        assert!(over.is_err(), "it was to die at {at:?}");
+        let journal = self.k.journal.take().expect("a journal");
+        self.k.port.feed = None; // (its files are closed)
+        tokio::time::sleep(gone).await;
+        self.k = keeper(&self.node, journal, self.store.as_deref());
+        let feed = self.k.port.feed.as_mut().expect("a polled feed");
+        let kept = feed.get_mut().len();
+        self.node.chain().forget(kept);
+        self.k.start().await.unwrap();
     }
 
     /// Gives every funder `each`; 0 takes the turn wallets' money, too.
@@ -1611,10 +1693,14 @@ impl Run {
                 format!("{ix:?} {n} in {txs} (refused: {bad})")
             })
             .collect();
+        // (those of the next two turns are made already and have not landed)
+        let players = [Ix::Harvest, Ix::Depart];
+        let ordered = players.iter().filter_map(|ix| c.writes.get(ix));
+        let ordered: u64 = ordered.map(|w| w.2).sum();
         say(&format!(
             "  transactions a turn: {} sent, {} landed ({} of them top-ups), and {} orders of players; instructions: {}",
             a_turn(c.sent),
-            a_turn(c.landed.len() as u64 - u64::from(c.ordered)),
+            a_turn(c.landed.len() as u64 - ordered),
             a_turn((c.landed.len() - c.history.len()) as u64),
             c.orders,
             writes.join(", ")
@@ -1729,6 +1815,14 @@ impl Run {
             ));
         }
         lines
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.store {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 
@@ -1881,6 +1975,49 @@ async fn fkc_pace_a_catch_up_on_a_failing_node_loses_no_march() {
     assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     let reads = r.node.chain().reads;
     assert!(reads > 3, "{reads}");
+    r.check();
+}
+
+/// systemd starts a keeper that has died again after five seconds.
+const RESTART: Duration = Duration::from_secs(5);
+
+/// The keeper's process dies once a turn, each time ten seconds later in the
+/// turn: before its anchors are sent, while they are on their way, in the
+/// middle of the Reveals. The next one knows what was on its way and what was
+/// not, and reveals the rest in time.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_keeper_that_dies_in_a_window_reveals_its_marches() {
+    let mut r = Run::mortal("window").await;
+    let turns = 3..16;
+    for (n, b) in turns.clone().enumerate() {
+        let at = end_of(b) + Duration::from_secs(10 * n as u64);
+        r.dies(at, RESTART).await;
+    }
+    r.until(TURN * 18).await;
+    r.report("67 provinces for 3 h, and the keeper dies once a turn");
+    let after = r.settled_after(turns);
+    say(&format!("  turns settled after {}", spread(&after)));
+    assert!(after[after.len() - 1] < TURN * 2, "{after:?}");
+    r.check();
+}
+
+/// The same in a catch-up: a new keeper every six minutes.
+#[tokio::test(start_paused = true)]
+async fn fkc_pace_a_catch_up_in_which_the_keeper_dies_loses_no_march() {
+    let mut r = Run::mortal("catch-up").await;
+    r.until(TURN * 3).await;
+    tokio::time::sleep(TURN * 20).await;
+    let back = r.node.now();
+    let mut behind = vec![r.lag(back)];
+    while behind[behind.len() - 1] > 2 && behind.len() <= 30 {
+        let at = back + Duration::from_secs(360) * behind.len() as u32;
+        r.dies(at, RESTART).await;
+        behind.push(r.lag(at));
+    }
+    r.until(r.node.now() + TURN).await;
+    r.report("67 provinces, a stop of 20 turns, and the keeper dies every 6 min");
+    say(&format!("  turns behind, every 6 min: {behind:?}"));
+    assert!(behind[behind.len() - 1] <= 2, "{behind:?}");
     r.check();
 }
 
