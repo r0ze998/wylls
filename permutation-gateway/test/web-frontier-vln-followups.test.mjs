@@ -172,7 +172,7 @@ test('Q-VLN-4: the page wiring and the labels it builds (source)', () => {
   assert.match(h, /pastWar\(queue\.freeIn\) \? L`建設の列がいっぱい（この戦争のあいだは空きません）`/);
   const hand = src('hud/hand.mjs');
   assert.match(hand, /figure: m\.queue\.length \? leftWords\(running\.doneIn\) :/);
-  assert.match(hand, /<span class="fan-time">\$\{icon\('hourglass'\)\}\$\{whole\(tookWords\(o\.secs\)\)\}<\/span>/);
+  assert.match(hand, /<span class="fan-time">\$\{icon\('hourglass'\)\}\$\{tookWords\(o\.secs\)\}<\/span>/);
   const hud = src('hud/hud.mjs');
   assert.match(hud, /out\.push\(pastWar\(next\.doneIn\) \? L`建設 この戦争では終わりません` : L`建設 あと \$\{span\(next\.doneIn\)\}`\)/);
   // a warning of something that will not come in this war is not given

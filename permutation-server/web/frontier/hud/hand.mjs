@@ -44,7 +44,7 @@ import { regionalCamera } from '../map/camera.mjs';
 import { plotsOn, plotPickCard, plotBestShort, plotBestLine, plotNoTile } from './plots.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { smallStartOf } from '../smallstart.mjs';
-import { costChips, costWords, shortWords, took, tookWords, leftWords, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
+import { costChips, costWords, shortWords, took, tookWords as tookSaid, leftWords, unitGood as goodSaid, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import { pastWar, turnTermsOn, rateShown } from '../clock.mjs';
 import * as proto from './proto.mjs';
 import { delegationOf, handNote } from '../fdelegation.mjs';
@@ -68,6 +68,9 @@ import { composerChoices } from '../screens/march.mjs';
 const int = Number.isInteger;
 const nowOf = FS => FS.chain?.now?.() ?? 0;
 const bellOf = FS => FS.nowBell ?? 0;
+// The build fan's times and the units' strong points as those narrow columns draw them: held whole (lang/ja-lines.mjs). What is
+// spoken, and the promotion card's sentence, take the words as they are (tookSaid).
+const tookWords = secs => whole(tookSaid(secs)), unitGood = unit => whole(goodSaid(unit));
 
 /**
  * The order's own word, 進軍 (an empty value gives it a key of its own: the dock's tab is the same word in Japanese
@@ -378,12 +381,12 @@ function buildFan(model, FS = null) {
     const own = code === 'QueueFull' ? null : why;
     const gives = o.kind === 'walls' ? L`守り +100` : turnTermsOn() ? L`${RESOURCES[o.resource]} +${fmtNum(rateShown(o.perHour))}/ターン` : L`${RESOURCES[o.resource]} +${fmtNum(o.perHour)}/時`;
     return html`<button type="button" class="fan-tok${why ? ' off' : ''}${o.short.length ? ' short' : ''}" data-act="build" data-item="${o.item}" ${raw(why ? 'aria-disabled="true"' : '')}
-      aria-label="${L`${name}を建てる：${gives}、${tookWords(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
+      aria-label="${L`${name}を建てる：${gives}、${tookSaid(o.secs)}、${costWords(o.cost)}`}${plots && o.kind === 'building' ? L`。${plotBestLine(FS, o.item)}` : ''}${why ? ` — ${why}` : ''}">
       <span class="fan-coin">${icon(o.kind === 'walls' ? 'wall' : RESOURCE_ICON[o.resource] ?? 'crate', `res-c-${o.resource}`)}</span>
       <strong class="fan-name">${name}${o.kind === 'building' && o.n > 1 ? html`<span class="fan-nth">${L`${fmtNum(o.n)}つ目`}</span>` : ''}</strong>
       <span class="fan-yield">${gives}</span>
       <span class="fan-cost">${costChips(o.cost, m.have)}</span>
-      <span class="fan-time">${icon('hourglass')}${whole(tookWords(o.secs))}</span>
+      <span class="fan-time">${icon('hourglass')}${tookWords(o.secs)}</span>
       ${plots && o.kind === 'building' ? html`<span class="fan-plot${plotNoTile(FS, o.item) ? ' fan-plot-none' : ''}" title="${plotBestLine(FS, o.item)}">${plotBestShort(FS, o.item)}</span>` : ''}
       ${own ? html`<span class="fan-why">${whole(own)}</span>` : ''}</button>`;
   };
@@ -419,7 +422,7 @@ function trainPop(FS, model) {
     const c = trainCost(unit, 100, FS.season?.programVersion, model.m.techs), can = maxTrain(unit, model.m.have, FS.season?.programVersion, model.m.techs) >= 100;
     return html`<button type="button" class="unit-tok${can ? '' : ' short'}" data-act="hand-unit" data-unit="${unit}" aria-pressed="${unit === d.unit ? 'true' : 'false'}">
       ${unitPic(f, unit, 44)}<strong class="unit-tok-name">${unitNameSoft(unit)}</strong><span class="unit-tok-str">${unitStrength(unit)}</span>
-      <span class="unit-tok-good">${whole(unitGood(unit))}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
+      <span class="unit-tok-good">${unitGood(unit)}</span><span class="unit-tok-cost">${L`100人`}${costChips(c, model.m.have)}</span></button>`;
   };
   // (the prototype's one line of why the guide opened this card stands first: a phone shows the list and the order, and puts the card's last lines away)
   return html`${popHead(L`訓練`, L`控え ${fmtNum(model.musterable)}`)}${proto.whyLine(FS)}
@@ -497,7 +500,7 @@ function promotePop(FS, model) {
   const small = !!smallStartOf(FS);
   // (a thing the promotion leaves as it is says so: "2 → 2" read as a gain)
   const row = (ic, k, a, b) => html`<li class="${a === b ? 'same' : ''}">${icon(ic)}<span class="gain-k">${k}</span><span class="gain-v">${a === b ? html`<span class="num">${L`${b}（変わりません）`}</span>` : html`<span class="num">${a}</span>${icon('next', 'gain-to')}<strong class="num">${b}</strong>`}</span></li>`;
-  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : tookWords(p.secs))}
+  return html`${popHead(L`${TIERS[p.from]}から${TIERS[p.to]}へ`, p.running ? (pastWar(p.doneIn) ? L`昇格中 · この戦争では終わりません` : L`昇格中 · あと ${took(p.doneIn)}`) : tookSaid(p.secs))}
     <ul class="gains" aria-label="${L`昇格で変わること`}">
       ${row('grain', L`村の基本の産出`, `+${fmtNum(g.prodPct[0])}%`, `+${fmtNum(g.prodPct[1])}%`)}
       ${row('crate', L`蔵の上限（資源ごと）`, fmtNum(g.cap[0]), fmtNum(g.cap[1]))}

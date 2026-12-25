@@ -17,7 +17,7 @@ import * as NK from './ws07/nokey-page.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, CARD = '#panel .coop-titles';
-const TITLES = JSON.parse(await readFile(new URL('../test/fixtures/frontier/coop-titles.json', import.meta.url), 'utf8'));
+const TITLES = JSON.parse(await readFile(new URL('../test/fixtures/coop-titles.json', import.meta.url), 'utf8'));
 let srv, browser, port;
 before(async () => {
   srv = await startServer({ port: Number(process.env.PORT ?? 0), keyless: true }); srv.stage('holding'); port = Number(new URL(srv.url).port);
