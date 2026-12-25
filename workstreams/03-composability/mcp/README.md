@@ -230,8 +230,8 @@ node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald 
 (The two `ANON` limits are World 4's own. The code's defaults for callers without a key are smaller — 10 units at once, then one
 every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
 
-Tests: `test/public-world4-read.test.mjs` (7), `test/public-play.test.mjs` (9), `test/play-bridge.test.mjs` (5) are
-key-free; `test/play-bridge-e2e.test.mjs` (6) makes throwaway test keys in a temp directory (a key test: local, not in
+Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
+key-free; `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 

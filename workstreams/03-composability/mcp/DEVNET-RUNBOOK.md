@@ -109,6 +109,13 @@ code 2 at start = a setting, the pin (another world) or the herald not answering
   A line with `route: "(summary)"` stands for requests over the log's line budget: `leftOut` of them, by outcome, and the
   callers that sent most (PUBLIC-EXPOSURE.md §6). Add its numbers to the counts.
 - **429s** for a key: its own rate; `reason: "global"`: the whole server (raise nothing before reading who).
+- **An office, a school or an event says that its AIs are told to wait all the time**: they share one address. The limits stay;
+  the address is listed (r0ze, 2026-12-26). Ask for the public address of their connection (the log cannot tell you: it holds
+  salted hashes only) and add one line to the file of `WYLLS_MCP_PUBLIC_SHARED_RANGES`, with who it is and until when:
+  `203.0.113.7   # <who>, until <date>`. No restart: within a minute of the next request `mcp.log` says
+  `shared addresses: the list was read, <n> ranges`, or which line it left out. Take the line out when the date is over; when
+  it was the last one, leave a comment line in the file. This is for reads: how many it carries, and why it lets no more people
+  *enter* the world, is in PUBLIC-EXPOSURE.md §4.1.
 - **Herald cost**: each tool call is one loopback GET of the herald's public `/h/*` (the MCP server itself makes no
   Solana RPC call and holds no RPC URL); the world record is reused for 15 s.
 - **World change** (World 4 on devnet): edit `EXPECT_PROGRAM/_WORLD`, restart; the audit salt changes with the world
@@ -130,7 +137,11 @@ needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
    edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
-   the halt file and audit paths).
+   the halt file and audit paths). Set the list of shared addresses too, from the first start on, so that a later line needs no
+   restart: `echo '# one address or range a line   # who, until when' > ~/wylls-devnet-mcp-w4/shared-ranges.txt`, then the ranges
+   of the hosted AI connectors (the example file names where they are published). The file holds lines, or one provider's JSON
+   list and nothing else. To turn such a list into lines:
+   `… | python3 -c 'import json,sys; [print(p.get("ipv4Prefix") or p["ipv6Prefix"], "  # <provider>") for p in json.load(sys.stdin)["prefixes"]]' >> <the file>`
 2. In the checkout the server runs from: `(cd permutation-gateway && npm ci)` is **not** needed by the server; the MCP
    package's own `npm ci` is (as §1). The play bridge on a player's machine needs the gateway's (`README.md`).
 3. `deploy/devnet/run-devnet-mcp.sh ~/wylls-devnet-mcp-w4/world4-mcp.env --check` → "… reads without a key: on; play: dry-run".

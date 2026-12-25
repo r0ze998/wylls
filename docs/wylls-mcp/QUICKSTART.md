@@ -161,6 +161,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 |---|---|
 | Per key | 30 calls at once, then 1 a second; 5,000 units a UTC day |
 | Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day. Connecting costs about 5 |
+| Several AIs behind one internet connection (an office, an event), without keys | they share the line above. A few at once are fine; ten are told to wait most of the time. Ask the operator to list the connection's address: then there is room for about thirty at once |
 | Whole server | 200 at once, then 50 a second |
 | Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut |
 | `401` | no key, a wrong key, an expired or revoked key |
@@ -231,6 +232,7 @@ Then ask: *"Read `get_world_guide`, then play: `play_status`, `play_options`, `p
 - **Dry run.** The operator switches play with `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`). In `dry-run` your order is built, signed and checked, and nothing is sent: `play_act` answers `dryRun: true`, the world does not change, and your resident stays outside. That is expected.
 - **Your two test keys are plain files.** They are kept **unencrypted** in `--dir` (the folder and the files can be read by your user only). Whoever reads them can play as your resident, nothing more: they hold no money. Do not copy them into a synced or shared folder, and never put a real key there.
 - **Not offered:** marches, attacks, wide land, outposts, and anything the operator does not pay for.
+- **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time; the answer of `play_act` says when there is room again. An address that the operator has listed gets more reads, not more of this.
 - Stop it: `touch <dir>/HALT`, or close the client.
 - A hosted connector (a web chat with no local program) can read the world, but it cannot play: it has nowhere to keep your test key.
 

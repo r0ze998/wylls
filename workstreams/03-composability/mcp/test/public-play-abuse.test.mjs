@@ -16,6 +16,7 @@
 //   J12 thousands of junk networks together reach the gateway a few times a second, and a playing AI never waits
 //   J13 the whole server's day count outlives a crowd of networks
 //   J14 a book full of sessions that ended long ago costs no live session
+//   J19 an address the operator listed as shared (src/shared-ranges.mjs) has no more room to play than any other
 //   J18 a network whose player got in is no longer counted among the strangers
 //   J17 a client that starts again takes its own earlier place; a full network is told when a place is free
 //   J16 a slow gateway: strangers whose tries were refused do not keep newcomers out, and few of their tries reach it
@@ -39,10 +40,10 @@ const net = n => `198.${18 + (n >> 8)}.${n & 255}.7`;
 /** The reads of these tests are not the subject: the per-address and global read limits are wide. */
 const READS = { anonRate: { burst: 100_000, everySecs: 0.001 }, anonPerDay: 100_000_000, globalRate: { burst: 100_000, everySecs: 0.001 } };
 
-function stage({ latencyMs = 200, limits = {}, mode = 'on' } = {}) {
+function stage({ latencyMs = 200, limits = {}, mode = 'on', more = {} } = {}) {
   const time = virtualTime(), gw = judgingGateway({ time, good, latencyMs });
   const gate = new PlayGate({ mode, limits, now: time.now, anonymousWrites: true });
-  return { time, gw, gate, ...socketlessServer({ time, gate, gatewayFetch: gw.fetch, limits: READS }) };
+  return { time, gw, gate, ...socketlessServer({ time, gate, gatewayFetch: gw.fetch, limits: READS, more }) };
 }
 /** One junk caller: a new session whenever told to, one fake transaction every `everyMs`, for as long as the test runs. */
 function junk(s, address, { everyMs = 5_000, startMs = 0, player = 0, tool = 'submit_signed_act', args = null, max = Infinity, sessions = 1 } = {}) {
@@ -357,4 +358,17 @@ test('J18 a network whose player got in is no longer counted among the strangers
   const r = [];
   for (const n of [2, 3]) { r.push(await during(s, 2 * MIN, honestWrite(s.time, s.from(home), 'submit_signed_act', act(who(2, n))))); await s.time.run(30_000); }
   assert.deepEqual(r.filter(x => !x.ok).map(x => `${x.code}: ${x.message}`), []);
+});
+
+test('J19 an address the operator listed as shared has no more room to play than any other: the list is about reads', async () => {
+  for (const shared of [undefined, () => true]) {
+    const s = stage({ more: { shared } }), office = '203.0.113.7', said = shared ? 'listed' : 'not listed';
+    const write = async (tool, args) => { const c = s.from(office); await c.open(); const r = await during(s, 5 * MIN, c.tool(tool, args)); await s.time.run(MIN); return r.code ?? r.out?.status; };
+    const entries = [], players = [];
+    for (let i = 0; i < 3; i++) entries.push(await write('submit_signed_entry', { tx: HONEST }));
+    assert.deepEqual(entries, [200, 200, 'PlayDailyCap'], `${said}: two newcomers a day`);
+    await s.time.run(24 * 60 * MIN);
+    for (let i = 0; i < 4; i++) players.push(await write('submit_signed_act', act(who(6, i))));
+    assert.deepEqual(players, [200, 200, 200, 'TooManySessions'], `${said}: three at once`);
+  }
 });

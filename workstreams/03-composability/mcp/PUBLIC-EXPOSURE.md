@@ -121,19 +121,35 @@ anonymous addresses cannot push a key's count out (audit L-10, closed 2026-12-25
 Memory is bounded per table (least-recently-used key forgotten, never the whole table). The herald is
 public directly, so these limits do not protect it from direct scraping: the reverse proxy must limit `/h/*` too (§7).
 
-### 4.1 Addresses that many people share (hosted AI connectors)
+### 4.1 Addresses that many people share (hosted AI connectors, an office, an event)
 
 claude.ai and ChatGPT call a remote MCP server from their provider's own addresses, and every one of their users shares
 them ([Claude](https://platform.claude.com/docs/en/api/ip-addresses),
 [OpenAI](https://developers.openai.com/api/docs/guides/ip-addresses)). With one allowance per address, the first few users
-use up everybody's. `WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>` names those ranges: one CIDR a line, or the JSON list a provider
-publishes. The file is read again when it changes (the providers' ranges do change), a broken one keeps the last good list,
-and at the start it stops the server. A range wider than an IPv4 /16 or an IPv6 /32 is refused.
+use up everybody's. An office, a school or an event has the same trouble: everybody there goes out through one address.
+
+**The rule (r0ze, 2026-12-26): the limits stay as they are for everybody, and a shared address that the operator knows is
+listed.** An address nobody told the operator about stays one caller: its AIs are told to wait, and nobody is banned.
+
+`WYLLS_MCP_PUBLIC_SHARED_RANGES=<file>` names the list: one address or CIDR a line (`#` starts a comment), or the JSON list a
+provider publishes. An address alone is the caller it stands for: an IPv4 address by itself, an IPv6 one with its /64. The
+file is read again when it changes (the providers' ranges do change, and events end), without a restart, and the server's log
+says how many ranges count. A line that is no address, or wider than an IPv4 /16 or an IPv6 /32, is left out, and the log
+gives its number. A file with nothing usable in it keeps the last good list, and lists nobody at a start; only a comment in it
+lists nobody on purpose; a file that cannot be read stops the start (tests R6, R17).
 
 A listed address gets the larger allowance of the table, and each of its sessions (`Mcp-Session-Id`) no more than one
-anonymous address has. Being listed is about numbers only: it is no proof of who calls, and it changes no scope, no tool
-and no limit of the play tools. Session ids count only there, where the provider's own client writes them; from any other
-address they buy nothing. Off unless the file is set (tests R4–R7).
+anonymous address has. How far that goes with World 4's values, for AIs that have just arrived and look around (a dozen reads
+each, one every 4 to 12 seconds, two waits before they give up): of ten behind one address that is not listed, more than half
+of the reads fail; of thirty behind a listed one, none (test R16). With forty a few fail, with sixty about a third. More than
+thirty at once would need a higher `WYLLS_MCP_PUBLIC_SHARED_RATE` on that day, which is r0ze's to decide (simulated, three
+runs each: with `200/0.03` a hundred at once lose none, and callers elsewhere lose none either).
+
+Being listed is about the number of reads only: it is no proof of who calls, and it changes no scope, no tool and no limit of
+the play tools. Two newcomers a day and three players at once per address hold on a listed one too (§12.4, test J19), and the
+gateway's own limit per network behind them. An event where many people are to *enter* the world with an AI needs those numbers
+decided beforehand: each entry costs the operator SOL. Session ids count at a listed address only; what somebody there can use
+up by making up ids is that address's own allowance (test R5). Off unless the file is set.
 
 ## 5. Abuse cases
 

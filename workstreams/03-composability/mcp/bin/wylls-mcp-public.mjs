@@ -43,11 +43,10 @@ if (s.play.mode !== 'off') {
   play = createPlay({ reader, gate, gateway: createGatewayClient({ base: s.play.gateway }), worldUrl: s.worldUrl });
   log(`play: ${s.play.mode}${s.play.mode === 'dry-run' ? ' (nothing is forwarded)' : ''}; world gateway ${s.play.gateway}; writes without a key: ${s.play.anonymous ? 'allowed' : 'refused'}; halt file: ${s.play.halt ?? 'none'}; per day ${s.play.limits.globalWritesPerDay} writes, ${s.play.limits.globalEntriesPerDay} entries`);
 } else log('play: off (read-only)');
-// (2026-12-25) addresses that many people share: a file that cannot be used stops the start (fail closed)
+// (2026-12-25) addresses that many people share: a file that cannot be read stops the start, a wrong line in it does not
 let shared;
 if (s.sharedRanges) {
   try { shared = sharedRanges(s.sharedRanges, { log }); } catch (e) { console.error(`WYLLS_MCP_PUBLIC_SHARED_RANGES: ${e?.code ? 'the file could not be read' : e.message}`); process.exit(2); }
-  log('shared addresses: a list is set');
 }
 const mcp = createPublicMcp({ reader, tools: s.worldTools ? [...PUBLIC_TOOLS, ...WORLD_TOOLS] : PUBLIC_TOOLS, play, log });
 const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, shared, log });
