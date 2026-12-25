@@ -41,8 +41,9 @@ There is no address today. When there is one, the operator will announce it. A p
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
 - **An order that needs SOL is refused, and nothing is sent:** a march, a tile of your own land, a second village, a village
-  on the wide land. So today a player without a wallet can grow a village and raise a host, but cannot send it out. The
-  guide in the page still leads towards a first march.
+  on the wide land, a pledge to research. Flag keeps and the unexplored marker need a march and technology needs a
+  pledge, so none of the world's goals can be worked on that way yet. Today a player without a wallet can grow a village
+  and raise a host, but cannot send it out. The guide in the page still leads towards a first march.
 - When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
   tomorrow."
 
