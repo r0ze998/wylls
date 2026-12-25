@@ -14,7 +14,7 @@
 //   --restore (with `cutover state`)  BUNDLE is a backup, not the last copy of a move: it may be old
 //   --put-aside   (with `cutover state`) state that is there already is moved to /var/lib/wylls/put-aside-<time>/ first; nothing is deleted
 //   --without-residents               this server runs no AI residents
-//   --wait-s N   how long a service may take to answer (default 60)
+//   --wait-s N   how long a service may take to answer (default 60; the herald's first look at the season: 300)
 //
 // THE RULE behind the order: never two keepers, two gateways or two teams of residents with the same wallets. Two things guard it:
 // the bundle says its writers were stopped when it was taken (pack --last looks at the processes), and a person says it again.
@@ -36,7 +36,7 @@ import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { keeperKnows } from '../release-files.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
-import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
+import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json';
@@ -77,19 +77,16 @@ function tools(o) {
   return { ctx, real, put, dir, own, read, env, world, port, ask, active, memory, remember, say: ctx.say };
 }
 
+/** Ask once a second until the answer is '' or the time is over → the last answer. */
+async function asked(seconds, ask) { for (const until = Date.now() + seconds * 1000; ;) { const why = await ask(); if (!why || Date.now() > until) return why; await new Promise((r) => { setTimeout(r, 1000); }); } }
+
 /** Start one unit (and at every boot) and wait until `proof` is '' ; otherwise say why not and stop. */
 async function bringUp(t, o, unit, proof) {
   if (!o.go) { t.say('PLAN', 'start', unit); return; }
   const ran = t.active(unit);
   if (!ran) t.ctx.sc('reset-failed', unit); // (a unit that hit its start limit would refuse the next start)
   t.ctx.sc('enable', '--now', unit);
-  const until = Date.now() + Number(o.waitS ?? 60) * 1000;
-  let why = '';
-  for (;;) {
-    why = t.active(unit) ? await proof() : 'it does not run';
-    if (!why || Date.now() > until) break;
-    await new Promise((r) => { setTimeout(r, 1000); });
-  }
+  let why = await asked(Number(o.waitS ?? 60), () => (t.active(unit) ? proof() : 'it does not run'));
   if (!why && !ran) { await new Promise((r) => { setTimeout(r, 3000); }); // (one that starts, answers and dies)
     why = t.active(unit) ? '' : 'it started and ended again'; }
   if (why) stop(`${unit}: ${why}. Look at: journalctl -u ${unit} -n 100. What was started before it still runs; mend it and run this step again, or \`back\``);
@@ -131,15 +128,14 @@ const rpcOf = (t) => { const e = parseEnv(t.read(`${CRED}/rpc.env`) ?? ''); retu
 /** (`commit`: while the first release is installed there is no current one yet) */
 const keeperAnswers = (t, rpc, commit) => ({ program: t.env.WYLLS_PROGRAM, season: Number(t.env.WYLLS_SEASON), apiPort: t.port('KEEPER_API_PORT'), rpc, knows: keeperKnows(t.ctx.p(`/opt/wylls/releases/${currentRelease(t.ctx) ?? commit}/bin/frontier-keeper`)) });
 
+const YOUNG = 'it has not read the beginning of the season yet (its first start: some minutes)';
 async function heraldProof(t, whole) {
   const s = await t.ask(t.port('HERALD_PORT'), '/h/season');
+  if (s.body?.code === 'NoSeasonYet') return YOUNG;
   if (s.status !== 200) return `/h/season answers ${s.status || 'nothing'}`;
   if (s.body?.programId !== t.env.WYLLS_PROGRAM || String(s.body?.season) !== t.env.WYLLS_SEASON) return 'it serves another world';
   if (s.body?.rulesetHash && s.body.rulesetHash !== t.env.WYLLS_RULESET_HASH) return 'the rule set hash in world.env is not the one on the chain';
-  if (!whole) return '';
-  const st = await t.ask(t.port('HERALD_PORT'), '/h/status');
-  if (st.body?.ingest?.state !== 'ok' || Number(st.body.ingest.backlog ?? 0) > 0) return `it is still reading the chain (${st.body?.ingest?.state ?? 'no answer'})`;
-  return '';
+  return whole ? notReadYet((await t.ask(t.port('HERALD_PORT'), '/h/status')).body?.ingest) : '';
 }
 const PROOFS = {
   'wylls-keeper.service': (t) => async () => { const r = await t.ask(t.port('KEEPER_API_PORT'), '/v1/status'); return r.status === 401 ? '' : `its API answers ${r.status || 'nothing'} without a token (401 is right)`; },
@@ -159,9 +155,10 @@ async function readers(o) {
   if (!o.go) { t.say('PLAN', 'preflight', 'vps-release.mjs preflight'); t.say('PLAN', 'start', ORDER.readers[0]); return { ok: true }; }
   const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } });
   if (!p.ok) stop('the preflight is not clean: nothing was started');
-  await bringUp(t, o, ORDER.readers[0], () => heraldProof(t, false));
+  await bringUp(t, o, ORDER.readers[0], async () => { const why = await heraldProof(t, false); return why === YOUNG ? '' : why; });
+  const why = await asked(Number(o.waitS ?? 300), () => heraldProof(t, false)); if (why) stop(`the herald: ${why}. It goes on by itself: run this step again later`);
   t.remember('readers');
-  t.say('OK', 'cutover', 'the herald reads the chain. `where` says when it has caught up. The world still runs on the old machine');
+  t.say('OK', 'cutover', 'the herald reads the chain. `where` says how much is left, and when it has caught up. The world still runs on the old machine');
   return { ok: true };
 }
 
@@ -235,7 +232,8 @@ async function writers(o) {
   if (!done.state && o.go) stop('first: cutover state');
   if (!o.oldMachineStopped) stop('is the old machine\'s keeper stopped, and its gateway, judges and AI residents, and will nothing there start them again (its loops, its login items)? Two of them would act for the same wallets. If so, say --old-machine-stopped');
   if (o.go) {
-    const why = await heraldProof(t, true); if (why) stop(`the herald is not ready: ${why}`);
+    // (one that was started a moment ago does not know yet how much is left, and a new transaction or two may be on the way)
+    const why = await asked(Math.min(20, Number(o.waitS ?? 60)), () => heraldProof(t, true)); if (why) stop(`the herald is not ready: ${why}`);
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {

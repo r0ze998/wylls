@@ -80,8 +80,10 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     return r.out;
   };
   const check = (name, ok, detail = '') => { steps.push({ name, ok: Boolean(ok), ms: 0 }); log(`${ok ? 'OK  ' : 'FAIL'} ${name}`); if (!ok) throw new Error(`${name} ${detail}`); };
-  const move = [path.join(repo, 'scripts/devnet/production/bootstrap/world-move.mjs')], M = () => ['--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--port-shift', String(shift), '--any-arch', '--wait-s', '15'];
-  const node = (...a) => [process.execPath, [...move, ...a, ...M()]];
+  const move = [path.join(repo, 'scripts/devnet/production/bootstrap/world-move.mjs')], M = (waitS) => ['--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--port-shift', String(shift), '--any-arch', '--wait-s', String(waitS)];
+  const node = (...a) => [process.execPath, [...move, ...a, ...M(15)]], atOnce = (...a) => [process.execPath, [...move, ...a, ...M(1)]];
+  /** The guide's step after `cutover readers`: wait until `where` says that the herald has caught up. (Before that, `cutover writers` starts nothing.) */
+  const caughtUp = async (name) => { const says = /herald +has caught up with the chain/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
   const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let commit, inst, hosts, harden, go, byHand, backup, away, key, only; // (set below; used by the restore half)
@@ -89,7 +91,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const ready = async (which) => {
       await step(`${which}: harden.sh`, ...go(harden)); fs.mkdirSync(path.join(root, 'etc/wylls/credentials'), { recursive: true }); byHand();
       await step(`${which}: install.sh`, ...inst(...hosts, '--go'), { says: /all settings are filled/ });
-      await step(`${which}: cutover readers`, ...node('cutover', 'readers', '--commit', commit, '--go'));
+      await step(`${which}: cutover readers`, ...node('cutover', 'readers', '--commit', commit, '--go')); await caughtUp(`${which}: \`where\` says when the herald has caught up`);
     };
     const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]], J = 'var/lib/wylls/keeper/keeper.journal.sqlite';
     /** Everything of STATE on the server, as it must come back: contents, and for the journal its rows. */
@@ -233,6 +235,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('cutover writers before the state is refused', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /first: cutover state/ });
     await step('cutover readers', ...node('cutover', 'readers', '--commit', commit, '--go'), { says: /START|start +wylls-herald|OK +start/ });
     await step('cutover readers, twice', ...node('cutover', 'readers', '--commit', commit, '--go'));
+    await caughtUp('… and `where` says when the herald has caught up');
     const busy = madeUpBundle(path.join(T, 'busy'), { about: { writersStopped: false } });
     await step('a copy taken while the old machine ran is refused', ...node('cutover', 'state', '--from', busy, '--go'), { want: 1, says: /still ran/ });
     // the last copy, made on the old machine and carried over encrypted
@@ -257,6 +260,12 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
     check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && /^funders = 4$/m.test(t) && !t.includes('reveal_floor'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
     await step('cutover writers without the words is refused', ...node('cutover', 'writers', '--go'), { want: 1, says: /--old-machine-stopped/ });
+    const starts = () => fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8'), soFar = starts(), reads = path.join(root, '.herald-reads');
+    for (const [left, says] of [['"unknown"', /the herald is not ready: it is still reading the chain: it does not know yet/], ['6984', /the herald is not ready: it is still reading the chain: 6984 transactions are left/]]) {
+      fs.writeFileSync(reads, left); await step(`cutover writers while the herald still reads the chain (left: ${left}) is refused`, ...atOnce('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says });
+    }
+    check('… and nothing was started', starts() === soFar);
+    setTimeout(() => fs.rmSync(reads), 3000); // (nearly done: that is waited for)
     await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ });
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();

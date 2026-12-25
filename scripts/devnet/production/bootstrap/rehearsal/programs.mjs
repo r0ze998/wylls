@@ -20,19 +20,23 @@ if (me === 'frontier-herald') {
   need(arg('--program') === PROGRAM && arg('--season') === '4' && arg('--cluster') === 'devnet', 'not world 4 on devnet');
   need(/^https:/.test(arg('--rpc') ?? '') && fs.existsSync(path.join(arg('--web'), 'frontier')), 'no RPC, or no page to serve');
   need(!/CHANGE-ME/.test(argv.join(' ')), 'a setting is not filled');
-  fs.mkdirSync(arg('--data'), { recursive: true });
+  const store = path.join(arg('--data'), 'findex'), first = !fs.existsSync(store); fs.mkdirSync(store, { recursive: true });
   /** `keeper` of /h/status from the file that the keeper writes, as frontier-herald's settling.rs gives it on. */
   const report = () => { let v; try { const f = arg('--keeper-health'); if (!(fs.statSync(f).mode & 0o004)) throw new Error('the keeper is another user'); v = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { report: 'none' }; } const age = Math.floor(Date.now() / 1000) - v.at, f = v.funding, w = f.wallets; return { report: age > 900 ? 'silent' : 'fresh', ageSecs: age, funding: { level: f.level, unpaidWrites: f.unpaid_writes, daysLeft: f.days_left, solPerDay: f.sol_per_day, basis: f.basis, solUsable: f.sol_usable, solShort: f.sol_short, wallets: { funders: w.funders, delay: w.delay, delayCanPay: w.delay_can_pay, reveal: w.reveal, revealCanPay: w.reveal_can_pay } } }; };
   // a healthy world, its clock set so that it is some hours old now
   const world = freezeWorld({ minutes: 1000, stopAt: Infinity }), begun = Date.now(), get = heraldFetch(world, { get now() { return GENESIS + 600 * 60 + Math.floor((Date.now() - begun) / 1000); } });
-  const late = Number(process.env.WYLLS_REHEARSAL_HERALD_READS_MS ?? 0);
+  // it still reads the chain, and says so in the real one's words (fold.rs): for a while after each start it does not know how much is left,
+  // then it is a number; the file `.herald-reads` holds another answer. With an empty store it has no season yet at first
+  const late = Number(process.env.WYLLS_REHEARSAL_HERALD_READS_MS ?? 0), age = () => Date.now() - begun;
+  const left = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, '.herald-reads'), 'utf8')); } catch { return age() >= late ? 0 : age() < late / 2 ? 'unknown' : 37; } };
   http.createServer(async (q, r) => {
     if (q.url.startsWith('/gw/')) { const p = http.request({ host: '127.0.0.1', port: Number(arg('--relay').split(':')[1]), path: q.url.slice(3), method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); p.on('error', () => { r.writeHead(502); r.end(); }); q.pipe(p); return; }
     // (the wide land, not opened yet: what the judges read first)
     if (q.url.startsWith('/h/world/wide')) { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ season: '4', program: PROGRAM, world: 'made-up', entries: [], next: null })); return; }
+    if (q.url === '/h/season' && first && age() < late / 4) { r.writeHead(503, { 'content-type': 'application/json' }); r.end('{"ok":false,"code":"NoSeasonYet"}'); return; }
     const a = await get(`http://herald${q.url}`), body = await a.json();
     if (q.url === '/h/season') { body.genesisTs = Math.floor(begun / 1000) - 600 * 60; body.latestUnix = Math.floor(Date.now() / 1000) - 2; body.bytes_b64 = record(body.genesisTs); } // (its turns are of today)
-    if (q.url === '/h/status') { body.keeper = report(); if (Date.now() - begun < late) body.ingest.state = 'catching-up'; }
+    if (q.url === '/h/status') { body.keeper = report(); body.ingest.backlog = left(); }
     r.writeHead(a.status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body));
   }).listen(Number(arg('--listen').split(':')[1]), '127.0.0.1');
 } else if (me === 'frontier-keeper') {

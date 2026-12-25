@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -140,6 +140,17 @@ test('a rehearsal asks its own services, never the ones that run on this machine
   assert.equal([...text.matchAll(/http\.request\(/g)].length, 1); assert.match(text, /port: servicePort\(p, /, 'the one place that asks a service');
 });
 
+test('the herald has read the chain only when it says that nothing is left; from its start until its first look is over it does not know', () => {
+  assert.equal(notReadYet({ state: 'ok', error: null, failures: 0, sinceMs: null, backlog: 0, lastArchivedSlot: 9 }), '');
+  assert.match(notReadYet({ state: 'ok', backlog: 6984 }), /still reading the chain: 6984 transactions/);
+  for (const backlog of ['unknown', null, undefined, NaN, '0']) assert.match(notReadYet({ state: 'ok', backlog }), /still reading the chain: it does not know yet/, String(backlog));
+  for (const backlog of [0, 'unknown']) { assert.match(notReadYet({ state: 'failing', error: 'HTTP 429', failures: 1, backlog }), /cannot read the chain/); assert.match(notReadYet({ state: 'stopped', backlog }), /has stopped reading the chain/); }
+  for (const none of [undefined, null, {}]) assert.match(notReadYet(none), /does not say/);
+  // these are its own words (a herald with others would never be taken for ready, and that would be seen here first)
+  const fold = readFileSync(new URL('../../../frontier-node/crates/herald/src/fold.rs', import.meta.url), 'utf8');
+  assert.match(fold, /"state": if self\.stopped \{ "stopped" \} else if self\.error\.is_some\(\) \{ "failing" \} else \{ "ok" \}/);
+  assert.match(fold, /"backlog": match self\.backlog \{ Some\(b\) => json!\(b\), None => json!\("unknown"\) \}/);
+});
 test('order: the herald first and alone, the door last; back stops every writer and the door before them; no unit is forgotten', () => {
   const unit = (n) => { try { return readFileSync(new URL(`../production/systemd/${n}`, import.meta.url), 'utf8'); } catch { return null; } };
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) assert.ok(u === 'nginx.service' || unit(u), u);

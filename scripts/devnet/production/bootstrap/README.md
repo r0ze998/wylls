@@ -37,7 +37,7 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
     $R/node/bin/node $R/src/scripts/devnet/alert.mjs --test --env-file /etc/wylls/credentials/alert.env
     ```
 
-9. Unpack Node from the stage directory, or use `/opt/wylls/releases/<commit>/node/bin/node`, for the next steps. `node $B/world-move.mjs cutover readers --commit <40 hex> --go`. Then wait until `where` says that the herald has caught up. The world still runs on the old machine.
+9. Unpack Node from the stage directory, or use `/opt/wylls/releases/<commit>/node/bin/node`, for the next steps. `node $B/world-move.mjs cutover readers --commit <40 hex> --go`. The herald then reads every transaction of the season: hours, when the world is some weeks old (`HERALD_RPC_MIN_GAP_MS` in `/etc/wylls/herald.env` is its pace; go no faster than your RPC plan allows). `node $B/world-move.mjs where` says how many are left. Go on when it says `has caught up with the chain`. The world still runs on the old machine.
 
 The move (players notice from here on):
 

@@ -51,6 +51,18 @@ export function servicePort(port, { real, portShift }) {
   return port + n;
 }
 
+/**
+ * Has the herald read the whole chain? → '' or what is missing, in words. `ingest`: as its /h/status says it (frontier-node/crates/herald/
+ * src/fold.rs). From each start until its first look is over it does not know how much is left ("unknown"), and that is not "nothing".
+ */
+export function notReadYet(ingest) {
+  const { state, backlog } = ingest ?? {}, look = 'journalctl -u wylls-herald -n 100';
+  if (state === undefined) return 'it does not say how far it has read the chain';
+  if (state !== 'ok') return state === 'stopped' ? `it has stopped reading the chain: ${look}` : `it cannot read the chain at this moment: ${look}`;
+  if (!Number.isInteger(backlog)) return 'it is still reading the chain: it does not know yet how much is left';
+  return backlog > 0 ? `it is still reading the chain: ${backlog} transactions are left` : '';
+}
+
 /** Programs that only show or change a file: a command line of theirs that names a loop script runs nothing of it. (mac/mac-job.sh has the same list.) */
 export const VIEWERS = Object.freeze(['bat', 'cat', 'code', 'diff', 'ed', 'emacs', 'git', 'grep', 'head', 'less', 'man', 'more', 'nano', 'nvim', 'open', 'rg', 'sed', 'shellcheck', 'tail', 'vi', 'view', 'vim', 'vimdiff', 'wc']);
 const viewed = new RegExp(`^\\s*(?:\\S*/)?(?:${VIEWERS.join('|')})\\s`);
