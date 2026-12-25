@@ -585,4 +585,8 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (launch-lane3: the goals card's note names only the goals this world does not have: hud/worldgoals.mjs)
+  "ほかの目標（大建造物・未踏の印）は、この世界にはまだありません": "The other goals (wonder, unexplored mark) are not in this world yet",
+  "ほかの目標（世界初の技術・大建造物）は、この世界にはまだありません": "The other goals (world-first technology, wonder) are not in this world yet",
+  "ほかの目標（大建造物）は、この世界にはまだありません": "The other goal (wonder) is not in this world yet",
 };
