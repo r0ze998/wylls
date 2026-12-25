@@ -310,8 +310,9 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   // (launch lane 2, rpc-pace.mjs: every call says until when it can wait, and an order goes before a preview; `rpc` may be a
   //  plain (method, params) function — with --rpc-fallback, and in tests — which just ignores both)
   const clock = rpc.now ?? Date.now;
+  const readWait = () => ({ deadline: clock() + DEVNET_READ_WAIT_MS, priority: 0 });   // (a context with several reads takes ONE for all)
   const orderWait = () => ({ deadline: clock() + DEVNET_ORDER_WAIT_MS, priority: 1 });
-  const ask = async (method, params, wait = { deadline: clock() + DEVNET_READ_WAIT_MS, priority: 0 }, code = 'LocalActRpcUnavailable') => {
+  const ask = async (method, params, wait = readWait(), code = 'LocalActRpcUnavailable') => {
     let r; try { r = await rpc(method, params, wait); } catch (e) { throw noAnswer(code, e); }
     if (!r || r.error !== undefined) throw noAnswer(code);
     return r;
@@ -365,8 +366,8 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   };
   const blockhashShare = shared(DEVNET_BLOCKHASH_SHARE_MS);
   /** The cluster's latest blockhash at `confirmed`, checked → `{hash, lastValid, slot}` (shared: DEVNET_BLOCKHASH_SHARE_MS). */
-  const latestBlockhash = () => blockhashShare(async () => {
-    const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }]);
+  const latestBlockhash = wait => blockhashShare(async () => {
+    const r = await ask('getLatestBlockhash', [{ commitment: 'confirmed' }], wait);
     const v = r.result?.value, slot = r.result?.context?.slot;
     if (!address(v?.blockhash) || !Number.isSafeInteger(v.lastValidBlockHeight) || v.lastValidBlockHeight < 0 || !Number.isSafeInteger(slot) || slot < 0) fail('LocalActRpcUnavailable');
     return Object.freeze({ hash: v.blockhash, lastValid: v.lastValidBlockHeight, slot });
@@ -375,10 +376,10 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const blockhashAnswer = bh => ({ hash: bh.hash, last_valid_block_height: String(bh.lastValid), context_slot: String(bh.slot) });
   const rentShares = new Map();   // bytes → shared read (a handful of fixed sizes)
   /** The cluster's rent-exempt minimum of `bytes`, checked (shared per size: DEVNET_RENT_SHARE_MS). Context previews only. */
-  const rentFor = bytes => {
+  const rentFor = (bytes, wait) => {
     if (!rentShares.has(bytes)) rentShares.set(bytes, shared(DEVNET_RENT_SHARE_MS));
     return rentShares.get(bytes)(async () => {
-      const x = (await ask('getMinimumBalanceForRentExemption', [bytes, { commitment: 'confirmed' }])).result;
+      const x = (await ask('getMinimumBalanceForRentExemption', [bytes, { commitment: 'confirmed' }], wait)).result;
       if (!Number.isSafeInteger(x) || x < 0) fail('LocalActRpcUnavailable');
       return x;
     });
@@ -395,9 +396,10 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
   const wideVillageContext = async body => {
     check(exact(body, ['schema', 'wallet', 'village']) && address(body.wallet));
     const acc = wideOf(body.village);
-    const bh = await latestBlockhash();
-    const rent = await rentFor(WIDE_ROSTER_BYTES);
-    const got = await ask('getMultipleAccounts', [[acc.roster], { encoding: 'base64', commitment: 'confirmed' }]);
+    const wait = readWait();
+    const bh = await latestBlockhash(wait);
+    const rent = await rentFor(WIDE_ROSTER_BYTES, wait);
+    const got = await ask('getMultipleAccounts', [[acc.roster], { encoding: 'base64', commitment: 'confirmed' }], wait);
     const rows = got.result?.value;
     if (!Array.isArray(rows) || rows.length !== 1) fail('LocalActRpcUnavailable');
     const roster = localActAccountOf(rows[0]);
@@ -416,10 +418,11 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
     check(exact(body, ['schema', 'wallet', 'target']) && address(body.wallet));
     const t = wideTarget(body.target);
     const citizen = A.of('Citizen', { wallet: body.wallet });
-    const bh = await latestBlockhash();
-    const [provinceRent, playerRent] = await Promise.all([rentFor(TERRITORY_PROVINCE_BYTES), rentFor(TERRITORY_PLAYER_BYTES)]);
+    const wait = readWait();
+    const bh = await latestBlockhash(wait);
+    const [provinceRent, playerRent] = await Promise.all([rentFor(TERRITORY_PROVINCE_BYTES, wait), rentFor(TERRITORY_PLAYER_BYTES, wait)]);
     const keys = [territoryProvinceAddress(A.season, cfg.programId, t.p, t.q), territoryPlayerAddress(A.season, cfg.programId, citizen), wideProvinceAddress(A.season, cfg.programId, t.p, t.q)];
-    const got = await ask('getMultipleAccounts', [keys, { encoding: 'base64', commitment: 'confirmed' }]);
+    const got = await ask('getMultipleAccounts', [keys, { encoding: 'base64', commitment: 'confirmed' }], wait);
     const rows = got.result?.value;
     if (!Array.isArray(rows) || rows.length !== 3) fail('LocalActRpcUnavailable');
     const [tp, pl, wp] = rows.map(localActAccountOf);
@@ -631,14 +634,15 @@ export function createDevnetPlayAct({ cfg, rpc = createPacedRpc({ call: (m, p, o
       //  one getMinimumBalanceForRentExemption, shared for DEVNET_RENT_SHARE_MS: web/frontier/frent.mjs)
       if (exact(body, ['schema']) && body.schema === RENT_CONTEXT_SCHEMA) return clusterRentAnswer(async () => ({ result: await rentPreviewLastGood(() => rentFor(RENT_HOLDING_BYTES)) }), () => fail('LocalActRpcUnavailable'));
       check(exact(body, ['schema', 'wallet']) && [DEVNET_ACT_CONTEXT_SCHEMA, DEVNET_EXPEDITION_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA].includes(body.schema) && address(body.wallet));
-      const bh = await latestBlockhash();
+      const wait = readWait();
+      const bh = await latestBlockhash(wait);
       const out = { wallet: body.wallet, blockhash: blockhashAnswer(bh) };
       if (body.schema === DEVNET_OUTPOST_CONTEXT_SCHEMA) {
-        const rent = await rentFor(OUTPOST_HOLDING_BYTES);
+        const rent = await rentFor(OUTPOST_HOLDING_BYTES, wait);
         return { ...out, holding_rent: String(rent) };
       }
       if (body.schema !== DEVNET_EXPEDITION_CONTEXT_SCHEMA) return out;
-      const rent = await rentFor(DEVNET_EXPEDITION_TRANSIT_BYTES);
+      const rent = await rentFor(DEVNET_EXPEDITION_TRANSIT_BYTES, wait);
       return { ...out, transit_rent: String(rent) };
     },
 

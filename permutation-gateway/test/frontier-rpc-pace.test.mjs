@@ -33,6 +33,7 @@ function world({ allow = Infinity, all = false, pace = {} } = {}) {
     }, 100));
   };
   w.rpc = createPacedRpc({ call, now: () => w.t, later, pace });
+  w.open = () => { allow = Infinity; };
   w.count = m => w.calls.filter(c => c.method === m).length;
   return w;
 }
@@ -165,4 +166,22 @@ test('rpcOnce: one attempt; a 429 says how long and for what; no error names the
     for (const [st, b] of [[500, ''], [200, 'not json'], [200, 'x'.repeat(2 * 1024 * 1024 + 1)]]) { answer(st, b); assert.equal((await thrown()).limited, null); }
     globalThis.fetch = async () => { throw new Error(`connect ${url}`); }; assert.equal((await thrown()).limited, null);
   } finally { globalThis.fetch = real; }
+});
+
+test('a 429 that others at the same address caused does not leave this queue crawling', async () => {
+  // idle, then the first call meets a limit someone else used up; afterwards the provider takes everything again
+  const w = world({ allow: 0, all: true, pace: RPC_PUBLIC_PACE });
+  const first = w.rpc('getSlot', [], { deadline: w.t + 60_000 }); await w.pass(150);
+  w.open();
+  await w.pass(12_000); await first;
+  const from = w.calls.length;
+  for (let i = 0; i < 60; i++) w.rpc(['getSlot', 'getEpochInfo', 'getBlockHeight'][i % 3], [], { deadline: w.t + 60_000 }).catch(() => {});
+  await w.pass(10_000);
+  assert.ok(w.calls.length - from >= 40, `${w.calls.length - from} calls in the next 10 s (of 90 allowed)`);
+  // a limit it does not know: the same
+  const v = world({ allow: 0, all: true });
+  const one = v.rpc('getSlot', [], { deadline: v.t + 60_000 }); await v.pass(150); v.open(); await v.pass(12_000); await one;
+  const at = v.calls.length;
+  for (let i = 0; i < 60; i++) v.rpc('getSlot', [], { deadline: v.t + 60_000 }).catch(() => {});
+  await v.pass(10_000); assert.ok(v.calls.length - at >= 18, `${v.calls.length - at}`);
 });

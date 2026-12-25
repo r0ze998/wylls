@@ -26,10 +26,10 @@ export const RPC_PACE = Object.freeze({
   windowMs: 10_000,
   /** Calls per window known from the start (null: none known): of one method, and of all together. */
   perMethod: null, perAll: null,
-  /** A 429 sets the limit to this part of what passed in the last window, never below `least`. */
-  keep: 0.9, least: 8,
+  /** A 429 sets the limit to this part of what passed in the last window, never below `least` or half of the present one. */
+  keep: 0.9, least: 20,
   /** How long without a 429 before a learned limit is raised by a quarter. */
-  relaxMs: 30_000,
+  relaxMs: 10_000,
   /** The wait after a 429 that names none, and the longest one believed. */
   limitedMs: 2_000, maxLimitedMs: 60_000,
 });
@@ -113,7 +113,9 @@ export function createPacedRpc({ call, now = Date.now, later = (f, ms) => { cons
     const passed = recent(l) - 1;
     l.at.pop();
     // (several calls that were under way together may all be refused: one lesson)
-    if (l.until <= t) l.cap = Math.max(P.least, Math.min(l.cap ?? Infinity, Math.floor(passed * P.keep)));
+    // (what passed is what THIS queue sent: when that is little, others at the address used the limit up, and it says
+    //  nothing about our own pace — so never below half of the present limit, nor below `least`)
+    if (l.until <= t) l.cap = Math.min(l.cap ?? Infinity, Math.max(P.least, Math.floor((l.cap ?? 0) / 2), Math.floor(passed * P.keep)));
     l.until = Math.max(l.until, t + Math.min(P.maxLimitedMs, Math.max(P.limitedMs, ms ?? 0)));
     l.quiet = l.until;
   };

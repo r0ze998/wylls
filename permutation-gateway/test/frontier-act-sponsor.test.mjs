@@ -19,7 +19,7 @@ import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import { sponsoredActMessage, DEVNET_SPONSORED_ACT_COMMANDS, DEVNET_UNSPONSORED_ACTS, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_ACT_PATH, SPONSORED_ACT_FEE,
   DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA } from '../../permutation-server/web/frontier/fsponsored-act.mjs';
-import { createDevnetPlayAct, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_STATUS_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
+import { createDevnetPlayAct, DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, DEVNET_TERRITORY_CONTEXT_SCHEMA, DEVNET_OUTPOST_CONTEXT_SCHEMA, DEVNET_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_STATUS_SCHEMA, DEVNET_WIDE_HOLDING, CITIZEN_SESSION } from '../src/frontier/devnet-play-act.mjs';
 import { localActIntent, localActMessage, LocalActError } from '../src/frontier/local-play-act.mjs';
 import { JoinSponsorBook, sponsorJoinLimits, sponsorJoinConfigProblems, SPONSOR_ACT_CODES, SPONSOR_ACTS_DEFAULTS } from '../src/frontier/join-sponsor.mjs';
 import { loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
@@ -379,4 +379,19 @@ test('a display read with a kept good answer does not wait with a slow RPC; the 
   assert.equal(await ask(), '7152640'); assert.ok(Date.now() - began < 6_000);
   hold.go(); await new Promise(r => setImmediate(r));
   assert.equal(await ask(), '3576320');
+});
+
+test('a context that needs several reads has ONE time to wait for all of them (the page gives it 30 s)', async () => {
+  let t = 1_000_000; const ends = [];
+  const rpc = async (m, p, o) => { ends.push(o.deadline - 1_000_000); t += 5_000;
+    return m === 'getLatestBlockhash' ? { result: { context: { slot: 90 }, value: { blockhash: V.cases['harvest-9'].blockhash, lastValidBlockHeight: 300 } } }
+      : m === 'getMinimumBalanceForRentExemption' ? { result: 1 } : { result: { context: { slot: 90 }, value: p[0].map(() => null) } }; };
+  rpc.now = () => t;
+  const contexts = [{ schema: DEVNET_WIDE_VILLAGE_CONTEXT_SCHEMA, wallet: WALLET, village: { p: '130', q: '-60', site: 2 } },
+    { schema: DEVNET_TERRITORY_CONTEXT_SCHEMA, wallet: WALLET, target: { p: '130', q: '-60' } }, { schema: DEVNET_OUTPOST_CONTEXT_SCHEMA, wallet: WALLET }];
+  for (const body of contexts) {
+    t = 1_000_000; ends.length = 0;
+    await createDevnetPlayAct({ cfg, rpc, now: () => NOW }).context(body);
+    assert.ok(ends.length >= 2); assert.deepEqual(new Set(ends), new Set([12_000]), body.schema);
+  }
 });
