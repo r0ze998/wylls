@@ -5024,8 +5024,9 @@ mod tests {
             5_000 * sent,
             "only the fees are gone"
         );
-        // But nobody can pay from money that has not arrived.
-        assert_eq!(on_the_way.money.delay.can_pay, 0);
+        // But nobody can pay from money that has not arrived (the march
+        // wallets get theirs first).
+        assert_eq!(on_the_way.money.reveal.can_pay, 0);
         // Landed and read again: the same sum.
         land_transfers(&k, fkc::SLOT);
         k.port.inner.set_clock(fkc::SLOT + 200, 1_000_080);
@@ -5033,7 +5034,7 @@ mod tests {
         let sent = k.port.inner.sent.lock().unwrap().len() as u64;
         let landed = of(&k);
         assert_eq!(before.money.total() - landed.money.total(), 5_000 * sent);
-        assert!(landed.money.delay.can_pay > 0);
+        assert!(landed.money.reveal.can_pay >= 48);
     }
 
     /// The first start without the old lines sweeps 150 march wallets, and
