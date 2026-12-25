@@ -21,8 +21,8 @@ exactly as before. The quotes below are the classic demo's, by the hour.
 **The War's prize from Wylls** (owner r0ze 2026-12-15; `permutation-gateway/screens/demopot.mjs` `DEMO_PRIZE`): Wylls
 puts up a prize of 100 Demo USDC for each war and the winner receives it; a shared first place (the same turn, or a tie
 at time-up) splits it equally. There is no entry fee: nobody pays anything to play, nothing is taken from anyone, and
-no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" from the start
-and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
+no amount you see goes down because of the prize. The goal card says "Prize from Wylls: 100 Demo USDC" once you have
+joined a nation (the first screen shows no prize, #917) and who received it after the result; the result screen has a "Prize from Wylls" line ("You received 35."). Demo USDC
 is practice money with no value, and nothing leaves the browser. The classic demo has no prize.
 **Play online** (online-match, rebuilt from #761; `demo/src/onlinebtn.mjs`, `matchplay.mjs`, `matchnet.mjs`): on the War's
 first screen a **Play online** pill stands right of **Relations** until you choose a nation. It opens nothing until you
@@ -106,7 +106,7 @@ before and after (one match more), and the timeline tells the prize's story — 
 a betrayal (with the betrayer's rate), and who won the prize from Wylls and the shares passed on.
 **Your result and the result card** (Pot PR 6; `demo/src/sharecard.mjs`): under the prize's flow a "Your result" box
 gives your prize row (who received the prize and what you received, and one line per alliance share you received or
-passed on) and your alliance record for this war ("My record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
+passed on) and your alliance record for this war ("Alliance record: kept 2, broke 1 · 0 matches → 67% · 1 match"). There
 is no entry, no net and no "you paid" figure. The result card's text and its 1200×630 picture carry the same lines —
 every share line, however many. Amounts are shown to the cent, rounded down. The challenge link is unchanged
 (`?war=1&seed=N`) and the War # does not include the prize. In filming mode (`film=1`) the prize row says "PRIZE" with
@@ -126,6 +126,9 @@ result headline.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
 Matches main as of 2026-12-18 (main 8a7505408, through #796, then #706 and #687; merge trains 1–24: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476, then #480, #484, #485, #488, #489, #492, #493, #496, #500, #502, #504, #508, #511, #513, #515, #517, #525, #526, #531, #532, #536, #544, then #565, #572, #578, #581, #594, #595, #604, #613, #619, #620, then #507, #512, #514, #530, #535, #632, #630, #631, #641, #643, #647, #646, #625, #626, #634, #649, #652, #654, then #661 are in; §5c and §5d describe the tile looks, the water, the sea, the weather, the big buildings and the battle playback (#579, #613, #622, #625, #629, #631, #634, #643, #649, #652); train 13 (#660: #659, tests only) and train 15 (#664: #662, docs only) change nothing described here; train 14 (#663: #661 fix-lp83) is in section 2 "After the result", sections 3 and 3a and section 7a (the result screen's first focus on a short screen, "Your village is placed", the guide's count for a village by a lake, the map keys above the village bar on a wide screen); trains 16–19 (#676: #668, #665; #681: #669, #671, #670, #556, #568, #674, #666; #684: #503, #569, #588, #522, #537, #541, #542; #692: #677, #679, #682) are in sections 2, 2a, 2c, 3, 3a, 5a, 5b, 5c, 6 and 7a (the opening zoom, the goal card's title row, the nation sigils on the map marks, the Travelers button's rules, the turn's captions folded by village, the map's captions and name plates clear of the HUD and the goal card, the wait panel after the result, standing pieces cut at the fog's edge, the nation picker's taps on a phone held sideways, the leader figure's spot, the looks only you see, `?villagelife=on`, notices clear of the open drawer's buttons (#522), the first-building drawer at the build card and no great-work banner behind the result with effects off (#670); #668 and #671 are tests and a focus fix with nothing new to read here, #669 is docs only, #568 is local play only: PLAY-LOCAL.md); trains 20–24 (#697: #683, #680, #685, #686, #688, #689, #690, #658; #698: #693, #678, #675; #701: #691, #696; #702: #700; #708: #705, #699) are in sections 2, 2a, 3, 5a, 5c and 7a (the goal card's title on its own row and its strip right after you join on a phone, the nation sigils on the card's castle rows and in the Final standings, "Game Over · Play again" after the result, no turn banner or turn summary under the result, the guide as the one voice until its sixth step, a forming host's wait in plain words, the opening zoom chosen by the map's width, the low first look on a phone held sideways, the sea without an end and the map with no edge, the nation picker's banners that stay still under the pointer, the home tab put away under the HUD, the milestone line clear of the goal card and of the turn banner; #683, #680 and #658 are tests and tools with nothing to read here, #696 is docs only, and #699 besides the home tab is tests); since train 24 every pull request that changes something described here writes its own sentences into this guide — #695, #719, #723, #725, #726, #727, #728, #729, #730, #731, #734, #736, #742, #743, #744, #746, #765, #774, #776, #777, #779, #781, #783, #784, #785, #786, #787, #789, #791, #792, #795, #796, #706 and #687 (the War at the plain address, its prize from Wylls, alliance shares, masks and result card, Play online, buildings on tiles, ui-trim-1217, the per-turn words, the Travelers and Relations buttons' places) — and the other merges up to #796 (the War's own build steps #712–#718, #720–#722, MCP, CI and test fixes) add nothing to read here; after that, up to main 8469a48e3 (2026-12-23), #710, #707, #704, #800, #801, #551, #574, #822 and #892 wrote their own sentences here, and check-war-relations-wide-1223 re-read in a browser where the Relations button stands in the War on a wide screen (#883, #892) — the other merges of that range (#797–#891) have not been re-read against this guide; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:
+
+Checked again on 2026-12-25 (main 3fa0d2929), and only this: the rule numbers of the files below, the quoted texts, the
+prize line and §11.
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -933,9 +936,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   enough: aid received from it (10 units = +1) and each kept truce it made for that nation (+8), minus troops lost to
   it (25 = −1) and flag castles it took (−12 each), over the last 60 turns. "Enough" is **+6**, and **+12** for a
   nation the council has already chosen at any earlier council; below that the voter turns to the nation it likes
-  next, or abstains. **Your castle rival never votes for you**, however much you help it — the card says so first:
-  "Ember, your castle rival, never votes for you. A nation votes for the nation it likes most, if it likes it at least
-  +6; for a nation the council already chose, at least +12." (Q-VDIP-1 (b)). So you need 3 of the other four.
+  next, or abstains. **Your castle rival never votes for you**, however much you help it (Q-VDIP-1 (b); the card no
+  longer says so in a sentence since ui-trim-1217). So you need 3 of the other four.
   Under "What the other nations think of you" the card lists each nation's standing and whom it would vote for if the
   council met now — "Cinder: +7 · would vote for you", "Dunmar: -3 · would vote for nobody" — and sums it up: "If the
   council met now, 2 of 5 nations would vote for you (3 needed)."
@@ -986,7 +988,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     Aster wins by the council at 80.
 - **After the result** (Q-V392B-2 (a)) the council part stands as it was judged, like the rest of the card (#389): "Your
   nation at the end (turn N): chosen at k / 2 councils in a row; favour F.", the rival the council had chosen then ("At
-  the end the council had chosen Aster (1/2)."), the last council lines; no vote rule line, no standings of the
+  the end the council had chosen Aster (1/2)."), the last council lines; no standings of the
   nations, no requests, wars, vote or favour buttons. The world holds no council after the result, so the "Since then"
   line never gets a council line in this demo (the card would show "the world council chose X (turn T)"). A reload
   shows the same part (the save keeps it).
@@ -1514,7 +1516,7 @@ the world's record is the same with every switch below on or off (`map/tileswitc
   | `?tiles=off` | all ten above at once: the map as it was before the tile work |
   | `?pathtiles=off` | every win-path picture on the tiles, the path-linked buildings included (not part of `?tiles=off`; only `off`) |
   | `?bld2=off` | the bigger building art (not part of `?tiles=off`; only `off`) |
-| `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
+  | `?bldwork=off` | your buildings at work (also off with `?tiles=off`) |
 
   Two previews, not defaults: `?propsbiome=sand` (or `snow`, `ash`, `mist`, `swamp`, `temperate`) shows one region's
   decoration everywhere; `?edgegrid=soft` draws the tile grid fainter on land. One more is off unless asked for:
@@ -1795,7 +1797,7 @@ Nothing is saved or replayed then.
 ## 10. What the demo is not
 
 - **Not the real world.** Nothing you do leaves your browser, nothing costs anything, and no other player is in your
-  world. The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
+  world (the one exception is the War's **Play online**, at the top of this page). The real world's guide is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
 - **Some rules exist only in the demo:**
   - the castles, the waves and the result screen;
   - the five win paths as they are here: science compressed (a tech costs 60, its effect is not applied), the great
@@ -1827,7 +1829,8 @@ Nothing is saved or replayed then.
 ## 11. Join the real world (item 25-2)
 
 Only when the demo was built with the real world's address (`--live-url https://…`, the `DEMO_LIVE_URL` variable of the
-Pages build; empty = none of this shows), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
+Pages build; empty = none of this shows; **it is empty on the public demo today, 2026-12-25**, because World 4 is
+closed), three places offer to go there (owner r0ze 2026-12-07, Q1 b and Q2 a):
 
 - the title scene: "Join the real world" under its one button;
 - the result screen: under its buttons, "The same six nations, shared with other rulers, in a world that never ends."
