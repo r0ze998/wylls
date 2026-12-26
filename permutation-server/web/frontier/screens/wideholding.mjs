@@ -18,6 +18,9 @@
 // card (devnet-p17, 「この遠方の村への命令」: harvest, build, train, muster — wallet-paid, two presses; devnetWideNote).
 // And wherever the world judge answers research (local play), the village's research card (fix-wide-research-page,
 // Q-LP507-4 (a): pledge its science, deliver the nation's tech effects — wideResearchCard, researchSendsNote).
+// (p3-wideholding-phone-readability, two classes borrowed for their one rule each: `village-read` — no Japanese word is
+// broken over two lines, people/leaders.css —, `read-state` — a picture stands beside its words, frontier.css. The page's
+// CSP takes no style attribute.)
 import { html, raw } from '../../util.mjs';
 import { fogNow } from '../map/fog.mjs';
 import { L, fmtNum } from '../../lang.mjs';
@@ -183,10 +186,10 @@ export function wideActsCard(FS, m) {
     const lines = wideActResultLines(pv.result);
     status = html`<div class="wide-act-result" role="status" data-wide-act-step="${pv.result ? 'result' : 'sent'}" data-changed="${pv.result ? String(!!pv.result.changed) : ''}">
       <p><strong>${wideActLabel(pv.name, pv.fields)}</strong> — ${L`チェーンに記録されました。`}</p>
-      ${lines.length ? html`<ul>${lines.map(t => html`<li>${t}</li>`)}</ul>` : html`<p class="muted">${icon('hourglass')}${L`遠方の村の記録を読み直しています…`}</p>`}
+      ${lines.length ? html`<ul>${lines.map(t => html`<li>${t}</li>`)}</ul>` : html`<p class="muted read-state">${icon('hourglass')}${L`遠方の村の記録を読み直しています…`}</p>`}
       <p class="muted"><code title="${pv.signature}">${String(pv.signature).slice(0, 16)}…</code></p></div>`;
   }
-  return html`<section class="vcard wide-village" id="wide-acts" aria-labelledby="wide-acts-h">
+  return html`<section class="vcard wide-village village-read" id="wide-acts" aria-labelledby="wide-acts-h">
     ${cardHead({ id: 'wide-acts-h', ic: 'hammer', title: L`この遠方の村への命令`, side: stamp(L`devnet・ウォレット払い`, 'info') })}
     <p>${L`命令ごとに、あなたのウォレットが1回だけ署名し、手数料を払います（この州で最初の編成なら、軍勢の名簿の家賃も）。まず「費用を確認」で払う額を見てから送ります。`}</p>
     ${status}${forms}</section>`;
@@ -210,9 +213,9 @@ export function wideHostWaitLine(w) {
     : L`送るあいだにターンが変わりました（州の決着待ち）。次のターンにもう一度送ります。`;
   // (fix-loop8, LP8-5: after a capture the page only LOOKS: the next cycle is the person's to start)
   // (fix-loop10, LP10-2: a host that only joined a hold, or arrived at a keep already its nation's, did not take the keep)
-  if (w.reason === 'captured' && (w.hold?.already || w.hold?.shared)) return html`<p class="wide-host-wait" role="status" data-wide-host-wait="captured" data-wide-host-joined="${w.hold.already ? 'already' : w.hold.shared}">${icon('hourglass')}${L`この村の軍勢は、その砦のマスに着いています。この村から次の軍勢を出せるのは、その進軍の記録が締めくくられ、州の決着が追いついたあとです（負荷が高いと数十ターンかかります）。このページが約 1 ターンごとに確かめ、次の一手を送れるようになったらボタンでお知らせします（自動では送りません）。`}</p>`;
-  if (w.reason === 'captured') return html`<p class="wide-host-wait" role="status" data-wide-host-wait="captured">${icon('hourglass')}${L`砦を奪った軍勢は、その砦に残って守っています。この村から次の軍勢を出せるのは、その進軍の記録が締めくくられ、州の決着が追いついたあとです（負荷が高いと数十ターンかかります）。このページが約 1 ターンごとに確かめ、次の一手を送れるようになったらボタンでお知らせします（自動では送りません）。`}</p>`;
-  return html`<p class="wide-host-wait" role="status" data-wide-host-wait="${w.reason}">${icon('hourglass')}${why} ${L`このページが約 1 ターンごとに自動で確かめ、送れるようになったら一手を送ります。押し直す必要はありません（押しても何も送りません）。`}</p>`;
+  if (w.reason === 'captured' && (w.hold?.already || w.hold?.shared)) return html`<p class="wide-host-wait read-state" role="status" data-wide-host-wait="captured" data-wide-host-joined="${w.hold.already ? 'already' : w.hold.shared}">${icon('hourglass')}${L`この村の軍勢は、その砦のマスに着いています。この村から次の軍勢を出せるのは、その進軍の記録が締めくくられ、州の決着が追いついたあとです（負荷が高いと数十ターンかかります）。このページが約 1 ターンごとに確かめ、次の一手を送れるようになったらボタンでお知らせします（自動では送りません）。`}</p>`;
+  if (w.reason === 'captured') return html`<p class="wide-host-wait read-state" role="status" data-wide-host-wait="captured">${icon('hourglass')}${L`砦を奪った軍勢は、その砦に残って守っています。この村から次の軍勢を出せるのは、その進軍の記録が締めくくられ、州の決着が追いついたあとです（負荷が高いと数十ターンかかります）。このページが約 1 ターンごとに確かめ、次の一手を送れるようになったらボタンでお知らせします（自動では送りません）。`}</p>`;
+  return html`<p class="wide-host-wait read-state" role="status" data-wide-host-wait="${w.reason}">${icon('hourglass')}${why} ${L`このページが約 1 ターンごとに自動で確かめ、送れるようになったら一手を送ります。押し直す必要はありません（押しても何も送りません）。`}</p>`;
 }
 
 /**
@@ -330,13 +333,13 @@ export function render(FS) {
   if (m.kind === 'none') return '';
   const back = html`<div class="actions"><button type="button" class="btn" data-act="wide-close">${icon('return')}${L`ふつうの村に戻る`}</button></div>`;
   if (m.status === 'not-captured') {
-    return [html`<section class="vcard wide-village" aria-labelledby="wide-v-title">
+    return [html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-title">
       ${cardHead({ id: 'wide-v-title', ic: 'home', title: L`遠方の村（枠 ${fmtNum(m.inventorySlot)}）`, side: stamp(L`捕捉なし`, 'warn') })}
       <p>${L`この枠は遠方の村に充てられていますが、その記録は捕捉されていません。空の枠でも 0 でもなく、不明です。`}</p>
       ${noExecutionNote()}${back}</section>`];
   }
   if (m.status === 'ambiguous') {
-    return [html`<section class="vcard wide-village" aria-labelledby="wide-v-title">
+    return [html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-title">
       ${cardHead({ id: 'wide-v-title', ic: 'home', title: L`遠方の村（枠 ${fmtNum(m.inventorySlot)}）`, side: stamp(L`不定`, 'bad') })}
       <p>${L`同じ枠に複数の捕捉記録が一致しました。どれも表示しません。`}</p>
       ${noExecutionNote()}${back}</section>`];
@@ -346,7 +349,7 @@ export function render(FS) {
   // (TEST-ONLY wide -> wide marches, local wide-land worlds only, Q-W2 owner t385u: the one press that raises this wide
   //  village's host and marches it onto a neighbouring keep — controller `wide-host-step`; the program opens the march
   //  only in the local land lane, devnet unchanged)
-  const hostCard = FS.localPlay?.wideLand ? html`<section class="vcard wide-village" id="wide-host" aria-labelledby="wide-host-h">
+  const hostCard = FS.localPlay?.wideLand ? html`<section class="vcard wide-village village-read" id="wide-host" aria-labelledby="wide-host-h">
     ${cardHead({ id: 'wide-host-h', ic: 'flag', title: L`広い土地の軍勢（テスト）`, side: stamp(L`ローカル専用`, 'warn') })}
     <p>${L`押すたびに一手：槍兵を訓練 → 軍勢を編成 → 隣の州の砦へ進軍（広い土地の中どうし）。砦の上に決まった回数とどまると砦を奪います。`}</p>
     ${/* (fix-loop16, LP15-9(e): while the card waits for the province to catch up, the wait line below says the same sentence — 「この村の州の決着が N ターン遅れています。」 was printed twice) */ ''}
@@ -369,7 +372,7 @@ export function render(FS) {
     </ul>
     ${hostCard ? localWideNote() : actsCard ? devnetWideNote() : noExecutionNote()}${researchCard ? researchSendsNote() : ''}${fogNow().on ? '' : html`<div class="actions"><button type="button" class="btn" data-act="wide-map">${L`記録の地図で場所を見る（未検証・読み取り専用）`}</button></div>`}${back}</section>`;
 
-  const provenance = html`<section class="vcard wide-village" aria-labelledby="wide-v-prov">
+  const provenance = html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-prov">
     ${cardHead({ id: 'wide-v-prov', ic: 'scroll', title: L`出どころ` })}
     <dl class="facts">
       ${fact(L`場所（正確な座標）`, coordText(h.p, h.q))}
@@ -388,7 +391,7 @@ export function render(FS) {
       ${fact(L`開いている進軍の記録`, fmtNum(h.openTransits))}
     </dl></section>`;
 
-  const stores = html`<section class="vcard wide-village" aria-labelledby="wide-v-stores">
+  const stores = html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-stores">
     ${cardHead({ id: 'wide-v-stores', ic: 'crate', title: L`資源（捕捉時の記録値）` })}
     <p class="muted">${L`蔵の記録そのままです。生産の加算や決済の見積もりはしていません。毎時の値は記録上の率です。`}</p>
     <p class="muted wide-ledger-hint">${L`表は横にスクロールできます`}</p>
@@ -398,7 +401,7 @@ export function render(FS) {
         <td class="ledger-val">${s.value}</td><td class="ledger-cap">${s.cap}</td><td class="ledger-rate">${s.rate}</td><td class="ledger-t0">${s.settledAt}</td></tr>`)}</tbody></table></div>
     ${x.foodShortfall !== '0' ? html`<p class="muted">${L`食料の不足（記録）：${formatMilli(x.foodShortfall)}`}</p>` : ''}</section>`;
 
-  const build = html`<section class="vcard wide-village" aria-labelledby="wide-v-build">
+  const build = html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-build">
     ${cardHead({ id: 'wide-v-build', ic: 'hammer', title: L`建設（捕捉時の記録）`, side: html`<span class="c-count">${L`建設中 ${fmtNum(m.queue.length)}`}</span>` })}
     <dl class="facts">
       ${fact(L`段階`, `${TIERS[x.tier] ?? x.tier} · ${HOLDING_STATES[state]}`)}
@@ -407,7 +410,7 @@ export function render(FS) {
     ${m.queue.length ? html`<ul class="queue">${m.queue.map(q => html`<li>${icon('hourglass')}<strong>${queueLabel(q)}</strong><span class="queue-t">${L`記録上の完了予定 ${q.doneAt}（UTC）`}</span></li>`)}</ul>` : html`<p class="muted">${L`記録上、建設の列は空です`}</p>`}
     <p class="muted">${L`残り時間は表示しません：記録の時点が今ではないためです。`}</p></section>`;
 
-  const troops = html`<section class="vcard wide-village" aria-labelledby="wide-v-troops">
+  const troops = html`<section class="vcard wide-village village-read" aria-labelledby="wide-v-troops">
     ${cardHead({ id: 'wide-v-troops', ic: 'sword', title: L`兵（捕捉時の控え）`, side: html`<span class="c-count">${L`控え ${fmtNum(m.reserve.reduce((a, r) => a + r.troops, 0))}`}</span>` })}
     ${m.reserve.length ? html`<ul class="reserve-list">${m.reserve.map(r => html`<li>${UNITS[UNIT_ORDER[r.unit]] ?? r.unit} ${fmtNum(r.troops)}</li>`)}</ul>` : html`<p class="muted">${L`記録上、控えの兵はいません`}</p>`}
     <p class="muted">${actsCard ? L`訓練と編成は「この遠方の村への命令」から送ります。` : L`訓練も編成もここからはできません。`}</p></section>`;
@@ -437,7 +440,7 @@ export function renderWideInventoryStatus(FS) {
   const message = failed
     ? L`遠方の村の情報を読み込めません（${FS.wideError?.code ?? 'Unavailable'}）。保有地がないことを意味しません。`
     : L`この配信元では遠方の村の情報を取得できません。保有地の有無は不明です。`;
-  return html`<section class="blocked wide-inventory-status" role="status"><p>${message}</p>${failed ? html`<button type="button" class="btn small" data-act="me-retry">${L`再試行`}</button>` : ''}</section>`;
+  return html`<section class="blocked wide-inventory-status village-read" role="status"><p>${message}</p>${failed ? html`<button type="button" class="btn small" data-act="me-retry">${L`再試行`}</button>` : ''}</section>`;
 }
 
 /**

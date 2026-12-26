@@ -24,6 +24,7 @@
 // a devnet season sees the same player view whether or not the gateway's routes answered. Nothing here shows the map;
 // `wideTargetsOf` hands the wide claim card coordinates only.
 import { DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_INFO_SCHEMA, DEVNET_ACT_NAMES, devnetLane, postLocalAct } from './flocalplay-act.mjs';
+import { DEVNET_SPONSORED_MARCH_COMMANDS } from './fsponsored-act.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 
 export { DEVNET_ACT_NAMES };
@@ -38,14 +39,17 @@ const hexOf = h => (h instanceof Uint8Array ? [...h].map(b => b.toString(16).pad
 /**
  * Whether this page may play the pinned devnet world itself: `{origin, pin, rulesetHash, localPlay, post}` → a frozen
  * `{relay, programId, seasonAddress, seasonId, rulesetHash, lane}`, or null (off; the ordinary path stays). One read
- * (the gateway's info: its own configuration), nothing sent.
+ * (the gateway's info: its own configuration), nothing sent. `lost(e)`: told when that null is no word of the gateway's — it
+ * did not answer, starts anew or has too many questions (`e` may name a wait, fagain.mjs), or the world is not read yet.
  */
-export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct }) {
+export async function readDevnetPlay({ origin, pin, rulesetHash, localPlay = null, post = postLocalAct, lost = null }) {
   if (localPlay || !pin || pin.cluster !== 'devnet' || typeof origin !== 'string' || !origin) return null;
   const season = pin.addresses?.season ?? pin.seasonAddress ?? null, hash = hexOf(rulesetHash);
-  if (!address(pin.programId) || !address(season) || !/^[0-9a-f]{64}$/.test(hash ?? '')) return null;
+  if (!address(pin.programId) || !address(season)) return null;
+  if (!/^[0-9a-f]{64}$/.test(hash ?? '')) { lost?.({}); return null; }
   let v;
-  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); } catch { return null; }
+  try { v = await post(origin, DEVNET_ACT_CONTEXT_PATH, { schema: DEVNET_ACT_INFO_SCHEMA }); }
+  catch (e) { if (e?.refused !== true || (e.status === 429 || e.status >= 500) && e.code !== 'NoRelay') lost?.(e); return null; }
   return devnetPlayOf(v, { origin, programId: pin.programId, season, seasonId: String(pin.seasonId), rulesetHash: hash });
 }
 
@@ -69,7 +73,11 @@ export function devnetPlayOf(v, { origin, programId, season, seasonId, rulesetHa
   //  them — what a player who started with the browser key, fbrowserkey.mjs, can send; empty without --sponsor-acts)
   const sponsoredActs = Object.freeze(sponsoredJoin && object(v.actions) && v.actions.sponsored === true && Array.isArray(v.actions.commands)
     ? v.actions.commands.filter(n => typeof n === 'string' && lane.names.includes(n)) : []);
-  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, feeds });
+  // (launch-lane3, item25-depart: the marches whose fee and escrow the operator pays for such a player, behind a switch of
+  //  its own — `--sponsor-marches`, off by default —; empty when it is off, and for a gateway from before the switch)
+  const sponsoredMarches = Object.freeze(object(v.marches) && v.marches.sponsored === true && Array.isArray(v.marches.commands)
+    ? v.marches.commands.filter(n => DEVNET_SPONSORED_MARCH_COMMANDS.includes(n)) : []);
+  return Object.freeze({ relay: origin, programId, seasonAddress: season, seasonId, rulesetHash, lane, sponsoredJoin, sponsoredVillage, sponsoredActs, sponsoredMarches, feeds });
 }
 
 /**

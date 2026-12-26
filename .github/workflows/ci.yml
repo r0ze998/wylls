@@ -2140,6 +2140,19 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node postjoin-hit-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 360x640,390x844 --lang en,ja
+      # launch-lane7 (2026-12-26): the same hit-test at three desktop sizes. From 12-18 on, on a wide screen, the goal card and
+      # the notices lay on "Start over" and "Search the map", or stood above the screen where nobody can read them, and no
+      # pull request told: this check ran at phone sizes only. About 40 s for a size and a language. In shard 2/3 because the
+      # third shard is the longest of the three.
+      - name: Walletless demo, hit-test after joining at three desktop sizes (Playwright; keyless test join, only the load-time Ed25519 test signs)
+        if: matrix.shard == '2/3'
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 10
+        run: node postjoin-hit-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 768x1024,1280x800,1440x900 --lang en,ja
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is

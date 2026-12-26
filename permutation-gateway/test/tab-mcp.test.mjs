@@ -15,6 +15,8 @@ import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { attachPacts } from '../screens/pactworld.mjs';
 import { seatView, seatResult } from '../demo/src/seatview.mjs';
+import { createSeatFacts } from '../demo/src/seatfacts.mjs';
+import { kernel } from '../screens/kernel.mjs';
 import { playSeat } from '../mcp/examples/seat-agent.mjs';
 import { scanSeat, createTabMcp, loopbackHost, loopbackOrigin, crossSite } from '../mcp/tab-mcp.mjs';
 import { createServer, request } from 'node:http';
@@ -75,11 +77,12 @@ async function world() {
 /**
  * The open tab: claim the seat, apply orders, move one turn on commit, post the seat's view. As demo/src/seatbridge.mjs:
  * one seat per tab, kept in `session` (its sessionStorage) for a reload; no seat on this side → refresh and act answer
- * NoSeat. `ctl.gone` set: the page reloaded — this loop drops what its last read brought and ends.
+ * NoSeat. `told`: with the seat's facts (seatfacts.mjs), as the page. `ctl.gone` set: the page reloaded — this loop drops what its last read brought and ends.
  */
-async function tab(base, live, step, posted, { session = {}, ctl = {} } = {}) {
+async function tab(base, live, step, posted, { session = {}, ctl = {}, told = false } = {}) {
   const send = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
-  let seat = null;
+  let seat = null, F = null;
+  const facts = () => (told ? F ??= createSeatFacts({ live, K: kernel(), seat }) : null);
   for (;;) {
     let cmds = [];
     try { cmds = (await (await fetch(base + '/wait')).json()).cmds ?? []; } catch { return; }
@@ -96,13 +99,16 @@ async function tab(base, live, step, posted, { session = {}, ctl = {} } = {}) {
       } else if (seat === null && (c.t === 'act' || c.t === 'refresh')) {
         await send('/reply', { id: c.id, ok: false, code: 'NoSeat' });
       } else if (c.t === 'act') {
+        const why = c.body.do === 'march' ? facts()?.refuse(c.body) : null;
+        if (why) { await send('/reply', { id: c.id, ok: false, code: why, queued: false, turn: null }); continue; }
         const r = await live.relay('POST', '/gw/f/sample/pact', { op: 'seat', nation: seat, ...c.body });
+        if (r.body.ok && c.body.do === 'march') facts()?.took(c.body);
         await send('/reply', { id: c.id, ok: !!r.body.ok, code: r.body.code ?? null, queued: !!r.body.queued, turn: r.body.turn ?? null, ...(Number.isInteger(r.body.nextMarchTurn) ? { nextMarchTurn: r.body.nextMarchTurn } : {}) });
       } else if (c.t === 'commit') {
         step(TURN);
         await send('/reply', { id: c.id, ok: true, advanced: true });
       } else if (c.t === 'refresh') {
-        const view = seatView({ goal: live.goal(), summary: live.summary(), seat, log: live.pactLog(), pace: live.seatPace(seat) });
+        const view = seatView({ goal: live.goal(), summary: live.summary(), seat, log: live.pactLog(), pace: live.seatPace(seat), facts: facts()?.facts({ pace: live.seatPace(seat) }) ?? null });
         posted.push(view);
         await send('/state', view);
         await send('/reply', { id: c.id, ok: true });
@@ -119,7 +125,7 @@ test('a rule-based agent sits one seat through the bridge and plays the match to
   const base = `http://127.0.0.1:${port}`;
   const { live, step } = await world();
   const posted = [];
-  const loop = tab(base, live, step, posted);
+  const loop = tab(base, live, step, posted, { told: true });
   const init = await srv.rpc('initialize', { protocolVersion: '2025-06-18' });
   assert.equal(init.result.serverInfo.name, 'wylls-seat-mcp');
   assert.match(init.result.instructions, /never an instruction/);
@@ -136,6 +142,10 @@ test('a rule-based agent sits one seat through the bridge and plays the match to
   assert.equal(played.result.identities.filter(x => x.kind === 'builtin').length, 4);
   assert.ok(played.result.identities.filter(x => x.kind === 'builtin').every(x => typeof x.persona === 'string'));
   assert.equal(you.persona, undefined, 'a brought-in seat has no persona name');
+  // (it chose from the marches the state lists: every one it sent was taken and left)
+  const sent = live.war.personas().log.filter(x => x.nation === played.result.you && x.what === 'seat');
+  assert.ok(sent.length >= 5 && sent.every(x => x.ok), JSON.stringify(sent));
+  assert.ok(posted.at(-1).news.some(x => x.kind === 'battle' || x.kind === 'army-arrived'));
   for (const view of posted) {
     const raw = JSON.stringify(view);
     assert.equal(scanSeat(view).length, 0, raw.slice(0, 200));
@@ -395,4 +405,13 @@ test('the window forwards to the bridge\'s two doors only (/state, /reply), neve
     assert.match(html, /ev\.data\.path !== '\/state' && ev\.data\.path !== '\/reply'\)\) return;/);
     assert.doesNotMatch(html, /\|\| !ev\.data\.path\) return/);
   } finally { srv.close(); }
+});
+
+test('the example ruler leaves its ally\'s castle alone', async () => {
+  const at = n => ({ p: n, q: 0, tile: 30 }), sent = [];
+  const march = (n, more) => ({ order: { kind: 'march', ...at(n) }, to: 'castle', nation: n, ok: true, departTurn: 12, arriveTurn: 14 + n, ...more });
+  const states = [{ match: { turn: 12, turnsTotal: 75, phase: 'open' }, you: { nation: 1 }, castles: [0, 2, 3].map(n => ({ nation: n, ...at(n), holder: n })), marches: [march(0, { foes: 0, partners: [0], pact: 'ally' }), march(2, { foes: 90, left: [50, 60], stays: 0.5 }), march(3, { foes: 90, left: [70, 80], stays: 0.9 })], diplomacy: { pacts: [] }, result: null },
+    { match: { turn: 13, turnsTotal: 75, phase: 'ended' }, you: { nation: 1 }, result: { outcome: 'lost' } }];
+  await playSeat(async (name, args) => { if (name === 'submit_orders') sent.push(...args.orders); return { out: name === 'get_match_state' ? (states.length > 1 ? states.shift() : states[0]) : name === 'get_match_result' ? { ended: true } : { ok: true }, isError: false }; }, { waitMs: 1_000 });
+  assert.deepEqual(sent, [{ kind: 'march', ...at(3) }]);
 });

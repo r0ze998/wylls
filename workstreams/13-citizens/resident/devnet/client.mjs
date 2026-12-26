@@ -7,7 +7,8 @@
 //     --key <wallet key file> --session-key <session key file> --dir <abs dir> [--new-key] [--nation 0-5] \
 //     [--goal village-first|surplus-use] [--expect-program <id> --expect-season <address>] \
 //     [--max-sends-day 48] [--max-sol-day 0.02] [--min-gap-ms 20000] [--cadence-ms 15000] [--rounds 0] \
-//     [--archetype expansionist|fortifier|scholar|raider] [--max-inference-usd-day 0] [--narrator-model claude-opus-5-5]
+//     [--archetype expansionist|fortifier|scholar|raider] [--max-inference-usd-day 0] [--narrator-model claude-opus-5-5] \
+//     [--marches [--max-marches-day 4]]
 //
 // What it does, and only that:
 //   1. keys: two TEST-only key files of its own (0600; ../../03-composability/…/external-resident/key.mjs): the WALLET
@@ -16,17 +17,24 @@
 //   2. discovers the world from the gateway (devnet-play info): devnet only; the operator must pay the Join, the first
 //      village and the village acts (item25 #554 / #562 / #561), else it does not start (DevnetNotOperatorPaid).
 //   3. observes the public herald (`/h/season`, `/h/status`, `/h/me/<own>`, `/h/province/*`), as the page does.
-//   4. decides with the local resident's rule brain (no model, no paid API).
+//   4. decides with the local resident's rule brain (no model, no paid API), one decision a turn for as long as the
+//      world runs (limits.mjs).
 //   5. sends through transport.mjs: only operator-paid orders, inside its OWN daily limits (sends, lamports at the
 //      operator's worst-case count, a gap between sends) AND the operator's caps; a cap answer pauses it until the
-//      operator's next day. Marches, WideClaim, outposts are refused before anything is signed (not operator-paid).
+//      operator's next day. WideClaim, outposts — and marches without `--marches` — are refused before anything is signed.
+//      The session key works for 30 days at most: from a week before, the wallet gives the same key a later end, one send
+//      of the day's (orderkey.mjs). Should it end all the same, nothing is sent until that has gone through.
 //   7. (p2-ai-residents-chronicle, off by default) `--archetype`: a PERSONALITY — weights over the same candidates
 //      (../personality.mjs) — and a VOICE: after an order that landed, and now and then about another nation, one line
 //      in English and Japanese (`voice` in the log, <dir>/voice.jsonl, <dir>/voice-latest.json; ../narrator.mjs). The
 //      line is a template's (no model, no cost) unless `--max-inference-usd-day` is above 0 AND the operator's own
 //      Anthropic credentials are in the environment; then a model may write it, inside that day's hard budget
 //      (<dir>/inference-budget.json, which the supervisor reads). The voice never sends anything to the chain.
-//   6. HALT: `touch <dir>/HALT` stops it at the next look; SIGINT / SIGTERM stop it.
+//   8. (launch-lane3, off by default) `--marches`: it also MARCHES (march.mjs) — an army of its own to a castle of its
+//      nation under attack, or to one of another nation it is strong enough for — while the world's operator pays marches
+//      (`--sponsor-marches`; closed: it plays on without them and asks twice an hour), at most `--max-marches-day` a day.
+//   6. HALT: `touch <dir>/HALT` stops it at the next look; SIGINT / SIGTERM stop it. One process per `--dir`: a second
+//      one does not start (lock.mjs).
 // One JSON line per step on stdout and in <dir>/decisions.jsonl. Never prints key bytes.
 import { pathToFileURL } from 'node:url';
 import { existsSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -39,15 +47,19 @@ import { goalOf } from '../local/winaware.mjs';
 import { createObserver } from '../local/observe.mjs';
 import { openState, settleIntendedOnOpen } from '../local/journal.mjs';
 import { localStep } from '../local/runner.mjs';
-import { BRAIN_KIND, LOCAL_LIMITS } from '../local/brain.mjs';
+import { BRAIN_KIND } from '../local/brain.mjs';
+import { MARCH_LIMITS } from '../local/war.mjs';
 import { ARCHETYPE_NAMES, archetypeOf } from '../personality.mjs';
 import { createInferenceBudget, createNarrator, voiceEvents, MODEL_PRICES, NARRATOR_DEFAULTS } from '../narrator.mjs';
 import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from './transport.mjs';
+import { createOrderKey, ENDED_LOOK_MS } from './orderkey.mjs';
+import { lockFolder } from './lock.mjs';
+import { devnetLimits } from './limits.mjs';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 /** The resident's own ceiling on its limits (a typo cannot make it spend more of the operator's money than this a day). */
-export const HARD_LIMITS = Object.freeze({ maxSendsDay: 200, maxSolDay: 0.1, minGapMs: 5_000, maxInferenceUsdDay: 50 });
+export const HARD_LIMITS = Object.freeze({ maxSendsDay: 200, maxSolDay: 0.1, minGapMs: 5_000, maxInferenceUsdDay: 50, maxMarchesDay: MARCH_LIMITS.perDayMax });
 
 const loopbackHttp = x => x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname);
 /** An https origin (+ optional path prefix such as /gw), or a loopback http one (an operator's own gateway / herald). */
@@ -58,7 +70,7 @@ function baseUrl(s, name) {
 }
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key']), keys = ['gateway', 'herald', 'key', 'session-key', 'dir', 'goal', 'nation', 'cadence-ms', 'rounds', 'max-sends-day', 'max-sol-day', 'min-gap-ms', 'expect-program', 'expect-season', 'archetype', 'max-inference-usd-day', 'narrator-model'];
+  const o = {}, flags = new Set(['new-key', 'marches']), keys = ['gateway', 'herald', 'key', 'session-key', 'dir', 'goal', 'nation', 'cadence-ms', 'rounds', 'max-sends-day', 'max-sol-day', 'min-gap-ms', 'expect-program', 'expect-season', 'archetype', 'max-inference-usd-day', 'narrator-model', 'max-marches-day'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -80,7 +92,7 @@ export function parseArgs(argv) {
     if (!/^[0-9]*\.?[0-9]+$/.test(o['max-sol-day']) || !(maxSolDay > 0) || maxSolDay > HARD_LIMITS.maxSolDay) throw new Error(`--max-sol-day: more than 0, at most ${HARD_LIMITS.maxSolDay}`);
   }
   for (const k of ['expect-program', 'expect-season']) if (o[k] !== undefined && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(o[k])) throw new Error(`--${k}: a base58 address`);
-  // (p2-ai-residents-chronicle: all three off by default — a parse without them has no new key)
+  // (p2-ai-residents-chronicle, launch-lane3: all off by default — a parse without them has no new key)
   const extra = {};
   if (o.archetype !== undefined) { if (!archetypeOf(o.archetype)) throw new Error(`--archetype: one of ${ARCHETYPE_NAMES.join(', ')}`); extra.archetype = o.archetype; }
   if (o['max-inference-usd-day'] !== undefined) {
@@ -93,6 +105,8 @@ export function parseArgs(argv) {
     if (!Object.hasOwn(MODEL_PRICES, o['narrator-model'])) throw new Error(`--narrator-model: one of ${Object.keys(MODEL_PRICES).join(', ')} (a model with no known price is never called)`);
     extra.narratorModel = o['narrator-model'];
   }
+  if (o['max-marches-day'] !== undefined && !o.marches) throw new Error('--max-marches-day goes with --marches');
+  if (o.marches) extra.maxMarchesDay = num('max-marches-day', MARCH_LIMITS.perDay, 1, HARD_LIMITS.maxMarchesDay);
   return { ...extra, gateway, herald, key: o.key, sessionKey: o['session-key'], newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5),
     cadenceMs: num('cadence-ms', 15_000, 1_000, 3_600_000), rounds: num('rounds', 0, 0, 1e9),
     maxSendsDay: num('max-sends-day', 48, 1, HARD_LIMITS.maxSendsDay), maxLamportsDay: Math.round(maxSolDay * LAMPORTS_PER_SOL), minGapMs: num('min-gap-ms', 20_000, HARD_LIMITS.minGapMs, 3_600_000),
@@ -110,6 +124,13 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const stop = deps.stop ?? new AbortController();
   if (!deps.stop) for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => stop.abort(s));
   const out = (step, extra = {}) => { const line = JSON.stringify(plain({ at: new Date().toISOString(), step, ...extra })); print(line); appendFileSync(logFile, `${line}\n`); };
+  // (one process per folder: before a key is made or anything of the folder is read)
+  let lock;
+  try { lock = await lockFolder(o.dir, { onLost: () => stop.abort('another process holds this folder now') }); } catch (e) { out('lock', { outcome: 'refused', code: e.code ?? null, why: e.message }); return 2; }
+  try { return await play(o, { out, stop, deps }); } finally { lock.release(); }
+}
+
+async function play(o, { out, stop, deps }) {
   let wallet, session;
   try { wallet = keyOf(o.key, o.newKey); session = keyOf(o.sessionKey, o.newKey); } catch (e) { out('key', { outcome: 'refused', why: e.message }); return 2; }
   if (wallet.address === session.address) { out('key', { outcome: 'refused', why: 'the session key is the wallet' }); return 2; }
@@ -143,18 +164,24 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   }
   out('start', { brain: BRAIN_KIND, wallet: wallet.address, session: session.address, walletFunded: false, goal: o.goal, goalWords: goalOf(o.goal).words, nation: o.nation,
     limits: budget.limits, budgetToday: budget.view(), restartSettled: settledOnOpen });
-  let lastObs = null;
+  let lastObs = null, marches = null;
+  if (o.maxMarchesDay !== undefined) {
+    // (loaded only for a resident that marches; its file belongs to this wallet and this world, or it does not start)
+    try { marches = (await import('./march.mjs')).createDevnetMarches({ herald: o.herald, gateway: o.gateway, world, wallet, session, dir: o.dir, perDay: o.maxMarchesDay, log: out, now: deps.now, fetch: deps.fetch, deps: deps.marches }); }
+    catch (e) { out('march', { what: 'refused', why: String(e?.message ?? e).slice(0, 300) }); return 2; }
+    out('march', { what: 'on', ...marches.view(), why: marches.view().paidNow ? 'the operator pays marches in this world' : 'the operator pays no march in this world now: it plays on without, and asks again' });
+  }
   const getJson = heraldGetJson(o.herald);
-  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, deps: { getJson } });
+  const observeRaw = (deps.createObserver ?? createObserver)({ base: o.herald, wallet: wallet.address, wide: false, identity: world.identity, war: marches !== null, orderKey: true, deps: { getJson } });
   const observe = async () => { const x = await observeRaw(); if (!x.unreadable) lastObs = x; return x; };
   let stopWhy = null;
-  const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, log: out, fetch: deps.fetch,
+  const transport = createDevnetTransport({ gateway: o.gateway, world, wallet, session, budget, sigs: createSigMap(o.dir), hasHolding: () => !!lastObs?.holding, marches, log: out, fetch: deps.fetch,
     ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
-  const send = async (order, opts) => { const r = await transport.send(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
+  const orderKey = createOrderKey({ session: session.address, observe, seen: () => lastObs, renew: transport.renewKey, log: out, now: deps.now }), guarded = orderKey.guard(transport.send);
+  const send = async (order, opts) => { const r = await guarded(order, opts); if (r.stop) stopWhy = r.stop; if (r.code) out('send', { order: order.name, outcome: r.outcome, code: r.code, detail: r.detail ?? null }); return r; };
   const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${o.herald}/h/status`)));
   const halted = () => existsSync(path.join(o.dir, 'HALT'));
-  // (one decision a turn as locally; the day's actions also bounded by the resident's own send limit)
-  const limits = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, o.maxSendsDay) };
+  const limits = devnetLimits(o.maxSendsDay);
   let misses = 0, quietSince = null, pausedSaid = null, round = 0;
   // (the voice: what the last decision was, so a landed order can be told; a line never blocks or stops the play)
   let lastDecide = null;
@@ -179,13 +206,14 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     // (relay-pending-backoff: a wait shorter than the cadence — the min gap after a send the relay answered without
     //  sending — is waited out here, not met inside the send, where ResidentBudget would hold the order as a refusal)
     if (wait && wait.untilMs > Date.now()) { await delay(wait.untilMs - Date.now(), stop.signal); continue; }
+    if (!await orderKey.keep()) { if (orderKey.over()) await delay(ENDED_LOOK_MS, stop.signal); continue; }
     let r;
-    try { r = await localStep({ store, observe, send, follow: sig => transport.follow(sig), bellNow, halted, log: narrator ? heard : out, limits }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow: (sig, name) => transport.follow(sig, name), bellNow, halted, log: narrator ? heard : out, limits, war: marches }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
     if (narrator) await speak(r);
     if (stopWhy) { out('stop', { why: stopWhy }); break; }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
-    if (r.did === 'halted' || r.did === 'max-turns') break;
-    if (r.did === 'blocked' || r.did === 'asleep') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
+    if (r.did === 'halted') break;
+    if (r.did === 'blocked' || r.did === 'asleep' || r.did === 'war-wait') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
     await delay(o.cadenceMs, stop.signal);
   }
   const st = store.state;

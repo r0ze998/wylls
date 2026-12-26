@@ -169,12 +169,13 @@ if (marks) {
   //  before joining it can stand in the strip above the goal card, and the list's own panel — opened above for Tamsin —
   //  then drops over the whole map strip. A player closes it to reach a marker: so does this check, logged; the HUD may
   //  still cover nothing more than that)
-  const underPanel = await page.evaluate(() => {
+  const underPanel = () => page.evaluate(() => {
     const p = document.getElementById('demo-trav-panel');
     if (!p || p.hidden) return false;
     return [...document.querySelectorAll('#demo-travelers .demo-trav')].every(m => { const r = m.getBoundingClientRect(); return [0.1, 0.25, 0.5, 0.75, 0.9].every(fy => [0.25, 0.5, 0.75].every(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)) || !m.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))) && [0.1, 0.25, 0.5, 0.75, 0.9].some(fy => [0.25, 0.5, 0.75].some(fx => p.contains(document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)))); });
   });
-  if (underPanel) { say('    (the open Travelers panel covers every marker: closed first, as a player would)'); await click('#demo-trav-panel [data-dt="close"]'); await sleep(200); }
+  const closeIfUnder = async () => { if (await underPanel()) { say('    (the open Travelers panel covers every marker: closed first, as a player would)'); await click('#demo-trav-panel [data-dt="close"]'); await sleep(200); } };
+  await closeIfUnder();
   const findTap = () => page.evaluate(() => {
     for (const m of document.querySelectorAll('#demo-travelers .demo-trav')) {
       const r = m.getBoundingClientRect();
@@ -213,7 +214,9 @@ if (marks) {
     if (!moved) break;
     say(`    (no marker clear of the HUD in the regional view: the map is panned to bring ${moved.id} out, as a player would — towards ${moved.to})`);
     await sleep(700);
-    tap = await findTap();
+    // the pan stops at the camera's limit, so the marker can come to rest under the panel this check opened itself (seen on
+    // 2026-12-26: whether one of its points stayed clear hung on how far the traveler had walked by then)
+    if (!(tap = await findTap())) { await closeIfUnder(); tap = await findTap(); }
   }
   check(!!tap, `a traveler marker has a point a player can tap (${tap ? `${tap.id} at ${Math.round(tap.x)},${Math.round(tap.y)}` : 'every marker is covered by the HUD'})`);
   if (tap) {

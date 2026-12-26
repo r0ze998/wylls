@@ -168,11 +168,14 @@ test('Q-VLN-4: the page wiring and the labels it builds (source)', () => {
   assert.match(h, /row\(L`保護`, shieldPastWar\(f\.shieldLeft\) \? L`戦争の終わりまで` : turnTermsOn\(\) \? L`残り \$\{fmtNum\(turnsFor\(f\.shieldLeft\)\)\} ターン` : L`残り \$\{countdown\(f\.shieldLeft\)\}`\)/);
   assert.match(h, /pastWar\(f\.dormantIn\) \? L`この戦争では休眠しません`/);
   assert.match(h, /<span class="ledger-fullin">\$\{fullWords\(/);
-  assert.match(h, /\$\{icon\('hourglass'\)\}\$\{tookWords\(c\.secs\)\}/);
+  // (lane6, 2026-12-26: behind the build queue the time is the one until it is done; alone, its own length as before)
+  assert.match(h, /\$\{icon\('hourglass'\)\}\$\{wholeSpans\(doneWords\(c\)\)\}/);
+  assert.match(h, /const doneWords = c => \(c\.doneIn > c\.secs \? \(pastWar\(c\.doneIn\) \? L`この戦争のあと` : L`\$\{took\(c\.doneIn\)\}後`\) : tookWords\(c\.secs\)\);/);
   assert.match(h, /pastWar\(queue\.freeIn\) \? L`建設の列がいっぱい（この戦争のあいだは空きません）`/);
   const hand = src('hud/hand.mjs');
   assert.match(hand, /figure: m\.queue\.length \? leftWords\(running\.doneIn\) :/);
-  assert.match(hand, /<span class="fan-time">\$\{icon\('hourglass'\)\}\$\{tookWords\(o\.secs\)\}<\/span>/);
+  assert.match(hand, /<span class="fan-time">\$\{icon\('hourglass'\)\}\$\{doneWords\(o\)\}<\/span>/);
+  assert.match(hand, /const doneSaid = o => \(o\.doneIn > o\.secs \? \(pastWar\(o\.doneIn\) \? L`この戦争のあと` : L`\$\{took\(o\.doneIn\)\}後`\) : tookSaid\(o\.secs\)\);/);
   const hud = src('hud/hud.mjs');
   assert.match(hud, /out\.push\(pastWar\(next\.doneIn\) \? L`建設 この戦争では終わりません` : L`建設 あと \$\{span\(next\.doneIn\)\}`\)/);
   // a warning of something that will not come in this war is not given
