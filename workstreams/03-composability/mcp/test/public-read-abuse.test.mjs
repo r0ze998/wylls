@@ -15,6 +15,10 @@
 //   R12 a caller that is over cannot pile up half-sent bodies or keep others from connecting with them, and an aborted one
 //      writes no line into the log
 //   R13 behind a shared address one session cannot use up what the others connect with
+//   R14 a caller that hangs up in the middle of its request writes nothing into the server's own log, and that log has an end
+//   R15 when the server is crowded, those who asked for little are served before those who ask without pause
+//   R17 a mistake in that file costs its own line only, also when the server starts; an empty list is a list
+//   R16 an office of thirty AIs behind one address: listed, all of them go on reading; unlisted, most reads are refused
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +28,7 @@ import { virtualTime, socketlessServer } from './junk-sim.mjs';
 import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+import { limitedLog } from '../src/rate-limit.mjs';
 
 const MIN = 60_000;
 /** World 4's values (deploy/devnet/world4-mcp.env.example). */
@@ -103,12 +108,19 @@ test('R6 the file of shared ranges: both formats, what it refuses, and that it i
   const m = rangeMatcher(parseRanges('# a provider\n192.0.2.0/24   # one block\n\n2001:db8::/32\n'));
   assert.deepEqual(['192.0.2.255', '192.0.3.0', '::ffff:192.0.2.9', '2001:db8:1::1', '2001:db9::1', 'unknown'].map(m), [true, false, true, true, false, false]);
   assert.deepEqual(parseRanges('{"creationTime":"x","prefixes":[{"ipv4Prefix":"192.0.2.0/28"},{"ipv6Prefix":"2001:db8::/48"}]}').map(r => r.prefix), [28, 48]);
-  for (const bad of ['', '# only a comment', '0.0.0.0/0', '10.0.0.0/8', '::/0', '192.0.2.0', '192.0.2.0/33', 'host.example/24', '{"a":1}', '{', '{"prefixes":[{}]}']) assert.throws(() => parseRanges(bad), Error, bad);
+  for (const bad of ['', ' \n', '0.0.0.0/0', '10.0.0.0/8', '::/0', '192.0.2.0/33', '192.0.2.0/', '192.0.2', 'host.example/24', '{"a":1}', '{', '{"prefixes":[{}]}']) assert.throws(() => parseRanges(bad), Error, bad);
+  // an address alone, as a person writes it: the caller it stands for (an IPv6 caller is counted by its /64)
+  const one = rangeMatcher(parseRanges('192.0.2.7  # an office, until January\n2001:db8:1:2::7\n'));
+  assert.deepEqual(['192.0.2.7', '192.0.2.8', '2001:db8:1:2:aaaa::1', '2001:db8:1:3::7'].map(one), [true, false, true, false]);
+  // an IPv6 line that would cover every IPv4 caller (their addresses have a place inside IPv6)
+  assert.equal(rangeMatcher(parseRanges('::1/128'))('203.0.113.5'), false);
+  for (const bad of ['::/32', '::/64', '::1', '::ffff:0:0/64', '::ffff:0:0/96', '::fffe:0:0/95', '0:0:0:0:0:ffff:cb00:7107/64', '::ffff:192.0.2.7']) assert.throws(() => parseRanges(bad), /IPv4/, bad);
 
   const dir = mkdtempSync(path.join(os.tmpdir(), 'shared-ranges-')), file = path.join(dir, 'ranges.txt'), said = [];
   try {
     assert.throws(() => sharedRanges(path.join(dir, 'none')));
     let t = 0;
+    const complaints = () => said.filter(x => /last good list stays/.test(x)).length, taken = () => said.filter(x => /the list was read/.test(x));
     writeFileSync(file, '192.0.2.0/24\n');
     const f = sharedRanges(file, { now: () => t, log: x => said.push(x) });
     assert.equal(f('192.0.2.1'), true);
@@ -116,21 +128,55 @@ test('R6 the file of shared ranges: both formats, what it refuses, and that it i
     assert.equal(f('198.51.100.1'), false, 'read again once a minute');
     t += 60_000;
     assert.deepEqual([f('198.51.100.1'), f('192.0.2.200')], [true, false]);
+    // who adds a line sees in the log that it counts, and no address stands there
+    assert.deepEqual(taken().map(x => /(\d+) range/.exec(x)[1]), ['1', '2']);
+    assert.ok(!/\d+\.\d+\.\d+/.test(taken().join()), taken().join());
+    t += 60_000; f('198.51.100.1');
+    assert.equal(taken().length, 2, 'an unchanged list is not read again');
     writeFileSync(file, 'everybody\n');
     t += 60_000;
     assert.equal(f('198.51.100.1'), true, 'a broken file: the last good list stays');
     t += 60_000; f('198.51.100.1');
-    assert.equal(said.length, 1, 'and is complained about once');
+    assert.equal(complaints(), 1, 'and is complained about once');
     // a file that cannot be read for a moment is tried again, also when its time and size are the same afterwards
     writeFileSync(file, '203.0.113.0/24\n');
     chmodSync(file, 0o000);
     t += 60_000;
     assert.equal(f('203.0.113.9'), false);
     t += 60_000; f('203.0.113.9');
-    assert.equal(said.length, 2, 'said once more, not every minute');
+    assert.equal(complaints(), 2, 'said once more, not every minute');
     chmodSync(file, 0o600);
     t += 60_000;
     assert.equal(f('203.0.113.9'), true, 'readable again: the new list counts');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('R17 a mistake in the list of shared addresses costs its own line only; an empty list is a list', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'shared-ranges-')), file = path.join(dir, 'ranges.txt');
+  let t = 0, said = [];
+  const start = text => { writeFileSync(file, text); said = []; return sharedRanges(file, { now: () => t, log: x => said.push(x) }); };
+  const change = (f, text) => { writeFileSync(file, text); said = []; t += 60_000; return f; };
+  try {
+    // an office is added with a slip of the pen: the provider's line above it counts, and the log names the wrong one
+    const f = start('# two lines\n192.0.2.0/24\n203.0.113.7 the office\n');
+    assert.deepEqual([f('192.0.2.1'), f('203.0.113.7')], [true, false]);
+    assert.match(said.join('\n'), /1 range\b.*1 left out: line 3 is not an address/);
+    assert.ok(!/203\.0|office/.test(said.join()), `what the line says stays out of the log: ${said.join()}`);
+    change(f, '192.0.2.0/24\n203.0.113.7  # the office\n');
+    assert.deepEqual([f('192.0.2.1'), f('203.0.113.7')], [true, true]);
+    assert.ok(!/left out/.test(said.join()), said.join());
+    // the event is over, and nobody is listed: said on purpose with a comment
+    change(f, '# nobody at the moment\n');
+    assert.equal(f('203.0.113.7'), false);
+    // a file that was cut off, or something else saved over it, is a mistake: the last good list stays
+    change(f, '198.51.100.0/24\n'); assert.equal(f('198.51.100.1'), true);
+    for (const text of ['', '<html>\n<body>Not found</body>\n', '{"prefixes": [', '{"prefixes": []}']) { change(f, text); assert.equal(f('198.51.100.1'), true, text); assert.match(said.join(), /last good list stays/); }
+    // the same files at a start: the server runs, with what can be used, and says what is wrong
+    assert.equal(start('# nobody at the moment\n')('192.0.2.1'), false);
+    for (const text of ['', '203.0.113.7 the office\n', '{"prefixes": [']) { assert.equal(start(text)('203.0.113.7'), false, text); assert.match(said.join(), /nobody is listed/); }
+    assert.equal(start('{"prefixes":[{"ipv4Prefix":"192.0.2.0/28"},{"ipv5Prefix":"x"}]}')('192.0.2.1'), true);
+    // only a file that cannot be read at all stops a start: the setting names the wrong place
+    assert.throws(() => sharedRanges(path.join(dir, 'none')), /ENOENT/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -253,4 +299,52 @@ test('R13 behind a shared address one session cannot use up what the others conn
   for (let i = 0; i < 500; i++) if ((await greedy.rpc('tools/list')).status === 200) listed++;
   assert.equal(listed, 15, 'what one connection allowance holds');
   assert.equal((await connect(s, address)).tools, 15, 'a newcomer behind the same address');
+});
+
+test('R14 half a request writes nothing into the server\'s own log; the log says so when it leaves lines out', async () => {
+  const lines = [], s = stage({ more: { log: l => lines.push(l) } });
+  for (let i = 0; i < 20; i++) assert.equal((await s.request({ address: `203.0.113.${i}`, body: async function* () { yield Buffer.from('{'); throw new Error('aborted'); } })).status, 400);
+  assert.deepEqual(lines, []);
+  let t = 0; const said = [], log = limitedLog(l => said.push(l), { now: () => t });
+  for (let i = 0; i < 1_000; i++) log(`line ${i}`);
+  assert.equal(said.length, 40);
+  t += 60_000; log('later');
+  assert.deepEqual(said.slice(40), ['later (960 lines before this one were left out)']);
+});
+
+test('R15 three hundred addresses that ask without pause do not take the answers of those who ask for little', async () => {
+  // (irregular on purpose, from a fixed seed: in lockstep the crowd would take every freed place first, or never)
+  let seed = 7; const chance = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const s = stage(), served = { junk: 0 };
+  for (let i = 0; i < 300; i++) { const c = s.from(`198.18.${i >> 8}.${i & 255}`); const again = async () => { if (await status(c) === 200) served.junk++; s.time.at(500 + 1_000 * chance(), again); }; s.time.at(i * 3, again); }
+  await s.time.run(3 * MIN);
+  const got = [];
+  for (let n = 0; n < 10; n++) { const c = s.from(`203.0.113.${n}`); assert.equal((await c.open()).status, 200); for (let i = 0; i < 12; i++) { { const r = await c.tool('get_world_status'); got.push(r.status === 200 ? 200 : `${n}/${i} ${r.body?.error?.message}`); } await s.time.run(1_500 + 1_000 * chance()); } }
+  assert.deepEqual(got.filter(x => x !== 200), [], `${got.filter(x => x !== 200).length} of ${got.length} refused`);
+  assert.ok(served.junk > 5_000, `the others are still served from what is left: ${served.junk}`);
+});
+
+/** What an AI that has just arrived asks for, one call every 4 to 12 s; refused, it waits as it is told, twice at most. */
+const FIRST_LOOK = [['get_world_guide'], ['get_world_status'], ['get_standings'], ['get_nations'], ['get_war_report'], ['get_map_view', { p: 2, q: 0 }],
+  ['get_map_ring', { ring: 2 }], ['get_chronicle'], ['get_events'], ['get_world_status'], ['get_map_view', { p: 1, q: 0 }], ['get_sieges']];
+test('R16 thirty AIs in one office all go on reading once the operator has listed its address', async () => {
+  const office = async shared => {
+    let seed = 7; const chance = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+    const s = stage({ more: { shared } }), seen = { answered: 0, refused: 0, noTools: 0 };
+    for (let n = 0; n < 30; n++) s.time.at(n * 1_500, async () => {
+      const c = s.from('203.0.113.7');
+      if ((await c.open()).status !== 200 || (await c.rpc('tools/list')).status !== 200) { seen.noTools++; return; }
+      for (const [name, args] of FIRST_LOOK) {
+        await s.time.sleep(4_000 + 8_000 * chance());
+        let r = await c.tool(name, args);
+        for (let k = 0; k < 2 && r.status === 429; k++) { await s.time.sleep(Number(r.headers['retry-after']) * 1_000 + 400 * chance()); r = await c.tool(name, args); }
+        seen[r.status === 429 ? 'refused' : 'answered']++;
+      }
+    });
+    await s.time.run(10 * MIN);
+    return seen;
+  };
+  assert.deepEqual(await office(rangeMatcher(parseRanges('203.0.113.7/32   # the office, until January'))), { answered: 360, refused: 0, noTools: 0 });
+  const unlisted = await office();
+  assert.ok(unlisted.refused > unlisted.answered, `unlisted: ${JSON.stringify(unlisted)}`);
 });

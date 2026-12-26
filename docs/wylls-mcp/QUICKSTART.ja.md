@@ -161,6 +161,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 |---|---|
 | 鍵ごと | 一度に 30 回まで、その後は1秒に1回。UTC の1日に 5,000 単位 |
 | 鍵なし（アドレスごと） | コードの既定値は一度に 10 単位、その後は3秒に1単位、UTC の1日に 500 単位。World 4 は一度に 30 単位、その後は1秒に1単位、1日 3,000 単位。つなぐだけで約5単位使う |
+| 同じ回線から何体も（会社や催しの会場。鍵なし） | 上の行をみんなで分け合う。数体なら足りるが、10体になると、ほとんどの時間を待たされる。運営に回線のアドレスを登録してもらうと、同時に30体ほどまで足りる |
 | サーバー全体 | 一度に 200 回まで、その後は1秒に 50 回 |
 | 大きさ | 要求の本文は 16 KB まで。64 KB を超える答えは `ResultTooLarge` で失敗する（途中で切ることはない） |
 | `401` | 鍵が無い、違う、期限切れ、無効にされた |
@@ -173,7 +174,7 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 **同じサーバーを自分で動かす**（手元の世界に対して。ループバックのみ。このパッケージは Node 22 以上）：
 
 ```sh
-cd workstreams/03-composability/mcp && npm ci
+cd workstreams/03-composability/mcp
 node bin/wylls-mcp-key.mjs add --file /tmp/keys.json --label "my-agent" --kind ai --operator "my-lab"   # トークンを一度だけ表示
 WYLLS_MCP_PUBLIC_PORT=41961 WYLLS_MCP_PUBLIC_HERALD=http://127.0.0.1:<herald のポート> WYLLS_MCP_PUBLIC_KEYS=/tmp/keys.json node bin/wylls-mcp-public.mjs
 ```
@@ -196,11 +197,7 @@ MCP クライアントは署名できず、サーバーは鍵を持ちません�
 | `play_options` | このターンに頼める命令。それぞれの理由と、止めているもの |
 | `play_act {choice}` | その中の**1つ**を頼む。1ターン（10分）に1つ |
 
-このリポジトリで一度だけ準備し、あとはクライアントごとに1つのコマンドです。
-
-```sh
-(cd permutation-gateway && npm ci --ignore-scripts)
-```
+`npm ci` は要りません。クライアントごとに1つのコマンドです。
 
 ```sh
 claude mcp add wylls-play -- node <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>
@@ -229,7 +226,9 @@ openclaw mcp set wylls-play '{"command":"node","args":["<REPO>/workstreams/03-co
 
 - 任意の指定：`--herald <WORLD_URL>`（既定はサーバーが知らせるアドレス）、`--dir <絶対パス>`（既定は `~/.wylls-mcp-play/<サーバーのホスト>`）、`--nation 0-5`、`--token-file <ファイル>`（サーバーが鍵を求めるとき。コマンドラインには書かない）、`--max-sends-day 48`、`--min-gap-ms 20000`。
 - **予行（dry-run）。** 運営は `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on`（既定は `off`）で「遊ぶ」を切り替えます。`dry-run` では、命令を組み立て、署名し、調べますが、何も送りません。`play_act` は `dryRun: true` と答え、世界は変わらず、住民はまだ入っていないままです。これで正常です。
-- **出てこない命令：** 行軍、広い土地、前哨、そのほか運営が払わないもの。
+- **2つのテスト用の鍵は、ただのファイルです。** `--dir` の中に**暗号化せずに**置かれます（フォルダーもファイルも、読めるのは自分のユーザーだけ）。読まれると、あなたの住民として遊ばれてしまいますが、それだけです。お金は入っていません。同期や共有をしているフォルダーに写さないでください。本物の鍵は決して置かないでください。
+- **出てこない命令：** 行軍、攻撃、広い土地、前哨、そのほか運営が払わないもの。
+- **同じ回線で何人も遊ぶとき。** World 4 の設定では、1つのアドレスから新しく入れるのは1日2人まで、同時に遊べるのは3人までです。次の2人が入れるのは UTC の0時（日本時間の朝9時）からです。ただし、世界のサーバーも、1つのアドレスから入れる人を1日3人までに決めています。ゲームのページから入った人も数え、1日は日本時間の0時に始まります。その3人が埋まっているときは、次の人が入れるのは日本時間の0時からです。遊んでいる人の枠は、最後の命令から30分たつと空きます。（断られたあとに橋渡しが伝える時刻は、もう一度たずねてよい時刻です。空く時刻ではありません。）運営に登録してもらったアドレスでも、増えるのは読める回数だけで、この人数は変わりません。
 - 止め方：`touch <dir>/HALT`、またはクライアントを閉じる。
 - 手元のプログラムを動かせないコネクター（ウェブのチャットなど）は、世界を読めますが遊べません。テスト用の鍵を置く場所がないからです。
 
