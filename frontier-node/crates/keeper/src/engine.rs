@@ -403,25 +403,34 @@ pub struct StepReport {
     pub unfunded: usize,
 }
 
-/// Something the keeper tries again and again in vain: since when, how
-/// often, and the last error.
+/// Something the keeper tries again and again in vain: since when, when last,
+/// how often, and the last error.
 #[derive(Clone, Debug)]
 pub struct Stuck {
     pub since: crate::clock::Instant,
+    pub last: crate::clock::Instant,
     pub times: u64,
     pub why: String,
 }
 
 impl Stuck {
-    /// `times` more failures, of what is stuck already or of something new.
-    pub(crate) fn again(stuck: &mut Option<Stuck>, times: u64, why: &str) {
-        let s = stuck.get_or_insert_with(|| Stuck {
-            since: crate::clock::now(),
-            times: 0,
-            why: String::new(),
-        });
-        s.times += times;
-        s.why = why.into();
+    pub(crate) fn new(why: &str) -> Stuck {
+        let now = crate::clock::now();
+        Stuck {
+            since: now,
+            last: now,
+            times: 1,
+            why: why.into(),
+        }
+    }
+
+    /// One more failure, of what is stuck already or of something new.
+    pub(crate) fn again(stuck: &mut Option<Stuck>, why: &str) {
+        let mut s = Stuck::new(why);
+        if let Some(was) = stuck {
+            (s.since, s.times) = (was.since, was.times + 1);
+        }
+        *stuck = Some(s);
     }
 }
 
@@ -2267,11 +2276,10 @@ impl Engine {
         let (sent, errors) = (report.sent, report.send_errors.len());
         self.send_versions(port, payers, journal, slot, report, kinds, only, watch)
             .await;
-        let failed = &report.send_errors[errors..];
         if report.sent > sent {
             self.stuck = None;
-        } else if let Some((_, why)) = failed.last() {
-            Stuck::again(&mut self.stuck, failed.len() as u64, why);
+        } else if let Some((_, why)) = report.send_errors[errors..].last() {
+            Stuck::again(&mut self.stuck, why);
         }
     }
 
@@ -2349,7 +2357,7 @@ impl Engine {
             // (class N only: capping the archive too left ArchiveAnchors
             // batches to re-plan over bells an earlier version archived:
             // `NoAnchor` refusals in tests/dup_seed_caches.rs)
-            let housekeeping = send_rank(p.spec.kind, p.spec.class) >= 3;
+            let housekeeping = p.spec.class == Class::N;
             if housekeeping && housekeeping_cap > 0 && housekeeping_sent >= housekeeping_cap {
                 continue; // the next call goes on (keys stay pending)
             }
@@ -5221,7 +5229,9 @@ mod tests {
         let mut payers = key_free_payers();
         payers.refresh(&port, 0).await.unwrap();
         let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
-        e.ensure(spec("w", Class::D, abi::tag::POST_ANCHOR), 10);
+        for key in ["w", "x", "y"] {
+            e.ensure(spec(key, Class::D, abi::tag::POST_ANCHOR), 10);
+        }
         let memory = std::path::Path::new(":memory:");
         let full = Journal::open(memory).unwrap();
         full.conn.execute_batch("DROP TABLE attempts").unwrap();
@@ -5232,10 +5242,12 @@ mod tests {
         }
         let s = e.stuck.clone().unwrap();
         assert!(s.why.starts_with("journal before send"), "{s:?}");
+        // (each try counts once, however many writes it was for)
         assert_eq!((s.times, s.since.elapsed().as_secs()), (2, 120));
+        assert_eq!(s.last.duration_since(s.since).as_secs(), 60);
         let j = Journal::open(memory).unwrap();
         let r = e.step(&port, &mut payers, Some(&j), 30).await;
-        assert_eq!(r.sent, 1);
+        assert_eq!(r.sent, 3);
         assert!(e.stuck.is_none());
     }
 

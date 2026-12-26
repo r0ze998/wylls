@@ -301,14 +301,27 @@ const MARCHES_FOR: std::time::Duration = std::time::Duration::from_secs(240);
 const WINDOWS_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 const REVEAL_KINDS: [&str; 2] = ["reveal", "exp-reveal"];
 
-/// keeper-pace: after this long a pass sends nothing more but reveals; what
-/// is left waits for the next one. So a march whose anchor landed late is
-/// looked at again in time.
+/// keeper-pace: after this long a pass sends nothing more but reveals until it
+/// has looked at the open windows again. So a march whose anchor landed late is
+/// seen in time.
 const SEND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// keeper-marches: for so long a pass on a public node begins another part of
+/// its sends ([`SEND_FOR`]). With one part only, a catch-up sent the first 80
+/// of the hundreds of writes it had planned, left the rest, and read and
+/// planned everything anew.
+const SENDS_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// keeper-marches: so long a part of [`Keeper::look_behind`] may take: up to
 /// 20 calls, ten in ten seconds.
 const BEHIND_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What a pass still sends at its end, in a part that began at `began`: no
+/// anchors, because it has planned its reveals, and the next one may come to
+/// its own only after their window.
+fn goes(w: &engine::WriteSpec, began: clock::Instant, send_for: std::time::Duration) -> bool {
+    !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < send_for)
+}
 
 /// Sent before a tick ends on a feed that is not caught up (a chunked
 /// first read: keeper-firstread-chunk); otherwise with the general send.
@@ -1037,7 +1050,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         }
         #[cfg(feature = "playable-lane")]
         for closed in std::mem::take(&mut self.expeditions.lost) {
-            self.health.march_lost(Some(closed), true);
+            self.health.march_lost(closed, true);
         }
         self.see_world();
         self.health
@@ -1168,6 +1181,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 }
             }
         }
+        w.unread = 0..0; // (these are looked at now)
         Ok(())
     }
 
@@ -1519,13 +1533,12 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
     pub async fn tick(&mut self) -> Result<TickReport, String> {
         let r = self.pass().await;
         match &r {
-            Ok(rep) if rep.idle && !self.season_closed => {}
-            Ok(_) => self.health.saw_pass(None),
-            Err(why) if why.contains(clusterfeed::IN_CHUNKS) => {}
-            Err(why) => {
+            Err(why) if !why.contains(clusterfeed::IN_CHUNKS) => {
                 self.health.saw_pass(Some(why));
                 self.beat(false);
             }
+            Ok(rep) if rep.idle && !self.season_closed => {}
+            _ => self.health.saw_pass(None),
         }
         r
     }
@@ -2239,37 +2252,43 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
         // before a send pass that may last minutes.
         self.beat(false);
         phase(&mut rep, "play", 0);
-        self.marches_between(slot, now, &mut r).await?;
-        phase(&mut rep, "reveals2", 0);
-        // keeper-marches: a turn that ends meanwhile does not wait for the
-        // rest: the next pass begins with its anchors.
-        let send_for = self.turn_left().map_or(SEND_FOR, |t| t.min(SEND_FOR));
-        // Send the next versions.
-        let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
-            self.health.beat_from(false, e, p, None);
-        };
-        let began = crate::clock::now();
-        // (no anchors: this pass has planned its reveals, and the next one
-        // may come to its own only after their window)
-        let goes = |w: &engine::WriteSpec| {
-            !ANCHOR_KINDS.contains(&w.kind) && (w.class == Class::W || began.elapsed() < send_for)
-        };
-        self.engine
-            .send_some(
-                &self.port,
-                &mut self.payers,
-                self.journal.as_ref(),
-                slot,
-                &mut r,
-                None,
-                goes,
-                Some(&mut watch),
-            )
-            .await;
+        let sending = crate::clock::now();
+        let (mut began, mut send_for);
+        loop {
+            self.marches_between(slot, now, &mut r).await?;
+            phase(&mut rep, "reveals2", 0);
+            // keeper-marches: a turn that ends meanwhile does not wait for the
+            // rest: the next pass begins with its anchors.
+            send_for = self.turn_left().map_or(SEND_FOR, |t| t.min(SEND_FOR));
+            // Send the next versions.
+            let mut watch = |e: &Engine, p: &crate::pools::Payers<K>| {
+                self.health.beat_from(false, e, p, None);
+            };
+            began = crate::clock::now();
+            let sent = r.sent;
+            self.engine
+                .send_some(
+                    &self.port,
+                    &mut self.payers,
+                    self.journal.as_ref(),
+                    slot,
+                    &mut r,
+                    None,
+                    |w| goes(w, began, send_for),
+                    Some(&mut watch),
+                )
+                .await;
+            phase(&mut rep, "send", 0);
+            // (some are left, they go, and the turn is not over)
+            let cut = send_for == SEND_FOR && began.elapsed() >= SEND_FOR && r.sent > sent;
+            let polled = self.cfg.feed == FeedSource::Rpc;
+            if !(polled && cut) || sending.elapsed() >= SENDS_FOR {
+                break;
+            }
+        }
         if rep.chain_at_send.is_none() && r.sent > 0 {
             rep.chain_at_send = self.engine.last_send_chain_slot;
         }
-        phase(&mut rep, "send", 0);
         // The contested follow-up (keep-capture-progress): a contested
         // province's gather landed in this send → its resolve now, not a
         // tick later (and so on, bounded).
@@ -2317,7 +2336,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         slot,
                         &mut r,
                         None,
-                        goes,
+                        |w| goes(w, began, send_for),
                         None,
                     )
                     .await;
@@ -2641,8 +2660,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             }
             let sent = r.sent;
             failed = self.plan_reveals(t).await?;
-            if failed.is_empty() {
+            if failed.is_empty() && !self.play.stale {
                 self.health.judged_to = Some(t.now);
+                self.health.undecided = self.undecided();
             }
             self.send_reveals(t.slot, r).await;
             served = self.to_reveal() == 0 && failed.is_empty();
@@ -2748,6 +2768,15 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             self.engine.set_feed_ready(false);
         }
         served
+    }
+
+    /// [`health::Health::undecided`].
+    fn undecided(&self) -> Option<i64> {
+        #[cfg(feature = "playable-lane")]
+        let wide = self.expeditions.undecided;
+        #[cfg(not(feature = "playable-lane"))]
+        let wide = None;
+        self.play.undecided.into_iter().chain(wide).min()
     }
 
     fn known_only(&mut self, stale: bool) {
@@ -5593,6 +5622,60 @@ mod tests {
         }
         assert!(said(&k, "it works again"));
         assert!(k.health.stuck_json().is_null());
+        // The history holds a record this program does not know: from then on
+        // it leaves the game alone, for good.
+        k.engine.block_feed(feedguard::FeedBlock {
+            seq: 9,
+            slot: 1,
+            signature: "5x".into(),
+            reason: "unsupported".into(),
+        });
+        for secs in [0, 20] {
+            tokio::time::advance(Duration::from_secs(secs)).await;
+            k.beat(false);
+            let want = json!({"by": "feed", "secs": secs, "times": 1});
+            assert_eq!(k.health.stuck_json(), want);
+        }
+    }
+
+    /// keeper-silent: up to when the marches are judged is kept for the next
+    /// process: not before a march that has been counted (its window closes a
+    /// moment later), and not after one that can still turn out to have landed.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_loud_a_lost_march_is_counted_by_one_process() {
+        for (undecided, want) in [(None, 1_000_002), (Some(999_950), 999_949)] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.start().await.unwrap();
+            k.beat(false);
+            k.health.judged_to = Some(1_000_000);
+            k.health.undecided = undecided;
+            k.play.lost.push(Some(1_000_002));
+            k.beat(false);
+            assert_eq!(k.health.lost.ordinary, 1);
+            let kept = k.journal.as_ref().unwrap().cursor(health::JUDGED_CURSOR);
+            assert_eq!(kept.unwrap(), Some(want.to_string()));
+        }
+    }
+
+    /// keeper-marches: on a public node a pass sends what it has planned, for
+    /// five minutes and what is left of a part. (Every send takes a second
+    /// here.) On a chain of its own it stays with one part.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_pace_a_pass_sends_what_it_has_planned() {
+        for (feed, planned, sent) in [
+            (FeedSource::Localnet, 200, 90),
+            (FeedSource::Rpc, 200, 200),
+            (FeedSource::Rpc, 500, 360),
+        ] {
+            let mut k = ksp_keeper(0, 750_000_000);
+            k.cfg.feed = feed;
+            k.start().await.unwrap();
+            put_writes(&mut k, "skip", Class::D, planned);
+            *k.port.send_for.lock().unwrap() = Duration::from_secs(1);
+            k.tick().await.unwrap();
+            let went = k.port.sends.lock().unwrap().len();
+            assert_eq!(went, sent, "{feed:?} {planned}");
+        }
     }
 
     /// The last settled turn and the lag: one quiet line a turn while they
