@@ -11,6 +11,7 @@
 //   get_play_transaction   GET  /f/tx/{signature}                                             the chain's word on a send
 //   submit_signed_entry    POST /f/join       a Join the PLAYER's own key signed              --sponsor-join
 //   submit_signed_village  POST /f/relay      the first village the PLAYER's own key signed   --sponsor-first-village
+//                                             (and a later end for its session key            --sponsor-acts)
 //   submit_signed_act      POST /f/devnet-play/act/sponsored   an act the PLAYER's session key signed   --sponsor-acts
 //   submit_signed_march    POST /f/devnet-play/march/sponsored a sealed march the PLAYER's session key signed   --sponsor-marches
 //                          (2026-12-26; listed only when the operator gave this server a number of marches a day)
@@ -139,7 +140,7 @@ export const PLAY_TOOLS = Object.freeze([
     inputSchema: { type: 'object', additionalProperties: false, required: ['tx'], properties: {
       tx: txB64('the entry transaction'), lastValidBlockHeight: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } },
   { name: 'submit_signed_village', kind: 'write', cost: 2, title: 'Play: send a signed first village',
-    description: `Forwards the player's first village (signed by the player's own key) to the operator's sponsored relay: once per player, inside the operator's daily caps. Needs this server's Mcp-Session-Id. ${NOTE}`,
+    description: `Forwards the player's first village (signed by the player's own key) to the operator's sponsored relay: once per player, inside the operator's daily caps. The same way goes a later end for the player's own session key (SetSession, signed by the player's own key too). Needs this server's Mcp-Session-Id. ${NOTE}`,
     inputSchema: { type: 'object', additionalProperties: false, required: ['tx'], properties: {
       tx: txB64('the first-village transaction'), lastValidBlockHeight: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } },
   { name: 'submit_signed_act', kind: 'write', cost: 2, title: 'Play: send a signed act',
@@ -514,6 +515,9 @@ export const haltFile = file => (file ? () => { try { return existsSync(file); }
  */
 export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetch(...a), timeoutMs = 30_000 }) {
   const root = String(base).replace(/\/+$/, '');
+  // (an error page without the gateway's own words comes from something between the two. On this machine, 502: nobody took the
+  //  connection. Anywhere else such a proxy may have passed the order on first)
+  const near = ['127.0.0.1', '[::1]', 'localhost'].includes(new URL(root).hostname);
   async function call(method, path, { body, xff = null, read = method === 'GET' } = {}) {
     const headers = { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(xff ? { 'x-forwarded-for': xff } : {}) };
     let res, raw;
@@ -526,7 +530,7 @@ export function createGatewayClient({ base, fetch: f = (...a) => globalThis.fetc
     try { v = JSON.parse(raw); } catch { /* answered below */ }
     if (!v || typeof v !== 'object' || Array.isArray(v)) {
       // (a proxy's HTML error page, an empty 502: the gateway itself always answers JSON)
-      throw new PublicError('GatewayUnavailable', `the gateway answered HTTP ${res.status} without JSON`, { sent: read || res.status === 404 || res.status === 502 ? false : null, retryable: true });
+      throw new PublicError('GatewayUnavailable', `the gateway answered HTTP ${res.status} without JSON`, { sent: read || res.status === 404 || (near && res.status === 502) ? false : null, retryable: true });
     }
     return { status: res.status, body: v };
   }

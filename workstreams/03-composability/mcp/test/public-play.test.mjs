@@ -7,7 +7,7 @@
 //      with the caller's address as the single X-Forwarded-For
 //   W3 input: closed schemas, a transaction must parse, carry a player's filled slot and an empty fee-payer slot
 //   W4 sessions: a write needs this server's Mcp-Session-Id; one session, one player; the session cap; sessions per network
-//   W5 rates and day caps; a gateway refusal gives the day caps back, a lost answer does not
+//   W5 rates and day caps; a gateway refusal gives the day caps back, a lost answer does not; when an error page says that nobody took the order
 //   W6 dry-run forwards nothing; the halt file pauses writes without a restart; anonymous writes need the operator's switch
 //   W7 the world: a gateway that serves another program / cluster / world id is refused before any write; no error leaves open whether an order left when that is known
 //   W8 the audit line of a write holds no transaction, argument or address; outcomes are named
@@ -17,7 +17,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PlayGate, DayCounts, PLAY_TOOLS, PLAY_WRITE_TOOLS, PLAY_DEFAULTS, GATEWAY_SCHEMAS, GATEWAY_ROUTES, readSigned, playArgsError, haltFile } from '../src/public-play.mjs';
+import { PlayGate, DayCounts, PLAY_TOOLS, PLAY_WRITE_TOOLS, PLAY_DEFAULTS, GATEWAY_SCHEMAS, GATEWAY_ROUTES, readSigned, playArgsError, haltFile, createGatewayClient } from '../src/public-play.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { createAudit } from '../src/audit.mjs';
 import { DEVNET_SPONSORED_ACT_CONTEXT_SCHEMA, DEVNET_SPONSORED_ACT_SUBMIT_SCHEMA, DEVNET_SPONSORED_ACT_ROUTE, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA, DEVNET_SPONSORED_MARCH_ROUTE } from '../../../../permutation-server/web/frontier/fsponsored-act.mjs';
@@ -230,6 +230,15 @@ test('W5 rates and day caps; a gateway refusal gives the day caps back, a lost a
     assert.equal(s.gate.day.used('w:all'), 2);
     assert.deepEqual([s.gate.metrics.refusedByGateway, s.gate.metrics.unknown], [2, 2]);
   } finally { await s.close(); }
+});
+
+test('W5b an error page in place of the gateway\'s own answer to an order: a 502 says that nobody took it only where the gateway is on this machine; a proxy elsewhere may have passed it on', async () => {
+  const told = async (base, status, ask = g => g.act({})) => ask(createGatewayClient({ base, fetch: async () => new Response('<html>error</html>', { status, headers: { 'content-type': 'text/html' } }) })).then(() => 'an answer', e => [e.code, e.extra.sent]);
+  for (const near of [GATEWAY, 'http://localhost:4000', 'http://[::1]:4000']) assert.deepEqual(await told(near, 502), ['GatewayUnavailable', false], near);
+  const far = 'https://gateway.example/gw';
+  for (const ask of [g => g.entry({}), g => g.village({}), g => g.act({}), g => g.march({})]) assert.deepEqual(await told(far, 502, ask), ['GatewayUnavailable', null], String(ask));
+  // (a route that is not there was not taken by anybody, and a read sends nothing)
+  assert.deepEqual([await told(far, 404), await told(far, 502, g => g.relay()), await told(GATEWAY, 500)], [['GatewayUnavailable', false], ['GatewayUnavailable', false], ['GatewayUnavailable', null]]);
 });
 
 test('W6 dry-run forwards nothing; the halt file pauses writes; a caller without a key writes only when the operator allows it', async () => {
