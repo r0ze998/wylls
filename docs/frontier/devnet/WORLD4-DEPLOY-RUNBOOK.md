@@ -485,10 +485,10 @@ it starts again after a `kill`.
    "It can begin". Where a line is marked NO, do what it says (for villages that an AI plays: `"residents": null` in the settings
    of the watch).
 
-   **The judge of the world goals is started anew too** ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)), before step 7: every five minutes the
-   old one asks the public node for the whole map, call after call until it is refused, and the keeper needs those calls. The new one
-   asks for the map in one call while the world grows, two from ring 99 on. Its loop file names the checkout it runs from; that has to
-   be one with the new version:
+   **[r0ze: stop and start the judge]** The judge of the world goals is started anew too ([WORLD4-JUDGES.md](WORLD4-JUDGES.md)), before
+   step 7: every five minutes the old one asks the public node for the whole map, call after call until it is refused, and the keeper
+   needs those calls. The new one asks for the map in one call while the world grows, two from ring 99 on. Its loop file names the
+   checkout it runs from; that has to be one with the new version:
    ```sh
    grep -c 'PACE' <checkout of main>/permutation-gateway/src/frontier/devnet-world4-judges.mjs
    [ -e run-world-goals-w4.sh.before-repair ] || cp -p run-world-goals-w4.sh run-world-goals-w4.sh.before-repair

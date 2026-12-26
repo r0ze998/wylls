@@ -91,17 +91,17 @@ A look every five minutes (`--every-ms`) asks for the Clock, the research record
 
 The rule is that of the local worlds (`local-play-marker.mjs`): a Province of the world's outermost ring with no village and no flag
 keep, as near as can be to one long march (24 tiles) from the nearest village. It is chosen once and stays there for good. Three
-things are settled for World 4 alone, in its judge (owner, DATE):
+things are settled for World 4 alone, in its judge (owner, 2026-12-27):
 
 - **A neutral town does not rule a Province out.** World 4 opens every Province from ring 4 on with one (`free_city_min_ring` 4), so
   there would be no marker at all. The marker never stands on a site's tile, the town's neither.
 - **It stands on ring 128,** the last of the ordinary land. The wide land beyond is not looked at: only an expedition goes there, and
   each of its Provinces is a flag keep's.
-- **It is posted once the first village stands on ring 128.** It then stands about 27 tiles from that village, within one march (32
-  steps at most). Ring 128 has Provinces in six places, some 850 tiles apart, and the page offers newcomers of every nation their first
-  village in one of them. Before anybody lives out there, the villages of the heartland would decide which of the six gets the marker,
-  and it might be one that no newcomer can reach. Also, anybody may open a Province: without this, one opened while the world still
-  grows could draw the marker to a nearer ring for good.
+- **It is posted once the first village stands on ring 128.** It then stands within one march of that village (20 to 29 steps in
+  eight rehearsals on World 4's own land; a march has 32 at most). Ring 128 has Provinces in six places, some 850 tiles apart, and the page
+  offers newcomers of every nation their first village in one of them. Before anybody lives out there, the villages of the heartland
+  would decide which of the six gets the marker, and it might be one that no newcomer can reach. Also, anybody may open a Province:
+  without this, one opened while the world still grows could draw the marker to a nearer ring for good.
 
 So there is no hurry: it does not matter when the judge first looks after ring 128 has opened.
 
