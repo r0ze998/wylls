@@ -421,6 +421,7 @@ for (const [what, begin, route] of ORDERS) {
     if (what === 'a village act') { assert.deepEqual([r.outcome, (await g.ask('play_status')).mySendsToday.sends], ['landed', 1]); g.pass(); } else rmSync(path.join(g.newcomer('a').dir, 'state.json'));
     old = 9; g.clock.t += 60; g.handed.length = 0; const again = what === 'a village act' ? await act(g) : choice, t = await g.ask('play_act', { choice: again });
     assert.deepEqual([said(t), g.handed], [['act', 'not-sent', false, 'BlockhashExpired'], [route, route]], JSON.stringify(t));
+    const [l] = (await g.ask('play_status')).lastOrders; assert.deepEqual([l.state, l.code], ['not-sent', 'BlockhashExpired']);
     g.clock.t += 20; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === again)?.held], [true, undefined], JSON.stringify(o));
   }));
 

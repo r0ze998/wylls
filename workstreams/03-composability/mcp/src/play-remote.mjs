@@ -208,7 +208,7 @@ export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {},
       }
       // (a SHORT rate limit of the server — its buckets refill in seconds — is waited out here, twice at most: nothing was
       //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
-      if (!(noRoom(r.error) && Number.isFinite(r.error.retryAfterSecs) && r.error.retryAfterSecs <= maxWaitSecs && i < 2 && await room(r.error.retryAfterSecs, wait, stopped) && !old())) break;
+      if (!(noRoom(r.error) && Number.isFinite(r.error.retryAfterSecs) && r.error.retryAfterSecs <= maxWaitSecs && i < 2 && await room(r.error.retryAfterSecs, wait, stopped))) break;
     }
     if (r.ok ? write && tooOld(r.value?.body) : (noRoom(r.error) || r.error.code === 'Stopped') && old()) {
       onRefused(name, { code: TOO_OLD, message: OLD_SAYS });

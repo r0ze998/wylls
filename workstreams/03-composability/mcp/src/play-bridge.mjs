@@ -64,7 +64,7 @@ const REHEARSED = 'McpDryRun';
 const inWords = text => (typeof text === 'string' ? keepWords(text).replace(/held after \d+ refusal\(s\) until turn (\d+) \(McpDryRun\)/g, 'an order like this was rehearsed in this dry run and was in order: offered again in turn $1') : text);
 /** `detail` of an order that the relay took: its transaction has a name, only its landing is not confirmed. */
 const TAKEN = /^transaction [1-9A-HJ-NP-Za-km-z]{64,90}$/;
-/** The `march` lines at the end of this player's decision log (the last half megabyte: months of play); [] when it cannot be read. */
+/** The `march` lines at the end of this player's decision log (the last half megabyte: some hundred calls of play_act); [] when it cannot be read. */
 function marchLines(file, most = 512 * 1024) {
   let fd = null;
   try {
@@ -246,6 +246,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     //  by that wait would be held back for turns as if the world had refused it)
     const rest = mayAct({ wait: W.budget.check(WORST_LAMPORTS.act), now: now() });
     if (!rest.canActNow && !blockedWhy(st, (await look()).obs.bell, now())) return { did: 'wait', turn: null, sent: false, why: `not sent: this bridge waits (${rest.myLimit.why}); ask again after ${rest.myLimit.until}`, until: rest.myLimit.until };
+    lines.splice(0, lines.length, ...lines.filter(l => l.step === 'march'));   // (what is told later; everything is in the log)
     const from = lines.length, dryBefore = dryRuns;
     refusal = null;
     // (the client asked now: the brain's own idle back-off does not put its explicit choice to sleep)
