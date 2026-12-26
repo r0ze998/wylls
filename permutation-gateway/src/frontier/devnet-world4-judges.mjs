@@ -23,9 +23,11 @@
 //                chronicle lines). A world first is recorded as a title and chronicle line only: its history entry carries an
 //                empty SIMULATED prize (rows []), so no prize row is ever shown (real money off; titles and chronicle have
 //                no win or prize effect).
-//   marker       the unexplored marker (local-play-marker.mjs markerStep, the local launcher's judge): the captured wide
-//                Provinces the herald already holds, decoded as Provinces, plus the inner Provinces read from the RPC (`chainReads`:
-//                nothing while the outermost ring has none; the whole land, of one moment, to post it; then its own Province alone).
+//   marker       the unexplored marker (local-play-marker.mjs markerStep, the local launcher's judge), on the last ring of the
+//                ordinary land, 128, once the first village stands there: the rule then puts it one march from that village. (The
+//                wide land beyond is reached by an expedition alone, and each of its Provinces is a flag keep's.) The Provinces are
+//                read from the RPC (`chainReads`: nothing until ring 128 has some; the whole land, of one moment, to post it; then
+//                its own Province alone).
 // The RPC may be the public node, which this world's keeper and herald use too: few calls, seconds apart, and what is refused or lost
 // is asked again, that piece alone (PACE). A look may take minutes.
 // The answer file keeps the world 3 judge's shape (ruleset wide-flags-v1) and adds world4, research and marker, so the devnet
@@ -36,7 +38,7 @@ import { pathToFileURL } from 'node:url';
 import { decodeAccount } from '../../client/src/frontier/codec.mjs';
 import { FrontierAddresses, R_MAX_HARD, ringOf } from '../../client/src/frontier/addresses.mjs';
 import { decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress, NATIONS } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
-import { answerOf, initialState, observationOf, replay, stepFlags, readWideProvince, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
+import { answerOf, initialState, observationOf, replay, SITE_STATE_FREE_CITY, SITE_STATE_HOLDING, stepFlags, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
 import { readHerald, DEFAULT_EVERY_MS } from './devnet-world-goals.mjs';
 import { retryAfterMs } from './rpc-fallback.mjs';
 import { RESEARCH_RULESET, researchStep, viewOf } from './world-research.mjs';
@@ -46,7 +48,6 @@ export const ARCHIVE_FILE = 'archive-w4.jsonl';
 export const ANSWER_FILE = 'answer.json';
 export const WORLD4_JUDGES = 'world4-judges-v1';
 const LOOPBACK = /^http:\/\/(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\]):\d{2,5}$/;
-const PROVINCE_BYTES = 4736;
 const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
 
 export function parseArgs(argv) {
@@ -157,14 +158,6 @@ export const rpcCaller = (urls, fetchImpl = globalThis.fetch, { expectGenesis = 
   };
 };
 
-/** A captured wide Province's bytes (4,864 B: the Province and a 128-byte trailer) as the Province it carries. */
-export function provinceOfWide(bytes, { seasonId } = {}) {
-  readWideProvince(bytes, { seasonId });
-  const p = Uint8Array.from(bytes.subarray(0, PROVINCE_BYTES));
-  p.set(Buffer.from('PSF1PROV', 'latin1'), 0);
-  return decodeAccount('Province', p, { seasonId: BigInt(seasonId), profile: 2 });
-}
-
 /**
  * How the chain is asked. The public node takes about 40 calls of a kind in 10 s from one address, and the keeper and the herald of this
  * world need most of them: so one call at a time and `gapMs` between two. A piece that was refused or lost, or whose answer is not whole,
@@ -172,11 +165,6 @@ export function provinceOfWide(bytes, { seasonId } = {}) {
  * look (the clock, the research, the Season) has `partMs` for that, the marker's land `landMs`; what is not answered by then fails.
  */
 export const PACE = Object.freeze({ gapMs: 2_000, againMs: 5_000, maxAgainMs: 30_000, partMs: 60_000, landMs: 240_000 });
-/**
- * The pause after a look that took `took` ms: the next one begins `everyMs` after this one began. But when the land did not read and the
- * marker is not posted yet (`again`), soon: ring 128 is the outermost with Provinces for about a quarter of an hour only.
- */
-export const pauseAfter = ({ took, everyMs, again }) => (again ? 30_000 : Math.max(10_000, everyMs - took));
 
 /** Wait `ms`, or until `stop` (an AbortSignal). */
 export const pause = (ms, stop = null) => new Promise(res => {
@@ -264,20 +252,19 @@ export function chainReads({ call, programId, seasonAddress, seasonId, now = Dat
       return { world, nations };
     },
     /**
-     * What the marker's judge needs of the inner land → {rings, provinces (decoded)}. `wideRim`: the outermost ring of the wide land the
-     * herald holds (-1: none); `posted`: the marker, once it is.
+     * What the marker's judge needs of the land → {rings, provinces (decoded)}. `posted`: the marker, once it is.
      *
-     * Not posted: it is chosen among the Provinces of the world's outermost ring, ONCE, from the whole land. While that ring has no
-     * Province nothing can be chosen, so nothing more is read. Else every ring's own record says how many Provinces it has, and a ring
+     * Not posted: it is chosen among the Provinces of ring 128, ONCE, from the whole land. While that ring has no Province nothing can
+     * be chosen, so nothing more is read. Else every ring's own record says how many Provinces it has, and a ring
      * that has more than are known is searched. As many as its record said are exactly those of that moment (none is ever closed): then
      * the land is taken. More have opened since, fewer are not at this node yet: then all is asked once more. So it is the land of one
      * moment, and what a node does not have is never "no Province".
-     * Posted: only its own Province counts from then on (markerStep); one in the wide land is the herald's.
+     * Posted: only its own Province counts from then on (markerStep).
      */
-    async innerProvinces({ posted = null, wideRim = -1 } = {}) {
+    async innerProvinces({ posted = null } = {}) {
       const until = now() + P.landMs;
       if (posted) {
-        const own = posted.ring > R_MAX_HARD ? [] : (await accountsAt(until, [[posted.p, posted.q]])).map(provinceOf);
+        const own = (await accountsAt(until, [[posted.p, posted.q]])).map(provinceOf);
         if (own.includes(null)) throw new Error("the marker's own Province did not read");
         return { rings: 0, provinces: own };
       }
@@ -290,7 +277,7 @@ export function chainReads({ call, programId, seasonAddress, seasonId, now = Dat
         const rings = u16(fr, 64), seeds = [...first, ...(await many(until, records.slice(99, rings))).map(ours)].slice(0, rings);
         if (seeds.includes(null)) return 'ring ' + seeds.indexOf(null) + ' is open and its record did not read';
         const counts = seeds.map(b => u16(b, 72));
-        if (wideRim < rings && !(counts[rings - 1] > 0)) return { rings, provinces: [] };
+        if (!(counts[R_MAX_HARD] > 0)) return { rings, provinces: [] };
         const known = d => land.get(d) ?? [], changed = counts.flatMap((n, d) => (n === known(d).length ? [] : [d])), all = [];
         for (const d of changed) for (let p = -d; p <= d; p++) for (let q = -d; q <= d; q++) if (ringOf(p, q) === d) all.push([p, q]);
         const there = await accountsAt(until, all);
@@ -321,6 +308,14 @@ export const firstEntry = f => ({ kind: 'science', goal: f.key, tech: f.tech, er
 export const initialJudges = () => ({ research: null, marker: null });
 
 /**
+ * A Province as World 4's marker counts it: a neutral town is no use of its site. The rule leaves out a Province with a site in use, and
+ * World 4 opens every Province from ring 4 on with such a town: nothing would be left. (The marker never stands on a site's tile.)
+ */
+const townsAside = f => ({ ...f, sites: f.sites.map(s => (s.state === SITE_STATE_FREE_CITY ? { ...s, state: 0 } : s)) });
+/** Of the land read: the Provinces of ring 128, the ordinary land's last (`settled`: with a village on them). */
+const edgeOf = (facts, settled = false) => facts.filter(f => ringOf(f.p, f.q) === R_MAX_HARD && (!settled || f.sites.some(s => s.state === SITE_STATE_HOLDING)));
+
+/**
  * One step of the research and marker judges over their kept state and one reading. Pure (no clock, no network).
  * r = {bell, clockBell, research: {world, nations} | null, researchRead, facts, rings, seed, wideFlags}.
  */
@@ -344,8 +339,13 @@ export function stepJudges(st, r) {
     const flags = (r.wideFlags ?? []).map(f => ({ p: Number(f.p), q: Number(f.q) }));
     // (`bell` comes from the wide land; before that is open, the turn the land read is resolved to)
     const postedBell = r.bell ?? Math.max(0, ...r.facts.map(f => f.resolvedNext - 1));
-    state.marker = markerStep(state.marker, { facts: r.facts, rings: r.rings, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
+    // (not before the first village stands on ring 128. The rule takes the Province that is nearest to one long march from a village, so
+    //  then all who begin out there have it within reach. The heartland's villages, some 860 tiles away, would draw it to any of the
+    //  six places where ring 128 has Provinces; and somebody who opens a Province while the world still grows, to a nearer ring.)
+    const facts = state.marker?.posted || edgeOf(r.facts, true).length ? r.facts.map(townsAside) : [];
+    state.marker = markerStep(state.marker, { facts, rings: r.rings, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
     marker = { rules: { holdBells: LOCAL_MARKER_DEFAULTS.holdBells, minTroops: LOCAL_MARKER_DEFAULTS.minTroops }, ruleset: MARKER_RULESET, ...markerAnswerOf(state.marker) };
+    if (!state.marker.posted) marker.why = 'it is posted once the first village stands on ring ' + R_MAX_HARD + ', the edge of the world';
   }
   return { state, research: plain(research), marker: plain(marker) };
 }
@@ -410,19 +410,8 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
       try { reading.research = await deps.reads.research(); } catch (e) { errors.research = String(e?.message ?? e).slice(0, 160); }
       try {
         const g = await deps.reads.season();
-        const wide = [];
-        for (const e of h.entries ?? []) {
-          const cap = e?.wide?.capture;
-          if (!e || e.state !== 'open' || !cap || typeof cap.bytes_b64 !== 'string') continue;
-          try { wide.push(provinceOfWide(Buffer.from(cap.bytes_b64, 'base64'), { seasonId: season.seasonId })); } catch { /* refused as the flag judge refuses it */ }
-        }
-        const posted = judges.marker?.posted ?? null;
-        const inner = await deps.inner({ posted, wideRim: Math.max(-1, ...wide.map(w => ringOf(Number(w.P), Number(w.Q)))) });
-        // (posted: its own Province alone, also in the archive, which would else grow by the whole land with every look)
-        const facts = [...inner.provinces, ...wide].map(provinceFacts).filter(f => !posted || (f.p === posted.p && f.q === posted.q));
-        // (the rim: the outermost ring among the Provinces read, once the wide land is opened its outer ring)
-        const rings = Math.max(inner.rings, 0, ...facts.map(f => ringOf(f.p, f.q) + 1));
-        Object.assign(reading, { facts, rings, seed: g.seed });
+        const { rings, provinces } = await deps.inner({ posted: judges.marker?.posted ?? null });
+        Object.assign(reading, { facts: provinces.map(provinceFacts), rings, seed: g.seed });
       } catch (e) { errors.marker = String(e?.message ?? e).slice(0, 160); }
       const stepped = stepJudges(judges, reading);
       judges = stepped.state;
@@ -440,17 +429,18 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
       const answer = world4Answer(flagState, season, served);
       await writeAtomic(answerFile, JSON.stringify(answer));
       for (const [k, v] of Object.entries(errors)) log('world 4 judges: ' + k + ' read failed: ' + v);
-      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, provinces: reading.facts.length, rim: reading.facts.filter(f => ringOf(f.p, f.q) === reading.rings - 1).length }, again: !reading.facts && !judges.marker?.posted };
+      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, edge: edgeOf(reading.facts).length, settled: edgeOf(reading.facts, true).length } };
     },
   };
 }
 
-/** The marker in the log: where it stands, or what the land it could stand on was like (`land`, null when that did not read). */
+/** The marker in the log: where it stands, or what it waits for (`land`, null when that did not read). */
 export function markerText(m, land) {
   if (!m) return 'none';
   if (m.posted) return 'posted at ' + m.posted.p + ',' + m.posted.q + ' (ring ' + m.posted.ring + ', turn ' + m.posted.postedBell + ')';
   if (!land) return 'not posted';
-  return 'not posted (ring ' + (land.rings - 1) + ' is the outermost, ' + (land.rim ? 'none of its ' + land.rim + ' Provinces is free)' : 'no Province there)');
+  const ring = 'ring ' + R_MAX_HARD;
+  return 'not posted (' + (land.rings <= R_MAX_HARD ? land.rings + ' rings are open, it waits for ' + ring : !land.settled ? ring + ' has ' + land.edge + ' Provinces and no village yet' : 'none of the ' + land.edge + ' Provinces of ' + ring + ' is free') + ')';
 }
 
 async function main(argv) {
@@ -484,14 +474,13 @@ async function main(argv) {
   });
   for (;;) {
     const began = Date.now();
-    let soon = false;
     try {
-      const { answer: a, land, again } = await judge.tick();
-      soon = again;
+      const { answer: a, land } = await judge.tick();
       console.log('world 4 judges: bell ' + a.bell + ', ' + a.wideFlags.flags.length + ' flags, ' + a.achievements.length + ' flag achievements, research firsts ' + (a.research?.history?.length ?? 0) + ', marker ' + markerText(a.marker, land));
     } catch (e) { console.error('world 4 judges: ' + e.message); }
     if (o.once || stop.signal.aborted) return;
-    await pause(pauseAfter({ took: Date.now() - began, everyMs: o.everyMs, again: soon }), stop.signal);
+    // (what the look took is taken off the pause: the next one begins when it would have)
+    await pause(Math.max(10_000, o.everyMs - (Date.now() - began)), stop.signal);
     if (stop.signal.aborted) return;
   }
 }

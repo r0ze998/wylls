@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WP } from '../src/frontier/wide-flags.mjs';
-import { ARCHIVE_FILE, ANSWER_FILE, chainReads, firstEntry, openJudge, parseArgs, provinceOfWide, replayArchive, rpcCaller, stepJudges, WORLD4_JUDGES } from '../src/frontier/devnet-world4-judges.mjs';
+import { ARCHIVE_FILE, ANSWER_FILE, chainReads, firstEntry, openJudge, parseArgs, replayArchive, rpcCaller, stepJudges, WORLD4_JUDGES } from '../src/frontier/devnet-world4-judges.mjs';
 import { servableGoals } from '../src/frontier/routes/world-goals.mjs';
 import { decodeResearchWorld, decodeNationResearch } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
@@ -94,15 +94,6 @@ test('v1-ops-prep: the RPC caller falls over to the next URL on a transport fail
   seen.length = 0;
   await assert.rejects(rpcCaller(['https://good.example'], fake)('sendTransaction', []), /only reads/);
   assert.equal(seen.length, 0);
-});
-
-test('a captured wide Province reads as the Province it carries', () => {
-  const d = provinceOfWide(province({ resolvedNext: 77, p: 140, q: -3, sites: [{ state: 1, faction: 3, tile: 5 }] }), { seasonId: SEASON });
-  assert.equal(Number(d.P), 140);
-  assert.equal(Number(d.Q), -3);
-  assert.equal(Number(d.RESOLVED_NEXT), 77);
-  assert.equal(Number(d.SITE_MIRROR[0].STATE), 1);
-  assert.throws(() => provinceOfWide(province(), { seasonId: '3' }));
 });
 
 test('science: a world first is settled once its bell closed, as a title with an empty simulated prize; not while its bell is open', () => {
@@ -213,11 +204,12 @@ const ringAt = d => { const out = []; for (let p = -d; p <= d; p++) for (let q =
 const HEART = [0, 1, 2, 3].flatMap(ringAt);
 /** 42 Provinces of ring 128, seven in the middle of each of its six sides, as the keeper opens them. */
 const RIM = Array.from({ length: 6 }, (_, side) => Array.from({ length: 7 }, (_, i) => { let at = [128 - 61 - i, 61 + i]; for (let k = 0; k < side; k++) at = [-at[1], at[0] + at[1]]; return at; })).flat();
-const sitesOf = (village, taken) => Array.from({ length: 12 }, (_, i) => (village && i === 0 ? { STATE: 1, FACTION: 2 } : { STATE: taken && i === 0 ? 5 : 0, FACTION: NEUTRAL }));
+/** As World 4 opens its land: from ring 4 on every Province has a town of no nation (state 5), here on its middle tile, 30. */
+const sitesOf = (nation, ring) => Array.from({ length: 12 }, (_, i) => (nation && i === 0 ? { STATE: 1, FACTION: nation } : { STATE: ring >= 4 && i === 1 ? 5 : 0, FACTION: NEUTRAL }));
 const provinceBytes = ([p, q], { turn, entries = [], taken }) => encodeAccount('Province', {
-  SEASON_ID: BigInt(SEASON), P: p, Q: q, RING: ringOf(p, q), RESOLVED_NEXT: turn, PASSABLE_MASK: (1n << 61n) - 1n, SITE_COUNT: 1, SITES: new Uint8Array(12).fill(5),
-  SITE_MIRROR: sitesOf(p === 2 && q === 0, taken?.has(`${p},${q}`)), KEEP: [{ TILE: 0xff }], ENTRIES: entries }, { profile: 2 });
-/** What the chain holds: `rings` opened, the Provinces `open`, everything resolved up to `turn`; one village, in (2, 0); a neutral town in each of `taken`. */
+  SEASON_ID: BigInt(SEASON), P: p, Q: q, RING: ringOf(p, q), RESOLVED_NEXT: turn, PASSABLE_MASK: (1n << 61n) - 1n, SITE_COUNT: 2, SITES: Uint8Array.from({ length: 12 }, (_, i) => (i === 1 ? 30 : 5 + i)),
+  SITE_MIRROR: sitesOf(p === 2 && q === 0 ? 4 : taken?.has(`${p},${q}`) ? 2 : null, ringOf(p, q)), KEEP: [{ TILE: 0xff }], ENTRIES: entries }, { profile: 2 });
+/** What the chain holds: `rings` opened, the Provinces `open`, everything resolved up to `turn`; a village of nation 4 in (2, 0), and one of nation 2 in each of `taken`. */
 function chainOf({ rings, open, turn, standing = {}, taken }) {
   const m = new Map(), put = (key, bytes, owner = PROGRAM) => m.set(key, { owner, data: [Buffer.from(bytes).toString('base64'), 'base64'] });
   const clock = Buffer.alloc(40); clock.writeBigInt64LE(BigInt(GENESIS + turn * 600 + 5), 32); put(CLOCK, clock, SYSVAR);
@@ -227,8 +219,9 @@ function chainOf({ rings, open, turn, standing = {}, taken }) {
   for (const at of open) put(A.province(...at), provinceBytes(at, { turn, entries: standing[String(at)], taken }));
   return m;
 }
-/** The marker the rule picks from a whole land (`wide`: its Provinces beyond ring 128). */
-const choiceOf = ({ rings, open, turn, wide = [] }) => chooseLocalMarker({ facts: [...open, ...wide].map(at => provinceFacts(decodeAccount('Province', provinceBytes(at, { turn }), { seasonId: BigInt(SEASON), profile: 2 }))), rings: Math.max(rings, ...wide.map(([p, q]) => ringOf(p, q) + 1)), flags: [], seed: 'cd'.repeat(32) });
+/** The marker the rule picks from a whole land, had it no neutral towns. */
+const noTowns = f => ({ ...f, sites: f.sites.map(s => ({ ...s, state: s.state === 5 ? 0 : s.state })) });
+const choiceOf = ({ rings, open, turn, taken }) => chooseLocalMarker({ facts: open.map(at => noTowns(provinceFacts(decodeAccount('Province', provinceBytes(at, { turn, taken }), { seasonId: BigInt(SEASON), profile: 2 })))), rings, flags: [], seed: 'cd'.repeat(32) });
 /** A Province of the wide land as the herald holds it. */
 const wideEntry = ([p, q], state) => { const b = province({ p, q }); b.set(provinceBytes([p, q], state).subarray(64), 64); return entry(p, q, b); };
 
@@ -264,13 +257,15 @@ const inDir = async f => { const dir = await mkdtemp(path.join(os.tmpdir(), 'w4j
 const linesOf = async dir => (await readFile(path.join(dir, ARCHIVE_FILE), 'utf8')).split('\n').filter(Boolean).map(l => JSON.parse(l));
 /** The most calls of a kind the node was asked within any 10 s. */
 const densest = asked => Math.max(...asked.map(a => asked.filter(b => b.method === a.method && b.at >= a.at && b.at < a.at + 10_000).length));
-const OPENED = { rings: 129, open: [...HEART, ...RIM], turn: 1300 };
+/** Ring 128 is open, and the first village stands there. */
+const OPENED = { rings: 129, open: [...HEART, ...RIM], turn: 1300, taken: new Set([String(RIM[3])]) };
 
-test('the marker: with ring 128 open a node that takes 10 calls of a kind in 10 s is enough, and the marker is posted there', () => inDir(async dir => {
+test('the marker: with a village on ring 128 a node that takes 10 calls of a kind in 10 s is enough, and the marker is posted there', () => inDir(async dir => {
   const n = madeUpNode(() => world); const world = chainOf(OPENED);
   const { answer } = await (await judgeOn(n, dir)).tick();
   const want = choiceOf(OPENED);
   assert.equal(want.ring, 128);
+  assert.notEqual(want.tile, 30, 'the town has the middle tile');
   assert.deepEqual([answer.marker?.posted?.p, answer.marker?.posted?.q, answer.marker?.posted?.tile, answer.marker?.posted?.ring], [want.p, want.q, want.tile, 128]);
   assert.equal(answer.marker.posted.postedBell, OPENED.turn - 1, 'posted at the turn the land was resolved to, not at turn 0');
   assert.ok(n.asked.length <= 20, `${n.asked.length} calls`);
@@ -278,8 +273,9 @@ test('the marker: with ring 128 open a node that takes 10 calls of a kind in 10 
   assert.ok(densest(n.asked) <= 5, `${densest(n.asked)} calls of a kind within 10 s`);
 }));
 
-test('the marker: while the outermost ring has no Province (a world that catches up) a look asks next to nothing', () => inDir(async dir => {
-  const state = { rings: 40, open: [...HEART, ...ringAt(4)], turn: 500 };
+test('the marker: while the world catches up a look asks next to nothing, and nobody draws the marker to a nearer ring', () => inDir(async dir => {
+  // (anybody may open a Province: here one on the ring that is the outermost for half an hour, with a village on it)
+  const state = { rings: 40, open: [...HEART, ...ringAt(4), [39, 0]], turn: 500, taken: new Set(['39,0']) };
   const n = madeUpNode(() => world); const world = chainOf(state);
   const judge = await judgeOn(n, dir);
   const { answer } = await judge.tick();
@@ -292,8 +288,22 @@ test('the marker: while the outermost ring has no Province (a world that catches
   assert.deepEqual((await linesOf(dir)).map(l => l.errors), [undefined, undefined]);
 }));
 
-// (as in World 4: from ring 4 on every Province opens with a neutral town, and the marker's rule leaves such a Province out)
-test('the marker: while no Province of the outermost ring is free the next looks are short, and one that opens later is found', () => inDir(async dir => {
+test('the marker: it waits for the first village on ring 128, and then stands one march from it, on whichever side that is', () => inDir(async dir => {
+  const { markerText } = await import('../src/frontier/devnet-world4-judges.mjs');
+  for (let side = 0; side < 6; side++) {
+    const home = RIM[side * 7 + 3], said = [], n = madeUpNode(() => world), judge = await judgeOn(n, path.join(dir, String(side)));
+    let world = chainOf({ ...OPENED, taken: undefined });
+    const look = async () => { const { answer, land } = await judge.tick(); said.push(markerText(answer.marker, land)); return answer.marker; };
+    assert.deepEqual([(await look()).posted, (await look()).why], [null, 'it is posted once the first village stands on ring 128, the edge of the world']);
+    assert.deepEqual(said, Array(2).fill('not posted (ring 128 has 42 Provinces and no village yet)'));
+    world = chainOf({ ...OPENED, taken: new Set([String(home)]) });
+    const { posted } = await look();
+    // (a march is at most 32 steps)
+    assert.ok(posted.ring === 128 && posted.distances[2] >= 20 && posted.distances[2] <= 32, `the first village at ${home}, the marker at ${posted.p},${posted.q}, ${posted.distances[2]} tiles from it`);
+  }
+}));
+
+test('the marker: while no Province of ring 128 is free the next looks are short, and one that opens later is found', () => inDir(async dir => {
   const { markerText } = await import('../src/frontier/devnet-world4-judges.mjs');
   const taken = new Set(RIM.map(String)), n = madeUpNode(() => world), judge = await judgeOn(n, dir); let world = chainOf({ ...OPENED, taken });
   const looks = [];
@@ -302,8 +312,8 @@ test('the marker: while no Province of the outermost ring is free the next looks
   world = chainOf({ ...OPENED, open: [...OPENED.open, [0, 128]], taken });
   const posted = await look();
   assert.deepEqual([posted?.p, posted?.q], [0, 128]);
-  assert.deepEqual(said, [...Array(2).fill('not posted (ring 128 is the outermost, none of its 42 Provinces is free)'), 'posted at 0,128 (ring 128, turn 1299)']);
-  assert.equal(markerText({ posted: null }, { rings: 16, provinces: 0, rim: 0 }), 'not posted (ring 15 is the outermost, no Province there)');
+  assert.deepEqual(said, [...Array(2).fill('not posted (none of the 42 Provinces of ring 128 is free)'), 'posted at 0,128 (ring 128, turn 1299)']);
+  assert.equal(markerText({ posted: null }, { rings: 16, edge: 0, settled: 0 }), 'not posted (16 rings are open, it waits for ring 128)');
   assert.deepEqual([markerText({ posted: null }, null), markerText(null, null)], ['not posted', 'none']);
   // (a look in between: the clock, the research records, the rings in two, the Provinces)
   assert.ok(looks[0] > 14 && looks[1] === 5 && looks[2] <= 5 + 8 + 3, `${looks} calls`);
@@ -351,13 +361,13 @@ test('the marker: a look is of one moment, and a row that is missing is not "no 
     assert.ok(whole, `opened after ${after} ms: a land of ${seen.length} Provinces never was`);
     assert.deepEqual([answer.marker.posted.p, answer.marker.posted.q], [choiceOf(whole).p, choiceOf(whole).q]);
   }
-  // (a node that is behind the others does not have the best Province yet, or the ring of the village, or the Frontier)
-  const best = choiceOf(OPENED), lacking = { province: A.province(best.p, best.q), ring: A.ringSeed(2), frontier: A.frontier };
+  // (a node that is behind the others does not have the best Province yet, or ring 128, or the ring of nation 4's village, or the Frontier)
+  const best = choiceOf(OPENED), lacking = { province: A.province(best.p, best.q), edge: A.ringSeed(128), ring: A.ringSeed(2), frontier: A.frontier };
   for (const [what, key] of Object.entries(lacking)) {
     const late = new Map(worlds[1]); late.delete(key);
     const n = madeUpNode(ms => (ms < 60_000 ? late : worlds[1]), { most: 40 });
     const { answer } = await (await judgeOn(n, path.join(dir, what))).tick();
-    assert.deepEqual([answer.marker.posted?.p, answer.marker.posted?.q], [best.p, best.q], what);
+    assert.deepEqual([answer.marker.posted?.p, answer.marker.posted?.q, answer.marker.posted?.distances], [best.p, best.q, best.distances], what);
   }
   // (or answers without it when the whole land is read at last)
   let once = 0;
@@ -367,7 +377,7 @@ test('the marker: a look is of one moment, and a row that is missing is not "no 
   // (what stays away is named, costs few calls, and nothing is posted meanwhile)
   const never = new Map(worlds[1]), said = []; never.delete(lacking.province);
   const n = madeUpNode(() => never), judge = await judgeOn(n, path.join(dir, 'never'), { log: m => said.push(m) });
-  assert.equal((await judge.tick()).again, true);
+  await judge.tick();
   assert.match(said.join('\n'), /^world 4 judges: marker read failed: ring 128 has 42 Provinces by its record and 41 were found[^\n]*$/);
   assert.ok(n.asked.length <= 90 && n.since() <= 300_000, `${n.asked.length} calls in ${n.since() / 1000} s`);
   assert.equal((await linesOf(path.join(dir, 'never')))[0].reading.facts, null);
@@ -400,20 +410,13 @@ test('the marker: once posted only its own Province is asked; it is held, founde
   assert.deepEqual(kept, [OPENED.open.length, 1, 1, 1], 'the whole land once, then its own Province');
 }));
 
-test('the marker: where it goes is as it was: a judge that starts when the wide land is open posts it there, and needs nothing but the herald from then on', () => inDir(async dir => {
-  // (ring 128 has its Provinces by then; the rule does not ask for them)
-  for (const [name, open] of Object.entries({ usual: OPENED.open, bare: HEART })) {
-    const wide = [[129, 0], [100, 29], [0, -129]], want = choiceOf({ ...OPENED, open, wide }), world = chainOf({ ...OPENED, open });
-    let turn = OPENED.turn, entries = [];
-    const n = madeUpNode(() => world), judge = await judgeOn(n, path.join(dir, name), { entries: () => wide.map(at => wideEntry(at, { turn, entries })) });
-    const { posted } = (await judge.tick()).answer.marker;
-    assert.equal(want.ring, 129);
-    assert.deepEqual([posted?.p, posted?.q, posted?.tile, posted?.ring, posted?.postedBell], [want.p, want.q, want.tile, 129, OPENED.turn - 1]);
-    turn += 2; entries = [{ STATE: 1, FACTION: 3, UNIT: 1, TILE: want.tile, TROOPS: 150_000 }];
-    const before = n.asked.length, { answer } = await judge.tick();
-    assert.deepEqual([answer.marker.holder, answer.marker.since], [3, OPENED.turn + 1]);
-    assert.equal(n.asked.length - before, 2, 'the clock and the research records');
-  }
+test('the marker: it stands on ordinary land, also when the wide land is open before the first village stands on ring 128', () => inDir(async dir => {
+  const world = chainOf(OPENED), want = choiceOf(OPENED), n = madeUpNode(() => world);
+  const wide = [[129, 0], [128, 1], [130, 1], [0, -131]].map(at => wideEntry(at, OPENED));
+  const { answer } = await (await judgeOn(n, dir, { entries: () => wide })).tick();
+  assert.deepEqual([answer.marker.posted?.p, answer.marker.posted?.q, answer.marker.posted?.ring, answer.marker.posted?.postedBell], [want.p, want.q, 128, OPENED.turn - 1]);
+  // (the wide land is judged for its flags as before: the town of each of the four)
+  assert.equal(answer.wideFlags.flags.length, 4);
 }));
 
 test('the marker: a node that refuses everything costs a look its time and no more; what was served stays, and no line names a URL', () => inDir(async dir => {
@@ -422,9 +425,8 @@ test('the marker: a node that refuses everything costs a look its time and no mo
   const judge = await judgeOn(n, dir, { log: m => said.push(m) });
   const first = (await judge.tick()).answer;
   for (closed of [r => r(429, {}, { 'Retry-After': '10' }), r => r(503, {}), r => r(429, {}, { 'Retry-After': '120' })]) {
-    const from = n.since(), before = n.asked.length, { answer, again } = await judge.tick();
+    const from = n.since(), before = n.asked.length, { answer } = await judge.tick();
     assert.deepEqual(answer.marker, first.marker);
-    assert.equal(again, false, 'posted: the next look has time');
     assert.ok(n.since() - from <= 390_000, `${(n.since() - from) / 1000} s`);
     assert.ok(n.asked.length - before <= 28, `${n.asked.length - before} calls: the pauses grow`);
   }
@@ -462,10 +464,8 @@ test('the chain reads: a request the node calls wrong is not asked again; a stop
   assert.equal(busy.asked.length, 1);
   const twice = await Promise.all([0, 1].map(async () => { const n = madeUpNode(() => new Map(), { faults: (_, i) => (i === 1 ? r => r(429, {}, { 'Retry-After': '10' }) : null) }); await readsOn(n).research(); return n.asked[1].at; }));
   assert.notEqual(twice[0], twice[1], 'two that were refused together do not come back together');
-  const { pause, pauseAfter } = await import('../src/frontier/devnet-world4-judges.mjs'), from = Date.now(), later = new AbortController();
+  const { pause } = await import('../src/frontier/devnet-world4-judges.mjs'), from = Date.now(), later = new AbortController();
   setTimeout(() => later.abort(), 20);
   await Promise.all([pause(600_000, stop.signal), pause(600_000, later.signal), pause(20)]);
   assert.ok(Date.now() - from < 60_000);
-  // (the looks begin five minutes apart; one that could not read the land the marker is still to be posted on is repeated soon)
-  assert.deepEqual([[40_000, false], [310_000, false], [250_000, true]].map(([took, again]) => pauseAfter({ took, everyMs: 300_000, again })), [260_000, 10_000, 30_000]);
 });

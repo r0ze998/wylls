@@ -501,9 +501,9 @@ it starts again after a `kill`.
    ```sh
    nohup /bin/zsh ~/wylls-devnet-run/world4/run-world-goals-w4.sh >/dev/null 2>&1 &
    ```
-   It is right when `tail -3 world-goals-4-judge.log` says, within ten minutes, `marker not posted (ring 15 is the outermost, no
-   Province there)`: the old one does not say what is in the brackets. The ring grows with the world. (Once ring 128 has its
-   Provinces the line ends with `none of its 42 Provinces is free`: that is the marker's rule, not a fault. See WORLD4-JUDGES.)
+   It is right when `tail -3 world-goals-4-judge.log` says, within ten minutes, `marker not posted (16 rings are open, it waits for
+   ring 128)` (the version before says nothing in brackets). The number grows with the world. From ring 128 on the line says `ring 128
+   has 42 Provinces and no village yet`; the marker is posted when the first village stands there, and stays for good.
 5. **[r0ze: stop the keeper]**
    ```sh
    ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
