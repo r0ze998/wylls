@@ -19,8 +19,8 @@
 //!   S8 a store write that fails after the batch was stored (the directory
 //!      sync) stores it once, and the feed goes on
 //!   S9 a healthy store that cannot be opened now is kept, not moved aside
-//!   S10 a poll that breaks off has stored what it had read, 25 by 25; the
-//!      next process serves that first and fetches only what comes after it
+//!   S10 a poll stores what it reads, 25 by 25; the next process serves what
+//!      the last one had stored first, and fetches only what comes after it
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -47,6 +47,9 @@ struct Chain {
     gets: usize,
     /// After so many the node refuses them.
     fails_after: Option<usize>,
+    /// After so many it does not answer at all, and that it has come to that.
+    hangs_after: Option<usize>,
+    hangs: bool,
 }
 
 fn sig(i: u8) -> String {
@@ -85,6 +88,10 @@ fn answer(c: &mut Chain, q: &Value) -> (u16, Value) {
             if c.fails_after.is_some_and(|n| c.gets >= n) {
                 return (429, json!({}));
             }
+            if c.hangs_after.is_some_and(|n| c.gets >= n) {
+                c.hangs = true;
+                return (0, Value::Null);
+            }
             c.gets += 1;
             let s = p[0].as_str().unwrap();
             match c.sigs.iter().find(|(x, _)| x == s) {
@@ -116,6 +123,7 @@ fn mock() -> (Arc<Mutex<Chain>>, String) {
     let chain = Arc::new(Mutex::new(Chain::default()));
     let c2 = chain.clone();
     std::thread::spawn(move || {
+        let mut waiting = vec![];
         for c in l.incoming() {
             let Ok(mut c) = c else { break };
             let mut r = BufReader::new(c.try_clone().unwrap());
@@ -138,6 +146,10 @@ fn mock() -> (Arc<Mutex<Chain>>, String) {
             r.read_exact(&mut body).unwrap();
             let q: Value = serde_json::from_slice(&body).unwrap();
             let (status, v) = answer(&mut c2.lock().unwrap(), &q);
+            if status == 0 {
+                waiting.push(c);
+                continue;
+            }
             let out = v.to_string();
             let _ = c.write_all(
                 format!(
@@ -595,34 +607,46 @@ fn s7_localnet_port_has_nothing_to_persist() {
 
 /// keeper-marches: on a public node each transaction takes a second, and a
 /// keeper that died before its poll was complete read them all again. What is
-/// stored is served after one look at the node, before the rest is fetched.
+/// stored by then is served after one look at the node, before the rest is
+/// fetched. (A poll that the node breaks off stores what came before that.)
 #[tokio::test]
-async fn s10_a_poll_that_breaks_off_is_stored_in_pieces_and_served_first() {
-    let (chain, url) = mock();
-    push(&chain, 1, 60);
-    let root = scratch("s10");
-    let dir = root.join("feed");
-    let (p, _) = stored(&url, &dir, program());
-    assert_eq!(p.feed_kept().await, Cursor(0));
-    chain.lock().unwrap().fails_after = Some(40);
-    let page = p.feed(Cursor(0)).await.unwrap();
-    assert_eq!(page.len(), 25);
-    drop(p);
-    {
-        let mut c = chain.lock().unwrap();
-        (c.fails_after, c.gets) = (None, 0);
+async fn s10_a_poll_is_stored_in_pieces_and_they_are_served_first() {
+    for (dies, kept) in [(true, 25), (false, 40)] {
+        let (chain, url) = mock();
+        push(&chain, 1, 60);
+        let root = scratch("s10");
+        let dir = root.join("feed");
+        let (p, _) = stored(&url, &dir, program());
+        assert_eq!(p.feed_kept().await, Cursor(0));
+        if dies {
+            chain.lock().unwrap().hangs_after = Some(40);
+            let dead = async {
+                while !chain.lock().unwrap().hangs {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                page = p.feed(Cursor(0)) => panic!("{page:?}"),
+                () = dead => {}
+            }
+        } else {
+            chain.lock().unwrap().fails_after = Some(40);
+            assert_eq!(p.feed(Cursor(0)).await.unwrap().len(), kept);
+        }
+        drop(p);
+        {
+            let mut c = chain.lock().unwrap();
+            (c.fails_after, c.hangs_after, c.gets) = (None, None, 0);
+        }
+        let (p, o) = stored(&url, &dir, program());
+        assert_eq!(o, StoreOpened::Restored(kept));
+        let left = Cursor(kept as u64);
+        assert_eq!(p.feed_kept().await, left);
+        assert_eq!(p.feed(Cursor(0)).await.unwrap().len(), kept);
+        assert_eq!(chain.lock().unwrap().gets, 0, "nothing was fetched for it");
+        let all = read_all(&p).await.unwrap();
+        assert_eq!((all.len(), chain.lock().unwrap().gets), (60, 60 - kept));
+        assert_eq!(p.feed_kept().await, left, "what the last process left");
+        let _ = std::fs::remove_dir_all(&root);
     }
-    let (p, o) = stored(&url, &dir, program());
-    assert_eq!(o, StoreOpened::Restored(25));
-    assert_eq!(p.feed_kept().await, Cursor(25));
-    assert_eq!(p.feed(Cursor(0)).await.unwrap(), page);
-    assert_eq!(chain.lock().unwrap().gets, 0, "nothing was fetched for it");
-    let all = read_all(&p).await.unwrap();
-    assert_eq!((all.len(), chain.lock().unwrap().gets), (60, 35));
-    assert_eq!(
-        p.feed_kept().await,
-        Cursor(25),
-        "what the last process left"
-    );
-    let _ = std::fs::remove_dir_all(&root);
 }
