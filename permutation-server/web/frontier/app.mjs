@@ -4298,7 +4298,7 @@ function renderMinimap() {
     const recs = miniOverview.recs;
     const sv = FS.survey ?? null, pulse = !!sv?.home && !sv.showAll && !reducedMotion();
     minimap.paintMinimap(cv.getContext('2d'), { recs, revision: miniOverview, rings: ringsOpenNow(), seeded: worldNow().seeded ?? null, own: (FS.holdings ?? []).map(h => ({ p: h.p, q: h.q })),
-      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: fxNow() });
+      view: mapRef.shown ?? mapRef.view, size: mapRef.size(), quad: mapRef.viewQuad?.() ?? null, px, dpr, lens: FS.view.lens ?? 'realm', pins: FS.pins ?? [], survey: sv, now: pulse ? fxNow() : 0 });   // (0: with less motion the pip's ring stands, the same at every paint)
     // the viewer's pip breathes: a few small repaints a second while it shows
     if (pulse && !miniPulse) miniPulse = setTimeout(() => { miniPulse = null; renderMinimap(); }, 110);
   });
