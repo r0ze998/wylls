@@ -28,9 +28,17 @@ fn receipt(action: u8) -> Receipt {
     Receipt::new(action, 0, [1; 32], [2; 32]).unwrap()
 }
 
+/// The first number that is no receipt action. The conquest lane knows two
+/// more: a siege reservation and its refund.
+const NO_ACTION: u8 = if cfg!(feature = "conquest-dispatch-experimental") {
+    10
+} else {
+    8
+};
+
 #[test]
 fn canonical_receipt_ranges_lengths_reserved_and_binding() {
-    for action in DECLARE..=ESCROW_CLOSE {
+    for action in DECLARE..NO_ACTION {
         let r = receipt(action);
         let bytes = r.encode();
         assert_eq!(bytes.len(), 100);
@@ -43,7 +51,7 @@ fn canonical_receipt_ranges_lengths_reserved_and_binding() {
         assert!(Receipt::decode(&bytes[..99]).is_err());
         assert!(Receipt::decode(&[bytes.as_slice(), &[0]].concat()).is_err());
     }
-    for action in [0, 8, 255] {
+    for action in [0, NO_ACTION, 255] {
         assert!(Receipt::new(action, 0, [1; 32], [2; 32]).is_err());
     }
     assert!(Receipt::new(DECLARE, 1, [1; 32], [2; 32]).is_err());

@@ -210,10 +210,23 @@ fn family_world_time_and_payload_state_are_checked() {
         program: [12; 32],
     };
     assert!(authenticate_pair(&other_ctx, &holding, 2, &external, &marker, &bridge).is_err());
-    for arrival in [10, 11, 83, u32::MAX] {
+    // A stored march departs at bell 10 and takes 1 to 72 bells: a world with
+    // World 4's pacing writes marches of one bell (RECORD_MIN_LEAD_BELLS).
+    for (arrival, ok) in [
+        (9, false),
+        (10, false),
+        (11, true),
+        (82, true),
+        (83, false),
+        (u32::MAX, false),
+    ] {
         let mut t = bridge.transit();
         t.arrive_bell = arrival;
-        assert!(BridgeTransit::new(&ctx(), 2, t).is_err());
+        assert_eq!(
+            BridgeTransit::new(&ctx(), 2, t).is_ok(),
+            ok,
+            "arrival {arrival}"
+        );
     }
     let mut t = bridge.transit();
     t.troops_after = 1;
@@ -352,9 +365,15 @@ fn marker_decoder_checks_identity_origin_and_time_without_external_account() {
         BridgeMarker::from_bytes(&ctx(), &bytes),
         Err(BridgeError::Family)
     );
-    let mut bytes = marker.to_bytes();
-    bytes[T::ARRIVE_BELL..T::ARRIVE_BELL + 4].copy_from_slice(&11u32.to_le_bytes());
-    assert!(BridgeMarker::from_bytes(&ctx(), &bytes).is_err());
+    for (arrival, ok) in [(10u32, false), (11, true), (82, true), (83, false)] {
+        let mut bytes = marker.to_bytes();
+        bytes[T::ARRIVE_BELL..T::ARRIVE_BELL + 4].copy_from_slice(&arrival.to_le_bytes());
+        assert_eq!(
+            BridgeMarker::from_bytes(&ctx(), &bytes).is_ok(),
+            ok,
+            "arrival {arrival}"
+        );
+    }
     for (at, value) in [(T::UNIT, 8), (T::FACTION, 6), (T::ORIGIN_TILE, 61)] {
         let mut bytes = marker.to_bytes();
         bytes[at] = value;
