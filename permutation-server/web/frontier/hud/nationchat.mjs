@@ -242,6 +242,15 @@ function el(doc, tag, attrs = {}, text = null) {
   if (text !== null) e.textContent = text;
   return e;
 }
+/**
+ * (p3-nationchat-phone-readability) A key at least as large as the page's target (frontier.css `--target`: 44 px on a phone,
+ * 24 with a mouse) and never under its own height, `own` px: 44 on a phone, as before on a desktop. Set through the
+ * element, for the page's CSP takes no style attribute.
+ */
+function pressable(e, own) {
+  if (e.style) { e.style.minHeight = `max(${own}px, var(--target))`; e.style.minWidth = 'var(--target)'; }
+  return e;
+}
 
 /**
  * (fix-loop24, loop-play24 BREAK-1) Where the chat may be shown now, from the page's own marks (app.mjs): never while
@@ -315,6 +324,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
 
   // the toggle (in the header strip, before the language box)
   const toggle = el(doc, 'button', { type: 'button', class: 'hud-btn nchat-toggle', id: 'nchat-toggle', 'aria-expanded': 'false', 'aria-controls': 'nchat-panel', hidden: true });
+  if (toggle.style) { toggle.style.minWidth = 'max(36px, var(--target))'; toggle.style.justifyContent = 'center'; }
   toggle.innerHTML = '<svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#quill"/></svg>';
   const toggleLabel = el(doc, 'span', { class: 'nchat-toggle-label' });
   const badge = el(doc, 'span', { class: 'nchat-badge', hidden: true });
@@ -322,10 +332,13 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
   if (anchor?.parentNode) anchor.parentNode.insertBefore(toggle, anchor); else host.append(toggle);
 
   // the panel
-  const panel = el(doc, 'section', { class: 'nchat-panel', id: 'nchat-panel', role: 'region', 'aria-labelledby': 'nchat-title', hidden: true });
+  // (`village-read` is borrowed for its one rule, no Japanese word broken over two lines, people/leaders.css)
+  const panel = el(doc, 'section', { class: 'nchat-panel village-read', id: 'nchat-panel', role: 'region', 'aria-labelledby': 'nchat-title', hidden: true });
   const head = el(doc, 'div', { class: 'nchat-head' });
   const title = el(doc, 'h2', { id: 'nchat-title', class: 'nchat-title', tabindex: '-1' });
-  const closeBtn = el(doc, 'button', { type: 'button', class: 'nchat-close' });
+  // (8 px on a phone, none on a desktop: the dial's bell hangs over the panel's top there and lay on the nation's name)
+  if (title.style) title.style.paddingTop = 'calc((var(--target) - 24px) * .4)';
+  const closeBtn = pressable(el(doc, 'button', { type: 'button', class: 'nchat-close' }), 36);
   closeBtn.innerHTML = '<svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#close"/></svg>';
   head.append(title, closeBtn);
   const rules = el(doc, 'details', { class: 'nchat-rules' });
@@ -334,7 +347,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
   rules.append(rulesSum, rulesList);
   const gate = el(doc, 'div', { class: 'nchat-gate' });
   const gateText = el(doc, 'p');
-  const gateBtn = el(doc, 'button', { type: 'button', class: 'nchat-open', hidden: true });
+  const gateBtn = pressable(el(doc, 'button', { type: 'button', class: 'nchat-open', hidden: true }), 36);
   gate.append(gateText, gateBtn);
   // (the live region is a plain box around the list: role="log" on the <ol> itself would take away its list semantics)
   const logBox = el(doc, 'div', { class: 'nchat-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions', tabindex: '0' });
@@ -347,7 +360,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
   const row = el(doc, 'div', { class: 'nchat-row' });
   const hint = el(doc, 'span', { id: 'nchat-hint', class: 'nchat-hint' });
   const count = el(doc, 'span', { id: 'nchat-count', class: 'nchat-count' });
-  const send = el(doc, 'button', { type: 'submit', class: 'nchat-send' });
+  const send = pressable(el(doc, 'button', { type: 'submit', class: 'nchat-send' }), 36);
   row.append(hint, count, send);
   form.append(label, text, row);
   const status = el(doc, 'p', { class: 'nchat-status', role: 'status', 'aria-live': 'polite' });
@@ -415,7 +428,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
     mutedBox.hidden = muted.size === 0;
     mutedList.replaceChildren(...[...muted].map(w => {
       const li = el(doc, 'li');
-      const b = el(doc, 'button', { type: 'button', class: 'nchat-unmute', 'data-wallet': w }, L`${shortWallet(w)} のミュートを解く`);
+      const b = pressable(el(doc, 'button', { type: 'button', class: 'nchat-unmute', 'data-wallet': w }, L`${shortWallet(w)} のミュートを解く`), 28);
       // (the pressed button goes away with the list: the keyboard is put back on the list's summary, else the composer)
       b.addEventListener('click', () => { muted.delete(w); saveMuted(storage, info, muted); say(() => L`${shortWallet(w)} のミュートを解きました`); labels(); (muted.size ? mutedSum : text).focus?.(); });
       li.append(b);
@@ -437,7 +450,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
       mute.addEventListener('click', () => { muted.add(m.wallet); saveMuted(storage, info, muted); say(() => L`${shortWallet(m.wallet)} の発言を隠しました（このブラウザだけ）`); labels(); text.focus?.(); });
       const rep = el(doc, 'button', { type: 'button', class: 'nchat-report', 'aria-expanded': reporting === m.id ? 'true' : 'false', 'aria-label': L`${shortWallet(m.wallet)} の発言を通報` }, L`通報`);
       rep.addEventListener('click', () => { reporting = reporting === m.id ? null : m.id; drawLog(); (reporting ? doc.getElementById?.(`nchat-reason-${m.id}`) : rep)?.focus?.(); });
-      acts.append(mute, rep);
+      acts.append(pressable(mute, 28), pressable(rep, 28));
       li.append(acts);
       if (reporting === m.id) li.append(reportForm(m));
     }
@@ -478,7 +491,7 @@ export function installNationChat({ base = '', anchor, host, state, doc = global
       say(() => r.ok ? (r.already ? L`この発言はもう通報してあります` : L`通報しました。運営が確かめます。`) : codeText(r.code));
     });
     no.addEventListener('click', () => { reporting = null; drawLog(); backTo(m.id); });
-    f.append(lab, sel, go, no);
+    f.append(lab, sel, pressable(go, 36), pressable(no, 28));
     return f;
   }
 

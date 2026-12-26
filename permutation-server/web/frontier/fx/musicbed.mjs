@@ -27,7 +27,7 @@ export function combatTracker({ hold = WAR_HOLD_MS, lag = LIST_LAG_TURNS } = {})
     if (seen === null) { seen = new Set(list.map(keyOf)); return null; }
     for (const c of list) {
       const k = keyOf(c);
-      if (seen.has(k)) continue;
+      if (seen.has(k) || c.engagements === 0) continue;   // (lane6: 0, the host met nobody or was not let in; should another of the viewer's prove to have fought there, it is a fight then)
       seen.add(k);
       if (Number.isInteger(turn) && Number.isInteger(c.bell) && c.bell < turn - lag) continue;
       lastAt = now;

@@ -17,6 +17,7 @@ import { mergeDonorReturns, mergeKeepEvents, RETIRE_BY_KEEP_DONOR } from '../../
 import * as FEED from '../../permutation-server/web/frontier/hud/feed.mjs';
 import { troopsAtHome } from '../../permutation-server/web/frontier/screens/host.mjs';
 import { villageInUse } from '../../permutation-server/web/frontier/hud/rulebook.mjs';
+import { pacingOf } from '../../permutation-server/web/frontier/fpacing.mjs';
 import { setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
 import { BUILDINGS } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { buildItemOf, WORKSHOP } from '../../permutation-server/web/frontier/fland.mjs';
@@ -159,8 +160,25 @@ test('B19: a village already in use is not welcomed again', () => {
     assert.equal(villageInUse({ ...oreHome, production: [64000n, 30000n, 20000n, 34000n, 0n, 15000n, 5000n, 0n] }), true, 'two farms built: still in use');
   } finally { setS1(null); }
   const ctl = src('controller.mjs');
-  assert.match(ctl, /  if \(rec\.seen !== grantId\(h\) && !FS\.homeGrant && villageInUse\(h\)\) \{ saveHomePatch\(\{ seen: grantId\(h\) \}\); FS\.homeGrant = null; return; \}\n  if \(rec\.seen !== grantId\(h\)\) \{/,
+  assert.match(ctl, /  if \(rec\.seen !== grantId\(h\) && !FS\.homeGrant && villageInUse\(h, pacingOf\(FS\.season\)\.starterHost\)\) \{ saveHomePatch\(\{ seen: grantId\(h\) \}\); FS\.homeGrant = null; return; \}\n  if \(rec\.seen !== grantId\(h\)\) \{/,
     'before the card is raised; a card already on screen is left to its own button');
+});
+
+test('B19 in a world that gives a first village its first army (launch-lane3; World 4: 500 Spearmen): that army alone is no use of the village, and the first card stands', () => {
+  const none = [0, 0, 0, 0, 0, 0, 0, 0], fresh = { p: 2, q: 1, site: 0, gen: 0, state: 2, tier: 0, hostSeq: 1, walls: 0, reserve: none, queue: [{ doneAt: 0, kind: 0 }, null], transit: [{ state: 0 }] };
+  assert.equal(villageInUse(fresh, 500), false, 'it stands beside the village'); assert.equal(villageInUse({ ...fresh, hostSeq: 0, reserve: [500, ...none.slice(1)] }, 500), false, 'no host could form: the Spearmen wait in the reserve');
+  for (const [why, over] of [['a second host was formed', { hostSeq: 2 }], ['that host was dissolved', { reserve: [500, ...none.slice(1)] }], ['the reserve formed a host', { hostSeq: 1, reserve: [100, ...none.slice(1)] }], ['Spearmen were trained besides', { hostSeq: 0, reserve: [501, ...none.slice(1)] }],
+    ['Archers were trained', { hostSeq: 0, reserve: [500, 1, ...none.slice(2)] }], ['it marches', { transit: [{ state: 1 }] }], ['a build queued', { queue: [{ doneAt: 1234, kind: 1, arg: 0 }] }], ['walls', { walls: 100 }], ['promoted', { tier: 1 }]]) assert.equal(villageInUse({ ...fresh, ...over }, 500), true, why);
+  assert.equal(villageInUse(fresh), true, 'a world without it: as before');
+  // the page's own step at every reading (controller.mjs updateHomeGrant), and what a start waits for: the card, not three minutes
+  const ctl = src('controller.mjs'), at = ctl.indexOf('function updateHomeGrant() {'), body = ctl.slice(at, ctl.indexOf('\n}\n', at) + 3);
+  const run = (season, h) => { const FS = { season, citizen: { flags: 32 }, holdings: [h], homeGrant: null, tab: 'more' }, rec = { seen: null, pending: null, selected: null };
+    new Function('FS', 'instantHomeEnabled', 'HOME_GRANTED', 'readHome', 'saveHomePatch', 'grantId', 'villageInUse', 'pacingOf', 'sameHome', `${body}\nreturn updateHomeGrant;`)(FS, () => true, 32, () => rec, x => Object.assign(rec, x), x => `${x.p},${x.q},${x.site}#${x.gen}`, villageInUse, pacingOf, (a, b) => a === b)();
+    return { card: FS.homeGrant, camera: FS.homeFocus ?? null, tab: FS.tab, seen: rec.seen }; };
+  const w4 = { conquestParams: { pacing: 1, starterHost: 500 } };
+  assert.deepEqual(run(w4, fresh), { card: fresh, camera: fresh, tab: 'map', seen: null });
+  const used = { ...fresh, hostSeq: 2 }; assert.deepEqual(run(w4, used), { card: null, camera: null, tab: 'more', seen: '2,1,0#0' }); assert.deepEqual(run({ conquestParams: null }, fresh), { card: null, camera: null, tab: 'more', seen: '2,1,0#0' });
+  assert.match(ctl, /if \(!await waitForOwn\(\(\) => !!FS\.homeGrant, \{ what: 'home', still: mine \}\)\) notShown\('home'\);/);
 });
 
 // ------------------------------------------------------------------ B20

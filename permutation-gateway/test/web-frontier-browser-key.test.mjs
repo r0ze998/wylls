@@ -12,6 +12,8 @@ import { parseTransaction, wireTransaction, compileMessage } from '../client/src
 import { seasonAddresses } from '../../permutation-server/web/frontier/faddr.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import * as BK from '../../permutation-server/web/frontier/fbrowserkey.mjs';
+import * as RK from '../../permutation-server/web/frontier/frecovery-key.mjs';
+import { readRecovery, writeRecovery } from '../../permutation-server/web/frontier/frecovery.mjs';
 import { submitSponsoredAct, sponsoredActNames } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetPlayOf, devnetIdentityOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { DEVNET_ACT_CONTEXT_PATH } from '../../permutation-server/web/frontier/flocalplay-act.mjs';
@@ -131,6 +133,61 @@ test('the browser key: the SAME two addresses after a reload; it signs as a Wall
     await assert.rejects(open(b), e => e.code === 'StoredKeyInvalid');
     assert.equal(b.dbs.get(BK.BROWSER_KEY_DB).get('wallets').get(SCOPE), bad, 'left as it was');
   }
+});
+
+// ---------------------------------------------------------------- the recovery file (launch-lane3), with real keys
+// (what the store keeps, in which order, and what happens when a browser cannot: web-frontier-recovery-key.test.mjs, without a key)
+/** The page's part about the file, over one browser's store. */
+const recovery = (idb, crypto = subtle) => { RK.use({ ...BK.RECOVERY_PARTS, open: () => BK.RECOVERY_PARTS.open(idb) }, crypto); return RK; };
+const beside = idb => [...idb.dbs.get(BK.BROWSER_KEY_DB).get('wallets').keys()].filter(k => k !== SCOPE).map(k => k.slice(SCOPE.length)).sort();
+
+test('the recovery file: the copy made at the start is the village\'s own key; its file opens the same village in another browser, which signs with that key and has an order key of its own', async () => {
+  BK.forgetBrowserKeyHandle();
+  const one = fakeIdb(), k = await open(one), at = BK.besideKey(SCOPE, 'copy', k.address);
+  assert.deepEqual(beside(one), [`#copy|${k.address}`], 'the order key has no copy');
+  const copy = one.dbs.get(BK.BROWSER_KEY_DB).get('wallets').get(at).key;
+  assert.deepEqual([copy.type, copy.extractable, [...copy.usages]], ['private', true, ['sign']]);
+  assert.ok(await verify(k.address, await subtle.sign('Ed25519', copy, Uint8Array.of(7)), Uint8Array.of(7)), 'the copy is the same key');
+  // saved, read back, checked: then the copy is gone
+  recovery(one); assert.deepEqual((await RK.fileState(SCOPE, k.address)).state, 'copy');
+  const key = await RK.copyBytes(SCOPE, k.address); assert.equal(key.length, 32);
+  const bytes = await writeRecovery({ cluster: 'devnet', program: PROGRAM, season: A.season, number: SEASON_ID, village: k.address, page: ORIGIN }, key), f = await readRecovery(bytes);
+  assert.equal(f.ok, true); assert.equal(f.village, k.address); assert.ok(f.key.length === 32 && f.key.every((x, i) => x === key[i])); key.fill(0);
+  assert.ok(await RK.pairOf(Uint8Array.from(f.key), k.address)); assert.equal(await RK.fileChecked(SCOPE, k.address), true);
+  assert.equal(await RK.copyBytes(SCOPE, k.address), null); assert.deepEqual(beside(one), [`#file|${k.address}`]);
+  // the file's key is not that of another village
+  const stranger = encode(new Uint8Array(await subtle.exportKey('raw', (await subtle.generateKey('Ed25519', false, ['sign', 'verify'])).publicKey)));
+  assert.equal(await RK.pairOf(Uint8Array.from(f.key), stranger), null);
+  // another browser, with nothing in it
+  const two = fakeIdb(); recovery(two); assert.deepEqual(await RK.villages(SCOPE), { open: null, also: [] });
+  const pair = await RK.pairOf(f.key, f.village); assert.ok(f.key.every(x => x === 0), 'what held the key is overwritten');
+  assert.equal(pair.address, k.address); assert.deepEqual([pair.privateKey.extractable, [...pair.privateKey.usages]], [false, ['sign']]);
+  await assert.rejects(subtle.exportKey('pkcs8', pair.privateKey));
+  assert.equal(await RK.openVillage(SCOPE, f.village, { was: null, pair }), true);
+  BK.forgetBrowserKeyHandle(); const back = await open(two, { create: false });
+  assert.equal(back.address, k.address, 'the same village'); assert.notEqual(back.session.address, k.session.address, 'an order key of its own');
+  const [m] = await back.wallet.features['solana:signMessage'].signMessage({ message: Uint8Array.of(9, 9) });
+  assert.ok(await verify(k.address, m.signature, Uint8Array.of(9, 9)));
+  assert.ok(await verify(back.session.address, await back.session.sign(Uint8Array.of(4)), Uint8Array.of(4)));
+  assert.deepEqual(beside(two), ['#also', `#file|${k.address}`]); assert.equal((await RK.fileState(SCOPE, k.address)).state, 'came');
+  assert.equal(await RK.copyBytes(SCOPE, k.address), null, 'a browser that got the village from a file makes no second one');
+  // a second village of the same browser: the first one is put aside with both its keys, and comes back with them
+  const before = [back.address, back.session.address]; BK.forgetBrowserKeyHandle();
+  const three = fakeIdb(), other = await open(three); recovery(three); const theirs = await RK.copyBytes(SCOPE, other.address), pair2 = await RK.pairOf(theirs, other.address);
+  recovery(two); assert.equal(await RK.openVillage(SCOPE, other.address, { was: (await RK.villages(SCOPE)).open, pair: pair2 }), true);
+  BK.forgetBrowserKeyHandle(); assert.equal((await open(two, { create: false })).address, other.address);
+  const list = await RK.villages(SCOPE); assert.deepEqual(list.also.map(x => x.address), [k.address]);
+  assert.equal(await RK.openVillage(SCOPE, k.address, { was: list.open }), true);
+  BK.forgetBrowserKeyHandle(); const again = await open(two, { create: false }); assert.deepEqual([again.address, again.session.address], before);
+});
+
+test('the recovery file: a browser that cannot copy a key starts as before, with a key that was never open and no file', async () => {
+  BK.forgetBrowserKeyHandle();
+  const poor = new Proxy({}, { get: (_, name) => (name === 'wrapKey' ? async () => { throw new DOMException('not here', 'NotSupportedError'); } : typeof subtle[name] === 'function' ? subtle[name].bind(subtle) : subtle[name]) });
+  const idb = fakeIdb(), k = await open(idb, { subtle: poor });
+  assert.deepEqual(beside(idb), [`#file|${k.address}`]); assert.equal(kept(idb).own.privateKey.extractable, false);
+  recovery(idb); assert.equal((await RK.fileState(SCOPE, k.address)).state, 'none'); assert.equal(await RK.copyBytes(SCOPE, k.address), null);
+  const [m] = await k.wallet.features['solana:signMessage'].signMessage({ message: Uint8Array.of(1) }); assert.ok(await verify(k.address, m.signature, Uint8Array.of(1)));
 });
 
 // ---------------------------------------------------------------- the fee-paid act, page → the real gateway flow

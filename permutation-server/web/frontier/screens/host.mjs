@@ -16,7 +16,7 @@ import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { icon } from '../hud/icons.mjs';
-import { provinceName, tileWhat } from '../hud/place.mjs';
+import { provinceName, keepName, tileWhat } from '../hud/place.mjs';
 import { cardHead, stamp, bar } from './parts.mjs';
 
 /** Every host of the viewer's first holding in the provinces the page holds (home and destinations). */
@@ -140,7 +140,7 @@ export function awayHosts(FS, rows = hostRows(FS)) {
 function awayLines(FS, away) {
   if (!away.length) return '';
   const bell = FS.nowBell ?? 0;
-  const where = d => (d && Number.isInteger(d.p) && Number.isInteger(d.q) ? (Number.isInteger(d.tile) ? tileWhat(FS, d.p, d.q, d.tile).name : null) ?? provinceName(FS, d.p, d.q) : null);
+  const where = d => (d && Number.isInteger(d.p) && Number.isInteger(d.q) ? (Number.isInteger(d.tile) ? keepName(FS, d.p, d.q, d.tile) ?? tileWhat(FS, d.p, d.q, d.tile).name : null) ?? provinceName(FS, d.p, d.q) : null);
   return html`<div class="vcard hosts-away" role="status" data-hosts-away="${away.length}">
     <p>${L`ほかに ${fmtNum(away.length)} の軍勢が進軍に出ています。到着が読めるまで、この一覧には出ません。到着と結果は「進軍」で確かめられます。`}</p>
     <ul class="list">${away.map(x => { const w = where(x.dest); return html`<li data-away-host="${x.id}">${w ? L`${w}への進軍` : L`進軍中の軍勢`} <span class="muted">${x.arrive === null ? L`進軍中` : bell >= x.arrive ? L`到着しました（ターン ${fmtNum(x.arrive)}）。結果は「進軍」で確かめられます` : L`ターン ${fmtNum(x.arrive)} に到着の予定`}</span></li>`; })}</ul>

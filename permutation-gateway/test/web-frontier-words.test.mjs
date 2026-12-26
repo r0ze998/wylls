@@ -190,7 +190,7 @@ test('the chronicle and the notifications: a turn for every number, a name for e
   const snap = (holdings, marches = [], extra = {}) => ({ bell: 42, marches: new Map(marches), builds: new Set(), holdings: new Map(holdings.map(h => [`${h.p},${h.q},${h.site}`, h])), clashes: new Set(), incoming: new Set(), ...extra });
   const h = { p: 2, q: 0, site: 3, state: 1, tier: 0 };
   const m = { pipeline: 'revealing', revealed: false, settle: false, dest: { p: 1, q: 1, tile: 9 }, destName: '蛮族の野営地', bell: 43 };
-  const out = feed.diffFeed(snap([h], [['7', m]]), snap([{ ...h, state: 2, tier: 1 }], [['7', { ...m, pipeline: 'resolved', revealed: true, settle: true }]], { clashes: new Set(['2,0,41']), incoming: new Set(['44,2,0']), builds: new Set(['2,0,3,1,100']) }));
+  const out = feed.diffFeed(snap([h], [['7', m]]), snap([{ ...h, state: 2, tier: 1 }], [['7', { ...m, pipeline: 'resolved', revealed: true, settle: true, how: 'fought' }]], { clashes: new Set(['2,0,41']), incoming: new Set(['44,2,0']), builds: new Set(['2,0,3,1,100']) }));
   const texts = Object.fromEntries(out.map(x => [x.id.split(':')[0], x.text]));
   assert.equal(texts.rv, '蛮族の野営地への進軍の封が開けられました');
   assert.equal(texts.rs, '蛮族の野営地の衝突が決着しました（ターン 43 の到着）');
