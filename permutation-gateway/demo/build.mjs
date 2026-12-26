@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { coverHtml } from './src/loadcover.mjs';
 import { forwardScript } from './src/rootpage.mjs';
+import { LEGAL_CSS, LEGAL_LINKS } from './legalpages.mjs';
 import { SPLIT_GROUPS, splitDictionaries, corpusText } from './src/langsplit.mjs';
 import { stripSheetNotes, compactJson, jsonKeysRead, pickJson } from './src/buildtrim.mjs';
 import { EN_GROUPS } from '../../permutation-server/web/lang.mjs';   // (node: the dictionaries as written; the page's language is not read here)
@@ -336,6 +337,11 @@ for (const f of pages) {
   //  demo is no test network world, and its first load is at budget: the tag goes, and the module, its sheet and its words
   //  are not copied (SKIP above); check.mjs holds it)
   { const DN = '<script type="module" src="devnetnotice.mjs"></script>\n'; if (f === 'index.html' && s.split(DN).length !== 2) throw new Error(`walletless demo: frontier/index.html has no one ${DN.trim()} line to drop`); s = s.replace(DN, ''); }
+  // (launch lane 9: the draft terms and privacy pages, frontier/terms.html + privacy.html, copied with the web tree — two
+  //  plain links under the More sheet, the place the live page has them (devnetnotice.mjs). Static markup and one rule
+  //  sheet of the page itself: no script, so nothing is added to the first-load script. Both languages stand in the page,
+  //  the one of <html lang> shows, and each link opens that language)
+  if (game) { const END = '    <div id="panel-body"></div>\n'; if (s.split(END).length !== 2) throw new Error(`walletless demo: frontier/${f} has no one ${END.trim()} line for the terms and privacy links`); s = s.replace(END, () => END + LEGAL_LINKS).replace('</head>', () => `${LEGAL_CSS}</head>`); }
   if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }

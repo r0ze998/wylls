@@ -109,4 +109,6 @@ Names are historical: the rename to Wylls did not touch folder, crate or package
 
 **Older development handoff (Japanese, 2026-10-29):** [work branches and preservation as they stood then](docs/DEVELOPMENT-HANDOFF.ja.md).
 
+**Found a weakness?** Please do not write about it in a public issue. [SECURITY.md](SECURITY.md) says how to tell us privately.
+
 **License.** The repository root has an MIT `LICENSE` file, which covers the repository as a whole. The npm package (`permutation-gateway/client`) and most Rust crates declare `license = "MIT"` in their manifests; six test or prototype crates have no license line of their own and fall under the root file. Bundled third-party code keeps its own license.

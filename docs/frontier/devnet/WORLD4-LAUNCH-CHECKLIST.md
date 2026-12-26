@@ -35,7 +35,7 @@ held).
 | Public MCP | read-only passes its smoke test; play goes `dry-run` first, `on` only after its counters were read | §5 |
 | Judges | the World 4 judges write an answer and the gateway serves it | §6 |
 | AI residents | the supervisor's config passes `--check`, caps fit inside the operator's caps | §7 |
-| Terms, privacy, contact | r0ze approved the texts and filled their blanks, a lawyer has read them, the page links them | §8 |
+| Terms, privacy, contact | r0ze approved the texts and filled their blanks, a lawyer has read them, what they say about records is true (the server's settings are so, the old records of visitors are deleted), the page links them | §8 |
 | Edge and address | one public path per host, rate limits at the edge, the address reported to r0ze before anyone hears it | §8 |
 | Rollback | each layer's way back is written down and was rehearsed where it can be | §9 |
 
@@ -133,6 +133,8 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 
 **First cut-over from the Mac [r0ze]** (runbook §11; the order matters):
 
+- [ ] Before anything is stopped, write down which file each of World 4's programs writes its log to (runbook §11, step 2):
+      the list in §8 needs it.
 - [ ] **Never two keepers or two gateways on one seed.** On the Mac stop World 4's supervisors, then its gateway and keeper
       (saved PIDs only; World 3's stay). Then make both lists of runbook §11 again: World 3's are there, every line names a
       program, none names World 4's. Only then may the VPS keeper or gateway start.
@@ -140,7 +142,9 @@ templates: `scripts/devnet/production/env/world4/` (its `README.md` lists what d
 - [ ] The gateway's state file, invite secret and `resident-turns/` move **together with its seed** (a gateway started
       on an empty state file gives a returning player a second free join that day).
 - [ ] Start keeper → gateway on the VPS, then the named tunnel; check the page, `/h/season` and one join.
-- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9).
+- [ ] Keep the Mac's files untouched until the VPS has run a week (the way back, §9). One exception: what the
+      old programs wrote down about visitors goes before the privacy page comes out (§8). The way back does not need it: it
+      takes the gateway's newer state from the VPS.
 
 ## 3. RPC primary + fallback: verify the failover
 
@@ -316,15 +320,50 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
       terms and a privacy text after a legal review and **before an announced launch**. So: r0ze approved both texts and
       filled every blank (who runs it, how to reach them, age, region), a lawyer has read them, the page links them, and
       no page still says "draft".
+- [ ] **[r0ze] Before the privacy page comes out: what the old programs wrote down about visitors is deleted.** The page says
+      that the gateway writes no visitor's address down. The one that World 4 ran on before the move (code older than #1038)
+      could: its log and its `relay-state.json` may hold an address, or a code from which it can be worked out.
+  1. **Not before World 4 has moved** (§2) and nothing of it writes on the old machine any more: both lists of runbook §11
+     name nothing of World 4's, and no `wylls-mcp-public.mjs` of World 4 runs (`ps -Awwo pid=,command=`).
+  2. **Whoever did the move lists what goes: path and size of each file, never its contents.** World 4's files only:
+     - every log of the old gateway: the one that runbook §11 found, and those from before, when it was started in another way;
+     - `relay-state.json` and every copy of it, also one made before an update or for a trial, whatever its name. Each says
+       inside which program it belongs to, so this names World 4's and no other, and shows no line of them:
+       `find ~ -path ~/Library -prune -o -type f -name '*relay-state*' -exec grep -l Eei9CDjPgNPd7wiKv5egHt48XsUHS5ajGbbzM27KmXes {} +`
+       (where it answers "Operation not permitted", as in the Trash, look by hand);
+     - the old MCP server's audit file with the `.salt.` file beside it: only a running server drops its lines after 14 days.
+  3. **What stays: every `seg-*.log`**, World 3's too. They are not logs: they hold the transactions that the keeper and the
+     herald have read from the public chain, and no visitor's address. Without them the whole history is read again before the
+     next turn is settled. **World 3's own state file and log stay too, as long as World 3 runs:** its gateway uses them.
+  4. **r0ze sees the list and says yes.** Nothing is deleted before that, because it cannot be undone. Then delete exactly the
+     files on the list, by name and not by a pattern.
+  5. **Backups count too**, wherever they were sent: one from before the move can hold the same records. Write down the day on
+     which the last of them is deleted; the page waits for that day: ________
+  6. **World 3's gateway runs on the same older code.** While the page is out it must not be reached from outside: stop its tunnel
+     program, or give it the newer code. (On 2026-12-26 the address of that tunnel no longer exists; a restart would make a
+     new one.)
+- [ ] **What the privacy page says about time is really set.** Look at the server, not at this list: the services' logs go after
+      about 30 days (`MaxRetentionSec` of the journal), the web server's own log too (its rotation), backups after about 14 days,
+      also at the place that they are sent to, and the MCP server's record after 14 days (its start line says the number). One
+      is done by hand **[r0ze]**: the list of those who signed up is deleted 30 days after the last news about the public test.
 - [ ] Every form that asks for personal data (the public site's sign-up asks for an e-mail address and a wallet address)
       says who receives it, what for, for how long, and how to have it deleted.
+- [ ] **[r0ze] A report of a weakness reaches a person.** `SECURITY.md` sends reports to GitHub's private vulnerability
+      reporting (on since 2026-12-26) and promises a first answer within 7 days. GitHub tells an administrator only if they
+      watch the repository (**Watch** → **All Activity**, or **Custom** → **Security alerts**), and by e-mail only if
+      **Email** is on in their notification settings under **Watching**.
 - [ ] **[r0ze] Before anyone hears any address** (a page, a post, a README, a message to a tester): write it to r0ze's
       inbox and wait for the OK (owner rule 2026-12-07, DEVNET-RUNBOOK §3). A quick tunnel's random host is for smoke
       tests only and is never written into a document.
 - [ ] Only after that OK: in one pull request, replace `<WORLD_URL>` / `<MCP_URL>` in the root `README.md` and
-      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md`, **and rewrite the lines that say World 4 is closed** (`README.md`,
-      `docs/frontier/PLAY-DEVNET.md` / `PLAY-DEVNET.ja.md`, and the state paragraph at the top of this file). Then issue the
-      first agent keys.
+      `docs/wylls-mcp/QUICKSTART.md` / `QUICKSTART.ja.md`, **and rewrite the lines that say World 4 is closed or has no
+      address**: `README.md`; `docs/frontier/PLAY-DEVNET.md` and `PLAY-LOCAL.md`, each with its `.ja.md`; the two
+      quickstarts; `workstreams/03-composability/mcp/README.md` and `PUBLIC-EXPOSURE.md`; and the state paragraph at the top
+      of this file. Add the MCP server's host to `KNOWN` in `workstreams/03-composability/mcp/test/docs-hosts.test.mjs` in the
+      same pull request: a test there ties it to the sentence "There is no public address yet". Then issue the first agent
+      keys.
+- [ ] **[r0ze]** After the same OK, two settings on GitHub: the repository variable `DEMO_LIVE_URL` (an https page of the live
+      world; the next published demo then links to it; not set on 2026-12-26) and the repository's description.
 - [ ] The page and the MCP server both say it is a test network with no money value (the page's join card and More
       sheet; the MCP server's `initialize` answer).
 
@@ -333,7 +372,7 @@ Runbook: [PRODUCTION-VPS-RUNBOOK.md §8](PRODUCTION-VPS-RUNBOOK.md#8-tls--tunnel
 | Layer | Way back | Where | Limits |
 |---|---|---|---|
 | A release on the VPS | `vps-release.mjs rollback [--to <C>]`; `activate` already rolls back by itself when a unit does not come back within `--wait-s` | runbook §12 | the keeper journal is **not** restored: the backup's path is printed, restoring it is the operator's decision (an old journal forgets what the newer keeper sent) |
-| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed |
+| The first cut-over | stop the VPS keeper and gateway, then start the Mac's again from its untouched files | runbook §11 | never both at once on one seed; the gateway state written on the VPS since the cut-over must go back with the seed; once the privacy page is out, only with gateway code from #1038 on: an older one writes visitors' addresses down again (if it has to be the older one, take the page back first, and do the step of §8 again before it returns) |
 | Operator-paid joins and acts | restart the gateway without the `--sponsor-*` switches (VPS: empty `GATEWAY_SPONSOR_ARGS` in `gateway.env`) | SPONSORED-JOIN-RUNBOOK §3 | the day's counts stay in the state file |
 | MCP play (#902) | `touch` the halt file (at once, no restart); or `on` → `dry-run` / `off` and a restart | §5 | the server's own caps live in memory: a restart starts its day again; the gateway's book is the money bound |
 | MCP read-only | revoke a key (live, about 5 s); stop `wylls-mcp-public`; the world is not affected | DEVNET-RUNBOOK §2, §4 | — |
