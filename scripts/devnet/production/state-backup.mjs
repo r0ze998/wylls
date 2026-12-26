@@ -2,8 +2,10 @@
 // state-backup: World 4's state (keeper, gateway, judges, AI residents, MCP keys) as one encrypted file, and back. What is in it:
 // STATE in bootstrap/move-lib.mjs. What is not: the herald's data (read again from the chain) and everything that is in git.
 //
-// THE KEY is made once, by the owner, on the owner's own computer, never on the server:
-//   openssl req -x509 -newkey rsa:4096 -days 7300 -subj /CN=wylls-backup -keyout wylls-backup-key.pem -out wylls-backup-recipient.pem
+// THE KEY is made once, by the owner, on the owner's own computer, never on the server. (Typed again, this makes nothing: without the
+// question in front, `openssl` would empty the old key before it asks for anything, and no backup could be opened any more.)
+//   mkdir -p -m 700 ~/wylls-backup-key
+//   [ -s ~/wylls-backup-key/wylls-backup-key.pem ] && echo "There is a key already. Nothing was made." || openssl req -x509 -newkey rsa:4096 -days 7300 -subj /CN=wylls-backup -keyout ~/wylls-backup-key/wylls-backup-key.pem -out ~/wylls-backup-key/wylls-backup-recipient.pem
 // The recipient file (public) goes to the server as /etc/wylls/backup-recipient.pem. The key file and its passphrase stay with the
 // owner, in two places. A server can write backups and cannot read them; WITHOUT THE KEY NOBODY CAN.
 //

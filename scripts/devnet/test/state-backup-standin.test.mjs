@@ -114,6 +114,10 @@ test('the last copy marks the old machine before it looks, and takes the mark aw
   for (const [f, t] of [['keeper.seed', 'keeper-a/'], ['keeper.token', 'keeper-a/'], ['keeper.toml', 'keeper-a/'], ['keeper.journal.sqlite', 'keeper-a/']]) { fs.mkdirSync(path.join(root, t), { recursive: true }); fs.copyFileSync(path.join(bundle, 'keeper', f), path.join(root, t, f)); }
   for (const f of ['relay-master.seed', 'invite.secret', 'relay-state.json']) { fs.mkdirSync(path.join(root, 'relay'), { recursive: true }); fs.copyFileSync(path.join(bundle, 'gateway', f), path.join(root, 'relay', f)); }
   fs.mkdirSync(path.join(root, 'world-goals-4')); fs.copyFileSync(path.join(bundle, 'judges/archive-w4.jsonl'), path.join(root, 'world-goals-4/archive-w4.jsonl'));
+  // a try before that day, while everything runs (step 10 of the guide): a copy that opens, and this machine stays what it is
+  fs.writeFileSync(ps, '#!/bin/sh\necho "/bin/zsh /x/run-gateway-w4.sh"\n', { mode: 0o755 }); const before = fs.readdirSync(root).sort();
+  const t = run(['pack', '--old-machine', root, '--recipient', at('pub.pem'), '--out', at('o-try')], { WYLLS_PS: ps }); assert.equal(t.status, 0, t.out); assert.deepEqual(fs.readdirSync(root).sort(), before);
+  const opens = run(['check', path.join(at('o-try'), fs.readdirSync(at('o-try'))[0]), '--key', at('key.pem')]); assert.equal(opens.status, 0, opens.out); assert.match(opens.out, /^OK +opened .* all whole$/m); assert.deepEqual(fs.readdirSync(at('tmp')), []);
   const mark = path.join(root, 'MOVED-TO-SERVER'), last = (line, ...more) => { fs.writeFileSync(ps, `#!/bin/sh\ntest -e "${mark}" || echo "run-keeper-w4.sh no mark yet"\necho "${line}"\n`, { mode: 0o755 }); return run(['pack', '--last', '--old-machine', root, '--recipient', at('pub.pem'), '--out', c, ...more], { WYLLS_PS: ps }); };
   refused(last('/bin/zsh /x/run-gateway-w4.sh'), /still runs here: the loop run-gateway-w4\.sh/); assert.ok(!fs.existsSync(mark), 'nothing was packed: no mark');
   // (this copy too lies about for as long as somebody keeps it)
@@ -195,6 +199,16 @@ test('lay --restore: the server is lost, and its hourly backup is put onto the o
   assert.equal(fs.readFileSync(path.join(run1, 'keeper-a/keeper.toml'), 'utf8'), 'mine'); assert.ok(fs.readdirSync(path.join(run1, 'keeper-a')).some((f) => /^keeper\.journal\.sqlite\.before-/.test(f)));
   assert.deepEqual(files(path.join(run1, 'keeper-a/keeper.journal.sqlite.feed')), files(path.join(hourly, FEED)), 'and what the keeper had read of the chain');
   refused(run(['pack', '--restore', '--gathered', hourly, '--recipient', at('pub.pem'), '--out', at('o-no')]), /unknown argument/);
+});
+test('the lines that make the key, in the guide and in the head of the tool: typed twice the first key stays, and a try that was cut off is made anew', () => {
+  const linesOf = (f) => fs.readFileSync(f, 'utf8').split('\n').map((l) => l.replace(/^(\/\/)? */, '')).filter((l) => /^(mkdir|\[) .*wylls-backup-key/.test(l)), lines = linesOf(TOOL);
+  assert.equal(lines.length, 2); assert.deepEqual(linesOf(path.join(PROD, 'bootstrap/README.md')), lines);
+  // the stand-in makes no key. It does what OpenSSL 3 does: the old file is empty before anything is asked
+  const home = at('owner'), bin = at('owner-bin'), k = path.join(home, 'wylls-backup-key/wylls-backup-key.pem'); fs.mkdirSync(home); fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'openssl'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -keyout) k=$2 ;; -out) c=$2 ;; esac; shift; done\n: > "$k"\n[ "$TRY" != cut ] || exit 1\necho "made up: $TRY" > "$k"; echo "made up" > "$c"\n', { mode: 0o755 });
+  const type = (TRY) => { const r = spawnSync('/bin/sh', ['-c', lines.join('\n')], { encoding: 'utf8', env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TRY } }); return [r.status, r.stdout.trim(), fs.readFileSync(k, 'utf8').trim()]; };
+  assert.deepEqual([type('cut'), type('first'), type('second')], [[1, '', ''], [0, '', 'made up: first'], [0, 'There is a key already. Nothing was made.', 'made up: first']]);
+  assert.equal(fs.statSync(path.dirname(k)).mode & 0o777, 0o700); assert.deepEqual(fs.readdirSync(path.dirname(k)).sort(), ['wylls-backup-key.pem', 'wylls-backup-recipient.pem']);
 });
 test('open never writes over a directory that is there, and a Mac\'s own LibreSSL is named', () => {
   const c = fresh(); c.pack(); const f = path.join(c.out, fs.readdirSync(c.out)[0]);

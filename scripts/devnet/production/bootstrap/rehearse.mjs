@@ -246,7 +246,10 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     // the last copy, made on the old machine and carried over encrypted
     const was = oldMachine(path.join(T, 'old-machine')), ps = (l) => fs.writeFileSync(path.join(T, 'ps'), `${l}\n`), lastCopy = backup('pack', ...was.args, '--last', '--recipient', path.join(T, 'key.pub.pem'), '--out', packed), bundle = path.join(T, 'bundle');
     fake('ps-list', `cat "${T}/ps"`); env.WYLLS_PS = path.join(bin, 'ps-list');
-    ps('/somewhere/world4/bin/frontier-keeper --config keeper-a/keeper.toml'); await step('the last copy is refused while the old keeper runs', ...lastCopy, { want: 1, says: /still runs here: keeper A/ });
+    ps('/somewhere/world4/bin/frontier-keeper --config keeper-a/keeper.toml'); const tried = path.join(T, 'tried');
+    await step('a copy to try the key with, made while the old keeper runs', ...backup('pack', ...was.args, '--recipient', path.join(T, 'key.pub.pem'), '--out', tried), { says: /OK +packed/ });
+    await step('… it opens', ...backup('check', only(tried), '--key', key), { says: /OK +opened .*, all whole/ }); check('… and the old machine is not marked as moved', !fs.existsSync(path.join(was.run, 'MOVED-TO-SERVER')));
+    await step('the last copy is refused while the old keeper runs', ...lastCopy, { want: 1, says: /still runs here: keeper A/ });
     ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('… and while only the loop that starts it is there', ...lastCopy, { want: 1, says: /the loop run-keeper-w4\.sh/ });
     ps('/bin/zsh /somewhere/run-keeper.sh'); await step('the last copy, encrypted', ...lastCopy, { says: /OK +packed/ });
     const sent = only(packed), hurt = path.join(T, 'hurt.cms'), bytes = fs.readFileSync(sent); bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(hurt, bytes);

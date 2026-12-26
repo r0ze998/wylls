@@ -46,17 +46,33 @@ On the server, as root (`B` is `repo/scripts/devnet/production/bootstrap`):
 
 **Only a world that keeps up is moved.** One that stands still or is behind is repaired first, on the old machine (`docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10; on a Mac also `../mac/README.md`, "While the world catches up"). It is ready when `node scripts/devnet/world-catchup.mjs --world 4` there says that it is done (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Steps 1 to 9 change nothing on the old machine: they can be done meanwhile.
 
-The move (players notice from here on):
+The move:
 
-10. On the old machine, let the keeper count its money once: `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory ends with 0 when it is enough and with 3 when it is not, and prints what to add (an older build does not know it). In the two days after a repair it may end with 3 although nothing is wrong: what the late turns hold comes back 48 hours after each was written, and only while a keeper runs. Wait for it, or add SOL. (The journal goes along, so after the move it comes back too.) `--print-addresses` names the funders that the SOL goes to. Then switch off whatever starts the keeper, gateway, judges and AI residents again (the restart jobs of `../mac/`: `launchctl bootout gui/$UID/local.wylls.w4.<name>`), stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
+10. **First open a copy once, while everything still runs** (players notice nothing of it). Nobody has used the backup key yet, and that the passphrase is wrong must not turn up when the world already stands still. On the old machine (this stops nothing, and nothing is marked as moved):
+
+    ```
+    node scripts/devnet/production/state-backup.mjs pack --old-machine <run directory> \
+      --residents-config <the residents' settings file> --mcp-keys <the MCP server's key file, if it has one> \
+      --recipient ~/wylls-backup-key/wylls-backup-recipient.pem --out <directory>
+    ```
+
+    On your own computer, and once more with the key file on the USB stick:
+
+    ```
+    node scripts/devnet/production/state-backup.mjs check <the file> --key ~/wylls-backup-key/wylls-backup-key.pem
+    ```
+
+    It asks for the passphrase; only its owner types it. `OK opened … all whole` is what you want to see, and the opened copy is thrown away at once. `STOP it cannot be opened` means another key, a wrong passphrase or a damaged file. The second time, stop here: the world still runs on the old machine. Then delete this copy.
+
+    Now the move itself; players notice from here on. On the old machine, let the keeper count its money once: `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory ends with 0 when it is enough and with 3 when it is not, and prints what to add (an older build does not know it). In the two days after a repair it may end with 3 although nothing is wrong: what the late turns hold comes back 48 hours after each was written, and only while a keeper runs. Wait for it, or add SOL. (The journal goes along, so after the move it comes back too.) `--print-addresses` names the funders that the SOL goes to. Then switch off whatever starts the keeper, gateway, judges and AI residents again (the restart jobs of `../mac/`: `launchctl bootout gui/$UID/local.wylls.w4.<name>`), stop them, and take the last copy. It refuses while one of them, or its loop, still runs, and it names what it left out:
 
     ```
     node scripts/devnet/production/state-backup.mjs pack --last --old-machine <run directory> \
       --residents-config <the residents' settings file> --mcp-keys <the MCP server's key file, if it has one> \
-      --recipient wylls-backup-recipient.pem --out <directory>
+      --recipient ~/wylls-backup-key/wylls-backup-recipient.pem --out <directory>
     ```
 
-    Open it on your own computer (`state-backup.mjs open <file> --key wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Giving the move up? Delete that file. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
+    Open it on your own computer (`state-backup.mjs open <file> --key ~/wylls-backup-key/wylls-backup-key.pem --to <new directory>`) and copy the opened directory to the server over SSH, readable by root only. (Your own computer may be the old machine itself.) From now on the restart jobs of the old machine (`../mac/`) stay off: `pack --last` leaves the file `MOVED-TO-SERVER` in its run directory. Its watch is quiet too, and the server's begins with step 14: in between nobody pings the outside service (`WYLLS_HEARTBEAT_URL`), and it tells you so after its waiting time. That is right, and ends with step 14. Giving the move up? Delete that file. A last copy that was cut off before it was whole (Ctrl-C, a closed window, a restart) moved nothing: start the old machine's jobs again, or pack once more. **The backup key itself never goes to the server.** Delete the opened copies when the move is done.
 
     What it takes out of the gateway's state ("Backup" below) costs this: on the day of the move the counts by address and by network begin again, so an address can have once more what it may have for free in a day; the day's totals, and the counts by player and by device, go on.
 11. `node $B/world-move.mjs cutover state --from <directory> --go`
@@ -93,9 +109,16 @@ If it goes wrong: `node $B/world-move.mjs back --go` stops everything that write
 
 `../state-backup.mjs` makes one encrypted file of everything that cannot be made again (`STATE` in `move-lib.mjs`). `wylls-backup.timer` runs it every hour once the server has the public half of your key.
 
-1. On your own computer, once: make the key (the command is in the head of `../state-backup.mjs`). Keep the key file and its passphrase in two places. **Without them nobody can open a backup, you neither.**
+1. On your own computer, once: make the key. It asks twice for a passphrase of your own. Typed again later it makes nothing (without the question in front, `openssl` would empty the old key before it asks for anything).
+
+    ```
+    mkdir -p -m 700 ~/wylls-backup-key
+    [ -s ~/wylls-backup-key/wylls-backup-key.pem ] && echo "There is a key already. Nothing was made." || openssl req -x509 -newkey rsa:4096 -days 7300 -subj /CN=wylls-backup -keyout ~/wylls-backup-key/wylls-backup-key.pem -out ~/wylls-backup-key/wylls-backup-recipient.pem
+    ```
+
+    Keep `wylls-backup-key.pem` in two places (here and on a USB stick), and the passphrase in two others (a password manager and paper), never beside the file. **Without both nobody can open a backup, you neither.** Whether they fit is seen in step 10, before anything is stopped.
 2. Put `wylls-backup-recipient.pem` on the server as `/etc/wylls/backup-recipient.pem` (mode 0644), and in `/etc/wylls/backup.env` say how a file is sent away (and give that place a rule that deletes after 14 days: here old files go by themselves, there they do not). Then `cutover public --go` starts the timer and makes the first backup at once. A backup that fails, or is not sent, raises an alert; so does a newest backup that is more than 12 hours old (`world-watch.mjs --backups`).
-3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key wylls-backup-key.pem`.
+3. Now and then, on your own computer: `state-backup.mjs check <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem`.
 
 **It grows.** The keeper writes some 10 MB a day into its journal and never tidies it, and reads some 17 MB a day of the chain. A month after World 4's repair a packed file has about 300 MB: some 17 GB for the files that stay here, and some 80 GB for the hourly files of 14 days in the place that they are sent to.
 
@@ -110,7 +133,7 @@ The hourly backup puts its open copy beside the state itself (`/var/lib/wylls/ba
 The server is lost: make sure that it is really gone and cannot come back by itself (two keepers must never run). Then do steps 5 to 9 on a new server (the world stands still until its herald has read the season, so do not lose time before step 9), and:
 
 ```
-state-backup.mjs open <newest file> --key wylls-backup-key.pem --to opened      # on your own computer; then copy `opened` to /root/opened
+state-backup.mjs open <newest file> --key ~/wylls-backup-key/wylls-backup-key.pem --to opened      # on your own computer; then copy `opened` to /root/opened
 node $B/world-move.mjs cutover state --from /root/opened --restore --go
 node $B/world-move.mjs cutover writers --old-machine-stopped --go
 node $B/world-move.mjs cutover public --go
