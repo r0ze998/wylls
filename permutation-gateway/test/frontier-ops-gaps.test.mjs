@@ -10,6 +10,7 @@ import { DATA_DIR_FILES, FRONTIER_DEFAULTS, loadFrontierConfig, readOperatorToke
 import { devnetPlayConfigProblems } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayRpc } from '../src/frontier/app.mjs';
 import { relayConnection } from '../src/frontier/server.mjs';
+import { PayerPool } from '../src/frontier/payers.mjs';
 import { fallbackLogger, isReadMethod, readFallbackFetch, readFallbackRpc, redactRpcUrl, rpcFallbackList } from '../src/frontier/rpc-fallback.mjs';
 
 const PROGRAM = new PublicKey(Buffer.alloc(32, 7)).toBase58();
@@ -210,4 +211,25 @@ test('--data-dir / FRONTIER_DATA_DIR (G-9): moves the file defaults; explicit fl
   assert.equal(mixed.inviteSecretFile, `${D}/invite.secret`);
   assert.equal(loadFrontierConfig(BASE, { FRONTIER_DATA_DIR: D }).stateFile, `${D}/relay-state.json`);
   assert.throws(() => loadFrontierConfig([...BASE, '--data-dir', 'relative/dir']), /--data-dir must be an absolute path/);
+});
+
+// launch lane 2: a fee payer that still waits for the outcome of its last send is passed over. Here because this file reads
+// the payer pool already (through server.mjs); the pool's own tests derive keys, so CI leaves them out. No key here: the
+// pool's code runs on names.
+test('the payer pool: a waiting payer is passed over while another funded one is left; one is always named, and never a poor one for a waiting one', () => {
+  const pool = (balances, minLamports = 0) => {
+    const p = Object.create(PayerPool.prototype);
+    Object.assign(p, { keys: balances.map((_, i) => ({ publicKey: { toBase58: () => `P${i}` } })), balances, minLamports });
+    // every payer this draw can name, in order
+    return avoid => { const names = []; let n = 1; for (let i = 0; i < n; i++) { p.randomIndex = k => { n = k; return i; }; names.push(p.draw(avoid).publicKey.toBase58()); } return names; };
+  };
+  const fresh = pool([null, null, null]);
+  for (const none of [undefined, {}, { avoid: null }, { avoid: new Set() }, { avoid: new Set(['someone else']) }]) assert.deepEqual(fresh(none), ['P0', 'P1', 'P2']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0']) }), ['P1', 'P2']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0', 'P2']) }), ['P1']);
+  assert.deepEqual(fresh({ avoid: new Set(['P0', 'P1', 'P2']) }), ['P0', 'P1', 'P2'], 'all wait: one is still named, and the relay answers for it');
+  const mixed = pool([9, 1, 9], 5);   // P1 is below the floor
+  assert.deepEqual(mixed({ avoid: new Set(['P0']) }), ['P2']);
+  assert.deepEqual(mixed({ avoid: new Set(['P0', 'P2']) }), ['P0', 'P2']);
+  assert.deepEqual(pool([1, 1], 5)({ avoid: new Set(['P0']) }), ['P0', 'P1'], 'none is funded: as before');
 });

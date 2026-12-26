@@ -204,7 +204,7 @@ test('B3 the server\'s cap reaches the player as "nothing was sent"; the operato
     // (another caller has taken the day's one entry)
     s.gate.day.take('e:all', 1); s.gate.day.take('e:a:127.0.0.1', 1);
     const capped = (await b.tool('play_act', { choice: 'join' })).out;
-    assert.deepEqual([capped.did, capped.outcome, capped.sent, capped.code], ['act', 'not-sent', false, 'RateLimited'], JSON.stringify(capped));
+    assert.deepEqual([capped.did, capped.outcome, capped.sent, capped.code], ['act', 'not-sent', false, 'PlayDailyCap'], JSON.stringify(capped));
     assert.match(capped.detail, /PlayDailyCap/);
     assert.equal(gw.joins.length, 0, 'the entry never reached the gateway');
     const st = (await b.tool('play_status')).out;
@@ -233,7 +233,7 @@ test('B4 dry-run: built, signed and checked, but nothing reaches the gateway, an
   try {
     assert.equal((await p.tool('play_status')).out.server.mode, 'dry-run');
     const r = (await p.tool('play_act', { choice: 'join' })).out;
-    assert.deepEqual([r.did, r.outcome, r.sent, r.code], ['act', 'refused', false, 'BadRequest'], JSON.stringify(r));
+    assert.deepEqual([r.did, r.outcome, r.sent, r.code], ['act', 'dry-run', false, null], JSON.stringify(r));
     assert.match(r.detail, /McpDryRun/);
     assert.equal(gw.posts().length, 0);
     assert.equal(s.gate.metrics.dryRun, 1);

@@ -5,14 +5,17 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEVNET_WORST, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
+import { DEVNET_WORST, giveBack, giveOldVillageBack, JoinSponsorBook, SPONSOR_VILLAGE_CODES, sponsorJoinConfigProblems, sponsorJoinLimits } from '../src/frontier/join-sponsor.mjs';
 import { checkFrontierConfig, loadFrontierConfig, validateRelayRecords } from '../src/frontier/config.mjs';
-import { firstVillageOf } from '../src/frontier/routes/relay.mjs';
+import { clusterCitizenRentExtra, clusterHoldingRentExtra, firstVillageOf, relayRoutes } from '../src/frontier/routes/relay.mjs';
 import { CITIZEN_RENT, HOLDING_RENT } from '../src/frontier/shapes.mjs';
 import { baseFee, rentAt } from '../client/src/frontier/fees.mjs';
 import { layoutOf } from '../client/src/frontier/codec.mjs';
 import { encode as base58 } from '../client/src/base58.mjs';
-import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG } from '../client/src/frontier/shapes.mjs';
+import { FILE_TICKET_TAG, JOIN_TAG, PLACE_HOME_TAG, relayLoadedLimit, shapeMessage } from '../client/src/frontier/shapes.mjs';
+import { FrontierAddresses } from '../client/src/frontier/addresses.mjs';
+import { toBase64 } from '../client/src/bytes.mjs';
+import { wireTransaction } from '../client/src/solana-tx.mjs';
 import { createDevnetPlayAct } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { failureText } from '../../permutation-server/web/frontier/fi18n.mjs';
@@ -74,6 +77,83 @@ test('once per wallet and once per guest key EVER (not per day); in-flight count
   assert.equal(store.state.sponsorJoin.count, 0, 'the day ledger rolled over; the once-ever record did not');
   // a Join of the same wallet is still its own (per day) limit
   assert.ok(b.reserve({ wallet: W1, worstLamports: 1 }));
+});
+
+test('giveBack: after a send that never landed the book is what it would be without it, on its own day and later', () => {
+  const W3 = 'SysvarRent111111111111111111111111111111111', G2 = 'Stake11111111111111111111111111111111111111', DAY = 86_400_000;
+  const SECRET = '5e'.repeat(32);   // (one for both books: two gateways never have the same tags)
+  const sends = [   // `cost` null: the RPC never answered, so the worst case is what is counted
+    { wallet: W1, ip: '203.0.113.1', guest: G1, worst: 30_000, cost: 26_000 },
+    { wallet: W2, ip: '203.0.113.1', worst: 30_000, cost: null, dropped: true },
+    { kind: 'village', wallet: W1, ip: '203.0.113.1', guest: G1, worst: 70_000, cost: 69_000 },
+    { kind: 'village', wallet: W2, ip: '203.0.113.1', guest: G2, worst: 70_000, cost: 64_000, dropped: true },
+    { wallet: W3, ip: null, guest: G2, worst: 30_000, cost: 30_000, dropped: true },
+    { kind: 'village', wallet: W3, ip: '198.51.100.7', worst: 70_000, cost: 70_000 },
+  ];
+  const run = (list, fair) => {
+    const clock = { at: T0 }, { b, store } = book({ limits: { ...(fair ? { shares: { from: 50, perNetwork: 3 } } : {}), dailyCount: 60, dailyLamports: 100_000_000, perIp: 3 }, now: () => clock.at });
+    b.ledger().L.secret = SECRET;
+    const receipts = list.map(({ worst, cost, dropped, ...who }) => { const k = b.reserve({ ...who, worstLamports: worst }); k.commit(); if (cost !== null) k.settle(cost); return dropped ? k.receipt : null; }).filter(Boolean);
+    return { b, store, clock, receipts };
+  };
+  // (with the fair shares: what the network and its provider had, and the room a Join keeps for its village)
+  for (const fair of [false, true]) for (const days of [0, 1]) {
+    const never = run(sends.filter(s => !s.dropped), fair), { b, store, clock, receipts } = run(sends, fair);
+    if (fair) assert.deepEqual([store, never.store].map(x => Object.values(x.state.sponsorJoin.groups).sort()), [[1, 1, 2, 2, 4], [1, 1, 1, 1, 2]]);
+    for (const x of [{ b, clock }, never]) {
+      x.clock.at = T0 + days * DAY; x.b.ledger().L.secret = SECRET;
+      if (days) x.b.reserve({ wallet: W2, ip: '203.0.113.1', guest: G2, worstLamports: 200_000 }).commit();   // (the new day has a send of its own: its counts stay)
+    }
+    const full = structuredClone(store.state), kept = structuredClone(receipts);
+    const undo = receipts.map(r => giveBack(store.state, r));
+    // (how many came back to a network today is counted beside it: the two of 203.0.113.1, not the one without a network)
+    const returns = () => { const n = Object.values(store.state.sponsorJoin.returns ?? {}); delete store.state.sponsorJoin.returns; return n; };
+    assert.deepEqual(returns(), days ? [] : [2]);
+    assert.deepEqual(store.state, never.store.state, `${days} days later`);
+    undo.reverse().forEach(f => f());
+    assert.deepEqual([store.state, receipts], [full, kept], 'the closing record could not be saved: all as before');
+    // as read back from the file, which does not say from which network they came: the networks' own counts stay until midnight
+    for (const r of JSON.parse(JSON.stringify(receipts))) giveBack(store.state, r);
+    const want = structuredClone(never.store.state), { ips, groups, villages } = full.sponsorJoin;
+    Object.assign(want.sponsorJoin, { ips, ...(groups ? { groups } : {}) }).villages.ips = villages.ips;
+    assert.deepEqual([returns(), store.state], [[], want], `${days} days later, after a restart`);
+    if (!days) assert.notDeepEqual(ips, never.store.state.sponsorJoin.ips);
+  }
+  // a dropped village gives its player the room back too, for as long as it was theirs
+  const { b, store } = book({ limits: { shares: { from: 50, perNetwork: 1 }, dailyCount: 60, dailyLamports: 100_000_000 } });
+  b.reserve({ wallet: W1, ip: '203.0.113.1', worstLamports: 30_000 }).commit();
+  const { rooms } = structuredClone(store.state.sponsorJoin), v = b.reserve({ kind: 'village', wallet: W1, ip: '203.0.113.1', worstLamports: 70_000 }); v.commit();
+  assert.deepEqual([Object.keys(rooms), store.state.sponsorJoin.rooms], [[W1], {}]);
+  giveBack(store.state, v.receipt); assert.deepEqual(store.state.sponsorJoin.rooms, rooms);
+  // a mark of another day belongs to another send
+  const state = { sponsorVillageDone: { wallets: { [W1]: '2026-12-09' }, guests: {} } };
+  giveBack(state, { kind: 'village', day: '2026-12-07', wallet: W1, lamports: 1 });
+  assert.deepEqual(state.sponsorVillageDone.wallets, { [W1]: '2026-12-09' });
+});
+
+test('giveBack: a network gets `most` places of a day back; after that a Join stays used for the day, and a village is there again but the day keeps its count', () => {
+  const { b, store } = book({ limits: { dailyCount: 60, dailyLamports: 100_000_000, perIp: 9 } });
+  const send = (kind, wallet) => { const t = b.reserve({ kind, wallet, ip: '203.0.113.1', guest: wallet, worstLamports: 70_000 }); t.commit(); return t.receipt; };
+  const first = send('join', W1), join = send('join', W2), village = send('village', W2);
+  assert.equal(typeof giveBack(store.state, first, { most: 1 }), 'function');
+  const day = structuredClone(store.state.sponsorJoin);
+  assert.equal(giveBack(store.state, join, { most: 1 }), null, 'nothing came back');
+  assert.deepEqual([store.state.sponsorJoin, join.lamports], [day, 70_000]);
+  const undo = giveBack(store.state, village, { most: 1 });
+  assert.deepEqual([store.state.sponsorJoin, store.state.sponsorVillageDone], [day, { wallets: {}, guests: {} }]);
+  undo(); assert.deepEqual([store.state.sponsorVillageDone.wallets, village.lamports], [{ [W2]: '2026-12-07' }, 70_000]);
+  // (a place of an earlier day counts for no network of today, and one without a network never does)
+  giveBack(store.state, { ...village, day: '2026-12-06' }, { most: 0 }); assert.deepEqual(store.state.sponsorJoin, day);
+});
+
+test('giveOldVillageBack: only the marks of that wallet, and of its own key as the device when both were set together', () => {
+  const state = () => ({ sponsorJoin: { day: '2026-12-07', count: 3 }, sponsorVillageDone: { wallets: { [W1]: '2026-12-05', [W2]: '2026-12-05' }, guests: { [W1]: '2026-12-05', [W2]: '2026-12-06' } } });
+  const s = state(), undo = giveOldVillageBack(s, W1);
+  assert.deepEqual(s, { sponsorJoin: { day: '2026-12-07', count: 3 }, sponsorVillageDone: { wallets: { [W2]: '2026-12-05' }, guests: { [W2]: '2026-12-06' } } });
+  giveOldVillageBack(s, W2);
+  assert.deepEqual(s.sponsorVillageDone, { wallets: {}, guests: { [W2]: '2026-12-06' } });
+  undo(); assert.deepEqual(s, state());
+  for (const none of [{}, { sponsorVillageDone: { wallets: {}, guests: { [W1]: '2026-12-05' } } }]) assert.equal(giveOldVillageBack(none, W1), null);
 });
 
 test('per network per day: the first villages\' own count beside the Joins\'', () => {
@@ -150,7 +230,7 @@ test('resume: the day\'s first villages and the once-ever record are checked; a 
   ]) assert.match(v(bad) ?? '', /sponsored/);
 });
 
-test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else → null', async () => {
+test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen holding no village; anything else that is known → null', async () => {
   const wallet = new Uint8Array(32).fill(7), w58 = base58(wallet), cit = `CIT:${w58}`;
   const ctxOf = (c, firstVillage = true) => ({ joinSponsor: { limits: { firstVillage } }, addresses: { citizen: k => `CIT:${k}` }, chain: { citizen: async a => (a === cit ? c : null) } });
   const C = { WALLET: wallet, HOLDINGS_N: 0, TICKET_ESCROW: 0n };
@@ -163,7 +243,46 @@ test('firstVillageOf: PlaceHome / FileTicket of this wallet\'s canonical Citizen
   assert.equal(await firstVillageOf(ctxOf(C), shape(JOIN_TAG)), null);
   assert.equal(await firstVillageOf(ctxOf(C), shape(PLACE_HOME_TAG, { wrapper: 'ResidentAct' })), null, 'an NFT resident\'s keeps the ordinary path');
   assert.equal(await firstVillageOf(ctxOf({ ...C, WALLET: new Uint8Array(32).fill(8) }), shape(PLACE_HOME_TAG)), null, 'not the canonical Citizen of its wallet');
-  assert.equal(await firstVillageOf({ ...ctxOf(C), chain: { citizen: async () => { throw new Error('rpc down'); } } }, shape(PLACE_HOME_TAG)), null);
+});
+
+// launch lane 2: when the player's record could not be read, the relay went on as if this were no first village. The ordinary
+// path pays no rent, so an honest newcomer's village was refused for good, as a transaction the relay does not take.
+test('a first village whose player cannot be read, or is not there yet, is told to come back; nothing is reserved, simulated or sent', async () => {
+  const addresses = new FrontierAddresses({ programId: W1, seasonId: 7n }), asked = [], home = { p: -3, q: 7, site: 11 };
+  const { b, store } = book({ limits: { acts: { dailyCount: 9, dailyLamports: 100_000, perWallet: 9, perIp: 9 } } });
+  const order = (name, fields) => ({ tx: toBase64(wireTransaction(shapeMessage({ programId: W1, name, recentBlockhash: G1, feePayer: W2, fields, loadedLimit: relayLoadedLimit('devnet'),
+    accounts: { actor: G1, season: addresses.season, citizen: addresses.citizen(G1), holding: addresses.holding(home.p, home.q, home.site), province: addresses.province(home.p, home.q), frontier: addresses.frontier, joinshard: addresses.joinShardFor(2, G1) } }),
+  [null, null])) });
+  const press = (name, fields, read, state = store.state, relayed = new Set()) => relayRoutes['POST /f/relay']({ cfg: { cluster: 'devnet' }, programId: W1, addresses, joinSponsor: b, store: { state }, relayed,
+    chain: { season: async () => ({ LAYOUT_VERSION: 1 }), citizen: async at => { asked.push(at); return read(); } }, connection: new Proxy({}, { get: (_, what) => { throw new Error(`asked for ${String(what)}`); } }) },
+  { surface: 'public', ip: '203.0.113.1', json: async () => order(name, fields) }).then(() => null, x => x);
+  b.ledger(); const before = structuredClone(store.state), limited = async () => { throw new Error('429 Too Many Requests'); };
+  for (const [name, fields] of [['PlaceHome', home], ['FileTicket', { sites: [home] }]]) for (const [read, says] of [[limited, /could not be read/], [async () => null, /is not there/]]) {
+    const e = await press(name, fields, read);
+    assert.deepEqual([e?.status, e?.code, e?.extra, e?.headers], [503, 'Unavailable', { retryIn: 5 }, { 'Retry-After': '5' }], `${name}: ${e?.message}`);
+    assert.match(e.message, says); assert.match(e.message, /nothing was sent/);
+  }
+  assert.deepEqual(asked, Array(4).fill(addresses.citizen(G1)));
+  assert.deepEqual([store.state, b.snapshot().inFlight.count, b.snapshot().acts.inFlight.count], [before, 0, 0]);
+  // the same bytes again after a lost answer: that one WAS sent, and its signature is told, also while the player cannot be read
+  const key = `sig:${base58(new Uint8Array(64))}`;
+  for (const [state, relayed, extra] of [[{ relayPending: { [key]: { signature: 'SENT' } } }, undefined, { signature: 'SENT' }], [{}, new Set([key]), {}]]) {
+    const e = await press('PlaceHome', home, limited, state, relayed);
+    assert.deepEqual([e?.status, e?.code, e?.extra], [409, 'Duplicate', extra], e?.message);
+  }
+});
+
+test('the cluster\'s rent: a read that failed is no figure to keep for ten minutes; the last one read stands until the next', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  for (const [extraOf, model] of [[clusterCitizenRentExtra, CITIZEN_RENT], [clusterHoldingRentExtra, HOLDING_RENT]]) {
+    let more = null, reads = 0; const ctx = { connection: { getMinimumBalanceForRentExemption: async () => { reads++; if (more === null) throw new Error('429 Too Many Requests'); return Number(model) + more; } } };
+    const at = async (ms, n) => { t.mock.timers.tick(ms); const extra = await extraOf(ctx); assert.equal(reads, n); return extra; };
+    assert.equal(await at(0, 1), 0n, 'nothing read yet: the model\'s figure');
+    assert.equal(await at(9_000, 1), 0n, 'not asked at every order');
+    more = 500; assert.equal(await at(1_000, 2), 500n, 'asked again after 10 s: a cluster above the model refuses nobody for longer');
+    more = null; assert.equal(await at(599_000, 2), 500n); assert.equal(await at(1_000, 3), 500n, 'the last figure read stands');
+    more = -7; assert.equal(await at(10_000, 4), 0n, 'below the model: nothing on top');
+  }
 });
 
 test('the proposed cap\'s figures: the devnet worst case of a Join, a first village and one onboarding', () => {
