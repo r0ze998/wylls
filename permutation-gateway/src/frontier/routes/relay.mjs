@@ -10,7 +10,7 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 //   POST /f/join  {tx, invite?, guest?, guestSig?}  the wallet-signed Join → {ok, signature}
 //                   (item25-1: with --sponsor-join, inside the operator's daily caps and per-wallet / per-address /
 //                   per-guest-key limits, join-sponsor.mjs; without it a live cluster's public listener pays for none)
-//   GET  /f/sponsor/join                            {on, day, resetsAt, available, requireGuest, firstVillage?} | {on: false}
+//   GET  /f/sponsor/join                            {on, day, resetsAt, available, retryAt?, requireGuest, firstVillage?} | {on: false}
 //   (item25-1-village: with --sponsor-first-village too, POST /f/relay's PlaceHome / FileTicket of a Citizen that has no
 //    holding yet — the player's FIRST village — goes through the same book: once per wallet and per guest key, in the
 //    same daily caps; body {tx, guest?, guestSig?}. Any other village keeps the ordinary path, as before.)
@@ -29,7 +29,8 @@ import { profileForSeason } from '../../../client/src/frontier/profile.mjs';
 // landed; the charged quota and signed signature remain for reconciliation.
 // GET /f/tx/{signature} reports the chain status.
 // fix-relay-403: with --sponsor-join on a live cluster, the public POST /f/relay answers 403 SponsorActOff outside the
-// operator's caps (refusePublicRelayOutsideCap).
+// operator's caps (refusePublicRelayOutsideCap). What the operator does pay for there needs a blockhash from GET /f/relay
+// that is still fresh, else 409 BlockhashExpired and nothing is sent (requireFreshBlockhash).
 import { createHash } from 'node:crypto';
 import { PublicKey } from '@solana/web3.js';
 import { encode as base58 } from '../../../client/src/base58.mjs';
@@ -41,11 +42,15 @@ import { parseWire, signatureOf, signedBy } from '../../cosign.mjs';
 import { RouteError } from '../../routes/errors.mjs';
 import { simulateWatching } from '../chain.mjs';
 import { markOperatorMember } from './prize.mjs';
-import { dailyTxs, dayEnd, gameDay } from '../quota.mjs';
+import { addressBucket } from '../../guards.mjs';
+import { chargedTo, dailyTxs, dayEnd, gameDay } from '../quota.mjs';
 import { allowanceFor, checkRelayShape, CITIZEN_RENT, drainGuard, feeOf, HOLDING_RENT, lamportsPerDay, quotaKeyOf } from '../shapes.mjs';
-import { layoutOf } from '../../../client/src/frontier/codec.mjs';
+import { decodeAccount, layoutOf } from '../../../client/src/frontier/codec.mjs';
 import { bellAt, residentTurnOf, ResidentTurnError, RESIDENT_ALREADY_ACTED } from '../resident-turns.mjs';
 import { fateOf, slotFloorOf } from '../agent/fate.mjs';
+import { RELAY_OUTCOMES, TX_LIFETIME_BLOCKS, busyPayers, isOldVillage, isOpen, isPaidVillage, landingFloor, openAttempts, pruneClosed } from '../relay-attempts.mjs';
+import { measureOrder } from '../payer-measure.mjs';
+import { giveBack, giveOldVillageBack } from '../join-sponsor.mjs';
 export { residentTurnOf };
 
 /** Per-signer limits (on top of the per-address ones and the quotas). */
@@ -143,33 +148,180 @@ const residentTurnRouteError = e => (e instanceof ResidentTurnError
 // (Q-RPB-1 ★(c)) scope pending-finality blocking per fee payer; legacy persisted entries without feePayer block any payer.
 const attemptMatchesPayer = (attempt, feePayer) => !attempt.feePayer || !feePayer || attempt.feePayer === feePayer;
 
+/**
+ * Close each `[attempt, outcome, place]` with its final outcome, in one save; a save that fails leaves all of them open. A
+ * free Join or first village that never landed (`expired`: proven, Q-RPB-2 ★(a)) gives its place back in the same save, so
+ * once: its receipt leaves the record with it, and `gaveBack` stays. `place`: what `placeFree` said about it.
+ */
+function closeAttempts(ctx, closed) {
+  const undo = [], returned = [], { state } = ctx.store;
+  for (const [attempt, outcome, place = null] of closed) {
+    const before = { ...attempt };
+    undo.push(() => { for (const k of Object.keys(attempt)) delete attempt[k]; Object.assign(attempt, before); });
+    if (outcome === 'expired' && (attempt.sponsored || isOldVillage(attempt))) {
+      const back = place && (attempt.sponsored ? giveBack(state, attempt.sponsored, { most: returnsOf(ctx) }) : giveOldVillageBack(state, place.wallet));
+      attempt.gaveBack = Boolean(back);
+      if (back) { undo.push(back); returned.push(attempt); }
+    }
+    attempt.status = 'finalized'; attempt.outcome = outcome;
+    delete attempt.sponsored;
+  }
+  try { ctx.store.save(); } catch (e) { undo.reverse().forEach(f => f()); throw e; }
+  for (const a of returned) ctx.log?.(`f/relay: the operator-paid ${a.kind} ${a.signature} never landed (proven); its place is free again`);
+}
+
+/** How many places one network gets back a day: as many again as it has (its Joins and its first villages). */
+const returnsOf = ctx => 2 * (ctx.joinSponsor?.limits.perIp ?? 0);
+/** Whether `attempt` was counted as a free Join or first village: by its receipt, or as an old gateway's village (if any was ever counted). */
+const owesPlace = (ctx, attempt) => attempt.sponsored !== undefined || (isOldVillage(attempt) && Boolean(ctx.store.state.sponsorVillageDone));
+/** A Citizen's `TICKET_BELL` without a ticket, and the `FLAGS` of one that has a village or ever had one (frontier-abi player.rs:
+ * FIRST_HOLDING_FINAL, PROVISIONAL, REFUGEE and HOME_GRANTED, which the program never clears, so a village lost since is seen too). */
+const NO_TICKET = 0xffff_ffff, HAD_VILLAGE = 4 | 8 | 16 | 32;
+
+/**
+ * The second half of the proof, before a place is given back (r0ze 2026-12-25: a free first village whose send provably never
+ * landed is given back). `fateOf` looks for the transaction; behind one RPC address there may be several nodes, and one that
+ * is behind does not know a transaction that did land. So the wallet's own record is read too, at finalized, by a node that
+ * is at least at a slot whose block is past the last one the send could land in: a node that is not there yet answers with an
+ * error, and an error proves nothing. A Join: there is no Citizen. A village: the Citizen itself says that it never had one.
+ * → the place (`{wallet}`), or null: the wallet has what was paid for, however it came by it, and its place stays used.
+ * Throws when it cannot be read.
+ */
+async function placeFree(ctx, attempt) {
+  const { sponsored: receipt, quotaKey } = attempt, { connection, addresses } = ctx, join = receipt?.kind === 'join';
+  // (the Citizen the transaction itself names: an NFT resident's is not the one of its owner's wallet)
+  const address = quotaKey.slice('citizen:'.length);
+  const { absoluteSlot: slot, blockHeight } = await connection.getEpochInfo('finalized');
+  if (!(blockHeight > attempt.lastValidBlockHeight)) throw new Error('the node is behind');
+  const { context, value } = await connection.getAccountInfoAndContext(new PublicKey(address), { commitment: 'finalized', minContextSlot: slot });
+  if (!(context.slot >= slot) || value === undefined) throw new Error('the node is behind');
+  if (join && value === null) return { wallet: receipt.wallet };
+  if (value === null) throw new Error('its Citizen is not there');
+  const c = decodeAccount('Citizen', value.data, { seasonId: addresses.seasonId });
+  // a village now or ever, a ticket for one, or the rent of a ticket this relay paid: that is what the operator pays for once
+  if (join || Number(c.HOLDINGS_N) !== 0 || Number(c.FLAGS) & HAD_VILLAGE || Number(c.TICKET_BELL) !== NO_TICKET
+    || (BigInt(c.TICKET_ESCROW) > 0n && ctx.pool.has(base58(c.TICKET_FUNDER)))) return null;
+  if (receipt) return { wallet: receipt.wallet };
+  // (an old gateway's village: its wallet is in the Citizen, and no other village of that Citizen may have gone out)
+  const wallet = base58(c.WALLET);
+  const other = Object.values(ctx.store.state.relayPending).some(a => a !== attempt && isPaidVillage(a) && a.quotaKey === quotaKey && a.outcome !== 'expired');
+  return !other && addresses.citizen(wallet) === address ? { wallet } : null;
+}
+
+/** What became of `attempt` (`fateOf`); for a free Join or first village that never landed also its `place`, and "unknown" while that cannot be read. */
+async function attemptFate(ctx, attempt) {
+  // (an old gateway's village, closed as never landed by the same proof: only its place is still to be looked at)
+  const answer = !isOpen(attempt) ? { fate: attempt.outcome } : await fateOf(ctx.connection, {
+    signature: attempt.signature,
+    lastValidBlockHeight: attempt.lastValidBlockHeight,
+    slotFloor: landingFloor(attempt),
+  }, { fullHistory: Boolean(ctx.fullHistory) });
+  if (answer.fate !== 'expired' || !owesPlace(ctx, attempt)) return answer;
+  try { return { ...answer, place: await placeFree(ctx, attempt) }; }
+  catch (e) { return { fate: 'unknown', why: `what its wallet has could not be read: ${e.message}`, commitment: null, queryFailed: true }; }
+}
+
+/** Ask the chain about each of `attempts` and close it with its final outcome; no outcome yet: `undecided` says what then. → is any of them final now? */
+async function settleEach(ctx, attempts, undecided) {
+  let final = false;
+  for (const attempt of attempts) {
+    const open = isOpen(attempt), answer = await attemptFate(ctx, attempt);
+    if (open ? !isOpen(attempt) : !isOldVillage(attempt)) { final = true; continue; }   // (another request, or settleOpenSends, closed it meanwhile)
+    if (!RELAY_OUTCOMES.includes(answer.fate)) { undecided(attempt, answer); continue; }
+    try { closeAttempts(ctx, [[attempt, answer.fate, answer.place]]); } catch {
+      throw new RouteError(503, 'cannot durably record the final relay outcome', 'RelayPending', { signature: attempt.signature });
+    }
+    final = true;
+  }
+  return final;
+}
+
 /** RPC acknowledgement is submission, not finality. Block another sponsor
  * write on the same fee payer until its signed attempts have a finalized or
  * proven-expired chain outcome (Q-RPB-1 ★(c), Q-RPB-2 ★(a)). */
-async function requireNoUnfinalizedRelaySend(ctx, feePayer = null) {
-  const attempts = ctx.store.state.relayPending ??= {};
-  for (const attempt of Object.values(attempts)) {
-    if (attempt.status === 'finalized' || !attemptMatchesPayer(attempt, feePayer)) continue;
-    const { fate } = await fateOf(ctx.connection, {
-      signature: attempt.signature,
-      lastValidBlockHeight: attempt.lastValidBlockHeight,
-      slotFloor: attempt.slotFloor ?? null,
-    }, { fullHistory: Boolean(ctx.fullHistory) });
-    if (fate !== 'landed' && fate !== 'failed' && fate !== 'expired') {
-      throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: attempt.signature });
-    }
-    attempt.status = 'finalized';
-    attempt.outcome = fate;
-    try { ctx.store.save(); } catch {
-      attempt.status = 'unknown';
-      delete attempt.outcome;
-      throw new RouteError(503, 'cannot durably record the final relay outcome', 'RelayPending', { signature: attempt.signature });
-    }
+const requireNoUnfinalizedRelaySend = (ctx, feePayer = null) => settleEach(ctx, openAttempts(ctx.store.state.relayPending ??= {}).filter(a => attemptMatchesPayer(a, feePayer)), attempt => {
+  throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: attempt.signature });
+});
+
+/** About the time from a block to its finality (32 slots): when asking again is worth it. */
+const OWN_SEND_RETRY_SECS = 15;
+/** Reads that fail this often in a row, over at least this long, are no passing trouble: "wait" would then never end. */
+export const UNREAD_TRIES = 5, UNREAD_MS = 300_000;
+/** Open send → since when, and how often, the chain could not be asked about it (this process only). */
+const unread = new WeakMap();
+/**
+ * What became of the free Join or first village this wallet (or device) sent before, if that is still open? Not decided yet:
+ * "wait", because "already used" sends a player without SOL away for good. Past its lifetime with a node that cannot show
+ * what became of it, or that keeps failing to answer: waiting may never help, so the book's own answer stands (it lets a
+ * player with SOL pay for the village). → is any of them final now?
+ */
+const settleOwnSend = (ctx, { kind, wallet, guest }) => settleEach(ctx, Object.values(ctx.store.state.relayPending ??= {}).filter(attempt => {
+  const s = attempt.sponsored;
+  if (s) return s.kind === kind && (s.wallet === wallet || (guest !== null && s.guest === guest));
+  return kind === 'village' && isOldVillage(attempt) && attempt.quotaKey === `citizen:${ctx.addresses.citizen(wallet)}`;
+}), (attempt, { fate, queryFailed }) => {
+  if (queryFailed) {
+    const now = ctx.joinSponsor.now(), u = unread.get(attempt) ?? { since: now, tries: 0 };
+    unread.set(attempt, { since: u.since, tries: u.tries + 1 });
+    if (u.tries + 1 >= UNREAD_TRIES && now - u.since >= UNREAD_MS) return;
+  } else {
+    unread.delete(attempt);
+    if (fate === 'unknown') return;
   }
+  throw Object.assign(new RouteError(503, 'the one sent before has no final outcome yet; nothing was sent now, try again shortly', 'RelayPending', { signature: attempt.signature, retryIn: OWN_SEND_RETRY_SECS }),
+    { headers: { 'Retry-After': String(OWN_SEND_RETRY_SECS) } });
+});
+/**
+ * The book's reservation for a free Join or first village. Only when a limit refuses it is the chain asked about the one
+ * sent before: a place that is free is never made to wait. Landed or failed: that one stays counted, and the refusal stands.
+ * Never landed: its place is free again, and this one may take it. (Such a first refusal is in the book's counters too.)
+ */
+async function reserveFree(ctx, order) {
+  try { return ctx.joinSponsor.reserve(order); } catch (e) {
+    if (!(e instanceof RouteError && e.status === 429 && await settleOwnSend(ctx, order))) throw e;
+  }
+  return ctx.joinSponsor.reserve(order);
+}
+
+/** How often the open sends are looked at together, and when one the chain does not know is asked about in full. */
+export const SETTLE_EVERY_MS = 10_000, SETTLE_ASK_AFTER_MS = 90_000, SETTLE_ASK_AGAIN_MS = 600_000;
+/**
+ * Close the open sends the chain has an answer for, all with ONE status read. Before, only the next transaction with the
+ * same payer did that, so a payer kept its open send until a player drew it and was refused. A send the chain does not
+ * know is given to `fateOf` (one per round, after its lifetime): it is closed only on proof, never on time alone. A round
+ * with no such send looks at one first village an old gateway lost instead.
+ * Started by GET /f/relay and not waited for; at most one at a time. → how many were closed.
+ */
+export async function settleOpenSends(ctx, now = Date.now()) {
+  const w = ctx.relaySettle ??= { at: -Infinity, running: false, ask: new Map() };
+  if (w.running || now - w.at < SETTLE_EVERY_MS) return 0;
+  const open = openAttempts(ctx.store.state.relayPending).slice(0, 256);   // (the status read's own limit)
+  const old = Object.values(ctx.store.state.relayPending ?? {}).filter(a => !isOpen(a) && isOldVillage(a) && owesPlace(ctx, a) && !(w.ask.get(a.signature) > now));
+  if (!open.length && !old.length) return 0;
+  w.running = true; w.at = now;
+  try {
+    const rows = !open.length ? [] : (await ctx.connection.getSignatureStatuses(open.map(a => a.signature), { searchTransactionHistory: true }))?.value ?? [];
+    const closed = [], silent = [];
+    open.forEach((a, i) => {
+      if (rows[i]?.confirmationStatus === 'finalized') closed.push([a, rows[i].err ? 'failed' : 'landed']);
+      else if (!rows[i]) { if (!w.ask.has(a.signature)) w.ask.set(a.signature, now + SETTLE_ASK_AFTER_MS); silent.push(a); }
+    });
+    const due = silent.filter(a => w.ask.get(a.signature) <= now).sort((a, b) => w.ask.get(a.signature) - w.ask.get(b.signature))[0] ?? old[0];
+    if (due) {
+      w.ask.set(due.signature, now + SETTLE_ASK_AGAIN_MS);
+      const { fate, why, place } = await attemptFate(ctx, due);
+      if (RELAY_OUTCOMES.includes(fate)) closed.push([due, fate, place]);
+      else if (fate === 'unknown') ctx.log?.(`f/relay: the outcome of ${due.kind} ${due.signature} stays unknown (${why}); ${!isOpen(due) ? 'its place stays used' : due.feePayer ? `payer ${due.feePayer} is held back` : 'it names no payer, so ALL payers are held back'}`);
+    }
+    const still = closed.filter(([a]) => isOpen(a) || isOldVillage(a));
+    if (still.length) closeAttempts(ctx, still);
+    for (const [a] of closed) w.ask.delete(a.signature);
+    return still.length;
+  } finally { w.running = false; }
 }
 
 function unfinalizedRelaySend(attempts, feePayer = null) {
-  return Object.values(attempts).find(attempt => attempt.status !== 'finalized' && attemptMatchesPayer(attempt, feePayer)) ?? null;
+  return openAttempts(attempts).find(attempt => attemptMatchesPayer(attempt, feePayer)) ?? null;
 }
 
 /** The game day and the lamport cap for quotas, from the chain. */
@@ -189,11 +341,16 @@ async function quotaFrame(ctx) {
  * right before the bytes leave (the agent wallet re-checks its mode and
  * records the signature) whose throw refuses the transaction, charging
  * nothing. A callback may consume a one-time permission before sending;
- * such a permission remains used if the RPC outcome is ambiguous.
+ * such a permission remains used if the RPC outcome is ambiguous. The send's
+ * record stands in the state by then: a callback that saves the state file
+ * (the operator's book, with its count) returns it as `saved`, and both are
+ * on file in one write. `sponsored`: the receipt of a free Join or first
+ * village (join-sponsor.mjs); it stays in the record until that is closed.
  * `viaAgent`: the agent gateway's own path (see AgentKeyDirect).
  * `feeOnly` (item25-actions): the fee payer may lose the fee and nothing more (the drain guard's allowance is 0).
+ * `sign`: puts the relay keys' signatures on the message (a test that may use no key passes its own; no route does).
  */
-export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', lastValidBlockHeight, onSent, beforeSend, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false }) {
+export async function sponsor(ctx, req, { tx, wire, shape, requester = null, requesterCitizenAddr = null, extraSigners = [], limitKind = 'relay', onSent, beforeSend, sponsored = null, extraAllowance = 0n, viaAgent = false, turnSource = null, feeOnly = false, sign = signAs }) {
   const { pool, connection, chain, quota, relayed, limiter, blockhashes } = ctx;
   checkRelayShape(shape, { pool, addresses: ctx.addresses });
   // An operator-run agent's key acts only through the agent wallet (its policy and budget), never around it.
@@ -202,7 +359,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   }
   // Signature first: a forged transaction naming someone's key costs that key nothing.
   if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
-  const replayKey = shape.authority ? `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}` : `msg:${createHash('sha256').update(tx.message).digest('hex')}`;
+  const replayKey = replayKeyOf(tx, shape);
   await requireNoUnfinalizedRelaySend(ctx, shape.feePayer);
   const attempts = ctx.store.state.relayPending;
   if (Object.hasOwn(attempts, replayKey)) {
@@ -233,7 +390,7 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
     const citizen = ['FileTicket','FileOutpost'].includes(shape.name) ? await chain.citizen(shape.accounts.citizen) : null;
     // (item25-actions `feeOnly`: an act whose fee the operator's book pays may move nothing beyond the fee — no rent)
     allowance = feeOnly ? 0n : allowanceFor(shape, { season: frame.season, citizen }) + BigInt(extraAllowance);
-    key = quotaKeyOf(shape, { requesterCitizen: settleCitizen, ip: req.ip });
+    key = quotaKeyOf(shape, { requesterCitizen: settleCitizen }) ?? quota.addressKey(addressBucket(req.ip), frame.day);
     quota.check(key, { day: frame.day, lamports: allowance, lamportsCap: frame.lamportsCap, genesisTs: frame.genesisTs });
     // One action per resident per bell: the chain's bell of the chain's clock (the same reads as the quota day). Claimed
     // synchronously after the last await above, so concurrent writers for one resident cannot both pass.
@@ -256,15 +413,18 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   let post;
   let signed;
   try {
-    signed = signAs(tx, [pool.keypair(shape.feePayer), ...extraSigners]);
+    signed = sign(tx, [pool.keypair(shape.feePayer), ...extraSigners]);
     // The fee payer's balance around the simulation: the larger reading, so a
     // top-up landing in between can never hide a drain (it can only refuse).
     const balance = async () => BigInt(await connection.getBalance(new PublicKey(shape.feePayer), 'confirmed'));
-    const before = await balance();
-    const sim = await simulateWatching(connection, signed, [shape.feePayer], ctx.programId);
-    const after = await balance();
-    post = sim.post[0];
-    moved = drainGuard({ pre: before > after ? before : after, post, fee: feeOf(shape), allowance });
+    const m = await measureOrder(async () => {
+      const before = await balance();
+      const sim = await simulateWatching(connection, signed, [shape.feePayer], ctx.programId);
+      const after = await balance();
+      return { pre: before > after ? before : after, post: sim.post[0] };
+    }, feeOf(shape) + allowance);
+    post = m.post;
+    moved = drainGuard({ pre: m.pre, post, fee: feeOf(shape), allowance });
   } catch (e) {
     quota.refund(key, { day: frame.day, lamports: allowance });
     release();
@@ -273,32 +433,43 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   // Charged: the transaction and the lamports it really moves.
   quota.refund(key, { day: frame.day, lamports: allowance - moved, txs: 0 });
   if (post !== null) pool.note(shape.feePayer, post);
-  let expiry;
+  let expiry, mine = null, onFile = false;
   const signedSignature = signatureOf(signed);
   try {
     // Read again right before the bytes leave: a transfer that landed while this request was simulated refuses it.
     const late = await residentRefusal(ctx, residentCitizen, shape.authority);
     if (late) throw residentRouteError(late);
-    expiry = await blockhashes.expiryOf(tx.recentBlockhash, lastValidBlockHeight);
+    // (without the client's own `lastValidBlockHeight`: a too low one would let this send count as expired while it can
+    //  still land. For a blockhash this relay does not know, the latest one's bound is never too low.)
+    expiry = await blockhashes.expiryOf(tx.recentBlockhash);
+    // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)).
+    const slotFloor = await slotFloorOf(connection);
     // Another request may have reached sendRawTransaction while this one
     // simulated. Check again immediately before the durable attempt write.
     const pending = unfinalizedRelaySend(attempts, shape.feePayer);
     if (pending) throw new RouteError(503, 'a prior relay send has no finalized outcome; new writes are paused', 'RelayPending', { signature: pending.signature });
-    beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry });
+    // (closed records whose bytes the chain itself refuses by now make room for the new one)
+    pruneClosed(attempts, expiry);
+    // The record comes first and the operator's count with it, nothing awaited, in ONE write: a gateway that died between two
+    // would keep a place as used, with no record to prove by that nothing left.
+    // (a send charged to an address says only that: neither the record nor the log says which, or has its tag)
+    mine = attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
+      feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: chargedTo(key), day: frame.day, moved: String(moved), ...(sponsored ? { sponsored } : {}) };
+    if (isOldVillage(mine)) mine.gaveBack = false;   // (a village that is not counted as anybody's first has nothing to give back)
+    onFile = beforeSend?.({ signature: signedSignature, lastValidBlockHeight: expiry })?.saved === ctx.store;
   } catch (e) {
     // Every failure above is before the RPC call; these bytes were not sent.
+    if (mine) delete attempts[replayKey];
     quota.refund(key, { day: frame.day, lamports: moved });
     release();
     throw e;
   }
-  // Read finalized slot floor before RPC so fateOf can later prove expiry if dropped (Q-RPB-2 ★(a)).
-  const slotFloor = await slotFloorOf(connection);
   // Store the signed signature before RPC. A timeout cannot establish that
   // the transaction was not sent; the quota and replay lock remain held.
-  attempts[replayKey] = { status: 'unknown', signature: signedSignature, lastValidBlockHeight: expiry,
-    feePayer: shape.feePayer, slotFloor, kind: shape.name, quotaKey: key, day: frame.day, moved: String(moved) };
-  try { ctx.store.save(); } catch {
-    throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
+  if (!onFile) {
+    try { ctx.store.save(); } catch {
+      throw new RouteError(503, 'cannot durably record a signed relay attempt', 'RelayPending', { signature: signedSignature });
+    }
   }
   ctx.sent.set(signedSignature, { lastValidBlockHeight: expiry, kind: shape.name });
   turn?.sent(signedSignature);   // (from here the bytes may leave: the resident's turn is spent)
@@ -311,13 +482,14 @@ export async function sponsor(ctx, req, { tx, wire, shape, requester = null, req
   if (signature !== signedSignature) {
     throw new RouteError(504, 'RPC returned a different signature; relay send outcome is unknown', 'RelayOutcomeUnknown', { signature: signedSignature });
   }
-  attempts[replayKey].status = 'submitted';
+  // (its outcome may be known already, when this answer was slow: a closed record stays closed, on file or gone by now)
+  if (mine.status !== 'finalized') mine.status = 'submitted';
   try { ctx.store.save(); } catch {
-    attempts[replayKey].status = 'unknown';
+    if (mine.status === 'submitted') mine.status = 'unknown';
     throw new RouteError(503, 'cannot durably record relay submission', 'RelayPending', { signature: signedSignature });
   }
   onSent?.({ signature, moved });
-  ctx.log?.(`f/relay ${shape.name} ${signature} (fee payer ${shape.feePayer}, quota ${key}, moved ${moved})`);
+  ctx.log?.(`f/relay ${shape.name} ${signature} (fee payer ${shape.feePayer}, quota ${chargedTo(key)}, moved ${moved})`);
   return { ok: true, signature };
 }
 
@@ -357,32 +529,51 @@ export function guestOf(tx, b) {
  */
 const CITIZEN_BYTES = layoutOf('Citizen').size;
 const HOLDING_BYTES = layoutOf('Holding').size;
-/** How much the cluster's rent of `bytes` exceeds the model's `model` (0n when it does not, or the read fails); cached 10 min per size. */
+/** How much the cluster's rent of `bytes` exceeds the model's `model` (0n when it does not); read at most every 10 min per size, or 10 s after a read that failed. */
 async function clusterRentExtra(ctx, bytes, model) {
   const now = Date.now();
   const cache = ctx.clusterRentCache ??= new Map();
   const c = cache.get(bytes);
   if (c && now - c.at < 600_000) return c.extra;
-  let extra = 0n;
+  let extra = c?.extra ?? 0n, at = now;
   try {
     const r = await ctx.connection.getMinimumBalanceForRentExemption?.(bytes, 'confirmed');
-    if (Number.isSafeInteger(r) && r > 0 && BigInt(r) > model) extra = BigInt(r) - model;
-  } catch { /* the model figure stands: a too-small allowance can only refuse, never overpay */ }
-  cache.set(bytes, { at: now, extra });
+    extra = Number.isSafeInteger(r) && r > 0 && BigInt(r) > model ? BigInt(r) - model : 0n;
+  } catch { at = now - 590_000; /* the last figure read, or the model's, stands: a too-small allowance can only refuse, never overpay */ }
+  cache.set(bytes, { at, extra });
   return extra;
 }
-/** How much the cluster's rent of a Citizen exceeds the model's (0n when it does not, or the read fails); cached 10 min. */
+/** How much the cluster's rent of a Citizen exceeds the model's. */
 export const clusterCitizenRentExtra = ctx => clusterRentExtra(ctx, CITIZEN_BYTES, CITIZEN_RENT);
 /** item25-1-village: the same for a Holding (the first village's record, or the FileTicket escrow that pays for it). */
 export const clusterHoldingRentExtra = ctx => clusterRentExtra(ctx, HOLDING_BYTES, HOLDING_RENT);
 
+/** What names a transaction in the records: its authority's signature, or (nobody signs a settle) its message. */
+const replayKeyOf = (tx, shape) => (shape.authority ? `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}` : `msg:${createHash('sha256').update(tx.message).digest('hex')}`);
+
 /** A copy of a transaction already sent is answered as one (409 Duplicate), before any sponsor limit is looked at. */
 function refuseKnownCopy(ctx, tx, shape) {
-  const replayKey = `sig:${base58(tx.signatures[tx.signers.indexOf(shape.authority)])}`;
+  const replayKey = replayKeyOf(tx, shape);
   const pending = ctx.store.state.relayPending?.[replayKey];
   if (pending || ctx.relayed.has(replayKey)) {
     throw new RouteError(409, 'this exact transaction was already submitted or remains unresolved', 'Duplicate', pending ? { signature: pending.signature } : {});
   }
+}
+
+/** A send the operator pays for leaves only with this many blocks of its life left: enough for the first leaders and a retry or two. */
+export const LEAST_BLOCKS = 30;
+/**
+ * What the public listener of a live cluster sends at the operator's cost must be able to land: its blockhash is one this
+ * relay gave out (GET /f/relay, as the page and the MCP server use it), with LEAST_BLOCKS left. With an old one of the
+ * sender's own choice a send could be made to expire on purpose, which holds a payer, and a place of the day, until that is
+ * proven. For a player whose wallet took too long this answer is quicker than a send that is lost. (Localnet and the operator
+ * listener: as before.)
+ */
+async function requireFreshBlockhash(ctx, req, tx) {
+  if (req.surface !== 'public' || ctx.cfg.cluster === 'localnet') return;
+  const newest = (await ctx.blockhashes.latest()).lastValidBlockHeight, last = ctx.blockhashes.known.get(tx.recentBlockhash);
+  if (last !== undefined && last - (newest - TX_LIFETIME_BLOCKS) >= LEAST_BLOCKS) return;
+  throw new RouteError(409, 'the transaction\'s blockhash is too old, or not one this relay gave out (GET /f/relay); nothing was sent, build it again with a fresh one', 'BlockhashExpired');
 }
 
 export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
@@ -397,6 +588,7 @@ export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
   // Replay first, so a copy of a Join already sent is answered as one (409 Duplicate), not as a used-up wallet; the
   // sponsor path's own claim below stays the barrier for copies that arrive together.
   refuseKnownCopy(ctx, tx, shape);
+  await requireFreshBlockhash(ctx, req, tx);
   const guest = guestOf(tx, b);
   const fee = feeOf(shape);
   // The drain guard's Join allowance is the MODEL rent of a Citizen (fees.mjs, 5,080 lamports a byte); a cluster whose
@@ -404,11 +596,11 @@ export async function withJoinSponsor(ctx, req, { b, tx, shape, season }, run) {
   // figure, when larger, is allowed on top (and counted against the operator's cap like the rest).
   const extraAllowance = await clusterCitizenRentExtra(ctx);
   const worst = fee + allowanceFor(shape, { season }) + extraAllowance;
-  const ticket = book.reserve({ wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  const ticket = await reserveFree(ctx, { kind: 'join', wallet: shape.authority, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
-    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+    return await run({ extraAllowance, sponsored: ticket.receipt, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
-    ticket.release();   // (a no-op once committed: a Join whose bytes may have left stays counted)
+    ticket.release();   // (a no-op once committed: a Join whose bytes may have left stays counted until the chain proves it never landed)
   }
 }
 
@@ -428,6 +620,8 @@ export async function withActSponsor(ctx, req, { tx, shape }, run) {
     throw new RouteError(403, 'relay refused: this relay does not pay act fees on this cluster (the operator has not turned on --sponsor-acts)', 'SponsorActOff');
   }
   if (shape.authority && !signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
+  refuseKnownCopy(ctx, tx, shape);
+  await requireFreshBlockhash(ctx, req, tx);
   const fee = feeOf(shape);
   const ticket = book.reserveAct({ wallet: shape.authority ?? 'settle', ip: req.ip ?? null, worstLamports: fee });
   try {
@@ -437,20 +631,27 @@ export async function withActSponsor(ctx, req, { tx, shape }, run) {
   }
 }
 
+/** When to ask again for a player whose record this relay could not see. */
+const RECORD_RETRY_SECS = 5;
 /**
  * item25-1-village: the player's FIRST village, when this relay sponsors it — `{citizen, wallet}` for a PlaceHome or
  * FileTicket (not wrapped: an NFT resident's keeps the ordinary path) whose Citizen is this season's canonical Citizen of
  * its stored wallet and holds no village yet (HOLDINGS_N 0); else null (the ordinary path, as before). The wallet read
  * from the chain — not the signing key, which may be a session key — is what "once per wallet" counts.
+ * A record that could not be read, or is not there yet (a node that has not seen the Join), says neither: the ordinary path
+ * pays no rent and would refuse an honest newcomer for good, as a wrong transaction. So "try again"; nothing is held or sent.
  */
 export async function firstVillageOf(ctx, shape) {
   if (!ctx.joinSponsor?.limits?.firstVillage || shape.wrapper) return null;
   if (shape.tag !== PLACE_HOME_TAG && shape.tag !== FILE_TICKET_TAG) return null;
   const addr = shape.accounts?.citizen;
   if (typeof addr !== 'string') return null;
-  let c;
-  try { c = await ctx.chain.citizen(addr); } catch { return null; }
-  if (!c) return null;
+  let c = null, why = 'is not there yet (a village comes after the Join)';
+  try { c = await ctx.chain.citizen(addr); } catch { why = 'could not be read'; }
+  if (!c) {
+    throw Object.assign(new RouteError(503, `the player's record ${why}; nothing was sent, try again shortly`, 'Unavailable', { retryIn: RECORD_RETRY_SECS }),
+      { headers: { 'Retry-After': String(RECORD_RETRY_SECS) } });
+  }
   const wallet = base58(c.WALLET);
   if (ctx.addresses.citizen(wallet) !== addr) return null;
   if (Number(c.HOLDINGS_N) !== 0) return null;
@@ -466,6 +667,7 @@ export async function firstVillageOf(ctx, shape) {
 export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run) {
   if (!signedBy(tx, shape.authority)) throw new RouteError(400, 'the authority\'s signature is missing or invalid', 'BadSignature');
   refuseKnownCopy(ctx, tx, shape);
+  await requireFreshBlockhash(ctx, req, tx);
   const guest = guestOf(tx, b);
   const season = await ctx.chain.season();
   const fee = feeOf(shape);
@@ -479,9 +681,9 @@ export async function withVillageSponsor(ctx, req, { b, tx, shape, first }, run)
     return (cluster > escrow ? cluster - escrow : 0n) - model;
   })();
   const worst = fee + model + extraAllowance;
-  const ticket = ctx.joinSponsor.reserve({ kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
+  const ticket = await reserveFree(ctx, { kind: 'village', wallet: first.wallet, ip: req.surface === 'public' ? req.ip : null, guest, worstLamports: worst });
   try {
-    return await run({ extraAllowance, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
+    return await run({ extraAllowance, sponsored: ticket.receipt, beforeSend: () => ticket.commit(), onSent: ({ moved }) => ticket.settle(fee + BigInt(moved)) });
   } finally {
     ticket.release();   // (a no-op once committed)
   }
@@ -499,7 +701,8 @@ export const relayRoutes = {
     } catch (e) {
       if (!(e instanceof RouteError)) throw e;
     }
-    return { body: { feePayer: ctx.pool.draw().publicKey.toBase58(), blockhash, lastValidBlockHeight, programId: ctx.programId, quota: quotaView } };
+    settleOpenSends(ctx).catch(e => ctx.log?.(`f/relay: the open sends could not be settled: ${e.message}`));
+    return { body: { feePayer: ctx.pool.draw({ avoid: busyPayers(ctx.store?.state?.relayPending) }).publicKey.toBase58(), blockhash, lastValidBlockHeight, programId: ctx.programId, quota: quotaView } };
   },
 
   'GET /f/sponsor/join': async ctx => ({ body: ctx.joinSponsor ? ctx.joinSponsor.publicView() : { on: false } }),
@@ -509,13 +712,14 @@ export const relayRoutes = {
     const { wire, tx, shape } = await parseAndClassify(ctx, b);
     if (shape.tag === JOIN_TAG || shape.wrapper === 'JoinResident') throw new RouteError(400, 'relay refused: a Join goes through POST /f/join', 'RelayRejected');
     // item25-1-village: the player's first village, when the operator pays for it (else the ordinary path, unchanged)
-    const first = await firstVillageOf(ctx, shape);
+    // (whose record cannot be read now; one that was already sent is still answered as such, not "nothing was sent")
+    const first = await firstVillageOf(ctx, shape).catch(e => { refuseKnownCopy(ctx, tx, shape); throw e; });
     if (first) {
-      return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+      return { body: await withVillageSponsor(ctx, req, { b, tx, shape, first }, hooks => sponsor(ctx, req, { tx, wire, shape, ...hooks })) };
     }
     refusePublicRelayOutsideCap(ctx, req);
     const requester = shape.kind === 'settle' ? requesterOf(tx, b) : null;
-    return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+    return { body: await withActSponsor(ctx, req, { tx, shape }, hooks => sponsor(ctx, req, { tx, wire, shape, requester, requesterCitizenAddr: b.citizen ?? null, ...hooks })) };
   },
 
   'POST /f/join': async (ctx, req) => {
@@ -530,7 +734,7 @@ export const relayRoutes = {
     const named = shape.accounts.join_gate;
     if (!gated) {
       if (named !== undefined) throw new RouteError(400, 'relay refused: this season has no join gate; leave the gate account out', 'RelayRejected');
-      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight, ...hooks })) };
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, limitKind: 'join', ...hooks })) };
     }
     if (named !== gate) throw new RouteError(400, 'relay refused: the Join must name the season\'s join gate as its last account (GET /f/season)', 'RelayRejected');
     if (!ctx.gateKey || ctx.gateKey.publicKey.toBase58() !== gate) throw new RouteError(503, 'this relay does not hold the season\'s join-gate key', 'GateUnavailable');
@@ -541,10 +745,10 @@ export const relayRoutes = {
     try {
       // ⑰ no AI residents in paid periods: an invite admits an operator member, marked on chain first.
       await markOperatorMember(ctx, shape.authority);
-      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join', lastValidBlockHeight: b.lastValidBlockHeight,
-        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n,
+      return { body: await withJoinSponsor(ctx, req, { b, tx, shape, season }, hooks => sponsor(ctx, req, { tx, wire, shape, extraSigners: [ctx.gateKey], limitKind: 'join',
+        onSent: hooks.onSent, extraAllowance: hooks.extraAllowance ?? 0n, sponsored: hooks.sponsored,
         // (item25-1: the free Join is counted first; an invite whose consume fails after it leaves one Join over-counted, never under)
-        beforeSend: () => { hooks.beforeSend?.(); ctx.invites.consume(nonce); } })) };
+        beforeSend: () => { const counted = hooks.beforeSend?.(); ctx.invites.consume(nonce); return counted; } })) };
     } finally {
       ctx.invites.release(nonce);
     }

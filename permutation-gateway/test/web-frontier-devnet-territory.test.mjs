@@ -24,6 +24,7 @@ import { layoutOf } from '../../permutation-server/web/sdk/frontier/codec.mjs';
 import { rulesetFor } from '../../permutation-server/web/sdk/frontier/profile.mjs';
 import { createDevnetPlayAct, DEVNET_ACT_COMMANDS, DEVNET_TERRITORY_CONTEXT_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { LocalActError, LOCAL_ACT_PRESEND_REFUSALS as GW_PRESEND } from '../src/frontier/local-play-act.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 
 const W = await createEphemeralWallet({ cluster: 'localnet', hostname: '127.0.0.1', localPlay: true });   // (a test wallet; only its key signs)
 const PROGRAM = encode(new Uint8Array(32).fill(0x61)), SEASON_ID = '3', A = seasonAddresses(PROGRAM, SEASON_ID);
@@ -70,7 +71,8 @@ function joined({ holding = row(holdingBytes()), wide = row(new Uint8Array(64)),
     posts.push([origin, path, body]);
     const step = { [DEVNET_ACT_CONTEXT_PATH]: 'context', [DEVNET_ACT_SUBMIT_PATH]: 'submit', [DEVNET_ACT_STATUS_PATH]: 'status' }[path];
     try { return JSON.parse(JSON.stringify(await flow[step](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalActError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalActError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   const deps = (over = {}) => ({ allowed: () => ({ ok: true, relay: ORIGIN }), identity: () => IDENTITY, rulesetHash: () => HASH, signer: () => SIGNER, post, lane: LANE, sign, ...over });
   return { flow, rpc, sent, posts, post, deps, asked };

@@ -98,3 +98,14 @@ export class DailyQuota {
     return { ok: true, remaining: perDay - used - c, resetAt };
   }
 }
+
+/** (2026-12-26) A log that callers cannot fill: `burst` lines at once, then one every `everySecs`; the next line that is written says how many were left out. */
+export function limitedLog(log, { burst = 40, everySecs = 60, now = Date.now } = {}) {
+  const lines = new TokenBuckets({ burst, everySecs, now, maxKeys: 1 });
+  let left = 0;
+  return m => {
+    if (!lines.take('all').ok) { left++; return; }
+    const n = left; left = 0;
+    log(n ? `${m} (${n} lines before this one were left out)` : m);
+  };
+}
