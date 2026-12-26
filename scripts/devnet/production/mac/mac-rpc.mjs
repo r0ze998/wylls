@@ -32,6 +32,7 @@ const WORDS = {
     patience: 'お待ちください。1分ほどかかることがあります。途中で切れたら、ターンを進める係（キーパー）が止まったままかもしれないので、「3 始める」を打ってください。', off: (n) => `${n}は、動いていませんでした。`, ended: (n) => `${n}を止めました。`, returns: (n, p) => `${n}を止めましたが、また始まりました（番号 ${p}）。この道具の知らない物が起こしています。それを止めてから、もう一度「1 止める」を打ってください。`, still: (n, p) => `${n}が、まだ動いています（番号 ${p}）。1分待って、もう一度「1 止める」を打ってください。`,
     ending: (n) => `${n}は、終わるところです。1分待って、もう一度「3 始める」を打ってください。`, broken: (f) => `用意したファイルが使えません（${f}）。もう一度 ask-secrets.mjs rpc を動かしてください。何も変えていません。`,
     apart: 'ターンを進める係（キーパー）と画面用サーバー（ヘラルド）が、別々の RPC に聞くことになっています（「2 切りかえる」か「公開の RPC に戻す」が途中で切れると、そうなります）。このまま始めますが、ページが遅れます。あとで「1 止める」からやり直してください。',
+    half: 'どちらも公開の RPC に聞きますが、契約した会社のアドレスか鍵が、この World のフォルダーにまだ残っているかもしれません（「公開の RPC に戻す」が途中で切れると、そうなります）。このまま始めます。あとで「1 止める」、「公開の RPC に戻す」、「3 始める」の順に打ってください。',
     busy: (l) => `まだ動いています：${l}。先に「1 止める」を打ってください。何も変えていません。`, nothing: '切りかえる先の用意がありません。先に ask-secrets.mjs rpc を動かしてください。何も変えていません。', already: (host) => `もう切りかわっています（${host}）。`,
     switched: (host) => `切りかえました。次に始めるときから、${host} に聞きます。`, backed: '公開の RPC に戻しました。契約した会社のアドレスと鍵は、この World のフォルダーから消しました。', files: (f) => `変えたファイル：${f}`,
     public: 'いまも公開の RPC です。用意していたアドレスは消しました。', lost: '前の設定の控えがないので、戻せません。何も変えていません。',
@@ -47,6 +48,7 @@ const WORDS = {
     patience: 'This can take a minute. If it is cut off, the keeper may be off: then "3 start".', off: (n) => `${n} was not running.`, ended: (n) => `${n} has ended.`, returns: (n, p) => `${n} ended and was started again (${p}), by something that this program does not know. End that first, then "1 stop" once more.`, still: (n, p) => `${n} still runs (${p}). Wait a minute, then "1 stop" once more.`,
     ending: (n) => `${n} is about to end. Wait a minute, then "3 start" once more.`, broken: (f) => `What was prepared cannot be used (${f}). Start ask-secrets.mjs rpc once more. Nothing has changed.`,
     apart: 'The keeper and the herald ask different RPCs now (that is so when "2 switch" or "back" was cut off). They start all the same, but the page falls behind: later, begin again with "1 stop".',
+    half: 'Both ask the public RPC, but the address or the key of the other one may still lie in the run directory (that is so when "back" was cut off). They start all the same: later, "1 stop", "back", "3 start".',
     busy: (l) => `still running: ${l}. First "1 stop". Nothing has changed.`, nothing: 'No RPC is prepared. First: ask-secrets.mjs rpc. Nothing has changed.', already: (host) => `Done already: they ask ${host}.`,
     switched: (host) => `Done. From their next start they ask ${host}.`, backed: 'Both ask the public RPC again. The address and the key of the other one are deleted from the run directory.', files: (f) => `changed: ${f}`,
     public: 'They ask the public RPC as it is. The address that was prepared is deleted.', lost: 'The settings from before are not there, so there is no way back from here. Nothing has changed.',
@@ -147,7 +149,7 @@ async function main(argv) {
       return returned.length ? 1 : 0;
     },
     async start() {
-      if (apart()) say(W.apart); else if (fs.existsSync(F.next)) say(W.unused);
+      const [mine, hers] = asks(); if (mine !== hers) say(W.apart); else if (fs.existsSync(F.next)) say(W.unused); else if (mine && isPublic(mine) && fs.existsSync(F.before)) say(W.half);
       say(W.patience); const failed = [];
       for (const n of ['herald', 'keeper']) {
         if (n === 'keeper' && !repaired()) { if (all(n).length) say(W.old); continue; }
@@ -198,8 +200,8 @@ async function main(argv) {
   const live = () => Object.fromEntries(['keeper', 'herald'].map((k) => [k, of(F[k], (t) => said(k, t))]));
   /** What the two say about the public RPC: as they say it now, and where one names another, as it was kept. */
   const publicWords = (now) => ({ ...json(F.before), ...Object.fromEntries(Object.entries(now).filter(([k, words]) => isPublic(addressIn(k, words)))) });
-  /** Do the two ask different RPCs? (Files that do not say it: that is no reason to start nothing.) */
-  const apart = () => { try { const now = live(); return addressIn('keeper', now.keeper) !== addressIn('herald', now.herald); } catch { return false; } };
+  /** The RPC that each of the two asks, the keeper first. (Files that do not say it: that is no reason to start nothing.) */
+  const asks = () => { try { const now = live(); return ['keeper', 'herald'].map((k) => addressIn(k, now[k])); } catch { return []; } };
   /** Has everything ended that would go on with the old lines? */
   const still = () => { const l = ['herald', 'keeper'].filter((n) => (n === 'herald' || repaired()) && (all(n).length || loaded(n))); if (l.length) say(W.busy(l.map((n) => W[n]).join(W.and))); return !l.length; };
   /** Every file that names the RPC: [whose words, the file]. */
@@ -211,7 +213,8 @@ async function main(argv) {
 
   /** The last line. (Not a second time, when it was the last thing said.) */
   const close = (code, tell = say) => { let t = null; try { t = keeperOff(); } catch { /* nobody can say */ } if (t && t !== latest) tell(t); return code; };
-  process.once('SIGINT', () => { console.log(); process.exit(close(130)); });
+  // (`on`, not `once`: a second Ctrl-C, while the last line is worked out, would end this before it is said)
+  process.on('SIGINT', () => { console.log(); process.exit(close(130)); });
   try { const code = await verbs[o.verb](); if (code === 0 && W.next[o.verb]) say(W.next[o.verb]); return close(code); } catch (e) { console.error(`mac-rpc: ${e.message}`); return close(1, console.error); }
 }
 process.exit(await main(process.argv.slice(2)));
