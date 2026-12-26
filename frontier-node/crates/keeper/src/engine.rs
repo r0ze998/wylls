@@ -201,18 +201,27 @@ pub struct EngineParams {
 /// [`EngineParams::housekeeping_sends_per_call`].
 pub const HOUSEKEEPING_SENDS_PER_CALL: u32 = 48;
 
+/// keeper-marches: the writes that bring one army home. A gather waits for
+/// its departure to be settled (`settle-departure`), no turn for its return.
+const HOMECOMING_KINDS: [&str; 2] = ["settle-transit", "exp-settle"];
+
 /// keeper-skip-fix: the order one send call walks its writes in (inside a
 /// rank: [`Engine::send_candidates`]): window-closing and player writes,
-/// then the game's delay writes (beacon, gathers, resolves, skips, settles,
-/// …), then the archive (class D, but rent recovery) and class N
-/// housekeeping last. Before, the walk was by key alone: every
+/// then the game's delay writes (beacon, gathers, resolves, skips, …), then
+/// the armies that go home, then the archive (class D, but rent recovery) and
+/// class N housekeeping last. Before, the walk was by key alone: every
 /// `close-seed:*` and `archive:*` key went out before any `skip:*` one.
+///
+/// keeper-marches: every `settle:*` one did, too. After a stop hundreds of
+/// armies may go home at once; whole passes sent nothing else, and the
+/// provinces, whose turns let the next ones go, stood still.
 pub fn send_rank(kind: &str, class: Class) -> u8 {
     match class {
         Class::W | Class::P => 0,
-        Class::D if kind == "archive" => 2,
+        Class::D if HOMECOMING_KINDS.contains(&kind) => 2,
+        Class::D if kind == "archive" => 3,
         Class::D | Class::O | Class::Test => 1,
-        Class::N => 3,
+        Class::N => 4,
     }
 }
 
@@ -569,6 +578,27 @@ pub fn transient_refusal(code: u32) -> bool {
             | err::SIEGE_BUSY
     )
 }
+
+/// The System program's answer to a transfer of more than the payer has. The
+/// Reveal of an ordinary march pays for its accounts with such a transfer
+/// before it checks anything, and the code reads like `BadData`; the wide one
+/// compares first.
+const SYSTEM_SHORT: u32 = 1;
+
+/// keeper-marches: whether a Reveal was refused because its payer could not
+/// pay for the accounts it creates. That is the wallet's state, not the
+/// march's: the next version draws another one.
+pub(crate) fn payer_short(kind: &str, code: Option<u32>) -> bool {
+    match kind {
+        "reveal" => matches!(code, Some(err::INSUFFICIENT | SYSTEM_SHORT)),
+        "exp-reveal" => code == Some(err::INSUFFICIENT),
+        _ => false,
+    }
+}
+
+/// After so many refusals in a row others do not wait for a write any more
+/// ([`Engine::holds_back`]).
+const PATIENCE: u32 = 2;
 
 /// Kinds the group breaker never closes (time-critical or not a program write).
 fn group_exempt(kind: &str, class: Class) -> bool {
@@ -1058,6 +1088,19 @@ impl Engine {
             },
         );
         true
+    }
+
+    /// keeper-marches: whether [`Self::ensure`] turns `key` away for longer
+    /// than a moment: nobody knows yet what became of the version an earlier
+    /// process sent, or it was refused for good or again and again. A Reveal
+    /// that waits for this one's place goes ahead of it then.
+    pub fn holds_back(&self, key: &str, slot: u64) -> bool {
+        let refused = self.refusals.get(key);
+        let often = self.failures.get(key).is_some_and(|&n| n > PATIENCE);
+        self.held_replans.contains_key(key)
+            || self.adopted_ambiguous.contains(key)
+            || refused.is_some_and(|r| self.refusal_held(r, slot))
+            || (often && self.backoff.get(key).is_some_and(|&s| slot < s))
     }
 
     /// fix-keeper-backoff: one keeper pass begins (the refusal holds count
@@ -1987,7 +2030,7 @@ impl Engine {
         }
         for (k, o) in finished {
             if let Some(p) = self.pending.remove(&k) {
-                let refusal = refusal_of(&o);
+                let refusal = refusal_of(&o).filter(|c| !payer_short(p.spec.kind, *c));
                 let s = self.stats.entry(p.spec.kind.into()).or_default();
                 match &o {
                     Outcome::Landed {
@@ -5910,7 +5953,7 @@ mod tests {
             sp("skip:2,0:50:24".into(), "skip", Class::D);
             sp("reveal:1:2".into(), "reveal", Class::W);
             assert_eq!(send_rank("skip", Class::D), 1);
-            assert_eq!(send_rank("archive", Class::D), 2);
+            assert_eq!(send_rank("archive", Class::D), 3);
             let order = e.send_candidates(None);
             assert_eq!(order[0], "reveal:1:2");
             assert_eq!(order[1], "skip:2,0:50:24");
@@ -5953,6 +5996,29 @@ mod tests {
                 e2.ensure(s, 10);
             }
             assert_eq!(e2.step(&port, &mut payers, None, 10).await.sent, 60);
+        }
+
+        /// keeper-marches: armies that may go home wait for the writes a turn
+        /// waits for, however old their own turn is, and the oldest goes first.
+        #[test]
+        fn armies_go_home_after_what_a_turn_waits_for() {
+            let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+            let order = [
+                ("reveal:1:2", "reveal", Class::W, 9),
+                ("sdep:1:2", "settle-departure", Class::D, 9),
+                ("skip:2,0:50:24", "skip", Class::D, 9),
+                ("exp-settle:x:3", "exp-settle", Class::D, 3),
+                ("settle:9:1", "settle-transit", Class::D, 2),
+                ("settle:1:2", "settle-transit", Class::D, 4),
+                ("archive:7", "archive", Class::D, 1),
+                ("close-seed:7", "close-seed", Class::N, 1),
+            ];
+            for (key, kind, class, bell) in order {
+                let mut s = spec(key, class, abi::tag::SKIP_QUIET);
+                (s.kind, s.bell) = (kind, Some(bell));
+                assert!(e.ensure(s, 10));
+            }
+            assert_eq!(e.send_candidates(None), order.map(|w| w.0));
         }
 
         /// keeper-stall2 (World 3, 12-08): on a public RPC the status cache
