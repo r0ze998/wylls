@@ -24,7 +24,7 @@
 //                            residents or with the wallet that pays the players' fees can wait. On a server switching the tunnel off
 //                            says the same (`systemctl disable --now wylls-tunnel`)
 //   --without NAME           (repeat) a program of this world that this machine runs without, by choice (its key in the world file:
-//                            residents, tunnel …): it is not missed
+//                            residents, tunnel …): it is not missed. When it runs all the same and the door is open, that is a WARN
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
 //   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
@@ -46,7 +46,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow, switchedOff } from './production/status-view.mjs';
 import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, canWait, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forPlayers, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, leftOutLine, marchesCheck, mcpCheck, netError, noAnswer,
-  offLine, overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
+  offLine, overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, runsAs, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WORLD_SCHEMA = 'wylls-watch-world-v1';
@@ -370,8 +370,8 @@ function machinePart(o, world, prev, now, x) {
   if (mark && mark.at === prev?.voided) { checks.push(forgottenMark(mark)); mark = null; }
   const shut = closedDoor({ mark, tunnel: units?.find((u) => switchedOff(u) && u.Id === world.units?.find((s) => s.key === 'tunnel')?.unit) });
   const seen = (spec, c) => { if (c.meant) off.add(spec.key); checks.push(c); };
-  /** Those of `specs` that are asked for. The others are left out by choice; their record goes too, or their return would look like a restart. */
-  const asked = (specs, kind, records) => (specs ?? []).filter((s) => { if (!left.has(s.key)) return true; records[s.key] = null; checks.push(leftOutLine(`${kind}.${s.key}`, s.label ?? s.unit, s.ja)); return false; });
+  /** Those of `specs` that are asked for. The others are left out by choice (`runs`: does this one run all the same?); their record goes too, or their return would look like a restart. */
+  const asked = (specs, kind, records, runs) => (specs ?? []).filter((s) => { if (!left.has(s.key)) return true; records[s.key] = null; checks.push(leftOutLine(`${kind}.${s.key}`, s.label ?? s.unit, s.ja, { runs: runs(s), shut: !!shut })); return false; });
   const counts = {};
   let span = prev?.logs && Object.keys(prev.logs).length ? now - prev.at : null;
   for (const [name, file] of Object.entries(o.logs)) try { const g = logGrowth(file, prev?.logs?.[name]); counts[name] = countRefusals(g.text); logs[name] = g.rec; } catch (e) { checks.push(line('WARN', `log.${name}`, `cannot read the ${name} log (${e.code ?? 'error'})`, `${name}の記録が読めません`)); }
@@ -382,9 +382,9 @@ function machinePart(o, world, prev, now, x) {
     if (t && !span) checks.push(line('WARN', 'rpc.refusals.read', 'the journal could not be read: refused RPC calls are not counted', 'サーバーの記録（journal）が読めず、RPCに断られた回数を数えられません'));
   }
   if (o.refusals || Object.keys(o.logs).length) checks.push(refusalsCheck({ counts, seconds: span, limits: L.refusalsPerHour }));
-  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of asked(world.processes, 'process', processes)) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, limits: L }); processes[spec.key] = r.rec; seen(spec, r.check); } }
+  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'), procs = t === null ? null : parsePs(t); if (procs) for (const spec of asked(world.processes, 'process', processes, (s) => runsAs(s, procs).length > 0)) { const r = processCheck({ spec, procs, prev: processes[spec.key] ?? null, now, shut: !!shut, limits: L }); processes[spec.key] = r.rec; seen(spec, r.check); } }
   // each unit the world names, and any other that failed
-  if (units) { for (const spec of asked(world.units, 'service', services)) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
+  if (units) { for (const spec of asked(world.units, 'service', services, (s) => units.some((u) => u.Id === s.unit && u.ActiveState === 'active'))) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
   const ended = states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧');
   if (ended) { for (const spec of world.jobs ?? []) { const r = jobCheck({ spec, units: ended, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; checks.push(r.check); } checks.push(...strayChecks(ended, world.jobs ?? [])); }
   if (!o.jobs && o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));

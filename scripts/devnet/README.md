@@ -235,13 +235,14 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `clock`: this machine's clock against the date of the RPC's answers. A wrong one makes every other line wrong | 1 minute off | 5 minutes |
 | `residents.act`: minutes since an AI resident's order landed; or since one of them waits for its next start | 120 | 240 (orders only); or one gave up, or nobody acts. While the door is closed (below): a WARN |
 | `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
-| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h, or it would stay down after a restart of the machine); 15 min; 15 GiB | gone, or it dies again and again (4 times within an hour; over when it has run for 20 minutes); 30 min; 5 GiB |
+| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h, or it would stay down after a restart of the machine); 15 min; 15 GiB | gone, or it dies again and again (4 times within an hour; over when nothing has died for 45 minutes); 30 min; 5 GiB |
 | `backup` (with `--backups`): hours since the newest backup here | 3, or there is none | 12 |
 | `job.*` (server): how the last run of what a timer starts ended (the hourly backup) | | it failed: no backup was made, or it was made and not sent away |
 
 The limits and where each comes from: `DEFAULT_LIMITS` in `world-watch-checks.mjs`; a world file can change them (`limits`).
 What is not configured is a WARN, never a silent OK: no wallet list, no public address, no channel, no outside heartbeat.
-A program of the world that this machine runs without is named: `--without residents`. Then nobody misses it.
+A program of the world that this machine runs without is named: `--without residents`. Then nobody misses it. Should it run all the same
+while the door is open, the watch says so once a day (WARN): somebody has started it again, and nobody would hear that it stops.
 The keeper is started again for ever, on a server by its unit and on a Mac by its job, with pauses that grow to five minutes: without it the
 world stands still. So nothing but this watch says that it needs a person.
 An AI resident gave up with `max-turns`? One whose checkout has no `workstreams/13-citizens/resident/devnet/limits.mjs` makes 500 decisions

@@ -616,14 +616,18 @@ test('a program that is left out here by choice (--without) is not missed, and w
   const w4 = loadWorld('4'), herald = heraldFetch(healthy(), { now: NOW }), KEYS = ['process.residents', 'service.residents', 'residents.act'];
   const unit = (Id) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0' }).map(([k, v]) => `${k}=${v}`).join('\n');
   /** One look: all runs, the residents' supervisor only when it has a number (`pid`). */
-  const look = async (more, { pid = null, prev = null } = {}) => { const files = { ps: w4.processes.map((p, i) => (p.key !== 'residents' ? ` ${100 + i} 01:00:00 /x/${p.all.join(' ')}\n` : pid ? ` ${pid} 01:00:00 /x/${p.all.join(' ')}\n` : '')).join(''), units: w4.units.filter((u) => u.key !== 'residents' || pid).map((u) => unit(u.unit)).join('\n\n'), fleet: '{}' };
-    const r = await watch(args('--no-rpc', '--ps', 'ps', '--units', 'units', ...more), w4, prev, quietIo({ fetch: herald, read: (f) => files[f] })), by = (k) => r.report.checks.find((c) => c.key === k);
+  const look = async (more, { pid = null, prev = null } = {}) => { const files = { '/mark': 'repaired', ps: w4.processes.map((p, i) => (p.key !== 'residents' ? ` ${100 + i} 01:00:00 /x/${p.all.join(' ')}\n` : pid ? ` ${pid} 01:00:00 /x/${p.all.join(' ')}\n` : '')).join(''), units: w4.units.filter((u) => u.key !== 'residents' || pid).map((u) => unit(u.unit)).join('\n\n'), fleet: '{}' };
+    const r = await watch(args('--no-rpc', '--ps', 'ps', '--units', 'units', ...more), w4, prev, quietIo({ fetch: herald, read: (f) => files[f], mtime: () => NOW - 7200 })), by = (k) => r.report.checks.find((c) => c.key === k);
     return { state: JSON.parse(JSON.stringify(r.state)), checks: r.report.checks, by, levels: KEYS.map((k) => by(k)?.level), others: r.report.checks.filter((c) => /^(process|service|gateway|residents)\./.test(c.key) && !KEYS.includes(c.key) && c.level !== 'OK').map((c) => c.key) }; };
   const FLEET = ['--supervisor', 'fleet'], LEFT = ['--without', 'residents'];
   assert.deepEqual((await look(FLEET)).levels, ['FAIL', 'FAIL', 'FAIL'], 'nobody said so: it is missed');
-  // left out: whether or not its file is still named, and whether or not it runs all the same
-  for (const [more, o] of [[[...FLEET, ...LEFT], {}], [LEFT, {}], [[...FLEET, ...LEFT], { pid: 200 }]]) { const r = await look(more, o); assert.deepEqual([r.levels, r.others], [['OK', 'OK', 'OK'], []]); for (const k of KEYS) { assert.equal(r.by(k).meant, true, k); assert.match(r.by(k).detail, /by choice \(--without\)/); assert.match(r.by(k).ja, /見張りから外してあります/); }
+  // left out: whether or not its file is still named; and behind a closed door also when it runs all the same
+  for (const [more, o] of [[[...FLEET, ...LEFT], {}], [LEFT, {}], [[...FLEET, ...LEFT, '--door-closed', '/mark'], { pid: 200 }]]) { const r = await look(more, o); assert.deepEqual([r.levels, r.others], [['OK', 'OK', 'OK'], []]); assert.deepEqual(KEYS.map((k) => /before the door opens/.test(r.by(k).detail) && /入口を開ける前に/.test(r.by(k).ja)), [!!o.pid, !!o.pid, false]); for (const k of KEYS) { assert.equal(r.by(k).meant, true, k); assert.match(r.by(k).detail, /by choice \(--without\)/); assert.match(r.by(k).ja, /見張りから外してあります/); }
     const told = { open: Object.fromEntries(KEYS.map((k) => [k, { since: NOW - 7200, runs: 9, told: NOW - 7200, gone: 0, detail: 'd', ja: 'j' }])), warned: {} }, d = decide({ checks: r.checks }, told, NOW); assert.deepEqual([d.items.filter((i) => KEYS.includes(i.key)), KEYS.filter((k) => d.mem.open[k])], [[], []], 'taken out is not mended'); }
+  // somebody has started it again, and the watch still runs with the old settings: nobody would hear that it stops. That is told, once, and is gone when it is put back
+  const again = await look(LEFT, { pid: 200 }), noon = Date.UTC(2026, 11, 26, 3) / 1000, heard = []; let mem = null; assert.deepEqual([again.levels, again.others], [['WARN', 'WARN', 'OK'], []]);
+  for (const k of KEYS.slice(0, 2)) { assert.match(again.by(k).detail, /runs, but it is left out here \(--without\): when it stops, nobody is told\. Put it back/); assert.match(again.by(k).ja, /動いていますが、見張りから外したままです。止まっても、だれにも知らせが来ません/); }
+  for (const [i, r] of [...Array(5).fill(again), ...Array(3).fill(await look([], { pid: 200 }))].entries()) { const d = decide({ checks: r.checks }, mem, noon + i * 300); mem = settle(d.mem, d.items, noon + i * 300); heard.push(...d.items.filter((x) => KEYS.includes(x.key)).map((x) => `${i} ${x.kind} ${x.key}`)); } assert.deepEqual(heard, ['2 warn process.residents', '2 warn service.residents']);
   // it comes back, under another number: that is no "restart"
   const ran = await look([], { pid: 200 }), out = await look(LEFT, { prev: ran.state }); assert.equal((await look([], { pid: 300, prev: ran.state })).by('process.residents').level, 'WARN'); assert.equal((await look([], { pid: 300, prev: out.state })).by('process.residents').level, 'OK');
   // several of them; a name that this world does not have would only seem to be left out
@@ -668,15 +672,17 @@ test('what is started again for ever (the keeper): who hears of it when it dies 
   assert.deepEqual(told(2, { say: words }), ['20 fail']); assert.match(words[0].detail, /^wylls-keeper\.service dies again and again: \d+ times within an hour/); assert.match(words[0].ja, /^kが、落ちては起動し直すことを繰り返しています（1時間に\d+回）$/);
   // one word, whatever its rhythm, by day and by night; no "over" in between
   for (const lives of [40, 180, 300, 600]) for (const from of [undefined, night]) { const l = told(lives, { from }); assert.equal(l.filter((x) => !x.endsWith('warn')).length, 1, `${lives} s: ${l}`); const m = parseInt(l.find((x) => x.endsWith('fail')), 10); assert.ok(m <= 70, `${lives} s: ${l}`); }
-  // … also when only every second look sees a death: over 20 minutes after the last one, not a day later
-  for (const lives of [40, 300, 600]) { const l = told(lives, { mended: 7200, from: night }); assert.deepEqual(l.map((x) => x.split(' ')[1]), ['fail', 'over'], `${lives} s: ${l}`); assert.ok(parseInt(l[1], 10) <= 160, `${lives} s: ${l}`); }
+  // … also when only every second look sees a death: over 45 minutes after the last one, not a day later
+  for (const lives of [40, 300, 600]) { const l = told(lives, { mended: 7200, from: night }); assert.deepEqual(l.map((x) => x.split(' ')[1]), ['fail', 'over'], `${lives} s: ${l}`); const m = parseInt(l[1], 10); assert.ok(m >= 150 && m <= 185, `${lives} s: ${l}`); }
+  // four deaths within an hour begin it; from then on the pauses are longer, and one that lives for a quarter of an hour dies three times an hour or less. It goes on all the same: never "over"
+  for (const lives of [840, 900, 960, 1020, 1080]) for (const from of [undefined, night]) { const l = told(lives, { from, hours: 14 }).filter((x) => !x.endsWith('warn')); assert.deepEqual(l.map((x) => x.split(' ')[1]), ['fail', 'still', 'still'], `${lives} s: ${l}`); }
   // every 20 minutes: most turns are settled in between. A warning, by day
   assert.deepEqual([told(1200).map((x) => x.split(' ')[1]), told(1200, { from: night })], [['warn'], []]);
   // a hiccup of a minute, and one death after a good year, when the pause is the longest: nobody is woken
   assert.deepEqual([told(2, { mended: 650, from: night }), told(2, { mended: 611, n: 40, from: night }), told(2, { mended: 611, n: 40 })], [[], [], []]);
-  // it comes back by itself: over once nothing has died for 20 minutes. A person has started it: over at the second look
+  // it comes back by itself: over once nothing has died for 45 minutes. A person has started it: over at the second look
   const self = told(2, { mended: 7200 }), hand = told(2, { mended: 7200, byHand: true }); assert.deepEqual([self, hand].map((l) => l.map((x) => x.split(' ')[1])), [['fail', 'over'], ['fail', 'over']]);
-  assert.ok(parseInt(self[1], 10) <= 160, self[1]); assert.equal(hand[1], '125 over');
+  assert.ok(parseInt(self[1], 10) <= 185, self[1]); assert.equal(hand[1], '125 over');
   // stopped by a person in the middle of it: it is not running, that is all
   const one = (o, prev) => serviceCheck({ spec, units: [{ Id: spec.unit, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '9', ...o }], prev, now: NOW }), loop = { n: 9, at: Array(9).fill(NOW - 60), loop: 3 };
   assert.match(one({}, loop).check.detail, /again and again/); assert.match(one({ ActiveState: 'inactive', SubState: 'dead' }, loop).check.detail, /is inactive\/dead/); assert.equal(one({ ActiveState: 'inactive', SubState: 'dead' }, loop).rec.loop, 0);
@@ -691,14 +697,14 @@ test('on a Mac only the process number shows it: another one at look after look 
   const told = (pids) => { let rec = null, mem = null; const out = []; pids.forEach((pid, i) => { const now = Date.UTC(2026, 11, 26, 14) / 1000 + i * 300, r = processCheck({ spec, procs: pid ? [{ pid, cmd: '/x/frontier-keeper' }] : [], prev: rec, now }); rec = r.rec && JSON.parse(JSON.stringify(r.rec)); const d = decide({ checks: [r.check] }, mem, now); mem = settle(d.mem, d.items, now); for (const k of d.items) out.push(`${i} ${k.kind} ${/again and again/.test(k.detail) ? 'again' : 'other'}`); }); return out; };
   const n = (from, k, step = 1) => Array.from({ length: k }, (_, i) => from + i * step), same = (pid, k) => Array(k).fill(pid);
   assert.deepEqual(told([...same(5, 3), ...n(10, 20)]), ['7 fail again']);
-  assert.deepEqual(told([...same(5, 3), ...n(10, 20), ...same(99, 12)]), ['7 fail again', '30 over again'], 'its last start stays news for half an hour');
+  assert.deepEqual(told([...same(5, 3), ...n(10, 20), ...same(99, 15)]), ['7 fail again', '33 over again'], 'over once nothing has died for 45 minutes');
   assert.deepEqual(told([5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9, 9]), [], 'four times in 40 minutes, but it ran at every second look');
   assert.deepEqual(told([5, 5, 0, 6, 0, 0, 7, 0, 0, 0]), ['4 fail other']); assert.deepEqual(told([5, 5, 0, 5, 5]), []);
   // the number is a limit of the world like every other, and the watch hands it on
   const w4 = loadWorld('4'), ps = (pid) => w4.processes.map((p, i) => ` ${p.key === 'keeper' ? pid : 100 + i} 01:00:00 /x/${p.all.join(' ')}\n`).join(''), at = async (limits, pid, prev) => { const r = await watch(args('--no-rpc', '--ps', 'ps'), { ...w4, limits: { ...w4.limits, ...limits } }, prev, quietIo({ fetch: async () => { throw new Error('off'); }, read: () => ps(pid) })); return [r.state, r.report.checks.find((c) => c.key === 'process.keeper')]; };
   for (const [limits, level] of [[{}, 'WARN'], [{ diesAnHour: { fail: 1 } }, 'FAIL'], [{ restartMin: 0 }, 'OK']]) { const [first] = await at(limits, 5, null), [, c] = await at(limits, 6, first); assert.equal(c.level, level, JSON.stringify(limits)); }
   // it never came back: then it is not running, and the word for that is another one
-  const gone = processCheck({ spec, procs: [], prev: { pid: 5, since: NOW - 3000, at: Array(5).fill(NOW - 1500), loop: 4 }, now: NOW }); assert.match(gone.check.detail, /is not running/); assert.equal(gone.rec.loop, 0);
+  const gone = processCheck({ spec, procs: [], prev: { pid: 5, since: NOW - 6000, at: Array(5).fill(NOW - 2700), loop: 4 }, now: NOW }); assert.match(gone.check.detail, /is not running/); assert.equal(gone.rec.loop, 0);
 });
 
 test('processes and services: gone, twice, restarted, crashed for good', () => {

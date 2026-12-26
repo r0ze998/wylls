@@ -381,8 +381,13 @@ export const closedLine = (key, shut) => ({ ...check('OK', key, `the door is clo
 const FOR_PLAYERS = new Set(['tunnel', 'gateway', 'residents', 'mcp', 'relay']);
 export const forPlayers = (key) => FOR_PLAYERS.has(key);
 export const offLine = (key, en, ja) => ({ ...check('OK', key, `${en} is off: the door is closed on purpose`, `${ja}は止まっています（入口はわざと閉めてあります）`), meant: true });
-/** A program that this machine runs without, by choice (--without). `meant`: taken out is not mended, so what was told of it before is dropped without a word. */
-export const leftOutLine = (key, en, ja) => ({ ...check('OK', key, `${en} is left out here, by choice (--without)`, `${ja}は、見張りから外してあります（--without）`), meant: true });
+/**
+ * A program that this machine runs without, by choice (--without). `meant`: taken out is not mended, so what was told of it before is dropped without a word.
+ * `runs`: it runs all the same. So somebody has started it again, and nobody would hear that it stops. While the door is closed (`shut`) that can wait.
+ */
+export const leftOutLine = (key, en, ja, { runs = false, shut = false } = {}) => (runs && !shut
+  ? check('WARN', key, `${en} runs, but it is left out here (--without): when it stops, nobody is told. Put it back into the settings of the watch and start the watch anew, or stop it`, `${ja}は動いていますが、見張りから外したままです。止まっても、だれにも知らせが来ません。見張りの設定に戻して、見張り（watch）を入れ直してください。使わないなら、止めてください`)
+  : { ...check('OK', key, `${en} is left out here, by choice (--without)${runs ? '. It runs: put it back before the door opens' : ''}`, `${ja}は、見張りから外してあります（--without）${runs ? '。動いているので、入口を開ける前に戻してください' : ''}`), meant: true });
 /**
  * What is wrong with the residents, or with the wallet that pays the players' fees, while the door is closed: nobody meets them and nobody plays, so it can
  * wait until it opens. It is a line of its own, said by day, that wakes nobody; `meant` drops what was told of it as an alarm, or a repair in which a resident
@@ -460,8 +465,14 @@ export function judgesCheck({ mtime, now, limits = DEFAULT_LIMITS.judgeMin }) {
 
 /** `ps -axo pid=,etime=,command=` text → [{pid, cmd}]. */
 export const parsePs = (text) => String(text).split('\n').map((l) => /^\s*(\d+)\s+\S+\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), cmd: m[2] }));
-/** Nothing has died for so long (seconds): then dying again and again is over. The longest pause between two starts is 5 minutes. */
-const CALM_S = 20 * 60;
+/** Those of `procs` that are the program `spec` (its fields: processCheck). */
+export const runsAs = (spec, procs) => procs.filter((p) => spec.all.every((t) => p.cmd.includes(t)) && !(spec.not ?? []).some((t) => p.cmd.includes(t)));
+/**
+ * Nothing has died for so long (seconds): then dying again and again is over. It begins with four deaths within an hour, while the pauses between two
+ * starts are still short; they grow to 5 minutes, so what lives for 20 minutes each time dies every 25 from then on. Less than that, and "over" would be
+ * told in the middle of it.
+ */
+const CALM_S = 45 * 60;
 /**
  * How often something died that is started again each time. `prev` = {at: when that was seen, one day back; loop: in how many looks it was seen to die
  * too often}, `more` = deaths since the last look. → the same, `hour` = how many within the hour before the last one, and `again`: it dies again and
@@ -482,7 +493,7 @@ function deaths(prev, more, now, limit) {
  */
 export function processCheck({ spec, procs, prev = null, now, shut = false, limits = DEFAULT_LIMITS }) {
   const key = `process.${spec.key}`;
-  const hits = procs.filter((p) => spec.all.every((t) => p.cmd.includes(t)) && !(spec.not ?? []).some((t) => p.cmd.includes(t)));
+  const hits = runsAs(spec, procs);
   if (!hits.length && shut && FOR_PLAYERS.has(spec.key)) return { check: offLine(key, spec.label, spec.ja), rec: null };
   const pid = hits[0]?.pid, changed = !!prev && hits.length > 0 && !hits.some((p) => p.pid === prev.pid), { at, loop, hour, again } = deaths(prev, changed ? 1 : 0, now, limits.diesAnHour);
   const rec = hits.length ? { pid: changed || !prev ? pid : prev.pid, since: changed ? now : prev?.since ?? null, at, loop } : prev && { ...prev, at, loop };

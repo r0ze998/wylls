@@ -10,7 +10,7 @@ In front of each program stands `mac-job.sh`:
 
 - **Never two.** If the program runs already, started by hand, the job stays away. Two keepers with the same keys would work against each other. (The `keeper` job waits beside the other one, and starts its own when that one ends.)
 - **Never after the move.** `state-backup.mjs pack --last` leaves `MOVED-TO-SERVER` in the run directory. While it is there, no program of the world starts here, and the watch stays quiet: the server has its own. A last copy that was cut off before it was whole moved nothing: the jobs see that, and the world goes on here.
-- **Never the old keeper.** The repaired keeper takes the place of the old one under the same name, `bin/frontier-keeper`. The `keeper` job looks into that program each time before it starts it. The one from before the repair stays off, whoever put it there: with SOL in its wallets it would spend them and still not catch up. Its log says so, and `mac-jobs.mjs` says NOTE as long as it lies there. (World 3's keeper is such an older one: start that one by hand.)
+- **Never the old keeper.** The repaired keeper takes the place of the old one under the same name, `bin/frontier-keeper`. The `keeper` job looks into that program each time before it starts its loop, and does not start the one from before the repair: with SOL in its wallets it would spend them and still not catch up. Its log says so, and `mac-jobs.mjs` says NOTE as long as it lies there. **Only the job looks.** A loop that runs already, or that somebody starts by hand, starts whatever lies there: so end the loop before anybody exchanges that program. (World 3's keeper is such an older one: start that one by hand.)
 - **In order.** The keeper, the judges, the gateway, the tunnel and the residents wait until the network and the herald answer. The keeper waits 5 minutes, and then starts all the same: with an RPC of its own it needs neither.
 - **The keeper never gives up.** Its loop does, after five quick deaths, and without the keeper the world stands still. So its job starts the loop anew: after 1 minute, then 2, then 4, and from then on every 5, and each time it asks first whether it may (the three "never" above). The watch tells you when it dies again and again.
 
@@ -69,10 +69,19 @@ Before it starts, in this order:
 
 1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
 2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
-3. **Four jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. (When the herald is exchanged, its job does not take over by itself: "A job that stayed away", above.) Copy only these four. Whatever lies in `~/Library/LaunchAgents` starts at the next login; so `tunnel`, `gateway`, `residents` and `mcp` wait until the game opens again. **`keeper` comes last: to load it is to start the keeper of the repair.** Loaded earlier, it would start that one as soon as it lies in the run directory and the old one has ended, before anybody said so. (The old one it does not start.) So when the repair says "start the keeper", load this job (`launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.wylls.w4.keeper.plist`) and do not start its loop by hand: a loop alone gives up for good after five quick deaths.
+3. **Four jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. (When the herald is exchanged, its job does not take over by itself: "A job that stayed away", above.) Copy only these four. Whatever lies in `~/Library/LaunchAgents` starts at the next login; so `tunnel`, `gateway`, `residents` and `mcp` wait until the game opens again. **`keeper` comes last, when the repaired keeper runs and turns are settled again.** The repair starts that one by hand, with its loop. Then copy this job too, and load it (`launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.wylls.w4.keeper.plist`): it waits beside the loop, and takes over when that one ends. A loop alone gives up for good after five quick deaths. Do not load it earlier: it would start the repaired keeper as soon as that one lies in the run directory and no other runs, before anybody said so. (The old one it does not start.)
 4. **The herald hears the keeper** (`--keeper-health`, above): without it nobody sees how much money is left. **And it asks the same RPC.** If the keeper gets an RPC of its own for the repair, the herald gets the same one ("An RPC of its own", below, does both). On the public RPC it reads less than such a keeper writes: the page would fall hours behind, and the watch with it, while the repair goes well. `mac-jobs.mjs` says NOTE as long as the two differ.
 5. **The watch knows that the door is closed**: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game, and never that all is well again. Delete the file when you open the door. (The game opens for strangers all the while? Then leave this out.)
-6. **The AI residents are left out**: `"residents": null` in your settings, as in the example. Each of them stops for good after 500 decisions, and that is no part of the repair. (So it is in every version before #1054. From the one that has `workstreams/13-citizens/resident/devnet/limits.mjs` on there is no such limit.) Put them back when they act again, that is after they were started with a version without that limit: fill in `"residents"`, make the jobs anew, load `residents`, and load `watch` anew (`bootout`, then `bootstrap`). If they are in your settings all the same, then behind a closed door one that has stopped is a quiet message of its own, once a day; with the door open it is an alarm.
+6. **The AI residents are left out**: `"residents": null` in your settings, as in the example. Each of them stops for good after 500 decisions, and that is no part of the repair. (So it is in every version before #1054. From the one that has `workstreams/13-citizens/resident/devnet/limits.mjs` on there is no such limit.) If they are in your settings all the same, then behind a closed door one that has stopped is a quiet message of its own, once a day; with the door open it is an alarm.
+
+    **Put them back when they act again**, that is after they were started with a version without that limit. Fill in `"residents"`, make the jobs anew (step 1 above), copy the files of `residents` and `watch` to `~/Library/LaunchAgents`, and load `residents`. **Then load `watch` anew.** The one that is loaded still has the old settings: with those nobody hears that the residents stop.
+
+    ```
+    launchctl bootout gui/$UID/local.wylls.w4.watch
+    launchctl bootstrap gui/$UID ~/Library/LaunchAgents/local.wylls.w4.watch.plist
+    ```
+
+    If this was forgotten, the watch says so itself, once a day, as soon as the door is open.
 7. **Ask whether all of it is so**, five minutes after the last change (this only reads, and starts nothing):
 
     ```
@@ -80,6 +89,8 @@ Before it starts, in this order:
     ```
 
     It says, as the watch saw it last, whether 1, 4, 5 and 6 are so and the watch itself runs, names whatever else is broken and would ring on through the repair, and answers in its last line whether it can begin. It cannot see 2, nor whether the other three jobs of 3 are loaded, nor whether both ask the same RPC (4).
+
+    **As long as the old herald runs, the answer is "not yet"**: that one does not pass on what the keeper reports. This is no fault. Ask again five minutes after the new herald has started, before the old keeper is stopped, and go on only when the last line says that it can begin.
 
 What the watch tells you meanwhile (this holds only when the check in 7 said yes):
 
@@ -97,7 +108,7 @@ node scripts/devnet/world-catchup.mjs --world 4
 
 It shows the turns that are still missing, how many were settled in the last hour, the SOL that is left and the SOL that it takes. The last line says it in one sentence: it goes well, it is too slow, or the money ends first. In the keeper's first hour it says that it is too early. "Too slow" means that it takes more than 48 hours; the watch is quiet as long as the turns go up at least twice as fast as the clock. (`--en`: in English. The herald runs without `--keeper-health`? Add `--file <run directory>/keeper-a/keeper.journal.sqlite.health.json`.)
 
-If the keeper is interrupted, its job starts it again with the same journal, and it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
+If the keeper is interrupted, its loop or its job starts it again with the same journal, and it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
 
 It is over when the command says so (`http://127.0.0.1:41240/h/status`: `"settling":{"state":"ok"`). Let the keeper run on. For two more days the SOL in its wallets gets less, and that is no fault: what it left as a deposit comes back 48 hours after each turn was written. That is a part of what went out, not all of it.
 

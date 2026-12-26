@@ -192,6 +192,13 @@ test('mac-job.sh --again (the keeper): a loop that gave up is started again for 
   const d = go(), m = runs(); await until('it runs again', () => runs() > m); fs.writeFileSync(at('MOVED-TO-SERVER'), ''); assert.equal(await d.done, 0); assert.match(d.out, /stays off: the world runs on the server/); const last = runs(); assert.equal(await go().done, 0); assert.equal(runs(), last);
 });
 
+test('mac-job.sh --again: between two starts it waits as long as the guide says, and never less than before', slow, async () => {
+  const dir = mk('pauses'), at = (n) => path.join(dir, n), slept = () => lines(at('slept')); fs.mkdirSync(at('bin')); put(at('ps'), "#!/bin/sh\necho '1 launchd'\n"); put(at('loop.sh'), '#!/bin/zsh\nexit 1\n'); put(at('bin/sleep'), `#!/bin/sh\necho "$1" >> ${at('slept')}\n`);
+  // (its own numbers, no MAC_JOB_AGAIN; a made-up `sleep` writes them down and is over at once)
+  const c = run(path.join(MAC, 'mac-job.sh'), ['keeper', dir, '--unless', 'loop.sh', '--again', '--', ZSH, at('loop.sh')], { PATH: `${at('bin')}:/usr/bin:/bin`, WYLLS_PS: at('ps') }); await until('six pauses', () => slept().length >= 6); process.kill(-c.pid, 'SIGKILL'); await c.done;
+  assert.deepEqual(slept().slice(0, 6), ['60', '120', '240', '300', '300', '300']); assert.match(fs.readFileSync(path.join(MAC, 'README.md'), 'utf8'), /after 1 minute, then 2, then 4, and from then on every 5\b/);
+});
+
 test('mac-job.sh --again: what does not answer holds the keeper up for a while only, and only at its first start; the other programs wait for it', slow, async () => {
   const dir = mk('unanswered'), at = (n) => path.join(dir, n), loop = at('loop.sh'); put(at('ps'), "#!/bin/sh\necho '1 launchd'\n"); put(loop, `#!/bin/zsh\nprint run >> $1\nexit 1\n`);
   const go = (n, ...more) => run(path.join(MAC, 'mac-job.sh'), [n, dir, '--unless', 'loop.sh', ...more, '--wait', `file://${at('nowhere')}`, '--wait', `file://${at('nor-here')}`, '--', ZSH, loop, at(n)], { WYLLS_PS: at('ps'), MAC_JOB_PAUSE: '0.01', MAC_JOB_AGAIN: '0.1' });
