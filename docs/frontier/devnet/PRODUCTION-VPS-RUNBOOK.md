@@ -395,6 +395,8 @@ may still run.
 - **As one tool (p1-vps-migration-blockers)**: `vps-release.mjs activate --release <C2>` verifies the release's sums,
   switches the link by rename, then restarts the **running** units one at a time in the order above (the tunnel and
   the status timer are left alone); each must be active again within `--wait-s` (60 s) and still after a settle time.
+  The herald must also answer before the next one is restarted: it opens its port only when it has gone through its whole
+  history, and the MCP server ends when it starts before that. For this it gets 60 s and one more for every hundred transactions.
   The keeper is stopped, its journal files copied to `/var/lib/wylls/keeper/backup/<stamp>-<from>/`, then started.
   A unit that does not come back → the link goes back and the units already restarted (the dead one included, after
   `reset-failed`) are restarted on the old release, exit 1 (`--no-auto-rollback` keeps the failure for inspection).

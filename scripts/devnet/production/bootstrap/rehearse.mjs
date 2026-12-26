@@ -155,14 +155,16 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     };
     const src = (edits) => Object.fromEntries(Object.entries(edits).map(([f, change]) => [`src/${f}`, change]));
     const older = make('a'.repeat(40), src(OLDER)), broken = make('b'.repeat(40), src(BROKEN));
-    const release = (...a) => [process.execPath, [path.join(repo, 'scripts/devnet/production/vps-release.mjs'), ...a, '--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--wait-s', '10']];
+    const release = (...a) => [process.execPath, [path.join(repo, 'scripts/devnet/production/vps-release.mjs'), ...a, '--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--port-shift', String(shift), ...(a.includes('--wait-s') ? [] : ['--wait-s', '10'])]];
     const health = path.join(root, 'var/lib/wylls/ai-supervisor/supervisor-health.json'), stamp = () => { try { return fs.statSync(health).mtimeMs; } catch { return 0; } };
     const live = async (since) => { for (let i = 0; i < 150 && stamp() <= since; i++) await new Promise((r) => { setTimeout(r, 100); }); const up = await Promise.all(RESTART_ORDER.filter((u) => u !== 'wylls-world-goals.service').map(async (u) => (await run(...systemctl('is-active', u))).status === 0)); return stamp() > since && up.every(Boolean); };
     fs.rmSync(path.join(root, 'var/lib/wylls/ai-supervisor/HALT')); await step('the owner lets the residents act again', ...systemctl('restart', AI));
     const mine = unit(AI), heralds = unit('wylls-herald.service'); let t0 = Date.now();
-    await step('another release is activated: its own residents\' unit comes with it', ...release('activate', '--release', older), { says: /wylls-ai-supervisor\.service is aaaaaaaaa's own now/ });
+    // (its herald has a long history to go through before it answers, and the MCP server, started before that, ends)
+    const slow = path.join(root, '.herald-opens-after'); fs.writeFileSync(slow, '18000');
+    await step('another release is activated, and its herald takes 18 s to its first answer: its own residents\' unit comes with it', ...release('activate', '--release', older, '--wait-s', '60'), { says: /wylls-ai-supervisor\.service is aaaaaaaaa's own now/ });
     check('… the unit is that release\'s, and all services run, the residents\' supervisor too', unit(AI) === fs.readFileSync(at(older, `${P}/systemd/${AI}`), 'utf8') && unit(AI) !== mine && await live(t0));
-    t0 = Date.now(); await step('rollback', ...release('rollback'), { says: new RegExp(`wylls-ai-supervisor\\.service is ${commit.slice(0, 9)}'s own now`) });
+    fs.rmSync(slow); t0 = Date.now(); await step('rollback', ...release('rollback'), { says: new RegExp(`wylls-ai-supervisor\\.service is ${commit.slice(0, 9)}'s own now`) });
     check('… the first release\'s unit is back, and all services run', unit(AI) === mine && await live(t0));
     t0 = Date.now(); await step('a broken release goes back by itself', ...release('activate', '--release', broken), { want: 1, says: /wylls-herald\.service did not come back[\s\S]*as they were: wylls-herald\.service/ });
     check('… its unit is gone again, and all services run', unit('wylls-herald.service') === heralds && await live(t0));

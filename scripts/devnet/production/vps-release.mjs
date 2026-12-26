@@ -39,7 +39,8 @@
 //   activate   --release C: verify the release's sums, put its own unit files (and root's two scripts) in the places of
 //              the installed ones that differ (the old ones → <root>/etc/wylls/backup/<stamp>/), switch
 //              <root>/opt/wylls/current atomically, `systemctl daemon-reload`, then restart the
-//              running services one at a time in start order, each must be active again within --wait-s (default 60).
+//              running services one at a time in start order, each must be active again within --wait-s (default 60),
+//              and the herald must answer: for that it gets longer, the longer its history is.
 //              A unit that does not come back → units and link go back and the restarted units are restarted again
 //              (automatic rollback; --no-auto-rollback keeps the failed state for inspection). The keeper is stopped,
 //              its journal copied to /var/lib/wylls/keeper/backup/<stamp>-<from>/, then started (a newer keeper's
@@ -51,6 +52,7 @@
 //
 //   common:  --root DIR   --dry-run   --world 3|4   --systemctl CMD (default: systemctl when --root is /; under
 //            another --root no service command runs unless --systemctl names a stand-in)   --json
+//            --port-shift N (only with --root): the rehearsal's services listen N ports higher
 //
 // Compared (read 2026-12-23, see the runbook §15): Capistrano's releases/ + current symlink + rollback
 // (github.com/capistrano/capistrano), Ansible's deploy_helper (same layout, keep_releases; github.com/ansible-collections/
@@ -66,7 +68,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { channelOf, holes } from '../alert.mjs';
 import { loadWorld, parseArgs as watchArgs, readWallets } from '../world-watch.mjs';
-import { nameProblem } from './bootstrap/move-lib.mjs';
+import { nameProblem, servicePort } from './bootstrap/move-lib.mjs';
 import { HOST_SCRIPTS, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keeperKnows, keeperReportFits, leftBehind, listFiles, pageProblems, putFiles, writeWhole } from './release-files.mjs';
 import { lintUnit, parseUnit } from './unit-lint.mjs';
 
@@ -79,6 +81,8 @@ export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 export const OPT = '/opt/wylls';
 export const ETC = '/etc/wylls';
 export const KEEPER_STATE = '/var/lib/wylls/keeper';
+/** What the herald has read of the chain (findex/src/archive.rs). */
+export const HISTORY = '/var/lib/wylls/herald/data/findex/archive';
 /** The Rust binaries the units start (linux-release.yml builds exactly these). */
 export const RUST_BINARIES = Object.freeze(['frontier-herald', 'frontier-keeper']);
 export const BUILD_COMMANDS = Object.freeze([
@@ -723,6 +727,25 @@ export function switchLink(ctx, commit) {
   fs.renameSync(tmp, link);
 }
 
+const HERALD = 'wylls-herald.service';
+/** How long the herald may take to its first answer (s): it opens its port when it has gone through its whole store (17 s for World 4's first 7,085 transactions on a Mac, 2026-12-27; four times that is waited for). */
+export function heraldPatience(ctx) { let n = 0; try { n = JSON.parse(fs.readFileSync(ctx.p(`${HISTORY}/manifest.json`), 'utf8')).next_seq; } catch { /* an empty one */ } return 60 + Math.ceil(n / 100); }
+
+/** Does the herald that was just started answer? Asked for `waitS` seconds at most, and no longer than it runs. (A host without a HERALD_PORT: nothing to ask.) */
+function heraldAnswers(ctx, waitS) {
+  let port; try { port = parseEnv(fs.readFileSync(ctx.p(`${ETC}/world.env`), 'utf8')).HERALD_PORT; } catch { /* no settings */ }
+  if (!port) return true;
+  const url = `http://127.0.0.1:${servicePort(Number(port), { real: ctx.root === '/', portShift: ctx.o.portShift })}/h/status`;
+  const ask = `fetch('${url}', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`;
+  for (let t = 0; t <= waitS; t += 2) {
+    if ((ctx.o.spawn ?? spawnSync)(process.execPath, ['-e', ask]).status === 0) return true;
+    if (ctx.sc('is-active', HERALD).status !== 0) return false;
+    if (!t) ctx.say('NOTE', 'restart', `${HERALD} goes through its whole history before it answers (${waitS} s at most)`);
+    ctx.sleep(2000);
+  }
+  return false;
+}
+
 /**
  * Restart the running units of RESTART_ORDER one at a time (and one that died and waits for systemd's next start: it is meant to run) → {restarted: [...], failed: unit | null, journalBackup}.
  * `must`: units to bring up even when they are not running now (a rollback: the units the failed upgrade restarted,
@@ -730,11 +753,10 @@ export function switchLink(ctx, commit) {
  */
 function restartAll(ctx, { from, backupJournal, must = [] }) {
   const { o, say, sc } = ctx;
-  const waitS = Number(o.waitS ?? 60);
   const restarted = [];
   let journalBackup = null;
   for (const u of RESTART_ORDER) {
-    const active = sc('is-active', u);
+    const waitS = Number(o.waitS ?? (u === HERALD ? heraldPatience(ctx) : 60)), active = sc('is-active', u);
     if (active.status === null) { say('PLAN', 'restart', `${u}: restart if active, then wait until active (≤ ${waitS} s)`); continue; }
     // (no service gives up, and its pause may be 5 minutes: left alone it would start on this release unseen, the keeper on the only copy of its journal)
     const waits = active.stdout === 'activating';
@@ -754,6 +776,8 @@ function restartAll(ctx, { from, backupJournal, must = [] }) {
     }
     // a unit that is "active" for a moment and then dies: look once more after the settle time
     if (ok) { ctx.sleep(Number(o.settleMs ?? 3000)); ok = sc('is-active', u).status === 0; }
+    // (the MCP server ends when it starts before the herald answers: a release that is all right would be taken back, and the one before it would fail in the same way)
+    if (ok && u === HERALD) ok = heraldAnswers(ctx, waitS);
     if (!ok) { say('FAIL', 'restart', `${u} did not come back within ${waitS} s (journalctl -u ${u} -n 200)`); return { restarted, failed: u, journalBackup }; }
     say('OK', 'restart', `${u} active`);
   }
@@ -858,7 +882,7 @@ export function status(ctx) {
 
 const FLAGS = { '--root': 'root', '--world': 'world', '--systemctl': 'systemctl', '--commit': 'commit', '--release': 'release', '--to': 'to', '--repo': 'repo', '--out': 'out',
   '--artefact': 'artefact', '--node-tarball': 'nodeTarball', '--node-shasums': 'nodeShasums', '--cloudflared': 'cloudflared', '--cloudflared-sha256': 'cloudflaredSha256',
-  '--wait-s': 'waitS', '--templates': 'templates' };
+  '--wait-s': 'waitS', '--port-shift': 'portShift', '--templates': 'templates' };
 const BOOLS = { '--dry-run': 'dryRun', '--json': 'json', '--skip-npm': 'skipNpm', '--rpc-genesis': 'rpcGenesis', '--no-auto-rollback': 'noAutoRollback',
   '--no-journal-backup': 'noJournalBackup', '--any-arch': 'anyArch', '--any-node': 'anyNode' };
 export const COMMANDS = Object.freeze({ build, stage, install, preflight, activate, rollback, status });
@@ -875,6 +899,7 @@ export function parseArgs(argv) {
   }
   if (o.world !== undefined) { o.world = Number(o.world); if (!WORLDS[o.world]) fail('--world 3 or 4'); }
   if (o.waitS !== undefined && !(Number(o.waitS) >= 2 && Number(o.waitS) <= 600)) fail('--wait-s 2..600');
+  if (o.portShift !== undefined && (path.resolve(o.root ?? '/') === '/' || !(Number(o.portShift) > 0))) fail('--port-shift N is for a rehearsal under --root');
   return o;
 }
 

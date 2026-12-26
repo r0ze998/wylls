@@ -38,11 +38,11 @@ import { keeperChecks } from '../../world-watch-checks.mjs';
 import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { keeperKnows } from '../release-files.mjs';
-import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
+import { activate, context, currentRelease, heraldPatience, HISTORY, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
 import { anotherCopy, answersProblems, bundleProblems, FILL, fillText, historyGap, historyMissing, historyOf, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, settledSince, startsFrom, STATE, STATE_DIRS, STOP_ORDER, triedBefore } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json', HERALD = '/var/lib/wylls/herald', HISTORY = `${HERALD}/data/findex/archive`;
+const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json', HERALD = '/var/lib/wylls/herald';
 const stop = (m) => { throw Object.assign(new Error(m), { code: 'MOVE' }); };
 const readOr = (f, or = null) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return or; throw e; } };
 
@@ -157,8 +157,7 @@ async function heraldProof(t, whole) {
   if (!whole) return '';
   const st = await status(); return notReadYet(st?.ingest) || historyMissing(st, t.world.origin, t.memory().state?.old);
 }
-/** How long the herald may take to its first answer (s): it opens its port when it has gone through its whole store (17 s for World 4's first 7,085 transactions on a Mac, 2026-12-27; four times that is waited for). */
-const patience = (t, o) => { let n = 0; try { n = JSON.parse(t.read(`${HISTORY}/manifest.json`)).next_seq; } catch { /* an empty one */ } return { ...o, waitS: o.waitS ?? 60 + Math.ceil(n / 100) }; };
+const patience = (t, o) => ({ ...o, waitS: o.waitS ?? heraldPatience(t.ctx) });
 const PROOFS = {
   'wylls-keeper.service': (t) => async () => { const r = await t.ask(t.port('KEEPER_API_PORT'), '/v1/status'); return r.status === 401 ? '' : `its API answers ${r.status || 'nothing'} without a token (401 is right)`; },
   'wylls-world4-judges.service': (t, since) => async () => { let at = 0; try { at = fs.statSync(t.ctx.p('/var/lib/wylls/world-goals/answer.json')).mtimeMs; } catch { /* not yet */ } return at >= since ? '' : 'it has not written an answer yet'; },

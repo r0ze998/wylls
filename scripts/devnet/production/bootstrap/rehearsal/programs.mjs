@@ -41,7 +41,7 @@ if (me === 'frontier-herald') {
   const left = () => file('.herald-reads') ?? (gap ? 'unknown' : age() >= late ? 0 : age() < late / 2 ? 'unknown' : 37);
   // (`.herald-knows`: other numbers than its store has, for a herald that knows less)
   const knows = () => { const { firstSlot = list?.cursor.rpc_coverage.first_slot, ...more } = file('.herald-knows') ?? {}; return { ingest: { coverage: list && { state: 'unverifiable', range: { firstSlot, lastSlot: firstSlot + known } }, ...(gap ? { state: 'failing', failures: 1, error: `Port(Unavailable("history gap: the first pull does not reach the origin anchor ${ORIGIN.signature}: the node's history starts at made-up (slot ${begins}); an older range is missing"))` } : {}) }, status: { foldedThrough: known, provinces: list ? 67 : 0, events: '9', ...more } }; };
-  http.createServer(async (q, r) => {
+  const server = http.createServer(async (q, r) => {
     if (q.url.startsWith('/gw/')) { const p = http.request({ host: '127.0.0.1', port: Number(arg('--relay').split(':')[1]), path: q.url.slice(3), method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); p.on('error', () => { r.writeHead(502); r.end(); }); q.pipe(p); return; }
     // (the wide land, not opened yet: what the judges read first)
     if (q.url.startsWith('/h/world/wide')) { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ season: '4', program: PROGRAM, world: 'made-up', entries: [], next: null })); return; }
@@ -50,7 +50,9 @@ if (me === 'frontier-herald') {
     if (q.url === '/h/season') { body.genesisTs = Math.floor(begun / 1000) - 600 * 60; body.latestUnix = Math.floor(Date.now() / 1000) - 2; body.bytes_b64 = record(body.genesisTs); } // (its turns are of today)
     if (q.url === '/h/status') { body.keeper = report(); const k = knows(); Object.assign(body, k.status); Object.assign(body.ingest, k.ingest, { backlog: left() }); }
     r.writeHead(a.status, { 'content-type': 'application/json' }); r.end(JSON.stringify(body));
-  }).listen(Number(arg('--listen').split(':')[1]), '127.0.0.1');
+  });
+  // (it opens its port when it has gone through its whole store: the file `.herald-opens-after` says how long that takes, in ms)
+  setTimeout(() => server.listen(Number(arg('--listen').split(':')[1]), '127.0.0.1'), file('.herald-opens-after') ?? 0);
 } else if (me === 'frontier-keeper') {
   const toml = fs.readFileSync(arg('--config'), 'utf8'), val = (k) => new RegExp(`^${k} = "?([^"\\n]*)"?$`, 'm').exec(toml)?.[1];
   for (const k of ['token_file', 'master_seed_file', 'journal']) { const f = path.join(ROOT, val(k)); need(fs.existsSync(f) && fs.statSync(f).size > 0, `${k} is not there`); if (k === 'journal') fs.accessSync(f, fs.constants.W_OK); }

@@ -16,7 +16,7 @@ A newer release on a server that already runs: put its files into the stage dire
 $N $T/vps-release.mjs activate --release <commit>
 ```
 
-It changes the programs, the unit files and root's two scripts together, keeps the replaced ones in `/etc/wylls/backup/`, restarts one service after the other, and goes back by itself when one does not come up. `$N $T/vps-release.mjs rollback` goes back to the release before. Neither changes a settings file, and neither restarts the tunnel. If the command was cut off (a lost connection without `tmux`), the keeper may be off, and the same command says that nothing is left to switch: `$N $T/bootstrap/world-move.mjs cutover writers --old-machine-stopped --go` starts what is missing.
+It changes the programs, the unit files and root's two scripts together, keeps the replaced ones in `/etc/wylls/backup/`, restarts one service after the other (the herald takes half a minute or more until it answers: it goes through its whole history first), and goes back by itself when one does not come up. `$N $T/vps-release.mjs rollback` goes back to the release before. Neither changes a settings file, and neither restarts the tunnel. If the command was cut off (a lost connection without `tmux`), the keeper may be off, and the same command says that nothing is left to switch: `$N $T/bootstrap/world-move.mjs cutover writers --old-machine-stopped --go` starts what is missing.
 
 ## Every step a person must do
 

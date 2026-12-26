@@ -1,13 +1,15 @@
 // p1-vps-migration-blockers: scripts/devnet/production/vps-release.mjs — the Linux x86_64 VPS build / stage / install /
 // preflight / activate / rollback tool, rehearsed without a VPS. Key-free and offline: every path is under a temp
 // --root, the "repository" is a tiny temp git repo, the binaries are 20-byte stand-ins with real ELF / Mach-O headers,
-// systemctl is an injected function (nothing is spawned for it), the RPC of --rpc-genesis is an injected fetch. No
-// port is bound, no network is used, no real key or URL appears (the "secret" below is made up).
+// systemctl is an injected function (nothing is spawned for it), the RPC of --rpc-genesis is an injected fetch. One
+// port of this machine is bound for a moment (a made-up herald), no network is used, no real key or URL appears (the
+// "secret" below is made up).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -755,6 +757,23 @@ test('activate and rollback: a keeper that died and waits for its next start is 
   dead(); const up = activate(ctxOf(root, { ...o, release: r.c2 })); assert.equal(up.failed, null); assert.ok(up.restarted.includes(K)); assert.deepEqual(acts().slice(-2), ['stop', 'start']); assert.ok(up.journalBackup, 'the journal is kept'); assert.ok(sd.up.has(K));
   dead(); rollback(ctxOf(root, o)); assert.ok(sd.up.has(K)); assert.equal(acts().at(-1), 'restart');
   dieOn[r.c2] = [K]; dead(); const bad = activate(ctxOf(root, { ...o, release: r.c2 })); assert.deepEqual([bad.failed, bad.rolledBack, bad.rollbackFailed], [K, true, null]); assert.ok(sd.up.has(K), 'it runs on the release before');
+});
+
+test('activate: the herald opens its port only when it has gone through its whole history. That is waited for before the next one starts; one that ends meanwhile, or never answers, is no herald', async () => {
+  const r = makeRepo(), root = mk('root'), env = path.join(root, 'etc/wylls/world.env'), history = path.join(root, 'var/lib/wylls/herald/data/findex/archive/manifest.json'), H = 'wylls-herald.service'; stageOne(root, r, r.c1); stageOne(root, r, r.c2);
+  for (const [f, t] of [[env, 'HERALD_PORT=41240\n'], [history, '{"next_seq":7086}\n']]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }
+  const sd = fakeSystemd(root); let answers = 5, asked = [];
+  const o = { systemctl: 'x', portShift: 300, spawn: (cmd, args) => { if (cmd === 'x') return sd.spawn(cmd, args); assert.deepEqual([cmd, args[0]], [process.execPath, '-e']); asked.push(args[1]); sd.calls.push('asked'); if (answers === 'ends') sd.up.delete(H); return { status: asked.length === answers ? 0 : 1 }; } };
+  const run = (how, more) => { answers = how; asked = []; sd.calls.length = 0; const ctx = ctxOf(root, { ...o, ...more }), res = activate(ctx); return [res, sd.calls.filter((c) => !c.startsWith('is-active')).map((c) => c.replace(/wylls-|\.service/g, '')), levels(ctx, 'FAIL')]; };
+  const [up, calls] = run(5, { release: r.c1 }); assert.equal(up.failed, null); assert.deepEqual(calls.slice(0, 9), ['daemon-reload', 'restart herald', ...Array(5).fill('asked'), 'stop keeper', 'start keeper']);
+  // that question, to a herald that answers, to one that does not know yet, and to none
+  const question = asked[0]; assert.match(question, /^fetch\('http:\/\/127\.0\.0\.1:41540\/h\/status'/); let says = 200; const s = http.createServer((q, a) => { a.writeHead(q.url === '/h/status' ? says : 404).end('{}'); }); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  const put = () => new Promise((ok) => { spawn(process.execPath, ['-e', question.replace(':41540/', `:${port}/`)]).on('close', ok); }), { port } = s.address(); assert.equal(await put(), 0); says = 503; assert.equal(await put(), 1); await new Promise((ok) => { s.close(ok); }); assert.equal(await put(), 1);
+  // (60 s, and one more for every hundred transactions; or what the person says)
+  for (const [more, s, times] of [[{}, 131, 66], [{ waitS: 10 }, 10, 6]]) { const [never, , fails] = run('never', { release: r.c2, noAutoRollback: true, ...more }); assert.equal(never.failed, H); assert.equal(asked.length, times); assert.match(fails[0], new RegExp(`herald\\.service did not come back within ${s} s`)); assert.equal(rollback(ctxOf(root, { ...o, spawn: sd.spawn, portShift: 300 })).failed, null); }
+  const [dead] = run('ends', { release: r.c2, noAutoRollback: true }); assert.equal(dead.failed, H); assert.equal(asked.length, 1, 'it is not asked again when it does not run any more');
+  // never the services of this machine
+  sd.up.add(H); assert.throws(() => run(1, { release: r.c1, portShift: undefined }), /needs --port-shift/); for (const a of [['--port-shift', '300'], ['--root', '/', '--port-shift', '300'], ['--root', '/x', '--port-shift', '0']]) assert.throws(() => parseArgs(['activate', ...a]), /rehearsal under --root/);
 });
 
 test('world-move: a service that died and waits for its next start is started at once; and before it is off for good, `back` does not say that the old machine may start', async () => {
