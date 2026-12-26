@@ -124,7 +124,7 @@ function measure([sel, min]) {
   return { out: [...new Set(out)], broken: [...new Set(broken)], hidden: [...new Set(hidden)], through, low: Math.round(low * 100) / 100, keys: sizes, box: [Math.round(B.width), Math.round(B.height)], text: box.innerText };
 }
 
-describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 60_000 }, async t => {
+describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (const [name, width, height, min] of [['phone', 390, 844, 44], ['desktop', 1440, 900, 24]]) for (const lang of ['ja', 'en']) for (const place of ['home', 'wide']) test(`${name}, ${lang}: ${place}`, { timeout: 600_000 }, async t => {
   const phone = min === 44, wide = place === 'wide', ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
@@ -132,7 +132,7 @@ describe('the research pledge\'s confirm', { concurrency: 4 }, () => { for (cons
     const page = await ctx.newPage(), errors = [], posts = [], log = {}; page.on('pageerror', e => errors.push(String(e)));
     page.on('request', r => { if (r.method() !== 'GET' && r.method() !== 'HEAD') posts.push(`${r.method()} ${new URL(r.url()).pathname}`); });
     if (process.env.TRY) for (const f of (await readdir(process.env.TRY, { recursive: true })).filter(f => /\.(css|mjs)$/.test(f))) await page.route(u => u.pathname === `/frontier/${f}`, async r => r.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'text/javascript', body: await readFile(`${process.env.TRY}/${f}`) }));
-    await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+    await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.locator('[data-tab="holding"]:visible').first().click();

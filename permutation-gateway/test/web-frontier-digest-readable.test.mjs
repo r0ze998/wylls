@@ -11,7 +11,7 @@ const css = web('frontier/frontier.css').replace(/\/\*[\s\S]*?\*\//g, ''), src =
 
 test('the mark goes with a nation, not with the end of a line', () => {
   assert.match(src, /const side = \(f, me\) => html`\$\{swatch\(f\)\}\$\{factionName\(f\)\}\$\{nation\(f\) && f === me \? mineMark\(\) : ''\}`/);
-  assert.match(src, /\$\{side\(f\.a, f\.mine \? me : null\)\} \$\{L`対`\} \$\{side\(f\.b, f\.mine \? me : null\)\}\$\{stamp\(f\.bell\)\}/, 'both nations of a pair are drawn the same way');
+  assert.match(src, /\$\{side\(f\.a, f\.mine \? me : null\)\} \$\{L`対`\} <span class="nowrap">\$\{side\(f\.b, f\.mine \? me : null\)\}<\/span>\$\{stamp\(f\.bell\)\}/, 'both nations of a pair are drawn the same way, the second in one piece');
   assert.match(src, /\$\{markedWords\(c, changeText\(c, where\), me\)\}\$\{stamp\(c\.bell\)\}/);
   // drawn in those two places only: once by a pair's nation, twice in a change's words
   assert.equal(src.match(/\bmineMark\(\)/g).length, 3);

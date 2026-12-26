@@ -235,7 +235,7 @@ test('nit-2 "Looking ahead": a player with hosts reads its next host first, then
     setLang(l);
     const withHosts = { ...world({ nowBell: 117 }), demoOutlook: digest };
     assert.deepEqual(waitModel(withHosts).outlook.map(x => x.kind), ['troops', 'science', 'idle'], 'a castle player: its next host leads');
-    const html = String(renderWaitPanel(withHosts, waitModel(withHosts), { open: true }));
+    const html = String(renderWaitPanel(withHosts, waitModel(withHosts), { open: true })).replace(/\u2060/g, '').replace(/\u00a0/g, ' ');
     assert.deepEqual([...html.matchAll(/data-wait-outlook="(\w+)"/g)].map(m => m[1]), ['troops', 'science', 'idle'], 'drawn in that order');
     assert.match(html, l === 'en' ? /data-wait-outlook="troops">Next 200 Spearmen/ : /data-wait-outlook="troops">次の 槍兵 200/);
     const none = { ...world({ entries: [], nowBell: 117 }), demoOutlook: digest };

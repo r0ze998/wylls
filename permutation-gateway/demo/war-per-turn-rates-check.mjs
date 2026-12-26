@@ -32,9 +32,9 @@ const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) f
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 
 /** A rate said by the hour, EN and JA (the words of Q-LPT-8's brief). */
-const HOURLY = /\/h\b|\bper hour\b|\ban hour\b|\bevery hour\b|\bhourly\b|毎時|\/時|1時間に|時間ごと|時間あたり/i;
+const HOURLY = /\/h\b|\bper hour\b|\ban hour\b|\bevery hour\b|\bhourly\b|毎時|\/\u2060?時|1時間に|時間ごと|時間あたり/i;
 /** A rate said by the turn. */
-const PER_TURN = JA ? /\/ターン|毎ターン/ : /\/turn\b|\bper turn\b|\ba turn\b/i;
+const PER_TURN = JA ? /\/\u2060?ターン|毎ターン/ : /\/turn\b|\bper turn\b|\ba turn\b/i;
 const WALLET = /\bwallet\b|\bconnect\b|sign[- ]?up|ウォレット|接続して|登録して/i;
 
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
@@ -176,7 +176,7 @@ if (PARTS.has('war')) {
 if (PARTS.has('classic')) {
   const w = await open('classic=1');
   const { all } = await readRates(w, 'classic');
-  const hourly = linesOf(all, HOURLY), perTurn = linesOf(all, /\/turn\b|\/ターン/);
+  const hourly = linesOf(all, HOURLY), perTurn = linesOf(all, /\/turn\b|\/\u2060?ターン/);
   say(`    classic hourly lines (${hourly.length}): ${hourly.slice(0, 12).join(' ‖ ') || '(none)'}`);
   if (!opt['report-only']) {
     check(hourly.length > 0, 'classic: the rates are still said by the hour (turn terms are the War\'s only)');

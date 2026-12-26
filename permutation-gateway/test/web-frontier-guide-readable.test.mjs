@@ -27,6 +27,12 @@ test('its words are no longer than the ones measured to fit one line of the phon
   for (const w of LEVELS) { assert.ok(w.length <= 4, w); assert.ok(english(w).length <= 13, english(w)); }
 });
 
+test('on a phone narrower than the 390 px they were measured at, the row says them a size smaller', () => {
+  const small = web('frontier/conquest-hand.css').replace(/\/\*[\s\S]*?\*\//g, '').split('\n@media ').filter(b => b.startsWith('(max-width: 389px)')).join('\n');
+  assert.match(small, /\.panel\[data-sheet="peek"\] \.next-row-t strong \{ font-size: var\(--t2\); letter-spacing: 0; \}/);
+  assert.match(web('frontier/index.html'), /href="frontier\.css"[\s\S]*href="conquest-hand\.css"/, 'the later sheet decides');
+});
+
 test('the level is a row of three keys under More, 44 px high on a phone, the chosen one marked', () => {
   assert.match(app, /guide\.GUIDE_LEVELS\.map\(v => html`<button type="button" class="seg-btn" data-act="guide-level" data-v="\$\{v\}" aria-pressed=/);
   assert.match(css, /:root \{[^}]*--target: 44px/);

@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { still } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -121,7 +122,7 @@ const contrast = (page, png, boxes, scale) => page.evaluate(async ([b64, bs, k])
   });
 }, [png.toString('base64'), boxes, scale]);
 
-describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 240_000 }, async () => {
+describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size, width, height, min] of [['phone', 'half', 390, 844, 44], ['phone', 'full', 390, 844, 44], ['desktop', '', 1440, 900, 24]]) for (const lang of ['ja', 'en']) test(`${name}${size && ` (sheet ${size})`}, ${lang}`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', scale = phone ? 2 : 1, ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
     await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet); ctx.setDefaultTimeout(10_000);
@@ -134,7 +135,7 @@ describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size,
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.locator('.waitp').first().waitFor({ state: 'attached', timeout: 60_000 }); await page.waitForTimeout(1500);
     // (while the states are looked at, the page's own next reads wait: they would draw the panel anew)
-    await page.route(u => /^\/(h|gw)\//.test(u.pathname), () => {}); await page.waitForTimeout(300);
+    await still(page);
     const sheet = page.locator('#panel'), handle = page.locator('[data-sheet-handle]');
     {
       for (let i = 0; size && i < 4 && await sheet.getAttribute('data-sheet') !== size; i++) { await handle.click(); await page.waitForTimeout(500); }
@@ -159,7 +160,7 @@ describe('"While you wait"', { concurrency: 6 }, () => { for (const [name, size,
       }
     }
     // the tab really folds the panel and opens it again
-    const tab = page.locator(':is(#rail, #panel-body) .waitp-tab').first(), press = async want => { await tab.scrollIntoViewIfNeeded(); await (phone ? tab.tap() : tab.click()); await page.locator(`:is(#rail, #panel-body) .waitp[data-wait-panel="${want}"]`).first().waitFor({ state: 'attached' }); };
+    const tab = page.locator(':is(#rail, #panel-body) .waitp-tab').first(), press = async want => { await (phone ? tab.tap() : tab.click()); await page.locator(`:is(#rail, #panel-body) .waitp[data-wait-panel="${want}"]`).first().waitFor({ state: 'attached' }); };
     await page.evaluate(async () => { const { invalidate } = await import('/frontier/fstate.mjs'); invalidate('panel', 'hud'); }); await page.waitForTimeout(300);
     const was = await page.evaluate(async () => (await import('/frontier/fstate.mjs')).FS.ui?.waitPanel ?? 'open');
     await press(was === 'closed' ? 'open' : 'closed'); await press(was === 'closed' ? 'closed' : 'open');

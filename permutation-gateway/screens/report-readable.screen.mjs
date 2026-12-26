@@ -1,6 +1,6 @@
 // The battle report is readable (p3-report-screen-phone-readability, 2026-12-25): the player's page and the
 // spectator's on the fixture server (server.mjs: a FIXTURE herald, no chain), a report opened as its row does, its sheet
-// then given worst-case reports through the page's own renderer, at 390 x 844 and 1440 x 900 in both languages. Measured in the browser: nothing runs out of the
+// then given worst-case reports through the page's own renderer, at 390 x 844, 375 x 667 and 1440 x 900 in both languages. Measured in the browser: nothing runs out of the
 // sheet or over other words, no text is cut, every key is large enough and can be reached. Muted; no storage holds a key.
 //   PORT=<port> (default: any free one)   CSS_FILE=<conquest-hand.css to try instead: main's shows what was wrong>   SHOTS=<directory for pictures>
 import { test, before, after } from 'node:test';
@@ -59,7 +59,7 @@ function measure(min) {
   for (const e of body.querySelectorAll('.side-ba, .side-lost, .stamp-in, .report-x, .chip')) if (rects(e).some((r, i, all) => Math.abs((r.top + r.bottom) - (all[0].top + all[0].bottom)) > 20)) out.push(`broken over lines: ${e.className}: ${say(e)}`);
   // a word cut in two: the text's line boxes end inside a run of letters, digits or katakana
   const seg = new Intl.Segmenter(document.documentElement.lang, { granularity: 'word' }), g = document.createRange();
-  for (const n of new Set(words.map(x => x[1]))) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1) { g.setStart(n, s.index); g.setEnd(n, s.index + s.segment.length); const ys = [...g.getClientRects()].filter(r => r.width > 1); if (ys.length > 1 && Math.abs(ys[0].top - ys.at(-1).top) > 4) out.push(`a word in two: "${s.segment}" in "${say(n.parentElement)}"`); }
+  for (const n of new Set(words.map(x => x[1]))) for (const s of seg.segment(n.data)) if (s.isWordLike && s.segment.length > 1 && s.segment !== 'もう一度' /* (a break between two phrases, もう｜一度, is no fault) */) { g.setStart(n, s.index); g.setEnd(n, s.index + s.segment.length); const ys = [...g.getClientRects()].filter(r => r.width > 1); if (ys.length > 1 && Math.abs(ys[0].top - ys.at(-1).top) > 4) out.push(`a word in two: "${s.segment}" in "${say(n.parentElement)}"`); }
   for (const k of body.querySelectorAll('a[href], button, summary')) {
     const r = k.getBoundingClientRect(); if (!r.width) continue; if (r.width < min - .5 || r.height < min - .5) out.push(`a key of ${r.width | 0} x ${r.height | 0}: ${say(k)}`);
     k.scrollIntoView({ block: 'center' }); const t = k.getBoundingClientRect(), at = document.elementFromPoint((t.left + t.right) / 2, (t.top + t.bottom) / 2); if (!k.contains(at)) out.push(`a key under ${at?.id || at?.className}: ${say(k)}`);
@@ -70,7 +70,7 @@ function measure(min) {
 
 // (the spectator's report stands in the side drawer on a wide window, the player's on the wide sheet over the map; on a phone
 //  both are the one sheet)
-for (const [name, width, height, min, file] of [['phone', 390, 844, 44, 'index'], ['drawer', 1440, 900, 24, 'spectate'], ['wide', 1440, 900, 24, 'index']]) for (const lang of ['en', 'ja']) {
+for (const [name, width, height, min, file] of [['phone', 390, 844, 44, 'index'], ['small phone', 375, 667, 44, 'index'], ['drawer', 1440, 900, 24, 'spectate'], ['wide', 1440, 900, 24, 'index']]) for (const lang of ['en', 'ja']) {
   test(`${name}, ${lang}: every line of the report can be read, every key pressed`, async () => {
     const ctx = await browser.newContext({ viewport: { width, height }, ...(min === 44 ? { isMobile: true, hasTouch: true } : {}) });
     try {
@@ -87,7 +87,7 @@ for (const [name, width, height, min, file] of [['phone', 390, 844, 44, 'index']
         const m = await page.evaluate(measure, min);
         if (process.env.SHOTS) for (let i = 0; i < 5; i++) {
           const more = await page.evaluate(n => { const p = document.getElementById('panel-body'), b = [p, document.getElementById('panel')].find(e => /auto|scroll/.test(getComputedStyle(e).overflowY)) ?? p; b.scrollTop = n * (b.clientHeight - 40); return b.scrollTop + b.clientHeight < b.scrollHeight - 1; }, i);
-          await page.screenshot({ path: `${process.env.SHOTS}/${name}-${lang}-${kind}-${i}.png` }); if (!more) break;
+          await page.screenshot({ path: `${process.env.SHOTS}/${name.replace(' ', '-')}-${lang}-${kind}-${i}.png` }); if (!more) break;
         }
         found.push(...m.out.map(x => `${kind}: ${x}`));
       }

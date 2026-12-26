@@ -145,11 +145,11 @@ test('Q-LP45-2 (a) food ≥ 300 not needed by the next troops is idle; no Farm t
   const fs = world({ digest: outlookDigest(goalRec()) });
   const x = waitModel(fs).outlook.find(o => o.kind === 'idle');
   setLang('en');
-  assert.equal(String(outlookLine(x)), 'Idle in your village: Food 816. It can pay for: Mine, Library, 200 Spearmen as a guard against a rival\'s castle win.');
+  assert.equal(String(outlookLine(x)).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), 'Idle in your village: Food 816. It can pay for: Mine, Library, 200 Spearmen as a guard against a rival\'s castle win.');
   assert.deepEqual(outlookActs(x).map(a => [a.act, a.label]), [['build', 'Build: Mine'], ['build', 'Build: Library'], ['train', 'Train 200 Spearmen']]);
   assert.deepEqual(outlookActs(x)[2].data, { unit: 0, n: 200 });
   setLang('ja');
-  assert.equal(String(outlookLine(x)), '使われずに貯まっています：食料 816。使い道：鉱山・書庫・ライバルの城の勝ちに備える 槍兵 200。');
+  assert.equal(String(outlookLine(x)).replace(/\u2060/g, '').replace(/\u00a0/g, ' '), '使われずに貯まっています：食料 816。使い道：鉱山・書庫・ライバルの城の勝ちに備える 槍兵 200。');
 });
 
 // ================================================================== Q-LP46-1 (a)

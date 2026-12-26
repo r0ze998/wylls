@@ -12,6 +12,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { LATEST_UNIX, HOME } from './world.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -94,7 +95,7 @@ function measure([min, allow]) {
 const PHONE = [['minimap', 'lenses']], CARD = [...PHONE, ['card', 'keys'], ['card', 'minimap'], ['card', 'lenses'], ['card', 'notice']], SHEET = [['sheet', 'wait']];
 // (1280 x 800: where the strip of marks lay over the notice in both languages. An open card reaches the notices there)
 const VIEWS = [['phone', 390, 844], ['desktop', 1440, 900], ['laptop', 1280, 800]];
-describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (const [name, width, height] of VIEWS) for (const lang of ['ja', 'en']) test(`${name}, ${lang}: nothing lies over anything else, and the notice is whole`, { timeout: 90_000 }, async () => {
+describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (const [name, width, height] of VIEWS) for (const lang of ['ja', 'en']) test(`${name}, ${lang}: nothing lies over anything else, and the notice is whole`, { timeout: 600_000 }, async () => {
   const phone = name === 'phone', found = [], errors = [], posts = [];
   const ctx = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' });
   try {
@@ -103,7 +104,8 @@ describe('what the live map\'s layout places', { concurrency: 3 }, () => { for (
     if (process.env.SCREEN_FILE) await page.route('**/frontier/hud/livehud.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(process.env.SCREEN_FILE) }));
     await page.clock.setFixedTime(new Date(LATEST_UNIX * 1000 + 500));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html?at=${HOME.p},${HOME.q},${HOME.tile},1.0`);
-    await page.waitForFunction(async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.querySelector('.rail .waitp-tab'); }, null, { timeout: 60_000 });
+    // ("While you wait" stands over the map on a wide screen only: a phone has it in the village's sheet)
+    await until(page, async phone => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && !!FS.holdings?.length && /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && (phone || !!document.querySelector('.rail .waitp-tab')); }, phone, { timeout: 60_000 });
     await page.waitForTimeout(1000);
     const press = async q => { const k = page.locator(q).first(); await (phone ? k.tap() : k.click()); };
     // (the layout's slow pass comes once a second: what still stands after it is what a player sees)

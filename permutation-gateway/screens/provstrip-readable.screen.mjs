@@ -19,6 +19,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { noLines } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null;
@@ -107,7 +108,7 @@ describe('provinces held, and the season-end card', { concurrency: 4 }, () => { 
     await page.goto(`${NK.pageBase(port)}/frontier/${path}.html`);
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     if (process.env.CSS_FILE) await page.evaluate(rules, await readFile(process.env.CSS_FILE, 'utf8'));
-    await page.waitForTimeout(1200);
+    await noLines(page); await page.waitForTimeout(1200);
     const look = async (name, sel) => {
       await page.waitForFunction(([s, on]) => !!document.querySelector(s)?.getClientRects().length === on, [sel, !phone], { timeout: 5000 });
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-${lang}-${path}-${name}.png` });

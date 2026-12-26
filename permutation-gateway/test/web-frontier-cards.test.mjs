@@ -28,7 +28,8 @@ import { exploreTargets, tileNeighbours } from '../../permutation-server/web/fro
 const FIX = new URL('fixtures/frontier/', import.meta.url);
 const SEASON = decode('Season', Buffer.from(JSON.parse(readFileSync(new URL('season.json', FIX), 'utf8')).bytes_b64, 'base64'));
 const acct = (kind, values) => decode(kind, encodeAccount(kind, { SEASON_ID: 1n, ...values }), { seasonId: 1 });
-const flat = x => [x].flat(Infinity).map(String).join('');
+// (as it reads: without the spans that keep a word on one line, lang/ja-lines.mjs)
+const flat = x => [x].flat(Infinity).map(String).join('').replace(/<span class="nowrap">([^<]*)<\/span>/g, '$1');
 const text = x => flat(x).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ');
 const JP = /[぀-ヿ㐀-鿿]/;
 /** The machinery's words that leave the play screen (UX design section 6). */
@@ -101,7 +102,7 @@ test('the village drawer: five short parts, the stores as a ruled ledger, the co
   assert.equal((shown.match(/data-act="build"/g) ?? []).length, holdingScreen.BUILD_SHOWN);
   assert.equal((folded.match(/data-act="build" data-item="[0-6]"/g) ?? []).length, 7 - holdingScreen.BUILD_SHOWN);
   assert.match(folded, /<strong>都市への昇格<\/strong>[\s\S]*data-act="build" data-item="7"/, 'the promotion to the next tier');
-  assert.match(shown, /1時間30分/, 'a first copy takes ninety minutes (catalog build_secs(1))');
+  assert.match(flat(shown), /1時間30分/, 'a first copy takes ninety minutes (catalog build_secs(1))');
   assert.doesNotMatch(shown, /data-act="build" data-item="\d" aria-label="[^"]*" disabled/, 'what stands in sight can be built');
   // troops: a reserve of 400 → muster is the open form, training waits behind its fold
   const troops = String(cards[3]);

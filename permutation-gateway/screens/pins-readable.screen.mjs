@@ -14,6 +14,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { until } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { SHOTS } = process.env, LIST = '#panel-body [aria-labelledby="pins-title"]';
@@ -96,7 +97,7 @@ describe('pins', { concurrency: 4 }, () => { for (const [name, width, height, mi
       const raise = async () => { if (!phone) return; const h = page.locator('[data-sheet-handle]'); for (let i = 0; i < 3 && (await page.locator('#panel').getAttribute('data-sheet')) !== 'full'; i++) { await h.click(); await page.waitForTimeout(400); } };
       await page.goto(`${NK.pageBase(port)}/frontier/${path}.html`);
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-      await page.waitForFunction(async () => Array.isArray((await import('/frontier/fstate.mjs')).FS.pins), null, { timeout: 20_000 });
+      await until(page, async () => Array.isArray((await import('/frontier/fstate.mjs')).FS.pins), null, { timeout: 20_000 });
       const open = async () => {
         if (play) {
           await press(page.locator('#tabs [data-tab="more"]')); const fold = page.locator('details:has(#pins-title)'); await fold.waitFor({ state: 'attached', timeout: 20_000 }); await raise();

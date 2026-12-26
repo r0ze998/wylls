@@ -128,7 +128,7 @@ describe('the co-op entry slot', { concurrency: 4 }, () => { for (const [name, w
     }
     if (SHOTS) await writeFile(`${SHOTS}/${name}-${lang}.json`, JSON.stringify(log, null, 1));
     // the button does what the entry says
-    await raise(); const key = page.locator(`${SLOT} [data-act="coop-open"]`); await key.scrollIntoViewIfNeeded(); await (phone ? key.tap() : key.click());
+    await raise(); const key = page.locator(`${SLOT} [data-act="coop-open"]`); await (phone ? key.tap() : key.click());
     assert.equal(await page.evaluate(() => globalThis.__opened), 'five');
     assert.deepEqual([...new Set(faults)], []);
     assert.deepEqual(errors, []);
