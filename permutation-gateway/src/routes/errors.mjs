@@ -34,6 +34,9 @@ export const CHAIN_ERROR_STATUS = Object.freeze({
 /** Status for a program error name (an unknown `Custom(n)` is the program refusing the request: 400). */
 export const chainErrorStatus = code => CHAIN_ERROR_STATUS[code] ?? (code ? 400 : 500);
 
+/** What an answer says of a fault of this machine (a full disk, a refused connection): Node's own words name its files and addresses, and are for the log. */
+const OWN_FAULT = 'the gateway could not finish this request: something on its own machine failed';
+
 /** The response for a thrown error, and whether it is worth logging. */
 export function errorResponse(e) {
   // (v1-herald-harden: a RouteError's `headers`, e.g. RateLimited's Retry-After, go on the answer; both listeners spread `out.headers`)
@@ -42,7 +45,7 @@ export function errorResponse(e) {
   const status = chainErrorStatus(code);
   return {
     status,
-    body: { error: code ? `${code}: ${e.message}` : e.message, code, logs: e.logs?.slice(-6) },
+    body: { error: typeof e.syscall === 'string' ? OWN_FAULT : code ? `${code}: ${e.message}` : e.message, code, logs: e.logs?.slice(-6) },
     log: !(code === 'TickFrozen' || code === 'WrongTick'),
   };
 }

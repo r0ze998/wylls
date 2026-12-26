@@ -16,8 +16,12 @@ test('the last orders of the last day are kept, the oldest go first', () => {
   const clock = { t: T0 }, store = memStore(), r = playSentRecord(store, { now: () => clock.t, keep: { orders: 3, ms: 60_000 } });
   for (let i = 1; i <= 5; i++) r.note(digestOf(i), entryAt(clock.t));
   assert.deepEqual(digests(r), [3, 4, 5].map(digestOf), 'three at most');
+  // (what is SAVED is looked at here: `entries` drops the old ones by itself, so it cannot tell whether the file still has them)
+  assert.deepEqual(Object.keys(store.state.playSent), [3, 4, 5].map(digestOf), 'and no more in the file');
   clock.t += 30_000; r.note(digestOf(6), entryAt(clock.t));
-  clock.t += 30_000; assert.deepEqual(digests(r), [6].map(digestOf), 'and none older than its time');
+  clock.t += 31_000; r.note(digestOf(7), entryAt(clock.t)); assert.deepEqual(Object.keys(store.state.playSent), [6, 7].map(digestOf), 'none older than its time in the file');
+  delete store.state.playSent[digestOf(7)]; clock.t -= 1_000;
+  assert.deepEqual(digests(r), [6].map(digestOf), 'and none older than its time');
   assert.deepEqual({ ...PLAY_SENT_KEEP }, { orders: 2_000, ms: 86_400_000 });
   // (a state file without the record, from an older gateway, and what a restart makes of the file)
   assert.deepEqual(playSentRecord(memStore(), { now: () => T0 }).entries(), []);

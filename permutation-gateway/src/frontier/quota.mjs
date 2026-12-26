@@ -112,26 +112,31 @@ export class QuotaBook {
 
   /**
    * Spend one transaction and `lamports` of the key's quota (held while a transaction is checked; `refund` gives it back).
-   * One that was looked at before midnight counts on the new day when that has begun for this key.
+   * One that was looked at before midnight counts on the new day when that has begun for this key. When it cannot be saved,
+   * this throws and nothing is spent.
    */
   charge(key, { day, lamports = 0 }) {
-    const v = this.view(key, day);
+    const v = this.view(key, day), before = this.entries[key];
     put(this.entries, key, { day: v.day, left: v.left - 1, lamports: v.lamports + Number(lamports) });
     this.prune(v.day);
-    this.store.save?.();
+    try { this.store.save?.(); } catch (e) {
+      if (before) put(this.entries, key, before); else delete this.entries[key];
+      throw e;
+    }
   }
 
   /**
    * Give back `txs` transactions and `lamports` held by `charge` on `day` (a refused transaction, or the unused part of an
    * allowance). After midnight the transactions carry over as unused ones do, up to the burst; the lamports were the old
-   * day's and leave the new day's alone.
+   * day's and leave the new day's alone. It counts at once; when it cannot be saved, the next save has it (never a reason to
+   * fail: whoever gives back has an answer of its own to give, or a write to come that must succeed before anything leaves).
    */
   refund(key, { day, lamports = 0, txs = 1 }) {
     if (!Object.hasOwn(this.entries, key)) return;   // (`prune` forgot it since: a new day gives this key all it can have)
     const v = this.view(key, day);
     const l = v.day > day ? BigInt(v.lamports) : BigInt(v.lamports) - BigInt(lamports);
     this.entries[key] = { day: v.day, left: Math.min(QUOTA.burst, v.left + txs), lamports: Number(l > 0n ? l : 0n) };
-    this.store.save?.();
+    try { this.store.save?.(); } catch { /* see above */ }
   }
 
   /**
