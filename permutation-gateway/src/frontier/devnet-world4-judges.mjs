@@ -24,25 +24,25 @@
 //                empty SIMULATED prize (rows []), so no prize row is ever shown (real money off; titles and chronicle have
 //                no win or prize effect).
 //   marker       the unexplored marker (local-play-marker.mjs markerStep, the local launcher's judge), on the last ring of the
-//                ordinary land, 128, once the first village stands there: the rule then puts it one march from that village. (The
-//                wide land beyond is reached by an expedition alone, and each of its Provinces is a flag keep's.) The Provinces are
-//                read from the RPC (`chainReads`: nothing until ring 128 has some; the whole land, of one moment, to post it; then
-//                its own Province alone).
-// The RPC may be the public node, which this world's keeper and herald use too: few calls, seconds apart, and what is refused or lost
-// is asked again, that piece alone (PACE). A look may take minutes.
+//                ordinary land, 128, in the one place there where the page sends the newcomers of every nation first (MARKER_LAND),
+//                once the first village stands there: the rule then puts it one march from that village. (The wide land beyond is
+//                reached by an expedition alone, and each of its Provinces is a flag keep's.) Its land is read from the RPC in one
+//                call: the seven Provinces until it is posted, then its own alone.
+// The RPC may be the public node, which this world's keeper and herald use too: a look is three or four calls, and what is refused or
+// lost is asked again, that piece alone (PACE). So a look may take minutes.
 // The answer file keeps the world 3 judge's shape (ruleset wide-flags-v1) and adds world4, research and marker, so the devnet
 // page's flag-keeps card reads it as before. The world 3 judge and its answer are untouched.
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeAccount } from '../../client/src/frontier/codec.mjs';
-import { FrontierAddresses, R_MAX_HARD, ringOf } from '../../client/src/frontier/addresses.mjs';
+import { FrontierAddresses, R_MAX_HARD } from '../../client/src/frontier/addresses.mjs';
 import { decodeNationResearch, decodeResearchWorld, nationResearchAddress, researchWorldAddress, NATIONS } from '../../../permutation-server/web/frontier/flocalplay-research.mjs';
-import { answerOf, initialState, observationOf, replay, SITE_STATE_FREE_CITY, SITE_STATE_HOLDING, stepFlags, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
+import { answerOf, initialState, observationOf, replay, SITE_STATE_FREE_CITY, stepFlags, WIDE_FLAGS_DEFAULTS } from './wide-flags.mjs';
 import { readHerald, DEFAULT_EVERY_MS } from './devnet-world-goals.mjs';
 import { retryAfterMs } from './rpc-fallback.mjs';
 import { RESEARCH_RULESET, researchStep, viewOf } from './world-research.mjs';
-import { LOCAL_MARKER_DEFAULTS, MARKER_RULESET, markerAnswerOf, markerStep, provinceFacts } from './local-play-marker.mjs';
+import { LOCAL_MARKER_DEFAULTS, MARKER_RULESET, markerAnswerOf, markerStep, provinceFacts, villagesOf } from './local-play-marker.mjs';
 
 export const ARCHIVE_FILE = 'archive-w4.jsonl';
 export const ANSWER_FILE = 'answer.json';
@@ -160,11 +160,11 @@ export const rpcCaller = (urls, fetchImpl = globalThis.fetch, { expectGenesis = 
 
 /**
  * How the chain is asked. The public node takes about 40 calls of a kind in 10 s from one address, and the keeper and the herald of this
- * world need most of them: so one call at a time and `gapMs` between two. A piece that was refused or lost, or whose answer is not whole,
- * is asked again after `againMs` (half as long again each time, at most `maxAgainMs`), never before the time the node names. A part of a
- * look (the clock, the research, the Season) has `partMs` for that, the marker's land `landMs`; what is not answered by then fails.
+ * world need most of them. What was refused or lost, or whose answer is not whole, is asked again after `againMs` (half as long again each
+ * time), never before the time the node names. Each read of a look (the Season, the clock, the research, the marker's land) has `partMs`
+ * for that; what is not answered by then fails, and the next look asks for it.
  */
-export const PACE = Object.freeze({ gapMs: 2_000, againMs: 5_000, maxAgainMs: 30_000, partMs: 60_000, landMs: 240_000 });
+const PACE = Object.freeze({ againMs: 5_000, partMs: 60_000 });
 
 /** Wait `ms`, or until `stop` (an AbortSignal). */
 export const pause = (ms, stop = null) => new Promise(res => {
@@ -175,29 +175,30 @@ export const pause = (ms, stop = null) => new Promise(res => {
 });
 
 /**
- * The chain reads of one world: the Season (genesis, seed), the clock bell, the research records, the inner Provinces. `stop` (an
+ * World 4's marker stands on one of these, and a village counts for it only here: the seven Provinces in the middle of ring 128's western
+ * side, as the keeper opens them (`rim_per_wedge` 6). Here the page sends the newcomers of all six nations first (home.mjs planHomes).
+ * Its second and third choice, a tap on the map and anybody's own ticket lead to the five other places where ring 128 has Provinces, 850
+ * tiles away and more: one village there would draw the marker to it for good.
+ */
+const MARKER_LAND = Array.from({ length: 7 }, (_, i) => [-R_MAX_HARD, 62 + i]);
+
+/**
+ * The chain reads of one world: the Season (genesis, seed), the clock bell, the research records, the marker's land. `stop` (an
  * AbortSignal) ends the waiting.
  */
-export function chainReads({ call, programId, seasonAddress, seasonId, now = Date.now, stop = null, sleep = ms => pause(ms, stop), pace = {} }) {
-  const P = { ...PACE, ...pace };
-  let next = 0; // the next call goes no earlier
-  const again = n => Math.min(P.maxAgainMs, P.againMs * 1.5 ** (n - 1)); // the pause after the n-th failure in a row
-  /** One read, asked until `usable(result)` gives a value or the time `until` is over. */
-  const ask = async (until, method, params, usable) => {
+export function chainReads({ call, programId, seasonAddress, seasonId, now = Date.now, stop = null, sleep = ms => pause(ms, stop) }) {
+  /** One read, asked until `usable(result)` gives a value or its time is over. */
+  const ask = async (method, params, usable) => {
+    const until = now() + PACE.partMs;
     for (let n = 1; ; n++) {
-      if (next > until) throw new Error('rpc ' + method + ': not asked, no time is left for the pause before it');
-      while (next > now() && !stop?.aborted) await sleep(next - now());
       if (stop?.aborted) throw new Error('stopped');
-      try {
-        const v = usable(await call(method, params));
-        next = now() + P.gapMs;
-        return v;
-      } catch (e) {
+      let wait;
+      try { return usable(await call(method, params)); } catch (e) {
         // (up to a quarter more, by chance: never at the same beat as the others who were refused)
-        next = now() + (e.final ? P.gapMs : Math.max(e.waitMs ?? 0, again(n)) * (1 + Math.random() / 4));
-        if (!e.final && next <= until) continue;
-        throw n > 1 ? new Error(e.message + ', asked ' + n + ' times') : e;
+        wait = Math.max(e.waitMs ?? 0, PACE.againMs * 1.5 ** (n - 1)) * (1 + Math.random() / 4);
+        if (e.final || now() + wait > until) throw n > 1 ? new Error(e.message + ', asked ' + n + ' times') : e;
       }
+      await sleep(wait);
     }
   };
   const how = { encoding: 'base64', commitment: 'confirmed' };
@@ -207,29 +208,17 @@ export function chainReads({ call, programId, seasonAddress, seasonId, now = Dat
     if (v?.data?.[1] !== 'base64') throw new Error('rpc ' + method + ': no whole answer');
     return { owner: v.owner, bytes: b64(v.data[0]) };
   };
-  const account = (until, a) => ask(until, 'getAccountInfo', [a, how], r => row('getAccountInfo', r?.value));
-  const many = async (until, list) => {
-    const out = [], m = 'getMultipleAccounts';
-    for (let i = 0; i < list.length; i += 100) {
-      const part = list.slice(i, i + 100);
-      out.push(...await ask(until, m, [part, how], r => {
-        if (!Array.isArray(r?.value) || r.value.length !== part.length) throw new Error('rpc ' + m + ': no whole answer');
-        return r.value.map(v => row(m, v));
-      }));
-    }
-    return out;
-  };
-  const ours = r => (r && r.owner === programId ? r.bytes : null);
-  const u16 = (b, o) => b[o] | (b[o + 1] << 8);
-  const A = new FrontierAddresses({ programId, seasonId: BigInt(seasonId) });
-  const accountsAt = async (until, at) => (await many(until, at.map(([p, q]) => A.province(p, q)))).map(ours);
-  const provinceOf = b => { try { return b && decodeAccount('Province', b, { seasonId: BigInt(seasonId), profile: 2 }); } catch { return null; } };
-  const land = new Map(); // ring → the Provinces found there, [p, q]: kept from look to look (none is ever closed)
+  const account = a => ask('getAccountInfo', [a, how], r => row('getAccountInfo', r?.value));
+  /** At most 100 accounts, all of one moment. */
+  const many = list => ask('getMultipleAccounts', [list, how], r => {
+    if (!Array.isArray(r?.value) || r.value.length !== list.length) throw new Error('rpc getMultipleAccounts: no whole answer');
+    return r.value.map(v => row('getMultipleAccounts', v));
+  });
   let season = null;
   const reads = {
     async season() {
       if (season) return season;
-      const s = await account(now() + P.partMs, seasonAddress);
+      const s = await account(seasonAddress);
       if (!s || s.owner !== programId) throw new Error("the Season account is not this program's");
       const S = decodeAccount('Season', s.bytes, { seasonId: BigInt(seasonId), profile: 2 });
       season = { ts: Number(S.GENESIS_TS), bellSecs: Number(S.BELL_SECS) || 600, seed: Buffer.from(S.GENESIS_SEED).toString('hex') };
@@ -237,7 +226,7 @@ export function chainReads({ call, programId, seasonAddress, seasonId, now = Dat
     },
     async clockBell() {
       const g = await reads.season();
-      const c = await account(now() + P.partMs, CLOCK_SYSVAR);
+      const c = await account(CLOCK_SYSVAR);
       if (!c || c.bytes.length !== 40) throw new Error('the Clock sysvar did not read');
       const unix = Number(Buffer.from(c.bytes).readBigInt64LE(32));
       return unix < g.ts ? null : Math.floor((unix - g.ts) / g.bellSecs);
@@ -245,56 +234,21 @@ export function chainReads({ call, programId, seasonAddress, seasonId, now = Dat
     /** {world, nations} or null when research was never started. */
     async research() {
       const at = [researchWorldAddress(seasonAddress, programId), ...Array.from({ length: NATIONS }, (_, f) => nationResearchAddress(seasonAddress, programId, f))];
-      const [w, ...ns] = await many(now() + P.partMs, at);
+      const [w, ...ns] = await many(at);
       const world = w && w.owner === programId ? decodeResearchWorld(w.bytes) : null;
       if (!world) return null;
       const nations = ns.map((n, f) => { const d = n && n.owner === programId ? decodeNationResearch(n.bytes) : null; return d && d.nation === f ? d : null; });
       return { world, nations };
     },
     /**
-     * What the marker's judge needs of the land → {rings, provinces (decoded)}. `posted`: the marker, once it is.
-     *
-     * Not posted: it is chosen among the Provinces of ring 128, ONCE, from the whole land. While that ring has no Province nothing can
-     * be chosen, so nothing more is read. Else every ring's own record says how many Provinces it has, and a ring
-     * that has more than are known is searched. As many as its record said are exactly those of that moment (none is ever closed): then
-     * the land is taken. More have opened since, fewer are not at this node yet: then all is asked once more. So it is the land of one
-     * moment, and what a node does not have is never "no Province".
-     * Posted: only its own Province counts from then on (markerStep).
+     * {rings (how many are open), provinces (decoded)}: those of MARKER_LAND that are open; once the marker is `posted`, its own alone,
+     * for no other counts from then on (markerStep).
      */
     async innerProvinces({ posted = null } = {}) {
-      const until = now() + P.landMs;
-      if (posted) {
-        const own = (await accountsAt(until, [[posted.p, posted.q]])).map(provinceOf);
-        if (own.includes(null)) throw new Error("the marker's own Province did not read");
-        return { rings: 0, provinces: own };
-      }
-      /** One round: the land, or what it lacks. */
-      const round = async () => {
-        // (one call for the Frontier and the first 99 rings: all of it while the world catches up)
-        const records = Array.from({ length: R_MAX_HARD + 1 }, (_, d) => A.ringSeed(d));
-        const [fr, ...first] = (await many(until, [A.frontier, ...records.slice(0, 99)])).map(ours);
-        if (!fr) return 'the Frontier account did not read';
-        const rings = u16(fr, 64), seeds = [...first, ...(await many(until, records.slice(99, rings))).map(ours)].slice(0, rings);
-        if (seeds.includes(null)) return 'ring ' + seeds.indexOf(null) + ' is open and its record did not read';
-        const counts = seeds.map(b => u16(b, 72));
-        if (!(counts[R_MAX_HARD] > 0)) return { rings, provinces: [] };
-        const known = d => land.get(d) ?? [], changed = counts.flatMap((n, d) => (n === known(d).length ? [] : [d])), all = [];
-        for (const d of changed) for (let p = -d; p <= d; p++) for (let q = -d; q <= d; q++) if (ringOf(p, q) === d) all.push([p, q]);
-        const there = await accountsAt(until, all);
-        for (const d of changed) land.set(d, all.filter(([p, q], i) => there[i] && ringOf(p, q) === d));
-        const odd = changed.find(d => known(d).length !== counts[d]);
-        if (odd !== undefined) return 'ring ' + odd + ' has ' + counts[odd] + ' Provinces by its record and ' + known(odd).length + ' were found';
-        const at = counts.flatMap((_, d) => known(d)), provinces = (await accountsAt(until, at)).map(provinceOf);
-        return provinces.includes(null) ? 'Province ' + at[provinces.indexOf(null)] + ' did not read' : { rings, provinces };
-      };
-      let lacks = '';
-      for (let n = 1; next < until; n++) {
-        const r = await round().catch(e => { throw lacks ? new Error(lacks + '; ' + e.message) : e; });
-        if (typeof r !== 'string') return r;
-        lacks = r;
-        next = now() + again(n);
-      }
-      throw new Error(lacks || 'no time was left to read the land');
+      const A = new FrontierAddresses({ programId, seasonId: BigInt(seasonId) }), at = posted ? [[posted.p, posted.q]] : MARKER_LAND;
+      const [frontier, ...own] = (await many([A.frontier, ...at.map(([p, q]) => A.province(p, q))])).map(r => (r && r.owner === programId ? r.bytes : null));
+      if (!frontier || (posted && !own[0])) throw new Error("the Frontier or the marker's own Province did not read");
+      return { rings: frontier[64] | (frontier[65] << 8), provinces: own.filter(Boolean).map(b => decodeAccount('Province', b, { seasonId: BigInt(seasonId), profile: 2 })) };
     },
   };
   return reads;
@@ -312,8 +266,9 @@ export const initialJudges = () => ({ research: null, marker: null });
  * World 4 opens every Province from ring 4 on with such a town: nothing would be left. (The marker never stands on a site's tile.)
  */
 const townsAside = f => ({ ...f, sites: f.sites.map(s => (s.state === SITE_STATE_FREE_CITY ? { ...s, state: 0 } : s)) });
-/** Of the land read: the Provinces of ring 128, the ordinary land's last (`settled`: with a village on them). */
-const edgeOf = (facts, settled = false) => facts.filter(f => ringOf(f.p, f.q) === R_MAX_HARD && (!settled || f.sites.some(s => s.state === SITE_STATE_HOLDING)));
+/** Of the facts read, those of the marker's land. (A record of before 2026-12-27 holds the heartland.) */
+const markerLandOf = facts => facts.filter(f => MARKER_LAND.some(([p, q]) => f.p === p && f.q === q));
+const ITS_LAND = 'its ' + MARKER_LAND.length + ' Provinces, ' + MARKER_LAND[0] + ' to ' + MARKER_LAND.at(-1);
 
 /**
  * One step of the research and marker judges over their kept state and one reading. Pure (no clock, no network).
@@ -339,13 +294,12 @@ export function stepJudges(st, r) {
     const flags = (r.wideFlags ?? []).map(f => ({ p: Number(f.p), q: Number(f.q) }));
     // (`bell` comes from the wide land; before that is open, the turn the land read is resolved to)
     const postedBell = r.bell ?? Math.max(0, ...r.facts.map(f => f.resolvedNext - 1));
-    // (not before the first village stands on ring 128. The rule takes the Province that is nearest to one long march from a village, so
-    //  then all who begin out there have it within reach. The heartland's villages, some 860 tiles away, would draw it to any of the
-    //  six places where ring 128 has Provinces; and somebody who opens a Province while the world still grows, to a nearer ring.)
-    const facts = state.marker?.posted || edgeOf(r.facts, true).length ? r.facts.map(townsAside) : [];
-    state.marker = markerStep(state.marker, { facts, rings: r.rings, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
+    // (not before all of its land is open and the first village stands there. The rule takes the Province that is nearest to one long march
+    //  from a village, so all who begin there have it within reach.)
+    const land = markerLandOf(r.facts), facts = state.marker?.posted || land.length === MARKER_LAND.length ? land.map(townsAside) : [];
+    state.marker = markerStep(state.marker, { facts, rings: R_MAX_HARD + 1, flags, seed: r.seed, postedBell }, LOCAL_MARKER_DEFAULTS).state;
     marker = { rules: { holdBells: LOCAL_MARKER_DEFAULTS.holdBells, minTroops: LOCAL_MARKER_DEFAULTS.minTroops }, ruleset: MARKER_RULESET, ...markerAnswerOf(state.marker) };
-    if (!state.marker.posted) marker.why = 'it is posted once the first village stands on ring ' + R_MAX_HARD + ', the edge of the world';
+    if (!state.marker.posted) marker.why = 'it is posted on ring ' + R_MAX_HARD + ', once the first village stands on ' + ITS_LAND;
   }
   return { state, research: plain(research), marker: plain(marker) };
 }
@@ -429,7 +383,8 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
       const answer = world4Answer(flagState, season, served);
       await writeAtomic(answerFile, JSON.stringify(answer));
       for (const [k, v] of Object.entries(errors)) log('world 4 judges: ' + k + ' read failed: ' + v);
-      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, edge: edgeOf(reading.facts).length, settled: edgeOf(reading.facts, true).length } };
+      const land = reading.facts && markerLandOf(reading.facts);
+      return { answer, events: fs.events, land: land && { rings: reading.rings, open: land.length, villages: villagesOf(land).length } };
     },
   };
 }
@@ -439,8 +394,8 @@ export function markerText(m, land) {
   if (!m) return 'none';
   if (m.posted) return 'posted at ' + m.posted.p + ',' + m.posted.q + ' (ring ' + m.posted.ring + ', turn ' + m.posted.postedBell + ')';
   if (!land) return 'not posted';
-  const ring = 'ring ' + R_MAX_HARD;
-  return 'not posted (' + (land.rings <= R_MAX_HARD ? land.rings + ' rings are open, it waits for ' + ring : !land.settled ? ring + ' has ' + land.edge + ' Provinces and no village yet' : 'none of the ' + land.edge + ' Provinces of ' + ring + ' is free') + ')';
+  if (land.rings <= R_MAX_HARD) return 'not posted (' + land.rings + ' rings are open, it waits for ring ' + R_MAX_HARD + ')';
+  return 'not posted (' + (land.open < MARKER_LAND.length ? 'only ' + land.open + ' of ' + ITS_LAND + ', are open' : !land.villages ? 'no village yet on ' + ITS_LAND : 'none of ' + ITS_LAND + ', is free') + ')';
 }
 
 async function main(argv) {
