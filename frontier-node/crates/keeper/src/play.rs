@@ -465,6 +465,9 @@ pub struct PlayDuty {
     /// keeper-silent: the marches lost since the keeper last took these: when
     /// the window of each closed (`None`: just now).
     pub lost: Vec<Option<i64>>,
+    /// When the first window closed of those whose Reveal can still turn out
+    /// to have landed.
+    pub undecided: Option<i64>,
     /// The keeper already read this tick's feed pages into the index (one
     /// read for the land and play indexes, W6T-2); reset by the plan.
     pub feed_read: bool,
@@ -748,8 +751,9 @@ impl PlayDuty {
                     Some(abi::err::SLOT_MOVED) => {
                         self.stats.slot_moved += 1;
                         ts.slot_moved += 1;
-                        if ts.slot_moved > SLOT_MOVED_RETRIES {
+                        if ts.slot_moved > SLOT_MOVED_RETRIES && !ts.refused {
                             ts.refused = true;
+                            self.lost.push(None);
                         }
                     }
                     // A deterministic program refusal (`Path`, `ArrivalBell`,
@@ -2258,6 +2262,7 @@ impl PlayDuty {
     /// engine's deadline slot is an estimate; this is the Clock's rule).
     pub fn guard_reveals(&mut self, t: &Tick<'_>, engine: &mut Engine) {
         let eps = self.rate.epsilon();
+        self.undecided = None;
         for key in engine.pending_keys() {
             let Some(rest) = key.strip_prefix("reveal:") else {
                 continue;
@@ -2283,6 +2288,7 @@ impl PlayDuty {
                     if !engine.cancel_at_cutoff(&key) {
                         // The old signature can still land. The engine will
                         // deliver Landed or Dead after it is definitive.
+                        self.undecided = self.undecided.into_iter().chain([close]).min();
                         continue;
                     }
                     if self.stale {
@@ -6872,6 +6878,12 @@ mod reveal_secrecy_keyfree_tests {
         let missed = [first, second, third].map(|h| d.transits[&(h, ARRIVE - 3)].missed);
         assert_eq!(missed, [false, false, true]);
         assert_eq!((d.stats.reveals_missed, d.to_reveal), (1, 0));
+        let (close, clock) = (bell_end() + 602, SeasonClock::from_season(&e.season));
+        assert_eq!(clock.reveal_close(ARRIVE, bell_end() + 2), close);
+        assert_eq!(
+            (d.lost.clone(), d.undecided),
+            (vec![Some(close)], Some(close))
+        );
         // (one of them was somebody else's, the other never landed)
         for host in [first, second] {
             let dead = Outcome::Dead {
@@ -6882,6 +6894,29 @@ mod reveal_secrecy_keyfree_tests {
         }
         assert_eq!(d.stats.reveals_missed, 2);
         assert!(!d.transits[&(first, ARRIVE - 3)].missed);
+        assert_eq!(d.lost, [Some(close), None]);
+    }
+
+    /// keeper-silent: another keeper's Reveals took a march's place each time
+    /// it was sent. It is not sent any more, and that is said.
+    #[tokio::test]
+    async fn fkc_marches_one_refused_too_often_counts_as_lost() {
+        let mut e = KEnv::public();
+        let mut d = PlayDuty::default();
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let [first, ..] = e.nation(&mut d, &j);
+        e.try_marches(&mut d, 50, bell_end() + 10, &j)
+            .await
+            .unwrap();
+        for n in 1..=SLOT_MOVED_RETRIES + 3 {
+            let moved = Outcome::Failed {
+                code: Some(abi::err::SLOT_MOVED),
+                err: "SlotMoved".into(),
+                slot: 60,
+            };
+            e.outcome(&mut d, &reveal_key((first, ARRIVE - 3)), moved);
+            assert_eq!(d.lost.len(), usize::from(n > SLOT_MOVED_RETRIES));
+        }
     }
 
     /// keeper-marches: a wallet that cannot pay for what a Reveal creates, and
