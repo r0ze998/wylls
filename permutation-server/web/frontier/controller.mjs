@@ -688,8 +688,8 @@ let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch 
 let guestSending = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
-function askMarchPays({ force = false } = {}) {
-  if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < MARCH_PAYS_EVERY_MS)) return;
+function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
+  if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < every)) return;
   const was = marchPaysNow();
   marchPaysAt = Date.now();
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
@@ -704,12 +704,14 @@ async function guestMarchReady(kept = false) {
   if (!guestMarch && browserKeyNow() && (kept || marchPaysNow())) await marchFile(() => invalidate('panel'));
   return guestMarch;
 }
+/** A browser-key player in a world that does not pay marches (yet): the guide sends them to none (`FS.marchUnpaid`: hud/firststeps.mjs marchOpenFor), and the page asks the switch by itself now and then. */
+const marchUnpaidNow = () => !localPlay && browserKeyNow() !== null && !marchPaysNow();
 /**
- * A browser-key player's march while the world does not pay marches (yet): said kindly — as how the world is, not as an
- * order that failed — before anything is written, and the switch is asked again. True when it is so.
+ * Such a player's march: said kindly — as how the world is, not as an order that failed — before anything is written, and
+ * the switch is asked again. True when it is so.
  */
 function guestMarchShut() {
-  if (localPlay || !browserKeyNow() || marchPaysNow()) return false;
+  if (!marchUnpaidNow()) return false;
   askMarchPays();
   setNotice({ ok: false, loss: true, retry: false, text: guestMarchClosedText });
   return true;
@@ -6015,6 +6017,7 @@ export async function startPlay({ herald: h, cfg }) {
   // (launch-lane3: such a player's march — whether the world does not pay it (then this says so, and is true), and the
   //  order card in their words: a function of the card's markup, or null while the file is not there or not needed)
   Object.defineProperty(FS, 'marchShut', { configurable: true, enumerable: false, value: guestMarchShut });
+  Object.defineProperty(FS, 'marchUnpaid', { configurable: true, enumerable: false, get: marchUnpaidNow });
   Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose }) : null) });
   // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
   //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
@@ -6127,6 +6130,7 @@ export async function startPlay({ herald: h, cfg }) {
         // (pt-notify: a player who turned notices on — app.mjs FS.notifyBackground: browser notifications or the title count — keeps the full read at the hidden pace)
         if (hidden() && !FS.notifyBackground) await revealTick(); else await refresh();
         if (!hidden()) askSponsorAgain();
+        if (!hidden() && marchUnpaidNow()) askMarchPays({ every: 5 * MARCH_PAYS_EVERY_MS });
         errors = 0;
       } catch (e) { errors++; console.error('frontier refresh:', e); }
     },

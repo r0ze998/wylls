@@ -14,7 +14,7 @@ import { activeHolding } from '../fstate.mjs';
 import { icon } from './icons.mjs';
 import { hostWaits, waitOf } from './keephand.mjs';
 import { ownReportDue, earliestReportAt, reportEtaAt } from './firstbattle.mjs';
-import { musterBellOf } from './firststeps.mjs';
+import { marchOpenFor, musterBellOf } from './firststeps.mjs';
 import { dueHtml } from '../screens/shell.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
@@ -62,7 +62,8 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   //  new turn — keephand.mjs waitOf says `settling` — and a standing host was neither resting nor ready: the panel said
   //  「いま待っているものはありません」 for about a quarter of each turn at ×60. What the host waits for does not change with
   //  the province catching up: its ready turn and its stamina are its own. Read through the settling moment — settledWait)
-  const ready = rows.find(r => { const w = waitOf(FS, r); return !w || (w.why === 'settling' && r.state === 1 && !settledWait(FS, r)); }) ?? null;
+  // (launch-lane3: none is ready in a world whose marches this page cannot send)
+  const ready = (marchOpenFor(FS) && rows.find(r => { const w = waitOf(FS, r); return !w || (w.why === 'settling' && r.state === 1 && !settledWait(FS, r)); })) || null;
   // (a ready host and no report awaited: when a march sealed this turn would be reported at the earliest. Said for any
   //  march — the page forgets a march once it is settled, so "first" could not be told from the records)
   // (Q-LP38-1 (a): the walletless demo's finished game advises no march — "seal and depart this turn", "can march now" and
@@ -264,7 +265,7 @@ export function timerLine(FS, t) {
   switch (t.kind) {
     case 'report': return html`${L`あなたの戦いの報告（ターン ${fmtNum(t.arrive)} の到着）：`}<strong>${due}</strong>`;
     case 'nextReport': return html`${L`このターンに封をして出発すると、戦いの報告は早くて`}<strong>${due}</strong>`;
-    case 'hostForms': return html`${L`${who(t)} の軍勢が整列し、ターン ${fmtNum(t.turn)} から進軍できます：`}<strong>${due}</strong>`;
+    case 'hostForms': return html`${marchOpenFor(FS) ? L`${who(t)} の軍勢が整列し、ターン ${fmtNum(t.turn)} から進軍できます：` : L`${who(t)} の軍勢が整列します：`}<strong>${due}</strong>`;
     case 'hostMarch': return html`${t.stamina !== null ? L`${who(t)} は体力を回復中で、ターン ${fmtNum(t.turn)} からまた進軍できます：` : L`${who(t)} は休息中で、ターン ${fmtNum(t.turn)} からまた進軍できます：`}<strong>${due}</strong>`;
     case 'hostReady': return html`${L`${who(t)} の軍勢は、いま進軍できます。`}`;
     // (war-per-turn-rates, owner Q-LPT-8 (a): per turn in the War, to the thousandth as the land upkeep is said — Q-PTR-2 ★)
