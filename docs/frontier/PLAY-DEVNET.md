@@ -36,18 +36,26 @@ the six nations.
 
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
-- **There is no backup.** The same browser is the same village. If you clear the site's data, or use another browser or
-  device, that village cannot be reached again. Safari also deletes the key by itself when you have not tapped or
-  clicked anything on the site for 7 days.
+- **Save the recovery file.** The same browser is the same village. If you clear the site's data, or want to play on another
+  browser or device, only this file brings you back. The page offers it under the card of your first village, and later at
+  the end of the Village tab ("The key of this village"). Safari deletes the key by itself when you have not tapped or
+  clicked anything on the site for 7 days: with the file you can come back then too.
+- **Whoever has the file can command the village.** Send it to nobody; it cannot be stopped later. Keep it somewhere else
+  than on the same device. It holds no money, and it does not turn the village back in time.
+- **To come back**, open the game on the other browser or device and press "Come back with a recovery file". From then on
+  that one commands the village, and the one before can only watch. You can change it back in the Village tab. Names, map
+  marks and notes stay in the browser before.
+- A village that was started before the page had recovery files cannot get one. A few browsers cannot make one; the page says
+  so.
 - **In Safari and Firefox, deleting the demo's data can delete the village's key.** When the demo's address and this
   page's address end in the same name (for example `example.com` and `world.example.com`), these two browsers count them
   as one website: delete the demo's data in the browser's settings, and the key of your village goes with it. Chrome on a
   computer lists them as one group: the group's delete button removes both, the button beside one address only that one.
 - **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
-  you cannot get back to the village.
+  without a recovery file you cannot get back to the village.
 - The key works for 30 days after you join. From a week before the end the page renews it by itself while it is open; if
   you were away longer, it does so when you open the page again. It also belongs to one address: if the address of the
-  game's page changes, the key is not found.
+  game's page changes, the key is not found, and only the recovery file brings you back.
 - The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
