@@ -28,6 +28,8 @@ test('the relay\'s public listener serves GET /f/goals/state (rate limited, no-s
     assert.equal(r.headers['Cache-Control'], 'no-store');
     assert.equal(JSON.parse(r.body).ruleset, WIDE_FLAGS_RULESET);
     assert.ok(checked.some(([k]) => k.startsWith('f-ip:GET /f/goals/state:')), 'per-address limit');
+    assert.ok(checked.every(([k]) => !k.includes('203.0.113')), 'under a tag, not under the address');
+    await call('GET', '/f/goals/state'); assert.equal(checked[1][0], checked[0][0], 'the same one each time');
     assert.ok(FRONTIER_IP_LIMITS['GET /f/goals/state'] && !FRONTIER_FUNDED_ROUTES.includes('GET /f/goals/state'));
     assert.equal((await call('POST', '/f/goals/state')).status, 404);
   } finally { await rm(dir, { recursive: true, force: true }); }

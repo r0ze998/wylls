@@ -16,7 +16,7 @@
 // sponsored relay inside daily caps (src/public-play.mjs). It reads its own records from the world's public herald.
 // stdout carries the MCP protocol only; notes go to stderr. `touch <dir>/HALT` stops every send.
 // One-time setup of a checkout: `(cd permutation-gateway && npm ci)` (the game's own modules).
-import { pathToFileURL } from 'node:url';
+import { startedAs } from '../src/started-as.mjs';
 import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -54,4 +54,4 @@ export async function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (startedAs(import.meta.url)) process.exitCode = await main();
