@@ -157,7 +157,7 @@ describe('the shared order pieces', { concurrency: 8 }, () => { for (const [name
       if (PAGE_DIR) await page.route(/\/frontier\/hud\/(hand|turnlist|dialcard)\.mjs/, async r => { const f = new URL(r.request().url()).pathname.split('/').pop(); const body = await readFile(`${PAGE_DIR}/hud/${f}`, 'utf8').catch(() => null); return body ? r.fulfill({ contentType: 'text/javascript', body }) : r.continue(); });
       // (the page sets the War's terms again as it draws: here they are the state's)
       await page.route(/\/frontier\/clock\.mjs/, r => r.fulfill({ contentType: 'text/javascript', body: clockSource }));
-      await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+      await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });   // (eight pages at once: more than 30 s on a busy machine)
       await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
       await page.waitForTimeout(1500);
       // (while the states are looked at, the page's own next reads wait: they would draw the world's records over the state)

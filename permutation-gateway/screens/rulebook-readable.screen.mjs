@@ -15,6 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { noLines } from './until.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.SHOTS ?? null, ONLY = process.env.ONLY?.split(',') ?? null;
@@ -159,7 +160,7 @@ describe("the rulebook's numbers", { concurrency: 8 }, () => { for (const place 
     const page = await ctx.newPage(), errors = [], found = [], under = [], log = {}; page.on('pageerror', e => errors.push(String(e)));
     await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
-    await page.waitForTimeout(1500); await page.evaluate(dress, '');
+    await page.waitForTimeout(1500); await page.evaluate(dress, ''); await noLines(page);   // (a busy machine answers late: the page says that its records are old, over the build list)
     {
       if (place === 'drawer') {
         await page.locator('[data-tab="holding"]:visible').first().click(); await page.locator('#holding-title').waitFor({ state: 'attached', timeout: 20_000 });
