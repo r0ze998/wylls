@@ -122,7 +122,7 @@ test('the pair option is accepted with the capture demo or on any natural world 
   assert.match(src, /if \(second !== null && \(!c\.contestPair \|\| \(demo === null && !natural\) \|\| !validWallet\(second\) \|\| second === wallet \|\| slot \+ 1 >= WORLD_LIMIT\)\) throw fault\('InvalidContestPair', 503\);/);
   // (the second relay is pinned to the second wallet; the first relay keeps the first)
   assert.match(src, /launch\('relay-b', process\.execPath, \[path\.join\(c\.root, 'permutation-gateway\/src\/frontier\/local-play-relay-server\.mjs'\), \.\.\.relayArgsFor\(second, pairPorts\.relay\)\]\);/);
-  assert.match(src, /const relayArgs = \(conquest = \[\]\) => relayArgsFor\(wallet, relay, conquest\);/);
+  assert.match(src, /const relayArgs = \(conquest = \[\]\) => \[\.\.\.relayArgsFor\(wallet, relay, conquest\), \.\.\.\(arenaSide \? \[[^\n]*\] : \[\]\)\];/);
 });
 
 // ---------------------------------------------------------------- B16 (loop-play3, fix-b14-b16): two people in a KEPT world
