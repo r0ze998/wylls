@@ -164,8 +164,8 @@ for (const [what, begin, route, cap] of ORDERS) {
 }
 
 test('A1c what was only rehearsed is none of this player\'s orders of the day', () => run({ mode: 'dry-run' }, async g => {
-  g.bridge(g.player('a'), { limits: { maxSendsDay: 1 } });
-  assert.equal((await g.ask('play_act', { choice: await act(g) })).outcome, 'dry-run');
+  const p = g.player('a'); g.bridge(p, { limits: { maxSendsDay: 1 } });
+  assert.equal((await g.ask('play_act', { choice: await act(g) })).outcome, 'dry-run'); assert.equal(JSON.parse(readFileSync(path.join(p.dir, 'state.json'), 'utf8')).day.acts, 0);
   g.pass(); g.server.gate.mode = 'on';
   assert.equal((await g.ask('play_act', { choice: await act(g) })).outcome, 'landed');
 }));
@@ -524,14 +524,16 @@ test('A23 the server knows the session no more, and opens no new one: the order 
   g.clock.t += 30; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
 }));
 
-test('A24 a first village asked for before the world\'s gateway has seen the entry: not sent, and seconds later the same place can be asked for again in the same turn', () => run({}, async g => {
-  const choice = await ORDERS[1][1](g), at = g.clock.t;
-  g.says = () => json(503, { code: 'Unavailable', error: 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', retryIn: 5 });
-  const r = await g.ask('play_act', { choice }); assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, 'Unavailable'], ['/f/relay']], JSON.stringify(r)); assert.match(r.detail, /is not there yet/);
-  // (five seconds by the gateway, and the bridge's own gap after a send)
-  assert.deepEqual((await g.ask('play_options')).myLimit?.until, iso(at + 20));
-  g.clock.t += 20; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice)?.held], [true, undefined], JSON.stringify(o));
-}));
+for (const [moment, code, error, more, secs] of [
+  ['before the world\'s gateway has seen the entry', 'Unavailable', 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', { retryIn: 5 }, 20],   // (five seconds by the gateway, and the bridge's own gap after a send)
+  ['while the gateway finds no world to serve', 'WorldUnavailable', 'season 4 is not there yet', {}, 30]]) {
+  test(`A24 a first village asked for ${moment}: not sent, and seconds later the same place can be asked for again in the same turn`, () => run({}, async g => {
+    const choice = await ORDERS[1][1](g), at = g.clock.t; g.says = () => json(503, { code, error, ...more });
+    const r = await g.ask('play_act', { choice }); assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, code], ['/f/relay']], JSON.stringify(r)); assert.match(r.detail, /is not there yet/);
+    assert.deepEqual((await g.ask('play_options')).myLimit?.until, iso(at + secs));
+    g.clock.t += secs; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice)?.held], [true, undefined], JSON.stringify(o));
+  }));
+}
 
 for (const [what, begin, route] of ORDERS) {
   for (const [how, answer] of [['no answer', () => { throw new TypeError('fetch failed'); }], ['an HTTP 500', () => json(500, { error: 'server_error' })], ['an HTTP 500 of the world\'s gateway', (_go, id) => json(200, { jsonrpc: '2.0', id, result: { isError: false, structuredContent: { status: 500, body: { error: 'internal error', code: null } } } })], ['a tool error', (_go, id) => toolError(id, { code: 'HeraldUnavailable', retryable: true })]]) {
@@ -697,9 +699,13 @@ for (const [name, args] of [['play_status', {}], ['play_options', {}], ['play_ac
     assert.equal((await tell(b, 'play_status')).world.address, HOST);
   }));
 }
+/** A season's record as if it were that of season `id` (its number stands in the account's header, too). */
+const asSeason = (rec, id) => { const b = Buffer.from(rec.bytes_b64, 'base64'); b.writeBigUInt64LE(BigInt(id), 8); return { ...rec, season: id, bytes_b64: b.toString('base64') }; };
 test('A32b the server serves another world than the one this client began with: the next look finds out, and the next order is one of that world', () => run({}, async g => {
   const p = g.player('a', RICH), season = seasonAddresses(g.w.program, '999').season; let before = true;
-  infoSays(() => before, v => { for (const x of [v.world, v.gatewayInfo]) Object.assign(x, { season, season_id: '999' }); }); const b = g.bridge(p); await tell(b, 'play_status');
+  infoSays(() => before, v => { for (const x of [v.world, v.gatewayInfo]) Object.assign(x, { season, season_id: '999' }); });
+  const inner = globalThis.fetch; globalThis.fetch = async (url, init) => { const r = await inner(url, init); return before && new URL(String(url)).pathname === '/h/season' ? json(200, asSeason(await r.json(), '999')) : r; };   // (its address shows that one, too)
+  const b = g.bridge(p); assert.notEqual((await tell(b, 'play_status')).error?.code, 'WrongWorldAddress');
   before = false; assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'landed');
 }));
 
@@ -1007,7 +1013,8 @@ for (const [what, who, kind, order, fields] of FIRST) {
 }
 test('A48c an order of the village waits two minutes for the chain\'s word, answered or not: the next one can do no harm', () => run({}, async g => {
   const p = g.player('a', RICH), b = g.bridge(p), first = await act(g); let word = 'pending'; chainSays(() => word); assert.equal((await tell(b, 'play_act', { choice: first })).outcome, 'unknown'); word = null;
-  g.clock.t += 100; assert.equal((await tell(b, 'play_options')).canActNow, false); g.clock.t += 21; assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'expired-unknown');
+  g.clock.t += 100; assert.equal((await tell(b, 'play_options')).canActNow, false);
+  const asked = counted(), r = await tell(b, 'play_act', { choice: first }); assert.deepEqual([r.sent, asked.filter(x => x === 'get_play_transaction').length], [false, 1], `asked about it once in a call: ${JSON.stringify(r)}`); g.clock.t += 21; assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'expired-unknown');
   g.pass(500); const o = await tell(b, 'play_options'); assert.deepEqual([o.canActNow, (await tell(b, 'play_act', { choice: o.options.find(x => !x.held && x.kind !== 'muster').id })).did], [true, 'act'], JSON.stringify(o)); assert.equal(budgetOf(p).lamports, 20_000);
 }));
 
