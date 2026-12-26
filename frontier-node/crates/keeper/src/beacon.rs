@@ -514,6 +514,10 @@ impl BeaconDuty {
         };
         let probed = self.probed.len();
         self.caches_read(t, port, engine, journal, true).await?;
+        #[cfg(test)]
+        if std::env::var_os("RENT").is_some() {
+            eprintln!("BEHIND turn {b_now}: probed {probed} -> {}; {}", self.probed.len(), self.rent_state());
+        }
         if self.probed.len() > probed || !t.cfg.has_role("archive") || !self.scanning() {
             return Ok(());
         }
@@ -521,6 +525,23 @@ impl BeaconDuty {
         self.float_plan(t, b_now.saturating_sub(keep), port, journal, BEHIND_KEYS)
             .await?;
         self.caches_read(t, port, engine, journal, true).await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rent_state(&self) -> String {
+        let open = self.anchors.iter().filter(|(_, a)| !a.archived && a.cache.is_none());
+        let open: Vec<(u32, u8)> = open.map(|(k, _)| *k).collect();
+        let (may, not): (Vec<_>, Vec<_>) = open.into_iter().partition(|k| self.probed_or_seen(k));
+        let span = |v: &[(u32, u8)]| format!("{} {:?}..{:?}", v.len(), v.first().map(|k| k.0), v.last().map(|k| k.0));
+        let unasked = not.iter().filter(|k| !self.journal_checked.contains(k)).count();
+        let seen = self.first_seen.keys().next().zip(self.first_seen.keys().last());
+        let late: Vec<(u32, u8)> = self.late.keys().copied().collect();
+        let of = |f: &dyn Fn(&AnchorInfo) -> bool| self.anchors.values().filter(|a| f(a)).count();
+        format!(
+            "RENT wanted {:?} float {:?} older {:?} late {} | no cache: may {} not {} (unasked {unasked}) | cached {} archived {} | seeds {} probed {} seen {seen:?} from {:?} fresh {:?}",
+            self.wanted.values().min(), self.float_scan, self.older, span(&late), span(&may), span(&not),
+            of(&|a| !a.archived && a.cache.is_some()), of(&|a| a.archived), self.seeds.len(), self.probed.len(), self.rent_from, self.fresh
+        )
     }
 
     /// Whether the float scan has still bells to read.

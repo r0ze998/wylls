@@ -57,6 +57,17 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
+  gaps) # the measuring copy of the model (knobs.py) on a node of one's own that takes 50 calls of a method in a second: what a turn costs in calls at each gap
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for gap in 20 50 100 200 300 400 600 1000; do for x in fkc_pace_67_provinces_are_settled_every_turn table_of_marches; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      SHARED=1 LIMIT=500 SENDS=50 OTHERS=0 GAP=$gap cargo test --locked -p keeper --lib -- --exact "pace::$x" --include-ignored --nocapture > "$out/$gap.$x" 2>&1 &
+    done; done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "passes, p50|calls a turn|transactions a turn|marches: |turns settled|last anchor|taken from|^test |panicked" | cut -c1-520; done ;;
+  renttrace) # what a new keeper knows of old rent, pass by pass
+    a=0; b=0; c=0
+    RENT=1 cargo test --locked -p keeper --lib -- --exact pace::fkc_pace_the_rent_of_a_long_stop_comes_back --nocapture 2>&1 | grep -vE 'throttled|^ *(Compiling|Finished|Running)' | cut -c1-900 ;;
   knobs-*) # <shared>-<limit>-<gap>-<sends>[-<others>]: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
     IFS=- read -r _ SHARED LIMIT GAP SENDS OTHERS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0} OTHERS=${OTHERS:-9}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
     cargo test --locked -p keeper --lib --no-run || exit 1

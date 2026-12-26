@@ -2301,7 +2301,10 @@ async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
     };
     let mut held = vec![old(&r)];
     for hour in 1..=6 {
-        r.until(back + TURN * 6 * hour).await;
+        for turn in 1..=6 {
+            r.until(back + TURN * (6 * (hour - 1) + turn)).await;
+            say(&format!("TURN +{}: {}", 6 * (hour - 1) + turn, r.k.beacon.rent_state()));
+        }
         held.push(old(&r));
     }
     r.report("67 provinces without players, a stop of 300 turns");
