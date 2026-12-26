@@ -1838,7 +1838,9 @@ impl Run {
                 _ => {}
             }
         }
-        after.each_mut().map(|v| v.sort_unstable());
+        for v in &mut after {
+            v.sort_unstable();
+        }
         after
     }
 
@@ -2447,14 +2449,17 @@ async fn table_of_orders() {
 }
 
 /// How many marches a turn a world of 67 provinces can take (a minute or two;
-/// run it by name with `--ignored`).
+/// run it by name with `--ignored`). The first: 2,160 marches a day, and twice
+/// as many other orders.
 #[tokio::test(start_paused = true)]
 #[ignore = "a table to read, not a check"]
 async fn table_of_marches() {
-    for marches in [30, 60, 90, 120, 180] {
-        let mut r = Run::with(67, marches, marches).await;
+    for (others, marches) in [(30, 15), (0, 30), (0, 60), (0, 90), (0, 120), (0, 180)] {
+        let mut r = Run::with(67, others + marches, marches).await;
         r.until(TURN * 12).await;
-        r.report(&format!("67 provinces, {marches} marches a turn, for 2 h"));
+        r.report(&format!(
+            "67 provinces, {marches} marches and {others} other orders a turn, for 2 h"
+        ));
         let after = r.settled_after(1..10);
         say(&format!("  turns settled after {}", spread(&after)));
         say(&format!("  turns behind at the end: {}", r.lag(TURN * 12)));

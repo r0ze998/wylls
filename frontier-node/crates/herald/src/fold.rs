@@ -338,8 +338,8 @@ pub struct Fold {
     /// for the fold (`Ingest::note_whole`). The fold says nothing about the
     /// turns after it.
     pub whole_at: Option<i64>,
-    /// When that was by this process's own clock, or when it began to read
-    /// (`None`: it reads no node). The chain's time stands still with the
+    /// When that last went on, by this process's own clock, or when it began to
+    /// read (`None`: it reads no node). The chain's time stands still with the
     /// node it is read from.
     pub heard: Option<std::time::Instant>,
     /// The recorded wide world (`crate::wide`, feature
@@ -363,6 +363,16 @@ fn u32_at(b: &[u8], o: usize) -> Option<u32> {
 }
 
 impl Fold {
+    /// The fold has everything up to chain time `at` (`None`: that time is not
+    /// known). A node that answers and whose chain stands still brings nothing
+    /// new: [`Self::heard`] stays.
+    pub fn whole(&mut self, at: Option<i64>) {
+        if at.is_none() || at > self.whole_at {
+            self.heard = Some(std::time::Instant::now());
+            self.whole_at = at.or(self.whole_at);
+        }
+    }
+
     /// A fresh fold writing under `out`.
     pub fn new(cfg: FoldCfg, out: Out) -> Fold {
         Fold::with_state(cfg, out, State::default())
