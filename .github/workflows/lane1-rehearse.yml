@@ -1,0 +1,39 @@
+# Throwaway. Copies World 4's public records (the program's bytes, its accounts, its transactions) from the public devnet RPC, slower
+# than its limit, and lets the repaired keeper catch up in that copy, on the test's own clock. This branch has no pull request and is
+# never merged. Read-only token, no secret, no key: the keeper's payers are stand-ins that sign nothing, and nothing is sent anywhere.
+name: Lane 1 rehearsal (never merged)
+on:
+  push:
+    branches: ['claude/lane1-rehearse-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-rehearse-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  copy:
+    name: copy World 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the copy
+        uses: actions/cache/restore@v4
+        with:
+          path: copy
+          key: w4-copy-1-none
+          restore-keys: w4-copy-1-
+      - name: Read what is missing
+        id: key
+        run: |
+          if [ "$(cat copy/state 2>/dev/null)" = whole ]; then echo "the copy is whole"; echo "new=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "new=w4-copy-1-part-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          node .github/lane1-rehearse/fetch.mjs copy; code=$?
+          ls -la copy; [ "$(cat copy/state 2>/dev/null)" = whole ] && echo "new=w4-copy-1-whole-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          exit $code
+      - name: Keep the copy
+        if: always() && steps.key.outputs.new != ''
+        uses: actions/cache/save@v4
+        with:
+          path: copy
+          key: ${{ steps.key.outputs.new }}
