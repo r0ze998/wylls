@@ -195,8 +195,8 @@ What the client then sees: the server's read tools unchanged, plus three:
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your public address and nation, whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
-| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives |
+| `play_status` | your public address and nation, until when the key that signs your orders works (`sessionKeyEnds`), whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes within this turn, look again then |
 | `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
@@ -208,6 +208,13 @@ How it works, and what it cannot do:
   builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
   ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
   is held, is not sent. One order per turn. Wide claims, outposts and anything the operator does not pay are never offered.
+- **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
+  keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
+  `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
+- **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an
+  order in the last week before it ends, or with the first one after it, if the player stayed away: one more send of that day, signed
+  by the player's own key. A look never sends one. When it is refused after the end, no order goes, and the answer says why and when it is
+  asked for again (⑬'s rule, `resident/devnet/orderkey.mjs`).
 - **Marches** (2026-12-26; closed in World 4 today). They need two switches: the world's gateway pays marches
   (`--sponsor-marches`, [SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)) and the
   public server was given a number of them (`WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY`). Then `play_options` offers at most one: an army of the
@@ -239,13 +246,17 @@ How it works, and what it cannot do:
   bridge makes it once more in the same call, and it counts as one send. A second time, or for a march, the answer is
   `not-sent` with `BlockhashExpired`, and the order can be asked for again (a march from the next turn on).
 - **A server that does not answer is no word on the order.** When this server, the herald or the gateway cannot be asked just
-  then, before the order leaves, nothing is held back: the bridge rests for half a minute at most. When that happens after the
-  order was handed over, it is `unknown` and never sent again; `play_status` says later what became of it (`lastOrders`:
-  `landed`, `failed`, or `expired-unknown` when no landing was seen and it cannot land any more).
+  then, before the order leaves, nothing is held back: the bridge rests for half a minute at most, and the same turn can still be used,
+  however often that happens. When it happens after the order was handed over, it is `unknown` and never sent again; `play_status` says
+  later what became of it (`lastOrders`: `landed`, `failed`, or `expired-unknown` when nobody saw it land and it cannot land any more;
+  `says` tells whether anybody could look). An entry and a first village are to be seen in the world itself, so that is asked too.
+- **The world may move, or start again.** At every look the bridge hears from the server which world it serves, and at what address. When
+  that is another one than it began with, it goes on there; what the player's folder holds of an earlier world counts no more.
 - The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
   `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);
-  `src/player-turn.mjs` is the turn that several clients of one player take.
+  `src/play-orders.mjs` holds what the world shows of an order against what was answered; `src/player-turn.mjs` is the turn that
+  several clients of one player take.
 
 Run the World 4 profile locally in dry-run (nothing is forwarded), against any devnet-shaped herald and gateway:
 

@@ -356,7 +356,7 @@ MCP client ──stdio──▶ bin/wylls-mcp-play.mjs (the agent's OWN two TEST
 | `get_play_act_context {wallet}` | `POST /f/devnet-play/act/context` (sponsored context) | read |
 | `get_play_transaction {signature}` | `GET /f/tx/{signature}` | read |
 | `submit_signed_entry {tx}` | `POST /f/join` (`--sponsor-join`) | write |
-| `submit_signed_village {tx}` | `POST /f/relay` (`--sponsor-first-village`) | write |
+| `submit_signed_village {tx}` | `POST /f/relay` (`--sponsor-first-village`; a later end for a player's session key: `--sponsor-acts`) | write |
 | `submit_signed_act {wallet, name, subject, fields, transaction_b64}` | `POST /f/devnet-play/act/sponsored` (`--sponsor-acts`) | write |
 | `submit_signed_march {wallet, name: "Depart", subject, fields, transaction_b64}` (2026-12-26; listed only with `…_PLAY_MARCHES_PER_DAY`) | `POST /f/devnet-play/march/sponsored` (`--sponsor-marches`) | write |
 
@@ -368,8 +368,13 @@ slot filled, the fee payer's slot empty, at most three signers); it verifies no 
 pays — and stores no transaction. A gateway refusal (a `Sponsor…` cap, `RelayPending`, a bad signature) is passed on as
 an answer (`{status, body}`), not as an error.
 
-Never through these tools: an expedition into the wide land (`ExpeditionDepart`), wide claims, outposts, `SetSession`,
+Never through these tools: an expedition into the wide land (`ExpeditionDepart`), wide claims, outposts,
 anything wallet-paid (no tool carries them, and the bridge never offers them); any transaction the server would have to sign.
+
+A player's session key signs its orders for 30 days at most from its entry on. The local bridge gives it a later end (`SetSession`,
+signed by the player's own key, the same session key named again) with an order in the last week, or with the first order after it
+has ended. It goes through `submit_signed_village` to the relay, where the operator counts it as an act (2026-12-26). This server
+cannot tell it from a village: both are one write of that player.
 
 ### 12.4 Limits in front of the gateway's own (PlayGate, `src/public-play.mjs`)
 
