@@ -277,13 +277,24 @@ for (let k = 0; k < 110 && !g.result; k++) {
   const inCard = low ? null : s.find(x => x.open?.do === 'path');
   if (inCard) {
     low = true;
-    // (the build list is closed by its own ✕: Escape closes it only while the focus is in the village's card, and with the list up "While you
-    //  wait" is away and there is room — the same check failed now and then on the same page)
-    await page.setViewportSize({ width: W, height: 640 }); await own('village-build'); await page.locator('#hand-pop .pop-x').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {}); await sleep(300);
-    await page.evaluate(() => document.querySelector('#hand-pop .pop-x')?.click());
-    let short = false;
-    for (let i = 0; i < 20 && !short; i++) { await sleep(200); short = await page.evaluate(() => { const p = document.getElementById('hand-pop'); return (!p || p.hidden) && document.getElementById('demo-goal').classList.contains('dg-short'); }); }
-    check(!!(await rect('#hand')) && short, `${W}x640, the village's card up: no room above it for the goal card`);
+    // (the state this step is about: the village's card up, "While you wait" below it, nothing else. Two things can still stand there, and with
+    //  either of them up there is room for the goal card, so this check failed now and then on the same page: the first village's page, which can
+    //  open after the tidying above and takes the village's card with it when it closes, and the build list, which Escape closes only while the
+    //  focus is in the village's card. Each is put away by its own ✕, and the village's card is opened again when it went)
+    await page.setViewportSize({ width: W, height: 640 }); await sleep(300);
+    let at = '';
+    for (let i = 0; i < 30 && at !== 'short'; i++) {
+      at = await page.evaluate(() => {
+        const up = sel => [...document.querySelectorAll(sel)].find(e => e.checkVisibility({ visibilityProperty: true }));
+        const drawer = up('#panel [data-act="drawer-close"]'), list = up('#hand-pop .pop-x');
+        if (drawer) { drawer.click(); return 'page'; }
+        if (list) { list.click(); return 'list'; }
+        return !up('#hand') ? 'down' : document.getElementById('demo-goal').classList.contains('dg-short') ? 'short' : 'room';
+      });
+      if (at === 'down') await own('village-build');
+      await sleep(200);
+    }
+    check(at === 'short', `${W}x640, the village's card up: no room above it for the goal card${at === 'short' ? '' : ` (${at})`}`);
     await shot('low-0'); await pressStep(inCard, 'row'); await shot('low-1'); await tidy();
     await page.setViewportSize({ width: W, height: H }); await sleep(700); s = await steps();
   }
