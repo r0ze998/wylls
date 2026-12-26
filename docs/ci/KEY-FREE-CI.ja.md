@@ -51,6 +51,10 @@
 - **起動条件**：`push`・`pull_request` はそのまま。`workflow_dispatch` を足し、入力 `key_tests` の既定値を `no` にする。
 - **鍵を使う段**：上の表の段は**消さずに**、`key-tests` job へ移します。中身は変えていません。
   - この job は `if: github.event_name == 'workflow_dispatch' && inputs.key_tests == 'approved'` のときだけ動きます。push と pull request では決して動きません。
+  - **2026-12-26 追加（launch-lane7）：この job は 6 つの部分に分かれて、横に並んで動きます**（`matrix.part`：`gateway`・`svm`・`node-debug`・`node-release`・`playable`・`demo`。1 つに 1 台）。1 本だった頃は、赤い段が 1 つ出るとそこで終わり、その後ろの段は動かないままでした。いまは赤いコマンドの後も次へ進み、log に `RED COMMAND: …` と書きます。赤いコマンドが 1 つでもあれば、その部分は赤です。「Re-run failed jobs」で、赤い部分だけをやり直せます。
+    - 測った時間（main の 93cf737b4、run 51888488497、`gateway` だけ 51900459862）：gateway 35 分、svm 20 分、node-debug 75 分、node-release 60 分、playable 19 分、demo 55 分。
+    - `gateway` の部分は、`npm test` と同じファイルを、1 ファイル 25 分までの上限つきで動かします（`--test-timeout=1500000`）。サーバーを開けたままのファイルは終わらないので、前はそこで job 全体が止まったままになりました。また、上の「poison」で中身を入れ替えた Rust のソースを、試験の前に元へ戻します（ソースを読む試験があるためです。その後に build するものはありません）。
+    - `scripts/tests/test_ci_jobs.py` が見ること：どの段も、どれかの部分で動く。どの部分にも試験がある。赤いコマンドが結果に残る。`gateway` のファイルが `npm test` と同じ。
 - **機械的な検査**：`scripts/ci/check-ci-keyfree.py` を足し、browser-smoke の段として毎回動かします。
   - `key-tests` 以外の job に、LiteSVM、SBF build、Agave の install、`npm test`、`cargo test --workspace`、鍵の CLI が入ると失敗します。
   - `key-tests` の `if` が上の形でなければ、失敗します。
@@ -87,6 +91,8 @@
   1. 一覧 `scripts/ci/node-key-tests.txt`にあるファイルは動かしません（2026-11-06 の時点で 98 件：`scripts/ci/scan-node-key-tests.mjs` が、ファイルと、それが import する test helper を辿って作った 87 件と、guard が実行中に止めた 11 件。**2026-12-03 の main（3d570a545）では 581 件**です。数は増え続けるので、いまの数は一覧そのものを見てください）。一覧にあっても、呼び出しの道すじを人が読んで鍵に届かないと確かめたファイルは、`scripts/ci/node-key-reviewed.txt`（2026-12-03 で 206 件、2026-12-04 の main（6a06cc888）で 223 件。#546（2026-12-07）が、鍵に届かないと読んだ 185 件を `node-key-tests.txt` からこちらへ移し、2026-12-08 の main（d3196aea1）では `node-key-reviewed.txt` 456 件・`node-key-tests.txt` 399 件、同じ日の 833d01d29 では 462 件・399 件。1 件ごとに `closure=` で読んだ範囲の digest を固定）に書けば動きます。
      - `node-keyfree.sh` はほかにも断ります。走査が読まない場所のファイルは exit 4（`scan-node-key-tests.mjs --covers`）。この checkout ではない木を指す `WS*_ROOT`、`<変数>_SHA256` のない `RUNEXEC_BIN`・`RUNEXEC_VIEW_BIN` は exit 6 です（走査が読めないコードを動かさないため）。
      - **動かす試験の一覧が無いときも断ります（exit 7、2026-12-25）**：パターンが 1 つも無い、どれかのパターンに合うファイルが無い（名前を変えた、書き間違えた、空の `$(...)`）、合ったファイルが全部 `node-key-tests.txt` にあって 1 本も残らない、の 3 つです。前は「0 files」と書いて成功で終わっていたので、試験が 1 本も動かない段が緑になりえました。
+     - **終わらない試験ファイルは、25 分で切ります（2026-12-26）**：`--test-timeout=1500000`（別の長さは `NODE_KEYFREE_TIMEOUT_MS`）。切ったファイルは、名前と `test timed out after 1500000ms` つきで赤になります。上限は 1 ファイルごとで、全体の時間ではありません。前は、サーバーを開けたままのファイルが 1 つあると、GitHub が job を止める 6 時間後まで待っていました。
+     - **一覧の行が古いとき（exit 5）は、最後の行でわけを言います（2026-12-26）**：「stale review」の行は、鍵の確認を受ける前の branch ではふつうの状態で、その job の故障ではありません。
   2. 一覧が古い（走査の結果と違う）か、一覧にないのに鍵の API の名前を含むファイルがあれば、その時点で失敗します。
   3. 動かす全ファイルに `scripts/ci/no-keys-guard.mjs` を先に読み込ませます。import の先で鍵の操作に届いても、その場で `NoKeysGuard` として拒否されます。
      - 対象は次のとおりです。node:crypto の鍵生成・署名・導出、WebCrypto の generateKey・sign・deriveKey・deriveBits・秘密鍵の importKey、web3.js の Keypair.generate・fromSeed・fromSecretKey と Transaction の sign、@noble/curves と、web の sdk に同梱した noble の BLS12-381 の sign・getPublicKey・randomPrivateKey。
@@ -94,6 +100,9 @@
      - 限界：この guard は、知っている API を拒否するだけです。試験が自前で持ち込んだ別の実装は拒否できません。
      - 一覧の無い `node --test` も止めます（2026-12-25）。`node --test` は、うしろにファイルの名前が無いと、そこから下の試験を全部さがして動かします（空の glob、空の `$(cat …)`、`split` が部品を作らなかったとき。鍵を使う試験や、手もとの世界の port を開く試験も入ります）。guard を読み込んだ子プロセスは、動かした側の `node --test` のコマンドラインに自分のファイルの名前が無ければ、ファイルの 1 行目より前に `NoTestList` で終わります。ディレクトリの名前だけでも同じです。試験は `scripts/tests/test_node_keyfree.py`。
      - 試験が一時フォルダに残したものは、その試験と一緒に消えます（2026-12-25）。guard が試験のファイルごとに専用の一時フォルダを作って `TMPDIR` に入れ、そのファイルが終わると（失敗でも）消します。前は、gateway の鍵なしの試験を 1 回動かすと 19 ファイルが 173 個のフォルダを残し、workstream 12 の 1 ファイルは 42,144 個を残していました。中身を見たいときは `WYLLS_KEEP_TEST_TMP=1`（消さずに、場所を表示します）。画面の検査（`*.screen.mjs`）には使いません（失敗したときの写真などを、人が見るためです）。限界：kill された試験のぶんは残ります。
+- **「空いている port」は 49152 から（2026-12-26、launch-lane7）**：Node の試験か frontier-node の試験を動かす job は、checkout のすぐ後に `sudo sysctl -w net.ipv4.ip_local_port_range="49152 65535"` を動かします。Linux は「空いている port」を 32768 から渡しますが、こちらの試験は 49152 より下の決まった port を使います（約 280 ファイル、ほとんどが 41xxx）。そのため、たまにぶつかって、関係のない変更でも赤くなっていました（`EADDRINUSE`、`port 419xx refused`）。Mac は初めから 49152 以上を渡します。
+  - 新しく決まった port を使うときは、49152 より下にしてください。
+  - この行が最初の試験より前にあることは、`scripts/tests/test_ci_jobs.py` が見ます。
 - **新しい job `exec-native`**：④ の `e2e-native`（本物の prize と game の program を host で動かす。鍵なし）。
 - **gateway job の Node の試験（2026-11-30 追加、test-gaps-20）**：`node-key-reviewed.txt` に、呼び出しの道すじを読んで鍵に届かないと確かめた 8 ファイルを足しました。これまで `node-key-tests.txt` の「through src/」（import の先に鍵の API の名前があるだけで外す、保守的な除外）に入っていて、push・PR の CI では 1 件も動いていませんでした。
   - #377（㉔-1）：`web-frontier-hand`・`web-frontier-land`・`web-frontier-next-host-other-village` と、新しい `web-frontier-test-gaps-20-ux24-1`。

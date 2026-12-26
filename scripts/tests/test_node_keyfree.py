@@ -113,6 +113,23 @@ class NoList(unittest.TestCase):
             self.assertEqual((code, ran), (7, ''), f'{patterns}: {said}')
             self.assertIn(want, said)
 
+    def test_script_cuts_off_a_file_that_never_ends(self):
+        # (its test passes, its server stays open: node --test would wait for the file for ever)
+        self.add_file('endless', "import { createServer } from 'node:http';\ntest('endless', () => {});\ncreateServer().listen(0, '127.0.0.1');\n")
+        code, said, ran = self.keyfree('test/*.test.mjs', NODE_KEYFREE_TIMEOUT_MS='4000')
+        self.assertEqual((code, ran), (1, 'a b endless'), said)
+        self.assertIn('test timed out after 4000ms', said)
+        self.assertRegex(said, r'(not ok \d+ - |\u2716 )\S*endless\.test\.mjs')
+        self.assertRegex(said, r'(?m)^\S+ pass 3$')                      # (what the others and the file itself had passed still counts)
+
+    def test_script_says_what_stale_review_lines_are(self):
+        scan = os.path.join(self.tree, 'scripts', 'ci', 'scan-node-key-tests.mjs')
+        for exit_code, told in ((5, True), (3, False)):
+            write(scan, f"console.error('the report of the scan'); process.exit({exit_code});\n")
+            code, said, ran = self.keyfree('test/a.test.mjs')
+            self.assertEqual((code, ran), (exit_code, ''), said)         # (as before: its exit code, and nothing runs)
+            self.assertEqual('until its key review' in said, told, said)
+
     # ---------------------------------------------------------------- what a run leaves in the temp folder
     def leaver(self):
         """A test that makes a folder in the temp folder and leaves it; -> the temp folder it is given, empty."""
