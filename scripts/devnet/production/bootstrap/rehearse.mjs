@@ -285,7 +285,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const said = fs.readFileSync(path.join(root, '.log/wylls-backup.service.log'), 'utf8');
     check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && !fs.existsSync(path.join(root, 'run/wylls/backup')), said);
     const seen = JSON.parse(fs.readFileSync(path.join(root, 'run/wylls/status/health.json'), 'utf8'));
-    const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert)/.test(k));
+    // (disk: how full the machine is that rehearses says nothing about the made-up server; a CI machine is nearly full at the end of its builds)
+    const at = (level) => seen.checks.filter((l) => l.level === level).map((l) => l.key), other = at('FAIL').filter((k) => !/^(residents\.act$|public|mcp|cert|disk)/.test(k));
     check('the watch sees the turns advance and every unit up; it says that no resident acts (they are switched off) and that the made-up address is not there', other.length === 0 && at('FAIL').includes('residents.act') && ['turns.posted', 'turns.behind', 'backup', 'mcp.answer', 'keeper.report', 'funds.pools'].every((k) => at('OK').includes(k)), JSON.stringify(seen.checks.map((l) => `${l.level} ${l.key}`)));
     await step('where', ...node('where'), { says: /OK +public/ });
 
