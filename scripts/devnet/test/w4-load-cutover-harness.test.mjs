@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { loadGatewayCode, publicRouteLimits, REPO_ROOT, rpcFallback } from '../load/gateway-code.mjs';
 import { allowedPort, createClock, createLeakScanner, createRpcNode, createStore, closeClients, DEVNET_GENESIS, httpText, MAINNET_GENESIS, percentiles, prng, rpcCall } from '../load/mock-world.mjs';
 import { MAX_AGENTS, MIN_AGENTS, parseArgs as soakArgs, plan, renderMarkdown as soakMarkdown, runSoak, SOAK_SCHEMA } from '../load/soak-harness.mjs';
-import { DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
+import { cutOver, DRILL_SCHEMA, FAULTS, genesisGate, parseArgs as drillArgs, renderMarkdown as drillMarkdown, runDrill } from '../load/rpc-failover-drill.mjs';
 import { CUTOVER_STEPS, DRYRUN_SCHEMA, INJECTIONS, LIVE_W4_GATEWAY_FLAGS, OVERLAY_WORLD4, overlayNeeded, parseArgs as dryArgs, planProblems, renderMarkdown as dryMarkdown, runbookStartOrder, runDryRun, startOrderProblems, verifyPins } from '../load/vps-cutover-dryrun.mjs';
 
 const LOAD = path.join(REPO_ROOT, 'scripts/devnet/load');
@@ -212,6 +212,16 @@ test('a busy machine is no fault of an RPC node: the drill says the same while t
   let t; const again = () => { t = setTimeout(() => { for (const end = performance.now() + 30; performance.now() < end;); again(); }, 30); }; again();
   let s; try { s = await runDrill({ timeoutMs: 20 }); } finally { clearTimeout(t); }
   assert.deepEqual(s.checks.filter(c => !c.ok), []); assert.equal(s.verdict, 'PASS');
+});
+
+test('the drill still fails for what is wrong: one code path that waits, a time limit that is used up before the fallback is asked; and it takes production\'s own timeout', async () => {
+  const five = (n) => Array(5).fill(n), ok = (rpc, fetch, fault, timeoutMs = 120) => cutOver({ rpc, fetch }, { fault, timeoutMs }).ok;
+  assert.equal(ok(five(2), five(3), '429'), true); assert.equal(ok([2, 2, 2, 2, 4_000], five(3), '429'), true, 'a single slow one is this machine');
+  assert.equal(ok(five(2), five(5_000), '429'), false, 'every fetch waits'); assert.equal(ok(five(5_000), five(2), '429'), false, 'every rpc waits'); assert.equal(ok([2, 2, 2, 2, 10_000], five(2), '429'), false, 'one waited for the Retry-After');
+  assert.equal(ok(five(20_010), five(20_020), 'timeout', 20_000), true, 'the 20 s of production'); assert.equal(ok(five(20_010), five(90_000), 'timeout', 20_000), false);
+  // one time limit for the whole call in place of one for each URL: a primary that hangs uses it up
+  const oneLimit = { ...rpcFallback, readFallbackFetch: (o) => { const f = rpcFallback.readFallbackFetch(o); return (url, init) => f(url, { ...init, signal: init.signal ?? AbortSignal.timeout(o.timeoutMs) }); } };
+  await assert.rejects(runDrill({ timeoutMs: 50, fallback: oneLimit }), /rpc #3: timeout/);
 });
 
 test('genesisGate: devnet passes; mainnet, testnet and an unreadable URL are refused by position, never by URL', async () => {

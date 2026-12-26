@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
-import { rpcFallback } from './gateway-code.mjs';
+import { rpcFallback as realFallback } from './gateway-code.mjs';
 import { closeClients, createChain, createLeakScanner, createRpcNode, DEVNET_GENESIS, encodeTx, MAINNET_GENESIS, percentiles, rpcCall, TESTNET_GENESIS } from './mock-world.mjs';
 
 export const DRILL_SCHEMA = 'wylls-w4-rpc-failover-drill-v1';
@@ -67,7 +67,17 @@ export function parseArgs(argv) {
   return o;
 }
 
-export async function runDrill({ timeoutMs = 120 } = {}) {
+/**
+ * Is a read answered at once? `ms`: the times of each code path. → what check() takes, with `ok`.
+ * A single slow read is this machine; half of ONE path's are a path that waits for something (of both together, the other path would hide it).
+ */
+export function cutOver(ms, { fault, timeoutMs }) {
+  const given = fault === 'timeout' ? timeoutMs * 3 : 0, bound = 1_000 + given, most = 9_000 + given, p = Object.entries(ms).map(([path, list]) => [path, percentiles(list)]);
+  return { ok: p.every(([, x]) => x.p50 < bound && x.max < most), expected: `each path: p50 < ${bound} ms, max < ${most} ms`, actual: p.map(([path, x]) => `${path} ${x.p50} ms p50, ${x.max} ms max`).join('; ') };
+}
+
+/** `fallback`: the gateway's module (a test hands in a broken one, to see that the drill notices). */
+export async function runDrill({ timeoutMs = 120, fallback: rpcFallback = realFallback } = {}) {
   const chain = createChain();
   const mk = (name, genesis = DEVNET_GENESIS) => createRpcNode({ name, chain, genesis, secretPath: `/v2/CANARY-rpc-key-${name}-4d1e8a05` });
   const [primary, second, third, mainnet, testnet] = await Promise.all([mk('primary'), mk('fallback1'), mk('fallback2'), mk('mainnet', MAINNET_GENESIS), mk('testnet', TESTNET_GENESIS)]);
@@ -88,8 +98,8 @@ export async function runDrill({ timeoutMs = 120 } = {}) {
   const patience = (url, method) => (hangs(url) ? givenUp(method) : AbortSignal.timeout(PATIENT_MS));
   const call = rpcCall({ signal: patience });
   const rpc = rpcFallback.readFallbackRpc({ urls, call, onFallback });
-  // (a read that may fall back is given up on by the code under test: its own timer, `timeoutMs`)
-  const viaFetch = rpcFallback.readFallbackFetch({ urls, timeoutMs, onFallback, fetch: (url, init) => fetch(url, hangs(url) ? init : { ...init, signal: AbortSignal.timeout(PATIENT_MS) }) });
+  // (a read that may fall back is given up on by the code under test: its own timer, `timeoutMs`. One that is used up before the node is even asked is a fault of that code, not of this machine: it stays)
+  const viaFetch = rpcFallback.readFallbackFetch({ urls, timeoutMs, onFallback, fetch: (url, init) => fetch(url, hangs(url) || init?.signal?.aborted ? init : { ...init, signal: AbortSignal.timeout(PATIENT_MS) }) });
   let id = 0;
   const post = async (body, signal) => {
     const r = await viaFetch(urls[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
@@ -120,27 +130,25 @@ export async function runDrill({ timeoutMs = 120 } = {}) {
     // ---- each fault of the primary, both code paths -----------------------------------------------------------------
     for (const fault of FAULTS) {
       primary.setFault(fault);
-      const s0 = snap(), e0 = events.length, ms = [];
+      const s0 = snap(), e0 = events.length, ms = { rpc: [], fetch: [] };
       let served = 0;
       for (const m of READS) {
         const t = performance.now();
         const a = await rpc(m, m === 'getMultipleAccounts' ? [[]] : ['X']);
-        ms.push(performance.now() - t);
+        ms.rpc.push(performance.now() - t);
         if (a?.result !== undefined && !a.error) served++;
         const t2 = performance.now();
         const r = await post(one(m, m === 'getMultipleAccounts' ? [[]] : ['X']));
-        ms.push(performance.now() - t2);
+        ms.fetch.push(performance.now() - t2);
         if (r.status === 200 && r.json?.result !== undefined) served++;
       }
       const who = await rpc('getAccountInfo', ['X']);
       const s1 = snap();
       eq(`${fault}.reads-answered-by-the-secondary`, [served, who?.result?.value?.data?.[0], READS.reduce((n, m) => n + delta(s0, s1, 1, m), 0)].join(), [READS.length * 2, 'fallback1', READS.length * 2 + 1].join());
       eq(`${fault}.every-switch-is-reported-by-position`, events.slice(e0).every(e => e.from === 1 && e.to === 2 && typeof e.reason === 'string' && !/127\.0\.0\.1|CANARY/.test(e.reason)), true, `${events.length - e0} switches, reasons ${[...new Set(events.slice(e0).map(e => e.reason))].join(' / ')}`);
-      const bound = 1_000 + (fault === 'timeout' ? timeoutMs * 3 : 0);
-      const p = percentiles(ms);
+      const p = percentiles(Object.values(ms).flat()), { ok, ...said } = cutOver(ms, { fault, timeoutMs });
       cutoverMs[fault] = p;
-      // half of them say whether a read waits for anything; a single one may be slow because this machine is
-      check(`${fault}.cut-over-is-immediate`, p.p50 < bound && p.max < 9_000, { expected: `p50 < ${bound} ms, max < 9000 ms`, actual: `${p.p50} ms p50, ${p.max} ms max`, note: fault === '429' ? 'the primary said Retry-After 10 s; a read does not wait for it' : fault === 'timeout' ? `the read gives the primary ${timeoutMs} ms here (20 s in production: RPC_FALLBACK_TIMEOUT_MS)` : undefined });
+      check(`${fault}.cut-over-is-immediate`, ok, { ...said, note: fault === '429' ? 'the primary said Retry-After 10 s; a read does not wait for it' : fault === 'timeout' ? `the read gives the primary ${timeoutMs} ms here (20 s in production: RPC_FALLBACK_TIMEOUT_MS)` : undefined });
       // the reads that settle a send, a simulation and a send: the primary only, once, and they FAIL rather than fall over
       const s2 = snap();
       const subset = fault === 'timeout' ? primaryOnly.slice(0, 2) : primaryOnly;
