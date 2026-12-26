@@ -74,7 +74,7 @@ export function playerTurn(dir, { waitMs = TURN_WAIT_MS, beatMs = TURN_BEAT_MS, 
   }
 
   const hold = () => {
-    if (!holds()) throw Object.assign(new Error('this program stood still in the middle of a call, and another client of this player went on meanwhile. play_status shows what was sent: look there before you order again'), { code: 'TurnLost', retryable: true, sent: null });
+    if (!holds()) throw Object.assign(new Error('this program stood still in the middle of a call, and another client of this player went on meanwhile (play_status shows what it did)'), { code: 'TurnLost', retryable: true });
   };
   return {
     hold,

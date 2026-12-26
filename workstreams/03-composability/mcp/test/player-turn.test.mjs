@@ -96,8 +96,8 @@ test('T7 a client that stood still finds its turn gone: it writes nothing more, 
   const first = a.alone(async () => { a.hold(); await asleep; a.hold(); writeFileSync(path.join(dir, 'state.json'), 'what a had in its memory'); });
   await b.alone(async () => {
     writeFileSync(path.join(dir, 'state.json'), 'what b wrote'); wake();
-    // (whether its order left before it stood still, this program cannot say)
-    await assert.rejects(first, e => e.code === 'TurnLost' && e.sent === null && e.retryable === true && /play_status/.test(e.message));
+    // (whether an order had left by then, the call itself has to say: play-bridge-answers.test.mjs A11)
+    await assert.rejects(first, e => e.code === 'TurnLost' && !('sent' in e) && e.retryable === true && /play_status/.test(e.message));
     b.hold();
   });
   assert.deepEqual([readFileSync(path.join(dir, 'state.json'), 'utf8'), existsSync(file)], ['what b wrote', false]);
@@ -117,7 +117,7 @@ test('T8 the turn is taken in one step: made, or not; no client looks first and 
 
 test('T9 a store that writes in its own turn only: not once the turn is gone, and a write for which the disk took longer than the others wait is not taken as done', () => folder(async (dir, file) => {
   const others = '1 another-client at-work 1', wrote = [], a = playerTurn(dir);
-  const store = a.guarded({ state: 'its state', save(x) { wrote.push(x); if (x === 'slow') writeFileSync(file, others); return this.state; } }), lost = e => e.code === 'TurnLost' && e.sent === null;
+  const store = a.guarded({ state: 'its state', save(x) { wrote.push(x); if (x === 'slow') writeFileSync(file, others); return this.state; } }), lost = e => e.code === 'TurnLost';
   assert.throws(() => store.save('no call'), lost);
   await a.alone(async () => { assert.equal(store.save('quick'), 'its state'); assert.throws(() => store.save('slow'), lost); assert.throws(() => store.save('late'), lost); });
   assert.deepEqual([wrote, readFileSync(file, 'utf8')], [['quick', 'slow'], others]);

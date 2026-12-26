@@ -9,7 +9,7 @@ import { existsSync, readFileSync, lstatSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { PROTOCOL_VERSIONS } from './protocol.mjs';
 import { NATION_NAMES, RESOURCE_NAMES } from './world-guide.mjs';
-import { writeEnd } from './public-play.mjs';
+import { tooOld, writeEnd } from './public-play.mjs';
 
 /** The gateway base the transport is given: never resolved, never requested — every request under it becomes a tool call. */
 export const SHIM_BASE = 'https://wylls-mcp-play.invalid/gw';
@@ -46,10 +46,11 @@ export function heraldUrl(text, name = '--herald') {
 /**
  * The bridge's client of the public MCP server: Streamable HTTP, one JSON-RPC message per POST, a JSON answer.
  * `call(name, args)` → `{ok: true, value}` (the tool's structured answer) | `{ok: false, error: {code, message, sent, …}}`
- * (`sent`: false — nothing reached the gateway; null — not known). Throws only when no answer came at all.
- * A 429 is waited out (`retry-after`, at most `maxWaitSecs`, four times); an ended session is opened again once.
- * `call`'s `stopped()`: true when nobody wants this call any more. Then no wait for room goes on (the refusal in hand is the
- * answer), and a write is not sent at all.
+ * (`sent`: false — nothing reached the gateway; null — not known). Throws when no answer of the server came: after a write, it
+ * is not known whether that left. A 429 is waited out (`retry-after`, at most `maxWaitSecs`, four times); an ended session is
+ * opened again once; where none can be opened, nothing was sent.
+ * `stopped()`: true when nobody wants this call any more. Then no wait for room goes on (the refusal in hand is the answer),
+ * and a write is not sent at all.
  */
 export function createRemote({ url, token = null, fetch: f = (...a) => globalThis.fetch(...a), wait = sleep, maxWaitSecs = 20, timeoutMs = 45_000 }) {
   let session = null, version = PROTOCOL_VERSIONS[0], id = 0, opening = null, serverInfo = null, instructions = null;
@@ -67,10 +68,12 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
       if (r.status !== 429 || i >= 4 || !r.retryAfter || r.retryAfter > maxWaitSecs || !(await room(r.retryAfter, wait, stopped))) return r;
     }
   }
-  function open() {
-    opening ??= (async () => {
-      const r = await rpc('initialize', { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: BRIDGE_INFO.name, version: BRIDGE_INFO.version } });
-      if (r.status !== 200 || !r.body?.result) throw Object.assign(new Error(r.status === 401 ? 'the server asks for a key (--token-file)' : `the server refused the connection (HTTP ${r.status})`), { status: r.status });
+  function open(stopped = () => false) {
+    // (whoever began to connect has given that up: this call goes on with it by itself)
+    if (opening) return opening.catch(e => { if (e?.given && !stopped()) return open(stopped); throw e; });
+    opening = (async () => {
+      const r = await rpc('initialize', { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: BRIDGE_INFO.name, version: BRIDGE_INFO.version } }, stopped);
+      if (r.status !== 200 || !r.body?.result) throw Object.assign(new Error(r.status === 401 ? 'the server asks for a key (--token-file)' : `the server refused the connection (HTTP ${r.status})`), { status: r.status, said: refusal(r), given: stopped() });
       session = r.sessionId; version = r.body.result.protocolVersion ?? version; serverInfo = r.body.result.serverInfo ?? null; instructions = r.body.result.instructions ?? null;
       await post({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch(() => {});
       return true;
@@ -78,8 +81,12 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
     opening.catch(() => { opening = null; });
     return opening;
   }
+  /** No session could be opened, so no call was made: its refusal. */
+  const noSession = e => ({ ok: false, error: { ...(e?.said ?? { code: 'ServerUnavailable', message: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 200)}` }), sent: false } });
+  /** Why the server did not run the call; null when it, or something on the way to it, failed: that says nothing of what it did before. */
   const refusal = r => {
     const e = r.body?.error;
+    if (r.status >= 500 || e?.code === -32603) return null;
     if (r.status === 429) return { code: e?.data?.reason === 'quota' ? 'QuotaExceeded' : 'RateLimited', message: e?.message ?? 'rate limited', sent: false, ...(r.retryAfter ? { retryAfterSecs: r.retryAfter } : {}) };
     if (r.status === 401 || r.status === 403) return { code: 'NotAllowed', message: e?.message ?? `HTTP ${r.status}`, sent: false };
     if (e) return { code: e.code === -32602 ? 'BadRequest' : 'ServerRefused', message: String(e.message ?? 'refused').slice(0, 300), sent: false };
@@ -95,15 +102,14 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
       return r.body.result.tools;
     },
     /** The raw tool result, for a tool the bridge passes through unchanged. */
-    async passthrough(name, args) {
-      await open();
-      const r = await rpc('tools/call', { name, arguments: args ?? {} });
-      if (r.status === 200 && r.body?.result) return r.body.result;
-      const e = refusal(r) ?? { code: 'ServerRefused', message: `HTTP ${r.status}`, sent: false };
-      return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e }) }], structuredContent: { ok: false, error: e } };
+    async passthrough(name, args, { stopped = () => false } = {}) {
+      const no = o => ({ isError: true, content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o });
+      try { await open(stopped); } catch (e) { return no(noSession(e)); }
+      const r = await rpc('tools/call', { name, arguments: args ?? {} }, stopped);
+      return r.status === 200 && r.body?.result ? r.body.result : no({ ok: false, error: refusal(r) ?? { code: 'ServerRefused', message: `HTTP ${r.status}`, sent: false } });
     },
     async call(name, args, { stopped = () => false, write = false } = {}) {
-      await open();
+      try { await open(stopped); } catch (e) { return noSession(e); }
       for (let again = 0; ; again++) {
         if (write && stopped()) return { ok: false, error: { code: 'Stopped', message: 'stopped before it left', sent: false, retryAfterSecs: 1 } };
         const r = await rpc('tools/call', { name, arguments: args ?? {} }, stopped);
@@ -112,8 +118,12 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
           if (!res.isError) return { ok: true, value: v };
           const e = v?.error ?? { code: 'ServerRefused', message: 'refused' };
           // (the session ended or the server restarted: nothing was sent — open a new one and ask once more)
-          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) { opening = null; session = null; await open(); continue; }
-          return { ok: false, error: { ...e, sent: e.sent === undefined ? false : e.sent } };
+          if (['SessionUnknown', 'SessionRequired'].includes(e.code) && again === 0) {
+            opening = null; session = null;
+            try { await open(stopped); } catch (x) { return noSession(x); }
+            continue;
+          }
+          return { ok: false, error: { ...e, sent: e.sent === undefined ? !write || FOUND_BEFORE.includes(e.code) ? false : null : e.sent } };
         }
         const e = refusal(r);
         if (e) return { ok: false, error: e };
@@ -126,8 +136,20 @@ export function createRemote({ url, token = null, fetch: f = (...a) => globalThi
 /** The gateway's own info as the game's modules read it: marches only where this SERVER forwards them too (a server that says nothing of it, an older one, does not). */
 const infoOf = v => ({ ...(v.gatewayInfo ?? {}), ...(v.operatorPays?.marches === true ? {} : { marches: { sponsored: false, commands: [] } }) });
 
-/** The world's gateway itself did not answer the server (it starts again, a proxy's error page): asked again after this many seconds. */
-const AWAY_SECS = 30;
+/** What a server finds before it sends a write; one from before 2026-12-26 does not say so (`sent`). After every other refusal without that word it is not known. */
+const FOUND_BEFORE = ['HeraldUnavailable', 'WrongWorld', 'BadRecord'];
+/**
+ * One of them did not answer: this server, the world's herald or its gateway behind it (it starts again, a proxy's error page), or
+ * the gateway's own node (a village asked for before that has seen the entry). No word on the order: asked again after so many seconds.
+ */
+const AWAY = ['ServerUnavailable', 'HeraldUnavailable', 'GatewayUnavailable', 'PlayUnavailable', 'InternalError', 'Unavailable', 'WorldUnavailable'], AWAY_SECS = 30;
+/**
+ * So long may a signed order wait for room at the server. It can land for about half a minute, by the chain's own clock, and the
+ * world's gateway has a queue of its own: after a longer wait it is signed anew (play-bridge.mjs `act`).
+ */
+const FRESH_MS = 15_000;
+export const TOO_OLD = 'BlockhashExpired';
+const OLD_SAYS = 'this order waited too long on its way, for room at the server or in the world\'s own queue, and could not land any more: nothing was sent, ask for it again';
 /**
  * The bridge rests this long at most after a refusal by the server itself, also where that names a later end: the server's
  * limits go by the network, and by then its player may be on another one. (When there is room again stands in the refusal.)
@@ -138,7 +160,7 @@ const OF_THE_NETWORK = ['SponsorIpLimit', 'SponsorVillageIpLimit', 'SponsorActIp
 /** How long the bridge rests after such a refusal, in the gateway's own words: `retryIn`, seconds. */
 function restOf(e, nowMs) {
   const named = e.retryAfterSecs > 0 ? Math.ceil(e.retryAfterSecs) : Number.isSafeInteger(e.retryAt) ? e.retryAt - Math.floor(nowMs / 1000)
-    : ['GatewayUnavailable', 'PlayUnavailable'].includes(e.code) ? AWAY_SECS : REST_SECS;
+    : AWAY.includes(e.code) ? AWAY_SECS : REST_SECS;
   return { retryIn: Math.min(Math.max(named, 1), REST_SECS) };
 }
 
@@ -152,7 +174,7 @@ export function marchRefusal({ code, message = '' }) {
   if (code === 'PlayMarchCap') return [429, 'SponsorMarchDailyCount'];
   if (['SponsorMarchOff', 'PlayOff', 'KeyRequired', 'NotAllowed'].includes(code) || (code === 'BadRequest' && /^unknown tool/.test(message))) return [403, 'SponsorMarchOff'];
   if (['BadTransaction', 'BadRequest', 'WrongWorld'].includes(code)) return [403, 'LocalMarchInvalid'];
-  if (['GatewayUnavailable', 'PlayUnavailable'].includes(code)) return [503, 'LocalMarchRpcUnavailable'];
+  if (AWAY.includes(code)) return [503, 'LocalMarchRpcUnavailable'];
   return [429, 'RateLimited'];
 }
 
@@ -163,7 +185,9 @@ export function marchRefusal({ code, message = '' }) {
  * on its own); a dry-run as `BadRequest` (403: refused, nothing sent); an answer that never came for a write as a network
  * failure (the transport: unknown, never sent again); so is a gateway answer to an entry or a village that does not say
  * whether it was sent (an uncoded 500, a 504: the transport would call every answer with a status "not sent"). A march has
- * its own words (marchRefusal). Any other URL: refused (the bridge sends nothing anywhere else here).
+ * its own words (marchRefusal). A read that failed, and an order the gateway cannot look at just now, are told as `RateLimited`
+ * too: the transport would take it for a word on the order, and hold that for turns. An order that got too old on its way
+ * (`TOO_OLD`, told to `onRefused`) was not sent and can be signed anew at once. Any other URL: refused (the bridge sends nothing anywhere else here).
  * `onRefused(name, {code, message})`: what the server refused, and what the world's gateway refused of a march or for this
  * network, in their own words (the transport and the march flow pass on a code alone).
  * `stopped()`: the order under way shall not go any more (`createRemote.call`). The function's own `info()`: what the server
@@ -172,21 +196,28 @@ export function marchRefusal({ code, message = '' }) {
 export function gatewayShim(remote, { onDryRun = () => {}, onRefused = () => {}, stopped = () => false, wait = sleep, maxWaitSecs = 30, now = () => Date.now() } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   let infoCache = null;
+  /** The gateway answered, for a reason of its own that is none of the order's: a read that failed, or a write it refused before its send. */
+  const notNow = ({ status, body }, write) => (write ? status === 503 : status >= 500) && (AWAY.includes(body?.code) || (!write && !body?.code));
   async function via(name, args, { write = false, march = false } = {}) {
+    const since = now(), old = () => write && now() - since > FRESH_MS, noRoom = e => e?.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code);
     let r;
     for (let i = 0; ; i++) {
-      try { r = await remote.call(name, args, { stopped, write }); } catch (e) { if (write) throw new TypeError('no answer from the MCP server'); return json(503, { code: 'Unavailable', error: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}` }); }
+      try { r = await remote.call(name, args, { stopped: () => stopped() || old(), write }); } catch (e) {
+        if (write) throw new TypeError('no answer from the MCP server');
+        r = { ok: false, error: { code: 'ServerUnavailable', message: `the MCP server did not answer: ${String(e?.message ?? e).slice(0, 120)}`, sent: false } };
+      }
       // (a SHORT rate limit of the server — its buckets refill in seconds — is waited out here, twice at most: nothing was
       //  sent, and answering it as the gateway's RateLimited would leave the order to another call of the player)
-      const e = r.ok ? null : r.error;
-      if (e && e.sent === false && ['RateLimited', 'PlayRateLimited'].includes(e.code) && Number.isFinite(e.retryAfterSecs) && e.retryAfterSecs <= maxWaitSecs && i < 2 && await room(e.retryAfterSecs, wait, stopped)) continue;
-      break;
+      if (!(noRoom(r.error) && Number.isFinite(r.error.retryAfterSecs) && r.error.retryAfterSecs <= maxWaitSecs && i < 2 && await room(r.error.retryAfterSecs, wait, stopped) && !old())) break;
     }
-    if (r.ok) {
-      if (r.value?.dryRun === true) { onDryRun(name, r.value); return json(403, { code: march ? 'LocalMarchInvalid' : 'BadRequest', error: 'McpDryRun: the server checked this transaction and forwarded nothing (dry-run mode)' }); }
-      return { tool: r.value };
+    if (r.ok ? write && tooOld(r.value?.body) : (noRoom(r.error) || r.error.code === 'Stopped') && old() && !stopped()) {
+      onRefused(name, { code: TOO_OLD, message: OLD_SAYS });
+      const error = `${TOO_OLD}: ${OLD_SAYS}`;
+      return march ? json(503, { code: 'LocalMarchRpcUnavailable', error, retryIn: 1 }) : json(409, { code: 'BadRequest', error });
     }
-    const e = r.error;
+    if (r.ok && r.value?.dryRun === true) { onDryRun(name, r.value); return json(403, { code: march ? 'LocalMarchInvalid' : 'BadRequest', error: 'McpDryRun: the server checked this transaction and forwarded nothing (dry-run mode)' }); }
+    if (r.ok && !notNow(r.value ?? {}, write)) return { tool: r.value };
+    const e = r.error ?? { code: r.value.body?.code ?? 'GatewayUnavailable', message: r.value.body?.error ?? `the world's gateway answered HTTP ${r.value.status}`, sent: false, retryAfterSecs: r.value.body?.retryIn };
     if (write && e.sent === null) throw new TypeError('the MCP server does not know whether the transaction left');
     onRefused(name, { code: e.code, message: e.message ?? null });
     if (march) {
@@ -246,7 +277,7 @@ const noArgs = { type: 'object', properties: {}, additionalProperties: false };
 /** The bridge's own tools (the server's read tools are listed after them, unchanged). */
 export const BRIDGE_TOOLS = Object.freeze([
   { name: 'play_status', title: 'Play: me in this world',
-    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each; one that you did not give was given in another window of your AI program: it plays the same resident), and how your last marches ended. Reads only. Test network (devnet): no money value.',
+    description: 'Who you are in this world (your public address, nation), whether you have entered and have a village, your village\'s stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn now, what the operator pays, your own sends today, your last orders (`lastOrders`: what became of each; `expired-unknown`: no landing was seen, and it cannot land any more; one that you did not give was given earlier, or in another window of your AI program: it plays the same resident), and how your last marches ended. Reads only. Test network (devnet): no money value.',
     inputSchema: noArgs, annotations: { title: 'Play: me in this world', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   { name: 'play_options', title: 'Play: what I may do this turn',
     description: 'Every order you may ask for this turn (enter the world, place your first village, harvest, build, train, muster, claim a tile…), each with an id, why, and what holds it back if anything; plus the built-in rule\'s suggestion ("wait" when nothing is worth an order now). Where marches are open: at most one march (or one defence) for an army of yours, to the keep that the war rule picks. One order per turn (a turn is 10 minutes). Reads only.',

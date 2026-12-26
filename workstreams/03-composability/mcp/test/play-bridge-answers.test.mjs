@@ -10,9 +10,18 @@
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
 //   A7 two clients of one player on one computer (every window of an AI program starts a bridge of its own over the same folder): one player     A8 at the same moment too
 //   A9 to look costs the other client nothing     A10 a HALT file, and a client that gives the call up, stop an order until it leaves
-//   A11 a client that stood still until another one went on sends nothing more, or says that it does not know     A12 so does one that cannot write any more
+//   A11 a client that stood still until another one went on sends nothing more; it says so, or that its order may have left     A12 so does one that cannot write any more
 //   A13 a call that waited behind another one of its own client has waited: it does not begin its 30 seconds anew     A14 the world does not answer: every play tool says so
-//   A15 the call after one that was given up waits for room at the server as ever
+//   A15 the call after one that was given up waits for room at the server as ever     A16 a player never runs out of calls     A17 the day whose orders are counted is the operator's
+//   A18 a call that is given up, or halted, while its bridge still connects or waits for room at the server, waits no longer
+//   A19 the server fails after it passed an order on: not known     A20 play_status finds out what became of an order
+//   A21, A22 an order that got too old on its way, or while it waited for room, is signed anew     A23 no new session: not sent     A24 the gateway's own "not yet"
+//   A25 what is asked for before an order is signed does not come: nothing left, nothing is held back
+//   A16 a player never runs out of calls     A17 the day whose orders are counted is the operator's     A18 a call that the client gives up waits no longer, whichever it is
+//   A19 the server fails after it passed the order on: not known     A20 what became of an order is told without another order
+//   A21 an order that got too old on its way is signed anew, in the same call     A22 one that waited long for room is signed after the wait
+//   A23 the server ends the session and opens no new one: nothing left     A24 a first village that comes too soon after the entry keeps its place
+//   A25 the server does not say what to sign: no order is held back for that
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -171,7 +180,7 @@ test('A7 two clients of one player on one computer: each knows what the other di
   const [a, b] = [await tell(one, 'play_status'), await tell(two, 'play_status')];
   assert.deepEqual([a.mySendsToday.sends, a.lastOrders.length, a.lastOrders], [3, 3, b.lastOrders]);
   // (an AI that finds orders it did not give is told where they come from)
-  assert.match(BRIDGE_TOOLS.find(t => t.name === 'play_status').description, /`lastOrders`: [^)]*one that you did not give was given in another window of your AI program/);
+  assert.match(BRIDGE_TOOLS.find(t => t.name === 'play_status').description, /`lastOrders`: [^)]*`expired-unknown`: no landing was seen, and it cannot land any more; one that you did not give was given earlier, or in another window of your AI program/);
 }));
 
 test('A8 two clients of one player at the same moment: one order goes, and the other client is told why its own does not', () => run({}, async g => {
@@ -231,12 +240,12 @@ for (const [moment, sends, gap, begin] of MOMENTS) {
     const halted = JSON.parse(await begin(g, p, async () => writeFileSync(halt, ''), () => order(1))).result;
     assert.equal(halted.isError, true); const { error } = JSON.parse(halted.content[0].text);
     assert.deepEqual([error.code, error.sent, g.handed], ['Halted', false, []]); assert.match(error.message, /until it is removed$/);
-    rmSync(halt); const now = await tell(b, 'play_status'), late = gap > 0 && sends === 0;   // (signed by then: its line says who stopped it)
-    assert.deepEqual([now.mySendsToday.sends, late ? now.lastOrders[0].code : null], [sends, late ? 'Halted' : null]); g.clock.t += gap;
+    // (once it has begun, an order has its line, which says that nothing left, and who stopped it)
+    const lines = async () => (await tell(b, 'play_status')).lastOrders.map(o => [o.state, o.code]), stoppedBy = code => (gap ? [['not-sent', code]] : []);
+    rmSync(halt); assert.deepEqual([(await tell(b, 'play_status')).mySendsToday.sends, await lines()], [sends, stoppedBy('Halted')]); g.clock.t += gap;
     const given = await begin(g, p, () => say('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2,"reason":"stopped"}}'), () => order(2));
     assert.deepEqual([given, g.handed], [null, []], 'no answer, and nothing left'); g.clock.t += gap;
-    const { lastOrders } = await tell(b, 'play_status'); assert.ok(lastOrders.every(o => o.state === 'not-sent'), JSON.stringify(lastOrders));   // (where the tool's text sends a client that got no answer)
-    if (late) assert.equal(lastOrders[0].code, 'Cancelled');
+    assert.deepEqual(await lines(), stoppedBy('Cancelled'));   // (where the tool's text sends a client that got no answer)
     const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, g.handed.length], ['landed', 1], JSON.stringify(r));
   }));
 }
@@ -257,15 +266,15 @@ for (const [what, begin, route] of ORDERS) {
   }));
 }
 
-test('A11 a client that stood still until another one went on: it sends nothing more, or does not know; what the other one wrote stays', () => run({}, async g => {
+test('A11 a client that stood still until another one went on: it says that nothing left, or that its order may have; what the other one wrote stays', () => run({}, async g => {
   const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), [turn, state] = ['bridge.turn', 'state.json'].map(f => path.join(p.dir, f));
   const others = () => { writeFileSync(turn, '1 another-client at-work 1'); }, lost = async () => { const r = await tell(b, 'play_act', { choice }); rmSync(turn); return r.error; };
   const before = readFileSync(state, 'utf8'); when(g, /^\/h\//, others);
-  const e = await lost(); assert.deepEqual([e.code, e.sent, g.handed, readFileSync(state, 'utf8')], ['TurnLost', null, [], before]); assert.match(e.message, /play_status shows what was sent/);
+  const e = await lost(); assert.deepEqual([e.code, e.sent, g.handed, readFileSync(state, 'utf8')], ['TurnLost', false, [], before]); assert.match(e.message, /another client of this player went on meanwhile \(play_status shows what it did\)$/);
   // the order had left when it stood still: that is in the files, so it is followed and never sent again
   g.says = async () => { others(); return null; };
-  assert.deepEqual([(await lost()).code, g.handed.length], ['TurnLost', 1]); g.says = null;
-  assert.deepEqual((await tell(b, 'play_status')).lastOrders.map(o => o.state), ['signed']);
+  const late = await lost(); assert.deepEqual([late.code, late.sent, g.handed.length], ['TurnLost', null, 1]); assert.match(late.message, /may have left: play_status shows what was sent/); g.says = null;
+  assert.deepEqual((await tell(b, 'play_status')).lastOrders.map(o => o.state), ['landed']);
   assert.match((await tell(b, 'play_act', { choice })).why, /one action per turn/); assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'landed'); assert.equal(g.handed.length, 1);
 }));
 
@@ -285,7 +294,7 @@ test('A11c one that stood still while its signed order waited for room at the se
   const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), turn = path.join(p.dir, 'bridge.turn');
   full(g); g.waited = async () => { g.waited = null; g.clock.t += 5; writeFileSync(turn, '1 another-client at-work 1'); };
   const { error } = await tell(b, 'play_act', { choice }); rmSync(turn);
-  assert.deepEqual([error?.code, error?.sent, g.handed], ['TurnLost', null, []]);
+  assert.deepEqual([error?.code, error?.sent, g.handed], ['TurnLost', false, []]);
 }));
 
 test('A12 the player\'s files cannot be written any more once an order has left (a full disk): it is told as not known, then followed, and never sent again', () => run({}, async g => {
@@ -303,6 +312,22 @@ test('A13 a call that waited behind another one of its own client, and then find
   try { await tell(b, 'play_status'); assert.equal((await second).error?.code, 'PlayerBusy'); } finally { Date.now = now; rmSync(turn, { force: true }); }
 }));
 
+/** The next call of the server's tool `name` is answered by `then(go, id)` (`go()`: the server's own answer; `id`: the call's), once. */
+const nextCall = (name, then) => {
+  const inner = globalThis.fetch; let done = false;
+  globalThis.fetch = async (url, init) => {
+    const m = !done && new URL(String(url)).pathname === '/public/mcp' ? JSON.parse(init.body) : null;
+    if (m?.params?.name !== name) return inner(url, init);
+    done = true; return then(() => inner(url, init), m.id);
+  };
+};
+/** No room at the server for the next `secs` seconds. */
+const noRoom = secs => new Response('{"error":{"code":-32000,"message":"rate limited","data":{"reason":"rate"}}}', { status: 429, headers: { 'retry-after': String(secs) } });
+/** A tool's error as the server writes one. */
+const toolError = (id, error) => json(200, { jsonrpc: '2.0', id, result: { isError: true, structuredContent: { ok: false, error: { message: 'why', ...error } } } });
+/** The signed bytes that the bridge hands to the server from now on. */
+const signedBytes = () => { const inner = globalThis.fetch, seen = []; globalThis.fetch = (url, init) => { const a = new URL(String(url)).pathname === '/public/mcp' ? JSON.parse(init.body).params?.arguments : null, tx = a?.tx ?? a?.transaction_b64; if (tx) seen.push(tx); return inner(url, init); }; return seen; };
+
 test('A14 the world does not answer just then: each play tool says so and that nothing was sent, an order too; a moment later it goes', () => run({}, async g => {
   const b = g.bridge(g.player('a', RICH)), choice = await act(g), fetch = g.op.fetch;
   g.op.fetch = async (url, init) => { if (new URL(String(url)).pathname === '/h/status') throw new TypeError('fetch failed'); return fetch(url, init); };
@@ -314,10 +339,122 @@ test('A14 the world does not answer just then: each play tool says so and that n
 }));
 
 test('A15 the call after an order that was given up is not stopped with it: it waits for room at the server as ever', () => run({}, async g => {
-  const b = g.bridge(g.player('a', RICH)), choice = await act(g), stop = new AbortController(), reads = g.server.gate.readBuckets; let waited = 0;
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g), stop = new AbortController(); let waited = 0;
   when(g, /\/context$/, () => stop.abort());
   assert.equal((await b.callTool('play_act', { choice }, { signal: stop.signal })).structuredContent.error.code, 'Cancelled');
-  for (const k of [...reads.keys.m.keys()]) reads.drain(k, 1_000);
-  g.waited = async ms => { waited += ms; g.clock.t += ms / 1000; };
-  const s = await tell(b, 'play_status'); assert.equal(s.you?.entered, true, JSON.stringify(s)); assert.ok(waited >= 1000, `${waited} ms`);
+  nextCall('get_play_info', () => noRoom(3)); g.waited = async ms => { waited += ms; g.clock.t += ms / 1000; };
+  const s = await tell(b, 'play_status'); assert.deepEqual([s.you?.entered, s.server?.mode, waited], [true, 'on', 3000], JSON.stringify(s));
 }));
+
+test('A16 a player never runs out of calls: after thousands of them play_act still acts', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), choice = await act(g), state = path.join(p.dir, 'state.json');
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), decisions: 5_000 }));
+  const r = await tell(b, 'play_act', { choice }); assert.equal(r.outcome, 'landed', JSON.stringify(r));
+}));
+
+test('A17 the day whose orders are counted is the operator\'s: used up, that is told with its end; from then on the next order goes', () => run({ turn: 88 }, async g => {
+  const b = g.bridge(g.player('a', RICH), { limits: { maxSendsDay: 2 } });
+  for (let i = 0; i < 2; i++) { g.pass(i * 600); assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'landed'); }
+  g.clock.t += 60; const { myLimit } = await tell(b, 'play_options'); assert.match(myLimit.why, /^my own limit of 2 /);
+  // (in the middle of this world's own day of 144 turns)
+  g.pass(); assert.ok(g.clock.t * 1000 >= Date.parse(myLimit.until) && Math.floor(g.w.turn() / 144) === 0);
+  const r = await tell(b, 'play_act', { choice: await act(g) }); assert.equal(r.outcome, 'landed', JSON.stringify(r));
+}));
+
+for (const [client, known] of [['a client that has still to connect', false], ['a client at work', true]]) {
+  for (const [name, args] of [['play_status', {}], ['play_options', {}], ['play_act', { choice: 'suggested' }], ['get_world_status', {}]]) {
+    test(`A18 ${name} of ${client} is given up while the server has no room: it waits no longer, and keeps no other client waiting`, () => run({}, async g => {
+      const p = g.player('a', RICH), b = g.bridge(p), stop = new AbortController(), inner = globalThis.fetch; let waits = 0;
+      if (known) await tell(b, 'play_options');
+      globalThis.fetch = async (url, init) => (new URL(String(url)).pathname === '/public/mcp' ? noRoom(5) : inner(url, init));
+      g.waited = async () => { waits += 1; if (waits === 2) stop.abort(); };
+      await b.callTool(name, args, { signal: stop.signal }); globalThis.fetch = inner;
+      assert.deepEqual([waits, g.handed], [2, []]);
+    }));
+  }
+}
+
+test('A18b a HALT file that is put there while play_act still connects: told as that, and nothing is waited for any more', () => run({}, async g => {
+  const p = g.player('a', RICH); g.bridge(p); const choice = await act(g), b = g.bridge(p), halt = path.join(p.dir, 'HALT'), inner = globalThis.fetch; let waits = 0;   // (started again)
+  globalThis.fetch = async (url, init) => (new URL(String(url)).pathname === '/public/mcp' ? noRoom(5) : inner(url, init));
+  g.waited = async () => { waits += 1; if (waits === 2) writeFileSync(halt, ''); };
+  const { error } = await tell(b, 'play_act', { choice }); globalThis.fetch = inner; assert.deepEqual([error.code, error.sent, waits], ['Halted', false, 2]);
+  rmSync(halt); g.waited = null; g.clock.t += 20; const r = await tell(b, 'play_act', { choice }); assert.equal(r.outcome, 'landed', JSON.stringify(r));
+}));
+
+for (const [how, answer] of [['an HTTP 500 of its own', () => json(500, { error: 'server_error' })], ['a tool error that says nothing of it', id => toolError(id, { code: 'InternalError' })]]) {
+  test(`A19 the server fails after it passed an order on, with ${how}: not known, never told as "not sent", and not sent again`, () => run({}, async g => {
+    const b = g.bridge(g.player('a', RICH)), choice = await act(g);
+    nextCall('submit_signed_act', async (go, id) => { await (await go()).text(); return answer(id); });
+    const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.did, r.outcome, r.sent, g.handed.length], ['act', 'unknown', null, 1], JSON.stringify(r));
+    g.clock.t += 20; assert.match((await tell(b, 'play_act', { choice })).why, /^an earlier order is not settled yet/); assert.equal(g.handed.length, 1);
+  }));
+}
+
+test('A20 what became of an order is told by play_status, without another order: landed, or known by nobody for good; to look writes nothing', () => run({}, async g => {
+  const p = g.player('a', RICH), b = g.bridge(p), state = path.join(p.dir, 'state.json'), last = async () => { const was = readFileSync(state, 'utf8'), [l] = (await tell(b, 'play_status')).lastOrders; assert.equal(readFileSync(state, 'utf8'), was); return l.state; };
+  g.quiet = true; assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.equal(await last(), 'unknown');
+  g.quiet = false; assert.equal(await last(), 'landed');
+  // (the answer was lost, so nobody can name its transaction: it cannot land any more when its blockhash is over)
+  g.pass(); g.says = () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } });
+  assert.equal((await tell(b, 'play_act', { choice: await act(g) })).outcome, 'unknown'); assert.equal(await last(), 'unknown');
+  g.clock.t += 121; assert.equal(await last(), 'expired-unknown');
+}));
+
+/** What the world's gateway says to an order whose blockhash is over: nothing was sent, sign it anew. */
+const tooOld = route => (route === '/f/devnet-play/act/sponsored' ? json(422, { code: 'LocalActRejected', error: 'LocalActRejected', detail: { err: 'BlockhashNotFound', logs: [] } })
+  : json(409, { code: 'BlockhashExpired', error: 'the transaction\'s blockhash is too old, or not one this relay gave out (GET /f/relay); nothing was sent, build it again with a fresh one' }));
+for (const [what, begin, route] of ORDERS) {
+  test(`A21 ${what} that got too old on its way: signed anew, in the same call; too old once more, it is told so and nothing is held back`, () => run({}, async g => {
+    const choice = await begin(g), bytes = signedBytes(); let old = 1;
+    g.says = async at => (old-- > 0 ? tooOld(at) : null);
+    const r = await g.ask('play_act', { choice }); assert.deepEqual([g.handed, new Set(bytes).size], [[route, route], 2], JSON.stringify(r));
+    if (what === 'a village act') { assert.deepEqual([r.outcome, (await g.ask('play_status')).mySendsToday.sends], ['landed', 1]); g.pass(); } else rmSync(path.join(g.newcomer('a').dir, 'state.json'));
+    old = 9; g.clock.t += 60; g.handed.length = 0; const again = what === 'a village act' ? await act(g) : choice, t = await g.ask('play_act', { choice: again });
+    assert.deepEqual([said(t), g.handed], [['act', 'not-sent', false, 'BlockhashExpired'], [route, route]], JSON.stringify(t));
+    g.clock.t += 20; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === again)?.held], [true, undefined], JSON.stringify(o));
+  }));
+
+  test(`A22 ${what} that waited long for room at the server is signed anew after the wait`, () => run({}, async g => {
+    const choice = await begin(g), made = [], went = [], { nextHash, fetch } = g.op, tool = { '/f/join': 'submit_signed_entry', '/f/relay': 'submit_signed_village' }[route] ?? 'submit_signed_act';
+    // (when the blockhash of an entry or a village is given out, and that of an act)
+    g.op.nextHash = () => { made.push(g.clock.t); return nextHash(); }; g.op.fetch = (url, init) => { if (/sponsored-context/.test(init?.body)) made.push(g.clock.t); return fetch(url, init); };
+    g.waited = async ms => { g.clock.t += ms / 1000; }; g.says = async () => { went.push(g.clock.t); return null; };
+    nextCall(tool, (_go, id) => toolError(id, { code: 'PlayRateLimited', sent: false, retryAfterSecs: 25 })); const bytes = signedBytes();
+    await g.ask('play_act', { choice }); assert.deepEqual([g.handed, new Set(bytes).size, made.length, went[0] - made[0], went[0] - made[1]], [[route], 2, 2, 25, 0]);
+  }));
+}
+
+test('A22b a wait of a few seconds: the same signed order goes', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g); g.waited = async ms => { g.clock.t += ms / 1000; };
+  nextCall('submit_signed_act', (_go, id) => toolError(id, { code: 'PlayRateLimited', sent: false, retryAfterSecs: 10 })); const bytes = signedBytes();
+  assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed'); assert.deepEqual([bytes.length, new Set(bytes).size], [2, 1]);
+}));
+
+test('A23 the server knows the session no more, and opens no new one: the order did not leave, is not held back, and goes a moment later', () => run({}, async g => {
+  const b = g.bridge(g.player('a', RICH)), choice = await act(g), at = g.clock.t;
+  nextCall('submit_signed_act', (_go, id) => { const inner = globalThis.fetch; globalThis.fetch = async (url, init) => { if (new URL(String(url)).pathname !== '/public/mcp') return inner(url, init); globalThis.fetch = inner; return new Response('', { status: 503 }); }; return toolError(id, { code: 'SessionUnknown', sent: false }); });
+  const r = await tell(b, 'play_act', { choice }); assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, 'ServerUnavailable'], []], JSON.stringify(r));
+  const { myLimit } = await tell(b, 'play_options'); assert.ok(Date.parse(myLimit.until) <= (at + 30) * 1000, JSON.stringify(myLimit));
+  g.clock.t += 30; assert.equal((await tell(b, 'play_act', { choice })).outcome, 'landed');
+}));
+
+test('A24 a first village asked for before the world\'s gateway has seen the entry: not sent, and seconds later the same place can be asked for again in the same turn', () => run({}, async g => {
+  const choice = await ORDERS[1][1](g), at = g.clock.t;
+  g.says = () => json(503, { code: 'Unavailable', error: 'the player\'s record is not there yet (a village comes after the Join); nothing was sent, try again shortly', retryIn: 5 });
+  const r = await g.ask('play_act', { choice }); assert.deepEqual([said(r), g.handed], [['act', 'not-sent', false, 'Unavailable'], ['/f/relay']], JSON.stringify(r)); assert.match(r.detail, /is not there yet/);
+  assert.deepEqual((await g.ask('play_options')).myLimit?.until, new Date((at + 5) * 1000).toISOString());
+  g.clock.t += 20; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice)?.held], [true, undefined], JSON.stringify(o));
+}));
+
+for (const [what, begin, route] of ORDERS) {
+  for (const [how, answer] of [['no answer', () => { throw new TypeError('fetch failed'); }], ['an HTTP 500', () => json(500, { error: 'server_error' })], ['an HTTP 500 of the world\'s gateway', (_go, id) => json(200, { jsonrpc: '2.0', id, result: { isError: false, structuredContent: { status: 500, body: { error: 'internal error', code: null } } } })], ['a tool error', (_go, id) => toolError(id, { code: 'HeraldUnavailable', retryable: true })]]) {
+    test(`A25 ${what}: the server gives ${how} when it is asked what is to be signed: nothing left, nothing is held back, and within half a minute it goes`, () => run({}, async g => {
+      const choice = await begin(g), at = g.clock.t; nextCall(route === '/f/devnet-play/act/sponsored' ? 'get_play_act_context' : 'get_play_relay', answer);
+      const r = await g.ask('play_act', { choice }); assert.deepEqual([said(r).slice(0, 3), g.handed], [['act', 'not-sent', false], []], JSON.stringify(r)); assert.match(r.code, /^(Server|Herald|Gateway)Unavailable$/);
+      const { myLimit } = await g.ask('play_options'); assert.ok(Date.parse(myLimit.until) <= (at + 30) * 1000, JSON.stringify(myLimit));
+      g.clock.t += 30; const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.options.find(x => x.id === choice)?.held], [true, undefined], JSON.stringify(o));
+      await g.ask('play_act', { choice }); assert.deepEqual(g.handed, [route]);
+    }));
+  }
+}

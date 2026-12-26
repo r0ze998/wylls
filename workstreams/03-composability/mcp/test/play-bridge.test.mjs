@@ -110,6 +110,31 @@ test('P2b the remote client against scripted answers: 429 waited out, quota and 
   assert.equal((await remote.call('get_play_transaction', {}, { stopped: () => true })).value.body.state, 'landed');
 });
 
+test('P2c an order is told as "not sent" when it is known that the server never ran it, else as "not known"; a client that gives up while it connects takes the connection from nobody', async () => {
+  const res = (status, body, headers = {}) => new Response(body === null ? '' : JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }), { status, headers: { 'content-type': 'application/json', ...headers } });
+  const hello = () => res(200, { result: { protocolVersion: '2025-06-18', serverInfo: { name: 'x' } } }, { 'mcp-session-id': 'b'.repeat(32) }), no = error => res(200, { result: { isError: true, structuredContent: { ok: false, error: { message: 'why', ...error } } } });
+  const full = (reason, secs) => res(429, { error: { code: -32000, message: `${reason} is used up`, data: { reason } } }, { 'retry-after': String(secs) });
+  const server = (wait = async () => {}) => { const script = [], doors = []; return { script, doors, remote: createRemote({ url: 'https://mcp.example/public/mcp', wait, fetch: async (_u, init) => { const m = JSON.parse(init.body); return m.method === 'initialize' ? doors.shift() ?? hello() : m.method === 'notifications/initialized' ? res(202, null) : script.shift(); } }) }; };
+  const { script, doors, remote } = server(), order = () => remote.call('submit_signed_act', {}, { write: true });
+  // it failed, or something on the way to it did
+  for (const r of [res(500, { error: 'server_error' }), res(503, null), res(504, null), res(200, { error: { code: -32603, message: 'internal error' } })]) { script.push(r); await assert.rejects(order(), /the server answered HTTP/); }
+  // it does not say whether the order left: known of what is found out before one is sent, and of a read
+  for (const [error, sent] of [[{ code: 'InternalError' }, null], [{ code: 'ResultTooLarge' }, null], [{ code: 'HeraldUnavailable' }, false], [{ code: 'WrongWorld' }, false], [{ code: 'PlayOff', sent: false }, false], [{ code: 'GatewayUnavailable', sent: null }, null]]) { script.push(no(error)); assert.equal((await order()).error.sent, sent, error.code); }
+  script.push(no({ code: 'InternalError' })); assert.equal((await remote.call('get_play_relay', {})).error.sent, false);
+  // it knows the session no more, and opens no new one (it starts again, or this network's day is used up): the order was not asked for
+  for (const [door, code] of [[res(503, null), 'ServerUnavailable'], [full('quota', 40_000), 'QuotaExceeded']]) {
+    script.push(no({ code: 'SessionUnknown' })); doors.push(door);
+    const { ok, error } = await order(); assert.deepEqual([ok, error.code, error.sent], [false, code, false]);
+  }
+  // (a tool of the server's own that is passed on says the same)
+  const shut = server(); shut.doors.push(full('quota', 40_000)); const read = await shut.remote.passthrough('get_world_status', {});
+  assert.deepEqual([read.isError, read.structuredContent, JSON.parse(read.content[0].text)], [true, ...Array(2).fill({ ok: false, error: { code: 'QuotaExceeded', message: 'quota is used up', sent: false, retryAfterSecs: 40_000 } })]);
+  // two calls wait for one connection, and the one that began it is given up
+  let given = false; const two = server(async () => { given = true; }); two.doors.push(full('rate', 5)); two.script.push(res(200, { result: { isError: false, structuredContent: { is: 'info' } } }));
+  const [first, second] = await Promise.all([two.remote.call('get_play_info', {}, { stopped: () => given }), two.remote.call('get_play_info', {})]);
+  assert.deepEqual([first.ok, first.error?.code, second], [false, 'RateLimited', { ok: true, value: { is: 'info' } }]);
+});
+
 test('P3 the gateway shim: one route, one tool; refusals keep their meaning; nothing else is fetched', async () => {
   const calls = [];
   let answer = () => ({ ok: true, value: { status: 200, body: { ok: true } } });
@@ -182,7 +207,8 @@ test('P3 the gateway shim: one route, one tool; refusals keep their meaning; not
   await assert.rejects(post('/f/devnet-play/act/sponsored', { wallet: PLAYER }), TypeError);
   answer = () => { throw new Error('socket hang up'); };
   await assert.rejects(post('/f/join', { tx: 'AAAA' }), TypeError);
-  assert.equal((await shim(`${SHIM_BASE}/f/relay`)).status, 503, 'a read that got no answer is an unavailable read');
+  // a read that got no answer says nothing of the order that begins with it: asked again in half a minute
+  const none = await shim(`${SHIM_BASE}/f/relay`); assert.deepEqual([none.status, await none.json()], [429, { code: 'RateLimited', error: 'ServerUnavailable: the MCP server did not answer: socket hang up', retryIn: 30 }]);
   // nothing else
   const n = calls.length;
   assert.equal((await post('/f/agent/command', {})).status, 404);
@@ -256,9 +282,9 @@ test('P7 an answer that does not say whether a transaction left is never told as
     answer = { ok: true, value: { status, body: { code, error: 'x' } } };
     assert.deepEqual([(await post('/f/join')).status, (await (await post('/f/join')).json()).code], [status, code]);
   }
-  // a read that failed is only a failed read
-  answer = { ok: true, value: { status: 500, body: null } };
-  assert.equal((await shim(`${SHIM_BASE}/f/relay`)).status, 500);
+  // a read that failed at the gateway is no word on the order either; what the gateway says of itself passes as it is
+  const read = async (status, body) => { answer = { ok: true, value: { status, body } }; const r = await shim(`${SHIM_BASE}/f/relay`), { code, retryIn } = await r.json(); return [r.status, code, retryIn]; };
+  assert.deepEqual([await read(500, null), await read(503, { code: 'WorldUnavailable', error: 'x', retryIn: 7 }), await read(503, { code: 'OperatorLowFunds', error: 'x' })], [[429, 'RateLimited', 30], [429, 'RateLimited', 7], [503, 'OperatorLowFunds', undefined]]);
 });
 
 test('P8 a refusal of the server keeps its name; only a limit is told as a limit', async () => {

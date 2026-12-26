@@ -30,13 +30,13 @@ import { chainSecondsOf } from '../examples/external-resident/public.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { createObserver } from '../../../13-citizens/resident/local/observe.mjs';
 import { createStateStore } from '../../../../permutation-gateway/src/state-store.mjs';
-import { openState, settleIntendedOnOpen, blockedWhy } from '../../../13-citizens/resident/local/journal.mjs';
+import { openState, settleIntendedOnOpen, blockedWhy, openLines, OPEN_LINE_MS } from '../../../13-citizens/resident/local/journal.mjs';
 import { localStep } from '../../../13-citizens/resident/local/runner.mjs';
 import { MARCH_LIMITS, MARCH_ORDER, turnKeptFor } from '../../../13-citizens/resident/local/war.mjs';
 import { createDevnetMarches } from '../../../13-citizens/resident/devnet/march.mjs';
 import { localCandidates, localRule, failKey, LOCAL_LIMITS } from '../../../13-citizens/resident/local/brain.mjs';
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
-import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME } from './play-remote.mjs';
+import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME, TOO_OLD } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
 import { BUILDINGS, UNITS } from './world-guide.mjs';
 import { playerTurn } from './player-turn.mjs';
@@ -96,11 +96,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   // (the page's own modules keep one relay and one world per process — fchainio.mjs setRelay / setPin — so one bridge too)
   if (liveBridge) throw new Error('one play bridge per process: close the other one first');
   liveBridge = true;
-  /** Asked while an order is under way (`act`): throws when it shall not go any more. */
+  /** Asked while a call is under way (`serial`): throws when it shall not go on, because its client gave it up, or a HALT file stops the order, or another client has the turn by now. */
   let going = null;
   const stopped = () => { try { going?.(); return false; } catch { return true; } };
   const shim = gatewayShim(remote, { onDryRun: () => { dryRuns++; }, onRefused: (_name, e) => { refusal = e; }, stopped, now, ...(deps.wait ? { wait: deps.wait } : {}) });
-  let dryRuns = 0, refusal = null, up = null, busy = Promise.resolve();
+  let dryRuns = 0, refusal = null, anew = false, up = null, busy = Promise.resolve();
   /** The marches this player was shown: `march:<army>` → where it would go (play-march.mjs aimOf). */
   const shown = new Map();
   /** The suggestion this player was last told (otherThanTold). */
@@ -130,7 +130,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (settleIntendedOnOpen(store.state).length) store.save();   // (a mere look leaves the files as they are: other clients of this player would read them again)
       // (the day's count, and which transaction an order became: read from their files at each use. A client whose turn went to another one while it stood still
       //  gives a send back, or notes a transaction, all the same: into what that one wrote, not over it)
-      const day = () => createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: limits.minGapMs ?? 20_000, now });
+      // (an order that is signed anew is the same send: no gap between the two)
+      const day = () => createBudget({ dir, maxSends: limits.maxSendsDay ?? 48, maxLamports: limits.maxLamportsDay ?? 20_000_000, minGapMs: anew ? 0 : limits.minGapMs ?? 20_000, now });
       const budget = { limits: day().limits, check: w => day().check(w), spend: w => day().spend(w), refund: w => day().refund(w), view: () => day().view(),
         // (why this bridge rests: in the words of the refusal, which say when there is room; the transport knows its code only)
         pause: (untilMs, why) => day().pause(untilMs, refusal?.message && [': RateLimited', `: ${refusal.code}`].some(x => why.endsWith(x)) ? `the last order was refused: ${refusal.code}: ${refusal.message}`.slice(0, 300) : why) };
@@ -149,7 +150,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     up.catch(() => { up = null; });
     return up;
   }
-  const lim = { ...LOCAL_LIMITS, actionsPerDay: Math.min(LOCAL_LIMITS.actionsPerDay, limits.maxSendsDay ?? 48) };
+  // (a resident ends after so many decisions, and here every `play_act` is one: a player goes on. Its orders of a day are counted
+  //  by its own budget, over the operator's day; ⑬'s number is a world's day of 144 turns, and no more orders fit into one)
+  const lim = { ...LOCAL_LIMITS, maxTurns: Infinity };
   /** What is told to a player who asked to wait, or for the suggestion while that is to wait (`rule`: localRule's word). */
   const waited = rule => (rule ? `nothing was sent: to wait is what is suggested this turn (${rule.why}); play_options says what holds each order back` : 'nothing was sent: you asked to wait');
   /** The same where the suggestion has become another one than the player was told (`was`: that one's id; `rule`: the one of now; `line`: its line in the options). */
@@ -158,7 +161,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   /** Where the player's own armies go, and the march on offer: the port's word (null for a bridge started without marches). */
   const placesOf = W => W.marches?.places() ?? null;
   const offer = (c, W, war) => ({ id: c.id, kind: c.kind, order: c.order.name, fields: plain(c.order.fields), why: keepWords(c.why ?? null), ...(c.order.name === MARCH_ORDER ? tellMarch(war, placesOf(W)) : {}), ...(c.held ? { held: c.held.map(inWords) } : {}) });
-  const journalTail = st => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([, l]) => ({ turn: l.bell, order: l.order, ...(l.code === REHEARSED ? { state: DRY_RUN_OUTCOME, code: null } : { state: l.state, code: l.code ?? null }) }));
+  const journalTail = (st, became) => Object.entries(st.journal).sort((a, b) => b[1].bell - a[1].bell).slice(0, 8).map(([k, l]) => {
+    const state = became.get(k) ?? l.state;
+    return { turn: l.bell, order: l.order, ...(l.code === REHEARSED ? { state: DRY_RUN_OUTCOME, code: null } : { state, code: state === 'landed' ? null : l.code ?? null }) };
+  });
+  /** What became of the orders that no answer has settled: the line's key → its state now. For this answer only: the next order writes it down (runner.mjs), a look writes nothing. */
+  const settled = async W => {
+    const became = new Map();
+    for (const l of openLines(W.store.state)) became.set(l.key, await W.transport.follow(l.signature, l.order).catch(() => null) ?? (now() - (l.signedAtMs ?? 0) < OPEN_LINE_MS ? l.state : 'expired-unknown'));
+    return became;
+  };
   /** What was only rehearsed leaves its line in the journal and a short hold (so that the next turn has something else to suggest), and counts for nothing else. */
   const rehearsed = (W, signature) => {
     const st = W.store.state, line = Object.values(st.journal).find(l => l.signature && l.signature === signature);
@@ -187,7 +199,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   };
   /** The server's own view (mode, paused, what is left today), read again: it changes while the bridge lives. */
   const refresh = async W => {
-    const fresh = await remote.call('get_play_info', {}).catch(() => null); if (fresh?.ok) W.server = fresh.value;
+    const fresh = await remote.call('get_play_info', {}, { stopped }).catch(() => null); if (fresh?.ok) W.server = fresh.value;
     // (the operator has switched play on: what was only rehearsed is held no longer)
     const { failures } = W.store.state;
     const held = W.server?.server?.mode === 'on' ? Object.keys(failures).filter(k => failures[k].code === REHEARSED) : [];
@@ -205,7 +217,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     world: { program: W.w.identity.programId, cluster: 'devnet', turn: obs.bell, turnSecs: 600, address: W.base },
     operatorPays: W.server?.operatorPays ?? null, server: sv ? { mode: sv.mode, paused: sv.paused, today: sv.today, todayIsFor: 'all players of this server together', ...(typeof sv.note === 'string' ? { note: sv.note.slice(0, 300) } : {}) } : null,
     ...(W.marches ? { marches: marchesView({ ...mv, paidNow: mv.paidNow && paysMarches(W) }, placesOf(W), newsOf([...before, ...lines], W.w.identity.seasonAddress)) } : {}),
-    mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st), dryRunsSeen: dryRuns,
+    mySendsToday: W.budget.view(), myLimits: W.budget.limits, lastOrders: journalTail(st, await settled(W)), dryRunsSeen: dryRuns,
     notice: 'Test network (devnet): no money value, no prizes; the world may stop or start over.' };
   };
   const options = async () => {
@@ -227,7 +239,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       options, suggested: rule.choice, suggestedWhy: options.find(x => x.id === rule.choice)?.why ?? rule.why, ...(kept ? { askAgainInSecs: ASK_AGAIN_SECS } : {}),
       notes: [...(obs.joined === true ? [] : [nationNote(W.nation)]), ...(obs.holding ? [marchNote(war)].filter(Boolean) : []), NEVER_OFFERED, ...(c.why ?? [])], oneOrderPerTurn: true };
   };
-  const act = async ({ choice }, go) => {
+  const act = async ({ choice }) => {
     const W = await world();
     const st = W.store.state;
     // (while the bridge itself waits, its gap between two sends or a rest after a limit, nothing is asked for: an order refused
@@ -250,24 +262,33 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       picked = was !== null ? 'wait' : rule?.choice ?? choice;
       return { choice: picked, why: 'chosen by the MCP client' };
     } };
+    let left = false;   // (signed and written down: from here on it may be on its way, until a refusal says that it is not)
     // (a stop counts until the order leaves: a throw when it is signed, and nothing is submitted; a signed one that waits for
     //  room at the server is not sent any more. It is told as a stop, and holds nothing back as a refusal does)
-    let left = false;   // (signed and written down: from here on it may be on its way)
     let late = null;
+    const stoppedBy = e => { late = e; return { outcome: 'refused', code: e?.code ?? null, signature: null, passing: true }; };
     const send = async (order, o) => {
-      let stop = null;
-      const r = await W.transport.send(order, { ...o, onSigned: async sig => { try { go(); } catch (e) { stop = e; throw e; } await o.onSigned(sig); left = true; } });
-      if (stop) throw stop;
-      if (r.outcome !== 'refused') return r;
-      try { go(); return r; } catch (e) { late = e; return { ...r, code: e.code, passing: true, holdNotSent: false }; }
+      for (let again = false; ; again = true) {
+        let r, stop = null;
+        refusal = null; anew = again;
+        try { r = await W.transport.send(order, { ...o, onSigned: async sig => { try { going(); await o.onSigned(sig); left = true; } catch (e) { stop = e; throw e; } } }); } catch (e) { if (!stop) throw e; } finally { anew = false; }
+        if (stop) return stoppedBy(stop);
+        if (r.outcome !== 'refused') return r;
+        left = false;
+        try { going(); } catch (e) { return stoppedBy(e); }
+        if (refusal?.code !== TOO_OLD) return r;
+        // (it got too old on its way: signed anew and sent at once, one time. An army leaves by the look it was chosen in: it is asked for again)
+        if (again || order.name === MARCH_ORDER) return { ...r, code: TOO_OLD, passing: true };
+        out('send', { what: 'signed-anew', order: order.name, why: refusal.message });
+      }
     };
     const war = W.marches ? chosenWar({ port: { look: obs => warOf(W, obs) }, choice, shown, places: () => placesOf(W) }) : null;
-    let r; going = () => { go(); turn.hold(); };   // (nor does an order go whose client stood still while it waited: another one has the turn by now)
-    try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { go(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
+    let r;
+    try { r = await localStep({ store: W.store, observe: W.observe, send, war, follow: (sig, name) => W.transport.follow(sig, name), bellNow: W.bellNow, halted: () => { going(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
       up = null;
-      throw left && e?.sent !== null ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : e;
-    } finally { going = null; }
+      throw left ? Object.assign(new Error(`${e?.message ?? e}. The order was signed by then and may have left: play_status shows what was sent, look there before you order again`), { code: e?.code, sent: null }) : late ?? e;
+    }
     if (late) throw late;
     if (r.did === 'unreadable') throw unread(lines.slice(from).findLast(l => l.step === 'observe')?.why);
     const said = lines.slice(from).filter(l => ['decide', 'act', 'send', 'budget', 'reconcile', 'stop'].includes(l.step)).slice(-6);
@@ -307,9 +328,16 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   const afresh = () => { up = null; before = marchLines(logFile); lines.length = 0; };
   // one play tool at a time, in this client and in every other one of this player: a second play_act never overlaps the
   // first one's signing and journal
-  const serial = (fn, go) => { const since = Date.now(), one = () => turn.alone(({ changed }) => { if (changed) afresh(); return fn(); }, { since, go }), p = busy.then(one, one); busy = p.catch(() => {}); return p; };
+  const serial = (fn, go) => {
+    const since = Date.now(), one = () => turn.alone(async ({ changed }) => {
+      if (changed) afresh();
+      going = () => { go(); turn.hold(); };
+      try { return await fn(); } finally { going = null; }
+    }, { since, go }), p = busy.then(one, one);
+    busy = p.catch(() => {}); return p;
+  };
   const text = o => ({ content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: false });
-  const failed = e => { const o = { ok: false, error: { code: e?.code ?? 'BridgeError', message: String(e?.message ?? e).slice(0, 400), sent: e?.sent === null ? null : false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
+  const failed = e => { const o = { ok: false, error: { code: saidCode(e?.code ?? 'BridgeError', e?.message), message: String(e?.message ?? e).slice(0, 400), sent: e?.sent === null ? null : false } }; return { content: [{ type: 'text', text: JSON.stringify(o) }], structuredContent: o, isError: true }; };
   const own = { play_status: status, play_options: options, play_act: act };
 
   return {
@@ -323,15 +351,19 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (Object.hasOwn(own, name)) {
         if (name === 'play_act' && (typeof args?.choice !== 'string' || !/^[A-Za-z0-9:._,-]{1,64}$/.test(args.choice))) return failed(Object.assign(new Error('choice: an id from play_options, "suggested" or "wait"'), { code: 'BadRequest' }));
         if (name !== 'play_act' && args && Object.keys(args).length) return failed(Object.assign(new Error('this tool takes no arguments'), { code: 'BadRequest' }));
-        // (asked while the call waits for its turn, and for an order again after the look at the world, when it is signed, and while it waits for room at the server)
+        // (asked while the call waits for its turn, and for room at the server; for an order also after the look at the world, and when it is signed)
         const go = () => {
           if (signal?.aborted) throw Object.assign(new Error('the client gave this call up: nothing was sent'), { code: 'Cancelled' });
           if (name === 'play_act' && isHalted()) throw Object.assign(new Error(HALTED), { code: 'Halted' });
         };
-        try { return text(await serial(() => own[name](args ?? {}, go), go)); } catch (e) { return failed(e); }
+        try { return text(await serial(() => own[name](args ?? {}), go)); } catch (e) {
+          // (a call that was stopped ends with whatever it was waiting for: the stop is why)
+          if (e?.sent !== null) try { go(); } catch (stop) { return failed(stop); }
+          return failed(e);
+        }
       }
       if (SERVER_PLAY_TOOLS.includes(name)) return failed(Object.assign(new Error('use play_act: this bridge signs and sends for you'), { code: 'BadRequest' }));
-      try { return await remote.passthrough(name, args ?? {}); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }
+      try { return await remote.passthrough(name, args ?? {}, { stopped: () => signal?.aborted === true }); } catch (e) { return failed(Object.assign(new Error(`the public server did not answer: ${String(e?.message ?? e).slice(0, 200)}`), { code: 'ServerUnavailable' })); }
     },
     halted: isHalted,
     close() { if (globalThis.fetch === patched) globalThis.fetch = realFetch; liveBridge = false; },
