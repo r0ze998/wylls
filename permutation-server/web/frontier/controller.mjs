@@ -725,10 +725,10 @@ const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
 function askMarchPays({ force = false, every = MARCH_PAYS_EVERY_MS } = {}) {
   if (!devnetPlay || marchPaysAsking || (!force && Date.now() - marchPaysAt < every)) return;
-  const was = marchPaysNow();
+  const was = marchPaysNow(), paid = ordersPaid;
   marchPaysAt = Date.now();
   marchPaysAsking = devnetPlayMod.readDevnetPlay({ origin: devnetPlay.relay, pin: io.pinned(), rulesetHash: FS.season?.rulesetHash })
-    .then(dp => { if (dp) { marchPays = dp.sponsoredMarches; ordersPaid = dp.sponsoredActs.length > 0; } if (marchPaysNow() !== was) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
+    .then(dp => { if (dp) { marchPays = dp.sponsoredMarches; ordersPaid = dp.sponsoredActs.length > 0; } if (marchPaysNow() !== was || ordersPaid !== paid) { guestMarchReady(); invalidate('panel', 'map'); } }, () => {}).finally(() => { marchPaysAsking = null; });
 }
 const marchFile = latePart('the march', m => { m.use(SPONSORED_MARCH_PARTS); guestMarch = m; },
   () => Promise.all([import('./fguest-march.mjs'), import('../lang/en-frontier-march.mjs')]),

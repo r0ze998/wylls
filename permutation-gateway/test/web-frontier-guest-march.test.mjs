@@ -141,8 +141,9 @@ test('the page asks the switch again while it is off: at most once a minute, one
   await ask(60_000, { every: 300_000 }); assert.equal(asked.length, 2, 'by itself, while somebody only looks: slowly');
   answer = null; await ask(60_000); assert.deepEqual([asked.length, page.marchPaysNow()], [3, false]);
   // (whether it pays any order at all comes with the same answer: the words for a march that cannot go promise nothing else then)
-  assert.equal(page.unpaid(), false); answer = { sponsoredMarches: [], sponsoredActs: [] }; await ask(60_000); assert.equal(page.unpaid(), true); answer = null; await ask(60_000); assert.equal(page.unpaid(), true, 'no answer: as it was');
-  answer = { sponsoredMarches: ['ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.deepEqual([page.marchPaysNow(), page.unpaid()], [false, false], 'the boundary departure is not sent from here');
+  assert.equal(page.unpaid(), false); answer = { sponsoredMarches: [], sponsoredActs: [] }; await ask(60_000); assert.deepEqual([page.unpaid(), told.splice(0)], [true, ['file', 'panel,map']], 'the words on the screen are drawn again');
+  answer = null; await ask(60_000); assert.deepEqual([page.unpaid(), told], [true, []], 'no answer: as it was');
+  answer = { sponsoredMarches: ['ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.deepEqual([page.marchPaysNow(), page.unpaid()], [false, false], 'the boundary departure is not sent from here'); told.length = 0;
   answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
   answer = null; await ask(60_000); assert.equal(page.marchPaysNow(), true, 'a lost answer does not close it');
   // the open page asks by itself, and the guide knows (hud/firststeps.mjs marchOpenFor reads FS.marchUnpaid)
