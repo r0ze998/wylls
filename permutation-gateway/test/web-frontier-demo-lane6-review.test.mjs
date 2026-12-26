@@ -17,7 +17,7 @@ import { startCan, startRow, TEXT } from '../demo/src/goalhud.mjs';
 let seq = 0;
 const step = async (port, orders = []) => port.submit({ requestId: `lane6-review-${String(++seq).padStart(6, '0')}`, turn: port.state().match.turn, orders, commit: true });
 const village = () => ({ ...R.foundHolding(0, 0), plots: undefined, reserve: [0, 0, 0, 0, 0, 0, 0, 0], tile: 0 });
-const h = o => ({ id: '1', unit: 0, troops: 200, forming: false, busy: false, stamina: 120, readyBell: 0, fromBell: 0, open: true, ...o });
+const h = o => ({ id: '1', unit: 0, troops: 200, forming: false, busy: false, stamina: 120, readyBell: 0, fromBell: 0, ...o });
 const of = (hosts, marches = [], o = {}) => adviceOf({ R, village: village(), faction: 0, now: 6_000, bell: 10, startOf: b => b * 600, left: 60, order: () => ({ ok: false, code: 'Insufficient' }), hosts, marches, depart: 54, ...o });
 const short = m => [m.ok, m.host, m.turns, m.why];
 
@@ -35,7 +35,6 @@ test('every march record in use: a rested host waits for the first to be free, n
   const a = of([h({})], four, { free: false });
   assert.deepEqual(a.hosts['1'], { ok: false, turns: 10, why: 'slots' });
   assert.deepEqual(short(a.march), [false, '2', 8, 'road']);
-  assert.deepEqual(of([h({ open: false })]).hosts['1'], { ok: false, turns: 1, why: 'result' }, 'its province is still settling the last turn');
 });
 
 test('in the world: after a march the turns it says run down to the turn the host can be ordered again', async () => {

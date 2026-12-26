@@ -83,7 +83,14 @@ test('"hosts ready" opens the order card of the strongest host that can leave, w
   const idle = [{ ...ITEMS[2], host: '3' }], hosts = { 3: { ok: false, turns: 4, why: 'stamina' }, 7: { ok: true, turns: 0, why: null } };
   const s = N.nextSteps(G, page({ items: idle, advice: none({ march: { ok: true, host: '7', turns: 0, why: null, hosts: 2 }, hosts }) })).find(x => x.sub === 'idle');
   assert.deepEqual([s.id, s.label.en, s.open, s.target], ['item:idle:0,0', 'Hosts ready to march 1', { do: 'act', act: 'compose', data: { host: '7', stay: 'map' } }, { card: 'march' }]);
-  assert.ok(N.OPENERS.includes('compose'), 'it opens the card and sends nothing');
+  assert.ok(N.OPENERS.includes('compose') && N.OPENERS.includes('sel-open'), 'they open the card and send nothing');
+  // a march being written opens at its card again — its to-do item's own press went to the Marches tab, one "Continue the order" short of it
+  const [d] = N.nextSteps(G, page({ items: ITEMS, draftHost: '7', advice: none({ march: { ok: true, host: '7', turns: 0, why: null, hosts: 2 }, hosts }) }));
+  assert.deepEqual([d.id, d.sub, d.open], ['item:draft:0,0', 'draft', { do: 'act', act: 'sel-open', data: {} }]);
+  // … and of either card the named places come into sight: the runner brings their heading to the top of the part that scrolls, once it is drawn
+  const src = readFileSync(new URL('../demo/src/nextbtn.mjs', import.meta.url), 'utf8');
+  assert.match(src, /if \(o\.act === 'compose' \|\| o\.act === 'sel-open'\) focusSoon\('#panel \.quick-dest button', false\);/);
+  assert.match(src, /const list = el\.closest\?\.\('\.quick-dest'\), box = list\?\.closest\('\[data-scroll\]'\);/);
   // without the advice (an older world, or its part not fetched yet): the item's own host in hand, as before
   assert.deepEqual(N.nextSteps(G, page({ items: idle })).find(x => x.sub === 'idle').open, { do: 'attn', kind: 'idle', p: 0, q: 0, i: 0 });
 });

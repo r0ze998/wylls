@@ -17,8 +17,7 @@ const FIGHTS = unit => unit !== 6 && unit !== 7;
  * `village`: the seat's Holding with its plots (`{tier, stores, production, upkeep, queue, …, plots, reserve}`), as the world
  * keeps it — it is copied, never written. `now` in seconds, `bell` the turn, `startOf(bell)` its first second, `left` the
  * turns the match still has. `order(name, data)` → the world's dry answer `{ok, code?}`. `hosts`: the seat's own,
- * `[{id, unit, troops, forming, busy, ready, stamina, open, fromBell, readyBell}]` (`open`: its province takes orders this
- * turn); `marches`: `[{host, unit, arriveBell, settles}]` (`settles`: the turn its record is free again — the
+ * `[{id, unit, troops, forming, busy, stamina, fromBell, readyBell}]`; `marches`: `[{host, unit, arriveBell, settles}]` (`settles`: the turn its record is free again — the
  * arrival's battle is fought and counted first, about two turns after it); `depart`: the stamina a march needs; `free`: whether another march may leave; `acts`: the turns until the world takes another order (0: now);
  * `sends`: what this page may still send before the game day turns, `{left, turns}` (`turns`: until it does), or null: no such limit.
  *
@@ -63,14 +62,17 @@ export function adviceOf({ R, village, faction, now, bell, startOf, left, order,
   while (n > 0 && !order('Train', { unit: 0, n })?.ok) n -= 100;
   const train = n > 0 ? { ok: true, n, turns: 0, why: null, res: null } : { ok: false, n: 0, ...(none ?? (w => (w.turns === 0 ? refused : w))(wait(() => hundred, false))) };
   const units = (village.reserve ?? []).map((k, unit) => ({ unit, n: k })).filter(x => FIGHTS(x.unit) && x.n >= R.MIN_HOST_TROOPS / R.MILLI).sort((a, b) => b.n - a.n);
-  const formed = none ? null : units.find(x => order('Muster', { unit: x.unit, troops: Math.min(x.n, R.MAX_HOST_TROOPS / R.MILLI), tile: village.tile })?.ok) ?? null;
+  // (for the first minute of every turn — about a second of the player's — the province still settles the last one and takes no
+  //  Muster and no march, `NotResident`. That is no wait to be told: the step went and came back at every turn, and a press in
+  //  that second opened what stood behind it and dropped an unsent march. What the village and the host allow is told throughout)
+  const formed = none ? null : units.find(x => (r => !!r?.ok || r?.code === 'NotResident')(order('Muster', { unit: x.unit, troops: Math.min(x.n, R.MAX_HOST_TROOPS / R.MILLI), tile: village.tile }))) ?? null;
   // ---- the hosts
   const own = hosts.filter(h => FIGHTS(h.unit)), told = {};
   /** A march: until it arrives; then until its arrival is counted — no order reaches the host before. */
   const settled = m => Math.max(1, (m.settles ?? m.arriveBell) - bell);
   const away = m => (m.arriveBell > bell ? { ok: false, turns: m.arriveBell - bell, why: 'road' } : { ok: false, turns: settled(m), why: 'result' });
   // (every march record in use: a rested host waits for the first of them to be free)
-  const ready = h => !h.open ? { ok: false, turns: 1, why: 'result' } : !free ? { ok: false, turns: marches.length ? Math.min(...marches.map(settled)) : 1, why: 'slots' }
+  const ready = () => !free ? { ok: false, turns: marches.length ? Math.min(...marches.map(settled)) : 1, why: 'slots' }
     : acts > 0 ? { ok: false, turns: acts, why: 'orders' } : { ok: true, turns: 0, why: null };
   for (const h of own) {
     const m = marches.find(x => x.host === h.id);
@@ -80,7 +82,7 @@ export function adviceOf({ R, village, faction, now, bell, startOf, left, order,
     else if (h.busy) told[h.id] = { ok: false, turns: 1, why: 'forming' };
     else {
       const rest = Math.max(0, h.readyBell - bell), tired = Math.max(0, depart - h.stamina), turns = Math.max(rest, tired);
-      told[h.id] = turns > 0 ? { ok: false, turns, why: tired > rest ? 'stamina' : 'resting' } : ready(h);
+      told[h.id] = turns > 0 ? { ok: false, turns, why: tired > rest ? 'stamina' : 'resting' } : ready();
     }
     if (told[h.id].turns !== null && told[h.id].turns > left) told[h.id].turns = null;
   }
