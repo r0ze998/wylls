@@ -185,7 +185,8 @@ git clone https://github.com/r0ze998/wylls
 The starter bot plays through the same bridge: `node examples/external-ai-starter-bot/play.mjs --url <MCP_URL>` (its README, "Playing").
 
 Node ≥ 20, on macOS or Linux (on Windows only inside WSL: Windows has no file modes that keep the key files private; not tried
-yet). Options: `--herald https://<the world's host>` (default: the address the server names; it is the one where the world itself answers, `world4.…` for World 4: `world.…` only sends visitors on, and the bridge follows no redirect), `--dir <absolute dir>`
+yet). Options: `--herald https://<the world's host>` (default: the address the server names; it is the one where the world itself
+answers, `world4.…` for World 4: `world.…` only sends visitors on, and the bridge follows no redirect), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
 asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every
 send, also of an order that is already waiting.
