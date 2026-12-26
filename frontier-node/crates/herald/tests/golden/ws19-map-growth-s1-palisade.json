@@ -224,11 +224,27 @@
           "sealBond": "20000",
           "season": "71",
           "seasonAddress": "BZcayWxnrPahsaoHKCBdbqqAm5Dz2MzKNJsN5dZv1KqS",
+          "settling": {
+            "asOf": 1800000102,
+            "lagTurns": 0,
+            "lastSettledAt": null,
+            "lateProvinces": 0,
+            "provinces": 91,
+            "settledThrough": -1,
+            "state": "ok",
+            "turn": 0,
+            "turnsPerHour": null,
+            "worst": {
+              "province": "(-5,0)",
+              "settledThrough": -1
+            }
+          },
           "slot": 3001,
           "status": 3,
           "statusName": "Running",
           "tipPriorityMilli": 433,
           "tombstone": false,
+          "unreadSecs": null,
           "v": 1,
           "wedgeOccupied": [
             0,
@@ -473,11 +489,27 @@
           "sealBond": "20000",
           "season": "71",
           "seasonAddress": "BZcayWxnrPahsaoHKCBdbqqAm5Dz2MzKNJsN5dZv1KqS",
+          "settling": {
+            "asOf": 1800000103,
+            "lagTurns": 0,
+            "lastSettledAt": null,
+            "lateProvinces": 0,
+            "provinces": 91,
+            "settledThrough": -1,
+            "state": "ok",
+            "turn": 0,
+            "turnsPerHour": null,
+            "worst": {
+              "province": "(-5,0)",
+              "settledThrough": -1
+            }
+          },
           "slot": 3001,
           "status": 3,
           "statusName": "Running",
           "tipPriorityMilli": 433,
           "tombstone": false,
+          "unreadSecs": null,
           "v": 1,
           "wedgeOccupied": [
             0,

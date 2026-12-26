@@ -29,6 +29,8 @@
 //!     [--max-connections 16384 | off]  (open HTTP connections at most; upgraded WS not counted)
 //!     [--body-timeout 30/60 | off]  (v1-herald-gw-body: seconds a remote / loopback peer has to send a
 //!      whole `/gw` body once its head is in, else 408 RequestTimeout + close; one number = remote, loopback 60)
+//!     [--keeper-health FILE]  (loud-keeper: the keeper's `health_file`, `<journal>.health.json` by default: its
+//!      SOL per pool, days left and unpaid writes in `/h/status` `keeper`. src/settling.rs; an empty value = not given)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //!     [--relay HOST:PORT] [--chat-dir DIR] [--public-host NAME] [--read-limit …]
@@ -46,11 +48,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use fclient::rpc::RpcPort;
 use findex::{Enriched, LocalnetFeed, RpcPoll};
+use herald_fold::fold::Fold;
 use herald_fold::runner::{self, Ingest, IngestCfg};
 use herald_fold::server::{self, App};
 use herald_fold::views::SeasonStatic;
@@ -136,7 +139,7 @@ fn chat_of(a: &HashMap<String, String>) -> Result<Option<Arc<herald_fold::chat::
 /// one empty argument, and written `$WYLLS_RPC_FALLBACK` it is no argument
 /// at all, so the next `--flag` (or the end) follows directly. Both mean
 /// "not configured" (an empty value), never the next flag taken as a URL.
-const BLANK_OK: [&str; 2] = ["rpc-fallback", "expected-genesis-hash"];
+const BLANK_OK: [&str; 3] = ["rpc-fallback", "expected-genesis-hash", "keeper-health"];
 
 fn args() -> Result<HashMap<String, String>, String> {
     parse_args(std::env::args().skip(1))
@@ -438,10 +441,20 @@ async fn main_inner() -> Result<(), String> {
         }
     };
     let (diffs, _) = broadcast::channel(4_096);
+    let mut refused = None;
     let ing = if read_only {
         None
     } else {
-        Some(Ingest::open(cfg.clone(), diffs.clone())?)
+        match Ingest::open(cfg.clone(), diffs.clone()) {
+            Ok(ing) => Some(ing),
+            // The page comes from here, too: without this process its
+            // address is dead, and nobody tells the visitor why.
+            Err(e) if a.contains_key("web") && e.contains(findex::DAMAGED) => {
+                refused = Some(e);
+                None
+            }
+            Err(e) => return Err(e),
+        }
     };
     #[cfg(feature = "local-play-bootstrap")]
     let local_play_status = match (&local_play, &ing) {
@@ -453,6 +466,7 @@ async fn main_inner() -> Result<(), String> {
     };
     let fold = match &ing {
         Some(ing) => ing.fold.clone(),
+        None if refused.is_some() => Arc::new(RwLock::new(Fold::new(cfg.fold_cfg(), cfg.out()))),
         None => {
             #[cfg(feature = "wide-index-read-experimental")]
             {
@@ -486,6 +500,7 @@ async fn main_inner() -> Result<(), String> {
     };
     app.index = (!read_only).then(|| cfg.index_path());
     app.wide_index = a.get("wide-index").map(PathBuf::from);
+    app.keeper_health = given(&a, "keeper-health").map(PathBuf::from);
     eprintln!(
         "frontier-herald: Host allow-list {}",
         host_policy.names().join(", ")
@@ -494,6 +509,7 @@ async fn main_inner() -> Result<(), String> {
     app.chat = chat_of(&a)?;
     app.reads = reads_of(&a)?;
     app.conn = conn_of(&a)?;
+    app.down = refused.is_some().then_some("ArchiveRefused");
     if let Some(c) = app.chat.clone() {
         // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
         tokio::spawn(async move {
@@ -512,7 +528,20 @@ async fn main_inner() -> Result<(), String> {
         program,
         listener.local_addr().map_err(|e| e.to_string())?
     );
-    if read_only {
+    let only_page = refused.is_some();
+    if let Some(why) = refused {
+        // (the archive is left alone from here on: somebody is about to
+        // repair it, and to open a directory that was moved aside makes a
+        // new one in its place)
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                t.tick().await;
+                eprintln!("frontier-herald: only the page is served, not the world: {why}. Then start the herald again");
+            }
+        });
+    }
+    if read_only || only_page {
         return tokio::select! {
             r = server::serve(listener, Arc::new(app)) => r.map_err(|e| e.to_string()),
             _ = tokio::signal::ctrl_c() => Ok(()),
