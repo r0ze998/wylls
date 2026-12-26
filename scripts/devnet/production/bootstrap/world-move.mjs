@@ -39,7 +39,7 @@ import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { keeperKnows } from '../release-files.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
-import { anotherCopy, answersProblems, bundleProblems, FILL, fillText, historyGap, historyMissing, historyOf, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, startsFrom, STATE, STATE_DIRS, STOP_ORDER, triedBefore } from './move-lib.mjs';
+import { anotherCopy, answersProblems, bundleProblems, FILL, fillText, historyGap, historyMissing, historyOf, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, settledSince, startsFrom, STATE, STATE_DIRS, STOP_ORDER, triedBefore } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json', HERALD = '/var/lib/wylls/herald', HISTORY = `${HERALD}/data/findex/archive`;
@@ -121,6 +121,9 @@ export async function settings(o) {
     if (r.missing.length) todo.push(`${file} needs ${r.missing.map((k) => `--${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`).join(', ')}`);
     if (r.text !== have) t.put(file, r.text, file.startsWith('/etc/nginx') ? { group: 'root', mode: 0o644 } : {}); else t.say('OK', 'settings', `${file} is filled`);
   }
+  // (install.sh never writes over a world.env that is there, and one from before this line does not have it. The preflight of `cutover readers` would stop there)
+  const first = `--origin ${t.world.origin.signature}`, env = t.read('/etc/wylls/world.env');
+  if (env !== null && parseEnv(env).HERALD_ORIGIN_ARGS !== first) todo.push(`/etc/wylls/world.env needs this line, in place of any other that begins with HERALD_ORIGIN_ARGS: HERALD_ORIGIN_ARGS=${first}`);
   if (t.read(`${CRED}/gateway-operator.token`) === null) t.put(`${CRED}/gateway-operator.token`, `${randomBytes(32).toString('hex')}\n`, { group: 'root', mode: 0o400 });
   // the keeper's settings: only the lines that are this server's. The rest comes with the state
   const rpc = rpcOf(t), toml = t.read(`${CRED}/keeper.toml`);
@@ -276,16 +279,17 @@ async function state(o) {
   return { ok: true };
 }
 
-/** Does one of the services that write run here at this moment? (Asked also without --go: it changes nothing.) */
-const writerRuns = (o) => { const { sc } = context({ ...o, world: WORLD, dryRun: false, quiet: true }); return ORDER.writers.some((u) => sc('is-active', u).status === 0); };
+/** Does the keeper run here at this moment? (It alone: the judges of a first try may go on without one, and then nothing here is newer than the copy. Asked also without --go: it changes nothing.) */
+const keeperRuns = (o) => context({ ...o, world: WORLD, dryRun: false, quiet: true }).sc('is-active', ORDER.writers[0]).status === 0;
 async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
   if (!o.oldMachineStopped) stop('is the old machine\'s keeper stopped, and its gateway, judges and AI residents, and will nothing there start them again (its loops, its login items)? Two of them would act for the same wallets. If so, say --old-machine-stopped');
-  const from = startsFrom(done, Date.now(), { restore: o.restore, runs: writerRuns(o) }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
+  const from = startsFrom(done, Date.now(), { restore: o.restore, runs: keeperRuns(o) }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
   if (o.go) {
     // (one that was started a moment ago does not know yet how much is left, and a new transaction or two may be on the way)
     const why = await asked(Math.min(20, Number(o.waitS ?? 60)), () => heraldProof(t, true)); if (why) stop(`the herald is not ready: ${why}`);
+    const since = settledSince(done, (await t.ask(t.port('HERALD_PORT'), '/h/status')).body, { restore: o.restore }); if (since) stop(since);
     const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } }); if (!p.ok) stop('the preflight is not clean: nothing was started');
   }
   for (const u of ORDER.writers) {
@@ -355,7 +359,7 @@ async function back(o) {
 async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
   const sc = context({ ...o, dryRun: false, quiet: true }).sc;
-  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), { runs: writerRuns(o) }).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
+  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now(), { runs: keeperRuns(o) }).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
   if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain, and knows the world from its first transaction on'); }
   return { ok: true };

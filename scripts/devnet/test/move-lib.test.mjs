@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
-import { anotherCopy, answersProblems, BUNDLE_SCHEMA, bundleProblems, COPY_HOURS, FILL, fillText, historyMissing, historyOf, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, startsFrom, STATE, STOP_ORDER, storeProblem, triedBefore, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { anotherCopy, answersProblems, BUNDLE_SCHEMA, bundleProblems, COPY_HOURS, FILL, fillText, historyMissing, historyOf, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, settledSince, startsFrom, STATE, STOP_ORDER, storeProblem, triedBefore, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -50,9 +50,18 @@ test('the writers start from a fresh copy, from an old one only on purpose; and 
   assert.deepEqual(from({ state: at(120), writers: '2026-12-20T13:00:00Z' }), { text: '', problem: '' });
   assert.deepEqual(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { runs: true }), { text: '', problem: '' });
   // (one that was started and ended at once: the old machine may have gone on for days since, and the copy here is what it was)
-  const died = from({ state: at(120), began: '2026-12-20T13:00:00Z' }); assert.match(died.problem, /120 hours ago, .*was started here 2026-12-20T13:00:00Z, and none runs now/); assert.match(died.problem, /--restore/);
+  const died = from({ state: at(120), began: '2026-12-20T13:00:00Z' }); assert.match(died.problem, /120 hours ago, the keeper was started here 2026-12-20T13:00:00Z, and does not run now/); assert.match(died.problem, /--restore/);
   assert.equal(from({ state: at(120), began: '2026-12-20T13:00:00Z' }, { restore: true }).problem, ''); assert.equal(from({ state: at(1), began: '2026-12-25T11:30:00Z' }).problem, '');
   for (const none of [{}, { takenAt: 'soon' }]) assert.match(from({ state: none }).problem, /nobody knows/);
+});
+
+test('the chain says when a turn was settled last: a copy that a keeper has gone on without is not the last one, however young', () => {
+  const taken = '2026-12-26T09:00:00.000Z', at = (min) => ({ settling: { lastSettledAt: Date.parse(taken) / 1000 + min * 60 } }), since = (status, done = {}, o) => settledSince({ state: { takenAt: taken }, ...done }, status, o);
+  // (what the stopped keeper had sent may land a little later; a herald that was started after the last turn does not know)
+  for (const s of [at(-600), at(0), at(4.9), null, {}, { settling: null }, { settling: { lastSettledAt: null } }]) assert.equal(since(s), '', JSON.stringify(s));
+  assert.match(since(at(5)), /, 5 minutes after/); assert.match(since(at(21)), /a turn was settled at 2026-12-26T09:21:00\.000Z, 21 minutes after the copy was taken that lies here: .*what that did would be lost: .*--put-aside.*--restore/);
+  // a backup is old by nature; a person may know better; and once the keeper was started here, it may have been that one
+  for (const [done, o] of [[{}, { restore: true }], [{ state: { takenAt: taken, restored: true } }], [{ began: taken }], [{ writers: taken }], [{ state: undefined }]]) assert.equal(since(at(21), done, o), '');
 });
 
 /** A herald's store as frontier-node/crates/findex/src/archive.rs writes one: each record is its length, eight bytes of its sha256, its text. */

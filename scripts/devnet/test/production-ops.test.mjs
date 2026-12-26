@@ -385,7 +385,7 @@ test('the guide: eighteen steps, each with its commands, and every command and f
   assert.ok(seen >= 20, `${seen} commands found`);
   // … and a flag that is named by itself (`--no-key` is the rehearsal's, `--print-addresses` the keeper's, `--without` the watch's)
   for (const [, f] of GUIDE.matchAll(/`(--[a-z-]+)(?: [a-z]+)?`/g)) assert.ok([known.move, known.backup].some((k) => k.values.includes(f) || k.marks.includes(f)) || ['--no-key', '--print-addresses', '--without'].includes(f), f);
-  assert.equal(COPY_HOURS, 6); assert.match(STEPS[9][1], /more than six hours/);
+  assert.equal(COPY_HOURS, 6); assert.match(STEPS[9][1], /more than six hours, or when a turn was settled on the chain since/);
 });
 test('the guide says until when the way back is easy, and what comes after that', () => {
   const back = GUIDE.split('\n## If it goes wrong\n')[1]?.split('\n## ')[0] ?? '';

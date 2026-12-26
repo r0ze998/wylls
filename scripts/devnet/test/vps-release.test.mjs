@@ -766,6 +766,22 @@ test('world-move: a service that died and waits for its next start is started at
   for (const says of ['active', 'activating', 'deactivating']) await assert.rejects(back((cmd, args) => (args[0] === 'is-active' ? { status: says === 'active' ? 0 : 3, stdout: `${says}\n` } : { status: 1, stdout: '' })), /must NOT start yet/, says);
 });
 
+test('world-move: the judges of a first try are no world that runs here. Only the keeper is, and without it nothing starts from an old copy', async () => {
+  const root = mk('root'), sd = fakeSystemd(root, { active: ['wylls-world4-judges.service'] }), hours = (n) => new Date(Date.now() - n * 3_600_000).toISOString();
+  fs.mkdirSync(path.join(root, 'etc/wylls'), { recursive: true }); fs.writeFileSync(path.join(root, 'etc/wylls/move.json'), JSON.stringify({ state: { at: hours(29), takenAt: hours(30) }, began: hours(29) }));
+  const go = () => move(['cutover', 'writers', '--old-machine-stopped', '--go', '--root', root, '--systemctl', 'x'], { spawn: sd.spawn, quiet: true });
+  await assert.rejects(go(), /taken \S+, 30 hours ago, the keeper was started here \S+, and does not run now\. /); assert.ok(sd.calls.every((c) => c.startsWith('is-active')), 'nothing is started');
+  // (it runs: what lies here is its own, and the step goes on to the herald, which this made-up server does not have)
+  sd.up.add('wylls-keeper.service'); await assert.rejects(go(), /world\.env has no HERALD_PORT/);
+});
+
+test('world-move settings (install.sh ends with it): a world.env without the world\'s first transaction is not "all filled", and the line to write is named', () => {
+  const { root, c3 } = readyHost(), file = path.join(root, 'etc/wylls/world.env'), whole = fs.readFileSync(file, 'utf8'), line = /^HERALD_ORIGIN_ARGS=--origin \w{80,}$/m.exec(whole)[0];
+  const said = () => { const r = spawnSync(process.execPath, [path.join(PROD, 'bootstrap/world-move.mjs'), 'settings', '--commit', c3, '--go', '--root', root], { encoding: 'utf8' }); return [r.status, r.stdout.split('\n').filter((l) => l.startsWith('TODO') && l.includes('HERALD_ORIGIN_ARGS'))]; };
+  assert.deepEqual(said()[1], []);
+  for (const to of ['', 'HERALD_ORIGIN_ARGS=', 'HERALD_ORIGIN_ARGS=--origin another']) { fs.writeFileSync(file, whole.replace(line, to)); const [code, todo] = said(); assert.equal(code, 3, to); assert.equal(todo.length, 1, to); assert.ok(todo[0].endsWith(`: ${line}`), todo[0]); }
+});
+
 test('the units follow the release: activate, an activate that fails, rollback; install leaves the running release\'s own alone', () => {
   const r = makeRepo(), root = mk('root'), P = 'scripts/devnet/production', AI = 'wylls-ai-supervisor.service';
   const real = fs.readFileSync(path.join(PROD, 'systemd', AI), 'utf8'), old = real.replace(/ --stay-on-halt$/m, ''); assert.notEqual(old, real);
