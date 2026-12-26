@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // state-backup: World 4's state (keeper, gateway, judges, AI residents, MCP keys) as one encrypted file, and back. What is in it:
-// STATE in bootstrap/move-lib.mjs. What is not: the herald's data (read again from the chain) and everything that is in git.
+// STATE in bootstrap/move-lib.mjs. What is not: the herald's data (public, and larger: bootstrap/README.md says how to keep a copy of it) and
+// everything that is in git.
 //
 // THE KEY is made once, by the owner, on the owner's own computer, never on the server. (Typed again, this makes nothing: without the
 // question in front, `openssl` would empty the old key before it asks for anything, and no backup could be opened any more.)
@@ -14,6 +15,8 @@
 //        --server                   this server, as root (runs backup-gather itself)
 //        --old-machine RUN-DIR [--residents-config FILE] [--mcp-keys FILE]    the machine that ran World 4 by hand
 //      [--last]     the last copy of a move: refuses while the keeper, gateway, judges or residents still run
+//      [--herald http://127.0.0.1:PORT]    with it: what this machine's herald knows of the world goes along as two numbers, and the server
+//                   compares before the world starts there. Never asked by itself: which herald answers on a port is for you to know
 //      [--keep N]   keep the newest N files here, and the first of each of the last 14 days (default: all)
 //      [--send "PROGRAM ARG {} ARG"]    then send it away: {} is the file. No shell; it must end with 0. Or WYLLS_BACKUP_SEND
 //      [--away]     ends with an error while no --send is given (`none` = it may stay here): so the hourly unit raises its alert
@@ -136,14 +139,26 @@ async function gatherOld(run, o, to) {
 
 /** Who still writes on this machine → names. */
 function writersHere(o) {
-  if (o.oldMachine) { const r = spawnSync(process.env.WYLLS_PS || 'ps', ['-Ao', 'command'], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) stop('the list of processes could not be read'); return runningWriters(r.stdout, loadWorld(4).processes); }
+  if (o.oldMachine) { const r = spawnSync(process.env.WYLLS_PS || 'ps', ['-Ao', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status !== 0) stop('the list of processes could not be read'); return runningWriters(r.stdout, loadWorld(4).processes); }
   return ORDER.writers.filter((u) => { const r = spawnSync(process.env.WYLLS_SYSTEMCTL || 'systemctl', ['is-active', u], { encoding: 'utf8' }); const s = r.stdout?.trim(); if (!s) stop('systemctl did not answer'); return !['inactive', 'failed', 'unknown'].includes(s); });
 }
+
+/** What a person does about them, on the old machine. */
+const STOP_THEM = 'Switch its restart jobs off first (`launchctl list | grep local.wylls.w4`, then `launchctl bootout gui/$UID/<name>`); then stop these with `kill` and the number, in this order: a loop starts its program again. Another world\'s keeper, gateway and judges are not in this list: leave them alone';
 
 /** MOVED-TO-SERVER → null (not there), {moved}, or {pid} of the one that makes the copy. mac-job.sh reads it the same way. */
 function markOf(f) {
   let t; try { t = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   const m = /^packing (\d+) (.+)$/.exec(t.split('\n')[0]); return m && !fs.existsSync(m[2]) ? { pid: Number(m[1]) } : { moved: true };
+}
+
+/** What this machine's herald knows of the world → {transactions, provinces}: the numbers that `cutover writers` compares (historyMissing). */
+async function heraldKnows(at) {
+  if (!/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(at)) stop('--herald: the address of the herald on this machine, http://127.0.0.1:41240');
+  let s = null; try { const r = await fetch(`${at}/h/status`, { redirect: 'error', signal: AbortSignal.timeout(10_000) }); if (r.status === 200) s = await r.json(); } catch { /* said in the next line */ }
+  const k = { transactions: s?.foldedThrough, provinces: s?.provinces };
+  if (!Object.values(k).every(Number.isInteger)) stop(`no herald answers at ${at}. Start it again (it only reads), or leave --herald out: then nobody can compare what the two machines know`);
+  return k;
 }
 
 export async function pack(o) {
@@ -152,9 +167,11 @@ export async function pack(o) {
   if (o.keep !== undefined && !(Number.isInteger(Number(o.keep)) && o.keep >= 1)) stop('--keep: a number from 1');
   const bin = openssl(), world = loadWorld(4), pem = fs.readFileSync(o.recipient, 'utf8');
   if (/PRIVATE KEY/.test(pem)) stop('--recipient holds the PRIVATE key: that one never belongs here. Give the certificate only, and treat this key as lost');
-  const busy = () => { const w = writersHere(o); if (w.length) stop(`--last, but this still runs here: ${w.join(', ')}. Stop it, and whatever would start it again`); };
+  const busy = () => { const w = writersHere(o); if (w.length) stop(`--last, but this still runs here: ${w.join(', ')}. ${o.oldMachine ? STOP_THEM : 'Stop it, and whatever would start it again'}`); };
   const send = (o.send ?? process.env.WYLLS_BACKUP_SEND ?? '').trim(), stays = send === '' || send === 'none';
   if (!stays && !send.includes('{}')) stop('--send: {} must stand where the file goes');
+  const knows = o.herald ? await heraldKnows(o.herald) : null;
+  if (o.last && o.oldMachine && !knows) console.log('WARN no herald  this copy does not say what this machine\'s herald knows of the world, so the server cannot compare before the world starts there (--herald http://127.0.0.1:41240)');
   sweep(openPlace(), OPEN);
   const now = new Date(), file = path.join(path.resolve(o.out), `wylls-w4-${now.toISOString().replace(/[-:]|\.\d+/g, '')}${o.last ? '-last' : ''}.tar.cms`);
   if (fs.existsSync(file)) stop('there is a backup of this very second');
@@ -188,7 +205,7 @@ export async function pack(o) {
       if (bad) { away(at('')); console.log(`NOTE not whole ${s.from}: ${bad}. The keeper would not use it`); }
     }
     fs.rmSync(path.join(dir, 'SHA256SUMS'), { force: true });
-    fs.writeFileSync(path.join(dir, 'BUNDLE.json'), `${JSON.stringify({ schema: BUNDLE_SCHEMA, world: world.world, program: world.program, season: world.world, takenAt: now.toISOString(), writersStopped: Boolean(o.last) }, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(path.join(dir, 'BUNDLE.json'), `${JSON.stringify({ schema: BUNDLE_SCHEMA, world: world.world, program: world.program, season: world.world, takenAt: now.toISOString(), writersStopped: Boolean(o.last), ...(knows ? { herald: knows } : {}) }, null, 2)}\n`, { mode: 0o600 });
     const files = filesOf(dir);
     fs.writeFileSync(path.join(dir, 'SHA256SUMS'), files.map((f) => `${sha(path.join(dir, f))}  ${f}\n`).join(''), { mode: 0o600 });
     const bad = bundleProblems({ about: JSON.parse(fs.readFileSync(path.join(dir, 'BUNDLE.json'), 'utf8')), sums: parseBundleSums(fs.readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8')), files, digest: (f) => sha(path.join(dir, f)), world: { world: world.world, program: world.program, season: world.world }, nowMs: Date.now(), restore: true });
@@ -210,7 +227,7 @@ export async function pack(o) {
     if (o.away && !send) unsent = 'the backup is on this machine only and is lost with it: set WYLLS_BACKUP_SEND in /etc/wylls/backup.env (`none` if it may stay here)';
     // (also when it was not sent: a place that is away for weeks must not fill this disk)
     if (o.keep) { const drop = keepList(fs.readdirSync(o.out).filter((f) => NAME.test(f)), Number(o.keep)); for (const f of drop) fs.rmSync(path.join(o.out, f)); if (drop.length) console.log(`OK   tidied    ${drop.length} older files of this tool removed here`); }
-    if (mark) console.log('OK   marked    MOVED-TO-SERVER in the run directory: the restart jobs of this machine stay off now. If you give the move up, delete that file');
+    if (mark) console.log('OK   marked    MOVED-TO-SERVER in the run directory: the restart jobs of this machine stay off now. To give the move up: `world-move.mjs back --go` on the server first, then delete that file. The next try begins with a new last copy');
     if (unsent) stop(unsent);
     return { file };
   } finally { away(tmp); if (part) away(part); }
@@ -248,7 +265,7 @@ export async function lay(o) {
   const dir = path.resolve(o.file), run = path.resolve(o.oldMachine), world = loadWorld(4);
   if (!fs.existsSync(run)) stop(`${run} is not there`);
   sweep(openPlace(), OPEN);
-  const w = writersHere(o); if (w.length) stop(`this still runs here: ${w.join(', ')}. Stop it, and whatever would start it again`);
+  const w = writersHere(o); if (w.length) stop(`this still runs here: ${w.join(', ')}. ${STOP_THEM}`);
   const files = filesOf(dir), bad = bundleProblems({ about: JSON.parse(fs.readFileSync(path.join(dir, 'BUNDLE.json'), 'utf8')), sums: parseBundleSums(fs.readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8')), files, digest: (f) => sha(path.join(dir, f)), world: { world: world.world, program: world.program, season: world.world }, nowMs: Date.now(), restore: o.restore });
   if (bad.length) stop(`it cannot be used:\n  - ${bad.join('\n  - ')}`);
   const places = oldPlaces(run, o), stamp = `.before-${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`;
@@ -270,7 +287,7 @@ export async function check(o) {
   try { return await open({ ...o, to: path.join(tmp, 'opened') }); } finally { away(tmp); }
 }
 
-const FLAGS = { '--recipient': 'recipient', '--out': 'out', '--gathered': 'gathered', '--old-machine': 'oldMachine', '--residents-config': 'residentsConfig', '--mcp-keys': 'mcpKeys', '--keep': 'keep', '--send': 'send', '--key': 'key', '--to': 'to', '--passin': 'passin' };
+const FLAGS = { '--recipient': 'recipient', '--herald': 'herald', '--out': 'out', '--gathered': 'gathered', '--old-machine': 'oldMachine', '--residents-config': 'residentsConfig', '--mcp-keys': 'mcpKeys', '--keep': 'keep', '--send': 'send', '--key': 'key', '--to': 'to', '--passin': 'passin' };
 const COMMANDS = { pack, open, check, lay };
 export function parseBackupArgs([command, ...argv]) {
   if (!Object.hasOwn(COMMANDS, command ?? '')) stop('usage: state-backup.mjs pack | open | check | lay (see the head of this file)');

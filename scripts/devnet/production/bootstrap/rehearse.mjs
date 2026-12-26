@@ -31,7 +31,7 @@ import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../
 import { ORDER, STATE } from './move-lib.mjs';
 import { fakeOpenssl, madeUpPair } from './rehearsal/fake-openssl.mjs';
 import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
-import { madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
+import { madeUpBundle, madeUpHistory, marches, oldMachine, ORIGIN, sha, sums } from './rehearsal/made-up-state.mjs';
 import { BROKEN, filledIn, OLDER } from './rehearsal/other-releases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
@@ -56,7 +56,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   let root = path.join(T, 'server'); const roots = [];
   for (const d of [stage, bin]) fs.mkdirSync(d);
   const steps = [], told = []; // (told: what the owner's channel was sent)
-  const chain = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', async () => { if (q.url === '/told') { told.push(JSON.parse(t)); r.end('{}'); return; } try { const a = await answer(q.url, { body: t }); r.writeHead(200, { 'content-type': 'application/json' }); r.end(await a.text()); } catch { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'not in the made-up chain' } })); } }); });
+  const chain = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', async () => { if (q.url === '/told') { told.push(JSON.parse(t)); r.end('{}'); return; } if (q.url === '/h/status') { r.end(JSON.stringify({ foldedThrough: 3, provinces: 67 })); return; } // (the old machine's herald)
+ try { const a = await answer(q.url, { body: t }); r.writeHead(200, { 'content-type': 'application/json' }); r.end(await a.text()); } catch { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'not in the made-up chain' } })); } }); });
   const world = freezeWorld({ minutes: 1000, stopAt: Infinity }), t0 = Date.now(), answer0 = chainFetch(world, { get now() { return GENESIS + 600 * 60 + Math.floor((Date.now() - t0) / 1000); } }, { sol: () => [5, 5, 5, 5] });
   const answer = async (u, i) => { const a = await answer0(u, i); return { text: async () => JSON.stringify(await a.json()) }; };
   const shift = await freeShift([41160, 41230, 41233, 41240, 41246, 41250, CHAIN]);
@@ -83,20 +84,26 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
   const move = [path.join(repo, 'scripts/devnet/production/bootstrap/world-move.mjs')], M = (waitS) => ['--root', root, '--systemctl', env.WYLLS_SYSTEMCTL, '--port-shift', String(shift), '--any-arch', '--wait-s', String(waitS)];
   const node = (...a) => [process.execPath, [...move, ...a, ...M(15)]], atOnce = (...a) => [process.execPath, [...move, ...a, ...M(1)]];
   /** The guide's step after `cutover readers`: wait until `where` says that the herald has caught up. (Before that, `cutover writers` starts nothing.) */
-  const caughtUp = async (name) => { const says = /herald +has caught up with the chain/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
+  const caughtUp = async (name) => { const says = /herald +has caught up with the chain, and knows the world from its first transaction on/; let r; for (let i = 0; i < 40; i++) { r = await run(...node('where')); if (says.test(r.out)) break; await new Promise((x) => { setTimeout(x, 500); }); } check(name, says.test(r.out), r.out.slice(-900)); };
   const systemctl = (...a) => [process.execPath, [env.WYLLS_SYSTEMCTL, ...a]];
   const snapshot = (of = () => true) => Object.fromEntries(listFiles(root).filter((f) => !/^(\.|run\/|var\/log\/|etc\/wylls\/(backup|move\.json)|opt\/)/.test(f) && of(f)).map((f) => [f, `${fs.statSync(path.join(root, f)).mode & 0o777} ${sha(fs.readFileSync(path.join(root, f)))}`]));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /** The hourly unit had its place for the open copy, and nothing is in it any more. */
   const noOpenCopy = () => { const d = path.join(root, 'var/lib/wylls/backup-open'); return fs.existsSync(d) && fs.readdirSync(d).length === 0; };
   /** What the keeper has read of the chain, beside its journal `j` → [[file, digest], …]; and what the keeper on the server said of it at its last start. */
-  const store = (j) => listFiles(`${j}.feed`).map((f) => [f, sha(fs.readFileSync(path.join(`${j}.feed`, f)))]), keeperSaid = () => fs.readFileSync(path.join(root, '.log/wylls-keeper.service.log'), 'utf8').match(/^it (goes on|reads the whole).*$/gm)?.at(-1);
+  const store = (j) => listFiles(`${j}.feed`).map((f) => [f, sha(fs.readFileSync(path.join(`${j}.feed`, f)))]), saidLast = (unit) => fs.readFileSync(path.join(root, `.log/${unit}.service.log`), 'utf8').match(/^it (goes on|reads the|has no history).*$/gm)?.at(-1), keeperSaid = () => saidLast('wylls-keeper');
+  /** A herald's store from one machine to another, in the order of the guide (its `scp` is a `cp` here): the list first, then the files that it names. */
+  const fetched = async (from, to) => { fs.mkdirSync(to); await step('the history is copied while its herald writes to it', '/bin/sh', ['-c', `cd "${from}" && cp manifest.json seg-*.log "${to}/"`]); return to; };
+  /** The RPC of the server that is set up now has forgotten the beginning of the world. */
+  const forgotten = () => fs.writeFileSync(path.join(root, '.rpc-begins-at'), String(ORIGIN.slot + 1000));
   let commit, inst, hosts, harden, go, byHand, backup, away, key, only; // (set below; used by the restore half)
   async function lostAndRebuilt() {
+    let past = null; // (the copy of server 1's history)
     const ready = async (which) => {
       await step(`${which}: harden.sh`, ...go(harden)); fs.mkdirSync(path.join(root, 'etc/wylls/credentials'), { recursive: true }); byHand();
       await step(`${which}: install.sh`, ...inst(...hosts, '--go'), { says: /all settings are filled/ });
-      await step(`${which}: cutover readers`, ...node('cutover', 'readers', '--commit', commit, '--go')); await caughtUp(`${which}: \`where\` says when the herald has caught up`);
+      if (past) await step(`${which}: cutover history, from the copy that was fetched while server 1 lived`, ...node('cutover', 'history', '--from', past, '--go'), { says: /3 transactions are in place/ });
+      await step(`${which}: cutover readers`, ...node('cutover', 'readers', '--commit', commit, '--go'), { says: past ? /^(?![\s\S]*WARN +history)/ : /WARN +history +no history was brought along/ }); await caughtUp(`${which}: \`where\` says when the herald has caught up`);
     };
     const J = 'var/lib/wylls/keeper/keeper.journal.sqlite';
     /** Everything of STATE on the server, as it must come back: contents, and for the journal its rows. */
@@ -116,12 +123,16 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const file = only(away);
     check('… it is away, and no open copy is left', noOpenCopy());
     await step('the drill: the backup can be opened', ...backup('check', file, '--key', key), { says: /OK +opened/ });
+    // (what the herald has read is in no hourly backup: the guide says to fetch it now and then)
+    past = await fetched(path.join(root, 'var/lib/wylls/herald/data/findex/archive'), path.join(T, 'history'));
     await run(...systemctl('stop', 'wylls-herald.service')); fs.rmSync(root, { recursive: true, force: true }); roots.pop();
     check('server 1 is lost', !fs.existsSync(root));
-    freshServer('server2');
+    freshServer('server2'); forgotten();
     await step('server 2: harden.sh, SSH from one address only', ...go(harden), { env: { ADMIN_SSH_CIDR: '203.0.113.7/32' } }); await ready('server 2');
     const rules = fs.readFileSync(path.join(T, 'ufw-rules'), 'utf8'); check('… and the second run did not open SSH to everybody', /from 203\.0\.113\.7\/32 to any port 22/.test(rules) && !/allow 22/.test(rules), rules);
-    await step('the owner opens the backup', ...backup('open', file, '--key', key, '--to', path.join(T, 'opened')));
+    check('… and the herald goes on after what it knew, although its RPC has forgotten the beginning of the world', saidLast('wylls-herald') === 'it goes on after transaction 3', saidLast('wylls-herald'));
+    const opened = path.join(T, 'opened'); await step('the owner opens the backup', ...backup('open', file, '--key', key, '--to', opened));
+    { const f = path.join(opened, 'BUNDLE.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), takenAt: new Date(Date.now() - 10 * 3_600_000).toISOString() })); sums(opened); } // (it is ten hours old, as backups are)
     await step('… it is not taken for the last copy of a move', ...node('cutover', 'state', '--from', path.join(T, 'opened'), '--go'), { want: 1, says: /still ran/ });
     await step('server 2: the state is restored', ...node('cutover', 'state', '--from', path.join(T, 'opened'), '--restore', '--go'));
     const after = held();
@@ -239,20 +250,30 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
 
     // --- the move
     await step('cutover writers before the state is refused', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /first: cutover state/ });
+    // the world's history: this server's RPC has forgotten its beginning, the old machine's herald has it
+    const was = oldMachine(path.join(T, 'old-machine')), past = await fetched(path.join(was.run, 'herald-4/findex/archive'), path.join(T, 'history')); forgotten();
+    await step('cutover readers without a history, when the RPC has forgotten the beginning: that is said', process.execPath, [...move, 'cutover', 'readers', '--commit', commit, '--go', ...M(6)], { want: 1, says: /WARN +history +no history was brought along[\s\S]*STOP wylls-herald\.service: the RPC does not have all that is missing here \(the first pull does not reach/ });
+    await step('… and `cutover history` says no', ...atOnce('cutover', 'history'), { want: 1, says: /STOP no: the RPC does not have all/ });
+    await step('a history that begins later is refused', ...node('cutover', 'history', '--from', madeUpHistory(path.join(T, 'later'), { begins: ORIGIN.slot + 1000 }), '--go'), { want: 1, says: /it begins at slot \d+, the world at slot \d+/ });
+    const untouched = snapshot(); await step('cutover history without --go changes nothing', ...node('cutover', 'history', '--from', past), { says: /it is whole: 3 transactions[\s\S]*nothing was copied/ }); check('… and it changed nothing', same(untouched, snapshot()));
+    await step('cutover history', ...node('cutover', 'history', '--from', past, '--go'), { says: /3 transactions are in place/ });
+    check('… and the herald, which ran without one, goes on from it', saidLast('wylls-herald') === 'it goes on after transaction 3', saidLast('wylls-herald'));
+    await step('cutover history, twice', ...node('cutover', 'history', '--from', past, '--go'), { says: /done already/ });
     await step('cutover readers', ...node('cutover', 'readers', '--commit', commit, '--go'), { says: /START|start +wylls-herald|OK +start/ });
     await step('cutover readers, twice', ...node('cutover', 'readers', '--commit', commit, '--go'));
     await caughtUp('… and `where` says when the herald has caught up');
+    await step('… and `cutover history` says yes', ...node('cutover', 'history'), { says: /OK +history +yes/ });
     const busy = madeUpBundle(path.join(T, 'busy'), { about: { writersStopped: false } });
     await step('a copy taken while the old machine ran is refused', ...node('cutover', 'state', '--from', busy, '--go'), { want: 1, says: /still ran/ });
     // the last copy, made on the old machine and carried over encrypted
-    const was = oldMachine(path.join(T, 'old-machine')), ps = (l) => fs.writeFileSync(path.join(T, 'ps'), `${l}\n`), lastCopy = backup('pack', ...was.args, '--last', '--recipient', path.join(T, 'key.pub.pem'), '--out', packed), bundle = path.join(T, 'bundle');
+    const ps = (l) => fs.writeFileSync(path.join(T, 'ps'), `${l}\n`), lastCopy = backup('pack', ...was.args, '--last', '--herald', `http://127.0.0.1:${CHAIN + shift}`, '--recipient', path.join(T, 'key.pub.pem'), '--out', packed), bundle = path.join(T, 'bundle');
     fake('ps-list', `cat "${T}/ps"`); env.WYLLS_PS = path.join(bin, 'ps-list');
-    ps('/somewhere/world4/bin/frontier-keeper --config keeper-a/keeper.toml'); const tried = path.join(T, 'tried');
+    ps(' 4712 /somewhere/world4/bin/frontier-keeper --config keeper-a/keeper.toml\n  411 /somewhere/bin/frontier-keeper --config keeper-a/keeper.toml'); const tried = path.join(T, 'tried');
     await step('a copy to try the key with, made while the old keeper runs', ...backup('pack', ...was.args, '--recipient', path.join(T, 'key.pub.pem'), '--out', tried), { says: /OK +packed/ });
     await step('… it opens', ...backup('check', only(tried), '--key', key), { says: /OK +opened .*, all whole/ }); check('… and the old machine is not marked as moved', !fs.existsSync(path.join(was.run, 'MOVED-TO-SERVER')));
-    await step('the last copy is refused while the old keeper runs', ...lastCopy, { want: 1, says: /still runs here: keeper A/ });
-    ps('/bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('… and while only the loop that starts it is there', ...lastCopy, { want: 1, says: /the loop run-keeper-w4\.sh/ });
-    ps('/bin/zsh /somewhere/run-keeper.sh'); await step('the last copy, encrypted', ...lastCopy, { says: /OK +packed/ });
+    await step('the last copy is refused while the old keeper runs', ...lastCopy, { want: 1, says: /still runs here: keeper A \(4712\)\. Switch its restart jobs off first/ });
+    ps(' 4700 /bin/zsh /somewhere/world4/run-keeper-w4.sh'); await step('… and while only the loop that starts it is there', ...lastCopy, { want: 1, says: /the loop run-keeper-w4\.sh \(4700\)/ });
+    ps('  410 /bin/zsh /somewhere/run-keeper.sh\n  411 /somewhere/bin/frontier-keeper --config keeper-a/keeper.toml'); await step('the last copy, encrypted (another world\'s keeper goes on)', ...lastCopy, { says: /OK +packed/ });
     const sent = only(packed), hurt = path.join(T, 'hurt.cms'), bytes = fs.readFileSync(sent); bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(hurt, bytes);
     if (!noKey) check('… nothing readable is in it', !bytes.includes(fs.readFileSync(path.join(was.run, 'keeper-a/keeper.token'), 'utf8').trim()) && !bytes.includes('keeper.seed'));
     await step('another key does not open it', ...backup('open', sent, '--key', path.join(T, 'other.pem'), '--to', path.join(T, 'no1')), { want: 1, says: /cannot be opened/ });
@@ -267,27 +288,53 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     const [serverJ, oldJ] = [path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite'), path.join(was.run, 'keeper-a/keeper.journal.sqlite')];
     check('… and so is what the keeper has read of the chain', store(oldJ).length === 2 && same(store(serverJ), store(oldJ)));
     await step('cutover state, twice', ...node('cutover', 'state', '--from', bundle, '--go'), { says: /done already/ });
+    // the move is given up, the old machine goes on, and a second try is made with what it did meanwhile
+    fs.rmSync(path.join(was.run, 'MOVED-TO-SERVER')); spawnSync('sqlite3', [oldJ, "insert into march(note) values ('accepted after the first try');"]); for (const x of ['-wal', '-shm']) fs.rmSync(oldJ + x, { force: true });
+    const packed2 = path.join(T, 'packed2'), bundle2 = path.join(T, 'bundle2'), memo = path.join(root, 'etc/wylls/move.json'), noted = fs.readFileSync(memo, 'utf8'), begun = () => fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8');
+    await step('a second try: the next last copy, made without asking the old herald', ...backup('pack', ...was.args, '--last', '--recipient', path.join(T, 'key.pub.pem'), '--out', packed2), { says: /WARN no herald[\s\S]*OK +packed/ });
+    fs.rmSync(path.join(was.run, 'MOVED-TO-SERVER')); fs.rmSync(packed2, { recursive: true });
+    await step('… and once more, asking it', ...backup('pack', ...was.args, '--last', '--herald', `http://127.0.0.1:${CHAIN + shift}`, '--recipient', path.join(T, 'key.pub.pem'), '--out', packed2), { says: /^(?![\s\S]*WARN no herald)[\s\S]*OK +packed/ });
+    await step('… opened', ...backup('open', only(packed2), '--key', key, '--to', bundle2), { says: /the last copy of a move/ });
+    await step('cutover state does not say "done already" to another copy', ...node('cutover', 'state', '--from', bundle2, '--go'), { want: 1, says: /the copy that lies here was taken \S+, the one in --from \S+ Nothing was copied/ });
+    fs.writeFileSync(memo, JSON.stringify({ ...JSON.parse(noted), state: { ...JSON.parse(noted).state, takenAt: new Date(Date.now() - 5 * 86_400_000).toISOString() } })); const upToHere = begun();
+    await step('… and days later the writers do not start from the first copy', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says: /120 hours ago\. If anything ran on the old machine since, that would be lost/ });
+    check('… and nothing was started', begun() === upToHere); fs.writeFileSync(memo, noted);
+    await step('back, before the second try', ...node('back', '--go'), { says: /the next try begins with a NEW last copy/ });
+    await step('… the copy of the first try is not taken again', ...node('cutover', 'state', '--from', bundle, '--put-aside', '--go'), { want: 1, says: /and the try that was given up began with one taken/ });
+    await step('… what lies here is not written over', ...node('cutover', 'state', '--from', bundle2, '--go'), { want: 1, says: /is there already and is not the bundle's/ });
+    await step('cutover state of the second try', ...node('cutover', 'state', '--from', bundle2, '--put-aside', '--go'), { says: /files are in place/ });
+    check('… with the march that was accepted in between', /accepted after the first try/.test(marches(serverJ)) && marches(serverJ) === marches(oldJ), marches(serverJ));
     fs.rmSync(path.join(root, 'etc/wylls/credentials/rpc.env')); fs.writeFileSync(path.join(root, 'etc/wylls/credentials/rpc.env'), 'WYLLS_RPC_PRIMARY=https://a.rpc.rehearsal.invalid/another-key\nWYLLS_RPC_FALLBACK=https://b.rpc.rehearsal.invalid/made-up\n', { mode: 0o400 });
     await step('a new key of the RPC provider: settings again', ...node('settings', '--commit', commit, '--go'), { says: /keeper\.toml follows rpc\.env[\s\S]*try-restart/ });
     check('… and it reached the keeper, whose own lines stayed', (t => t.includes('/another-key"') && !t.includes('a.rpc.rehearsal.invalid/made-up') && /^funders = 4$/m.test(t) && !t.includes('reveal_floor'))(fs.readFileSync(path.join(root, 'etc/wylls/credentials/keeper.toml'), 'utf8')));
     await step('cutover writers without the words is refused', ...node('cutover', 'writers', '--go'), { want: 1, says: /--old-machine-stopped/ });
-    const starts = () => fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8'), soFar = starts(), reads = path.join(root, '.herald-reads');
+    const starts = () => fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8'), soFar = starts(), reads = path.join(root, '.herald-reads'), less = path.join(root, '.herald-knows');
+    for (const [k, says] of [[{ firstSlot: ORIGIN.slot + 1000 }, /the herald is not ready: its history begins at slot \d+, the world at slot \d+: the beginning is missing/], [{ foldedThrough: 2 }, /the herald is not ready: it knows 2 transactions, the old machine's knew 3 when/]]) {
+      fs.writeFileSync(less, JSON.stringify(k)); await step(`cutover writers while the herald does not know the whole world (${Object.keys(k)}) is refused`, ...atOnce('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says }); fs.rmSync(less);
+    }
     for (const [left, says] of [['"unknown"', /the herald is not ready: it is still reading the chain: it does not know yet/], ['6984', /the herald is not ready: it is still reading the chain: 6984 transactions are left/]]) {
       fs.writeFileSync(reads, left); await step(`cutover writers while the herald still reads the chain (left: ${left}) is refused`, ...atOnce('cutover', 'writers', '--old-machine-stopped', '--go'), { want: 1, says });
     }
     check('… and nothing was started', starts() === soFar);
     setTimeout(() => fs.rmSync(reads), 3000); // (nearly done: that is waited for)
-    await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ });
+    // the keeper runs and does not answer: the step stops. What it does from now on is this server's, so days later the same step goes on and asks for no newer copy
+    const mute = path.join(root, '.keeper-mute'), noting = (f) => { const m = JSON.parse(fs.readFileSync(memo, 'utf8')), was = m.state.takenAt; m.state.takenAt = f(was); fs.writeFileSync(memo, JSON.stringify(m)); return was; };
+    fs.writeFileSync(mute, ''); await step('cutover writers: the keeper runs, and does not answer', process.execPath, [...move, 'cutover', 'writers', '--old-machine-stopped', '--go', ...M(6)], { want: 1, says: /STOP wylls-keeper\.service: its API answers 500/ }); fs.rmSync(mute);
+    const taken = noting(() => new Date(Date.now() - 5 * 86_400_000).toISOString());
+    await step('cutover writers', ...node('cutover', 'writers', '--old-machine-stopped', '--go'), { says: /^(?![\s\S]*hours ago)[\s\S]*OK +funds\.pools +the keeper's own count: ok, 21\.4 days left[\s\S]*the world runs here/ }); noting(() => taken);
     check('… and the keeper goes on after what it had read on the old machine', keeperSaid() === 'it goes on after record 2', keeperSaid());
     const pids = () => fs.readdirSync(path.join(root, '.units')).sort().map((f) => fs.readFileSync(path.join(root, '.units', f), 'utf8')).join();
     const before = pids();
+    const shown = fs.readdirSync(path.join(root, '.units')).filter((f) => { const { pid } = JSON.parse(fs.readFileSync(path.join(root, '.units', f), 'utf8')); return pid && spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.includes('.rpc.rehearsal.invalid'); });
+    check('the RPC\'s address stands on no command line but the herald\'s', same(shown, ['wylls-herald.service.json']), shown.join(' '));
     await step('cutover writers, twice', ...node('cutover', 'writers', '--old-machine-stopped', '--go'));
     check('… the second time restarts nothing', before === pids());
     const benv = path.join(root, 'etc/wylls/backup.env'), says = fs.readFileSync(benv, 'utf8'); fs.writeFileSync(benv, says.replace(/^WYLLS_BACKUP_SEND=.*$/m, 'WYLLS_BACKUP_SEND='));
     await step('the door stays closed while a backup would not leave the server', ...node('cutover', 'public', '--go'), { want: 1, says: /WYLLS_BACKUP_SEND is empty/ }); fs.writeFileSync(benv, says);
     await step('cutover public', ...node('cutover', 'public', '--go'), { says: /the door is open/ });
     const started = fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.what === 'started' || x.what === 'flag').map((x) => x.unit);
-    check('every service was started, each once, in the right order', same(started, [...ORDER.readers, ...ORDER.writers, ...ORDER.public]), started.join(' '));
+    // (the herald's first start was the one without a history)
+    check('every service was started, each once, in the right order', same(started.slice(started.lastIndexOf(ORDER.readers[0])), [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) && started.filter((u) => u !== ORDER.readers[0]).length === ORDER.writers.length + ORDER.public.length, started.join(' '));
     const said = fs.readFileSync(path.join(root, '.log/wylls-backup.service.log'), 'utf8');
     check('the first backup was made and sent away, and no open copy is left', /OK +packed[\s\S]*OK +sent/.test(said) && fs.readdirSync(away).length === 1 && noOpenCopy(), said);
     const seen = JSON.parse(fs.readFileSync(path.join(root, 'run/wylls/status/health.json'), 'utf8'));
@@ -315,7 +362,8 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
 
     // --- and back
     await step('back', ...node('back', '--go'), { says: /nothing here writes any more/ });
-    await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', bundle, '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
+    // (--restore: the copy of the try that was given up is refused without it, before anything else is looked at)
+    await dies(); await step('no state is put under a keeper that waits for its next start', ...node('cutover', 'state', '--from', bundle2, '--restore', '--go'), { want: 1, says: /wylls-keeper\.service runs on this server, or starts again by itself/ });
     await step('back, twice: that one is stopped for good too', ...node('back', '--go'));
     check('every writer is stopped, and none had to be killed', !/killed/.test(fs.readFileSync(path.join(root, '.starts.jsonl'), 'utf8')) && ORDER.writers.every((u) => fs.readFileSync(path.join(root, '.units', `${u}.json`), 'utf8') === '{}'));
     // the server's state goes back to the old machine, which goes on with its own settings
@@ -338,7 +386,7 @@ export async function rehearsal({ keep = false, restore = false, noKey = false, 
     fs.writeFileSync(path.join(root, 'var/lib/wylls/keeper/keeper.journal.sqlite-wal'), 'left over');
     await step('… also when only a journal\'s -wal file is left', ...node('cutover', 'state', '--from', old, '--restore', '--go'), { want: 1, says: /is left from another journal/ });
     await step('an old backup put back, with --put-aside', ...node('cutover', 'state', '--from', old, '--restore', '--put-aside', '--go'), { says: /files are in place/ });
-    const kept = fs.readdirSync(path.join(root, 'var/lib/wylls')).find((d) => d.startsWith('put-aside-')), j = 'var/lib/wylls/keeper/keeper.journal.sqlite', digest = (f) => sha(fs.readFileSync(f));
+    const kept = fs.readdirSync(path.join(root, 'var/lib/wylls')).filter((d) => d.startsWith('put-aside-')).sort().at(-1), j = 'var/lib/wylls/keeper/keeper.journal.sqlite', digest = (f) => sha(fs.readFileSync(f));
     check('… the backup\'s journal is in place, the other one is kept, no -wal is beside it', digest(path.join(root, j)) === digest(path.join(old, 'keeper/keeper.journal.sqlite')) && /accepted on the server/.test(marches(path.join(root, 'var/lib/wylls', kept, 'var_lib_wylls_keeper_keeper.journal.sqlite'))) && !fs.existsSync(path.join(root, `${j}-wal`)));
     return { ok: true, steps, dir: T };
   } catch (e) {

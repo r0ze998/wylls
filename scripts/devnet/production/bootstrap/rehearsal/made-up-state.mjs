@@ -19,6 +19,16 @@ function madeUpStore(d) {
   const records = `made-up record ${another()}\nmade-up record ${another()}\n`, w = (f, text) => fs.writeFileSync(path.join(d, f), text, { mode: 0o600 }); fs.mkdirSync(d, { recursive: true });
   w('seg-000001.log', records); w('manifest.json', JSON.stringify({ version: 1, segment_bytes: 67108864, next_seq: 3, cursor: { made: 'up' }, segments: [{ name: 'seg-000001.log', first_seq: 1, last_seq: 2, records: 2, bytes: records.length, sha256: null }] }));
 }
+/** The world's first transaction, as its file has it (public, on the chain). */
+export const ORIGIN = JSON.parse(fs.readFileSync(new URL('../../../worlds/world-4.json', import.meta.url), 'utf8')).origin;
+/** A herald's store as frontier-node/crates/findex/src/archive.rs writes one, with `count` made-up transactions from slot `begins` on → its directory. */
+export function madeUpHistory(dir, { count = 3, begins = ORIGIN.slot } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const records = Array.from({ length: count }, (_, i) => { const text = Buffer.from(JSON.stringify({ seq: i + 1, slot: begins + i, signature: i || begins !== ORIGIN.slot ? `made-up-${another()}` : ORIGIN.signature, post: [['made-up', null]] })), n = Buffer.alloc(4); n.writeUInt32LE(text.length); return Buffer.concat([n, createHash('sha256').update(text).digest().subarray(0, 8), text]); }), bytes = Buffer.concat(records);
+  fs.writeFileSync(path.join(dir, 'seg-000001.log'), bytes);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ version: 1, segment_bytes: 67108864, next_seq: count + 1, cursor: { rpc_last: 'made-up', rpc_coverage: { first_slot: begins } }, segments: [{ name: 'seg-000001.log', first_seq: 1, last_seq: count, records: count, bytes: bytes.length, sha256: null }] }));
+  return dir;
+}
 /** Its rows, as text. */
 export const marches = (f) => spawnSync('sqlite3', [`file:${f}?immutable=1`, 'select * from march;'], { encoding: 'utf8' }).stdout;
 /** The machine that ran the world by hand, as its run directory looks. */
@@ -29,6 +39,7 @@ export function oldMachine(dir) {
   mv('judges/archive-w4.jsonl', 'world4/world-goals-4/archive-w4.jsonl'); mv('residents/state', 'residents'); mv('mcp/keys.json', 'mcp/keys.json');
   fs.writeFileSync(path.join(dir, 'residents.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(b, 'residents/ai-residents.json'), 'utf8')), stateRoot: path.join(dir, 'residents') }));
   fs.appendFileSync(path.join(run, 'world-goals-4/archive-w4.jsonl'), '{"half a li'); // (a judge was writing)
+  fs.appendFileSync(path.join(madeUpHistory(path.join(run, 'herald-4/findex/archive')), 'seg-000001.log'), 'half a rec'); // (and so was the herald)
   return { run, args: ['--old-machine', run, '--residents-config', path.join(dir, 'residents.json'), '--mcp-keys', path.join(dir, 'mcp/keys.json')] };
 }
 /** A bundle of made-up state, as state-backup.mjs writes one → its directory. `about` changes BUNDLE.json, `leave` leaves files out. */

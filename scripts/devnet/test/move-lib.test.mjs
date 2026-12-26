@@ -2,9 +2,10 @@
 // machine's settings is replaced. No child process, no network, no key; the whole move is rehearsed in server-move.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { KEEPER_REPORT } from '../production/release-files.mjs';
-import { answersProblems, BUNDLE_SCHEMA, bundleProblems, FILL, fillText, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, STATE, STOP_ORDER, storeProblem, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
+import { anotherCopy, answersProblems, BUNDLE_SCHEMA, bundleProblems, COPY_HOURS, FILL, fillText, historyMissing, historyOf, keepList, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, runningWriters, servicePort, startsFrom, STATE, STOP_ORDER, storeProblem, triedBefore, wholeLines, WRITERS } from '../production/bootstrap/move-lib.mjs';
 
 const W = { world: 4, program: 'P', season: 4 }, NOW = Date.parse('2026-12-25T12:00:00Z');
 const about = { schema: BUNDLE_SCHEMA, ...W, takenAt: '2026-12-25T11:00:00Z', writersStopped: true };
@@ -28,6 +29,71 @@ test('a backup may be old and taken while the world ran, but never of another wo
   assert.equal(ask({ restore: true, about: { ...old, season: 3 } }).length, 1);
   assert.equal(ask({ restore: true, about: old, digest: () => 'x' }).length, names.length);
 });
+test('a second try: another copy than the one that lies here is told by the time it was taken, and so is a directory that holds none', () => {
+  const lies = { at: '2026-12-25T11:30:00Z', takenAt: '2026-12-25T11:00:00.123Z' };
+  assert.equal(anotherCopy(lies, { ...about, takenAt: lies.takenAt }), '');
+  assert.match(anotherCopy(lies, { ...about, takenAt: '2026-12-26T09:00:00.000Z' }), /lies here was taken 2026-12-25T11:00:00\.123Z, the one in --from 2026-12-26T09:00:00\.000Z/);
+  for (const none of [null, {}, { takenAt: '' }]) assert.match(anotherCopy(lies, none), /BUNDLE\.json/);
+});
+test('after a try that was given up, its own copy is not taken again, nor an older one', () => {
+  const at = (h) => ({ takenAt: new Date(Date.parse('2026-12-27T10:00:00.000Z') + h * 3_600_000).toISOString() });
+  assert.equal(triedBefore(undefined, at(0)), ''); assert.equal(triedBefore(at(0).takenAt, at(1)), '');
+  for (const about of [at(0), at(-1), {}, null]) assert.match(triedBefore(at(0).takenAt, about), /the try that was given up began with one taken 2026-12-27T10:00:00\.000Z: .*Take a new last copy there\. .*--restore as well/);
+});
+test('the writers start from a fresh copy, from an old one only on purpose; and once they have run here, its age says nothing any more', () => {
+  const at = (h) => ({ takenAt: new Date(NOW - h * 3_600_000).toISOString() }), from = (done, o) => startsFrom(done, NOW, o);
+  assert.deepEqual(from({}), { text: '', problem: '' }); // (no state: another check says that)
+  const good = from({ state: at(1.5) }); assert.equal(good.problem, ''); assert.match(good.text, /2026-12-25T10:30:00\.000Z, 1\.5 hours ago/);
+  assert.equal(from({ state: at(COPY_HOURS - 0.1) }).problem, ''); const old = from({ state: at(COPY_HOURS + 1) }).problem;
+  assert.match(old, /7 hours ago/); assert.match(old, /back --go/); assert.match(old, /--put-aside/); assert.match(old, /--restore/);
+  for (const [done, o] of [[{ state: at(120) }, { restore: true }], [{ state: { ...at(120), restored: true } }]]) { const r = from(done, o); assert.equal(r.problem, ''); assert.match(r.text, /120 hours ago/); }
+  for (const ran of ['began', 'writers']) assert.deepEqual(from({ state: at(120), [ran]: '2026-12-20T13:00:00Z' }), { text: '', problem: '' });
+  for (const none of [{}, { takenAt: 'soon' }]) assert.match(from({ state: none }).problem, /nobody knows/);
+});
+
+/** A herald's store as frontier-node/crates/findex/src/archive.rs writes one: each record is its length, eight bytes of its sha256, its text. */
+const sha256 = (b) => createHash('sha256').update(b).digest(), ORIGIN = { slot: 100, signature: 'first' };
+const frame = (r) => { const text = Buffer.from(JSON.stringify(r)), n = Buffer.alloc(4); n.writeUInt32LE(text.length); return Buffer.concat([n, sha256(text).subarray(0, 8), text]); };
+const herald = (...files) => { let seq = 0; const store = {}, segments = files.map((records, i) => { const name = `seg-${String(i + 1).padStart(6, '0')}.log`, first_seq = seq + 1; store[name] = Buffer.concat(records.map((r) => frame({ seq: ++seq, post: [['a', null]], ...r }))); return { name, first_seq, last_seq: seq, records: records.length, bytes: store[name].length, sha256: i < files.length - 1 ? 'closed' : null }; }); return { store, list: { version: 1, segment_bytes: 9, next_seq: seq + 1, cursor: { rpc_last: 'x' }, segments } }; };
+const whole = (h, o = {}) => historyOf({ list: typeof h.list === 'string' ? h.list : JSON.stringify(h.list), size: (f) => h.store[f]?.length, read: (f) => h.store[f], sha256, origin: ORIGIN, ...o });
+const A = { slot: 100, signature: 'first' }, B = { slot: 120, signature: 'second' }, C = { slot: 130, signature: 'third' };
+
+test('a history that was brought along is whole from the world\'s first transaction on; one that begins later, is cut, damaged, packed, or the keeper\'s is not taken', () => {
+  assert.deepEqual(whole(herald([A, B], [C])), { problem: '', transactions: 3, files: [{ name: 'seg-000001.log', bytes: herald([A, B], [C]).store['seg-000001.log'].length }, { name: 'seg-000002.log', bytes: herald([A, B], [C]).store['seg-000002.log'].length }] });
+  // (it was copied while the herald wrote: what its list does not name yet is left out, and that is right)
+  const longer = herald([A, B]); longer.store['seg-000001.log'] = Buffer.concat([longer.store['seg-000001.log'], Buffer.from('half a rec')]); assert.equal(whole(longer).problem, ''); assert.equal(whole(longer).transactions, 2);
+  const says = (h, re) => assert.match(whole(h).problem, re);
+  says(herald([B, C]), /begins at slot 120, the world at slot 100/); says(herald([{ ...A, signature: 'of another program' }]), /begins at slot 100, .*another transaction/);
+  says({ store: {}, list: 'half a li' }, /manifest\.json is not whole/); says(herald(), /empty/);
+  const cut = herald([A, B]); cut.store['seg-000001.log'] = cut.store['seg-000001.log'].subarray(0, -1); says(cut, /seg-000001\.log is missing, or shorter/);
+  const hurt = herald([A, B, C]), b = Buffer.from(hurt.store['seg-000001.log']); b[b.length - 3] ^= 1; hurt.store['seg-000001.log'] = b; says(hurt, /seg-000001\.log: record 3 is damaged/);
+  const torn = herald([A, B]); torn.list.segments[0].bytes -= 2; says(torn, /seg-000001\.log: record 2 is cut off/);
+  const fewer = herald([A, B]); fewer.list.segments[0].records = 3; says(fewer, /holds 2 records, its manifest\.json says 3/);
+  const packed = herald([A]); packed.list.codec = 'gzip-v1'; says(packed, /packed/);
+  const strange = herald([A]); strange.list.segments[0].name = '../seg-000001.log'; strange.store['../seg-000001.log'] = strange.store['seg-000001.log']; says(strange, /not a name/);
+  says(herald([{ ...A, post: [] }]), /keeper's own store/); // (the same transactions, without what each one changed: with it every page of a past turn would be missing)
+});
+test('the herald knows the whole world only when it begins where the world began, and knows no less than the old machine\'s did', () => {
+  const st = (o = {}, range = { firstSlot: 100, lastSlot: 130 }) => ({ foldedThrough: 3, provinces: 2, events: '9', ingest: { state: 'ok', backlog: 0, coverage: range && { range } }, ...o }), old = { transactions: 3, provinces: 2 };
+  assert.equal(historyMissing(st(), ORIGIN), ''); assert.equal(historyMissing(st(), ORIGIN, old), ''); assert.equal(historyMissing(st({ foldedThrough: 9, provinces: 3 }), ORIGIN, old), '');
+  assert.match(historyMissing(st({}, { firstSlot: 120, lastSlot: 130 }), ORIGIN, old), /begins at slot 120, the world at slot 100[\s\S]*cutover history/);
+  for (const none of [null, {}, st({}, null), st({}, {})]) assert.match(historyMissing(none, ORIGIN), /does not say where its history begins/);
+  assert.match(historyMissing(st({ foldedThrough: 2 }), ORIGIN, old), /knows 2 transactions, the old machine's knew 3/); assert.match(historyMissing(st({ provinces: 1 }), ORIGIN, old), /knows 1 provinces, the old machine's knew 2/);
+});
+test('an RPC that no longer has the beginning is named, in the herald\'s own words; it is not taken for a herald that is only young', () => {
+  // (as frontier-herald says it: the error in Rust's own way of showing one, findex/src/ingest.rs check_origin and check_continuity)
+  for (const why of ['the first pull does not reach the origin anchor 64AN: the node\'s history starts at 5M21 (slot 534631947); an older range is missing', 'the node\'s history no longer reaches the archive\'s last signature 3abc'])
+    assert.match(notReadYet({ state: 'failing', backlog: 0, error: `Port(Unavailable("history gap: ${why}"))` }), new RegExp(`the RPC does not have all that is missing here \\(${why.replace(/[()]/g, '\\$&')}\\)[\\s\\S]*cutover history`));
+  assert.match(notReadYet({ state: 'failing', backlog: 0, error: 'Port(Unavailable("429"))' }), /cannot read the chain at this moment/);
+});
+test('world 4 began with one transaction that is on the chain for good: the world file has it, and the herald is given the same one', () => {
+  const { origin } = JSON.parse(readFileSync(new URL('../worlds/world-4.json', import.meta.url), 'utf8')), text = (f) => readFileSync(new URL(`../production/${f}`, import.meta.url), 'utf8');
+  assert.deepEqual(origin, { slot: 534604576, signature: '64ANcPpKHKX8nyjDd9JvTr3L6L7Ne5rwyEQF9upcRWJyYmV555nEmSnUPaDYrGof6ayj9Z22H64RGbUqwngU5ffe' });
+  assert.match(text('env/world4/world.env.example'), new RegExp(`^HERALD_ORIGIN_ARGS=--origin ${origin.signature}$`, 'm'));
+  assert.match(text('env/world.env.example'), /^HERALD_ORIGIN_ARGS=$/m); // (another world: nothing is known, nothing is said)
+  assert.match(text('systemd/wylls-herald.service'), /^ExecStart=.* \$HERALD_ORIGIN_ARGS(?: |$)/m); // (without braces: none, or two words)
+});
+
 test('what the keeper has read of the chain moves with its journal, and only a whole one is of use', () => {
   const j = STATE.find((s) => s.sqlite), feed = STATE.find((s) => s.from === `${j.from}.feed`), rust = (f) => readFileSync(new URL(`../../../frontier-node/crates/${f}`, import.meta.url), 'utf8');
   assert.deepEqual([feed?.to, feed?.user, feed?.tree, Boolean(feed?.need)], [`${j.to}.feed`, j.user, true, false], 'beside the journal; an older backup without it can still be used');
@@ -190,6 +256,9 @@ test('the old machine\'s writers are seen in its process list, and so is a loop 
   // a loop file that somebody only reads or edits runs nothing; a shell that goes on starting it does
   assert.equal(of('less /x/world4/run-keeper-w4.sh', '/usr/bin/vim -p /x/run-gateway-w4.sh', '  tail -f /x/run-keeper-w4.sh', 'grep -n x /x/run-world-goals-w4.sh', '/opt/homebrew/bin/nano /x/run-keeper-w4.sh'), 0);
   assert.equal(of('zsh -c while true; do /x/run-keeper-w4.sh; sleep 5; done', '/x/vi-like/zsh /x/run-gateway-w4.sh'), 2);
+  // each with its number, the loops first, and never another world's: a person stops them by this list
+  assert.deepEqual(runningWriters(['  412 /x/bin/frontier-keeper --config keeper-a/keeper.toml', '  411 zsh ./run-keeper.sh', '97195 /x/world4/bin/frontier-keeper --config keeper-a/keeper.toml', '97170 /bin/zsh /x/world4/run-keeper-w4.sh', ` 4329 /x/node permutation-gateway/src/frontier/server.mjs --program ${P} --port 1`, `   77 /x/node permutation-gateway/src/frontier/server.mjs --program ${P} --port 2`, '    9 less /x/world4/run-gateway-w4.sh', '48817 /bin/zsh /x/world4/run-gateway-w4.sh'].join('\n'), all),
+    ['the loop run-keeper-w4.sh (97170)', 'the loop run-gateway-w4.sh (48817)', 'keeper A (97195)', 'gateway (4329, 77)']);
 });
 test('which backup files may go: never the newest, never the first of a day of the last two weeks, never the last copy of a move', () => {
   const n = (d, h, x = '') => `wylls-w4-202612${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}0000Z${x}.tar.cms`, all = [];

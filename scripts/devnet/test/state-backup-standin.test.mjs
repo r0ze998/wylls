@@ -126,6 +126,31 @@ test('the last copy marks the old machine before it looks, and takes the mark aw
   const o = run(['open', path.join(c, fs.readdirSync(c)[0]), '--key', at('key.pem'), '--to', at('opened-last')]); assert.equal(o.status, 0, o.out);
   assert.deepEqual(JSON.parse(fs.readFileSync(at('opened-last/gateway/relay-state.json'), 'utf8')), { joined: 7, quota: {}, sponsorJoin: { day: '2026-12-26' } }, 'without the two secrets of the day, and without an address'); fs.writeFileSync(relay, was);
 });
+test('what still runs on the old machine is named with its number, a loop before its program, and with how it is stopped', () => {
+  const old = oldMachine(at('old-runs')), ps = at('ps-runs'), out = at('o-runs');
+  // (as the real `ps`: a number only when `pid=` is asked for)
+  fs.writeFileSync(ps, '#!/bin/sh\ncase "$2" in pid=,*) a=" 4712 " b="  470 " c="  411 ";; esac\necho "$a/x/world4/bin/frontier-keeper --config keeper-a/keeper.toml"\necho "$b/bin/zsh /x/world4/run-keeper-w4.sh"\necho "$c/x/bin/frontier-keeper --config keeper-a/keeper.toml"\n', { mode: 0o755 });
+  refused(run(['pack', '--last', ...old.args, '--recipient', at('pub.pem'), '--out', out], { WYLLS_PS: ps }), /still runs here: the loop run-keeper-w4\.sh \(470\), keeper A \(4712\)\. Switch its restart jobs off first .*launchctl bootout.* `kill` and the number, in this order: .*leave them alone/);
+  assert.ok(!fs.existsSync(out) && !fs.existsSync(path.join(old.run, 'MOVED-TO-SERVER')));
+});
+
+test('the last copy says what the old machine\'s herald knows of the world, when it is told which one to ask: the server compares before the world starts there', async () => {
+  const old = oldMachine(at('old-asks')), ps = at('ps-asks'); fs.writeFileSync(ps, '#!/bin/sh\necho nothing\n', { mode: 0o755 });
+  const last = (out, ...more) => { fs.rmSync(path.join(old.run, 'MOVED-TO-SERVER'), { force: true }); return run(['pack', '--last', ...old.args, '--recipient', at('pub.pem'), '--out', at(out), ...more], { WYLLS_PS: ps }); };
+  const about = (out) => { const o = run(['open', path.join(at(out), fs.readdirSync(at(out))[0]), '--key', at('key.pem'), '--to', at(`${out}-opened`)]); assert.equal(o.status, 0, o.out); return JSON.parse(fs.readFileSync(at(`${out}-opened`, 'BUNDLE.json'), 'utf8')); };
+  // (a herald: made up, in a program of its own, at a port that was free)
+  const serve = async (body, code = 200) => {
+    const c = spawn(process.execPath, ['-e', `require('http').createServer((q, r) => { r.statusCode = q.url === '/h/status' ? ${code} : 404; r.end(${JSON.stringify(JSON.stringify(body))}); }).listen(0, '127.0.0.1', function () { console.log(this.address().port); })`], { stdio: ['ignore', 'pipe', 'inherit'] }); started.push(c.pid);
+    return `http://127.0.0.1:${String(await new Promise((done) => { c.stdout.once('data', done); })).trim()}`;
+  };
+  const herald = await serve({ foldedThrough: 7085, provinces: 67, events: '8580', season: { statusName: 'Running' } }), r = last('o-asks', '--herald', herald);
+  assert.equal(r.status, 0, r.out); assert.doesNotMatch(r.out, /WARN no herald/); assert.deepEqual(about('o-asks').herald, { transactions: 7085, provinces: 67 });
+  // it is never asked without a word: whichever herald answers at a port may be another world's
+  const without = last('o-asks-not'); assert.equal(without.status, 0, without.out); assert.match(without.out, /WARN no herald .*the server cannot compare/); assert.equal(about('o-asks-not').herald, undefined);
+  // nobody there, an answer without the numbers, another machine: nothing is packed, and this machine is not marked
+  const mark = path.join(old.run, 'MOVED-TO-SERVER');
+  for (const [i, [a, re]] of [['http://127.0.0.1:65535', /no herald answers at/], [await serve({ season: {} }), /no herald answers at/], [await serve({ foldedThrough: 1, provinces: 1 }, 503), /no herald answers at/], ['http://herald.example:41240', /the address of the herald on this machine/]].entries()) { refused(last(`o-none-${i}`, '--herald', a), re); assert.deepEqual([fs.existsSync(at(`o-none-${i}`)), fs.existsSync(mark)], [false, false], a); }
+});
 // --- cut off: a program that never ends stands in for openssl or for the sending, and the tool is told to stop while it works
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 /** A place of its own: `dir`, `tmp` (what is open must be in there), and `cut(signal, args, env)` → {end, out, pid of the slow program}. */

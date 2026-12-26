@@ -53,6 +53,11 @@ export function servicePort(port, { real, portShift }) {
   return port + n;
 }
 
+/** `history gap` (findex/src/ingest.rs): the RPC has forgotten what the herald still needs, and waiting does not help → '' or that, in words. */
+export function historyGap(ingest) {
+  const gap = /history gap: ([^"]*)/.exec(ingest?.error ?? '')?.[1];
+  return gap ? `the RPC does not have all that is missing here (${gap}). Bring the history along from a machine that has it, and a fresh copy: \`cutover history\`` : '';
+}
 /**
  * Has the herald read the whole chain? → '' or what is missing, in words. `ingest`: as its /h/status says it (frontier-node/crates/herald/
  * src/fold.rs). From each start until its first look is over it does not know how much is left ("unknown"), and that is not "nothing".
@@ -60,6 +65,7 @@ export function servicePort(port, { real, portShift }) {
 export function notReadYet(ingest) {
   const { state, backlog } = ingest ?? {}, look = 'journalctl -u wylls-herald -n 100';
   if (state === undefined) return 'it does not say how far it has read the chain';
+  if (historyGap(ingest)) return historyGap(ingest);
   if (state !== 'ok') return state === 'stopped' ? `it has stopped reading the chain: ${look}` : `it cannot read the chain at this moment: ${look}`;
   if (!Number.isInteger(backlog)) return 'it is still reading the chain: it does not know yet how much is left';
   return backlog > 0 ? `it is still reading the chain: ${backlog} transactions are left` : '';
@@ -68,12 +74,16 @@ export function notReadYet(ingest) {
 /** Programs that only show or change a file: a command line of theirs that names a loop script runs nothing of it. (mac/mac-job.sh has the same list.) */
 export const VIEWERS = Object.freeze(['bat', 'cat', 'code', 'diff', 'ed', 'emacs', 'git', 'grep', 'head', 'less', 'man', 'more', 'nano', 'nvim', 'open', 'rg', 'sed', 'shellcheck', 'tail', 'vi', 'view', 'vim', 'vimdiff', 'wc']);
 const viewed = new RegExp(`^\\s*(?:\\S*/)?(?:${VIEWERS.join('|')})\\s`);
-/** The old machine's writers in a `ps -Ao command` text → what runs, by name. A loop that sleeps between two starts counts: it would start its program again. */
+/**
+ * The old machine's writers in a `ps -Ao pid=,command=` text → what runs, by name and number, in the order in which a person stops them: a loop
+ * comes first, or it would start its program again. (One that sleeps between two starts counts too.) Another world's keeper, gateway and judges are not in it.
+ */
 export function runningWriters(ps, processes) {
-  const lines = String(ps).split('\n').filter((l) => !viewed.test(l)), out = [];
-  for (const p of processes.filter((x) => WRITERS.includes(x.key))) if (lines.some((l) => p.all.every((w) => l.includes(w)))) out.push(p.label);
-  if (lines.some((l) => /\/resident\/devnet\/client\.mjs/.test(l))) out.push('an AI resident');
-  for (const n of ['keeper', 'gateway', 'world-goals']) if (lines.some((l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l))) out.push(`the loop run-${n}-w4.sh`); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
+  const lines = String(ps).split('\n').map((l) => /^\s*(\d+) (.*)$/.exec(l)?.slice(1) ?? ['?', l]).filter(([, l]) => !viewed.test(l)), out = [];
+  const look = (name, is) => { const n = lines.filter(([, l]) => is(l)).map(([pid]) => pid); if (n.length) out.push(`${name} (${n.join(', ')})`); };
+  for (const n of ['keeper', 'gateway', 'world-goals']) look(`the loop run-${n}-w4.sh`, (l) => new RegExp(`run-${n}-w4\\.sh(?![\\w.-])`).test(l)); // (also in the middle of a shell's own text: `while …; do run-keeper-w4.sh; done`)
+  for (const p of processes.filter((x) => WRITERS.includes(x.key)).reverse()) look(p.label, (l) => p.all.every((w) => l.includes(w)));
+  look('an AI resident', (l) => /\/resident\/devnet\/client\.mjs/.test(l));
   return out;
 }
 /**
@@ -105,8 +115,77 @@ export function storeProblem(list, size) {
   const bad = m.segments.find((s) => !(size(s.name) >= s.bytes));
   return bad ? `${bad.name} is missing, or shorter than its manifest.json says` : '';
 }
+/** The records in a herald's or keeper's store file: length, the start of its sha256, its text (findex/src/archive.rs) → {n, first} or {n, bad}. */
+function recordsOf(bytes, sha256) {
+  let n = 0, first = null;
+  for (let at = 0; at < bytes.length; n++) {
+    const end = at + 12 <= bytes.length ? at + 12 + bytes.readUInt32LE(at) : Infinity; if (end > bytes.length) return { n, bad: `record ${n + 1} is cut off` };
+    const text = bytes.subarray(at + 12, end); if (!sha256(text).subarray(0, 8).equals(bytes.subarray(at + 4, at + 12))) return { n, bad: `record ${n + 1} is damaged` };
+    first ??= JSON.parse(text); at = end;
+  }
+  return { n, first };
+}
+/**
+ * May this copy of a herald's store be the history of the world on another machine? → {problem} in words, or {problem: '', transactions, files}.
+ * An RPC keeps old transactions for a time only, and what an account held after a past turn it never knows: a herald that reads the chain
+ * late has fewer pages of past turns, and one that reads it too late begins in the middle. `list`: the text of the store's manifest.json;
+ * `size(name)`, `read(name)`: a file of it; `origin`: the world's first transaction (worlds/world-4.json).
+ */
+export function historyOf({ list, size, read, sha256, origin }) {
+  const no = (problem) => ({ problem }), bad = storeProblem(list, size); if (bad) return no(bad);
+  const m = JSON.parse(list), files = m.segments.map((s) => ({ name: s.name, bytes: s.bytes }));
+  if (!files.length) return no('it is empty');
+  if (m.codec !== undefined) return no('its records are packed: this server\'s herald reads open ones only');
+  for (const [i, s] of m.segments.entries()) {
+    if (!/^seg-\d{6,}\.log$/.test(s.name)) return no(`"${s.name}" is not a name of a herald's file`);
+    const r = recordsOf(read(s.name).subarray(0, s.bytes), sha256); if (r.bad) return no(`${s.name}: ${r.bad}`);
+    if (r.n !== s.records) return no(`${s.name} holds ${r.n} records, its manifest.json says ${s.records}`);
+    if (i) continue;
+    if (typeof m.cursor?.rpc_last !== 'string' || !r.first?.post?.length) return no('it holds the transactions, but not what each of them changed: that is the keeper\'s own store. The herald\'s is findex/archive in its data directory');
+    if (r.first.signature !== origin.signature) return no(`it begins at slot ${r.first.slot}, the world at slot ${origin.slot}${r.first.slot === origin.slot ? ', and with another transaction' : ''}`);
+  }
+  return { problem: '', transactions: m.next_seq - 1, files };
+}
+/**
+ * Does the herald know the world from its first transaction on, and no less of it than the old machine's herald did? → '' or what is
+ * missing, in words. `status`: its /h/status; `old`: {transactions, provinces} as the last copy of the move brought them, if it did. (Not the number of
+ * its `events`: two versions of the herald may count those differently. The transactions are the chain's own number.)
+ */
+export function historyMissing(status, origin, old) {
+  const begins = status?.ingest?.coverage?.range?.firstSlot, bring = 'Bring the history along (`cutover history`)';
+  if (!Number.isInteger(begins)) return 'it does not say where its history begins';
+  if (begins !== origin.slot) return `its history begins at slot ${begins}, the world at slot ${origin.slot}: the beginning is missing. ${bring}`;
+  for (const [what, has, had] of [['transactions', status.foldedThrough, old?.transactions], ['provinces', status.provinces, old?.provinces]]) if (had !== undefined && !(has >= had)) return `it knows ${has} ${what}, the old machine's knew ${had} when the last copy was taken. ${bring}`;
+  return '';
+}
 /** A file of lines that was copied while it was written to → its whole lines. The last one may have been cut anywhere, also inside a letter. */
 export const wholeLines = (bytes) => bytes.subarray(0, bytes.lastIndexOf(10) + 1);
+/** How old a last copy may be (hours) when the writers start from it. An older one: the world stood still too long, or it went on without this copy. */
+export const COPY_HOURS = 6;
+/** The copy in --from (`about`: its BUNDLE.json, null = none) and the one whose state lies here (`state` in move.json): the same? → '' or why not, in words. */
+export function anotherCopy(state, about) {
+  if (!about?.takenAt) return 'the directory in --from has no BUNDLE.json that says when the copy was taken: nobody can tell whether it is the one that lies here';
+  return about.takenAt === state.takenAt ? '' : `the copy that lies here was taken ${state.takenAt}, the one in --from ${about.takenAt}`;
+}
+/**
+ * After `back`: is the copy in --from newer than the one that the try before began with? → '' or why it cannot be used, in words.
+ * `before`: when that one was taken (move.json); `about`: the BUNDLE.json of the one in --from.
+ */
+export function triedBefore(before, about) {
+  if (!before || Date.parse(about?.takenAt) > Date.parse(before)) return '';
+  return `it was taken ${about?.takenAt}, and the try that was given up began with one taken ${before}: what ran on the old machine since is not in it. Take a new last copy there. Did nothing run there since (its MOVED-TO-SERVER is still there)? Then say --restore as well`;
+}
+/**
+ * From what would the writers start here, and may they? `done`: move.json → {text, problem}. A second try must not start from the copy of the
+ * first: what the old machine did in between would be lost. Once the writers have run here, the state here is the living one and its copy's age says nothing.
+ */
+export function startsFrom({ state, began, writers }, nowMs, { restore = false } = {}) {
+  if (!state || began || writers) return { text: '', problem: '' };
+  const hours = Math.round((nowMs - Date.parse(state.takenAt ?? '')) / 360_000) / 10;
+  const text = Number.isFinite(hours) ? `the state that lies here is a copy taken ${state.takenAt}, ${hours < 1 ? 'less than an hour' : `${hours} hours`} ago` : 'nobody knows when the copy was taken whose state lies here';
+  if (restore || state.restored || hours <= COPY_HOURS) return { text, problem: '' };
+  return { text, problem: `${text}. If anything ran on the old machine since, that would be lost: the marches it accepted would never be revealed. Take a new last copy there, and here: \`back --go\`, then \`cutover state --from <the new one> --put-aside --go\`. Did nothing run there since (its MOVED-TO-SERVER is still there)? Then say --restore as well` };
+}
 /** Which backup files may go: all but the newest `keep`, the first of each of the last `days` days, and every last copy of a move. */
 export function keepList(names, keep, days = 14) {
   const all = [...names].sort(), stay = new Set(all.slice(-keep)), first = new Map();
@@ -131,7 +210,7 @@ export function parseBundleSums(text) {
  * `digest(file)` = its sha256, `world` = {world, program, season}. `restore`: an older backup is meant (no age limit, and the
  * writers may have been running when it was taken).
  */
-export function bundleProblems({ about, sums, files, digest, world, nowMs, restore = false, maxAgeHours = 6 }) {
+export function bundleProblems({ about, sums, files, digest, world, nowMs, restore = false }) {
   const bad = [];
   if (about?.schema !== BUNDLE_SCHEMA) return [`BUNDLE.json is not a ${BUNDLE_SCHEMA}`];
   for (const k of ['world', 'program', 'season']) if (String(about[k]) !== String(world[k])) bad.push(`the bundle is of ${k} ${about[k]}, this server is ${k} ${world[k]}`);
@@ -139,7 +218,7 @@ export function bundleProblems({ about, sums, files, digest, world, nowMs, resto
   if (!Number.isFinite(taken) || taken > nowMs + 300_000) bad.push('BUNDLE.json does not say when it was taken, or says the future');
   else if (!restore) {
     if (about.writersStopped !== true) bad.push('it was taken while the old keeper, gateway, judges or residents still ran: two machines would then act for the same wallets. Stop them there, then take the last copy (state-backup.mjs pack --last)');
-    if (nowMs - taken > maxAgeHours * 3_600_000) bad.push(`it is ${Math.round((nowMs - taken) / 3_600_000)} hours old: take a new one, or say --restore if an old state is what you want`);
+    if (nowMs - taken > COPY_HOURS * 3_600_000) bad.push(`it is ${Math.round((nowMs - taken) / 3_600_000)} hours old: take a new one, or say --restore if an old state is what you want`);
   }
   const listed = files.filter((f) => f !== 'SHA256SUMS');
   for (const f of listed) if (!sums.has(f)) bad.push(`${f} is in the bundle but not in its SHA256SUMS`);

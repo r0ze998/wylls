@@ -4,7 +4,9 @@
 //
 //   world-move.mjs settings --commit C [--world-host H --mcp-host M --tunnel-id U --ruleset-hash X]     (install.sh runs this)
 //        fills the settings files, makes the gateway's operator token, writes the server's keeper.toml from rpc.env, checks all of it
-//   world-move.mjs cutover readers --commit C     the release becomes `current`, the herald starts and reads the chain (hours, maybe)
+//   world-move.mjs cutover history --from DIR     the world's history, as the old machine's herald has it (README, step 9), goes to its place
+//   world-move.mjs cutover history                yes or no: does the herald here know the world from its first transaction on, to this moment?
+//   world-move.mjs cutover readers --commit C     the release becomes `current`, the herald starts and reads what is new on the chain
 //   world-move.mjs cutover state --from BUNDLE    the last copy from the old machine goes to its places (state-backup.mjs makes it)
 //   world-move.mjs cutover writers --old-machine-stopped     keeper → judges → gateway → MCP → AI residents, each proven before the next
 //   world-move.mjs cutover public                 nginx, the tunnel, the watch: from here strangers come in
@@ -12,6 +14,7 @@
 //   world-move.mjs where                          what is done and what runs
 //
 //   --restore (with `cutover state`)  BUNDLE is a backup, not the last copy of a move: it may be old
+//             (with `cutover writers`)  the copy that lies here is old, and nothing has run on the old machine since it was taken
 //   --put-aside   (with `cutover state`) state that is there already is moved to /var/lib/wylls/put-aside-<time>/ first; nothing is deleted
 //   --without-residents               this server runs no AI residents
 //   --wait-s N   how long a service may take to answer (default 60; the herald's first look at the season: 300)
@@ -24,7 +27,7 @@
 // and there it must be given: without it a step would ask the services that run on this machine).
 // DEVNET ONLY. No secret is printed; the only secret made here is the operator token.
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -36,15 +39,23 @@ import { loadWorld } from '../../world-watch.mjs';
 import { check as edgeCheck } from '../edge/edge-check.mjs';
 import { keeperKnows } from '../release-files.mjs';
 import { activate, context, currentRelease, listFiles, parseEnv, preflight, sha256File } from '../vps-release.mjs';
-import { answersProblems, bundleProblems, FILL, fillText, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, STATE, STATE_DIRS, STOP_ORDER } from './move-lib.mjs';
+import { anotherCopy, answersProblems, bundleProblems, FILL, fillText, historyGap, historyMissing, historyOf, KEEPER_HEAD, keeperForServer, notReadYet, ORDER, parseBundleSums, residentsForServer, rpcOnly, servicePort, startsFrom, STATE, STATE_DIRS, STOP_ORDER, triedBefore } from './move-lib.mjs';
 
 const PROD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json';
+const WORLD = 4, CRED = '/etc/wylls/credentials', DONE = '/etc/wylls/move.json', HERALD = '/var/lib/wylls/herald', HISTORY = `${HERALD}/data/findex/archive`;
 const stop = (m) => { throw Object.assign(new Error(m), { code: 'MOVE' }); };
 const readOr = (f, or = null) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return or; throw e; } };
 
 /** Move, also from one file system to another (/etc and /var may be two): the copy is whole before the original goes. */
 function moveAway(from, to) { try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'EXDEV') throw e; fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true }); fs.rmSync(from, { recursive: true }); } }
+
+/** What is there already is moved to a directory of its own under /var/lib/wylls; nothing is deleted. */
+function putAside(t, o, list) {
+  if (!list.length) return;
+  const to = `/var/lib/wylls/put-aside-${new Date().toISOString().replace(/[-:.]/g, '')}`;
+  if (o.go) { fs.mkdirSync(t.ctx.p(to), { mode: 0o700 }); for (const abs of list) moveAway(t.ctx.p(abs), t.ctx.p(`${to}/${abs.slice(1).replaceAll('/', '_')}`)); }
+  t.say(o.go ? 'OK' : 'PLAN', 'aside', `${list.length} files and directories moved to ${to}`);
+}
 
 export function tools(o) {
   const ctx = context({ ...o, world: WORLD, dryRun: !o.go }), real = ctx.root === '/';
@@ -126,7 +137,7 @@ export async function settings(o) {
   const edge = edgeCheck({ world: WORLD, files: { nginx: t.ctx.p('/etc/nginx/conf.d/wylls.conf'), cloudflared: t.ctx.p('/etc/wylls/cloudflared.yml') }, require: t.real ? ['nginx'] : [] });
   for (const l of edge) if (l.level !== 'OK') t.say(l.level, `edge.${l.key}`, l.detail);
   if (edge.some((l) => l.level === 'FAIL')) return { ok: false };
-  t.say('OK', 'settings', 'all settings are filled. Next: cutover readers');
+  t.say('OK', 'settings', 'all settings are filled. Next: cutover history, then cutover readers');
   return { ok: true };
 }
 const rpcOf = (t) => { const e = parseEnv(t.read(`${CRED}/rpc.env`) ?? ''); return !e.WYLLS_RPC_PRIMARY || /CHANGE-ME/.test(e.WYLLS_RPC_PRIMARY) ? null : [e.WYLLS_RPC_PRIMARY, ...String(e.WYLLS_RPC_FALLBACK ?? '').split(',').map((s) => s.trim()).filter(Boolean)]; };
@@ -135,13 +146,16 @@ const keeperAnswers = (t, rpc, commit) => ({ program: t.env.WYLLS_PROGRAM, seaso
 
 const YOUNG = 'it has not read the beginning of the season yet (its first start: some minutes)';
 async function heraldProof(t, whole) {
-  const s = await t.ask(t.port('HERALD_PORT'), '/h/season');
-  if (s.body?.code === 'NoSeasonYet') return YOUNG;
+  const s = await t.ask(t.port('HERALD_PORT'), '/h/season'), status = async () => (await t.ask(t.port('HERALD_PORT'), '/h/status')).body;
+  if (s.body?.code === 'NoSeasonYet') return historyGap((await status())?.ingest) || YOUNG;
   if (s.status !== 200) return `/h/season answers ${s.status || 'nothing'}`;
   if (s.body?.programId !== t.env.WYLLS_PROGRAM || String(s.body?.season) !== t.env.WYLLS_SEASON) return 'it serves another world';
   if (s.body?.rulesetHash && s.body.rulesetHash !== t.env.WYLLS_RULESET_HASH) return 'the rule set hash in world.env is not the one on the chain';
-  return whole ? notReadYet((await t.ask(t.port('HERALD_PORT'), '/h/status')).body?.ingest) : '';
+  if (!whole) return '';
+  const st = await status(); return notReadYet(st?.ingest) || historyMissing(st, t.world.origin, t.memory().state?.old);
 }
+/** How long the herald may take to its first answer (s): it opens its port when it has gone through its whole store (17 s for World 4's first 7,085 transactions on a Mac, 2026-12-27; four times that is waited for). */
+const patience = (t, o) => { let n = 0; try { n = JSON.parse(t.read(`${HISTORY}/manifest.json`)).next_seq; } catch { /* an empty one */ } return { ...o, waitS: o.waitS ?? 60 + Math.ceil(n / 100) }; };
 const PROOFS = {
   'wylls-keeper.service': (t) => async () => { const r = await t.ask(t.port('KEEPER_API_PORT'), '/v1/status'); return r.status === 401 ? '' : `its API answers ${r.status || 'nothing'} without a token (401 is right)`; },
   'wylls-world4-judges.service': (t, since) => async () => { let at = 0; try { at = fs.statSync(t.ctx.p('/var/lib/wylls/world-goals/answer.json')).mtimeMs; } catch { /* not yet */ } return at >= since ? '' : 'it has not written an answer yet'; },
@@ -150,6 +164,33 @@ const PROOFS = {
   'wylls-ai-supervisor.service': (t, since) => async () => { let at = 0; try { at = fs.statSync(t.ctx.p('/var/lib/wylls/ai-supervisor/supervisor-health.json')).mtimeMs; } catch { /* not yet */ } return at >= since ? '' : 'it has not written its health yet'; },
 };
 
+/** The world's history for the herald here: brought along (--from), or only asked about. */
+async function history(o) {
+  const t = tools(o), done = t.memory(), unit = ORDER.readers[0];
+  if (!o.from) {
+    const why = await heraldProof(t, true); if (why) stop(`no: ${why}`);
+    t.say('OK', 'history', 'yes: the herald knows the world from its first transaction on, and has caught up with the chain'); return { ok: true };
+  }
+  const from = path.resolve(o.from), sha256 = (b) => createHash('sha256').update(b).digest(), list = readOr(path.join(from, 'manifest.json')) ?? stop(`${from} holds no manifest.json: name the directory that holds it and the seg-….log files`);
+  const read = (f) => fs.readFileSync(path.join(from, f)), h = historyOf({ list, size: (f) => fs.statSync(path.join(from, f), { throwIfNoEntry: false })?.size, read, sha256, origin: t.world.origin });
+  if (h.problem) stop(`this history cannot be used: ${h.problem}`);
+  const digest = sha256(list).toString('hex'), there = t.read(`${HISTORY}/manifest.json`) !== null;
+  if (there && done.history?.list === digest) { t.say('OK', 'history', `done already (${done.history.at}): nothing is copied`); return { ok: true }; }
+  if (done.began || done.writers) stop('the world runs on this server already: a history is brought along before that. What the herald here has seen since is in no older copy');
+  const old = ['findex', 'files', 'herald.ckpt'].map((x) => `${HERALD}/data/${x}`).filter((x) => fs.existsSync(t.ctx.p(x))), ran = o.go && !t.off(unit);
+  if (ran) { t.ctx.sc('stop', unit); if (!t.off(unit)) stop(`${unit} does not stop: its files would be changed under it`); }
+  putAside(t, o, old);
+  for (const d of [HERALD, `${HERALD}/data`, `${HERALD}/data/findex`, HISTORY]) t.dir(d, 'wylls-herald', 'wylls', 0o700);
+  const mine = { user: 'wylls-herald', group: 'wylls', mode: 0o600 };
+  for (const f of h.files) t.put(`${HISTORY}/${f.name}`, read(f.name).subarray(0, f.bytes), mine);
+  t.put(`${HISTORY}/manifest.json`, list, mine); // (last: files that no list names yet are nobody's)
+  if (!o.go) { t.say('NOTE', 'history', `it is whole: ${h.transactions} transactions, from the world's first one on (no --go: nothing was copied)`); return { ok: true }; }
+  t.remember('history', { at: new Date().toISOString(), list: digest, transactions: h.transactions });
+  if (ran) await bringUp(t, patience(t, o), unit, () => heraldProof(t, false));
+  t.say('OK', 'history', `${h.transactions} transactions are in place, from the world's first one on. The herald reads what is newer by itself. Next: cutover readers`);
+  return { ok: true };
+}
+
 async function readers(o) {
   const t = tools(o);
   if (!/^[0-9a-f]{40}$/.test(o.commit ?? '')) stop('--commit needs the full 40 characters');
@@ -157,19 +198,25 @@ async function readers(o) {
     if (currentRelease(t.ctx)) stop('another release is current: that is an upgrade (vps-release.mjs activate), not a move');
     activate({ ...t.ctx, o: { ...t.ctx.o, release: o.commit } });
   }
+  if (t.read(`${HISTORY}/manifest.json`) === null) t.say('WARN', 'history', 'no history was brought along (`cutover history --from`). The herald then reads the whole world from the chain: that takes hours, works only while the RPC still has the beginning, and leaves most pages of past turns empty (who fought where, how the land lay). An RPC does not know what an account held then');
   if (!o.go) { t.say('PLAN', 'preflight', 'vps-release.mjs preflight'); t.say('PLAN', 'start', ORDER.readers[0]); return { ok: true }; }
   const p = await preflight({ ...t.ctx, o: { ...t.ctx.o, anyArch: o.anyArch, rpcGenesis: t.real } });
   if (!p.ok) stop('the preflight is not clean: nothing was started');
-  await bringUp(t, o, ORDER.readers[0], async () => { const why = await heraldProof(t, false); return why === YOUNG ? '' : why; });
+  await bringUp(t, patience(t, o), ORDER.readers[0], async () => { const why = await heraldProof(t, false); return why === YOUNG ? '' : why; });
   const why = await asked(Number(o.waitS ?? 300), () => heraldProof(t, false)); if (why) stop(`the herald: ${why}. It goes on by itself: run this step again later`);
   t.remember('readers');
-  t.say('OK', 'cutover', 'the herald reads the chain. `where` says how much is left, and when it has caught up. The world still runs on the old machine');
+  t.say('OK', 'cutover', 'the herald reads the chain. `where` says how much is left, `cutover history` whether it knows the whole world. The world still runs on the old machine');
   return { ok: true };
 }
 
 async function state(o) {
   const t = tools(o), done = t.memory();
-  if (done.state) { t.say('OK', 'state', `done already (${done.state.at}, bundle of ${done.state.takenAt}): nothing is copied. To put an older state back: \`back\` first`); return { ok: true }; }
+  if (done.state) {
+    let given = null; if (o.from) try { given = JSON.parse(readOr(path.join(path.resolve(o.from), 'BUNDLE.json'))); } catch { /* none that can be read */ }
+    const other = o.from ? anotherCopy(done.state, given) : '';
+    if (other) stop(`${other}. Nothing was copied. To begin again from the one in --from: \`back --go\`, then this step with --put-aside (what lies here is kept)${done.began || done.writers ? '. But the world has run HERE since: this server\'s state is the newer one, unless it was carried back to the old machine' : ''}. To go on with what lies here: \`cutover writers\``);
+    t.say('OK', 'state', `done already (${done.state.at}, a copy taken ${done.state.takenAt}): nothing is copied. To put another state in its place: \`back\` first`); return { ok: true };
+  }
   if (!o.from) stop('--from: the directory of the opened bundle');
   const from = path.resolve(o.from);
   // everything is checked before the first byte is copied
@@ -177,7 +224,7 @@ async function state(o) {
   const files = walk('');
   const sums = parseBundleSums(readOr(path.join(from, 'SHA256SUMS')) ?? stop('the bundle has no SHA256SUMS'));
   const about = JSON.parse(readOr(path.join(from, 'BUNDLE.json'), '{}'));
-  const bad = bundleProblems({ about, sums, files, digest: (f) => sha256File(path.join(from, f)), world: { world: WORLD, program: t.world.program, season: t.world.world }, nowMs: Date.now(), restore: o.restore });
+  const bad = bundleProblems({ about, sums, files, digest: (f) => sha256File(path.join(from, f)), world: { world: WORLD, program: t.world.program, season: t.world.world }, nowMs: Date.now(), restore: o.restore }), again = o.restore ? '' : triedBefore(done.before, about); if (again) bad.push(again);
   if (bad.length) stop(`the bundle cannot be used:\n  - ${bad.join('\n  - ')}`);
   for (const u of ORDER.writers) if (o.go && !t.off(u)) stop(`${u} runs on this server, or starts again by itself in a moment: its files would be changed under it. \`back\` stops it`);
   const rpc = rpcOf(t); if (!rpc) stop(`${CRED}/rpc.env is not filled`);
@@ -214,11 +261,7 @@ async function state(o) {
     const have = t.read(abs);
     if (have !== null && !Buffer.from(data).equals(fs.readFileSync(t.ctx.p(abs))) && !(s.special === 'keeper' && have.startsWith(KEEPER_HEAD))) stop(`${abs} is there already and is not the bundle's. Nothing was copied. Look at it; --put-aside moves what is there out of the way`);
   }
-  if (aside.length) {
-    const to = `/var/lib/wylls/put-aside-${new Date().toISOString().replace(/[-:.]/g, '')}`;
-    if (o.go) { fs.mkdirSync(t.ctx.p(to), { mode: 0o700 }); for (const abs of aside) moveAway(t.ctx.p(abs), t.ctx.p(`${to}/${abs.slice(1).replaceAll('/', '_')}`)); }
-    t.say(o.go ? 'OK' : 'PLAN', 'state', `${aside.length} files and directories moved to ${to}`);
-  }
+  putAside(t, o, aside);
   for (const [d, user, mode] of STATE_DIRS) t.dir(`/var/lib/wylls/${d}`, user, 'wylls', mode);
   for (const [abs, data, s] of plan) {
     if (s.tree) for (let d = path.dirname(abs), up = []; ; d = path.dirname(d)) { if (d === s.to || d.length <= s.to.length) { for (const x of [s.to, ...up]) t.dir(x, s.user, s.group, 0o700); break; } up.unshift(d); }
@@ -227,7 +270,8 @@ async function state(o) {
     t.put(abs, data, s);
   }
   if (!o.go) { t.say('NOTE', 'state', `the bundle is good; ${plan.length} files would be placed (no --go)`); return { ok: true }; }
-  t.remember('state', { at: new Date().toISOString(), takenAt: about.takenAt, lastCopy: about.writersStopped === true, residents: sums.has('residents/ai-residents.json') && !o.withoutResidents });
+  // (`old`: what the old machine's herald knew of the world then: `cutover writers` compares)
+  t.remember('state', { at: new Date().toISOString(), takenAt: about.takenAt, lastCopy: about.writersStopped === true, restored: Boolean(o.restore), ...(about.herald ? { old: about.herald } : {}), residents: sums.has('residents/ai-residents.json') && !o.withoutResidents });
   t.say('OK', 'state', `${plan.length} files are in place. Next: cutover writers`);
   return { ok: true };
 }
@@ -236,6 +280,7 @@ async function writers(o) {
   const t = tools(o), done = t.memory();
   if (!done.state && o.go) stop('first: cutover state');
   if (!o.oldMachineStopped) stop('is the old machine\'s keeper stopped, and its gateway, judges and AI residents, and will nothing there start them again (its loops, its login items)? Two of them would act for the same wallets. If so, say --old-machine-stopped');
+  const from = startsFrom(done, Date.now(), { restore: o.restore }); if (from.problem) stop(from.problem); if (from.text) t.say('NOTE', 'state', from.text);
   if (o.go) {
     // (one that was started a moment ago does not know yet how much is left, and a new transaction or two may be on the way)
     const why = await asked(Math.min(20, Number(o.waitS ?? 60)), () => heraldProof(t, true)); if (why) stop(`the herald is not ready: ${why}`);
@@ -244,8 +289,9 @@ async function writers(o) {
   for (const u of ORDER.writers) {
     if (u === 'wylls-ai-supervisor.service' && done.state && !done.state.residents) { t.say('NOTE', 'start', `${u}: this server runs no AI residents`); continue; }
     if (u === 'wylls-ai-supervisor.service' && t.read('/var/lib/wylls/ai-supervisor/HALT') !== null) t.say('NOTE', 'start', 'the residents are halted (/var/lib/wylls/ai-supervisor/HALT): their supervisor runs and starts nobody. To let them act: remove that file, then systemctl restart wylls-ai-supervisor');
-    const running = o.go && t.active(u);
-    await bringUp(t, o, u, PROOFS[u](t, running ? 0 : Date.now() - 1000));
+    const running = o.go && t.active(u), proof = PROOFS[u](t, running ? 0 : Date.now() - 1000);
+    // (from the moment the first of them runs, the state on this server is the living one: also when it has not answered yet)
+    await bringUp(t, o, u, () => { if (!done.began) { t.remember('began'); done.began = true; } return proof(); });
   }
   if (o.go) { await money(t, o); t.remember('writers'); t.say('OK', 'cutover', 'the world runs here. Next: cutover public'); }
   return { ok: true };
@@ -297,24 +343,25 @@ async function back(o) {
   }
   if (!o.go) return { ok: true };
   const m = t.memory();
-  if (m.state) { t.put(`/etc/wylls/backup/move-${new Date().toISOString().replace(/[-:.]/g, '')}.json`, `${JSON.stringify(m, null, 2)}\n`, { group: 'root', mode: 0o600 }); const { readers: r } = m; t.put(DONE, `${JSON.stringify(r ? { readers: r } : {}, null, 2)}\n`); }
+  if (m.state) { t.put(`/etc/wylls/backup/move-${new Date().toISOString().replace(/[-:.]/g, '')}.json`, `${JSON.stringify(m, null, 2)}\n`, { group: 'root', mode: 0o600 }); t.put(DONE, `${JSON.stringify({ ...Object.fromEntries(['history', 'readers'].filter((k) => m[k]).map((k) => [k, m[k]])), before: m.state.takenAt }, null, 2)}\n`); }
   t.say('OK', 'back', 'nothing here writes any more, and nothing starts at a reboot. The files stay where they are');
   t.say('TODO', 'back', 'if this server ever ran the writers, its state is the newer one: pack it here (state-backup.mjs pack --last --server), open it, put it on the old machine (state-backup.mjs lay), and only then start the old keeper. An old journal has forgotten the marches of the meantime');
+  t.say('NOTE', 'back', 'the next try begins with a NEW last copy from the machine that ran meanwhile; its `cutover state` needs --put-aside, because what lies here stays');
   return { ok: true };
 }
 
 async function where(o) {
   const t = tools({ ...o, go: false }), m = t.memory();
   const sc = context({ ...o, dryRun: false, quiet: true }).sc;
-  for (const k of ['readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, m[k] ? (m[k].at ?? m[k]) : 'not done');
+  for (const k of ['history', 'readers', 'state', 'writers', 'public']) t.say(m[k] ? 'OK' : 'NOTE', k, !m[k] ? 'not done' : `${typeof m[k] === 'string' ? m[k] : m[k].at}${k === 'state' ? ` (${startsFrom(m, Date.now()).text || `from a copy taken ${m.state.takenAt}; the world has run here since`})` : ''}`);
   for (const u of [...ORDER.readers, ...ORDER.writers, ...ORDER.public]) { const a = sc('is-active', u), runs = a.status === 0; t.say(runs ? 'OK' : 'NOTE', 'unit', `${u} ${runs ? 'runs' : a.stdout === 'activating' ? 'does not run: it ended and waits for its next start' : 'does not run'}`); }
-  if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain'); }
+  if (sc('is-active', ORDER.readers[0]).status === 0) { const why = await heraldProof(t, true); t.say(why ? 'NOTE' : 'OK', 'herald', why || 'has caught up with the chain, and knows the world from its first transaction on'); }
   return { ok: true };
 }
 
 const FLAGS = { '--commit': 'commit', '--from': 'from', '--world-host': 'worldHost', '--mcp-host': 'mcpHost', '--tunnel-id': 'tunnelId', '--ruleset-hash': 'rulesetHash', '--root': 'root', '--systemctl': 'systemctl', '--wait-s': 'waitS', '--port-shift': 'portShift' };
 const BOOLS = { '--go': 'go', '--restore': 'restore', '--put-aside': 'putAside', '--without-residents': 'withoutResidents', '--old-machine-stopped': 'oldMachineStopped', '--any-arch': 'anyArch' };
-const COMMANDS = { settings, 'cutover readers': readers, 'cutover state': state, 'cutover writers': writers, 'cutover public': openDoor, back, where };
+const COMMANDS = { settings, 'cutover history': history, 'cutover readers': readers, 'cutover state': state, 'cutover writers': writers, 'cutover public': openDoor, back, where };
 export function parseMoveArgs(argv) {
   const two = argv[0] === 'cutover' ? 2 : 1, command = argv.slice(0, two).join(' ');
   if (!Object.hasOwn(COMMANDS, command)) stop(`usage: world-move.mjs ${Object.keys(COMMANDS).join(' | ')} (see the head of this file)`);
