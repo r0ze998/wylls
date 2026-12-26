@@ -241,7 +241,7 @@ test('never posts: a whole match — every step\'s press is an opener or a focus
   assert.ok(code.includes('body:has(#war-next[data-nb-kind="guide"]:not([hidden]):not(.nb-compact)) #attn-pill[data-next="guide"]{display:none}'));
   assert.doesNotMatch(code, /fetch\(|XMLHttpRequest|\/gw\/|sendBeacon/, 'the module has no request of its own');
   // (the only page controls it PRESSES: the openers through a data-act button, and the TOGGLES)
-  assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#war-pact-card [data-wp="close"]', '#demo-goal [data-dg="result"]'], 'closing the pact card sends nothing (lane6: it lay over what the next step opened)');
+  assert.deepEqual([...code.matchAll(/q\('([^']+)'\)\?\.click\(\)/g)].map(m => m[1]), ['#demo-goal [data-dg="fold"]', '#war-pact-card [data-wp="close"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]'], 'closing the pact card, or folding a goal card that was opened over the left column, sends nothing (lane6: they lay over what the next step opened)');
   for (const x of ['#war-pact-card [data-wp="close"]', '#demo-goal [data-dg="fold"]', '#demo-goal [data-dg="result"]']) assert.ok(N.TOGGLES.includes(x), x);
   // (lane6: app.mjs village-build WITH an item builds at once: the button never gives it one)
   assert.doesNotMatch(code, /village-build[^\n]*data: \{[^}]*item/);
