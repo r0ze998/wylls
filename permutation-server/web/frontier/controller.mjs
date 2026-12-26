@@ -682,6 +682,8 @@ Object.defineProperty(FS, 'guest', { configurable: true, enumerable: false, get:
  */
 export const MARCH_PAYS_EVERY_MS = 60_000;
 let marchPays = [], marchPaysAt = -Infinity, marchPaysAsking = null, guestMarch = null;
+/** The press being sent now, for its card's 「やめる」 (fguest-march.mjs guestSend); null when none is. */
+let guestSending = null;
 const marchPaysNow = () => devnetPlay !== null && marchPays.includes('Depart');
 /** Ask the switch again: a read, one at a time; an answer that is not the pinned world's changes nothing. */
 function askMarchPays({ force = false } = {}) {
@@ -4055,8 +4057,9 @@ async function sendTheMarch() {
     if (browserKeyNow() && guestMarchStopped(dm, c, fxa)) return;
     if (!localPlay && devnetOwn() && !dm) { failed({ code: 'NoIndexedDB' }); return; }
     let said = null;   // (the submit's own answer)
+    guestSending = dm?.guest ? guestMarch.guestSend(c, FS, setNotice) : null;
     const devnetDeps = dm ? (() => {
-      const d = dm.sender.depsFor({ holding: { p: h.p, q: h.q, site: h.site }, province: { p: c.origin.p, q: c.origin.q } });
+      const d = dm.sender.depsFor({ holding: { p: h.p, q: h.q, site: h.site }, province: { p: c.origin.p, q: c.origin.q }, send: guestSending ?? undefined });
       return { ...d, submit: async req => { try { await dm.book.flush(); } catch { return { ok: false, code: 'NoIndexedDB', error: 'NoIndexedDB' }; } return said = await d.submit(req); } };
     })() : null;
     const r = dm ? await sendMarch(m, {
@@ -4085,6 +4088,10 @@ async function sendTheMarch() {
     // (launch-lane3: the browser key's march — its answer with what the submit said, in this player's words)
     if (dm?.guest) Object.assign(r, guestMarch.guestMarchAnswer(r, said));
     fxEmit(r.ok ? 'march:sealed' : 'action:refused', fxa);
+    // (launch-lane3: taken back before it was signed. No order was given, so the village's list has none)
+    if (r.code === 'MarchStopped') return setNotice({ ok: true, text: r.text });
+    // (its card may be put away by now, and its player at another card or place: told, and left there)
+    const here = FS.compose === c;
     const arrive = r.arriveBell ?? c.arriveBell, moved = r.ok && Number.isInteger(r.arriveFrom) && r.arriveFrom !== arrive ? r.arriveFrom : null, home = !!c.home || (c.dest && h && c.dest.p === h.p && c.dest.q === h.q && c.dest.tile === h.tile);
     const marchOrder = orderOf('march', 'Depart', { host: String(c.host.id), unit: c.host.unit ?? 0, troops: c.host.troops ?? null, tile: { p: c.origin.p, q: c.origin.q, tile: c.host.tile },
       dest: c.dest ? { p: c.dest.p, q: c.dest.q, tile: c.dest.tile } : null, arriveBell: arrive, home, scope: sentScope, transitSlot: Number.isInteger(r.entry?.transitSlot) ? r.entry.transitSlot : null });
@@ -4102,7 +4109,7 @@ async function sendTheMarch() {
     // (the selection that was the order's destination goes with the card, in the same instant: the page cleared it a
     // moment later, once this function had returned, and for a quarter of a second the drawer showed that tile's own
     // card — 「地図 草原…」 flashed where the order card had been; the English recording of 2026-10-11)
-    if (r.ok) { FS.selected = null; FS.inspectOpen = false; r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); FS.compose = null; FS.tab = 'map'; FS.departed = { host: String(c.host.id), at: now() }; } else {
+    if (r.ok) { r.back ? setNotice(guestMarch.guestLookNotice(r.back, FS)) : done(() => departedText(arrive, moved, home)); if (here) { FS.selected = null; FS.inspectOpen = false; FS.compose = null; FS.tab = 'map'; } FS.departed = { host: String(c.host.id), at: now() }; } else {
       // A stale earliest bell: show the new window (the player chooses again).
       if (r.code === 'ArrivalBell' && r.earliest !== null && r.earliest !== undefined) {
         const to = Math.max(c.arriveBell, arrivalWindow(FS.season, nowBell(), r.earliest).min);
@@ -4113,14 +4120,14 @@ async function sendTheMarch() {
       // with another action's words — it read 「編成はまだ命じられていません」), and asked again a bounded number of times;
       // a march the runner rejected, or one refused before the send, goes back to its card: "not sent", with the reason
       if (dm?.guest) {
-        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, unsent: localSent ? 'march-held' : 'march-send', ...(localSent ? { retry: false } : {}) });
+        if (localHeld) setNotice({ busy: false, text: r.text, code: 'LocalActUnconfirmed', unsent: 'march-send', retry: false }); else failed({ ...r, unsent: localSent ? 'march-held' : 'march-send', ...(localSent || !here ? { retry: false } : {}) });
         if (guestMarch.GUEST_MARCH_CLOSED.includes(r.code)) askMarchPays({ force: true });
       } else if (localHeld) { setNotice({ busy: false, text: localMarchUnconfirmedText(r.signature), code: 'LocalActUnconfirmed', unsent: 'march-send' }); if (localPlay) recheckHeldMarch(r.signature); }
       else if (localPlay && r.code === 'LocalMarchRejected') failed({ ...r, unsent: 'march-send', text: () => `${localMarchRejectedText(r)} ${L`命令は送られていません。カードはそのままです。確かめてから、もう一度押してください。`}` });
       else failed(localPlay ? { ...r, unsent: 'march-send' } : r);
     }
   } finally {
-    c.sending = false; delete c.sendingArrival;
+    c.sending = false; delete c.sendingArrival; guestSending = null;
     FS.inFlight -= 1;
     refreshSoon();
   }
@@ -5718,7 +5725,7 @@ export const ACTIONS = {
   },
   'mc-stance': d => { if (FS.compose) { FS.compose.stance = Math.max(0, Math.min(3, num(d.v) || 0)); invalidate('panel'); } },
   'mc-retreat': d => { if (FS.compose && RETREAT_CHOICES.some(r => r.id === d.v)) { FS.compose.retreat = d.v; invalidate('panel'); } },
-  'compose-close': () => { pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },
+  'compose-close': () => { guestSending?.putAway(); pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },
   'dest-from-map': () => { const s = FS.selected; if (s?.idx !== undefined) return setDestination({ p: s.p, q: s.q, tile: s.idx }); return undefined; },
   'dest-quick': d => setDestination({ p: num(d.p), q: num(d.q), tile: num(d.tile) }),
   // (2026-11-17, ⑦ the march card: the route of the draft's own place, asked again — a new request for the same place,
@@ -5997,7 +6004,7 @@ export async function startPlay({ herald: h, cfg }) {
   // (launch-lane3: such a player's march — whether the world does not pay it (then this says so, and is true), and the
   //  order card in their words: a function of the card's markup, or null while the file is not there or not needed)
   Object.defineProperty(FS, 'marchShut', { configurable: true, enumerable: false, value: guestMarchShut });
-  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports }) : null) });
+  Object.defineProperty(FS, 'guestCard', { configurable: true, enumerable: false, get: () => (guestMarch && browserKeyNow() ? card => guestMarch.guestOrderCard(card, { tip: tipOptions(FS.season)[0].lamports, left: !!FS.compose && guestSending?.left === FS.compose }) : null) });
   // (… and whether this devnet page is still reading its gateway's info: until then the nation screen cannot know whether
   //  the world starts a visitor without a key app, and shows a waiting line instead of a prompt)
   Object.defineProperty(FS, 'devnetPlayPending', { configurable: true, enumerable: false, get: () => devnetFeedsPending && !localPlay && io.pinned()?.cluster === 'devnet' });

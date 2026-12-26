@@ -103,7 +103,7 @@ test('the controller: armed only on local play\'s test march with a known world 
   const block = c.slice(c.indexOf('const localMarchTrial = '), c.indexOf('async function sendTheMarch()'));
   assert.doesNotMatch(block, /localStorage|sessionStorage|saveUi|indexedDB|book\.|setInterval|sign[T]ransaction/, 'memory only; the driver owns the timer; nothing is signed while it waits');
   assert.match(c, /'march-wait-cancel': \(\) => pendingDriver\.cancel\('cancel'\),/);
-  assert.match(c, /'compose-close': \(\) => \{ pendingDriver\.cancel\('cancel'\); FS\.compose = null;/);
+  assert.match(c, /'compose-close': \(\) => \{ guestSending\?\.putAway\(\); pendingDriver\.cancel\('cancel'\); FS\.compose = null;/);
   assert.match(c, /\}\) : localPlay \? await sendMarch\(m, \{/, 'local play: one attempt, no resend (unchanged; devnet-page-war: after the devnet sender\'s own branch)');
   // the gate gives the world's end for EVERY launcher start (kept, plain, wide, demo — loop-play4 B-3: only the demo had
   // it, so every other world's pending send was withdrawn as 'closed' at once), from its checked expiry statement

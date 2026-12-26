@@ -17,7 +17,7 @@ import { DEVNET_SPONSORED_MARCH_PATH, DEVNET_SPONSORED_MARCH_SUBMIT_SCHEMA } fro
 import { SPONSORED_MARCH_PARTS, guestMarchClosedText } from '../../permutation-server/web/frontier/fguest-act.mjs';
 import { devnetPlayOf } from '../../permutation-server/web/frontier/fdevnetplay.mjs';
 import { createSponsoredMarchSender, SPONSORED_MARCH_NOT_SENT, GUEST_LOOK_EVERY_MS, GUEST_OVER_FROM_MS, GUEST_UNSEEN_MS,
-  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard } from '../../permutation-server/web/frontier/fguest-march.mjs';
+  GUEST_MARCH_CLOSED, guestMarchAnswer, guestMarchText, guestHeldText, guestLookText, guestLookNotice, guestLookAnswer, guestLookGone, guestOrderCard, guestSend } from '../../permutation-server/web/frontier/fguest-march.mjs';
 import { TRANSIT_OUTCOMES } from '../../permutation-server/web/frontier/flog.mjs';
 import { statusOf, renderStatus } from '../../permutation-server/web/frontier/hud/status.mjs';
 import { createDevnetPlayAct, CITIZEN_SESSION, SEASON_MARCH, DEVNET_BLOCKHASH_SHARE_MS } from '../src/frontier/devnet-play-act.mjs';
@@ -102,11 +102,11 @@ function world({ marches = true, limits = {}, session = SESSION, expiry = BigInt
   return { clock, chain, posts, sent, http, on, own, flushed, storage, flow, bk, sender: make(), make, entry: () => book.loadBook(storage, 'guest')[0] ?? null };
 }
 /** The march as fmarch.mjs sendMarch hands it over: sealed and KEPT first, then submitted, then its answer written. */
-async function press(w, sender = w.sender) {
+async function press(w, sender = w.sender, send = undefined) {
   const entry = book.entryOf({ host: FIELDS.host_id, transitSlot: 0, departBell: 18, arriveBell: 21, holding: 'H', plain: new Uint8Array(37), salt: new Uint8Array(32), commit: FIELDS.commit, sealRoot: hex(ROOT), ctHash: new Uint8Array(32), round: 1, tip: FIELDS.tip });
   book.saveBook(w.storage, 'guest', book.addSealed(book.loadBook(w.storage, 'guest'), entry));
   const save = p => book.saveBook(w.storage, 'guest', book.mark(book.loadBook(w.storage, 'guest'), entry, p));
-  const d = sender.depsFor({ holding: VILLAGE, province: PROVINCE }), r = await d.submit({ name: 'Depart', fields: FIELDS });
+  const d = sender.depsFor({ holding: VILLAGE, province: PROVINCE, ...(send ? { send } : {}) }), r = await d.submit({ name: 'Depart', fields: FIELDS });
   if (!r.ok) { if (r.code !== 'network') save({ state: 'failed', failure: r.code }); return r; }
   save({ state: 'sent', signature: r.signature });
   return { ...r, track: () => d.track(r.signature) };
@@ -431,6 +431,79 @@ test('the page moved while it signed or waited (another key, another world): not
   }
 });
 
+/** The relay is slow to answer `path`: `go()` lets it. */
+const slowly = (w, path) => { let go; const gate = new Promise(r => { go = r; }), was = w.http.swap; w.http.swap = (p, run) => (p.endsWith(path) ? gate.then(run) : was ? was(p, run) : run()); return go; };
+const soon = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+test('"cancel" before the order is signed takes it back at once: nothing is signed, nothing leaves, the kept copy never says "sent", and the army can march again', async () => {
+  const states = [], kept = memoryStorage(), storage = { get: k => kept.get(k), set: (k, v) => { const ok = kept.set(k, v); states.push(book.loadBook(kept, 'guest')[0]?.state); return ok; } };
+  const w = world({ storage }), go = slowly(w, '/act/context'), s = w.own.session, card = { sending: true }, FS = { compose: card, notice: null }, told = []; let signed = 0;
+  w.own.session = { ...s, sign: m => { signed++; return s.sign(m); } };
+  const send = guestSend(card, FS, n => { FS.notice = n; told.push(n); });
+  let r = null; const p = press(w, w.sender, send).then(x => { r = x; }); await soon();
+  assert.equal(r, null, 'the relay is still asked'); assert.equal(w.posts.filter(x => x.path.endsWith('/act/context')).length, 1);
+  send.putAway(); FS.compose = null; await soon();
+  assert.ok(r, 'the relay\'s answer is not waited for'); await p;
+  assert.deepEqual([r.ok, r.code, signed, marchPosts(w).length, w.sent.length, w.entry().state, w.sender.held(null)], [false, 'MarchStopped', 0, 0, 0, 'failed', []]);
+  go(); await soon(); assert.deepEqual([signed, marchPosts(w).length, w.entry().state], [0, 0, 'failed'], 'the answer comes: still nothing');
+  assert.ok(states.length && !states.includes('sent'), `kept as ${[...new Set(states)]}`); assert.deepEqual(told, []);
+  // put away before the relay was even asked: it is not asked
+  const early = guestSend(card, { compose: card }, () => {}), n = w.posts.length; early.putAway(); assert.equal((await press(w, w.sender, early)).code, 'MarchStopped'); assert.deepEqual([w.posts.length, signed], [n, 0]);
+  // (the last question before the signature counts by itself, whatever was waited for before it)
+  assert.equal((await press(w, w.sender, { until: ask => ask(), leave: () => false })).code, 'MarchStopped'); assert.deepEqual([signed, marchPosts(w).length], [0, 0]);
+  // the same army, pressed again: an ordinary march
+  const again = await press(w); assert.equal(again.ok, true); assert.deepEqual([signed, marchPosts(w).length], [1, 1]);
+});
+
+test('from the signature on "cancel" cannot take it back: the order goes out once, and the page says that it is on its way instead of falling silent', async () => {
+  const w = world(), s = w.own.session, card = { sending: true }, FS = { compose: card, notice: 'as it was' }, told = []; let go, signing = 0;
+  w.own.session = { ...s, sign: async m => { signing++; await new Promise(r => { go = r; }); return s.sign(m); } };
+  const send = guestSend(card, FS, n => told.push(n)); assert.equal(send.left, null);
+  const p = press(w, w.sender, send); await soon();
+  assert.equal(signing, 1); assert.equal(send.left, card, 'the card knows it: its button no longer says "cancel"'); assert.deepEqual(told, ['as it was'], 'and is drawn again');
+  send.putAway(); FS.compose = null; assert.equal(told.length, 2); assert.equal(told[1].busy, true); plain(told[1].text, 'on its way'); assert.match(told[1].text(), /取り消せません/);
+  go(); const r = await p; assert.equal(r.ok, true); assert.equal(marchPosts(w).length, 1);
+  // another army's card, opened and put away meanwhile, says nothing about this one, and takes nothing back
+  const said = [], other = guestSend(card, { compose: { sending: false } }, n => said.push(n)); other.putAway(); assert.deepEqual(said, []); assert.equal(other.leave(), true);
+});
+
+/** The page's own send and its card's "cancel", as controller.mjs has them, over the real march flow and the sender above. */
+function page(w) {
+  const cut = (a, b) => { const i = CTL.indexOf(a); assert.ok(i > 0, a); return CTL.slice(i, CTL.indexOf(b, i) + b.length); };
+  const body = cut('async function sendTheMarch() {', '\n}\n'), close = /\n  'compose-close': (\(\) => \{[^\n]+\}),\n/.exec(CTL)[1];
+  const compose = { holding: { ...VILLAGE, gen: 0 }, host: { id: F.host_id, unit: 0, troops: 500, tile: 0 }, origin: { ...PROVINCE }, dest: { p: 1, q: 1, tile: 2 }, route: { secs: 1 }, arriveBell: 21 };
+  const FS = { compose, inFlight: 0, holdings: [], provinces: new Map(), selected: 'here', tab: 'village', inspectOpen: true, notice: null }, notices = [], orders = [], fx = [];
+  const names = { FS, localPlay: null, failed: r => { notices.push({ ok: false, ...r }); FS.notice = notices.at(-1); }, localPlayReadOnly: () => ({}), holdingByRef: () => ({ ...VILLAGE, gen: 0, tile: 9 }), activeHolding: () => null, guestMarchShut: () => false, io: { pinned: () => ({ addresses: A }) },
+    composerArrival: () => ({}), composerMarch: () => ({ earliest: 20, arriveBell: 21 }), invalidate: () => {}, fxSeq: 0, fxEmit: (k) => fx.push(k), marchScope: () => null, devnetOwn: () => ({}), devnetMarchSenderNow: async () => ({ guest: true, book: { flush: async () => {} }, sender: w.sender }), browserKeyNow: () => ({}), guestMarchStopped: () => false,
+    guestMarch: { guestMarchAnswer, guestLookNotice, GUEST_MARCH_CLOSED, guestSend }, guestSending: null, setNotice: n => { FS.notice = n; if (n) notices.push(n); }, done: text => { FS.notice = { ok: true, text }; notices.push(FS.notice); }, sealMarch: null, seasonRulesetHex: null, earliestBell: null, minLeadOf: null, now: () => 0, margin: () => 0, sendMarchRetrying: null, localMarchSenderNow: null, book, bookKey: null, accountsFor: null, ctx: null,
+    submit: null, track: null, loadEnvelope: null, nowBell: () => 18, busy: null, L: (s, ...v) => s.reduce((a, b, i) => a + v[i - 1] + b), fmtNum: String, orderOf: (...a) => a, orderUnconfirmed: (...a) => orders.push(['unconfirmed', ...a]), orderAnswered: (...a) => orders.push(['answered', ...a]), LOCAL_MARCH_ANSWERED: ['TransactionFailed', 'LocalMarchExpired'], departedText: () => 'left',
+    arrivalWindow: () => ({ min: 0 }), askMarchPays: () => {}, localMarchUnconfirmedText: null, recheckHeldMarch: null, localMarchRejectedText: null, refreshSoon: () => {}, pendingDriver: { cancel: () => {} },
+    // (the march flow's own steps, with the sealing already done: `press` seals, keeps and hands over as fmarch.mjs sendMarch does)
+    sendMarch: async (_m, deps) => { const r = await press(w, { depsFor: () => deps }); if (!r.ok) return { ok: false, step: 'sent', code: r.code, entry: w.entry() }; const t = await r.track(); return t.ok ? { ok: true, step: 'onChain', signature: r.signature, entry: w.entry() } : { ok: false, step: 'onChain', code: t.code, signature: r.signature, entry: w.entry() }; } };
+  const own = new Function(...Object.keys(names), `${body}\nreturn { send: sendTheMarch, close: ${close}, sending: () => guestSending };`)(...Object.values(names));
+  return { FS, compose, notices, orders, fx, ...own };
+}
+
+test('the page: the card put away while the relay is still asked — "stopped, nothing was sent", no order in the village\'s list, the page free at once; after the signature the army leaves and the page stays where the player went', async () => {
+  const w = world(), go = slowly(w, '/act/context'), p = page(w), run = p.send().catch(e => assert.fail(e)); await soon();
+  assert.equal(p.compose.sending, true); p.close(); assert.equal(p.FS.compose, null); await run;
+  assert.deepEqual([p.compose.sending, p.FS.inFlight, p.orders, p.fx, p.sending(), marchPosts(w).length], [false, 0, [], ['action:busy', 'action:refused'], null, 0]);
+  assert.equal(p.notices.length, 1); assert.equal(p.notices[0].ok, true, 'what the player asked for was done: not "that did not work"'); const { ja } = plain(p.notices[0].text, 'stopped'); assert.match(ja, /やめました.*送っていません/); assert.deepEqual([p.FS.tab, p.FS.selected], ['village', 'here']);
+  go();
+  // the other side of the moment
+  const v = world(), late = slowly(v, '/march/sponsored'), q = page(v), sent = q.send(); await soon();
+  assert.equal(marchPosts(v).length, 1); assert.equal(q.sending().left, q.compose); q.close(); assert.equal(q.FS.compose, null); assert.equal(q.FS.notice.busy, true); plain(q.FS.notice.text, 'on its way');
+  q.FS.compose = { host: { id: '8' }, sending: false }; q.FS.selected = 'elsewhere'; q.FS.tab = 'hosts'; late(); await sent;
+  assert.equal(q.notices.at(-1).ok, true); assert.deepEqual([q.FS.tab, q.FS.selected, q.FS.compose?.host.id, q.FS.departed?.host, q.orders.length, q.orders[0][2]], ['hosts', 'elsewhere', '8', F.host_id, 1, true], 'told; the card opened meanwhile and the place stay');
+  // … and refused after the card was put away: said, without a "try again" that has no card to send
+  const x = world(), off = slowly(x, '/march/sponsored'), z = page(x), no = z.send(); await soon(); z.close(); x.chain.sim = { InstructionError: [2, { Custom: 26 }] }; off(); await no;
+  assert.equal(z.notices.at(-1).ok, false); assert.equal(z.notices.at(-1).retry, false); assert.equal(z.FS.compose, null);
+  // (the card on the screen is told that its order is signed: FS.guestCard)
+  assert.match(CTL, /guestOrderCard\(card, \{ tip: tipOptions\(FS\.season\)\[0\]\.lamports, left: !!FS\.compose && guestSending\?\.left === FS\.compose \}\)/);
+  // (the card still open, as ever: put away by the success, the page on its map)
+  const y = page(world()); await y.send(); assert.deepEqual([y.FS.compose, y.FS.tab, y.FS.selected, y.notices.at(-1).ok], [null, 'map', null, true]);
+});
+
 // ------------------------------------------------------------------ the words
 const CJK = /[\u3040-\u30ff\u3400-\u9fff]/;
 const BANNED_EN = /\bbell \d|\bsecret|beacon|\bsettle[ds]?\b|settlement|\bseed\b|site ticket|keeper|lamport/i;
@@ -565,6 +638,9 @@ test('the order card as this player reads it: no word of a wallet, only the tip 
     const bare = m => m.replace(/(order-devnet-rule">[\s\S]*?<span>)[^<]*</, '$1<').replace(/ disabled/g, '');
     assert.equal(bare(after), bare(before));
     assert.equal(guestOrderCard('<p>x</p>', { tip: std }), '<p>x</p>');
+    // (once the order is signed: no "cancel" that cannot cancel; the card says so and can still be closed)
+    const close = c => /<button type="button" class="btn quiet" data-act="compose-close">([^<]*)<\/button>/.exec(c)?.[1], gone = guestOrderCard(before, { tip: std, left: true });
+    assert.deepEqual([close(after), close(gone)], l === 'ja' ? ['やめる', '閉じる'] : ['Cancel', 'Close']); assert.match(gone, l === 'ja' ? /命令を送っています。もう取り消せません。/ : /The order is being sent\. It can no longer be taken back\./); assert.doesNotMatch(gone.replace(/<[^>]*>/g, ' '), OF_A_WALLET);
   }
   setLang('ja');
 });

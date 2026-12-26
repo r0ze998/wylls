@@ -94,8 +94,30 @@ const FOUND = { TransactionFailed: 'failed', SponsoredMarchNever: 'never', Spons
 const answerIn = (e, end) => (ON_ITS_WAY.includes(e?.state) ? (e.state === 'settled' || end !== null ? 'arrived' : 'landed') : e?.state === 'failed' ? (e.mismatch ? 'other' : FOUND[e.failure] ?? null) : null);
 
 /**
+ * THE WAY BACK of one press (launch-lane3 2026-12-26; found by the lane's checker: 「やめる」 put the card away, and the army left
+ * all the same). Between the press and the signature the relay is asked what the order must name, seconds on a busy world:
+ * `putAway()` — the card's own 「やめる」 — in that time takes the order back at once: nothing is signed, nothing leaves. From the
+ * signature on (`leave()`, asked right before it with nothing awaited in between) it cannot be taken back: `left` is the
+ * card, so that it no longer offers that, and putting it away says that the order is on its way. `c`: the card being sent
+ * (`FS.compose`); `tell`: the page's notice, which also draws the card again. Another army's card, opened meanwhile, has no say.
+ */
+export function guestSend(c, FS, tell) {
+  const stop = new AbortController(), stopped = () => Object.assign(new Error('MarchStopped'), { code: 'MarchStopped' });
+  let left = null;
+  return Object.freeze({
+    get left() { return left; },
+    leave() { if (stop.signal.aborted) return false; left = c; tell(FS.notice); return true; },
+    putAway() { if (FS.compose !== c) return; if (left) tell({ busy: true, text: SAY.leaving }); else stop.abort(); },
+    /** What `ask()` answers, or a refusal the moment the card is put away (then it is not even asked). */
+    until: ask => (stop.signal.aborted ? Promise.reject(stopped()) : Promise.race([ask(), new Promise((_, no) => stop.signal.addEventListener('abort', () => no(stopped()), { once: true }))])),
+  });
+}
+/** A send without a card (tests): nothing takes it back. */
+const NO_WAY_BACK = Object.freeze({ leave: () => true, until: ask => ask() });
+
+/**
  * The browser key's march sender, in the shape of flocalplay-march.mjs `createLocalMarchSender` as far as the march flow
- * uses it (`{storage, bookKey, held(host), depsFor({holding, province}) → {storage, bookKey, submit, track}}`), with
+ * uses it (`{storage, bookKey, held(host), depsFor({holding, province, send}) → {storage, bookKey, submit, track}}`), with
  * `look(record, …)` where that one has `ask(signature)`: here a march may be held without its name on the chain. `deps`:
  *   allowed()      the devnet gate `{ok, relay}`;  on() whether the gateway pays marches now
  *   identity(), rulesetHash(), signer(), session(), lane (devnetMarchLane)   as the fee-paid act's
@@ -128,7 +150,7 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
 
   return Object.freeze({
     storage, bookKey, held,
-    depsFor({ holding, province }) {
+    depsFor({ holding, province, send = NO_WAY_BACK }) {
       return {
         storage, bookKey,
         async submit(req) {
@@ -145,13 +167,14 @@ export function createSponsoredMarchSender({ allowed, on, identity, rulesetHash,
             const intent = parts.localMarchIntentOf(req.fields, holding, province), f = intent.fields, binding = parts.localMarchBinding(intent);
             at = { host: f.host_id, transitSlot: f.transit_slot, arriveBell: f.arrive_bell, sealRoot_hex: binding.seal_root };
             check(held(at.host).length === 0, 'LocalMarchHeld');
-            const ctx = await contextOf(origin, i.address), payer = ctx.fee_payer;
+            const ctx = await send.until(() => contextOf(origin, i.address)), payer = ctx.fee_payer;
             check(payer !== i.address && payer !== s.address, 'BadLocalMarchContext');
             const walletMessage = parts.localMarchMessageOf(intent, i, hash, ctx.blockhash.hash, lane.seasonId);
             let message; try { message = parts.sponsoredActMessage(walletMessage, { programId: i.programId, wallet: i.address, session: s.address, feePayer: payer }); } catch { fail('SponsorActNotSession'); }
             // (asked again after every wait, and once more right before the POST: the page, the identity and the key are still these)
             const still = () => check(gate() === origin && signer() === w && w.destroyed === false && identity() === i && session() === s, 'LocalMarchChanged');
             still();
+            check(send.leave(), 'MarchStopped');   // (the card was put away: up to here nothing is signed)
             const sig = Uint8Array.from(await s.sign(message));
             check(sig.length === 64, 'LocalMarchSigner');
             // the payer's slot (the first signer) stays empty: the relay fills it
@@ -302,6 +325,9 @@ const SAY = {
   reload: () => L`このページが古くなっているようです。読み込み直してから、もう一度送ってください。`,
   keep: () => L`このブラウザに進軍の控えを残せなかったので、送りませんでした。読み込み直してから、もう一度押してください。`,
   held: () => L`この軍勢に出した前の進軍の命令が、世界に届いたかどうかを確かめています。わかるまで、この軍勢の進軍は出せません。`,
+  // (the card put away while it was being sent, guestSend: before the signature, and after it)
+  stopped: () => L`進軍をやめました。命令は送っていません。軍勢は動いていません。`,
+  leaving: () => L`進軍の命令は、もう送っています。取り消せません。結果がわかりしだい、ここでお知らせします。`,
 };
 const GROUPS = Object.freeze({
   closed: ['SponsorMarchOff', 'SponsorActOff', 'NotFound'],
@@ -315,6 +341,7 @@ const GROUPS = Object.freeze({
     'LocalMarchGate', 'SponsorMarchTip', 'SponsorMarchOverCost', 'NoWallet', 'DevnetPlayOff', 'DevnetPlayResident'],
   keep: ['NoIndexedDB', 'NotSaved'],
   held: ['LocalMarchHeld', 'AlreadySent'],
+  stopped: ['MarchStopped'],
 });
 const GROUP_OF = Object.freeze(Object.fromEntries(Object.entries(GROUPS).flatMap(([g, codes]) => codes.map(c => [c, g]))));
 
@@ -389,11 +416,14 @@ export function guestMarchAnswer(r, said = null) {
 
 /**
  * The order card (hud/marchcard.mjs, written for every devnet page) as this player reads it: its one sentence about a
- * wallet replaced, and only the tip the operator pays — the Season's minimum, "Standard" — left to choose. `card`: the
- * card's markup as a string; anything it does not know is left as it was.
+ * wallet replaced, and only the tip the operator pays — the Season's minimum, "Standard" — left to choose; once its order
+ * is signed (`left`), a card that says so and offers to close, not to cancel. `card`: the card's markup as a string;
+ * anything it does not know is left as it was.
  */
-export function guestOrderCard(card, { tip } = {}) {
+export function guestOrderCard(card, { tip, left = false } = {}) {
+  const rule = left ? L`命令を送っています。もう取り消せません。このカードを閉じても、軍勢は出発します。` : L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`;
   return String(card)
-    .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${esc(L`州のターンの決着が遅れていても、押せば待ちます。整いしだい、この命令を1回だけ送ります。待っているあいだは何も送りません。`)}${b}`)
-    .replace(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"/g, (all, v) => (v === String(tip) ? all : `${all} disabled`));
+    .replace(/(<p class="order-irrev order-devnet-rule">[\s\S]*?<span>)[^<]*(<\/span><\/p>)/, (_, a, b) => `${a}${esc(rule)}${b}`)
+    .replace(/<input type="radio" name="tip" data-bind="tip" value="(\d+)"/g, (all, v) => (v === String(tip) ? all : `${all} disabled`))
+    .replace(/(<button [^>]*data-act="compose-close">)[^<]*(?=<\/button>)/g, (all, a) => (left ? `${a}${esc(L`閉じる`)}` : all));
 }
