@@ -1,7 +1,8 @@
 # /etc/wylls/mcp-shared-ranges.txt: addresses that many people share. The public MCP server gives each of them a larger allowance, and
 # nothing else: no trust, no key, no tool. In force once WYLLS_MCP_PUBLIC_SHARED_RANGES names this file in mcp-public.env.
 # One range a line (one address: /32), `#` begins a comment. root:wylls 0640, no secret in it. Edit it while the server runs: it is read
-# again within a minute. A line that is not a range keeps the last good list, and at the next start it stops the server, so look after a
+# again within a minute. A line that is not a range is left out, and the log gives its number. An empty file, or one with only such lines,
+# keeps the last good list, and a server that starts with it lists nobody; to list nobody on purpose, leave a comment line. Look after a
 # change: journalctl -u wylls-mcp-public -n 20
 
 # Anthropic (Claude), read on 2026-12-26, "outbound" on https://platform.claude.com/docs/en/api/ip-addresses. They do not change without notice.

@@ -175,9 +175,11 @@ test('env / config templates carry placeholders only: no key material, devnet on
 });
 
 test('the list of addresses that many people share is there from the first start on, and the MCP server could start with it', () => {
-  // (a line that is added later then needs no restart; without the file, or with an empty one, the server would not start once the setting is on)
-  const file = 'env/mcp-shared-ranges.txt.example', shared = rangeMatcher(parseRanges(fs.readFileSync(path.join(PROD, file), 'utf8')));
+  // (a line that is added later then needs no restart; without the file the server would not start once the setting is on)
+  const file = 'env/mcp-shared-ranges.txt.example', text = fs.readFileSync(path.join(PROD, file), 'utf8'), shared = rangeMatcher(parseRanges(text));
   assert.deepEqual(['160.79.106.35', '153.61.210.1', '203.0.113.7', '127.0.0.1'].map(shared), [true, true, false, false], 'the hosted AI service whose ranges are fixed; the example of an office stays an example');
+  const slips = [], kept = parseRanges(`${text}\nthe school\n`, (why) => slips.push(why)); // (what the file's own text says about a line that is not a range)
+  assert.deepEqual([kept.length, slips.length, /^line \d+ /.test(slips[0])], [parseRanges(text).length, 1, true], 'a wrong line costs only itself, and the log gives its number');
   const target = /'mcp-shared-ranges\.txt\.example': \[`\$\{ETC\}\/([^`]+)`, 0o640\]/.exec(fs.readFileSync(path.join(PROD, 'vps-release.mjs'), 'utf8'))?.[1];
   assert.equal(target, 'mcp-shared-ranges.txt', 'installed for root:wylls, which the server\'s user belongs to');
   assert.match(fs.readFileSync(path.join(PROD, 'env/world4/mcp-public.env.example'), 'utf8'), new RegExp(`^#?WYLLS_MCP_PUBLIC_SHARED_RANGES=/etc/wylls/${target}$`, 'm'));
