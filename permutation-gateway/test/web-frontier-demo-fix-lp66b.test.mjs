@@ -137,7 +137,7 @@ test('Q-LP66-3 (a) + Q-LP66-1 (a): "Best: nearest" on ties; the card line "Best 
   for (const s of [P.plotBestLine(FS, 0), P.plotBestLine(FS, 5), P.plotTileWords(FS, 0, FS.plots.options[0][0]), String(P.plotPickCard(FS))]) assert.ok(!/season|\bAI\b|[ぁ-んァ-ン一-龯]/.test(s), s);
   setLang('ja');
   assert.match(P.plotTileWords(FS, 0, FS.plots.options[0][0]), /。いちばん良いマス：いちばん近い$/);
-  assert.equal(P.plotBestLine(FS, 0), 'いちばん良いマス（いちばん近い）：草原 +15/\u2060時');
+  assert.equal(P.plotBestLine(FS, 0), 'いちばん良いマス（いちばん近い）：草原 +15/時');
   assert.equal(P.plotBestLine(FS, 5), '空いているマスがありません');
   FS.buildPick = { item: 4, token: 3 };
   assert.match(String(P.plotPickCard(FS)), /<span class="plot-best">いちばん良い：いちばん近い<\/span>/);
@@ -176,7 +176,7 @@ test('Q-LP66-1 (a): the page — a Build press with no tile goes the quick butto
   assert.match(ctl, /if \(!r \|\| r\.ok === false\) return failed\(\{ code: 'PlotRule', retry: false, text: \(\) => plotRefusalText\(r\?\.refused, item(?:, !!FS\.sample\?\.smallStart)?\) \}\);/, 'the refusal is a failed() notice');
   const hold = src('../../permutation-server/web/frontier/screens/holding.mjs');
   assert.match(hold, /plot = FS && c\.kind === 'building' && plotsOn\(FS\) \? \{ line: plotBestLine\(FS, c\.item\), none: plotNoTile\(FS, c\.item\) \}/);
-  assert.match(hold, /<span class="br-plot\$\{plot\.none \? ' br-plot-none' : ''\}">\$\{plot\.line\}<\/span>/);
+  assert.match(hold, /<span class="br-plot\$\{plot\.none \? ' br-plot-none' : ''\}">\$\{unitKept\(plot\.line\)\}<\/span>/);
   assert.equal((hold.match(/buildRow\(c, whyOf\(c\), m\.have, FS[,)]/g) ?? []).length, 2, 'both lists (shown and the "Other buildings" fold)');
   const { idleUses } = await import('../../permutation-server/web/frontier/hud/outlook.mjs');
   const m = { have: [0, 900, 900, 900, 900, 900], offers: [0, 3, 5].map(item => ({ item, short: [], blocks: [] })) };

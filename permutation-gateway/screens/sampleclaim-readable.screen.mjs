@@ -152,7 +152,7 @@ describe('the claim card of the demo', { concurrency: 4 }, () => { for (const [i
     page.on('pageerror', e => errors.push(String(e)));
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
     await page.bringToFront();
-    await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`);
+    await page.goto(`${NK.pageBase(portOf(s))}/frontier/index.html`, { timeout: 60_000 });
     await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     if (process.env.CSS) await page.evaluate(css => { const x = new CSSStyleSheet(); x.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, x]; }, process.env.CSS);

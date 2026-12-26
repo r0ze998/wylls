@@ -194,7 +194,7 @@ describe('the prototype rule "banners"', { concurrency: 4 }, () => { for (const 
     const page = await ctx.newPage(), errors = [], posts = [], found = [], log = {}; page.on('pageerror', e => errors.push(`${e.stack}`.slice(0, 400)));
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
     if (SCREEN_FILE) await page.route('**/frontier/hud/proto.mjs*', async r => r.fulfill({ contentType: 'text/javascript', body: await readFile(SCREEN_FILE) }));
-    await page.goto(`${NK.pageBase(port)}/frontier/index.html`);
+    await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
     await until(page, async () => { const { FS } = await import('/frontier/fstate.mjs'); return document.body.dataset.stage !== 'loading' && FS.proto?.me && FS.proto.standings && FS.proto.lands.size >= 3 && FS.holdings?.length && FS.provinces.has('2,0') && FS.provinces.has('1,1'); }, null, { timeout: 60_000 });
     await page.waitForTimeout(1500);
     const states = Object.entries(STATES).filter(([s, [, , only]]) => (!ONLY || ONLY.includes(s)) && (!only || phone));
