@@ -450,25 +450,33 @@ test('an acknowledged submission also pauses fresh writes until finalized', asyn
   assert.equal(chain.sent.length, 2);
 });
 
-test('a durable-attempt save failure never calls RPC and pauses new writes in this process', async () => {
+// (until 2026-12-26 such an order was answered as one that may still land: charged, its payer held back, its signature named)
+test('a durable-attempt save failure never calls RPC: the answer says so, nothing is charged or held back, and the same bytes go once it can be saved', async () => {
   const chain = fakeChain();
   const r = relay({ chain });
   const save = r.store.save;
+  let full = true;
   r.store.save = () => {
-    if (Object.values(r.store.state.relayPending ?? {}).some(x => x.status === 'unknown')) throw new Error('disk unavailable');
+    if (full && Object.values(r.store.state.relayPending ?? {}).some(x => x.status === 'unknown')) throw new Error('disk unavailable');
     save();
   };
+  const left = async () => (await call(r.public, 'GET', `/f/quota?citizen=${A.citizen(wallet.publicKey.toBase58())}`, { ip: '203.0.113.9' })).json.left;
   const feePayer = await feePayerOf(r);
   const tx = playerTx({ name: 'Harvest', feePayer });
-  const first = await call(r.public, 'POST', '/f/relay', { body: { tx }, ip: '203.0.113.9' });
-  assert.equal(first.status, 503, JSON.stringify(first.json));
-  assert.equal(first.json.code, 'RelayPending');
-  assert.equal(chain.sent.length, 0);
-  assert.equal(Object.values(r.store.state.relayPending)[0].status, 'unknown');
-  assert.equal((await call(r.public, 'GET', `/f/quota?citizen=${A.citizen(wallet.publicKey.toBase58())}`, { ip: '203.0.113.9' })).json.left, 39, 'the process conservatively retains its charge');
   const fresh = playerTx({ name: 'Harvest', feePayer, recentBlockhash: Keypair.generate().publicKey.toBase58() });
-  assert.equal((await call(r.public, 'POST', '/f/relay', { body: { tx: fresh }, ip: '203.0.113.9' })).json.code, 'RelayPending');
-  assert.equal(chain.sent.length, 0);
+  for (const bytes of [tx, fresh]) {
+    const refused = await call(r.public, 'POST', '/f/relay', { body: { tx: bytes }, ip: '203.0.113.9' });
+    assert.equal(refused.status, 503, JSON.stringify(refused.json));
+    assert.deepEqual([refused.json.code, refused.json.signature], ['SponsorActBookUnavailable', undefined]);
+    assert.equal(chain.sent.length, 0);
+    assert.deepEqual(r.store.state.relayPending, {});
+    assert.equal(await left(), 40, 'nothing was sent, so nothing is charged');
+  }
+  full = false;
+  const sent = await call(r.public, 'POST', '/f/relay', { body: { tx }, ip: '203.0.113.9' });
+  assert.equal(sent.json.ok, true, JSON.stringify(sent.json));
+  assert.equal(chain.sent.length, 1);
+  assert.equal(await left(), 39);
 });
 
 test('a pre-send blockhash failure refunds quota and permits the same bytes later', async () => {

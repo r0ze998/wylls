@@ -436,6 +436,9 @@ Every `POST /f/join` and `POST /f/relay` is written to the state file before its
 the chain's answer is final (`landed`, `failed`) or it is proven that it can never land (`expired`: past its lifetime, and
 the RPC shows it holds the history of that time and has no such transaction). Time alone closes nothing.
 
+- If the record cannot be written (a full disk), nothing is sent or counted, and the answer says so: 503
+  `SponsorBookUnavailable`, `SponsorVillageBookUnavailable` or `SponsorActBookUnavailable`, on the operator's own listener
+  too. The same transaction may be sent again.
 - An open record holds back **its own payer** only (503 `RelayPending`). `GET /f/relay` hands out another payer meanwhile,
   and starts one shared status read (at most every 10 s) that closes what has become final.
 - A record from before 2026-12-21 names no payer and holds back **all** of them while it is open. It closes the same way.
