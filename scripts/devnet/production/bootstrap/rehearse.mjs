@@ -31,8 +31,8 @@ import { listFiles, NPM_DIRS, RESTART_ORDER, SOURCE_PATHS, writeSums } from '../
 import { ORDER, STATE } from './move-lib.mjs';
 import { fakeOpenssl, madeUpPair } from './rehearsal/fake-openssl.mjs';
 import { fakeSystem, freshRoot } from './rehearsal/fake-system.mjs';
-import { filledIn, madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
-import { BROKEN, OLDER } from './rehearsal/other-releases.mjs';
+import { madeUpBundle, marches, oldMachine, sha } from './rehearsal/made-up-state.mjs';
+import { BROKEN, filledIn, OLDER } from './rehearsal/other-releases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../../../..');
 // One rehearsal has a block of 200 ports to itself: the world's own (411xx, 412xx), moved up by `shift`. The blocks lie outside the range

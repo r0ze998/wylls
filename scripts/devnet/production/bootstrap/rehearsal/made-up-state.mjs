@@ -12,8 +12,6 @@ let n = 0;
 /** Never the same twice: two bundles must be seen to be two. */
 const another = () => `${process.pid}-${++n}`;
 
-/** The terms or the privacy page with an answer in each blank: a release with one left is refused (pageProblems in release-files.mjs), and the operator's answers are not the rehearsal's to wait for. */
-export const filledIn = (html) => html.replace(/<mark data-blank[^>]*>[^<]*<\/mark>/g, 'made up');
 /** A small real SQLite file with a made-up march in it. */
 function madeUpJournal(f) { const r = spawnSync('sqlite3', [f, `pragma journal_mode=wal; create table march(id integer primary key, note text); insert into march(note) values ('made up ${another()}'); pragma journal_mode=delete;`], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`sqlite3: ${r.stderr}`); for (const x of ['-wal', '-shm']) fs.rmSync(f + x, { force: true }); fs.chmodSync(f, 0o600); }
 /** What the keeper has read of the chain, as its store looks (frontier-node/crates/findex/src/archive.rs): the records, and the list that names their files. */

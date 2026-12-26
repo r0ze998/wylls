@@ -8,3 +8,5 @@ export const OLDER = Object.freeze({
 });
 /** Its herald's unit fails before the program starts. */
 export const BROKEN = Object.freeze({ [`${UNITS}/wylls-herald.service`]: (t) => t.replace(/^ExecStart=/m, 'ExecStartPre=/usr/bin/false\nExecStart=') });
+/** The terms or the privacy page with an answer in each blank: a release with one left is refused (pageProblems in release-files.mjs), and the operator's answers are not the rehearsal's to wait for. */
+export const filledIn = (html) => html.replace(/<mark data-blank[^>]*>[^<]*<\/mark>/g, 'made up');

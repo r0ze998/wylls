@@ -6,8 +6,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HOST_SCRIPTS, KEEPER_REPORT, PAGE_DIR, UNIT_DIR, compareFiles, halfStages, keepOld, keeperKnows, keeperReportFits, leftBehind, pageProblems, putFiles, writeWhole } from '../production/release-files.mjs';
-import { filledIn } from '../production/bootstrap/rehearsal/made-up-state.mjs';
-import { BROKEN, OLDER } from '../production/bootstrap/rehearsal/other-releases.mjs';
+import { BROKEN, filledIn, OLDER } from '../production/bootstrap/rehearsal/other-releases.mjs'; // (not made-up-state.mjs: that starts sqlite3, and CI leaves out a test that starts programs until somebody has reviewed it)
 
 const PROD = fileURLToPath(new URL('../production', import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'release-files-'));
 after(() => fs.rmSync(T, { recursive: true, force: true }));
