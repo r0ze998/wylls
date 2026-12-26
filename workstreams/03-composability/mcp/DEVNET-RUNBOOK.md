@@ -177,7 +177,8 @@ needs a domain the operator owns (§3). Until then no document names one.
    **Stop play for good**: remove the `WYLLS_MCP_PUBLIC_PLAY*` and `WYLLS_MCP_PUBLIC_GATEWAY` lines and restart.
 8. **Watch**: the audit log per tool and outcome (`PlayDailyCap`, `PlayRateLimited`, `SessionCap`, `TooManySessions`,
    `WritesPaused`), and `<state>/mcp.log` for `audit: … lines could not be written` (a full disk; `mcp.log` usually lies
-   on it too, and the line is then missing until there is room: look at `df` as well); the gateway's sponsor book
+   on it too, and that line is then lost: once there is room, `audit: lines are written again; … were lost` comes, so look for
+   both, and at `df`); the gateway's sponsor book
    (`GET /f/sponsor/join` on its public listener: `available`), whose caps are the money bound. This server's caps live in memory: a restart starts its UTC day again.
 9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
    `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway
