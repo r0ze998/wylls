@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, meant, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, meant, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { decide } from '../alert.mjs';
@@ -22,6 +22,16 @@ const args = (...more) => parseArgs(['--world', '4', '--state', '/made-up/state.
 const quietIo = (over = {}) => ({ now: () => NOW, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, cert: async () => ({ validTo: (NOW + 60 * 86400) * 1000, authorized: true }), ...over });
 const PAGE = '<!doctype html>\n<html lang="ja"><title>made up</title></html>';
 const healthy = () => freezeWorld({ lateFrom: Infinity, stopAt: Infinity });
+
+test('whose fault is it that turns are late? The herald is blamed only when it shows clearly more than the chain does', () => {
+  const says = (chain, herald) => { const r = blameCheck({ chainNexts: chain === null ? [] : [100 - chain, 99], heraldNexts: herald === null ? [] : [100 - herald, 99], clock: 100 }); assert.equal(r.key, 'turns.cause'); return `${r.level} ${/画面用のサーバー/.test(r.ja) ? 'herald' : /キーパー/.test(r.ja) ? 'keeper' : 'nobody'}${r.herald ? ' marked' : ''}`; };
+  // a keeper that died in a healthy world: after 25 minutes both show the same few turns (or one more, when a turn began in between)
+  for (const [c, h] of [[3, 3], [4, 4], [5, 5], [5, 6], [2, 3]]) assert.equal(says(c, h), 'WARN keeper', `chain ${c}, herald ${h}`);
+  assert.deepEqual([says(6, 7), says(11, 12), says(12, 12), says(40, 41)], ['WARN keeper', 'WARN keeper', 'FAIL keeper', 'FAIL keeper']);
+  for (const [c, h] of [[1, 12], [5, 7], [2, 30], [1, 2], [3, null]]) assert.equal(says(c, h), 'WARN herald marked', `chain ${c}, herald ${h}`);
+  assert.equal(says(8, 30), 'WARN keeper', 'both are late: without the keeper no turn is settled at all');
+  assert.equal(says(null, 12), 'WARN nobody');
+});
 
 test('the world files: right program, season address and loopback herald; another cluster or season is refused', () => {
   for (const [n, port] of [['4', 41240], ['3', 41140]]) {

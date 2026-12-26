@@ -100,7 +100,7 @@ test('"nobody can say yet" puts the reminder off for an hour at most: with looks
 });
 
 test('the herald is late, not the keeper: the alarm says so in the same message, at night too, and sends nobody to the keeper', async () => {
-  const H = [c('OK', T.advance), c('FAIL', T.behind), c('OK', T.posted), c('WARN', T.cause)], LOG = /画面用サーバー（ヘラルド）の記録を見てください/, PURSE = /キーパー）の財布の残り/;
+  const H = [c('OK', T.advance), c('FAIL', T.behind), c('OK', T.posted), { ...c('WARN', T.cause), herald: true }], LOG = /画面用サーバー（ヘラルド）の記録を見てください/, PURSE = /キーパー）の財布の残り/;
   for (const from of [NOON, NIGHT]) {
     const r = await runs(x(74, H), { from }); assert.deepEqual(heard(r), ['0: 対応が必要です behind 早めに確認してください cause', `72: ${STILL} behind 早めに確認してください cause`]);
     assert.match(r.sent[0].body, LOG); assert.doesNotMatch(r.sent[0].body, PURSE);
@@ -108,6 +108,19 @@ test('the herald is late, not the keeper: the alarm says so in the same message,
   // known only after the alarm (the chain gave no answer at first): as every warning, from the third look, by day
   assert.deepEqual(heard(await runs([H.slice(0, 3), ...x(6, H)])), ['0: 対応が必要です behind', '3: 早めに確認してください cause']);
   assert.match((await runs([STANDS])).sent[0].body, PURSE);
+  // the same line as a warning about the keeper (a few turns late on the chain too), or about nobody: it is no news beside the alarm, and the hint stays
+  const K = await runs(x(74, [...H.slice(0, 3), c('WARN', T.cause)])); assert.deepEqual(heard(K), ['0: 対応が必要です behind', `72: ${STILL} behind`]);
+  assert.match(K.sent[0].body, PURSE); assert.doesNotMatch(K.sent[0].body, LOG);
+});
+
+test('a repair that goes on for many hours: a look that cannot say yet (the Mac was asleep, the keeper was started again) wakes nobody; an hour later it is known', async () => {
+  const go = [...x(3, STANDS), ...x(10, BEGINS), ...x(100, CATCHES)], first = ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`]; // 9 hours after the alarm, in the night
+  const from = NIGHT - 5 * 3600, told = async (...more) => heard(await runs([...go, ...more.flat()], { from })).slice(2);
+  assert.deepEqual(heard(await runs(go, { from })), first);
+  assert.deepEqual(await told(x(58, CATCHES)), [`120: ${NOTE} catchup`]);
+  assert.deepEqual(await told(x(9, BEGINS), x(20, CATCHES), x(9, BEGINS), x(20, CATCHES)), [`124: ${NOTE} catchup`], 'the note of the morning alone, as if nothing had been');
+  assert.deepEqual(await told(x(9, BEGINS), x(3, SLOW)), ['122: 対応が必要です behind cause'], 'it is not enough: said as soon as it is known');
+  assert.deepEqual(await told(x(20, BEGINS)), ['125: 対応が必要です behind cause'], 'nobody can say for an hour: said then');
 });
 
 test('a repair that fails is an alarm like a new one, at any hour: it stops, it slows down, it stops before anybody was told that it goes well', async () => {

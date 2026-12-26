@@ -216,12 +216,17 @@ export function ingestCheck(status, now) {
     lv === 'OK' ? 'サーバーはチェーンを読めています' : `サーバーがチェーンを読めていません（${g.state ?? '?'}${g.failures ? `、失敗${g.failures}回` : ''}${alarms.length ? `、警報 ${alarms.join(' ')}` : ''}）`);
 }
 
-/** The same question asked of the chain (one getProgramAccounts), only when the herald looks late: who stopped, keeper or herald? */
+/**
+ * The same question asked of the chain (one getProgramAccounts), only when the herald looks late: who stopped, keeper or herald? A keeper that has
+ * just died is few turns late on the chain too, so the herald is blamed only for what the chain does not show: two turns or more (one may
+ * begin between the two readings), or a chain on which nothing is late. That line carries `herald: true` (alert.mjs goes by it, never by the level).
+ */
 export function blameCheck({ chainNexts, heraldNexts = [], clock, limits = DEFAULT_LIMITS.turns }) {
   if (!chainNexts.length) return check('WARN', 'turns.cause', 'the chain shows no province of this world', 'チェーンにこの世界の土地が見つかりません');
   const c = clock - Math.min(...chainNexts), h = heraldNexts.length ? clock - Math.min(...heraldNexts) : null;
-  if (c >= limits.behind.warn) return check(atLeast(c, limits.behind), 'turns.cause', `on chain too the furthest province is ${c} turns behind: the KEEPER does not settle (money, RPC or process)`, `チェーン上でも${c}ターン遅れ。キーパー（ターンを進める係）が止まっているか、財布が空です`);
-  return check('WARN', 'turns.cause', `on chain the furthest province is only ${c} turns behind${h === null ? '' : `, the herald shows ${h}`}: the HERALD is late, not the keeper`, `チェーン上の遅れは${c}ターンだけ。遅れているのは画面用のサーバーです`);
+  const herald = c < limits.behind.warn && (h === null || h - c >= 2 || c < 2);
+  if (!herald) return check(worst(['WARN', atLeast(c, limits.behind)]), 'turns.cause', `on chain too the furthest province is ${c} turns behind: the KEEPER does not settle (money, RPC or process)`, `チェーン上でも${c}ターン遅れ。キーパー（ターンを進める係）が止まっているか、財布が空です`);
+  return { ...check('WARN', 'turns.cause', `on chain the furthest province is only ${c} turns behind${h === null ? '' : `, the herald shows ${h}`}: the HERALD is late, not the keeper`, `チェーン上の遅れは${c}ターンだけ。遅れているのは画面用のサーバーです`), herald };
 }
 
 // ---------------------------------------------------------------------------------------------------- money

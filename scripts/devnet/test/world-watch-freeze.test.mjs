@@ -14,7 +14,7 @@ const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) });
 const CHANNEL = { WYLLS_ALERT_FORMAT: 'slack', WYLLS_ALERT_URL: 'https://hooks.example.test/T000/SECRET' };
 
 /** Look every 5 minutes from `from` to `to`; → what a person was sent, the first minute of every not-OK check, and what the chain was asked. `/alert-state` is alert.mjs's memory. */
-async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse } = {}) {
+async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse, asleep = [0, 0] } = {}) {
   const clock = { now: 0 };
   let memory = null;
   const calls = [], herald = heraldFetch(world, clock), chain = chainFetch(world, clock, { sol, calls });
@@ -23,7 +23,7 @@ async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null
     fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {}, asked = [];
   let state = null, report = null;
-  for (let m = from; m <= to; m += 5) {
+  for (let m = from; m <= to; m += 5) if (m <= asleep[0] || m >= asleep[1]) {
     clock.now = GENESIS + m * 60;
     const r = await watch(o, WORLD, state, io);
     ({ state, report } = r); asked.push(...calls.splice(0).map((method) => [m, method]));
@@ -68,6 +68,16 @@ test('a keeper that dies in a healthy world is told within half an hour', async 
   const { sent } = await replay(freezeWorld({ lateFrom: Infinity, stopAt: 300 }), { to: 360 });
   const alarm = alarms(sent)[0];
   assert.ok(alarm && alarm.minute > 300 && alarm.minute <= 330, `told at minute ${alarm?.minute}, the keeper died at 300`);
+});
+
+test('who is to be looked at: the keeper that died, or the herald that no longer follows the chain', async () => {
+  const LOG = /画面用サーバー（ヘラルド）の記録を見てください/, PURSE = /キーパー）の財布の残り/, HERALD = /遅れているのは画面用のサーバーです/;
+  const died = alarms((await replay(freezeWorld({ lateFrom: Infinity, stopAt: 300 }), { to: 420, ...RPC })).sent);
+  assert.ok(died.length && died[0].minute <= 330); for (const { text } of died) { assert.match(text, PURSE); assert.doesNotMatch(text, HERALD); assert.doesNotMatch(text, LOG); }
+  // the keeper works on; what the herald shows of the land and the seeds is of minute 300 for ever
+  const world = freezeWorld({ lateFrom: Infinity, stopAt: Infinity }), old = heraldFetch(world, { now: GENESIS + 300 * 60 });
+  const stuck = alarms((await replay(world, { to: 420, ...RPC, door: (now, url) => (now > GENESIS + 300 * 60 && /\/h\/(province|bell)\//.test(url) ? old(url) : null) })).sent);
+  assert.ok(stuck.length && stuck[0].minute <= 330); assert.match(stuck[0].text, HERALD); assert.match(stuck[0].text, LOG); for (const { text } of stuck) assert.doesNotMatch(text, PURSE);
 });
 
 test('a healthy day: 288 looks, not one alarm', async () => {
@@ -115,6 +125,11 @@ test('while it is repaired: a note within the hour, a silent night, and "over" o
   const slow = await replay(mend({ seedsAfter: 70 }), { from: MENDED - 60, to: MENDED + 300, ...RPC }); assert.equal(slow.first['WARN turns.posted'], MENDED + notes[0] - 10); assert.deepEqual(news(slow.sent).filter(([m]) => m >= 0), after.filter(([m]) => m <= 300));
   // nobody asks the chain whose fault it is: a big question, and the repair needs the RPC for itself
   assert.ok(asked.some(([m, method]) => m < MENDED && method === 'getProgramAccounts')); assert.deepEqual(asked.filter(([m, method]) => m > MENDED + 60 && method === 'getProgramAccounts'), []);
+});
+
+test('while it is repaired: the Mac sleeps for an hour and a half in the night, and nobody is woken when it looks again', async () => {
+  const o = { from: MENDED - 60, to: MENDED + 1100, ...RPC }, late = async (more) => news((await replay(mend(), { ...o, ...more })).sent).filter(([m]) => m >= 120);
+  assert.deepEqual(await late({ asleep: [MENDED + 480, MENDED + 570] }), await late({}));
 });
 
 test('while it is repaired: turns that stop going up are told within half an hour, in the night too', async () => {

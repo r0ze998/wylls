@@ -43,7 +43,7 @@ const NEEDS_TWO = /^(public|gateway|mcp|herald\.answer|turns\.read|process|servi
 const MAX_TEXT = 1800; // Discord takes 2000 characters
 /** The note that stands in the place of "turns are late" while they are made up. */
 const NOTE = 'turns.catchup';
-/** Whose fault it is that turns are late. As a warning it says: not the keeper's (blameCheck). */
+/** Whose fault it is that turns are late. With `herald: true` it says: the herald's, not the keeper's (blameCheck). */
 const CAUSE = 'turns.cause';
 /** Looks (half an hour): what goes on for so long goes on. A keeper that settles one turn and stops again is told as well for less. */
 const STEADY = 6;
@@ -67,12 +67,13 @@ const said = (c) => { const dry = (t) => String(t).replace(/\d[\d.,]*(?=\s*SOL\b
 
 /**
  * What is new since the last message? `mem` = {open: {key: {since, runs, told, gone, end?, tried?, well?, due?, calmed?, detail, ja}}, warned:
- * {key: {at, runs}}}. → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?, more?, caught?}], mem}: the memory BEFORE
+ * {key: {at, runs}}}. → {items: [{kind: 'fail'|'still'|'over'|'warn'|'note', key, detail, ja, since, late?, more?, caught?, herald?}], mem}: the memory BEFORE
  * anything is told; settle() marks the items told once they were delivered, notTaken() the ones that a dead channel refused. `late` = an
  * "over" whose beginning was never told: how long it lasted (seconds). `more` = something else that was told is still open. `caught` = the
  * world was late and no longer is.
  * `well` = looks in which it was all right although it is not over (another line says that the world is still late); `due` = looks since turns go up
- * again: a word on whether that is enough is owed; `calmed` = the last thing a person heard was the note.
+ * again: a word on whether that is enough is owed; `calmed` = the last thing a person heard was the note. `mem.waits` = since when nobody can say
+ * whether the turns go up fast enough (null: it can be said).
  */
 export function decide(report, mem, now) {
   const open = structuredClone(mem?.open ?? {}), warned = structuredClone(mem?.warned ?? {});
@@ -83,14 +84,15 @@ export function decide(report, mem, now) {
   const lateNow = [...fails.keys(), ...warns.keys()].some(late), tooSoon = report.checks.some((c) => c.tooSoon);
   // (the lines of a late world are told again together: when it is time for the first of them)
   const lateTold = Math.min(...[...fails.keys()].filter(late).map((k) => open[k]?.told ?? Infinity));
+  const waits = tooSoon ? mem?.waits ?? now : null;
   for (const [key, c] of fails) {
     const e = open[key] = { since: now, runs: 0, told: null, ...open[key], gone: 0, ...said(c) };
     // it was all right again, and nobody was told so because the world was still late: this is a new trouble
     if (e.well >= STEADY) Object.assign(e, { since: now, runs: 0, told: null });
     delete e.well; e.runs += 1;
     // turns go up again, and within the hour it is known whether that is enough: one word then, none now. (Looks that are far
-    // apart may never know it: the reminder waits an hour at most)
-    if (tooSoon && late(key) && e.told !== null && now - lateTold < REMIND_S + HOUR) { e.due = (e.due ?? 0) + 1; continue; }
+    // apart may never know it: the reminder waits an hour at most. So does what comes when the last alarm is long past: a repair in the night)
+    if (tooSoon && late(key) && e.told !== null && (now - lateTold < REMIND_S + HOUR || now - waits < HOUR)) { e.due = (e.due ?? 0) + 1; continue; }
     if (e.due < STEADY) delete e.due;
     if (e.told === null ? e.runs >= (NEEDS_TWO.test(key) ? 2 : 1) : e.calmed || e.due || now - (late(key) ? lateTold : e.told) >= REMIND_S) items.push({ kind: e.told === null || e.calmed ? 'fail' : 'still', key, detail: e.detail, ja: e.ja, since: e.since });
   }
@@ -113,12 +115,12 @@ export function decide(report, mem, now) {
     w.runs += 1;
     // (one trouble: while it is told as a FAIL, or a note stands for it, a warning about another of its lines is no news.
     // But "the herald is late, not the keeper" is: it goes out with the alarm, which would send a person to the wrong place)
-    const cause = key === CAUSE, along = cause && items.some((i) => late(i.key) && (i.kind === 'fail' || i.kind === 'still'));
+    const cause = key === CAUSE && c.herald === true, along = cause && items.some((i) => late(i.key) && (i.kind === 'fail' || i.kind === 'still'));
     if (late(key) && key !== NOTE && (warns.has(NOTE) || (!cause && [...fails.keys()].some(late)))) continue;
     // the note is the word that somebody waits for who has heard the alarm: it comes at any hour. (Told before, and nobody has started anything
     // since? Then it wavers, and must last an hour first)
     const note = key === NOTE, told = note ? Object.entries(open).filter(([k, e]) => late(k) && e.told !== null).map(([, e]) => e) : [], awaited = told.some((e) => !e.calmed);
-    if (along || w.runs >= (note && w.at !== null && !told.some((e) => e.due) ? 12 : 3) && (awaited || (hour >= 8 && hour < 22 && (w.at === null || now - w.at >= (note ? REMIND_S : WARN_EVERY_S))))) items.push({ kind: note ? 'note' : 'warn', key, ...said(c), since: now });
+    if (along || w.runs >= (note && w.at !== null && !told.some((e) => e.due) ? 12 : 3) && (awaited || (hour >= 8 && hour < 22 && (w.at === null || now - w.at >= (note ? REMIND_S : WARN_EVERY_S))))) items.push({ kind: note ? 'note' : 'warn', key, ...said(c), since: now, ...(cause ? { herald: true } : {}) });
   }
   // (a warning that comes and goes is still told once a day only)
   if (!report.blind) for (const [key, w] of Object.entries(warned)) if (!warns.has(key)) { if (w.at === null || now - w.at >= WARN_EVERY_S) delete warned[key]; else w.runs = 0; }
@@ -126,7 +128,7 @@ export function decide(report, mem, now) {
   const has = (k, ...kinds) => items.some((i) => i.key === k && kinds.includes(i.kind));
   const known = Object.entries(open).filter(([k, e]) => (e.told !== null || has(k, 'fail')) && !has(k, 'over')).map(([k]) => k);
   for (const i of items) if (i.kind === 'over' ? known.length : i.kind === 'note' && !known.every(late)) i.more = true;
-  return { items, mem: { open, warned } };
+  return { items, mem: { open, warned, waits } };
 }
 
 /** The items were delivered at `now`: remember it. */
@@ -169,7 +171,7 @@ const FIRST = {
 FIRST['turns.read'] = FIRST.herald;
 /** Items → {title, text, urgent}. The check's key is always there: the runbook and the log are searched by it. */
 export function compose({ items, label, now, lang = 'ja' }) {
-  const W = WORDS[lang], out = [], notKeeper = items.some((i) => i.key === CAUSE && i.kind === 'warn');
+  const W = WORDS[lang], out = [], notKeeper = items.some((i) => i.herald);
   const first = (key) => (notKeeper && late(key) ? FIRST.herald : FIRST[key] ?? FIRST[key.split('.')[0]]);
   for (const kind of ['fail', 'still', 'over', 'warn', 'note']) {
     const list = items.filter((i) => i.kind === kind);
