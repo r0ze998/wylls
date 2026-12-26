@@ -383,8 +383,7 @@ export async function openJudge({ herald, dir, program = null, deps = {}, log = 
       const answer = world4Answer(flagState, season, served);
       await writeAtomic(answerFile, JSON.stringify(answer));
       for (const [k, v] of Object.entries(errors)) log('world 4 judges: ' + k + ' read failed: ' + v);
-      const land = reading.facts && markerLandOf(reading.facts);
-      return { answer, events: fs.events, land: land && { rings: reading.rings, open: land.length, villages: villagesOf(land).length } };
+      return { answer, events: fs.events, land: reading.facts && { rings: reading.rings, open: reading.facts.length, villages: villagesOf(reading.facts).length } };
     },
   };
 }

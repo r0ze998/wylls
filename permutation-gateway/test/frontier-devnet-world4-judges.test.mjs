@@ -296,6 +296,10 @@ test('the marker: wherever on its land the first village stands, it is one march
     assert.ok(its.passable.includes(posted.tile) && posted.tile !== its.keepTile && its.sites.every(s => s.tile !== posted.tile), `tile ${posted.tile} of ${posted.p},${posted.q}`);
   }
   assert.equal(places, 77);
+  // (a town that stands on the very tile keeps the marker off it)
+  const facts = factsAt({ homes: [HOME] }), choose = f => stepJudges(null, { bell: null, facts: f, rings: 129, seed: LAND.genesisSeed }).marker.posted, one = choose(facts);
+  const other = choose(facts.map(f => (f.p === one.p && f.q === one.q ? { ...f, sites: f.sites.map(s => (s.state === 5 ? { ...s, tile: one.tile } : s)) } : f)));
+  assert.ok(other && `${other.p},${other.q},${other.tile}` !== `${one.p},${one.q},${one.tile}`);
 });
 
 test('the marker: its land is where the page sends the newcomers of every nation first, and a village anywhere else does not count', async () => {
@@ -403,13 +407,15 @@ test('the marker: it stands on ordinary land, also when the wide land is open be
   assert.equal(answer.wideFlags.flags.length, 8, 'the wide land is judged for its flags as before: the keep and the town of each');
 }));
 
-test('the marker: a node that refuses everything costs a look three minutes and few calls; what was served stays, and no line names a URL', () => inDir(async dir => {
+test('the marker: a node that refuses everything costs a look three minutes and few calls; what was served stays, in the archive too, and no line names a URL', () => inDir(async root => { for (const homes of [[], [HOME]]) {
   let closed = null;
-  const world = chainOf({ homes: [HOME] }), said = [], n = madeUpNode(() => world, () => closed), look = await judgeOn(n, dir, { log: m => said.push(m) }), first = await look();
+  const dir = path.join(root, String(homes.length)), world = chainOf({ homes }), said = [], n = madeUpNode(() => world, () => closed), look = await judgeOn(n, dir, { log: m => said.push(m) }), first = await look();
+  assert.equal(!!first.marker.posted, !!homes.length);
   for (const [most, fault] of [[15, r => r(429, {}, { 'Retry-After': '10' })], [15, r => r(503, {})], [1, r => r(429, {}, { 'Retry-After': '120' })]]) {
     closed = fault;
     const from = n.now(), { marker, asked } = await look();
     assert.deepEqual(marker, first.marker);
+    assert.deepEqual((await replayArchive(path.join(dir, ARCHIVE_FILE))).answer.marker, marker);
     assert.ok(n.now() - from <= 185_000, `${(n.now() - from) / 1000} s`);
     assert.ok(asked.length <= most, `${asked.length} calls: the pauses grow`);
     n.sleep(120_000);
@@ -418,7 +424,7 @@ test('the marker: a node that refuses everything costs a look three minutes and 
   said.slice(0, 6).forEach((m, i) => assert.match(m, new RegExp(`^world 4 judges: ${kinds[i % 3]} read failed: rpc ${read[kinds[i % 3]]}: every RPC failed \\(rpc #1 HTTP (429|503)\\), asked \\d times$`)));
   assert.deepEqual(said.slice(6), kinds.map((k, i) => `world 4 judges: ${k} read failed: rpc ${read[k]}: every RPC failed (rpc #1 ${i ? 'asks to wait' : 'HTTP 429'})`));
   for (const m of said) assert.doesNotMatch(m, /SECRETISH|example/);
-}));
+} }));
 
 test('the RPC caller: a URL that names a time is left alone until then, the next one answers, and then it comes first again', async () => {
   let ms = 1_000_000, busy = true;
