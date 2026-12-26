@@ -19,6 +19,9 @@
 //   --public-host HOST       the address players open (no scheme) | --public-host-file FILE (a quick tunnel's changing name)
 //   --mcp-host HOST          the public MCP | --mcp-env FILE (its settings, mcp-public.env: WYLLS_MCP_PUBLIC_PORT= says where the server
 //                            itself is asked on this machine, WYLLS_MCP_PUBLIC_ORIGIN= the public address; ….invalid = it has none)
+//   --door-closed FILE       while a person keeps this file, the door is closed on purpose (its first line may say why): that nobody can
+//                            open the game is no trouble then, and what only players need may be off. On a server switching the
+//                            tunnel off says the same (`systemctl disable --now wylls-tunnel`)
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
 //   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
@@ -38,9 +41,9 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
-import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
-  overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
+import { parseSystemctlShow, switchedOff } from './production/status-view.mjs';
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
+  offLine, overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WORLD_SCHEMA = 'wylls-watch-world-v1';
@@ -77,9 +80,9 @@ export function loadWorld(which, read = (f) => fs.readFileSync(f, 'utf8')) {
 }
 
 export function parseArgs(argv) {
-  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, ps: null, units: null, jobs: null, logs: {},
+  const o = { world: null, state: null, json: false, wallets: null, publicHost: null, publicHostFile: null, mcpHost: null, mcpEnv: null, doorClosed: null, ps: null, units: null, jobs: null, logs: {},
     refusals: null, supervisor: null, judges: null, disk: null, backups: null, alertState: null, rpcUrlEnv: null, rpcHeaderFile: null, rpcFallbackPublic: false, rpc: true };
-  const named = { '--world': 'world', '--state': 'state', '--wallets': 'wallets', '--public-host': 'publicHost', '--public-host-file': 'publicHostFile', '--mcp-host': 'mcpHost', '--mcp-env': 'mcpEnv',
+  const named = { '--world': 'world', '--state': 'state', '--wallets': 'wallets', '--public-host': 'publicHost', '--public-host-file': 'publicHostFile', '--mcp-host': 'mcpHost', '--mcp-env': 'mcpEnv', '--door-closed': 'doorClosed',
     '--ps': 'ps', '--units': 'units', '--jobs': 'jobs', '--refusals': 'refusals', '--supervisor': 'supervisor', '--judges': 'judges', '--disk': 'disk', '--backups': 'backups', '--alert-state': 'alertState', '--rpc-url-env': 'rpcUrlEnv', '--rpc-header-file': 'rpcHeaderFile' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -279,8 +282,8 @@ async function chainPart(o, world, w, prev, now, x) {
   return { checks, funds, clock: clock && clockCheck({ ...clock, limits: world.limits.clockMin }) };
 }
 
-/** The world as its own herald shows it, and the door behind it. */
-async function worldPart(world, prev, now, x) {
+/** The world as its own herald shows it, and the door behind it. `off` = what does not run because the door is closed on purpose. */
+async function worldPart(world, prev, now, x, off) {
   const h = await readHerald(world, { fetch: x.fetch, now });
   if (!h.season) return { h, late: false, turns: prev?.turns ?? null, checks: [line('FAIL', 'herald.answer', `the herald of ${world.label} does not answer: ${h.why.en}`, `${world.label}の画面用サーバーが答えません: ${h.why.ja}`)] };
   const id = identityCheck({ season: h.season, program: world.program, seasonAddress: world.seasonAddress, label: world.label });
@@ -291,10 +294,10 @@ async function worldPart(world, prev, now, x) {
   const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status, late), ...keeperChecks(h.status, world.limits.days), lost.check].filter(Boolean);
   if (h.unread > 0 && !checks.some((c) => c.key === 'turns.read')) checks.push(line('WARN', 'turns.read', `${h.unread} of the herald's land and seed pages gave no answer this time`, `画面用サーバーの土地や乱数のページのうち${h.unread}件が読めませんでした`));
   // the players' door (herald → gateway): does it answer, can a newcomer start for free now, and does it still reach the chain?
-  const door = doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });
+  const door = off.has('gateway') ? offLine('gateway.answer', 'the gateway', '命令の受付（ゲートウェイ）') : doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });
   checks.push(door);
   let doorChain = prev?.door ?? null;
-  if (door.level !== 'FAIL') { const c = doorChainCheck({ r: await get(x.fetch, `${world.herald}/gw/f/relay`, { seconds: 15 }), prev: doorChain, now }); checks.push(c.check); doorChain = c.rec; }
+  if (door.level !== 'FAIL' && !door.meant) { const c = doorChainCheck({ r: await get(x.fetch, `${world.herald}/gw/f/relay`, { seconds: 15 }), prev: doorChain, now }); checks.push(c.check); doorChain = c.rec; }
   // (late: null = it is catching up. Nobody needs to ask whose fault it is, and the repair needs the RPC for itself)
   return { h, late: t.catching ? null : late, catching: !!t.catching, turns: t.rec, door: doorChain, marches: lost.rec, checks };
 }
@@ -302,15 +305,17 @@ async function worldPart(world, prev, now, x) {
 /** A public-host file holds what the herald's --public-host takes, "127.0.0.1,name.example": the first name that is not this machine. */
 export const publicName = (text) => String(text).split(/[,\s]+/).map((s) => s.replace(/^https?:\/\//i, '').replace(/[/:].*$/, '')).find((s) => s && !/^(localhost$|127\.|\[)/i.test(s)) ?? '';
 
-/** What a stranger sees: the public page, the world behind it, the MCP, the certificates. */
-async function publicPart(o, world, now, x) {
-  const checks = [];
+/** What a stranger sees: the public page, the world behind it, the MCP, the certificates. `shut` = the door is closed on purpose, `off` = what does not run because of it. → {checks, voided} */
+async function publicPart(o, world, now, x, { shut, off }) {
+  const checks = []; let voided = null;
   const named = (file, key, ja) => { try { return x.read(file); } catch (e) { checks.push(line('FAIL', key, `cannot read ${path.basename(file)} (${e.code ?? 'error'})`, `${ja}のファイルが読めません`)); return null; } };
   const page = async (host) => {
     if (!HOST.test(host)) { checks.push(line('FAIL', 'public.page', 'the public address is empty or not a host name: there is no way in', '公開アドレスが空です。外から入れません')); return; }
     // the game itself, where the herald's `/` sends a visitor (server.rs GAME_HOME)
     const url = `https://${host}/frontier/frontier/`;
     const r = await get(x.fetch, url, { seconds: 15 });
+    if (shut && r.ok && r.html && forgotten(shut, now)) { checks.push(forgottenMark(shut)); voided = shut.at; shut = null; }
+    if (shut) { checks.push(closedLine('public.page', shut)); return; }
     if (r.ok && !r.html) checks.push(line('FAIL', 'public.page', `the public page ${url} answers, but not with the game's page`, '公開アドレスは答えますが、ゲームのページではありません'));
     else checks.push(reachCheck({ key: 'public.page', name: 'the public page', ja: '公開ページ', url, r }));
     if (r.error) return;
@@ -327,24 +332,35 @@ async function publicPart(o, world, now, x) {
   };
   if (o.publicHost) await page(o.publicHost);
   else if (o.publicHostFile) { const t = named(o.publicHostFile, 'public.page', '公開アドレス'); if (t !== null) await page(publicName(t)); }
+  else if (shut) checks.push(closedLine('public.page', shut));
   else checks.push(line('WARN', 'public.page', 'no public address given: whether strangers can open the game is not checked', '公開アドレスの指定がなく、外から開けるか確認していません'));
-  if (o.mcpHost) await mcp(o.mcpHost);
+  if (o.mcpHost) await (shut ? checks.push(closedLine('public.mcp', shut)) : mcp(o.mcpHost));
   else if (o.mcpEnv) {
     const t = named(o.mcpEnv, 'public.mcp', 'MCPの設定');
     const host = t === null ? null : /^WYLLS_MCP_PUBLIC_ORIGIN=https:\/\/([^/\s]+)\s*$/m.exec(t)?.[1] ?? '';
     // the server itself first: dead, its public address is dead too, and that is one trouble, not two. (No port there: none is guessed.)
     const port = /^WYLLS_MCP_PUBLIC_PORT=(\d{1,5})\s*$/m.exec(t ?? '')?.[1], open = !/(^|\.)invalid$/i.test(host ?? '');
-    const own = port ? mcpCheck({ r: await get(x.fetch, `http://127.0.0.1:${port}/public/mcp`, { seconds: 8 }), open }) : null; if (own) checks.push(own);
-    if (host !== null && open && own?.level !== 'FAIL') { if (HOST.test(host)) await mcp(host); else checks.push(line('FAIL', 'public.mcp', 'WYLLS_MCP_PUBLIC_ORIGIN is not https://<host>', 'MCPの公開アドレスの設定が正しくありません')); }
+    const r = port && !off.has('mcp') ? await get(x.fetch, `http://127.0.0.1:${port}/public/mcp`, { seconds: 8 }) : null;
+    // (on a Mac no list says whether it runs: a port where nothing listens does)
+    const own = off.has('mcp') || (shut && r?.error?.cause?.code === 'ECONNREFUSED') ? offLine('mcp.answer', 'the MCP server', 'AI用の接続口（MCP）') : r && mcpCheck({ r, open }); if (own) checks.push(own);
+    if (host !== null && open && own?.level !== 'FAIL') { if (shut) checks.push(closedLine('public.mcp', shut)); else if (HOST.test(host)) await mcp(host); else checks.push(line('FAIL', 'public.mcp', 'WYLLS_MCP_PUBLIC_ORIGIN is not https://<host>', 'MCPの公開アドレスの設定が正しくありません')); }
   }
-  return checks;
+  return { checks, voided };
 }
 
-/** This machine: refused RPC calls, processes or services, residents, judges, free space, the alert channel. */
+/** This machine: refused RPC calls, processes or services, residents, judges, free space, the alert channel; and whether the door is closed on purpose (`shut`, `off`: publicPart). */
 function machinePart(o, world, prev, now, x) {
   const L = world.limits, checks = [], logs = { ...(prev?.logs ?? {}) }, processes = { ...(prev?.processes ?? {}) }, jobs = { ...(prev?.jobs ?? {}) }, services = { ...(prev?.services ?? {}) };
   let residents = prev?.residents ?? null;
   const named = (file, key, ja, level = 'FAIL') => { try { return x.read(file); } catch (e) { checks.push(line(level, key, `cannot read ${file === '-' ? 'stdin' : path.basename(file)} (${e.code ?? 'error'})`, `${ja}が読めません`)); return null; } };
+  /** A list of systemd's states, or null. */
+  const states = (file, key, ja) => { const t = file && named(file, key, ja); return typeof t === 'string' ? parseSystemctlShow(t) : null; };
+  const units = states(o.units, 'service.list', 'サービスの一覧'), off = new Set();
+  let mark = null;
+  if (o.doorClosed) try { mark = { at: x.mtime(o.doorClosed), why: x.read(o.doorClosed).split('\n')[0].replace(/[\p{C}]/gu, ' ').trim().slice(0, 100) }; } catch (e) { if (e.code !== 'ENOENT') checks.push(line('WARN', 'public.door', `cannot read ${path.basename(o.doorClosed)} (${e.code ?? 'error'}): it is not known whether the door is closed on purpose`, '「入口はわざと閉めてある」という印が読めません')); }
+  if (mark && mark.at === prev?.voided) { checks.push(forgottenMark(mark)); mark = null; }
+  const shut = closedDoor({ mark, tunnel: units?.find((u) => switchedOff(u) && u.Id === world.units?.find((s) => s.key === 'tunnel')?.unit) });
+  const seen = (spec, c) => { if (c.meant) off.add(spec.key); checks.push(c); };
   const counts = {};
   let span = prev?.logs && Object.keys(prev.logs).length ? now - prev.at : null;
   for (const [name, file] of Object.entries(o.logs)) try { const g = logGrowth(file, prev?.logs?.[name]); counts[name] = countRefusals(g.text); logs[name] = g.rec; } catch (e) { checks.push(line('WARN', `log.${name}`, `cannot read the ${name} log (${e.code ?? 'error'})`, `${name}の記録が読めません`)); }
@@ -355,34 +371,35 @@ function machinePart(o, world, prev, now, x) {
     if (t && !span) checks.push(line('WARN', 'rpc.refusals.read', 'the journal could not be read: refused RPC calls are not counted', 'サーバーの記録（journal）が読めず、RPCに断られた回数を数えられません'));
   }
   if (o.refusals || Object.keys(o.logs).length) checks.push(refusalsCheck({ counts, seconds: span, limits: L.refusalsPerHour }));
-  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of world.processes ?? []) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, restartMin: L.restartMin }); processes[spec.key] = r.rec; checks.push(r.check); } }
-  /** A list of systemd's states → each unit the world names, and any other that failed. */
-  const states = (file, key, ja, specs, one) => { const t = named(file, key, ja); if (t === null) return; const units = parseSystemctlShow(t); checks.push(...specs.map((spec) => one(spec, units)), ...strayChecks(units, specs)); };
-  if (o.units) states(o.units, 'service.list', 'サービスの一覧', world.units ?? [], (spec, units) => { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, limits: L.diesADay }); services[spec.key] = r.rec; return r.check; });
-  if (o.jobs) states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧', world.jobs ?? [], (spec, units) => { const r = jobCheck({ spec, units, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; return r.check; });
-  else if (o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
-  if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(r.check); }
+  if (o.ps) { const t = named(o.ps, 'process.list', '動いているプログラムの一覧'); if (t !== null) for (const spec of world.processes ?? []) { const r = processCheck({ spec, procs: parsePs(t), prev: processes[spec.key] ?? null, now, shut: !!shut, restartMin: L.restartMin }); processes[spec.key] = r.rec; seen(spec, r.check); } }
+  // each unit the world names, and any other that failed
+  if (units) { for (const spec of world.units ?? []) { const r = serviceCheck({ spec, units, prev: services[spec.key] ?? null, now, shut: !!shut, limits: L.diesADay }); services[spec.key] = r.rec; seen(spec, r.check); } checks.push(...strayChecks(units, world.units ?? [])); }
+  const ended = states(o.jobs, 'job.list', '決まった時刻に動く仕事の一覧');
+  if (ended) { for (const spec of world.jobs ?? []) { const r = jobCheck({ spec, units: ended, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; checks.push(r.check); } checks.push(...strayChecks(ended, world.jobs ?? [])); }
+  if (!o.jobs && o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
+  if (o.supervisor && off.has('residents')) { residents = null; checks.push(offLine('residents.act', 'the AI residents\' supervisor', 'AI住民の見張り役')); }
+  else if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(r.check); }
   if (o.judges) { let m = null; try { m = x.mtime(o.judges); } catch { /* judgesCheck says so */ } checks.push(judgesCheck({ mtime: m, now, limits: L.judgeMin })); }
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }
   if (o.backups) try { let t = null; try { t = x.newest(o.backups); } catch (e) { if (e.code !== 'ENOENT') throw e; } checks.push(backupCheck({ mtime: t, now, limits: L.backupHours })); } catch (e) { checks.push(line('WARN', 'backup', `the backups' directory cannot be read (${e.code ?? 'error'})`, '控え（バックアップ）の置き場所が読めません')); }
   if (o.alertState) { let a = null; try { a = JSON.parse(x.read(o.alertState)); } catch { /* it never ran */ } checks.push(...[channelCheck, heartbeatCheck].map((f) => f(a, prev?.at ?? null)).filter(Boolean)); }
-  return { checks, logs, processes, jobs, services, residents };
+  return { checks, logs, processes, jobs, services, residents, shut, off };
 }
 
 /** One look at the world. `prev` = the last run's state (null: first run). → {report, state} */
 export async function watch(o, world, prev = null, io = {}) {
   const x = { ...IO, ...io };
   const now = x.now();
-  const [[w, c], pub] = await Promise.all([
-    worldPart(world, prev, now, x).then(async (r) => [r, await chainPart(o, world, r, prev, now, x)]),
-    publicPart(o, world, now, x),
-  ]);
   const m = machinePart(o, world, prev, now, x);
+  const [[w, c], pub] = await Promise.all([
+    worldPart(world, prev, now, x, m.off).then(async (r) => [r, await chainPart(o, world, r, prev, now, x)]),
+    publicPart(o, world, now, x, m),
+  ]);
   // (the clock first: when it is wrong, the lines below it may be)
-  const checks = [...(c.clock ? [c.clock] : []), ...w.checks, ...c.checks, ...pub, ...m.checks];
+  const checks = [...(c.clock ? [c.clock] : []), ...w.checks, ...c.checks, ...pub.checks, ...m.checks];
   return { report: { schema: REPORT_SCHEMA, at: jst(now), world: world.world, label: world.label, overall: overallOf(checks), checks },
-    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, marches: w.marches ?? prev?.marches ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, services: m.services, residents: m.residents } };
+    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, marches: w.marches ?? prev?.marches ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, services: m.services, residents: m.residents, voided: pub.voided ?? prev?.voided ?? null } };
 }
 
 /** The last run's state, or null. Another world's file is refused: comparing two worlds would hide a stall. */

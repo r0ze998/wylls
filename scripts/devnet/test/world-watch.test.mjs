@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, netError, overallOf, parsePs, processCheck, refusalsCheck,
+import { backupCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, fundsCheck, hidden, identityCheck, ingestCheck, jobCheck, judgesCheck, keeperChecks, meant, netError, overallOf, parsePs, processCheck, refusalsCheck,
   residentsCheck, serviceCheck, settlingCheck, spentPerDay, turnsCheck } from '../world-watch-checks.mjs';
 import { RPC_READS, createReader, loadWorld, logGrowth, parseArgs, publicName, readState, readWallets, watch } from '../world-watch.mjs';
 import { decide } from '../alert.mjs';
@@ -339,6 +339,61 @@ test('what a stranger sees: page, the right world behind it, the MCP, the certif
   const cert = (days, over = {}) => certCheck({ host: 'h', now: NOW, cert: { validTo: (NOW + days * 86400) * 1000, authorized: true, ...over } }).level;
   assert.deepEqual([cert(15), cert(13), cert(2), cert(60, { authorized: false, reason: 'CERT_HAS_EXPIRED' })], ['OK', 'WARN', 'FAIL', 'FAIL']);
   assert.equal(certCheck({ host: 'h', now: NOW, cert: { error: 'timeout' } }).level, 'FAIL');
+});
+
+test('the door is closed on purpose, a file says so: whether strangers get in is no question then, and what only players need may be off', async () => {
+  const w4 = loadWorld('4'), clock = { now: NOW }, herald = heraldFetch(healthy(), clock), asked = [];
+  const runs = (...keys) => w4.processes.map((p, i) => (keys.includes(p.key) ? ` ${pid + i} 01:00:00 /x/${p.all.join(' ')}\n` : '')).join(''), CORE = ['herald', 'keeper', 'judges'], ALL = [...CORE, 'gateway', 'residents', 'tunnel']; let pid = 100;
+  const down = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); }, refused = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+  /** One look. `mark` = [when it was made, its text], null (none) or an error's code; `on` = what runs; `page` = does the public page open? */
+  const look = async ({ mark = [NOW - 7200, 'World 4 is repaired\n'], on = CORE, page = false, mcp = refused, prev = null, first = 100, more = ['--public-host', 'play.example.test', '--mcp-env', '/mcp.env', '--supervisor', '/sup.json'] } = {}) => {
+    asked.length = 0; pid = first; const file = (get) => { if (Array.isArray(mark)) return get(mark); throw Object.assign(new Error('x'), { code: mark ?? 'ENOENT' }); };
+    const r = await watch(args('--no-rpc', '--ps', 'ps', '--door-closed', '/mark', ...more), w4, prev, quietIo({ now: () => clock.now, mtime: () => file((m) => m[0]),
+      read: (f) => (f === '/mark' ? file((m) => m[1]) : f === 'ps' ? runs(...on) : f === '/mcp.env' ? 'WYLLS_MCP_PUBLIC_PORT=41246\nWYLLS_MCP_PUBLIC_ORIGIN=https://mcp.example.test\n' : (() => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); })()),
+      fetch: async (url) => { const u = new URL(url); if (u.port === '41246') return mcp(); if (u.host.startsWith('127.')) { if (u.pathname.startsWith('/gw/') && !on.includes('gateway')) return answer(502, ''); return herald(url); } asked.push(u.host); if (!page) return down(); return u.pathname === '/public/mcp' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : answer(200, PAGE); } }));
+    const mine = r.report.checks.filter((c) => /^(public|process|gateway|residents|mcp)\b/.test(c.key)); return { state: JSON.parse(JSON.stringify(r.state)), checks: r.report.checks, by: (k) => r.report.checks.find((c) => c.key === k), bad: mine.filter((c) => c.level !== 'OK').map((c) => `${c.level} ${c.key}`), meant: mine.filter((c) => c.meant).map((c) => c.key).sort() };
+  };
+  const OFF = ['gateway.answer', 'mcp.answer', 'process.gateway', 'process.residents', 'process.tunnel', 'public.mcp', 'public.page', 'residents.act'];
+  const open = await look({ mark: null }); assert.deepEqual(open.bad, ['FAIL gateway.answer', 'FAIL public.page', 'FAIL mcp.answer', 'FAIL process.gateway', 'FAIL process.residents', 'FAIL process.tunnel', 'FAIL residents.act'], 'nobody said so: all of it is missed'); assert.deepEqual(open.meant, []);
+  const shut = await look(); assert.deepEqual([shut.bad, shut.meant], [[], OFF]);
+  assert.match(shut.by('public.page').detail, /^the door is closed on purpose since 2026-\d\d-\d\d \d\d:\d\d:\d\d JST: World 4 is repaired$/); assert.match(shut.by('public.page').ja, /わざと閉めてあります.*World 4 is repaired/); assert.match(shut.by('process.tunnel').ja, /公開用のトンネルは止まっています/);
+  // no address was ever given (this Mac, before the server), an empty mark
+  const bare = await look({ mark: [NOW, ''], more: [] }); assert.deepEqual([bare.bad, asked], [[], []]); assert.match(bare.by('public.page').detail, / JST$/);
+  // what the world needs is missed as always, and what runs is looked at as always
+  assert.deepEqual((await look({ on: ['herald', 'judges'] })).bad, ['FAIL process.keeper']);
+  const up = await look({ on: ALL, mcp: () => answer(502, '') }); assert.deepEqual([up.bad, up.meant], [['FAIL mcp.answer', 'FAIL residents.act'], ['public.page']]); assert.equal(up.by('gateway.chain').level, 'OK');
+  // whatever was told before is not "over" because of the mark, and not "unknown" for ever: it is meant
+  const well = await look({ mark: null, on: ALL, page: true, mcp: () => answer(405, '') }); assert.deepEqual(well.checks.map((c) => c.key).filter((k) => !shut.checks.some((c) => c.key === k) && !meant(k, shut.checks)), []); assert.ok(meant('public.cert', shut.checks) && !meant('turns.behind', shut.checks) && !meant('public.cert', open.checks));
+  // it ran, it was stopped, it is started again (another number): that is no "restart"
+  const rested = await look({ prev: well.state }); assert.deepEqual((await look({ mark: null, on: ALL, page: true, mcp: () => answer(405, ''), first: 200, prev: rested.state })).bad.filter((x) => /tunnel|gateway/.test(x)), []);
+  assert.deepEqual((await look({ mark: 'EACCES' })).bad.filter((x) => x.includes('door')), ['WARN public.door'], 'a mark that cannot be read does not count, and that is said');
+});
+
+test('a mark "closed on purpose" that was forgotten: the page opened after it was made, so it is said, and it hides nothing any more', async () => {
+  const clock = { now: NOW }, herald = heraldFetch(healthy(), clock); let state = null, door;
+  /** `at` minutes after NOW: does the page open (null: something answers, but it is not the game)? `made` = the minute in which the mark was made (null: there is none). */
+  const look = async (at, page, made = 0) => { clock.now = NOW + at * 60; const r = await watch(args('--no-rpc', '--public-host', 'play.example.test', '--mcp-host', 'mcp.example.test', '--door-closed', '/mark'), loadWorld('4'), state, quietIo({ now: () => clock.now, mtime: () => { if (made === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return NOW + made * 60; }, read: () => '',
+    fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); if (page === false) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); if (page === null) return answer(200, '{"closed":true}'); return u.host === 'mcp.example.test' ? answer(405, '') : u.pathname === '/h/season' ? answer(200, season) : answer(200, PAGE); } })); state = JSON.parse(JSON.stringify(r.state)); door = r.report.checks.filter((c) => c.key.startsWith('public.')); return door.filter((c) => c.level !== 'OK').map((c) => `${c.level} ${c.key}`); };
+  // the mark first, then the tunnel: half an hour for it
+  assert.deepEqual([await look(0, true), await look(29, true), await look(30, false), await look(600, false)], [[], [], [], []]); assert.deepEqual(await look(601, null), [], 'an answer that is not the game is no open door');
+  // it opens, and the mark is still there; then the page is lost, and that is told as for everybody else
+  assert.deepEqual(await look(605, true), ['WARN public.door']); assert.deepEqual(door.filter((c) => c.meant), [], 'from this look on everything is asked again');
+  const LOST = ['FAIL public.page', 'FAIL public.mcp', 'WARN public.door']; assert.deepEqual([await look(610, false), await look(615, false), await look(620, true)], [LOST, LOST, ['WARN public.door']]);
+  // made anew it counts again; taken away nothing is left of it
+  assert.deepEqual([await look(625, false, 623), await look(700, false, 623)], [[], []]); assert.deepEqual([await look(705, true, null), await look(710, false, null)], [[], ['FAIL public.page', 'FAIL public.mcp']]);
+});
+
+test('on a server the door is closed with the tunnel: switched off (disable) is meant, stopped is not; and what runs but is switched off is said', async () => {
+  const w4 = loadWorld('4'), unit = (Id, o = {}) => Object.entries({ Id, LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0', UnitFileState: 'enabled', ...o }).map(([k, v]) => `${k}=${v}`).join('\n'), OFF = { ActiveState: 'inactive', SubState: 'dead', UnitFileState: 'disabled' };
+  const herald = heraldFetch(healthy(), { now: NOW }), look = async (states, elsewhere = false) => { const r = await watch(args('--no-rpc', '--units', 'units', '--public-host', 'play.example.test'), w4, null, quietIo({ read: () => w4.units.map((u) => unit(u.unit, states[u.key])).join('\n\n'),
+    fetch: async (url) => { const u = new URL(url); if (u.host.startsWith('127.')) return herald(url); if (!elsewhere) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); return u.pathname === '/h/season' ? answer(200, season) : answer(200, PAGE); } })); return { by: (k) => r.report.checks.find((c) => c.key === k), bad: r.report.checks.filter((c) => /^(service|public|gateway)\b/.test(c.key) && c.level !== 'OK').map((c) => `${c.level} ${c.key}`) }; };
+  const shut = await look({ tunnel: OFF }); assert.deepEqual(shut.bad, []); assert.match(shut.by('public.page').detail, /closed on purpose: wylls-tunnel\.service is switched off/); assert.match(shut.by('public.page').ja, /トンネル/);
+  assert.deepEqual((await look({ tunnel: { ...OFF, UnitFileState: 'enabled' } })).bad, ['FAIL public.page', 'FAIL service.tunnel'], 'stopped, but it comes back at the next restart: not closed on purpose');
+  assert.deepEqual((await look({ tunnel: { ...OFF, ActiveState: 'failed', Result: 'exit-code' } })).bad, ['FAIL public.page', 'FAIL service.tunnel'], 'it crashed'); assert.deepEqual((await look({ tunnel: { ...OFF, Result: 'exit-code' } })).bad, ['FAIL public.page', 'FAIL service.tunnel'], 'it crashed when it was told to stop');
+  // behind a closed door: the residents may rest too, a crash is a crash, and the world's own programs are missed
+  assert.deepEqual((await look({ tunnel: OFF, residents: OFF, mcp: { ...OFF, UnitFileState: 'enabled' }, gateway: { ActiveState: 'failed', Result: 'exit-code' } })).bad, ['FAIL service.gateway']); assert.deepEqual((await look({ tunnel: OFF, keeper: OFF })).bad, ['FAIL service.keeper']);
+  const twin = await look({ tunnel: OFF }, true); assert.deepEqual(twin.bad, ['WARN public.door']); assert.match(twin.by('public.door').detail, /another machine serves it/); assert.equal(twin.by('public.page').level, 'OK');
+  const next = await look({ tunnel: { UnitFileState: 'disabled' } }); assert.deepEqual(next.bad, ['FAIL public.page', 'WARN service.tunnel']); assert.match(next.by('service.tunnel').detail, /systemctl enable wylls-tunnel\.service/);
 });
 
 test('a gateway that is up but stuck: an answer of a day that is over, no way to the chain, or the blockhash of five minutes ago', async () => {

@@ -74,6 +74,9 @@ test('world-watch.mjs: the exit code is the level, the report one JSON line, the
   assert.deepEqual(r.checks.filter((c) => c.key.startsWith('turns.')).map((c) => `${c.level} ${c.key}`), ['OK turns.advance', 'OK turns.behind', 'OK turns.posted']);
   assert.ok(r.checks.every((c) => c.level !== 'FAIL') && r.checks.some((c) => c.key === 'funds.keeper' && c.level === 'WARN'));
   assert.equal(fs.statSync(state).mode & 0o777, 0o600);
+  // no address was given: a warning, until a person's file says that the door is closed on purpose
+  const mark = path.join(w.dir, 'door-closed'), page = async () => { const c = JSON.parse((await node('world-watch.mjs', [...args, '--json', '--door-closed', mark])).out).checks.find((x) => x.key === 'public.page'); return `${c.level} ${c.detail}`; };
+  assert.match(await page(), /^WARN no public address given/); fs.writeFileSync(mark, 'a repair\nmore\n'); assert.match(await page(), /^OK the door is closed on purpose since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d JST: a repair$/);
   const text = await node('world-watch.mjs', args);
   assert.match(text.out, /^OK {3}turns\.advance {2}/m); assert.match(text.out, /World 4: overall WARN \(\d+ ok, \d+ warn, 0 fail\)\n$/);
   // half a memory file: it starts again. Another world's memory: it refuses
@@ -146,7 +149,7 @@ esac
 test('world-watch-loop.sh, one look: the watch, then the alert; its own exit code; a watch that crashes leaves the old report to grow old', { skip: !ZSH }, async () => {
   const l = loop(), dir = l.at('watch');
   assert.equal((await l.start({ ONCE: '1', WATCH_ARGS: '--no-rpc --disk /x' })).code, 1);
-  assert.deepEqual(l.calls(), [`${l.at('bin')}/world-watch.mjs --world 4 --state ${dir}/state.json --alert-state ${dir}/alert-state.json --ps - --json --no-rpc --disk /x`,
+  assert.deepEqual(l.calls(), [`${l.at('bin')}/world-watch.mjs --world 4 --state ${dir}/state.json --alert-state ${dir}/alert-state.json --door-closed ${dir}/door-closed --ps - --json --no-rpc --disk /x`,
     `${l.at('bin')}/alert.mjs --from ${dir}/report.json --state ${dir}/alert-state.json`]);
   assert.match(fs.readFileSync(l.at('ps'), 'utf8'), /^\s*\d+\s+[\d:-]+\s+\S/m, 'the process list went through the pipe');
   assert.deepEqual([lines(`${dir}/report.json`), lines(`${dir}/watch.log`)], [['{"look":1}'], ['{"look":1}']]);

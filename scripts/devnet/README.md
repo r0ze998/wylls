@@ -226,13 +226,14 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
 | `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours). The keeper's own only warn when it says its days itself (`funds.pools`) | 7 | 2, or one funder dry |
 | `public.*`: the page, the right world behind it, the public MCP, days left on the certificate | 14 days | 3 days, or not reachable |
+| `public.door`: marked as closed on purpose (below), but the page opened after the mark was made: it no longer counts | as long as it is there | |
 | `gateway.answer`: orders are taken; a newcomer can start for free | free starts off or used up | no answer, or one of a day that is over |
 | `gateway.chain`: the gateway hands out a blockhash that it has just read (no order without one) | | none, or the one of the last look |
 | `mcp.answer`: the MCP server of `--mcp-env` answers on this machine (its public address: `public.mcp`) | | no answer |
 | `clock`: this machine's clock against the date of the RPC's answers. A wrong one makes every other line wrong | 1 minute off | 5 minutes |
 | `residents.act`: minutes since an AI resident's order landed | 120 | 240 |
 | `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
-| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h); 15 min; 15 GiB | gone; 30 min; 5 GiB |
+| `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h, or it would stay down after a restart of the machine); 15 min; 15 GiB | gone; 30 min; 5 GiB |
 | `backup` (with `--backups`): hours since the newest backup here | 3, or there is none | 12 |
 | `job.*` (server): how the last run of what a timer starts ended (the hourly backup) | | it failed: no backup was made, or it was made and not sent away |
 
@@ -251,6 +252,12 @@ world that catches up is a note at those hours, not a warning, and its lateness 
 could not be delivered is tried again. A dead machine cannot send anything: set `WYLLS_HEARTBEAT_URL` to an outside "dead man's
 switch", which tells you when the pings stop. While it is empty the watch warns about that too (`alert.heartbeat`); `none` says
 that you do without it.
+
+**The door is closed on purpose** (a repair, abuse)? Say so, or a person hears every 6 hours that nobody can open the game. On a Mac:
+`echo "why" > ~/.wylls-watch/world-4/door-closed`, and delete that file when it opens again. On a server closing it says so by itself:
+`systemctl disable --now wylls-tunnel`; `enable --now` opens it. Behind a closed door the tunnel, the gateway, the AI residents and the
+MCP server may be off; what runs is watched as always, and so are the turns, the money and the disk. A mark that somebody forgot hides
+nothing: once the page has been open it no longer counts, and the watch says so (`public.door`).
 
 **What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
 (`production/env/watch-wallets.json.example`), the public host name, the channel.

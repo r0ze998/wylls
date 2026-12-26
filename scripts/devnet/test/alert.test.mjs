@@ -65,6 +65,13 @@ test('a world that is catching up is no alarm and no warning: a note, once a day
   const m = compose({ items: [{ kind: 'note', key: 'turns.catchup', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang: 'en' }); assert.deepEqual([m.title, m.urgent, m.text], ['WYLLS World 4: OK', false, '■ for your information (nothing to do)\n・d [turns.catchup]']);
 });
 
+test('closed on purpose: what was told about the door is dropped without a word, and told anew when it is broken after the opening', async () => {
+  const shut = [{ ...c('OK', 'public.page'), meant: true }, { ...c('OK', 'process.tunnel'), meant: true }], bad = [c('FAIL', 'public.page'), c('FAIL', 'process.tunnel'), c('FAIL', 'turns.advance')], T = c('FAIL', 'turns.advance');
+  const r = await runs([bad, bad, ...Array(80).fill([...shut, T]), [c('FAIL', 'public.cert'), c('OK', 'public.page'), T], [c('FAIL', 'public.cert'), c('OK', 'public.page'), T]]);
+  assert.deepEqual(texts(r).map((t) => [t.split(':')[0], ...[...t.matchAll(/\[([a-z.]+)\]/g)].map((m) => m[1])]), [['0', 'turns.advance'], ['1', 'public.page', 'process.tunnel'], ['72', 'turns.advance'], ['83', 'public.cert']]);
+  assert.deepEqual(Object.keys(r.state.open).sort(), ['public.cert', 'turns.advance']);
+});
+
 test('what a second failure hides is unknown, not fixed: "over" needs a look that could see it', () => {
   const okOf = (...keys) => keys.map((k) => c('OK', k));
   const cases = [

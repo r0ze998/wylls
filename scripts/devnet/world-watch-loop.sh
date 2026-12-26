@@ -12,6 +12,7 @@
 #   WATCH_ARGS  [empty] world-watch.mjs options, split on spaces: --public-host-file …, --wallets …, --supervisor …, --log NAME=FILE …
 #   ALERT_ENV   [$WATCH_DIR/alert.env] who is told (production/mac/README.md says what goes in), mode 0600. Missing = nobody, and this says so
 #   INTERVAL    [300]   NODE [/opt/homebrew/opt/node@20/bin/node]
+# The door is closed on purpose (a repair)? echo "why" > $WATCH_DIR/door-closed: it is no trouble then that nobody can open the game.
 # Stop it: touch $WATCH_DIR/stop (it ends after its next look), or at once: kill "$(cat $WATCH_DIR/loop.pid)".
 set -u
 HERE=${0:A:h}
@@ -30,7 +31,7 @@ mkdir -p $DIR || exit 2
 look() {
   local code envfile=()
   # `ps` goes through a pipe, never into a file: other programs' command lines are nobody's business
-  ps -axo pid=,etime=,command= | $NODE $HERE/world-watch.mjs --world $WORLD --state $DIR/state.json --alert-state $DIR/alert-state.json --ps - --json ${=WATCH_ARGS:-} > $DIR/report.json.new 2>> $DIR/watch.log
+  ps -axo pid=,etime=,command= | $NODE $HERE/world-watch.mjs --world $WORLD --state $DIR/state.json --alert-state $DIR/alert-state.json --door-closed $DIR/door-closed --ps - --json ${=WATCH_ARGS:-} > $DIR/report.json.new 2>> $DIR/watch.log
   code=$?
   # (no report = the watch itself failed: the old one stays, grows old, and alert.mjs says that nobody is watching)
   [[ -s $DIR/report.json.new ]] && { mv $DIR/report.json.new $DIR/report.json; tail -n 1 $DIR/report.json >> $DIR/watch.log; }

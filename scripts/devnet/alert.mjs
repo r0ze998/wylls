@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { healthAtMs } from './production/status-view.mjs';
-import { hidden, netError } from './world-watch-checks.mjs';
+import { hidden, meant, netError } from './world-watch-checks.mjs';
 import { writeAtomic } from './world-watch.mjs';
 
 export const ALERT_SCHEMA = 'wylls-alert-v1';
@@ -76,6 +76,8 @@ export function decide(report, mem, now) {
   // A blind report (the watch itself is dead) says nothing about the others: they stay open. So does one that a second failure
   // hides (turns are unknown while the herald is down): only a look that could see it can call it over. One may be luck: two.
   for (const [key, e] of Object.entries(open)) if (!fails.has(key) && (!report.blind || key === 'watch.run')) {
+    // (closed on purpose: whoever did it needs no word. What is still broken when the door opens again is told anew)
+    if (meant(key, report.checks)) { delete open[key]; continue; }
     e.gone = warns.has(key) || (!oks.has(key) && hidden(key, report.checks)) ? 0 : e.gone + 1;
     if (e.gone === 1) e.end = now;
     if (e.gone < 2) continue;

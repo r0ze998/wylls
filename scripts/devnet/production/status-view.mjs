@@ -8,7 +8,7 @@
 //        [--health FILE]       output of `node scripts/devnet/health.mjs --json` (one JSON object; the LAST line of the
 //                              file is read, so a health loop may append)
 //        [--supervisor FILE]   the AI supervisor's <stateRoot>/supervisor-health.json (#807, wylls-ai-supervisor-health-v1)
-//        [--units FILE]        output of `systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-*.service` (LoadState: read by health.mjs --host linux only)
+//        [--units FILE]        output of `systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts,UnitFileState wylls-*.service`
 //        [--state FILE]        remembers the previous overall level so `changed` is true only on a change
 //        [--max-age-s N]       a source older than N s is FAIL (default 1200: two missed 10-min health-loop runs)
 //        [--now-ms N]          (tests) the clock
@@ -76,11 +76,14 @@ export function parseSystemctlShow(text) {
   return String(text).split(/\n\s*\n/).map((block) => Object.fromEntries(block.split('\n').map((l) => /^([A-Za-z]+)=(.*)$/.exec(l.trim())).filter(Boolean).map((m) => [m[1], m[2]]))).filter((u) => u.Id);
 }
 
+/** A person took this unit out of use (`systemctl disable --now`): it does not run, it did not fail, and no restart brings it back. */
+export const switchedOff = (u) => u.UnitFileState === 'disabled' && u.ActiveState === 'inactive' && u.Result === 'success';
 /** systemd unit states → { level, detail, alerts }. A .timer-driven oneshot is fine inactive with Result=success. A unit that is not
- *  installed is named, not judged: the list holds the judge of both worlds, a server has one (world-watch.mjs knows which it needs). */
+ *  installed, or that a person switched off, is named, not judged: the list holds the judge of both worlds, a server has one
+ *  (world-watch.mjs, whose report is --health, knows which it needs). */
 export function fromUnits(all) {
-  const alerts = [], units = all.filter((u) => u.LoadState !== 'not-found'), gone = all.filter((u) => u.LoadState === 'not-found').map((u) => u.Id);
-  if (!units.length) alerts.push({ level: 'FAIL', source: 'systemd', key: 'units', detail: 'none of the units is installed here' });
+  const alerts = [], units = all.filter((u) => u.LoadState !== 'not-found' && !switchedOff(u)), named = (what, is) => { const ids = all.filter(is).map((u) => u.Id); return ids.length ? `; ${what}: ${ids.join(', ')}` : ''; };
+  if (!units.length) alerts.push({ level: 'FAIL', source: 'systemd', key: 'units', detail: 'none of the units is installed and in use here' });
   for (const u of units) {
     const add = (level, detail) => alerts.push({ level, source: 'systemd', key: u.Id, detail });
     const oneshotOk = u.ActiveState === 'inactive' && u.Result === 'success' && /^wylls-(status|alert@)/.test(u.Id);
@@ -90,7 +93,7 @@ export function fromUnits(all) {
     else if (Number(u.NRestarts) > 0) add('WARN', `${u.NRestarts} restart(s) since the unit was started`);
   }
   const level = worst(alerts.map((a) => a.level));
-  return { level, at: null, detail: `${units.length} unit(s), ${alerts.length} not OK${gone.length ? `; not installed: ${gone.join(', ')}` : ''}`, alerts };
+  return { level, at: null, detail: `${units.length} unit(s), ${alerts.length} not OK${named('not installed', (u) => u.LoadState === 'not-found')}${named('switched off', switchedOff)}`, alerts };
 }
 
 /** Merge the sources. `prev` = the previous overall level (or null). */

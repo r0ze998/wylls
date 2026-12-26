@@ -345,6 +345,27 @@ export function certCheck({ host, cert, now, limits = DEFAULT_LIMITS.certDays })
   return check(below(days, limits), 'public.cert', `${host}: valid for ${round(days, 0)} more days (until ${jst(cert.validTo / 1000).slice(0, 10)})`, `証明書の期限まであと${Math.floor(days)}日です`);
 }
 
+/** Closing takes a moment, and the mark is often made first: until then (seconds) an open page does not speak against it. */
+const CLOSING_S = 30 * 60;
+/**
+ * Is the door closed on purpose? A person says so with a file (`mark` = {at: when it was made, why: its first line}), or on a server by
+ * switching the tunnel off, `systemctl disable --now` (`tunnel` = its unit, when it is). → {at, en, ja} or null.
+ */
+export function closedDoor({ mark = null, tunnel = null }) {
+  if (mark) return { at: mark.at, en: ` since ${jst(mark.at)}${mark.why ? `: ${mark.why}` : ''}`, ja: `${jst(mark.at)}から${mark.why ? `。${mark.why}` : ''}` };
+  return tunnel ? { at: null, en: `: ${tunnel.Id} is switched off`, ja: 'トンネルを切ってあります' } : null;
+}
+/** The page opens although `shut` = closedDoor() says that it is closed. Is that still the closing, or was the mark forgotten? */
+export const forgotten = (shut, now) => shut.at === null || now - shut.at >= CLOSING_S;
+/** A forgotten mark no longer counts, or it would hide the next outage. A person hears of it as long as it is there. (`at` null: no file, the tunnel is off.) */
+export const forgottenMark = ({ at }) => (at === null ? check('WARN', 'public.door', 'the tunnel of this machine is switched off, but the public page opens: another machine serves it', 'このマシンのトンネルは切ってありますが、公開ページは開きます。別のマシンが出しています')
+  : check('WARN', 'public.door', 'the door is marked as closed on purpose, but the page opened after the mark was made: it no longer counts. Take it away; to close the door again, make it anew', '「入口はわざと閉めてある」という印が残っていますが、そのあとページが開いたので、もう効きません。印を消してください。また閉めるときは、作り直してください'));
+/** A line for what is not looked at, or not missed, because the door is closed on purpose. `meant`: whatever was told about it before is dropped without a word. */
+export const closedLine = (key, shut) => ({ ...check('OK', key, `the door is closed on purpose${shut.en}`, `入口はわざと閉めてあります（${shut.ja}）`), meant: true });
+/** What only players need: behind a closed door nobody misses it. (What runs is looked at as always.) */
+const FOR_PLAYERS = new Set(['tunnel', 'gateway', 'residents', 'mcp']);
+export const offLine = (key, en, ja) => ({ ...check('OK', key, `${en} is off: the door is closed on purpose`, `${ja}は止まっています（入口はわざと閉めてあります）`), meant: true });
+
 // ---------------------------------------------------------------------------------------------------- RPC refusals
 
 /** Refused calls in log text: "throttled (429) x7 since the last line" is seven (fclient), "429 Too Many Requests" is one
@@ -399,11 +420,13 @@ export function judgesCheck({ mtime, now, limits = DEFAULT_LIMITS.judgeMin }) {
 export const parsePs = (text) => String(text).split('\n').map((l) => /^\s*(\d+)\s+\S+\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), cmd: m[2] }));
 /**
  * A process of this world: `spec` = {key, label, ja, all: [texts its command line must hold], not?: [texts it must not hold]}.
- * None → FAIL; two → WARN (two writers); another pid than last time → WARN for a while. → {check, rec: {pid, since}}
+ * None → FAIL, unless the door is `shut` on purpose and only players need it; two → WARN (two writers); another pid than last time → WARN
+ * for a while. → {check, rec: {pid, since}}
  */
-export function processCheck({ spec, procs, prev = null, now, restartMin = DEFAULT_LIMITS.restartMin }) {
+export function processCheck({ spec, procs, prev = null, now, shut = false, restartMin = DEFAULT_LIMITS.restartMin }) {
   const key = `process.${spec.key}`;
   const hits = procs.filter((p) => spec.all.every((t) => p.cmd.includes(t)) && !(spec.not ?? []).some((t) => p.cmd.includes(t)));
+  if (!hits.length && shut && FOR_PLAYERS.has(spec.key)) return { check: offLine(key, spec.label, spec.ja), rec: null };
   if (!hits.length) return { check: check('FAIL', key, `${spec.label} is not running`, `${spec.ja}が動いていません`), rec: prev };
   const pid = hits[0].pid;
   const changed = prev && !hits.some((p) => p.pid === prev.pid);
@@ -416,9 +439,9 @@ export function processCheck({ spec, procs, prev = null, now, restartMin = DEFAU
 /**
  * A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. systemd starts a dead one
  * again and gives up only when it dies fast: one that dies every few minutes and always comes back would look well for ever.
- * `prev` = {n, at}: systemd's count of such starts at the last look, and when it grew. → {check, rec}
+ * `prev` = {n, at}: systemd's count of such starts at the last look, and when it grew. `shut`: as in processCheck. → {check, rec}
  */
-export function serviceCheck({ spec, units, prev = null, now, limits = DEFAULT_LIMITS.diesADay }) {
+export function serviceCheck({ spec, units, prev = null, now, shut = false, limits = DEFAULT_LIMITS.diesADay }) {
   const key = `service.${spec.key}`;
   const u = units.find((x) => x.Id === spec.unit);
   if (!u || u.LoadState === 'not-found') return { check: check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`), rec: prev };
@@ -426,8 +449,11 @@ export function serviceCheck({ spec, units, prev = null, now, limits = DEFAULT_L
   const n = Number(u.NRestarts) || 0, more = !prev ? 0 : n >= prev.n ? n - prev.n : n;
   const rec = { n, at: [...(prev?.at ?? []), ...Array(Math.min(more, 50)).fill(now)].filter((t) => now - t < DAY).slice(-50) }, died = rec.at.length;
   if (u.Result === 'start-limit-hit') return { check: check('FAIL', key, `${spec.unit} crashed again and again and was stopped: it needs a person`, `${spec.ja}が何度も落ちて止まりました。人の手が必要です`), rec };
+  // (stopped, not crashed)
+  if (shut && FOR_PLAYERS.has(spec.key) && u.ActiveState === 'inactive' && u.Result === 'success') return { check: offLine(key, spec.unit, spec.ja), rec };
   if (u.ActiveState !== 'active') return { check: check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`), rec };
   if (atLeast(died, limits) !== 'OK') return { check: check(atLeast(died, limits), key, `${spec.unit} active, but it died and was started again ${died} times in 24 h`, `${spec.ja}は動いていますが、24時間に${died}回落ちて、そのたびに起動し直しています`), rec };
+  if (u.UnitFileState === 'disabled') return { check: check('WARN', key, `${spec.unit} runs, but it is switched off (disabled): after a restart of this machine it stays down. systemctl enable ${spec.unit}`, `${spec.ja}は動いていますが、このマシンが再起動すると動きません（systemctl enable が必要です）`), rec };
   return { check: check('OK', key, `${spec.unit} active${n > 0 ? `, ${n} restarts since it was started` : ''}`, `${spec.ja}は動いています`), rec };
 }
 
@@ -501,8 +527,11 @@ const HIDES = Object.freeze({
   'job.list': ['job'],
   'alert.channel': ['alert.heartbeat'],
 });
+const covers = (by, key) => (HIDES[by] ?? []).some((k) => key === k || key.startsWith(`${k}.`));
 /** Was `key`, which these checks do not mention, left out because something else is wrong? */
-export const hidden = (key, checks) => checks.some((c) => c.level !== 'OK' && c.key !== key && (HIDES[c.key] ?? []).some((k) => key === k || key.startsWith(`${k}.`)));
+export const hidden = (key, checks) => checks.some((c) => c.level !== 'OK' && c.key !== key && covers(c.key, key));
+/** Is nothing said about `key` because a person means it so (the door is closed on purpose)? */
+export const meant = (key, checks) => checks.some((c) => c.meant && (c.key === key || covers(c.key, key)));
 
 export function overallOf(checks) {
   const n = { OK: 0, WARN: 0, FAIL: 0 };

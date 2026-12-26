@@ -261,6 +261,9 @@ test('whatever fails and hands its alarm to wylls-alert@ is asked about by the w
   const oneshot = (f) => svc(f).Service.Type?.[0] === 'oneshot';
   assert.deepEqual([shown('units.txt').filter(oneshot), shown('jobs.txt').filter((f) => !oneshot(f))], [[], []]);
   assert.ok(!status.ExecStart[0].includes('jobs.txt'), 'status-view.mjs would call an ended job down');
+  // … with every property that the watch reads: without UnitFileState a door that was closed on purpose is an outage, every six hours
+  const props = (file) => / --property=(\S+) /.exec(status.ExecStartPre.find((l) => l.includes(`> /run/wylls/status/${file}'`)))[1].split(',').sort();
+  assert.deepEqual([props('units.txt'), props('jobs.txt')], [['ActiveState', 'Id', 'LoadState', 'NRestarts', 'Result', 'SubState', 'UnitFileState'], ['ActiveState', 'ExecMainExitTimestampMonotonic', 'Id', 'LoadState', 'Result', 'SubState']]);
   for (const n of [3, 4]) {
     const w = JSON.parse(fs.readFileSync(path.join(HERE, `../worlds/world-${n}.json`), 'utf8'));
     for (const j of w.jobs ?? []) assert.ok(shown('jobs.txt').includes(j.unit) && fs.existsSync(path.join(UNITS, j.unit.replace(/service$/, 'timer'))), `world ${n}: ${j.unit}`);
@@ -353,6 +356,9 @@ test('status view: systemctl show blocks; start-limit-hit and failed are FAIL, r
   // a server has the judge of its own world: the other world's is "not-found", and that is no failure (it was one, at every run)
   const gone = { Id: 'wylls-world-goals.service', LoadState: 'not-found', ActiveState: 'inactive', SubState: 'dead', Result: 'success', NRestarts: '0' }, fine = { Id: 'wylls-herald.service', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', NRestarts: '0' };
   assert.deepEqual([fromUnits([fine, gone]).level, fromUnits([fine, gone]).detail, fromUnits([gone]).level], ['OK', '1 unit(s), 0 not OK; not installed: wylls-world-goals.service', 'FAIL']);
+  // the door closed on purpose (`systemctl disable --now wylls-tunnel`): named; world-watch.mjs says whether it is missed. Stopped alone, or crashed, is not that
+  const off = { Id: 'wylls-tunnel.service', LoadState: 'loaded', ActiveState: 'inactive', SubState: 'dead', Result: 'success', NRestarts: '0', UnitFileState: 'disabled' }, tunnel = (o) => fromUnits([fine, { ...off, ...o }]);
+  assert.deepEqual([tunnel({}).level, tunnel({}).detail], ['OK', '1 unit(s), 0 not OK; switched off: wylls-tunnel.service']); assert.deepEqual([tunnel({ UnitFileState: 'enabled' }), tunnel({ UnitFileState: undefined }), tunnel({ ActiveState: 'failed', Result: 'exit-code' })].map((r) => r.level), ['FAIL', 'FAIL', 'FAIL']);
   const r = fromUnits(units);
   assert.equal(r.level, 'FAIL');
   assert.deepEqual(r.alerts.map((a) => [a.key, a.level]), [['wylls-keeper.service', 'FAIL'], ['wylls-gateway.service', 'WARN']]);

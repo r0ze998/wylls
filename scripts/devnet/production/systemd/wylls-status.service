@@ -28,7 +28,8 @@ StateDirectoryMode=0750
 RuntimeDirectory=wylls/status
 WorkingDirectory=/var/lib/wylls/status
 ExecStartPre=/usr/bin/sha256sum --check --strict --quiet /opt/wylls/current/SHA256SUMS
-ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-world4-judges.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
+# (UnitFileState: `systemctl disable --now wylls-tunnel` closes the door on purpose, and the watch knows it by this)
+ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,NRestarts,UnitFileState wylls-herald.service wylls-gateway.service wylls-keeper.service wylls-world-goals.service wylls-world4-judges.service wylls-mcp-public.service wylls-ai-supervisor.service wylls-tunnel.service > /run/wylls/status/units.txt'
 # what a timer starts. Between two runs it is "inactive", and that is well: a list of its own, because status-view.mjs would call it down
 ExecStartPre=/bin/sh -c '/usr/bin/systemctl show --property=Id,LoadState,ActiveState,SubState,Result,ExecMainExitTimestampMonotonic wylls-backup.service > /run/wylls/status/jobs.txt'
 # the supervisor's health JSON sits in its 0700 state dir (beside the residents' devnet keys): copy ONLY that file,
