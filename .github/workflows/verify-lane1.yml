@@ -13,12 +13,12 @@ jobs:
   rust:
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 7
       matrix:
-        what: [base-plain, base-playable, base-herald]
+        what: [own-rent, own-rate, own-says, own-storm, own-deaths, own-week, own-refused, repeat, faults-0of4, faults-1of4, faults-2of4, faults-3of4]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
@@ -32,3 +32,19 @@ jobs:
           key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
       - name: Check
         run: bash .github/verify-lane1/run.sh ${{ matrix.what }}
+  keys:
+    name: the list of key-using tests, on the checked commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 4e4add9837d1b6bcc91eeba7cffcbb076f0bace5
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Scan
+        run: |
+          git log -1 --format='%H %s'; git diff --stat 93cf737b4d0c7ef11cdf969209732f4b3acdc62d HEAD | tail -1
+          node scripts/ci/scan-node-key-tests.mjs --check; echo "exit $?"

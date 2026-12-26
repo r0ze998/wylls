@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
 # One part of the check (never merged). Key-free tests only, by name.
 set -uo pipefail
-root=$(git rev-parse --show-toplevel); cd "$root/frontier-node" || exit 1
+root=$(git rev-parse --show-toplevel); here=$root/.github/verify-lane1; cd "$root/frontier-node" || exit 1
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TERM_COLOR=never
 r=0
+fast() { export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_TEST_OPT_LEVEL=2; }
+own() { # my own scenarios whose name begins with own_$1; the keeper's own lines are left out
+  python3 -I "$here/hooks.py" . "$here/own.rs" || return 1
+  fast
+  cargo test --locked -p keeper --lib --no-run || return 1
+  cargo test --locked -p keeper --lib -- "pace::own::own_$1" --nocapture --test-threads 4 2>&1 | grep -v '^fclient rpc:\|^frontier-keeper:' | cut -c1-1800
+}
 case $1 in
-  base-plain) # exactly what ci.yml runs for the keeper, then the figures the model prints
-    cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_ || r=1
-    cargo test --locked -p keeper --lib -- ci_keyfree:: || r=1
-    cargo test --locked -p keeper --test key_free_send_pass --test ci_keyfree_guard --test float_scan_keyfree --test cluster_feed_v1 --test cluster_feed_store || r=1
-    echo "##### figures"; cargo test --locked -p keeper --lib -- pace::fkc_ --nocapture --test-threads 4 2>&1 | cut -c1-1200 || r=1 ;;
-  base-playable)
-    cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_ || r=1
-    cargo test --locked -p keeper --features playable-lane --lib -- ci_keyfree:: || r=1
-    cargo test --locked -p keeper --features playable-lane --test key_free_send_pass || r=1 ;;
-  base-herald)
-    cargo test --locked -p findex --lib || r=1
-    cargo test --locked -p findex --test pull_chunk --test shared_archive --test reader_during_ingest --test pr158_archive_tables || r=1
-    cargo test --locked -p herald --lib || r=1
-    cargo test --locked -p herald --test test_gaps_7 --test pull_chunk || r=1
-    cargo test --locked -p fclient --lib || r=1 ;;
+  own-*) own "${1#own-}" || r=1 ;;
+  repeat) # how often does a model test turn red by chance?
+    fast
+    cargo test --locked -p keeper --lib --no-run || exit 1
+    for i in $(seq 1 40); do
+      cargo test --locked -p keeper --lib -- pace::fkc_ --test-threads 4 > "$RUNNER_TEMP/run.log" 2>&1
+      echo "REPEAT $i: $(grep '^test result' "$RUNNER_TEMP/run.log") $(grep -E '^test .* FAILED' "$RUNNER_TEMP/run.log" | tr '\n' ' ')"
+      grep -A1 'panicked at' "$RUNNER_TEMP/run.log" | cut -c1-400
+    done ;;
+  faults-*) bash "$here/faults.sh" "${1#faults-}" ;;
 esac
 echo "== $1: $r"
 exit $r
