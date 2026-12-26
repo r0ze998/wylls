@@ -18,6 +18,7 @@ import { parseTransaction } from '../../permutation-server/web/sdk/solana-tx.mjs
 import { createDevnetPlayAct, devnetPlayConfigProblems, DEVNET_ACT_COMMANDS, DEVNET_RESEARCH_ACT_COMMANDS, DEVNET_ACT_ROUTES, DEVNET_ACT_INFO_SCHEMA } from '../src/frontier/devnet-play-act.mjs';
 import { devnetPlayRoutes } from '../src/frontier/routes/devnet-play.mjs';
 import { LocalActError } from '../src/frontier/local-play-act.mjs';
+import { RouteError } from '../src/routes/errors.mjs';
 import { loadFrontierConfig } from '../src/frontier/config.mjs';
 
 const W = await createEphemeralWallet({ cluster: 'localnet', hostname: '127.0.0.1', localPlay: true });   // (a test wallet; its cluster word is local play's — here only its key signs)
@@ -54,7 +55,8 @@ function joined({ citizen = row(citizenBytes()), holding = row(holdingBytes()) }
     posts.push([origin, path, body]);
     const step = { [DEVNET_ACT_CONTEXT_PATH]: 'context', [DEVNET_ACT_SUBMIT_PATH]: 'submit', [DEVNET_ACT_STATUS_PATH]: 'status' }[path];
     try { return JSON.parse(JSON.stringify(await flow[step](JSON.parse(JSON.stringify(body))))); }
-    catch (e) { if (e instanceof LocalActError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
+    // (launch lane 2: "the RPC gave no answer" is a RouteError, so that it can say when to try again; the page gets its code and status as any refusal's)
+    catch (e) { if (e instanceof LocalActError || e instanceof RouteError) throw Object.assign(new Error('refused'), { code: e.code, refused: true, status: e.status }); throw e; }
   };
   const deps = (over = {}) => ({ allowed: () => ({ ok: true, relay: ORIGIN }), identity: () => IDENTITY, rulesetHash: () => HASH, signer: () => SIGNER, post, lane: LANE, sign, ...over });
   return { flow, rpc, sent, sentOpts, posts, post, deps };
@@ -206,16 +208,19 @@ test('the gateway\'s routes: 404 unless it runs with --devnet-play; refusals car
   await assert.rejects(devnetPlayRoutes[DEVNET_ACT_ROUTES.submit]({ devnetPlay: h.flow }, req({ schema: 'nope' })), e => e.status === 400 && e.code === 'LocalActInvalid');
 });
 
-test('Q-W4TX-1: sendTransaction passes maxRetries: 5 on all devnet-play-act sendTransaction calls (parity with relay.mjs)', async () => {
+test('Q-W4TX-1: sendTransaction passes maxRetries: 5 on every devnet-play-act send (parity with relay.mjs)', async () => {
   const h = joined({ citizen: null, holding: null });
   const r = await submitLocalAct({ name: 'Join', v: { faction: 2 }, fields: { faction: 2, session_expiry: 1785600000n } }, h.deps());
   assert.equal(r.ok, true);
   assert.equal(h.sentOpts.length, 1);
   assert.deepEqual(h.sentOpts[0], { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 });
   const actSrc = fs.readFileSync(new URL('../src/frontier/devnet-play-act.mjs', import.meta.url), 'utf8');
-  const sendLines = actSrc.split(String.fromCharCode(10)).filter(l => l.includes("rpc('sendTransaction'"));
-  assert.equal(sendLines.length, 4, 'expected 4 sendTransaction call sites in devnet-play-act.mjs');
-  for (const line of sendLines) {
-    assert.ok(line.includes('maxRetries: 5'), 'missing maxRetries: 5 in: ' + line);
-  }
+  // (launch lane 2: the act, the fee-paid act, the march and the expedition leave through ONE line, `sendOnce`; the RPC gets what that line gives)
+  const linesWith = text => actSrc.split(String.fromCharCode(10)).filter(l => l.includes(text));
+  const sends = linesWith('place.send(');
+  assert.equal(sends.length, 1, 'expected ONE send in devnet-play-act.mjs');
+  assert.ok(sends[0].includes('maxRetries: 5'), 'missing maxRetries: 5 in: ' + sends[0]);
+  const raw = linesWith("'sendTransaction'");
+  assert.equal(raw.length, 1, 'expected ONE place that names sendTransaction in devnet-play-act.mjs');
+  assert.ok(raw[0].includes("send: async (params, before) => { before(); return rpc('sendTransaction', params); }"), 'it changes what it was given: ' + raw[0]);
 });

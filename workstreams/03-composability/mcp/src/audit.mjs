@@ -36,9 +36,9 @@ const RPC = /^[a-z][a-zA-Z/_]{0,47}$/;
 export const RETENTION_CHECK_MS = 60 * 60_000;
 export const MAX_ROTATED = 100;
 /** The public server's line budget: per caller; all key holders (a crowd without keys leaves theirs alone); of the others all
- *  refused requests and all the rest. An AI that plays every turn needs one line every 100 seconds. At most about 7 MB a day. */
+ *  refused requests and all the rest; beyond its first `few` a caller leaves half of these to those who wrote little. An AI that plays every turn needs one line every 100 seconds. At most about 7 MB a day. */
 export const PUBLIC_AUDIT_BUDGET = Object.freeze({
-  caller: Object.freeze({ burst: 200, everySecs: 60 }), keys: Object.freeze({ burst: 10_000, everySecs: 10 }), refused: Object.freeze({ burst: 2_000, everySecs: 30 }), rest: Object.freeze({ burst: 20_000, everySecs: 5 }), summaryMs: 10 * 60_000,
+  caller: Object.freeze({ burst: 200, everySecs: 60 }), keys: Object.freeze({ burst: 10_000, everySecs: 10 }), refused: Object.freeze({ burst: 2_000, everySecs: 30 }), rest: Object.freeze({ burst: 20_000, everySecs: 5 }), few: Object.freeze({ burst: 10, everySecs: 600 }), summaryMs: 10 * 60_000,
 });
 
 /**
@@ -83,7 +83,7 @@ export function loadWorldSalt(file) {
   return s;
 }
 
-export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null, files = 1, budget = null } = {}) {
+export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null, files = 1, budget = null, log = () => {} } = {}) {
   if (!file && !write) return null;
   if (!['hash', 'off'].includes(ip)) throw new Error('audit ip: hash or off');
   if (retentionDays !== null && !(Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 366)) throw new Error('audit retention: null or 1 to 366 days');
@@ -108,9 +108,18 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     size += line.length;
   });
   // the line budget: what is over it is counted in `left` until the next summary
-  const B = budget && { caller: new TokenBuckets({ ...budget.caller, now }), keys: new TokenBuckets({ ...budget.keys, now, maxKeys: 1 }), refused: new TokenBuckets({ ...budget.refused, now, maxKeys: 1 }), rest: new TokenBuckets({ ...budget.rest, now, maxKeys: 1 }) };
+  const B = budget && { few: new TokenBuckets({ ...(budget.few ?? PUBLIC_AUDIT_BUDGET.few), now }), caller: new TokenBuckets({ ...budget.caller, now }), keys: new TokenBuckets({ ...budget.keys, now, maxKeys: 1 }), refused: new TokenBuckets({ ...budget.refused, now, maxKeys: 1 }), rest: new TokenBuckets({ ...budget.rest, now, maxKeys: 1 }) };
   let left = null;
-  const say = o => { try { out(`${JSON.stringify(o)}\n`); } catch { /* an audit failure never fails a request */ } };
+  // an audit failure (a full disk) never fails a request; the operator reads it in the server's own log, at most every 10 minutes
+  let lost = 0, toldAt = -Infinity;
+  const say = o => {
+    try { out(`${JSON.stringify(o)}\n`); } catch (e) {
+      lost++;
+      if (now() - toldAt >= 10 * 60_000) { toldAt = now(); log(`audit: ${lost} lines could not be written so far (${String(e?.code ?? 'error').slice(0, 40)}); requests are still answered`); }
+      return;
+    }
+    if (lost) { log(`audit: lines are written again; ${lost} were lost`); lost = 0; toldAt = -Infinity; }
+  };
   const flush = () => {
     if (!left) return;
     const l = left; left = null;
@@ -125,7 +134,11 @@ export function createAudit({ file = null, write = null, salt = null, ip = 'hash
     const isKey = e.who?.kind === 'key';
     const id = isKey ? `k:${e.who.id}` : e.part ? `s:${e.addr}:${e.part}` : `a:${wideNetwork(addressBucket(e.addr ?? 'unknown'))}`;
     const refused = Number(e.status) >= 400 || (e.outcome !== undefined && e.outcome !== 'ok');
-    if (B.caller.take(id).ok && B[isKey ? 'keys' : refused ? 'refused' : 'rest'].take('all').ok) return true;
+    const pool = B[isKey ? 'keys' : refused ? 'refused' : 'rest'];
+    if (B.caller.take(id).ok) {
+      const keep = isKey || B.few.take(id).ok ? 0 : Math.floor(pool.burst / 2);
+      if (!pool.wait('all', keep + 1) && pool.take('all').ok) return true;
+    }
     left ??= { since: now(), n: 0, by: {}, callers: new Map() };
     left.n++;
     const o = e.outcome && OUTCOME.test(e.outcome) ? e.outcome : `http${Number(e.status) || 0}`, k = Object.hasOwn(left.by, o) || Object.keys(left.by).length < 30 ? o : 'other';

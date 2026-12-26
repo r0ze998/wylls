@@ -162,7 +162,8 @@ test('W4 sessions: required, issued by this server, one player each, capped, lim
     const b = await s.init();
     assert.equal((await s.tool('submit_signed_act', act({ wallet: OTHER_PLAYER }), { session: b })).out.status, 200, 'a second session of this network');
     const c = await s.init();
-    assert.equal((await s.tool('submit_signed_act', act(), { session: c })).out.error.code, 'TooManySessions', 'the third playing session of one network');
+    // (a THIRD player: the first one's own new session would take the place of its old one, public-play-abuse J17)
+    assert.equal((await s.tool('submit_signed_act', act({ wallet: addr(77) }), { session: c })).out.error.code, 'TooManySessions', 'the third playing session of one network');
     // an idle session ends and frees its place; its id is then unknown
     s.clock.t += (PLAY_DEFAULTS.sessionIdleSecs + 1) * 1000;
     assert.equal((await s.tool('submit_signed_act', act(), { session: c })).out.status, 200);
