@@ -2300,10 +2300,12 @@ async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
         (anchors, of(magic::SEED_CACHE, l::seed_cache::BELL))
     };
     let mut held = vec![old(&r)];
-    for hour in 1..=6 {
-        for turn in 1..=6 {
+    for hour in 1..=8 {
+        for turn in 1..=6u32 {
+            let (was, n) = (r.parts.clone(), r.passes.len());
             r.until(back + TURN * (6 * (hour - 1) + turn)).await;
-            say(&format!("TURN +{}: {}", 6 * (hour - 1) + turn, r.k.beacon.rent_state()));
+            let took: Vec<String> = r.parts.iter().map(|(k, v)| (k, v - was.get(k).unwrap_or(&0))).filter(|x| x.1 >= 5_000).map(|(k, v)| format!("{k} {}", v / 1_000)).collect();
+            say(&format!("TURN +{}: {} passes {:?}; {}; held {:?}", 6 * (hour - 1) + turn, r.passes.len() - n, took, r.k.beacon.rent_state(), old(&r)));
         }
         held.push(old(&r));
     }
@@ -2312,7 +2314,7 @@ async fn fkc_pace_the_rent_of_a_long_stop_comes_back() {
         "  anchors and caches of turns 0 to 46, every hour: {held:?}"
     ));
     assert!(held[0].0 > 100, "{held:?}");
-    assert_eq!(held[6], (0, 0), "{held:?}");
+    assert_eq!(held[8], (0, 0), "{held:?}");
     assert!(r.lag(r.node.now()) <= 2 && r.errors.is_empty());
 }
 

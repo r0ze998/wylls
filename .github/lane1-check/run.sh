@@ -68,6 +68,15 @@ case $1 in
   renttrace) # what a new keeper knows of old rent, pass by pass
     a=0; b=0; c=0
     RENT=1 cargo test --locked -p keeper --lib -- --exact pace::fkc_pace_the_rent_of_a_long_stop_comes_back --nocapture 2>&1 | grep -vE 'throttled|^ *(Compiling|Finished|Running)' | cut -c1-900 ;;
+  away-*) # <n>: the measuring copy of the model (knobs.py) on the public node with the herald's archive, and the node is away now and then (AWAY)
+    export SHARED=1 AWAY=${1#away-}; cargo test --locked -p keeper --lib --no-run || exit 1
+    out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
+    for x in table_of_the_repair:1049 table_of_marches:1 fkc_pace_a_stop_of_100_turns_is_caught_up:1 fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:1 \
+      fkc_pace_67_provinces_are_settled_every_turn:1 fkc_pace_67_provinces_are_settled_every_turn:2 fkc_pace_60_marches_a_turn_are_revealed_in_time:1 fkc_pace_60_marches_a_turn_are_revealed_in_time:2; do
+      while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
+    done; wait
+    for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes|the longest pass|seconds a turn|calls a turn|marches: |the slowest|turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;
   knobs-*) # <shared>-<limit>-<gap>-<sends>[-<others>]: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
     IFS=- read -r _ SHARED LIMIT GAP SENDS OTHERS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0} OTHERS=${OTHERS:-9}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
     cargo test --locked -p keeper --lib --no-run || exit 1

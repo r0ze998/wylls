@@ -424,7 +424,7 @@ impl BeaconDuty {
             }
         }
         self.take_late(t);
-        self.caches_read(t, port, engine, journal, false).await?;
+        self.caches_read(t, port, engine, journal, None).await?;
         for (k, round) in self.seeds_due(t) {
             if k.0 >= self.fresh.1 {
                 self.plan_seed(t, k, round, drand, rounds, engine).await;
@@ -500,8 +500,11 @@ impl BeaconDuty {
 
     /// keeper-marches: what a new process on a public node has still to find of
     /// the bells before its first scan, a part at a time, for the end of a
-    /// pass: first the caches of newer anchors that the journal does not name
-    /// (their seeds are not posted before), then the float scan.
+    /// pass: the float scan with the caches that the journal names, and then
+    /// the caches nobody has a record of (their seeds are not posted before).
+    /// keeper-rent: in this order. The scan is over after a few passes; the
+    /// caches first (256 addresses for one anchor), and a process started in a
+    /// catch-up came to the old rent after hours.
     pub async fn look_behind<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
@@ -512,42 +515,36 @@ impl BeaconDuty {
         let Some(b_now) = t.clock.bell_at(t.now).filter(|_| t.polled()) else {
             return Ok(());
         };
-        let probed = self.probed.len();
-        self.caches_read(t, port, engine, journal, true).await?;
+        let read = self.float_read;
+        if t.cfg.has_role("archive") {
+            let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
+            self.float_plan(t, b_now.saturating_sub(keep), port, journal, BEHIND_KEYS)
+                .await?;
+        }
+        let probes = [BEHIND_PROBES, 0][usize::from(self.float_read > read)];
+        let found = self.float_found;
+        let was = self.probed.len();
+        let end = self.caches_read(t, port, engine, journal, Some(probes)).await;
         #[cfg(test)]
         if std::env::var_os("RENT").is_some() {
-            eprintln!("BEHIND turn {b_now}: probed {probed} -> {}; {}", self.probed.len(), self.rent_state());
+            eprintln!("BEHIND turn {b_now}: read {} found {found} probed {was} -> {}; {}", self.float_read - read, self.probed.len(), self.rent_state());
         }
-        if self.probed.len() > probed || !t.cfg.has_role("archive") || !self.scanning() {
-            return Ok(());
-        }
-        let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
-        self.float_plan(t, b_now.saturating_sub(keep), port, journal, BEHIND_KEYS)
-            .await?;
-        self.caches_read(t, port, engine, journal, true).await
+        end
     }
-
     #[cfg(test)]
     pub(crate) fn rent_state(&self) -> String {
         let open = self.anchors.iter().filter(|(_, a)| !a.archived && a.cache.is_none());
         let open: Vec<(u32, u8)> = open.map(|(k, _)| *k).collect();
         let (may, not): (Vec<_>, Vec<_>) = open.into_iter().partition(|k| self.probed_or_seen(k));
         let span = |v: &[(u32, u8)]| format!("{} {:?}..{:?}", v.len(), v.first().map(|k| k.0), v.last().map(|k| k.0));
-        let unasked = not.iter().filter(|k| !self.journal_checked.contains(k)).count();
         let seen = self.first_seen.keys().next().zip(self.first_seen.keys().last());
         let late: Vec<(u32, u8)> = self.late.keys().copied().collect();
         let of = |f: &dyn Fn(&AnchorInfo) -> bool| self.anchors.values().filter(|a| f(a)).count();
         format!(
-            "RENT wanted {:?} float {:?} older {:?} late {} | no cache: may {} not {} (unasked {unasked}) | cached {} archived {} | seeds {} probed {} seen {seen:?} from {:?} fresh {:?}",
+            "RENT wanted {:?} float {:?} older {:?} late {} | no cache: may {} not {} | cached {} archived {} | seeds {} probed {} seen {seen:?} from {:?}",
             self.wanted.values().min(), self.float_scan, self.older, span(&late), span(&may), span(&not),
-            of(&|a| !a.archived && a.cache.is_some()), of(&|a| a.archived), self.seeds.len(), self.probed.len(), self.rent_from, self.fresh
+            of(&|a| !a.archived && a.cache.is_some()), of(&|a| a.archived), self.seeds.len(), self.probed.len(), self.rent_from
         )
-    }
-
-    /// Whether the float scan has still bells to read.
-    fn scanning(&self) -> bool {
-        self.float_scan.is_some_and(|(next, to)| next < to)
-            || self.older.is_none_or(|(next, to)| next < to)
     }
 
     /// The ended bells among the last `bells` (the archive delay) that nobody
@@ -1263,29 +1260,30 @@ impl BeaconDuty {
     /// Reads the seed caches that may have appeared. keeper-marches: on a
     /// public node the start of a pass reads those of its own writes, those the
     /// journal names for the bells of the anchor scan, and what a duty waits
-    /// for; [`Self::look_behind`] reads the others (`behind`).
+    /// for; [`Self::look_behind`] reads the others (`behind`: at most so many
+    /// addresses of caches nobody has a record of).
     async fn caches_read<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         port: &P,
         engine: &mut Engine,
         journal: Option<&Journal>,
-        behind: bool,
+        behind: Option<usize>,
     ) -> PortResult<()> {
         // Which cache addresses to look at: every nonce a tracked write has
         // tried; for an anchor this process did not see land (a restart,
         // another keeper), the nonces its journal names, then — bounded per
         // tick — all 256.
         let mut want: Vec<((u32, u8), u8)> = vec![];
-        for (k, s) in self.seeds.iter().filter(|_| !behind) {
+        for (k, s) in self.seeds.iter().filter(|_| behind.is_none()) {
             for n in &s.nonces[..=s.idx] {
                 want.push((*k, *n));
             }
         }
-        let mut probe_budget = if t.polled() {
-            BEHIND_PROBES
-        } else {
-            PROBE_PER_TICK
+        let mut probe_budget = match behind {
+            Some(most) => most,
+            None if t.polled() => BEHIND_PROBES,
+            None => PROBE_PER_TICK,
         };
         let mut unknown: Vec<(u32, u8)> = self
             .anchors
@@ -1297,11 +1295,10 @@ impl BeaconDuty {
         // bells' seeds are what marches and tickets wait for.
         let float_to = self.float_scan.map_or(0, |(_, to)| to);
         unknown.sort_by_key(|k| (!self.seeds_waited.contains(k), k.0 < float_to, *k));
-        let scanning = self.scanning();
         let (mut named, mut all) = (vec![], vec![]);
         for (b, r) in unknown {
             let (old, waited) = (b < float_to, self.seeds_waited.contains(&(b, r)));
-            let first = t.polled() && !behind;
+            let first = t.polled() && behind.is_none();
             if first && old && !waited {
                 continue;
             }
@@ -1327,7 +1324,6 @@ impl BeaconDuty {
                 && !self.probed.contains(&(b, r))
                 && probe_budget >= 256
                 && (!first || waited)
-                && !(behind && old && scanning)
             {
                 // Not seen landing by this process and not in its journal:
                 // any keeper's cache counts, so look at all 256 nonces.

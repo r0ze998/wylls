@@ -519,13 +519,16 @@ async fn on_a_public_node_unknown_caches_wait_for_the_end_of_a_pass() {
     let (_, keys) = x.plan().await;
     let of = |n: u8| x.addrs.seed_cache(waits.0, waits.1, n);
     assert_eq!(keys, (0..=255).map(of).collect::<Vec<_>>());
-    // 95 others, four in a part; then the float scan has its turn.
-    let mut parts = 0;
-    while x.duty.float_read == 0 {
-        assert!(x.behind().await.0 <= 11 && parts < 25);
-        parts += 1;
+    // First the float scan has its turn, 31 bells in a part (keeper-rent), then
+    // the 95 others, four in a part.
+    let mut parts = vec![];
+    while parts.last() != Some(&0) {
+        parts.push(x.behind().await.1.len());
+        assert!(parts.len() < 60, "{parts:?}");
     }
-    assert_eq!(parts, 95usize.div_ceil(4) + 1);
+    let scan = [vec![31 * 16; 18], vec![12 * 16]].concat();
+    let caches = [vec![4 * 256; 23], vec![3 * 256], vec![0]].concat();
+    assert_eq!(parts, [scan, caches].concat());
 }
 
 /// Caches that could not be read are read again. (They counted as unknown to
