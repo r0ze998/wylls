@@ -199,8 +199,8 @@ export function advise(view, { nation: me = null, inspections = [] } = {}) {
   return out;
 }
 
-/** In how many seconds an answer of the play tools says to look again (30 to 600); null when it does not, or names another number. */
-export const againIn = answer => int(answer?.askAgainInSecs, 30, 600);
+/** In how many seconds to look again, as an answer of the play tools says (up to 600, and never sooner than in 30); null when it does not, or names another number. */
+export const againIn = answer => { const s = int(answer?.askAgainInSecs, 1, 600); return s === null ? null : Math.max(s, 30); };
 
 /**
  * Which offered order to ask for this turn. `options`: the answer of `play_options`

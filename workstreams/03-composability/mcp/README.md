@@ -196,8 +196,8 @@ What the client then sees: the server's read tools unchanged, plus three:
 | Tool | What it does |
 |---|---|
 | `play_status` | your public address and nation, until when the key that signs your orders works (`sessionKeyEnds`), whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
-| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes within this turn, look again then |
-| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes, or a wait ends, within this turn: look again then |
+| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; `until`: nothing was sent for a reason that passes, ask again from then on (`askAgainInSecs`: that is still in this turn); on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
 

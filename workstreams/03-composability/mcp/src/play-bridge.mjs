@@ -158,9 +158,11 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       const getJson = deps.getJson ?? heraldGetJson(base);
       const perDay = limits.maxMarchesDay ?? MARCH_LIMITS.perDay;
       const marches = perDay > 0 ? createDevnetMarches({ herald: base, gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, dir, perDay, log: (step, l) => out(step, { ...l, season: w.identity.seasonAddress }), now, ...(deps.marches ? { deps: deps.marches } : {}) }) : null;
-      let lastObs = null;
+      let lastObs = null, lastAt = 0;
       const observeRaw = (deps.createObserver ?? createObserver)({ base, wallet: keys.wallet.address, wide: false, identity: w.identity, war: true, orderKey: true, deps: { getJson } });   // (`war`: with the player's own record, its armies are in it)
-      const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) lastObs = x; return x; };
+      const observe = async () => { const x = await observeRaw(); if (x && !x.unreadable) { lastObs = x; lastAt = now(); } return x; };
+      /** The chain's time (seconds) at a moment of this computer's clock, which may be set wrong: counted from the last look. */
+      const chainAt = ms => lastObs.nowSecs + (ms - lastAt) / 1000;
       const transport = createDevnetTransport({ gateway: SHIM_BASE, world: w, wallet: keys.wallet, session: keys.session, budget, sigs, hasHolding: () => !!lastObs?.holding, marches, log: out, now, fetch: shim,
         ...(deps.followTries !== undefined ? { followTries: deps.followTries, followEveryMs: 0 } : {}), ...(deps.relayPendingWaitMs !== undefined ? { relayPendingWaitMs: deps.relayPendingWaitMs } : {}) });
       const bellNow = async () => bellOf(lastObs?.genesisTs, chainSecondsOf(await getJson(`${base}/h/status`)));
@@ -176,7 +178,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       };
       // (the call that asks for it has just looked at the player)
       const orderKey = createOrderKey({ session: keys.session.address, observe: async () => null, seen: () => lastObs, renew, log: out, now });
-      return { w, base, store, budget, observe, transport, sigs, orderKey, marches, bellNow, nation: n, server: info, heardAt: now(), from: beginsFrom(info) };
+      return { w, base, store, budget, observe, chainAt, transport, sigs, orderKey, marches, bellNow, nation: n, server: info, heardAt: now(), from: beginsFrom(info) };
     })();
     up.catch(() => { up = null; });
     return up;
@@ -266,7 +268,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
   /** The most that this player's next order can cost the operator: its entry, its first village, or an act of its village. */
   const nextCosts = obs => (obs.joined !== true ? WORST_LAMPORTS.Join : obs.holding ? WORST_LAMPORTS.act : WORST_LAMPORTS.village);
   /** What this bridge itself waits for longest before its next send (`{why, untilMs}`): its budget, its gap between two sends or a rest after a limit, or a later end of the player's key; null when for nothing. */
-  const waitOf = (W, obs) => [W.budget.check(nextCosts(obs)), W.orderKey.over() ? keyNo : null].filter(Boolean).sort((a, b) => b.untilMs - a.untilMs)[0] ?? null;
+  const waitOf = (W, obs) => [W.budget.check(nextCosts(obs)), W.orderKey.over() ? keyNo : null].filter(w => w?.untilMs > now()).sort((a, b) => b.untilMs - a.untilMs)[0] ?? null;
+  /** When such a wait is over, and in how many seconds where that is still in this turn. */
+  const againAt = (W, obs, untilMs) => ({ until: new Date(untilMs).toISOString(), ...(bellOf(obs.genesisTs, W.chainAt(untilMs)) === obs.bell ? { askAgainInSecs: Math.ceil((untilMs - now()) / 1000) } : {}) });
   const status = async () => {
     const { W, obs } = await look();
     await warOf(W, obs);   // (how the marches that arrived ended is found by a look)
@@ -290,9 +294,9 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     // (a turn the rule would keep for an army that a late province still holds up)
     const kept = war ? turnKeptFor(c.candidates, obs) : null;
     const rule = late ? { choice: 'wait', why: late } : kept ? { choice: 'wait', why: `${kept}; ask again in a few minutes` } : localRule({ candidates: c.candidates });
-    // (an entry is on its way: the first village goes in this same turn once the world shows it)
-    const again = late || openLines(st).some(l => l.kind === 'join') ? LOOK_AGAIN_SECS : kept && !blocked ? ASK_AGAIN_SECS : null;
-    const wait = waitOf(W, obs);
+    // (an entry is on its way: the first village goes in this same turn once the world shows it. And while this bridge itself waits, not before that is over)
+    const wait = waitOf(W, obs), soon = late || openLines(st).some(l => l.kind === 'join') ? LOOK_AGAIN_SECS : kept && !blocked ? ASK_AGAIN_SECS : 0;
+    const free = wait && !blocked ? againAt(W, obs, wait.untilMs).askAgainInSecs ?? null : 0, again = free === null ? 0 : Math.max(soon, free);
     const options = c.candidates.map(x => offer(x.kind === 'muster' ? musterFor(x, own.find(y => y.id === x.id)) : x, W, war)), aim = aimOf(war, placesOf(W));
     shown.clear();
     if (aim) shown.set(aim.id, aim);
@@ -307,11 +311,8 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     const from = lines.length, dryBefore = dryRuns, known = W.store.state.world, st = asItIs(W.store.state, obs);
     if (st.world !== known) out('world', { outcome: 'entered', world: st.world, worlds: st.worlds });
     const not = (why, more) => ({ did: 'wait', turn: obs.bell, sent: false, why: `not sent: ${why}`, ...more });
-    /** From when on an order can go again, and in how many seconds where that is within this turn. */
-    const againAt = (untilMs, lookedAt = now()) => ({ until: new Date(untilMs).toISOString(),
-      ...(bellOf(obs.genesisTs, obs.nowSecs + (untilMs - lookedAt) / 1000) === obs.bell ? { askAgainInSecs: Math.ceil((untilMs - lookedAt) / 1000) } : {}) });
-    const waits = ({ why, untilMs }) => { const again = againAt(untilMs); return not(`this bridge waits (${why}); ask again after ${again.until}`, again); };
-    const resting = () => { const w = waitOf(W, obs); return w?.untilMs > now() ? waits(w) : null; };
+    const waits = ({ why, untilMs }) => { const again = againAt(W, obs, untilMs); return not(`this bridge waits (${why}); ask again after ${again.until}`, again); };
+    const resting = () => { const w = waitOf(W, obs); return w ? waits(w) : null; };
     // (an order that no answer has settled may have landed by now: the chain is asked first, once in this call. What has landed is not asked for again while the world's record is late,
     //  and what keeps the next order back, this bridge's own wait or the end of its key, holds from here on as after any other)
     const heard = new Map(), ask = followIn(W, st, obs), follow = async (signature, name) => { if (!heard.has(signature)) heard.set(signature, await ask(signature, name).catch(() => null)); return heard.get(signature); };
@@ -406,7 +407,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
     }
     if (r.did === 'act' && res.sent !== false) told = null;
     // (it did not leave, and for a reason that passes: it is not held back)
-    if (res.outcome === 'not-sent') { const w = waitOf(W, obs); if (w?.untilMs > now()) Object.assign(res, againAt(w.untilMs)); }
+    if (res.outcome === 'not-sent') { const w = waitOf(W, obs); if (w) Object.assign(res, againAt(W, obs, w.untilMs)); }
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     const dry = dryRuns > dryBefore;
     if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }

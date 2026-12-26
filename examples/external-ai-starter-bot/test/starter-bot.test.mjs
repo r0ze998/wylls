@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMcpClient, endpointOf, McpError, DEFAULT_PATH } from '../mcp-client.mjs';
-import { capabilities, readPlan, overview, hotspots, inspectTargets, advise, prioritiesFor, choose } from '../strategy.mjs';
+import { capabilities, readPlan, overview, hotspots, inspectTargets, advise, prioritiesFor, choose, againIn } from '../strategy.mjs';
 import { main, parseArgs, tick, render, HELP } from '../bot.mjs';
 
 // ------------------------------------------------------------------ fixtures (shapes of a real herald's answers)
@@ -632,6 +632,8 @@ test('strategy: what the server says of the next look counts also when nothing m
   const o = { canActNow: false, blocked: 'an earlier order is not settled yet', options: [{ id: 'join', kind: 'join' }], suggested: 'join' };
   assert.deepEqual(choose({ ...o, askAgainInSecs: 30 }), { choice: null, why: 'no order now: an earlier order is not settled yet', againSecs: 30 });
   assert.deepEqual(choose(o), { choice: null, why: 'no order this turn: an earlier order is not settled yet' });
+  // (a shorter wait than the bot's own least one: no turn is lost by it)
+  assert.deepEqual([1, 5, 29, 30, 31, 600].map(askAgainInSecs => againIn({ askAgainInSecs })), [30, 30, 30, 30, 31, 600]); assert.deepEqual([0, -5, 0.5, 601, '30', null, undefined].map(askAgainInSecs => againIn({ askAgainInSecs })), Array(7).fill(null)); assert.equal(againIn(null), null);
   assert.deepEqual(choose({ canActNow: true, options: [{ id: 'join', kind: 'join', held: ['landed'] }], suggested: 'wait', askAgainInSecs: 30 }), { choice: null, why: 'to wait is what the server suggests: looking again in 30 s', againSecs: 30 });
 });
 

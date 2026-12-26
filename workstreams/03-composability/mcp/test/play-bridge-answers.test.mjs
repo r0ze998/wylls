@@ -823,8 +823,16 @@ for (const [what, begin, route, cap] of ORDERS) {
     const choice = await begin(g), at = () => Math.floor(g.clock.t), order = async says => { g.says = says; return g.ask('play_act', { choice }); }, again = r => [r.outcome, r.sent, r.until, r.askAgainInSecs];
     let r = await order(() => json(503, { code: 'WorldUnavailable', error: 'the world cannot be read just now; nothing was sent', retryIn: 45 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 45), 45], JSON.stringify(r));
     // (asked for too early: the same)
-    g.clock.t += 5; r = await g.ask('play_act', { choice }); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs, g.handed.length], ['wait', false, iso(at() + 40), 40, 1], JSON.stringify(r));
-    g.clock.t += 40; r = await order(() => json(429, { code: cap, error: 'x', retryAt: at() + 1_200 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 1_200), undefined], JSON.stringify(r));
+    const looks = async (until, secs) => { const o = await g.ask('play_options'); assert.deepEqual([o.canActNow, o.blocked, o.myLimit?.until, o.askAgainInSecs], [until === undefined, undefined, until, secs], JSON.stringify(o)); };
+    g.clock.t += 5; r = await g.ask('play_act', { choice }); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs, g.handed.length], ['wait', false, iso(at() + 40), 40, 1], JSON.stringify(r)); await looks(iso(at() + 40), 40);
+    g.clock.t += 40; await looks(); r = await order(() => json(429, { code: cap, error: 'x', retryAt: at() + 1_200 })); assert.deepEqual(again(r), ['not-sent', false, iso(at() + 1_200), undefined], JSON.stringify(r)); await looks(iso(at() + 1_200));
     g.clock.t += 1_201; g.w.settle(); r = await order(() => json(422, { code: 'LocalActRejected', error: 'x' })); assert.deepEqual([r.did, r.sent, r.until, r.askAgainInSecs], ['act', false, undefined, undefined], JSON.stringify(r)); assert.ok(g.handed.every(x => x === route));
+  }));
+}
+
+for (const [into, soon] of [[575, 10], [580, undefined]]) {
+  test(`A40b a refusal that takes 12 seconds to come, ${600 - into} seconds before the turn's end, and is over 10 seconds later: ${soon ? 'still in this turn' : 'in the next turn, and not told as still in this one'}`, () => run({ into }, async g => {
+    const b = g.bridge(g.player('a', RICH)), choice = await act(g); g.says = () => { g.clock.t += 12; return json(503, { code: 'WorldUnavailable', error: 'x', retryIn: 10 }); };
+    const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, r.sent, r.until, r.askAgainInSecs], ['not-sent', false, iso(Math.floor(g.clock.t) + 10), soon], JSON.stringify(r));
   }));
 }
