@@ -47,7 +47,11 @@ export function worldLines(FS) {
 }
 
 /** The lines as the page draws them (role=note; the world's line and the war period's never share a sentence). */
+// (p3-worldclock-phone-readability: `turn-rows`, frontier.css, is the plates' plain list: the whole width, no margins or
+//  indent of the browser's own. Without it the lines stood 40 px in, in the plate's first column — on a desktop squeezed
+//  beside empty plate — and the plate, held to the sheet's foot on a phone, rose over the lowest banner's foot.
+//  A style attribute does nothing here: the page's policy is style-src 'self')
 export function renderWorldLines(FS) {
   const lines = worldLines(FS);
-  return lines.length ? html`<ul class="ws07-world" aria-label="${L`世界と戦期`}">${lines.map(x => html`<li data-key="${x.key}">${x.text}</li>`)}</ul>` : '';
+  return lines.length ? html`<ul class="ws07-world turn-rows" aria-label="${L`世界と戦期`}">${lines.map(x => html`<li data-key="${x.key}">${x.text}</li>`)}</ul>` : '';
 }

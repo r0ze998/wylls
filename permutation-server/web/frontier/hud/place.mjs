@@ -9,6 +9,8 @@ import { holdingName } from '../people/ui.mjs';
 import { factionName } from '../fi18n.mjs';
 import { ringOf, wedgeOf } from '../fgeo.mjs';
 import { homeWedge } from '../fland.mjs';
+import { viewKeeps } from '../map/fog.mjs';
+import { territoryEnabled } from '../territory.mjs';
 
 export const TERRAIN_TEXT = { Grassland: () => L`草原`, Plains: () => L`平原`, Forest: () => L`森`, Hills: () => L`丘`, Mountain: () => L`山`, Water: () => L`水` };
 export const terrainName = id => TERRAIN_TEXT[id]?.() ?? (id ? String(id) : null);
@@ -47,6 +49,12 @@ function demoCastleAt(FS, p, q, tile) {
 
 /** A tile's name alone: 「蛮族の野営地」, 「ラマールの町」, 「森」; 「土地」 when nothing is known. */
 export const tileName = (FS, p, q, tile) => tileWhat(FS, p, q, tile).name ?? L`土地`;
+
+/** A castle by its nation, as the order card names it: 「ダンマールの砦」, 「あなたの国の砦」; null for a tile that is none, or one never seen (`tileName` says the ground it stands on). */
+export function keepName(FS, p, q, tile) {
+  const k = territoryEnabled(FS) ? null : viewKeeps(FS?.conquest?.keeps)?.get?.(`${p},${q}`);
+  return !k || k.tile !== tile ? null : k.holder === FS.citizen?.faction ? L`あなたの国の砦` : L`${factionName(k.holder)}の砦`;
+}
 
 /** A tile's name with its province: 「蛮族の野営地（州 2,0）」 (for "details": the play screen reads the name alone). */
 export const tilePlace = (FS, p, q, tile) => L`${tileName(FS, p, q, tile)}（州 ${p},${q}）`;

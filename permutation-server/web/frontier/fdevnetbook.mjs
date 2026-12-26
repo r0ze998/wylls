@@ -25,7 +25,8 @@ export const devnetBookScope = ({ programId, seasonAddress }) => `devnet-play-bo
 /**
  * Opens the devnet march book of `wallet` for the verified devnet play `dp` (fdevnetplay.mjs): → `{storage, flush,
  * wallet, scope}` (`storage` is the march book's synchronous shape, reads from memory, every write encrypted through in
- * order; `flush()` resolves once every write so far is kept). Throws `NoIndexedDB` / `StoredBookInvalid`.
+ * order; `flush()` resolves once every write so far is kept and what another tab of this browser kept meanwhile is taken
+ * in: fsealedbook.mjs). Throws `NoIndexedDB` / `StoredBookInvalid`.
  */
 export async function openDevnetBook(dp, wallet, { idb = globalThis.indexedDB, subtle, random } = {}) {
   const store = await openKeyStore({ idb, db: DEVNET_BOOK_DB });

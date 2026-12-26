@@ -10,7 +10,7 @@ import { html } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { STANCES as STANCE_TEXT, unitCount } from '../fi18n.mjs';
 import { STANCES } from '../seal.mjs';
-import { RETREAT_CHOICES, tipOptions, arrivalWindow, earliestBell, DEPART_MARGIN_SECS } from '../fmarch.mjs';
+import { RETREAT_CHOICES, tipOptions, arrivalWindow, earliestBell, DEPART_MARGIN_SECS, troopsOf } from '../fmarch.mjs';
 import { minLeadOf } from '../fpacing.mjs';
 import { UNIT_ORDER, holdingByRef, ticketTimes } from '../fland.mjs';
 import { bellStart, bellAt, turnTermsOn, turnsFor, warTurnsLeft } from '../clock.mjs';
@@ -110,6 +110,36 @@ export function freeArrival(FS, at, bell, w, but = null) {
   return null;
 }
 
+/**
+ * (2026-12-26, playtest problem 11) Whether a march of `holding` that arrives at `dest` in turn `bell` would be refused at its
+ * seal's opening for a shield (the program's Reveal, reveal.rs; the same in World 4 and in the demo): 'theirs' — the tile is
+ * another nation's village and its shield outlasts that turn —, 'own' — the host's own village is still shielded then. Null:
+ * neither, or the destination's province is not read. (A village long left alone has no shield of its own there; the
+ * departure itself is its owner's action, so it never is that when its seal is opened.)
+ */
+export function destShieldedOf(FS, dest, holding, bell) {
+  const pv = dest ? FS.provinces?.get(`${dest.p},${dest.q}`)?.province : null;
+  if (!pv || !holding || !Number.isInteger(bell)) return null;
+  const site = [...pv.sites].findIndex((t, i) => i < pv.siteCount && t === dest.tile), m = site < 0 ? null : pv.siteMirror?.[site];
+  if (!m || m.state !== 1 || m.faction === holding.faction) return null;
+  if (m.shieldUntilBell !== 0xffffffff && m.shieldUntilBell > bell) return 'theirs';
+  return FS.clock && Number(holding.shieldUntil) > bellStart(FS.clock.genesisTs, bell) ? 'own' : null;
+}
+
+/**
+ * (2026-12-26, playtest problem 2) The draft's host as its province has it NOW. The draft keeps the entry it was opened with: a
+ * card left open over the turns of that host's own march judged the host by the stamina and the rest it had before it left, its
+ * seal could be pressed, and the world refused the departure ("resting or short of stamina"; "not resolved yet" once the host
+ * stood in another province). `{host}`: today's numbers for the draft; `{gone: true}`: the host no longer stands where the
+ * draft starts, the draft is over; null: nothing to say (no draft, being sent or waiting to be sent, the province not read).
+ */
+export function draftHostNow(FS, c = FS.compose) {
+  const pv = c?.host && c.origin && !c.sending && !c.pending ? FS.provinces?.get(`${c.origin.p},${c.origin.q}`)?.province : null;
+  if (!pv) return null;
+  const e = pv.entries.find(x => x && x.state >= 1 && x.state <= 3 && String(x.id) === String(c.host.id));
+  return !e || e.tile !== c.host.tile ? { gone: true } : { host: { ...e, id: c.host.id, troops: troopsOf(e.troops) } };
+}
+
 /** The march under composition as checkMarch reads it. */
 export function composerMarch(FS, arrival = composerArrival(FS)) {
   const c = FS.compose ?? {};
@@ -120,7 +150,7 @@ export function composerMarch(FS, arrival = composerArrival(FS)) {
   const arriveBell = arrival?.value ?? c.arriveBell ?? null;
   return {
     season: FS.season, nowBell: arrival?.nowBell ?? FS.nowBell ?? 0, resolvedNext: env?.province.resolvedNext ?? null, province: env?.province ?? null, now: arrival?.now ?? FS.chain?.now() ?? 0, holding: h ?? null, host,
-    dest: c.dest ?? null, destOpen: destOpenOf(FS, c.dest), route: c.route ?? null, earliest: arrival?.earliest ?? c.earliest ?? null, arriveBell,
+    dest: c.dest ?? null, destOpen: destOpenOf(FS, c.dest), destShielded: destShieldedOf(FS, c.dest, h, arriveBell), route: c.route ?? null, earliest: arrival?.earliest ?? c.earliest ?? null, arriveBell,
     stance: c.stance ?? 0, retreat: { choice: c.retreat ?? 'never', ratio: c.ratio ?? null }, tip: c.tip ?? null,
     arrivalTaken: !!host && arrivalTaken(FS, c.dest, arriveBell, host.id),
   };

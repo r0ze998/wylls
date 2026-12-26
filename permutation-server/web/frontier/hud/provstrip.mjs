@@ -67,13 +67,20 @@ export function controlCounts(cq, total = null) {
 /** The strip as one line read aloud: "Provinces held: Aster 9, …". */
 export const stripText = m => { const list = m.rows.map(r => `${factionName(r.faction)} ${fmtNum(r.provinces)}`).join(' · '); return L`支配する州：${list}`; };
 
+/**
+ * Counts past two digits each: the strip would run under the turn dial (1440 px: the last nation's figure stood behind
+ * it). The "You" tag and the chevron give way; the viewer's nation keeps its name and its gold ring.
+ */
+const longCounts = m => m.rows.reduce((a, r) => a + String(r.provinces).length, 0) > 12;
+
 /** The strip (one button: a press opens the full standings). */
 export function renderStrip(m) {
   if (!m) return '';
+  const long = longCounts(m);
   return html`<button type="button" class="ps" data-act="tab" data-tab="territory" aria-label="${L`${stripText(m)}（押すと順位の表を開きます）`}" title="${L`第${fmtNum(m.bell)}ターンまでのチェーンの記録です。押すと順位の表を開きます`}">
     <span class="ps-k">${icon('flag')}<span>${m.final ? L`最終の州の数` : L`支配する州`}</span></span>
-    <span class="ps-rows">${m.rows.map(r => html`<span class="ps-n kh-n${r.faction}${r.mine ? ' ps-mine' : ''}${r.lead ? ' ps-lead' : ''}" data-f="${r.faction}" data-v="${r.provinces}">${crest(r.faction, 20)}<span class="ps-name">${factionName(r.faction)}</span><span class="ps-v num">${fmtNum(r.provinces)}</span>${r.mine ? html`<span class="ps-you">${L`あなた`}</span>` : ''}</span>`)}</span>
-    <span class="ps-go" aria-hidden="true">${icon('chevron')}</span></button>`;
+    <span class="ps-rows">${m.rows.map(r => html`<span class="ps-n kh-n${r.faction}${r.mine ? ' ps-mine' : ''}${r.lead ? ' ps-lead' : ''}" data-f="${r.faction}" data-v="${r.provinces}">${crest(r.faction, 20)}<span class="ps-name">${factionName(r.faction)}</span><span class="ps-v num">${fmtNum(r.provinces)}</span>${r.mine && !long ? html`<span class="ps-you">${L`あなた`}</span>` : ''}</span>`)}</span>
+    ${long ? '' : html`<span class="ps-go" aria-hidden="true">${icon('chevron')}</span>`}</button>`;
 }
 
 /** Which nations' figures changed between two models: `[{faction, from, to}]` (nothing on the first one). */
@@ -109,10 +116,13 @@ export const seasonEndLine = m => (m.winners.length === 1
   ? L`${factionName(m.winners[0])}が最も多くの州を保持（${fmtNum(m.provinces)}）`
   : L`首位は同数：${m.winners.map(factionName).join(' / ')}（各 ${fmtNum(m.provinces)}）`);
 
-/** The season-end card (`#season-end`): the result in one line, the six counts, and the way to the full result. */
+/**
+ * The season-end card (`#season-end`): the result in one line, the six counts, and the way to the full result.
+ * (`village-read` is borrowed for its one rule, no Japanese word broken over two lines: people/leaders.css.)
+ */
 export function renderSeasonEnd(m) {
   if (!m) return '';
-  return html`<section class="se-card${m.mine ? ' se-mine' : ''}" role="status" aria-labelledby="se-title">
+  return html`<section class="se-card village-read${m.mine ? ' se-mine' : ''}" role="status" aria-labelledby="se-title">
     <button type="button" class="se-x" data-act="se-close" aria-label="${L`閉じる`}">${icon('close')}</button>
     <p class="se-kicker">${icon('flag')}<span>${L`この試しの世界は新しい命令の受付を終えました`}</span></p>
     <h2 id="se-title" class="se-line">${m.winners.map(f => crest(f, 34))}<span>${seasonEndLine(m)}</span></h2>

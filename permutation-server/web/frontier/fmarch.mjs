@@ -24,6 +24,7 @@ import { tileHex, hexDistance } from './fgeo.mjs';
 import { planBounded } from './froute-bounded.mjs';
 import { isFinal } from './fland.mjs';
 import { earliestArrivalBell } from './fpacing.mjs';
+import { againPart } from './fagain.mjs';
 
 // ------------------------------------------------------------------ rules the composer pre-checks
 /**
@@ -113,8 +114,18 @@ export function arrivalWindow(season, departBell, earliest = null) {
 }
 
 // ------------------------------------------------------------------ the holding's transits
-/** The first free transit record (state 0), or null. */
-export const freeTransitSlot = holding => { const i = holding.transit.findIndex(t => t.state === 0); return i < 0 ? null : i; };
+/** The first free transit record (state 0), or null. `left`: those that marches took since this holding was read (leftSlots below): named only when it shows no other. */
+export const freeTransitSlot = (holding, left = []) => {
+  const free = holding.transit.flatMap((t, i) => (t.state === 0 ? [i] : []));
+  return free.find(i => !left.includes(i)) ?? free[0] ?? null;
+};
+/**
+ * The transit records of this village that its OTHER armies took with marches of this browser whose arrival turn is not over, by its own book.
+ * (launch-lane3 2026-12-26: a second army sent within seconds of the first named the record the first had just taken — the holding is read
+ * again 1.5 s after a march has landed, from a herald that is a moment behind the chain — and was refused, `TransitState`. The same army is
+ * not among them: a second press for it is the same march still, which the book refuses as already sent.)
+ */
+const leftSlots = (entries, m) => entries.filter(e => e.state !== 'failed' && e.arriveBell >= m.nowBell && e.holding === m.holdingAddress && e.host !== String(BigInt(m.host.id))).map(e => e.transitSlot);
 /** Whether a host appears in a transit record in state 1–3 (I-44: it cannot Depart, Dissolve or Explore until settled). */
 export const hostInTransit = (holding, hostId) => holding.transit.some(t => t.state >= 1 && t.state <= 3 && BigInt(t.hostId) === BigInt(hostId));
 
@@ -226,6 +237,11 @@ export function checkMarch(m) {
   // (B14, loop-play3: the program's Reveal needs the destination's Province; a march sealed for a place without one was
   //  accepted and never revealed. `destOpen` false: the page knows the place is not open land; unknown is not refused)
   else if (m.destOpen === false) add('DestinationNotOpen');
+  // (2026-12-26, playtest problem 11: the program's Reveal refuses a march that ends on another nation's shielded village, and
+  //  any march on one while the host's own village is shielded: the host comes home with half its troops, and nobody had
+  //  said a word. `destShielded`: screens/march.mjs destShieldedOf; not known is not refused)
+  else if (m.destShielded === 'theirs') add('Shielded');
+  else if (m.destShielded === 'own') add('OwnShielded');
   if (!m.route) add('NoPath');
   else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > MAX_PATH_PROVINCES) add('Path');
   const w = arrivalWindow(m.season, m.nowBell, m.earliest);
@@ -277,7 +293,7 @@ export async function sendMarch(m, deps) {
   if (problems.length) return { ok: false, step: 'check', code: problems[0], problems, earliest: m.earliest ?? null };
   let plain;
   try { plain = plaintextOf(m); } catch (e) { return { ok: false, step: 'check', code: 'BadPlaintext', error: e.message }; }
-  const transitSlot = freeTransitSlot(m.holding);
+  const transitSlot = freeTransitSlot(m.holding, leftSlots(book.loadBook(deps.storage, deps.bookKey), m));
   step('sealing');
   let s;
   try {
@@ -297,7 +313,7 @@ export async function sendMarch(m, deps) {
   const save = patch => {
     current = book.mark(book.loadBook(deps.storage, deps.bookKey), entry, patch);
     book.saveBook(deps.storage, deps.bookKey, current);
-    entry = current.find(e => e.host === entry.host && e.transitSlot === entry.transitSlot && e.arriveBell === entry.arriveBell) ?? entry;
+    entry = current.find(e => book.sameEntry(e, entry)) ?? entry;
   };
   const r = await deps.submit({ name: 'Depart', accounts: deps.accounts, signer: { session: deps.session },
     fields: { host_id: BigInt(m.host.id), commit: s.commit, seal: s.seal, arrive_bell: m.arriveBell, tip: BigInt(m.tip), transit_slot: transitSlot } });
@@ -305,7 +321,7 @@ export async function sendMarch(m, deps) {
     // Refused before sending (or by the relay): nothing is on chain; the entry may be re-sealed.
     // A lost answer ('network') may still land: the entry stays 'sealed' and reconciles later.
     if (r.code !== 'network') save({ state: 'failed', failure: r.code });
-    return { ok: false, step: 'sent', code: r.code, error: r.error, ...(Number.isInteger(r.programCode) ? { programCode: r.programCode } : {}), entry };
+    return { ok: false, step: 'sent', code: r.code, error: r.error, ...(Number.isInteger(r.programCode) ? { programCode: r.programCode } : {}), ...againPart(r), ...(r.retry === false ? { retry: false } : {}), entry };
   }
   save({ state: 'sent', signature: r.signature });
   step('sent', r);

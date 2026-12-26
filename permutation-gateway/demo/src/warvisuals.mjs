@@ -119,6 +119,8 @@ export function turnsToWin(g, n, path) {
  * banner, the map's turns-left disc and the next-step button all read it, so they never disagree with the goal card.
  */
 export const lateToWin = (g, left) => pastWarTurns(left, worldLeft(g));   // (verify-pr796: the world's turn, demowar.mjs worldLeft)
+/** (lane6) The same for a level: one castle short of the need, the count to a win has not begun — a whole hold is still to come. */
+const lateAt = (g, path, level, left) => lateToWin(g, level === 'near' && path === 'territory' ? g?.rules?.holdBells ?? null : left);
 
 /**
  * (ai-stamp-words, owner r0ze 2026-12-16 22:00 Q-LCW-2 (a)) Whether an AI's "Stop the leader" stamp, said by nation
@@ -147,7 +149,8 @@ export function stopLate(g, speaker, threats = null) {
 /**
  * The war strip's level of each path (pure): the nation highest on it — the higher level, then the larger frac, then the
  * lower nation — with its level, its progress words' numbers and the turns left. → `[{path, nation, level, frac, left,
- * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin).
+ * late, you}]` (nation null while nobody is rising; `late`: in check, but its turns left are longer than the war's — lateToWin —,
+ * or near a win by castles when no hold can end before the war does).
  */
 export function threatRows(g, threats = threatsNow(g)) {
   if (!g?.war) return [];
@@ -161,7 +164,7 @@ export function threatRows(g, threats = threatsNow(g)) {
     }
     if (!top) return { path, nation: null, level: null, frac: 0, left: null, late: false, you: false };
     const left = top.level === 'check' ? turnsToWin(g, top.nation, path) : null;
-    return { ...top, path, left, late: lateToWin(g, left), you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
+    return { ...top, path, left, late: lateAt(g, path, top.level, left), you: top.nation === g.player, prog: progressOf(g, top.nation, path) };
   });
 }
 
@@ -221,7 +224,7 @@ export function livingStages(g, prev = null, threats = null) {
       out.level[axis].push(lv);
       const left = s === 'check' ? turnsToWin(g, n, axis) : null;
       out.left[axis].push(left);
-      out.late[axis].push(lateToWin(g, left));
+      out.late[axis].push(lateAt(g, axis, lv, left));
     }
   }
   return out;
@@ -439,7 +442,7 @@ export function warEvents(prev, g, prevStages = null, stages = null) {
   if (stages && prevStages && prevStages.posted === stages.posted) {
     for (const axis of stages.axes) for (let n = 0; n < NATIONS; n++) {
       const was = prevStages.level?.[axis]?.[n] ?? null, now = stages.level[axis][n];
-      if (g.result || rankOf(now) <= rankOf(was) || rankOf(now) < rankOf('near')) continue;
+      if (g.result || rankOf(now) <= rankOf(was) || rankOf(now) < rankOf('near') || (now === 'near' && stages.late?.[axis]?.[n])) continue;
       out.push({ key: `${now}:${axis}:${n}:${g.turn}`, tell: `${now}:${axis}:${n}`, kind: now, bell: g.turn, nation: n, path: axis, left: stages.left[axis][n], late: stages.late?.[axis]?.[n] === true, prog: progressOf(g, n, axis), own: n === me });
     }
   }
@@ -471,6 +474,10 @@ export const WAR_TEXT = {
     check: (n, path, left) => (left !== null && left !== undefined ? `${n} wins by ${path} in ${left} turn${left === 1 ? '' : 's'}` : `${n} is one step from a win by ${path}`),
     nearYou: (path, prog) => `You are closing in on a win by ${path}${prog ? ` (${prog})` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `You win by ${path} in ${left} turn${left === 1 ? '' : 's'}` : `You are one step from a win by ${path}`),
+    // (lane6, playtest problem 6: "in 0 turns" is not yet a win — the result comes once this turn's battles are fought)
+    checkNow: (n, path) => `${n} is about to win by ${path}: the result comes soon`,
+    checkNowYou: path => `You are about to win by ${path}: not won until the result comes`,
+    pending: 'awaiting the result',
     stop: 'Stop the leader — every nation can see it',
     // (leader-countdown-words, Q-V775-1 (a): its turns to a win are longer than the war has left — words, no "Stop the leader")
     checkLate: (n, path) => `${n} cannot win by ${path} before the war ends`,
@@ -501,6 +508,9 @@ export const WAR_TEXT = {
     check: (n, path, left) => (left !== null && left !== undefined ? `${n}が${path}で勝利まであと${left}ターン` : `${n}が${path}で勝利まであと一歩`),
     nearYou: (path, prog) => `あなたが${path}で勝利に近づいています${prog ? `（${prog}）` : ''}`,
     checkYou: (path, left) => (left !== null && left !== undefined ? `あなたの${path}での勝利まであと${left}ターン` : `あなたの${path}での勝利まであと一歩`),
+    checkNow: (n, path) => `${n}が${path}で勝利目前：まもなく結果が出ます`,
+    checkNowYou: path => `あなたの${path}での勝利は目前：結果が出るまでは決まっていません`,
+    pending: '結果待ち',
     stop: '首位を止めよう — どの国にも見えています',
     checkLate: (n, path) => `${n}は${path}では、この戦争のあいだには勝てません`,
     checkLateYou: path => `あなたは${path}では、この戦争のあいだには勝てません`,
@@ -535,7 +545,7 @@ export function bannerWords(e, { name = n => String(n), l = 'en', matchT = null 
     //  with its progress instead of "Stop the leader", in the near banner's dress: nothing to stop this war)
     case 'check': return e.late
       ? { title: e.own ? t.checkLateYou(t.path[e.path]) : t.checkLate(who(e.nation), t.path[e.path]), sub: t.prog(e.prog), tone: 'near', nation: e.nation }
-      : { title: e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
+      : { title: e.left === 0 ? (e.own ? t.checkNowYou(t.path[e.path]) : t.checkNow(who(e.nation), t.path[e.path])) : e.own ? t.checkYou(t.path[e.path], e.left) : t.check(who(e.nation), t.path[e.path], e.left), sub: e.own ? t.prog(e.prog) : t.stop, tone: 'check', nation: e.nation };
     case 'near': return { title: e.own ? t.nearYou(t.path[e.path], t.prog(e.prog)) : t.near(who(e.nation), t.path[e.path], t.prog(e.prog)), sub: matchT !== null ? t.turn(matchT) : '', tone: 'near', nation: e.nation };
     case 'betray': return { title: t.betray(who(e.a), who(e.b)), sub: e.mark === 0 ? t.betrayFree : t.betraySub(e.mark ?? 10), tone: 'betray', nation: e.a };
     case 'exiled': return { title: t.exiled(who(e.nation)), sub: t.exiledSub, tone: 'exiled', nation: e.nation };

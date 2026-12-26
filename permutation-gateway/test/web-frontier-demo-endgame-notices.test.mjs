@@ -257,7 +257,8 @@ test('Q-V365-1 (b) the last told record in the save\'s section: after a reload a
   const src = read('../demo/src/goalhud.mjs');
   assert.match(src, /restored = section\?\.get\?\.\(TOLD_SECTION\)/);
   assert.match(src, /const base = prevRec \?\? restoredPrev\(restored, g\);\s+restored = null;/);
-  assert.match(src, /if \(rec && k !== toldKey\) \{ toldKey = k; try \{ section\?\.set\?\.\(TOLD_SECTION, rec\);/);
+  // (lane6: not while a notice still waits for its words — the reload looks for it again)
+  assert.match(src, /if \(rec && k !== toldKey && \(!owed \|\| g\.result\)\) \{ toldKey = k; try \{ section\?\.set\?\.\(TOLD_SECTION, rec\);/);
   // the save's format is unchanged: sections are its own (save.mjs: a reader takes only the sections it knows)
   const save = read('../demo/src/save.mjs');
   assert.match(save, /export const SAVE_V = 1;/);

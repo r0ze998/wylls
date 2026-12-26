@@ -68,11 +68,19 @@ export function attachMapChanges(env) {
         // (the marker's holder counts as standing on every find within `holderReach` of the marker: it surveys them)
         const m = EXP.marker.hex, onMarker = hosts.filter(h => h.hex.q === m.q && h.hex.r === m.r);
         const r = MCH.judgeFinds(MC, b, hex => [...hosts.filter(h => h.hex.q === hex.q && h.hex.r === hex.r), ...(hexDistance(hex.q, hex.r, m.q, m.r) <= MC.rules.holderReach ? onMarker : [])]);
-        for (const { nation } of r.excavated) {
+        for (const { find, nation } of r.excavated) {
           const H = villageOf(nation);
           if (!H) continue;
           env.settleHolding(H, Math.floor(t));
-          for (const [k, res] of [['wood', RES.Wood], ['stone', RES.Stone], ['gold', RES.Gold], ['science', RES.Science]]) add(H, res, (MC.rules.ruinCache[k] ?? 0) * MILLI);
+          // (lane6, playtest problem 7: the goods came without a word) `got`: what the village really received — a full store
+          //  takes no more than its room —, whole units; the page's notice (record, below)
+          const got = {};
+          for (const [k, res] of [['wood', RES.Wood], ['stone', RES.Stone], ['gold', RES.Gold], ['science', RES.Science]]) {
+            const was = H.stores[res].value;
+            add(H, res, (MC.rules.ruinCache[k] ?? 0) * MILLI);
+            got[k] = Math.round((H.stores[res].value - was) / MILLI);
+          }
+          find.got = got;
         }
       }
       if (DIP) {
@@ -107,6 +115,8 @@ export function attachMapChanges(env) {
     record(t) {
       const rec = MCH.recordOf(MC, { quarters: quarters(t) });
       for (const x of rec.quarters) delete x.village;
+      // (what a ruin gave is its finder's own business: how full another nation's stores are is not public)
+      for (const f of rec.finds) if (f.got && (f.by !== GOAL.player || villageOf(f.by) !== env.me())) delete f.got;
       rec.paid = (MC.paid ?? []).map(x => ({ gold: Math.floor(x.gold / MILLI), science: Math.floor(x.science / MILLI) }));
       return rec;
     },
