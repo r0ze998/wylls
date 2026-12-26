@@ -1,0 +1,56 @@
+# Throwaway: builds the keeper and the herald for a Mac (Apple silicon) on GitHub's machine, for a Mac without room for a build.
+# This branch has no pull request and is never merged. Read-only token, no secret, no deploy, no release: one artefact, kept 14 days.
+name: Lane 1 Mac build (never merged)
+on:
+  push:
+    branches: ['claude/lane1-macbuild-*']
+permissions:
+  contents: read
+concurrency:
+  group: lane1-macbuild-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: frontier-keeper + frontier-herald (aarch64-apple-darwin, --release --locked)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
+        working-directory: frontier-node
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustc --version | grep -F 'rustc 1.95.0'
+      - name: Build frontier-keeper (features as the devnet host build)
+        working-directory: frontier-node
+        run: cargo build --release --locked -p keeper --features playable-lane --bin frontier-keeper
+      - name: Build frontier-herald (features as the devnet host build)
+        working-directory: frontier-node
+        run: cargo build --release --locked -p herald --features land-preview,wide-world-experimental,expedition-records-experimental --bin frontier-herald
+      - name: Stage, sums, what it was built from
+        run: |
+          set -euo pipefail
+          D="dist/wylls-mac-arm64-$GITHUB_SHA"; mkdir -p "$D/bin"
+          for b in frontier-keeper frontier-herald; do install -m 0755 "frontier-node/target/release/$b" "$D/bin/$b"; done
+          (cd "$D" && shasum -a 256 bin/* > SHA256SUMS)
+          {
+            echo "commit $GITHUB_SHA"
+            for p in frontier-node frontier-abi permutation-rules permutation-frontier; do echo "tree of $p $(git rev-parse "HEAD:$p")"; done
+            sw_vers | tr '\n' ' '; echo; (cd frontier-node && rustc -vV && cargo -V)
+            for b in frontier-keeper frontier-herald; do echo "== $b"; file "$D/bin/$b"; otool -L "$D/bin/$b" | tail -n +2; otool -l "$D/bin/$b" | grep -A3 LC_BUILD_VERSION; done
+          } > "$D/BUILDINFO"
+          cat "$D/BUILDINFO" "$D/SHA256SUMS"; ls -l "$D/bin"
+          "$D/bin/frontier-keeper" > usage.txt 2>&1 || true; head -3 usage.txt
+          tar -C dist -czf "dist/wylls-mac-arm64-$GITHUB_SHA.tar.gz" "wylls-mac-arm64-$GITHUB_SHA"; shasum -a 256 dist/*.tar.gz
+      - name: Keep it
+        uses: actions/upload-artifact@v4
+        with:
+          name: wylls-mac-arm64-${{ github.sha }}
+          path: dist/wylls-mac-arm64-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
