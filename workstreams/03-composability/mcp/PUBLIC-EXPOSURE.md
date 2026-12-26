@@ -91,7 +91,7 @@ are unchanged. Full terms and privacy text wait for legal review (stage (c)).
 | public, a **shared** address the operator listed (§4.1) | 60 at once, then 10 a second; 50 000 units / day; each session of it what one anonymous address may | `WYLLS_MCP_PUBLIC_SHARED_RANGES`, `_SHARED_RATE`, `_SHARED_PER_DAY` |
 | public, whole server | 200 at once, then 50 a second (protects the herald); callers without a key leave the last quarter to key holders, when the server has keys. A caller without a key that asks without pause (more than 40 requests, then more than 3 a minute) leaves one more quarter to those who ask for little (test R15) | `WYLLS_MCP_PUBLIC_GLOBAL_RATE` |
 | public, connecting (`initialize`, its notification, `tools/list`) once one of the lines above is used up | 15 messages at once (five clients), then 1 every 2 s, per key, address or IPv6 /48; for a shared address 60, then 5 a second, and each session of it no more than one address; for the whole server 150, then 20 a second | — |
-| public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently); request body ≤ 16 KB | — |
+| public, answer size | ≤ 64 KB, else `ResultTooLarge` (never cut silently; it says how many event rows would fit, or to leave out `detail: "full"`); request body ≤ 16 KB, else 413, and the connection ends with that answer | — |
 | owner, unauthenticated routes that keep state | 20 at once, then 1 every 2 s per address (existing) | createHandler `rateLimit` |
 | owner, tools/call per link | 30 at once, then 1 a second (existing, `server.mjs` `limited`) | — |
 | owner, tools/call per link per day | off | `WYLLS_MCP_LINK_PER_DAY` (new) |
@@ -311,7 +311,7 @@ each part changes of §1–§11, and what is still r0ze's to decide (Q-P1MCP-1..
 |---|---|---|
 | `WYLLS_MCP_PUBLIC_ANONYMOUS=1` (existing) + on devnet the start script's own `WYLLS_MCP_DEVNET_OPEN_READS=1` | callers without a key may read, per client address, inside the anonymous limits (§4) | MCP-5 "anonymous off for the first season" (§9 Q5). The script still refuses one line without the other |
 | `WYLLS_MCP_PUBLIC_WORLD_TOOLS=1` | nine more read tools: `get_world_guide` (fixed text), `get_world_status`, `get_map_view`, `get_map_ring`, `get_keep_history`, `get_war_report`, `get_chronicle`, `get_events`, `get_world_goals` | §9 Q9 "more public tools: not in the first season; the event feed first". Still not included: any wallet's `/h/me`, whole-map files (control, roster, the whole territory answer) |
-| `WYLLS_MCP_PUBLIC_PLAY=dry-run\|on` (+ `WYLLS_MCP_PUBLIC_GATEWAY`) | the seven play tools of §12.3 | §11 "Write tools: none", runbook §0/§6. **§1's rule is kept**: nothing is signed with a player's key by any server, and no `NEVER_DELEGATED` action is delegated — the player's own key signs on the player's own machine |
+| `WYLLS_MCP_PUBLIC_PLAY=dry-run\|on` (+ `WYLLS_MCP_PUBLIC_GATEWAY`) | the seven play tools of §12.3, and an eighth where the operator opens marches | §11 "Write tools: none", runbook §0/§6. **§1's rule is kept**: nothing is signed with a player's key by any server, and no `NEVER_DELEGATED` action is delegated — the player's own key signs on the player's own machine |
 
 A key (§2) is still accepted everywhere and still carries only `wylls.public` (§9 Q2 unchanged: a key is never
 authority to act; with play it is a rate-limit identity, the authority is the player's signature).
@@ -356,8 +356,9 @@ MCP client ──stdio──▶ bin/wylls-mcp-play.mjs (the agent's OWN two TEST
 | `get_play_act_context {wallet}` | `POST /f/devnet-play/act/context` (sponsored context) | read |
 | `get_play_transaction {signature}` | `GET /f/tx/{signature}` | read |
 | `submit_signed_entry {tx}` | `POST /f/join` (`--sponsor-join`) | write |
-| `submit_signed_village {tx}` | `POST /f/relay` (`--sponsor-first-village`) | write |
+| `submit_signed_village {tx}` | `POST /f/relay` (`--sponsor-first-village`; a later end for a player's session key: `--sponsor-acts`) | write |
 | `submit_signed_act {wallet, name, subject, fields, transaction_b64}` | `POST /f/devnet-play/act/sponsored` (`--sponsor-acts`) | write |
+| `submit_signed_march {wallet, name: "Depart", subject, fields, transaction_b64}` (2026-12-26; listed only with `…_PLAY_MARCHES_PER_DAY`) | `POST /f/devnet-play/march/sponsored` (`--sponsor-marches`) | write |
 
 No other gateway route is ever requested (test W2), never the operator listener, never with a credential. The caller's
 address is sent as the single `X-Forwarded-For` value (overwritten, never appended), which the gateway trusts from its
@@ -367,8 +368,13 @@ slot filled, the fee payer's slot empty, at most three signers); it verifies no 
 pays — and stores no transaction. A gateway refusal (a `Sponsor…` cap, `RelayPending`, a bad signature) is passed on as
 an answer (`{status, body}`), not as an error.
 
-Never through these tools: marches, wide claims, outposts, `SetSession`, anything wallet-paid (the gateway's sponsored
-routes do not carry them, and the bridge never offers them); any transaction the server would have to sign.
+Never through these tools: an expedition into the wide land (`ExpeditionDepart`), wide claims, outposts,
+anything wallet-paid (no tool carries them, and the bridge never offers them); any transaction the server would have to sign.
+
+A player's session key signs its orders for 30 days at most from its entry on. The local bridge gives it a later end (`SetSession`,
+signed by the player's own key, the same session key named again) with an order in the last week, or with the first order after it
+has ended. It goes through `submit_signed_village` to the relay, where the operator counts it as an act (2026-12-26). This server
+cannot tell it from a village: both are one write of that player.
 
 ### 12.4 Limits in front of the gateway's own (PlayGate, `src/public-play.mjs`)
 
@@ -380,9 +386,10 @@ routes do not carry them, and the bridge never offers them); any transaction the
 | session | a write needs the `Mcp-Session-Id` this server issued at `initialize`; one session writes for ONE player | — |
 | per session | 100 accepted writes, 400 tries, 6 h (idle 30 min); 4 at once then 1 every 10 s | `…_PLAY_SESSION_WRITES`, `_SESSION_TTL_SECS`, `_SESSION_IDLE_SECS`, `_SESSION_RATE` |
 | playing sessions | 3 per client address, 200 in all. A session holds a place once one of its writes was taken; before that only while its try is in flight | `…_PLAY_SESSIONS_PER_ADDRESS`, `_PLAY_MAX_SESSIONS` |
-| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all (4 of the 8 are kept for networks with no refused try in the last hour, or where a player got in since; all others together bring the gateway 8 at once, then one every 2 s); after 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
+| newcomers: sessions that have not played yet | 2 tries in flight per client address, 8 in all. 4 of the 8 are kept for networks without a refused try lately, 2 more for those with one or two. A network with three or more waits behind them, and all such networks together bring the gateway 8 at once, then one every 2 s. A refused try is forgotten after 20 minutes without another one (three after an hour), and when a player gets in there. After 3 refused tries of one session, or 10 of one address, one every 30 s. Never applied to a session that plays | — |
 | per client address | 8 at once then 1 every 5 s; 150 writes and 2 entries per UTC day | `…_PLAY_ADDRESS_RATE`, `_PLAY_ADDRESS_PER_DAY`, `_PLAY_ADDRESS_ENTRIES_PER_DAY` |
 | whole server | writes the gateway takes: 20 at once then 1 a second; **600 writes and 20 entries per UTC day** | `…_PLAY_RATE`, `_PLAY_PER_DAY`, `_PLAY_ENTRIES_PER_DAY` |
+| marches (2026-12-26) | none: the tool is not listed. Once the operator gives a number: that many a UTC day for the whole server, 12 of them per client address. Each is a write too. A used-up number answers `PlayMarchCap`, and every other order goes on. In a world whose gateway pays no march the answer is `SponsorMarchOff`, before anything is asked of the gateway | `…_PLAY_MARCHES_PER_DAY`, `_PLAY_ADDRESS_MARCHES_PER_DAY` |
 | whole server, refused tries included | 60 at once then 5 a second reach the gateway (3 and 5 times `_PLAY_RATE`); newcomers leave the last quarter to sessions that play, networks with refused tries behind them the last half | follows `…_PLAY_RATE` |
 | wider network | an IPv6 client counts by its /64; every "per client address" limit of this table also holds, three times as large, for the IPv6 /48 around it. Some mobile and hosting providers put many customers in one /48; those share it (6 entries a day at the default), so the factor is a setting | `…_PLAY_WIDE_FACTOR` |
 | world | the gateway must serve the program, cluster and world id of the herald this server is pinned to, else `WrongWorld` | the pin (§11) is required with play; devnet or localnet only |
@@ -393,8 +400,8 @@ its own coded 503), the playing place, the day's units and the server-wide token
 rule stops never costs one. A write that may have been sent stays counted in full: a lost answer, an uncoded 5xx, a 504
 (`RelayOutcomeUnknown`) and a 502 (`LocalActSendRefused`, which the gateway answers after its send). While a try is in
 flight its day units are held, not used: when only such holds are in the way the answer is "try again in a moment"
-(`PlayRateLimited`), never `PlayDailyCap`. Refusals that are nobody's mistake (429, 503, and the 409s for a duplicate, an
-expired blockhash or a turn already used) do not count towards a newcomer's refused tries; any other
+(`PlayRateLimited`), never `PlayDailyCap`. Refusals that are nobody's mistake (429, 503, an expired blockhash, and the 409s
+for a duplicate or a turn already used) do not count towards a newcomer's refused tries; any other
 409 does. Before, a refused try kept both its place and its server-wide token.
 
 In `dry-run` nothing is forwarded and nothing is spent, and nothing tells junk from play (2026-12-26). So the limits that
@@ -415,6 +422,7 @@ to them (Q-P1MCP-2).
 | Case | What stops it |
 |---|---|
 | Draining the operator's daily budget through MCP so that people on the page are refused | this server's whole-day caps (20 entries, 600 writes), below the gateway's; the halt file; `dry-run` |
+| Marches through MCP leaving none for the people on the page | the gateway pays a fixed number of marches a day for everybody (200, and 20 per player); this server's own number is the part of them that AI clients may use, off until the operator sets it |
 | One network farming entries with fresh keys | 2 entries per address per day here, 6 per IPv6 /48; the gateway's 3 Joins / first villages per network (it sees the real address) and 1 per player. The day's cap is a spending limit that everybody shares; it does not tell callers apart |
 | Many sessions from one address | 3 playing sessions per address, 9 per IPv6 /48 (a client that starts again takes its own player's earlier place, once the gateway took its first write); a session's cap and age; day caps are per address, not per session |
 | Garbage "transactions" to burn gateway time | shape check before any forward; session, address and /48 buckets; the server's bucket for all tries; the newcomers' small room and their wait after refused tries; a session's 400 tries |

@@ -282,15 +282,25 @@ export const DEVNET_GOALS_EVERY_MS = 60_000;
 const goalsHead = sub => html`<header class="c-head"><span class="c-titles"><h3 id="world-goals-title">${L`世界の目標`}</h3><span class="c-sub">${sub}</span></span></header>`;
 const noMoneyLine = () => html`<p class="muted small goal-no-money">${L`賞金はありません。お金もチェーンも動きません`}</p>`;
 
+/**
+ * The goals this world does not have yet. (launch-lane3 2026-12-25: World 4's page said 「世界初の技術・大建造物・未踏の印は、この世界には
+ * まだありません」 and showed the world firsts and the unexplored mark right below. `here`: which of the two this
+ * world has — render() below —; those are not named. A world with neither keeps its sentence.)
+ */
+const otherGoalsLine = ({ research = false, marker = false } = {}) => {
+  const n = GOAL_NAMES(), rest = [!research && n['world-first-tech'], n.wonder, !marker && n['unexplored-mark']].filter(Boolean);
+  return html`<p class="muted small goal-others">${rest.length < 3 ? L`この世界にまだない目標：${rest.join(L`・`)}` : L`ほかの目標（世界初の技術・大建造物・未踏の印）は、この世界にはまだありません`}</p>`;
+};
+
 /** The planned card (no judge answer yet): what the goal will be, in words only. */
-export function plannedMarkup(FS, p = plannedOf(FS)) {
+export function plannedMarkup(FS, p = plannedOf(FS), here = {}) {
   if (!p) return '';
   return html`<section class="vcard world-goals" aria-labelledby="world-goals-title" data-goals="planned">${goalsHead(L`予定 — まだ判定していません`)}
     <ul class="goal-kinds"><li data-goal="flag-keeps" class="planned">${GOAL_NAMES()['flag-keeps']} · <small class="muted">${L`予定`}</small></li></ul>
     <p class="goal-rule">${DEVNET_FREE_CITIES_TAKEABLE ? L`広い土地の中立の砦か自由都市を奪い、${turnsText(p.holdBells)}続けて持つこと` : L`広い土地の中立の砦を奪い、${turnsText(p.holdBells)}続けて持つこと`}</p>
     ${freeCityNote()}
     <p class="muted small">${L`判定はまだ始まっていません。始まったら、チェーンに残る砦の記録（いつから持っているか）から判定します`}</p>
-    <p class="muted small">${L`ほかの目標（世界初の技術・大建造物・未踏の印）は、この世界にはまだありません`}</p>
+    ${otherGoalsLine(here)}
     ${noMoneyLine()}</section>`;
 }
 
@@ -330,7 +340,7 @@ function wideFlagRow(f, g) {
 }
 
 /** The judged card of the devnet world. */
-export function wideMarkup(FS, g) {
+export function wideMarkup(FS, g, here = {}) {
   const me = FS?.citizen?.faction;
   const hold = g.wideFlags.holdBells;
   const { rows, hidden } = wideFlagRows(FS, g);
@@ -355,7 +365,7 @@ export function wideMarkup(FS, g) {
     ${hidden ? html`<p class="muted small goal-hidden" data-hidden="${hidden}">${rows.length ? L`ほかの旗の砦 ${fmtNum(hidden)} 個は、いまは見えていません` : L`旗の砦 ${fmtNum(hidden)} 個は、どれもいまは見えていません`}</p>` : ''}
     ${nations}
     ${done.length ? html`<ol class="goal-achievements">${done}</ol>` : ''}
-    <p class="muted small">${L`ほかの目標（世界初の技術・大建造物・未踏の印）は、この世界にはまだありません`}</p>
+    ${otherGoalsLine(here)}
     <p class="muted small">${L`判定はチェーンの外で、この世界の公開の記録（砦をいつから持っているか）から行います`}</p>
     ${noMoneyLine()}</section>`;
 }
@@ -427,13 +437,15 @@ export function mapMarker(FS, b) {
 export function render(FS, b) {
   // (pt-world-goals-devnet: a devnet page shows the goals as planned until a good answer of its own world comes)
   if (devnetGoalsPage(FS)) {
-    const card = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.ruleset === WIDE_FLAGS_RULESET ? wideMarkup(FS, b.goals) : plannedMarkup(FS);
     // (world4-research-driver: a devnet world whose research started — the gateway's research context, fdevnet-research.mjs —
     //  shows the research part under the card; '' everywhere else, and the card above is as before)
     const rb = withDevnetResearch(b);
     const research = rb !== b && rb?.read === 'ok' ? renderResearch(FS, rb.goals) : '';
     // (world4-judges: a world 4 judge answer carries the unexplored marker; world 3 answer has no marker key, nothing changes there)
     const marker = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.world4?.judges && b.goals.marker ? markerMarkup(FS, b.goals) : '';
+    const judged = b?.read === 'ok' && sameWorld(FS, b.goals) ? b.goals.world4 : null;   // (the judge says which goals its world has, also while the page's own research read is still out)
+    const here = { research: String(research) !== '' || judged?.research === true, marker: String(marker) !== '' };
+    const card = b?.read === 'ok' && sameWorld(FS, b.goals) && b.goals.ruleset === WIDE_FLAGS_RULESET ? wideMarkup(FS, b.goals, here) : plannedMarkup(FS, plannedOf(FS), here);
     return html`${research ? html`${card}<section class="vcard world-goals-research" data-devnet-research="1">${research}</section>` : card}${marker ? html`<section class="vcard world-goals-marker" data-devnet-marker="1">${marker}</section>` : ''}`;
   }
   if (!b || b.read === 'absent') return '';

@@ -1,5 +1,5 @@
 // (p1-mcp-world4-public) KEY-FREE helpers of the public play tests: a fake herald client, a scripted gateway (a `fetch`
-// that answers the seven allow-listed routes and records every request), transactions that LOOK signed (a filled
+// that answers the allow-listed routes and records every request), transactions that LOOK signed (a filled
 // 64-byte slot, made of fixed bytes: nothing here is a key or a signature of anything), and a real loopback public
 // server (createPublicHandler) with the play tools. No chain, no network beyond 127.0.0.1, no key.
 import { compileMessage, wireTransaction } from '../../../../permutation-server/web/sdk/solana-tx.mjs';
@@ -79,6 +79,7 @@ export function scriptedGateway(opts = {}) {
     if (p === '/f/relay' && method === 'GET') return json(200, { feePayer: POOL, blockhash: BLOCKHASH, lastValidBlockHeight: 100, programId: PROGRAM, quota: { left: 20 } });
     if (p === '/f/join' && method === 'POST') return o.entry ? json(o.entry.status, o.entry.body) : json(200, { ok: true, signature: 'S'.repeat(88) });
     if (p === '/f/relay' && method === 'POST') return o.village ? json(o.village.status, o.village.body) : json(200, { ok: true, signature: 'V'.repeat(88) });
+    if (p === '/f/devnet-play/march/sponsored') return o.march ? json(o.march.status, o.march.body) : json(200, { status: 'submitted', name: body.name, signature: 'M'.repeat(88), sponsored: true, ct_hash: '1'.repeat(64), seal_root: '2'.repeat(64) });
     if (p === '/f/devnet-play/act/sponsored') return o.act ? (o.act.html ? new Response('<html>bad gateway</html>', { status: 502 }) : json(o.act.status, o.act.body)) : json(200, { status: 'submitted', name: body.name, signature: 'A'.repeat(88), sponsored: true });
     if (p.startsWith('/f/tx/')) return json(200, { state: 'landed', slot: 9 });
     return json(404, { code: 'NotFound', error: p });
@@ -88,12 +89,13 @@ export function scriptedGateway(opts = {}) {
 
 /**
  * A real loopback public server with the world and play tools over `gw.fetch`. → `{call, tool, init, clock, gate, state, close}`.
- * `init()` → a session id; `tool(name, args, {session, token, headers})`.
+ * `init()` → a session id; `tool(name, args, {session, token, headers})`. `program`, `clock` (`{t}`, milliseconds) and
+ * `herald` (a herald client): of another world than the scripted one (e2e/march-world.mjs).
  */
-export async function playServer(gw, { mode = 'on', limits = {}, anonymous = true, anonymousWrites = true, halted = () => false, publicLimits = {}, keys = null, trustProxy = false, audit = null, worldTools = true, state = { record: worldRecord() }, worldUrl = null } = {}) {
-  const clock = { t: Date.UTC(2026, 11, 23, 6, 0, 0) };
+export async function playServer(gw, { mode = 'on', limits = {}, anonymous = true, anonymousWrites = true, halted = () => false, publicLimits = {}, keys = null, trustProxy = false, audit = null, worldTools = true, state = { record: worldRecord() }, worldUrl = null,
+  program = PROGRAM, clock = { t: Date.UTC(2026, 11, 23, 6, 0, 0) }, herald = fakeHerald(state) } = {}) {
   const now = () => clock.t;
-  const reader = new PublicReader({ herald: fakeHerald(state), base: HERALD, fetch: gw.fetch, now, expect: { programId: PROGRAM, cluster: 'devnet' } });
+  const reader = new PublicReader({ herald, base: HERALD, fetch: gw.fetch, now, expect: { programId: program, cluster: 'devnet' } });
   const gate = mode === 'off' ? null : new PlayGate({ mode, limits, now, halted, anonymousWrites });
   const play = gate ? createPlay({ reader, gate, gateway: createGatewayClient({ base: GATEWAY, fetch: gw.fetch }), now, worldUrl }) : null;
   const mcp = createPublicMcp({ reader, tools: worldTools ? [...PUBLIC_TOOLS, ...WORLD_TOOLS] : PUBLIC_TOOLS, play });

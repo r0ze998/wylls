@@ -57,8 +57,8 @@ export function itemDetail(i) {
   return v.ok ? [v.text, ...v.details].join(L`。`) : '';
 }
 
-/** The head: what the summary covers (the player's own mark, or a stated window) and what it cannot (a gap, a read that stopped). */
-export function headText(s) {
+/** The head: what the summary covers (the player's own mark, or a stated window) and what it cannot (a gap, a read that stopped). `guest`: to a player without a wallet (launch-lane3) — their marks, as their village, are this browser's. */
+export function headText(s, guest = false) {
   // (nothing read is "no new records" only when the reading was whole: after a failure, an unfinished reading or a gap,
   // whether there are new records is not known — 2026-11-17)
   // (and records whose body could not be decoded are records: with nothing readable in range but some undecodable, it is
@@ -68,8 +68,8 @@ export function headText(s) {
     : unread ? L`新しい記録があるかどうかは、まだわかりません。` : s.bad > 0 ? L`中身を読めた新しい記録はありません。` : L`新しい記録はありません。`;
   const mode = {
     sinceConfirmed: () => L`あなたが確認したのは第${fmtNum(s.since?.bell ?? 0)}ターンまでです。`,
-    firstOnDevice: () => L`この端末では、この世界とウォレットで確認した記録がありません（初めてか、別の端末か、ブラウザの記録が消えた場合）。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。`,
-    otherWallet: () => L`この端末で前に使ったウォレット（または住民NFT）とは別です。その記録は使いません。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。`,
+    firstOnDevice: () => guest ? L`このブラウザには、この世界で確認した記録がまだありません。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。` : L`この端末では、この世界とウォレットで確認した記録がありません（初めてか、別の端末か、ブラウザの記録が消えた場合）。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。`,
+    otherWallet: () => guest ? L`このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。` : L`この端末で前に使ったウォレット（または住民NFT）とは別です。その記録は使いません。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。`,
     newSeason: () => L`前に見ていたものとは別の記録（ID が違う記録）です。前の記録の出来事は、ここには含めていません。`,
     markAhead: () => L`この端末に残っていた確認の位置は、いまの世界の記録より先を指していたため使いません。直近 ${fmtNum(FIRST_LOOK_BELLS)} ターンだけを見ています。`,
   }[s.mode]?.() ?? '';
@@ -96,8 +96,8 @@ export function confirmText(s) {
 }
 
 /** The answer to "確認した": the mark moved, stayed (another tab was ahead), or could not be saved. */
-export function confirmedText(r) {
+export function confirmedText(r, guest = false) {
   if (!r) return L`確認の位置を保存できませんでした。次に開いたときも同じ範囲が出ます`;
-  if (r.moved && r.lastSaved === false) return L`第${fmtNum(r.marks.confirmedBell)}ターンまでを確認済みにしました（この端末で最後に使ったウォレットの記録だけは保存できませんでした）`;
+  if (r.moved && r.lastSaved === false && !guest) return L`第${fmtNum(r.marks.confirmedBell)}ターンまでを確認済みにしました（この端末で最後に使ったウォレットの記録だけは保存できませんでした）`;
   return r.moved ? L`第${fmtNum(r.marks.confirmedBell)}ターンまでを確認済みにしました` : L`この端末ではすでに第${fmtNum(r.marks.confirmedBell)}ターンまで確認済みです`;
 }

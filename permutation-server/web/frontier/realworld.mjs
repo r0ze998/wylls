@@ -109,16 +109,25 @@ export const GUEST_JOIN_READY = true;
  * failure (no relay, 404, network, a malformed answer) is "not open": the guest is never sent into a Join that the
  * operator would not pay. Open needs the Join AND the first village paid today (a player without SOL cannot place a
  * village the operator does not pay), and no device proof asked that this page does not send.
+ * (launch-lane3, 2026-12-26) While the places are taken, `retryAt` (unix seconds) says when one opens at the latest: the
+ * relay's own `retryAt` where it names one, else `resetsAt`, the end of the operator's day; absent when it says neither.
  */
 export async function sponsorStatus(request) {
   let r;
   try { r = await request('GET', SPONSOR_PATH); } catch { return { open: false, left: null, code: 'network' }; }
   // (the relay's code is shown on the page as a data attribute only, and only as a plain word)
-  if (!r || !r.ok) return { open: false, left: null, code: /^[A-Za-z0-9]{1,40}$/.test(String(r?.code ?? '')) ? String(r.code) : 'Unavailable' };
+  // (launch-lane3: `unread`: a server in front of the relay, or the relay itself, could not answer now — a restart: 502
+  //  `RelayUnavailable`, 504 `RelayTimeout`, … —: no word on the start. A herald without a relay, `NoRelay`, is closed)
+  if (!r || !r.ok) return { open: false, left: null, code: /^[A-Za-z0-9]{1,40}$/.test(String(r?.code ?? '')) ? String(r.code) : 'Unavailable',
+    ...((r?.httpStatus === 429 || r?.httpStatus >= 500) && r.code !== 'NoRelay' ? { unread: true } : {}) };
   if (r.on !== true || r.requireGuest === true || r.firstVillage?.on !== true) return { open: false, left: null, code: 'SponsorClosed' };
-  const open = r.available === true && r.firstVillage.available === true;
-  return { open, left: null, code: open ? null : 'SponsorCapReached' };
+  const open = r.available === true && r.firstVillage.available === true, at = [r.retryAt, r.resetsAt].find(Number.isSafeInteger);
+  return { open, left: null, code: open ? null : 'SponsorCapReached', ...(open || at === undefined ? {} : { retryAt: at }) };
 }
+/** Whether `s` (sponsorStatus) is no answer of the relay: the read failed, so "can I start?" is not known — not "closed". */
+export const sponsorUnread = s => !!s && s.open !== true && (s.unread === true || /^(network|Unavailable|Request\w+)$/.test(s.code ?? ''));
+/** After how long the start screen asks again by itself (ms); null: it does not (open, not asked yet, or closed by the operator). */
+export const sponsorAgainMs = s => (sponsorUnread(s) ? 30_000 : s?.code === 'SponsorCapReached' ? 300_000 : null);
 
 /**
  * The nation screen's guest entry: shown on the play page of a real world (not the demo, not local play), without a
@@ -127,7 +136,8 @@ export async function sponsorStatus(request) {
  * nation screen offers Start at once instead of a dead end. `sponsor` is sponsorStatus's last answer (null: not asked
  * yet). `walletShown`: the guest pressed "Join with your own key instead". `ready`: this world's Join can be sent
  * without a wallet (GUEST_JOIN_READY and the gateway's sponsorship; tests pass it).
- * → `{show, nation, open, asking, why, walletShown, arrived, wallets}`.
+ * → `{show, nation, open, asking, why, walletShown, arrived, wallets}`, and with it `retryAt` (when a place opens at the
+ * latest) or `unread: true` (the relay's word could not be read) where sponsorStatus says so.
  */
 export function guestEntry({ arrival = null, mode = 'play', sample = null, localPlay = null, wallet = null, joined = false, sponsor = null, walletShown = false, sponsored = false, wallets = null, ready = GUEST_JOIN_READY && sponsored === true } = {}) {
   const arrived = !!arrival && arrival.from === ARRIVAL_FROM;
@@ -142,5 +152,7 @@ export function guestEntry({ arrival = null, mode = 'play', sample = null, local
     walletShown: !!walletShown,
     arrived,
     wallets: Number.isInteger(wallets) ? wallets : null,
+    ...(ready && !sponsor?.open && Number.isSafeInteger(sponsor?.retryAt) ? { retryAt: sponsor.retryAt } : {}),
+    ...(ready && sponsorUnread(sponsor) ? { unread: true } : {}),
   };
 }

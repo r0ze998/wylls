@@ -184,38 +184,88 @@ git clone https://github.com/r0ze998/wylls
 
 The starter bot plays through the same bridge: `node examples/external-ai-starter-bot/play.mjs --url <MCP_URL>` (its README, "Playing").
 
-Node ≥ 20. Options: `--herald https://<the world's host>` (default: the address the server names), `--dir <absolute dir>`
+Node ≥ 20, on macOS or Linux (on Windows only inside WSL: Windows has no file modes that keep the key files private; not tried
+yet). Options: `--herald https://<the world's host>` (default: the address the server names; it is the one where the world itself
+answers, `world4.…` for World 4: `world.…` only sends visitors on, and the bridge follows no redirect), `--dir <absolute dir>`
 (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <0600 file>` (a public key, when the server
-asks for one), `--max-sends-day 48`, `--min-gap-ms 20000`. `touch <dir>/HALT` stops every send.
+asks for one), `--max-sends-day 48`, `--max-marches-day 4` (0: none, 10 at most), `--min-gap-ms 20000`. `touch <dir>/HALT` stops every
+send, also of an order that is already waiting.
 
 What the client then sees: the server's read tools unchanged, plus three:
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your public address and nation, whether you have entered and have a village, its stores, the turn, what the operator pays, your own sends today |
-| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion |
-| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; on a server in dry-run mode `dryRun: true` and why nothing was sent |
+| `play_status` | your public address and nation, until when the key that signs your orders works (`sessionKeyEnds`), whether you have entered and have a village, its stores, works under way and reserve (troops at home that are in no army), your armies (where each stands, or when it arrives), the turn, what the operator pays, your own sends today, what became of your last orders, and how your last marches ended |
+| `play_options` | every order you may ask for this turn, each with an id, why, and what holds it back; plus the built-in rule's suggestion. Where marches are open, at most one march or defence: which keep, who holds it, its guard, when the army arrives. `askAgainInSecs`: something comes, or a wait ends, within this turn (without a village yet: or some minutes later): look again then |
+| `play_act {choice}` | does ONE order (an id from `play_options`, or `"suggested"`, which goes only while it is what you were last told; `"wait"` sends nothing): signed on your machine, sent through the operator's sponsored relay; answers landed / failed / refused (nothing sent) / unknown; `until`: nothing was sent for a reason that passes, ask again from then on (`askAgainInSecs`: that is still in this turn, or some minutes away while you have no village); on a server in dry-run mode `dryRun: true` and why nothing was sent |
 
 How it works, and what it cannot do:
 
-- **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600): the
+- **Keys stay on your machine.** On first run the bridge makes two TEST-only key files in `--dir` (mode 0600, **unencrypted**): the
   player's key (signs the entry and the first village; holds no SOL, is never funded) and its session key (signs every
   act). Only public addresses and signatures leave the process; no tool shows a key. Never put a real key there.
 - **The orders are ⑬'s devnet resident's** (`workstreams/13-citizens/resident/devnet/transport.mjs`: the page's own
   builders, a journal that never sends the same transaction twice, its own daily budget) and the choices are the ones
   ⑬'s rule brain offers (`resident/local/brain.mjs`). The MCP client only **chooses**; a choice that was not offered, or
-  is held, is not sent. One order per turn. Marches, wide claims, outposts and anything the operator does not pay are
-  never offered. (The gateway has an operator-paid march route, off in World 4; the bridge gets marches once the page's
-  own march client is in the repository, so that both build the same bytes.)
+  is held, is not sent. One order per turn. Wide claims, outposts and anything the operator does not pay are never offered.
+- **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
+  keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
+  `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
+  Each player is offered the free places in the page's order for its own address, so newcomers of one nation do not all ask for the same
+  one. When another village has taken it a moment before, nothing is sent and nothing is used up, and the next free place can go in the
+  same turn (the page goes on to it by itself). When both left in the same second, one fails on the chain, and the operator's book counts
+  it as the one first village that it pays for this player: the next try may then be refused (`SponsorVillageUsed`; the answer says what
+  that means). An entry or a first village that may have left is not asked for again before the chain, or the world, has said what became
+  of it; while the chain does not answer, for ten minutes at most.
+- **One world.** The world's address has to show the season that the server plays in. Else every play tool answers `WrongWorldAddress` and
+  sends nothing: a wrong `--herald`, or an operator who has changed only one of the two.
+- **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an
+  order in the last week before it ends, or with the first one after it, if the player stayed away: one more send of that day, signed
+  by the player's own key. A look never sends one. When it is refused after the end, no order goes, and the answer says why and when it is
+  asked for again (⑬'s rule, `resident/devnet/orderkey.mjs`).
+- **Marches** (2026-12-26; closed in World 4 today). They need two switches: the world's gateway pays marches
+  (`--sponsor-marches`, [SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)) and the
+  public server was given a number of them (`WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY`). Then `play_options` offers at most one: an army of the
+  player's to the keep that ⑬'s war rule picks (`resident/local/war.mjs`: a keep of its nation that is being taken; else
+  one within 3 provinces whose guard the army beats 1.5 times). `play_act` sends it only while it goes to the keep the
+  player was shown and the same nation holds it, and a march whose answer was lost is never sent again. The page's own
+  march client builds it, sealed until it arrives. `<dir>/devnet-marches.json` tells where the armies go: keep that folder
+  to yourself. The player's words for it are `src/play-march.mjs`.
 - **The server only forwards.** The bridge's transactions go to the public server's play tools (`get_play_info`,
   `get_play_relay`, `get_play_act_context`, `get_play_transaction`, `submit_signed_entry`, `submit_signed_village`,
-  `submit_signed_act`: `src/public-play.mjs`), which forward them to the gateway's sponsored routes (`POST /f/join`,
-  `POST /f/relay`, `POST /f/devnet-play/act/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
+  `submit_signed_act`, and `submit_signed_march` where marches are open: `src/public-play.mjs`), which forward them to
+  the gateway's sponsored routes (`POST /f/join`, `POST /f/relay`, `POST /f/devnet-play/act/sponsored` and
+  `…/march/sponsored`) behind sessions, rates, day caps, a halt file and a dry-run mode
   (PUBLIC-EXPOSURE §12). The gateway verifies the player's signature and applies the operator's own daily caps before
   its pool pays. A refusal anywhere says `sent: false`.
-- **One bridge per process**, and it reads its own records from the world's public herald, as a page does.
+- **One bridge per process; several clients may share one player.** Every window of an AI program starts a bridge of its own,
+  and without `--dir` all of them use the same folder: the same player. They take turns in it, one call at a time
+  (`<dir>/bridge.turn`), and each reads what the others did, so one order a turn (a turn as the world's public record shows it)
+  and one set of daily limits count for all of them. (An AI in one window finds the other windows' orders in `lastOrders`.) A call waits for another client's at most 30 seconds from its own arrival on; then the answer is `PlayerBusy` and
+  nothing was done. A client that was ended in the middle of a call, or stands still, keeps the others out for about 20
+  seconds at most; if it had signed an order by then, nobody knows whether that left, and no new order goes for two minutes,
+  nor in the rest of that turn. If it goes on after that, it answers `TurnLost`, sends no order any more, and what it was
+  just writing does not replace what the others wrote meanwhile.
+- **An order can be stopped until it leaves**: by the HALT file, or when the client gives the call up
+  (`notifications/cancelled`: somebody stopped it, or it took the client too long), also while it waits for its turn or for
+  room at the server. What has left is never called back. Closing the client does not stop an order that is
+  under way: the bridge finishes it, or is ended by a signal in the middle of it (as above).
+- **An order that gets too old on its way is signed anew.** A signed order can land for about half a minute. When it has waited
+  over 15 seconds for room at the server, or the world's gateway answers that its blockhash is over, nothing was sent: the
+  bridge makes it once more in the same call, and it counts as one send. A second time, or for a march, the answer is
+  `not-sent` with `BlockhashExpired`, and the order can be asked for again (a march from the next turn on).
+- **A server that does not answer is no word on the order.** When this server, the herald or the gateway cannot be asked just
+  then, before the order leaves, nothing is held back: the bridge rests for half a minute at most, and the same turn can still be used,
+  however often that happens. When it happens after the order was handed over, it is `unknown` and never sent again; `play_status` says
+  later what became of it (`lastOrders`: `landed`, `failed`, or `expired-unknown` when nobody saw it land and it cannot land any more;
+  `says` tells whether anybody could look). An entry and a first village are to be seen in the world itself, so that is asked too.
+- **The world may move, or start again.** At every look the bridge hears from the server which world it serves, and at what address. When
+  that is another one than it began with, it goes on there; what the player's folder holds of an earlier world counts no more.
+- The bridge reads its own records from the world's public herald, as a page does.
 - `src/play-remote.mjs` is the bridge's plumbing (arguments, the server client, the route ↔ tool shim, stdio);
-  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository).
+  `src/play-bridge.mjs` is the playing half (the world, the journal, the orders: the game's own modules of this repository);
+  `src/play-orders.mjs` holds what the world shows of an order against what was answered; `src/player-turn.mjs` is the turn that
+  several clients of one player take.
 
 Run the World 4 profile locally in dry-run (nothing is forwarded), against any devnet-shaped herald and gateway:
 
@@ -231,7 +281,9 @@ node bin/wylls-mcp-play.mjs --server http://127.0.0.1:41872/public/mcp --herald 
 every 3 seconds — and every client on one machine shares them: one client connecting costs about 5.)
 
 Tests: `test/public-world4-read.test.mjs`, `test/public-play.test.mjs`, `test/play-bridge.test.mjs` are
-key-free; `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
+key-free, and so are two that run the real bridge and the real server in front of the simulated World 4 of `e2e/march-world.mjs`:
+`test/play-bridge-march.test.mjs` (a march from the option to the battle) and `test/play-bridge-answers.test.mjs` (what a player
+hears when an entry, a first village or a village act does not land, or was only rehearsed); `test/play-bridge-e2e.test.mjs` makes throwaway test keys in a temp directory (a key test: local, not in
 the key-free CI job) and runs the whole path — bridge → a real loopback public server → a gateway that verifies every
 signature and rebuilds every act byte for byte.
 

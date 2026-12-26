@@ -13,6 +13,7 @@ import { NATION_FILL } from './palette.mjs';
 import { RESOURCE_ORDER } from './resources.mjs';
 import { ERRORS } from './abi.mjs';
 import { ERRORS as CQ_ERRORS } from '../sdk/frontier/abi-v2-errors.mjs';
+import { againTexts, waitNamed } from './fagain.mjs';
 
 /** The nations' colours: the Frontier's own table (palette.mjs: the colours of the six leaders' clothes), in v9's faction order. */
 export { NATION_FILL as FACTION_COLORS };
@@ -266,6 +267,8 @@ const CLIENT_TEXT = {
   BrowserKeyNoEd25519: () => L`このブラウザは、参加に必要な署名の機能（Ed25519）に対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`,
   BrowserKeyStoredKeyInvalid: () => L`このブラウザに残っている鍵を読めませんでした。何も送っていません。`,
   BrowserKeyFailed: () => L`このブラウザの鍵を用意できませんでした。読み込み直してから、もう一度押してください。何も送っていません。`,
+  // (launch-lane3: a file of the page that was lost on the way, flate.mjs)
+  PagePart: () => L`ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。`,
   BrowserKeyScope: () => L`このブラウザの鍵は、この世界のものではありません。何も送っていません。`,
   BrowserKeyCluster: () => L`このブラウザの鍵は、devnet の世界でだけ使えます。何も送っていません。`,
   BrowserKeyAccount: () => L`このブラウザの鍵のものではない署名を求められたので、署名しませんでした。`,
@@ -427,6 +430,8 @@ const CLIENT_TEXT = {
   NoDestination: () => L`行き先を選んでください`,
   // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
   DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  // (2026-12-26: screens/march.mjs destShieldedOf; the other nation's shield is `Shielded` above, the program's own word)
+  OwnShielded: () => L`自分の村が保護中のあいだは、ほかの国の村へ進軍できません`,
   // (fix-lp70, Q-LP70-1 (a): screens/march.mjs arrivalTaken — said before the seal; the card offers the next free turn)
   ArrivalTaken: () => L`このターンには、あなたの別の軍勢もこの州に着きます。この世界では、同じターンにひとつの州へ着けるのは、ひとりにつき1軍勢です（2つ目は封を開けるときに断られ、兵の半分を失って戻ります）。到着のターンを変えてください。`,
   RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
@@ -502,6 +507,8 @@ const CLIENT_TEXT = {
   LocalMarchShape: () => L`命令の内容の形が正しくありません。送っていません。`,
   LocalActNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
   LocalMarchNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  LocalActRpcUnavailable: () => CLIENT_TEXT.Unavailable(),   // (the gateway could not ask the chain: HTTP 503 too; with the wait it names, WHY_NOW)
+  LocalMarchRpcUnavailable: () => CLIENT_TEXT.Unavailable(),
   // (devnet gap P15, fdevnet-depart.mjs: the devnet boundary departure's own refusals; each before any send)
   DevnetDepartNotWide: () => L`境界の外への出発は、広い土地が開いた devnet の世界でだけ送れます。送っていません。`,
   DevnetDepartNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
@@ -611,7 +618,7 @@ export const clientText = code => (CLIENT_TEXT[code] ? CLIENT_TEXT[code]() : err
 export const CLIENT_CODES = Object.freeze(Object.keys(CLIENT_TEXT));
 
 /**
- * The text for a failed answer `{code, programCode?, httpStatus?}` from the
+ * The text for a failed answer `{code, programCode?, httpStatus?, retryAt?, retryIn?, guest?}` from the
  * relay, the herald, the keeper link or this page (§9.6): a program error
  * by its number first (the relay passes `programCode`), then by name, then
  * this page's and the relay's own codes; `HTTP429`-style codes by status.
@@ -621,12 +628,17 @@ export function failureText(r) {
   if (Number.isInteger(r.programCode) && CQ_ERRORS.errors.some(e => e.code === r.programCode)) return errorText(r.programCode);
   const code = r.code ?? null;
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code]();
+  // (launch-lane3: a refusal that names when to ask again, and the operator's limits told to a player without a wallet, in the
+  //  words of fagain-text.mjs. Should that file not have come: no "today" beside another time, and no way to pay for a player who has none)
+  const now = againTexts.refusedNow ? againTexts.refusedNow(r, c => CLIENT_TEXT[c]())
+    : (r.guest ? /^Sponsor(Village|Act|March)(?!Book)/ : waitNamed(r) ? /^Sponsor(Daily|IpL|Act|March)/ : /^$/).test(code) ? L`いまは送れませんでした。` : null;
+  if (now) return now;
   if (code && CLIENT_TEXT[code]) return CLIENT_TEXT[code](r);
   const m = /^HTTP(\d{3})$/.exec(String(code ?? ''));
   const status = m ? +m[1] : r.httpStatus;
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();
   if (status >= 500) return CLIENT_TEXT.Unavailable();
-  return L`不明なエラー（${code ?? status ?? '?'}）`;
+  return L`不明なエラー（${code ?? status ?? r.programCode ?? '?'}）`;
 }
 
 /**

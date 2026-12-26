@@ -232,6 +232,9 @@ test('A13 the server\'s own log on the same full disk: its lines are lost and no
   assert.deepEqual(got, ['[wylls-mcp-public] audit: lines are written again; 5 were lost\n']);
   // (a node older than 20.4 throws at once instead)
   assert.doesNotThrow(() => serverLog({ stream: Object.assign(new EventEmitter(), { write() { throw noRoom; } }) })('lost'));
+  // (nothing is written to standard output today; a line there that fails would end the server in the same way)
+  const output = new EventEmitter(); serverLog({ stream: new EventEmitter(), output }); assert.doesNotThrow(() => output.emit('error', noRoom));
+  const heard = () => [process.stderr, process.stdout].map(s => s.listenerCount('error')), had = heard(); serverLog(); assert.deepEqual(heard(), had.map(n => n + 1));
   // the start file hands this log on, and writes to standard error in no other way (`console.error` before it ends is safe: node's console bears a failed write)
   const bin = readFileSync(new URL('../bin/wylls-mcp-public.mjs', import.meta.url), 'utf8');
   assert.match(bin, /^const log = serverLog\(\);$/m);

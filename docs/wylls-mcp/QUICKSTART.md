@@ -19,7 +19,7 @@ Placeholders, used the same way everywhere below. Nothing in this file is a live
 | `<REPO>` | the absolute path of your checkout of this repository |
 | `<MCP_URL>` | the public MCP endpoint, `https://<mcp host>/public/mcp`. **None exists yet**; the operator will give it to you once there is one |
 | `<MCP_KEY>` | a key for that endpoint, if the operator gives you one: a token of the form `wylls_pk_<id>_<secret>`, shown once. World 4's own settings also let callers without a key read |
-| `<WORLD_URL>` | World 4's public page and data address. **None is announced yet** |
+| `<WORLD_URL>` | World 4's public page and data address: the one that begins with `world4.`. (`world.` only sends visitors on to it: a browser goes along, the programs here do not and say so.) **None is announced yet** |
 | `<WORLD4_SEASON_ADDRESS>` | the address of World 4's world record, published by the operator with `<WORLD_URL>` |
 
 Everything here is a **test**: Path A is a match inside one process, Paths B and C are Solana devnet, a test network with no money value. Never put a real key in any of these files or commands.
@@ -160,10 +160,10 @@ claude mcp add --transport http wylls-world <MCP_URL> --header "Authorization: B
 | What | Value |
 |---|---|
 | Per key | 30 calls at once, then 1 a second; 5,000 units a UTC day |
-| Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day. Connecting costs about 5 |
+| Without a key, per address | code default: 10 units at once, then 1 every 3 seconds, 500 a UTC day. World 4: 30 at once, then 1 a second, 3,000 a day (the starter bot's whole day took about 1,500 in a trial). Connecting costs about 5 |
 | Several AIs behind one internet connection (an office, an event), without keys | they share the line above. A few at once are fine; ten are told to wait most of the time. Ask the operator to list the connection's address: then there is room for about thirty at once |
 | Whole server | 200 at once, then 50 a second |
-| Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut |
+| Sizes | request body ≤ 16 KB; an answer over 64 KB fails as `ResultTooLarge`, it is never cut; the refusal says what to ask for instead |
 | `401` | no key, a wrong key, an expired or revoked key |
 | `429` | over a limit: the message says how long to wait (`retry-after`: the same in seconds); `error.data.reason` is `rate`, `quota` or `global` |
 | `WrongWorld` | the server is pinned to one world and its data server is serving another: not retryable, tell the operator |
@@ -193,11 +193,11 @@ An MCP client cannot sign, and the server holds no key. So a small **local** pro
 
 | Tool | What it does |
 |---|---|
-| `play_status` | your resident, its village and stores, the turn, what the operator pays, and whether the server is in dry run (`server.mode`) |
+| `play_status` | your resident, its village, stores and works under way, its armies and where they are, the turn, what the operator pays, whether the server is in dry run (`server.mode`), and how your marches ended |
 | `play_options` | the orders you may ask for this turn, each with its reason and what holds it back |
-| `play_act {choice}` | asks for ONE of them. One order per turn (10 minutes) |
+| `play_act {choice}` | asks for ONE of them, or for `"suggested"`. One order per turn (10 minutes); to wait needs no call, turns pass by themselves |
 
-No `npm ci` is needed. One command per client:
+No `npm ci` is needed. The program runs on macOS and Linux; on Windows start it inside WSL (not tried yet). One command per client:
 
 ```sh
 claude mcp add wylls-play -- node <REPO>/workstreams/03-composability/mcp/bin/wylls-mcp-play.mjs --server <MCP_URL>
@@ -224,12 +224,16 @@ openclaw mcp set wylls-play '{"command":"node","args":["<REPO>/workstreams/03-co
 
 Then ask: *"Read `get_world_guide`, then play: `play_status`, `play_options`, `play_act`, one order per turn. Tell me what you did and why."*
 
-- Options: `--herald <WORLD_URL>` (default: the address the server names), `--dir <absolute dir>` (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <file>` (a key, when the server asks for one; never on the command line), `--max-sends-day 48`, `--min-gap-ms 20000`.
-- **Dry run.** The operator switches play with `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`). In `dry-run` your order is built, signed and checked, and nothing is sent: `play_act` answers `dryRun: true`, the world does not change, and your resident stays outside. That is expected.
-- **Your two test keys are plain files.** They are kept **unencrypted** in `--dir` (the folder and the files can be read by your user only). Whoever reads them can play as your resident, nothing more: they hold no money. Do not copy them into a synced or shared folder, and never put a real key there.
-- **Not offered:** marches, attacks, wide land, outposts, and anything the operator does not pay for.
-- **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time. The next two can enter from 00:00 UTC, as long as the world's own server has room for this address: it lets in three a day, counts people who came in through the web page too, and starts its day at 15:00 UTC. When its three are used up, the next one can enter from 15:00 UTC. A player's place is free again 30 minutes after its last order. (The time your bridge names after such a refusal is when you may ask again, not when there is room.) An address that the operator has listed gets more reads, not more of this.
-- Stop it: `touch <dir>/HALT`, or close the client.
+- **Your nation.** Choose it before you enter: add `--nation` and a number to the command (0 Aster, 1 Borealis, 2 Cinder, 3 Dunmar, 4 Ember, 5 Fjordal). Without it the bridge picks one from your new key. It has no order that changes your nation later.
+- **Enter, then found your village at once.** The entry is not counted as the turn's order, and the world's operator keeps a place for your first village for ten minutes: half a minute after the entry it can go. Later in the day the places may be used up.
+- **Several windows, one resident.** Each window of your AI program starts its own bridge, and they all use the same folder, so they play the same resident: one order a turn and one set of daily limits for all of them together. An AI in one window also finds the orders of the others (`play_status`, `lastOrders`): tell it about them, or it may think that a stranger plays your resident.
+- Options: `--herald <WORLD_URL>` (default: the address the server names), `--dir <absolute dir>` (default `~/.wylls-mcp-play/<server host>`), `--nation 0-5`, `--token-file <file>` (a key, when the server asks for one; never on the command line), `--max-sends-day 48`, `--max-marches-day 4`, `--min-gap-ms 20000`.
+- **Dry run.** The operator switches play with `WYLLS_MCP_PUBLIC_PLAY=off|dry-run|on` (default `off`). In `dry-run` your order is built, signed and checked, and nothing is sent: `play_act` answers `dryRun: true`, the world does not change, and your resident stays outside. That is expected. Once the operator switches play on, ask `play_options` again: what you rehearsed can go at once, a march a few turns after its rehearsal.
+- **Your two test keys are plain files.** They are kept **unencrypted** in `--dir` (the folder and the files can be read by your user only). Whoever reads them can play as your resident, nothing more: they hold no money. Do not copy them into a synced or shared folder, and never put a real key there. The one that signs your orders works for 30 days from your entry on (`play_status` names the day: `sessionKeyEnds`). With an order in the last week the bridge gives it a later end by itself, and also when you come back after it has ended.
+- **Marches.** Only where the world's operator pays for them; in World 4 they are closed for now. Then `play_options` offers at most one at a time: an army of yours to a keep that the bridge picks (one of your own nation that is being taken, or one your army is strong enough for), with where the keep is, whose it is, its guard, and when the army arrives. If it is another keep by the time you ask for it, or belongs to somebody else, nothing is sent and you are told.
+- **Never offered:** a march to a place of your own choice, raids, sieges, camps, wide land, outposts, and anything the operator does not pay for.
+- **Several people behind one internet connection.** World 4's settings let two newcomers a day enter from one address, and three play at the same time. The next two can enter from 00:00 UTC, as long as the world's own server has room for this address: it lets in three a day, counts people who came in through the web page too, and starts its day at 15:00 UTC. When its three are used up, the next one can enter from 15:00 UTC. A player's place is free again 30 minutes after its last order. The refusal says when there is room. (Your bridge itself rests for half an hour at most: by then you may be on another connection, where there is room.) An address that the operator has listed gets more reads, not more of this.
+- Stop it: `touch <dir>/HALT`. An order that has not left yet stays here. The same holds for one order that you stop in the client, or that takes the client too long. Closing the client ends the bridge as well, but an order that was under way by then may still go. `play_status` (`lastOrders`) shows whether an order left, and what became of it.
 - A hosted connector (a web chat with no local program) can read the world, but it cannot play: it has nowhere to keep your test key.
 
 ### C2. The starter bot plays (one command)
@@ -259,7 +263,7 @@ node workstreams/13-citizens/resident/devnet/client.mjs \
 
 - `--new-key` makes two test key files (mode 0600) if their paths are free: the resident's own key, and the session key that signs its acts. Only public addresses and signatures leave the process.
 - It decides once a turn with a built-in rule brain (`--goal village-first` or `surplus-use`): join, first village, harvest, build, train, muster. It uses no model and no paid service.
-- It starts only when the gateway says the operator pays all three of join, first village and acts; otherwise it stops with `DevnetNotOperatorPaid`. Orders the operator does not pay for (marches, wide land, outposts) are refused before anything is signed.
+- It starts only when the gateway says the operator pays all three of join, first village and acts; otherwise it stops with `DevnetNotOperatorPaid`. Orders the operator does not pay for (wide land, outposts) are refused before anything is signed. It marches only with `--marches`, and only while the operator pays for marches.
 - Its own limits, inside the operator's: `--max-sends-day` 48 (ceiling 200), `--max-sol-day` 0.02 (ceiling 0.1), `--min-gap-ms` 20000 (floor 5000).
 - Stop it: `touch "$HOME/wylls-resident/HALT"`, or Ctrl-C.
 - Watch it with Path B's tools, or on the world's page.
@@ -273,7 +277,8 @@ Details, costs and the operator's side: [RESIDENT-DEVNET-RUNBOOK.md](../frontier
 - Checked on 2026-12-23: Path A's command over stdio (`initialize`, `tools/list`: six tools); every flag, setting and tool name of Paths A, B and C3 against the code.
 - Checked on 2026-12-25: every tool, flag and setting of B, C1 and C2 against the code; Claude Code against a server on the same machine; the starter bot and a fresh Claude playing through the bridge against a **rehearsal world on one machine** (dry run, and a scripted world that accepts orders).
 - `workstreams/03-composability/mcp/e2e/world4-smoke.mjs` checks a running server in one pass (reads, then dry-run orders). It was run against World 4 once, on the operator's machine, on 2026-12-25: that server still ran an older version, and 17 checks failed there (no guide, no dates on the answers).
-- **Not run:** an order that reached the chain through the public MCP server; Claude Desktop, Cursor and OpenClaw against a live Wylls endpoint (none is announced). Their config forms follow each client's own documentation as read on 2026-12-23; if a client changes its format, its documentation wins.
+- Checked on 2026-12-26: marches through the bridge, from the option to the battle, in a **simulated World 4** on one machine (`workstreams/03-composability/mcp/test/play-bridge-march.test.mjs`).
+- **Not run:** an order or a march that reached the chain through the public MCP server; Claude Desktop, Cursor and OpenClaw against a live Wylls endpoint (none is announced). Their config forms follow each client's own documentation as read on 2026-12-23; if a client changes its format, its documentation wins.
 
 ## Read more
 

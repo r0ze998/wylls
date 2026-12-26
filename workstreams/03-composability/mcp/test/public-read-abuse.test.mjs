@@ -18,16 +18,20 @@
 //   R14 a caller that hangs up in the middle of its request writes nothing into the server's own log, and that log has an end
 //   R15 when the server is crowded, those who asked for little are served before those who ask without pause
 //   R17 a mistake in that file costs its own line only, also when the server starts; an empty list is a list
+//   R18 a body that is too large, over real sockets: its caller hears so, also while it is still sending, and nothing waits behind it
 //   R16 an office of thirty AIs behind one address: listed, all of them go on reading; unlisted, most reads are refused
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { virtualTime, socketlessServer } from './junk-sim.mjs';
 import { parseRanges, rangeMatcher, sharedRanges } from '../src/shared-ranges.mjs';
 import { publicSettings } from '../bin/public-settings.mjs';
 import { PUBLIC_SCOPE } from '../src/api-keys.mjs';
+import { PUBLIC_PATH } from '../src/public-mcp.mjs';
+import { createPublicServer } from '../src/public-timeouts.mjs';
 import { limitedLog } from '../src/rate-limit.mjs';
 
 const MIN = 60_000;
@@ -348,3 +352,33 @@ test('R16 thirty AIs in one office all go on reading once the operator has liste
   const unlisted = await office();
   assert.ok(unlisted.refused > unlisted.answered, `unlisted: ${JSON.stringify(unlisted)}`);
 });
+
+test('R18 a body that is too large: the answer comes whole, also to a caller that is still sending; the connection ends with it, so that no request waits behind the rest of the body', () => Promise.all([
+  ['too large', {}, 413, 'the request body is too large'],
+  ['too large, from a caller that is over its reads', { anonRate: { burst: 1, everySecs: 60 } }, 429, 'rate limited: wait 60 s, then ask again'],
+].map(async ([what, limits, status, message]) => {
+  const SIZE = 3_000_000, FIRST = 100_000, body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { x: 'y'.repeat(SIZE) } }).slice(0, SIZE), ping = '{"jsonrpc":"2.0","id":2,"method":"ping"}';
+  const head = n => `POST ${PUBLIC_PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${n}\r\n\r\n`;
+  const lines = [], s = stage({ limits, audit: { record: e => lines.push(e) } }), srv = createPublicServer(s.handler);
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  /** One connection: what came back on it, `send` (→ null once all of it is taken, or the error), `heard` (a wait for that text) and `ended` (→ how long until the server ends it). */
+  const connection = () => {
+    const c = net.connect(srv.address().port, '127.0.0.1'), o = { text: '', error: null }, t0 = Date.now(); let over = null;
+    const until = (ok, why) => new Promise((resolve, reject) => { const look = setInterval(() => { const late = Date.now() - t0 > 10_000; if (!ok() && !late) return; clearInterval(look); if (ok()) resolve(); else reject(new Error(`${what}: ${why} did not come within 10 s: ${o.text}`)); }, 5); });
+    c.on('data', d => { o.text += d; }); c.on('end', () => { over = Date.now(); }); c.on('error', e => { o.error = e.code; });
+    return Object.assign(o, { send: x => new Promise(r => { c.write(x, e => r(e?.code ?? null)); }), heard: re => until(() => re.test(o.text), `${re}`), ended: async () => { const from = Date.now(); await until(() => over !== null, 'its end'); return over - from; }, close: () => c.destroy() });
+  };
+  try {
+    if (status === 429) { const c = connection(); await c.send(head(ping.length) + ping); await c.heard(/"result"/); c.close(); }
+    // both hear it in the middle of their bodies; one sends the rest all the same, the other one never does
+    const [goesOn, stops] = [connection(), connection()];
+    for (const c of [goesOn, stops]) { await c.send(head(SIZE) + body.slice(0, FIRST)); await c.heard(/\r\n\r\n.*\}$/s); }
+    const later = stops.ended(), taken = await goesOn.send(body.slice(FIRST)), soon = await goesOn.ended();
+    assert.deepEqual([taken, goesOn.error, soon < 1_500, await later < 8_000, stops.error], [null, null, true, true, null], `${what}: the rest is taken, then the connection ends (${soon} ms), and without the rest a moment later; none is reset`);
+    for (const { text } of [goesOn, stops]) {
+      const [top, says] = text.split('\r\n\r\n'); assert.match(top, new RegExp(`^HTTP/1\\.1 ${status} `)); assert.match(top, /\r\nconnection: close(\r\n|$)/i); if (status === 429) assert.match(top, /\r\nretry-after: 60\r\n/i);
+      assert.deepEqual([JSON.parse(says).error.message, Number(/content-length: (\d+)/i.exec(top)[1])], [message, says.length], 'one answer, and all of it');
+    }
+    assert.deepEqual(lines.slice(-2).map(l => [l.status, l.bytes, l.gone]), Array(2).fill([status, goesOn.text.split('\r\n\r\n')[1].length, false]), 'the audit log has its status and its length');
+  } finally { srv.closeAllConnections(); await new Promise(r => srv.close(r)); }
+})));

@@ -19,7 +19,7 @@
 //      the last quarter of it to key holders (2026-12-25)
 //      4 and 5 let the three messages of a CONNECTION pass on a small allowance of its own (`connectRate`, `connectAllRate`):
 //      a client that is refused one of them has no tools for as long as it runs, however short the wait would have been
-//   6. the body (≤ 16 KB, one message, no batch) → JSON-RPC errors
+//   6. the body (≤ 16 KB, one message, no batch) → JSON-RPC errors; a larger one → 413, and its connection ends with it
 //   7. tools/call: the tool exists and the key may call it (the key's `tools` list) → -32602; the caller holds the
 //      tool's scopes → 403 insufficient_scope with a `WWW-Authenticate … scope=` challenge (MCP 2025-11-25 step-up);
 //      the tool's extra cost against the bucket and the daily quota → 429; the arguments → -32602.
@@ -50,6 +50,8 @@ const LIMITED = {
   global: secs => `the server is busy: wait ${secs} s, then ask again`,
   quota: () => 'daily quota used up: the next day starts at 00:00 UTC',
 };
+/** How long the rest of a body that is too large is still read, and thrown away, once its answer is written. */
+const REST_MS = 2_000;
 /** The messages of a connection; none of them reaches the herald. (Claude Code 2.1.333, refused here with a 429, went on without any tool.) */
 const CONNECTING = new Set(['initialize', 'notifications/initialized', 'tools/list']);
 /** How many requests that are over an allowance have their body read at the same time (somebody could send it very slowly): in all, of one
@@ -70,6 +72,9 @@ export const PUBLIC_DEFAULTS = Object.freeze({
 
 const text = o => [{ type: 'text', text: JSON.stringify(o) }];
 const ok = o => ({ content: text(o), structuredContent: o, isError: false });
+/** The way on from an answer that is too large: fewer rows (a tenth less than would just fit: they are not all of one length), or the short form. */
+const askForLess = (tool, args, out, bytes) => (tool.inputSchema?.properties?.limit && Array.isArray(out.events) ? `; ask for fewer: "limit" ${Math.max(1, Math.floor(out.events.length * 0.9 * MAX_RESULT_BYTES / bytes))} or less`
+  : args.detail === 'full' ? '; ask without "detail": "full"' : '');
 const fail = (code, message, extra = {}) => { const e = { ok: false, error: { code, message, ...extra } }; return { content: text(e), structuredContent: e, isError: true }; };
 
 /**
@@ -123,10 +128,11 @@ export function createPublicMcp({ reader, tools: readTools = PUBLIC_TOOLS, play 
         try { out = await run(msg.params?.arguments ?? {}, { ...ctx, principal }); } catch (e) {
           if (e instanceof PublicError) return { ...reply(fail(e.code, e.message, e.extra)), outcome: e.code, full: play?.counted(name, null, e) === true };
           log(`public-mcp: ${name} threw ${String(e?.message ?? e).slice(0, 120)}`);
-          return { ...reply(fail('InternalError', 'internal error')), outcome: 'InternalError' };
+          // (a write that failed here may have left before it did)
+          return { ...reply(fail('InternalError', 'internal error', play?.writes(name) ? { sent: null } : {})), outcome: 'InternalError' };
         }
-        const r = ok(out);
-        if (Buffer.byteLength(JSON.stringify(r)) > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes; it is not cut`)), outcome: 'ResultTooLarge' };
+        const r = ok(out), bytes = Buffer.byteLength(JSON.stringify(r));
+        if (bytes > MAX_RESULT_BYTES) return { ...reply(fail('ResultTooLarge', `the answer is over ${MAX_RESULT_BYTES} bytes, and it is not cut${askForLess(tool, msg.params?.arguments ?? {}, out, bytes)}`)), outcome: 'ResultTooLarge' };
         return { ...reply(r), outcome: 'ok', full: play?.counted(name, out) === true };
       }
       default: return error(-32601, `method not found: ${msg.method.slice(0, 40)}`);
@@ -172,6 +178,22 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     res.end(obj === null ? '' : JSON.stringify(obj));
   };
   const note = (req, o) => { if (req.wyllsAudit) Object.assign(req.wyllsAudit, o); };
+  /**
+   * `send`, to a request whose body is not read to its end (`rest`: what comes of it still). Its connection ends with this answer: the next
+   * request on it would wait behind the rest, and be told 408. The answer goes first and whole; then the rest is thrown away for a
+   * moment, because a connection that is closed with something unread is reset, and its caller, who may still be writing, loses the answer.
+   */
+  async function sendLast(req, res, rest, status, obj, headers = {}) {
+    const text = JSON.stringify(obj), bytes = Buffer.byteLength(text);
+    note(req, { bytes });
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers, 'content-length': bytes, connection: 'close' });
+    res.write(text);
+    let timer;
+    const over = new Promise(r => { timer = setTimeout(r, REST_MS, { done: true }); });
+    try { while (!(await Promise.race([over, rest.next()])).done); } catch { /* the caller has hung up */ }
+    clearTimeout(timer);
+    res.end();
+  }
   const keyBucket = p => {
     if (!p.rate) return keyBuckets;
     let b = perKeyBuckets.get(p.id);
@@ -224,10 +246,12 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
     return { principal: { kind: 'key', id: v.key.id, scopes: [...v.key.scopes], tools: v.key.tools, rate: v.key.rate, perDay: v.key.perDay } };
   }
 
+  /** `{msg}`, or why there is none: `{parse}` no JSON, `{gone}` nobody is there any more, `{rest}` too large (`sendLast`). */
   async function body(req) {
-    const chunks = [];
+    const chunks = [], parts = req[Symbol.asyncIterator]();
     let n = 0;
-    try { for await (const c of req) { n += c.length; if (n > MAX_BODY) return { tooLarge: true }; chunks.push(c); } } catch { return { gone: true }; }
+    // (not `for await`: to leave that one in the middle gives the rest up, and then nobody can read it any more)
+    try { for (let c = await parts.next(); !c.done; c = await parts.next()) { n += c.value.length; if (n > MAX_BODY) return { rest: parts }; chunks.push(c.value); } } catch { return { gone: true }; }
     try { return { msg: JSON.parse(Buffer.concat(chunks).toString('utf8')) }; } catch { return { parse: true }; }
   }
 
@@ -267,7 +291,8 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
         r = await look(req, mine);
         if (!(CONNECTING.has(r?.msg?.method) && mine.every(a => a.bucket.take(a.key).ok) && allConnects.take('all').ok)) {
           note(req, { outcome: over.reason === 'rate' ? 'RateLimited' : 'GlobalLimit' });
-          return send(res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED[over.reason](over.secs), data: { reason: over.reason } } }, { 'retry-after': String(over.secs) });
+          const says = [429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: LIMITED[over.reason](over.secs), data: { reason: over.reason } } }, { 'retry-after': String(over.secs) }];
+          return r?.rest ? await sendLast(req, res, r.rest, ...says) : send(res, ...says);
         }
       }
       const v = req.headers['mcp-protocol-version'];
@@ -275,7 +300,7 @@ export function createPublicHandler({ mcp, keys = null, anonymous = false, allow
       r ??= await body(req);
       // (the caller hung up, or its time was over: its audit line says so; there is nobody to answer and nothing for the log)
       if (r.gone) { note(req, { outcome: 'ClientGone' }); return send(res, 400, null); }
-      if (r.tooLarge) return send(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
+      if (r.rest) return await sendLast(req, res, r.rest, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request body is too large' } });
       if (r.parse) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error: the body is not JSON' } });
       const msg = r.msg;
       if (!msg || typeof msg !== 'object') return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a JSON-RPC message is required' } });

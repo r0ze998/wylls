@@ -27,6 +27,7 @@ import { BUILD_ITEMS, storesAt, queueItem, TIER_BONUS_PCT } from '../../../../pe
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { s1On, s1OreBase, setOreExtraProvider, holdingOreExtra } from '../../../../permutation-server/web/frontier/fs1.mjs';
 import { TERRITORY_CLAIM, TERRITORY_LIMITS, territoryMem, tileOrder, growthTile, growthHolds, noteTile, claimNow, territorySeen } from './territory.mjs';
+import { warCandidates, warSeen } from './war.mjs';
 import { WIDE_LIMITS, EXPEDITION, wideMem, claimNotDue, claimSettling, claimNotFinal, claimCost, claimOrder, saveHold, expeditionNotDue, wideHostDecision, departMeta, expeditionFields, noteWide } from './wide.mjs';
 
 export const BRAIN_KIND = 'ws13-local-brain/1';
@@ -386,7 +387,7 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
     if (!Number.isSafeInteger(obs.nowSecs) || obs.nowSecs <= 0) held.push('no chain clock yet for the Join expiry');
     const h = failureHold(mem, 'Join', bell); if (h) held.push(h);
     out.push({ id: 'join', kind: 'join', order: { name: 'Join', v: { faction: mem.nation }, fields: { faction: mem.nation, session_expiry: Number.isSafeInteger(obs.nowSecs) ? obs.nowSecs + SESSION_SECONDS : null } },
-      ...(held.length ? { held } : {}), score: 1, why: `not a citizen yet: join my nation ${mem.nation} as a newcomer (⑤B: same Join a page signs)` });
+      ...(held.length ? { held } : {}), score: 1, why: `not in the world yet: enter it for nation ${mem.nation}` });
     return { candidates: out, assessment: null, why };
   }
   if (!obs.holding) {
@@ -424,7 +425,7 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   for (const item of PLAN_ITEMS) {
     const o = offers.find(x => x.item === item);
     const held = [];
-    if (!o) held.push('not offered by the page'); else if (o.blocks.length) held.push(`the page says ${o.blocks.join(', ')}${o.short.length ? ` (short ${o.short.map(s => `${RESOURCE_ORDER[s.r]} ${s.need}`).join(', ')})` : ''}`);
+    if (!o) held.push('not offered now'); else if (o.blocks.length) held.push(`not possible now: ${o.blocks.join(', ')}${o.short.length ? ` (short ${o.short.map(s => `${RESOURCE_ORDER[s.r]} ${s.need}`).join(', ')})` : ''}`);
     const isNext = item === a.next.item, inPlan = a.plan.some(p => p.item === item);
     const fh = failureHold(mem, `Build:${item}`, bell); if (fh) held.push(fh);
     const rh = refusalHold(mem, obs, item); if (rh) held.push(rh);
@@ -468,6 +469,8 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   }
   // (external-wide-orders) the wide land's orders, in a local wide world with a village (obs.wideLand, wide.mjs)
   if (obs.wideLand) wideCandidates(obs, mem, out, { bell, limits, a });
+  // (launch-lane3: a march, and the Muster an army that marches needs — only with a war port, runner.mjs `war`)
+  if (obs.war) warCandidates(obs, out, { bell, hold: key => failureHold(mem, key, bell) });
   // (Q-RES2-2 a) ResearchPledge: idle Science to my nation's nearest open technology — only where the world judges science
   { const r = researchCandidate(obs, mem, { bell, a, v }); if (r) out.push(r); }
   // (Q-RECS-5, r0ze 2026-12-02 omakase) ResearchApply: the techs my nation knows that my village does not have yet
@@ -670,6 +673,7 @@ export function seenOf(obs) {
     ...(obs.stores?.[6] && (obs.winPaths?.paths ?? []).some(p => p.id === 'science' && p.live) ? { science: obs.stores[6].value } : {}),
     queue: obs.settled?.queue ? obs.settled.queue.filter(q => q && Number(q.doneAt) > (obs.nowSecs ?? 0)).length : null, homesSeen: obs.homes?.length ?? 0,
     ...(obs.territory ? { territory: territorySeen(obs.territory) } : {}),
+    ...(obs.war ? { war: warSeen(obs.war) } : {}),
     ...(obs.wideLand ? { wide: { villages: obs.wideLand.villages.map(x => `${x.p},${x.q},${x.site}`), targets: obs.wideLand.targets.length, border: obs.wideLand.border.length, host: obs.wideLand.host?.decision?.name ?? obs.wideLand.host?.why ?? null, expedition: obs.wideLand.expedition ? (obs.wideLand.expedition.ok ? 'ready' : obs.wideLand.expedition.why) : null } } : {}) };
 }
 export { settled, storesAt };

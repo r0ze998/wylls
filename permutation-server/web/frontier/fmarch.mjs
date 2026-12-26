@@ -24,6 +24,7 @@ import { tileHex, hexDistance } from './fgeo.mjs';
 import { planBounded } from './froute-bounded.mjs';
 import { isFinal } from './fland.mjs';
 import { earliestArrivalBell } from './fpacing.mjs';
+import { againPart } from './fagain.mjs';
 
 // ------------------------------------------------------------------ rules the composer pre-checks
 /**
@@ -226,6 +227,11 @@ export function checkMarch(m) {
   // (B14, loop-play3: the program's Reveal needs the destination's Province; a march sealed for a place without one was
   //  accepted and never revealed. `destOpen` false: the page knows the place is not open land; unknown is not refused)
   else if (m.destOpen === false) add('DestinationNotOpen');
+  // (2026-12-26, playtest problem 11: the program's Reveal refuses a march that ends on another nation's shielded village, and
+  //  any march on one while the host's own village is shielded: the host comes home with half its troops, and nobody had
+  //  said a word. `destShielded`: screens/march.mjs destShieldedOf; not known is not refused)
+  else if (m.destShielded === 'theirs') add('Shielded');
+  else if (m.destShielded === 'own') add('OwnShielded');
   if (!m.route) add('NoPath');
   else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > MAX_PATH_PROVINCES) add('Path');
   const w = arrivalWindow(m.season, m.nowBell, m.earliest);
@@ -297,7 +303,7 @@ export async function sendMarch(m, deps) {
   const save = patch => {
     current = book.mark(book.loadBook(deps.storage, deps.bookKey), entry, patch);
     book.saveBook(deps.storage, deps.bookKey, current);
-    entry = current.find(e => e.host === entry.host && e.transitSlot === entry.transitSlot && e.arriveBell === entry.arriveBell) ?? entry;
+    entry = current.find(e => book.sameEntry(e, entry)) ?? entry;
   };
   const r = await deps.submit({ name: 'Depart', accounts: deps.accounts, signer: { session: deps.session },
     fields: { host_id: BigInt(m.host.id), commit: s.commit, seal: s.seal, arrive_bell: m.arriveBell, tip: BigInt(m.tip), transit_slot: transitSlot } });
@@ -305,7 +311,7 @@ export async function sendMarch(m, deps) {
     // Refused before sending (or by the relay): nothing is on chain; the entry may be re-sealed.
     // A lost answer ('network') may still land: the entry stays 'sealed' and reconciles later.
     if (r.code !== 'network') save({ state: 'failed', failure: r.code });
-    return { ok: false, step: 'sent', code: r.code, error: r.error, ...(Number.isInteger(r.programCode) ? { programCode: r.programCode } : {}), entry };
+    return { ok: false, step: 'sent', code: r.code, error: r.error, ...(Number.isInteger(r.programCode) ? { programCode: r.programCode } : {}), ...againPart(r), ...(r.retry === false ? { retry: false } : {}), entry };
   }
   save({ state: 'sent', signature: r.signature });
   step('sent', r);

@@ -136,7 +136,8 @@ lines). World 4 gets its **own** server process, directory, port, audit log and 
 needs a domain the operator owns (§3). Until then no document names one.
 
 1. `mkdir -m 700 ~/wylls-devnet-mcp-w4 && cp deploy/devnet/world4-mcp.env.example ~/wylls-devnet-mcp-w4/world4-mcp.env`,
-   edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address;
+   edit the `EDIT` lines (port free? `lsof -nP -iTCP:41246 -sTCP:LISTEN`; the https origin; the world's public address,
+   the one where the world itself answers: `world4.<domain>`, not `world.<domain>`, which only redirects there and no bridge follows;
    the halt file and audit paths). Set the list of shared addresses too, from the first start on, so that a later line needs no
    restart: `echo '# one address or range a line   # who, until when' > ~/wylls-devnet-mcp-w4/shared-ranges.txt`, then the ranges
    of the hosted AI connectors (the example file names where they are published). The file holds lines, or one provider's JSON
@@ -166,9 +167,13 @@ needs a domain the operator owns (§3). Until then no document names one.
    as well ("not known"): run it again once the first turn is settled. If this machine's clock and the server's lie more than
    two minutes apart, the pass says so and fails: put the wrong one right first.
 
+   It also asks once, from this machine, for the world's own address that the server names to the players' bridges (row `C1b`): one
+   that only redirects, or stands for another world, fails; one that does not answer from here is a warning, and a failure with
+   `--max-behind`.
+
    It submits only while the server itself says `dry-run`, and only made-up bytes; that uses 1 entry and 3 orders of the
-   server's day. `--reads-only` leaves the play tools out. Without `--max-behind` a world that is behind is only a warning
-   (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
+   server's day (and 1 march where marches are open). `--reads-only` leaves the play tools out. Without `--max-behind` a
+   world that is behind is only a warning (exit 0, and the last line says so: for a look at a server whose world is known to stand). Callers without a key are
    limited, so a pass can take some tens of seconds: it waits as it is told.
 6. **Dry-run first** (Q-P1MCP-3): a bridge's `play_act` then answers `dryRun: true`, `outcome: "dry-run"`, the audit log shows
    `submit_signed_…:ok`, and the gateway's log shows **no** Join / relay / act from `127.0.0.1` at those times. To go live:
@@ -183,3 +188,10 @@ needs a domain the operator owns (§3). Until then no document names one.
 9. The gateway must keep `--herald-peer 127.0.0.1` (default) and `--public-proxy xff`: it then takes this server's single
    `X-Forwarded-For` value as the caller's address for its per-network sponsor limits. This server needs **no** gateway
    restart and no gateway file change.
+10. **Marches** (closed; opening them is r0ze's decision). First the gateway's `--sponsor-marches`
+    ([SPONSORED-JOIN-RUNBOOK §8](../../../docs/frontier/devnet/SPONSORED-JOIN-RUNBOOK.md)), then
+    `WYLLS_MCP_PUBLIC_PLAY_MARCHES_PER_DAY=60` here and a restart. `mcp.log` then says `… entries, 60 marches`, and
+    `get_play_info` answers `operatorPays.marches: true`. The gateway pays 200 marches a day for everybody together; this
+    number is the part of them that may come through AI clients. **To close them:** remove the line, and
+    `WYLLS_MCP_PUBLIC_PLAY_ADDRESS_MARCHES_PER_DAY` too if it is there (alone it stops the start), and restart (no march
+    tool, no other change), or turn the gateway's switch off. Armies on their way arrive and are settled either way.

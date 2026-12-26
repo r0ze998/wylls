@@ -98,6 +98,7 @@ test('F2 the guide\'s names and numbers are the game\'s own tables', () => {
   }
   const R = GUIDE.rules, has = (text, ...parts) => { for (const p of parts) assert.ok(text.includes(String(p)), `${p} in: ${text}`); };
   has(R.village.basePerHour, `Food ${BASE_PROD[0]}`, `Wood ${BASE_PROD[1]}`, `Stone ${BASE_PROD[2]}`, `Gold ${BASE_PROD[5]}`, `Science ${BASE_PROD[6]}`, `${ORE_BASE_PER_HOUR} to ${ORE_BASE_PER_HOUR + 30}`);
+  has(R.keep, '72 as standard', '36 in a fast world'); assert.match(R.keep, /What is left of the garrison fights on but does not stop the count/);
   assert.match(R.siege, /first village/); assert.match(R.march, /bridge/); assert.match(R.camp, /bridge/); assert.match(GUIDE.start.whatYouCanDo.play, /attack/);
   has(R.village.tiers, QUEUE_SLOTS.join(', '), STORE_CAP.map(n => n.toLocaleString('en-US')).join(', '));
   for (const up of TIER_UP.filter(Boolean)) has(R.village.tiers.replace(/ (Wood|Stone|Gold)/g, ''), `${[up.cost[1], up.cost[2], up.cost[5]].map(n => n.toLocaleString('en-US')).join(' + ')} (${up.secs / 3600} h)`);
