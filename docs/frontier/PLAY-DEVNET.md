@@ -21,9 +21,8 @@ Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, 
 World 3, the world before it (program `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr`), cannot be opened from outside today
 either.
 
-The rules below were read from World 4's own record on devnet, and the page's words from the code on `main`, on 2026-12-25
-and 26.
-Where the running page and this guide differ, believe the page.
+The rules below were read from World 4's own record on devnet on 2026-12-25 and 26, and the page's words from its code on
+2026-12-25 to 27. Where the running page and this guide differ, believe the page.
 
 ## 1. The page's address, and starting without a wallet
 
@@ -36,24 +35,46 @@ the six nations.
 
 - The browser makes your key and keeps it: "This browser makes your key and keeps it. Open this page in the same browser to
   carry on."
-- **There is no backup.** The same browser is the same village. If you clear the site's data, or use another browser or
-  device, that village cannot be reached again. Safari also deletes the key by itself when you have not tapped or
-  clicked anything on the site for 7 days.
+- **Save the recovery file.** The same browser is the same village. If you clear the site's data, or want to play on another
+  browser or device, only this file brings you back. The page offers it under the card of your first village, and later at
+  the end of the Village tab ("The key of this village"). Then open the saved file once in the page to check it: until then
+  nobody can tell whether it was saved, and from the second day on a note at the top of the Village tab reminds you. After
+  that check the same file cannot be made again. The browsers on iPhone and iPad (Safari and the others) and Safari on a Mac
+  can delete the key by themselves when you have not tapped or clicked anything on the site for 7 days: with the file you
+  can come back then too.
+- **Whoever has the file can command the village.** The page says so before every save. Do not send it to anyone: nobody can
+  stop that later. Keep it in another place too, not only on the same device. It holds no money, and it does not turn the
+  village back in time. The operator never asks for it, and cannot make it again if you lose it.
+- **To come back**, open the game on the other browser or device and press "Come back with a recovery file". From then on
+  that one commands the village, and the one before can only watch. You can change it back in the Village tab ("Command it
+  from this device"). Names, map marks and notes stay in the browser you used before. A host that is under way still
+  arrives; until then the new device does not show where it goes or its stance. The key on the old device is not deleted:
+  before you give a device away, clear this site's data in its browser.
+- A village that was started before the page had recovery files cannot get one. A few browsers cannot make one; the page says
+  so. In a page opened inside another app (X, for example) a file sometimes cannot be saved: open the game in Safari or
+  Chrome first, and start there.
 - **In Safari and Firefox, deleting the demo's data can delete the village's key.** When the demo's address and this
   page's address end in the same name (for example `example.com` and `world.example.com`), these two browsers count them
   as one website: delete the demo's data in the browser's settings, and the key of your village goes with it. Chrome on a
   computer lists them as one group: the group's delete button removes both, the button beside one address only that one.
 - **Do not start in a private window.** The page usually lets you, but the key is deleted when you close the window, and
-  you cannot get back to the village.
-- The key works for 30 days after you join, and the page has no way to renew it yet. It also belongs to one address: if
-  the address of the game's page changes, the key is not found.
+  without a recovery file you cannot get back to the village.
+- The key works for 30 days after you join. From a week before the end the page renews it by itself while it is open; if
+  you were away longer, it does so when you open the page again. The operator pays the fee for it; while that is switched
+  off, the key cannot be renewed. It also belongs to one address: if the address of the game's page changes, the key is not
+  found, and only the recovery file brings you back.
 - The browser must be Chrome or Edge 137, Firefox 129 or Safari 17, or later.
 - The key holds no SOL. The operator pays your Join, your first village and the fee of harvesting, building, training and
   mustering, each inside a daily limit.
-- **An order that needs SOL is refused, and nothing is sent:** a march, a tile of your own land, a second village, a village
-  on the wide land, a pledge to research. Flag keeps and the unexplored marker need a march and technology needs a
-  pledge, so none of the world's goals can be worked on that way yet. Today a player without a wallet can grow a village
-  and raise a host, but cannot send it out. The guide in the page still leads towards a first march.
+- **Marches: only while the operator pays for them too.** That is a switch of its own, with a number for each day, and
+  World 4's settings leave it off today. The page asks for it before you choose a place, and says so when marches are
+  closed: nothing is lost, and your host stays. Until they are open, a player without a wallet can grow a village and raise
+  a host, but cannot send it out.
+- **An order that needs SOL is refused, and nothing is sent:** a tile of your own land, a second village, a village on the
+  wide land, a pledge to research.
+- **Two of the world goals (§5) are out of reach without a wallet.** A technology needs a pledge. For the flag keeps, the
+  keeps that count lie in the wide land: only an expedition gets there, and it needs SOL of your own. The unexplored marker
+  needs at least a march, and an expedition if it stands in the wide land.
 - When the day's free starts are used up, the page says "Today's joins without setup are all taken. Please come back
   tomorrow."
 
@@ -168,6 +189,9 @@ What differs from the local version is in the table of [PLAY-LOCAL.md](PLAY-LOCA
 | "This browser cannot keep a key here (a private window, perhaps). …" | Open the page in an ordinary window |
 | "This order needs devnet SOL. …" | You started without a wallet, and the operator does not pay for this order (§1). Nothing was sent |
 | "Today's joins without setup are all taken. …" | Come back the next day, or join with your own wallet |
+| "Preparing to join…" goes on, or "The entrance is not answering right now. …" | The server has not answered yet. Wait: the page keeps asking by itself, and you do not need to reload |
+| "Marches are not open in this world yet. …" | You started without a wallet, and the operator does not pay for marches today (§1). Nothing was sent, and your host stays |
+| "This village is commanded from another device (or another browser) now. …" | That device took the village over (§1). To command it here again, press "Command it from this device" in the Village tab. If it was not you, somebody else has your recovery file or a device you used before: you can take the village back each time, and so can they |
 | "No wallet found. …" | Install a wallet, then reload the page |
 | The wallet shows a balance of 0, or mainnet amounts | The wallet is not on devnet (§2) |
 | The wallet or the page refuses for lack of balance | Add devnet SOL (§3) |

@@ -80,7 +80,7 @@ for (const [w, h, phone, least] of SIZES) for (const lang of ['en', 'ja']) test(
   } finally { await ctx.close(); }
 });
 
-for (const lang of ['en', 'ja']) test(`667 × 375 (${lang}): the phone strip is as before — the chat key is its quill alone, beside the language key`, async () => {
+for (const lang of ['en', 'ja']) test(`667 × 375 (${lang}): on the phone strip the chat key is its quill alone, beside the language key`, async () => {
   const ctx = await browser.newContext({ viewport: { width: 667, height: 375 }, locale: lang === 'en' ? 'en-US' : 'ja-JP', timezoneId: 'UTC', isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await NK.prepare(ctx, srv.viewer, { lang });
   let chat = null;
@@ -101,7 +101,7 @@ for (const lang of ['en', 'ja']) test(`667 × 375 (${lang}): the phone strip is 
     await page.waitForTimeout(300);
     const m = await page.evaluate(readStrip);
     assert.equal(m.labelShown, false, 'no word under 760 px');
-    assert.equal(Math.round(m.toggle.w), 36);
+    assert.equal(Math.round(m.toggle.w), 44, 'the chat key keeps the phone target');   // (36 until p3-nationchat-phone-readability-1225)
     assert.ok(Math.round(m.lang.w) >= 44, 'the language key keeps the phone target');
     for (let i = 1; i < m.kids.length; i++) assert.ok(m.kids[i].l - m.kids[i - 1].r >= -.5, `${m.kids[i - 1].id} → ${m.kids[i].id}`);
     assert.ok(m.strip.r <= m.vw && m.strip.l >= m.dialRight);

@@ -194,7 +194,7 @@ export default {
   '終わると、村のまわりの土地がひとまわり広がります。': 'When it is done, your village\'s land grows by one ring.',
   '建設の列をひとつ使います。終わると、村のまわりの土地がひとまわり広がります。': 'It takes one place in the building queue. When it is done, your village\'s land grows by one ring.',
   '建設の列をひとつ使います。': 'It takes one place in the building queue.',
-  '産出 +{0}% · 蔵 {1} · 建設 {2} つ · 村のまわり {3} マス': 'Production +{0}% · stores {1} · {2} under way · village land {3} tiles out',
+  '産出 +{0}% · 蔵 {1} · 建設 {2} つ · 村のまわり {3} マス': (a, b, s, r) => `Production +{0}% · stores {1} · ${plural(s, '{2} build at once', '{2} builds at once')} · village land ${plural(r, '{3} tile', '{3} tiles')} out`,
 
   // ---- exploring, dissolving, marching
   'となりのマスを 2 つまで': 'Up to two neighbouring tiles',
@@ -219,7 +219,7 @@ export default {
   '建設は同時に {0} つまで（{1}）': 'At most {0} things under way at once ({1})',
   '建設は同時に {0} つまで（{1}）。あと {2} で空きます': 'At most {0} things under way at once ({1}). A place is free in {2}',
   '昇格は一度にひとつです': 'One promotion at a time',
-  '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです': 'At most two works on the walls ahead. Once an earlier one is finished and its turn is resolved',
+  '城壁の工事は 2 つ先までです。前の工事が仕上がり、そのターンが決着してからです': 'Already two works on the walls. Order the next when one is finished and its turn is resolved',
   'いちばん上の段階です': 'This is the highest tier',
   '城壁はこれ以上高くできません（{0} まで）': 'The walls cannot be raised further ({0} at most)',
   'これ以上は増やせません': 'No more can be added',
@@ -246,6 +246,7 @@ export default {
   '解散を命じました。このターンの決着のあと、兵は控えに戻ります': 'Ordered to dissolve. After this turn is resolved the troops return to the reserve',
   '斥候を探索に出しました（{0} マス）。{1}': n => plural(n, 'Scouts sent to explore {0} tile. {1}', 'Scouts sent to explore {0} tiles. {1}'),
   '封をして出発しました。ターン {0} に着きます': 'Sealed and on its way. It arrives on turn {0}',
+  '軍勢は出発していました。着くターン {0} は、もう過ぎています': 'The host did set out. Its arrival turn, {0}, has already passed',
   '封をして村へ向かいました。ターン {0} に着きます': 'Sealed and heading home. It arrives on turn {0}',
   '国に加わりました': 'You have joined the nation',
   'あなたの村が決まりました': 'Your village is placed',
@@ -585,4 +586,37 @@ export default {
   '。このマスが村の土地になりました': '. This tile is now your village\'s land',
   '建てられるのは、自分の土地と、そのとなりの空きマスだけです': 'A building stands only on your land or on a free tile next to it',
   '土地の維持費が払えていないあいだは、となりの空きマスに建てて土地を増やせません': 'While your land\'s upkeep is unpaid, building cannot add a tile next to it',
+  // (lane6, 2026-12-26: a build's time behind the queue — screens/holding.mjs, hud/hand.mjs)
+  '時間は、先の建設が終わるのを待つ分も入れています。': 'Times include the wait for what is already being built.',
+  '{0}で建つのは、初めての1つだけです。次からは{1}以上かかります。': 'Only your first building is done in {0}. After that, each takes {1} or more.',
+  // (lane6, 2026-12-26: a march that was refused, with the reason; the last march of a host in this war — hud/marchcard.mjs)
+  'まだ送られていません。{0}。': 'Not sent yet. {0}.',
+  'まだ送られていません。{0}。もう一度、封をして出発してください。': 'Not sent yet. {0}. Seal and depart once more.',
+  '{0}。もう一度、封をして出発してください。': '{0}. Seal and depart once more.',
+  'この軍勢の最後の進軍です。体力が戻る前に、戦争が終わります。': 'This is the host\'s last march: the war ends before its stamina is back.',
+  '到着で戦うと、この軍勢の最後の進軍になるかもしれません。': 'If it fights on arrival, this may be the host\'s last march.',
+  '到着で戦うと、この軍勢の最後の進軍になるかもしれません。体力が戻る前に、戦争が終わるからです。': 'If it fights on arrival, this may be the host\'s last march: the war may end before its stamina is back.',
+  '次は、この戦争のあとです': 'Ready again after this war',
+  '見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン {0} から。到着で戦った場合は、この戦争のあとになることもあります': 'Estimate if it sets out now, survives and meets no other fight: ready again from turn {0}; after a fight on arrival, perhaps not before the war ends',
+  // (lane6, 2026-12-26: what became of a march, where it is no battle — hud/feed.mjs)
+  '{0}に入れませんでした。軍勢は村へ戻ります（ターン {1} の到着）': a => `Your host could not enter ${inText(a)} and is going home (arrivals of turn {1})`,
+  '{0}へ向かった軍勢は、着く前に壊滅しました（ターン {1} に着く予定でした）': a => `The host you sent to ${inText(a)} was destroyed before it could arrive (it was due on turn {1})`,
+  '{0}への進軍が着きました。どうなったかは報告で見られます（ターン {1} の到着）': a => `Your march to ${inText(a)} has arrived. Its report says what happened (arrivals of turn {1})`,
+  // (lane 6, 2026-12-26: the walletless War's own limit of orders, fi18n.mjs QuotaExceeded)
+  'この戦争で送れる操作の回数を使い切りました。科学・隊商・協定・投票は、まだできます。': 'You have used up the actions you can send in this war. Science, caravans, pacts and votes still work.',
+  // (launch-lane3: the goals card's note names only the goals this world does not have: hud/worldgoals.mjs)
+  'この世界にまだない目標：{0}': 'Goals not in this world yet: {0}',
+  // (launch-lane3: an order the operator did not pay, should fagain-text.mjs not have come: fi18n.mjs failureText)
+  'いまは送れませんでした。': 'It could not be sent just now.',
+  // (2026-12-26: a host that forms in a world whose marches are not open — hud/waitpanel.mjs)
+  '{0} の軍勢が整列します：': 'Your host of {0} stands: ',
+  // (2026-12-26: a file of the page was lost on the way — fi18n.mjs PagePart)
+  'ページの一部を読み込めませんでした。電波のよいところで読み込み直してから、もう一度押してください。': 'Part of this page did not load. Reload the page where the connection is good, then press again.',
+  // (2026-12-26: a march on another nation's village while one's own is shielded — fi18n.mjs OwnShielded)
+  '自分の村が保護中のあいだは、ほかの国の村へ進軍できません': 'While your own village is shielded, it cannot march on another nation\'s village',
+  // (2026-12-26: what a player without a wallet reads of their own browser — hud/returnwords.mjs, people/ui.mjs, screens/tracker.mjs)
+  '到着のターンが始まると、この端末が封を開けます。': 'When the arrival turn begins, this device opens the seal.',
+  'このブラウザには、この世界で確認した記録がまだありません。直近 {0} ターンだけを見ています。': 'This browser holds no "seen" mark for this world yet. Only the last {0} turns are looked at.',
+  'このブラウザで前に開いていた村とは別の村です。その記録は使いません。直近 {0} ターンだけを見ています。': 'This is not the village last opened in this browser; its record is not used. Only the last {0} turns are looked at.',
+  '名前は、このブラウザにだけ残ります。ほかの人の画面には、まだ出ません。': 'The name is kept in this browser only. Other players do not see it yet.',
 };

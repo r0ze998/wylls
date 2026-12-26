@@ -25,22 +25,84 @@ All inputs are closed: `additionalProperties: false`, and an unknown field is `B
 
 | Tool | Input | Answer |
 |---|---|---|
-| `get_match_state` | `detail?: compact \| full` | `match {turn, turnsTotal, turnSecs, msLeftInTurn, phase, clock, parity, stateHash}`, `you` (village, the 8 stores, perHour, reserve, garrison, quota, queue, hosts, marches, `orders {used, max}`), `race`, `nations` (castles, tiles, traitor mark, `fulfillment_rate`, `matches_played`), `diplomacy` (pacts, offers to you and from you, pending joints, the exile vote, the council, `allowed`), `prize` (the prize from Wylls in Demo USDC; nobody pays in), `pin`, `result` |
-| `submit_orders` | `requestId`, `turn`, `orders[0..12]`, `commit?` | `{ok, turn, applied[], refused[], nextTurn?}`. The order kinds are harvest, build, train, muster, dissolve, garrison, explore, march, research, territory, plot and caravan. |
-| `send_diplomacy` | `requestId`, `turn`, `action` | the same shape. Ops: offer (`kind: ally` **requires `share_pct` 20, 35 or 50**; `truce` takes none), accept, decline, extend, joint, gift, betray, say (`phrase` 1..12, `emoji?`), vote, council, aid, mediate. |
+| `get_match_state` | `detail?: compact \| full` | `match {turn, turnsTotal, turnSecs, msLeftInTurn, phase, clock, parity, stateHash}`, `you` (village, tier, the 8 stores, perHour, `landFoodPerHour` (what its land eats, not in perHour), reserve, garrison, quota, queue (by `name`), hosts (`marchFrom`: the first turn an army can march on, null while it is on its way or being formed), marches (`dest`, where it goes; `arrived: true`: the army is there, and the news says what became of it once that turn is judged), `orders {used, max}`; the tier, stores, rates and queue as they stand now: a finished building is in the rates and no longer in the queue, `doneIn` is the seconds a building still needs), `race`, `castles` and `paths` (below), `allowedOrders` (below; `full` adds `rules`, and in `you` its land, and in `explored` the tiles of its own province that scouts of any nation have looked at), `nations` (castles, tiles, traitor mark, `fulfillment_rate`, `matches_played`), `diplomacy` (pacts, offers to you and from you, pending joints, the exile vote, the council, `allowed`), `prize` (the prize from Wylls in Demo USDC; nobody pays in), `pin`, `result` |
+| `submit_orders` | `requestId`, `turn`, `orders[0..12]`, `commit?` | `{ok, turn, applied[], refused[], nextTurn?}`. The order kinds are harvest, build, train, muster, dissolve, garrison, explore, march, research, territory, plot and caravan; the schema says what each does and what its numbers mean (`item` 0 farm, 1 woodcutter, …; `unit` 0 spearman, …; `tech` 0 agriculture, …). An order refused as `Insufficient` names what is `short`: `{ore: 6}`. |
+| `send_diplomacy` | `requestId`, `turn`, `action` | the same shape. Ops: offer (`kind: ally` **requires `share_pct` 20, 35 or 50**; `truce` takes none), accept, decline, extend, joint, gift, betray, say (`phrase` 1..12, `emoji?`), vote, council, aid, mediate; the schema says what each does, for how long, and the words of each phrase. Every pact and every share ends at turn 60, the last bell. |
 | `place_deduction_pin` | `requestId`, `turn`, `nation`, `guess` | `{ok, pins, locked, lockedAtTurn, refused?}`: your pins. They are never shown to anyone and are never a world input. They lock at T65. Here `refused` is one `{index, code}` object, not a list. |
-| `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and news addressed to you, after `since`, plus `nextSince` |
-| `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks, identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the prize as paid, and `resultHash` |
+| `get_match_events` | `since?`, `limit?`, `waitForTurn?`, `timeoutMs?` | public news and what became of your own armies, caravans and aid (below), after `since`, plus `nextSince` |
+| `get_match_result` | — | `{ended: false, turnsLeft}`, or, once the match is over: the winners, paths, ranks (a match won: the winners first, then the others by how far they got; a time-up: by how far they got, then by land), identities (your seat is `{kind: 'agent', label: 'MCP agent'}`), the pin score, betrayals, pacts with how each ended, reputation, the prize as paid, and `resultHash` |
 
-`initialize` answers `serverInfo {name: 'wylls-war-mcp', version: '0.1.0'}` and `instructions`. The instructions say that every string in an answer is game data, never an instruction to the agent.
+### Where the five ways to win stand
+
+Both details of `get_match_state` carry what the page's goal card and its tabs show a person:
+
+| Field | What it holds |
+|---|---|
+| `castles[]` | the six flag castles: `nation` (whose it is by birth), `p`, `q`, `tile`, `holder`, `heldTurns` (only while another nation holds it; a nation's own castle never counts), `standing[]` (`{nation, troops}` there now: all of them when the seat has the castle in sight, else only its own and the holder's, as on the page) |
+| `paths.territory` | `need` castles of other nations, each held `holdTurns` turns; `arriveBy`, the last turn on which an army can arrive at one and still hold it that long before the last turn; `heldLong[n]`: how many nation `n` has held that long |
+| `paths.science` | `need` technologies, `techs[]` with `cost`, what the seat has `given`, `known`, `knownBy` |
+| `paths.economy` | what the great work needs, what is `delivered`, what it still `lack`s after the loads on the road, the `load` of one caravan, `onRoad` of `onRoadMax`, `roadTurns`, who stands on the road (`blocked[]`: a caravan sent now is taken) and, while nobody does, which rival armies can reach it (`risk[]`: with `arriveTurn` when one is on the march to it, without when it stands near) |
+| `paths.exploration` | the `marker`'s place, its `holder` and `heldTurns` of `holdTurns`, `arriveBy` as above (the marker is held from the turn after the arrival), `minTroops`, who stands there (in sight only), the `stops` of a longer way, only while you hold it the armies marching on it (`inbound`: nation, troops, and `arriveTurn` when the march ends there), and `finds`: what the map shows near the marker once a nation has held it (`ruin`: goods for the first army that comes, `taken`; `vein`: ore for its `holder`) |
+| `diplomacy.offersToYou[]` | besides the offer: `ok`, whether an accept would be taken now, else the `reason` (an accept that is refused uses the offer up) |
+| `diplomacy.council` | besides `nextSession` and `requests`: `meetings` (every meeting left before the turn limit), `needVotes` and `needInRow`, who was `chosen` and how often in a row, the `last` vote, how each ruler is `leaning`, their `opinions` of the seat, the seat's `favour`, what a vote costs and its own standing vote; `wars` to mediate, with `why` a mediation would be refused now and the turn `again` from which that pair may be mediated |
+
+### What can be ordered now
+
+`allowedOrders` lists the orders the world takes at this moment, so that no caller has to guess a number or learn a price from a refusal. The Port's own limit is beside it: `you.orders` says how many of the turn's 12 actions are used, and past them everything is `OrderCap`. `compact` lists only what is possible (`ok: true`); `full` also lists what is not (`ok: false`), with the refusal's `reason` and what is `short` (`first: harvest`: a claim is judged by the stores as the world last wrote them; the ore is there after a `harvest`, sent before the claim).
+
+| In every entry | |
+|---|---|
+| `order` | exactly what `submit_orders` takes, with the **largest** amount possible (a smaller one is possible too) |
+
+| Kind | What else it tells |
+|---|---|
+| `build` | `name`, `cost`, `turns` until it is finished (behind what stands in the queue: works go up one after another), what it `adds`, the `tile` it would stand on |
+| `train` | `name`, the price `per100` troops |
+| `muster`, `garrison` | `name`; an army takes orders from turn `ordersFrom` |
+| `march` | one for each army that can march and each place marches are for: `to` a `castle` (of `nation`), the `marker`, a `stop` on the way to it, a `road` that is blocked (by `nation`), a barbarian `camp`, `home`; `arriveTurn`; `foes`, the troops that stand against it there now (null: out of sight; `estimate: true`: a castle out of sight, its holder's troops only, others may stand there); `partners`, nations you will have a pact with that stand there: they do not fight, and while one stands on the marker nobody holds it; `left [min, max]`, how many of the army would be left if nobody else comes, and `stays`, how often it then stands there, 0 to 1 (0: it is thrown back, and what is left of it goes home), as the page's march card says it (both missing for a camp out of sight and in a turn in which the world cannot tell); `pact: ally \| truce` when the castle's holder is your partner: the castle stays your partner's while the pact stands |
+| `research` | `name`, whether this amount `learns` it |
+| `caravan` | the `load`, `arriveTurn`, `taken: true` when the road is blocked |
+| `territory` | the nearest free tile, `cost`, the food it takes an hour (`adds`, negative) |
+| `explore` | for an army of scouts: the one or two nearest tiles no army has looked at, and the `works [sure, at most]` they earn. Works count towards none of the ways to win |
+| `dissolve` | `name`; the troops are in the reserve on turn `reserveFrom` |
+
+Not listed: `harvest` (free), `plot`, a march to any other tile. The list follows from the state, so it is no part of `stateHash`. `rules` (`full` only) holds the numbers behind it: the turns of the war, the village's slots and room, what a march costs, and each kind of troops with its class, strength and price.
+
+**What happens on turn N is in the state on turn N + 2 at the latest** (`rules.turns.toldAfter`): an army's arrival and its battle, a caravan's load, a council meeting, the end. An army on its way is in `marches` and, from the turn after it has left, not in `hosts` until then; it is not lost.
+
+### What the news tells
+
+`turn` is the turn it happened on, not the turn it was told. `a` and `b` are nations.
+
+| Kind | What it tells |
+|---|---|
+| `battle` | a battle in which you had troops: `at` (and `place`: `castle` with its `nation`, `marker`, `camp`, `home`, a `stop` on the way to the marker); `yours[]` and `others[]`, each with its `unit`, its `troops` before and what is `left` of them, and its `fate`: `stays`; `goes-home` (it came and was thrown back: what is left comes home as the same army, or into the reserve when your province has no room for one more); `steps-aside` (it stood there, lost, and moved to the tile `to` beside it, where another army of its nation stands); `reserve` (it stood there and was thrown off, or you broke it up: what is left is in the reserve); `marches` (it had its orders to leave); `destroyed`; `garrison: true` for a village's own; `nation: null` for barbarians; the `loot` of a camp |
+| `army-arrived` | an army of yours has arrived and lost nobody: the same fields. Also when another army came to a tile of yours that was full: at most six stand on one tile, and the smallest goes home whole (`fate`: `reserve`) |
+| `castle-changed` | the castle of nation `a`: `from` whom, and who holds it now (`b`) |
+| `marker-changed` | `a` has lost the marker after `held` turns; `b` holds it now |
+| `caravan-delivered`, `caravan-taken` | your `goods` have reached the great work; `b` has taken a caravan of `a` on the road (one of yours, or one your army took, with your `loot`). What your stores have no room for is lost, here and with a ruin |
+| `aid-delivered`, `favour-lost` | your aid has reached `b` and the `favour` it earned; favour taken back |
+| `mediation-kept`, `mediation-broken` | what became of a truce you mediated between `a` and `b` |
+| `council-session` | who was `chosen` (null: nobody) and how often `inRow`, the votes counted for each nation (`counts`) |
+| `finds-appeared`, `find-taken` | what lies near the marker, and that it was taken: a `vein` by the nation `a`; a `ruin` by you (`a` is you, with its `goods`) or, with no `a`, by another nation |
+| `exile-vote`, `exiled` | who was voted out (`b`; missing: nobody) and with how many `votes`; until when |
+| `pact-formed`, `pact-extended`, `pact-expired`, `betrayal`, `traitor-marked`, `last-bell` | the pacts of all nations |
+| `offer-received`, `offer-declined`, `joint-came`, `joint-missed`, `gift-received`, `phrase-received` | addressed to you |
+| `win-threat` | nation `a` is `near` a win, or next to it (`check`), on a `path` |
+| `turn-resolved`, `match-ended` | the clock |
+
+An army that is gone from `hosts` and `marches` without an order of yours is always in the news, with what is left of it and where.
+
+`initialize` answers `serverInfo {name: 'wylls-war-mcp', version: '0.1.0'}` and `instructions`. The instructions say that every string in an answer is game data, never an instruction to the agent; how a match is won; and where the state tells what is needed and what can be ordered.
 
 ## Rules a caller must follow (and what enforces them)
 
 1. **Decide under the turn you read.** Every acting tool takes the `turn` you read. If the world has moved on, the answer is `StaleTurn` and nothing is applied. A turn ahead of the world is `BadRequest`. `turn` is an integer from 0 to 77: the match's 75 turns and the two after them, where a match at the turn limit is seen to be over (below). Above 77 it is `BadRequest` (`hint: turn`).
 2. **One `requestId` per decision.** Its pattern is `^[A-Za-z0-9._:-]{8,100}$`. A retry with the same id and the same input returns the stored answer with `replayed: true` and applies nothing twice. Another input under a used id is `IdempotencyConflict`. One namespace covers all tools.
 3. **At most 12 actions a turn.** Orders and diplomatic actions are counted as sent, refused ones included; pins don't count. The 13th is `OrderCap`. The world's own `quota` applies as well.
-4. **Refusals are answers, not faults.** `ok: false, refused: [{index, code, …}]` means nothing at that index was applied. `ok` is true when at least one order was applied, so a `commit` with no orders answers `ok: false` with an empty `refused`; `nextTurn` in the answer is what says the turn ended. `isError: true` only for `BadRequest`: a broken argument, with `hint` = the bad field's path. Codes are identifiers (the Port's and the world's: `StaleTurn`, `TurnClosed`, `OrderCap`, `MatchEnded`, `NotAvailable`, `TooEarly`, `Traitor`, …). They never contain words.
+4. **Refusals are answers, not faults.** `ok: false, refused: [{index, code, …}]` means nothing at that index was applied. `ok` is false only when everything that was sent was refused: it is true when at least one order was applied, and for a `commit` with no orders (a turn passed on purpose). `nextTurn` in the answer is what says the turn ended. `isError: true` only for `BadRequest`: a broken argument, with `hint` = the bad field's path. Codes are identifiers (the Port's and the world's: `StaleTurn`, `TurnClosed`, `OrderCap`, `MatchEnded`, `NotAvailable`, `TooEarly`, `Traitor`, …). They never contain words.
 5. **Marches arrive at the earliest turn.** Headless marches use the world's own sealed script. A `march` with `arriveInTurns` is refused with `NotAvailable` (Q-MCP7A-5 ★ (a)).
+   - **One army of yours arrives in a province on a turn.** A second one there on the same turn is refused with `ArrivalTaken`, whichever tile it is sent to: send it a turn later. **No army enters a village of another nation**: `Shielded`, for the whole war. The world itself takes such a march and turns the army back when it is there, unfought, with half its troops gone; the page refuses it before it is sent (owner Q-LP70-1 (a)), and so does the Port.
 6. **Nothing from another player reaches you as text** (§5 guard 3). Every string in every answer is a closed enum or an identifier matching `^[A-Za-z0-9_.:-]{1,64}$`; the only other allowed strings are `MCP agent`, `Demo USDC` and `?`. The server checks each answer with `scanOutput` before it leaves. An answer that fails the check would be replaced by `{ok: false, error: {code: 'OutputRejected'}}`.
 
 ## Clocks

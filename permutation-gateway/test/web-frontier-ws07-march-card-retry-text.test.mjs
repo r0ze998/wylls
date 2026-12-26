@@ -45,7 +45,7 @@ test('P5 P6 asking again is a new request for the same place', () => {
   assert.ok(ctl.includes("'dest-retry': () => { const c = FS.compose; if (!c?.dest || c.sending) return undefined; return setDestination({ p: c.dest.p, q: c.dest.q, tile: c.dest.tile }); },"));
   const reset = sd.slice(0, sd.indexOf('const k = await'));
   assert.doesNotMatch(reset, /c\.stance|c\.retreat|c\.ratio|c\.tip|c\.home|c\.holding|c\.host/, 'the draft\'s settings are not touched by a route request');
-  assert.ok(ctl.includes("'compose-close': () => { pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },"));
+  assert.ok(ctl.includes("'compose-close': () => { guestSending?.putAway(); pendingDriver.cancel('cancel'); FS.compose = null; invalidate('panel'); },"));
 });
 
 test('P1 P2 the card: not known, kept, ask again', () => {

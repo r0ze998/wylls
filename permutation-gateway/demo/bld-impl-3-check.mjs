@@ -54,7 +54,7 @@ const W = {
   quick: { en: / \(best tile\)$/, ja: /（いちばん良いマスに）$|を最良マスに建設$/ },
   perm: { en: 'A building cannot be moved once placed.', ja: '建てたあとは動かせません。' },
   sum: { en: /^ \((\d+(?:\.\d)?)((?: \+ \d+(?:\.\d)? [a-z ]+)+)\)$/, ja: /^（(\d+(?:\.\d)?)((?:＋[^＋）]+?\d+(?:\.\d)?)+)）$/ },
-  started: { en: /Started a Farm on a .+ tile \(Food \+(\d+(?:\.\d)?)\/(?:h|turn) = (\d+(?:\.\d)?(?: \+ \d+(?:\.\d)? [a-z ]+)+)\)/, ja: /農場を.+のマスに建て始めました（食料 \+(\d+(?:\.\d)?)\/(?:時|ターン)＝(\d+(?:\.\d)?(?:＋[^＋）]+?\d+(?:\.\d)?)+)）/ },
+  started: { en: /Started a Farm on a .+ tile \(Food \+(\d+(?:\.\d)?)\/(?:h|turn) = (\d+(?:\.\d)?(?: \+ \d+(?:\.\d)? [a-z ]+)+)\)/, ja: /農場を.+のマスに建て始めました（食料 \+(\d+(?:\.\d)?)\/\u2060?(?:時|ターン)＝(\d+(?:\.\d)?(?:＋[^＋）]+?\d+(?:\.\d)?)+)）/ },
   queue: { en: /^Queue full( \(a slot frees in .+\))?$|^The build queue is full\.$/, ja: /^建設の列がいっぱい(（あと .+ で空きます）|です)$/ },
   fan: { en: /^(Best( \(nearest\))?: .+ \+\d+(?:\.\d)?|No free tile)$/, ja: /^(最良(（近い）)?：.+ \+\d+(?:\.\d)?|空きマスなし)$/ },
 };

@@ -176,7 +176,7 @@ test('Q-LP66-1 (a): the page — a Build press with no tile goes the quick butto
   assert.match(ctl, /if \(!r \|\| r\.ok === false\) return failed\(\{ code: 'PlotRule', retry: false, text: \(\) => plotRefusalText\(r\?\.refused, item(?:, !!FS\.sample\?\.smallStart)?\) \}\);/, 'the refusal is a failed() notice');
   const hold = src('../../permutation-server/web/frontier/screens/holding.mjs');
   assert.match(hold, /plot = FS && c\.kind === 'building' && plotsOn\(FS\) \? \{ line: plotBestLine\(FS, c\.item\), none: plotNoTile\(FS, c\.item\) \}/);
-  assert.match(hold, /<span class="br-plot\$\{plot\.none \? ' br-plot-none' : ''\}">\$\{plot\.line\}<\/span>/);
+  assert.match(hold, /<span class="br-plot\$\{plot\.none \? ' br-plot-none' : ''\}">\$\{unitKept\(plot\.line\)\}<\/span>/);
   assert.equal((hold.match(/buildRow\(c, whyOf\(c\), m\.have, FS[,)]/g) ?? []).length, 2, 'both lists (shown and the "Other buildings" fold)');
   const { idleUses } = await import('../../permutation-server/web/frontier/hud/outlook.mjs');
   const m = { have: [0, 900, 900, 900, 900, 900], offers: [0, 3, 5].map(item => ({ item, short: [], blocks: [] })) };

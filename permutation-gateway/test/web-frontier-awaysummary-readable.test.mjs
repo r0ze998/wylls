@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const sum = web('frontier/hud/returnsum.mjs'), words = web('frontier/hud/returnwords.mjs'), app = web('frontier/app.mjs'), css = web('frontier/frontier.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const en = ['en-frontier', 'en-frontier-play'].flatMap(f => web(`lang/${f}.mjs`).split('\n'));
+const en = ['en-frontier', 'en-frontier-play', 'en-frontier-hand'].flatMap(f => web(`lang/${f}.mjs`).split('\n'));
 /** The lines a source says (L`…`), with their holes numbered as the dictionaries number them. A line in a hole is one of its own. */
 function linesOf(src) {
   const out = [];
