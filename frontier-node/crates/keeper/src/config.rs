@@ -297,13 +297,17 @@ pub struct KeeperConfig {
     /// (O-M1-09 / I-23: off by default, p_start = p_tip).
     pub peace_start: Option<f64>,
     /// Reveal-pool floor override (lamports); default `F_r` from R99 (§8.2).
+    /// Leave it out: a higher floor parks money in 150 march wallets that
+    /// no march uses (the keeper says how much at its start).
     pub reveal_floor: Option<u64>,
-    /// Delay-pool floor (lamports); default 0.5 SOL (§8.2).
+    /// Delay-pool floor (lamports); default 0.5 SOL (§8.2), at least what
+    /// one anchor archive takes ([`crate::pools::delay_floor_for`]).
     pub delay_floor: u64,
-    /// keeper-send-spare (Q-FKC-1 b): lamports a payer must hold on top of
-    /// the fee and its own rent-exempt minimum before it signs a version, to
-    /// cover the rent of an account the write creates. 0 (default): fee +
-    /// rent-exempt minimum only, as before.
+    /// keeper-send-spare (Q-FKC-1 b): the least a payer must hold on top of
+    /// the fee and its own rent-exempt minimum before it signs a version.
+    /// 0 (default): what the write itself may create ([`crate::front`],
+    /// keeper-reserve), which made this key unnecessary; a value above that
+    /// holds for every write and stays unused in every wallet.
     pub send_spare_lamports: u64,
     /// loud-keeper: below this many days of money the keeper warns (log,
     /// `/v1/status` `funding.level`, the health file). Default 3.

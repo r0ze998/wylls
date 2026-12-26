@@ -140,6 +140,11 @@ impl<K: Signer> Pool<K> {
         self.keys.iter().map(|k| k.pubkey()).collect()
     }
 
+    /// The balance payer care fills a payer up to, and sweeps one down to.
+    pub fn middle(&self) -> u64 {
+        self.floor / 2 + self.ceiling / 2
+    }
+
     /// Payers above the floor.
     pub fn eligible(&self, balance: &dyn Fn(&Address) -> u64) -> Vec<usize> {
         (0..self.keys.len())
@@ -216,45 +221,96 @@ impl<K: Signer> Funders<K> {
     }
 }
 
-/// Payer care: every payer below the floor is topped up to the band's
-/// middle from a random funder that can afford it; every payer above the
-/// ceiling sweeps down to the middle into a random funder.
+/// A funder that cannot pay a whole top-up gives what it has left, but not
+/// less than this (0.001 SOL).
+pub const LEAST_PART_TOP_UP: u64 = 1_000_000;
+
+/// Payer care for all pools at once: every payer below its pool's floor is
+/// topped up to the band's middle from a random funder that can afford it;
+/// every payer above its ceiling sweeps down to the middle into a random
+/// funder.
+///
+/// keeper-reserve: when the funders cannot fill everybody,
+/// - the next top-up goes to the pool with the smaller share of its payers
+///   filled (the first of `pools` on a tie). One pool after the other let
+///   150 march wallets empty the funders before the 32 wallets that pay for
+///   every turn got their first lamport;
+/// - a funder that cannot pay a whole top-up gives what it has left instead
+///   of keeping it;
+/// - a funder keeps `keep` lamports, its own rent-exempt minimum: the
+///   runtime refuses a transfer that leaves it less.
 pub fn plan_care<K: Signer, R: Rng + ?Sized>(
-    pool: &Pool<K>,
+    pools: &[&Pool<K>],
     funders: &Funders<K>,
+    keep: u64,
     balance: &dyn Fn(&Address) -> u64,
     rng: &mut R,
 ) -> Vec<Transfer> {
-    let mid = pool.floor / 2 + pool.ceiling / 2;
-    let mut spent = vec![0u64; funders.keys.len()];
+    const FEE: u64 = fees::LAMPORTS_PER_SIGNATURE;
+    let mut left: Vec<u64> = funders
+        .keys
+        .iter()
+        .map(|k| balance(&k.pubkey()).saturating_sub(keep))
+        .collect();
     let mut out = vec![];
-    for k in &pool.keys {
-        let a = k.pubkey();
-        let b = balance(&a);
-        if b < pool.floor {
-            let need = mid - b;
-            let start = rng.gen_range(0..funders.keys.len().max(1));
-            for off in 0..funders.keys.len() {
-                let fi = (start + off) % funders.keys.len();
-                let f = funders.keys[fi].pubkey();
-                if balance(&f).saturating_sub(spent[fi]) >= need + fees::LAMPORTS_PER_SIGNATURE {
-                    spent[fi] += need + fees::LAMPORTS_PER_SIGNATURE;
-                    out.push(Transfer {
-                        from: f,
-                        to: a,
-                        lamports: need,
-                    });
-                    break;
-                }
+    // Per pool: the payers below the floor (the last one first) and how many
+    // are at or above it.
+    let mut low: Vec<Vec<(Address, u64)>> = vec![];
+    let mut filled: Vec<usize> = vec![];
+    for pool in pools {
+        let (mut l, mut n) = (vec![], 0);
+        for k in pool.keys.iter().rev() {
+            let a = k.pubkey();
+            let b = balance(&a);
+            if b < pool.floor {
+                l.push((a, b));
+                continue;
             }
-        } else if b > pool.ceiling && !funders.keys.is_empty() {
-            let f = funders.keys[rng.gen_range(0..funders.keys.len())].pubkey();
-            out.push(Transfer {
-                from: a,
-                to: f,
-                lamports: b - mid,
-            });
+            n += 1;
+            if b > pool.ceiling && !funders.keys.is_empty() {
+                let f = funders.keys[rng.gen_range(0..funders.keys.len())].pubkey();
+                out.push(Transfer {
+                    from: a,
+                    to: f,
+                    lamports: b - pool.middle(),
+                });
+            }
         }
+        low.push(l);
+        filled.push(n);
+    }
+    while let Some(i) = (0..pools.len())
+        .filter(|&i| !low[i].is_empty())
+        .min_by_key(|&i| (filled[i] as u64 * 1_000_000) / pools[i].keys.len() as u64)
+    {
+        let (to, b) = low[i].pop().expect("not empty");
+        let need = pools[i].middle() - b;
+        let start = rng.gen_range(0..left.len().max(1));
+        let whole = (0..left.len())
+            .map(|off| (start + off) % left.len())
+            .find(|&fi| left[fi] >= need.saturating_add(FEE));
+        let (fi, lamports) = match whole {
+            Some(fi) => (fi, need),
+            None => {
+                let Some(fi) = (0..left.len()).max_by_key(|&fi| left[fi]) else {
+                    break; // no funder at all
+                };
+                let part = left[fi].saturating_sub(FEE);
+                if part < LEAST_PART_TOP_UP {
+                    continue; // (a payer further on may need less)
+                }
+                (fi, part)
+            }
+        };
+        left[fi] -= lamports + FEE;
+        if b + lamports >= pools[i].floor {
+            filled[i] += 1;
+        }
+        out.push(Transfer {
+            from: funders.keys[fi].pubkey(),
+            to,
+            lamports,
+        });
     }
     out
 }
@@ -340,8 +396,9 @@ mod tests {
             }
         };
         let plan = plan_care(
-            &pool,
+            &[&pool],
             &fund,
+            0,
             &bal,
             &mut rand::rngs::StdRng::seed_from_u64(1),
         );
@@ -352,5 +409,83 @@ mod tests {
         assert!(plan
             .iter()
             .any(|t| t.from == high && t.lamports == 800 && funders.contains(&t.to)));
+    }
+
+    /// A signer that holds no key (PR CI runs this crate's lib tests).
+    struct Named(Address);
+    impl Signer for Named {
+        fn try_pubkey(&self) -> Result<Address, solana_signer::SignerError> {
+            Ok(self.0)
+        }
+        fn try_sign_message(
+            &self,
+            _: &[u8],
+        ) -> Result<solana_signature::Signature, solana_signer::SignerError> {
+            unreachable!("the planner signs nothing")
+        }
+        fn is_interactive(&self) -> bool {
+            false
+        }
+    }
+
+    fn named(pool: u8) -> impl FnMut(u32) -> Named {
+        move |i| {
+            let mut a = [pool; 32];
+            a[..4].copy_from_slice(&i.to_le_bytes());
+            Named(Address::new_from_array(a))
+        }
+    }
+
+    /// Money for part of the wallets: both pools get the same share, a
+    /// funder's last money is used, and it keeps its own rent minimum.
+    #[test]
+    fn short_care_fills_every_pool_alike_and_uses_the_last_money() {
+        const SOL: u64 = 1_000_000_000;
+        const KEEP: u64 = 329_600;
+        let march =
+            Pool::new_with(REVEAL_POOL, 150, SOL / 25, 2 * SOL / 25, false, named(1)).unwrap();
+        let turns =
+            Pool::new_with(DELAY_POOL, 32, SOL / 20, 2 * SOL / 20, false, named(2)).unwrap();
+        let fund = Funders::new_with(4, false, named(3)).unwrap();
+        // 150 × 0.06 + 32 × 0.075 = 11.4 SOL wanted, 6 SOL there.
+        let each = 3 * SOL / 2;
+        let bal = |a: &Address| {
+            if fund.keys.iter().any(|k| k.0 == *a) {
+                each
+            } else {
+                0
+            }
+        };
+        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+        let plan = plan_care(&[&march, &turns], &fund, KEEP, &bal, &mut rng);
+        let filled = |p: &Pool<Named>| {
+            plan.iter()
+                .filter(|t| t.lamports >= p.floor && p.keys.iter().any(|k| k.0 == t.to))
+                .count()
+        };
+        let (m, t) = (filled(&march), filled(&turns));
+        assert!(
+            (m as f64 / 150.0 - t as f64 / 32.0).abs() < 0.05,
+            "march {m} of 150, turns {t} of 32"
+        );
+        assert!(t >= 15, "{t}");
+        // Every funder gave all but its minimum and less than one part.
+        for f in &fund.keys {
+            let gave: u64 = plan
+                .iter()
+                .filter(|t| t.from == f.0)
+                .map(|t| t.lamports + fees::LAMPORTS_PER_SIGNATURE)
+                .sum();
+            assert!(gave <= each - KEEP);
+            assert!(each - KEEP - gave < LEAST_PART_TOP_UP + fees::LAMPORTS_PER_SIGNATURE);
+        }
+        // Nobody is topped up twice in one plan.
+        let mut to: Vec<Address> = plan.iter().map(|t| t.to).collect();
+        to.sort();
+        to.dedup();
+        assert_eq!(to.len(), plan.len());
+        // No money: no transfer.
+        let none = |_: &Address| KEEP;
+        assert!(plan_care(&[&march, &turns], &fund, KEEP, &none, &mut rng).is_empty());
     }
 }

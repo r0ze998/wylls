@@ -21,7 +21,7 @@ use std::path::Path;
 const PREFIXES: [&str; 4] = ["tg6_", "fkc_", "v290_", "test_gaps_6_"];
 
 /// Every lib test the filter selects (module path as `cargo test` prints it).
-const SELECTED: [&str; 39] = [
+const SELECTED: [&str; 58] = [
     "engine::tests::tg6_hundred_send_pass_refreshes_every_16_sends",
     "engine::tests::tg6_send_pass_refreshes_after_15_seconds",
     "engine::tests::tg6_sent_reveal_requests_32000_cu_per_lane",
@@ -62,13 +62,34 @@ const SELECTED: [&str; 39] = [
     "health::tests::fkc_health_a_node_a_little_behind_does_not_wipe_the_samples",
     "tests::fkc_loud_the_measured_spending_survives_a_restart",
     "tests::fkc_loud_check_funding_only_reads",
+    "tests::fkc_loud_check_funding_counts_the_turns_behind",
+    "tests::fkc_loud_the_rent_of_the_last_two_days_is_known",
+    "health::tests::fkc_health_the_days_left_are_the_days_that_are_left",
+    "health::tests::fkc_health_a_catch_up_does_not_look_cheap",
+    "health::tests::fkc_health_the_turns_behind_are_paid_first",
+    // keeper-reserve: a top-up reaches the writes that need it
+    "health::tests::fkc_reserve_money_taken_out_is_not_money_spent",
+    "health::tests::fkc_health_after_a_catch_up_the_days_count_until_the_rent_is_back",
+    "front::tests::fkc_reserve_the_old_spare_was_the_archives_rent",
+    "front::tests::fkc_reserve_every_write_kind_is_listed",
+    "tests::fkc_reserve_money_sent_later_is_seen_without_a_restart",
+    "tests::fkc_reserve_a_top_up_nobody_can_send_is_planned_again",
+    "tests::fkc_reserve_a_march_is_revealed_while_any_wallet_can_pay",
+    "tests::fkc_reserve_a_keeper_that_only_reveals_reads_the_rent",
+    "tests::fkc_reserve_each_write_keeps_back_what_it_creates",
+    "tests::fkc_reserve_only_the_first_archive_of_a_half_day_needs_a_full_wallet",
+    "tests::fkc_reserve_money_on_its_way_is_not_missing",
+    "tests::fkc_reserve_the_sweeps_of_a_restart_do_not_wait_for_the_feed",
+    "tests::fkc_reserve_a_wallet_at_its_floor_can_pay",
+    "tests::fkc_reserve_the_same_money_lasts_days_without_the_old_lines",
 ];
 
 /// The files the selected tests live in and their module paths.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("engine.rs", "engine::tests::"),
     ("lib.rs", "tests::"),
     ("health.rs", "health::tests::"),
+    ("front.rs", "front::tests::"),
 ];
 
 /// The file and the name of a test path (`health::tests::x` → `health.rs`,

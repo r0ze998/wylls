@@ -145,6 +145,8 @@ pub fn keeper_json(file: Option<&[u8]>, now: i64) -> Value {
             "daysLeft": num(f, "days_left"),
             "solPerDay": num(f, "sol_per_day"),
             "basis": word(f, "basis", &["measured", "estimate"]),
+            "turnsBehind": num(f, "turns_behind"),
+            "solTurnsBehind": num(f, "sol_turns_behind"),
             "solUsable": num(f, "sol_usable"),
             "solShort": num(f, "sol_short"),
             "sol": {

@@ -10,7 +10,8 @@
 //! - while a care transfer is unresolved, every [`CARE_SIDE_POLL_EVERY`] it
 //!   reads the status of the care signatures alone ([`Engine::poll_kind`]),
 //!   so the port's capped history search proves a dropped one never-landed
-//!   within a few reads, whatever else is unresolved;
+//!   within a few reads, whatever else is unresolved; and it sends the
+//!   planned ones that one call had no room for (keeper-reserve);
 //! - otherwise, every [`CARE_SIDE_REFRESH_EVERY`], it re-reads the payer
 //!   balances and, when a payer is below its pool's floor, plans the same
 //!   top-ups the tick's care would (`Payers::care_plan`) and sends them.
@@ -77,13 +78,14 @@ pub struct CareCtx<'a, P: ChainPort, K: PayerKey = solana_keypair::Keypair> {
 /// Plans the top-ups and sweeps of `payers` as class N writes (keys
 /// `care:<from>:<to>:<slot>`); returns how many.
 pub fn plan_care<K: PayerKey>(payers: &Payers<K>, engine: &mut Engine, slot: u64) -> usize {
-    let plan = payers.care_plan();
+    let plan = payers.care_plan(engine.wallet_minimum());
     let n = plan.len();
     for tr in plan {
         let ix = tr.instruction();
+        let key = format!("care:{}:{}:{slot}", tr.from, tr.to);
         engine.ensure(
             WriteSpec {
-                key: format!("care:{}:{}:{slot}", tr.from, tr.to),
+                key: key.clone(),
                 kind: PAYER_CARE_KIND,
                 tag: 0,
                 class: Class::N,
@@ -96,6 +98,8 @@ pub fn plan_care<K: PayerKey>(payers: &Payers<K>, engine: &mut Engine, slot: u64
             },
             slot,
         );
+        // keeper-reserve: the source must hold what it moves.
+        engine.set_transfer(&key, tr.to, tr.lamports);
     }
     n
 }
@@ -167,6 +171,19 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
                 .poll_kind(self.port, self.journal, self.tick_slot, PAYER_CARE_KIND)
                 .await;
             self.side.outcomes.extend(r.outcomes);
+            // keeper-reserve: 150 sweeps at once (the first start with a
+            // lower floor) are more than one call sends. The rest waited for
+            // the tick's general send, which a long feed read keeps away for
+            // hours, and while one waits nobody is topped up.
+            if self.engine.care_unsent() {
+                match self.port.clock().await {
+                    Ok(c) => {
+                        self.health.saw_clock(c.unix_timestamp);
+                        self.send(c.slot.max(self.tick_slot)).await;
+                    }
+                    Err(e) => self.side.last_error = Some(format!("clock: {e}")),
+                }
+            }
             if self.engine.care_unresolved() {
                 return;
             }
@@ -208,6 +225,11 @@ impl<P: ChainPort, K: PayerKey> CareCtx<'_, P, K> {
         }
         *self.care_last = Some((slot, clock.unix_timestamp, planned));
         self.side.passes += 1;
+        self.send(slot).await;
+    }
+
+    /// Sends the planned care transfers, as many as one call may.
+    async fn send(&mut self, slot: u64) {
         let mut r = StepReport::default();
         self.engine
             .send_kinds(

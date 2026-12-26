@@ -10,6 +10,8 @@
     "days_left": 1.5,
     "sol_per_day": 1.033197,
     "basis": "estimate",
+    "turns_behind": 0,
+    "sol_turns_behind": 0.0,
     "sol_usable": 6.388134,
     "sol_short": 0.0,
     "sol": { "funders": 4.0, "delay": 2.4, "reveal": 0.9 },
