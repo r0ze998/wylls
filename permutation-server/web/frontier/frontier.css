@@ -3069,6 +3069,9 @@ body:has(#error-line:not([hidden])) #stale-banner:not(:has(button)) { overflow: 
 @media (max-width: 359px) { body:is([data-stage="none"], :has(.plate-main[data-act="home"])):has(#error-line:not([hidden])) .feed { top: calc(var(--strip) + 104px + 68px); } }
 /* (on such a phone a word of five letters that is held whole is wider than a key of the village's bar: it may part there) */
 @media (max-width: 359px) { .hand-why .nowrap { white-space: normal; } }
+/* The English title of a card with a place beside it, "Form a host · Form at: Town of Ramar (the village's tile)", turns at its own
+   spaces below 375 px: held on one line it left the place 60 px of 320, five lines of it, and the card's keys went under the edge. */
+@media (max-width: 374px) { :lang(en) .pop-head .nowrap { white-space: normal; } }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 759px) {
   /* …held sideways the village's bar is 115 px under the strip: both lines are low, and the red one stands close under the
      banner, or in its place, so that a notice keeps its own above the bar (it was behind it). A block of its own: the other

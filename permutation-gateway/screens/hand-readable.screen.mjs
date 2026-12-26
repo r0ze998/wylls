@@ -179,3 +179,30 @@ describe('the hand', { concurrency: 4 }, () => { for (const [name, width, height
     } finally { await ctx.close(); }
   });
 } });
+
+/** How high the head of the open card is, and how much of its first − and + is in sight before anything is scrolled. */
+function low() {
+  const card = document.getElementById('hand-pop'), b = card.getBoundingClientRect(), end = Math.min(b.bottom, document.getElementById('hand').getBoundingClientRect().top, innerHeight);
+  return { head: Math.round(card.querySelector('.pop-head').getBoundingClientRect().height), keys: [...card.querySelectorAll('.step-btn')].map(k => { const r = k.getBoundingClientRect(); return Math.round(Math.min(r.bottom, end) - Math.max(r.top, b.top)); }) };
+}
+describe('a card with a place beside its title', () => { for (const lang of ['ja', 'en']) {
+  // (held on one line, "Form a host · Form at:" left the place 60 px of a phone of 320: five lines of it, a head of 107 px, and − and + 5 px in sight. One of two lines is 59 px.)
+  test(`${lang}: its head stays low on a small phone, and its − and + are in sight`, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: lang === 'ja' ? 'ja-JP' : 'en-US', reducedMotion: 'reduce' });
+    try {
+      await NK.prepare(ctx, srv.viewer, { lang }); await ctx.addInitScript(quiet);
+      const page = await ctx.newPage(), found = [];
+      await page.goto(`${NK.pageBase(port)}/frontier/index.html`, { timeout: 60_000 });
+      await page.waitForFunction(() => /\d/.test(document.getElementById('bell-chip')?.textContent ?? '') && document.body.dataset.stage !== 'loading', null, { timeout: 60_000 });
+      await page.waitForTimeout(1500); await noLines(page);
+      for (const [width, height] of [[320, 568], [330, 620], [360, 640], [374, 667], [375, 667]]) {
+        await page.setViewportSize({ width, height }); let m = null;
+        for (let i = 0; i < 5 && !m; i++) { await page.evaluate(put, 'muster'); if (await page.locator('#hand-pop:not([hidden]) .step-btn').count() === 2) m = await page.evaluate(low); }
+        if (!m) found.push(`${width}: the card is not on the screen`); else if (m.head > 60 || m.keys.some(k => k < 43.5)) found.push(`${width} x ${height}: a head of ${m.head} px, − and + ${m.keys.join(' and ')} px in sight`);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/low-${lang}-${width}.png` });
+      }
+      assert.deepEqual(found, []);
+      await NK.assertKeyless(ctx, assert);
+    } finally { await ctx.close(); }
+  });
+} });
