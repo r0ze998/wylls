@@ -57,14 +57,15 @@ case $1 in
       cargo test --locked -p keeper --lib -- --exact "pace::$t" --include-ignored --nocapture > "$out/$t.$n" 2>&1 &
     done; done; wait
     for f in "$out"/*; do echo "##### $f"; grep -E "passes, p50|the longest pass|transactions a turn|marches: |turns behind|turns settled|caught up|the slowest: march|^test |panicked" "$f" | cut -c1-900; done ;;
-  knobs-*) # <shared>-<limit>-<gap>: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
-    IFS=- read -r _ SHARED LIMIT GAP <<< "$1"; export SHARED LIMIT GAP; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
+  knobs-*) # <shared>-<limit>-<gap>-<sends>: the measuring copy of the model (knobs.py): World 4's repair and the hard cases
+    IFS=- read -r _ SHARED LIMIT GAP SENDS <<< "$1"; export SHARED LIMIT GAP SENDS=${SENDS:-0}; [[ $LIMIT == 10 ]] && unset LIMIT; [[ $GAP == 400 ]] && unset GAP
     cargo test --locked -p keeper --lib --no-run || exit 1
     out=$RUNNER_TEMP/said; mkdir -p "$out"; a=0; b=0; c=0
-    for x in table_of_the_repair:774 table_of_the_repair:1049 table_of_the_repair:1337 table_of_marches:1 table_of_stops:1 \
+    for x in table_of_the_repair:1049 table_of_the_repair:774 table_of_the_repair:1337 table_of_marches:1 table_of_stops:1 \
       fkc_pace_a_stop_of_100_turns_is_caught_up:1 fkc_pace_a_stop_of_100_turns_is_caught_up:2 fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:1 \
       fkc_pace_a_stop_with_600_marches_in_the_air_loses_none:2 fkc_pace_67_provinces_are_settled_every_turn:1 fkc_pace_60_marches_a_turn_are_revealed_in_time:1; do
       while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+      if [[ ${x#*:} == 1049 ]]; then export HOURS=66; else unset HOURS; fi
       STOP=${x#*:} cargo test --locked -p keeper --lib -- --exact "pace::${x%:*}" --include-ignored --nocapture > "$out/${x/:/.}" 2>&1 &
     done; wait
     for f in "$out"/*; do echo "##### $f"; grep -vE '^frontier-keeper|^fclient' "$f" | grep -E "REPAIR|passes, p50|the longest pass|seconds a turn|calls a turn|transactions a turn|marches: |turns behind|turns settled|caught up|taken from|^test |panicked" | cut -c1-900; done ;;

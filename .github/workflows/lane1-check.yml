@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [rehearsecompile]
+        what: [knobs-1-10-400-0, knobs-0-10-400-0, knobs-1-100-100-10]
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain
