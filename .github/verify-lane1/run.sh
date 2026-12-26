@@ -32,6 +32,8 @@ case $what in
     t -p herald --test test_gaps_7 --test pull_chunk --test rpc_fallback --test gw_relay_reset --test read_limit --test conn_limits --test creation --test chat_keyfree
     t -p fclient --lib
     t -p fclient --test rpc_devnet_replay --test pacer_verify ;;
+  stack-p1) # what lane 1's last commit touches, as ci.yml runs it (key-free: p1_ p2_ pkf_)
+    t -p stack --features playable-lane --test operator_playable -- p1_ p2_ pkf_ ;;
   own-start) own start one theft || r=1 ;;
   own-more) own refused drand || r=1 ;;
   own-*) own "${what#own-}" || r=1 ;;

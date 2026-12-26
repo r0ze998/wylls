@@ -35,6 +35,8 @@ pub(super) struct Knobs {
     shaken: u64,
     /// A crowded chain: what a write must pay for each unit of its cost, in thousandths of a lamport, to land.
     dear: u64,
+    /// What each of the four funders gets (0: fifteen).
+    each: u64,
     /// By the lowest class or not, and the price: how many landed, how many were too cheap.
     prices: BTreeMap<(bool, u64), (u64, u64)>,
     calls: VecDeque<Duration>,
@@ -537,7 +539,9 @@ async fn cure(
     hours: u32,
 ) {
     FULL.with(|f| *f.borrow_mut() = None);
-    let (mut r, b) = stopped(name, k, 1_049, FIFTEEN, (1, 0)).await;
+    let each = if k.each == 0 { FIFTEEN } else { k.each };
+    let mut was_face = String::new();
+    let (mut r, b) = stopped(name, k, 1_049, each, (1, 0)).await;
     let first = (b.back.as_secs() / TURN.as_secs()) as u32;
     let was = rent(&r, first);
     say(&format!("OWN {name}: at the start: {}", was.words()));
@@ -570,6 +574,16 @@ async fn cure(
         let now = rent(&r, first);
         twice = twice.max(now.twice);
         let out = (b.had as f64 - purse(&r) as f64) / 1e9;
+        let (now_face, more) = face(&r);
+        if now_face != was_face || steps % 36 == 0 {
+            say(&format!(
+                "OWN {name}: FACE {:.1} h: {:.2} SOL in the wallets, {} overdue; it says: {now_face} ({more})",
+                b.hours(&r),
+                purse(&r) as f64 / 1e9,
+                now.overdue
+            ));
+            was_face = now_face;
+        }
         if out > most.0 {
             most = (out, b.hours(&r));
         }
@@ -695,6 +709,25 @@ async fn own_never_back() {
         ..paid(5, Some(1))
     };
     cure("never-back", k, (30, 6), &[], false, 100).await;
+}
+
+/// No archive lands for days: what does the keeper say of its money, and when, beside what is really there?
+#[tokio::test(start_paused = true)]
+async fn own_dry_sixty() {
+    let k = Knobs {
+        refuse: vec![Ix::ArchiveAnchors],
+        ..Knobs::default()
+    };
+    cure("dry-60", k, (30, 6), &[], false, 100).await;
+}
+#[tokio::test(start_paused = true)]
+async fn own_dry_thirtysix() {
+    let k = Knobs {
+        refuse: vec![Ix::ArchiveAnchors],
+        each: 9_000_000_000,
+        ..Knobs::default()
+    };
+    cure("dry-36", k, (30, 6), &[], false, 125).await;
 }
 
 #[tokio::test(start_paused = true)]
