@@ -123,23 +123,40 @@ test('the keeper\'s own report: silent is a FAIL, its money by its word AND by t
   assert.match(said.en, /312 writes NOT paid for; wallets that can pay: delay 32\/32, reveal 0\/150; more has to be sent$/); assert.match(said.ja, /書けなかった処理が312件あります。足りない分の補充が必要です$/);
 });
 
-test('the keeper\'s own report: what keeps it from working is said with its cause, and marches that were lost are told for a day', () => {
+test('the keeper\'s own report: what keeps it from working is said with its cause', () => {
   // `stuck` and `lost` as frontier-node/crates/herald/src/settling.rs hands them on: always there, with nulls inside while nothing is wrong
   const none = { stuck: { by: null, secs: null }, lost: { ordinary: 0, wide: 0, lastAt: null } };
   const look = (k) => Object.fromEntries(keeperChecks({ keeper: { report: 'fresh', ageSecs: 5, funding: { level: 'ok', daysLeft: 12 }, ...k } }, undefined, NOW).map((c) => [c.key, c]));
-  assert.deepEqual([look(none)['keeper.report'].level, look(none)['keeper.marches'].level], ['OK', 'OK']); assert.match(look(none)['keeper.marches'].detail, /since it started$/, 'it knows nothing of the time before');
-  assert.deepEqual([look({})['keeper.report'].level, look({})['keeper.marches']], ['OK', undefined], 'an older herald: nothing is said about either');
+  assert.deepEqual([look(none)['keeper.report'].level, look({})['keeper.report'].level], ['OK', 'OK'], 'an older herald says nothing about it');
   // a full disk: not one transaction goes out until somebody makes room, so that is told at once; a node may come back by itself
   const stuck = (by, secs) => look({ ...none, stuck: { by, secs } })['keeper.report'];
   assert.deepEqual([stuck('journal', 0), stuck('node', 120), stuck('node', 900), stuck('pass', 899), stuck('write', 3600), stuck(null, 120)].map((c) => c.level), ['FAIL', 'WARN', 'FAIL', 'WARN', 'FAIL', 'WARN']);
   assert.match(stuck('journal', 420).detail, /^the keeper has got nothing done for 7 min: .*\(is the disk full\?\)$/); assert.match(stuck('journal', 420).ja, /7分.*ディスク/);
   assert.match(stuck(null, 120).detail, /for 2 min: the cause has a name that this watch does not know/);
-  const lost = (ordinary, wide, ago) => look({ ...none, lost: { ordinary, wide, lastAt: NOW - ago } })['keeper.marches'];
-  assert.deepEqual([lost(1, 0, 60), lost(0, 2, 86_000), lost(3, 1, 86_500)].map((c) => c.level), ['WARN', 'WARN', 'OK']);
-  assert.match(lost(3, 1, 60).detail, /^4 marches .* the last one at 2026-\d\d-\d\d \d\d:\d\d:\d\d JST/); assert.match(lost(3, 1, 60).ja, /4件/);
   // a stand-in may use words that the real one does not have: once the herald's own file is in this tree, every name read here must stand in it
   const rs = new URL('../../../frontier-node/crates/herald/src/settling.rs', import.meta.url);
   if (fs.existsSync(rs)) for (const w of ['report', 'ageSecs', 'stuck', 'by', 'journal', 'node', 'write', 'pass', 'secs', 'lost', 'ordinary', 'wide', 'lastAt', 'daysLeft', 'unpaidWrites', 'solShort', 'delayCanPay', 'revealCanPay']) assert.ok(fs.readFileSync(rs, 'utf8').includes(`"${w}"`), w);
+});
+
+test('marches that the keeper lost are told for a day after they were found: a long stop, or a restart of the keeper, does not hide them', async () => {
+  const H = 3600, D = 24 * H, clock = { now: NOW }; let state = null;
+  /** One look, `at` seconds after NOW. `k` = [ordinary, wide, when the last window closed], 'silent', 'old' (a herald that does not say it) or 'dead' (no herald). */
+  const look = async (at, k) => {
+    clock.now = NOW + at;
+    const keeper = { report: k === 'silent' ? 'silent' : 'fresh', ageSecs: 5, funding: { level: 'ok', daysLeft: 12 }, ...(Array.isArray(k) ? { lost: { ordinary: k[0], wide: k[1], lastAt: k[2] === null ? null : NOW + k[2] } } : {}) };
+    const r = await watch(args('--no-rpc'), loadWorld('4'), state, quietIo({ now: () => clock.now, fetch: k === 'dead' ? async () => answer(502, '') : heraldFetch(healthy(), clock, { status: { keeper } }) }));
+    state = JSON.parse(JSON.stringify(r.state)); return r.report.checks.find((c) => c.key === 'keeper.marches');
+  };
+  const levels = async (...list) => { state = null; const out = []; for (const [at, k] of list) out.push((await look(at, k))?.level); return out; };
+  assert.deepEqual(await levels([0, [0, 0, null]], [300, [1, 0, 200]], [D, [1, 0, 200]], [D + 400, [1, 0, 200]]), ['OK', 'WARN', 'WARN', 'OK']);
+  // the keeper stood still for three days: it finds the losses when it runs again, and their windows closed long ago
+  assert.deepEqual(await levels([0, [0, 0, null]], [300, [30, 10, -2 * D]], [23 * H, [30, 10, -2 * D]], [D + 400, [30, 10, -2 * D]]), ['OK', 'WARN', 'WARN', 'OK']);
+  // found at night; before anybody could be told, the keeper starts again and counts from nothing. Or it dies, or the herald does
+  assert.deepEqual(await levels([0, [3, 0, -60]], [3 * H, [0, 0, null]], [9 * H, 'silent'], [10 * H, 'dead'], [11 * H, 'old'], [12 * H, [0, 0, null]], [D + 60, [0, 0, null]]), ['WARN', 'WARN', 'WARN', undefined, 'WARN', 'WARN', 'OK']);
+  // the same number again after a restart is a new loss; what one day brings is added up
+  state = null; await look(0, [1, 0, -60]); await look(20 * H, [1, 0, 19 * H]); const c = await look(30 * H, [3, 1, 29 * H]);
+  assert.equal(c.level, 'WARN'); assert.match(c.detail, /^5 marches lost troops, because the keeper did not reveal them in time \(1 of them lost all\); the last window closed at 2026-\d\d-\d\d \d\d:\d\d:\d\d JST$/); assert.match(c.ja, /5件/);
+  assert.deepEqual(await levels([0, 'old'], [300, 'silent']), [undefined, undefined], 'nothing is known: nothing is said');
 });
 
 test('money: planning number first, then the measured one; a top-up is not spending; one dry wallet is a failure', () => {

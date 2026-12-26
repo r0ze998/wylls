@@ -39,7 +39,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, mcpCheck, netError, noAnswer,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, countRefusals, diskCheck, doorChainCheck, doorCheck, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
   overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -283,14 +283,15 @@ async function worldPart(world, prev, now, x) {
   // another world's turns say nothing about this one
   if (id.level !== 'OK') return { h, late: false, turns: prev?.turns ?? null, checks: [id] };
   const t = turnsCheck({ season: h.season, nexts: h.nexts, posted: h.posted, lookedBack: h.lookedBack, prev: prev?.turns ?? null, now, limits: world.limits.turns });
-  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days, now)].filter(Boolean);
+  const lost = marchesCheck({ status: h.status, prev: prev?.marches ?? null, now });
+  const checks = [id, ingestCheck(h.status, now), ...t.checks, settlingCheck(h.status), ...keeperChecks(h.status, world.limits.days), lost.check].filter(Boolean);
   if (h.unread > 0 && !checks.some((c) => c.key === 'turns.read')) checks.push(line('WARN', 'turns.read', `${h.unread} of the herald's land and seed pages gave no answer this time`, `画面用サーバーの土地や乱数のページのうち${h.unread}件が読めませんでした`));
   // the players' door (herald → gateway): does it answer, can a newcomer start for free now, and does it still reach the chain?
   const door = doorCheck({ r: await get(x.fetch, `${world.herald}/gw/f/sponsor/join`, { seconds: 10 }), free: world.freeStart, now });
   checks.push(door);
   let doorChain = prev?.door ?? null;
   if (door.level !== 'FAIL') { const c = doorChainCheck({ r: await get(x.fetch, `${world.herald}/gw/f/relay`, { seconds: 15 }), prev: doorChain, now }); checks.push(c.check); doorChain = c.rec; }
-  return { h, late: t.checks.some((c) => c.level !== 'OK'), turns: t.rec, door: doorChain, checks };
+  return { h, late: t.checks.some((c) => c.level !== 'OK'), turns: t.rec, door: doorChain, marches: lost.rec, checks };
 }
 
 /** A public-host file holds what the herald's --public-host takes, "127.0.0.1,name.example": the first name that is not this machine. */
@@ -376,7 +377,7 @@ export async function watch(o, world, prev = null, io = {}) {
   // (the clock first: when it is wrong, the lines below it may be)
   const checks = [...(c.clock ? [c.clock] : []), ...w.checks, ...c.checks, ...pub, ...m.checks];
   return { report: { schema: REPORT_SCHEMA, at: jst(now), world: world.world, label: world.label, overall: overallOf(checks), checks },
-    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, services: m.services, residents: m.residents } };
+    state: { schema: REPORT_SCHEMA, world: world.world, at: now, turns: w.turns, door: w.door ?? prev?.door ?? null, marches: w.marches ?? prev?.marches ?? null, funds: c.funds, logs: m.logs, processes: m.processes, jobs: m.jobs, services: m.services, residents: m.residents } };
 }
 
 /** The last run's state, or null. Another world's file is refused: comparing two worlds would hide a stall. */

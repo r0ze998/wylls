@@ -139,19 +139,29 @@ function workCheck(stuck) {
   return check(stuck.by === 'journal' || stuck.secs >= 900 ? 'FAIL' : 'WARN', 'keeper.report', `the keeper has got nothing done for ${min} min: ${why.en}`, `ターンを進める係（キーパー）が${min}分間、仕事をできていません: ${why.ja}`);
 }
 
-/** Marches that the keeper did not reveal in time: their players lost troops, and nothing brings them back. Told for a day after the last one. */
-function lostCheck(lost, now) {
-  if (!Number.isFinite(lost?.ordinary)) return null;
-  const whole = Number(lost.wide) || 0, n = lost.ordinary + whole, last = Number.isFinite(lost.lastAt) ? lost.lastAt : now;
-  if (n === 0) return check('OK', 'keeper.marches', 'the keeper has lost no march since it started', 'ターンを進める係（キーパー）が起動してから、間に合わなかった進軍はありません');
-  if (now - last >= DAY) return check('OK', 'keeper.marches', `no march was lost in the last 24 hours (${n} before, the last one at ${jst(last)})`, '直近24時間に、間に合わなかった進軍はありません');
-  return check('WARN', 'keeper.marches', `${n} marches lost troops since the keeper started, because it did not reveal them in time${whole ? ` (${whole} of them lost all)` : ''}; the last one at ${jst(last)}`,
-    `ターンを進める係（キーパー）が間に合わず、プレイヤーの進軍が兵を失いました（起動してから${n}件、最後は${jst(last)}）`);
+/**
+ * Marches that the keeper did not reveal in time: their players lost troops, and nothing brings them back. Told for a day after the watch
+ * FOUND them. Its report alone would hide two cases: after a long stop it finds losses whose windows closed days ago, and after a restart it
+ * counts from nothing. `prev` = {count, wide, lastAt: its last report; found: {n, wide, at}} → {check (null: nothing is known), rec}
+ */
+export function marchesCheck({ status, prev = null, now }) {
+  const l = status?.keeper?.lost, told = Number.isFinite(l?.ordinary);
+  let rec = prev;
+  if (told) {
+    const wide = Number(l.wide) || 0, count = l.ordinary + wide, lastAt = Number.isFinite(l.lastAt) ? l.lastAt : null, old = prev ?? { count: 0, wide: 0, lastAt: null };
+    const again = count < old.count || (count === old.count && lastAt !== null && lastAt > (old.lastAt ?? -Infinity)); // it has started again: all of these are new
+    const n = again ? count : count - old.count, whole = again ? wide : Math.max(0, wide - old.wide), was = old.found && now - old.found.at < DAY ? old.found : { n: 0, wide: 0 };
+    rec = { count, wide, lastAt: lastAt ?? old.lastAt, found: n > 0 ? { n: was.n + n, wide: was.wide + whole, at: now } : old.found ?? null };
+  }
+  const f = rec?.found, say = (lv, detail, ja) => ({ check: check(lv, 'keeper.marches', detail, ja), rec });
+  if (f && now - f.at < DAY) return say('WARN', `${f.n} marches lost troops, because the keeper did not reveal them in time${f.wide ? ` (${f.wide} of them lost all)` : ''}${rec.lastAt !== null ? `; the last window closed at ${jst(rec.lastAt)}` : ''}`,
+    `ターンを進める係（キーパー）が間に合わず、プレイヤーの進軍${f.n}件が兵を失いました${rec.lastAt !== null ? `（最後は${jst(rec.lastAt)}）` : ''}`);
+  return told ? say('OK', 'no march was found lost in the last 24 hours', '直近24時間に、間に合わなかった進軍は見つかっていません') : { check: null, rec };
 }
 
 /** The keeper's own report, `/h/status` `keeper` (absent unless the herald is given the keeper's health file). It sees what an
- *  address list cannot: whether the pool wallets can still pay. → [does it write, and work?, the marches it lost, its money] */
-export function keeperChecks(status, limits = DEFAULT_LIMITS.days, now = Date.now() / 1000) {
+ *  address list cannot: whether the pool wallets can still pay. → [does it write, and work?, its money] */
+export function keeperChecks(status, limits = DEFAULT_LIMITS.days) {
   const k = status?.keeper;
   if (!k || typeof k !== 'object') return [];
   if (k.report === 'silent') return [check('FAIL', 'keeper.report', `the keeper has written nothing for ${Math.round((k.ageSecs ?? 0) / 60)} min: it is dead or stuck`, `ターンを進める係（キーパー）が${Math.round((k.ageSecs ?? 0) / 60)}分間、何も報告していません`)];
@@ -160,10 +170,10 @@ export function keeperChecks(status, limits = DEFAULT_LIMITS.days, now = Date.no
   const lv = worst([{ ok: 'OK', low: 'WARN', critical: 'FAIL', empty: 'FAIL' }[f.level] ?? 'WARN', days === null ? 'OK' : below(days, limits)]);
   const can = [['delay', w.delayCanPay, w.delay], ['reveal', w.revealCanPay, w.reveal]].filter(([, a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const count = `the keeper's own count: ${f.level ?? '?'}${days !== null ? `, ${days.toFixed(1)} days left` : ''}${unpaid ? `, ${unpaid} writes NOT paid for` : ''}${can.length ? `; wallets that can pay: ${can.map(([n, a, b]) => `${n} ${a}/${b}`).join(', ')}` : ''}`;
-  return [workCheck(k.stuck), lostCheck(k.lost, now),
+  return [workCheck(k.stuck),
     check(lv, 'funds.pools', `${count}${f.solShort > 0 ? `; ${f.solShort} SOL short` : ''}`,
       `キーパー自身の計算: ${days !== null ? `あと約${days.toFixed(1)}日分` : '残り日数は不明'}${unpaid ? `。残高不足で書けなかった処理が${unpaid}件あります` : ''}${f.solShort > 0 ? '。足りない分の補充が必要です' : ''}`,
-      `${count}${f.solShort > 0 ? '; more has to be sent' : ''}`)].filter(Boolean);
+      `${count}${f.solShort > 0 ? '; more has to be sent' : ''}`)];
 }
 
 /** Is it this world the herald serves? Watching the wrong world is how the freeze of 12-21 went unseen. */
