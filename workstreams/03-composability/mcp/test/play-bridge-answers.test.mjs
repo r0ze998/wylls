@@ -4,7 +4,7 @@
 // only the relay's real signature on it (play-bridge-e2e.test.mjs has that; it makes keys and is not in the ordinary run).
 //   A1 a dry run is a rehearsal that worked, nowhere told as a refusal, and it goes at once when the operator switches play on
 //   A2 the server's day is used up: its own word, nothing left, the player waits     A3 the operator's own cap keeps its own word
-//   A3b the operator's places for this network are used up: when there is room again, and half an hour's rest at most
+//   A3b the operator's places for this network are used up: when there is room again, and half an hour's rest at most     A3c a limit of the caller's own holds in a dry run too
 //   A4 an answer that does not say whether the order left: not known, and never sent twice
 //   A4b the world's gateway is away for a moment: nothing left, and half a minute later the order may be tried again
 //   A5 a HALT file is said before an order is tried, and stops it     A6 a client that starts again for every order keeps one place
@@ -45,6 +45,15 @@ const ORDERS = [
   ['a first village', async g => { g.bridge(g.citizen('a')); return (await g.ask('play_options')).options[0].id; }, '/f/relay', 'SponsorVillageDailyCount'],
   ['a village act', async g => { g.bridge(g.player('a')); return act(g); }, '/f/devnet-play/act/sponsored', 'SponsorActDailyCount'],
 ];
+
+test('A3c a dry run too: a limit of this caller\'s own refuses it; until there is room again nothing more is asked of the server, and the order is not held back as refused', () => run({ mode: 'dry-run', limits: { addressEntriesPerDay: 1 } }, async g => {
+  g.bridge(g.newcomer('a')); assert.equal((await g.ask('play_act', { choice: 'join' })).outcome, 'dry-run');
+  g.bridge(g.newcomer('b')); const asked = counted(), entries = () => asked.filter(x => x === 'submit_signed_entry').length;
+  const r = await g.ask('play_act', { choice: 'join' }); assert.deepEqual([said(r), r.dryRun, entries()], [['act', 'not-sent', false, 'PlayDailyCap'], undefined, 1], JSON.stringify(r)); assert.match(r.detail, /1 entries came from this network today/);
+  const o = await g.ask('play_options'), again = await g.ask('play_act', { choice: 'join' });
+  assert.deepEqual([o.canActNow, o.options[0].held, again.did, again.sent, again.until, entries()], [false, undefined, 'wait', false, o.myLimit?.until, 1], JSON.stringify([o, again])); assert.match(again.why, /^not sent: this bridge waits \(/);
+  g.clock.t = Date.parse(o.myLimit.until) / 1000 + 1; g.w.settle(); await g.ask('play_act', { choice: 'join' }); assert.equal(entries(), 2);
+}));
 
 for (const [what, begin, route, cap] of ORDERS) {
   test(`A1 ${what} in a dry run: a rehearsal that worked, and nothing reaches the gateway`, () => run({ mode: 'dry-run' }, async g => {

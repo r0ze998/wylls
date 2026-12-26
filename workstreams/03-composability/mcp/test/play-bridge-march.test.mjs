@@ -35,6 +35,16 @@ async function afterGap(g) {
   g.clock.t += 20;
   return g.ask('play_options');
 }
+/** From now on the server says that it forwards no march; what it says of the world's gateway stays as it was. */
+function forwardsNone() {
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const r = await inner(url, init);
+    if (!/"name":"get_play_info"/.test(String(init?.body))) return r;
+    const m = await r.json(); m.result.structuredContent.operatorPays.marches = false;
+    return new Response(JSON.stringify(m), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
 /** Something else to do in this turn: the best free order that is no march and no army. */
 const other = r => r.options.find(o => !o.held && !isArmy(o.id) && o.kind !== 'muster');
 const run = async (o, play) => { const g = await marchWorld(o); try { await play(g); } finally { await g.close(); } };
@@ -125,11 +135,12 @@ test('M3 closed: no march is offered and the player is told why; one that closes
     const act = await g.ask('play_act', { choice: other(then).id });
     assert.deepEqual([act.did, act.outcome, departs(g).length], ['act', 'landed', 0], JSON.stringify(act));
   });
-  // (the options know it by the server's word, the march port not yet: "suggested" goes by the same word)
-  await run({ limits: MARCHES }, async g => {
+  // (the options know it by the server's word, the march port not yet: "suggested" goes by the same word. The world's operator closes
+  //  them; or this server alone, started again without them, and then nobody tells the port)
+  for (const close of [g => { g.op.over.marches = false; }, forwardsNone]) await run({ limits: MARCHES }, async g => {
     g.bridge(g.player('m3'));
     await g.until(mayMarch);
-    g.op.over.marches = false; g.clock.t += 20;
+    close(g); g.clock.t += 20;
     const o = await g.ask('play_options');
     assert.equal(armyOf(o), null); assert.ok(o.suggested !== 'wait' && !isArmy(o.suggested), o.suggested);
     const r = await g.ask('play_act', { choice: 'suggested' });
