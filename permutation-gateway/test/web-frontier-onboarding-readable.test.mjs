@@ -8,14 +8,15 @@ import { readFileSync } from 'node:fs';
 const web = f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8');
 const css = web('frontier/frontier.css').replace(/\/\*[\s\S]*?\*\//g, ''), src = web('frontier/screens/onboarding.mjs');
 
-test('a heading of the demo\'s guide keeps 「準備」 and 「終わりました」 in one piece, and says the same', () => {
+test('a heading of the demo\'s guide keeps 「準備」, 「待つ」 and 「終わりました」 in one piece, and says the same', () => {
   const body = /^const whole = head => (.*);$/m.exec(src); assert.ok(body, 'whole()');
   const [, re, by] = /^String\(head\)\.replace\(\/([^/]+)\/g, w => \[\.\.\.w\]\.join\('(\\u2060)'\)\)$/.exec(body[1]) ?? assert.fail(body[1]);
   assert.equal(by, '\\u2060');
   const whole = s => s.replace(new RegExp(re, 'g'), w => [...w].join('\u2060'));
-  assert.equal(whole('建設を待つ間に、兵を準備'), '建設を待つ間に、兵を準\u2060備');
+  assert.equal(whole('建設を待つ間に、兵を準備'), '建設を待\u2060つ間に、兵を準\u2060備');
+  assert.equal(whole('到着と領土の確保を待つ'), '到着と領土の確保を待\u2060つ');
   assert.equal(whole('勝利：ゲームは終わりました'), '勝利：ゲームは終\u2060わ\u2060り\u2060ま\u2060し\u2060た');
-  for (const t of ['建設を待つ間に、兵を準備', '勝利：ゲームは終わりました', '敗北：ゲームは終わりました']) assert.ok(src.includes(`L\`${t}\``), `a title as written: ${t}`);
+  for (const t of ['建設を待つ間に、兵を準備', '到着と領土の確保を待つ', '勝利：ゲームは終わりました', '敗北：ゲームは終わりました']) assert.ok(src.includes(`L\`${t}\``), `a title as written: ${t}`);
   // both places that draw the demo's step as a heading: the card and its repeat in the village drawer
   assert.equal((src.match(/title: whole\(/g) ?? []).length, 2);
   const card = src.slice(src.indexOf('function renderArrivalGuide'), src.indexOf('export function marchObjective')), repeat = src.slice(src.indexOf('export function renderGuideRepeat'), src.indexOf('export function renderObjective'));
