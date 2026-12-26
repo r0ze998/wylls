@@ -301,6 +301,9 @@ test('who sets this up is asked for both addresses, by every guide and every too
   const text = (f) => fs.readFileSync(path.join(PROD, f), 'utf8');
   for (const f of ['mac/README.md', 'bootstrap/README.md', 'env/alert.env.example']) for (const word of ['WYLLS_ALERT_URL', 'WYLLS_HEARTBEAT_URL']) assert.ok(text(f).includes(word), `${f} does not name ${word}`);
   assert.match(text('mac/README.md'), /~\/\.wylls-watch\/world-4\/alert\.env/);
+  // a mark in the wrong place would change nothing, and nobody would see why: the guides name the file that the loop hands to the watch
+  assert.match(text('../world-watch-loop.sh'), /DIR=\$\{WATCH_DIR:-\$HOME\/\.wylls-watch\/world-\$WORLD\}[^]*--door-closed \$DIR\/door-closed /);
+  for (const f of ['mac/README.md', '../README.md']) assert.match(text(f), /echo "[^"]+" > ~\/\.wylls-watch\/world-4\/door-closed`/, f);
   // the test message as written must find the settings: without them it only says "no channel is set"
   for (const f of ['mac/README.md', 'bootstrap/README.md']) { const lines = text(f).split('\n').filter((l) => /alert\.mjs --test/.test(l)); assert.ok(lines.length, f); for (const l of lines) assert.match(l, /alert\.mjs --test --env-file \S+/, f); }
   assert.match(text('mac/mac-jobs.mjs'), /fileHoles\(/); assert.match(text('vps-release.mjs'), /\bholes\(/); assert.match(text('bootstrap/world-move.mjs'), /\bholes\(/);

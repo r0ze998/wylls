@@ -21,6 +21,7 @@ The watch asks about the world, and also whether the MCP server answers and whet
 ## What it cannot do
 
 - **Somebody must log in.** With FileVault on, a Mac that restarts waits at the password screen, and nothing of the world runs until the password is typed. After a power cut at night the world stands still until morning. Only a server solves this.
+- **An update restarts it too.** A Mac that installs macOS updates by itself restarts for them at night, and then waits for that password. Until the world has moved, switch it off: System Settings → General → Software Update → the mark beside "Automatic Updates" → "Install macOS updates". Leave "Install system data files and security updates" on. Install the others yourself, when somebody is there to log in.
 - **A closed lid is sleep.** The `awake` job stops the Mac from falling asleep when nobody uses it. It does not help when the lid is closed or the battery is empty.
 - **The public link changes.** A quick tunnel gets a new name at every start. The `tunnel` job writes the new name into `public-host` and starts the herald's job again with it, but the link that players had is dead. A herald that you started by hand is left alone and refuses the new name: the tunnel's log then says so, and what to do. A fixed link needs a domain.
 - **An empty wallet stays empty.** The keeper's loop gives up after five quick deaths and then needs a person. The `keeper` job does not overrule that; the watch tells you. Before you start a keeper that stood still for lack of money, look whether it is enough now (0: yes; 3: no, it prints what to add): `bin/frontier-keeper --config keeper-a/keeper.toml --check-funding` in the run directory.
@@ -49,11 +50,21 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 ## While the world catches up
 
-World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes many hours (14 for 761 turns in a stand-in world), and it has never been done on the real chain. Before it starts:
+World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes many hours (14 for 761 turns in a stand-in world), and it has never been done on the real chain. Before it starts, in this order:
 
-- **Somebody is told.** Do step 2 above, with both addresses, and look whether the test message arrives. The watch then says at once that turns are late. That is right, and it says so again every six hours until the world keeps up; then once that it is over. These are not part of a repair: no turn is settled at all, the keeper is silent or stopped, the money runs out.
-- **The Mac stays awake.** On the mains, the lid open, and the `awake` job loaded, or `caffeinate -is` in a window of its own.
-- **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
+1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
+2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
+3. **Five jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald`, `keeper` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. If the game is closed meanwhile, copy only these five: whatever lies in `~/Library/LaunchAgents` starts at the next login, and `tunnel` would open the game.
+4. **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
+5. **The watch knows that the door is closed**, if you close it: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game. Delete the file when you open it again.
+
+What the watch tells you meanwhile:
+
+- Before the keeper settles again: turns are late, at once and every six hours.
+- A few minutes after it began to: "over" for whatever said that nothing moves.
+- Then nothing at night, and once a day, by day, a note: how many turns are left and about how many hours that takes. It is no alarm.
+- "Over" for the turns that were late: the world keeps up.
+- At once, at night too, what is no part of a repair: no turn is settled for 25 minutes, one region hangs, it is hardly faster than the clock, the keeper is silent, its money ends.
 
 How it goes, at any time (this only reads and starts nothing):
 
@@ -61,7 +72,7 @@ How it goes, at any time (this only reads and starts nothing):
 node scripts/devnet/world-catchup.mjs --world 4
 ```
 
-It shows the turns that are still missing, how many were settled in the last hour, the SOL that is left and the SOL that it takes. The last line says it in one sentence: it goes well, it is too slow, or the money ends first. In the keeper's first hour it says that it is too early. (`--en`: in English. The herald runs without `--keeper-health`? Add `--file <run directory>/keeper-a/keeper.journal.sqlite.health.json`.)
+It shows the turns that are still missing, how many were settled in the last hour, the SOL that is left and the SOL that it takes. The last line says it in one sentence: it goes well, it is too slow, or the money ends first. In the keeper's first hour it says that it is too early. "Too slow" means that it takes more than 48 hours; the watch is quiet as long as the turns go up at least twice as fast as the clock. (`--en`: in English. The herald runs without `--keeper-health`? Add `--file <run directory>/keeper-a/keeper.journal.sqlite.health.json`.)
 
 If it is interrupted, start the keeper again with the same journal: it goes on where it was. What it had written before still holds SOL; that comes back 48 hours after each was written, but only while the keeper runs.
 
