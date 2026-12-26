@@ -59,6 +59,27 @@ export function entryNext(outcome, taken = false) {
   return {};
 }
 
+/** The program's word on a first village whose place is not free any more (permutation-frontier proc/citizen.rs `home_site`). The gateway hears it in its simulation: nothing is sent. */
+const PLACE_GONE = 'TicketState';
+/**
+ * A first village that was refused because another player took its place a moment ago (the world's record shows a village some seconds late, and two newcomers of one
+ * nation are shown the same place first). A resident lets such a turn go, and more turns after it; the page goes on to the next free place (controller.mjs
+ * `homeSiteTaken`), and so may this player: its own place among the day's first villages is kept for ten minutes only. The place that was tried is not offered again.
+ * (Both left in the same second: one fails on the chain. That turn is over; once, the next place can go in the turn after it.)
+ * Changes `st`; `before`: its `lastActBell` before this order. → what the player is told; null for any other order or answer.
+ */
+export function placeGone(st, { order, outcome, bell }, code, before) {
+  const line = st.journal[`b${bell}`], hold = st.failures.PlaceHome;
+  if (order !== 'PlaceHome' || !line || !hold) return null;
+  if (outcome === 'failed' && hold.count === 1) {
+    hold.until = bell;
+    return { next: 'It failed on the chain: as a rule another village took this place in the same second. The next free place can go in the next turn.' };
+  }
+  if (outcome !== 'refused' || code !== PLACE_GONE) return null;
+  line.state = 'not-sent'; st.lastActBell = before; st.day.acts -= 1; delete st.failures.PlaceHome;
+  return { next: 'Another village took this place a moment ago. Nothing was used up: look again (play_options) and choose the next free place, in this same turn.' };
+}
+
 /**
  * What `expired-unknown` means for this order: nobody saw it land, and it cannot land any more. `named`: an answer named its
  * transaction, so the chain was asked. (What became of a march is told among the marches.)

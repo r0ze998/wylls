@@ -211,6 +211,8 @@ How it works, and what it cannot do:
 - **After the entry comes the first village, in the same turn.** The world does not count an entry as the turn's order, and its operator
   keeps a place among the first villages of the day for a newcomer for ten minutes. So the answer to an entry says `next` and
   `askAgainInSecs: 30`. While the world's record does not show the entry (or the first village) yet, nothing is asked for a second time.
+  Two newcomers of one nation are shown the same place first. When another village has taken it a moment before, nothing is sent and
+  nothing is used up, and the next free place can go in the same turn (the page goes on to it by itself).
 - **The key that signs the orders works for 30 days.** So says the world, from the entry on. The bridge gives it a later end by itself, with an
   order in the last week before it ends, or with the first one after it, if the player stayed away: one more send of that day, signed
   by the player's own key. A look never sends one. When it is refused after the end, no order goes, and the answer says why and when it is

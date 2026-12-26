@@ -42,7 +42,7 @@ import { localCandidates, localRule, failKey, noteOutcome, LOCAL_LIMITS } from '
 import { discoverDevnet, createDevnetTransport, createBudget, createSigMap, heraldGetJson, WORST_LAMPORTS } from '../../../13-citizens/resident/devnet/transport.mjs';
 import { SHIM_BASE, BRIDGE_INFO, SERVER_PLAY_TOOLS, BRIDGE_TOOLS, BRIDGE_INSTRUCTIONS, DRY_RUN_SAYS, DRY_RUN_AHEAD, HALTED, nationNote, nationOf, storeName, gatewayShim, heraldUrl, mayAct, saidCode, DRY_RUN_OUTCOME, TOO_OLD, sentOn, sendsOnSays } from './play-remote.mjs';
 import { NEVER_OFFERED, isMarch, sameAim, aimOf, tellMarch, marchNote, marchNext, newsOf, musterFor, marchesView, armiesOf, keepWords, chosenWar } from './play-march.mjs';
-import { LOOK_AGAIN_SECS, shows, asItIs, notShownYet, entryNext, lostSays } from './play-orders.mjs';
+import { LOOK_AGAIN_SECS, shows, asItIs, notShownYet, entryNext, placeGone, lostSays } from './play-orders.mjs';
 import { BUILDINGS, UNITS } from './world-guide.mjs';
 import { playerTurn } from './player-turn.mjs';
 import { queueNow } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
@@ -371,7 +371,7 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
         out('send', { what: 'signed-anew', order: order.name, why: refusal.message });
       }
     };
-    const war = W.marches ? chosenWar({ port: { look: x => warOf(W, x) }, choice, shown, places: () => placesOf(W) }) : null;
+    const before = st.lastActBell, war = W.marches ? chosenWar({ port: { look: x => warOf(W, x) }, choice, shown, places: () => placesOf(W) }) : null;
     let r;
     try { r = await localStep({ store: W.store, observe: async () => obs, send, war, follow, bellNow: W.bellNow, halted: () => { going(); return false; }, log: out, limits: lim, provider, nowMs: now }); }
     catch (e) {   // (it ended half-way: the next call opens the player's files again, as after a restart)
@@ -406,8 +406,10 @@ export function createBridge({ remote, keys, dir, herald = null, nation = null, 
       if (res.sent === false && refusal?.code) Object.assign(res, { code: refusal.code, detail: refusal.message });
     }
     if (r.did === 'act' && res.sent !== false) told = null;
+    const elsewhere = r.did === 'act' ? placeGone(W.store.state, r, acted?.code, before) : null;
+    if (elsewhere) { W.store.save(); Object.assign(res, elsewhere); }
     // (it did not leave, and for a reason that passes: it is not held back)
-    if (res.outcome === 'not-sent') { const w = waitOf(W, obs); if (w) Object.assign(res, againAt(W, obs, w.untilMs)); }
+    if (res.outcome === 'not-sent' || (elsewhere && res.sent === false)) { const w = waitOf(W, obs); if (w) Object.assign(res, againAt(W, obs, w.untilMs)); }
     // (a dry run is refused for the transport — nothing left — but for the player it is a rehearsal that worked: say so)
     const dry = dryRuns > dryBefore;
     if (dry) { Object.assign(res, { dryRun: true, outcome: DRY_RUN_OUTCOME, code: null, why: DRY_RUN_SAYS }); rehearsed(W, acted?.signature); }

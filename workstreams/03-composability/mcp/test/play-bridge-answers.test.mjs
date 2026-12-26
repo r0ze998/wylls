@@ -23,7 +23,7 @@
 //   A33 the 30 days of the key that signs a player's orders: it gets a later end by itself     A34 or it does not     A35 not in a dry run     A36 nor for a call that was given up
 //   A37 the words of the answers: an order by its transaction's name and no other, a building by its name, whose plan it is, whose money the limits count
 //   A38 the bridge's own limit of the day counts what the next order costs     A39 an entry and a first village need no session key
-//   A40 what did not leave for a reason that passes: when it may be asked for again
+//   A40 what did not leave for a reason that passes: when it may be asked for again     A41 a first village whose place another player took a moment ago
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ import { GENESIS_TS } from '../../../../permutation-gateway/screens/w4/world.mjs
 import { seasonAddresses } from '../../../../permutation-server/web/frontier/faddr.mjs';
 import { freshState } from '../../../13-citizens/resident/local/journal.mjs';
 import { marchWorld, SENDS_ON } from '../e2e/march-world.mjs';
-import { createStdioHandler, BRIDGE_TOOLS, entryNext, asItIs } from '../src/play-bridge.mjs';
+import { createStdioHandler, BRIDGE_TOOLS, entryNext, asItIs, placeGone } from '../src/play-bridge.mjs';
 import { NEVER_OFFERED } from '../src/play-march.mjs';
 import { playerTurn } from '../src/player-turn.mjs';
 
@@ -836,3 +836,26 @@ for (const [into, soon] of [[575, 10], [580, undefined]]) {
     const r = await tell(b, 'play_act', { choice }); assert.deepEqual([r.outcome, r.sent, r.until, r.askAgainInSecs], ['not-sent', false, iso(Math.floor(g.clock.t) + 10), soon], JSON.stringify(r));
   }));
 }
+
+/** The gateway's word on a first village whose place is not free any more: the program refuses it in the simulation, so nothing is sent (permutation-gateway chain.mjs frontierRefusal). */
+const placeTaken = () => json(409, { error: 'the transaction would fail: TicketState (45)', code: 'TicketState', programCode: 45 });
+test('A41 a first village whose place another player took a moment ago: nothing is used up, and the next free place can go in the same turn; another refusal is held back as ever', () => run({ into: 30 }, async g => {
+  const p = g.citizen('a'), turn = g.w.turn(), tried = []; let b = g.bridge(p);
+  for (let n = 0; n < 5; n++) {
+    if (n === 3) { b.close(); b = g.bridge(p); }   // (also for a client that starts again)
+    const o = await tell(b, 'play_options'), at = Math.floor(g.clock.t); assert.deepEqual([o.turn, o.canActNow, o.options.some(x => x.held), tried.includes(o.suggested)], [turn, true, false, false], JSON.stringify(o)); tried.push(o.suggested);
+    g.says = placeTaken; const r = await tell(b, 'play_act', { choice: 'suggested' });
+    assert.deepEqual([r.order, r.outcome, r.sent, r.code, r.until, r.askAgainInSecs], ['PlaceHome', 'refused', false, 'TicketState', iso(at + 20), 20], JSON.stringify(r)); assert.match(r.next, /another village took this place.*in this same turn/i);
+    assert.equal((await tell(b, 'play_status')).lastOrders[0].state, 'not-sent'); g.clock.t += 20;
+  }
+  g.says = sentSomewhere; const next = (await tell(b, 'play_options')).suggested; assert.ok(!tried.includes(next)); assert.equal((await tell(b, 'play_act', { choice: next })).outcome, 'unknown'); assert.equal(g.handed.length, 6);
+  const c = g.bridge(g.citizen('c')); g.says = () => json(403, { error: 'the transaction would fail: JoinGate (39)', code: 'JoinGate', programCode: 39 }); const no = await tell(c, 'play_act', { choice: 'suggested' });
+  assert.deepEqual([no.outcome, no.sent, no.next, no.until], ['refused', false, undefined, undefined], JSON.stringify(no)); assert.equal((await tell(c, 'play_options')).canActNow, false);
+}));
+
+test('A41b ... and when both orders left in the same second, one of them fails on the chain: the next free place can go in the next turn; a second failure is held back as ever', () => {
+  const at = (outcome, count, order = 'PlaceHome') => { const st = { lastActBell: 40, day: { acts: 1 }, failures: { [order]: { count, until: 40 + 2 ** (count + 1), code: null } }, journal: { b40: { bell: 40, kind: 'home', order, state: outcome, attempts: 1 } } };
+    const told = placeGone(st, { order, outcome, bell: 40 }, null, 39); return [told && /in the next turn/.test(told.next), st.failures[order].until, st.lastActBell, st.journal.b40.state]; };
+  assert.deepEqual(at('failed', 1), [true, 40, 40, 'failed']); assert.deepEqual(at('failed', 2), [null, 48, 40, 'failed']);
+  assert.deepEqual(at('refused', 1), [null, 44, 40, 'refused']); assert.deepEqual(at('unknown', 1), [null, 44, 40, 'unknown']); assert.deepEqual(at('failed', 1, 'Build:1'), [null, 44, 40, 'failed']);
+});
