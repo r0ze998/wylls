@@ -383,11 +383,15 @@ test('send: without a record on file nothing leaves; without an answer the payer
   // an RPC that answers with another signature is no answer
   answer = () => SIG;
   await assert.rejects(go(2), refused('RelayOutcomeUnknown', 504)); assert.equal(newest(onFile().relayPending).status, 'unknown');
-  // the record cannot be written: nothing leaves
+  // the record cannot be written: nothing leaves, and that is the answer
   rows = FINAL; answer = signatureOf;
   const save = store.save; store.save = () => { if (Object.values(store.state.relayPending).some(a => a.status === 'unknown')) throw new Error('disk full'); return save.call(store); };
-  await assert.rejects(go(3), /cannot durably record a signed relay attempt/);
-  assert.equal(sent.length, 2);
+  await assert.rejects(go(3), e => refused('SponsorActBookUnavailable', 503)(e) && /nothing was sent/.test(e.message));
+  assert.equal(sent.length, 2); assert.equal(busyPayers(store.state.relayPending).size, 0, 'and its payer waits for nothing');
+  // (another book has it by then, as the agent wallet's does: it stays held, under the signature that book follows)
+  let marked = null;
+  await assert.rejects(go(3, { beforeSend: ({ signature }) => { marked = signature; } }), e => refused('RelayPending', 503)(e) && e.extra.signature === marked);
+  assert.equal(sent.length, 2); assert.deepEqual([...busyPayers(store.state.relayPending)], [PAYER]); await assert.rejects(go(3), refused('Duplicate', 409));
 });
 
 // ---- launch lane 2: a free Join or first village that never landed gives its place back ------------------------------------
@@ -528,15 +532,27 @@ test('the count of a free Join, first village or act and the record of its send 
 // bare 500, the bytes counted as used for half an hour, and each press cost one more of the day's few. (Also found by that check.)
 test('a disk that is full at any write before the bytes leave: the player hears that nothing was sent, loses nothing of the day, and the same bytes go when there is room', async t => {
   const PLAYER = `citizen:${ADDRESSES.citizen(WALLET)}`, USED = { day: 0, left: 7, lamports: 1_000 };   // (seven transactions left today)
-  const all = [['join', 'SponsorBookUnavailable'], ['village', 'SponsorVillageBookUnavailable'], ['act', 'SponsorActBookUnavailable'], ['settle', 'SponsorActBookUnavailable']];
-  // (the 1st write holds the allowance, the 2nd gives back what is not needed, the 3rd is the operator's count and the send's record)
-  for (const [kind, code] of all) for (const [first, last, goes] of [[1, 1], [1, 9], [2, 2, true], ...(kind === 'settle' ? [] : [[2, 9], [3, 3], [3, 9]])]) {
-    const { store, onFile, world, press, settle, counted } = freeStart(t, { ...OTHERS(), quota: { [PLAYER]: USED } }, { sponsorActs: true }), what = `${kind}, write ${first} to ${last}`;
-    const send = () => (kind === 'settle' ? settle(0) : press(kind, 0)), spent = () => Object.entries(store.state.quota).filter(([, q]) => q.left !== QUOTA.earlyPerDay || q.lamports !== 0);
-    const state = () => structuredClone({ spent: spent(), open: store.state.relayPending, book: counted() }), before = state(), save = store.save; let writes = 0;
+  // (`own`: from the operator's own listener. An act there is in no book, even with --sponsor-acts, and a Join is in none without
+  //  --sponsor-join; nor is this settle.)
+  const own = { surface: 'operator' }, all = [['join', 'SponsorBookUnavailable'], ['village', 'SponsorVillageBookUnavailable'], ['act', 'SponsorActBookUnavailable'],
+    ['settle', 'SponsorActBookUnavailable'], ['act', 'SponsorActBookUnavailable', own], ['join', 'SponsorBookUnavailable', own]];
+  // (the 1st write holds the allowance, the 2nd gives back what is not needed, the 3rd is the send's record, with the operator's count if there is one.
+  //  The 4th comes when the bytes have left: that order may land, and its signature says which one it is.)
+  for (const [kind, code, from] of all) for (const [first, last, goes] of [[1, 1], [1, 9], [2, 2, true], [2, 9], [3, 3], [3, 9], [4, 4, 'left']]) {
+    const { ctx, store, onFile, world, press, settle, counted } = freeStart(t, { ...OTHERS(), quota: { [PLAYER]: USED } }, { sponsorActs: true }), what = `${from ? 'own ' : ''}${kind}, write ${first} to ${last}`;
+    if (from && kind === 'join') ctx.joinSponsor = null;
+    // (the player's Citizen is a resident: an order takes its one action of the turn, and a refused one gives it back)
+    let turn = 'free'; ctx.agents = { isAgentKey: () => false, residentCitizen: () => true };
+    ctx.residentTurns = { claim() { assert.equal(turn, 'free', what); turn = 'held'; return { release() { turn = 'free'; }, sent() { turn = 'used'; } }; } };
+    const send = () => (kind === 'settle' ? settle(0) : press(kind, 0, from)), spent = () => Object.entries(store.state.quota).filter(([, q]) => q.left !== QUOTA.earlyPerDay || q.lamports !== 0);
+    const state = () => structuredClone({ spent: spent(), open: store.state.relayPending, book: counted(), turn }), before = state(), save = store.save; let writes = 0;
     store.save = () => { writes++; if (writes >= first && writes <= last) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC', syscall: 'write' }); save.call(store); };
+    if (goes === 'left') {
+      await assert.rejects(send(), e => refused('RelayPending', 503)(e) && e.extra.signature === world.sent[0], what); assert.equal(world.sent.length, 1, what);
+      continue;
+    }
     if (!goes) {
-      await assert.rejects(send(), e => refused(code, 503)(e) && /nothing was sent/.test(e.message), what);
+      await assert.rejects(send(), e => refused(code, 503)(e) && /nothing was sent/.test(e.message) && e.extra?.signature === undefined, what);
       assert.equal(world.sent.length, 0, what); assert.deepEqual(state(), before, `${what}: nothing is counted`);
       store.save = save;
     }
@@ -544,6 +560,7 @@ test('a disk that is full at any write before the bytes leave: the player hears 
     assert.equal(world.sent.length, 1, what);
     assert.deepEqual([Object.keys(onFile().relayPending).length, onFile().quota], [1, store.state.quota], `${what}: the file has it all in the end`);
     assert.deepEqual(spent().map(([k, q]) => [k === PLAYER, q.left]), kind === 'settle' ? [[false, QUOTA.earlyPerDay - 1], [true, 7]] : [[true, 6]], `${what}: one transaction of the day`);
+    assert.equal(turn, ['village', 'act'].includes(kind) ? 'used' : 'free', what);
   }
 });
 
