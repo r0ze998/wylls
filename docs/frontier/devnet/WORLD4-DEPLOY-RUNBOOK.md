@@ -34,12 +34,11 @@
 > authority-world4（`8e987ys…`、upgrade と season の authority）、program-world4（`Eei9CDj…`）、buffer-world4（`9ciFP6u…`）。
 > world 3 の `authority.json`・`deployer.json`・program id はどの手順にも出てきません。
 
-Status on 2026-12-26: **World 4 exists, and its turns have not been settled since 2026-12-21; §10 is the choice this
-leaves.** Its world record was created on devnet on 2026-12-20; what runs today is in the state paragraph of
-[WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md). This page is the plan as it was written before that
-(2026-12-18; world4-build sent nothing to devnet), not a record of what was sent. To do a step again (for a new world:
-§10.4) needs r0ze's go for that exact step (deploy, announce, create, keeper start, public URL). Numbers are measured
-locally unless marked otherwise.
+Status on 2026-12-26: **World 4 exists, and its turns have not been settled since 2026-12-21. r0ze has decided that it is
+repaired: §10.** Its world record was created on devnet on 2026-12-20; what runs today is in the state paragraph of
+[WORLD4-LAUNCH-CHECKLIST.md](WORLD4-LAUNCH-CHECKLIST.md). Sections 0 to 9 are the plan as it was written before that
+(2026-12-18; world4-build sent nothing to devnet), not a record of what was sent. To do a step again needs r0ze's go for
+that exact step (deploy, announce, create, keeper start, public URL). Numbers are measured locally unless marked otherwise.
 Evidence: `~/Projects/wylls-grok-state/evidence/world4-build/`. Background: `WORLD4-DRYRUN.md` (dry run),
 `NEW-WORLD-RUNBOOK.md` (how world 3 was made; the same steps, a second time, on a second program).
 
@@ -168,7 +167,8 @@ $B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha2
 After the 24 h lead (+300 s): a **copy** of `season-driver.sh` as `~/wylls-devnet-run/world4/season-driver-w4.sh`
 with `OP=$R/world4/bin/frontier-operator`, `P=` the world-4 profile, `H=` H, `REC=$R/world4/season-4.jsonl`,
 the keeper check changed to `grep -q '^season = 4$' $R/world4/keeper-a/keeper.toml`, and the keeper start changed to
-`run-keeper-w4.sh` (its `pgrep` pattern to `world4/keeper-a/keeper.toml`). It sends CreateSeason, InitBeaconLogs,
+`run-keeper-w4.sh` (its `pgrep` pattern to `world4/bin/frontier-keeper --config`: the path behind `--config` is relative
+to the working directory and is the same for every world). It sends CreateSeason, InitBeaconLogs,
 InitShards × 6 (local: 45,411 / 75,361 / 39,718 CU), starts keeper A (world 4), re-runs until WideSetRules
 (NeutralTerritoryV1) lands — and, from the profile's `research` block (world4-research-driver), the authority's
 **WideStartResearch** (rule V1; start bell = the chain's bell at the send, the next one when < 120 s of it are left;
@@ -260,81 +260,247 @@ minute before the start); the gateway at most 1 getMultipleAccounts per 15 s whi
 | OK-5 | CreateSeason (re-confirm right before) | live status + the local PW4 / P18 evidence |
 | OK-6 | research V1 → V2 switch (one-way) | the day (ERA-4 b) |
 
-## 10. World 4 stands still: repair it or start a new world **[r0ze decides; nothing in this section has been run]**
+## 10. World 4 stands still since 2026-12-21: the repair **[r0ze, 2026-12-26: repair it. The merge, the SOL, the stop and the start are asked one by one; nothing in this section has been run on the chain]**
 
 > **要約（日本語、2026-12-26）**
 >
-> World 4 は 12 月 21 日からターンの決着が止まっています。道は 2 つです。**おすすめは新しいワールド**です。
+> World 4 は 12 月 21 日からターンの決着が止まっています。2026-12-26 に r0ze が「直す」と決めました。新しいワールドは作りません。
 >
-> - **直す**：止まったターンを 1 つも飛ばさず、順番に全部決着させます。待つほど重くなります。1 日待つごとに、消える分が
->   約 1 SOL、2 日後に戻る分が約 3 SOL 増えます。これだけ長い遅れを取り戻したことは、まだ一度もありません。
-> - **新しいワールド**：ターン 1 から始めます。待っても高くなりません。ただし、作るときに預ける 57 SOL は戻りません
->   （終わりのないワールドは閉じられないからです。World 4 に預けた 57 SOL も戻りません）。
->
-> どちらでも、先に keeper の修正（PR 995、996、1008、1015）を入れます。入れずに SOL だけ足すと、また止まります。
->
-> 新しいワールドでは、**誰が入れるか（入場の門）・終わりを決めるか・預ける額**の 3 つを、作る前に決めます。
-> 作ったあとは変えられません（§10.4）。
+> - **直し方**：直した keeper に入れかえて動かします。止まったターンを 1 つも飛ばさず、古い順に全部決着させます。特別な動かし方はありません。
+> - **時間**：試験用の模型では、1,049 ターン（12 月 28 日の朝に始める場合）を 8 時間で取り戻しました。自分の RPC を使うと 2 時間です。
+>   World 4 の記録の写しでの練習も、同じくらいの速さでした。本物の RPC は、もっと気まぐれかもしれないので、公開の RPC では 10 時間を見こみます。
+> - **SOL**：12 月 28 日の朝に始めるなら、少なくとも 28 を用意します。多めの見積もりで、1 日待つごとに約 1.8 増えます。余った分は、そのあとの運転に回ります。
+>   **移すのは、古い keeper を止めて、新しい物に入れかえたあとです。** 古い keeper は動いたまま、お金を待っています。先に移すと、古いプログラムのまま使い始めます。
+> - **先にそろえる物**は §10.1 です。keeper の修正は、PR #1055 の 1 つにまとめてあります。入れずに SOL だけ足すと、また止まります。
+>   前の下書き（1015 など）を 1 つだけ入れると、混んだ世界で進軍の兵が失われ、約 6 SOL が余計に、預けたまま戻りません。
+> - 本物のチェーンで、これだけ長い遅れを取り戻したことは、まだ一度もありません。World 4 の記録の写しと本物のプログラムでの練習では、735 ターンの遅れを 6 時間で取り戻しました。別の練習では 68 時間動かし、毎ターン間に合い、預けた SOL は 49 時間目から戻りました。
 
 The last turn with an anchor is 85. A province settles every turn in order, and each turn needs its own anchor, so none
 of the missing turns can be skipped.
 
-### 10.1 First, whichever it is
+### 10.1 Before the repair
 
-1. Merge the keeper's fixes (PRs 995, 996, 1008, 1015) and the archive's (PR 1017), and build keeper, herald and
-   operator from that commit. Without them the keeper parks most of its money where it is not needed, stops topping up
-   after one failed top-up, and settles more slowly than the clock at 67 provinces.
-2. `keeper.toml`: delete the lines `reveal_floor` and `send_spare_lamports` (the keeper works both out itself), and set
-   `feed_shared_archive` to the `findex/archive` directory of the herald on the same machine (it saves one RPC call for
-   every transaction), where the keeper's user may read it.
-3. Start the herald with `--keeper-health <the keeper's journal>.health.json`, so that `/h/status` shows the keeper's
-   money and pace. Where the two run as two users (the systemd units do), put the file in a directory both can enter
-   (`health_file` in `keeper.toml`); the keeper makes the file itself readable. `keeper.report` must say `fresh`.
-4. `frontier-keeper --config … --check-funding` must exit 0 before the keeper starts.
+1. Merge PR #1055 (the keeper's and the archive's fixes in one; it contains 995, 996, 1008, 1015, 1017, 1044 and 1045), and
+   build keeper, herald and operator from that commit: the keeper with `--features playable-lane`, the herald with
+   `--features land-preview,wide-world-experimental,expedition-records-experimental`. (Built another way, the herald cannot
+   open World 4's records and ends again and again, as on 2026-12-24, and the keeper refuses its settings.) Without the fixes
+   the keeper parks most of its money where it is not needed, stops topping up after one failed top-up, and settles more slowly
+   than the clock at 67 provinces. None of the older drafts is enough alone: with PR 1015 turns are settled, but in a busy world
+   many marches are not revealed in their five minutes and lose half their troops, and about 6 SOL more stay locked up for good
+   after a gap this long.
+2. A copy of `keeper-a/keeper.toml` with these changes and no others:
+   - delete the lines `reveal_floor` and `send_spare_lamports` (the keeper works both out itself);
+   - add `feed_shared_archive = "herald-4/findex/archive"`, the archive of the herald on the same machine, where the
+     keeper's user may read it. It saves one RPC call for every transaction, and that is the largest saving there is (in
+     the rehearsal the gap took 7 hours with it and 9 without);
+   - with an RPC of its own (then the herald gets the same one, §10.3 step 4: `--rpc`, `--rpc-min-gap-ms 100`,
+     `--rpc-header-file`; with only the keeper on it, the page shows the world as it was hours ago): that address first in `rpc = ["…", "https://api.devnet.solana.com"]`, `rpc_min_gap_ms` and
+     `rpc_feed_gap_ms` as its plan allows, and its key as a header in a file (`rpc_header_file`, mode 0600), not in the
+     address.
+3. **Settle which RPC the world runs on.** The public devnet RPC takes about ten calls of one method in ten seconds from
+   one address, for the keeper, the herald and everything else on that address together. In the test of
+   `crates/keeper/src/pace.rs` the slowest turn of two hours is settled after so many seconds (67 provinces; within 600 s, or
+   the program takes no order to that place):
 
-### 10.2 What each costs
+   | marches of players a turn | the public RPC | with `feed_shared_archive` | that, and an RPC with 50 calls a second |
+   |---|---|---|---|
+   | 15 | 1,115 | 527 | 335 |
+   | 30 | 1,541 | 594 | 354 |
+   | 60 | 3,536 | 1,574 | 378 |
+   | 90 | 5,428 | 4,004 | 383 |
+   | 120 | 5,460 (2 of 480 marches lost) | 4,906 (1 of 1,080 marches lost) | 431 |
+   | 180 | 5,792 | 6,174 (20 of 1,332 marches lost) | 427 |
 
-SOL at devnet's 2,575 lamports per byte, with 67 provinces. Fees are the means of World 4's own landed keeper
-transactions; for the quiet turns of the gap, which are settled in packs, they are an upper bound. "Repair" counts the
-gap on that day, 09:00 JST.
+   At least give the keeper a second address: with one, a node that dies in the middle of a reveal window takes its marches
+   with it. With an RPC that counts calls, `rpc_min_gap_ms` decides the bill. For the repair 20 is right. To run on, 600
+   makes about 4.3 million calls a month and loses no march; 400 makes 6 million and is worth it once 60 marches a turn are
+   usual.
+4. The machine stays awake and is watched for as long as the repair takes: no sleep, no operating system update that
+   restarts it, `world-watch` with a test alert that has arrived. Everything heavy on it rests.
+5. The repair has been rehearsed to the end on a copy of World 4 (§10.5).
+6. The keeper's tests that use keys have passed once on the final commit.
 
-| | repair on 12-26 | repair on 01-02 | new world |
-|---|---|---|---|
-| turns to catch up | 761 | 1,769 | 0 |
-| keeper: its wallets, and its first two days | 12.4 | 12.4 | 12.4 |
-| the gap: spent (fees, archive accounts) | 6 | 14 | – |
-| the gap: held for 48 h, then back (anchors, seed caches) | 17 | 40 | – |
-| program under its own id | – | – | 9.1 (9.0 back when it is closed) |
-| world setup | – | – | 57.1 (**never back** without an end, §10.4) |
-| relay pool of the gateway | as it is | as it is | 7.5 |
-| **on hand before the start** | **≈ 36** | **≈ 66** | **≈ 86** |
-| running afterwards | ≈ 1.2 a day | ≈ 1.2 a day | ≈ 1.2 a day |
+The new herald goes first (§10.3 step 4): it says in `/h/status` how far the turns are settled, and with `--keeper-health <the
+keeper's journal>.health.json` also the keeper's money and pace. The watch and `world-catchup.mjs` read both there. Where the
+two programs run as two users (the systemd units do), put that file in a directory both can enter (`health_file` in
+`keeper.toml`). The old herald's archive has the same format, so nothing is read again.
 
-One turn of the gap: 16 anchors and 16 seed caches (0.0224 SOL, held), 0.0033 SOL of fees, 0.0036 SOL of archive
-accounts. Read the rent rate again before using these numbers.
+### 10.2 What it costs
 
-### 10.3 Repair
+SOL at devnet's 2,575 lamports per byte, with 67 provinces, by the keeper's own reckoning (`--check-funding`). It is an upper
+bound, on purpose: a turn that is settled late costs less than half of the fees it is reckoned with. "Start" is 09:00 JST on
+that day.
 
-1. §10.1, with World 4's keeper stopped. Keep its journal, master seed and token file: the wallets and the writes in
-   flight are in them.
-2. Move the SOL of §10.2 to the keeper's **funders** (OK-2 of §9, a new amount).
-3. Start the keeper. It needs no special mode: it posts the anchors of the newest turns as they come and fills the gap
-   from the oldest turn on beside them.
-4. Watch `settling` in `/h/status`: `settledThrough` must rise in every province and `turnsPerHour` must stay well
-   above 6. If it does not within the first hour, stop and look. What is already held comes back only while the keeper
-   runs, 48 h after it was posted.
-5. Done when `state` is `ok`.
+| start | 12-27 | **12-28** | 12-29 | 12-31 | 01-02 |
+|---|---|---|---|---|---|
+| turns to catch up | 905 | **1,049** | 1,193 | 1,481 | 1,769 |
+| what the keeper's wallets always hold | 3.4 | **3.4** | 3.4 | 3.4 | 3.4 |
+| the gap, at once: fees, anchors, the seeds of its last 256 turns | 14.4 | **16.2** | 18.0 | 21.7 | 25.4 |
+| the two days after it, before the first deposits come back | 7.9 | **7.9** | 7.9 | 7.9 | 7.9 |
+| **on hand before the start, at the least** | **25.7** | **27.5** | **29.3** | **33.0** | **36.7** |
+
+Of the gap's sum about two thirds come back when its turns are archived, two days later. (If players had marched in every one of
+the missing turns, up to 9 more would be out until then for 1,049 turns. In World 4 nobody has.) With more on hand the world
+runs on longer without anybody's help: a day costs about 1.2.
+
+In the test the keeper had 12.8 SOL out of its wallets when it had caught up 1,049 turns, and 22.6 at the most, two days
+after the start. About 8 came back in the day after that. About 13 stay out: half of that is what a running world of this
+size always has lent out, the rest is spent. What the keeper does not need runs the world afterwards. Read the
+rent rate again before using these numbers, or let the keeper say it: `--check-funding` counts the turns the world is behind.
+
+### 10.3 The repair, step by step
+
+**Three rules.** No SOL moves before the old keeper is stopped and replaced: it still runs, waits for money, and would spend it
+at once with the old program. The old keeper is never started again (§10.4). A program that runs is never overwritten with
+`cp`: on this Mac macOS then killed the new one as soon as it started (exit code 137); `put` below replaces it.
+
+`<new>` is the commit the programs were built from, `<built>` their folder. The blocks can be pasted one by one; they have no
+comments in them, because an interactive zsh takes a `#` behind a command for a part of it. In a new window type the first
+block again. What a launchd job of `scripts/devnet/production/mac/` runs is stopped with `launchctl bootout gui/$UID/<label>`:
+it starts again after a `kill`.
+
+1. The new programs beside the running ones. The numbers of the two lists must be the same.
+   ```sh
+   cd ~/wylls-devnet-run/world4
+   V=<new>
+   B=<built>
+   put() { cp -p "$1" "$2.next" && mv -f "$2.next" "$2"; }
+   ```
+   ```sh
+   for p in keeper herald; do cp -p $B/bin/frontier-$p bin/frontier-$p.$V; [ -e bin/frontier-$p.before-repair ] || cp -p bin/frontier-$p bin/frontier-$p.before-repair; done
+   (cd bin && shasum -a 256 frontier-*.$V); cat $B/SHA256SUMS
+   ```
+2. A copy of the settings, and the changes of §10.1 step 2 in the copy only. `keeper.toml` itself stays as it is until step 5:
+   the old keeper with the new settings would spend what stands in the march wallets.
+   ```sh
+   for x in before-repair repair; do [ -e keeper-a/keeper.toml.$x ] || cp -p keeper-a/keeper.toml keeper-a/keeper.toml.$x; done
+   sed -e '/^reveal_floor/d' -e '/^send_spare_lamports/d' keeper-a/keeper.toml.before-repair > keeper-a/keeper.toml.repair
+   echo 'feed_shared_archive = "herald-4/findex/archive"' >> keeper-a/keeper.toml.repair
+   diff keeper-a/keeper.toml.before-repair keeper-a/keeper.toml.repair
+   ```
+3. **Look at the money; move none yet.** Neither command signs or sends anything, and both may run beside the running keeper.
+   The first prints the four addresses for step 6. The second ends with 0 (enough), 3 (not enough, and it says how much) or 2
+   (the RPC could not be asked: again).
+   ```sh
+   bin/frontier-keeper.$V --config keeper-a/keeper.toml.repair --print-addresses | grep '^funder'
+   bin/frontier-keeper.$V --config keeper-a/keeper.toml.repair --check-funding; echo "exit code $?"
+   ```
+4. **[r0ze: stop and start the herald]** The old keeper may run on meanwhile: it does not use the herald.
+   ```sh
+   [ -e run-herald-w4.sh.before-repair ] || cp -p run-herald-w4.sh run-herald-w4.sh.before-repair
+   sed 's|--relay 127.0.0.1:41233|& --keeper-health keeper-a/keeper.journal.sqlite.health.json|' run-herald-w4.sh.before-repair > run-herald-w4.sh.repair
+   grep -c -- '--keeper-health' run-herald-w4.sh.repair
+   ```
+   When that says 1:
+   ```sh
+   put run-herald-w4.sh.repair run-herald-w4.sh && put bin/frontier-herald.$V bin/frontier-herald && cmp bin/frontier-herald bin/frontier-herald.$V && echo in place
+   ps -axo pid,ppid,command | grep -E 'world4/(run-herald-w4|bin/frontier-herald)' | grep -v grep
+   ```
+   `kill` the supervisor `run-herald-w4.sh` first and the herald second, wait a minute and look with `ps` again. If one herald is
+   there, a launchd job has started the new one: do nothing. If none is there, start it once: with the job
+   `launchctl kickstart gui/$UID/local.wylls.w4.herald` (a job that found a herald started by hand has ended, and does not come
+   back before the next login), else
+   ```sh
+   nohup /bin/zsh ~/wylls-devnet-run/world4/run-herald-w4.sh >/dev/null 2>&1 &
+   ```
+   It is right when `/h/status` has `settling` with the turns of §10.2 as `lagTurns`. `state` is `behind` for the first 30
+   minutes and `stopped` after that; `settling` is `null` until the first read has ended; `"keeper":{"report":"none"}` is
+   normal until the new keeper runs.
+5. **[r0ze: stop the keeper]**
+   ```sh
+   ps -axo pid,ppid,command | grep -E 'world4/(run-keeper-w4|bin/frontier-keeper)' | grep -v grep
+   ```
+   `kill` its supervisor `run-keeper-w4.sh` first and the keeper second (the other way round the supervisor starts the old
+   keeper again after five seconds). When the line above prints nothing any more, copy the keeper's memory and replace the
+   program and the settings. The key files stay where they are.
+   ```sh
+   mkdir -m 700 keeper-a.before-repair && cp -Rp keeper-a/keeper.journal.sqlite* keeper-a.before-repair/ && sqlite3 "file:$PWD/keeper-a.before-repair/keeper.journal.sqlite?mode=ro" 'pragma quick_check; select count(*) from attempts;'
+   put bin/frontier-keeper.$V bin/frontier-keeper && put keeper-a/keeper.toml.repair keeper-a/keeper.toml && cmp bin/frontier-keeper bin/frontier-keeper.$V && cmp keeper-a/keeper.toml keeper-a/keeper.toml.repair && echo replaced
+   ```
+   Not one step further before this has said `ok` and `replaced`.
+6. **[r0ze: the SOL, the amount and its source]** Once, by hand, the same amount to each of the four funders, with
+   `solana transfer` as in §4. No tool takes SOL out of the keeper's wallets again. Then this must end with 0:
+   ```sh
+   bin/frontier-keeper --config keeper-a/keeper.toml --check-funding; echo "exit code $?"
+   ```
+7. **[r0ze: start the keeper]**
+   ```sh
+   nohup /bin/zsh ~/wylls-devnet-run/world4/run-keeper-w4.sh >/dev/null 2>&1 &
+   ```
+   It needs no special mode: it posts the anchors of the newest turns as they come and fills the gap from the oldest turn on.
+   If the RPC or drand does not answer, it waits and asks again every ten seconds, also at the start.
+8. The launchd job `keeper` comes last, once the new keeper settles turns: loaded while none runs, it starts whatever lies in
+   the run directory.
+
+### 10.4 While it runs
+
+`node scripts/devnet/world-catchup.mjs --world 4` says how far it is, how fast it goes and how long the money lasts. The
+keeper's log has the same in its lines with `settled through` and `money`. In its first minutes it says that no Province is
+known yet.
+
+With nobody playing, on the public RPC's limits, the test (67 provinces, 1,049 turns behind at the start) and the rehearsal on a
+copy of World 4 (735 turns behind):
+
+| hours since the start | test: turns left | SOL out | rehearsal, 735 turns: left | SOL out |
+|---|---|---|---|---|
+| 1 | 995 | 1.1 | 650 | 1.7 |
+| 2 | 881 | 1.9 | 500 | 3.8 |
+| 3 | 743 | 3.7 | 338 | 5.8 |
+| 4 | 569 | 5.9 | 200 | 7.6 |
+| 5 | 419 | 8.0 | 86 | 8.7 |
+| 6 | 269 | 10.0 | 1 | 8.4 |
+| 7 | 83 | 12.2 |  |  |
+| 8 | 1 | 12.8 |  |  |
+
+The rehearsal was as fast as the test, about 130 turns an hour: by that, 1,049 turns take eight to nine hours. A real node may
+be moodier than both: count on ten. The first hour looks slow in both.
+
+**Stop and look** when one of these is true: after two hours the gap has not become smaller; `turns_per_hour` stays below 12
+for two hours (the clock makes 6 an hour); from the second hour on a settled turn costs more than 0.03 SOL (0.010 to 0.018 is
+normal; the first hour always looks dearer); `stuck` in the keeper's file has said the same for 15 minutes. (Not when `by` is
+`node` or `pass` and the herald's `unreadSecs` grows, too: then the RPC does not answer, and no SOL is spent.) What is settled
+stays settled. What is held comes back 48 h after it was posted, and only while the keeper runs. While it stands, six more
+turns are missing every hour.
+
+- **The money ends on the way:** add to the funders. The keeper goes on with its next pass, without a restart.
+- **`WARNING:` lines are normal until it has caught up:** it says with every turn that it is behind. What counts is the word
+  behind `money`: `ok` or `low`. In the first ten minutes the line may end with `UNPAID: … the funders are filling the wallets`.
+  That is no fault: SOL is on its way from the four funders to the 32 wallets that pay for the turns. At `critical` or `empty`
+  look at `funders` in the same line. Near 0: add SOL. Still some SOL there: add none. The top-ups do not arrive, and the next
+  `WARNING:` says why (the RPC does not answer, for example). `left the keeper's wallets … somebody else has the keys` means
+  what it says, unless the operator took SOL out: stop the keeper and look.
+- **Its transactions were refused for hours** (a wrong setting, a node that refused everything) and the cause is cured: stop
+  the keeper and start it again as in step 7. It repeats a refused write after pauses that double each time and can reach
+  hours, and it knows them only in memory.
+- **It has caught up** when `settling.state` has been `ok` for 12 turns and every province is settled through the turn before the
+  last. The keeper stays on. For two days more the sum of its wallets goes down, until the first rent comes back.
+- **Then the world grows on.** World 4's `keeper.toml` tells the keeper to open rings and provinces (`extend`, `wide_rings`),
+  and it goes on where it stopped: in the rehearsal there were 129 rings, 115 ordinary provinces instead of 73, and 108 wide
+  ones 31 hours after the start, and every turn was still settled in time, then and in the 36 hours after it. Leave it so, or
+  set `extend = false` and take `wide_rings` out before the start.
+- **It was stopped on the way** (the machine, a fault): start it again with the same journal. It goes on where it was. Its
+  supervisor gives up after five ends within 60 seconds each: then read the log first.
+- **If it goes wrong:** stop the new keeper (the supervisor first) and leave it so. The world is as stuck as before, and no SOL is
+  spent; what is held comes back once a repaired keeper runs again. **Do not start the old keeper:** it spends what it finds and
+  settles four turns an hour, fewer than the clock makes. The old herald may come back
+  (`put bin/frontier-herald.before-repair bin/frontier-herald`, then stop and start as in step 4; it ignores `--keeper-health`).
+  The saved journal is for a journal that cannot be opened any more, and for nothing else.
 
 | risk | |
 |---|---|
-| never done on a real chain | only in a test with 67 provinces, on a fake RPC with the public one's limits: 300 turns were caught up after 4 hours, 761 turns after 14 |
-| the public RPC | about 27,500 transactions for 761 turns, at most one a second, and about 3,000 more two days later to close the accounts. World 3's and World 4's services share the same limit |
+| never done on a real chain | in the test 1,049 turns were caught up after 8 hours on the public RPC's limits and after 2 on an RPC with 50 calls a second; on a copy of World 4: §10.5 |
+| the public RPC | about 8,300 transactions and 25,000 calls for 1,049 turns. World 3's and World 4's services share the same limit. World 4's herald lost it about every 35 minutes, mostly for less than one; with the same outages the test needs no hour more |
 | it stops half-way | the world is as stuck as before, and the SOL is spent or held |
+| marches | there has never been one in World 4. In the test none was lost while catching up: the keeper opens the reveal windows a few turns at a time. A keeper that stays **down** while a window is open (five minutes) loses the marches in it |
 
-### 10.4 New world
+### 10.5 Rehearsed on a copy of World 4
 
-**Settle these before the announcement.** They are part of the announced parameters, and no instruction changes them
-later.
+The final keeper ran on a copy of World 4's public accounts and its 7,057 transactions, with the program that is on chain, in LiteSVM, at the public RPC's limits and with the herald's archive shared. 735 turns behind were caught up after 6 hours and 399 after 4. The run with 399 went on until hour 68: every turn was settled in time, at most 14.4 SOL were out of the wallets (hour 49), and then the archives of the gap brought it back to 8.9 within five hours; the program refused none of them. Without the shared archive an earlier commit needed 9 and 6 hours instead of 7 and 4. No march was in it, because World 4 has never had one.
+
+### 10.6 If there is ever another world: what must be settled before it is announced
+
+These are part of the announced parameters, and no instruction changes them later. (The RPC is not: it can be changed at any
+time.)
 
 | setting | World 4 | choices |
 |---|---|---|
@@ -356,30 +522,4 @@ Fixed by the program, not a choice: 16 regions, 600-second turns, 48 hours befor
 **Its own program id.** Two played seasons have never shared one program (seasons 1 and 2 of World 3's program were
 announced and aborted). The herald reads everything its program ever did, and the log records do not say which season
 they belong to, so a second season would mix World 4's events into the new world. World 4's program file can be
-deployed unchanged under a new id: no id is compiled into it, and nothing in the program has changed since.
-
-Steps, each with its own OK as in §9:
-
-1. §10.1, and the settings above. With a gate or a new preset: their code, with a whole run on the local chain.
-2. New keys for the new world only (deployer, authority, program, buffer), as §2.
-3. A copy of World 4's profile with the new program id, season id 5, the preset and the rent of the day; then
-   `preflight.mjs` and the operator with `--offline` for the exact SOL.
-4. Deploy the same bytes as §4 (`program_hash` `2b80f03f…10d6`, `--max-len 3497984`).
-5. Announce, wait 24 h, create, start the keeper, set the wide rules and the research, as §5 and §7. The keeper gets a
-   **new** master seed, token and journal.
-6. Services as §6 with new directories. Ports: World 4's, once its services are stopped, so that the public edge and
-   the watch keep their settings.
-7. Point the public link at the new world after its `settling` has been `ok` for 12 turns in a row and one guest has
-   joined through the page.
-8. World 4: keep the herald's archive. Closing its program later returns 9.0 SOL and cannot be undone.
-
-### 10.5 Recommendation: a new world
-
-- A repair costs about 1 SOL more and holds about 3 SOL more for every day it waits, and ends in the world as it is.
-  Nothing a person built is lost without it: only AI villages have joined, and there has been no march and no battle.
-- Catching up hundreds of turns would be a first, on the public RPC, in front of visitors.
-- Who may join, whether it ends and what it costs can only be chosen at the start.
-
-Against it: 57 SOL that never come back, a day of waiting after the announcement, and a new address for every service.
-
-If World 4 is to stay, repair it soon or not at all.
+deployed unchanged under a new id (no id is compiled into it): new keys as §2, then §4 to §6 with a profile of its own.
