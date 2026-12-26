@@ -1,19 +1,28 @@
 #!/usr/bin/env node
 // world-catchup: a world that stood still is being repaired. How far is it, and will it get there?
 //
-//   node scripts/devnet/world-catchup.mjs --world 4 [--file <the keeper's journal>.health.json] [--en]
+//   node scripts/devnet/world-catchup.mjs --world 4 --before [--en]                                        before it begins: may it?
+//   node scripts/devnet/world-catchup.mjs --world 4 [--file <the keeper's journal>.health.json] [--en]     then, as often as you like
 //
 // For a person, at any time, on the machine that runs the world: how many turns are still missing, how many were settled in the last hour,
 // how much SOL is left and how much it takes; and one sentence at the end: it goes well, it is too slow, or the money ends before the turns
 // do. (Who is told when nobody looks: world-watch.mjs and alert.mjs.)
 //
-// It only reads: one GET of the herald on this machine (`/h/status`), and the keeper's own report if you name it. It starts nothing, sends
+// --before asks whether the watch's messages will mean what production/mac/README.md says of them ("While the world catches up"): somebody is
+// told, the closed door is marked, the herald hears the keeper, and nothing else is broken that would ring on through the repair. It reads what the watch
+// wrote last (WATCH_DIR, as in world-watch-loop.sh), and nothing else. exit 0: it may begin. 1: ask again in five minutes. 2: not yet
+//
+// Without it, it only reads: one GET of the herald on this machine (`/h/status`), and the keeper's own report if you name it. It starts nothing, sends
 // nothing, asks no RPC and needs no key. All numbers are the herald's and the keeper's own (frontier-node: fclient settling.rs, herald
 // settling.rs, keeper health.rs); both must be of the version that the repair needs (WORLD4-DEPLOY-RUNBOOK §10.1).
 //   --file   the report that the keeper writes beside its journal, for a herald that was started without --keeper-health
 //   exit 0: it goes well, or it is done. 1: nothing can be said yet. 2: look at it now
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readReport } from './alert.mjs';
+import { hidden } from './world-watch-checks.mjs';
 import { loadWorld } from './world-watch.mjs';
 
 /** Turns an hour by the clock (a turn is 600 seconds in every world): only what goes faster catches up. */
@@ -112,20 +121,65 @@ function table(x, label, now) {
   return { ja, en };
 }
 
+/** What the repair itself puts right: it may be broken before it begins. (That nobody can read the turns is no part of it.) */
+const PART_OF_IT = /^(turns\.(?!read$)|funds\.|keeper\.|(process|service)\.keeper$)/;
+/** What only players miss: with the door marked as closed the watch does not ask for it. */
+const FOR_PLAYERS = /^((public|gateway|mcp)\.|(process|service)\.(tunnel|gateway|residents|mcp)$)/;
+/** May it begin? `text` = the watch's last report, `mark` = when the door was marked as closed (null: it is not), `dir` = where both lie. → {code, lines: [[true | false | null: not known yet, ja, en]], ja, en} */
+function mayBegin({ text, mark, dir, label }, now) {
+  const r = readReport(text, now), lines = [], say = (fine, ja, en) => lines.push([fine, ja, en]), at = (key) => r.checks.find((c) => c.key === key);
+  const STEP = (n) => [`README.md の手順${n}`, `README.md, step ${n}`];
+  if (r.blind) say(false, `${r.checks[0].ja}。watch の仕事を動かしてください（${STEP(4)[0]}）`, `${r.checks[0].detail}. Start the job watch (${STEP(4)[1]})`);
+  else {
+    const min = Math.max(0, Math.round((now - r.at) / 60)), door = at('public.page'), told = r.checks.filter((c) => c.key.startsWith('alert.') && c.level !== 'OK');
+    say(true, `見張りは動いています（最後に見たのは${min}分前）`, `the watch runs (it looked ${min} min ago)`);
+    if (!at('alert.channel')) told.push({ key: 'alert.channel', ja: '知らせる先があるかどうか、見張りの結果に出ていません', detail: 'the report does not say whether anybody is told' });
+    if (!told.length) say(true, '知らせる先は決まっています', 'somebody is told'); for (const c of told) say(false, `${c.ja}（${STEP(2)[0]}） [${c.key}]`, `${c.detail} (${STEP(2)[1]}) [${c.key}]`);
+    // (the page opens: then what players miss is broken, and no mark would help. Nobody asks for the page, and nothing is missed: no mark is needed)
+    const missed = door?.meant || door?.level === 'OK' ? [] : r.checks.filter((c) => c.level === 'FAIL' && FOR_PLAYERS.test(c.key));
+    if (door?.meant) say(true, '入口は閉めてあると、見張りに伝わっています', 'the watch knows that the door is closed on purpose');
+    else if (!missed.length) say(true, '入口のことで鳴る物はありません（閉めた印は要りません）', 'nothing about the door would ring (no mark is needed)');
+    else if (mark !== null && mark > r.at) say(null, '入口を閉めた印はありますが、見張りがまだ見ていません', 'the door is marked as closed, but the watch has not looked since');
+    else {
+      const old = at('public.door'), why = mark === null ? ['入口を閉めた印がありません', 'nothing says that the door is closed on purpose'] : old ? [old.ja, old.detail] : ['入口を閉めた印はありますが、見張りがそれを見ていません（古い版の見張りかもしれません）', 'the door is marked as closed, but the watch takes no notice of it (is it an older one?)'];
+      const keys = missed.map((c) => `[${c.key}]`).join(' '), cmd = `echo "${label} is repaired" > ${path.join(dir, 'door-closed')}`;
+      say(false, `${why[0]}。このままだと、順調でも「まだ直っていません」が6時間おきに届き、「直りました」は来ません ${keys}。閉めてあるなら、印を置いてください: ${cmd}`, `${why[1]}. As it is, a repair that goes well is told every six hours as not fixed, and never as over ${keys}. Is it closed? Then make the mark: ${cmd}`);
+    }
+    if (at('keeper.report')) say(true, '画面用サーバー（ヘラルド）は、キーパーの報告を読む設定です', "the herald is told where the keeper's report lies");
+    else if (hidden('keeper.report', r.checks)) say(null, '画面用サーバー（ヘラルド）がキーパーの報告を読む設定かどうかは、まだ分かりません', "whether the herald is told where the keeper's report lies is not known yet");
+    else say(false, '画面用サーバー（ヘラルド）に、キーパーの報告を読む設定（--keeper-health）がありません。このままだと、お金が足りなくなっても分かりません', "the herald is not told where the keeper's report lies (--keeper-health): nobody would see that the money ends");
+    for (const c of r.checks) if (c.level === 'FAIL' && !PART_OF_IT.test(c.key) && !c.key.startsWith('alert.') && !missed.includes(c)) say(false, `修理とは別の異常が残っています。6時間おきに鳴り、「直りました」も来なくなります: ${c.ja}${c.key === 'residents.act' ? '。まだ動かせないなら、設定から外してください（"residents": null）' : ''} [${c.key}]`,
+      `something else is broken. It would ring every six hours, and "over" would not come: ${c.detail}${c.key === 'residents.act' ? '. Cannot they act yet? Leave them out of the settings ("residents": null)' : ''} [${c.key}]`);
+    for (const c of r.checks) if (c.level === 'WARN' && !PART_OF_IT.test(c.key) && !c.key.startsWith('alert.') && !(missed.length && c.key === 'public.door')) say(true, `急がない知らせが、1日に1回届きます: ${c.ja} [${c.key}]`, `told once a day, no hurry: ${c.detail} [${c.key}]`);
+  }
+  if (lines.some(([fine]) => fine === false)) return { code: 2, lines, ja: 'まだ始めないでください。× の所を直し、5分たってから、もう一度これを動かしてください。', en: 'Do not begin yet. Put right what is marked NO, wait five minutes, and ask again.' };
+  if (lines.some(([fine]) => fine === null)) return { code: 1, lines, ja: 'あと5分待って、もう一度これを動かしてください。', en: 'Wait five minutes, and ask again.' };
+  return { code: 0, lines, ja: '始められます。このあと届く知らせは、README.md の「While the world catches up」のとおりに読めます。', en: 'It can begin. What the watch tells from now on means what README.md says ("While the world catches up").' };
+}
+
 export function parseArgs(argv) {
-  const o = { world: null, file: null, en: false }, refuse = (m) => { throw new Error(`${m}\nusage: node scripts/devnet/world-catchup.mjs --world 4 [--file <the keeper's journal>.health.json] [--en]`); };
+  const o = { world: null, file: null, en: false, before: false }, refuse = (m) => { throw new Error(`${m}\nusage: node scripts/devnet/world-catchup.mjs --world 4 [--before | --file <the keeper's journal>.health.json] [--en]`); };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--en') o.en = true;
+    if (a === '--en' || a === '--before') o[a.slice(2)] = true;
     else if (a === '--world' || a === '--file') { const v = argv[++i]; if (v === undefined || v.startsWith('--')) refuse(`${a} needs a value`); o[a.slice(2)] = v; }
     else refuse(`unknown argument ${a}`);
   }
   if (!o.world) refuse('--world is required: name the world');
+  if (o.before && o.file) refuse('--before reads the watch\'s report only: --file has no meaning there');
   return o;
 }
 
-export async function main(argv, { fetch = globalThis.fetch, read: readFile = (f) => fs.readFileSync(f, 'utf8'), now = () => Date.now() / 1000, print = console.log } = {}) {
+export async function main(argv, { fetch = globalThis.fetch, read: readFile = (f) => fs.readFileSync(f, 'utf8'), mtime = (f) => fs.statSync(f).mtimeMs / 1000, now = () => Date.now() / 1000, print = console.log, env = process.env } = {}) {
   const o = parseArgs(argv), world = loadWorld(o.world), at = now(), got = { status: null, asked: false, own: null, badFile: false };
+  if (o.before) {
+    const dir = env.WATCH_DIR || path.join(env.HOME || os.homedir(), '.wylls-watch', `world-${world.world}`), or = (f) => { try { return f(); } catch { return null; } }, t = jst(at);
+    const r = mayBegin({ text: or(() => readFile(path.join(dir, 'report.json'))), mark: or(() => mtime(path.join(dir, 'door-closed'))), dir, label: world.label }, at);
+    print(o.en ? `${world.label}, before its repair begins (${t.day} ${MONTHS[t.month]}, ${t.hour}:${t.min} in Japan)` : `${world.label} を直し始める前の確認（${t.month + 1}月${t.day}日 ${t.hour}:${t.min}）`);
+    for (const [fine, ja, en] of r.lines) print(o.en ? `${fine === null ? '?' : fine ? 'ok' : 'NO'} ${en}` : `${fine === null ? '？' : fine ? '○' : '×'} ${ja}`);
+    print(`→ ${o.en ? r.en : r.ja}`);
+    return r.code;
+  }
   try { const r = await fetch(`${world.herald}/h/status`, { signal: AbortSignal.timeout(10_000), redirect: 'error' }); if (r.ok) { got.status = await r.json(); got.asked = true; } } catch { /* it does not answer: that is said below */ }
   if (o.file) { try { got.own = fromFile(readFile(o.file), at); } catch { /* the same */ } got.badFile = !got.own; }
   const x = read(got, at);

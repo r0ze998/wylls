@@ -178,9 +178,14 @@ test('the keeper\'s own report: what keeps it from working is said with its caus
   assert.deepEqual([stuck('journal', 0), stuck('node', 120), stuck('node', 900), stuck('pass', 899), stuck('write', 3600), stuck(null, 120)].map((c) => c.level), ['FAIL', 'WARN', 'FAIL', 'WARN', 'FAIL', 'WARN']);
   assert.match(stuck('journal', 420).detail, /^the keeper has got nothing done for 7 min: .*\(is the disk full\?\)$/); assert.match(stuck('journal', 420).ja, /7分.*ディスク/);
   assert.match(stuck(null, 120).detail, /for 2 min: the cause has a name that this watch does not know/);
+  // a record in the history that it does not know: it waits for a newer program, however long, so that is told at once too
+  assert.equal(stuck('feed', 0).level, 'FAIL'); assert.match(stuck('feed', 60).detail, /a record that this keeper does not know.*newer/); assert.match(stuck('feed', 60).ja, /新しい版/);
   // a stand-in may use words that the real one does not have: once the herald's own file is in this tree, every name read here must stand in it
   const rs = new URL('../../../frontier-node/crates/herald/src/settling.rs', import.meta.url);
-  if (fs.existsSync(rs)) for (const w of ['report', 'ageSecs', 'stuck', 'by', 'journal', 'node', 'write', 'pass', 'secs', 'lost', 'ordinary', 'wide', 'lastAt', 'daysLeft', 'unpaidWrites', 'solShort', 'delayCanPay', 'revealCanPay']) assert.ok(fs.readFileSync(rs, 'utf8').includes(`"${w}"`), w);
+  if (!fs.existsSync(rs)) return; const code = fs.readFileSync(rs, 'utf8');
+  for (const w of ['report', 'ageSecs', 'stuck', 'by', 'journal', 'node', 'write', 'pass', 'secs', 'lost', 'ordinary', 'wide', 'lastAt', 'daysLeft', 'unpaidWrites', 'solShort', 'delayCanPay', 'revealCanPay']) assert.ok(code.includes(`"${w}"`), w);
+  // and the other way round: a cause that the herald hands on and this watch cannot name
+  for (const [, by] of (/word\(stuck, "by", &\[([^\]]*)\]/.exec(code)?.[1] ?? '').matchAll(/"(\w+)"/g)) assert.doesNotMatch(stuck(by, 120).detail, /this watch does not know/, by);
 });
 
 test('marches that the keeper lost are told for a day after they were found: a long stop, or a restart of the keeper, does not hide them', async () => {
@@ -385,7 +390,7 @@ test('the door is closed on purpose, a file says so: whether strangers get in is
   const known = await look({ more: HOSTS, host: '127.0.0.1,play.example.test\n' }); assert.deepEqual([known.bad, asked], [[], ['play.example.test']], 'an address that is there is asked: that is how a forgotten mark is found');
   // what the world needs is missed as always, and what runs is looked at as always
   assert.deepEqual((await look({ on: ['herald', 'judges'] })).bad, ['FAIL process.keeper']);
-  const up = await look({ on: ALL, mcp: () => answer(502, '') }); assert.deepEqual([up.bad, up.meant], [['FAIL mcp.answer', 'FAIL residents.act'], ['public.page']]); assert.equal(up.by('gateway.chain').level, 'OK');
+  const up = await look({ on: ALL, mcp: () => answer(502, '') }); assert.deepEqual([up.bad, up.meant], [['FAIL mcp.answer', 'WARN residents.act'], ['public.page', 'residents.act']], 'but what is wrong with the residents can wait'); assert.equal(up.by('gateway.chain').level, 'OK');
   // whatever was told before is not "over" because of the mark, and not "unknown" for ever: it is meant
   const well = await look({ mark: null, on: ALL, page: true, mcp: () => answer(405, '') }); assert.deepEqual(well.checks.map((c) => c.key).filter((k) => !shut.checks.some((c) => c.key === k) && !meant(k, shut.checks)), []); assert.ok(meant('public.cert', shut.checks) && !meant('turns.behind', shut.checks) && !meant('public.cert', open.checks));
   // it ran, it was stopped, it is started again (another number): that is no "restart"
@@ -574,6 +579,34 @@ test('the residents: quiet for hours is not "running"; a pause at the daily limi
   assert.equal(r(s({}, { updatedAt: new Date((NOW - 660) * 1000).toISOString() })), 'FAIL');
   assert.equal(r(null), 'FAIL');
   assert.equal(r({ schema: 'other' }), 'FAIL');
+});
+
+test('AI residents that stopped for good: an alarm while players can come in, a quiet line of its own while the door is closed', async () => {
+  const fleet = (haltedFatal, more = {}) => JSON.stringify({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date(NOW * 1000).toISOString(), operatorDay: 'd1', operatorDayEndsAt: 'midnight', fleet: { totalResidents: 6, running: 6 - haltedFatal, pausedCap: 0, haltedFatal, disabled: 0, stopped: 0, totalSendsToday: 9, ...more }, residents: haltedFatal ? [{ id: 'n-4', state: 'halted_fatal', lastReason: 'max-turns' }] : [] });
+  const herald = heraldFetch(healthy(), { now: NOW }), look = async (file, shut, prev = null) => (await watch(args('--no-rpc', '--supervisor', '/s.json', '--door-closed', '/mark'), loadWorld('4'), prev, quietIo({ fetch: herald, mtime: () => { if (shut) return NOW - 7200; throw Object.assign(new Error('x'), { code: 'ENOENT' }); }, read: (f) => (f === '/mark' ? 'repaired' : file) }))).report.checks.find((c) => c.key === 'residents.act');
+  const open = await look(fleet(1), false), shut = await look(fleet(1), true); assert.deepEqual([open.level, open.meant, shut.level, shut.meant], ['FAIL', undefined, 'WARN', true]);
+  // the same words, and until when it can wait
+  for (const l of ['detail', 'ja']) assert.ok(shut[l].startsWith(open[l]) && shut[l].length > open[l].length, shut[l]); assert.match(shut.detail, /before the door opens/); assert.match(shut.ja, /入口を開ける前に/); assert.equal(shut.en, undefined);
+  // whatever it is: no file, nobody acts, no order for hours, all halted; and what is well stays well
+  for (const [file, prev] of [['', null], [fleet(0, { running: 0 }), null], [fleet(0), { at: NOW - 300, residents: { day: 'd1', sends: 9, movedAt: NOW - 300 * 60 } }]]) assert.deepEqual([(await look(file, false, prev)).level, (await look(file, true, prev)).level], ['FAIL', 'WARN'], file);
+  const halted = fleet(0, { running: 0, stopped: 6 }), rest = await look(halted, true); assert.deepEqual([rest.level, rest.meant, rest.ja], ['WARN', true, (await look(halted, false)).ja], 'halted on purpose: nothing to put right');
+  const well = await look(fleet(0), true); assert.deepEqual([well.level, well.meant], ['OK', undefined]);
+});
+
+test('an AI resident that waits for its next start for two hours is told, although the others act', () => {
+  let sends = 0, now = NOW, prev = null;
+  /** One look, five minutes after the last. `n4` = [its state, how it ended last]. */
+  const look = (n4, fleet = {}) => { now += 300; const r = residentsCheck({ prev, now, summary: { schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date(now * 1000).toISOString(), operatorDay: 'd1', fleet: { totalResidents: 6, running: 5, pausedCap: 0, haltedFatal: 0, totalSendsToday: sends += 1, ...fleet }, residents: [{ id: 'n-0', state: 'running', lastReason: 'exit_1' }, { id: 'n-4', state: n4[0], lastReason: n4[1] ?? null }] } }); prev = JSON.parse(JSON.stringify(r.rec)); return r.check; };
+  const looks = (n, ...a) => Array.from({ length: n }, () => look(...a).level), WAITS = ['backing_off', 'RateLimited'], RUNS = ['running', 'RateLimited'];
+  // between two starts it runs for a moment: that is no end of it. Two looks in a row are
+  assert.deepEqual([...new Set([...looks(12, WAITS), ...looks(1, RUNS), ...looks(11, WAITS)])], ['OK']);
+  const c = look(WAITS); assert.equal(c.level, 'WARN'); assert.match(c.detail, /5\/6 running, .*; 1 has not run for 2 h \(n-4: RateLimited\)$/); assert.match(c.ja, /AI住民1人が、2時間前から動いていません（n-4: RateLimited）/); assert.doesNotMatch(c.detail + c.ja, /n-0/);
+  assert.deepEqual([looks(1, RUNS), looks(1, WAITS), looks(2, RUNS), looks(1, WAITS)], [['OK'], ['WARN'], ['OK', 'OK'], ['OK']]);
+  // it has sent all it may today, or a person switched it off: that is meant so
+  prev = null; assert.deepEqual([...new Set([...looks(40, ['backing_off', 'DailyCapReached']), ...looks(40, ['disabled'], { disabled: 1 })])], ['OK']);
+  // two short waits hours apart are no long one; and what is worse goes first
+  assert.deepEqual([...looks(3, WAITS), ...looks(30, RUNS), ...looks(3, WAITS)].filter((l) => l !== 'OK'), []); looks(30, WAITS); assert.equal(look(WAITS, { haltedFatal: 1 }).level, 'FAIL');
+  looks(49, WAITS, { totalSendsToday: 7 }); const none = look(WAITS, { totalSendsToday: 7 }); assert.equal(none.level, 'FAIL', 'no order of anybody for four hours'); assert.match(none.detail, /last order \d+ min ago/);
 });
 
 test('processes and services: gone, twice, restarted, crashed for good', () => {

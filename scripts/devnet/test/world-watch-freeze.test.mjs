@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld, parseArgs, watch } from '../world-watch.mjs';
 import { FORMATS, run as alertRun } from '../alert.mjs';
+import { main as catchup } from '../world-catchup.mjs';
 import { GENESIS, STOP_MINUTE, TROUBLE_MINUTE, answer, chainFetch, freezeWorld, heraldFetch, purse } from './fixtures/freeze-world.mjs';
 
 const WORLD = loadWorld('4');
@@ -13,14 +14,16 @@ const FUNDER = (c) => `FakeFunder${c}${'1'.repeat(32)}`;
 const WALLETS = JSON.stringify({ keeper: ['A', 'B', 'C', 'D'].map(FUNDER) });
 const CHANNEL = { WYLLS_ALERT_FORMAT: 'slack', WYLLS_ALERT_URL: 'https://hooks.example.test/T000/SECRET' };
 
-/** Look every 5 minutes from `from` to `to`; → what a person was sent, the first minute of every not-OK check, and what the chain was asked. `/alert-state` is alert.mjs's memory. */
-async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse, asleep = [0, 0] } = {}) {
+/** Look every 5 minutes from `from` to `to`; → what a person was sent, the first minute of every not-OK check, and what the chain was asked. `/alert-state` is
+ *  alert.mjs's memory, `/door-closed` the mark that a person made in minute `mark`. The public address leads nowhere. */
+async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null, door = null, files = {}, env = CHANNEL, sol = purse, asleep = [0, 0], mark = Infinity } = {}) {
   const clock = { now: 0 };
   let memory = null;
   const calls = [], herald = heraldFetch(world, clock), chain = chainFetch(world, clock, { sol, calls });
   const o = parseArgs(['--world', '4', '--state', '/made-up/state.json', ...args]);
-  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, read: (f) => { if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
-    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
+  const marked = (x) => { if (clock.now >= GENESIS + mark * 60) return x; throw Object.assign(new Error('x'), { code: 'ENOENT' }); };
+  const io = { now: () => clock.now, free: () => 1e12, sleep: async () => {}, gapMs: 0, env: {}, mtime: (f) => { assert.equal(f, '/door-closed'); return marked(GENESIS + mark * 60); }, read: (f) => { if (f === '/door-closed') return marked('World 4 is repaired\n'); if (f === '/alert-state') { if (memory) return JSON.stringify(memory); throw Object.assign(new Error('x'), { code: 'ENOENT' }); } if (files[f]) return files[f](Math.round((clock.now - GENESIS) / 60)); assert.equal(f, '/made-up/wallets.json'); return wallets; },
+    fetch: async (url, init) => { const h = new URL(url).host; if (h === '127.0.0.1:41240') return door?.(clock.now, url) ?? herald(url); if (h === 'play.example.test') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); assert.equal(h, 'api.devnet.solana.com'); return chain(url, init); } };
   const sent = [], first = {}, asked = [];
   let state = null, report = null;
   for (let m = from; m <= to; m += 5) if (m <= asleep[0] || m >= asleep[1]) {
@@ -31,7 +34,7 @@ async function replay(world, { from = 5, to, args = ['--no-rpc'], wallets = null
     const a = await alertRun({ reportText: JSON.stringify(r.report), state: memory, env }, { now: clock.now, fetch: async (u, init) => { if (init.method === 'POST') sent.push({ minute: m, text: JSON.parse(init.body).text }); return answer(200, 'ok'); } });
     memory = a.state;
   }
-  return { sent, first, asked, report, now: clock.now };
+  return { sent, first, asked, report, now: clock.now, mark: mark * 60 + GENESIS <= clock.now ? mark * 60 + GENESIS : null };
 }
 /** The messages that say that something is broken NOW. */
 const alarms = (sent) => sent.filter((s) => s.text.includes('対応が必要です'));
@@ -101,9 +104,9 @@ test('it is told once, not every 5 minutes; again after 6 hours; and once more w
 /** The keeper that mends it starts at 18:00 in Japan, so the night lies in the middle. */
 const MENDED = 5 * 1440 + 363;
 const mend = (o = {}) => freezeWorld({ lateFrom: Infinity, stopAt: STOP_MINUTE, resumeAt: MENDED, repair: 58, minutes: MENDED + 1200, ...o });
-/** `/h/status` as the herald and the keeper of the repair give it: `days` = what the keeper counts of its money, by the minute. */
-const status = (days, level = () => 'ok') => (now, url) => { if (!url.endsWith('/h/status')) return null; const m = (now - GENESIS) / 60;
-  return answer(200, { v: 1, alarms: {}, ingest: { state: 'ok', failures: 0 }, settling: { state: m < MENDED ? 'stopped' : 'behind', lagTurns: 600 }, keeper: { report: 'fresh', ageSecs: 5, funding: { level: level(m), daysLeft: days(m), unpaidWrites: 0, solShort: 0 }, stuck: { by: null, secs: null } } }); };
+/** `/h/status` as the herald and the keeper of the repair give it, by the minute: `days` = what the keeper counts of its money, `lag` = how many turns are missing. */
+const status = (days, level = () => 'ok', lag = () => 600) => (now, url) => { if (!url.endsWith('/h/status')) return null; const m = (now - GENESIS) / 60;
+  return answer(200, { v: 1, alarms: {}, ingest: { state: 'ok', failures: 0 }, settling: { state: m < MENDED ? 'stopped' : lag(m) > 6 ? 'behind' : 'ok', lagTurns: lag(m) }, keeper: { report: 'fresh', ageSecs: 5, funding: { level: level(m), daysLeft: days(m), unpaidWrites: 0, solShort: 0 }, stuck: { by: null, secs: null } } }); };
 /** What was sent of the keys in `about`: [minutes since the repair began, kind, key]. */
 const news = (sent, about = /^turns\./) => sent.flatMap(({ minute, text }) => { let kind = '?'; return text.split('\n').flatMap((l) => { const h = { '■ 対応が必要です': 'fail', '■ まだ直っていません': 'still', '■ 直りました': 'over', '■ 一部だけ解決しました': 'part', '■ 早めに確認してください': 'warn', '■ お知らせ': 'note' }[l.replace(/（.*$/, '')]; if (h) { kind = h; return []; } const key = /\[([a-z.-]+)\]$/.exec(l)?.[1]; return key && about.test(key) ? [[minute - MENDED, kind, key]] : []; }); });
 const RPC = { args: ['--wallets', '/made-up/wallets.json'], wallets: WALLETS, sol: () => [9, 9, 9, 9] };
@@ -125,6 +128,32 @@ test('while it is repaired: a note within the hour, a silent night, and "over" o
   const slow = await replay(mend({ seedsAfter: 70 }), { from: MENDED - 60, to: MENDED + 300, ...RPC }); assert.equal(slow.first['WARN turns.posted'], MENDED + notes[0] - 10); assert.deepEqual(news(slow.sent).filter(([m]) => m >= 0), after.filter(([m]) => m <= 300));
   // nobody asks the chain whose fault it is: a big question, and the repair needs the RPC for itself
   assert.ok(asked.some(([m, method]) => m < MENDED && method === 'getProgramAccounts')); assert.deepEqual(asked.filter(([m, method]) => m > MENDED + 60 && method === 'getProgramAccounts'), []);
+});
+
+/** What the supervisor of the six AI villages writes. `gone(m)` of them have made all the decisions of their life, and stay off. */
+const villages = (gone) => (m) => { const n = gone(m - MENDED); return JSON.stringify({ schema: 'wylls-ai-supervisor-health-v1', updatedAt: new Date((GENESIS + m * 60) * 1000).toISOString(), operatorDay: 'd', operatorDayEndsAt: 'midnight', fleet: { totalResidents: 6, running: 6 - n, pausedCap: 0, haltedFatal: n, disabled: 0, stopped: 0, totalSendsToday: Math.round(m / 10) }, residents: Array.from({ length: 6 }, (_, i) => ({ id: `n-${i}`, state: i < n ? 'halted_fatal' : 'running', lastReason: i < n ? 'max-turns' : null })) }); };
+const lagOf = ({ frames }) => (m) => frames[m].clock - Math.min(...frames[m].next);
+const MAC = { ...RPC, args: [...RPC.args, '--public-host', 'play.example.test', '--supervisor', '/villages.json', '--door-closed', '/door-closed', '--alert-state', '/alert-state'], door: status(() => 9, undefined, lagOf(mend())) };
+/** `world-catchup.mjs --before`, asked after the last look of `r` → its exit code and what it says. */
+const before = async (r, more = []) => { const out = [], code = await catchup(['--world', '4', '--before', ...more], { fetch: () => assert.fail('it asks nobody'), now: () => r.now + 60, print: (l) => out.push(l), env: { WATCH_DIR: '/w' }, read: (f) => { assert.equal(f, '/w/report.json'); return `${JSON.stringify(r.report)}\n`; }, mtime: (f) => { assert.equal(f, '/w/door-closed'); if (r.mark === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return r.mark; } }); return { code, out: out.join('\n') }; };
+
+test('while it is repaired AI villages stop for good, one after another: they keep neither the night nor "over" from what they should be; the door must be marked, and that is asked before the start', async () => {
+  // one was off before the watch began, all six are at the end; the mark is made half an hour before the start, when the alarm about it has long been told
+  const o = { from: MENDED - 60, to: MENDED + 1100, ...MAC, files: { '/villages.json': villages((m) => (m < 240 ? 1 : m < 480 ? 3 : 6)) }, env: { ...CHANNEL, WYLLS_HEARTBEAT_URL: 'none' } };
+  const good = await replay(mend(), { ...o, mark: MENDED - 30 }), alone = await replay(mend(), { from: MENDED - 60, to: MENDED + 1100, ...RPC, door: MAC.door });
+  assert.deepEqual(news(good.sent), news(alone.sent), 'of the turns a person hears the same, at the same minute');
+  assert.deepEqual(news(good.sent, /./).filter(([m, kind]) => m >= 0 && (kind === 'fail' || kind === 'still')), [], 'nobody is woken');
+  const rest = news(good.sent, /^(residents|public)\./), t = rest.map(([m, kind, key]) => `${m < -30 ? 'before' : m < 0 ? 'marked' : 'after'} ${kind} ${key}`); assert.deepEqual(t, ['before fail residents.act', 'before fail public.page', 'marked warn residents.act'], JSON.stringify(rest));
+  assert.match(good.sent.find((s) => s.text.includes('追いつきました。前は')).text, /■ 直りました\n/); assert.doesNotMatch(good.sent.map((s) => s.text).join(), /一部だけ/);
+  // without the mark the same repair is told as one that fails: every six hours, in the night too, and no "it is over"
+  const bad = await replay(mend(), o), kinds = news(bad.sent, /./).filter(([m]) => m >= 0).map(([, kind, key]) => `${kind} ${key}`);
+  assert.ok(kinds.includes('still public.page') && kinds.includes('still residents.act')); assert.ok(!kinds.some((k) => k.startsWith('over'))); assert.ok(kinds.includes('part turns.behind'));
+  // so the tool is asked first. It reads what the watch wrote five minutes before the start
+  const start = (more) => replay(mend(), { ...o, to: MENDED - 5, ...more });
+  const yes = await before(await start({ mark: MENDED - 30 })); assert.equal(yes.code, 0, yes.out); assert.match(yes.out, /\n→ 始められます/);
+  const no = await before(await start({})); assert.equal(no.code, 2, no.out); assert.match(no.out, /× 入口を閉めた印がありません.*door-closed/); assert.match(no.out, /× .*\[residents\.act\]/); assert.match(no.out, /\n→ まだ始めないでください/); assert.doesNotMatch(no.out, /× .*\[turns\./, 'that it stands still is what is repaired');
+  // the villages are not in the settings: the mark is enough
+  const { '/villages.json': _v, ...files } = o.files, left = { args: MAC.args.filter((a) => !/supervisor|villages/.test(a)), files }; assert.equal((await before(await start({ ...left, mark: MENDED - 30 }))).code, 0); const only = await before(await start(left)); assert.equal(only.code, 2); assert.equal(only.out.match(/^× /gm).length, 1, only.out);
 });
 
 test('while it is repaired: the Mac sleeps for an hour and a half in the night, and nobody is woken when it looks again', async () => {

@@ -20,8 +20,8 @@
 //   --mcp-host HOST          the public MCP | --mcp-env FILE (its settings, mcp-public.env: WYLLS_MCP_PUBLIC_PORT= says where the server
 //                            itself is asked on this machine, WYLLS_MCP_PUBLIC_ORIGIN= the public address; ….invalid = it has none)
 //   --door-closed FILE       while a person keeps this file, the door is closed on purpose (its first line may say why): that nobody can
-//                            open the game is no trouble then, and what only players need may be off. On a server switching the
-//                            tunnel off says the same (`systemctl disable --now wylls-tunnel`)
+//                            open the game is no trouble then, what only players need may be off, and what is wrong with the AI
+//                            residents can wait. On a server switching the tunnel off says the same (`systemctl disable --now wylls-tunnel`)
 //   --ps -|FILE              `ps -axo pid=,etime=,command=` (- = stdin): the world's processes, on the Mac
 //   --units FILE             `systemctl show …` of the status unit: the world's services, on a server
 //   --jobs FILE              the same of what a timer starts there (the hourly backup): how did its last run end?
@@ -42,7 +42,7 @@ import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLUSTER_GENESIS, retryAfterMs } from '../../permutation-gateway/src/frontier/rpc-fallback.mjs';
 import { parseSystemctlShow, switchedOff } from './production/status-view.mjs';
-import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
+import { DEFAULT_LIMITS, RANK, backupCheck, blameCheck, canWait, certCheck, channelCheck, clockCheck, closedDoor, closedLine, countRefusals, diskCheck, doorChainCheck, doorCheck, forgotten, forgottenMark, fundsCheck, heartbeatCheck, identityCheck, ingestCheck, jobCheck, jst, judgesCheck, keeperChecks, marchesCheck, mcpCheck, netError, noAnswer,
   offLine, overallOf, parsePs, processCheck, reachCheck, refusalsCheck, residentsCheck, serviceCheck, settlingCheck, strayChecks, turnsCheck } from './world-watch-checks.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -383,7 +383,7 @@ function machinePart(o, world, prev, now, x) {
   if (ended) { for (const spec of world.jobs ?? []) { const r = jobCheck({ spec, units: ended, prev: jobs[spec.key] ?? null }); jobs[spec.key] = r.rec; checks.push(r.check); } checks.push(...strayChecks(ended, world.jobs ?? [])); }
   if (!o.jobs && o.units && world.jobs?.length) checks.push(line('WARN', 'job.list', `nothing says how the last run of ${world.jobs.map((j) => j.unit).join(', ')} ended (--jobs): a failure there is told to nobody`, '決まった時刻に動く仕事（バックアップなど）が失敗しても、見張りには分かりません'));
   if (o.supervisor && off.has('residents')) { residents = null; checks.push(offLine('residents.act', 'the AI residents\' supervisor', 'AI住民の見張り役')); }
-  else if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(r.check); }
+  else if (o.supervisor) { let s = null; try { s = JSON.parse(x.read(o.supervisor)); } catch { /* residentsCheck says so */ } const r = residentsCheck({ summary: s, prev: residents, now, limits: L.quietMin, staleMin: L.supervisorStaleMin }); residents = r.rec; checks.push(shut ? canWait(r.check) : r.check); }
   if (o.judges) { let m = null; try { m = x.mtime(o.judges); } catch { /* judgesCheck says so */ } checks.push(judgesCheck({ mtime: m, now, limits: L.judgeMin })); }
   const disk = o.disk ?? { path: path.dirname(path.resolve(o.state)) };
   try { checks.push(diskCheck({ bytes: x.free(disk.path), limits: { ...L.disk, ...(disk.warnGiB !== undefined ? { warnGiB: disk.warnGiB, failGiB: disk.failGiB } : {}) } })); } catch (e) { checks.push(line('WARN', 'disk.free', `free space not read (${e.code ?? 'error'})`, '空き容量を確認できません')); }

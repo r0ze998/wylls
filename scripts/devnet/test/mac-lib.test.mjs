@@ -11,8 +11,9 @@ import { KEEPER_WORDS } from '../production/release-files.mjs';
 import { loadWorld, parseArgs } from '../world-watch.mjs';
 
 const MAC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../production/mac'), text = (f) => fs.readFileSync(path.join(MAC, f), 'utf8');
-/** The example as a person fills it in. */
-const filled = (more = {}) => ({ ...JSON.parse(text('mac.example.json').replaceAll('CHANGE-ME', 'w4')), ...more });
+/** The example as a person fills it in; and with the AI residents put back, by the words that stand in it. */
+const EXAMPLE = JSON.parse(text('mac.example.json').replaceAll('CHANGE-ME', 'w4')), RESIDENTS = JSON.parse(/\{.*\}/.exec(EXAMPLE._residents)[0]);
+const filled = (more = {}) => ({ ...EXAMPLE, residents: RESIDENTS, ...more });
 /** The jobs of made-up files: `program` = the residents' supervisor of the checkout that is named, `residents` = its settings, `keeper` = what the keeper program knows. */
 const REPAIRED = { report: true, ownReserve: true };
 const jobs = (c = filled(), { program = "'--stay-on-halt='", residents = { stateRoot: '/r/state' }, keeper = REPAIRED } = {}) => {
@@ -28,6 +29,13 @@ test('the example, filled in, gives a job for every program; what is left out ha
   for (const j of jobs().list) { assert.deepEqual(j.ProgramArguments.slice(0, 2), ['/bin/zsh', path.join(MAC, 'mac-job.sh')], 'nothing starts without its questions'); assert.ok(!JSON.stringify(j).includes('~'), j.Label); }
   assert.equal(jobs().of('keeper').KeepAlive, undefined, 'its loop gives up on purpose'); assert.deepEqual(jobs().of('gateway').KeepAlive, { SuccessfulExit: false });
   assert.match(plist(jobs().of('herald')), /^<\?xml[^]*<key>RunAtLoad<\/key>\n\s*<true\/>[^]*<\/plist>\n$/); assert.match(plist({ a: '<&>' }), /&lt;&amp;&gt;/);
+});
+
+test('the AI residents are left out until they act again: no job, no question of the watch; the settings say how and when they come back', () => {
+  const names = (c) => jobs(c).list.map((j) => j.Label.split('.').pop()), asked = (c) => jobs(c).of('watch').EnvironmentVariables.WATCH_ARGS.includes('--supervisor');
+  assert.equal(EXAMPLE.residents, null); assert.ok(!names(EXAMPLE).includes('residents') && !asked(EXAMPLE)); assert.ok(names(filled()).includes('residents') && asked(filled()));
+  assert.match(EXAMPLE._residents, /500/); assert.ok(!JSON.parse(text('mac.example.json'))._residents.includes('CHANGE-ME'), 'a comment must not stop the tool');
+  const guide = text('README.md'); assert.match(guide, /"residents": null/); assert.match(guide, /world-catchup\.mjs --world 4 --before/, 'the guide has the tool ask before the start');
 });
 
 test('the keeper counts its own money: a herald that is not told where only gives a NOTE, and nothing is changed', () => {

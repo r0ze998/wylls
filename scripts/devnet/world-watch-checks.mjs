@@ -146,6 +146,7 @@ export function settlingCheck(status, known = false) {
 
 /** What keeps the keeper from its work, by the word of its report (`stuck.by`; the error itself stands in its log only). */
 const STUCK = Object.freeze({
+  feed: { en: 'the history holds a record that this keeper does not know: until a newer one takes its place no turn is settled and no march is revealed', ja: '履歴に、この版のキーパーが知らない記録があります。新しい版に替えるまで、ターンは進みません' },
   journal: { en: 'nothing can be sent, because its journal cannot be written (is the disk full?)', ja: '自分の台帳に書けないため、何も送れません（ディスクが一杯かもしれません）' },
   node: { en: 'the RPC node takes no transaction', ja: 'チェーンの窓口（RPC）が、送信を受け付けません' },
   write: { en: 'no transaction can be made', ja: '送るものを作れません' },
@@ -153,11 +154,13 @@ const STUCK = Object.freeze({
 });
 const UNKNOWN_CAUSE = { en: 'the cause has a name that this watch does not know', ja: '理由はこの見張りの知らない言葉です' };
 
-/** Is the keeper at work? A full disk is a failure at once: nothing goes out until somebody makes room. A node may come back by itself, as for the herald: 15 minutes. */
+/** What only a person ends: a full disk, a history that needs a newer keeper. */
+const BY_HAND = new Set(['journal', 'feed']);
+/** Is the keeper at work? What only a person ends is a failure at once. A node may come back by itself, as for the herald: 15 minutes. */
 function workCheck(stuck) {
   if (!stuck?.by && !Number.isFinite(stuck?.secs)) return check('OK', 'keeper.report', 'the keeper reports', 'ターンを進める係（キーパー）は報告を続けています'); // (nothing wrong, or a herald that does not say it)
   const min = Math.round((stuck.secs ?? 0) / 60), why = STUCK[stuck.by] ?? UNKNOWN_CAUSE;
-  return check(stuck.by === 'journal' || stuck.secs >= 900 ? 'FAIL' : 'WARN', 'keeper.report', `the keeper has got nothing done for ${min} min: ${why.en}`, `ターンを進める係（キーパー）が${min}分間、仕事をできていません: ${why.ja}`);
+  return check(BY_HAND.has(stuck.by) || stuck.secs >= 900 ? 'FAIL' : 'WARN', 'keeper.report', `the keeper has got nothing done for ${min} min: ${why.en}`, `ターンを進める係（キーパー）が${min}分間、仕事をできていません: ${why.ja}`);
 }
 
 /**
@@ -375,6 +378,11 @@ export const closedLine = (key, shut) => ({ ...check('OK', key, `the door is clo
 /** What only players need: behind a closed door nobody misses it. (What runs is looked at as always.) */
 const FOR_PLAYERS = new Set(['tunnel', 'gateway', 'residents', 'mcp']);
 export const offLine = (key, en, ja) => ({ ...check('OK', key, `${en} is off: the door is closed on purpose`, `${ja}は止まっています（入口はわざと閉めてあります）`), meant: true });
+/**
+ * What is wrong with the residents while the door is closed: nobody meets them, so it can wait until it opens. It is a line of its own, said by day, that
+ * wakes nobody; `meant` drops what was told of it as an alarm, or a repair in which one of them stops for good would never be called over.
+ */
+export const canWait = (c) => (c.level === 'OK' ? c : { ...c, level: 'WARN', meant: true, ...(c.level === 'FAIL' ? { detail: `${c.detail}. It can wait while the door is closed: put it right before the door opens`, ja: `${c.ja}。入口を閉めている間は急ぎません。入口を開ける前に直してください` } : {}) });
 
 // ---------------------------------------------------------------------------------------------------- RPC refusals
 
@@ -408,20 +416,26 @@ export function residentsCheck({ summary: s, prev = null, now, limits = DEFAULT_
   if (!(age <= staleMin)) return { check: check('FAIL', key, `the residents' supervisor last wrote ${Number.isFinite(age) ? `${round(age, 0)} min ago` : 'at an unreadable time'}: it has stopped`, `AI住民の見張り役が止まっています${Number.isFinite(age) ? `（最後の記録は${round(age, 0)}分前）` : ''}`), rec: prev };
   const sends = Number(f.totalSendsToday) || 0;
   const moved = !prev || prev.day !== s.operatorDay ? (sends > 0 || !prev) : sends > prev.sends;
-  const rec = { day: s.operatorDay, sends, movedAt: moved ? now : prev.movedAt };
+  const each = Array.isArray(s.residents) ? s.residents : [], waits = {};
+  // between two starts one waits for minutes; after some endings (money low, refused by a limit) for half an hour, again and again, for days. Each start is
+  // only a moment, so one look at which it runs ends nothing: two in a row do. (Its day's limit is reached: that is no waiting)
+  for (const r of each) { const old = prev?.waits?.[r?.id]; if (r?.state === 'backing_off' && r.lastReason !== 'DailyCapReached') waits[r.id] = { since: old?.since ?? now }; else if (old && !old.ran) waits[r.id] = { since: old.since, ran: true }; }
+  const rec = { day: s.operatorDay, sends, movedAt: moved ? now : prev.movedAt, waits };
   const quiet = (now - rec.movedAt) / 60;
   const head = `${f.running}/${f.totalResidents} running, ${sends} orders today`;
+  /** Who, and why. */
+  const who = (list, a, b, word = {}) => (list.length ? `${a}${list.map((r) => { const why = String(r.lastReason ?? '?').slice(0, 80); return `${r.id}: ${word[why] ?? why}`; }).join(', ')}${b}` : '');
   if (f.haltedFatal > 0) {
-    // who, and why (`max-turns`: it has made all the decisions of its life; started again it ends at once: ai-supervisor-lib.mjs)
-    const gone = (Array.isArray(s.residents) ? s.residents : []).filter((r) => r?.state === 'halted_fatal').map((r) => [r.id, String(r.lastReason ?? '?').slice(0, 80)]);
-    const who = (a, b, word) => (gone.length ? `${a}${gone.map(([id, why]) => `${id}: ${word[why] ?? why}`).join(', ')}${b}` : '');
-    return { check: check('FAIL', key, `${head}; ${f.haltedFatal} gave up and need a person${who(' (', ')', {})}`,
-      `AI住民${f.haltedFatal}人が停止し、人の手が必要です${who('（', '）', { 'max-turns': '決めてある判断の回数を使い切りました。起動し直しても動きません' })}`), rec };
+    // (`max-turns`: it has made all the decisions of its life; started again it ends at once: ai-supervisor-lib.mjs)
+    const gone = each.filter((r) => r?.state === 'halted_fatal');
+    return { check: check('FAIL', key, `${head}; ${f.haltedFatal} gave up and need a person${who(gone, ' (', ')')}`,
+      `AI住民${f.haltedFatal}人が停止し、人の手が必要です${who(gone, '（', '）', { 'max-turns': '決めてある判断の回数を使い切りました。起動し直しても動きません' })}`), rec };
   }
   if (f.fleetCapHit) return { check: check('OK', key, `${head}; paused until ${s.operatorDayEndsAt}: ${f.fleetCapHit}`, 'AI住民は今日の上限まで動いたので休んでいます'), rec: { ...rec, movedAt: now } };
   if (f.stopped > 0 && f.stopped + (f.disabled ?? 0) === f.totalResidents) return { check: check('WARN', key, `${head}; all halted on purpose (the HALT file)`, 'AI住民は止められています（HALTファイル）'), rec: { ...rec, movedAt: now } };
   if (!(f.running > 0) && !(f.pausedCap > 0)) return { check: check('FAIL', key, `${head}: nobody acts`, 'AI住民が1人も動いていません'), rec };
-  const lv = f.running > 0 ? atLeast(quiet, limits) : 'OK';
+  const lv = f.running > 0 ? atLeast(quiet, limits) : 'OK', long = each.filter((r) => { const w = waits[r?.id]; return w && !w.ran && now - w.since >= (limits.warn ?? Infinity) * 60; });
+  if (lv === 'OK' && long.length) { const h = Math.floor((now - Math.min(...long.map((r) => waits[r.id].since))) / 3600); return { check: check('WARN', key, `${head}; ${long.length > 1 ? `${long.length} have` : '1 has'} not run for ${h} h${who(long, ' (', ')')}`, `AI住民${long.length}人が、${h}時間前から動いていません${who(long, '（', '）')}`), rec }; }
   return { check: check(lv, key, `${head}; last order ${round(quiet, 0)} min ago or less (WARN from ${limits.warn}, FAIL from ${limits.fail})`, lv === 'OK' ? 'AI住民は動いています' : `AI住民の命令が${round(quiet, 0)}分間1つも通っていません`), rec };
 }
 

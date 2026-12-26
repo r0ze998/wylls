@@ -23,7 +23,8 @@
 // watch has stopped. "Over" (直りました) stands above a message only when nothing that was told is open any more.
 // A world that is late is one trouble with several lines (turns.*): it is over once, when no turn is late. While it catches up, a note
 // stands in its place (at once when it takes the place of an alarm, then every 6 hours, 8:00 to 22:00). When it stops catching up, that is
-// an alarm like a new one.
+// an alarm like a new one. While the door is closed on purpose, what is wrong with the AI residents is a WARN of its own (world-watch.mjs): it wakes
+// nobody, and it does not keep "over" from being said.
 // Exit 0 = nothing left untold (or no channel), 1 = a message was not delivered, 2 = wrong settings.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -58,7 +59,7 @@ export function readReport(text, now) {
   if (!r || !Array.isArray(r.checks)) return dead('world-watch left no readable report: nobody is watching the world', '見張りの結果が読めません。今は誰も世界を見張っていません');
   const age = now - healthAtMs(r.at) / 1000;
   if (!(age <= STALE_S)) return { ...dead(`the last world-watch run is ${Number.isFinite(age) ? `${Math.round(age / 60)} min old` : 'of an unreadable time'}: the watch has stopped`, `見張りが止まっています${Number.isFinite(age) ? `（最後の確認は${Math.round(age / 60)}分前）` : ''}`), label: r.label ?? null };
-  return { label: r.label ?? null, blind: false, checks: r.checks };
+  return { label: r.label ?? null, blind: false, at: now - age, checks: r.checks };
 }
 
 /** A check, or what is remembered of one → the two texts a person may get. How much is in a wallet stays on this machine: a channel may be read
@@ -154,7 +155,8 @@ const WORDS = {
 const FIRST = {
   clock: { ja: 'まず、このマシンの時計を合わせてください（サーバーなら timedatectl）。合うまで、ほかの知らせは当てになりません', en: 'set this machine\'s clock first (on a server: timedatectl); until then the other lines cannot be trusted' },
   turns: { ja: 'まず、ターンを進める係（キーパー）の財布の残りと、その記録を見てください', en: 'first the keeper\'s wallets, then its log' },
-  funds: { ja: 'その財布に devnet の SOL を足してください', en: 'send devnet SOL to that wallet' },
+  // (nobody is told to send SOL without a look: the keeper's own count can be wrong, and the keeper from before a repair would spend what comes in)
+  funds: { ja: 'SOL を足す前に、残高を確かめてください（frontier-keeper の --check-funding が、足りるかどうかと、いくら足すかを言います）。足りているのに鳴ったとき、または世界を直しているときは、足さずに、担当に聞いてください', en: 'before you send SOL, look at what is there (frontier-keeper --check-funding says whether it is enough, and how much to add). If it is enough, or the world is being repaired, send nothing and ask whoever looks after it' },
   keeper: { ja: 'ターンを進める係（キーパー）の記録を見て、止まっていれば起動し直してください', en: 'read the keeper\'s log, and start it again if it stopped' },
   public: { ja: 'トンネルとドメインを確かめてください', en: 'check the tunnel and the domain' },
   gateway: { ja: '受付（ゲートウェイ）の記録を見てください', en: 'look at the gateway\'s log' },

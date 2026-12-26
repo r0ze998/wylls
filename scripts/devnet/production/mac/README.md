@@ -60,16 +60,27 @@ To take all of them out: `bootout` each, then delete the files from `~/Library/L
 
 ## While the world catches up
 
-World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes hours, more with the public RPC than with one of your own, and it has never been done on the real chain. Before it starts, in this order:
+World 4 is repaired on this Mac, before it moves to a server. How: `docs/frontier/devnet/WORLD4-DEPLOY-RUNBOOK.md` §10. It takes hours, more with the public RPC than with one of your own, and it has never been done on the real chain.
+
+**Until the old keeper is stopped and the repaired one lies in its place, send no SOL to World 4's wallets**, whatever the watch says about them: the old keeper would spend it and still not catch up.
+
+Before it starts, in this order:
 
 1. **Somebody is told.** Step 2 above, with both addresses, and the test message arrives.
 2. **The Mac stays up.** On the mains, the lid open, and no macOS update that installs itself (above).
 3. **Four jobs are loaded** (steps 3 and 4 above): `watch` and `awake`, which work at once, and `herald` and `world-goals`, which stay away from the ones that you started by hand and bring them back after a restart. (When the herald is exchanged, its job does not take over by itself: "A job that stayed away", above.) Copy only these four. Whatever lies in `~/Library/LaunchAgents` starts at the next login; so `tunnel`, `gateway`, `residents` and `mcp` wait until the game opens again. **`keeper` comes last, when the keeper of the repair runs.** Loaded while none runs, it would start the new one, as soon as that lies in the run directory, before anybody said so. (The old one it does not start.)
 4. **The herald hears the keeper** (`--keeper-health`, above). Without it nobody sees how much money is left.
-5. **The watch knows that the door is closed**, if you close it: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game. Delete the file when you open it again.
-6. **The AI residents act, or are left out.** If they have stopped for good (`"state": "halted_fatal"` in their supervisor's `supervisor-health.json`), the watch tells you every six hours, at night too. Until they can act again, write `"residents": null` in your settings and make the jobs anew.
+5. **The watch knows that the door is closed**: `echo "World 4 is repaired" > ~/.wylls-watch/world-4/door-closed`. Without this it tells you every six hours that nobody can open the game, and never that all is well again. Delete the file when you open the door. (The game opens for strangers all the while? Then leave this out.)
+6. **The AI residents are left out**: `"residents": null` in your settings, as in the example. Each of them stops for good after 500 decisions, and that is no part of the repair. Put them back when they act again, that is after they were started with a version without that limit: fill in `"residents"`, make the jobs anew, load `residents`, and load `watch` anew (`bootout`, then `bootstrap`). If they are in your settings all the same, then behind a closed door one that has stopped is a quiet message of its own, once a day; with the door open it is an alarm.
+7. **Ask whether all of it is so**, five minutes after the last change (this only reads, and starts nothing):
 
-What the watch tells you meanwhile:
+    ```
+    node scripts/devnet/world-catchup.mjs --world 4 --before
+    ```
+
+    It says, as the watch saw it last, whether 1, 4, 5 and 6 are so and the watch itself runs, names whatever else is broken and would ring on through the repair, and answers in its last line whether it can begin. It cannot see 2, nor whether the other three jobs of 3 are loaded.
+
+What the watch tells you meanwhile (this holds only when the check in 7 said yes):
 
 - Before the keeper settles again: turns are late, at once and every six hours.
 - Within the hour after it began to, at night too: one note, "it catches up", with the turns that are left, how many it settles an hour and about how many hours that takes. Or, if it is not fast enough, that.

@@ -117,6 +117,16 @@ test('a resident that gave up: the alarm says where to look, and that it stays o
   const [m] = (await runs([[c('FAIL', 'residents.act')]])).sent; assert.match(m.body, /→ AI住民の見張り役の記録と、.*decisions\.jsonl.*原因を直したら、見張り役を起動し直してください/);
 });
 
+test('the same behind a closed door is one quiet message a day: what was told as an alarm is dropped, and the end of a repair is called the end', async () => {
+  const LOUD = c('FAIL', 'residents.act'), QUIET = { ...c('WARN', 'residents.act'), meant: true };
+  const go = (first, then) => runs([...x(2, [...STANDS, first]), ...x(10, [...BEGINS, then]), ...x(170, [...CATCHES, then]), ...x(3, [...WELL, then])], { from: NOON - 7200 });
+  assert.deepEqual(heard(await go(LOUD, QUIET)), ['0: 対応が必要です advance behind posted cause residents.act', '4: 早めに確認してください residents.act', `14: ${NOTE} catchup`, `86: ${NOTE} catchup`, '183: 直りました advance behind posted cause']);
+  // while players can come in it goes on as an alarm, and "over" does not stand above what is not over
+  assert.deepEqual(heard(await go(LOUD, LOUD)).slice(1).map((t) => t.replace(/（.*?）/g, '')), ['14: お知らせ catchup', `72: ${STILL} residents.act`, '86: お知らせ catchup', `144: ${STILL} residents.act`, '183: 一部だけ解決しました advance behind posted cause']);
+  // the door opens again and it still lies there: an alarm, at once
+  assert.deepEqual(heard(await runs([...x(5, [QUIET]), [LOUD]], { from: NIGHT })), ['5: 対応が必要です residents.act']);
+});
+
 test('a repair that goes on for many hours: a look that cannot say yet (the Mac was asleep, the keeper was started again) wakes nobody; an hour later it is known', async () => {
   const go = [...x(3, STANDS), ...x(10, BEGINS), ...x(100, CATCHES)], first = ['0: 対応が必要です advance behind posted cause', `15: ${NOTE} catchup`]; // 9 hours after the alarm, in the night
   const from = NIGHT - 5 * 3600, told = async (...more) => heard(await runs([...go, ...more.flat()], { from })).slice(2);
@@ -231,6 +241,8 @@ test('a FAIL comes with what to look at first, once per thing to look at', () =>
   assert.deepEqual(hints('turns.advance', 'turns.behind'), ['-> first the keeper\'s wallets, then its log']);
   assert.deepEqual(hints('turns.read', 'herald.answer'), ['-> look at the herald\'s log']);
   assert.match(hints('clock', 'turns.behind')[0], /^-> set this machine\'s clock/);
+  // money: the keeper's own count can be wrong, and before a repair the old keeper would spend what comes in. So nobody is told to send SOL without a look
+  for (const [lang, re, never] of [['en', /^-> before you send SOL, look .*--check-funding.*send nothing and ask/, /^-> send/], ['ja', /^→ SOL を足す前に、残高を確かめてください.*--check-funding.*足さずに.*聞いてください/, /somebody|鍵を/]]) { const [l] = compose({ items: [{ kind: 'fail', key: 'funds.pools', detail: 'd', ja: 'j', since: NOON }], label: 'World 4', now: NOON, lang }).text.split('\n').filter((t) => /^(->|→) /.test(t)); assert.match(l, re); assert.doesNotMatch(l, never); }
   assert.deepEqual(hints('funds.keeper', 'keeper.report', 'something.new').length, 2);
 });
 

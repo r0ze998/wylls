@@ -131,6 +131,39 @@ test('with --file it reads the keeper\'s own file: for a herald that knows nothi
   for (const text of [undefined, '{"v":', '{"v":2}']) assert.match((await look(old, at, text === undefined ? {} : { [f]: text })).said, /^→ .*--file/);
 });
 
+test('--before: may it begin? What the watch saw last says whether its messages will mean what the guide says; nobody is asked, nothing is started', async () => {
+  const jst = (s) => new Date((s + 9 * 3600) * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' JST'), DIR = '/Users/p/.wylls-watch/world-4', c = (level, key, more = {}) => ({ level, key, detail: `${key} in English`, ja: `${key} の説明`, ...more });
+  // the world stands still, its wallets are empty, the old keeper was stopped and the new one has not run: that is what the repair is for
+  const LATE = [c('FAIL', 'turns.advance'), c('FAIL', 'turns.behind'), c('FAIL', 'turns.herald'), c('FAIL', 'funds.keeper'), c('FAIL', 'process.keeper'), c('WARN', 'keeper.report'), c('OK', 'herald.answer')], TOLD = [c('OK', 'alert.channel'), c('OK', 'alert.heartbeat')], SHUT = c('OK', 'public.page', { meant: true });
+  const ask = async (checks, { age = 120, mark = NOW - 3600, en = false, text = null, env = { HOME: '/Users/p' }, dir = DIR } = {}) => { const out = []; const code = await main(['--world', '4', '--before', ...(en ? ['--en'] : [])], { fetch: () => assert.fail('nobody is asked'), now: () => NOW, print: (l) => out.push(l), env,
+    read: (f) => { assert.equal(f, `${dir}/report.json`); if (text === null && !checks) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return text ?? JSON.stringify({ at: jst(NOW - age), label: 'World 4', checks }); }, mtime: (f) => { assert.equal(f, `${dir}/door-closed`); if (mark === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return mark; } });
+    return { code, out: out.join('\n'), said: out.at(-1), no: out.filter((l) => /^(×|NO) /.test(l)) }; };
+  const all = async (checks, code, no, o = {}) => { for (const en of [false, true]) { const r = await ask(checks, { ...o, en }); assert.equal(r.code, code, r.out); assert.equal(r.no.length, no.length, r.out); no.forEach((re, i) => assert.match(r.no[i], re)); if (en) assert.doesNotMatch(r.out, /[ぁ-んァ-ヶ一-龥]/); assert.match(r.said, en ? [/^→ It can begin/, /^→ Wait five minutes/, /^→ Do not begin yet/][code] : [/^→ 始められます/, /^→ .*5分/, /^→ まだ始めないでください/][code]); } };
+  await all([...LATE, ...TOLD, SHUT], 0, []); assert.doesNotMatch((await ask([...LATE, ...TOLD, SHUT])).out, /1日に1回/, 'what the repair puts right is not named');
+  // the page opens (a server, a repair with players inside), or no address is given: no mark is needed. What is broken behind an open page no mark would mend
+  await all([...LATE, ...TOLD, c('OK', 'public.page')], 0, [], { mark: null }); await all([...LATE, ...TOLD, c('WARN', 'public.page')], 0, [], { mark: null });
+  await all([...LATE, ...TOLD, c('OK', 'public.page'), c('FAIL', 'mcp.answer')], 2, [/^(?!.*door-closed).*\[mcp\.answer\]/], { mark: null });
+  // no mark, and all that only players miss is one line; a mark that no longer counts; one that the watch does not know; one that it has not seen yet
+  await all([...LATE, ...TOLD, c('FAIL', 'public.page')], 2, [/door-closed/], { mark: null }); await all([...LATE, ...TOLD, c('WARN', 'public.page'), c('FAIL', 'process.tunnel'), c('FAIL', 'gateway.answer')], 2, [/\[process\.tunnel\] \[gateway\.answer\].*door-closed/], { mark: null });
+  await all([...LATE, ...TOLD, c('FAIL', 'public.page'), c('WARN', 'public.door')], 2, [/public\.door.*door-closed/]); await all([...LATE, ...TOLD, c('FAIL', 'public.page')], 2, [/(older one|古い版).*door-closed/]);
+  for (const more of [[], [c('WARN', 'public.door')]]) await all([...LATE, ...TOLD, c('FAIL', 'public.page'), ...more], 1, [], { mark: NOW - 30 });
+  assert.match((await ask([...LATE, ...TOLD, c('FAIL', 'public.page')], { mark: null })).no[0], new RegExp(`echo "World 4 is repaired" > ${DIR}/door-closed`), 'the line to type');
+  // nobody would be told: no channel, an empty heartbeat, a line that is missing
+  await all([...LATE, c('WARN', 'alert.channel'), SHUT], 2, [/alert\.channel/]); await all([...LATE, c('OK', 'alert.channel'), c('WARN', 'alert.heartbeat'), SHUT], 2, [/alert\.heartbeat/]); await all([...LATE, SHUT], 2, [/alert\.channel/]);
+  await all([...LATE, c('FAIL', 'alert.channel'), SHUT], 2, [/alert\.channel/]); assert.doesNotMatch((await ask([...LATE, TOLD[0], c('WARN', 'alert.heartbeat'), SHUT])).out, /1日に1回/, 'each is named once');
+  // the herald is not told where the keeper's report lies: then nobody sees the money. (It does not answer at all: that is one trouble, not two)
+  const DEAF = LATE.filter((x) => x.key !== 'keeper.report'); await all([...DEAF, ...TOLD, SHUT], 2, [/--keeper-health/]); await all([c('FAIL', 'herald.answer'), ...TOLD, SHUT], 2, [/herald\.answer/]);
+  await all([...DEAF, c('WARN', 'herald.ingest'), ...TOLD, SHUT], 1, []); // (its status page gave no answer at that look)
+  // whatever else is broken rings on through the repair, and keeps "over" away. What is only a warning is named, and does not stop it
+  await all([...LATE, ...TOLD, SHUT, c('FAIL', 'disk.free'), c('FAIL', 'turns.read')], 2, [/disk\.free/, /turns\.read/]); await all([...LATE, ...TOLD, c('OK', 'public.page'), c('FAIL', 'residents.act')], 2, [/residents\.act/]); assert.match((await ask([...LATE, ...TOLD, c('OK', 'public.page'), c('FAIL', 'residents.act')])).no[0], /"residents": null/);
+  await all([...LATE, ...TOLD, SHUT, c('FAIL', 'gateway.answer')], 2, [/^(?!.*door-closed).*\[gateway\.answer\]/]); // (it runs behind the closed door, and is broken)
+  const quiet = await ask([...LATE, ...TOLD, SHUT, c('WARN', 'residents.act', { meant: true })]); assert.equal(quiet.code, 0); assert.match(quiet.out, /1日に1回.*\[residents\.act\]/);
+  // no watch, half a report, an old one
+  await all(null, 2, [/watch/]); await all([], 2, [/watch/], { text: '{"at":' }); await all([...LATE, ...TOLD, SHUT], 2, [/watch/], { age: 1500 });
+  assert.equal((await ask([...LATE, ...TOLD, SHUT], { env: { HOME: '/Users/p', WATCH_DIR: '/elsewhere' }, dir: '/elsewhere' })).code, 0, 'the folder of world-watch-loop.sh');
+  await assert.rejects(main(['--world', '4', '--before', '--file', '/x'], { print: () => {} }), /--before.*--file|--file.*--before/);
+});
+
 test('the names are those of the herald and of the keeper (once their code is here), and wrong words are refused', async () => {
   const at = (f) => new URL(`../../../frontier-node/${f}`, import.meta.url), rs = at('crates/herald/src/settling.rs'), file = at('fixtures/keeper-health.json');
   if (fs.existsSync(rs)) for (const w of ['state', 'turn', 'lagTurns', 'lateProvinces', 'worst', 'settledThrough', 'turnsPerHour', 'report', 'ageSecs', 'funding', 'level', 'turnsBehind', 'solTurnsBehind', 'solUsable', 'daysLeft']) assert.ok(fs.readFileSync(rs, 'utf8').includes(`"${w}"`), w);

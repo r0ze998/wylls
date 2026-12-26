@@ -222,7 +222,7 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `turns.behind`: the province furthest behind the clock, in turns | 6 | 12 |
 | `turns.advance`: minutes since any province settled a turn | 15 | 25 |
 | `turns.catchup`, in place of `turns.behind` and `turns.cause`: late, but the province furthest behind settles at least twice as many turns an hour as the clock makes (a world that is being repaired) | as long as it lasts | |
-| `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low, gets nothing done | stopped, silent, critical, nothing done for 15 min or because of a full disk |
+| `turns.herald`, `keeper.report`, `funds.pools`: what the herald and the keeper say themselves, when they do | behind, low, gets nothing done | stopped, silent, critical, nothing done for 15 min, a full disk, a record in the history that it does not know |
 | `keeper.marches`: marches that the keeper did not reveal in time (their players lost troops), when the herald says it | one found in the last 24 h | |
 | `turns.cause` (only while turns are late): is the herald behind the chain, or do the turns not settle on the chain? | | |
 | `funds.*`: days the wallets of `--wallets` last at the rate they really shrink (a planning number for the first 6 hours). The keeper's own only warn when it says its days itself (`funds.pools`) | 7 | 2, or one funder dry |
@@ -232,7 +232,7 @@ On a server `wylls-status.timer` runs the same two programs (`production/systemd
 | `gateway.chain`: the gateway hands out a blockhash that it has just read (no order without one) | | none, or the one of the last look |
 | `mcp.answer`: the MCP server of `--mcp-env` answers on this machine (its public address: `public.mcp`) | | no answer |
 | `clock`: this machine's clock against the date of the RPC's answers. A wrong one makes every other line wrong | 1 minute off | 5 minutes |
-| `residents.act`: minutes since an AI resident's order landed | 120 | 240 |
+| `residents.act`: minutes since an AI resident's order landed; or since one of them waits for its next start | 120 | 240 (orders only); or one gave up, or nobody acts. While the door is closed (below): a WARN |
 | `rpc.refusals`: RPC calls refused (429) an hour | 120 | |
 | `process.*` (Mac) / `service.*` (server), `judges.read`, `disk.free`, `herald.*` | restarted (a service: 3 times in 24 h, or it would stay down after a restart of the machine); 15 min; 15 GiB | gone; 30 min; 5 GiB |
 | `backup` (with `--backups`): hours since the newest backup here | 3, or there is none | 12 |
@@ -259,13 +259,18 @@ that you do without it.
 **The door is closed on purpose** (a repair, abuse)? Say so, or a person hears every 6 hours that nobody can open the game. On a Mac:
 `echo "why" > ~/.wylls-watch/world-4/door-closed`, and delete that file when it opens again. On a server closing it says so by itself:
 `systemctl disable --now wylls-tunnel`; `enable --now` opens it. Behind a closed door the tunnel, the gateway, the AI residents and the
-MCP server may be off; what runs is watched as always, and so are the turns, the money and the disk. A mark that somebody forgot hides
-nothing: once the page has been open it no longer counts, and the watch says so (`public.door`).
+MCP server may be off; what runs is watched as always, and so are the turns, the money and the disk. Only what is wrong with the AI
+residents can wait until the door opens: it is a WARN of its own then, wakes nobody, and does not keep a repair from being called
+over. A mark that somebody forgot hides nothing: once the page has been open it no longer counts, and the watch says so (`public.door`).
 
 **What it needs from the operator** (none of it is in the repository): the public addresses of the wallets that pay
 (`production/env/watch-wallets.json.example`), the public host name, the channel.
 
-**While a world that stood still is repaired** (hours), for a person who looks: `node scripts/devnet/world-catchup.mjs --world 4`.
+**Before a world that stood still is repaired:** `node scripts/devnet/world-catchup.mjs --world 4 --before`. It reads what the watch saw
+last and says whether its messages will mean what is written here: somebody is told, the closed door is marked, the herald hears the
+keeper, nothing else is broken that would ring on through the repair (exit 0: it may begin; 1: ask again in five minutes; 2: not yet).
+
+**While it is repaired** (hours), for a person who looks: `node scripts/devnet/world-catchup.mjs --world 4`.
 Turns still missing, turns settled in the last hour, SOL left against SOL needed, and one sentence at the end: it goes well, it
 is too slow, or the money ends before the turns do (exit 0, or 2 when somebody must act; 1 when it cannot be said yet). One GET
 on this machine, nothing else. Japanese; `--en` for English. It needs the herald and the keeper of the repair
