@@ -129,9 +129,11 @@ export function waitOf(FS, r) {
   const blocks = actionBlocks('Depart', { holding: activeHolding(FS), province: r.province, now: FS.chain?.now?.() ?? 0, nowBell: bell, host: r });
   if (blocks.includes('NotResident') || behind) return { why: 'settling', turn: bell, nudge: true };
   if (blocks.length) return { why: 'blocked', turn: null, code: blocks[0] };
-  if (bell < r.readyBell) return { why: 'resting', turn: r.readyBell };
-  if (r.stamina < DEPART_STAMINA) return { why: 'stamina', turn: Math.max(bell + DEPART_STAMINA - r.stamina, r.readyBell ?? 0), stamina: r.stamina };
-  return null;
+  // (lane6: after a fight a host rests AND is tired; it can march from the later of the two turns, as hud/subject.mjs marchCheck says. The rest was
+  //  said alone: "can march again from turn 36", with 28 of 74 stamina it could from turn 81)
+  const back = bell + Math.max(0, DEPART_STAMINA - r.stamina);
+  if (bell < r.readyBell && r.readyBell >= back) return { why: 'resting', turn: r.readyBell };
+  return back > bell ? { why: 'stamina', turn: back, stamina: r.stamina } : null;
 }
 
 /** Whether a fort may be chosen (the order card opened) while the host waits: no wait, or only its province finishing the

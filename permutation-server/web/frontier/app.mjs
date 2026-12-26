@@ -517,7 +517,7 @@ export function myReports(FS) {
  */
 export function recentClashes(FS) {
   const out = [];
-  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (!out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
+  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (ownEngagements(FS, x.p, x.q, x.bell) !== 0 && !out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
   return out.sort((a, b) => b.bell - a.bell).slice(0, 12);
 }
 
@@ -680,7 +680,7 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
   else if (d.kind === 'marches') {
     // a warning of arrivals stands first; with none, its quiet line closes the screen
     const warned = (FS.incoming ?? []).length > 0;
-    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
+    parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS).filter(c => ownEngagements(FS, c.p, c.q, c.bell) !== 0), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
   }
   else parts.push(feed.renderCentre(FS.feed ?? [], FS.feedFilter ?? 'all'), chronicleScreen.render(FS), coopTitles.render(FS, coopTitles.current()), reportScreen.renderLinks(recentClashes(FS), L`最近の衝突`, { FS }),
     settingsMarkup(FS), notifyMarkup(FS), ...surveyHelpWithProto(), moreFolds(FS), detailsMarkup(FS));
