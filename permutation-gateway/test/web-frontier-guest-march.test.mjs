@@ -131,9 +131,9 @@ test('the switch is read from the gateway\'s own info, with the rest of it (fdev
 
 test('the page asks the switch again while it is off: at most once a minute, one question at a time; an answer that is no answer changes nothing', async () => {
   const from = CTL.indexOf('export const MARCH_PAYS_EVERY_MS'), end = '\n}\n', to = CTL.indexOf(end, CTL.indexOf('function askMarchPays(')) + end.length; assert.ok(from > 0 && to > from);
-  const clock = { t: T0 }, asked = [], told = []; let answer = { sponsoredMarches: [], sponsoredActs: ['Harvest'] };
+  const clock = { t: T0 }, asked = [], told = [], FS = { season: { rulesetHash: HASH }, notice: null }; let answer = { sponsoredMarches: [], sponsoredActs: ['Harvest'] };
   const page = new Function('devnetPlay', 'devnetPlayMod', 'io', 'FS', 'guestMarchReady', 'invalidate', 'Date', `${CTL.slice(from, to).replace(/^export /gm, '')}\nreturn { askMarchPays, marchPaysNow, unpaid: () => !ordersPaid, start: dp => { marchPays = dp.sponsoredMarches; marchPaysAt = Date.now(); } };`)(
-    { relay: ORIGIN }, { readDevnetPlay: async q => { asked.push(q.origin); return answer; } }, { pinned: () => 'pin' }, { season: { rulesetHash: HASH } }, () => told.push('file'), (...k) => told.push(k.join()), { now: () => clock.t });
+    { relay: ORIGIN }, { readDevnetPlay: async q => { asked.push(q.origin); return answer; } }, { pinned: () => 'pin' }, FS, () => told.push('file'), (...k) => told.push(k.join()), { now: () => clock.t });
   const ask = async (ms, o) => { clock.t += ms; page.askMarchPays(o); await new Promise(r => setImmediate(r)); };
   page.start({ sponsoredMarches: [] }); assert.equal(page.marchPaysNow(), false);
   await ask(59_000); assert.equal(asked.length, 0, 'read a moment ago'); await ask(1_000); assert.deepEqual(asked, [ORIGIN]); assert.deepEqual(told, []);
@@ -143,8 +143,15 @@ test('the page asks the switch again while it is off: at most once a minute, one
   // (whether it pays any order at all comes with the same answer: the words for a march that cannot go promise nothing else then)
   assert.equal(page.unpaid(), false); answer = { sponsoredMarches: [], sponsoredActs: [] }; await ask(60_000); assert.deepEqual([page.unpaid(), told.splice(0)], [true, ['file', 'panel,map']], 'the words on the screen are drawn again');
   answer = null; await ask(60_000); assert.deepEqual([page.unpaid(), told], [true, []], 'no answer: as it was');
+  // (found on the screen 2026-12-26: a notice that marches are not open stood on after they were, in the words of "not open yet")
+  const shut = FS.notice = { ok: false, shut: true };
   answer = { sponsoredMarches: ['ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.deepEqual([page.marchPaysNow(), page.unpaid()], [false, false], 'the boundary departure is not sent from here'); told.length = 0;
+  assert.equal(FS.notice, shut, 'still true: it stands');
   answer = { sponsoredMarches: ['Depart', 'ExpeditionDepart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.equal(page.marchPaysNow(), true); assert.deepEqual(told, ['file', 'panel,map']);
+  assert.equal(FS.notice, null, 'marches are open: it is gone');
+  answer = { sponsoredMarches: [], sponsoredActs: ['Harvest'] }; await ask(60_000); const other = FS.notice = { ok: false, code: 'Cooldown' };
+  answer = { sponsoredMarches: ['Depart'], sponsoredActs: ['Harvest'] }; await ask(60_000); assert.deepEqual([page.marchPaysNow(), FS.notice], [true, other], 'any other notice stays');
+  assert.match(CTL, /setNotice\(\{ ok: false, loss: true, retry: false, shut: true, text: /, 'the press while they are closed'); assert.match(CTL, /failed\(\{ \.\.\.r, shut, /, 'and the answer that they were closed meanwhile');
   answer = null; await ask(60_000); assert.equal(page.marchPaysNow(), true, 'a lost answer does not close it');
   // the open page asks by itself, and the guide knows (hud/firststeps.mjs marchOpenFor reads FS.marchUnpaid)
   assert.match(CTL, /if \(!hidden\(\) && marchUnpaidNow\(\)\) askMarchPays\(\{ every: 5 \* MARCH_PAYS_EVERY_MS \}\);/);
