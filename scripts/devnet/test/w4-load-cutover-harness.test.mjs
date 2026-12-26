@@ -337,7 +337,7 @@ test('command lines: arguments are checked, exit codes are 0 / 1 / 2, --out writ
 
 test('the harness files name no key API and bind nothing but loopback', () => {
   const files = fs.readdirSync(LOAD).filter(f => f.endsWith('.mjs')).sort();
-  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'vps-cutover-dryrun.mjs']);
+  assert.deepEqual(files, ['gateway-code.mjs', 'mock-world.mjs', 'rpc-failover-drill.mjs', 'soak-harness.mjs', 'v1-launch-preflight.mjs', 'vps-cutover-dryrun.mjs']);
   for (const f of files) {
     const src = fs.readFileSync(path.join(LOAD, f), 'utf8');
     assert.ok(!/0\.0\.0\.0|\[::\]|api\.(devnet|mainnet-beta|testnet)\.solana\.com(?!')/.test(src.replace(/'https:\/\/api\.mainnet-beta\.solana\.com'/g, '')), `${f}: no public bind, no live RPC host`);

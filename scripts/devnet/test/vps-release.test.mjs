@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
+import { BUILD_COMMANDS, DEVNET_GENESIS, ENTRY_POINTS, ENV_TARGETS, HOST_SCRIPTS, NPM_DIRS, OPT, REPO, RESTART_ORDER, RUST_BINARIES, SOURCE_PATHS, WORLDS, activate, binaryKind, build,
   context, currentRelease, importClosure, install, keeperClusterProblems, parseArgs, parseEnv, parseSums, preflight, readHistory, redactUrl, releaseKnowsClusterGuard,
   rollback, rpcUrlProblems, stage, status, tomlTopString, verifySums } from '../production/vps-release.mjs';
 import { DEVNET_GENESIS_HASH } from '../production/unit-lint.mjs';
@@ -252,9 +252,9 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   assert.equal(parseEnv(fs.readFileSync(path.join(root, 'etc/wylls/gateway.env'), 'utf8')).GATEWAY_SPONSOR_ARGS,
     '--sponsor-join --sponsor-first-village --sponsor-acts --sponsor-join-daily-count 60 --sponsor-join-daily-sol 0.3 --sponsor-join-per-wallet 1 --sponsor-join-per-ip 3 --sponsor-join-per-guest 1 --sponsor-acts-daily-count 2000 --sponsor-acts-per-wallet 200 --sponsor-acts-per-ip 400');
   assert.match(fs.readFileSync(path.join(unitDir, 'wylls-gateway.service'), 'utf8'), /^ExecStart=.* --cluster devnet .* \$GATEWAY_SPONSOR_ARGS \$GATEWAY_EXTRA_ARGS$/m);
-  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/status.env'), 'utf8'), /--profile \/opt\/wylls\/current\/src\/scripts\/devnet\/devnet-world4-profile\.json .*--rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public/);
-  for (const f of ['rpc.env', 'keeper.toml']) assert.equal(fs.statSync(path.join(root, 'etc/wylls/credentials', f)).mode & 0o777, 0o400, f);
-  assert.equal(fs.statSync(path.join(root, 'etc/wylls/world.env')).mode & 0o777, 0o640);
+  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/status.env'), 'utf8'), /^WATCH_EXTRA_ARGS=--world 4 .*--rpc-url-env WYLLS_RPC_PRIMARY --rpc-fallback-public$/m);
+  for (const f of ['rpc.env', 'keeper.toml', 'alert.env']) assert.equal(fs.statSync(path.join(root, 'etc/wylls/credentials', f)).mode & 0o777, 0o400, f);
+  for (const f of ['world.env', 'watch-wallets.json']) assert.equal(fs.statSync(path.join(root, 'etc/wylls', f)).mode & 0o777, 0o640, f);
   assert.ok(!fs.existsSync(path.join(root, 'etc/wylls/credentials/gateway-operator.token')), 'never made from a template');
   // second run: the operator's edits stay; a unit that was edited is backed up before it is replaced
   fillConfig(root);
@@ -277,6 +277,98 @@ test('install: world 4 gets its env set and judge unit; an existing env file is 
   const dry = mk('root');
   install(ctxOf(dry, { world: 4, dryRun: true }));
   assert.deepEqual(fs.readdirSync(dry), []);
+});
+
+test('install: the last-resort sender lands outside the release; the settings the watch opens itself belong to the group of /etc/wylls', () => {
+  assert.deepEqual(HOST_SCRIPTS, { 'alert-send.sh': '/usr/local/lib/wylls/alert-send' });
+  const root = mk('root'), sender = path.join(root, 'usr/local/lib/wylls/alert-send');
+  // as root (stand-ins for the user id and for chown): /etc/wylls is root:wylls 0750 on the host (runbook §2)
+  const owned = [], gid = () => fs.statSync(path.join(root, 'etc/wylls')).gid;
+  install(ctxOf(root, { world: 4, uid: 0, chown: (f, u, g) => owned.push([path.relative(root, f), u, g === gid()]) }));
+  const want = Object.values(ENV_TARGETS).filter(([, mode]) => mode === 0o640).map(([t]) => [t.slice(1), 0, true]);
+  assert.deepEqual(owned, want, 'every setting is root:<group of /etc/wylls>; no credential is');
+  assert.ok(want.some(([f]) => f === 'etc/wylls/watch-wallets.json') && want.some(([f]) => f === 'etc/wylls/mcp-public.env'), 'the two files wylls-status opens itself');
+  assert.equal(fs.statSync(sender).mode & 0o777, 0o755);
+  assert.equal(fs.readFileSync(sender, 'utf8'), fs.readFileSync(path.join(PROD, 'alert-send.sh'), 'utf8'));
+  // an edited one is backed up, then replaced; the same one is left alone
+  fs.appendFileSync(sender, '# local edit\n');
+  const again = install(ctxOf(root, { world: 4, now: () => new Date('2026-12-24T01:02:03Z') }));
+  assert.deepEqual([again.backedUp, again.units], [['alert-send'], []]);
+  assert.match(fs.readFileSync(path.join(root, 'etc/wylls/backup/20261224T010203Z/alert-send'), 'utf8'), /# local edit/);
+  assert.ok(install(ctxOf(root, { world: 4 })).kept.includes('alert-send'));
+  // without root nothing changes owner (a rehearsal)
+  const plain = mk('root'), none = [];
+  install(ctxOf(plain, { world: 4, uid: 501, chown: () => none.push(1) }));
+  assert.deepEqual(none, []);
+});
+
+test('install under `umask 077` (the runbook sets it when it makes the tokens): what other users must enter stays open to them', async () => {
+  const root = mk('root'), before = process.umask(0o077);
+  try { install(ctxOf(root, { world: 4 })); } finally { process.umask(before); }
+  const mode = (f) => (fs.statSync(path.join(root, f)).mode & 0o777).toString(8);
+  assert.deepEqual(['usr/local/lib/wylls', 'usr/local/lib/wylls/alert-send', 'opt/wylls', 'opt/wylls/releases', 'etc/systemd/system', 'etc/wylls', 'etc/wylls/credentials'].map(mode), ['755', '755', '755', '755', '755', '750', '700']);
+  // the release itself: every service's user reads and enters it
+  const r = makeRepo(), rr = mk('root'), node = makeNode();
+  const release = ctxOf(rr, { commit: r.c1, repo: r.repo, artefact: makeArtefact(r.c1), nodeTarball: node.tarball, nodeShasums: node.shasums, skipNpm: true, paths: PATHS, entries: ENTRIES }), mask = process.umask(0o077);
+  try { stage(release); } finally { process.umask(mask); }
+  const shut = [], walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name), need = e.isDirectory() ? 0o005 : 0o004; if ((fs.statSync(f).mode & need) !== need) shut.push(path.relative(rr, f)); if (e.isDirectory()) walk(f); } };
+  walk(path.join(rr, 'opt')); assert.deepEqual(shut, []);
+  // a directory that was there keeps the mode its owner gave it
+  fs.chmodSync(path.join(root, 'etc/wylls'), 0o700); install(ctxOf(root, { world: 4 })); assert.equal(mode('etc/wylls'), '700');
+  // and preflight, which runs as root and could read it anyway, says when the sender's own user cannot
+  const host = readyHost().root, dir = path.join(host, 'usr/local/lib/wylls');
+  const said = async () => { const ctx = ctxOf(host, { world: 4 }); await preflight(ctx); return levels(ctx, 'WARN').filter((l) => l.startsWith('alert.script')); };
+  assert.deepEqual(await said(), []);
+  fs.chmodSync(dir, 0o700); assert.match((await said()).join(), /alert-send cannot be run by wylls-status \(\/usr\/local\/lib\/wylls is 0700\)/);
+  fs.chmodSync(dir, 0o755); fs.chmodSync(path.join(dir, 'alert-send'), 0o700); assert.match((await said()).join(), /alert-send is 0700/);
+});
+
+test('preflight: the watch must name THIS world: settings from before world-watch.mjs, another world, a typo and no settings are all a stop', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/status.env'), good = fs.readFileSync(file, 'utf8');
+  const look = async (text, world = 4) => { if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text); const ctx = ctxOf(root, { world }); const { ok } = await preflight(ctx); return { ok, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('watch')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('watch')) }; };
+  const ready = await look(good);
+  assert.deepEqual([ready.ok, ready.fails, ready.oks.length], [true, [], 1]);
+  for (const [text, why] of [
+    [good.replace('WATCH_EXTRA_ARGS=', 'HEALTH_EXTRA_ARGS='), /WATCH_EXTRA_ARGS is not set.*HEALTH_EXTRA_ARGS.*no longer read/],
+    [good.replace('--world 4', '--world 3'), /watches world 3, this host is world 4/],
+    [good.replace('--world 4 ', ''), /--world is required/],
+    [good.replace('--wallets', '--walets'), /unknown argument --walets/],
+    [null, /WATCH_EXTRA_ARGS is not set/],
+  ]) { const r = await look(text); assert.equal(r.ok, false); assert.match(r.fails.join('\n'), why); }
+  assert.match((await look(good, 3)).fails.join(), /watches world 4, this host is world 3/);
+});
+
+test('preflight: it asks only for the purses of its world, and stops at a wallets file the watch would refuse', async () => {
+  const { root } = readyHost(), file = path.join(root, 'etc/wylls/watch-wallets.json');
+  const look = async (world, j) => { fs.writeFileSync(file, JSON.stringify(j)); const ctx = ctxOf(root, { world }); await preflight(ctx); const of = (l) => levels(ctx, l).filter((x) => x.startsWith('alert.wallets')).join(); return { warn: of('WARN'), fail: of('FAIL') }; };
+  const A = '11111111111111111111111111111112';
+  assert.match((await look(3, { keeper: [], relay: [] })).warn, /no address for: keeper \(/);
+  assert.deepEqual(await look(3, { keeper: [A], relay: [] }), { warn: '', fail: '' });
+  assert.match((await look(4, { keeper: [A], relay: [] })).warn, /no address for: relay \(/);
+  const bad = await look(4, { keeper: ['5'.repeat(88)] });
+  assert.match(bad.fail, /must list public addresses/); assert.ok(!bad.fail.includes('55555'));
+});
+
+test('preflight: it says when nobody would be told (no channel, no wallet listed, no last-resort sender), and is quiet when all is set', async () => {
+  const look = async (root) => { const ctx = ctxOf(root, { world: 4 }); const r = await preflight(ctx); return { r, fails: levels(ctx, 'FAIL').filter((l) => l.startsWith('alert')), warns: levels(ctx, 'WARN').filter((l) => l.startsWith('alert')), oks: levels(ctx, 'OK').filter((l) => l.startsWith('alert')), all: JSON.stringify(ctx.lines) }; };
+  const { root } = readyHost();
+  const before = await look(root);
+  assert.equal(before.r.ok, true, 'the channel is the operator\'s choice: a WARN, never a stop');
+  assert.deepEqual(before.warns.map((l) => l.split(':')[0]), ['alert', 'alert.wallets']);
+  assert.match(before.warns[1], /no address for: keeper, relay/);
+  editCred(root, 'alert.env', (t) => t.replace('FORMAT=none', 'FORMAT=slack').replace('ALERT_URL=', 'ALERT_URL=https://hooks.example.org/services/WEBHOOK-SECRET'));
+  fs.writeFileSync(path.join(root, 'etc/wylls/watch-wallets.json'), JSON.stringify({ keeper: ['11111111111111111111111111111112'], relay: ['11111111111111111111111111111113'] }));
+  const set = await look(root);
+  assert.deepEqual(set.warns, []); assert.match(set.oks[0], /channel: slack/); assert.ok(!set.all.includes('WEBHOOK-SECRET'));
+  // a channel that was chosen but cannot work is a stop: alert.mjs would refuse it on every run
+  for (const [line, why] of [['WYLLS_ALERT_URL=http://hooks.example.org/WEBHOOK-SECRET', /must be an https address/], ['WYLLS_ALERT_URL=', /is not a URL/]]) {
+    editCred(root, 'alert.env', (t) => t.replace(/^WYLLS_ALERT_URL=.*$/m, line));
+    const bad = await look(root);
+    assert.equal(bad.r.ok, false); assert.match(bad.fails.join('\n'), why); assert.ok(!bad.all.includes('WEBHOOK-SECRET'));
+  }
+  editCred(root, 'alert.env', (t) => t.replace(/^WYLLS_ALERT_URL=.*$/m, 'WYLLS_ALERT_URL=https://hooks.example.org/x'));
+  fs.rmSync(path.join(root, 'usr/local/lib/wylls/alert-send'));
+  assert.match((await look(root)).warns[0], /alert\.script: .*alert-send is missing or not the release's/);
 });
 
 const KEEPER_TEMPLATE = 'scripts/devnet/production/env/keeper.toml.example';

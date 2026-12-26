@@ -1,0 +1,337 @@
+// world-watch-checks: what world-watch.mjs decides, as pure functions (no file, no network, no clock of their own).
+//
+// Every check is `{level: 'OK'|'WARN'|'FAIL', key, detail, ja}`: `detail` is the English line of the log, `ja` one plain
+// Japanese sentence for the person who gets the message (alert.mjs). Limits come from the world file (worlds/world-<n>.json);
+// DEFAULT_LIMITS says where each number comes from.
+
+export const DEFAULT_LIMITS = Object.freeze({
+  // A turn is 600 s. In a season of layout v2 (worlds 3 and 4) EVERY province is settled EVERY turn (keeper play.rs
+  // `turn_scoring`), so "behind" is a fact, not a guess. World 4's public archive of 2026-12-20: in the 11 healthy hours the
+  // furthest province was 1-3 turns behind, the slowest of the 16 regions had its public seed 2-4 turns after a turn began,
+  // and two settlements were never more than 10.5 minutes apart. A keeper with `rest = true` leaves resting provinces behind
+  // on purpose: raise `behind` there.
+  turns: { posted: { warn: 5, fail: 7 }, behind: { warn: 6, fail: 12 }, stallMin: { warn: 15, fail: 25 } },
+  // Days a wallet lasts at the rate it really shrinks (measured once there are 6 hours of readings, else `solPerDay`).
+  days: { warn: 7, fail: 2 },
+  // The AI residents: over five days two landed orders were at most 90 minutes apart (median 10).
+  quietMin: { warn: 120, fail: 240 },
+  // Refused RPC calls an hour. A warning only: refusals are a cause, a late turn is the damage.
+  refusalsPerHour: { warn: 120 },
+  certDays: { warn: 14, fail: 3 },
+  judgeMin: { warn: 15, fail: 30 },
+  disk: { warnGiB: 15, failGiB: 5 },
+  // the residents' supervisor writes its file every few seconds
+  supervisorStaleMin: 10,
+  // a changed process id stays a warning this long
+  restartMin: 30,
+});
+
+export const RANK = Object.freeze({ OK: 0, WARN: 1, FAIL: 2 });
+export const worst = (levels) => levels.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'OK');
+/** At or above `fail` → FAIL, at or above `warn` → WARN. A limit that is missing is never reached. */
+export const atLeast = (v, l) => (v >= (l.fail ?? Infinity) ? 'FAIL' : v >= (l.warn ?? Infinity) ? 'WARN' : 'OK');
+/** Below `fail` → FAIL, below `warn` → WARN. */
+export const below = (v, l) => (v < (l.fail ?? -Infinity) ? 'FAIL' : v < (l.warn ?? -Infinity) ? 'WARN' : 'OK');
+const check = (level, key, detail, ja) => ({ level, key, detail, ja });
+const DAY = 86400;
+const round = (x, d = 1) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
+
+/** Unix seconds → `2026-12-21 02:38:00 JST` (the stamp health.mjs writes; status-view.mjs reads it back). */
+export const jst = (s) => new Date((s + 9 * 3600) * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' JST');
+
+// ---------------------------------------------------------------------------------------------------- turns
+
+/**
+ * Do turns really advance? `season` = the herald's /h/season; `nexts` = {"p,q": the turn this province settles next} (`bell`
+ * of /h/province/{p},{q}/latest); `posted` = for every region the newest turn whose public seed is out (null: none among the
+ * `lookedBack` newest turns; leave it out when it was not read); `prev` = the record the last run returned. The clock is OURS
+ * (`now`), never the herald's: a herald that lost its RPC would stop its own clock and call the world up to date.
+ * → `{checks, rec}`; rec = {advancedAt, next, settled, samples: [[t, settled]]}.
+ */
+export function turnsCheck({ season, nexts, posted, lookedBack = 0, prev = null, now, limits = DEFAULT_LIMITS.turns }) {
+  const genesis = Number(season?.genesisTs), secs = Number(season?.bellSecs);
+  if (!(genesis > 0 && secs > 0)) return { checks: [check('WARN', 'turns.advance', 'the herald does not say when the world began: turns not checked', '世界の開始時刻が読めず、ターンを確認できません')], rec: prev };
+  const name = String(season.statusName ?? '?');
+  if (name !== 'Running') return { checks: [check('OK', 'turns.advance', `the world is ${name}: no turn is due`, `世界は「${name}」のため、ターンは進みません`)], rec: null };
+  const clock = Math.floor((now - genesis) / secs);
+  if (clock < 0) return { checks: [check('OK', 'turns.advance', `the world begins at ${jst(genesis)}`, 'まだ始まっていない世界です')], rec: null };
+  const keys = Object.keys(nexts ?? {});
+  if (!keys.length && clock < limits.posted.warn) return { checks: [check('OK', 'turns.advance', `turn ${clock}: too young to have a settled turn`, '始まったばかりの世界です')], rec: prev };
+  if (!keys.length) return { checks: [check('FAIL', 'turns.read', 'no province could be read: whether turns advance is unknown', '土地の状態を1つも読めず、ターンが進んでいるか分かりません')], rec: prev };
+
+  // Settled since the last run: only provinces seen both times count. New land, or a province a run could not read, is not
+  // progress (it must never reset the stall clock).
+  const before = prev?.next ?? {};
+  const moved = keys.reduce((n, k) => n + (k in before ? Math.max(0, nexts[k] - before[k]) : 0), 0);
+  const settled = (prev?.settled ?? 0) + moved;
+  const advancedAt = !Number.isFinite(prev?.advancedAt) || moved > 0 ? now : prev.advancedAt;
+  const stalled = (now - advancedAt) / 60;
+  const sorted = keys.map((k) => nexts[k]).sort((a, b) => a - b);
+  const count = keys.length;
+  const furthest = Math.max(0, clock - sorted[0]);
+  const median = Math.max(0, clock - sorted[count >> 1]);
+  const samples = [...(prev?.samples ?? []).filter((x) => now - x[0] <= 75 * 60 && x[0] < now), [now, settled]];
+  const hours = (now - samples[0][0]) / 3600;
+  const rate = hours >= 0.75 ? `; settled ${Math.round((settled - samples[0][1]) / hours)} an hour, the clock asks ${Math.round((count * 3600) / secs)}` : '';
+
+  // Nothing may be due (a young world whose first turn is still open): a stall counts only while somebody is behind.
+  const stall = furthest >= 3 ? atLeast(stalled, limits.stallMin) : 'OK';
+  const checks = [
+    check(stall, 'turns.advance', stall === 'OK' ? `turn ${clock}, ${count} provinces; the last settled turn is ${round(stalled, 0)} min old or less${rate}` : `NO turn settled for ${round(stalled, 0)} min (turn ${clock} on the clock, provinces at ${sorted[0]}..${sorted[count - 1]})`,
+      stall === 'OK' ? 'ターンは進んでいます' : `ターンが進んでいません。最後に進んでから${round(stalled, 0)}分たちました`),
+    check(atLeast(furthest, limits.behind), 'turns.behind', `furthest province ${furthest} turns behind, half of them ${median} or more (WARN from ${limits.behind.warn}, FAIL from ${limits.behind.fail})${rate}`,
+      `一番遅れている土地は${furthest}ターン遅れ、半分の土地は${median}ターン以上の遅れです`),
+  ];
+  if (posted?.length) {
+    // The slowest region decides: each region is posted by one of the keeper's wallets, so one dry wallet stops only its own.
+    // `null` = nothing among the turns looked at: at least that late (a young world has few turns to look at).
+    const lag = posted.map((x) => (x === null ? Math.min(clock + 1, lookedBack) : clock - x));
+    const worstLag = Math.max(...lag), best = Math.min(...lag);
+    const late = lag.filter((x) => x >= limits.posted.warn).length;
+    const none = posted.every((x) => x === null);
+    checks.push(check(atLeast(worstLag, limits.posted), 'turns.posted', `${none ? `no region has a seed among the last ${lookedBack} turns` : `slowest region ${worstLag} turns late, fastest ${best}; ${late} of ${lag.length} regions are ${limits.posted.warn}+ late`} (WARN from ${limits.posted.warn}, FAIL from ${limits.posted.fail})`,
+      none ? 'どの地域でも、ターンを進める準備（公開乱数）が出ていません。ターンを進める係（キーパー）が止まっている疑いがあります' : `ターンを進める準備（公開乱数）が、一番遅い地域で${worstLag}ターン遅れています（${lag.length}地域のうち${late}地域が${limits.posted.warn}ターン以上の遅れ）`));
+  }
+  return { checks, rec: { advancedAt, next: { ...before, ...nexts }, settled, samples } };
+}
+
+/** The herald's own word on the turns: `/h/status` `settling`, from the chain alone (null before the genesis and in a herald
+ *  that does not have it yet). It can only make the picture worse: the turns are counted here too. */
+export function settlingCheck(status) {
+  const s = status?.settling;
+  if (!s || typeof s !== 'object') return null;
+  const lv = { ok: 'OK', behind: 'WARN', stopped: 'FAIL' }[s.state] ?? 'WARN';
+  const word = { ok: '進んでいる', behind: '遅れている', stopped: '止まっている' }[s.state] ?? '不明';
+  const lag = Number.isFinite(s.lagTurns) ? s.lagTurns : null;
+  return check(lv, 'turns.herald', `the herald itself says: ${s.state ?? '?'}${lag !== null ? `, the middle province ${lag} turns behind` : ''}`, `サーバー自身の報告: ターンの処理は「${word}」${lag !== null ? `（まん中の土地で${lag}ターン遅れ）` : ''}`);
+}
+
+/** The keeper's own report, `/h/status` `keeper` (absent unless the herald is given the keeper's health file). It sees what an
+ *  address list cannot: whether the pool wallets can still pay. → [is it writing at all?, its money] */
+export function keeperChecks(status, limits = DEFAULT_LIMITS.days) {
+  const k = status?.keeper;
+  if (!k || typeof k !== 'object') return [];
+  if (k.report === 'silent') return [check('FAIL', 'keeper.report', `the keeper has written nothing for ${Math.round((k.ageSecs ?? 0) / 60)} min: it is dead or stuck`, `ターンを進める係（キーパー）が${Math.round((k.ageSecs ?? 0) / 60)}分間、何も報告していません`)];
+  if (k.report !== 'fresh') return [check('WARN', 'keeper.report', 'the herald finds no report of the keeper (its health file)', 'ターンを進める係（キーパー）の報告が見つかりません')];
+  const f = k.funding ?? {}, w = f.wallets ?? {}, days = Number.isFinite(f.daysLeft) ? f.daysLeft : null, unpaid = Number(f.unpaidWrites) || 0;
+  const lv = worst([{ ok: 'OK', low: 'WARN', critical: 'FAIL', empty: 'FAIL' }[f.level] ?? 'WARN', days === null ? 'OK' : below(days, limits)]);
+  const can = [['delay', w.delayCanPay, w.delay], ['reveal', w.revealCanPay, w.reveal]].filter(([, a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  return [check('OK', 'keeper.report', 'the keeper reports', 'ターンを進める係（キーパー）は報告を続けています'),
+    check(lv, 'funds.pools', `the keeper's own count: ${f.level ?? '?'}${days !== null ? `, ${days.toFixed(1)} days left` : ''}${unpaid ? `, ${unpaid} writes NOT paid for` : ''}${can.length ? `; wallets that can pay: ${can.map(([n, a, b]) => `${n} ${a}/${b}`).join(', ')}` : ''}${f.solShort > 0 ? `; ${f.solShort} SOL short` : ''}`,
+      `キーパー自身の計算: ${days !== null ? `あと約${days.toFixed(1)}日分` : '残り日数は不明'}${unpaid ? `。残高不足で書けなかった処理が${unpaid}件あります` : ''}${f.solShort > 0 ? `。あと${f.solShort} SOL足りません` : ''}`)];
+}
+
+/** Is it this world the herald serves? Watching the wrong world is how the freeze of 12-21 went unseen. */
+export function identityCheck({ season, program, seasonAddress, label }) {
+  const wrong = [];
+  if (season.programId !== program) wrong.push(`program ${String(season.programId).slice(0, 8)}… is not ${program.slice(0, 8)}…`);
+  if (seasonAddress && season.seasonAddress !== seasonAddress) wrong.push(`season ${String(season.seasonAddress).slice(0, 8)}… is not ${seasonAddress.slice(0, 8)}…`);
+  return wrong.length ? check('FAIL', 'world.identity', `NOT ${label}: ${wrong.join('; ')}`, `見ている相手が${label}ではありません`)
+    : check('OK', 'world.identity', `${label}: program ${program.slice(0, 8)}…, ${season.statusName}`, `${label}を見ています`);
+}
+
+/** The herald's own reading of the chain. A pull that fails is a warning; one that has failed for 15 minutes, or stopped, is a failure. */
+export function ingestCheck(status, now) {
+  const g = status?.ingest ?? {};
+  const alarms = Object.entries(status?.alarms ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`);
+  const min = g.sinceMs ? (now * 1000 - g.sinceMs) / 60000 : 0;
+  const lv = g.state === 'stopped' || (g.failures > 0 && min >= 15) ? 'FAIL' : g.state !== 'ok' || g.failures > 0 || alarms.length ? 'WARN' : 'OK';
+  return check(lv, 'herald.ingest', `ingest ${g.state ?? '?'}${g.failures ? `, ${g.failures} failures over ${round(min, 0)} min` : ''}; alarms ${alarms.join(' ') || 'none'}`,
+    lv === 'OK' ? 'サーバーはチェーンを読めています' : `サーバーがチェーンを読めていません（${g.state ?? '?'}${g.failures ? `、失敗${g.failures}回` : ''}${alarms.length ? `、警報 ${alarms.join(' ')}` : ''}）`);
+}
+
+/** The same question asked of the chain (one getProgramAccounts), only when the herald looks late: who stopped, keeper or herald? */
+export function blameCheck({ chainNexts, heraldNexts = [], clock, limits = DEFAULT_LIMITS.turns }) {
+  if (!chainNexts.length) return check('WARN', 'turns.cause', 'the chain shows no province of this world', 'チェーンにこの世界の土地が見つかりません');
+  const c = clock - Math.min(...chainNexts), h = heraldNexts.length ? clock - Math.min(...heraldNexts) : null;
+  if (c >= limits.behind.warn) return check(atLeast(c, limits.behind), 'turns.cause', `on chain too the furthest province is ${c} turns behind: the KEEPER does not settle (money, RPC or process)`, `チェーン上でも${c}ターン遅れ。キーパー（ターンを進める係）が止まっているか、財布が空です`);
+  return check('WARN', 'turns.cause', `on chain the furthest province is only ${c} turns behind${h === null ? '' : `, the herald shows ${h}`}: the HERALD is late, not the keeper`, `チェーン上の遅れは${c}ターンだけ。遅れているのは画面用のサーバーです`);
+}
+
+// ---------------------------------------------------------------------------------------------------- money
+
+const KEEP_S = 8 * DAY;
+const STEP_S = 25 * 60;
+/** Add a reading; at most one per 25 minutes is kept (the newest always), 8 days back. */
+export function addSample(samples, now, sol) {
+  const s = (Array.isArray(samples) ? samples : []).filter((x) => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite) && now - x[0] <= KEEP_S && x[0] < now);
+  // (the last one is replaced while it is younger than a step after the one before it)
+  if (s.length >= 2 && s.at(-1)[0] - s.at(-2)[0] < STEP_S) s.pop();
+  return [...s, [now, Math.round(sol * 1e9) / 1e9]];
+}
+/** SOL a day a group of wallets loses over the last day (or the 6+ hours there are): only decreases count, a top-up is not "negative spending". */
+export function spentPerDay(samples, now, windowS = DAY) {
+  const s = samples.filter((x) => now - x[0] <= windowS + STEP_S);
+  if (s.length < 2) return null;
+  const span = s.at(-1)[0] - s[0][0];
+  if (span < 6 * 3600) return null;
+  let spent = 0;
+  for (let i = 1; i < s.length; i++) spent += Math.max(0, s[i - 1][1] - s[i][1]);
+  return { perDay: (spent * DAY) / span, hours: span / 3600 };
+}
+
+/**
+ * One purse: `spec` = {key, label, ja, minSol, minEach?, solPerDay?, days?}, `wallets` = its public addresses, `sols` = their
+ * balances. FAIL below `minSol`, below `days.fail`, or when ONE wallet is under `minEach` (the others may be full: it stops its
+ * share all the same). A purse nobody listed is a WARN: that is a watch with a hole, and it must show.
+ * `seen` = {who, samples}: the readings so far and the addresses they are of. Another list starts them again: a wallet taken off it
+ * is not money spent.
+ */
+export function fundsCheck({ spec, wallets, sols, seen = null, now, limits = DEFAULT_LIMITS.days }) {
+  const key = `funds.${spec.key}`;
+  if (!wallets?.length) return { check: check('WARN', key, `${spec.label}: no address listed, so nobody is told when it runs dry (add "${spec.group ?? spec.key}" to the wallets file)`, `${spec.ja}の住所が登録されておらず、残高を見張れていません`), seen };
+  if (!sols || sols.length !== wallets.length || !sols.every(Number.isFinite)) return { check: check('WARN', key, `${spec.label}: balance not read this time`, `${spec.ja}の残高を今回は読めませんでした`), seen };
+  const sol = sols.reduce((a, b) => a + b, 0);
+  const who = [...wallets].sort().join(' ');
+  const hist = addSample(seen?.who === who ? seen.samples : [], now, sol);
+  const m = spentPerDay(hist, now);
+  const days = { ...limits, ...(spec.days ?? {}) };
+  const perDay = m && m.perDay > 1e-6 ? m.perDay : spec.solPerDay ?? 0;
+  const left = perDay > 0 ? sol / perDay : Infinity;
+  const why = m && m.perDay > 1e-6 ? `measured over ${round(m.hours, 0)} h` : m ? 'nothing spent lately; planning number' : 'planning number until 6 h of readings';
+  const dry = spec.minEach ? sols.filter((x) => x < spec.minEach).length : 0;
+  const low = sol < (spec.minSol ?? 0);
+  const lv = worst([low || dry ? 'FAIL' : 'OK', left === Infinity ? 'OK' : below(left, days)]);
+  const leftText = left === Infinity ? '' : left > 99 ? ', more than 99 days left' : `, about ${round(left)} days left at ${round(perDay, 2)} SOL a day (${why})`;
+  return { check: check(lv, key, `${spec.label} (${wallets.length}): ${sol.toFixed(3)} SOL${dry ? `, ${dry} of them UNDER ${spec.minEach} SOL` : ''}${leftText}; FAIL below ${spec.minSol ?? 0} SOL or ${days.fail} days, WARN below ${days.warn} days`,
+    `${spec.ja}の残り${sol.toFixed(2)} SOL${left === Infinity || left > 99 ? '' : `、あと約${round(left)}日分`}${low ? `（最低${spec.minSol} SOLを下回りました）` : ''}${dry ? `（${wallets.length}個のうち${dry}個が空です）` : ''}`), seen: { who, samples: hist } };
+}
+
+// ---------------------------------------------------------------------------------------------------- what the public sees
+
+/** A fetch error in words a person can act on. `e` = the error fetch threw. Never its message: that may repeat a secret URL. */
+export function netError(e, seconds) {
+  const code = e?.cause?.code ?? e?.code ?? '';
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return { why: 'timeout', en: `no answer in ${seconds} s`, ja: `${seconds}秒待っても返事がありません` };
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ENODATA') return { why: 'dns', en: 'the name does not resolve (DNS)', ja: '名前が見つかりません（DNS）' };
+  if (code === 'ECONNREFUSED') return { why: 'refused', en: 'nothing listens there', ja: '受け口が閉じています（プログラムが動いていません）' };
+  if (/CERT|SSL|TLS|ALTNAME|SELF_SIGNED|UNABLE_TO_/.test(String(code))) return { why: 'cert', en: `certificate problem (${code})`, ja: `証明書の問題です（${code}）` };
+  return { why: 'net', en: `unreachable (${code || e?.name || 'no reason given'})`, ja: `つながりません（${code || '原因不明'}）` };
+}
+
+/** One public address. `r` = {status, ok} from the reader, or {error}. */
+export function reachCheck({ key, name, ja, url, r, seconds = 15 }) {
+  if (r.error) { const n = netError(r.error, seconds), gone = n.why === 'dns'; return check('FAIL', key, `${name} ${url}: ${n.en}${gone ? ': the tunnel or the domain is gone' : ''}`, `${ja}が開けません: ${n.ja}${gone ? '。トンネルかドメインが消えています' : ''}`); }
+  return r.ok ? check('OK', key, `${name} ${url} HTTP ${r.status} (${r.ms} ms)`, `${ja}は開けます`) : check('FAIL', key, `${name} ${url} HTTP ${r.status}`, `${ja}が開けません（HTTP ${r.status}）`);
+}
+
+/** The certificate a visitor's browser gets. `cert` = {validTo (ms), authorized, reason} or {error}. */
+export function certCheck({ host, cert, now, limits = DEFAULT_LIMITS.certDays }) {
+  if (cert.error) return check('FAIL', 'public.cert', `${host}: no TLS answer (${cert.error})`, `${host} の証明書を確認できません`);
+  if (!cert.authorized) return check('FAIL', 'public.cert', `${host}: browsers refuse this certificate (${cert.reason ?? 'not trusted'})`, `ブラウザがこの証明書を拒否します（${cert.reason ?? '信用されていません'}）`);
+  const days = (cert.validTo / 1000 - now) / DAY;
+  return check(below(days, limits), 'public.cert', `${host}: valid for ${round(days, 0)} more days (until ${jst(cert.validTo / 1000).slice(0, 10)})`, `証明書の期限まであと${Math.floor(days)}日です`);
+}
+
+// ---------------------------------------------------------------------------------------------------- RPC refusals
+
+/** Refused calls in log text: "throttled (429) x7 since the last line" is seven (fclient), "429 Too Many Requests" is one
+ *  (web3.js). A bare 429 is none: every world has a turn 429. */
+export function countRefusals(text) {
+  let n = 0;
+  for (const line of String(text).split('\n')) { const m = /\(429\)(?: x(\d+))?|429 Too Many|HTTP 429\b/i.exec(line); if (m) n += Number(m[1] ?? 1); }
+  return n;
+}
+/** `counts` = {service: refused calls since the last run}, `seconds` = how long that was (null: first run). */
+export function refusalsCheck({ counts, seconds, limits = DEFAULT_LIMITS.refusalsPerHour }) {
+  const names = Object.keys(counts);
+  if (!names.length) return check('WARN', 'rpc.refusals', 'no log to count refused RPC calls in', 'RPC（チェーンの窓口）に断られた回数を数えられません');
+  if (!(seconds >= 60)) return check('OK', 'rpc.refusals', 'counting starts with this run', 'RPCに断られた回数を数え始めました');
+  const perHour = (names.reduce((a, k) => a + counts[k], 0) * 3600) / seconds;
+  const by = names.filter((k) => counts[k]).map((k) => `${k} ${Math.round((counts[k] * 3600) / seconds)}`).join(', ');
+  return check(atLeast(perHour, limits), 'rpc.refusals', `${Math.round(perHour)} RPC calls refused (429) an hour${by ? `: ${by}` : ''} (WARN from ${limits.warn})`,
+    perHour >= (limits.warn ?? Infinity) ? `RPC（チェーンの窓口）に1時間あたり${Math.round(perHour)}回断られています。専用RPCが必要です` : `RPCに断られた回数は1時間に${Math.round(perHour)}回です`);
+}
+
+// ---------------------------------------------------------------------------------------------------- residents, judges, processes, disk
+
+export const SUPERVISOR_SCHEMA = 'wylls-ai-supervisor-health-v1';
+/** Do the AI residents still act? `s` = supervisor-health.json (null: unreadable), `prev` = {day, sends, movedAt}. → {check, rec} */
+export function residentsCheck({ summary: s, prev = null, now, limits = DEFAULT_LIMITS.quietMin, staleMin = DEFAULT_LIMITS.supervisorStaleMin }) {
+  const key = 'residents.act';
+  if (!s || s.schema !== SUPERVISOR_SCHEMA || !s.fleet) return { check: check('FAIL', key, 'the residents\' health file cannot be read: is their supervisor running?', 'AI住民の状態ファイルが読めません（見張り役が動いていない疑い）'), rec: prev };
+  const f = s.fleet;
+  const age = (now - Date.parse(s.updatedAt) / 1000) / 60;
+  if (!(age <= staleMin)) return { check: check('FAIL', key, `the residents' supervisor last wrote ${Number.isFinite(age) ? `${round(age, 0)} min ago` : 'at an unreadable time'}: it has stopped`, `AI住民の見張り役が止まっています${Number.isFinite(age) ? `（最後の記録は${round(age, 0)}分前）` : ''}`), rec: prev };
+  const sends = Number(f.totalSendsToday) || 0;
+  const moved = !prev || prev.day !== s.operatorDay ? (sends > 0 || !prev) : sends > prev.sends;
+  const rec = { day: s.operatorDay, sends, movedAt: moved ? now : prev.movedAt };
+  const quiet = (now - rec.movedAt) / 60;
+  const head = `${f.running}/${f.totalResidents} running, ${sends} orders today`;
+  if (f.haltedFatal > 0) return { check: check('FAIL', key, `${head}; ${f.haltedFatal} gave up after an error and need a person`, `AI住民${f.haltedFatal}人が停止し、人の手が必要です`), rec };
+  if (f.fleetCapHit) return { check: check('OK', key, `${head}; paused until ${s.operatorDayEndsAt}: ${f.fleetCapHit}`, 'AI住民は今日の上限まで動いたので休んでいます'), rec: { ...rec, movedAt: now } };
+  if (!(f.running > 0) && !(f.pausedCap > 0)) return { check: check('FAIL', key, `${head}: nobody acts`, 'AI住民が1人も動いていません'), rec };
+  const lv = f.running > 0 ? atLeast(quiet, limits) : 'OK';
+  return { check: check(lv, key, `${head}; last order ${round(quiet, 0)} min ago or less (WARN from ${limits.warn}, FAIL from ${limits.fail})`, lv === 'OK' ? 'AI住民は動いています' : `AI住民の命令が${round(quiet, 0)}分間1つも通っていません`), rec };
+}
+
+/** The judge's newest reading of the world (`mtime` of its archive, unix seconds; null: no archive). */
+export function judgesCheck({ mtime, now, limits = DEFAULT_LIMITS.judgeMin }) {
+  if (mtime == null) return check('FAIL', 'judges.read', 'the judge has written no archive', '目標の審判がまだ何も記録していません');
+  const min = Math.max(0, (now - mtime) / 60);
+  return check(atLeast(min, limits), 'judges.read', `the judge last read the world ${round(min, 0)} min ago`, `目標の審判の最後の記録は${round(min, 0)}分前です`);
+}
+
+/** `ps -axo pid=,etime=,command=` text → [{pid, cmd}]. */
+export const parsePs = (text) => String(text).split('\n').map((l) => /^\s*(\d+)\s+\S+\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), cmd: m[2] }));
+/**
+ * A process of this world: `spec` = {key, label, ja, all: [texts its command line must hold], not?: [texts it must not hold]}.
+ * None → FAIL; two → WARN (two writers); another pid than last time → WARN for a while. → {check, rec: {pid, since}}
+ */
+export function processCheck({ spec, procs, prev = null, now, restartMin = DEFAULT_LIMITS.restartMin }) {
+  const key = `process.${spec.key}`;
+  const hits = procs.filter((p) => spec.all.every((t) => p.cmd.includes(t)) && !(spec.not ?? []).some((t) => p.cmd.includes(t)));
+  if (!hits.length) return { check: check('FAIL', key, `${spec.label} is not running`, `${spec.ja}が動いていません`), rec: prev };
+  const pid = hits[0].pid;
+  const changed = prev && !hits.some((p) => p.pid === prev.pid);
+  const rec = { pid: changed || !prev ? pid : prev.pid, since: changed ? now : prev?.since ?? null };
+  if (hits.length > 1) return { check: check('WARN', key, `${spec.label} runs ${hits.length} times (pids ${hits.map((p) => p.pid).join(', ')}): two at once may write twice`, `${spec.ja}が${hits.length}個同時に動いています`), rec };
+  const fresh = rec.since != null && now - rec.since < restartMin * 60;
+  return { check: check(fresh ? 'WARN' : 'OK', key, `${spec.label} pid ${pid}${fresh ? `, restarted ${round((now - rec.since) / 60, 0)} min ago or less` : ''}`, fresh ? `${spec.ja}が再起動しました` : `${spec.ja}は動いています`), rec };
+}
+
+/** A systemd service of this world: `spec` = {key, unit, ja}, `units` = parseSystemctlShow() of the status run. */
+export function serviceCheck({ spec, units }) {
+  const key = `service.${spec.key}`;
+  const u = units.find((x) => x.Id === spec.unit);
+  if (!u || u.LoadState === 'not-found') return check('FAIL', key, `${spec.unit} is not installed`, `${spec.ja}が入っていません`);
+  if (u.Result === 'start-limit-hit') return check('FAIL', key, `${spec.unit} crashed again and again and was stopped: it needs a person`, `${spec.ja}が何度も落ちて止まりました。人の手が必要です`);
+  if (u.ActiveState !== 'active') return check('FAIL', key, `${spec.unit} is ${u.ActiveState}/${u.SubState ?? '?'} (${u.Result ?? '?'})`, `${spec.ja}が動いていません`);
+  return check('OK', key, `${spec.unit} active${Number(u.NRestarts) > 0 ? `, ${u.NRestarts} restarts since it was started` : ''}`, `${spec.ja}は動いています`);
+}
+
+/** Free space. `bytes` = what an ordinary user may still write. */
+export function diskCheck({ bytes, limits = DEFAULT_LIMITS.disk }) {
+  const gib = bytes / 2 ** 30;
+  return check(below(gib, { warn: limits.warnGiB, fail: limits.failGiB }), 'disk.free', `${round(gib)} GiB free (WARN below ${limits.warnGiB}, FAIL below ${limits.failGiB})`, `空き容量は${round(gib)} GiBです`);
+}
+
+/** What alert.mjs wrote about itself: is anybody told at all? `a` = its state file (null: none), `lastLook` = when the watch ran
+ *  before this run (null: never). alert.mjs runs after every look, so an older state means that it did not get to its end. */
+export function channelCheck(a, lastLook = null) {
+  if (lastLook !== null && !(a?.at >= lastLook)) return check('FAIL', 'alert.channel', 'alert.mjs did not finish after the last look (wrong settings, or a crash; its error is in the log): nobody is told', '知らせる係が最後まで動いていません（設定の誤りか故障）。今は止まっても誰にも届きません');
+  if (!a || !a.channel || a.channel === 'none') return check('WARN', 'alert.channel', 'no alert channel chosen: a failure is written down here and told to nobody', '知らせる先が決まっていません。今は止まっても誰にも届きません');
+  if (a.lastError) return check('FAIL', 'alert.channel', `the last message was not delivered (${a.lastError})`, `最後の知らせが届いていません（${a.lastError}）`);
+  return check('OK', 'alert.channel', `messages go out by ${a.channel}`, `知らせは ${a.channel} に届きます`);
+}
+
+/** While the key on the left is not OK, the checks on the right are not made: a line that is missing then means "unknown", not "well". */
+const HIDES = Object.freeze({
+  'herald.answer': ['world', 'herald', 'turns', 'keeper', 'funds.pools', 'gateway'],
+  'world.identity': ['herald', 'turns', 'keeper', 'funds.pools', 'gateway'],
+  'herald.ingest': ['turns.herald', 'keeper', 'funds.pools'], // /h/status itself did not answer
+  'turns.read': ['turns'],
+  'rpc.answer': ['turns.cause'],
+  'public.page': ['public.world', 'public.cert'],
+  'public.mcp': ['public.mcp-cert'],
+  'process.list': ['process'],
+  'service.list': ['service'],
+});
+/** Was `key`, which these checks do not mention, left out because something else is wrong? */
+export const hidden = (key, checks) => checks.some((c) => c.level !== 'OK' && c.key !== key && (HIDES[c.key] ?? []).some((k) => key === k || key.startsWith(`${k}.`)));
+
+export function overallOf(checks) {
+  const n = { OK: 0, WARN: 0, FAIL: 0 };
+  for (const c of checks) n[c.level] += 1;
+  return { level: n.FAIL ? 'FAIL' : n.WARN ? 'WARN' : 'OK', n };
+}

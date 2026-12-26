@@ -187,20 +187,20 @@ test('the RPC template names a primary and a fallback for each service that can 
   assert.match(rpc.services.gateway.never, /getSignatureStatuses.*getLatestBlockhash.*PRIMARY_ONLY_READS/);
 });
 
-test('(v1-ops-gaps-2 G-6) health.mjs may read the dedicated primary: opt-in only, its URL from the environment, never argv', () => {
+test('(v1-ops-gaps-2 G-6) the watch may read the dedicated primary: opt-in only, its URL from the environment, never argv', () => {
   const rpc = JSON.parse(fs.readFileSync(path.join(PROD, 'rpc', 'rpc-endpoints.example.json'), 'utf8'));
   assert.match(rpc.services.health.config, /--rpc-url-env WYLLS_RPC_PRIMARY/);
   assert.ok(!('gap' in rpc.services.health), 'G-6 is no longer a gap');
   const unit = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-status.service'), 'utf8'));
   assert.deepEqual(unit.errors, []);
   const svc = unit.sections.Service;
-  // rpc.env is loaded (by systemd, as root) before status.env; optional ('-')
-  assert.deepEqual(svc.EnvironmentFile, ['-/etc/wylls/credentials/rpc.env', '-/etc/wylls/status.env']);
-  const healthLine = svc.ExecStartPre.find((l) => l.includes('health.mjs'));
-  assert.ok(healthLine, 'the health.mjs ExecStartPre');
-  // the default command is unchanged: no --rpc-url-env and no RPC URL / variable on the command line
-  assert.doesNotMatch(healthLine, /--rpc-url-env|WYLLS_RPC_PRIMARY|https?:\/\//);
-  assert.match(healthLine, /\$\$HEALTH_EXTRA_ARGS/);
+  // rpc.env and the alert channel are loaded (by systemd, as root) before status.env; optional ('-')
+  assert.deepEqual(svc.EnvironmentFile, ['-/etc/wylls/credentials/rpc.env', '-/etc/wylls/credentials/alert.env', '-/etc/wylls/status.env']);
+  const watchLine = svc.ExecStartPre.find((l) => l.includes('world-watch.mjs'));
+  assert.ok(watchLine, 'the world-watch.mjs ExecStartPre');
+  // the command: no --rpc-url-env and no RPC URL / variable on the command line; the world is named by status.env, never by default
+  assert.doesNotMatch(watchLine, /--rpc-url-env|WYLLS_RPC_PRIMARY|https?:\/\/|--world/);
+  assert.match(watchLine, /\$\$WATCH_EXTRA_ARGS/);
   // status.env: the opt-in is documented, not on by default
   const env = fs.readFileSync(path.join(PROD, 'env', 'status.env.example'), 'utf8');
   const active = env.split('\n').filter((l) => l && !l.startsWith('#'));
@@ -209,6 +209,41 @@ test('(v1-ops-gaps-2 G-6) health.mjs may read the dedicated primary: opt-in only
   // the runbook's gap table: G-6 done
   const runbook = fs.readFileSync(path.join(HERE, '../../../docs/frontier/devnet/PRODUCTION-VPS-RUNBOOK.md'), 'utf8');
   assert.match(runbook, /^\| G-6 \| ~~health\.mjs RPC pinned to the public endpoint~~ \*\*DONE \(v1-ops-gaps-2/m);
+});
+
+test('the status unit: pins first, then the watch, then the alert, and only then the status view (its exit 2 ends the run)', () => {
+  const svc = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-status.service'), 'utf8')).sections.Service;
+  const at = (word) => svc.ExecStartPre.findIndex((l) => l.includes(word));
+  assert.equal(at('sha256sum'), 0);
+  assert.ok(at('sha256sum') < at('world-watch.mjs') && at('world-watch.mjs') < at('alert.mjs'), svc.ExecStartPre.join('\n'));
+  for (const w of ['world-watch.mjs', 'alert.mjs']) assert.match(svc.ExecStartPre[at(w)], /^-/, `${w}: its exit 1/2 must not stop the run`);
+  // what one writes the next one reads
+  const watch = svc.ExecStartPre[at('world-watch.mjs')], alert = svc.ExecStartPre[at('alert.mjs')];
+  assert.match(watch, /> \/run\/wylls\/status\/health\.json'$/); assert.match(alert, /--from \/run\/wylls\/status\/health\.json /);
+  const memory = '/var/lib/wylls/status/alert-state.json';
+  assert.ok(watch.includes(`--alert-state ${memory}`) && alert.endsWith(`--state ${memory}`));
+  // every world's settings name their world, their unit files and nothing on a command line that is secret
+  for (const [f, n, archive] of [['env/status.env.example', 3, 'archive.jsonl'], ['env/world4/status.env.example', 4, 'archive-w4.jsonl']]) {
+    const args = /^WATCH_EXTRA_ARGS=(.*)$/m.exec(fs.readFileSync(path.join(PROD, f), 'utf8'))[1].split(' ');
+    assert.equal(args[args.indexOf('--world') + 1], String(n), f);
+    assert.equal(path.basename(args[args.indexOf('--judges') + 1]), archive, f);
+    assert.doesNotMatch(args.join(' '), /https?:|WYLLS_ALERT/);
+  }
+  // the time limit: the watch's and the alert's own limits fit in it, and it fits in the timer's period
+  assert.ok(Number(svc.TimeoutStartSec[0]) >= 95 + 25 && Number(svc.TimeoutStartSec[0]) < 300);
+  assert.match(fs.readFileSync(path.join(UNITS, 'wylls-status.timer'), 'utf8'), /^OnUnitActiveSec=5min$|^OnCalendar=\*:0\/5$/m);
+});
+
+test('the last resort alert needs no release file, and never speaks beside the watch', () => {
+  const svc = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-alert@.service'), 'utf8')).sections.Service;
+  assert.ok(svc.ExecStart.every((l) => !l.includes('/opt/wylls')), 'it must work when the release does not');
+  assert.match(svc.ExecStart[1], /^-\/usr\/local\/lib\/wylls\/alert-send %i$/, 'its failure never hides the journal line');
+  // it reads the state dir of the status unit: the same user, or systemd would hand the directory to another one
+  const status = parseUnit(fs.readFileSync(path.join(UNITS, 'wylls-status.service'), 'utf8')).sections.Service;
+  for (const k of ['User', 'Group', 'StateDirectory', 'StateDirectoryMode']) assert.deepEqual(svc[k], status[k], k);
+  const sh = fs.readFileSync(path.join(PROD, 'alert-send.sh'), 'utf8');
+  assert.doesNotMatch(sh.replace(/^#.*$/gm, ''), /\/opt\/wylls|\bnode\b/);
+  assert.match(sh, /curl [^\n]*--config -/, 'the address goes to curl through stdin, not through argv');
 });
 
 test('status view: health.mjs JSON (JST stamp), stale and WARN/FAIL lines become alerts', () => {
@@ -295,4 +330,17 @@ test('status view reads the REAL AI supervisor summary (#807 buildHealthSummary,
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a program started through the link /opt/wylls/current must know that it was started', () => {
+  // Node gives a program its real path (releases/<commit>/…) in import.meta.url and the link's in argv[1]. Our programs compare
+  // the two to see whether they were started or imported: without the flag they see "imported", do nothing and exit 0.
+  const dir = new URL('../production/systemd/', import.meta.url);
+  let seen = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.service'))) {
+    for (const [, before] of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/^Exec\w+=.*?\/opt\/wylls\/current\/node\/bin\/node (.*?)\/opt\/wylls\/current\/src\/\S+\.mjs/gm)) {
+      seen++; assert.equal(before, '--preserve-symlinks-main ', f);
+    }
+  }
+  assert.ok(seen >= 9, `${seen} starts found`);
 });
