@@ -96,7 +96,8 @@ function macWorld({ keeper = REPAIRED } = {}) {
   loop('herald', `--data $R/herald-4     --rpc ${PUB} --source rpc --cluster devnet --rpc-min-gap-ms 250     --relay 127.0.0.1:41233`); loop('keeper', '--config keeper-a/keeper.toml'); put(at('keeper-a/keeper.toml'), `season = 4\nrpc = ["${PUB}"]\nrpc_min_gap_ms = 400\nreveal_floor = 7\n`, 0o600);
   put(path.join(home, 'ps'), `#!/bin/sh\n/bin/ps "$@" | awk 'BEGIN { while ((getline p < "${home}/pids") > 0) mine[p] = 1 } index($0, "${home}/") || ($1 in mine)'\n`); put(path.join(home, 'pids'), '');
   put(path.join(home, 'launchctl'), `#!/bin/sh\ncd '${jobs}' && echo "$1 $2" >> calls\ncase $1 in\n  print) [ -e "$(basename "$2")" ] ;;\n  bootout) case $2 in *keeper) [ ! -e starts ] || { '${at('bin/frontier-keeper')}' > /dev/null 2>&1 & until '${home}/ps' -axwwo command= | grep -q '^${at('bin/frontier-keeper')}'; do sleep 0.1; done; } ;; esac; if [ -e slow ]; then case $2 in *keeper) sleep 0.1; echo x >> '${at('keeper-a/keeper.journal.sqlite')}' ;; esac; (sleep 1.5; rm "$(basename "$2")") > /dev/null 2>&1 & else rm "$(basename "$2")"; fi ;;\n  bootstrap) [ ! -e no ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }; touch "$(basename "$3" .plist)"; case $3 in *herald*) /bin/zsh '${at('run-herald-w4.sh')}' > /dev/null 2>&1 & ;; esac ;;\nesac\n`);
-  const env = { HOME: home, PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, WYLLS_PS: path.join(home, 'ps'), WYLLS_LAUNCHCTL: path.join(home, 'launchctl'), MAC_RPC_SECOND: '100' };
+  // (this world's launchctl and ps first: a line that the tool names is typed here as it stands, and must not reach the real launchd)
+  const env = { HOME: home, PATH: `${home}:${path.dirname(process.execPath)}:/usr/bin:/bin`, WYLLS_PS: path.join(home, 'ps'), WYLLS_LAUNCHCTL: path.join(home, 'launchctl'), MAC_RPC_SECOND: '100' };
   /** Types one line, at the top of this repository → {code, out}. */
   const type = (line) => { const r = spawnSync('/bin/sh', ['-c', line], { cwd: path.resolve(DEVNET, '../..'), env, encoding: 'utf8', timeout: 50_000 }), out = r.stdout + r.stderr; assert.doesNotMatch(out, /SECRET/); return { code: r.status, out }; };
   const list = () => spawnSync(path.join(home, 'ps'), ['-axwwo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map((l) => l.trim());
@@ -216,11 +217,14 @@ test('mac-rpc.mjs: whenever it ends and the keeper is off, the last line on the 
   for (const verb of ['stop', 'back', 'start']) { const q = w.rpc(verb); assert.equal(q.code, 0, q.out); assert.match(last(q), hers); assert.deepEqual(w.runs('keeper'), [[], []]); }
   // (a person's loop, and one that hardly waits: so that below the program is nearly always there when "3 start" looks)
   const hand = w.at('run-keeper-w4.sh'), quick = fs.readFileSync(hand, 'utf8').replace('sleep 0.5', 'sleep 0.02'); assert.match(quick, /sleep 0\.02/); put(hand, quick, 0o700);
+  assert.equal(w.type('command -v launchctl').out.trim(), path.join(w.home, 'launchctl'), 'what is typed here never reaches the real launchd');
   const line = hers.exec(last(w.rpc('start')))[1]; assert.equal(w.type(line).code, 0); await until('that line starts it', () => w.runs('keeper').every((l) => l.length === 1));
   // the program of this one ends again and again: also when it is there just now, that is no keeper that runs. The loop is a person's, and is left alone
-  put(flag('lives-frontier-keeper'), '0.4'); process.kill(Number(pid('keeper')), 'SIGKILL'); const tries = w.rpc('start'); assert.equal(tries.code, 1, tries.out); assert.match(tries.out, /キーパー）が、始めてすぐに止まりました/); assert.equal(last(tries), OFF(w)); assert.equal(w.runs('keeper')[0].length, 1);
+  put(flag('lives-frontier-keeper'), '0.4'); process.kill(Number(pid('keeper')), 'SIGKILL');
+  // (three times: on a busy machine one look may fall between two of its lives, and then there is nothing to be wrong about)
+  for (let i = 0; i < 3; i++) { const tries = w.rpc('start'); assert.equal(tries.code, 1, tries.out); assert.match(tries.out, /キーパー）が、始めてすぐに止まりました/); assert.equal(last(tries), OFF(w)); } assert.equal(w.runs('keeper')[0].length, 1);
   // … by its job, when it has one (that line is not typed here: it is for the real launchd)
-  for (const l of w.runs('keeper').flat()) process.kill(Number(l.split(' ')[0]), 'SIGKILL'); await until('it has ended', () => !w.runs('keeper').flat().length); const plist = path.join(w.plists, 'local.wylls.w4.keeper.plist'); put(plist, ''); assert.equal(hers.exec(last(w.rpc('start')))?.[1], `launchctl bootstrap gui/${process.getuid()} '${plist}'`);
+  for (const l of w.runs('keeper').flat()) try { process.kill(Number(l.split(' ')[0]), 'SIGKILL'); } catch { /* it has just ended */ } await until('it has ended', () => !w.runs('keeper').flat().length); const plist = path.join(w.plists, 'local.wylls.w4.keeper.plist'); put(plist, ''); assert.equal(hers.exec(last(w.rpc('start')))?.[1], `launchctl bootstrap gui/${process.getuid()} '${plist}'`);
   // the one from before the repair is off
   fs.writeFileSync(w.at('bin/frontier-keeper'), 'the old one'); for (const verb of ['stop', 'back', 'start']) { const q = w.rpc(verb); assert.equal(q.code, 0, q.out); assert.match(last(q), /^ターンを進める係（キーパー）は、直す前の古い物なので、ここでは始めません。いま止まっています。/); assert.doesNotMatch(q.out, /触りません/); }
 });
@@ -258,7 +262,7 @@ test('mac-rpc.mjs: "back" that was cut off is done to its end the second time, t
 
 test('mac-rpc.mjs: what was prepared cannot be used: which file it is, nothing of what stands in it, and nothing is changed', slower, async () => {
   const w = macWorld(), good = JSON.stringify({ url: 'https://own.example/', header: 'X-Api-Key: SECRET', gap: 20, heraldGap: 100 }), before = w.files(); w.next();
-  for (const [what, text] of [['half of it', good.slice(0, 60)], ['a quote is lost', good.replace('"X-Api-Key: SECRET"', 'SECRET')], ['nothing', ''], ['other words', '{}'], ['no pace', good.replace('"gap":20,', '')], ['a key without its name', good.replace('X-Api-Key: ', '')]]) { put(w.at('rpc/next.json'), text, 0o600); const r = w.rpc('switch'); assert.equal(r.code, 1, what); assert.match(r.out, /用意したファイルが使えません（\S*rpc\/next\.json）。もう一度 ask-secrets\.mjs rpc を/, what); assert.deepEqual(w.files(), before, what); }
+  for (const [what, text] of [['half of it', good.slice(0, 60)], ['a quote is lost', good.replace('"X-Api-Key: SECRET"', 'SECRET')], ['nothing', ''], ['other words', '{}'], ['no pace', good.replace('"gap":20,', '')], ['a key without its name', good.replace('X-Api-Key: ', '')], ['an address without its lock', good.replace('https:', 'http:')]]) { put(w.at('rpc/next.json'), text, 0o600); const r = w.rpc('switch'); assert.equal(r.code, 1, what); assert.match(r.out, /用意したファイルが使えません（\S*rpc\/next\.json）。もう一度 ask-secrets\.mjs rpc を/, what); assert.deepEqual(w.files(), before, what); }
   // a key that a person has put in by hand may have a blank in it
   w.next({ header: 'Authorization: Bearer SECRET' }); const r = w.rpc('switch'); assert.equal(r.code, 0, r.out); assert.equal(fs.readFileSync(w.at('rpc/header'), 'utf8'), 'Authorization: Bearer SECRET\n');
 });

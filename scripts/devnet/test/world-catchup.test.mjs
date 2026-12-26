@@ -175,7 +175,7 @@ test('--before: may it begin? What the watch saw last says whether its messages 
 test('the names are those of the herald and of the keeper (once their code is here), and wrong words are refused', async () => {
   const at = (f) => new URL(`../../../frontier-node/${f}`, import.meta.url), rs = at('crates/herald/src/settling.rs'), file = at('fixtures/keeper-health.json');
   if (fs.existsSync(rs)) for (const w of ['state', 'turn', 'lagTurns', 'lateProvinces', 'worst', 'settledThrough', 'turnsPerHour', 'report', 'ageSecs', 'funding', 'level', 'turnsBehind', 'solTurnsBehind', 'solUsable', 'daysLeft']) assert.ok(fs.readFileSync(rs, 'utf8').includes(`"${w}"`), w);
-  if (fs.existsSync(file)) { const v = JSON.parse(fs.readFileSync(file, 'utf8')); v.at = NOW; const r = await look(503, ['--file', '/x'], { '/x': JSON.stringify(v) }); assert.match(r.out, /残り6\.3 SOL、あと約1\.5日分/); }
+  if (fs.existsSync(file)) { const v = JSON.parse(fs.readFileSync(file, 'utf8')); v.at = NOW; const r = await look(503, ['--file', '/x'], { '/x': JSON.stringify(v) }), f = v.funding; assert.ok(r.out.includes(`残り${(Math.floor(f.sol_usable * 10) / 10).toFixed(1)} SOL、あと約${f.days_left.toFixed(1)}日分`), r.out); }
   const io = { fetch: async () => assert.fail('nothing is asked'), now: () => NOW, print: () => {} };
   for (const [argv, re] of [[[], /--world/], [['--world', '4', '--go'], /--go/], [['--world', '4', '--file'], /--file/], [['--world', '../x'], /cannot read/]]) await assert.rejects(main(argv, io), re);
 });

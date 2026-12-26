@@ -629,7 +629,7 @@ test('the templates say what the Rust herald / keeper do (source pins: G-15 key 
   assert.ok(cfg.includes('c.cluster = label("cluster")?;') && cfg.includes('c.expected_genesis_hash = label("expected_genesis_hash")?;'), 'keeper.toml keys cluster / expected_genesis_hash');
   assert.ok(cfg.includes('return Err(format!("unknown key `{k}`"));'), 'an older keeper refuses the key: why preflight looks at the release');
   assert.ok(cfg.includes('.filter(|(i, u)| *i == 0 || !u.trim().is_empty())'), 'blank rpc[1..] dropped, rpc[0] kept');
-  assert.ok(src('herald/src/main.rs').includes('const BLANK_OK: [&str; 2] = ["rpc-fallback", "expected-genesis-hash"];'), 'the herald reads a blank --rpc-fallback as none');
+  assert.match(src('herald/src/main.rs'), /const BLANK_OK: \[&str; \d+\] = \["rpc-fallback", "expected-genesis-hash"[^\]]*\];/, 'the herald reads a blank --rpc-fallback as none');
   assert.ok(src('fclient/src/rpc.rs').includes('.filter(|u| !u.is_empty())'), 'parse_fallbacks skips blank items');
   // … and no template or unit comment still says the herald refuses the empty value
   const herald = fs.readFileSync(path.join(PROD, 'systemd/wylls-herald.service'), 'utf8');
