@@ -52,6 +52,8 @@ use solana_address::Address;
 use fclient::ports::{ChainPort, Cursor, PortError, PortResult, Signature, TxRecord};
 use fclient::rpc::{RpcClient, SigInfo};
 
+use crate::archive::ObservedSource;
+
 /// A source of program transactions in feed order.
 pub trait Source: Send {
     /// Transactions after the cursor, oldest first; advances the cursor.
@@ -71,6 +73,12 @@ pub trait Source: Send {
     /// keep in the archive as `feed_seq` (an ordered feed: [`LocalnetFeed`]).
     fn ledger_seq(&self) -> bool {
         false
+    }
+    /// What the source says of itself, for the archive's `observed` epochs
+    /// (`archive`, observed sources): what its own code knows, never an
+    /// endpoint. `None`: it says nothing.
+    fn observed(&self) -> Option<ObservedSource> {
+        None
     }
     /// herald-pull-chunk: transactions the source has listed but not yet
     /// handed back (listed − archived) as of its last pull; `None` when it
@@ -518,6 +526,14 @@ impl<P: ChainPort> Source for LocalnetFeed<P> {
             None => Ok(None),
         }
     }
+    /// (a local node's feed is not asked for a commitment)
+    fn observed(&self) -> Option<ObservedSource> {
+        Some(ObservedSource {
+            source: "localnet_feed".into(),
+            program_configured: self.program.map(|p| p.to_string()),
+            commitment_requested: None,
+        })
+    }
 }
 
 /// `getSignaturesForAddress` + `getTransaction` over JSON-RPC.
@@ -565,6 +581,13 @@ pub struct RpcPoll {
     /// is archived, folded and published on its own, and a wrapper that
     /// restores the cursor on failure loses at most one chunk.
     pub max_batch: usize,
+    /// keeper-marches: how many of a batch one call hands back
+    /// (`usize::MAX`: all, the default). The others follow with
+    /// [`RpcPoll::pull_rest`] and are not listed again: for a caller that
+    /// stores what it has before it fetches more.
+    pub piece: usize,
+    /// What [`RpcPoll::piece`] left of the batch, newest first.
+    rest: Vec<SigInfo>,
     /// [`Source::backlog`]: `held_back` after the last pull that listed,
     /// kept across a pull that failed before listing; `None` after a
     /// cursor restore (and before the first pull).
@@ -628,6 +651,8 @@ impl RpcPoll {
             witness_behind: 0,
             held_back: 0,
             max_batch: usize::MAX,
+            piece: usize::MAX,
+            rest: vec![],
             backlog: None,
             keep_balances: false,
             balances: vec![],
@@ -885,7 +910,26 @@ const WITNESS_BEHIND_MAX: u32 = 30;
 
 impl RpcPoll {
     async fn pull_checked(&mut self) -> PortResult<Vec<TxRecord>> {
+        let (newest_first, unchecked) = self.list().await?;
+        let batch = self.max_batch.max(1);
+        self.fetch(newest_first, batch, &unchecked).await
+    }
+
+    /// keeper-marches: a pull that fetches nothing. The node's history goes
+    /// on from the last signature (every check of a pull), and so many
+    /// signatures are new. The cursor stays: the next pull lists them again.
+    pub async fn check(&mut self) -> PortResult<usize> {
+        let (new, _) = self.list().await?;
+        self.held_back += new.len();
+        self.backlog = Some(self.held_back);
+        Ok(self.held_back)
+    }
+
+    /// The new signatures, newest first, and what about them could not be
+    /// checked. None while a witness is behind: they are held back.
+    async fn list(&mut self) -> PortResult<(Vec<SigInfo>, Vec<&'static str>)> {
         self.held_back = 0;
+        self.rest.clear();
         if let Some(r) = &self.refused {
             return Err(PortError::Unavailable(r.clone()));
         }
@@ -933,9 +977,8 @@ impl RpcPoll {
         }
         self.check_origin(&newest_first)?;
         // Reasons the batch (if archived) leaves unchecked.
-        let first_pull = self.last.is_none();
-        let mut unchecked: Vec<&str> = vec![];
-        if first_pull && self.origin.is_none() {
+        let mut unchecked: Vec<&'static str> = vec![];
+        if self.last.is_none() && self.origin.is_none() {
             unchecked.push(reason::FIRST_PULL_UNANCHORED);
         }
         match &self.witness {
@@ -950,8 +993,7 @@ impl RpcPoll {
                     WitnessSaw::Behind if self.witness_behind < WITNESS_BEHIND_MAX => {
                         self.witness_behind += 1;
                         self.held_back = newest_first.len();
-                        self.backlog = Some(self.held_back);
-                        return Ok(vec![]);
+                        return Ok((vec![], vec![]));
                     }
                     WitnessSaw::Behind | WitnessSaw::Lacks => {
                         self.witness_behind = 0;
@@ -962,22 +1004,49 @@ impl RpcPoll {
             }
             Some(_) => {}
         }
+        Ok((newest_first, unchecked))
+    }
+
+    /// The next [`RpcPoll::piece`] of the batch the last pull began; empty
+    /// once the batch is complete. What has landed since then is for the next
+    /// pull: only that says whether the caller has caught up. After an error
+    /// the batch is over, and the next pull lists what is missing.
+    pub async fn pull_rest(&mut self) -> PortResult<Vec<TxRecord>> {
+        let (rest, behind) = (std::mem::take(&mut self.rest), self.held_back);
+        self.held_back -= rest.len();
+        let batch = rest.len();
+        let got = self.fetch(rest, batch, &[]).await;
+        if got.is_err() {
+            self.held_back = behind;
+        }
+        got
+    }
+
+    /// Fetches the oldest of `newest_first`, at most `batch` in this and the
+    /// calls of [`RpcPoll::pull_rest`] after it.
+    async fn fetch(
+        &mut self,
+        mut newest_first: Vec<SigInfo>,
+        batch: usize,
+        unchecked: &[&str],
+    ) -> PortResult<Vec<TxRecord>> {
+        let first_pull = self.last.is_none();
         let mut out = vec![];
         let listed = newest_first.len();
         // Nothing fetched yet: everything listed (and held back) is behind.
         self.backlog = Some(self.held_back + listed);
-        let cap = self.max_batch.max(1);
+        let cap = batch.min(self.piece.max(1));
         let sharing = !self.keep_balances && listed > 0;
         if sharing {
             if let Some(sh) = self.shared.as_mut() {
                 sh.refresh();
             }
         }
-        for s in newest_first.into_iter().rev() {
-            if out.len() >= cap {
-                // herald-pull-chunk: the rest is fetched by the next pulls.
+        // (herald-pull-chunk: the rest is fetched by the next pulls)
+        while out.len() < cap {
+            let Some(s) = newest_first.pop() else {
                 break;
-            }
+            };
             // keeper-herald-share: the other archive's record, checked
             // against this listing; a sampled one is fetched too.
             let shared = match self.shared.as_mut() {
@@ -1032,7 +1101,7 @@ impl RpcPoll {
                         if first_pull {
                             self.cov_first_slot = Some(s.slot);
                         }
-                        for r in &unchecked {
+                        for r in unchecked {
                             self.unverified(r, s.slot);
                         }
                     }
@@ -1049,6 +1118,10 @@ impl RpcPoll {
                 // Not retrievable yet: resume here next time.
                 None => break,
             }
+        }
+        if out.len() == cap {
+            let more = newest_first.len().min(batch - cap);
+            self.rest = newest_first.split_off(newest_first.len() - more);
         }
         self.held_back += listed - out.len();
         self.backlog = Some(self.held_back);
@@ -1108,6 +1181,7 @@ impl Source for RpcPoll {
         self.seen.clear();
         self.seen_order.clear();
         self.balances.clear();
+        self.rest.clear();
         self.backlog = None;
         self.refused = None;
         self.last = None;
@@ -1175,6 +1249,14 @@ impl Source for RpcPoll {
     }
     fn backlog(&self) -> Option<u64> {
         self.backlog.map(|b| b as u64)
+    }
+    /// (finalized: every signature list and transaction it archives)
+    fn observed(&self) -> Option<ObservedSource> {
+        Some(ObservedSource {
+            source: "rpc_poll".into(),
+            program_configured: Some(self.program.to_string()),
+            commitment_requested: Some("finalized".into()),
+        })
     }
 }
 
@@ -1305,6 +1387,13 @@ impl<S: Source> Source for Enriched<S> {
         wants: Vec<(Address, Signature, u64)>,
     ) -> PortResult<Option<Vec<fclient::alt::Snapshot>>> {
         snapshot_tables(&self.rpc, wants).await
+    }
+    /// The inner source's, marked: the post-states are read separately.
+    fn observed(&self) -> Option<ObservedSource> {
+        self.inner.observed().map(|o| ObservedSource {
+            source: format!("{}+enriched", o.source),
+            ..o
+        })
     }
 }
 

@@ -22,27 +22,33 @@
 //! history from cursor 0 (the SAME records with the SAME numbers as before
 //! the restart, so every derived state is rebuilt exactly as today), but
 //! from disk; only the new tail is fetched from the cluster. No restored
-//! record is served until the first poll after the restart has succeeded:
-//! that poll runs the poller's continuity check (findex G2: the node's
+//! record is served until the node was asked whether its history goes on
+//! from there: the poller's continuity check (findex G2: the node's
 //! history must still reach the stored last signature with nothing in
 //! between), so a stored tip the node does not hold (pruned, another
 //! cluster, a forged or damaged store) is a detected gap. Then — and when
-//! the store cannot be read back or does not check (program, numbering,
-//! cursor ↔ last record) — the store is moved aside to
-//! `<dir>.discarded-<unix ms>` (never deleted) and the keeper does today's
-//! full read into a fresh store. A missing store is a first start: today's
-//! full read.
+//! the store is damaged or does not check (program, numbering, cursor ↔
+//! last record) — the store is moved aside to `<dir>.discarded-<unix ms>`
+//! (never deleted) and the keeper does today's full read into a fresh
+//! store. A missing store is a first start: today's full read. A store that
+//! only cannot be opened now (a full disk, another owner, a second name) is
+//! kept and the start fails: that read takes hours, and a node that has
+//! dropped old transactions cannot give them again. The check is one listing
+//! ([`RpcPoll::check`]); the tail is fetched once a reader has come to the
+//! end of what was stored (keeper-marches: before that the keeper reveals
+//! the marches the last one left open, `Keeper::left_open`).
 //!
 //! **A full read in chunks (keeper-firstread-chunk).** One poll fetches at
 //! most `feed_pull_max` transactions (default 500; findex
 //! `RpcPoll::max_batch`, the herald's `--pull-max`), oldest first; the rest
 //! stay listed for the next polls. Each chunk is appended to the store
-//! (with the cursor after it) before it is served, so a keeper killed
-//! mid-read restarts from its last stored chunk (`Restored`, the checked
-//! tail read) instead of from 0. Before this a first read was ONE poll of
-//! the whole history and nothing was stored until it returned (world 3:
-//! ≈ 10 h for 20,970 transactions, all lost on a restart). The records,
-//! their numbers and the final cursor are the same as one unchunked poll's.
+//! (with the cursor after it, [`PIECE`] by [`PIECE`] as they come) before it
+//! is served, so a keeper killed mid-read restarts from its last stored
+//! piece (`Restored`, the checked tail read) instead of from 0. Before this
+//! a first read was ONE poll of the whole history and nothing was stored
+//! until it returned (world 3: ≈ 10 h for 20,970 transactions, all lost on a
+//! restart). The records, their numbers and the final cursor are the same as
+//! one unchunked poll's.
 //! While chunks remain the feed answers `Unavailable` at the head (never an
 //! empty page, so game writes stay held), the tick ends there, and the next
 //! tick fetches the next chunk: in between every tick runs what it runs
@@ -89,6 +95,7 @@
 //! listed signatures not yet retrievable ([`RpcPoll::held_back`]) does not
 //! count as caught up either.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -125,7 +132,8 @@ pub struct FeedStore {
     dir: PathBuf,
     program: Address,
     archive: Archive,
-    /// A write failed and the archive could not be reopened from disk.
+    /// A write failed and the archive was not opened again from disk yet
+    /// ([`Polled::mend_store`]).
     stale: bool,
 }
 
@@ -141,13 +149,16 @@ pub enum StoreOpened {
     Discarded(String, PathBuf),
 }
 
-fn io_s(e: impl std::fmt::Display) -> String {
-    e.to_string()
+/// What is stored does not check, and will not the next time (the kind the
+/// archive gives its own damage).
+fn unusable(why: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, why)
 }
 
 impl FeedStore {
-    fn open(dir: &Path, program: Address) -> Result<FeedStore, String> {
-        let archive = Archive::open(dir, findex::archive::SEGMENT_BYTES).map_err(io_s)?;
+    fn open(dir: &Path, program: Address) -> io::Result<FeedStore> {
+        let archive = Archive::open(dir, findex::archive::SEGMENT_BYTES)
+            .map_err(|e| io::Error::new(e.kind(), format!("cannot open: {e}")))?;
         Ok(FeedStore {
             dir: dir.to_path_buf(),
             program,
@@ -185,7 +196,8 @@ impl FeedStore {
             std::fs::rename(dir, &aside)
                 .map_err(|e| format!("feed store: cannot move {} aside: {e}", dir.display()))?;
         }
-        Ok((FeedStore::open(dir, program)?, aside))
+        let fresh = FeedStore::open(dir, program).map_err(|e| e.to_string())?;
+        Ok((fresh, aside))
     }
 
     fn wrap(&self, poll: &RpcPoll) -> Value {
@@ -198,43 +210,51 @@ impl FeedStore {
 
     /// The stored records and the poller cursor, checked: this program,
     /// numbered 1..N, and the cursor's last signature is the last record's.
-    fn load(&self) -> Result<(Vec<TxRecord>, Value), String> {
+    fn load(&self) -> io::Result<(Vec<TxRecord>, Value)> {
         let c = self.archive.cursor();
         if c.get("keeper_feed").and_then(|x| x.as_u64()) != Some(STORE_VERSION) {
-            return Err(format!("not a keeper feed store (v{STORE_VERSION}) cursor"));
+            return Err(unusable(format!(
+                "not a keeper feed store (v{STORE_VERSION}) cursor"
+            )));
         }
         let prog = self.program.to_string();
         if c.get("program").and_then(|x| x.as_str()) != Some(prog.as_str()) {
-            return Err(format!(
+            return Err(unusable(format!(
                 "the store is of program {}, keeper.toml names {prog}",
                 c.get("program").unwrap_or(&Value::Null)
-            ));
+            )));
         }
-        let poll = c.get("poll").cloned().unwrap_or(Value::Null);
+        let poll = self.poll_cursor();
         if poll.get("rpc_refused").is_some() {
-            return Err("the stored poller cursor is a refused one".into());
+            return Err(unusable("the stored poller cursor is a refused one".into()));
         }
-        let recs = self.archive.read_after(0).map_err(io_s)?;
+        let recs = self.archive.read_after(0)?;
         for (i, r) in recs.iter().enumerate() {
             if r.seq != i as u64 + 1 {
-                return Err(format!("record {} carries seq {}", i + 1, r.seq));
+                return Err(unusable(format!("record {} carries seq {}", i + 1, r.seq)));
             }
         }
         if recs.len() as u64 != self.archive.last_seq() {
-            return Err(format!(
+            return Err(unusable(format!(
                 "{} records read back, the manifest names {}",
                 recs.len(),
                 self.archive.last_seq()
-            ));
+            )));
         }
         let last = poll.get("rpc_last").and_then(|x| x.as_str());
         let rec_last = recs.last().map(|r| r.signature.to_string());
         if last != rec_last.as_deref() {
-            return Err(format!(
+            return Err(unusable(format!(
                 "the stored cursor ends at {last:?}, the last stored record is {rec_last:?}"
-            ));
+            )));
         }
         Ok((recs, poll))
+    }
+
+    /// The poller's cursor stored with the last batch.
+    fn poll_cursor(&self) -> Value {
+        let c = self.archive.cursor();
+        c.get("poll").cloned().unwrap_or(Value::Null)
     }
 }
 
@@ -252,6 +272,13 @@ pub fn describe(o: &StoreOpened) -> String {
     }
 }
 
+/// keeper-marches: so many transactions of a chunk are stored together. On a
+/// public node each takes a second. A keeper that died before a chunk was
+/// complete read it all again: one that died every six minutes never got
+/// through the history of a stop, and one that died in the middle of a turn
+/// read a minute or two again while its reveal windows ran.
+pub const PIECE: usize = 25;
+
 /// The polled log behind [`ClusterPort::feed`].
 pub struct Polled {
     pub poll: RpcPoll,
@@ -265,6 +292,8 @@ pub struct Polled {
     /// A restored log not yet checked against the node (the first poll
     /// after a restart): nothing of it is served.
     unproven: bool,
+    /// How many records were restored.
+    kept: usize,
     /// The last poll stopped at `RpcPoll::max_batch` with more listed
     /// (a read in chunks: keeper-firstread-chunk).
     chunked: bool,
@@ -276,7 +305,8 @@ pub struct Polled {
 pub const PROGRESS_LOG_EVERY: Duration = Duration::from_secs(60);
 
 impl Polled {
-    pub fn new(poll: RpcPoll, pacing: FeedPacing) -> Polled {
+    pub fn new(mut poll: RpcPoll, pacing: FeedPacing) -> Polled {
+        poll.piece = PIECE;
         Polled {
             poll,
             pacing,
@@ -287,28 +317,28 @@ impl Polled {
             held_back: 0,
             store: None,
             unproven: false,
+            kept: 0,
             chunked: false,
             progress_at: None,
         }
     }
 
     /// Persists the log in `dir` (module note: feed store) and restores
-    /// what it holds. An unreadable or unchecked store is moved aside and a
-    /// fresh one opened (a full read); `Err` only when no store can be
-    /// opened at all.
+    /// what it holds. A store that is damaged or does not check is moved
+    /// aside and a fresh one opened (a full read); `Err` when a store cannot
+    /// be opened now, for a reason that says nothing against its records.
     pub fn with_store(
         mut self,
         dir: &Path,
         program: Address,
     ) -> Result<(Polled, StoreOpened), String> {
-        let found = match FeedStore::open(dir, program) {
-            Err(e) => Err(format!("cannot open: {e}")),
-            Ok(st) if st.archive.last_seq() == 0 => Ok((st, None)),
-            Ok(st) => match st.load() {
-                Ok(loaded) => Ok((st, Some(loaded))),
-                Err(e) => Err(e),
-            },
-        };
+        let found = FeedStore::open(dir, program).and_then(|st| {
+            let loaded = match st.archive.last_seq() {
+                0 => None,
+                _ => Some(st.load()?),
+            };
+            Ok((st, loaded))
+        });
         let opened = match found {
             Ok((st, None)) => {
                 self.store = Some(st);
@@ -318,15 +348,17 @@ impl Polled {
                 self.poll.restore(&cursor);
                 let n = recs.len();
                 self.log = recs;
+                self.kept = n;
                 self.unproven = true;
                 self.store = Some(st);
                 StoreOpened::Restored(n)
             }
-            Err(why) => {
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                 let (st, aside) = FeedStore::discard(dir, program)?;
                 self.store = Some(st);
-                StoreOpened::Discarded(why, aside)
+                StoreOpened::Discarded(e.to_string(), aside)
             }
+            Err(e) => return Err(format!("{e} (the store is kept as it is)")),
         };
         Ok((self, opened))
     }
@@ -334,6 +366,11 @@ impl Polled {
     /// Whether the restored log still waits for its first checked poll.
     pub fn unproven(&self) -> bool {
         self.unproven
+    }
+
+    /// The last record an earlier process has stored ([`ChainPort::feed_kept`]).
+    pub fn kept(&self) -> Cursor {
+        Cursor(self.kept as u64)
     }
 
     /// Records held (the log's last seq).
@@ -402,23 +439,42 @@ impl Polled {
             }
             return self.at_head();
         }
-        let before = self.store.as_ref().map(|_| self.poll.cursor());
-        let mut got = 0;
-        let pulled = match self.poll.pull().await {
-            Ok(recs) => {
-                got = recs.len();
-                self.keep(recs, before)
+        if self.unproven {
+            self.prove().await?;
+            if a < self.log.len() {
+                return Ok(self.page(a));
             }
-            Err(e) => Err(e),
+        }
+        let mut got = 0;
+        let pulled = match self.mend_store() {
+            Err(why) => Err(PortError::Unavailable(format!(
+                "cluster feed: the feed store is not writable: {why}"
+            ))),
+            Ok(()) => {
+                let before = self.store.as_ref().map(|_| self.poll.cursor());
+                match self.poll.pull().await {
+                    Ok(recs) => {
+                        got = recs.len();
+                        self.keep(recs, before)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
         };
         match pulled {
             Ok(()) => {
-                self.unproven = false;
                 self.backoff = Duration::ZERO;
                 self.last_err = None;
+                let had = self.log.len();
+                let rest = self.pull_rest().await;
+                got += self.log.len() - had;
                 self.held_back = self.poll.held_back();
                 self.chunked = self.held_back > 0 && got >= self.poll.max_batch;
                 self.next = Some(Instant::now() + self.pacing.poll);
+                // (what was stored before a failure is served all the same)
+                if let Err(e) = rest {
+                    self.back_off(&e);
+                }
                 self.note_progress();
                 if a < self.log.len() {
                     Ok(self.page(a))
@@ -426,7 +482,23 @@ impl Polled {
                     self.at_head()
                 }
             }
-            Err(PortError::Unavailable(m)) if self.unproven && m.starts_with("history gap") => {
+            Err(e) => {
+                self.back_off(&e);
+                Err(e)
+            }
+        }
+    }
+
+    /// Checks the restored log against the node: from then on it is served.
+    async fn prove(&mut self) -> PortResult<()> {
+        match self.poll.check().await {
+            Ok(_) => {
+                self.unproven = false;
+                self.backoff = Duration::ZERO;
+                self.last_err = None;
+                Ok(())
+            }
+            Err(PortError::Unavailable(m)) if m.starts_with("history gap") => {
                 // The stored tip is not on the node's history (or not
                 // without a gap): nothing of it was served; start over.
                 let n = self.log.len();
@@ -437,14 +509,32 @@ impl Polled {
                 )))
             }
             Err(e) => {
-                self.backoff = (self.backoff * 2)
-                    .max(self.pacing.poll)
-                    .min(self.pacing.max_backoff);
-                self.next = Some(Instant::now() + self.backoff);
-                self.last_err = Some(e.to_string());
+                self.back_off(&e);
                 Err(e)
             }
         }
+    }
+
+    /// The rest of the chunk whose first piece was just stored: each piece is
+    /// stored before the next is fetched.
+    async fn pull_rest(&mut self) -> PortResult<()> {
+        loop {
+            let before = self.store.as_ref().map(|_| self.poll.cursor());
+            let recs = self.poll.pull_rest().await?;
+            if recs.is_empty() {
+                return Ok(());
+            }
+            self.keep(recs, before)?;
+        }
+    }
+
+    /// A poll failed: the next one waits, after each failure twice as long.
+    fn back_off(&mut self, e: &PortError) {
+        self.backoff = (self.backoff * 2)
+            .max(self.pacing.poll)
+            .min(self.pacing.max_backoff);
+        self.next = Some(Instant::now() + self.backoff);
+        self.last_err = Some(e.to_string());
     }
 
     /// One stderr line per [`PROGRESS_LOG_EVERY`] while the history is read
@@ -496,42 +586,58 @@ impl Polled {
         }
     }
 
+    /// After a store write that failed: opens the archive again from disk,
+    /// and the log goes on from what that holds. Nearly always it is the
+    /// state before the batch, which is then pulled again. But a write that
+    /// failed at its very end (the manifest in place, the sync of the
+    /// directory not confirmed) has stored the batch. Pulled again it was
+    /// stored twice, and no later record had the number the log expects: the
+    /// feed stood still until a restart, which then served it twice.
+    fn mend_store(&mut self) -> Result<(), String> {
+        let Some(st) = self.store.as_mut().filter(|s| s.stale) else {
+            return Ok(());
+        };
+        st.reopen()?;
+        let kept = match st.archive.read_after(self.log.len() as u64) {
+            Ok(kept) => kept,
+            Err(e) => {
+                st.stale = true;
+                return Err(format!("reading the store back failed ({e})"));
+            }
+        };
+        if !kept.is_empty() {
+            self.poll.restore(&st.poll_cursor());
+            self.log.extend(kept);
+        }
+        Ok(())
+    }
+
     /// Appends a pulled batch: first to the store (with the poller's new
     /// cursor, durable on return), then to the log. A store write that
     /// fails puts the poller back on `before` (the stored cursor), so the
-    /// batch is pulled again and nothing is served that is not stored.
+    /// batch is pulled again and nothing is served that is not stored
+    /// (one stored all the same: [`Self::mend_store`]).
     fn keep(&mut self, recs: Vec<TxRecord>, before: Option<Value>) -> PortResult<()> {
         let recs = match self.store.as_mut() {
             None => recs,
             Some(_) if recs.is_empty() => recs,
             Some(st) => {
-                // A failed write left the archive ahead of the disk and it
-                // could not be reopened then: never append behind it.
-                if st.stale {
-                    if let Err(r) = st.reopen() {
-                        if let Some(b) = &before {
-                            self.poll.restore(b);
-                        }
-                        return Err(PortError::Unavailable(format!(
-                            "cluster feed: the feed store is not writable: {r}"
-                        )));
-                    }
-                }
                 let cursor = st.wrap(&self.poll);
                 match st.archive.append(&recs, cursor) {
                     Ok(stored) => stored,
                     Err(e) => {
                         // The archive may have advanced in memory (frames
-                        // written, the manifest not): reopen it from disk,
-                        // which drops the unnamed frames and holds the
-                        // durable manifest, i.e. `before`.
-                        let again = match st.reopen() {
-                            Ok(()) => "the batch is pulled again".to_string(),
-                            Err(r) => format!("{r}; retried before the next write"),
-                        };
+                        // written, the manifest not): never append behind it.
+                        st.stale = true;
                         if let Some(b) = &before {
                             self.poll.restore(b);
                         }
+                        let had = self.log.len();
+                        let again = match self.mend_store() {
+                            Ok(()) if self.log.len() > had => "but the batch is stored".into(),
+                            Ok(()) => "the batch is pulled again".into(),
+                            Err(r) => format!("{r}; retried before the next poll"),
+                        };
                         return Err(PortError::Unavailable(format!(
                             "cluster feed: the feed store could not be written ({e}); {again}"
                         )));
@@ -576,6 +682,7 @@ impl Polled {
         self.log.clear();
         self.poll.restore(&Value::Null);
         self.unproven = false;
+        self.kept = 0;
         self.next = None;
         self.backoff = Duration::ZERO;
         self.last_err = None;
@@ -856,6 +963,12 @@ impl ChainPort for ClusterPort {
         match &self.feed {
             None => self.port.feed(after).await,
             Some(m) => m.lock().await.read(after).await,
+        }
+    }
+    async fn feed_kept(&self) -> Cursor {
+        match &self.feed {
+            None => Cursor(0),
+            Some(m) => m.lock().await.kept(),
         }
     }
     async fn feed_scan(

@@ -13,3 +13,12 @@ pub use tokio::time::Instant;
 pub fn now() -> Instant {
     Instant::now()
 }
+
+/// (trace) when the test began.
+pub static T0: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
+pub fn trace(what: String) {
+    if let Some(t0) = T0.get() {
+        let at = (tokio::time::Instant::now() - *t0).as_secs();
+        eprintln!("TRACE {:>3} +{:>3} {what}", at / 600, at % 600);
+    }
+}

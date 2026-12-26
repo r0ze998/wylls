@@ -598,6 +598,10 @@ pub struct World {
     /// The anchors that are on chain and not archived, by the turn from which
     /// on they can be: their rent is out until then ([`Self::holds`]).
     pub back: BTreeMap<u32, u64>,
+    /// Ended turns of the last two days that nobody has looked at yet
+    /// ([`crate::beacon::BeaconDuty::unread`]): a keeper posts the anchors of
+    /// every turn as it ends, so those that are settled hold their rent, too.
+    pub unread: std::ops::Range<u32>,
     /// Turns this process has archived, in thousandths.
     pub archived: u64,
     /// Regions this keeper posts beacons for.
@@ -799,7 +803,14 @@ impl Health {
         let per_day = TURNS_PER_DAY.saturating_mul(good);
         let turn = w.turn(r.now).unwrap_or(0);
         let mut back = vec![0; w.archive_turns as usize];
-        for (from, anchors) in &w.back {
+        // (a turn that is not settled has no anchor, as a rule)
+        let settled = self
+            .settling
+            .as_ref()
+            .map_or(u32::MAX, |s| s.turn - s.lag());
+        let unread = w.unread.start..w.unread.end.min(settled);
+        let unread = unread.map(|b| (b + 1 + w.archive_turns, w.regions));
+        for (from, anchors) in w.back.iter().map(|(b, n)| (*b, *n)).chain(unread) {
             if let Some(b) = back.get_mut(from.saturating_sub(turn + 1) as usize) {
                 *b += cost.held / w.regions.max(1) * anchors;
             }
@@ -1517,6 +1528,28 @@ mod tests {
             }
         }
         assert!(short >= 5, "{short}");
+    }
+
+    /// A new process has not looked at the anchors of the last two days yet.
+    /// Those of settled turns hold their rent, and it knows when that comes
+    /// back; the turns the world is behind never had any.
+    #[test]
+    fn fkc_health_turns_nobody_has_looked_at_hold_their_rent_if_settled() {
+        let mut p = Purse::new(30 * S, cost().good, 1_000);
+        for turn in 1_001..=1_300 {
+            assert!(p.turn(turn, 1));
+        }
+        for turn in [1_300, 1_500] {
+            assert!(p.turn(turn, 0));
+            let known = p.h.funding.clone().unwrap();
+            p.h.world.back.clear();
+            p.h.world.unread = turn - ARCHIVE_TURNS..turn;
+            let mut r = facts(known.money, i64::from(turn) * 600 + 300);
+            r.fresh = false;
+            p.h.beat(r);
+            p.h.world.unread = 0..0;
+            assert_eq!(p.h.funding.as_ref(), Some(&known), "in turn {turn}");
+        }
     }
 
     /// Five days behind (the computer slept), then twelve turns settled in

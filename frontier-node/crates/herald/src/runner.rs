@@ -110,6 +110,15 @@ impl IngestCfg {
     pub fn index_path(&self) -> PathBuf {
         self.findex_dir().join("index.sqlite")
     }
+    /// How the archived records of this configuration are folded.
+    pub fn fold_cfg(&self) -> FoldCfg {
+        FoldCfg {
+            program: self.program,
+            season_id: self.season_id,
+            builder: self.builder.clone(),
+            exact_post: self.exact_post,
+        }
+    }
 }
 
 pub struct Ingest {
@@ -160,12 +169,7 @@ impl Ingest {
         .map_err(|e| e.to_string())?;
         let mut findex = findex;
         findex.archive.commit_every = cfg.archive_commit;
-        let fcfg = FoldCfg {
-            program: cfg.program,
-            season_id: cfg.season_id,
-            builder: cfg.builder.clone(),
-            exact_post: cfg.exact_post,
-        };
+        let fcfg = cfg.fold_cfg();
         let out = cfg.out();
         let st = checkpoint::load_full(
             &cfg.checkpoint_path(),
