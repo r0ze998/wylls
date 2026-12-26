@@ -2452,6 +2452,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
 
   // ------------------------------------------------------------------ the relay
   const answer = r => ({ status: 200, body: r });
+  /** The turns from turn b until the relay's next allowance (settle, above). */
+  const quotaTurns = b => (st.quota.day + 1) * R.BELLS_PER_DAY - b;
   /** POST /f/relay: the checks of the real relay that need no chain, then the instruction as the program runs it. */
   async function sponsor(body) {
     if (keyless) return answer({ ok: false, code: 'RelayRejected', error: 'relay refused: this keyless sample world signs nothing (workstream 07)' });
@@ -2481,7 +2483,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (opening && acc.citizen !== undefined && acc.citizen !== viewer.citizen) return refuse(no('NotOwner'));
     if (opening && JOINED && shape.authority && !['Join', 'SetSession'].includes(shape.name) && Number(JOINED.sessionExpiry) <= t) return refuse(no('SessionExpired'));
     if (shape.name !== 'PlaceHome' && acc.holding !== undefined && acc.holding !== myHolding()) return refuse(no('NotOwner'));
-    if (st.quota.left < 1) return refuse({ ...no('QuotaExceeded'), retryAt: GENESIS_TS + (st.quota.day + 1) * R.DAY });
+    if (st.quota.left < 1) return refuse({ ...no('QuotaExceeded'), retryAt: GENESIS_TS + (st.quota.day + 1) * R.DAY, turns: quotaTurns(turnNow) });
     const pv = acc.province ? provinceAt.get(acc.province) ?? null : null;
     let r = startOrder(shape.name, d, acc, t);
     if (r) { /* start order already checked */ }
@@ -2688,7 +2690,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const pv of provinces.values()) for (const e of pv.entries) if (e.state !== ES.FREE && holdingOfHost(e.id) === ME) hosts.push({ id: String(e.id), unit: e.unit, troops: Math.floor(e.troops / MILLI), forming: e.state === ES.MUSTER_PENDING, busy: e.pendOp !== OP.NONE,
         stamina: R.staminaAt(e.staminaValue, e.staminaBell, b), readyBell: e.readyBell, fromBell: e.fromBell, open: R.residentOk(pv.resolvedNext, b) });
       return adviceOf({ R, village: ME, faction: ME.faction, now: t, bell: b, startOf: bs, left: Math.max(0, (WAR ? WAR.matchBells : Infinity) - (b - GOAL.posted)), order: (name, d) => ORDER[name](ME, { ...d, dry: true }, at, t),
-        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), unit: x.unit, arriveBell: x.arriveBell, settles: bellOf(transitAt(x.arriveBell)) })), depart: DEPART_ST, free: ME.transit.some(x => !x), acts });
+        hosts, marches: ME.transit.filter(Boolean).map(x => ({ host: String(x.hostId), unit: x.unit, arriveBell: x.arriveBell, settles: bellOf(transitAt(x.arriveBell)) })), depart: DEPART_ST, free: ME.transit.some(x => !x), acts,
+        // (the relay's allowance, sponsor above: what this page may still send before the game day turns)
+        sends: { left: st.quota.left, turns: quotaTurns(b) } });
     } : null,
     /** (`plots`, slice 2 Q-BLD-8) The other nations' villages' plots `[{nation, p, q, site, plots}]` and their placement log, or null when off. */
     nationPlots: () => { settle(); return plots ? { villages: all().filter(H => H !== ME && H.plots?.length).map(H => ({ nation: H.faction, p: H.p, q: H.q, site: H.site, tile: H.tile, tier: H.tier, production: [...H.production], plots: structuredClone(H.plots) })), log: [...PLOT_NPC_LOG] } : null; },

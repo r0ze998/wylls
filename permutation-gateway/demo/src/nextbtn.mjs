@@ -93,7 +93,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `Next turn in ${s} s` : 'Watch the next turn'), result: 'Result · Play again',
     build: 'Build: a slot is free', train: n => `Train ${n} troops`,
     wait: (what, k, why) => (what === 'road' ? `Your host arrives in ${k} turn${k === 1 ? '' : 's'}` : `Next ${{ march: 'march', build: 'build', train: 'training' }[what]} in ${k} turn${k === 1 ? '' : 's'}${why ? ` (${why})` : ''}`),
-    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' },
+    why: { queue: () => 'queue full', stores: r => `needs ${['food', 'wood', 'stone', 'ore', 'horses', 'gold', 'science', 'influence'][r]}`, stamina: () => 'stamina low', resting: () => 'host resting', forming: () => 'host forming', result: () => 'result due', slots: () => '4 on the road', orders: () => 'order limit' }, spent: 'No actions left to send in this war',
     more: k => `${k} more`, name: 'Next step', all: 'Everything waiting', how: 'long press: everything waiting',
     label: (s, k) => `Next step: ${s}${k > 0 ? ` (${k} more waiting)` : ''}`,
   },
@@ -105,7 +105,7 @@ export const NEXT_TEXT = {
     watch: s => (int(s) ? `次のターンまで${s}秒` : '次のターンを待つ'), result: '結果 · もう一度',
     build: '建物を建てる（空きあり）', train: n => `${n}兵を訓練する`,
     wait: (what, k, why) => (what === 'road' ? `軍勢の到着まであと${k}ターン` : `次の${{ march: '進軍', build: '建設', train: '訓練' }[what]}まであと${k}ターン${why ? `（${why}）` : ''}`),
-    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' },
+    why: { queue: () => '列が満杯', stores: r => `${['食料', '木材', '石材', '鉱石', '馬', '金', '科学', '影響力'][r]}不足`, stamina: () => '体力不足', resting: () => '休息中', forming: () => '編成中', result: () => '結果待ち', slots: () => '枠が満杯', orders: () => '命令の上限' }, spent: 'この戦争で送れる操作は、もうありません',
     more: k => `ほか ${k}`, name: '次にやること', all: '待っていること', how: '長押し：待っていることの一覧',
     label: (s, k) => `次にやること：${s}${k > 0 ? `（ほか ${k}）` : ''}`,
   },
@@ -210,10 +210,15 @@ export function nextSteps(g, page = {}) {
   const rules = g.war?.rules ?? {}, allyFrom = rec?.allyFrom ?? rules.allyFrom ?? 10, pinLock = rules.pinLock ?? 65;
   // (lane6: a step whose order the world would refuse now is passed over; `i` stays the item's place in the page's own list)
   const a = page.advice ?? null, draft = page.draftHost ?? null;
-  const items = (page.items ?? []).map((x, i) => ({ ...x, i })).filter(x => canAsk(a, ITEM_ASKS[x.kind] ?? null, x.kind === 'draft' ? draft : x.host ?? null));
+  const items = (page.items ?? []).map((x, i) => ({ ...x, i })).filter(x => canAsk(a, ITEM_ASKS[x.kind] ?? null, x.kind === 'draft' ? draft : null));
   /** What can be pressed in the pact card of nation n about it: `keys` among its buttons that are not greyed. */
   const canPact = (n, keys) => { try { return !!pactCardModel(g, n, { name })?.buttons.some(b => b.ok && keys.includes(b.key)); } catch { return false; } };
   const item = x => ({ id: `item:${x.kind}:${x.p ?? ''},${x.q ?? ''}${x.kind === 'incoming' && int(x.bell) ? `:${x.bell}` : ''}`, sub: x.kind, label: { en: x.short ?? x.text ?? x.kind, ja: x.short ?? x.text ?? x.kind }, target: { camera: int(x.p) && int(x.q) ? { p: x.p, q: x.q, ...(int(x.tile) ? { tile: x.tile } : {}) } : null }, open: { do: 'attn', kind: x.kind, p: x.p ?? null, q: x.q ?? null, i: x.i } });
+  // (lane6, a whole match on the built page, 2026-12-26: "1 host ready" opened the host's bar, whose March asks for "a place on
+  //  the map" and names none — on 27 of 75 turns the scripted player had nothing to press there. The step opens the order card
+  //  itself, as the guide's "Choose land to march to" does: the strongest host that can leave in hand, the castles and camps near
+  //  it by name. The card brings the host's land into view, so no camera is asked for)
+  const ready = x => (a?.march.ok && a.march.host !== null ? { ...item(x), target: { card: 'march' }, open: { do: 'act', act: 'compose', data: { host: String(a.march.host), stay: 'map' } } } : item(x));
 
   // ---- urgent: a pact offer (and an alliance asking to be extended) / the exile vote / a betrayal or a threat
   if (rec && int(me)) {
@@ -268,7 +273,7 @@ export function nextSteps(g, page = {}) {
     const xs = items.filter(y => ITEM_GROUP[y.kind] === grp);
     // (the march group: a march being written first, then the hosts ready to march)
     if (grp === 'march') xs.sort((x, y) => (x.kind === 'draft' ? 0 : 1) - (y.kind === 'draft' ? 0 : 1));
-    for (const x of xs) if (x !== written) add(grp, item(x));
+    for (const x of xs) if (x !== written) add(grp, x.kind === 'idle' ? ready(x) : item(x));
     // (lane6: the page's to-do items speak of an EMPTY building queue and of trained men only. A slot free beside a building
     //  under way, and stores that pay for a host, are an idle village too: they stood unused while the button led nowhere)
     if (grp === 'village' && a) {
@@ -302,8 +307,10 @@ export function nextSteps(g, page = {}) {
   }
 
   // ---- (lane6) what can be ordered next, in how many turns and why
-  const w = waitLine(a, passed);
-  if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: { camera: page.home ?? seatOf(g, me) }, open: { do: 'home' } });
+  // (…or that nothing can be any more: this page's orders are used up for the rest of the match)
+  const w = waitLine(a, passed), eye = { camera: page.home ?? seatOf(g, me) };
+  if (a?.sends && a.sends.left < 1 && a.sends.turns === null) add('watch', { id: 'wait:orders', sub: 'wait', label: both(l => words(l).spent), target: eye, open: { do: 'home' } });
+  if (w) add('watch', { id: `wait:${w.what}`, sub: 'wait', label: both(l => words(l).wait(w.what, w.turns, words(l).why[w.why]?.(w.res) ?? '')), target: eye, open: { do: 'home' } });
 
   // ---- watch until the next turn (it passes by itself)
   // (verify-war-next-button: the camera goes to the player's OWN VILLAGE — Q-WNB-3 ★ (a) — not to the nation's flag castle,
@@ -729,7 +736,9 @@ export function startNextButton(doc = globalThis.document, deps = {}) {
   }, true);
   win.addEventListener('resize', () => place());
   // (the sheet, the strip and the drawers move between polls: the place is measured again four times a second — rect reads only)
-  const remeasure = () => { watchSizes(); if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } };
+  // (lane6: "Order not sent" is over the moment the page sends it — the words do not stand until the next poll)
+  const draftGone = () => steps[0]?.sub === 'draft' && (!FS()?.compose || !!FS().compose.sending);
+  const remeasure = () => { if (draftGone()) poll(); watchSizes(); if (steps.length && !shown(q('#demo-result'))) { const was = btn.hidden; btn.hidden = false; place(); if (!away && was) btn.hidden = false; } };
   // (verify-war-next-button: the sheet and the strip also GROW by themselves — a notice line at a turn change; a size change is
   //  measured before the next paint, so the button is never drawn over them for the rest of a quarter second)
   const sized = new WeakSet(), ro = win.ResizeObserver ? new win.ResizeObserver(() => remeasure()) : null;
