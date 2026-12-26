@@ -277,8 +277,13 @@ for (let k = 0; k < 110 && !g.result; k++) {
   const inCard = low ? null : s.find(x => x.open?.do === 'path');
   if (inCard) {
     low = true;
-    await page.setViewportSize({ width: W, height: 640 }); await own('village-build'); await sleep(700); await page.keyboard.press('Escape'); await sleep(900);
-    check(!!(await rect('#hand')) && await page.evaluate(() => document.getElementById('demo-goal').classList.contains('dg-short')), `${W}x640, the village's card up: no room above it for the goal card`);
+    // (the build list is closed by its own ✕: Escape closes it only while the focus is in the village's card, and with the list up "While you
+    //  wait" is away and there is room — the same check failed now and then on the same page)
+    await page.setViewportSize({ width: W, height: 640 }); await own('village-build'); await page.locator('#hand-pop .pop-x').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {}); await sleep(300);
+    await page.evaluate(() => document.querySelector('#hand-pop .pop-x')?.click());
+    let short = false;
+    for (let i = 0; i < 20 && !short; i++) { await sleep(200); short = await page.evaluate(() => { const p = document.getElementById('hand-pop'); return (!p || p.hidden) && document.getElementById('demo-goal').classList.contains('dg-short'); }); }
+    check(!!(await rect('#hand')) && short, `${W}x640, the village's card up: no room above it for the goal card`);
     await shot('low-0'); await pressStep(inCard, 'row'); await shot('low-1'); await tidy();
     await page.setViewportSize({ width: W, height: H }); await sleep(700); s = await steps();
   }
